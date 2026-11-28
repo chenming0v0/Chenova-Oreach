@@ -1,0 +1,41 @@
+# Chenova-Oreach · 辰夕易达
+
+> 单应用双角色的远程控制主应用：**Windows exe + Android app 二合一**。
+> 同一个程序，既是控制端，也是被控端。
+
+本仓库是 [MoFo-Remote](https://github.com/chenming0v0/MoFo-Remote) 大仓库的子项目。
+
+## 技术栈
+
+- UI：Kotlin Multiplatform + **Compose Multiplatform**，组件库 [miuix](https://github.com/miuix-kotlin-multiplatform/miuix)；
+- 引擎：Rust（UniFFI 暴露给 Kotlin），缝合 **Moonlight**（控制端：解码、渲染、输入回传）与 **Sunshine**（被控端：采集、编码、主机服务）二次修改；
+- 网络：依赖 [Chenova-Ornova](https://github.com/chenming0v0/Chenova-Ornova)（辰转星协议）。
+
+## 目录
+
+```
+app/
+└── src/
+    ├── common/        # 共享：miuix UI、会话状态机、设备管理、协议调用
+    ├── android/       # Android 壳：权限、前台服务、系统输入桥
+    └── desktop/       # Windows 壳：JVM 入口、加载引擎 dll
+engine/
+├── ffi/               # 对 KMP 暴露的统一接口（唯一跨界层）
+├── client/            # 控制端管线（Moonlight 二改）windows/ + android/
+└── host/              # 被控端管线（Sunshine 二改）windows/ + android/
+virtual-display/       # 手机作副屏：虚拟显示器驱动（Windows 侧）
+```
+
+## 平台
+
+仅 Windows 与 Android。iOS / macOS 不在计划内。
+
+## 状态
+
+骨架阶段，尚未开始编码。路线图见大仓库 [PLAN](https://github.com/chenming0v0/MoFo-Remote/blob/main/PLAN.md)。
+
+## 许可
+
+AGPL-3.0。对上游 GPL 代码（Moonlight / Sunshine）的修改依据 GPLv3 第 13 条以 AGPLv3 对外授权，保留全部上游版权声明。
+
+不接受外部 PR；不接受捐赠与赞助；本项目不会被收购。

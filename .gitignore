@@ -1,0 +1,16 @@
+# Rust
+target/
+
+# Kotlin / Gradle
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+
+# UniFFI 生成物
+engine/ffi/generated/
+
+# 系统
+Thumbs.db
+.DS_Store
