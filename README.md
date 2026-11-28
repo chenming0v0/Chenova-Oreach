@@ -9,6 +9,7 @@
 
 - UI：Kotlin Multiplatform + **Compose Multiplatform**，组件库 [miuix](https://github.com/miuix-kotlin-multiplatform/miuix)；
 - 引擎：Rust（UniFFI 暴露给 Kotlin），缝合 **Moonlight**（控制端：解码、渲染、输入回传）与 **Sunshine**（被控端：采集、编码、主机服务）二次修改；
+- 隧道：内嵌 **Tailscale**（tsnet 技术，进程内用户态 WireGuard）——无需安装 Tailscale 客户端、不占用系统 VPN 槽位，登录后数秒直连（`engine/tunnel`）；
 - 网络：依赖 [Chenova-Ornova](https://github.com/chenming0v0/Chenova-Ornova)（辰转星协议）。
 
 ## 目录
@@ -21,6 +22,7 @@ app/
     └── desktop/       # Windows 壳：JVM 入口、加载引擎 dll
 engine/
 ├── ffi/               # 对 KMP 暴露的统一接口（唯一跨界层）
+├── tunnel/            # Tailscale 隧道（tsnet 进程内嵌入，双角色共用）
 ├── client/            # 控制端管线（Moonlight 二改）windows/ + android/
 └── host/              # 被控端管线（Sunshine 二改）windows/ + android/
 virtual-display/       # 手机作副屏：虚拟显示器驱动（Windows 侧）

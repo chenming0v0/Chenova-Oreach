@@ -7,6 +7,7 @@
 ### Added
 - 仓库立项与目录骨架：`app/src/{common,android,desktop}`、`engine/{ffi,client,host}`、`virtual-display`。
 - AGPL-3.0 许可证。
+- 隧道模块 `engine/tunnel`：Tailscale 以 tsnet 方式进程内嵌入，不占用系统 VPN 槽位。
 
 ### Notes
 - 尚未开始编码；技术栈与平台切分原则见大仓库 PLAN.md。
