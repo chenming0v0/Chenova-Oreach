@@ -10,7 +10,8 @@
 - UI：Kotlin Multiplatform + **Compose Multiplatform**，组件库 [miuix](https://github.com/miuix-kotlin-multiplatform/miuix)；
 - 引擎：Rust（UniFFI 暴露给 Kotlin），缝合 **Moonlight**（控制端：解码、渲染、输入回传）与 **Sunshine**（被控端：采集、编码、主机服务）二次修改；
 - 隧道：内嵌 **Tailscale**（tsnet 技术，进程内用户态 WireGuard）——无需安装 Tailscale 客户端、不占用系统 VPN 槽位，登录后数秒直连（`engine/tunnel`）；
-- 网络：依赖 [Chenova-Ornova](https://github.com/chenming0v0/Chenova-Ornova)（辰转星协议）。
+- 网络：依赖 [Chenova-Ornova](https://github.com/chenming0v0/Chenova-Ornova)（辰转星协议）；
+- 安全：**强制 HTTPS**（明文一律拒绝）；自签名证书走指纹钉扎（TOFU）；登录页默认公益服务器，「高级」可添加自有服务器（URL + 该服务器凭据），多配置档切换，凭据存 Keystore / DPAPI。
 
 ## 目录
 
