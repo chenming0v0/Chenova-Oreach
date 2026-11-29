@@ -16,7 +16,7 @@ pub use signal::SignalingClient;
 pub const SESSION_PORT: u16 = 47833;
 
 /// 握手总超时。
-pub const HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
+pub const HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(12);
 
 /// 单次接收缓冲上限（协议载荷上限 + 报文头）。
 pub const MAX_DATAGRAM: usize = 2048;

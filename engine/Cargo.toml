@@ -25,6 +25,9 @@ async-trait = "0.1"
 parking_lot = "0.12"
 uniffi = "=0.32.2"
 tailscale = "=0.7.1"
+base64 = "0.22"
+sha2 = "0.10"
+rustls = { version = "0.23", features = ["ring"] }
 # 辰转星协议实现：git 仓库内 impl/ 子目录的 crate，Cargo 按包名自动扫描定位
 ornova = { git = "https://github.com/chenming0v0/Chenova-Ornova", branch = "dev" }
 

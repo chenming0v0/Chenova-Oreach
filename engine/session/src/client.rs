@@ -108,6 +108,14 @@ impl ClientSession {
         Ok(())
     }
 
+    /// 发送一次心跳（仅控制端发起，被控端回复）。
+    pub async fn send_heartbeat(&mut self) -> Result<(), SessionError> {
+        let packet = Packet::new(MsgType::Heartbeat, self.send_seq as u32, Vec::new())?;
+        self.send_seq = self.send_seq.wrapping_add(1);
+        self.io.send_to(&packet.to_bytes(), self.peer).await?;
+        Ok(())
+    }
+
     /// 等待一条加密 DATA；心跳自动应答，其他报文忽略。
     pub async fn recv(&mut self, timeout: Duration) -> Result<Vec<u8>, SessionError> {
         let deadline = Instant::now() + timeout;
@@ -125,7 +133,9 @@ impl ClientSession {
             if from != self.peer {
                 continue;
             }
-            let packet = Packet::from_bytes(&buffer[..len])?;
+            let Ok(packet) = Packet::from_bytes(&buffer[..len]) else {
+                continue;
+            };
             match packet.header.msg_type {
                 MsgType::Data => {
                     let header = packet.header.to_bytes();
@@ -134,14 +144,8 @@ impl ClientSession {
                         .open(packet.header.seq as u64, &header, &packet.payload)
                         .map_err(SessionError::from);
                 }
-                MsgType::Heartbeat => {
-                    if let Ok(reply) =
-                        Packet::new(MsgType::Heartbeat, self.send_seq as u32, Vec::new())
-                    {
-                        self.send_seq = self.send_seq.wrapping_add(1);
-                        let _ = self.io.send_to(&reply.to_bytes(), self.peer).await;
-                    }
-                }
+                // 心跳只由被控端回复；控制端收到后不回应，避免双向风暴。
+                MsgType::Heartbeat => {}
                 MsgType::Bye => {
                     if let Ok(bye) = decode_bye(&packet.payload) {
                         let _ = bye.reason;

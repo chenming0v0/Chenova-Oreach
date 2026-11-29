@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use mofo_tunnel::PacketIo;
 use ornova::codec::payload::decode_bye;
@@ -20,7 +20,13 @@ use crate::MAX_DATAGRAM;
 
 enum HostPeer {
     Handshaking(HandshakeSession),
-    Established { keys: SessionKeys, send_seq: u64 },
+    Established {
+        keys: SessionKeys,
+        send_seq: u64,
+        /// 最后一次发送的 KX_CONFIRM，用于对端重传 KX 时幂等重发。
+        last_kx_confirm: Option<Vec<u8>>,
+        last_seen: Instant,
+    },
 }
 
 /// 运行中的被控端会话监听器。
@@ -85,8 +91,18 @@ async fn run_loop(
 ) {
     let mut peers: HashMap<SocketAddr, HostPeer> = HashMap::new();
     let mut buffer = vec![0u8; MAX_DATAGRAM];
+    let mut last_gc = Instant::now();
 
     while !shutdown.load(Ordering::Relaxed) {
+        if last_gc.elapsed() > Duration::from_secs(30) {
+            peers.retain(|_, peer| match peer {
+                HostPeer::Established { last_seen, .. } => {
+                    last_seen.elapsed() < Duration::from_secs(600)
+                }
+                HostPeer::Handshaking(_) => true,
+            });
+            last_gc = Instant::now();
+        }
         let received =
             tokio::time::timeout(Duration::from_millis(250), io.recv_from(&mut buffer)).await;
         let Ok(Ok((len, from))) = received else {
@@ -112,17 +128,40 @@ async fn run_loop(
                 }
             }
             MsgType::Kx => {
+                if let Some(HostPeer::Established {
+                    last_kx_confirm,
+                    last_seen,
+                    ..
+                }) = peers.get_mut(&from)
+                {
+                    *last_seen = Instant::now();
+                    if let Some(confirm) = last_kx_confirm {
+                        let _ = io.send_to(confirm, from).await;
+                    }
+                    continue;
+                }
                 let Some(peer) = peers.remove(&from) else {
                     continue;
                 };
                 if let HostPeer::Handshaking(mut handshake) = peer {
+                    let mut reply_bytes = None;
                     if let Ok(Some(reply)) = handshake.on_packet(&packet) {
-                        let _ = io.send_to(&reply.to_bytes(), from).await;
+                        let bytes = reply.to_bytes();
+                        let _ = io.send_to(&bytes, from).await;
+                        reply_bytes = Some(bytes);
                     }
                     if handshake.state().is_established() {
                         if let Ok((keys, _fingerprint)) = handshake.into_session() {
                             established.fetch_add(1, Ordering::Relaxed);
-                            peers.insert(from, HostPeer::Established { keys, send_seq: 0 });
+                            peers.insert(
+                                from,
+                                HostPeer::Established {
+                                    keys,
+                                    send_seq: 0,
+                                    last_kx_confirm: reply_bytes,
+                                    last_seen: Instant::now(),
+                                },
+                            );
                         }
                     } else if !handshake.state().is_failed() {
                         peers.insert(from, HostPeer::Handshaking(handshake));
@@ -130,9 +169,16 @@ async fn run_loop(
                 }
             }
             MsgType::Data => {
-                let Some(HostPeer::Established { keys, send_seq }) = peers.get_mut(&from) else {
+                let Some(HostPeer::Established {
+                    keys,
+                    send_seq,
+                    last_seen,
+                    ..
+                }) = peers.get_mut(&from)
+                else {
                     continue;
                 };
+                *last_seen = Instant::now();
                 let header = packet.header.to_bytes();
                 let counter = packet.header.seq as u64;
                 let Ok(plaintext) = keys.open(counter, &header, &packet.payload) else {

@@ -10,14 +10,15 @@ use std::net::SocketAddr;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use base64::Engine as _;
 use mofo_mini_backend::MiniBackend;
 use mofo_session::{
     fingerprint_hex, ClientSession, HostHandle, HostSession, SessionError, SignalingClient,
     HANDSHAKE_TIMEOUT, SESSION_PORT,
 };
-use mofo_tunnel::TokioPacketIo;
 #[cfg(feature = "tailscale")]
-use mofo_tunnel::{PacketIo, Tunnel};
+use mofo_tunnel::Tunnel;
+use mofo_tunnel::{PacketIo, TokioPacketIo};
 use ornova::crypto::{IdentityKey, KeyFile};
 use parking_lot::Mutex;
 use tokio::runtime::Runtime;
@@ -101,7 +102,7 @@ impl MofoEngine {
         );
         let signal = match config.backend_url.as_deref() {
             Some(url) => Some(Arc::new(
-                SignalingClient::new(url)
+                SignalingClient::new_with_pin(url, config.server_cert_fingerprint.clone())
                     .map_err(|error| EngineError::Session(error.to_string()))?,
             )),
             None => None,
@@ -149,6 +150,7 @@ impl MofoEngine {
                 SESSION_PORT,
             ))))
             .map_err(|error| EngineError::TunnelFailed(error.to_string()))?;
+        self.publish_presence(SESSION_PORT)?;
         let host = HostSession::start(Arc::new(io), identity)
             .map_err(|error| EngineError::Session(error.to_string()))?;
         {
@@ -181,6 +183,9 @@ impl MofoEngine {
             let host = HostSession::start(io, identity)
                 .map_err(|error| EngineError::Session(error.to_string()))?;
             let mut inner = self.inner.lock();
+            if let Some(old_host) = inner.host.take() {
+                old_host.stop();
+            }
             inner.host = Some(host);
             inner.status = EngineStatus::Hosting;
             Ok(local.to_string())
@@ -237,82 +242,18 @@ impl MofoEngine {
 
     /// 连接指定设备（先查局域网设备表，再走信令寻址），返回会话 ID。
     pub fn connect(&self, fingerprint: String) -> Result<String, EngineError> {
-        let identity = self.identity()?;
-        let (backend, signal, local_fp) = {
-            let inner = self.inner.lock();
-            (
-                inner.backend.clone().ok_or(EngineError::NotInitialized)?,
-                inner.signal.clone(),
-                inner
-                    .fingerprint
-                    .clone()
-                    .ok_or(EngineError::NotInitialized)?,
-            )
-        };
-        let runtime = self.runtime()?;
         self.inner.lock().status = EngineStatus::Connecting {
             peer: fingerprint.clone(),
         };
-
-        let mut addr = backend
-            .devices()
-            .into_iter()
-            .find(|device| device.fingerprint == fingerprint)
-            .map(|device| SocketAddr::new(device.addr.ip(), device.session_port));
-
-        if addr.is_none() {
-            if let Some(signal) = signal {
-                addr = Some(runtime.block_on(async {
-                    signal
-                        .register(
-                            &local_fp,
-                            &hex::encode(identity.public()),
-                            None,
-                            SESSION_PORT,
-                        )
-                        .await
-                        .map_err(|error| EngineError::Session(error.to_string()))?;
-                    let response = signal
-                        .lookup(&fingerprint)
-                        .await
-                        .map_err(|error| EngineError::Session(error.to_string()))?;
-                    if !response.target.online {
-                        return Err(EngineError::SessionNotFound(fingerprint.clone()));
-                    }
-                    response
-                        .target
-                        .candidates
-                        .iter()
-                        .find_map(|candidate| {
-                            format!("{}:{}", candidate.ip, candidate.port)
-                                .parse::<SocketAddr>()
-                                .ok()
-                        })
-                        .ok_or(EngineError::SessionNotFound(fingerprint.clone()))
-                })?);
+        match self.connect_inner(fingerprint) {
+            Ok(session_id) => Ok(session_id),
+            Err(error) => {
+                self.inner.lock().status = EngineStatus::Error {
+                    message: error.to_string(),
+                };
+                Err(error)
             }
         }
-        let addr = addr.ok_or_else(|| EngineError::SessionNotFound(fingerprint.clone()))?;
-
-        let io = runtime
-            .block_on(TokioPacketIo::bind(SocketAddr::from(([0, 0, 0, 0], 0))))
-            .map_err(|error| EngineError::TunnelFailed(error.to_string()))?;
-        let client = runtime
-            .block_on(ClientSession::connect(
-                Arc::new(io),
-                addr,
-                identity,
-                Some(&fingerprint),
-                HANDSHAKE_TIMEOUT,
-            ))
-            .map_err(|error| EngineError::Session(error.to_string()))?;
-
-        let mut inner = self.inner.lock();
-        inner.next_session += 1;
-        let session_id = format!("s{}", inner.next_session);
-        inner.sessions.insert(session_id.clone(), client);
-        inner.status = EngineStatus::Connected { peer: fingerprint };
-        Ok(session_id)
     }
 
     /// 通过 Tailnet 连接对端（addr 为 tailnet IP:port）。
@@ -423,6 +364,138 @@ impl MofoEngine {
 }
 
 impl MofoEngine {
+    fn connect_inner(&self, fingerprint: String) -> Result<String, EngineError> {
+        let identity = self.identity()?;
+        let (backend, signal, local_fp, device_name) = {
+            let inner = self.inner.lock();
+            (
+                inner.backend.clone().ok_or(EngineError::NotInitialized)?,
+                inner.signal.clone(),
+                inner
+                    .fingerprint
+                    .clone()
+                    .ok_or(EngineError::NotInitialized)?,
+                inner
+                    .config
+                    .as_ref()
+                    .map(|config| config.device_name.clone())
+                    .ok_or(EngineError::NotInitialized)?,
+            )
+        };
+        let runtime = self.runtime()?;
+
+        let lan_addr = backend
+            .devices()
+            .into_iter()
+            .find(|device| device.fingerprint == fingerprint)
+            .map(|device| SocketAddr::new(device.addr.ip(), device.session_port));
+
+        // 先绑定本地 UDP 端口，注册时才能上报真实端口。
+        let io = runtime
+            .block_on(TokioPacketIo::bind(SocketAddr::from(([0, 0, 0, 0], 0))))
+            .map_err(|error| EngineError::TunnelFailed(error.to_string()))?;
+        let local_port = io
+            .local_addr()
+            .map_err(|error| EngineError::TunnelFailed(error.to_string()))?
+            .port();
+
+        let addr = match lan_addr {
+            Some(addr) => addr,
+            None => {
+                let signal =
+                    signal.ok_or_else(|| EngineError::SessionNotFound(fingerprint.clone()))?;
+                runtime.block_on(async {
+                    Self::publish_presence_with(
+                        &signal,
+                        &identity,
+                        &local_fp,
+                        &device_name,
+                        local_port,
+                    )
+                    .await?;
+                    let response = signal
+                        .lookup(&fingerprint)
+                        .await
+                        .map_err(|error| EngineError::Session(error.to_string()))?;
+                    if !response.target.online {
+                        return Err(EngineError::SessionNotFound(fingerprint.clone()));
+                    }
+                    response
+                        .target
+                        .candidates
+                        .iter()
+                        .find_map(|candidate| {
+                            format!("{}:{}", candidate.ip, candidate.port)
+                                .parse::<SocketAddr>()
+                                .ok()
+                        })
+                        .ok_or(EngineError::SessionNotFound(fingerprint.clone()))
+                })?
+            }
+        };
+
+        let client = runtime
+            .block_on(ClientSession::connect(
+                Arc::new(io),
+                addr,
+                identity,
+                Some(&fingerprint),
+                HANDSHAKE_TIMEOUT,
+            ))
+            .map_err(|error| EngineError::Session(error.to_string()))?;
+
+        let mut inner = self.inner.lock();
+        inner.next_session += 1;
+        let session_id = format!("s{}", inner.next_session);
+        inner.sessions.insert(session_id.clone(), client);
+        inner.status = EngineStatus::Connected { peer: fingerprint };
+        Ok(session_id)
+    }
+
+    /// 向信令后端注册并上报本端候选（未配置后端时为 no-op）。
+    fn publish_presence(&self, udp_port: u16) -> Result<(), EngineError> {
+        let (signal, identity, fingerprint, name) = {
+            let inner = self.inner.lock();
+            (
+                inner.signal.clone(),
+                inner.identity.clone(),
+                inner.fingerprint.clone(),
+                inner
+                    .config
+                    .as_ref()
+                    .map(|config| config.device_name.clone()),
+            )
+        };
+        let Some(signal) = signal else {
+            return Ok(());
+        };
+        let identity = identity.ok_or(EngineError::NotInitialized)?;
+        let fingerprint = fingerprint.ok_or(EngineError::NotInitialized)?;
+        let name = name.ok_or(EngineError::NotInitialized)?;
+        self.runtime()?.block_on(Self::publish_presence_with(
+            &signal,
+            &identity,
+            &fingerprint,
+            &name,
+            udp_port,
+        ))
+    }
+
+    async fn publish_presence_with(
+        signal: &SignalingClient,
+        identity: &IdentityKey,
+        fingerprint: &str,
+        name: &str,
+        udp_port: u16,
+    ) -> Result<(), EngineError> {
+        let public_key = base64::engine::general_purpose::STANDARD.encode(identity.public());
+        signal
+            .register_and_publish(fingerprint, &public_key, Some(name), udp_port)
+            .await
+            .map_err(|error| EngineError::Session(error.to_string()))?;
+        Ok(())
+    }
+
     fn identity(&self) -> Result<Arc<IdentityKey>, EngineError> {
         self.inner
             .lock()
@@ -465,6 +538,12 @@ impl Drop for MofoEngine {
         if let Some(backend) = inner.backend.take() {
             backend.stop_beacon();
         }
+        #[cfg(feature = "tailscale")]
+        if let Some(tunnel) = inner.tailscale.take() {
+            if let Some(runtime) = self.runtime.get() {
+                let _ = runtime.block_on(tunnel.stop());
+            }
+        }
     }
 }
 
@@ -478,6 +557,7 @@ mod tests {
             backend_url: None,
             tailscale_auth_key: None,
             key_path: None,
+            server_cert_fingerprint: None,
         }
     }
 
