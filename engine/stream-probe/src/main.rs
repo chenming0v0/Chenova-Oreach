@@ -10,10 +10,11 @@
 //! `MOFO_ALLOW_REAL_STREAM=1` 才会真正启动宿主核心 / 发起串流。
 
 use std::path::PathBuf;
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use mofo_moonlight::{MoonlightSession, ServerInfo, SessionEvent, StreamConfig};
+use mofo_audio::{AudioPlayer, AudioStats, OpusStreamConfig};
+use mofo_moonlight::{AudioPacket, MoonlightSession, ServerInfo, SessionEvent, StreamConfig};
 use mofo_pairing::{
     generate_pin, pair, ClientIdentity, HttpApi, LaunchOptions, PairOptions, RemoteInputKey,
 };
@@ -26,6 +27,7 @@ struct Args {
     out: PathBuf,
     pin: Option<String>,
     start_sunshine: bool,
+    audio: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -35,6 +37,7 @@ fn parse_args() -> Result<Args, String> {
         out: PathBuf::from(".local/verify/m2-first-frame.png"),
         pin: None,
         start_sunshine: true,
+        audio: false,
     };
     let mut iter = std::env::args().skip(1);
     while let Some(flag) = iter.next() {
@@ -46,6 +49,7 @@ fn parse_args() -> Result<Args, String> {
             "--out" => args.out = PathBuf::from(iter.next().ok_or("--out 缺少参数")?),
             "--pin" => args.pin = Some(iter.next().ok_or("--pin 缺少参数")?),
             "--no-host" | "--no-sunshine" => args.start_sunshine = false,
+            "--audio" => args.audio = true,
             other => return Err(format!("未知参数: {other}")),
         }
     }
@@ -219,8 +223,40 @@ fn run() -> Result<(), String> {
 
     let (video_tx, video_rx) = crossbeam_channel::unbounded::<Vec<u8>>();
     let (event_tx, event_rx) = crossbeam_channel::unbounded::<SessionEvent>();
-    let mut session = MoonlightSession::start(server, config, video_tx, event_tx)
-        .map_err(|error| format!("启动 Moonlight 会话失败: {error}"))?;
+    let (audio_tx, audio_rx) = crossbeam_channel::bounded::<AudioPacket>(64);
+    let audio_stats = Arc::new(Mutex::new(AudioStats::default()));
+    let audio_thread = if args.audio {
+        let stats = Arc::clone(&audio_stats);
+        Some(std::thread::spawn(move || {
+            let mut player: Option<AudioPlayer> = None;
+            while let Ok(packet) = audio_rx.recv() {
+                if player.is_none() {
+                    player = Some(AudioPlayer::new(OpusStreamConfig {
+                        sample_rate: packet.config.sample_rate,
+                        channels: packet.config.channels,
+                        streams: packet.config.streams,
+                        coupled_streams: packet.config.coupled_streams,
+                        samples_per_frame: packet.config.samples_per_frame,
+                        mapping: packet.config.mapping,
+                    }));
+                }
+                if let Some(player) = player.as_mut() {
+                    if player.push_packet(&packet.data).is_ok() {
+                        *stats.lock().unwrap() = player.stats();
+                    }
+                }
+            }
+            if let Some(player) = player.as_ref() {
+                *stats.lock().unwrap() = player.stats();
+            }
+        }))
+    } else {
+        None
+    };
+    let audio_sender = if args.audio { Some(audio_tx) } else { None };
+    let mut session =
+        MoonlightSession::start_with_audio(server, config, video_tx, event_tx, audio_sender)
+            .map_err(|error| format!("启动 Moonlight 会话失败: {error}"))?;
     println!("[probe] Moonlight 会话已启动，等待首帧");
 
     let mut decoder = H264Decoder::new().map_err(|error| format!("初始化解码器失败: {error}"))?;
@@ -257,8 +293,18 @@ fn run() -> Result<(), String> {
         args.out.display(),
         started.elapsed().as_secs_f32()
     );
+    if args.audio {
+        let stats = *audio_stats.lock().unwrap();
+        println!(
+            "[probe] audio packets={} decoded={} dropped={} output={}",
+            stats.packets, stats.decoded_frames, stats.dropped_packets, stats.output_active
+        );
+    }
 
     session.stop();
+    if let Some(handle) = audio_thread {
+        let _ = handle.join();
+    }
     let _ = api.quit();
     if let Some(host) = sunshine {
         let _ = host.stop();

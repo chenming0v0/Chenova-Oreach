@@ -12,6 +12,7 @@ path = "src/main.rs"
 mofo-pairing = { path = "../pairing" }
 mofo-moonlight = { path = "../moonlight" }
 mofo-video = { path = "../video" }
+mofo-audio = { path = "../audio" }
 mofo-sunshine-host = { path = "../sunshine" }
 tokio = { workspace = true }
 crossbeam-channel = "0.5"

@@ -1,0 +1,11 @@
+[package]
+name = "mofo-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+opusic-sys = "0.7"
+cpal = "0.16"
+parking_lot = { workspace = true }
+thiserror = { workspace = true }
