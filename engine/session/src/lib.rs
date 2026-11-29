@@ -10,7 +10,7 @@ pub mod signal;
 pub use client::ClientSession;
 pub use error::SessionError;
 pub use host::{HostHandle, HostSession};
-pub use signal::SignalingClient;
+pub use signal::{build_http_client, SignalingClient};
 
 /// 会话 UDP 端口（与 mini-backend beacon 的 `port` 字段一致）。
 pub const SESSION_PORT: u16 = 47833;

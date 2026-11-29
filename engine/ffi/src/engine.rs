@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use mofo_mini_backend::MiniBackend;
@@ -22,8 +22,8 @@ use mofo_pairing::{
     ClientIdentity, HttpApi, LaunchOptions, PairOptions, PairedHost, RemoteInputKey,
 };
 use mofo_session::{
-    fingerprint_hex, ClientSession, HostHandle, HostSession, SessionError, SignalingClient,
-    HANDSHAKE_TIMEOUT, SESSION_PORT,
+    build_http_client, fingerprint_hex, ClientSession, HostHandle, HostSession, SessionError,
+    SignalingClient, HANDSHAKE_TIMEOUT, SESSION_PORT,
 };
 use mofo_sunshine_host::SunshineHost;
 #[cfg(feature = "tailscale")]
@@ -40,7 +40,8 @@ use mofo_tunnel::tailscale::TailscaleTunnel;
 
 use crate::error::EngineError;
 use crate::types::{
-    AppInfo, DeviceInfo, EngineConfig, EngineStatus, FrameSink, PairedHostInfo, PendingPairingInfo,
+    AccountInfo, AccountSession, AppInfo, DeviceInfo, EngineConfig, EngineStatus, FrameSink,
+    PairedHostInfo, PendingPairingInfo, TailscaleStatus,
 };
 
 /// 已持久化的配对信息。
@@ -50,6 +51,22 @@ struct PersistedPairing {
     server_cert_pem: String,
     app_version: String,
     server_version: String,
+}
+
+/// 已持久化的账号登录会话（M2 简化：token 明文存于用户目录）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PersistedAccount {
+    id: String,
+    name: String,
+    kind: String,
+    backend_url: String,
+    token: String,
+}
+
+/// 已持久化的设备名。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PersistedDevice {
+    name: String,
 }
 
 /// 活动串流句柄。
@@ -77,6 +94,9 @@ struct EngineInner {
     paired_hosts: HashMap<String, PairedHost>,
     stream: Option<StreamHandle>,
     sunshine: Option<Arc<SunshineHost>>,
+    account: Option<AccountSession>,
+    device_name: String,
+    tailscale_addr: Option<String>,
     status: EngineStatus,
 }
 
@@ -108,6 +128,9 @@ impl MofoEngine {
                 paired_hosts: HashMap::new(),
                 stream: None,
                 sunshine: None,
+                account: None,
+                device_name: String::new(),
+                tailscale_addr: None,
                 status: EngineStatus::Idle,
             }),
             runtime: OnceLock::new(),
@@ -115,10 +138,16 @@ impl MofoEngine {
     }
 
     /// 初始化引擎：加载/生成身份密钥，建立设备表与信令客户端。
-    pub fn init(&self, config: EngineConfig) -> Result<(), EngineError> {
+    pub fn init(&self, mut config: EngineConfig) -> Result<(), EngineError> {
         let mut inner = self.inner.lock();
         if inner.config.is_some() {
             return Err(EngineError::AlreadyInitialized);
+        }
+
+        if let Some(name) = load_device_name() {
+            if !name.trim().is_empty() {
+                config.device_name = name;
+            }
         }
 
         let identity = match config.key_path.as_deref() {
@@ -154,6 +183,12 @@ impl MofoEngine {
         inner.backend = Some(backend);
         inner.signal = signal;
         inner.config = Some(config);
+        inner.device_name = inner
+            .config
+            .as_ref()
+            .map(|config| config.device_name.clone())
+            .unwrap_or_default();
+        inner.account = load_account();
         inner.status = EngineStatus::Idle;
         Ok(())
     }
@@ -270,7 +305,11 @@ impl MofoEngine {
                 .runtime()?
                 .block_on(tunnel.start(SESSION_PORT))
                 .map_err(|error| EngineError::TunnelFailed(error.to_string()))?;
-            self.inner.lock().tailscale = Some(tunnel);
+            {
+                let mut inner = self.inner.lock();
+                inner.tailscale = Some(tunnel);
+                inner.tailscale_addr = Some(addr.to_string());
+            }
             Ok(addr.to_string())
         }
         #[cfg(not(feature = "tailscale"))]
@@ -749,6 +788,109 @@ impl MofoEngine {
             .collect())
     }
 
+    /// 登录后端账号（`kind`: official / self）。
+    pub fn login_account(
+        &self,
+        backend_url: String,
+        username: String,
+        password: String,
+        kind: String,
+    ) -> Result<AccountSession, EngineError> {
+        self.login_account_inner(backend_url, username, password, kind, false)
+    }
+
+    /// 注册并登录后端账号。
+    pub fn register_account(
+        &self,
+        backend_url: String,
+        username: String,
+        password: String,
+        kind: String,
+    ) -> Result<AccountSession, EngineError> {
+        self.login_account_inner(backend_url, username, password, kind, true)
+    }
+
+    /// 退出登录并清除持久化会话。
+    pub fn logout_account(&self) -> Result<bool, EngineError> {
+        self.inner.lock().account = None;
+        let path = data_dir().join("account.json");
+        if path.exists() {
+            std::fs::remove_file(path)
+                .map_err(|error| EngineError::Io(format!("删除账号会话失败: {error}")))?;
+        }
+        Ok(true)
+    }
+
+    /// 当前登录会话。
+    pub fn current_account(&self) -> Option<AccountSession> {
+        self.inner.lock().account.clone()
+    }
+
+    /// 修改设备名并持久化（beacon / 注册后续立即生效）。
+    pub fn set_device_name(&self, name: String) -> Result<bool, EngineError> {
+        let name = name.trim().to_string();
+        if name.is_empty() || name.chars().count() > 32 {
+            return Err(EngineError::Io("设备名需为 1-32 个字符".to_string()));
+        }
+        {
+            let mut inner = self.inner.lock();
+            if let Some(backend) = inner.backend.as_ref() {
+                backend.set_local_name(name.clone());
+            }
+            if let Some(config) = inner.config.as_mut() {
+                config.device_name = name.clone();
+            }
+            inner.device_name = name.clone();
+        }
+        save_device_name(&name)
+    }
+
+    /// 当前设备名。
+    pub fn device_name(&self) -> String {
+        self.inner.lock().device_name.clone()
+    }
+
+    /// 测试后端 TCP 连接延迟（毫秒）；失败返回 0。
+    pub fn measure_latency(&self, url: String) -> u32 {
+        let Some((host, port)) = parse_host_port(&url) else {
+            return 0;
+        };
+        let Ok(runtime) = self.runtime() else {
+            return 0;
+        };
+        runtime.block_on(async move {
+            let started = Instant::now();
+            match tokio::time::timeout(
+                Duration::from_secs(3),
+                tokio::net::TcpStream::connect((host.as_str(), port)),
+            )
+            .await
+            {
+                Ok(Ok(_)) => started.elapsed().as_millis().min(u32::MAX as u128) as u32,
+                _ => 0,
+            }
+        })
+    }
+
+    /// Tailscale 配置与运行状态。
+    pub fn tailscale_status(&self) -> TailscaleStatus {
+        let inner = self.inner.lock();
+        let configured = inner
+            .config
+            .as_ref()
+            .and_then(|config| config.tailscale_auth_key.as_ref())
+            .is_some();
+        #[cfg(feature = "tailscale")]
+        let running = inner.tailscale.is_some();
+        #[cfg(not(feature = "tailscale"))]
+        let running = false;
+        TailscaleStatus {
+            configured,
+            running,
+            tailnet_ip: inner.tailscale_addr.clone(),
+        }
+    }
+
     /// 当前状态快照。
     pub fn status(&self) -> EngineStatus {
         self.inner.lock().status.clone()
@@ -756,6 +898,138 @@ impl MofoEngine {
 }
 
 impl MofoEngine {
+    /// 登录/注册共用流程。
+    fn login_account_inner(
+        &self,
+        backend_url: String,
+        username: String,
+        password: String,
+        kind: String,
+        register_first: bool,
+    ) -> Result<AccountSession, EngineError> {
+        if username.trim().is_empty() || password.is_empty() {
+            return Err(EngineError::Io("账号和密码不能为空".to_string()));
+        }
+        let base = backend_url.trim_end_matches('/').to_string();
+        if !(base.starts_with("https://")
+            || base.starts_with("http://127.0.0.1")
+            || base.starts_with("http://localhost"))
+        {
+            return Err(EngineError::Io(
+                "后端必须使用 HTTPS（仅本机调试允许 http://127.0.0.1）".to_string(),
+            ));
+        }
+        let pin = self
+            .inner
+            .lock()
+            .config
+            .as_ref()
+            .and_then(|config| config.server_cert_fingerprint.clone());
+        let client = build_http_client(&base, pin)
+            .map_err(|error| EngineError::Session(error.to_string()))?;
+        let runtime = self.runtime()?;
+        let kind = if kind.is_empty() {
+            "self".to_string()
+        } else {
+            kind
+        };
+
+        let session = runtime.block_on(async move {
+            let http = &client;
+            if register_first {
+                let response = http
+                    .post(format!("{base}/v1/account/register"))
+                    .json(&serde_json::json!({ "username": username, "password": password }))
+                    .send()
+                    .await
+                    .map_err(|error| EngineError::Io(format!("注册请求失败: {error}")))?;
+                let status = response.status();
+                if !status.is_success() {
+                    let body = response.text().await.unwrap_or_default();
+                    return Err(EngineError::Io(format!(
+                        "注册失败（HTTP {status}）: {}",
+                        body.chars().take(200).collect::<String>()
+                    )));
+                }
+            }
+            let response = http
+                .post(format!("{base}/v1/account/login"))
+                .json(&serde_json::json!({ "username": username, "password": password }))
+                .send()
+                .await
+                .map_err(|error| EngineError::Io(format!("登录请求失败: {error}")))?;
+            let status = response.status();
+            let body = response
+                .text()
+                .await
+                .map_err(|error| EngineError::Io(format!("读取登录响应失败: {error}")))?;
+            if !status.is_success() {
+                return Err(EngineError::Io(format!(
+                    "登录失败（HTTP {status}）: {}",
+                    body.chars().take(200).collect::<String>()
+                )));
+            }
+            let value: serde_json::Value = serde_json::from_str(&body)
+                .map_err(|error| EngineError::Io(format!("解析登录响应失败: {error}")))?;
+            let account_id = value
+                .get("account_id")
+                .and_then(|item| item.as_str())
+                .ok_or_else(|| EngineError::Io("登录响应缺少 account_id".to_string()))?;
+            let token = value
+                .get("session_token")
+                .and_then(|item| item.as_str())
+                .ok_or_else(|| EngineError::Io("登录响应缺少 session_token".to_string()))?;
+            Ok(AccountSession {
+                account: AccountInfo {
+                    id: account_id.to_string(),
+                    name: username,
+                    kind: kind.clone(),
+                },
+                backend_url: base,
+                token: token.to_string(),
+            })
+        })?;
+        self.save_account(&session)?;
+        let pin = self
+            .inner
+            .lock()
+            .config
+            .as_ref()
+            .and_then(|config| config.server_cert_fingerprint.clone());
+        let signal = SignalingClient::new_with_pin(&session.backend_url, pin.clone())
+            .ok()
+            .map(Arc::new);
+        {
+            let mut inner = self.inner.lock();
+            if let Some(config) = inner.config.as_mut() {
+                config.backend_url = Some(session.backend_url.clone());
+            }
+            if let Some(signal) = signal {
+                inner.signal = Some(signal);
+            }
+            inner.account = Some(session.clone());
+        }
+        Ok(session)
+    }
+
+    /// 持久化账号会话。
+    fn save_account(&self, session: &AccountSession) -> Result<(), EngineError> {
+        let directory = data_dir();
+        std::fs::create_dir_all(&directory)
+            .map_err(|error| EngineError::Io(format!("创建数据目录失败: {error}")))?;
+        let saved = PersistedAccount {
+            id: session.account.id.clone(),
+            name: session.account.name.clone(),
+            kind: session.account.kind.clone(),
+            backend_url: session.backend_url.clone(),
+            token: session.token.clone(),
+        };
+        let text = serde_json::to_string_pretty(&saved)
+            .map_err(|error| EngineError::Io(format!("序列化账号会话失败: {error}")))?;
+        std::fs::write(directory.join("account.json"), text)
+            .map_err(|error| EngineError::Io(format!("保存账号会话失败: {error}")))
+    }
+
     /// 加载或生成用于 Sunshine 配对的客户端身份（持久化到数据目录）。
     fn pairing_identity(&self) -> Result<Arc<ClientIdentity>, EngineError> {
         if let Some(identity) = self.inner.lock().pairing_identity.clone() {
@@ -1063,6 +1337,67 @@ fn data_dir() -> PathBuf {
         .join("MoFo")
 }
 
+/// 读取持久化账号会话。
+fn load_account() -> Option<AccountSession> {
+    let text = std::fs::read_to_string(data_dir().join("account.json")).ok()?;
+    let saved: PersistedAccount = serde_json::from_str(&text).ok()?;
+    Some(AccountSession {
+        account: AccountInfo {
+            id: saved.id,
+            name: saved.name,
+            kind: saved.kind,
+        },
+        backend_url: saved.backend_url,
+        token: saved.token,
+    })
+}
+
+/// 读取持久化设备名。
+fn load_device_name() -> Option<String> {
+    let text = std::fs::read_to_string(data_dir().join("device.json")).ok()?;
+    let saved: PersistedDevice = serde_json::from_str(&text).ok()?;
+    Some(saved.name)
+}
+
+/// 保存设备名。
+fn save_device_name(name: &str) -> Result<bool, EngineError> {
+    let directory = data_dir();
+    std::fs::create_dir_all(&directory)
+        .map_err(|error| EngineError::Io(format!("创建数据目录失败: {error}")))?;
+    let text = serde_json::to_string_pretty(&PersistedDevice {
+        name: name.to_string(),
+    })
+    .map_err(|error| EngineError::Io(format!("序列化设备名失败: {error}")))?;
+    std::fs::write(directory.join("device.json"), text)
+        .map_err(|error| EngineError::Io(format!("保存设备名失败: {error}")))?;
+    Ok(true)
+}
+
+/// 从 URL 提取 host/port（仅用于延迟探测）。
+fn parse_host_port(url: &str) -> Option<(String, u16)> {
+    let (scheme, rest) = url.split_once("://")?;
+    let authority = rest.split('/').next()?;
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((host, port)) if port.chars().all(|item| item.is_ascii_digit()) => {
+            (host, port.parse::<u16>().ok()?)
+        }
+        _ => (
+            authority,
+            if scheme.eq_ignore_ascii_case("https") {
+                443
+            } else {
+                80
+            },
+        ),
+    };
+    Some((
+        host.trim_start_matches('[')
+            .trim_end_matches(']')
+            .to_string(),
+        port,
+    ))
+}
+
 /// 将串流事件映射为 UI 可读的 (kind, message)。
 fn describe_event(event: &SessionEvent) -> (String, String) {
     match event {
@@ -1137,5 +1472,35 @@ mod tests {
     fn sunshine_status_defaults_to_stopped() {
         let engine = MofoEngine::new();
         assert_eq!(engine.sunshine_status(), "stopped");
+    }
+
+    #[test]
+    fn parse_host_port_defaults_and_explicit() {
+        assert_eq!(
+            parse_host_port("https://example.com/api"),
+            Some(("example.com".to_string(), 443))
+        );
+        assert_eq!(
+            parse_host_port("http://127.0.0.1:8787"),
+            Some(("127.0.0.1".to_string(), 8787))
+        );
+        assert!(parse_host_port("not-a-url").is_none());
+    }
+
+    #[test]
+    fn set_device_name_validates_length() {
+        let engine = MofoEngine::new();
+        engine.init(test_config()).unwrap();
+        assert!(engine.set_device_name("".to_string()).is_err());
+        assert!(engine.set_device_name("a".repeat(33)).is_err());
+    }
+
+    #[test]
+    fn tailscale_status_reflects_config() {
+        let engine = MofoEngine::new();
+        engine.init(test_config()).unwrap();
+        let status = engine.tailscale_status();
+        assert!(!status.configured);
+        assert!(!status.running);
     }
 }

@@ -41,7 +41,7 @@ pub struct DeviceEntry {
 
 /// 内嵌后端：维护本机身份、设备表与 beacon 任务。
 pub struct MiniBackend {
-    local_name: String,
+    local_name: RwLock<String>,
     local_fp: String,
     session_port: u16,
     seq: AtomicU32,
@@ -56,7 +56,7 @@ impl MiniBackend {
         session_port: u16,
     ) -> Arc<Self> {
         Arc::new(Self {
-            local_name: local_name.into(),
+            local_name: RwLock::new(local_name.into()),
             local_fp: local_fp.into(),
             session_port,
             seq: AtomicU32::new(1),
@@ -82,6 +82,11 @@ impl MiniBackend {
         if let Some(task) = self.beacon_task.lock().take() {
             task.abort();
         }
+    }
+
+    /// 更新本机设备名（后续 beacon 立即生效）。
+    pub fn set_local_name(&self, name: impl Into<String>) {
+        *self.local_name.write() = name.into();
     }
 
     /// 当前设备表按设备名排序返回。
@@ -115,7 +120,7 @@ impl MiniBackend {
 
     fn payload(&self) -> BeaconPayload {
         BeaconPayload {
-            name: self.local_name.clone(),
+            name: self.local_name.read().clone(),
             fingerprint: self.local_fp.clone(),
             port: self.session_port,
         }

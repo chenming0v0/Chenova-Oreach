@@ -3,6 +3,8 @@
 package dev.chenova.oreach.ui.state
 
 import dev.chenova.oreach.engine.EngineBridge
+import dev.chenova.oreach.engine.AccountSessionInfo
+import dev.chenova.oreach.engine.TailscaleStatusInfo
 import dev.chenova.oreach.storage.PlatformStorage
 import dev.chenova.oreach.ui.model.AccountState
 import dev.chenova.oreach.ui.model.DeviceOs
@@ -19,6 +21,10 @@ import dev.chenova.oreach.ui.model.TofuChallenge
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * UI 状态容器。所有可变状态落盘到 `%APPDATA%/MoFo/ui-state.json`（桌面端）；
@@ -26,6 +32,7 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 class AppUiState(private val engine: EngineBridge) {
     private var persisted = UiStateCodec.load()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val _session = MutableStateFlow<SessionState>(SessionState.Disconnected)
     val session: StateFlow<SessionState> = _session.asStateFlow()
@@ -64,11 +71,22 @@ class AppUiState(private val engine: EngineBridge) {
     private val _selectedRouteId = MutableStateFlow(persisted.selectedRouteId ?: "public")
     val selectedRouteId: StateFlow<String> = _selectedRouteId.asStateFlow()
 
-    private val _account = MutableStateFlow(buildAccountState(_servers.value, persisted.preferredLogin))
+    private val _tailscale = MutableStateFlow(engine.tailscaleStatus())
+    val tailscale: StateFlow<TailscaleStatusInfo> = _tailscale.asStateFlow()
+
+    private val _account = MutableStateFlow(
+        buildAccountState(
+            _servers.value,
+            persisted.preferredLogin,
+            engine.currentAccount(),
+            _tailscale.value,
+        ),
+    )
     val account: StateFlow<AccountState> = _account.asStateFlow()
 
     init {
         ensureValidSelection()
+        scope.launch { refreshLatencies() }
     }
 
     /** 当前主账号（按优先级或用户偏好）。 */
@@ -81,12 +99,63 @@ class AppUiState(private val engine: EngineBridge) {
         UiStateCodec.save(persisted)
     }
 
-    /** 本机设备名修改（落盘；引擎侧名称在后续 FFI 支持后同步）。 */
+    /** 本机设备名修改（落盘并同步引擎）。 */
     fun updateDeviceName(name: String) {
         persisted = persisted.copy(deviceName = name)
         _identity.value = _identity.value.copy(deviceName = name)
         _host.value = _host.value.copy(deviceName = name)
         UiStateCodec.save(persisted)
+        scope.launch { runCatching { engine.setDeviceName(name) } }
+    }
+
+    /** 登录/注册后端账号，成功后刷新账号与线路状态。 */
+    suspend fun login(
+        kind: LoginKind,
+        backendUrl: String,
+        username: String,
+        password: String,
+        register: Boolean = false,
+    ): Result<Unit> {
+        val result = engine.loginAccount(backendUrl, username, password, kind, register)
+        result.onSuccess {
+            refreshAccount()
+            refreshLatencies()
+        }
+        return result.map { }
+    }
+
+    /** 退出账号。 */
+    fun logout() {
+        engine.logoutAccount()
+        refreshAccount()
+    }
+
+    /** 从引擎同步账号与 Tailscale 状态。 */
+    fun refreshAccount() {
+        _tailscale.value = engine.tailscaleStatus()
+        _account.value = buildAccountState(
+            _servers.value,
+            persisted.preferredLogin,
+            engine.currentAccount(),
+            _tailscale.value,
+        )
+        refreshDerived()
+    }
+
+    /** 实测各线路延迟（失败保持 null → UI 显示 —）。 */
+    suspend fun refreshLatencies() {
+        val measured = _routes.value.map { route ->
+            val target = route.endpoint ?: when (route.kind) {
+                RouteKind.PUBLIC -> engine.currentAccount()
+                    ?.takeIf { it.kind == LoginKind.OFFICIAL }
+                    ?.backendUrl
+                RouteKind.SELF_HOSTED -> route.subtitle.takeIf { it.startsWith("http") }
+                else -> null
+            }
+            val latency = target?.let { engine.measureLatency(it) }
+            route.copy(latencyMs = latency?.toInt() ?: route.latencyMs)
+        }
+        _routes.value = measured
     }
 
     /** 添加自建服务器配置档并落盘。 */
@@ -174,7 +243,12 @@ class AppUiState(private val engine: EngineBridge) {
     /** 重算线路与账号（服务器/设备变化后调用）。 */
     fun refreshDerived() {
         _routes.value = buildRoutes(persisted, _servers.value, _devices.value)
-        _account.value = buildAccountState(_servers.value, persisted.preferredLogin)
+        _account.value = buildAccountState(
+            _servers.value,
+            persisted.preferredLogin,
+            engine.currentAccount(),
+            _tailscale.value,
+        )
         ensureValidSelection()
     }
 
@@ -204,33 +278,42 @@ class AppUiState(private val engine: EngineBridge) {
     private fun buildAccountState(
         servers: List<ServerProfile>,
         preferred: LoginKind?,
+        session: AccountSessionInfo?,
+        tailscale: TailscaleStatusInfo,
     ): AccountState {
         val firstSelf = servers.filterIsInstance<ServerProfile.SelfHosted>().firstOrNull()
+        val official = session?.takeIf { it.kind == LoginKind.OFFICIAL }
+        val self = session?.takeIf { it.kind == LoginKind.SELF_HOSTED }
         val accounts = buildList {
             add(
                 LoginAccount(
                     kind = LoginKind.OFFICIAL,
-                    displayName = "未登录",
+                    displayName = official?.name ?: "未登录",
                     serverName = "MoFo 公益服务器",
-                    loggedIn = false,
+                    loggedIn = official != null,
                 ),
             )
             if (firstSelf != null) {
                 add(
                     LoginAccount(
                         kind = LoginKind.SELF_HOSTED,
-                        displayName = "未登录",
+                        displayName = self?.name ?: "未登录",
                         serverName = firstSelf.label,
-                        loggedIn = false,
+                        maskedPassword = if (self != null) "••••••" else null,
+                        loggedIn = self != null,
                     ),
                 )
             }
             add(
                 LoginAccount(
                     kind = LoginKind.TAILSCALE,
-                    displayName = "未登录",
-                    serverName = null,
-                    loggedIn = false,
+                    displayName = if (tailscale.configured) {
+                        tailscale.tailnetIp ?: "tailnet 已配置"
+                    } else {
+                        "未登录"
+                    },
+                    serverName = tailscale.tailnetIp,
+                    loggedIn = tailscale.configured,
                 ),
             )
         }
@@ -249,6 +332,7 @@ class AppUiState(private val engine: EngineBridge) {
                 name = "MoFo 公益",
                 subtitle = "公益后端（地址待配置）",
                 latencyMs = null,
+                endpoint = null,
             ),
         )
         servers.filterIsInstance<ServerProfile.SelfHosted>().forEach { server ->
@@ -258,6 +342,18 @@ class AppUiState(private val engine: EngineBridge) {
                 name = server.label,
                 subtitle = server.url,
                 latencyMs = null,
+                endpoint = server.url,
+            )
+        }
+        val tailscale = _tailscale.value
+        if (tailscale.configured) {
+            routes += RouteOption(
+                id = "tailscale",
+                kind = RouteKind.TAILSCALE,
+                name = "Tailscale 直连",
+                subtitle = tailscale.tailnetIp ?: "tailnet 已配置",
+                latencyMs = null,
+                endpoint = null,
             )
         }
         val onlineCount = devices.count { it.online }
@@ -268,6 +364,7 @@ class AppUiState(private val engine: EngineBridge) {
                 name = "局域网直连",
                 subtitle = "自动发现 $onlineCount 台在线设备",
                 latencyMs = null,
+                endpoint = null,
             )
         }
         val selected = state.selectedRouteId ?: "public"

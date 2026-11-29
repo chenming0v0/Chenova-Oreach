@@ -3,13 +3,17 @@
 package dev.chenova.oreach.desktop.engine
 
 import dev.chenova.oreach.engine.EngineBridge
+import dev.chenova.oreach.engine.AccountSessionInfo
+import dev.chenova.oreach.engine.TailscaleStatusInfo
 import dev.chenova.oreach.ui.model.DeviceOs
 import dev.chenova.oreach.ui.model.HostState
+import dev.chenova.oreach.ui.model.LoginKind
 import dev.chenova.oreach.ui.model.PairedDevice
 import dev.chenova.oreach.ui.model.RouteOption
 import dev.chenova.oreach.ui.model.SessionState
 import dev.chenova.oreach.ui.model.FailureReason
 import dev.chenova.oreach.storage.PlatformStorage
+import dev.chenova.oreach.ui.state.UiStateCodec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,14 +33,17 @@ class DesktopEngineBridge : EngineBridge {
 
     private val engine: MofoEngine? = if (isAvailable) {
         runCatching {
+            val persisted = UiStateCodec.load()
+            val defaultServer = persisted.servers
+                .firstOrNull { it.id == persisted.defaultServerId }
             MofoEngine().apply {
                 init(
                     EngineConfig(
-                        deviceName = "MoFo Desktop",
-                        backendUrl = null,
+                        deviceName = persisted.deviceName,
+                        backendUrl = defaultServer?.url,
                         tailscaleAuthKey = null,
                         keyPath = null,
-                        serverCertFingerprint = null,
+                        serverCertFingerprint = defaultServer?.fingerprint,
                     ),
                 )
             }
@@ -114,7 +121,10 @@ class DesktopEngineBridge : EngineBridge {
     override suspend fun importIdentity(json: String): Result<Unit> =
         Result.failure(UnsupportedOperationException("引擎暂未提供导入接口"))
 
-    override suspend fun setDeviceName(name: String) = Unit
+    override suspend fun setDeviceName(name: String) = withContext(Dispatchers.IO) {
+        runCatching { engine?.setDeviceName(name) }
+        Unit
+    }
 
     override suspend fun availableRoutes(deviceFingerprint: String): List<RouteOption> = emptyList()
 
@@ -125,6 +135,62 @@ class DesktopEngineBridge : EngineBridge {
             target.getDevices().map { it.toPairedDevice() }
         }.getOrDefault(emptyList())
     }
+
+    override suspend fun loginAccount(
+        backendUrl: String,
+        username: String,
+        password: String,
+        kind: LoginKind,
+        register: Boolean,
+    ): Result<AccountSessionInfo> = withContext(Dispatchers.IO) {
+        val target = engine ?: return@withContext Result.failure(
+            IllegalStateException("引擎未加载"),
+        )
+        runCatching {
+            val kindName = if (kind == LoginKind.OFFICIAL) "official" else "self"
+            val session = if (register) {
+                target.registerAccount(backendUrl, username, password, kindName)
+            } else {
+                target.loginAccount(backendUrl, username, password, kindName)
+            }
+            AccountSessionInfo(
+                id = session.account.id,
+                name = session.account.name,
+                kind = if (session.account.kind == "official") LoginKind.OFFICIAL else LoginKind.SELF_HOSTED,
+                backendUrl = session.backendUrl,
+            )
+        }
+    }
+
+    override fun logoutAccount(): Boolean =
+        runCatching { engine?.logoutAccount() == true }.getOrDefault(false)
+
+    override fun currentAccount(): AccountSessionInfo? {
+        val session = runCatching { engine?.currentAccount() }.getOrNull() ?: return null
+        return AccountSessionInfo(
+            id = session.account.id,
+            name = session.account.name,
+            kind = if (session.account.kind == "official") LoginKind.OFFICIAL else LoginKind.SELF_HOSTED,
+            backendUrl = session.backendUrl,
+        )
+    }
+
+    override suspend fun measureLatency(url: String): Long? = withContext(Dispatchers.IO) {
+        runCatching { engine?.measureLatency(url)?.toLong()?.takeIf { it > 0L } }.getOrNull()
+    }
+
+    override fun tailscaleStatus(): TailscaleStatusInfo {
+        val status = runCatching { engine?.tailscaleStatus() }.getOrNull()
+            ?: return TailscaleStatusInfo(false, false, null)
+        return TailscaleStatusInfo(
+            configured = status.configured,
+            running = status.running,
+            tailnetIp = status.tailnetIp,
+        )
+    }
+
+    override fun deviceName(): String =
+        runCatching { engine?.deviceName() }.getOrNull().orEmpty().ifBlank { "此设备" }
 
     private fun startDiscoveryIfNeeded(target: MofoEngine) {
         if (discoveryStarted) return

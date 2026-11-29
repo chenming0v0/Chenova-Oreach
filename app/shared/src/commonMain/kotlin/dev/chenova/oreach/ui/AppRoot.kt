@@ -38,6 +38,12 @@ fun AppRoot(uiState: AppUiState) {
     var settingsVisible by remember { mutableStateOf(false) }
     val session by uiState.session.collectAsState()
 
+    LaunchedEffect(Unit) {
+        uiState.refreshAccount()
+        uiState.refreshDevices()
+        uiState.refreshLatencies()
+    }
+
     LaunchedEffect(session) {
         val connected = session as? SessionState.Connected ?: return@LaunchedEffect
         uiState.recordConnection(

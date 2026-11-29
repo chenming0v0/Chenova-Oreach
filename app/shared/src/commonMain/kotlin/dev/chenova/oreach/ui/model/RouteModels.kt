@@ -14,6 +14,8 @@ data class RouteOption(
     val name: String,
     val subtitle: String,
     val latencyMs: Int?,
+    /** 延迟探测目标（URL 或 host:port）；null 表示暂不可测。 */
+    val endpoint: String? = null,
     val available: Boolean = true,
     val selected: Boolean = false,
 )
