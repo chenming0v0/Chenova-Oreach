@@ -57,7 +57,6 @@ jobs:
             --host 127.0.0.1 `
             --out ".local/verify/m2-first-frame.png" 2>&1 | Tee-Object -FilePath "m2-smoke.log"
           exit $LASTEXITCODE
-        continue-on-error: true
 
       - name: 上传冒烟结果
         if: always()

@@ -68,7 +68,10 @@ pub async fn pending_pairings(
         .text()
         .await
         .map_err(|error| SunshineError::Http(format!("读取 PIN 列表失败: {error}")))?;
-    parse_pairings(&text)
+    parse_pairings(&text).map_err(|error| {
+        let preview: String = text.chars().take(120).collect();
+        SunshineError::Http(format!("{error}（响应预览: {preview:?}）"))
+    })
 }
 
 /// 批准配对。

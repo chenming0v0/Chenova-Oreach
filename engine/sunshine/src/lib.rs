@@ -48,9 +48,13 @@ impl SunshineHost {
     /// 设置 Web 管理凭据（调用 `sunshine.exe --creds`）。
     pub fn set_credentials(&self, username: &str, password: &str) -> Result<(), SunshineError> {
         let exe = self.ensure_layout()?;
+        let config_file = self.paths().config_file;
         let status = process::hidden_command(&exe)
             .current_dir(&self.root)
-            .args(["--creds", username, password])
+            .arg(config_file)
+            .arg("--creds")
+            .arg(username)
+            .arg(password)
             .status()
             .map_err(|error| SunshineError::Process(format!("设置凭据失败: {error}")))?;
         if !status.success() {
