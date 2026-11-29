@@ -142,6 +142,18 @@ jobs:
           rustc +1.100.1 -vV > dist/rust-version.txt
           bash ./gradlew --version > dist/gradle-version.txt
           python3 androidApp/ci/record-build.py
+      - name: Archive complete release distribution
+        if: matrix.variant == 'release'
+        run: python3 scripts/package-cloud.py dist release-upload --name oreach-android-dist.zip --asset Chenova-Oreach-v0.1.0-control2.1-android-arm64.apk
+      - name: Upload cloud release assets
+        if: matrix.variant == 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Chenova-Oreach-app-release-assets
+          path: release-upload/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
       - name: Remove temporary signing key
         if: always()
         run: |
@@ -154,6 +166,7 @@ jobs:
         with:
           name: Chenova-Oreach-android-${{ matrix.variant }}-${{ matrix.abi }}
           path: dist/
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
   emulator-smoke:
@@ -216,5 +229,6 @@ jobs:
         with:
           name: Chenova-Oreach-android-smoke-api${{ matrix.api }}
           path: dist/
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 14

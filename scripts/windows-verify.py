@@ -108,6 +108,7 @@ def finalize(dist: Path, tools: Path) -> None:
         "ornovaSource": ornova[0]["source"],
         "ref": os.environ["GITHUB_REF"],
         "runUrl": f'https://github.com/{os.environ["GITHUB_REPOSITORY"]}/actions/runs/{os.environ["GITHUB_RUN_ID"]}',
+        "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
         "tools": json.loads(tools.read_text(encoding="utf-8-sig")),
         "uiSmoke": ui["status"],
         "installer": installer,

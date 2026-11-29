@@ -159,12 +159,25 @@ jobs:
         run: |
           python scripts/windows-verify.py finalize dist --tools "$env:RUNNER_TEMP/windows-tools.json"
           if ($LASTEXITCODE -ne 0) { throw '交付完整性或哈希封存失败' }
+      - name: Archive complete cloud distribution
+        run: |
+          python scripts/package-cloud.py dist release-upload --name oreach-windows-dist.zip --asset Chenova-Oreach-v0.1.0-control2.1-windows-x64-setup.exe --asset Chenova-Oreach-v0.1.0-control2.1-windows-x64-portable.zip --asset Chenova-Oreach-v0.1.0-control2.1-source.zip --asset Chenova-Oreach-v0.1.0-control2.1-native-sources.zip
+          if ($LASTEXITCODE -ne 0) { throw '完整发布归档生成失败' }
+      - name: Upload cloud release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: Chenova-Oreach-exe-release-assets
+          path: release-upload/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
       - name: Upload verified Windows distribution
         id: distribution
         uses: actions/upload-artifact@v4
         with:
           name: Chenova-Oreach-exe-v0.1.0-control2.1-windows-x64
           path: dist/
+          include-hidden-files: true
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
