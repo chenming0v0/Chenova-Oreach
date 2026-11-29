@@ -59,6 +59,8 @@ echo "==> 收集产物"
 cp "${SRC}/build/sunshine.exe" "${OUT}/mofo-host-core.exe"
 cp -a "${SRC}/src_assets/common/assets/." "${OUT}/assets/"
 cp -a "${SRC}/src_assets/windows/assets/." "${OUT}/assets/"
+# 不随产品分发 Web UI 前端：宿主只通过本机 API 受控。
+rm -rf "${OUT}/assets/web"
 cp "${SRC}/LICENSE" "${OUT}/LICENSE-Sunshine.txt"
 if [[ -f "${SRC}/NOTICE" ]]; then
   cp "${SRC}/NOTICE" "${OUT}/NOTICE-Sunshine.txt"
