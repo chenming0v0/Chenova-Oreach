@@ -1096,6 +1096,7 @@ dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
  "oreach-media-api",
+ "oreach-media-transport",
  "oreach-mini-backend",
  "oreach-tunnel",
  "ornova",
@@ -1118,7 +1119,9 @@ version = "0.1.0-control2.1"
 dependencies = [
  "base64 0.22.1",
  "jni",
+ "oreach-android-media",
  "oreach-core",
+ "oreach-host-android",
  "oreach-host-windows",
  "oreach-media-api",
  "oreach-media-client",
