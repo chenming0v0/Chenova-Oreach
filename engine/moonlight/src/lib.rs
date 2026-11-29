@@ -184,6 +184,14 @@ unsafe extern "C" fn on_audio_init(
         samples_per_frame: config.samplesPerFrame,
         mapping,
     });
+    eprintln!(
+        "[audio] init: {}Hz {}ch streams={} coupled={} frame={}",
+        config.sampleRate,
+        config.channelCount,
+        config.streams,
+        config.coupledStreams,
+        config.samplesPerFrame
+    );
     ffi::DR_OK
 }
 
@@ -197,6 +205,10 @@ unsafe extern "C" fn on_audio_decode(sample_data: *mut std::os::raw::c_char, sam
     let data =
         std::slice::from_raw_parts(sample_data as *const u8, sample_length as usize).to_vec();
     if let Some(sender) = AUDIO_SINK.lock().as_ref() {
+        static FIRST_PACKET: AtomicBool = AtomicBool::new(true);
+        if FIRST_PACKET.swap(false, Ordering::SeqCst) {
+            eprintln!("[audio] 收到首个音频包: {} bytes", sample_length);
+        }
         let _ = sender.try_send(AudioPacket { config, data });
     }
 }

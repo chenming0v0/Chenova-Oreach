@@ -294,6 +294,7 @@ fn run() -> Result<(), String> {
         started.elapsed().as_secs_f32()
     );
     if args.audio {
+        std::thread::sleep(Duration::from_millis(1500));
         let stats = *audio_stats.lock().unwrap();
         println!(
             "[probe] audio packets={} decoded={} dropped={} output={}",
