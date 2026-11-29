@@ -94,6 +94,14 @@ fn identity_restore_capabilities_and_validation() {
     );
     assert_eq!(
         code(engine.request("tailscale".into(), "{}".into()).unwrap_err()),
+        "invalid_input"
+    );
+    assert_eq!(
+        code(
+            engine
+                .request("tailscale".into(), json!({"op":"snapshot"}).to_string())
+                .unwrap_err()
+        ),
         "unsupported"
     );
     assert_eq!(

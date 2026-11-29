@@ -144,10 +144,6 @@ jobs:
         run: |
           ./gradlew.bat --no-daemon --stacktrace :desktopApp:createDistributable :desktopApp:packageExe
           if ($LASTEXITCODE -ne 0) {
-            $argsFile = 'desktopApp/build/compose/tmp/packageExe.args.txt'
-            if (Test-Path $argsFile) {
-              & "$env:JAVA_HOME/bin/jpackage.exe" "@$argsFile" --verbose 2>&1 | Tee-Object -FilePath dist/jpackage-verbose.log
-            }
             Get-ChildItem desktopApp/build/compose/logs/packageExe -Filter '*.txt' | ForEach-Object { Get-Content $_.FullName }
             throw '桌面编译或打包失败；已收集详细 jpackage 日志'
           }
@@ -220,7 +216,6 @@ jobs:
           name: Windows-Control2-failure-${{ github.run_id }}
           path: |
             dist/checks/
-            dist/jpackage-verbose.log
             engine/Cargo.lock
             desktopApp/build/reports/
             desktopApp/build/compose/logs/
