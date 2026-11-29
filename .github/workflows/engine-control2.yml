@@ -91,7 +91,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: chenming0v0/Chenova-Onexus
-          ref: fe4f8d6b1d042eb8c145374dff556b21123d1954
+          ref: 8629e79143bba7552945011a3e30b5cb46ec73c5
           path: build/onexus-control-plane
           persist-credentials: false
       - name: Build fixed real control-plane server
@@ -100,7 +100,9 @@ jobs:
       - name: Real UDP lifecycle and HTTPS integration
         run: |
           set -o pipefail
-          cargo +1.100.1 test --locked --workspace --all-targets 2>&1 | tee "$RUNNER_TEMP/engine-tests.log"
+          # 原生DLL装载集成测试在media-control2运行；此处保留对应Rust单元测试。
+          cargo +1.100.1 test --locked --workspace --all-targets --exclude oreach-media-client --exclude oreach-windows-media 2>&1 | tee "$RUNNER_TEMP/engine-tests.log"
+          cargo +1.100.1 test --locked -p oreach-media-client -p oreach-windows-media --lib 2>&1 | tee -a "$RUNNER_TEMP/engine-tests.log"
       - name: Real HTTPS registration and approved peer connection
         run: python -B ci/control_plane_e2e.py --onexus-bin ../build/onexus-control-plane/target/release/onexus-server --output "$RUNNER_TEMP/control-plane49-evidence"
       - name: Preserve control-plane integration evidence
@@ -166,7 +168,9 @@ jobs:
       - name: Windows real UDP and HTTPS tests
         run: |
           set -o pipefail
-          cargo +1.100.1 test --locked --workspace --all-targets 2>&1 | tee "$RUNNER_TEMP/engine-tests.log"
+          # 原生DLL装载集成测试在media-control2运行；此处保留对应Rust单元测试。
+          cargo +1.100.1 test --locked --workspace --all-targets --exclude oreach-media-client --exclude oreach-windows-media 2>&1 | tee "$RUNNER_TEMP/engine-tests.log"
+          cargo +1.100.1 test --locked -p oreach-media-client -p oreach-windows-media --lib 2>&1 | tee -a "$RUNNER_TEMP/engine-tests.log"
       - name: Build Windows native library and bindgen
         run: |
           cargo +1.100.1 build --locked --release -p oreach-ffi -p oreach-bindgen --target x86_64-pc-windows-msvc

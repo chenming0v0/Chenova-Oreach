@@ -2,6 +2,7 @@
 """审计镜像中的 PE 依赖并保留 JVM 依赖许可元数据。"""
 
 import argparse
+import hashlib
 import json
 import re
 import shutil
@@ -12,20 +13,28 @@ from pathlib import Path
 
 def collect_jvm_licenses(jar_root: Path, destination: Path) -> None:
     inventory = []
-    for jar in sorted(jar_root.rglob("*.jar")):
+    for jar_index, jar in enumerate(sorted(jar_root.rglob("*.jar")), 1):
         entries = []
+        files = []
         with zipfile.ZipFile(jar) as archive:
-            for name in archive.namelist():
+            for entry in archive.infolist():
+                name = entry.filename
                 basename = name.rsplit("/", 1)[-1].lower()
-                if name.endswith("/") or not basename.startswith(("license", "licence", "notice", "copying", "copyright")):
+                if entry.is_dir() or not basename.startswith(("license", "licence", "notice", "copying", "copyright")):
                     continue
                 entries.append(name)
-                target = destination / jar.name / name
-                if not target.resolve().is_relative_to(destination.resolve()):
-                    raise ValueError(f"JAR 许可路径越界：{jar.name}/{name}")
+                # WiX的临时安装镜像路径较长；短文件名通过索引保留完整来源。
+                relative = Path(f"{jar_index:04d}") / f"{len(entries):04d}.txt"
+                target = destination / relative
+                payload = archive.read(entry)
                 target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(archive.read(name))
-        inventory.append({"jar": jar.name, "licenseEntries": entries})
+                target.write_bytes(payload)
+                files.append({"entry": name, "path": relative.as_posix(),
+                              "sha256": hashlib.sha256(payload).hexdigest()})
+        with jar.open("rb") as stream:
+            jar_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
+        inventory.append({"jar": jar.relative_to(jar_root).as_posix(), "sha256": jar_sha256,
+                          "licenseEntries": entries, "licenseFiles": files})
     destination.mkdir(parents=True, exist_ok=True)
     (destination / "jar-license-index.json").write_text(json.dumps(inventory, indent=2) + "\n", encoding="utf-8")
 

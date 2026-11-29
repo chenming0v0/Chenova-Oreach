@@ -1,5 +1,9 @@
 [workspace]
-members = ["core", "ffi", "mini-backend", "tunnel", "bindings", "media-api", "host/windows"]
+members = [
+    "core", "ffi", "mini-backend", "tunnel", "bindings", "media-api",
+    "media-client", "media-transport", "client/windows", "client/android",
+    "host/windows", "host/android",
+]
 default-members = ["ffi"]
 resolver = "2"
 
