@@ -65,8 +65,8 @@ jobs:
           MSI_PATH=$(find app/desktopApp/build/compose/binaries -name "*.msi" | head -1)
           test -n "$MSI_PATH" || { echo "未找到 MSI 产物"; exit 1; }
           cp "$MSI_PATH" "out/Chenova-Oreach-exe-${VERSION}.msi"
-          (cd out && sha256sum -- * > SHA256SUMS)
-          cat out/SHA256SUMS
+          (cd out && sha256sum -- * > SHA256SUMS-exe)
+          cat out/SHA256SUMS-exe
 
       - name: Upload MSI artifact
         uses: actions/upload-artifact@v4
