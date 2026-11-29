@@ -69,7 +69,7 @@ jobs:
 
       - name: Build engine dll
         working-directory: engine
-        run: cargo build -p mofo-engine-ffi --release
+        run: cargo build -p mofo-engine-ffi --release --features tailscale
 
       - name: Generate Kotlin bindings
         working-directory: engine
