@@ -5,7 +5,9 @@
 # 上游固定 tag，应用 engine/host-core/patches 下的补丁，产出 out/host-core。
 set -euo pipefail
 
-SUNSHINE_TAG="${SUNSHINE_TAG:-v2026.914.233613}"
+# 该 tag 的 package-lock.cmake 固定了可用的 build-deps（v2026.1017.131201）；
+# 旧 tag v2026.914 指向不存在的 build-deps 标签，会导致 nv_codec_headers/FFmpeg 下载失败。
+SUNSHINE_TAG="${SUNSHINE_TAG:-v2026.1128.53041}"
 SUNSHINE_REPO="${SUNSHINE_REPO:-https://github.com/LizardByte/Sunshine.git}"
 
 ROOT="$(pwd)"
