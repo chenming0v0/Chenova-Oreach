@@ -5,6 +5,7 @@ members = [
     "uniffi-bindgen",
     "tunnel",
     "mini-backend",
+    "session",
     "client",
     "host",
 ]
