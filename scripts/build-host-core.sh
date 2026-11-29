@@ -23,9 +23,13 @@ echo "==> 克隆 Sunshine ${SUNSHINE_TAG}"
 git clone --depth 1 --branch "${SUNSHINE_TAG}" "${SUNSHINE_REPO}" "${SRC}"
 
 echo "==> 应用 MoFo 补丁"
+NORM_PATCHES="${ROOT}/.cache/patches"
+mkdir -p "${NORM_PATCHES}"
 for patch in "${ROOT}"/engine/host-core/patches/*.patch; do
-  echo "    - $(basename "${patch}")"
-  git -C "${SRC}" apply --verbose "${patch}"
+  name="$(basename "${patch}")"
+  sed 's/\r$//' "${patch}" > "${NORM_PATCHES}/${name}"
+  echo "    - ${name}"
+  git -C "${SRC}" apply --verbose "${NORM_PATCHES}/${name}"
 done
 
 echo "==> 配置（无托盘 / 无 Web 前端 / 绑定本机）"
