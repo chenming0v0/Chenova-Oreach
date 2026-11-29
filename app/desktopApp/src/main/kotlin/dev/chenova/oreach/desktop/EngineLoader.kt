@@ -39,19 +39,16 @@ object EngineLoader {
             val dll = dir.resolve("mofo_engine.dll")
             if (Files.isRegularFile(dll)) {
                 try {
-                    System.load(dll.toAbsolutePath().toString())
+                    // UniFFI 生成的 Kotlin 绑定通过 JNA 按库名加载；这里只设置搜索路径，
+                    // 避免重复 LoadLibrary 造成 "already loaded in another classloader"。
+                    System.setProperty("jna.library.path", dll.parent.toAbsolutePath().toString())
                     return true
-                } catch (_: UnsatisfiedLinkError) {
-                    // 候选损坏或架构不符，继续尝试下一个
+                } catch (_: Throwable) {
+                    // 候选不可用，继续尝试下一个
                 }
             }
         }
-        return try {
-            System.loadLibrary("mofo_engine")
-            true
-        } catch (_: UnsatisfiedLinkError) {
-            false
-        }
+        return false
     }
 
     private fun candidateDirectories(): List<Path> = buildList {
@@ -59,6 +56,13 @@ object EngineLoader {
             add(it.resolve("bin"))
             add(it)
         }
+        System.getProperty("compose.application.resources.dir")?.let {
+            add(Path.of(it))
+            add(Path.of(it).resolve("bin"))
+        }
+        val cwd = Path.of("").toAbsolutePath()
+        add(cwd.resolve("engine/target/release"))
+        add(cwd.resolve("app/desktopApp/resources/common"))
         add(Path.of("").toAbsolutePath().resolve("bin"))
     }
 

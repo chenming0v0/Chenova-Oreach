@@ -13,4 +13,6 @@ pub mod types;
 
 pub use engine::MofoEngine;
 pub use error::EngineError;
-pub use types::{DeviceInfo, EngineConfig, EngineStatus};
+pub use types::{
+    AppInfo, DeviceInfo, EngineConfig, EngineStatus, FrameSink, PairedHostInfo, PendingPairingInfo,
+};

@@ -15,6 +15,8 @@ import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import dev.chenova.oreach.MoFoApp
+import dev.chenova.oreach.desktop.engine.DesktopHostBridge
+import dev.chenova.oreach.desktop.engine.DesktopStreamingBridge
 import dev.chenova.oreach.desktop.engine.EngineLoader
 import dev.chenova.oreach.desktop.tray.DesktopTray
 import dev.chenova.oreach.engine.NoopEngineBridge
@@ -26,6 +28,8 @@ fun main() = application {
     )
     // 进程内只探测一次；dll 缺失不崩溃，界面顶部出提示条
     val engineReady = remember { EngineLoader.isEngineAvailable() }
+    val streaming = remember { DesktopStreamingBridge() }
+    val host = remember { DesktopHostBridge() }
 
     Window(
         onCloseRequest = ::exitApplication,
@@ -36,7 +40,11 @@ fun main() = application {
             if (!engineReady) {
                 EngineBanner(Modifier.fillMaxWidth())
             }
-            MoFoApp(engine = NoopEngineBridge())
+            MoFoApp(
+                engine = NoopEngineBridge(),
+                streaming = streaming,
+                host = host,
+            )
         }
     }
 

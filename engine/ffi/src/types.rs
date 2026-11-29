@@ -36,3 +36,38 @@ pub enum EngineStatus {
     Hosting,
     Error { message: String },
 }
+
+/// 已配对的 Sunshine 主机信息。
+#[derive(uniffi::Record, Debug, Clone)]
+pub struct PairedHostInfo {
+    /// 服务器证书 PEM（用于后续串流阶段的 TLS 校验）
+    pub server_cert_pem: String,
+    /// Sunshine / GameStream 版本字符串
+    pub server_version: String,
+    /// HTTPS API 端口
+    pub https_port: u16,
+}
+
+/// Sunshine 应用条目。
+#[derive(uniffi::Record, Debug, Clone)]
+pub struct AppInfo {
+    pub id: String,
+    pub title: String,
+}
+
+/// 待批准的 Sunshine 配对请求。
+#[derive(uniffi::Record, Debug, Clone)]
+pub struct PendingPairingInfo {
+    pub id: String,
+    pub name: String,
+    pub address: String,
+}
+
+/// 串流帧与事件接收器（Kotlin 侧实现）。
+#[uniffi::export(with_foreign)]
+pub trait FrameSink: Send + Sync {
+    /// 一帧 RGBA8 画面。
+    fn on_frame(&self, width: u32, height: u32, rgba: Vec<u8>);
+    /// 串流事件：kind 如 connecting/connected/terminated/decode-error。
+    fn on_stream_event(&self, kind: String, message: String);
+}

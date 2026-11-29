@@ -7,27 +7,60 @@
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 use base64::Engine as _;
 use mofo_mini_backend::MiniBackend;
+use mofo_moonlight::{
+    self, MoonlightSession, ServerInfo as MoonlightServerInfo, SessionEvent, StreamConfig,
+};
+use mofo_pairing::{
+    ClientIdentity, HttpApi, LaunchOptions, PairOptions, PairedHost, RemoteInputKey,
+};
 use mofo_session::{
     fingerprint_hex, ClientSession, HostHandle, HostSession, SessionError, SignalingClient,
     HANDSHAKE_TIMEOUT, SESSION_PORT,
 };
+use mofo_sunshine_host::SunshineHost;
 #[cfg(feature = "tailscale")]
 use mofo_tunnel::Tunnel;
 use mofo_tunnel::{PacketIo, TokioPacketIo};
+use mofo_video::H264Decoder;
 use ornova::crypto::{IdentityKey, KeyFile};
 use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
 use tokio::runtime::Runtime;
 
 #[cfg(feature = "tailscale")]
 use mofo_tunnel::tailscale::TailscaleTunnel;
 
 use crate::error::EngineError;
-use crate::types::{DeviceInfo, EngineConfig, EngineStatus};
+use crate::types::{
+    AppInfo, DeviceInfo, EngineConfig, EngineStatus, FrameSink, PairedHostInfo, PendingPairingInfo,
+};
+
+/// 已持久化的配对信息。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PersistedPairing {
+    https_port: u16,
+    server_cert_pem: String,
+    app_version: String,
+    server_version: String,
+}
+
+/// 活动串流句柄。
+struct StreamHandle {
+    id: String,
+    host: String,
+    session: Option<MoonlightSession>,
+    stop: Arc<AtomicBool>,
+    decoder_thread: Option<JoinHandle<()>>,
+    event_thread: Option<JoinHandle<()>>,
+}
 
 struct EngineInner {
     config: Option<EngineConfig>,
@@ -40,6 +73,10 @@ struct EngineInner {
     tailscale: Option<Arc<TailscaleTunnel>>,
     sessions: HashMap<String, ClientSession>,
     next_session: u64,
+    pairing_identity: Option<Arc<ClientIdentity>>,
+    paired_hosts: HashMap<String, PairedHost>,
+    stream: Option<StreamHandle>,
+    sunshine: Option<Arc<SunshineHost>>,
     status: EngineStatus,
 }
 
@@ -67,6 +104,10 @@ impl MofoEngine {
                 tailscale: None,
                 sessions: HashMap::new(),
                 next_session: 0,
+                pairing_identity: None,
+                paired_hosts: HashMap::new(),
+                stream: None,
+                sunshine: None,
                 status: EngineStatus::Idle,
             }),
             runtime: OnceLock::new(),
@@ -338,6 +379,357 @@ impl MofoEngine {
         Ok(())
     }
 
+    /// 配对一个 Sunshine / GameStream 主机。
+    pub fn pair(&self, host: String, pin: String) -> Result<PairedHostInfo, EngineError> {
+        let identity = self.pairing_identity()?;
+        let options = PairOptions::new(host.clone(), pin);
+        let paired = mofo_pairing::pair(&identity, &options)
+            .map_err(|error| EngineError::Pairing(error.to_string()))?;
+        let info = PairedHostInfo {
+            server_cert_pem: paired.server_cert_pem.clone(),
+            server_version: paired.server_version.clone(),
+            https_port: paired.https_port,
+        };
+        let mut inner = self.inner.lock();
+        inner.paired_hosts.insert(host, paired);
+        self.save_paired(&inner)?;
+        Ok(info)
+    }
+
+    /// 获取已配对主机的应用列表。
+    pub fn list_apps(&self, host: String) -> Result<Vec<AppInfo>, EngineError> {
+        let (identity, paired) = self.pairing_context(&host)?;
+        let api = HttpApi::new(&paired, &identity)
+            .map_err(|error| EngineError::Pairing(error.to_string()))?;
+        let apps = api
+            .app_list()
+            .map_err(|error| EngineError::Pairing(error.to_string()))?;
+        Ok(apps
+            .into_iter()
+            .map(|app| AppInfo {
+                id: app.id.to_string(),
+                title: app.title,
+            })
+            .collect())
+    }
+
+    /// 启动 Moonlight 串流，返回串流会话 ID。
+    #[allow(clippy::too_many_arguments)]
+    pub fn start_stream(
+        &self,
+        host: String,
+        app_id: String,
+        width: u32,
+        height: u32,
+        fps: u32,
+        bitrate_kbps: u32,
+        sink: Arc<dyn FrameSink>,
+    ) -> Result<String, EngineError> {
+        if self.inner.lock().stream.is_some() {
+            return Err(EngineError::Streaming("已有串流在进行".to_string()));
+        }
+
+        let (identity, paired) = self.pairing_context(&host)?;
+        let api = HttpApi::new(&paired, &identity)
+            .map_err(|error| EngineError::Pairing(error.to_string()))?;
+        let info = api
+            .server_info()
+            .map_err(|error| EngineError::Pairing(error.to_string()))?;
+
+        let resolved_app_id = if app_id.trim().is_empty() {
+            api.app_list()
+                .map_err(|error| EngineError::Pairing(error.to_string()))?
+                .first()
+                .map(|app| app.id)
+                .ok_or_else(|| EngineError::Streaming("主机没有可启动的应用".to_string()))?
+        } else {
+            app_id
+                .trim()
+                .parse::<u32>()
+                .map_err(|_| EngineError::Streaming(format!("非法应用 ID: {app_id}")))?
+        };
+
+        let input_key = RemoteInputKey::random();
+        let input_key_bytes = input_key.key;
+        let input_iv_bytes = input_key.iv;
+        let launch_options = LaunchOptions {
+            app_id: resolved_app_id,
+            width,
+            height,
+            fps,
+            bitrate_kbps,
+            hdr: false,
+            sops: true,
+            input_key,
+        };
+        let launched = api
+            .launch(&launch_options)
+            .map_err(|error| EngineError::Pairing(error.to_string()))?;
+
+        let server = MoonlightServerInfo {
+            address: host.clone(),
+            app_version: info.app_version,
+            gfe_version: info.gfe_version,
+            rtsp_session_url: Some(launched.rtsp_url),
+            codec_mode_support: info.server_codec_mode_support as i32,
+        };
+        let config = StreamConfig {
+            width: width as i32,
+            height: height as i32,
+            fps: fps as i32,
+            bitrate_kbps: bitrate_kbps as i32,
+            remote_input_aes_key: input_key_bytes,
+            remote_input_aes_iv: input_iv_bytes,
+            ..StreamConfig::default()
+        };
+
+        let (video_tx, video_rx) = crossbeam_channel::unbounded::<Vec<u8>>();
+        let (event_tx, event_rx) = crossbeam_channel::unbounded::<SessionEvent>();
+        let session =
+            MoonlightSession::start(server, config, video_tx, event_tx).map_err(|error| {
+                let _ = api.quit();
+                EngineError::Streaming(error.to_string())
+            })?;
+
+        let stop = Arc::new(AtomicBool::new(false));
+
+        let decoder_stop = Arc::clone(&stop);
+        let decoder_sink = Arc::clone(&sink);
+        let decoder_thread = std::thread::Builder::new()
+            .name("mofo-h264-decode".to_string())
+            .spawn(move || {
+                let mut decoder = match H264Decoder::new() {
+                    Ok(decoder) => decoder,
+                    Err(error) => {
+                        decoder_sink.on_stream_event("decode-error".to_string(), error.to_string());
+                        return;
+                    }
+                };
+                decoder_sink.on_stream_event("decode-ready".to_string(), String::new());
+                loop {
+                    if decoder_stop.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    match video_rx.recv_timeout(Duration::from_millis(200)) {
+                        Ok(frame) => match decoder.decode(&frame) {
+                            Ok(Some(frame)) => decoder_sink.on_frame(
+                                frame.width as u32,
+                                frame.height as u32,
+                                frame.rgba,
+                            ),
+                            Ok(None) => {}
+                            Err(error) => decoder_sink
+                                .on_stream_event("decode-error".to_string(), error.to_string()),
+                        },
+                        Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
+                        Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
+                    }
+                }
+            })
+            .map_err(|error| EngineError::Streaming(error.to_string()))?;
+
+        let event_stop = Arc::clone(&stop);
+        let event_sink = Arc::clone(&sink);
+        let event_thread = std::thread::Builder::new()
+            .name("mofo-stream-events".to_string())
+            .spawn(move || {
+                while let Ok(event) = event_rx.recv() {
+                    let (kind, message) = describe_event(&event);
+                    event_sink.on_stream_event(kind, message);
+                    let terminal = match &event {
+                        SessionEvent::Terminated(_) => true,
+                        SessionEvent::StartReturned(code) => *code != 0,
+                        _ => false,
+                    };
+                    if terminal {
+                        event_stop.store(true, Ordering::SeqCst);
+                        break;
+                    }
+                }
+            })
+            .map_err(|error| EngineError::Streaming(error.to_string()))?;
+
+        let mut inner = self.inner.lock();
+        inner.next_session += 1;
+        let stream_id = format!("stream{}", inner.next_session);
+        inner.stream = Some(StreamHandle {
+            id: stream_id.clone(),
+            host: host.clone(),
+            session: Some(session),
+            stop,
+            decoder_thread: Some(decoder_thread),
+            event_thread: Some(event_thread),
+        });
+        inner.status = EngineStatus::Connected { peer: host };
+        Ok(stream_id)
+    }
+
+    /// 停止串流。
+    pub fn stop_stream(&self, session_id: String) -> Result<(), EngineError> {
+        let mut handle = {
+            let mut inner = self.inner.lock();
+            match inner.stream.take() {
+                Some(handle) if handle.id == session_id => handle,
+                Some(handle) => {
+                    inner.stream = Some(handle);
+                    return Err(EngineError::SessionNotFound(session_id));
+                }
+                None => return Err(EngineError::SessionNotFound(session_id)),
+            }
+        };
+        handle.stop.store(true, Ordering::SeqCst);
+        if let Some(mut session) = handle.session.take() {
+            session.stop();
+        }
+        if let Some(thread) = handle.decoder_thread.take() {
+            let _ = thread.join();
+        }
+        if let Some(thread) = handle.event_thread.take() {
+            let _ = thread.join();
+        }
+        if let Ok((identity, paired)) = self.pairing_context(&handle.host) {
+            if let Ok(api) = HttpApi::new(&paired, &identity) {
+                let _ = api.quit();
+            }
+        }
+        self.inner.lock().status = EngineStatus::Idle;
+        Ok(())
+    }
+
+    /// 启动内置便携版 Sunshine 被控端。
+    ///
+    /// `sunshine_dir` 为含 sunshine.exe 的便携目录；`port` 为 Sunshine HTTP 端口。
+    /// 返回状态说明（含 Web 管理地址与固定凭据）。
+    pub fn start_sunshine(&self, sunshine_dir: String, port: u32) -> Result<String, EngineError> {
+        let port = u16::try_from(port).map_err(|_| EngineError::Io(format!("非法端口: {port}")))?;
+        if port < 1024 {
+            return Err(EngineError::Io("端口必须 >= 1024".to_string()));
+        }
+        let host = SunshineHost::new(&sunshine_dir);
+        host.ensure_layout()
+            .map_err(|error| EngineError::Io(error.to_string()))?;
+        host.set_credentials("mofo", "mofo-m2")
+            .map_err(|error| EngineError::Io(error.to_string()))?;
+        host.write_config(port)
+            .map_err(|error| EngineError::Io(error.to_string()))?;
+        host.start()
+            .map_err(|error| EngineError::Io(error.to_string()))?;
+        let status = host.status();
+        let mut inner = self.inner.lock();
+        if let Some(previous) = inner.sunshine.take() {
+            let _ = previous.stop();
+        }
+        inner.sunshine = Some(Arc::new(host));
+        Ok(format!(
+            "Sunshine 已启动：web=https://127.0.0.1:47990 user=mofo pass=mofo-m2 pid={:?}",
+            status.pid
+        ))
+    }
+
+    /// 停止内置 Sunshine。
+    pub fn stop_sunshine(&self) -> Result<(), EngineError> {
+        let host = self
+            .inner
+            .lock()
+            .sunshine
+            .take()
+            .ok_or_else(|| EngineError::Io("Sunshine 未启动".to_string()))?;
+        host.stop()
+            .map_err(|error| EngineError::Io(error.to_string()))
+    }
+
+    /// Sunshine 运行状态。
+    pub fn sunshine_status(&self) -> String {
+        let inner = self.inner.lock();
+        match inner.sunshine.as_ref() {
+            Some(host) => {
+                let status = host.status();
+                format!(
+                    "running={} web_port_open={} pid={:?}",
+                    status.running, status.web_port_open, status.pid
+                )
+            }
+            None => "stopped".to_string(),
+        }
+    }
+
+    /// 查询待批准的配对请求（宿主机侧）。
+    pub fn pending_pairings(&self) -> Result<Vec<PendingPairingInfo>, EngineError> {
+        let host = self
+            .inner
+            .lock()
+            .sunshine
+            .clone()
+            .ok_or_else(|| EngineError::Io("Sunshine 未启动".to_string()))?;
+        let runtime = self.runtime()?;
+        let pairings = runtime
+            .block_on(host.pending_pairings())
+            .map_err(|error| EngineError::Io(error.to_string()))?;
+        Ok(pairings
+            .into_iter()
+            .map(|pairing| PendingPairingInfo {
+                id: pairing.id,
+                name: pairing.name,
+                address: pairing.address,
+            })
+            .collect())
+    }
+
+    /// 批准一个配对请求（PIN 由客户端展示，宿主输入）。
+    pub fn approve_pairing(&self, pairing_id: String, pin: String) -> Result<bool, EngineError> {
+        let host = self
+            .inner
+            .lock()
+            .sunshine
+            .clone()
+            .ok_or_else(|| EngineError::Io("Sunshine 未启动".to_string()))?;
+        let runtime = self.runtime()?;
+        runtime
+            .block_on(host.approve_pairing(&pairing_id, &pin, "MoFo Remote"))
+            .map_err(|error| EngineError::Io(error.to_string()))
+    }
+
+    /// 相对鼠标移动。
+    pub fn send_mouse_move(&self, dx: i16, dy: i16) -> Result<(), EngineError> {
+        self.ensure_streaming()?;
+        mofo_moonlight::send_mouse_move(dx, dy);
+        Ok(())
+    }
+
+    /// 绝对鼠标位置（按参考分辨率映射）。
+    pub fn send_mouse_position(
+        &self,
+        x: i16,
+        y: i16,
+        reference_width: i16,
+        reference_height: i16,
+    ) -> Result<(), EngineError> {
+        self.ensure_streaming()?;
+        mofo_moonlight::send_mouse_position(x, y, reference_width, reference_height);
+        Ok(())
+    }
+
+    /// 鼠标按键（1=左 2=中 3=右）。
+    pub fn send_mouse_button(&self, button: i32, pressed: bool) -> Result<(), EngineError> {
+        self.ensure_streaming()?;
+        mofo_moonlight::send_mouse_button(pressed, button);
+        Ok(())
+    }
+
+    /// 键盘按键（Windows VK 码）。
+    pub fn send_key(&self, vk: i32, pressed: bool) -> Result<(), EngineError> {
+        self.ensure_streaming()?;
+        mofo_moonlight::send_key(vk as i16, pressed, 0);
+        Ok(())
+    }
+
+    /// 滚轮。
+    pub fn send_scroll(&self, delta: i32) -> Result<(), EngineError> {
+        self.ensure_streaming()?;
+        mofo_moonlight::send_scroll(delta as i8);
+        Ok(())
+    }
+
     /// 当前发现的局域网设备。
     pub fn get_devices(&self) -> Result<Vec<DeviceInfo>, EngineError> {
         let backend = self
@@ -364,6 +756,107 @@ impl MofoEngine {
 }
 
 impl MofoEngine {
+    /// 加载或生成用于 Sunshine 配对的客户端身份（持久化到数据目录）。
+    fn pairing_identity(&self) -> Result<Arc<ClientIdentity>, EngineError> {
+        if let Some(identity) = self.inner.lock().pairing_identity.clone() {
+            return Ok(identity);
+        }
+        let directory = data_dir();
+        std::fs::create_dir_all(&directory)
+            .map_err(|error| EngineError::Io(format!("创建数据目录失败: {error}")))?;
+        let cert_path = directory.join("pairing_identity.crt");
+        let key_path = directory.join("pairing_identity.key");
+
+        let identity = if cert_path.is_file() && key_path.is_file() {
+            let cert = std::fs::read_to_string(&cert_path)
+                .map_err(|error| EngineError::Io(format!("读取配对证书失败: {error}")))?;
+            let key = std::fs::read_to_string(&key_path)
+                .map_err(|error| EngineError::Io(format!("读取配对私钥失败: {error}")))?;
+            ClientIdentity::from_pem(&cert, &key)
+                .map_err(|error| EngineError::Pairing(error.to_string()))?
+        } else {
+            let identity = ClientIdentity::generate()
+                .map_err(|error| EngineError::Pairing(error.to_string()))?;
+            std::fs::write(&cert_path, identity.cert_pem())
+                .map_err(|error| EngineError::Io(format!("保存配对证书失败: {error}")))?;
+            std::fs::write(&key_path, identity.key_pem())
+                .map_err(|error| EngineError::Io(format!("保存配对私钥失败: {error}")))?;
+            identity
+        };
+        let identity = Arc::new(identity);
+        self.inner.lock().pairing_identity = Some(Arc::clone(&identity));
+        Ok(identity)
+    }
+
+    /// 取配对上下文（必要时从磁盘加载）。
+    fn pairing_context(
+        &self,
+        host: &str,
+    ) -> Result<(Arc<ClientIdentity>, PairedHost), EngineError> {
+        let identity = self.pairing_identity()?;
+        let mut inner = self.inner.lock();
+        if inner.paired_hosts.is_empty() {
+            let path = data_dir().join("paired.json");
+            if let Ok(text) = std::fs::read_to_string(path) {
+                if let Ok(saved) = serde_json::from_str::<HashMap<String, PersistedPairing>>(&text)
+                {
+                    for (host, entry) in saved {
+                        inner.paired_hosts.insert(
+                            host.clone(),
+                            PairedHost {
+                                host,
+                                https_port: entry.https_port,
+                                server_cert_pem: entry.server_cert_pem,
+                                app_version: entry.app_version.clone(),
+                                server_version: entry.server_version,
+                            },
+                        );
+                    }
+                }
+            }
+        }
+        let paired = inner
+            .paired_hosts
+            .get(host)
+            .cloned()
+            .ok_or_else(|| EngineError::NotPaired(host.to_string()))?;
+        Ok((identity, paired))
+    }
+
+    /// 将配对信息写入磁盘。
+    fn save_paired(&self, inner: &EngineInner) -> Result<(), EngineError> {
+        let directory = data_dir();
+        std::fs::create_dir_all(&directory)
+            .map_err(|error| EngineError::Io(format!("创建数据目录失败: {error}")))?;
+        let saved: HashMap<String, PersistedPairing> = inner
+            .paired_hosts
+            .iter()
+            .map(|(host, paired)| {
+                (
+                    host.clone(),
+                    PersistedPairing {
+                        https_port: paired.https_port,
+                        server_cert_pem: paired.server_cert_pem.clone(),
+                        app_version: paired.app_version.clone(),
+                        server_version: paired.server_version.clone(),
+                    },
+                )
+            })
+            .collect();
+        let text = serde_json::to_string_pretty(&saved)
+            .map_err(|error| EngineError::Io(format!("序列化配对信息失败: {error}")))?;
+        std::fs::write(directory.join("paired.json"), text)
+            .map_err(|error| EngineError::Io(format!("保存配对信息失败: {error}")))
+    }
+
+    fn ensure_streaming(&self) -> Result<(), EngineError> {
+        if self.inner.lock().stream.is_some() {
+            Ok(())
+        } else {
+            Err(EngineError::Streaming("当前没有进行中的串流".to_string()))
+        }
+    }
+
     fn connect_inner(&self, fingerprint: String) -> Result<String, EngineError> {
         let identity = self.identity()?;
         let (backend, signal, local_fp, device_name) = {
@@ -532,8 +1025,23 @@ impl MofoEngine {
 impl Drop for MofoEngine {
     fn drop(&mut self) {
         let inner = self.inner.get_mut();
+        if let Some(mut stream) = inner.stream.take() {
+            stream.stop.store(true, Ordering::SeqCst);
+            if let Some(mut session) = stream.session.take() {
+                session.stop();
+            }
+            if let Some(thread) = stream.decoder_thread.take() {
+                let _ = thread.join();
+            }
+            if let Some(thread) = stream.event_thread.take() {
+                let _ = thread.join();
+            }
+        }
         if let Some(host) = inner.host.take() {
             host.stop();
+        }
+        if let Some(sunshine) = inner.sunshine.take() {
+            let _ = sunshine.stop();
         }
         if let Some(backend) = inner.backend.take() {
             backend.stop_beacon();
@@ -544,6 +1052,43 @@ impl Drop for MofoEngine {
                 let _ = runtime.block_on(tunnel.stop());
             }
         }
+    }
+}
+
+/// 应用数据目录（Windows 为 %APPDATA%/MoFo，其他平台为临时目录）。
+fn data_dir() -> PathBuf {
+    std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("MoFo")
+}
+
+/// 将串流事件映射为 UI 可读的 (kind, message)。
+fn describe_event(event: &SessionEvent) -> (String, String) {
+    match event {
+        SessionEvent::StageStarting(stage) => {
+            ("stage-starting".to_string(), format!("阶段 {stage} 开始"))
+        }
+        SessionEvent::StageComplete(stage) => {
+            ("stage-complete".to_string(), format!("阶段 {stage} 完成"))
+        }
+        SessionEvent::StageFailed(stage, error) => (
+            "stage-failed".to_string(),
+            format!("阶段 {stage} 失败（错误码 {error}）"),
+        ),
+        SessionEvent::Connected => ("connected".to_string(), "串流已连接".to_string()),
+        SessionEvent::ConnectionStatus(status) => {
+            ("status".to_string(), format!("连接状态 {status}"))
+        }
+        SessionEvent::Terminated(reason) => (
+            "terminated".to_string(),
+            format!("串流结束（原因 {reason}）"),
+        ),
+        SessionEvent::StartReturned(0) => ("stream-ready".to_string(), "串流已建立".to_string()),
+        SessionEvent::StartReturned(code) => (
+            "session-ended".to_string(),
+            format!("会话启动失败（{code}）"),
+        ),
     }
 }
 
@@ -578,5 +1123,19 @@ mod tests {
         engine.init(test_config()).unwrap();
         let fingerprint = engine.inner.lock().fingerprint.clone().unwrap();
         assert_eq!(fingerprint.len(), 32);
+    }
+
+    #[test]
+    fn start_sunshine_rejects_missing_layout() {
+        let engine = MofoEngine::new();
+        let result =
+            engine.start_sunshine("C:/definitely-missing-mofo-sunshine-dir".to_string(), 47989);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn sunshine_status_defaults_to_stopped() {
+        let engine = MofoEngine::new();
+        assert_eq!(engine.sunshine_status(), "stopped");
     }
 }

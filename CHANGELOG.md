@@ -4,6 +4,25 @@
 
 ## [Unreleased]
 
+## [0.3.0-m2] - 2026-11-29
+
+### Added
+- **M2 Windows↔Windows 串流管线（代码与打包完成）**：
+  - 宿主：`mofo-sunshine-host` 管理内置 Sunshine 便携版（官方 v2026.914.233613，lessmsi 解包随 MSI 分发），`--creds` 配置、`/api/pin` 配对码读取与批准。
+  - 客户端：`mofo-pairing`（5 阶段配对 + serverinfo/applist/launch，TLS 钉扎与客户端证书）、`mofo-moonlight`（vendored moonlight-common-c + mbedTLS 静态构建，GPLv3）、`mofo-video`（OpenH264 解码 → RGBA）。
+  - FFI：`pair / listApps / startStream / stopStream / sendMouse* / sendKey / sendScroll / FrameSink`，以及 `startSunshine / stopSunshine / sunshineStatus / pendingPairings / approvePairing`。
+  - 桌面 UI：`StreamingScreen`（Canvas 渲染、键鼠回传）、连接页 Moonlight 串流卡片、被控端 Sunshine 开关与配对码批准；UniFFI Kotlin 绑定随桌面构建。
+  - CI：`exe-desktop` 先构建引擎 dll 并生成绑定，MSI 内置 Sunshine + `mofo_engine.dll`（约 107.6MB）。
+- 高保真原型与 UU 式四 Tab/线路选择（Android + Windows 16 张预览）。
+- 说明：音频未接；真机串流验证按要求不在本机进行，留待云端/用户环境。
+
+## [0.2.0-m1] - 2026-11-29
+
+### Added
+- Tailscale 真接入（官方 `tailscale` 0.7.1：Device/auth key/udp_bind/PacketIo）。
+- 真实 UDP 会话层（握手、ChaCha20-Poly1305 数据、心跳、丢包恢复）与 FFI 全链路（含自签证书指纹钉扎）。
+- UU 式四 Tab 布局、账号优先级（官方 > 自建 > Tailscale）、线路选择磨砂面板。
+
 ### Added
 - M1 KMP 工程骨架：Gradle 根置于 `app/`，三模块结构（`shared` KMP 共享层 + `androidApp` Android 壳 + `desktopApp` Windows 壳），Kotlin 2.4.21 + AGP 9.5.3 + Compose Multiplatform 1.12.2 + miuix 0.9.4。
 - 共享 UI 骨架（commonMain）：设备首页（被控端开关 + 设备列表）、连接页（会话状态机展示）、服务器页（公益/自建配置档 + 添加抽屉 + TOFU 指纹弹窗）、设置页（设备名/身份指纹/.ornkey 导入入口）。

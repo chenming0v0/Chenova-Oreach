@@ -1,0 +1,18 @@
+[package]
+name = "mofo-stream-probe"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "stream-probe"
+path = "src/main.rs"
+
+[dependencies]
+mofo-pairing = { path = "../pairing" }
+mofo-moonlight = { path = "../moonlight" }
+mofo-video = { path = "../video" }
+mofo-sunshine-host = { path = "../sunshine" }
+tokio = { workspace = true }
+crossbeam-channel = "0.5"
+png = "0.17"

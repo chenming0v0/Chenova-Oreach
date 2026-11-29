@@ -31,5 +31,8 @@ kotlin {
             implementation(libs.miuix.preference)
             implementation(libs.kotlinx.coroutines.core)
         }
+        getByName("desktopMain").dependencies {
+            implementation(libs.jna)
+        }
     }
 }
