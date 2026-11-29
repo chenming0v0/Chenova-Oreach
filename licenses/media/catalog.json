@@ -1,5 +1,5 @@
 {
-  "lock_sha256": "8613aacbf5f182c8602755e79655191f5f4bcbe91c6335bec8ec87ad06e4767a",
+  "lock_sha256": "888cdf172df197f7d49160ce3792c41d91ea914fb3712b78ba376a7ac1502c8c",
   "packages": [
     {
       "id": "sunshine",
@@ -517,6 +517,17 @@
         {
           "path": "npm-rolldown/LICENSE",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734"
+        }
+      ]
+    },
+    {
+      "id": "nlohmann-json",
+      "license": "MIT",
+      "revision": "9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03",
+      "files": [
+        {
+          "path": "nlohmann-json/LICENSE.MIT",
+          "sha256": "86b998c792894ccb911a1cb7994f7a9652894e7a094c0b5e45be2f553f45cf14"
         }
       ]
     }

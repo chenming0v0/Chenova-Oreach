@@ -1,0 +1,622 @@
+--- a/moonlight-embedded/libgamestream/client.c
++++ b/moonlight-embedded/libgamestream/client.c
+@@ -1,3 +1,4 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
+ /*
+  * This file is part of Moonlight Embedded.
+  *
+@@ -30,8 +31,7 @@
+ #include <stdbool.h>
+ #include <stdio.h>
+ #include <string.h>
+-#include <arpa/inet.h>
+-#include <uuid/uuid.h>
++#include "oreach_upstream.h"
+ #include <openssl/sha.h>
+ #include <openssl/aes.h>
+ #include <openssl/rand.h>
+@@ -50,6 +50,7 @@
+ static X509 *cert;
+ static char cert_hex[8192];
+ static EVP_PKEY *privateKey;
++void gs_reset_identity(void);
+ 
+ const char* gs_error;
+ 
+@@ -57,112 +58,6 @@
+ #define SIZEOF_AS_HEX_STR(x) LEN_AS_HEX_STR(sizeof(x))
+ 
+ #define UUID_STRLEN 37
+-
+-static int mkdirtree(const char* directory) {
+-  char buffer[PATH_MAX];
+-  char* p = buffer;
+-
+-  // The passed in string could be a string literal
+-  // so we must copy it first
+-  strncpy(p, directory, PATH_MAX - 1);
+-  buffer[PATH_MAX - 1] = '\0';
+-
+-  while (*p != 0) {
+-    // Find the end of the path element
+-    do {
+-      p++;
+-    } while (*p != 0 && *p != '/');
+-
+-    char oldChar = *p;
+-    *p = 0;
+-
+-    // Create the directory if it doesn't exist already
+-    if (mkdir(buffer, 0775) == -1 && errno != EEXIST) {
+-        return -1;
+-    }
+-
+-    *p = oldChar;
+-  }
+-
+-  return 0;
+-}
+-
+-static int load_unique_id(const char* keyDirectory) {
+-  char uniqueFilePath[PATH_MAX];
+-  snprintf(uniqueFilePath, PATH_MAX, "%s/%s", keyDirectory, UNIQUE_FILE_NAME);
+-
+-  FILE *fd = fopen(uniqueFilePath, "r");
+-  if (fd == NULL || fread(unique_id, UNIQUEID_CHARS, 1, fd) != 1) {
+-    snprintf(unique_id,UNIQUEID_CHARS+1,"0123456789ABCDEF");
+-
+-    if (fd)
+-      fclose(fd);
+-    fd = fopen(uniqueFilePath, "w");
+-    if (fd == NULL)
+-      return GS_FAILED;
+-
+-    fwrite(unique_id, UNIQUEID_CHARS, 1, fd);
+-  }
+-  fclose(fd);
+-  unique_id[UNIQUEID_CHARS] = 0;
+-
+-  return GS_OK;
+-}
+-
+-static int load_cert(const char* keyDirectory) {
+-  char certificateFilePath[PATH_MAX];
+-  snprintf(certificateFilePath, PATH_MAX, "%s/%s", keyDirectory, CERTIFICATE_FILE_NAME);
+-
+-  char keyFilePath[PATH_MAX];
+-  snprintf(&keyFilePath[0], PATH_MAX, "%s/%s", keyDirectory, KEY_FILE_NAME);
+-
+-  FILE *fd = fopen(certificateFilePath, "r");
+-  if (fd == NULL) {
+-    printf("Generating certificate...");
+-    CERT_KEY_PAIR cert = mkcert_generate();
+-    printf("done\n");
+-
+-    char p12FilePath[PATH_MAX];
+-    snprintf(p12FilePath, PATH_MAX, "%s/%s", keyDirectory, P12_FILE_NAME);
+-
+-    mkcert_save(certificateFilePath, p12FilePath, keyFilePath, cert);
+-    mkcert_free(cert);
+-    fd = fopen(certificateFilePath, "r");
+-  }
+-
+-  if (fd == NULL) {
+-    gs_error = "Can't open certificate file";
+-    return GS_FAILED;
+-  }
+-
+-  if (!(cert = PEM_read_X509(fd, NULL, NULL, NULL))) {
+-    gs_error = "Error loading cert into memory";
+-    return GS_FAILED;
+-  }
+-
+-  rewind(fd);
+-
+-  int c;
+-  int length = 0;
+-  while ((c = fgetc(fd)) != EOF) {
+-    sprintf(cert_hex + length, "%02x", c);
+-    length += 2;
+-  }
+-  cert_hex[length] = 0;
+-
+-  fclose(fd);
+-
+-  fd = fopen(keyFilePath, "r");
+-  if (fd == NULL) {
+-    gs_error = "Error loading key into memory";
+-    return GS_FAILED;
+-  }
+-
+-  PEM_read_PrivateKey(fd, &privateKey, NULL, NULL);
+-  fclose(fd);
+-
+-  return GS_OK;
+-}
+ 
+ static int load_serverinfo(PSERVER_DATA server, bool https) {
+   uuid_t uuid;
+@@ -191,7 +86,7 @@
+     goto cleanup;
+   }
+ 
+-  if (xml_status(data->memory, data->size) == GS_ERROR) {
++  if (xml_status(data->memory, data->size) != GS_OK) {
+     ret = GS_ERROR;
+     goto cleanup;
+   }
+@@ -237,9 +132,11 @@
+   server->serverMajorVersion = atoi(server->serverInfo.serverInfoAppVersion);
+   server->isNvidiaSoftware = strstr(stateText, "MJOLNIR") != NULL;
+ 
+-  server->httpsPort = atoi(httpsPortText);
+-  if (!server->httpsPort)
+-    server->httpsPort = 47984;
++  if (atoi(httpsPortText) != oreach_gs_https_port()) {
++    ret = GS_INVALID;
++    goto cleanup;
++  }
++  server->httpsPort = oreach_gs_https_port();
+ 
+   if (strstr(stateText, "_SERVER_BUSY") == NULL) {
+     // After GFE 2.8, current game remains set even after streaming
+@@ -265,6 +162,7 @@
+   if (httpsPortText != NULL)
+     free(httpsPortText);
+ 
++  free(stateText);
+   return ret;
+ }
+ 
+@@ -283,10 +181,8 @@
+   // is not already paired. Since we can't pair without knowing the server version, we
+   // make another request over HTTP if the HTTPS request fails. We can't just use HTTP
+   // for everything because it doesn't accurately tell us if we're paired.
+-  ret = GS_INVALID;
+-  for (i = 0; i < 2 && ret != GS_OK; i++) {
+-    ret = load_serverinfo(server, i == 0);
+-  }
++  /* 已有固定证书时禁止降级到 HTTP，避免换证书被当成未配对。 */
++  ret = load_serverinfo(server, oreach_gs_has_pin());
+ 
+   if (ret == GS_OK && !server->unsupported) {
+     if (server->serverMajorVersion > MAX_SUPPORTED_GFE_VERSION) {
+@@ -443,9 +339,11 @@
+     goto cleanup;
+   }
+ 
++  if (!url) return GS_OUT_OF_MEMORY;
++
+   unsigned char salt_data[16];
+   char salt_hex[SIZEOF_AS_HEX_STR(salt_data)];
+-  RAND_bytes(salt_data, sizeof(salt_data));
++  if (RAND_bytes(salt_data, sizeof(salt_data)) != 1) { ret = GS_FAILED; goto cleanup; }
+   bytes_to_hex(salt_data, salt_hex, sizeof(salt_data));
+ 
+   uuid_generate_random(uuid);
+@@ -453,11 +351,11 @@
+   snprintf(url, url_max_len, "http://%s:%u/pair?uniqueid=%s&uuid=%s&devicename=roth&updateState=1&phrase=getservercert&salt=%s&clientcert=%s", server->serverInfo.address, server->httpPort, unique_id, uuid_str, salt_hex, cert_hex);
+   data = http_create_data();
+   if (data == NULL)
+-    return GS_OUT_OF_MEMORY;
++    { ret = GS_OUT_OF_MEMORY; goto cleanup; }
+   else if ((ret = http_request(url, data)) != GS_OK)
+     goto cleanup;
+ 
+-  if ((ret = xml_status(data->memory, data->size) != GS_OK))
++  if ((ret = xml_status(data->memory, data->size)) != GS_OK)
+     goto cleanup;
+   else if ((ret = xml_search(data->memory, data->size, "paired", &result)) != GS_OK)
+     goto cleanup;
+@@ -474,10 +372,13 @@
+     goto cleanup;
+ 
+ 
++  if (!oreach_gs_valid_hex(result, 2, 8190)) { ret = GS_INVALID; goto cleanup; }
+   size_t plaincertlen = strlen(result)/2;
+   plaincert = malloc(plaincertlen + 1);
++  if (!plaincert) { ret = GS_OUT_OF_MEMORY; goto cleanup; }
+   hex_to_bytes(result, plaincert, plaincertlen*2);
+   plaincert[plaincertlen] = 0;
++  if (oreach_gs_candidate(plaincert) != GS_OK) { ret = GS_FAILED; goto cleanup; }
+ 
+   unsigned char salt_pin[sizeof(salt_data) + 4];
+   unsigned char aes_key[32]; // Must fit SHA256
+@@ -493,7 +394,7 @@
+   unsigned char challenge_data[16];
+   unsigned char challenge_enc[sizeof(challenge_data)];
+   char challenge_hex[SIZEOF_AS_HEX_STR(challenge_enc)];
+-  RAND_bytes(challenge_data, sizeof(challenge_data));
++  if (RAND_bytes(challenge_data, sizeof(challenge_data)) != 1) { ret = GS_FAILED; goto cleanup; }
+   encrypt(challenge_data, sizeof(challenge_data), aes_key, challenge_enc);
+   bytes_to_hex(challenge_enc, challenge_hex, sizeof(challenge_enc));
+ 
+@@ -505,7 +406,7 @@
+ 
+   free(result);
+   result = NULL;
+-  if ((ret = xml_status(data->memory, data->size) != GS_OK))
++  if ((ret = xml_status(data->memory, data->size)) != GS_OK)
+     goto cleanup;
+   else if ((ret = xml_search(data->memory, data->size, "paired", &result)) != GS_OK)
+     goto cleanup;
+@@ -523,10 +424,10 @@
+     goto cleanup;
+   }
+ 
+-  char challenge_response_data_enc[64];
++  char challenge_response_data_enc[64] = {0};
+   char challenge_response_data[sizeof(challenge_response_data_enc)];
+ 
+-  if (strlen(result) / 2 > sizeof(challenge_response_data_enc)) {
++  if (!oreach_gs_valid_hex(result, 96, 128) || strlen(result) / 2 < (size_t)(hash_length + 16) || strlen(result) % 32 != 0) {
+     gs_error = "Server challenge response too big";
+     ret = GS_FAILED;
+     goto cleanup;
+@@ -536,12 +437,13 @@
+   decrypt(challenge_response_data_enc, sizeof(challenge_response_data_enc), aes_key, challenge_response_data);
+ 
+   char client_secret_data[16];
+-  RAND_bytes(client_secret_data, sizeof(client_secret_data));
++  if (RAND_bytes((unsigned char*)client_secret_data, sizeof(client_secret_data)) != 1) { ret = GS_FAILED; goto cleanup; }
+ 
+   const ASN1_BIT_STRING *asnSignature;
+   X509_get0_signature(&asnSignature, NULL, cert);
+ 
+   challenge_response = malloc(16 + ASN1_STRING_length(asnSignature) + sizeof(client_secret_data));
++  if (!challenge_response) { ret = GS_OUT_OF_MEMORY; goto cleanup; }
+   char challenge_response_hash[32];
+   char challenge_response_hash_enc[sizeof(challenge_response_hash)];
+   char challenge_response_hex[SIZEOF_AS_HEX_STR(challenge_response_hash_enc)];
+@@ -564,7 +466,7 @@
+ 
+   free(result);
+   result = NULL;
+-  if ((ret = xml_status(data->memory, data->size) != GS_OK))
++  if ((ret = xml_status(data->memory, data->size)) != GS_OK)
+     goto cleanup;
+   else if ((ret = xml_search(data->memory, data->size, "paired", &result)) != GS_OK)
+     goto cleanup;
+@@ -583,17 +485,40 @@
+   }
+ 
+   size_t pairing_secret_len = strlen(result) / 2;
+-  if (pairing_secret_len <= 16) {
++  if (!oreach_gs_valid_hex(result, 34, 8192) || pairing_secret_len <= 16) {
+     ret = GS_INVALID;
+     goto cleanup;
+   }
+ 
+   pairing_secret = malloc(pairing_secret_len);
++  if (!pairing_secret) { ret = GS_OUT_OF_MEMORY; goto cleanup; }
+   hex_to_bytes(result, pairing_secret, pairing_secret_len*2);
+   if (!verifySignature(pairing_secret, 16, pairing_secret+16, pairing_secret_len-16, plaincert)) {
+     gs_error = "MITM attack detected";
+     ret = GS_FAILED;
+     goto cleanup;
++  }
++
++  /* 与固定 Qt 配对实现相同：签名通过后核对随机挑战、证书签名和服务器秘密。 */
++  BIO* server_bio = BIO_new_mem_buf(plaincert, -1);
++  X509* server_cert = PEM_read_bio_X509(server_bio, NULL, NULL, NULL);
++  BIO_free(server_bio);
++  if (!server_cert) { ret = GS_INVALID; goto cleanup; }
++  const ASN1_BIT_STRING* server_signature;
++  X509_get0_signature(&server_signature, NULL, server_cert);
++  size_t signature_length = ASN1_STRING_length(server_signature);
++  unsigned char* expected_data = malloc(32 + signature_length);
++  if (!expected_data) { X509_free(server_cert); ret = GS_OUT_OF_MEMORY; goto cleanup; }
++  memcpy(expected_data, challenge_data, 16);
++  memcpy(expected_data + 16, ASN1_STRING_get0_data(server_signature), signature_length);
++  memcpy(expected_data + 16 + signature_length, pairing_secret, 16);
++  unsigned char expected_hash[32];
++  if (hash_length == 32) SHA256(expected_data, 32 + signature_length, expected_hash);
++  else SHA1(expected_data, 32 + signature_length, expected_hash);
++  OPENSSL_clear_free(expected_data, 32 + signature_length);
++  X509_free(server_cert);
++  if (CRYPTO_memcmp(expected_hash, challenge_response_data, hash_length) != 0) {
++    ret = GS_FAILED; goto cleanup;
+   }
+ 
+   unsigned char *signature = NULL;
+@@ -605,10 +530,12 @@
+   }
+ 
+   client_pairing_secret = malloc(sizeof(client_secret_data) + s_len);
+-  client_pairing_secret_hex = malloc(LEN_AS_HEX_STR(sizeof(client_secret_data) + s_len));
++  client_pairing_secret_hex = calloc(1, LEN_AS_HEX_STR(sizeof(client_secret_data) + s_len));
++  if (!client_pairing_secret || !client_pairing_secret_hex) { OPENSSL_free(signature); ret = GS_OUT_OF_MEMORY; goto cleanup; }
+   memcpy(client_pairing_secret, client_secret_data, sizeof(client_secret_data));
+   memcpy(client_pairing_secret + sizeof(client_secret_data), signature, s_len);
+   bytes_to_hex(client_pairing_secret, client_pairing_secret_hex, sizeof(client_secret_data) + s_len);
++  OPENSSL_free(signature);
+ 
+   uuid_generate_random(uuid);
+   uuid_unparse(uuid, uuid_str);
+@@ -618,7 +545,7 @@
+ 
+   free(result);
+   result = NULL;
+-  if ((ret = xml_status(data->memory, data->size) != GS_OK))
++  if ((ret = xml_status(data->memory, data->size)) != GS_OK)
+     goto cleanup;
+   else if ((ret = xml_search(data->memory, data->size, "paired", &result)) != GS_OK)
+     goto cleanup;
+@@ -637,7 +564,7 @@
+ 
+   free(result);
+   result = NULL;
+-  if ((ret = xml_status(data->memory, data->size) != GS_OK))
++  if ((ret = xml_status(data->memory, data->size)) != GS_OK)
+     goto cleanup;
+   else if ((ret = xml_search(data->memory, data->size, "paired", &result)) != GS_OK)
+     goto cleanup;
+@@ -648,17 +575,20 @@
+     goto cleanup;
+   }
+ 
++  if (oreach_gs_commit_candidate() != GS_OK) { ret = GS_FAILED; goto cleanup; }
+   server->paired = true;
+ 
+   cleanup:
+   if (ret != GS_OK)
+     gs_unpair(server);
+ 
++  if (url) OPENSSL_cleanse(url, url_max_len);
+   free(url);
+   free(plaincert);
+   free(challenge_response);
+   free(pairing_secret);
+   free(client_pairing_secret);
++  if (client_pairing_secret_hex) OPENSSL_cleanse(client_pairing_secret_hex, strlen(client_pairing_secret_hex));
+   free(client_pairing_secret_hex);
+   free(result);
+ 
+@@ -688,7 +618,7 @@
+   snprintf(url, sizeof(url), "https://%s:%u/applist?uniqueid=%s&uuid=%s", server->serverInfo.address, server->httpsPort, unique_id, uuid_str);
+   if (http_request(url, data) != GS_OK)
+     ret = GS_IO_ERROR;
+-  else if (xml_status(data->memory, data->size) == GS_ERROR)
++  else if (xml_status(data->memory, data->size) != GS_OK)
+     ret = GS_ERROR;
+   else if (xml_applist(data->memory, data->size, list) != GS_OK)
+     ret = GS_INVALID;
+@@ -717,12 +647,12 @@
+   if (!correct_mode && !server->unsupported)
+     return GS_NOT_SUPPORTED_MODE;
+ 
+-  RAND_bytes(config->remoteInputAesKey, sizeof(config->remoteInputAesKey));
++  if (RAND_bytes((unsigned char*)config->remoteInputAesKey, sizeof(config->remoteInputAesKey)) != 1) return GS_FAILED;
+   memset(config->remoteInputAesIv, 0, sizeof(config->remoteInputAesIv));
+ 
+   char url[4096];
+-  u_int32_t rikeyid = 0;
+-  RAND_bytes(config->remoteInputAesIv, sizeof(rikeyid));
++  uint32_t rikeyid = 0;
++  if (RAND_bytes((unsigned char*)config->remoteInputAesIv, sizeof(rikeyid)) != 1) return GS_FAILED;
+   memcpy(&rikeyid, config->remoteInputAesIv, sizeof(rikeyid));
+   rikeyid = htonl(rikeyid);
+   char rikey_hex[SIZEOF_AS_HEX_STR(config->remoteInputAesKey)];
+@@ -742,37 +672,32 @@
+   uuid_unparse(uuid, uuid_str);
+   int surround_info = SURROUNDAUDIOINFO_FROM_AUDIO_CONFIGURATION(config->audioConfiguration);
+   snprintf(url, sizeof(url), "https://%s:%u/%s?uniqueid=%s&uuid=%s&appid=%d&mode=%dx%dx%d&additionalStates=1&sops=%d&rikey=%s&rikeyid=%d&localAudioPlayMode=%d&surroundAudioInfo=%d&remoteControllersBitmap=%d&gcmap=%d%s%s",
+-           server->serverInfo.address, server->httpsPort, server->currentGame ? "resume" : "launch", unique_id, uuid_str, appId, config->width, config->height, fps, sops, rikey_hex, rikeyid, localaudio, surround_info, gamepad_mask, gamepad_mask,
++           server->serverInfo.address, server->httpsPort, oreach_gs_resume() ? "resume" : "launch", unique_id, uuid_str, appId, config->width, config->height, fps, sops, rikey_hex, rikeyid, localaudio, surround_info, gamepad_mask, gamepad_mask,
+            (config->supportedVideoFormats & VIDEO_FORMAT_MASK_10BIT) ? "&hdrMode=1&clientHdrCapVersion=0&clientHdrCapSupportedFlagsInUint32=0&clientHdrCapMetaDataId=NV_STATIC_METADATA_TYPE_1&clientHdrCapDisplayData=0x0x0x0x0x0x0x0x0x0x0" : "",
+            LiGetLaunchUrlQueryParameters());
+-  if ((ret = http_request(url, data)) == GS_OK)
+-    server->currentGame = appId;
+-  else
+-    goto cleanup;
++  if ((ret = http_request(url, data)) != GS_OK) goto cleanup;
+ 
+   if ((ret = xml_status(data->memory, data->size)) != GS_OK)
+     goto cleanup;
+-  else if ((ret = xml_search(data->memory, data->size, "gamesession", &result)) != GS_OK &&
+-           (ret = xml_search(data->memory, data->size, "resume", &result)) != GS_OK)
+-    goto cleanup;
+-
+-  if (!strcmp(result, "0")) {
+-    ret = GS_FAILED;
+-    goto cleanup;
+-  }
+-
+-  free(result);
+-  result = NULL;
+-
+-  if (xml_search(data->memory, data->size, "sessionUrl0", &result) == GS_OK) {
+-    server->serverInfo.rtspSessionUrl = result;
+-    result = NULL;
+-  }
++  if ((ret = xml_search(data->memory, data->size, oreach_gs_resume() ? "resume" : "gamesession", &result)) != GS_OK)
++    goto cleanup;
++  if (!result || !result[0] || !strcmp(result, "0")) { ret = GS_FAILED; goto cleanup; }
++
++  free(result);
++  result = NULL;
++
++  if (xml_search(data->memory, data->size, "sessionUrl0", &result) != GS_OK || !result || !result[0]) {
++    ret = GS_INVALID; goto cleanup;
++  }
++  server->serverInfo.rtspSessionUrl = result;
++  result = NULL;
++  server->currentGame = appId;
+ 
+   cleanup:
+   if (result != NULL)
+     free(result);
+ 
++  OPENSSL_cleanse(url, sizeof(url));
+   http_free_data(data);
+   return ret;
+ }
+@@ -812,19 +737,23 @@
+ }
+ 
+ int gs_init(PSERVER_DATA server, char *address, unsigned short httpPort, const char *keyDirectory, int log_level, bool unsupported) {
+-  mkdirtree(keyDirectory);
+-  if (load_unique_id(keyDirectory) != GS_OK)
++  (void)keyDirectory; (void)log_level;
++  gs_reset_identity();
++  if (oreach_gs_identity(unique_id, sizeof(unique_id), &cert, &privateKey,
++                         cert_hex, sizeof(cert_hex)) != GS_OK)
+     return GS_FAILED;
+-
+-  if (load_cert(keyDirectory))
+-    return GS_FAILED;
+-
+-  http_init(keyDirectory, log_level);
+ 
+   LiInitializeServerInformation(&server->serverInfo);
+   server->serverInfo.address = address;
+   server->unsupported = unsupported;
+   server->httpPort = httpPort ? httpPort : 47989;
+-  server->httpsPort = 0; /* Populated by load_server_status() */
++  server->httpsPort = oreach_gs_https_port();
+   return load_server_status(server);
+ }
++
++void gs_reset_identity(void) {
++  X509_free(cert); cert = NULL;
++  EVP_PKEY_free(privateKey); privateKey = NULL;
++  OPENSSL_cleanse(cert_hex, sizeof(cert_hex));
++  OPENSSL_cleanse(unique_id, sizeof(unique_id));
++}
+--- a/moonlight-embedded/libgamestream/mkcert.c
++++ b/moonlight-embedded/libgamestream/mkcert.c
+@@ -1,3 +1,4 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
+ /*
+  * Moonlight is free software; you can redistribute it and/or modify
+  * it under the terms of the GNU General Public License as published by
+@@ -38,7 +39,7 @@
+ 
+     bio_err = BIO_new_fp(stderr, BIO_NOCLOSE);
+ 
+-    mkcert(&x509, &pkey, NUM_BITS, SERIAL, NUM_YEARS);
++    if (!mkcert(&x509, &pkey, NUM_BITS, SERIAL, NUM_YEARS)) { BIO_free(bio_err); return (CERT_KEY_PAIR){0}; }
+ 
+     p12 = PKCS12_create("limelight", "GameStream", pkey, x509, NULL, 0, 0, 0, 0, 0);
+ 
+@@ -70,16 +71,17 @@
+ 
+ int mkcert(X509 **x509p, EVP_PKEY **pkeyp, int bits, int serial, int years) {
+     EVP_PKEY_CTX* ctx = EVP_PKEY_CTX_new_id(EVP_PKEY_RSA, NULL);
+-    EVP_PKEY_keygen_init(ctx);
+-    EVP_PKEY_CTX_set_rsa_keygen_bits(ctx, bits);
++    if (!ctx) return 0;
++    if (EVP_PKEY_keygen_init(ctx) <= 0 || EVP_PKEY_CTX_set_rsa_keygen_bits(ctx, bits) <= 0) { EVP_PKEY_CTX_free(ctx); return 0; }
+ 
+     // pk must be initialized on input
+     EVP_PKEY *pk = NULL;
+-    EVP_PKEY_keygen(ctx, &pk);
++    if (EVP_PKEY_keygen(ctx, &pk) <= 0) { EVP_PKEY_CTX_free(ctx); return 0; }
+ 
+     EVP_PKEY_CTX_free(ctx);
+ 
+     X509* cert = X509_new();
++    if (!cert) { EVP_PKEY_free(pk); return 0; }
+     X509_set_version(cert, 2);
+     ASN1_INTEGER_set(X509_get_serialNumber(cert), serial);
+ 
+@@ -103,5 +105,6 @@
+ 
+     return(1);
+ err:
++    EVP_PKEY_free(pk); X509_free(cert);
+     return(0);
+ }
+--- a/moonlight-embedded/libgamestream/xml.c
++++ b/moonlight-embedded/libgamestream/xml.c
+@@ -1,3 +1,4 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
+ /*
+  * This file is part of Moonlight Embedded.
+  *
+@@ -56,7 +57,8 @@
+     app->next = (PAPP_LIST) search->data;
+     search->data = app;
+   } else if (strcmp("ID", name) == 0 || strcmp("AppTitle", name) == 0) {
+-    search->memory = malloc(1);
++    free(search->memory);
++    search->memory = calloc(1, 1);
+     search->size = 0;
+     search->start = 1;
+   }
+@@ -72,8 +74,10 @@
+     if (strcmp("ID", name) == 0) {
+         list->id = atoi(search->memory);
+         free(search->memory);
++        search->memory = NULL;
+     } else if (strcmp("AppTitle", name) == 0) {
+         list->name = search->memory;
++        search->memory = NULL;
+     }
+     search->start = 0;
+   }
+@@ -88,7 +92,8 @@
+       search->data = mode;
+     }
+   } else if (search->data != NULL && (strcmp("Height", name) == 0 || strcmp("Width", name) == 0 || strcmp("RefreshRate", name) == 0)) {
+-    search->memory = malloc(1);
++    free(search->memory);
++    search->memory = calloc(1, 1);
+     search->size = 0;
+     search->start = 1;
+   }
+@@ -106,6 +111,7 @@
+       mode->refresh = atoi(search->memory);
+ 
+     free(search->memory);
++    search->memory = NULL;
+     search->start = 0;
+   }
+ }
+@@ -117,7 +123,7 @@
+       if (strcmp("status_code", atts[i]) == 0)
+         *status = atoi(atts[i + 1]);
+       else if (*status != STATUS_OK && strcmp("status_message", atts[i]) == 0)
+-        gs_error = strdup(atts[i + 1]);
++        gs_error = "GameStream server rejected the request";
+     }
+   }
+ }
+@@ -178,10 +184,14 @@
+     int code = XML_GetErrorCode(parser);
+     gs_error = XML_ErrorString(code);
+     XML_ParserFree(parser);
+-    return GS_INVALID;
+-  }
+-
+-  XML_ParserFree(parser);
++    free(query.memory);
++    PAPP_LIST p = query.data;
++    while (p) { PAPP_LIST next = p->next; free(p->name); free(p); p = next; }
++    return GS_INVALID;
++  }
++
++  XML_ParserFree(parser);
++  free(query.memory);
+   *app_list = (PAPP_LIST) query.data;
+ 
+   return GS_OK;
+@@ -198,10 +208,14 @@
+     int code = XML_GetErrorCode(parser);
+     gs_error = XML_ErrorString(code);
+     XML_ParserFree(parser);
+-    return GS_INVALID;
+-  }
+-
+-  XML_ParserFree(parser);
++    free(query.memory);
++    PDISPLAY_MODE p = query.data;
++    while (p) { PDISPLAY_MODE next = p->next; free(p); p = next; }
++    return GS_INVALID;
++  }
++
++  XML_ParserFree(parser);
++  free(query.memory);
+   *mode_list = (PDISPLAY_MODE) query.data;
+ 
+   return GS_OK;

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "baseline": "control2-task46",
+  "baseline": "control2-task60",
   "packages": [
     {
       "id": "sunshine",
@@ -36,6 +36,12 @@
           "path": "scripts/media/patches/sunshine-internal-portable.patch",
           "sha256": "43c927f19e8eda912af6d15e794f69d0d04f8a3dab3ba5f6ea0204bece73b0d1",
           "reason": "Internal portable child-process bundle does not use or download WiX"
+        },
+        {
+          "path": "engine/host/windows/upstream/0001-oreach-controlled-host.patch",
+          "sha256": "09a59fb2a552d38bd4f4cbb325f08e00609cfb37d93fd1b59bfeab699236f194",
+          "application": "controlled-host",
+          "reason": "Task52 controlled process, pairing, private state, display and UTF-8 integration"
         }
       ],
       "build_options": {
@@ -649,7 +655,21 @@
       "source_subdir": "ffmpeg-946fcce07b",
       "gitlinks": [],
       "patch_series": [],
-      "build_options": {},
+      "build_options": {
+        "client_shared": true,
+        "client_gpl": true,
+        "client_libx264": true,
+        "client_autodetect": false,
+        "client_decoders": [
+          "h264",
+          "pcm_s16le"
+        ],
+        "client_fixture_tools": [
+          "ffmpeg",
+          "ffprobe"
+        ],
+        "sunshine": "pinned-build-deps-prepared-archive"
+      },
       "required_files": [
         "configure"
       ],
@@ -738,7 +758,11 @@
       "source_subdir": "x264-b35605ace3",
       "gitlinks": [],
       "patch_series": [],
-      "build_options": {},
+      "build_options": {
+        "client_fixture_static": true,
+        "client_fixture_cli": false,
+        "client_fixture_asm": false
+      },
       "required_files": [
         "configure"
       ],
@@ -1048,7 +1072,12 @@
       "source_subdir": "sdl2",
       "gitlinks": [],
       "patch_series": [],
-      "build_options": {},
+      "build_options": {
+        "SDL_SHARED": true,
+        "SDL_STATIC": false,
+        "SDL_TEST": false,
+        "SDL_TESTS": false
+      },
       "required_files": [
         "CMakeLists.txt"
       ],
@@ -1141,7 +1170,19 @@
         }
       ],
       "patch_series": [],
-      "build_options": {},
+      "build_options": {
+        "shared": false,
+        "module": false,
+        "engine": false,
+        "zlib": false,
+        "tests": false,
+        "windows_target": "mingw64",
+        "android_targets": [
+          "android-arm64",
+          "android-x86_64"
+        ],
+        "android_api": 24
+      },
       "required_files": [
         "README.md"
       ],
@@ -1162,7 +1203,12 @@
       "source_subdir": "opus",
       "gitlinks": [],
       "patch_series": [],
-      "build_options": {},
+      "build_options": {
+        "windows_shared": true,
+        "android_shared": false,
+        "OPUS_BUILD_TESTING": false,
+        "OPUS_BUILD_PROGRAMS": false
+      },
       "required_files": [
         "CMakeLists.txt"
       ],
@@ -1183,7 +1229,12 @@
       "source_subdir": "expat",
       "gitlinks": [],
       "patch_series": [],
-      "build_options": {},
+      "build_options": {
+        "EXPAT_SHARED_LIBS": false,
+        "EXPAT_BUILD_TESTS": false,
+        "EXPAT_BUILD_DOCS": false,
+        "EXPAT_BUILD_TOOLS": false
+      },
       "required_files": [
         "COPYING"
       ],
@@ -1204,7 +1255,14 @@
       "source_subdir": "curl",
       "gitlinks": [],
       "patch_series": [],
-      "build_options": {},
+      "build_options": {
+        "BUILD_SHARED_LIBS": false,
+        "BUILD_STATIC_LIBS": true,
+        "CURL_USE_OPENSSL": true,
+        "CURL_USE_SCHANNEL": false,
+        "HTTP_ONLY": true,
+        "BUILD_TESTING": false
+      },
       "required_files": [
         "CMakeLists.txt"
       ],
@@ -1302,6 +1360,29 @@
         "LICENSE"
       ],
       "cpm_name": null
+    },
+    {
+      "id": "nlohmann-json",
+      "revision": "9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03",
+      "archive_url": "https://codeload.github.com/nlohmann/json/tar.gz/9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03",
+      "archive_sha256": "0dbc5e40a01ff142e7e68c03e85247a4dcede2f592d12d3677dee3664d17975a",
+      "license": "MIT",
+      "source_subdir": "nlohmann-json",
+      "repository": "https://github.com/nlohmann/json",
+      "upstream_ref": "9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03",
+      "gitlinks": [],
+      "patch_series": [],
+      "build_options": {
+        "JSON_BuildTests": false
+      },
+      "required_files": [
+        "CMakeLists.txt",
+        "include/nlohmann/json.hpp"
+      ],
+      "cpm_name": null,
+      "license_files": [
+        "LICENSE.MIT"
+      ]
     }
   ],
   "references": [
@@ -1355,6 +1436,44 @@
       "name_prefix": "@rolldown/binding-",
       "version": "1.2.19",
       "package": "npm-rolldown"
+    }
+  ],
+  "integration_files": [
+    {
+      "path": "engine/host/windows/upstream/apply_patch.py",
+      "sha256": "edfc088be5200be4f1efd1098a2f8ec59b1865cea6847842c4b81b03ea6d364f"
+    },
+    {
+      "path": "engine/host/windows/upstream/patch-hashes.json",
+      "sha256": "deb2a42a5c90192d12f83d9ab27c24e512a4959f06d874e843e73a0e705b9e02"
+    },
+    {
+      "path": "engine/host/windows/upstream/stage.py",
+      "sha256": "0534c283417fef74e349e21843171cdaff68c6615c26d107e08190aaa09ddb31"
+    },
+    {
+      "path": "engine/host/windows/upstream/0001-oreach-controlled-host.patch",
+      "sha256": "09a59fb2a552d38bd4f4cbb325f08e00609cfb37d93fd1b59bfeab699236f194"
+    },
+    {
+      "path": "tests/media/protocol/prepare_sources.py",
+      "sha256": "963e542601804b3a9eacce540b3102850203bcf9a6393bad3ef70c1e078e61d5"
+    },
+    {
+      "path": "tests/media/protocol/dependencies.json",
+      "sha256": "a6ad78fa375aee707363698fd0cd37c398882e383123d1a3de792ec52cb4156b"
+    },
+    {
+      "path": "third_party/media/patches/moonlight/series",
+      "sha256": "9969b429adceb7e21c4cef35a3d0cb62c302fa0e2c8321c19bdcc5a11bf64ffb"
+    },
+    {
+      "path": "third_party/media/patches/moonlight/0001-embedded-identity-pinning.patch",
+      "sha256": "0f2694a052536cec6efede90c6044c2e5a3ca4b902d2c99e5835a43e4762b8ee"
+    },
+    {
+      "path": "third_party/media/patches/moonlight/0002-common-c-lifetime-route.patch",
+      "sha256": "c858cbf783d8b7c4549aac429e6fa6b14756c758d77d13155938d5af545ef291"
     }
   ]
 }

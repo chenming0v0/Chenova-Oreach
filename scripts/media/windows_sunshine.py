@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 from archive_io import download, extract_tar, inventory, sha256, zip_tree
 from fetch_sources import fetch, verify_tree
 from cmake_sources import prepare_cpm
@@ -101,6 +102,10 @@ def build(lock_path, work, output, profile, expanded_lock=None):
         working_sources = work / 'working-sources'
         shutil.copytree(sources / 'sources', working_sources)
         source = working_sources / 'sunshine'
+        from integrated_sources import verify_host, HOST
+        verify_host(source)
+        execute([sys.executable, '-B', HOST / 'apply_patch.py', '--source', source, '--check'],
+                logs / 'controlled-host-patch.log')
         npm_records = collect_npm(source, deps / 'npm', working_sources, lock_path)
         prepared = work / 'ffmpeg-prepared'
         ff = lock['windows']['ffmpeg']
@@ -157,6 +162,8 @@ def build(lock_path, work, output, profile, expanded_lock=None):
             raise ValueError('Sunshine 或 Web UI 产物缺失')
         if not any((stage / 'assets/shaders').rglob('*')):
             raise ValueError('运行 shaders 缺失')
+        execute([sys.executable, '-B', HOST / 'stage.py', '--source', source,
+                 '--build', builddir, '--output', stage], logs / 'controlled-host-stage.log')
         collect_runtime(stage, logs)
         collect_licenses(lock, sources / 'sources', stage / 'licenses/upstream')
         shutil.copytree(deps / 'msys2/licenses', stage / 'licenses/msys2')
@@ -172,6 +179,7 @@ def build(lock_path, work, output, profile, expanded_lock=None):
         dump(stage / 'BUILD-INFO.json', info)
         dump(stage / 'media-sbom.spdx.json', spdx(lock, info, dependency_packages(deps)))
         dump(stage / 'file-manifest.json', inventory(stage))
+        checksum_directory(stage)
         output.mkdir(parents=True)
         zip_tree(stage, output / 'sunshine-windows-x64-portable.zip')
         package(lock_path, sources, output / 'corresponding-source', dependency_bundle=deps)

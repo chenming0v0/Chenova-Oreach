@@ -27,6 +27,11 @@ def read_desc(path):
     return {name: value.strip().splitlines() for name, value in re.findall(r'%([A-Z0-9]+)%\n(.*?)(?=\n%|\Z)', text, re.S)}
 
 
+def first_value(description, key, default):
+    # pacman 的空字段解析为 []；默认值只用于元数据，不替代来源或许可实体。
+    return next((value for value in description.get(key, []) if value.strip()), default)
+
+
 def validate_source_archive(path):
     # 源码包包含 PKGBUILD 和上游实体，只有下载地址的配方包不能通过。
     proc = subprocess.Popen(['zstd', '-dc', str(path)], stdout=subprocess.PIPE)
@@ -69,9 +74,9 @@ def prepare(output, locked=None, lock_path=DEFAULT_LOCK):
         if not name.startswith('mingw-w64-ucrt-x86_64-'):
             continue
         version = d['VERSION'][0]
-        base = d.get('BASE', [name.replace('ucrt-x86_64-', '')])[0]
-        info = {'name': name, 'version': version, 'base': base, 'license': d.get('LICENSE', ['NOASSERTION']),
-                'homepage': d.get('URL', ['NOASSERTION'])[0]}
+        base = first_value(d, 'BASE', name.replace('ucrt-x86_64-', ''))
+        info = {'name': name, 'version': version, 'base': base, 'license': d.get('LICENSE') or ['NOASSERTION'],
+                'homepage': first_value(d, 'URL', 'NOASSERTION')}
         previous = next((p for p in old['packages'] if p['name'] == name), None) if old else None
         if previous:
             if previous['version'] != version:
@@ -92,6 +97,7 @@ def prepare(output, locked=None, lock_path=DEFAULT_LOCK):
         raise ValueError('没有 UCRT64 实际依赖')
     if old and [(p['name'], p['version']) for p in packages] != [(p['name'], p['version']) for p in old['packages']]:
         raise ValueError('UCRT64 安装集合与 expanded lock 不符')
+    dump(output / 'observed-packages.json', {'status': 'awaiting-source-signature-license-verification', 'packages': packages})
     old_by_name = {p['name']: p for p in old['packages']} if old else {}
     # split package 共享同一个源码，按实体去重并顺序处理签名。
     sources = {}

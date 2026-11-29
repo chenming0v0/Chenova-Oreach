@@ -1,0 +1,26 @@
+{
+  "upstream": {
+    "repository": "https://github.com/moonlight-stream/moonlight-qt",
+    "revision": "a85f933ed0bcdefd47e70719a3b8d2f98b840897",
+    "license": "GPL-3.0-only",
+    "source_sha256": {
+      "app/streaming/video/ffmpeg.cpp": "b13c2accf24e789e60ab3374fc304e119e5712ab1f3b1805841cb5579f46c9e9",
+      "app/streaming/video/ffmpeg.h": "62dd778b6e5eaec9ec08972c666416a8c094626f648d4054481a7f41736a4dde",
+      "app/streaming/video/ffmpeg_videosamples.cpp": "d0dbb759a96d8edac1f8492081dd74fbd5d78d5531a59c48708d1e3599cf941e",
+      "app/streaming/video/ffmpeg-renderers/sdlvid.cpp": "af364b5b72e2dea10e1c1b6f444b775fd582b9f1356366e3170af281c40f4136",
+      "app/streaming/video/ffmpeg-renderers/d3d11va.cpp": "5242285fc222ce45b36ced5a1db85f4c17a99cd5228ad8f0b817fb90fb91b638",
+      "app/streaming/audio/renderers/sdlaud.cpp": "1592e99f373a5092a9ce7ad3ad1e9ff3947e06557ce4cbca836dbf4a37f59911",
+      "app/streaming/session.cpp": "31e5d031d2ddb03592494763e767745466e035bd9af6e7caa50c6a7a98ae60c0",
+      "LICENSE": "589ed823e9a84c56feb95ac58e7cf384626b9cbf4fda2a907bc36e103de1bad2"
+    }
+  },
+  "frozen_header_sha256": "9c8756f1ac35ad92ec86fe9a4f8ddbd4b61fecc7c774e5ab150ff4ed33e30885",
+  "frozen_contract_sha256": "8e2fd9c68c70576ffe6b7ae3fa99f59a6b525702db1432df73e3a2834dc2a3a7",
+  "exports": [
+    "oreach_media_windows_sinks_capabilities_v1",
+    "oreach_media_windows_sinks_create_v1",
+    "oreach_media_windows_sinks_destroy_v1",
+    "oreach_windows_sinks_options_v1",
+    "oreach_windows_sinks_readback_v1"
+  ]
+}

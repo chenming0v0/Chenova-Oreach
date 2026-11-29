@@ -22,8 +22,12 @@ def package(lock_path, sources, output, cache=None, zstd=False, dependency_bundl
     with tempfile.TemporaryDirectory(prefix='.package-', dir=output.parent) as tmp:
         bundle = Path(tmp) / 'media-sources'
         shutil.copytree(sources / 'sources', bundle / 'upstream')
+        if (sources / 'prepared').is_dir():
+            shutil.copytree(sources / 'prepared', bundle / 'prepared')
         shutil.copy2(sources / 'source-ledger.json', bundle / 'source-ledger.json')
         shutil.copy2(lock_path, bundle / 'upstreams.lock.json')
+        (bundle / 'oreach/third_party/media').mkdir(parents=True)
+        shutil.copy2(lock_path, bundle / 'oreach/third_party/media/upstreams.lock.json')
         for rel in ['scripts/media', 'licenses/media', 'third_party/media/README.md', 'NOTICE.media.md',
                     '.github/workflows/media-source-control2.yml', 'tests/media/build', 'LICENSE']:
             src, dest = REPO / rel, bundle / 'oreach' / rel
@@ -32,11 +36,17 @@ def package(lock_path, sources, output, cache=None, zstd=False, dependency_bundl
                 shutil.copytree(src, dest, ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
             else:
                 shutil.copy2(src, dest)
-        # 当前媒体实现有明确文件时一并带上；不遍历其他子仓。
-        for rel in ['engine/media-client', 'engine/client', 'engine/host', 'engine/media-api', 'contracts/media-v1.md']:
+        # 对应源码包含编译所需公共头、局部测试和根构建文件，隐藏文件一同保留。
+        for rel in ['engine', 'desktopApp/src', 'androidApp/src', 'app/src', 'contracts',
+                    'tests/media/protocol', 'tests/media/windows-client', 'tests/media/windows-host',
+                    'third_party/media/patches', 'gradle', 'gradlew', 'gradlew.bat',
+                    'settings.gradle.kts', 'build.gradle.kts', 'gradle.properties',
+                    'desktopApp/build.gradle.kts', 'androidApp/build.gradle.kts', 'app/build.gradle.kts',
+                    'rust-toolchain.toml', 'CMakeLists.txt', 'cmake', '.github/workflows/media-control2.yml']:
             src, dest = REPO / rel, bundle / 'oreach' / rel
             if src.is_dir():
-                shutil.copytree(src, dest, ignore=shutil.ignore_patterns('target', 'build', '.git'))
+                shutil.copytree(src, dest, dirs_exist_ok=True,
+                                ignore=shutil.ignore_patterns('target', 'build', '.git', '__pycache__', '*.pyc', 'local.properties'))
             elif src.is_file():
                 dest.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(src, dest)
         for p in lock['packages']:
@@ -50,12 +60,13 @@ def package(lock_path, sources, output, cache=None, zstd=False, dependency_bundl
             shutil.copytree(dependency_bundle, bundle / 'windows-dependencies')
             import json
             npm_manifest = bundle / 'windows-dependencies/npm/expanded-lock.json'
-            npm = json.loads(npm_manifest.read_text(encoding='utf-8'))
+            npm = json.loads(npm_manifest.read_text(encoding='utf-8')) if npm_manifest.exists() else {'packages': []}
             for record in npm['packages']:
                 if not record.get('redistribute', True):
                     (bundle / 'windows-dependencies/npm' / record['archive']).unlink()
                     record['archive_status'] = 'build-tool-only-not-redistributed'
-            dump(npm_manifest, npm)
+            if npm_manifest.exists():
+                dump(npm_manifest, npm)
         collect_licenses(lock, sources / 'sources', bundle / 'licenses')
         info = build_info(lock, 'source-license')
         dump(bundle / 'BUILD-INFO.json', info)

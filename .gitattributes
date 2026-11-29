@@ -9,3 +9,7 @@
 # 上游许可按原始字节存档，SHA 校验包含原始行尾。
 licenses/media/upstream/** -text
 licenses/media/npm-supplement/** -text
+
+# 补丁上下文及第三方许可保留锁定原字节。
+third_party/media/patches/**/*.patch -text whitespace=-blank-at-eol
+licenses/media/upstream/** whitespace=-blank-at-eol

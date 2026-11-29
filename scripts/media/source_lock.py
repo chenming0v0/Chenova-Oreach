@@ -69,6 +69,10 @@ def load_lock(path=DEFAULT_LOCK):
                 raise ValueError('未处理的 gitlink')
     for id in packages:
         visit(id)
+    for record in data.get('integration_files', []):
+        safe_path(record['path'])
+        if sha256(REPO / record['path']) != record['sha256']:
+            raise ValueError(f'集成文件与来源锁不一致：{record["path"]}')
     data['_sha256'] = sha256(path)
     return data
 

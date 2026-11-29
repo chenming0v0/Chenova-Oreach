@@ -1,0 +1,183 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package io.github.chenming0v0.oreach.android.media.client
+
+import android.graphics.RectF
+import android.view.KeyEvent
+import android.view.MotionEvent
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.roundToInt
+
+/** sendBatch 必须同步接受整批入队；队满/失败抛出异常，由应用显示输入错误。 */
+class ClientInputMapper(private val sendBatch: (String) -> Unit) {
+    enum class TouchMode { DIRECT, TRACKPAD }
+    data class Capabilities(
+        val absoluteMouse: Boolean, val relativeMouse: Boolean, val mouseButtons: Boolean,
+        val scroll: Boolean, val rawKeyboard: Boolean, val text: Boolean, val touch: Boolean,
+        val globalBack: Boolean = false, val globalHome: Boolean = false,
+    )
+    var capabilities = Capabilities(false, false, false, false, false, false, false)
+    var touchMode = TouchMode.DIRECT
+        set(value) { releaseAll(); field = value }
+    var textMode = false
+        set(value) { releaseAll(); field = value }
+    private var mediaId = 0L
+    private var generation = 0L
+    private var connected = false
+    private var focused = false
+    private var remoteWidth = 1
+    private var remoteHeight = 1
+    private var content = RectF()
+    private val pointers = mutableSetOf<Int>()
+    private var primary = -1
+    private var lastX = 0f
+    private var lastY = 0f
+    private var downX = 0f
+    private var downY = 0f
+    private var downTime = 0L
+    private var dragging = false
+    private var mouseButtons = 0
+    private var held = false
+    private val ready get() = connected && focused && mediaId != 0L
+
+    fun session(id: Long, epoch: Long, active: Boolean) {
+        if (id != mediaId || epoch != generation || !active) releaseAll()
+        mediaId = id; generation = epoch; connected = active
+    }
+    fun focus(value: Boolean) { if (!value) releaseAll(); focused = value }
+    fun geometry(rect: RectF, width: Int, height: Int) {
+        require(width in 1..32767 && height in 1..32767)
+        releaseAll(); content = RectF(rect); remoteWidth = width; remoteHeight = height
+    }
+    private fun event(kind: String) = JSONObject().put("kind", kind)
+    private fun emit(events: List<JSONObject>) {
+        if (!ready || events.isEmpty()) return
+        events.chunked(32).forEach { batch ->
+            sendBatch(JSONObject().put("schema_version", 1).put("media_id", mediaId).put("generation", generation)
+                .put("events", JSONArray(batch)).toString())
+        }
+    }
+    fun releaseAll() {
+        if (connected && mediaId != 0L && held) {
+            sendBatch(JSONObject().put("schema_version", 1).put("media_id", mediaId).put("generation", generation)
+                .put("events", JSONArray().put(event("release_all"))).toString())
+        }
+        pointers.clear(); primary = -1; dragging = false; mouseButtons = 0; held = false
+    }
+    private fun position(x: Float, y: Float) = Pair(
+        ((x - content.left) / content.width().coerceAtLeast(1f)).coerceIn(0f, 1f),
+        ((y - content.top) / content.height().coerceAtLeast(1f)).coerceIn(0f, 1f),
+    )
+    private fun absolute(x: Float, y: Float): JSONObject {
+        val (nx, ny) = position(x, y)
+        return event("mouse_absolute").put("x", nx).put("y", ny)
+            .put("reference_width", remoteWidth).put("reference_height", remoteHeight)
+    }
+    private fun button(name: String, down: Boolean) = event("mouse_button").put("button", name).put("action", if (down) "down" else "up")
+    private fun touch(e: MotionEvent, index: Int, action: String): JSONObject {
+        val (x, y) = position(e.getX(index), e.getY(index))
+        return event("touch").put("action", action).put("pointer_id", e.getPointerId(index))
+            .put("x", x).put("y", y).put("pressure", e.getPressure(index).coerceIn(0f, 1f))
+            .put("contact_major", (e.getTouchMajor(index) / content.width().coerceAtLeast(1f)).coerceIn(0f, 1f))
+            .put("contact_minor", (e.getTouchMinor(index) / content.height().coerceAtLeast(1f)).coerceIn(0f, 1f))
+            .put("rotation_degrees", JSONObject.NULL)
+    }
+    fun motion(e: MotionEvent): Boolean {
+        if (!ready || content.isEmpty) return false
+        if (e.isFromSource(android.view.InputDevice.SOURCE_MOUSE)) return mouse(e)
+        if (e.actionMasked == MotionEvent.ACTION_CANCEL) { releaseAll(); return true }
+        val index = e.actionIndex
+        val id = e.getPointerId(index)
+        if (touchMode == TouchMode.DIRECT && capabilities.touch) {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                    if (!content.contains(e.getX(index), e.getY(index))) return false
+                    held = true; pointers.add(id); emit(listOf(touch(e, index, "down")))
+                }
+                MotionEvent.ACTION_MOVE -> emit((0 until e.pointerCount).filter { e.getPointerId(it) in pointers }.map { touch(e, it, "move") })
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> if (pointers.remove(id)) emit(listOf(touch(e, index, "up")))
+                else -> return false
+            }
+            return true
+        }
+        if (touchMode == TouchMode.DIRECT && !(capabilities.absoluteMouse && capabilities.mouseButtons)) return false
+        if (touchMode == TouchMode.TRACKPAD && !(capabilities.relativeMouse && capabilities.mouseButtons)) return false
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (!content.contains(e.x, e.y)) return false
+                primary = id; lastX = e.x; lastY = e.y; downX = e.x; downY = e.y; downTime = e.eventTime
+                if (touchMode == TouchMode.DIRECT) { held = true; dragging = true; emit(listOf(absolute(e.x, e.y), button("left", true))) }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val p = e.findPointerIndex(primary); if (p < 0) return false
+                val x = e.getX(p); val y = e.getY(p)
+                if (touchMode == TouchMode.DIRECT) emit(listOf(absolute(x, y)))
+                else {
+                    val batch = mutableListOf<JSONObject>()
+                    if (!dragging && e.eventTime - downTime >= 350 && kotlin.math.abs(lastX - downX) + kotlin.math.abs(lastY - downY) < 12) {
+                        dragging = true; held = true; batch.add(button("left", true))
+                    }
+                    val dx = ((x - lastX) * remoteWidth / content.width()).roundToInt().coerceIn(-32768, 32767)
+                    val dy = ((y - lastY) * remoteHeight / content.height()).roundToInt().coerceIn(-32768, 32767)
+                    batch.add(event("mouse_relative").put("dx", dx).put("dy", dy)); emit(batch)
+                }
+                lastX = x; lastY = y
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> if (id == primary) {
+                if (dragging) emit(listOf(button("left", false)))
+                else if (e.eventTime - downTime < 350 && kotlin.math.abs(e.getX(index) - downX) + kotlin.math.abs(e.getY(index) - downY) < 12) {
+                    held = true; emit(listOf(button("left", true), button("left", false)))
+                }
+                primary = -1; dragging = false
+            }
+            else -> return false
+        }
+        return true
+    }
+    private fun mouse(e: MotionEvent): Boolean {
+        val batch = mutableListOf<JSONObject>()
+        if (capabilities.absoluteMouse && content.contains(e.x, e.y)) batch.add(absolute(e.x, e.y))
+        if (capabilities.mouseButtons) {
+            val names = listOf(MotionEvent.BUTTON_PRIMARY to "left", MotionEvent.BUTTON_TERTIARY to "middle",
+                MotionEvent.BUTTON_SECONDARY to "right", MotionEvent.BUTTON_BACK to "x1", MotionEvent.BUTTON_FORWARD to "x2")
+            val buttons = if (content.contains(e.x, e.y)) e.buttonState else e.buttonState and mouseButtons
+            names.forEach { (mask, name) -> if ((buttons xor mouseButtons) and mask != 0) batch.add(button(name, buttons and mask != 0)) }
+            mouseButtons = buttons; if (mouseButtons != 0) held = true
+        }
+        if (e.actionMasked == MotionEvent.ACTION_SCROLL && capabilities.scroll) batch.add(event("wheel")
+            .put("horizontal", (e.getAxisValue(MotionEvent.AXIS_HSCROLL) * 120).roundToInt().coerceIn(-32768, 32767))
+            .put("vertical", (e.getAxisValue(MotionEvent.AXIS_VSCROLL) * 120).roundToInt().coerceIn(-32768, 32767)))
+        emit(batch); return batch.isNotEmpty()
+    }
+    fun key(e: KeyEvent): Boolean {
+        if (!ready || !capabilities.rawKeyboard) return false
+        if (e.action !in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) return false
+        if (textMode && !e.isCtrlPressed && !e.isAltPressed && (e.isPrintingKey || e.keyCode == KeyEvent.KEYCODE_SPACE)) return false
+        if (e.keyCode == KeyEvent.KEYCODE_BACK && !capabilities.globalBack) return false
+        if (e.keyCode == KeyEvent.KEYCODE_HOME && !capabilities.globalHome) return false
+        val vk = ClientKeyMap.virtualKey(e.keyCode) ?: return false
+        val mods = (if (e.isShiftPressed) 1 else 0) or (if (e.isCtrlPressed) 2 else 0) or
+            (if (e.isAltPressed) 4 else 0) or (if (e.isMetaPressed) 8 else 0)
+        if (e.action == KeyEvent.ACTION_DOWN) held = true
+        emit(listOf(event("key").put("virtual_key", vk).put("action", if (e.action == KeyEvent.ACTION_DOWN) "down" else "up")
+            .put("modifiers", mods).put("extended", ClientKeyMap.extended(e.keyCode)).put("non_normalized", true)))
+        return true
+    }
+    fun text(value: CharSequence): Boolean {
+        if (!ready || !capabilities.text || value.isEmpty()) return false
+        require('\u0000' !in value)
+        val batch = mutableListOf<JSONObject>(); val current = StringBuilder(); var size = 0
+        value.toString().codePoints().forEach { point ->
+            val next = String(Character.toChars(point)); val bytes = next.toByteArray(Charsets.UTF_8).size
+            if (size + bytes > 512) { batch.add(event("utf8_text").put("text", current.toString())); current.clear(); size = 0 }
+            current.append(next); size += bytes
+        }
+        if (current.isNotEmpty()) batch.add(event("utf8_text").put("text", current.toString()))
+        emit(batch); return true
+    }
+    fun imeKey(keyCode: Int): Boolean {
+        if (!ready) return false
+        val down = KeyEvent(KeyEvent.ACTION_DOWN, keyCode); val up = KeyEvent(KeyEvent.ACTION_UP, keyCode)
+        return key(down).also { if (it) key(up) }
+    }
+}

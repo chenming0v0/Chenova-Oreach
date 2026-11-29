@@ -1,0 +1,304 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Media Native Control2
+on:
+  workflow_dispatch:
+    inputs:
+      clients_expanded_lock:
+        description: 已审核的客户端UCRT64锁路径；首次留空生成待审核快照
+        type: string
+        default: ''
+      sunshine_expanded_lock:
+        description: 已审核的Sunshine UCRT64锁路径
+        type: string
+        default: ''
+      interactive:
+        description: 使用已登记的真正云端交互桌面验收
+        type: boolean
+        default: false
+  push:
+    branches: [dev2, main2]
+    paths:
+      - scripts/media/**
+      - third_party/media/**
+      - licenses/media/**
+      - NOTICE.media.md
+      - engine/media-client/**
+      - engine/client/windows/**
+      - engine/host/windows/**
+      - engine/media-api/**
+      - engine/native/include/**
+      - engine/Cargo.toml
+      - engine/Cargo.lock
+      - tests/media/**
+      - desktopApp/src/main/kotlin/io/github/chenming0v0/oreach/desktop/media/client/**
+      - .github/workflows/media-control2.yml
+      - .github/workflows/media-source-control2.yml
+permissions:
+  contents: read
+env:
+  PYTHONUTF8: '1'
+  PYTHONIOENCODING: utf-8
+  PYTHONDONTWRITEBYTECODE: '1'
+concurrency:
+  group: media-native-control2-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  branch-policy:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require control2 branch
+        env:
+          REF: ${{ github.ref_name }}
+        run: '[[ "$REF" == dev2 || "$REF" == main2 ]]'
+  sources-and-sunshine:
+    needs: branch-policy
+    uses: ./.github/workflows/media-source-control2.yml
+    with:
+      windows: true
+      expanded_lock: ${{ inputs.sunshine_expanded_lock || '' }}
+  windows-native:
+    needs: branch-policy
+    runs-on: windows-2022
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
+        with:
+          msystem: UCRT64
+          update: true
+          path-type: inherit
+          install: >-
+            git patch make perl zstd
+            mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+      - name: Build fixed native clients and full source bundle
+        id: native-build
+        shell: msys2 {0}
+        env:
+          EXPANDED_LOCK: ${{ inputs.clients_expanded_lock }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ -n "$EXPANDED_LOCK" ]]; then args+=(--expanded-lock "$EXPANDED_LOCK"); fi
+          python -B scripts/media/windows_clients.py "${args[@]}"
+      - name: Publish native bundle and actual dependency lock
+        uses: actions/upload-artifact@v4
+        with:
+          name: media-native-clients-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/media-release-clients-complete.zip
+          compression-level: 0
+          if-no-files-found: error
+      - name: C ABI, protocol ABI and two real renderer rounds
+        shell: msys2 {0}
+        run: python -B scripts/media/cloud_checks.py --bundle build/media-release-clients --output build/media-hosted-evidence
+      - name: Install fixed MSVC Rust toolchain
+        if: ${{ !cancelled() && steps.native-build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: MSVC Rust loads actual UCRT64 DLLs
+        if: ${{ !cancelled() && hashFiles('build/media-release-clients/BUILD-INFO.json') != '' }}
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build/media-hosted-evidence | Out-Null
+          $native = (Resolve-Path 'build/media-release-clients/native').Path
+          $env:PATH = "$native;$env:PATH"
+          $env:OREACH_PROTOCOL_LIBRARY = "$native/oreach_media_client.dll"
+          $env:OREACH_WINDOWS_MEDIA_LIBRARY = "$native/oreach_windows_media.dll"
+          cargo +1.100.1 test --manifest-path engine/Cargo.toml --locked --target x86_64-pc-windows-msvc -p oreach-media-client -p oreach-windows-media --test native_loading 2>&1 | Tee-Object build/media-hosted-evidence/rust-native-loading.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Build actual Windows host harness
+        shell: pwsh
+        run: |
+          cargo +1.100.1 test --manifest-path engine/Cargo.toml --locked --target x86_64-pc-windows-msvc -p oreach-host-windows --test host_lifecycle
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo +1.100.1 build --manifest-path engine/Cargo.toml --locked --target x86_64-pc-windows-msvc -p oreach-host-windows --example windows-host-harness
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake -S tests/media/windows-host -B build/host-os-window -G "Visual Studio 17 2022" -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build/host-os-window --config Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force build/media-host-tools | Out-Null
+          Copy-Item engine/target/x86_64-pc-windows-msvc/debug/examples/windows-host-harness.exe build/media-host-tools/
+          Copy-Item build/host-os-window/Release/oreach-host-os-window.exe build/media-host-tools/
+      - name: Seal hosted evidence and diagnostics
+        if: always()
+        shell: pwsh
+        env:
+          RESULT: ${{ job.status }}
+        run: |
+          python -B scripts/media/seal_artifact.py --root build/media-hosted-evidence --stage hosted-native --status "$env:RESULT"
+          python -B scripts/media/seal_artifact.py --root build/media-host-tools --stage host-tools --status "$env:RESULT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: media-hosted-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/media-hosted-evidence/
+            build/media-clients/logs/
+            build/media-clients/dependency-build/logs/
+            build/media-clients/dependencies/msys2/expanded-lock.json
+            build/media-clients/dependencies/msys2/observed-packages.json
+          include-hidden-files: true
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: media-host-tools-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/media-host-tools/
+          if-no-files-found: error
+  kotlin:
+    needs: branch-policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Compile actual desktop media Kotlin module
+        run: |
+          set -o pipefail
+          mkdir -p build/media-kotlin-evidence
+          bash gradlew --no-daemon -p tests/media/windows-client/kotlin compileKotlin 2>&1 | tee build/media-kotlin-evidence/compile.log
+      - name: Seal Kotlin evidence
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+        run: python3 -B scripts/media/seal_artifact.py --root build/media-kotlin-evidence --stage kotlin --status "$RESULT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: media-kotlin-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/media-kotlin-evidence/
+  android-dependencies:
+    needs: branch-policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, x86_64]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install fixed NDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"'
+      - name: Build fixed NDK dependencies and protocol ABI
+        env:
+          ABI: ${{ matrix.abi }}
+        run: |
+          set -euo pipefail
+          python -B scripts/media/android_dependencies.py --abi "$ABI" --ndk "$ANDROID_HOME/ndk/28.2.13676358" --work "build/media-ndk-$ABI" --output "build/media-release-$ABI"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: media-ndk-${{ matrix.abi }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/media-release-${{ matrix.abi }}-complete.zip
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: media-ndk-failure-${{ matrix.abi }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/media-ndk-${{ matrix.abi }}/logs/
+            build/media-ndk-${{ matrix.abi }}/dependency-build/logs/
+  interactive-resource:
+    needs: branch-policy
+    runs-on: ubuntu-24.04
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - id: check
+        env:
+          REQUESTED: ${{ inputs.interactive }}
+          REGISTERED: ${{ vars.OREACH_MEDIA_CLOUD_READY }}
+        run: |
+          if [[ "$REQUESTED" == true && "$REGISTERED" == true ]]; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'ready=false' >> "$GITHUB_OUTPUT"
+            echo '真实Sunshine配对/采集/系统音频/OS输入待验：未请求或尚无登记的云端交互桌面。' >> "$GITHUB_STEP_SUMMARY"
+          fi
+  interactive:
+    needs: [interactive-resource, windows-native, sources-and-sunshine]
+    if: needs.interactive-resource.outputs.ready == 'true'
+    runs-on: [self-hosted, Windows, X64, oreach-cloud-media]
+    timeout-minutes: 30
+    env:
+      OREACH_CLOUD_INTERACTIVE: 'true'
+    steps:
+      - name: Reject local machine before checkout
+        shell: pwsh
+        run: |
+          if ($env:COMPUTERNAME.ToLowerInvariant() -eq 'hei1491') { throw '禁止当前电脑作为媒体runner' }
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: media-native-clients-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/incoming/clients
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: media-windows-sunshine-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/incoming/sunshine
+      - uses: actions/download-artifact@v4
+        with:
+          name: media-host-tools-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/host-tools
+      - name: Verify bundles and stage controlled Sunshine
+        shell: pwsh
+        run: python -B scripts/media/prepare_interactive.py --incoming build/incoming --output build/interactive-input
+      - name: Real host, pairing, renderer, OS input and system tone
+        shell: pwsh
+        env:
+          TESSERACT: ${{ vars.OREACH_MEDIA_TESSERACT }}
+        run: |
+          if (-not $env:TESSERACT) { throw '云端需配置实际Tesseract完整路径' }
+          python -B scripts/media/cloud_interactive.py --clients build/interactive-input/clients --sunshine build/interactive-input/install --harness build/host-tools/windows-host-harness.exe --os-window build/host-tools/oreach-host-os-window.exe --tesseract "$env:TESSERACT" --output build/media-interactive-evidence
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: media-interactive-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/media-interactive-evidence/
+          if-no-files-found: warn
+  windows-media-gate:
+    if: always()
+    needs: [windows-native, sources-and-sunshine, kotlin, android-dependencies, interactive-resource, interactive]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Report actual native and interactive results
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          results = json.loads(os.environ['RESULTS'])
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as out:
+              out.write('## 媒体验收实际状态\n\n')
+              for name, record in results.items():
+                  out.write(f'- {name}: {record["result"]}\n')
+              out.write('\n静音renderer通过不计作音频通过。Android平台、跨平台与正式QUIC/Tailnet完整验收仍需主集成流程。\n')
+          if any(v['result'] != 'success' for v in results.values()):
+              raise SystemExit('Windows完整媒体门禁未完成：检查失败job或提供真正云端交互桌面')
+          PY

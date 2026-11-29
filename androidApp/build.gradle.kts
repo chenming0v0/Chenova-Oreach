@@ -60,6 +60,7 @@ android {
     sourceSets.getByName("main") {
         // 这些输入由前置云端步骤生成；SourceSet 接收已解析目录，不传 Provider。
         kotlin.srcDir(layout.buildDirectory.dir("generated/uniffi/kotlin").get().asFile)
+        java.srcDir("../engine/client/android/java")
         jniLibs.srcDir(layout.buildDirectory.dir("generated/jniLibs").get().asFile)
     }
     packaging {

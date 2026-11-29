@@ -24,7 +24,9 @@ def build_info(lock, stage, source_sha=None):
             'repository': os.environ.get('GITHUB_REPOSITORY', 'chenming0v0/Chenova-Oreach'),
             'lock_sha256': lock['_sha256'], 'python': platform.python_version(),
             'upstream_revisions': {p['id']: p['revision'] for p in lock['packages']},
-            'build_script_hashes': {p.name: sha256(p) for p in sorted((REPO / 'scripts/media').glob('*.py'))},
+            'build_script_hashes': {p.relative_to(REPO / 'scripts/media').as_posix(): sha256(p)
+                                    for p in sorted((REPO / 'scripts/media').rglob('*'))
+                                    if p.is_file() and '__pycache__' not in p.parts and p.suffix != '.pyc'},
             'created_utc': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
             'media_e2e': 'not-run', 'application_integration': 'pending'}
 
@@ -32,6 +34,8 @@ def build_info(lock, stage, source_sha=None):
 def require_cloud_windows():
     if os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('RUNNER_OS') != 'Windows':
         raise RuntimeError('构建与 Windows 依赖准备只允许在 GitHub Actions Windows runner 执行')
+    if os.environ.get('COMPUTERNAME', '').lower() == 'hei1491':
+        raise RuntimeError('禁止将本机注册为 GitHub runner 执行媒体构建')
     if os.environ.get('MSYSTEM') != 'UCRT64':
         raise RuntimeError('需要 MSYS2 UCRT64 shell')
 
@@ -82,7 +86,10 @@ def dependency_packages(bundle):
     bundle = Path(bundle)
     result = []
     for component in ['msys2', 'npm']:
-        data = json.loads((bundle / component / 'expanded-lock.json').read_text(encoding='utf-8'))
+        manifest = bundle / component / 'expanded-lock.json'
+        if not manifest.exists():
+            continue
+        data = json.loads(manifest.read_text(encoding='utf-8'))
         for index, p in enumerate(data['packages']):
             binary = p['binary'] if component == 'msys2' else {'url': p['url'], 'sha256': p['sha256']}
             declared = ' AND '.join(p['license']) if component == 'msys2' else p['license_declared']
@@ -94,6 +101,8 @@ def dependency_packages(bundle):
                            'copyrightText': 'NOASSERTION',
                            'checksums': [{'algorithm': 'SHA256', 'checksumValue': binary['sha256']}],
                            'sourceInfo': json.dumps(p.get('source', {'archive': p['archive']} if component == 'npm' else {}))})
+    if not (bundle / 'ffmpeg/expanded-lock.json').exists():
+        return result
     ff = json.loads((bundle / 'ffmpeg/expanded-lock.json').read_text(encoding='utf-8'))
     result.append({'SPDXID': 'SPDXRef-ffmpeg-prepared', 'name': 'Windows-AMD64-ffmpeg',
                    'downloadLocation': ff['url'], 'filesAnalyzed': False,

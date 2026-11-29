@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+cmake_minimum_required(VERSION 3.25)
+project(oreach_media_ndk LANGUAGES C CXX)
+get_filename_component(OREACH_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(CMAKE_FIND_PACKAGE_TARGETS_GLOBAL TRUE)
+set(OPENSSL_USE_STATIC_LIBS TRUE)
+set(CURL_USE_STATIC_LIBS TRUE)
+set(EXPAT_USE_STATIC_LIBS TRUE)
+add_subdirectory("${OREACH_ROOT}/engine/media-client" protocol)
+target_link_libraries(oreach_gamestream PRIVATE CURL::libcurl)
+target_link_options(oreach_media_client PRIVATE "-Wl,--exclude-libs,ALL" "-Wl,-z,max-page-size=16384")

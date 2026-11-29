@@ -17,6 +17,8 @@ def verify_tree(lock, output):
     if ledger['lock_sha256'] != lock['_sha256']:
         raise ValueError('来源账本与锁文件不一致')
     verify_inventory(output / 'sources', ledger['files'])
+    if 'prepared_files' in ledger:
+        verify_inventory(output / 'prepared', ledger['prepared_files'])
     return ledger
 
 
@@ -79,12 +81,23 @@ def fetch(lock_path, output, cache=None):
                     target.rmdir()
                 shutil.copytree(sources / packages[g['package']]['source_subdir'], target)
             for patch in p['patch_series']:
-                apply_patch(dest, REPO / patch['path'], patch['sha256'])
+                if patch.get('application') == 'controlled-host':
+                    from integrated_sources import apply_host
+                    if sha256(REPO / patch['path']) != patch['sha256']:
+                        raise ValueError('受控 host 补丁 hash 不匹配')
+                    apply_host(dest)
+                else:
+                    apply_patch(dest, REPO / patch['path'], patch['sha256'])
             completed.add(id)
         for id in packages:
             assemble(id)
         ledger = {'schema': 1, 'lock_sha256': lock['_sha256'], 'packages': lock['packages'],
                   'distribution_excludes': lock.get('distribution_excludes', {}), 'files': inventory(sources)}
+        if lock.get('integration_files'):
+            from integrated_sources import prepare_protocol
+            prepare_protocol(lock, sources, staging / 'prepared/protocol')
+            ledger['prepared_files'] = inventory(staging / 'prepared')
+            ledger['integration_files'] = lock['integration_files']
         dump(staging / 'source-ledger.json', ledger)
         shutil.copy2(lock_path, staging / 'upstreams.lock.json')
         staging.rename(output)
