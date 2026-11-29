@@ -10,10 +10,12 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.semantics.getOrNull
 import dev.chenova.oreach.LocalEngine
 import dev.chenova.oreach.LocalHost
 import dev.chenova.oreach.LocalStreaming
@@ -22,7 +24,10 @@ import dev.chenova.oreach.engine.EngineBridge
 import dev.chenova.oreach.engine.HostBridge
 import dev.chenova.oreach.engine.HostRuntimeState
 import dev.chenova.oreach.engine.NoopStreamingBridge
+import dev.chenova.oreach.engine.PendingPairing
 import dev.chenova.oreach.engine.StreamingBridge
+import dev.chenova.oreach.engine.StreamState
+import dev.chenova.oreach.engine.VideoFrame
 import dev.chenova.oreach.engine.TailscaleStatusInfo
 import dev.chenova.oreach.ui.model.DeviceOs
 import dev.chenova.oreach.ui.model.FailureReason
@@ -34,6 +39,8 @@ import dev.chenova.oreach.ui.model.ServerProfile
 import dev.chenova.oreach.ui.model.SessionState
 import dev.chenova.oreach.ui.state.AppUiState
 import dev.chenova.oreach.ui.theme.MoFoTheme
+import dev.chenova.oreach.ui.page.ConnectionPage
+import dev.chenova.oreach.ui.page.DevicesPage
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Before
@@ -196,6 +203,70 @@ class UiE2ETest {
         onNodeWithText("允许被控制").performClick()
         waitUntil(timeoutMillis = 5_000) { host.lastEnabled == true }
     }
+
+    @Test
+    fun client_shows_generated_pin_and_pairs_with_it() = runComposeUiTest {
+        val engine = FakeEngine()
+        val state = AppUiState(engine)
+        val streaming = FakeStreaming()
+        setContent {
+            MoFoTheme {
+                CompositionLocalProvider(
+                    LocalEngine provides engine,
+                    LocalStreaming provides streaming,
+                    LocalHost provides FakeHost(),
+                ) {
+                    ConnectionPage(fingerprint = "abcdef1234567890", uiState = state, onBack = {})
+                }
+            }
+        }
+
+        onNodeWithText("请在被控端输入配对码").assertExists()
+        val shownPin = onNodeWithTag("pairing-pin")
+            .fetchSemanticsNode()
+            .config
+            .getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)
+            ?.firstOrNull()
+            ?.text
+            .orEmpty()
+        check(shownPin.length == 4 && shownPin.all { it.isDigit() }) {
+            "配对码应为 4 位数字，实际: $shownPin"
+        }
+
+        onNodeWithText("配对并串流").performClick()
+        waitUntil(timeoutMillis = 5_000) { streaming.pairedPins.isNotEmpty() }
+        check(streaming.pairedPins.last() == shownPin) {
+            "配对使用的 PIN 与界面显示不一致: ${streaming.pairedPins.last()} vs $shownPin"
+        }
+    }
+
+    @Test
+    fun host_approves_pending_pairing_with_client_pin() = runComposeUiTest {
+        val engine = FakeEngine()
+        val state = AppUiState(engine)
+        val host = FakeHost().apply {
+            setPending(listOf(PendingPairing("pair-1", "老辰的笔记本", "127.0.0.1")))
+        }
+        setContent {
+            MoFoTheme {
+                CompositionLocalProvider(
+                    LocalEngine provides engine,
+                    LocalStreaming provides NoopStreamingBridge(),
+                    LocalHost provides host,
+                ) {
+                    DevicesPage(uiState = state, onConnect = {})
+                }
+            }
+        }
+
+        onNodeWithText("老辰的笔记本 · 127.0.0.1").assertExists()
+        onAllNodes(hasSetTextAction())[0].performTextReplacement("1234")
+        onNodeWithText("批准").performClick()
+        waitUntil(timeoutMillis = 5_000) { host.approved.isNotEmpty() }
+        check(host.approved.last() == ("pair-1" to "1234")) {
+            "宿主批准参数错误: ${host.approved.last()}"
+        }
+    }
 }
 
 private class FakeEngine : EngineBridge {
@@ -297,6 +368,11 @@ private class FakeHost : HostBridge {
     private val _state = MutableStateFlow(HostRuntimeState())
     override val state = _state
     var lastEnabled: Boolean? = null
+    val approved = mutableListOf<Pair<String, String>>()
+
+    fun setPending(pairings: List<PendingPairing>) {
+        _state.value = _state.value.copy(pendingPairings = pairings)
+    }
 
     override suspend fun setEnabled(enabled: Boolean): Result<Unit> {
         lastEnabled = enabled
@@ -307,5 +383,49 @@ private class FakeHost : HostBridge {
         return Result.success(Unit)
     }
 
-    override suspend fun approve(pin: String): Result<Unit> = Result.success(Unit)
+    override suspend fun pendingPairings(): Result<List<PendingPairing>> =
+        Result.success(_state.value.pendingPairings)
+
+    override suspend fun approve(pairingId: String, pin: String): Result<Unit> {
+        approved += pairingId to pin
+        _state.value = _state.value.copy(
+            pendingPairings = _state.value.pendingPairings.filterNot { it.id == pairingId },
+        )
+        return Result.success(Unit)
+    }
+}
+
+private class FakeStreaming : StreamingBridge {
+    override val isAvailable = true
+    private val _frames = MutableStateFlow<VideoFrame?>(null)
+    override val frames = _frames
+    private val _state = MutableStateFlow<StreamState>(StreamState.Idle)
+    override val state = _state
+    val pairedPins = mutableListOf<String>()
+
+    override suspend fun pair(host: String, pin: String): Result<Unit> {
+        pairedPins += pin
+        return Result.success(Unit)
+    }
+
+    override suspend fun start(
+        host: String,
+        appId: String,
+        width: Int,
+        height: Int,
+        fps: Int,
+        bitrateKbps: Int,
+    ): Result<Unit> {
+        _state.value = StreamState.Streaming(host)
+        return Result.success(Unit)
+    }
+
+    override fun stop() {
+        _state.value = StreamState.Idle
+    }
+
+    override fun mousePosition(x: Int, y: Int, refWidth: Int, refHeight: Int) = Unit
+    override fun mouseButton(button: Int, pressed: Boolean) = Unit
+    override fun key(vk: Int, pressed: Boolean) = Unit
+    override fun scroll(delta: Int) = Unit
 }
