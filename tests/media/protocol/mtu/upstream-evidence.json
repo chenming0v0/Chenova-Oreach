@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "kind": "fixed-upstream-source-evidence",
+  "packages": [
+    {
+      "id": "sunshine",
+      "repository": "https://github.com/SunshineStream/Sunshine",
+      "revision": "738edb646494753fed1a4e4155389ae8e6e11fba",
+      "archive_url": "https://codeload.github.com/SunshineStream/Sunshine/tar.gz/738edb646494753fed1a4e4155389ae8e6e11fba",
+      "archive_sha256": "c87d9ef6bf52c0948b510beed3db379d2dad7f3fcea1a4218b4b40079dfd66bb",
+      "files": {
+        "src/audio.cpp": "703edfbca8755d904cefe12d10b95cead3936653a5728b439120c275e4bb4f96",
+        "src/stream.cpp": "271d98e8c0492b17c91b6a0ae5a854d115cd0073bb7146e33657e88ab0e2d7ee",
+        "src/crypto.cpp": "d3d24693f9603320550398f89c5a2cc9cfee4ed408f1c55edd5802cdc57880ed"
+      }
+    },
+    {
+      "id": "moonlight-common-c",
+      "repository": "https://github.com/moonlight-stream/moonlight-common-c",
+      "revision": "b618ef257573b49d779ed8bf47ff1f46deca7154",
+      "archive_url": "https://codeload.github.com/moonlight-stream/moonlight-common-c/tar.gz/b618ef257573b49d779ed8bf47ff1f46deca7154",
+      "archive_sha256": "fc32098cbffec8a5c8b01c13a434692ef563d177c647e8ca2dd02de39b833ca4",
+      "files": {
+        "src/SdpGenerator.c": "ab5d5e218cfe38bee2d988bfb59444a549c38dd30cdb0eef9283254dad333f60",
+        "src/RtpAudioQueue.h": "6a911f0f8123ecbd490789e42711eff4997fc06ccc2762fd32625d9b0ee56287",
+        "src/Video.h": "3a71fa2dc671bb41caa96a25c12f7201fd5224727b173ee77de69592a39521db"
+      }
+    },
+    {
+      "id": "enet-98dbb897ac",
+      "repository": "https://github.com/cgutman/enet",
+      "revision": "98dbb897ac4a7208038e0782cddedf89dcf0723a",
+      "archive_url": "https://codeload.github.com/cgutman/enet/tar.gz/98dbb897ac4a7208038e0782cddedf89dcf0723a",
+      "archive_sha256": "3ae998c53eeaf5a4ff50076174764afa493f3517eb6aab7b1f2f0e29d8c58477",
+      "files": {
+        "include/enet/enet.h": "eea62219d5abb6d6b6ef996fe1f413a0bc86ad7bb0125e4f83d3615fdc46e6cd",
+        "include/enet/protocol.h": "e135dfbd0fd2cf60d9b5f92cc3ed7ce4f6fa2e46e5281915380437dc3c255159",
+        "host.c": "23eba7152caebba1e7ab1fd6197792c7f6e40810ef02d61c8fbe736bd3f8b62c",
+        "peer.c": "a967be4d6b03e8059838587f6f0e13fe092109121f51bec4ed039721ddc1a157",
+        "protocol.c": "08072968184824810e0aebf3120b8811bc3fc6334f49dfa18967ac473e14b82f"
+      }
+    },
+    {
+      "id": "opus",
+      "repository": "https://github.com/xiph/opus",
+      "revision": "22244de5a79bd1d6d623c32e72bf1954b56235be",
+      "archive_url": "https://codeload.github.com/xiph/opus/tar.gz/22244de5a79bd1d6d623c32e72bf1954b56235be",
+      "archive_sha256": "3267aa969b2b26542417f57819a5bc25d5079355300307dd2dddc7c704aed418",
+      "files": {
+        "src/opus_multistream_encoder.c": "77349f4db763eb733e3e96328de1120023f7b1bc0bcb2e8b041b90213dd5e2da"
+      }
+    }
+  ]
+}

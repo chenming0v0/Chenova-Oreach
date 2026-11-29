@@ -3,6 +3,9 @@ mod candidates;
 mod established;
 mod grant;
 pub use grant::SessionGrant;
+mod lease_state;
+#[cfg(test)]
+mod lease_tests;
 mod material;
 #[cfg(test)]
 mod material_tests;
@@ -10,6 +13,7 @@ pub(crate) mod polling;
 pub(crate) mod profile;
 mod reference;
 mod registration;
+mod renewal;
 mod signaling;
 pub(crate) mod transport;
 use crate::{Error, Result};

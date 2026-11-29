@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+#[path = "mtu.rs"]
+mod mtu;
 mod support;
 use oreach_media_api::*;
 use std::{

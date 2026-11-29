@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use super::{material, now, number, text, AuthenticatedSessionRef, Profile, SessionGrant};
+use super::{
+    lease_state::{ServerClock, SessionAuthorization},
+    material, number, text, AuthenticatedSessionRef, Profile, SessionGrant,
+};
 use crate::{coordination, session, Error, Result};
 use ornova::{CancelHandle, DirectSession, Identity};
 use serde_json::{json, Value};
@@ -52,12 +55,12 @@ pub(crate) fn start(
         .spawn(move || {
             let outcome = establish(&identity, &selection, &signal, &transport_signal, &snapshot);
             match outcome {
-                Ok((transport, expires_at))
+                Ok((transport, authorization))
                     if !signal.load(Ordering::Acquire) && p.check().is_ok() =>
                 {
                     let result = super::established::serve(
                         transport,
-                        expires_at,
+                        authorization,
                         &selection,
                         signal.clone(),
                         receiver,
@@ -96,6 +99,17 @@ pub(crate) fn start(
                     *reference = None;
                 }
             }
+            {
+                let mut active = p.active_reference.lock().unwrap_or_else(|e| e.into_inner());
+                if active
+                    .as_ref()
+                    .is_some_and(|r| r.route_id() == selection.route_id)
+                {
+                    if let Some(old) = active.take() {
+                        old.revoke();
+                    }
+                }
+            }
             if let Some(id) = p
                 .active_session
                 .lock()
@@ -107,7 +121,11 @@ pub(crate) fn start(
                 let _ = std::thread::Builder::new()
                     .name("oreach-control-close".into())
                     .spawn(move || {
-                        let _ = close_p.close_session(&id, "user_cancelled");
+                        if selection.grant == SessionGrant::MediaSession {
+                            let _ = super::renewal::revoke_remote(&close_p, &id);
+                        } else {
+                            let _ = close_p.close_session(&id, "user_cancelled");
+                        }
                     });
             }
             let mut s = snapshot.lock().unwrap_or_else(|e| e.into_inner());
@@ -143,7 +161,7 @@ fn establish(
     cancel: &Arc<AtomicBool>,
     transport_cancel: &CancelHandle,
     snapshot: &session::Snapshot,
-) -> Result<(DirectSession, u64)> {
+) -> Result<(DirectSession, SessionAuthorization)> {
     let p = &s.profile;
     let target = s.session_id.is_some();
     // 选线后的账号失效不得继续使用尚有效的设备token建立新会话。
@@ -159,6 +177,7 @@ fn establish(
     if account["account_id"] != p.account["account_id"] {
         return Err(Error::new("unauthorized", "线路账号已变化"));
     }
+    let clock_sent = Instant::now();
     let capabilities =
         p.source
             .request("GET", "/v0/capabilities", None, None, None, cancel, None)?;
@@ -169,6 +188,7 @@ fn establish(
             "控制面实例已变化，请重新登记",
         ));
     }
+    let clock = ServerClock::new(clock_sent, number(&capabilities, "server_time")?);
     let mut value = if let Some(id) = &s.session_id {
         p.api_cancel("GET", &format!("/v0/sessions/{id}"), None, None, cancel)?
     } else {
@@ -196,7 +216,14 @@ fn establish(
         if value["session_id"] != id {
             return Err(Error::new("permission_denied", "会话ID发生变化"));
         }
-        material::validate(&value, identity, target, &s.expected_key, s.grant)?;
+        material::validate(
+            &value,
+            identity,
+            target,
+            &s.expected_key,
+            s.grant,
+            clock.upper(),
+        )?;
         if value["state"] == "accepted" {
             break;
         }
@@ -206,12 +233,19 @@ fn establish(
         pause(cancel, p, Duration::from_secs(4))?;
         value = p.api_cancel("GET", &format!("/v0/sessions/{id}"), None, None, cancel)?;
     }
-    let accepted_expiry = number(&value, "expires_at")?;
+    // 此处固定的是协调截止；媒体授权的滚动期限由共享引用执行。
+    let accepted_expiry = material::coordination_expiry(&value)?;
     // 已接受后的候选和握手阶段同样接受邮箱终态取消。
     p.established.store(true, Ordering::Release);
     let (socket, addr) = material::socket(&s.bind_addr, s.advertise_addr.as_deref())?;
-    let candidates =
-        super::candidates::gather(p, &socket, addr, number(&value, "expires_at")?, cancel)?;
+    let candidates = super::candidates::gather(
+        p,
+        &socket,
+        addr,
+        accepted_expiry.min(number(&value, "expires_at")?),
+        clock.lower(),
+        cancel,
+    )?;
     let body = json!({"candidate_generation":1,"candidates":candidates,"transport_identity":identity.transport_identity().map_err(oreach_mini_backend::failure)?});
     let receipt = p.mutation(
         "PUT",
@@ -229,11 +263,18 @@ fn establish(
         if value["session_id"] != id {
             return Err(Error::new("permission_denied", "会话ID发生变化"));
         }
-        material::validate(&value, identity, target, &s.expected_key, s.grant)?;
-        if number(&value, "expires_at")? != accepted_expiry {
-            return Err(Error::new("permission_denied", "已批准会话期限发生变化"));
+        material::validate(
+            &value,
+            identity,
+            target,
+            &s.expected_key,
+            s.grant,
+            clock.upper(),
+        )?;
+        if material::coordination_expiry(&value)? != accepted_expiry {
+            return Err(Error::new("permission_denied", "已批准协调截止发生变化"));
         }
-        if let Some(material) = material::materials(&value, s.grant)? {
+        if let Some(material) = material::materials(&value, s.grant, clock.upper())? {
             break material;
         }
         if Instant::now() >= deadline {
@@ -244,8 +285,12 @@ fn establish(
     if cancel.load(Ordering::Acquire) {
         return Err(Error::new("cancelled", "连接已取消"));
     }
+    let authorization = SessionAuthorization::new(&value, !target, s.grant, clock)?;
     super::wipe_json(&mut value);
-    let budget = Duration::from_secs(material.approved.expires_at.saturating_sub(now()?).min(8));
+    let budget = clock
+        .deadline(material.approved.expires_at)?
+        .saturating_duration_since(Instant::now())
+        .min(Duration::from_secs(8));
     if budget.is_zero() {
         return Err(Error::new("session_expired", "候选或准入已过期"));
     }
@@ -306,7 +351,7 @@ fn establish(
     if session.peer_public_key() != s.expected_key {
         return Err(Error::new("identity_changed", "TLS认证身份与选线不一致"));
     }
-    Ok((session, material.expires_at))
+    Ok((session, authorization))
 }
 
 // 诊断调用链保留在控制面transport模块，媒体分支不调用此入口。

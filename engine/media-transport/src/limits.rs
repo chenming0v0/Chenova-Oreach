@@ -3,7 +3,9 @@ use crate::{
     error::error,
     runtime::{lock, Stop, POLL},
 };
-use oreach_media_api::{MediaChannel, MediaErrorCode as Code, MediaResult, RouteKind};
+use oreach_media_api::{
+    MediaChannel, MediaErrorCode as Code, MediaResult, RouteKind, SessionLease,
+};
 use std::{
     collections::VecDeque,
     sync::{
@@ -28,6 +30,27 @@ pub struct MtuPlan {
     pub video_packet_size: u32,
 }
 impl DatagramRequirements {
+    /// QUIC从1200起步；等待真实探测值，期间持续检查授权且不消费任何读者。
+    pub(crate) fn negotiate_quic(
+        self,
+        session: &ornova::MediaSession,
+        lease: &SessionLease,
+    ) -> MediaResult<MtuPlan> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            lease.validate()?;
+            let size = session
+                .max_datagram_size()
+                .map_err(crate::error::ornova_error)?;
+            match self.negotiate(size) {
+                Ok(plan) => return Ok(plan),
+                Err(err) if err.code == Code::MtuUnsupported && Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(err) => return Err(err),
+            }
+        }
+    }
     pub fn negotiate(self, max_datagram_size: usize) -> MediaResult<MtuPlan> {
         let payload = max_datagram_size.saturating_sub(10);
         if !(256..=1024).contains(&self.requested_video_packet_size)

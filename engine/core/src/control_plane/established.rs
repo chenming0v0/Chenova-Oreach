@@ -20,7 +20,7 @@ use std::{
 #[allow(clippy::too_many_arguments)]
 pub(super) fn serve(
     direct: ornova::DirectSession,
-    expires_at: u64,
+    authorization: super::lease_state::SessionAuthorization,
     selection: &Selection,
     cancel: Arc<AtomicBool>,
     commands: mpsc::Receiver<session::Command>,
@@ -31,17 +31,35 @@ pub(super) fn serve(
     reply: &mpsc::SyncSender<Result<Value>>,
 ) -> Result<()> {
     let profile = &selection.profile;
+    let expires_at = authorization.expires_at;
     let reference = AuthenticatedSessionRef {
         profile: Arc::downgrade(profile),
+        epoch: profile.epoch.clone(),
         cancelled: cancel.clone(),
         session_id: direct.session_id(),
         peer_device_id: direct.peer_device_id(),
         peer_public_key: direct.peer_public_key(),
         route_id: selection.route_id.clone(),
-        expires_at,
+        authorization: Arc::new(std::sync::Mutex::new(authorization)),
         grant: selection.grant,
     };
     reference.validate()?;
+    {
+        // 与邮箱store_session串行，消除最后一次GET与安装引用之间的终态竞争。
+        let mut active = profile.active_reference.lock().map_err(|_| Error::io())?;
+        let cached = profile
+            .state
+            .lock()
+            .map_err(|_| Error::io())?
+            .sessions
+            .get(reference.session_id())
+            .cloned();
+        if let Some(value) = cached {
+            reference.apply(profile, &value)?;
+        }
+        reference.validate()?;
+        *active = Some(reference.clone());
+    }
     let mut value = session::connected(&direct);
     value["route_id"] = json!(selection.route_id);
     value["source"] = json!(profile.source_kind);
@@ -68,6 +86,18 @@ pub(super) fn serve(
                 media_connection::clear(media_slot, reference.route_id());
                 return Err(error);
             }
+            if let Err(error) = super::renewal::spawn(
+                profile.clone(),
+                reference.clone(),
+                lease.clone(),
+                snapshot.clone(),
+            ) {
+                reference.revoke();
+                native_cancel.cancel();
+                manager.revoke_session(reference.session_id());
+                media_connection::clear(media_slot, reference.route_id());
+                return Err(error);
+            }
             value["status"] = json!("media_authorized");
             value["media_ready"] = json!(false);
             value["role"] = json!(if selection.session_id.is_none() {
@@ -84,7 +114,7 @@ pub(super) fn serve(
                 // 不接收任何诊断数据或媒体字节。
                 std::thread::sleep(Duration::from_millis(25));
             }
-            cancel.store(true, Ordering::Release);
+            reference.revoke();
             native_cancel.cancel();
             manager.revoke_session(reference.session_id());
             media_connection::clear(media_slot, reference.route_id());

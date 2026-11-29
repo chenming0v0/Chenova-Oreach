@@ -203,8 +203,13 @@ fn start_channel(
                 Err(err) if matches!(err.code, Code::QueueFull | Code::Timeout) => { route.counters.dropped[index(channel)].fetch_add(1, Ordering::Relaxed); }
                 Err(err) if err.code == Code::MtuUnsupported => {
                     route.counters.oversize[index(channel)].fetch_add(1, Ordering::Relaxed);
-                    route.fail(error(Code::MtuUnsupported, format!("channel={} captured_udp={} envelope=10 max_datagram={}，实际路径拒绝发送",
-                        channel.wire_id(), packet.bytes.len(), route.mtu.max_datagram_size))); break;
+                    // PMTU会在连接期间收缩，错误必须区分当前值与建路时的计划值。
+                    let current = match &*route.transport {
+                        Transport::Quic(quic) => quic.session.max_datagram_size().ok(),
+                        Transport::Tailnet(binding) => Some(binding.max_datagram_size),
+                    }.map(|n| n.to_string()).unwrap_or_else(|| "unavailable".into());
+                    route.fail(error(Code::MtuUnsupported, format!("channel={} captured_udp={} envelope=10 max_datagram={} planned_max_datagram={}，实际路径拒绝发送",
+                        channel.wire_id(), packet.bytes.len(), current, route.mtu.max_datagram_size))); break;
                 }
                 Err(err) => { route.fail(err); break; }
             }

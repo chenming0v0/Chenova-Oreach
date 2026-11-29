@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+#![allow(dead_code)]
 use crate::media_support;
 use oreach_core::{media::MediaManager, Engine, Error};
 use serde_json::{json, Value};
@@ -148,4 +149,69 @@ pub fn revoked(leases: &[&oreach_media_api::SessionLease]) {
         assert!(Instant::now() < end, "媒体租约未撤销");
         thread::sleep(Duration::from_millis(25));
     }
+}
+
+/// 仅驱动云端测试HTTPS代理；生产Engine无故障注入入口。
+pub struct Fault;
+impl Fault {
+    pub fn set(value: Value) -> Self {
+        media_support::cloud();
+        let path = std::path::PathBuf::from(std::env::var("OREACH_TEST_FAULT_FILE").unwrap());
+        let temporary = path.with_extension("next");
+        std::fs::write(&temporary, serde_json::to_vec(&value).unwrap()).unwrap();
+        std::fs::rename(temporary, path).unwrap();
+        Self
+    }
+}
+impl Drop for Fault {
+    fn drop(&mut self) {
+        let path = std::env::var("OREACH_TEST_FAULT_FILE").unwrap();
+        std::fs::write(path, "{}\n").unwrap();
+    }
+}
+pub fn events() -> Vec<Value> {
+    std::fs::read_to_string(std::env::var("OREACH_TEST_HTTP_EVENTS").unwrap())
+        .unwrap()
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect()
+}
+pub fn current(e: &Engine, id: &str) -> Value {
+    let mut found = Value::Null;
+    wait_for(Duration::from_secs(12), || {
+        let page = cp(e, json!({"op":"sessions","profile_id":"media65"}));
+        found = page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["session_id"] == id && v["state"] != "pending")
+            .cloned()
+            .unwrap_or(Value::Null);
+        !found.is_null()
+    });
+    found
+}
+pub fn wait_for(timeout: Duration, mut predicate: impl FnMut() -> bool) {
+    let end = Instant::now() + timeout;
+    while !predicate() {
+        assert!(Instant::now() < end, "等待云端媒体断言超时");
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+pub fn datagrams(
+    c: &mut oreach_core::media::RouteTransport,
+    h: &mut oreach_core::media::RouteTransport,
+) {
+    c.lease.validate().unwrap();
+    h.lease.validate().unwrap();
+    c.session.send_datagram(b"lease72-c-h").unwrap();
+    assert_eq!(
+        h.datagrams.read_datagram(Duration::from_secs(2)).unwrap(),
+        b"lease72-c-h"
+    );
+    h.session.send_datagram(b"lease72-h-c").unwrap();
+    assert_eq!(
+        c.datagrams.read_datagram(Duration::from_secs(2)).unwrap(),
+        b"lease72-h-c"
+    );
 }

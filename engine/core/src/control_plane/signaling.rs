@@ -28,6 +28,9 @@ impl Profile {
     pub fn session(&self, id: &str) -> Result<Value> {
         super::hex_bytes::<16>(id)?;
         let value = self.api("GET", &format!("/v0/sessions/{id}"), None, None)?;
+        if value["session_id"] != id {
+            return Err(Error::new("identity_changed", "会话快照ID不匹配"));
+        }
         polling::store_session(self, value.clone())?;
         Ok(value)
     }

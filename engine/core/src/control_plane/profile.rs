@@ -94,6 +94,7 @@ pub(crate) struct Profile {
     pub state: Mutex<State>,
     pub transport: Mutex<Option<TransportCancellation>>,
     pub established: AtomicBool,
+    pub active_reference: Mutex<Option<super::AuthenticatedSessionRef>>,
     pub active_session: Mutex<Option<String>>,
     pub approved: Mutex<HashMap<String, super::grant::LocalApproval>>,
     pub decision_io: Mutex<()>,
@@ -121,6 +122,14 @@ impl Profile {
         s.polling_until = 0;
     }
     pub fn cancel_transport(&self) {
+        if let Some(reference) = self
+            .active_reference
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+        {
+            reference.revoke();
+        }
         if let Some((flag, signal)) = self
             .transport
             .lock()
@@ -345,6 +354,7 @@ pub(super) fn register(
         }),
         transport: Mutex::new(None),
         established: AtomicBool::new(false),
+        active_reference: Mutex::new(None),
         active_session: Mutex::new(None),
         approved: Mutex::new(HashMap::new()),
         registry: Default::default(),

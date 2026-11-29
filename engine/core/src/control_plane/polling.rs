@@ -163,7 +163,7 @@ fn tick(p: &Profile) -> Result<()> {
         }
         match p.api("GET", &format!("/v0/sessions/{id}"), None, None) {
             Ok(v) => {
-                if event["requested_grant"] != v["requested_grant"] {
+                if v["session_id"] != id || event["requested_grant"] != v["requested_grant"] {
                     p.cancel_transport();
                     return Err(Error::new("permission_denied", "邮箱与会话权限不一致"));
                 }
@@ -192,14 +192,37 @@ pub(super) fn store_session(p: &Profile, v: Value) -> Result<()> {
     let _: super::SessionGrant = serde_json::from_value(v["requested_grant"].clone())
         .map_err(|_| Error::new("permission_denied", "会话业务权限无效"))?;
     let revision = number(&v, "revision")?;
+    let active_reference = p.active_reference.lock().map_err(|_| Error::io())?;
+    let reference = active_reference.as_ref().filter(|r| r.session_id() == id);
+    if let Some(reference) = reference {
+        if let Err(error) = reference.apply(p, &v) {
+            drop(active_reference);
+            p.cancel_transport();
+            return Err(error);
+        }
+    }
     let terminal = !matches!(text(&v, "state")?, "pending" | "accepted")
-        || number(&v, "expires_at")? <= now()?;
+        || reference.map_or_else(
+            || number(&v, "expires_at").map(|t| t <= now().unwrap_or(u64::MAX)),
+            |r| Ok(r.validate().is_err()),
+        )?;
     let mut s = p.state.lock().map_err(|_| Error::io())?;
-    if s.sessions
-        .get(&id)
-        .and_then(|x| x["revision"].as_u64())
-        .unwrap_or(0)
-        > revision
+    if !terminal
+        && s.sessions
+            .get(&id)
+            .and_then(|x| x["revision"].as_u64())
+            .unwrap_or(0)
+            > revision
+    {
+        return Ok(());
+    }
+    if !terminal
+        && s.sessions.get(&id).is_some_and(|old| {
+            matches!(
+                old["state"].as_str(),
+                Some("closed" | "rejected" | "expired")
+            )
+        })
     {
         return Ok(());
     }
@@ -208,6 +231,7 @@ pub(super) fn store_session(p: &Profile, v: Value) -> Result<()> {
         .is_some_and(|old| old["requested_grant"] != v["requested_grant"])
     {
         drop(s);
+        drop(active_reference);
         p.cancel_transport();
         return Err(Error::new("permission_denied", "会话权限在建立后发生变化"));
     }
@@ -216,8 +240,12 @@ pub(super) fn store_session(p: &Profile, v: Value) -> Result<()> {
     if s.sessions.len() >= 400 && !s.sessions.contains_key(&id) {
         return Err(Error::new("unavailable", "本地会话缓存已满"));
     }
+    if reference.is_some() && !terminal {
+        s.polling_until = s.polling_until.max(number(&v, "expires_at")?);
+    }
     s.sessions.insert(id.clone(), public_session(v));
     drop(s);
+    drop(active_reference);
     if terminal {
         p.approved.lock().map_err(|_| Error::io())?.remove(&id);
         // pending拒绝由建立循环返回authorization_denied；已接受的握手和连接立即取消。

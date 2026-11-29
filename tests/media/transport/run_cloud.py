@@ -124,8 +124,19 @@ ornova = { path = "ornova" }
                         'route_ids_source_mappings_and_old_generation_are_isolated',
                         'cancellation_breaks_tcp_backpressure_and_does_not_close_media_session',
                         'authenticated_sessions_reusing_wire_number_remain_isolated',
-                        'shutdown_is_final_and_rejects_later_open'}
+                        'shutdown_is_final_and_rejects_later_open',
+                        'mtu::production_packet_budget_keeps_real_error_boundary',
+                        'mtu::production_1400_packets_cross_all_proxy_channels',
+                        'mtu::pmtu_wait_is_revocable_and_does_not_take_readers',
+                        'mtu::pmtu_unavailable_returns_bounded_error_with_actual_limit'}
             results['quic'] = proof.test_summary(evidence / 'quic.log', required)
+            execute('pmtu', cargo + ['test', '--locked', '-p', 'ornova', '--test', 'media_mtu',
+                                    '--', '--show-output', '--test-threads=1'])
+            results['pmtu'] = proof.test_summary(evidence / 'pmtu.log', {
+                'default_1500_ipv4_and_ipv6_carry_full_upstream_packets',
+                'lowered_paths_keep_exact_packets_and_reject_1400_plus_envelope',
+                'asymmetric_path_does_not_cap_receive_by_reverse_send_mtu',
+                'live_path_shrink_returns_real_smaller_limit'})
         else:
             execute('go-download', ['go', 'mod', 'download', 'tailscale.com'], native)
             execute('go-bridge', ['go', 'test', '-race', '-count=1', '-timeout=10m', '-v', './internal/bridge'], native)

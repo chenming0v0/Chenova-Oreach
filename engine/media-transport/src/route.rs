@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::{
-    error::{error, ornova_error},
+    error::error,
     limits::{index, Counters, DatagramRequirements, MtuPlan, PacketQueue, RouteStatistics},
     ports::{Reservation, UDP},
     quic::Quic,
@@ -53,7 +53,7 @@ impl GameStreamProxy {
         packets: ornova::MediaDatagrams,
     ) -> MediaResult<Self> {
         lease.validate()?;
-        let mtu = requirements.negotiate(session.max_datagram_size().map_err(ornova_error)?)?;
+        let mtu = requirements.negotiate_quic(&session, &lease)?;
         let registry = Arc::new(Registry::default());
         let quic = Quic::from_owned_session(session);
         quic.start(accept, packets, Arc::downgrade(&registry))?;
@@ -72,7 +72,7 @@ impl GameStreamProxy {
         requirements: DatagramRequirements,
     ) -> MediaResult<Self> {
         lease.validate()?;
-        let mtu = requirements.negotiate(session.max_datagram_size().map_err(ornova_error)?)?;
+        let mtu = requirements.negotiate_quic(&session, &lease)?;
         let registry = Arc::new(Registry::default());
         let (quic, accept, packets) = Quic::new(session)?;
         quic.start(accept, packets, Arc::downgrade(&registry))?;

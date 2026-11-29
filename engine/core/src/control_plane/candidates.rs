@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use super::{now, number, text, Profile};
+use super::{number, text, Profile};
 use crate::{Error, Result};
 use serde_json::{json, Value};
 use std::{
@@ -13,9 +13,10 @@ pub(super) fn gather(
     socket: &UdpSocket,
     host: SocketAddr,
     expires: u64,
+    time: u64,
     cancel: &AtomicBool,
 ) -> Result<Vec<Value>> {
-    let ttl = (now()? + 55).min(expires);
+    let ttl = (time + 55).min(expires);
     let candidate = |kind: &str, a: SocketAddr| json!({"kind":kind,"transport":"udp","address":a.ip().to_string(),"port":a.port(),"expires_at":ttl});
     let mut values = vec![candidate("host", host)];
     if let Some(endpoints) = p.capabilities["stun_endpoints"].as_array() {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use super::{decode, hex_bytes, now, number, text};
+use super::{decode, hex_bytes, number, text};
 use crate::{coordination::ApprovedContext, Error, Result};
 use ornova::{invite::Candidate, DeviceTransportIdentity};
 use serde_json::Value;
@@ -10,7 +10,6 @@ pub(super) struct Materials {
     pub initiator_key: [u8; 32],
     pub initiator_transport: DeviceTransportIdentity,
     pub initiator_candidates: Vec<SocketAddr>,
-    pub expires_at: u64,
 }
 pub(super) fn peer(v: &Value) -> Result<[u8; 32]> {
     if v["identity_key"]["algorithm"] != "Ed25519" {
@@ -28,6 +27,7 @@ pub(super) fn validate(
     target: bool,
     expected: &[u8; 32],
     grant: super::SessionGrant,
+    time: u64,
 ) -> Result<()> {
     if v["wire_version"] != ornova::PROTOCOL || v["requested_grant"] != grant.as_str() {
         return Err(Error::new("permission_denied", "协调协议或权限不匹配"));
@@ -40,29 +40,49 @@ pub(super) fn validate(
     if peer(&v[me])? != local.public_key() || &peer(&v[other])? != expected {
         return Err(Error::new("identity_changed", "协调参与者不匹配"));
     }
-    if number(v, "expires_at")? > now()? + 120 {
+    if number(v, "expires_at")? > time + 120 {
         return Err(Error::new("permission_denied", "协调授权期限超过120秒合同"));
     }
-    if number(v, "expires_at")? <= now()? {
+    if number(v, "expires_at")? <= time {
         return Err(Error::new("session_expired", "协调会话已到期"));
     }
     if !matches!(text(v, "state")?, "pending" | "accepted") {
         return Err(Error::new("authorization_denied", "对端已拒绝或关闭会话"));
     }
+    if v["state"] == "accepted" {
+        let coordination = coordination_expiry(v)?;
+        if coordination <= time || coordination > time + 120 {
+            return Err(Error::new("session_expired", "固定协调窗口已关闭"));
+        }
+        super::lease_state::MediaLease::parse(v, time)?;
+    }
     Ok(())
 }
-pub(super) fn materials(v: &Value, grant: super::SessionGrant) -> Result<Option<Materials>> {
+pub(super) fn coordination_expiry(v: &Value) -> Result<u64> {
+    if v.get("coordination_expires_at").is_some() {
+        number(v, "coordination_expires_at")
+    } else if v.get("media_lease").is_none() {
+        number(v, "expires_at")
+    } else {
+        Err(Error::new("invalid_response", "媒体租约缺少固定协调截止"))
+    }
+}
+pub(super) fn materials(
+    v: &Value,
+    grant: super::SessionGrant,
+    time: u64,
+) -> Result<Option<Materials>> {
     grant.check(v)?;
     if v["state"] != "accepted" {
         return Ok(None);
     }
-    let expiry = number(v, "expires_at")?;
+    let expiry = number(v, "expires_at")?.min(coordination_expiry(v)?);
     let admission = &v["admission"];
     if admission.is_null() {
         return Err(Error::new("session_expired", "准入凭据已过期"));
     }
     let until = number(admission, "expires_at")?;
-    if until <= now()? || until > expiry {
+    if until <= time || until > expiry || until > coordination_expiry(v)?.saturating_sub(60) {
         return Err(Error::new("session_expired", "准入凭据已过期"));
     }
     let sets = v["candidate_sets"]
@@ -91,8 +111,8 @@ pub(super) fn materials(v: &Value, grant: super::SessionGrant) -> Result<Option<
     };
     let a_key = peer(&v["initiator"])?;
     let b_key = peer(&v["target"])?;
-    let (a_cert, a_candidates, a_ttl) = candidate_set(a, a_key, expiry)?;
-    let (b_cert, b_candidates, b_ttl) = candidate_set(b, b_key, expiry)?;
+    let (a_cert, a_candidates, a_ttl) = candidate_set(a, a_key, expiry, time)?;
+    let (b_cert, b_candidates, b_ttl) = candidate_set(b, b_key, expiry, time)?;
     if a_candidates.is_empty() || b_candidates.is_empty() {
         return Ok(None);
     }
@@ -110,13 +130,13 @@ pub(super) fn materials(v: &Value, grant: super::SessionGrant) -> Result<Option<
         initiator_key: a_key,
         initiator_transport: a_cert,
         initiator_candidates: a_candidates.iter().map(Candidate::address).collect(),
-        expires_at: expiry,
     }))
 }
 fn candidate_set(
     v: &Value,
     key: [u8; 32],
     expiry: u64,
+    time: u64,
 ) -> Result<(DeviceTransportIdentity, Vec<Candidate>, u64)> {
     if !(1..=2147483647).contains(&number(v, "candidate_generation")?) {
         return Err(Error::invalid("候选代数无效"));
@@ -134,11 +154,11 @@ fn candidate_set(
     let mut ttl = expiry;
     for c in values {
         let expires = number(c, "expires_at")?;
-        if expires <= now()? {
+        if expires <= time {
             continue;
         }
         if expires > expiry
-            || expires > now()? + 60
+            || expires > time + 60
             || c["transport"] != "udp"
             || !matches!(text(c, "kind")?, "host" | "srflx")
         {
