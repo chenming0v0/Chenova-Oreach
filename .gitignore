@@ -3,10 +3,12 @@ target/
 
 # Kotlin / Gradle
 .gradle/
+.kotlin/
 build/
 local.properties
 .idea/
 *.iml
+*.hprof
 
 # UniFFI 生成物
 engine/ffi/generated/

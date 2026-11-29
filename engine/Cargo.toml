@@ -1,0 +1,32 @@
+[workspace]
+resolver = "2"
+members = [
+    "ffi",
+    "uniffi-bindgen",
+    "tunnel",
+    "mini-backend",
+    "client",
+    "host",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/chenming0v0/Chenova-Oreach"
+
+[workspace.dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+async-trait = "0.1"
+parking_lot = "0.12"
+uniffi = "=0.32.2"
+tailscale = "=0.7.1"
+# 辰转星协议实现：git 仓库内 impl/ 子目录的 crate，Cargo 按包名自动扫描定位
+ornova = { git = "https://github.com/chenming0v0/Chenova-Ornova", branch = "dev" }
+
+[profile.release]
+lto = "thin"
+strip = true

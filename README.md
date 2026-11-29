@@ -17,10 +17,11 @@
 
 ```
 app/
-└── src/
-    ├── common/        # 共享：miuix UI、会话状态机、设备管理、协议调用
-    ├── android/       # Android 壳：权限、前台服务、系统输入桥
-    └── desktop/       # Windows 壳：JVM 入口、加载引擎 dll
+├── build.gradle.kts        # Gradle 根（三模块：shared / androidApp / desktopApp）
+├── gradle/libs.versions.toml
+├── shared/                 # KMP 共享层：miuix UI、会话状态机、设备管理、EngineBridge
+├── androidApp/             # Android 壳：MainActivity、权限、资源
+└── desktopApp/             # Windows 壳：JVM 入口、加载引擎 dll、托盘、MSI 打包
 engine/
 ├── ffi/               # 对 KMP 暴露的统一接口（唯一跨界层）
 ├── tunnel/            # Tailscale 隧道（tsnet 进程内嵌入，双角色共用）
@@ -29,13 +30,28 @@ engine/
 virtual-display/       # 手机作副屏：虚拟显示器驱动（Windows 侧）
 ```
 
+## 构建
+
+Gradle 根在 `app/` 目录，构建统一由 GitHub Actions 执行：
+
+- Android APK：`.github/workflows/build-app.yml`（`./gradlew :androidApp:assembleRelease`），产物 `Chenova-Oreach-app-<版本>.apk`；
+- Windows 安装包：`.github/workflows/exe-desktop.yml`（`./gradlew :desktopApp:packageReleaseDistributionForCurrentOS`），产物 `Chenova-Oreach-exe-<版本>.msi`；
+- 打 `v*` tag 时两条流水线自动把产物（含 `SHA256SUMS`）附到 GitHub Release。
+
+本地仅做配置检查（`./gradlew tasks`），不产构建产物。
+
+Rust 引擎（`engine/`）是独立 Cargo workspace，CI 见 `.github/workflows/engine.yml`：
+windows-latest 上执行 `cargo fmt/clippy/test`，构建 `mofo_engine.dll` 并用 UniFFI 生成
+Kotlin 绑定，产物 `mofo-engine-windows`（dll + 绑定 + `SHA256SUMS`）随 tag 附到 Release。
+引擎依赖 `Chenova-Ornova` 的 `dev` 分支（Cargo git 依赖，按包名自动定位 `impl/` 子目录 crate）。
+
 ## 平台
 
 仅 Windows 与 Android。iOS / macOS 不在计划内。
 
 ## 状态
 
-骨架阶段，尚未开始编码。路线图见大仓库 [PLAN](https://github.com/chenming0v0/MoFo-Remote/blob/main/PLAN.md)。
+M1 骨架已落地：KMP 工程（commonMain / androidMain / desktopMain）、miuix 五页面 UI 骨架、会话状态机与 `EngineBridge` 接口、Windows 壳（引擎探测降级 + 托盘）、CI 构建流水线。真实引擎与流媒体管线在 M2 接入。路线图见大仓库 [PLAN](https://github.com/chenming0v0/MoFo-Remote/blob/main/PLAN.md)。
 
 ## 许可
 
