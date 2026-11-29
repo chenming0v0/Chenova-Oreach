@@ -167,7 +167,10 @@ class ClientInputMapper(private val sendBatch: (String) -> Unit) {
         if (!ready || !capabilities.text || value.isEmpty()) return false
         require('\u0000' !in value)
         val batch = mutableListOf<JSONObject>(); val current = StringBuilder(); var size = 0
-        value.toString().codePoints().forEach { point ->
+        var offset = 0
+        while (offset < value.length) {
+            val point = Character.codePointAt(value, offset)
+            offset += Character.charCount(point)
             val next = String(Character.toChars(point)); val bytes = next.toByteArray(Charsets.UTF_8).size
             if (size + bytes > 512) { batch.add(event("utf8_text").put("text", current.toString())); current.clear(); size = 0 }
             current.append(next); size += bytes

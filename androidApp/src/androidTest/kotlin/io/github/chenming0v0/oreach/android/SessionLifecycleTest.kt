@@ -32,6 +32,22 @@ class SessionLifecycleTest {
     private fun field(json: String, key: String) = Json.parseToJsonElement(json).jsonObject.getValue(key).jsonPrimitive.content
 
     @Test
+    fun statusAndCancelDoNotWaitForHandshake() = runBlocking {
+        grantLan()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            HeldUdpPeer().use { peer ->
+                val caller = async { runCatching { app.sessions.request("connect", buildJsonObject { put("invite", peer.invite) }.toString()) } }
+                try {
+                    withTimeout(5000) { peer.entered.await() }
+                    withTimeout(2000) { assertEquals("connecting", field(app.sessions.request("status", "{}"), "status")) }
+                    withTimeout(2000) { app.sessions.request("disconnect", "{}") }
+                    withTimeout(5000) { assertTrue(caller.await().isFailure) }
+                } finally { peer.resumeHandshake(); app.sessions.request("disconnect", "{}") }
+            }
+        }
+    }
+
+    @Test
     fun rotationDuringHandshakeKeepsApplicationSession() = runBlocking {
         grantLan()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->

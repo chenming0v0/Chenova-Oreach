@@ -32,6 +32,15 @@ class AndroidSmokeTest {
     private fun field(json: String, key: String) = Json.parseToJsonElement(json).jsonObject.getValue(key).jsonPrimitive.content
 
     @Test
+    fun nativePageSizeMatchesCloudDevice() {
+        val expected = InstrumentationRegistry.getArguments().getString("expectedPageSize")?.toLong()
+            ?: error("缺少云端预期页大小")
+        val actual = android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE)
+        instrumentation.sendStatus(0, android.os.Bundle().apply { putString("page_size", actual.toString()) })
+        assertEquals(expected, actual)
+    }
+
+    @Test
     fun nativeIdentitySurvivesEngineRestart() = runBlocking {
         val first = NativeEnginePort(app.secrets)
         val info = first.request("info", "{}")

@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package io.github.chenming0v0.oreach.desktop.media.shared
+
+import io.github.chenming0v0.oreach.desktop.media.client.*
+import io.github.chenming0v0.oreach.domain.MediaTarget
+import java.awt.*
+import java.awt.event.WindowAdapter
+import java.awt.event.WindowEvent
+import java.nio.file.Path
+import javax.swing.JFrame
+import javax.swing.WindowConstants
+import kotlinx.coroutines.*
+import kotlinx.coroutines.swing.Swing
+
+internal interface SharedMediaSurface {
+    suspend fun ready(): ULong
+    fun bind(target: MediaTarget, active: () -> Boolean)
+    suspend fun input(enabled: Boolean)
+    fun fullscreen(enabled: Boolean)
+    fun show()
+    suspend fun close()
+}
+internal fun interface SharedSurfaceFactory {
+    suspend fun create(token: ULong, send: suspend (String) -> Unit, stopNative: suspend () -> Unit,
+        onClose: () -> Unit, onFailure: (Throwable) -> Unit): SharedMediaSurface
+}
+internal class WindowsSharedSurfaceFactory(private val library: Path) : SharedSurfaceFactory {
+    override suspend fun create(token: ULong, send: suspend (String) -> Unit, stopNative: suspend () -> Unit,
+        onClose: () -> Unit, onFailure: (Throwable) -> Unit): SharedMediaSurface =
+        WindowsSharedSurface(library, token, send, stopNative, onClose, onFailure)
+}
+
+/** JFrame不由Compose分支持有；仅在Closed/join/注销全部成功后dispose。所有方法在EDT执行。 */
+private class WindowsSharedSurface(
+    library: Path, token: ULong, private val send: suspend (String) -> Unit,
+    stopNative: suspend () -> Unit, onClose: () -> Unit, private val onFailure: (Throwable) -> Unit,
+) : SharedMediaSurface {
+    private val registered = CompletableDeferred<ULong>()
+    private val lifecycle = DesktopMediaLifecycle(DesktopMediaRegistry(library, token.toLong()), stopNative,
+        { registered.complete(it.toULong()) }, { registered.completeExceptionally(it); onFailure(it) })
+    private val canvas = object : Canvas() {
+        private var attached = false
+        private val ime = DesktopImeRequests(this)
+        override fun getInputMethodRequests() = ime
+        init { background = Color.BLACK; preferredSize = Dimension(1280, 720); ignoreRepaint = true }
+        override fun addNotify() {
+            super.addNotify()
+            if (!attached) try { lifecycle.attach(this, null); attached = true }
+            catch (failure: Exception) { registered.completeExceptionally(failure); onFailure(failure) }
+        }
+        override fun removeNotify() { lifecycle.requestRemoval { destroyPeer() } }
+        private fun destroyPeer() { attached = false; super.removeNotify() }
+        override fun paint(g: Graphics) = Unit
+        override fun update(g: Graphics) = Unit
+    }
+    private val window = JFrame("辰夕易达 · 远程画面").apply {
+        defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
+        addWindowListener(object : WindowAdapter() {
+            override fun windowClosing(e: WindowEvent) { onClose() }
+        })
+        contentPane.add(canvas); setLocationByPlatform(true)
+    }
+    private val full = DesktopMediaFullscreen(window)
+    private var enabled = false
+    private var target: MediaTarget? = null
+    private var active: () -> Boolean = { false }
+
+    override suspend fun ready(): ULong {
+        check(EventQueue.isDispatchThread())
+        window.pack()
+        window.isVisible = true
+        return registered.await()
+    }
+    override fun bind(target: MediaTarget, active: () -> Boolean) {
+        check(EventQueue.isDispatchThread() && this.target == null)
+        this.target = target; this.active = active
+    }
+    override suspend fun input(enabled: Boolean) {
+        check(EventQueue.isDispatchThread())
+        if (enabled == this.enabled) return
+        if (enabled) {
+            val target = requireNotNull(target)
+            lifecycle.activateInput(DesktopInputMapper(canvas, target.mediaId, target.generation, 1280, 720,
+                send, onFailure, { this.enabled && active() }))
+            this.enabled = true
+        } else {
+            this.enabled = false
+            lifecycle.deactivateInput()
+        }
+    }
+    override fun fullscreen(enabled: Boolean) = full.setEnabled(enabled)
+    override fun show() { window.isVisible = true; window.toFront() }
+    override suspend fun close() {
+        enabled = false
+        lifecycle.close()
+        withContext(Dispatchers.Swing) { window.dispose() }
+    }
+}

@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 oreach-media-api = { path = "../media-api" }
+oreach-media-transport = { path = "../media-transport" }
 ornova.workspace = true
 ed25519-dalek = { version = "=2.2.0", features = ["pkcs8", "pem", "zeroize"] }
 oreach-mini-backend = { path = "../mini-backend" }
@@ -33,3 +34,7 @@ path = "../../tests/media/manager/lifecycle.rs"
 [[test]]
 name = "media_manager_pairing"
 path = "../../tests/media/manager/pairing.rs"
+
+[[test]]
+name = "tailnet_media_transport"
+path = "../../tests/media/transport/tailnet_media_consent.rs"

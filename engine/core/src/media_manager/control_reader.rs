@@ -32,6 +32,12 @@ pub(crate) fn read(auth: Arc<Auth>, messages: SyncSender<MediaResult<PairingMess
                 }
                 *slot = Some(offer);
             }
+            Ok(ControlMessage::Heartbeat(heartbeat)) => {
+                if auth.wire.heartbeat(heartbeat).is_err() {
+                    auth.guard.cancel();
+                    break;
+                }
+            }
             Ok(ControlMessage::Pair(message)) => {
                 if messages.try_send(Ok(message)).is_err() {
                     auth.guard.cancel();

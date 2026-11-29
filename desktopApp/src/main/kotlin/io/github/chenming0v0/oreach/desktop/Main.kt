@@ -31,7 +31,7 @@ fun main(arguments: Array<String>) {
         }
         val paths = DesktopPaths.resolve(options.dataDirectory)
         val secrets = DpapiSecretStore(paths.secrets)
-        val activeEngine = runBlocking { DesktopEnginePort.open(secrets) }
+        val activeEngine = runBlocking { DesktopEnginePort.open(secrets, paths) }
         engine = activeEngine
         val hook = Thread({ activeEngine.shutdown() }, "oreach-engine-shutdown")
         shutdownHook = hook

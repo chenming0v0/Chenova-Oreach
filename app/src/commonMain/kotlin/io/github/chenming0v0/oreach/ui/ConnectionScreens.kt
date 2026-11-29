@@ -11,6 +11,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.chenming0v0.oreach.domain.ConnectionState
 import io.github.chenming0v0.oreach.domain.ConnectionStore
@@ -32,8 +34,9 @@ internal class ConnectionDraft {
 internal fun ConnectScreen(state: ConnectionState, store: ConnectionStore, draft: ConnectionDraft, wide: Boolean, media: io.github.chenming0v0.oreach.domain.MediaUiState = io.github.chenming0v0.oreach.domain.MediaUiState()) {
     MediaRequestCard(state, store, draft, media)
     if (wide) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-        Column(Modifier.weight(1f)) { InviteInput(state, store, draft) }
-        Column(Modifier.weight(1f)) { SessionPanel(state, store, draft) }
+        // 为双列保留独立语义边界，读屏与指针定位不会混入另一列的内容。
+        Column(Modifier.weight(1f).semantics { contentDescription = "高级诊断区域" }) { InviteInput(state, store, draft) }
+        Column(Modifier.weight(1f).semantics { contentDescription = "连接状态区域" }) { SessionPanel(state, store, draft) }
     } else {
         InviteInput(state, store, draft)
         SessionPanel(state, store, draft)

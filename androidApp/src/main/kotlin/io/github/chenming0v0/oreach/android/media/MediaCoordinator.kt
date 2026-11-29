@@ -1,0 +1,280 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package io.github.chenming0v0.oreach.android.media
+
+import android.os.Build
+import io.github.chenming0v0.oreach.domain.MediaAuthorization
+import io.github.chenming0v0.oreach.domain.MediaRole
+import android.view.Surface
+import io.github.chenming0v0.oreach.android.NativeEnginePort
+import io.github.chenming0v0.oreach.android.media.client.ClientSurfaceSession
+import io.github.chenming0v0.oreach.android.media.host.HostCaptureBridge
+import io.github.chenming0v0.oreach.android.media.host.ProjectionService
+import io.github.chenming0v0.oreach.android.service.SessionController
+import io.github.chenming0v0.oreach.ffi.MediaAuthorizationPhase
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONObject
+
+/** Application 所有者：系统回调只失效/投递，join 均在 IO 协程执行。 */
+class MediaCoordinator(
+    private val native: NativeEnginePort,
+    private val bindings: MediaBindings,
+    private val sessions: () -> SessionController,
+) : ClientSurfaceSession, ProjectionService.Callbacks {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mutable = MutableStateFlow(MediaUiState())
+    val state = mutable.asStateFlow()
+    val objects = PlatformObjects(native)
+    private val gate = Mutex()
+    private val stopGate = Mutex()
+    private val epoch = AtomicLong()
+    private val sessionsCreated = AtomicLong()
+    @Volatile private var sessionSerial = 0L
+    private val inputGate = Mutex()
+    @Volatile var inputEnabled = true
+        private set
+    private var accepted = CompletableDeferred<String>()
+    private val inputQueue = Channel<String>(64)
+    private var lease: NativeEnginePort.Lease? = null
+    @Volatile private var authorization: ULong? = null
+    @Volatile private var capture: HostCaptureBridge? = null
+    private val surfaceMonitor = Any()
+    @Volatile private var surface = 0L
+    @Volatile private var cancelled = false
+    private var foreground = false
+    private var audio = false
+    private var allowInput = false
+    private var polling: Job? = null
+
+    init { scope.launch {
+        for (batch in inputQueue) {
+            val request = JSONObject(batch)
+            val current = state.value
+            if (cancelled || request.getLong("media_id") != current.mediaId || request.getLong("generation") != current.generation) continue
+            try { inputGate.withLock {
+                if (cancelled || state.value.mediaId != current.mediaId || state.value.generation != current.generation) return@withLock
+                if (!inputEnabled && !request.getJSONArray("events").let { events -> (0 until events.length()).all { events.getJSONObject(it).getString("kind") == "release_all" } }) return@withLock
+                val accepted = JSONObject(native.request("media.input", batch))
+                check(accepted.getInt("accepted_count") == request.getJSONArray("events").length()) { "输入未被整批接受" }
+            } } catch (failure: Exception) {
+                if (state.value.mediaId == current.mediaId && state.value.generation == current.generation) { fail(failure); stop() }
+            }
+        }
+    } }
+    fun refreshIdentity() = scope.launch {
+        runCatching { JSONObject(native.request("info", "{}")) }.onSuccess { info ->
+            mutable.update { it.copy(identity = info.optString("public_key"), detail = "本机设备 ${info.optString("device_id")}") }
+        }.onFailure(::fail)
+    }
+    fun enqueueInput(batch: String) {
+        if (!inputQueue.trySend(batch).isSuccess) {
+            fail(IllegalStateException("queue_full: 输入队列已满，会话正在停止以释放按下状态"))
+            stop()
+        }
+    }
+    /** shared传入的描述仍须由Rust核对同Engine的活引用，不能直接成为授权。 */
+    suspend fun begin(auth: MediaAuthorization, isCancelled: () -> Boolean = { false }): String = withContext(Dispatchers.IO) {
+        val result = gate.withLock {
+            check(lease == null && capture == null) { "busy: 请先停止并回收上次会话" }
+            check(!isCancelled()) { "cancelled: 本次批准已撤销" }
+            val ticket = epoch.get()
+            sessionSerial = sessionsCreated.incrementAndGet()
+            cancelled = false; audio = false; allowInput = false; inputEnabled = true
+            accepted = CompletableDeferred()
+            mutable.value = MediaUiState(authorization = auth, host = auth.role == MediaRole.Host, peer = auth.peerPublicKey,
+                phase = "authorizing", detail = "正在接管已批准的媒体线路")
+            try {
+                lease = native.retain()
+                bindings.configure()
+                sessions().holdMedia(); foreground = true
+                check(ticket == epoch.get() && !isCancelled()) { "cancelled: 媒体启动已取消" }
+                authorization = bindings.takeRoute(auth)
+                if (ticket != epoch.get() || isCancelled()) { bindings.cancel(requireNotNull(authorization)); error("cancelled: 媒体启动已取消") }
+                polling = scope.launch { poll(ticket) }
+            } catch (failure: Exception) { fail(failure); stop(); throw failure }
+            accepted
+        }
+        result.await()
+    }
+    suspend fun configureCapture(expected: MediaAuthorization, systemAudio: Boolean, input: Boolean) = gate.withLock {
+        check(state.value.authorization == expected && state.value.phase == "awaiting_permission" && !cancelled) { "cancelled: 录屏请求已失效" }
+        audio = systemAudio; allowInput = input && Build.VERSION.SDK_INT < 34
+    }
+    suspend fun enableInput(enabled: Boolean) = inputGate.withLock {
+        if (!enabled && state.value.mediaId != 0L) {
+            val value = state.value
+            val batch = JSONObject(target(value.mediaId, value.generation)).put("events", org.json.JSONArray()
+                .put(JSONObject().put("kind", "release_all"))).toString()
+            val response = JSONObject(native.request("media.input", batch))
+            check(response.getInt("accepted_count") == 1) { "输入释放未被接受" }
+        }
+        inputEnabled = enabled
+    }
+
+    private suspend fun poll(ticket: Long) {
+        try {
+            while (ticket == epoch.get()) {
+                val id = authorization ?: return
+                val view = bindings.status(id)
+                mutable.update { it.copy(invitation = view.invitation.orEmpty()) }
+                when (view.phase) {
+                    MediaAuthorizationPhase.FAILED -> error(view.failure ?: "媒体认证失败")
+                    MediaAuthorizationPhase.CANCELLED -> error("cancelled: 媒体认证已取消")
+                    MediaAuthorizationPhase.READY -> {
+                        if (state.value.mediaId == 0L) {
+                            if (state.value.host) {
+                                if (capture == null) mutable.update { it.copy(phase = "awaiting_permission", detail = "身份已验证，请授权本次屏幕共享") }
+                                else startIfReady()
+                            } else if (surface != 0L) startIfReady()
+                            else mutable.update { it.copy(phase = "awaiting_surface", detail = "身份已验证，正在准备画面") }
+                        }
+                    }
+                    else -> if (state.value.mediaId == 0L) mutable.update { it.copy(phase = view.phase.name.lowercase(), detail = "等待对端确认和认证") }
+                }
+                if (state.value.mediaId != 0L) refreshSnapshot()
+                delay(250)
+            }
+        } catch (failure: CancellationException) { throw failure } catch (failure: Exception) { fail(failure); stop() }
+    }
+    private suspend fun startIfReady() = gate.withLock {
+        if (cancelled || state.value.mediaId != 0L) return@withLock
+        val id = authorization ?: return@withLock
+        if (bindings.status(id).phase != MediaAuthorizationPhase.READY) return@withLock
+        val host = state.value.host
+        if (host && capture == null || !host && surface == 0L) return@withLock
+        if (!host) {
+            val offer = JSONObject(bindings.offer())
+            mutable.update { it.copy(input = inputCapabilities(offer)) }
+            val modes = offer.getJSONObject("audio").getJSONArray("modes")
+            audio = (0 until modes.length()).any { modes.getString(it) == "stereo" }
+        }
+        val raw = bindings.startMedia(id,
+            if (host) hostOptions(state.value.captureId, audio, allowInput) else streamOptions(audio), if (host) null else surface)
+        val operation = JSONObject(raw)
+        mutable.update { it.copy(mediaId = operation.getString("media_id").toULong().toLong(), generation = operation.getString("generation").toULong().toLong(),
+            phase = if (host) "preparing_host" else "pairing", detail = "正在准备媒体并执行配对") }
+        accepted.complete(raw)
+    }
+    private suspend fun refreshSnapshot() {
+        val state = state.value
+        val raw = native.request("media.snapshot", target(state.mediaId, state.generation))
+        val value = JSONObject(raw); val stats = value.getJSONObject("statistics")
+        mutable.update { if (it.mediaId != state.mediaId || it.generation != state.generation) it else it.copy(phase = value.getString("phase"), snapshot = raw,
+            presented = stats.getLong("frames_presented"), audioPlayed = stats.getLong("audio_frames_played"),
+            audioCaptured = stats.getLong("audio_frames_captured"), audioSource = stats.optString("audio_source", "none"),
+            codec = (if (it.host) stats.optString("encoder_name") else stats.optString("decoder_name")),
+            detail = value.optJSONObject("error")?.optString("detail") ?: it.detail) }
+        if (value.getString("phase") == "closed" && this.state.value.mediaId == state.mediaId) stop()
+    }
+    fun projectionCallbacks(): ProjectionService.Callbacks {
+        val serial = sessionSerial
+        return object : ProjectionService.Callbacks {
+            override fun onAuthorized(bridge: HostCaptureBridge) {
+                if (serial == sessionSerial && !cancelled) acceptProjection(bridge, serial)
+                else scope.launch { bridge.stopAndJoin() }
+            }
+            override fun isSessionAuthorized(bridge: HostCaptureBridge, mediaId: Long, generation: Long) =
+                serial == sessionSerial && this@MediaCoordinator.isSessionAuthorized(bridge, mediaId, generation)
+            override fun onRevoked(bridge: HostCaptureBridge, reason: String) {
+                if (serial == sessionSerial) this@MediaCoordinator.onRevoked(bridge, reason)
+            }
+            override fun onFailure(code: String, detail: String) {
+                if (serial == sessionSerial && !cancelled) this@MediaCoordinator.onFailure(code, detail)
+            }
+        }
+    }
+    override fun onAuthorized(bridge: HostCaptureBridge) = acceptProjection(bridge, sessionSerial)
+    private fun acceptProjection(bridge: HostCaptureBridge, serial: Long) {
+        scope.launch {
+            try { gate.withLock {
+                check(serial == sessionSerial && !cancelled && state.value.phase == "awaiting_permission") { "cancelled: 本次录屏授权已取消" }
+                capture = bridge
+                val captureId = objects.capture(bridge)
+                mutable.update { it.copy(captureId = captureId) }
+            }; startIfReady() }
+            catch (failure: Exception) {
+                if (capture === bridge) { fail(failure); stop() }
+                else bridge.stopAndJoin()
+            }
+        }
+    }
+    override fun isSessionAuthorized(bridge: HostCaptureBridge, mediaId: Long, generation: Long): Boolean {
+        val id = authorization ?: return false
+        return !cancelled && capture === bridge && runCatching { bindings.authorized(id, mediaId, generation) }.getOrDefault(false)
+    }
+    override fun onRevoked(bridge: HostCaptureBridge, reason: String) {
+        if (capture !== bridge) return
+        cancelled = true
+        val id = state.value.captureId
+        if (id != 0L) runCatching { objects.remove(id) }.onFailure(::fail)
+        mutable.update { it.copy(detail = "共享已停止（$reason），重新连接需要再次授权") }
+        stop()
+    }
+    override fun onFailure(code: String, detail: String) { mutable.update { it.copy(phase = code, detail = detail, failure = "$code: $detail") }; stop() }
+    override fun registerSurface(surface: Surface): Long = registerSurfaceFor(requireNotNull(state.value.authorization), surface)
+    internal fun registerSurfaceFor(auth: MediaAuthorization, value: Surface): Long = synchronized(surfaceMonitor) {
+        check(!cancelled && state.value.authorization == auth) { "cancelled: 媒体授权已停止" }
+        check(surface == 0L) { "busy: 上一画面尚未完成注销" }
+        objects.surface(value).also { surface = it }
+    }
+    override fun unregisterSurface(id: Long) = objects.remove(id)
+    override fun interruptForSurfaceLoss(id: Long) { if (surface == id) stop() }
+    override suspend fun stopAndAwaitClosed(id: Long) { if (objects.contains(id)) stopAndAwait() }
+    override suspend fun connectSurface(id: Long) { if (surface == id) startIfReady() }
+    override fun surfaceFailure(error: Throwable) { fail(error); stop() }
+    fun stop() {
+        val serial = sessionSerial
+        cancelled = true; epoch.incrementAndGet()
+        accepted.completeExceptionally(CancellationException("媒体启动已取消"))
+        authorization?.let { id -> scope.launch { runCatching { bindings.cancel(id) }.onFailure(::fail) } }
+        scope.launch { runCatching { cleanup(serial) }.onFailure(::fail) }
+    }
+    suspend fun stopAndAwait() {
+        val serial = sessionSerial
+        cancelled = true; epoch.incrementAndGet()
+        accepted.completeExceptionally(CancellationException("媒体启动已取消"))
+        authorization?.let { bindings.cancel(it) }
+        cleanup(serial)
+    }
+    private suspend fun cleanup(serial: Long) = withContext(Dispatchers.IO + NonCancellable) {
+        stopGate.withLock { gate.withLock cleanup@{
+            if (serial != sessionSerial) return@cleanup
+            polling?.cancel(); polling = null
+            val before = state.value
+            if (lease == null && capture == null) { mutable.update { it.copy(phase = "closed") }; return@cleanup }
+            mutable.update { it.copy(phase = "stopping") }
+            capture?.interrupt()
+            if (before.captureId != 0L) objects.remove(before.captureId)
+            if (before.mediaId != 0L) {
+                native.request("media.stop", target(before.mediaId, before.generation))
+                withTimeout(20_000) {
+                    while (JSONObject(native.request("media.snapshot", target(before.mediaId, before.generation))).getString("phase") != "closed") delay(50)
+                }
+            }
+            authorization?.let { bindings.release(it) }
+            capture?.stopAndJoin()
+            if (before.captureId != 0L) check(objects.remove(before.captureId)) { "busy: 采集引用仍在回收" }
+            synchronized(surfaceMonitor) {
+                if (surface != 0L) {
+                    check(objects.remove(surface)) { "busy: 画面引用仍在回收" }
+                    surface = 0
+                }
+            }
+            authorization = null; capture = null
+            if (foreground) { sessions().releaseMedia(); foreground = false }
+            lease?.close(); lease = null
+            mutable.update { it.copy(phase = "closed", authorization = null, mediaId = 0, generation = 0, captureId = 0, invitation = "",
+                detail = "已停止；重试请重新确认身份并授权") }
+        } }
+    }
+    internal fun authorizationForVerification(): ULong? = authorization
+    internal fun captureForVerification(): HostCaptureBridge? = capture
+    internal fun accessibilityForVerification() = io.github.chenming0v0.oreach.android.media.host.RemoteAccessibilityService.current
+    private fun fail(error: Throwable) { accepted.completeExceptionally(error); mutable.update { it.copy(failure = error.message?.take(512) ?: "媒体操作失败", phase = if (it.active) it.phase else "failed") } }
+}

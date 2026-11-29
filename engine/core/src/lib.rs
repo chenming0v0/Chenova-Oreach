@@ -10,6 +10,7 @@ pub mod media;
 mod media_connection;
 mod routes;
 mod session;
+pub mod tailnet_media;
 mod tailnet_reference;
 mod trust;
 mod tunnel;
@@ -40,6 +41,7 @@ pub struct Engine {
     control: control_plane::ControlPlane,
     routes: routes::Routes,
     tunnel: tunnel::Tunnel,
+    tailnet_media: Arc<tailnet_media::service::Service>,
     authenticated: control_plane::transport::ReferenceSlot,
     tunnel_socket: Mutex<Option<(String, oreach_tunnel::Socket)>>,
     connection_epoch: std::sync::atomic::AtomicU64,
@@ -118,6 +120,7 @@ impl Engine {
             control: Default::default(),
             routes: Default::default(),
             tunnel: Default::default(),
+            tailnet_media: Default::default(),
             authenticated: Arc::new(Mutex::new(None)),
             tunnel_socket: Mutex::new(None),
             connection_epoch: std::sync::atomic::AtomicU64::new(0),
@@ -201,9 +204,12 @@ impl Engine {
                 .routes
                 .discover(parse(payload)?, &self.control, &self.tunnel)?,
             "control_plane" => self.devices(payload)?,
+            "tailnet_media" => self.tailnet_media_request(payload)?,
             "tailscale" => {
                 let action: OperationName = parse(payload)?;
                 if matches!(action.op.as_str(), "logout" | "stop") {
+                    self.tailnet_media.cancel_all();
+                    self.tailnet_media.stop(false)?;
                     let _worker = self.active()?;
                     self.connection_epoch.fetch_add(1, Ordering::AcqRel);
                     self.clear_tunnel_socket();
@@ -216,8 +222,9 @@ impl Engine {
             "probe" => self.probe(parse(payload)?)?,
             "disconnect" => {
                 empty(payload)?;
-                let mut worker = self.active()?;
                 self.connection_epoch.fetch_add(1, Ordering::AcqRel);
+                self.tailnet_media.cancel_all();
+                let mut worker = self.active()?;
                 for p in self.control.all() {
                     p.cancel_transport();
                 }
@@ -244,6 +251,7 @@ impl Engine {
     }
 
     fn listen(&self, input: ListenInput) -> Result<Value> {
+        self.tailnet_media.cancel_all();
         let expected_peer = parse_peer(input.expected_peer_public_key.as_deref())?;
         let bind: SocketAddr = input
             .bind_addr
@@ -316,6 +324,7 @@ impl Engine {
         invite: String,
         expected_peer: Option<[u8; 32]>,
     ) -> Result<Value> {
+        self.tailnet_media.cancel_all();
         if expires_at(&invite)? <= unix_seconds()? {
             return Err(Error::new("invitation_expired", "邀请已过期"));
         }
@@ -441,6 +450,10 @@ impl Engine {
     }
 
     pub fn shutdown(&self) {
+        self.tailnet_media.cancel_all();
+        if self.tailnet_media.stop(true).is_err() {
+            return;
+        }
         if self.stop_media().is_err() {
             return;
         }

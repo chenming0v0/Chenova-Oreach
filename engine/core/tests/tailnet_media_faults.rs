@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+#[path = "support/tailnet_media_raw.rs"]
+mod raw;
+#[path = "support/tailnet_media.rs"]
+mod support;
+use raw::Raw;
+use serde_json::{json, Value};
+use std::time::{Duration, Instant};
+use support::*;
+fn connect(pair: &Pair) -> Raw {
+    let peer = pair
+        .client
+        .tailscale_peer(&pair.client_peer)
+        .unwrap()
+        .snapshot()
+        .unwrap();
+    Raw {
+        socket: peer
+            .node
+            .dial("tcp", &pair.client_peer, None, pair.port, 3000, None)
+            .unwrap(),
+        runtime: peer.runtime,
+    }
+}
+fn request_message(id: &str) -> Value {
+    json!({"kind":"request","schema_version":1,"session_id":id,"client_epoch":"cloud-raw-peer","requested_grant":"media_session"})
+}
+fn raw_approved(
+    pair: &Pair,
+    id: &str,
+) -> (Raw, Value, oreach_core::tailnet_media::TailnetMediaOwner) {
+    let socket = connect(pair);
+    socket.send(request_message(id));
+    let pending = socket.receive();
+    assert_eq!(pending["kind"], "pending");
+    let view = pair.pending(id);
+    pair.accept(&view);
+    let accepted = socket.receive();
+    assert_eq!(accepted["kind"], "accept");
+    assert_eq!(accepted["context"], pending["context"]);
+    socket.send(json!({"kind":"confirm","context":pending["context"]}));
+    assert_eq!(socket.receive()["kind"], "ready");
+    wait(Duration::from_secs(5), || {
+        (Pair::state(&pair.host, id)["status"] == "media_authorized").then_some(())
+    });
+    let owner = pair
+        .host
+        .take_tailnet_media(view["route_id"].as_str().unwrap())
+        .unwrap();
+    (socket, pending["context"].clone(), owner)
+}
+#[test]
+#[ignore = "仅云端真实连接停发保活，等待生产40秒期限"]
+fn tailnet_missing_confirmation_and_unacknowledged_lease_expire() {
+    let pair = Pair::new();
+    let id = "79000000000000000000000000000001";
+    let socket = connect(&pair);
+    socket.send(request_message(id));
+    let _pending = socket.receive();
+    let view = pair.pending(id);
+    pair.accept(&view);
+    assert_eq!(socket.receive()["kind"], "accept");
+    assert!(pair
+        .host
+        .take_tailnet_media(view["route_id"].as_str().unwrap())
+        .is_err());
+    wait(Duration::from_secs(8), || {
+        (Pair::state(&pair.host, id)["status"] == "media_terminated").then_some(())
+    });
+    let (raw, context, owner) = raw_approved(&pair, "79000000000000000000000000000002");
+    let started = Instant::now();
+    let mut sent = 0;
+    let mut next = started;
+    wait(Duration::from_secs(45), || {
+        if let Err(error) = owner.lease().validate() {
+            return Some(error);
+        }
+        // 持续发送合法心跳但从不确认host消息，验证双向确认期限不能被单向流量续租。
+        if started.elapsed() < Duration::from_secs(35) && Instant::now() >= next {
+            sent += 1;
+            raw.send(json!({"tailnet_lease":1,"context":context,"sequence":sent,"acknowledged":0}));
+            next = Instant::now() + Duration::from_secs(5);
+        }
+        None
+    });
+    assert!(sent >= 5);
+    assert_eq!(owner.snapshot()["state"], "expired");
+    assert!(owner.binding().is_err());
+}
+#[test]
+#[ignore = "仅云端实际源身份、重复会话与非法offer"]
+fn tailnet_wire_replay_spoofing_and_wrong_offer_are_rejected() {
+    let pair = Pair::new();
+    let id = "79000000000000000000000000000003";
+    let socket = connect(&pair);
+    let mut spoofed = request_message(id);
+    spoofed["peer_id"] = json!("forged-identity");
+    socket.send(spoofed);
+    assert_eq!(socket.receive()["kind"], "reject");
+    assert!(
+        request(&pair.host, "tailnet_media", json!({"op":"sessions"}))["sessions"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let (raw, context, owner) = raw_approved(&pair, id);
+    assert_eq!(owner.binding().unwrap().peer_id, pair.host_peer);
+    // 真实host授权不允许peer发送host offer；同时带错误session/generation。
+    let examples: Value =
+        serde_json::from_str(include_str!("../../media-api/schema/examples.json")).unwrap();
+    let mut offer = examples
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["type"] == "MediaOffer")
+        .map(|x| x["value"].clone())
+        .unwrap_or_else(|| {
+            examples
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|x| x["name"] == "route-open")
+                .unwrap()["value"]["offer"]
+                .clone()
+        });
+    offer["session_id"] = json!("stale");
+    offer["generation"] = json!(2);
+    raw.send(offer);
+    wait(Duration::from_secs(5), || owner.lease().validate().err());
+    let duplicate = connect(&pair);
+    duplicate.send(request_message(id));
+    assert_eq!(duplicate.receive()["code"], "duplicate_request");
+    assert_eq!(context["session_id"], id);
+}
+#[test]
+#[ignore = "仅云端官方testcontrol真实netmap peer移除"]
+fn tailnet_netmap_peer_removal_revokes_without_waiting_for_heartbeat() {
+    let pair = Pair::new();
+    let (host, client) = pair.approved();
+    let path = std::path::PathBuf::from(
+        std::env::var_os("OREACH_TSNET_PEER_REMOVAL").expect("必须使用79 testcontrol入口"),
+    );
+    let started = Instant::now();
+    std::fs::write(
+        &path,
+        serde_json::to_vec(&json!({"recipient":pair.client_peer,"remove_peer":pair.host_peer}))
+            .unwrap(),
+    )
+    .unwrap();
+    wait(Duration::from_secs(8), || host.lease().validate().err());
+    assert!(started.elapsed() < Duration::from_secs(8));
+    wait(Duration::from_secs(5), || client.lease().validate().err());
+    std::fs::remove_file(path).unwrap();
+}

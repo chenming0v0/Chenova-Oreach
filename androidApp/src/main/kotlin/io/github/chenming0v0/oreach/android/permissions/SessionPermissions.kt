@@ -46,6 +46,13 @@ class SessionPermissions(private val activity: ComponentActivity, private val no
         }
     }
 
+    suspend fun requirePlaybackCaptureAudio() = withContext(Dispatchers.Main.immediate) {
+        mutex.withLock {
+            check(Build.VERSION.SDK_INT >= 29) { "系统播放音频捕获需要 Android 10 及以上，请取消声音选项后重试。" }
+            check(request(Manifest.permission.RECORD_AUDIO)) { "未授权系统播放音频，请取消声音选项后重试。" }
+        }
+    }
+
     private suspend fun request(permission: String): Boolean {
         if (ContextCompat.checkSelfPermission(activity, permission) == PackageManager.PERMISSION_GRANTED) return true
         val result = CompletableDeferred<Boolean>()

@@ -2,9 +2,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 set -euo pipefail
 mkdir -p dist
-PAGE_SIZE="$(adb shell getconf PAGE_SIZE | tr -d '\r')"
-[[ "$PAGE_SIZE" == "$1" ]]
-printf '%s\n' "$PAGE_SIZE" > dist/page-size.txt
 adb install -r inputs/Chenova-Oreach-v0.1.0-control2.1-android-x86_64-debug.apk
 adb install -r inputs/androidApp-debug-androidTest.apk
 APP=io.github.chenming0v0.oreach.control2.debug
@@ -31,11 +28,19 @@ if not re.search(r'OK \(1 test\)', text) or re.search(r'FAILURES!!!|INSTRUMENTAT
     raise SystemExit('Instrumentation failed; see the individual test report.')
 PY
 }
+# API24 没有 getconf，由应用内 libc sysconf 实测并保留 instrumentation 原始输出。
+adb shell am instrument -w -r -e expectedPageSize "$1" -e class "$TEST#nativePageSizeMatchesCloudDevice"   "$APP.test/androidx.test.runner.AndroidJUnitRunner" | tee dist/page-size.txt
+python3 - <<'PY_PAGE'
+from pathlib import Path
+text = Path("dist/page-size.txt").read_text()
+assert "OK (1 test)" in text and "FAILURES!!!" not in text, text
+PY_PAGE
 run_test deniedLanStopsBeforeService
 run_test nativeIdentitySurvivesEngineRestart
 run_test encryptedStoreIsolatedAndAuthenticated
 run_test directEncryptedRoundTrip
 run_test foregroundSurvivesRotationAndStopsFromNotification
+run_test statusAndCancelDoNotWaitForHandshake io.github.chenming0v0.oreach.android.SessionLifecycleTest
 run_test rotationDuringHandshakeKeepsApplicationSession io.github.chenming0v0.oreach.android.SessionLifecycleTest
 run_test explicitStopDuringHandshakeRejectsLateSuccess io.github.chenming0v0.oreach.android.SessionLifecycleTest
 run_test rotationDuringLogoutClearsOnlySelectedKeystoreToken io.github.chenming0v0.oreach.android.AccountLifecycleTest

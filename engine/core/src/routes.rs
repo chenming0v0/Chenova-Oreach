@@ -67,6 +67,14 @@ pub(crate) struct Route {
 #[derive(Default)]
 pub(crate) struct Routes(Mutex<HashMap<String, Route>>);
 impl Routes {
+    fn consume_media_route(&self, id: &str) -> Result<()> {
+        self.0
+            .lock()
+            .map_err(|_| Error::io())?
+            .remove(id)
+            .ok_or_else(|| Error::new("route_unavailable", "媒体选线已经使用，请刷新线路"))?;
+        Ok(())
+    }
     fn insert(
         &self,
         target: &str,
@@ -253,12 +261,6 @@ impl Routes {
         }
         if input.include_tailscale {
             let result = (|| {
-                if input.requested_grant == control_plane::SessionGrant::MediaSession {
-                    return Err(Error::new(
-                        "unsupported",
-                        "TS尚未接入独立媒体批准和控制流合同",
-                    ));
-                }
                 let r = tunnel.runtime()?;
                 let generation = r.generation.load(std::sync::atomic::Ordering::Acquire);
                 let snapshot = r.snapshot()?;
@@ -273,15 +275,28 @@ impl Routes {
                     .iter()
                     .find(|p| p.id == input.target_device_id && p.online)
                     .ok_or_else(|| Error::new("route_unavailable", "目标不是在线Tailnet peer"))?;
+                let media = input.requested_grant == control_plane::SessionGrant::MediaSession;
                 let port = input
                     .tailscale_port
+                    .or(if media {
+                        Some(crate::tailnet_media::DEFAULT_PORT)
+                    } else {
+                        None
+                    })
                     .filter(|p| *p > 0)
-                    .ok_or_else(|| Error::invalid("TS线路需要目标媒体传输端口"))?;
-                let network = input.tailscale_network.as_deref().unwrap_or("udp");
+                    .ok_or_else(|| Error::invalid("TS线路需要目标传输端口"))?;
+                let network =
+                    input
+                        .tailscale_network
+                        .as_deref()
+                        .unwrap_or(if media { "tcp" } else { "udp" });
+                if media && network != "tcp" {
+                    return Err(Error::invalid("媒体批准使用真实tsnet TCP控制流"));
+                }
                 if !["tcp", "udp"].contains(&network) {
                     return Err(Error::invalid("TS网络须为tcp或udp"));
                 }
-                self.insert(&input.target_device_id,control_plane::millis()+30000,Kind::Tailscale{runtime:Arc::downgrade(&r),epoch:r.epoch.clone(),generation,peer:peer.id.clone(),network:network.into(),port},input.requested_grant,json!({"source":"tailscale","name":peer.name,"path":peer.measurement.path,"grant":"transport_socket","latency":{"target":"device","target_id":peer.id,"measurement_state":peer.measurement.measurement_state,"rtt_ms":peer.measurement.rtt_ms,"measured_at":peer.measurement.measured_at}}))
+                self.insert(&input.target_device_id,control_plane::millis()+30000,Kind::Tailscale{runtime:Arc::downgrade(&r),epoch:r.epoch.clone(),generation,peer:peer.id.clone(),network:network.into(),port},input.requested_grant,json!({"source":"tailscale","name":peer.name,"path":peer.measurement.path,"grant":if media { "media_session" } else { "transport_socket" },"latency":{"target":"device","target_id":peer.id,"measurement_state":peer.measurement.measurement_state,"rtt_ms":peer.measurement.rtt_ms,"measured_at":peer.measurement.measured_at}}))
             })();
             routes.push(match result {
                 Ok(v) => v,
@@ -296,6 +311,9 @@ impl Routes {
 
 impl crate::Engine {
     pub(crate) fn connect_selected(&self, input: crate::ConnectInput) -> Result<Value> {
+        let request_epoch = self
+            .connection_epoch
+            .load(std::sync::atomic::Ordering::Acquire);
         if input.verification_code.is_some() {
             return Err(Error::new("unsupported", "验证码连接尚未接入当前批准流程"));
         }
@@ -315,6 +333,7 @@ impl crate::Engine {
             let route = self.routes.resolve(&id, &target, input.requested_grant)?;
             match route.kind {
                 Kind::Control { profile, key, .. } => {
+                    self.tailnet_media.cancel_all();
                     if expected.is_some_and(|pin| pin != key) {
                         return Err(Error::new("identity_changed", "线路公钥与已配对身份不一致"));
                     }
@@ -366,6 +385,30 @@ impl crate::Engine {
                     let runtime = runtime
                         .upgrade()
                         .ok_or_else(|| Error::new("route_unavailable", "隧道已退出"))?;
+                    if route.grant == control_plane::SessionGrant::MediaSession {
+                        let manager = self.media_manager()?;
+                        self.routes.consume_media_route(&id)?;
+                        {
+                            let mut worker = self.active()?;
+                            Self::stop(&mut worker)?;
+                            self.clear_tunnel_socket();
+                        }
+                        let value = self
+                            .tailnet_media
+                            .connect(runtime, generation, peer, port, id, manager)?;
+                        if self
+                            .connection_epoch
+                            .load(std::sync::atomic::Ordering::Acquire)
+                            != request_epoch
+                        {
+                            if let Some(id) = value["session_id"].as_str() {
+                                self.tailnet_media.get(id)?.cancel();
+                            }
+                            return Err(Error::new("cancelled", "Tailnet媒体连接已取消"));
+                        }
+                        return Ok(value);
+                    }
+                    self.tailnet_media.cancel_all();
                     let epoch = {
                         let mut worker = self.active()?;
                         Self::stop(&mut worker)?;

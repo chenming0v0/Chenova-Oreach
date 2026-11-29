@@ -45,7 +45,8 @@ internal object DesktopDiagnostics {
             }
             check(secrets.read(testKey) == null) { "DPAPI 删除失败。" }
         }
-        val peer = DesktopEnginePort.open(DpapiSecretStore(paths.data.resolve("diagnostic-peer/secrets")))
+        val peerPaths = DesktopPaths.resolve(paths.data.resolve("diagnostic-peer"))
+        val peer = DesktopEnginePort.open(DpapiSecretStore(peerPaths.secrets), peerPaths)
         val connection: JsonObject
         val probe: JsonObject
         try {
@@ -67,7 +68,7 @@ internal object DesktopDiagnostics {
         val disconnected = response(engine, "disconnect")
         check(disconnected.getValue("status").jsonPrimitive.content == "idle") { "引擎没有退出连接。" }
         withContext(Dispatchers.IO) { engine.shutdown() }
-        val restored = DesktopEnginePort.open(DpapiSecretStore(paths.secrets))
+        val restored = DesktopEnginePort.open(DpapiSecretStore(paths.secrets), paths)
         try {
             val restoredInfo = response(restored, "info")
             check(restoredInfo.getValue("device_id") == info.getValue("device_id")) { "重新加载后设备身份改变。" }
@@ -118,7 +119,10 @@ internal object DesktopDiagnostics {
 
     fun message(error: Throwable): String {
         // 日志不输出请求载荷或堆栈，身份材料即便进入异常消息也必须移除。
-        val redacted = (error.message ?: error.javaClass.simpleName)
+        val mediaDetail = (error as? EngineException.Failure)?.detail?.let { detail ->
+            runCatching { Json.parseToJsonElement(detail).jsonObject["error"]?.jsonObject?.get("detail")?.jsonPrimitive?.content }.getOrNull()
+        }
+        val redacted = (mediaDetail ?: error.message ?: error.javaClass.simpleName)
             .replace(Regex("-----BEGIN [^-]+-----[\\s\\S]*"), "[身份材料已隐藏]")
         return redacted.take(512).takeWhileUtf8(512)
     }

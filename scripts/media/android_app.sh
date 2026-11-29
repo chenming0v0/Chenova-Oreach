@@ -11,7 +11,8 @@ export OREACH_ANDROID_HOST_LIB_DIR="$root_dir/androidApp/build/generated/jniLibs
 (
     cd engine/native/tsnet
     export CC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android28-clang"
-    export CGO_ENABLED=1 GOOS=android GOARCH=amd64 GOFLAGS=-mod=readonly GOTOOLCHAIN=local
+    export CGO_ENABLED=1 GOOS=android GOARCH=amd64 GOFLAGS="-mod=readonly -tags=ts_omit_logtail" GOTOOLCHAIN=local
+    export TS_NO_LOGS_NO_SUPPORT=true
     go build -trimpath -buildvcs=false -buildmode=c-shared \
         -ldflags='-extldflags=-Wl,-z,max-page-size=16384,-z,common-page-size=16384,-soname,liboreach_tsnet.so' \
         -o "$OREACH_ANDROID_HOST_LIB_DIR/liboreach_tsnet.so" .

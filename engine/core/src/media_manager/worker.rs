@@ -278,7 +278,7 @@ async fn start(run: Arc<Running>, spec: StartSpec, id: OperationId) -> MediaResu
             RouteOpenRequest {
                 context: run.context.clone(),
                 role: run.role,
-                kind: RouteKind::Quic,
+                kind: run.auth.kind,
                 offer: offer.clone(),
                 local_endpoint: endpoint,
             },

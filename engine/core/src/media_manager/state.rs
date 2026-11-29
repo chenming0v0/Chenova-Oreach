@@ -29,6 +29,7 @@ pub(crate) struct Inner {
 pub(crate) struct Auth {
     pub retired: AtomicBool,
     pub role: MediaRole,
+    pub kind: RouteKind,
     pub remote_offer: Mutex<Option<MediaOffer>>,
     pub incoming: Mutex<mpsc::Receiver<MediaResult<PairingMessage>>>,
     pub reader: Mutex<Option<JoinHandle<()>>>,
@@ -38,7 +39,7 @@ pub(crate) struct Auth {
 }
 pub(crate) enum StartSpec {
     Host(HostOptions),
-    Client(ClientStartRequest),
+    Client(Box<ClientStartRequest>),
 }
 pub(crate) struct Running {
     pub owner: Weak<Inner>,
@@ -123,16 +124,41 @@ impl MediaManager {
     }
     /// 返回02唯一的入站流/DATAGRAM读者；可信控制读者从授权开始持有到停止join。
     pub fn authorize(&self, approved: ApprovedMedia) -> MediaResult<RouteTransport> {
-        if let Err(error) = self
-            .finish_retirement()
-            .and_then(|_| approved.lease.validate())
-        {
-            approved.guard.cancel();
+        let (lease, guard, wire, route, role) = approved.split();
+        self.authorize_parts(lease, guard, wire, role, RouteKind::Quic)?;
+        Ok(route)
+    }
+    pub(crate) fn authorize_tailnet(
+        &self,
+        session: Arc<crate::tailnet_media::session::Session>,
+        reader: crate::tailnet_media::wire::Reader,
+    ) -> MediaResult<Arc<SessionLease>> {
+        let guard = Arc::new(Authorization::tailnet(session.clone()));
+        let lease = Arc::new(SessionLease::from_authenticated(
+            session.descriptor(),
+            guard.clone(),
+        )?);
+        let wire = Arc::new(ControlWire::tailnet(
+            crate::tailnet_media::control::Control::new(session.clone(), reader),
+        ));
+        self.authorize_parts(lease.clone(), guard, wire, session.role, RouteKind::Tailnet)?;
+        Ok(lease)
+    }
+    fn authorize_parts(
+        &self,
+        lease: Arc<SessionLease>,
+        guard: Arc<Authorization>,
+        wire: Arc<ControlWire>,
+        role: MediaRole,
+        kind: RouteKind,
+    ) -> MediaResult<()> {
+        if let Err(error) = self.finish_retirement().and_then(|_| lease.validate()) {
+            guard.cancel();
             return Err(error);
         }
         let active = self.inner.active.lock().unwrap();
         if active.is_some() || self.inner.closed.load(Ordering::Acquire) {
-            approved.guard.cancel();
+            guard.cancel();
             return Err(failure(
                 MediaErrorCode::Busy,
                 MediaStage::Authorization,
@@ -141,7 +167,7 @@ impl MediaManager {
         }
         let mut auth = self.inner.auth.lock().unwrap();
         if auth.as_ref().is_some_and(|a| a.lease.validate().is_ok()) {
-            approved.guard.cancel();
+            guard.cancel();
             return Err(failure(
                 MediaErrorCode::Busy,
                 MediaStage::Authorization,
@@ -150,7 +176,7 @@ impl MediaManager {
         }
         if let Some(previous) = auth.as_ref() {
             if !previous.retired.load(Ordering::Acquire) {
-                approved.guard.cancel();
+                guard.cancel();
                 return Err(failure(
                     MediaErrorCode::Busy,
                     MediaStage::Stop,
@@ -161,7 +187,6 @@ impl MediaManager {
             adapters.route = None;
             adapters.close_transport = None;
         }
-        let (lease, guard, wire, route, role) = approved.split();
         let (messages, incoming) = mpsc::sync_channel(8);
         let approved = Arc::new(Auth {
             retired: AtomicBool::new(false),
@@ -169,6 +194,7 @@ impl MediaManager {
             guard,
             wire,
             role,
+            kind,
             remote_offer: Mutex::new(None),
             incoming: Mutex::new(incoming),
             reader: Mutex::new(None),
@@ -187,7 +213,7 @@ impl MediaManager {
             })?;
         *approved.reader.lock().unwrap() = Some(join);
         *auth = Some(approved);
-        Ok(route)
+        Ok(())
     }
     pub fn received_offer(&self) -> MediaResult<MediaOffer> {
         let auth = self.inner.auth.lock().unwrap().clone().ok_or_else(|| {
@@ -387,6 +413,26 @@ impl Auth {
     pub fn close(&self) -> MediaResult<()> {
         self.wire.cancel();
         self.guard.close()?;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        loop {
+            let done = self
+                .reader
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_none_or(|j| j.is_finished());
+            if done {
+                break;
+            }
+            if std::time::Instant::now() >= deadline {
+                return Err(failure(
+                    MediaErrorCode::Busy,
+                    MediaStage::Stop,
+                    "控制读者仍在退出，保留所有者供重试",
+                ));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
         let join = self.reader.lock().unwrap().take();
         if let Some(join) = join {
             join.join().map_err(|_| {

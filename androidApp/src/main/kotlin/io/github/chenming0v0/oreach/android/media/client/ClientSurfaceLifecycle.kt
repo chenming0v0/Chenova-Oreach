@@ -35,7 +35,8 @@ class ClientSurfaceLifecycle(private val session: ClientSurfaceSession, private 
     /** SurfaceHolder.Callback 在主线程调用这些方法。 */
     fun created(surface: Surface) {
         check(current == null)
-        val binding = Binding(session.registerSurface(surface), surface)
+        val binding = try { Binding(session.registerSurface(surface), surface) }
+        catch (error: Exception) { session.surfaceFailure(error); return }
         require(binding.id != 0L)
         current = binding; val version = ++revision
         applicationScope.launch(Dispatchers.Main.immediate) {

@@ -25,6 +25,12 @@ base64.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "=0.21.1"
+base64.workspace = true
+oreach-media-client = { path = "../media-client" }
+oreach-media-transport = { path = "../media-transport" }
+oreach-android-media = { path = "../client/android" }
+oreach-host-android = { path = "../host/android" }
+tokio = { workspace = true, features = ["sync"] }
 
 [target.'cfg(windows)'.dev-dependencies]
 oreach-host-windows = { path = "../host/windows" }

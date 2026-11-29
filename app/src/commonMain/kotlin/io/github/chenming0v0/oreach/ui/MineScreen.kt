@@ -12,6 +12,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
@@ -40,7 +42,9 @@ internal fun MineScreen(account: AccountState, accounts: AccountStore, info: Eng
     }
     SettingsScreen(info, theme, onTheme)
     OverlayDialog(show = identities, title = "展示哪个身份", onDismissRequest = { identities = false }) {
-        Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()).semantics {
+            contentDescription = if (account.busy) "账号身份同步中" else "可选择的展示身份"
+        }, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Hint("自动优先级：官方账号 › 自建账号 › Tailscale；同类优先最近登录。展示身份与连接线路分别选择。")
             Action((if (account.pinnedIdentityId == null) "✓  " else "") + "自动选择", enabled = !account.busy) { accounts.pinIdentity(null); identities = false }
             account.identities.forEach { identity ->

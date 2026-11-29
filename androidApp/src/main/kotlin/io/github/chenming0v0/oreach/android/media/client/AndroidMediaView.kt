@@ -69,17 +69,17 @@ class AndroidMediaView(
             override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
                 if (text == null) return false
                 val accepted = text.isEmpty() || input.text(text)
-                if (accepted) editable.clear()
+                if (accepted) editable?.clear()
                 return accepted
             }
             override fun finishComposingText(): Boolean {
-                val text = editable.toString()
+                val text = editable?.toString().orEmpty()
                 if (text.isNotEmpty() && !input.text(text)) return false
-                editable.clear(); return true
+                editable?.clear(); return true
             }
             override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
                 if (beforeLength !in 0..32 || afterLength !in 0..32) return false
-                if (editable.isNotEmpty()) return super.deleteSurroundingText(beforeLength, afterLength)
+                if (!editable.isNullOrEmpty()) return super.deleteSurroundingText(beforeLength, afterLength)
                 repeat(beforeLength) { if (!input.imeKey(KeyEvent.KEYCODE_DEL)) return false }
                 repeat(afterLength) { if (!input.imeKey(KeyEvent.KEYCODE_FORWARD_DEL)) return false }
                 return true

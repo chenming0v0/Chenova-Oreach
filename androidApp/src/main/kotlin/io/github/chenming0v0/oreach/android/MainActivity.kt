@@ -25,6 +25,7 @@ import io.github.chenming0v0.oreach.android.permissions.requiresLocalNetwork
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private lateinit var captureControls: io.github.chenming0v0.oreach.android.media.AndroidCaptureControls
     private lateinit var permissions: SessionPermissions
     private lateinit var noticeView: TextView
     private lateinit var noticeRow: LinearLayout
@@ -38,7 +39,10 @@ class MainActivity : ComponentActivity() {
             override suspend fun request(operation: String, payload: String): String {
                 if (requiresLocalNetwork(operation, payload)) permissions.requireNetworkPermission()
                 if (operation in setOf("listen", "connect")) permissions.requestSessionNotification()
-                return applicationState.sessions.request(operation, payload)
+                val trusted = applicationState.platform.payload(operation, payload)
+                return applicationState.sessions.request(operation, trusted).also {
+                    applicationState.platform.completed(operation, payload)
+                }
             }
             override fun shutdown() = applicationState.sessions.shutdown()
         }
@@ -53,9 +57,15 @@ class MainActivity : ComponentActivity() {
             }
         })
         root.addView(noticeRow)
-        root.addView(ComposeView(this).apply {
-            setContent { OreachApp(platformEngine, applicationState.secrets) }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        captureControls = io.github.chenming0v0.oreach.android.media.AndroidCaptureControls(this, applicationState.media, permissions, ::showNotice)
+        root.addView(captureControls.view)
+        val shared = ComposeView(this).apply {
+            setContent { OreachApp(platformEngine, applicationState.secrets, applicationState.platform.officialServer,
+                io.github.chenming0v0.oreach.domain.LocalDevice(android.os.Build.MODEL, "android"),
+                mediaPlatform = applicationState.mediaPort,
+                mediaContent = { state, modifier -> io.github.chenming0v0.oreach.android.media.AndroidMediaContent(applicationState.mediaPort, state, modifier) }) }
+        }
+        root.addView(shared, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
@@ -75,6 +85,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        captureControls.close()
+        // OreachApp的DisposableEffect把媒体回收交给Application所有者。
         permissions.close()
         super.onDestroy()
     }

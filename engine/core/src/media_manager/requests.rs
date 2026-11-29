@@ -39,7 +39,7 @@ impl MediaManager {
                 let a = self.inner.adapters.lock().unwrap().clone();
                 let caps = a.host.as_ref().ok_or_else(unsupported)?.capabilities();
                 available(&caps)?;
-                if a.route.is_none() || !a.route_kinds.contains(&RouteKind::Quic) {
+                if a.route.is_none() || !a.route_kinds.contains(&auth.kind) {
                     return Err(unsupported());
                 }
                 let hold = r
@@ -63,7 +63,7 @@ impl MediaManager {
                 let a = self.inner.adapters.lock().unwrap().clone();
                 let caps = a.client.as_ref().ok_or_else(unsupported)?.capabilities();
                 available(&caps)?;
-                if a.route.is_none() || !a.route_kinds.contains(&RouteKind::Quic) {
+                if a.route.is_none() || !a.route_kinds.contains(&auth.kind) {
                     return Err(unsupported());
                 }
                 if !caps.codecs.iter().any(|c| {
@@ -81,7 +81,7 @@ impl MediaManager {
                     ));
                 }
                 let hold = self.inner.platform.surface(r.surface_id)?;
-                json(self.begin(auth, StartSpec::Client(r), Some(hold))?)
+                json(self.begin(auth, StartSpec::Client(Box::new(r)), Some(hold))?)
             }
             "media.pair" => {
                 let r: PairingPin = parse(payload)?;

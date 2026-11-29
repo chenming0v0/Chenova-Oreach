@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="media_host_accessibility_label">Oreach 远程输入</string>
+    <string name="media_host_accessibility_description">在你授权的屏幕共享会话中执行触摸、滚动、返回和主页操作，并替换当前可编辑文本框内容。停止共享后输入立即失效。请在系统设置中手动启用。</string>
+    <string name="media_host_consent_required">屏幕尺寸变化或录屏授权已结束，请重新授权屏幕共享。</string>
+    <string name="media_host_audio_none">当前没有采集系统播放音频。</string>
+    <string name="media_host_input_semantics">鼠标映射为单指触摸；文本操作替换当前文本框内容。</string>
+</resources>

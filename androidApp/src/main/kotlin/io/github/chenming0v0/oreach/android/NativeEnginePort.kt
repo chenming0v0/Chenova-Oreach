@@ -4,40 +4,57 @@ package io.github.chenming0v0.oreach.android
 import io.github.chenming0v0.oreach.EnginePort
 import io.github.chenming0v0.oreach.SecretStore
 import io.github.chenming0v0.oreach.ffi.Engine
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.*
+import java.util.concurrent.atomic.AtomicBoolean
 
-class NativeEnginePort(private val secrets: SecretStore) : EnginePort {
-    private val mutex = Mutex()
+/** 应用持有唯一实例；调用和平台登记各持租约，关闭失败保留同一 Engine 供重试。 */
+class NativeEnginePort(
+    private val secrets: SecretStore,
+    private val configure: (Engine) -> Unit = {},
+    private val beforeLoad: () -> Unit = {},
+) : EnginePort {
+    private val monitor = Any()
+    private val closeQueue = Mutex()
     private val cleanup = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var engine: Engine? = null
+    private var closing = false
+    private var calls = 0
+    private var resources = 0
 
-    override suspend fun request(operation: String, payload: String): String = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            try {
-                instance().request(operation, payload)
-            } catch (_: LinkageError) {
-                throw IllegalStateException("unavailable: oreach_engine 原生调用失败，请检查 APK 的 ABI 与 UniFFI 绑定版本。")
-            }
-        }
+    class Lease internal constructor(val engine: Engine, private val release: () -> Unit) : AutoCloseable {
+        private val released = AtomicBoolean()
+        override fun close() { if (released.compareAndSet(false, true)) release() }
     }
 
-    private fun instance(): Engine {
+    /** 登记 Surface、Projection 或授权作业前获取，完成注销和 join 后才释放。 */
+    fun retain(): Lease = synchronized(monitor) {
+        check(!closing) { "busy: 引擎正在关闭，请重试清理" }
+        val current = instanceLocked()
+        resources++
+        Lease(current) { synchronized(monitor) { resources-- } }
+    }
+
+    fun <T> call(block: (Engine) -> T): T {
+        val current = synchronized(monitor) {
+            check(!closing) { "busy: 引擎正在关闭，请重试清理" }
+            instanceLocked().also { calls++ }
+        }
+        return try { block(current) }
+        finally { synchronized(monitor) { calls-- } }
+    }
+
+    override suspend fun request(operation: String, payload: String): String = withContext(Dispatchers.IO) {
+        call { it.request(operation, payload) }
+    }
+
+    private fun instanceLocked(): Engine {
         engine?.let { return it }
         val identity = secrets.read("identity-pkcs8")
-        val created = try {
-            Engine(identity)
-        } catch (_: LinkageError) {
-            throw IllegalStateException("unavailable: 无法加载 oreach_engine，请安装与设备 ABI 匹配的 APK。")
-        }
+        val created = try { beforeLoad(); Engine(identity) }
+        catch (_: LinkageError) { error("unavailable: 原生媒体库加载失败，请检查 APK 的 ABI 与绑定版本。") }
         try {
             if (identity == null) {
                 val exported = Json.parseToJsonElement(created.request("export_identity", "{}"))
@@ -45,19 +62,30 @@ class NativeEnginePort(private val secrets: SecretStore) : EnginePort {
                 check(exported.isNotBlank()) { "identity_changed: 引擎未返回身份材料" }
                 secrets.write("identity-pkcs8", exported)
             }
+            configure(created)
             engine = created
             return created
         } catch (failure: Exception) {
-            try { created.shutdown() } finally { created.close() }
+            created.shutdownMedia()
+            created.close()
             throw failure
         }
     }
 
-    suspend fun close() = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            val current = engine
-            engine = null
-            if (current != null) try { current.shutdown() } finally { current.close() }
+    suspend fun close() = withContext(Dispatchers.IO + NonCancellable) {
+        closeQueue.withLock {
+            val current = synchronized(monitor) {
+                check(resources == 0) { "busy: 媒体授权或平台引用尚未回收，请先停止媒体" }
+                engine?.also { closing = true }
+            } ?: return@withLock
+            // 不等待请求锁：disconnect 先打断仍在等待审批或握手的请求。
+            current.request("disconnect", "{}")
+            withTimeout(15_000) {
+                while (synchronized(monitor) { calls != 0 }) { current.request("disconnect", "{}"); delay(20) }
+            }
+            current.shutdownMedia()
+            current.close()
+            synchronized(monitor) { engine = null; closing = false }
         }
     }
 

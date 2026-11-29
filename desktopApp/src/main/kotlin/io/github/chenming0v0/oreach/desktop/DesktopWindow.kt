@@ -4,6 +4,26 @@ package io.github.chenming0v0.oreach.desktop
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.padding
+import io.github.chenming0v0.oreach.desktop.media.app.MediaSessionController
+import io.github.chenming0v0.oreach.desktop.media.app.NativeMediaBackend
+import io.github.chenming0v0.oreach.desktop.media.app.MediaWindow
+import io.github.chenming0v0.oreach.desktop.media.app.MediaButton
+import io.github.chenming0v0.oreach.desktop.media.shared.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.swing.Swing
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.darkColorScheme
+import top.yukonga.miuix.kmp.basic.Text
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.withFrameNanos
@@ -30,29 +50,64 @@ import kotlinx.serialization.json.put
 
 internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretStore, args: DesktopArguments) {
     val failure = AtomicReference<Throwable?>()
+    val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Swing)
+    val platform = WindowsMediaPlatformPort(NativeSharedMediaBackend(engine), WindowsSharedSurfaceFactory(engine.nativeLibrary),
+        applicationScope, configurationError = engine.mediaConfigurationError)
     application(exitProcessOnExit = false) {
         val scope = rememberCoroutineScope()
         val firstDraw = remember { CompletableDeferred<Unit>() }
+        val media = remember { MediaSessionController(NativeMediaBackend(engine), engine.nativeLibrary, scope) }
+        var showMedia by remember { mutableStateOf(false) }
+        var closeError by remember { mutableStateOf<String?>(null) }
+        var closing by remember { mutableStateOf(false) }
+        LaunchedEffect(platform) { platform.load() }
+        if (showMedia) MediaWindow(media, engine.mediaConfigurationError) {
+            scope.launch { platform.useManual(false); showMedia = false }
+        }
         Window(
             onCloseRequest = {
-                scope.launch {
+                if (!closing) scope.launch {
+                    closing = true
                     try {
+                        platform.shutdown()
+                        media.stop()
                         withContext(Dispatchers.IO) { engine.shutdown() }
-                    } catch (error: Throwable) {
-                        failure.set(error)
-                    } finally {
+                        showMedia = false
                         exitApplication()
-                    }
+                    } catch (error: Throwable) {
+                        closeError = "关闭尚未完成，请重试：${DesktopDiagnostics.message(error)}"
+                    } finally { closing = false }
                 }
             },
-            title = "辰夕易达 · $DISPLAY_VERSION · 连接诊断预览",
+            title = "辰夕易达 · $DISPLAY_VERSION",
             state = rememberWindowState(width = 1120.dp, height = 760.dp),
         ) {
             Box(Modifier.fillMaxSize().drawWithContent {
                 drawContent()
                 firstDraw.complete(Unit)
             }) {
-                OreachApp(engine, secrets)
+                Column {
+                    MiuixTheme(colors = darkColorScheme()) {
+                        Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            MediaButton("高级 · 手动媒体邀请", "open-remote-media", !closing && !showMedia) {
+                                scope.launch {
+                                    try { platform.useManual(true); showMedia = true }
+                                    catch (error: Exception) { closeError = DesktopDiagnostics.message(error) }
+                                }
+                            }
+                            if (closing) Text("正在关闭连接…")
+                            closeError?.let { Text(it) }
+                            engine.platformNotices.firstOrNull()?.let { Text(it) }
+                        }
+                    }
+                    Box(Modifier.weight(1f)) {
+                        OreachApp(engine, secrets, officialServer = engine.officialServer,
+                            localDevice = System.getenv("COMPUTERNAME")?.takeIf { it.isNotBlank() }?.let {
+                                io.github.chenming0v0.oreach.domain.LocalDevice(it, "windows")
+                            }, mediaPlatform = platform,
+                            mediaContent = { state, modifier -> WindowsMediaContent(platform, state, modifier) })
+                    }
+                }
             }
             if (args.mode == LaunchMode.UI_SMOKE_TEST) {
                 LaunchedEffect(Unit) {
@@ -92,6 +147,9 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
             }
         }
     }
+    // Application级收尾不依赖已退出的Compose scope；成功前保留所有者。
+    runBlocking { platform.shutdown() }
+    applicationScope.cancel()
     failure.get()?.let { throw it }
     if (args.mode == LaunchMode.UI_SMOKE_TEST) {
         check(Files.isRegularFile(requireNotNull(args.output))) { "UI 在完成首帧验收前关闭。" }

@@ -30,30 +30,55 @@ pub struct RouteTransport {
 }
 pub(crate) struct Authorization {
     descriptor: LeaseDescriptor,
-    media: MediaSession,
+    media: Option<MediaSession>,
+    tailnet: Option<Arc<crate::tailnet_media::session::Session>>,
     revoked: AtomicBool,
     control: Option<crate::control_plane::AuthenticatedSessionRef>,
 }
 impl Authorization {
+    pub(crate) fn tailnet(session: Arc<crate::tailnet_media::session::Session>) -> Self {
+        Self {
+            descriptor: session.descriptor(),
+            media: None,
+            tailnet: Some(session),
+            revoked: AtomicBool::new(false),
+            control: None,
+        }
+    }
     pub(crate) fn close(&self) -> MediaResult<()> {
         self.cancel();
-        self.media.close().map_err(transport_error)
+        if let Some(media) = &self.media {
+            media.close().map_err(transport_error)?;
+        }
+        Ok(())
     }
 }
 impl Cancellation for Authorization {
     fn cancel(&self) {
         self.revoked.store(true, Ordering::Release);
-        self.media.cancel_handle().cancel();
+        if let Some(media) = &self.media {
+            media.cancel_handle().cancel();
+        }
+        if let Some(tailnet) = &self.tailnet {
+            tailnet.cancel();
+        }
     }
     fn is_cancelled(&self) -> bool {
         self.revoked.load(Ordering::Acquire)
-            || self.media.is_closed()
+            || self.media.as_ref().is_some_and(MediaSession::is_closed)
+            || self.tailnet.as_ref().is_some_and(|s| s.is_cancelled())
             || self.control.as_ref().is_some_and(|r| r.validate().is_err())
     }
 }
 impl LeaseGuard for Authorization {
     fn validate(&self, descriptor: &LeaseDescriptor) -> MediaResult<()> {
-        if descriptor != &self.descriptor || self.is_cancelled() {
+        if descriptor != &self.descriptor
+            || self.is_cancelled()
+            || self
+                .tailnet
+                .as_ref()
+                .is_some_and(|s| s.validate(descriptor).is_err())
+        {
             return Err(failure(
                 MediaErrorCode::Unauthorized,
                 MediaStage::Authorization,
@@ -133,7 +158,8 @@ impl ApprovedMedia {
             };
             let guard = Arc::new(Authorization {
                 descriptor: descriptor.clone(),
-                media: media.clone(),
+                media: Some(media.clone()),
+                tailnet: None,
                 revoked: AtomicBool::new(false),
                 control,
             });

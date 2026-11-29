@@ -10,6 +10,10 @@ val androidAbis = providers.gradleProperty("androidAbis").orElse("arm64-v8a").ge
 require(androidAbis.size == 1 && androidAbis.single() in setOf("arm64-v8a", "x86_64")) {
     "androidAbis 必须是 arm64-v8a 或 x86_64"
 }
+val officialOrigin = providers.gradleProperty("oreachOfficialOrigin").orElse("").get()
+require(officialOrigin.isEmpty() || Regex("https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?").matches(officialOrigin)) {
+    "oreachOfficialOrigin 必须是可信构建配置中的 HTTPS origin"
+}
 val signingVariables = listOf(
     "CONTROL2_KEYSTORE_PATH", "CONTROL2_KEYSTORE_PASSWORD", "CONTROL2_KEY_ALIAS", "CONTROL2_KEY_PASSWORD",
 )
@@ -25,9 +29,11 @@ android {
         applicationId = "io.github.chenming0v0.oreach.control2"
         minSdk = 24
         targetSdk = 37
+        buildConfigField("String", "OFFICIAL_ORIGIN", "\"$officialOrigin\"")
         versionCode = 1
         versionName = "0.1.0-control2.1"
         ndk { abiFilters += androidAbis }
+        externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_static" } }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
@@ -46,13 +52,15 @@ android {
     buildTypes {
         getByName("release") {
             isDebuggable = false
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             isShrinkResources = false
             signingConfig = signingConfigs.getByName("control2")
         }
         getByName("debug") { applicationIdSuffix = ".debug" }
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt") } }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -61,7 +69,12 @@ android {
         // 这些输入由前置云端步骤生成；SourceSet 接收已解析目录，不传 Provider。
         kotlin.srcDir(layout.buildDirectory.dir("generated/uniffi/kotlin").get().asFile)
         java.srcDir("../engine/client/android/java")
+        java.srcDir("../engine/host/android/java")
         jniLibs.srcDir(layout.buildDirectory.dir("generated/jniLibs").get().asFile)
+    }
+    sourceSets.getByName("androidTest") {
+        assets.srcDir(layout.buildDirectory.dir("generated/androidMediaTestAssets").get().asFile)
+        jniLibs.srcDir(layout.buildDirectory.dir("generated/androidMediaTestJni").get().asFile)
     }
     packaging {
         jniLibs.useLegacyPackaging = false
@@ -82,13 +95,16 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:rules:1.7.0")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
 }
 
 val verifyNativeInputs = tasks.register("verifyNativeInputs") {
     doLast {
         androidAbis.forEach { abi ->
-            check(layout.buildDirectory.file("generated/jniLibs/$abi/liboreach_engine.so").get().asFile.isFile) {
-                "缺少 $abi/liboreach_engine.so；请先在 GitHub Actions 构建 Rust"
+            listOf("oreach_engine", "oreach_android_host", "oreach_android_media", "oreach_media_client", "oreach_tsnet").forEach { name ->
+                check(layout.buildDirectory.file("generated/jniLibs/$abi/lib$name.so").get().asFile.isFile) {
+                    "缺少 $abi/lib$name.so；请先在 GitHub Actions 构建对应原生组件"
+                }
             }
         }
         check(fileTree(layout.buildDirectory.dir("generated/uniffi/kotlin")).matching {
@@ -105,3 +121,18 @@ val verifyReleaseSigning = tasks.register("verifyReleaseSigning") {
 }
 tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(verifyNativeInputs) }
 tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(verifyReleaseSigning) }
+
+val verifyMediaTestInputs = tasks.register("verifyMediaTestInputs") {
+    doLast {
+        if (providers.gradleProperty("mediaInstrumentation").orNull == "true") {
+            listOf("android-media/video.au", "android-media/audio.opus", "media/tone.wav").forEach { name ->
+                check(layout.buildDirectory.file("generated/androidMediaTestAssets/$name").get().asFile.isFile) {
+                    "缺少真实云端媒体夹具 $name"
+                }
+            }
+            check(layout.buildDirectory.file("generated/androidMediaTestJni/${androidAbis.single()}/liboreach_android_media_test.so")
+                .get().asFile.isFile) { "缺少生产 sink instrumentation JNI" }
+        }
+    }
+}
+tasks.matching { it.name == "preDebugAndroidTestBuild" }.configureEach { dependsOn(verifyMediaTestInputs) }

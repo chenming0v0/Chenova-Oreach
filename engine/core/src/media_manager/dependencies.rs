@@ -10,9 +10,11 @@ pub trait PlatformAccess: Send + Sync {
     fn surface(&self, id: SurfaceId) -> MediaResult<Box<dyn PlatformHold>>;
     fn capture(&self, id: CaptureId) -> MediaResult<Box<dyn PlatformHold>>;
 }
+pub type BindRoute = dyn Fn(&MediaContext, Arc<RouteLease>) -> MediaResult<()> + Send + Sync;
+pub type RequestIdr = dyn Fn(&MediaContext) -> MediaResult<()> + Send + Sync;
 /// WindowsHost的bind_route/pairing_completed通过本机适配闭包接入。
 pub struct HostHooks {
-    pub bind_route: Arc<dyn Fn(&MediaContext, Arc<RouteLease>) -> MediaResult<()> + Send + Sync>,
+    pub bind_route: Arc<BindRoute>,
     pub pairing_completed:
         Arc<dyn Fn(Arc<SessionLease>, PairingMessage) -> MediaFuture<'static, ()> + Send + Sync>,
 }
@@ -25,7 +27,7 @@ pub struct MediaAdapters {
     pub close_transport: Option<Arc<dyn Fn() -> MediaFuture<'static, ()> + Send + Sync>>,
     pub host_hooks: Option<Arc<HostHooks>>,
     /// 51的原生client RequestIdr入口；后台控制线程消费，不在平台回调中调用。
-    pub request_idr: Option<Arc<dyn Fn(&MediaContext) -> MediaResult<()> + Send + Sync>>,
+    pub request_idr: Option<Arc<RequestIdr>>,
     pub route_kinds: Vec<RouteKind>,
     /// 本机受信配置，host失败后用户可以调整并重新prepare。
     pub host_base_port: Option<u16>,
