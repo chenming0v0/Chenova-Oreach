@@ -1,0 +1,16 @@
+[package]
+name = "mofo-tunnel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = []
+tailscale = ["dep:tailscale"]
+
+[dependencies]
+tokio = { workspace = true }
+async-trait = { workspace = true }
+thiserror = { workspace = true }
+parking_lot = { workspace = true }
+tailscale = { workspace = true, optional = true }
