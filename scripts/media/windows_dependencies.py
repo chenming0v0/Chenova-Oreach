@@ -157,7 +157,7 @@ def validate_source_archive(path):
     ordinary = any(n.endswith(('.tar.gz', '.tar.xz', '.tar.bz2', '.tar.zst', '.zip', '.tgz', '.c', '.h', '.cpp', '.py')) or '/.git/objects/' in n for n in names)
     if ordinary or any(_valid_git_mirror(root, records) for root in git_roots):
         return
-    raise ValueError(f'源码包没有可验证的上游源码实体：{path}')
+    raise ValueError(f'源码包没有上游源码实体或有效 Git 镜像：{path}')
 
 
 def prepare(output, locked=None, lock_path=DEFAULT_LOCK):
