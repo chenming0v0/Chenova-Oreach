@@ -41,9 +41,12 @@ def run():
         offer = json.loads(line)
         info = call(engine, "info")
         assert info["version"] == "0.1.0-control2.1"
-        assert info["protocol"] == "ornova/0.1"
+        assert info["protocol"] == "ornova/0.2"
         connection = call(engine, "connect", {"invite": offer["invite"]})
         assert connection["status"] == "connected"
+        assert connection["protocol"] == "ornova/0.2"
+        assert connection["transport"] == "quic-v1"
+        assert len(connection["peer_public_key"]) == 43
         for message in ["ffi-two-process", "中文诊断", "x" * 495]:
             result = call(engine, "probe", {"message": message})
             assert result["message"] == message
@@ -59,7 +62,7 @@ def run():
             raise RuntimeError("绑定监听进程关闭超时") from None
     if process.returncode != 0:
         raise RuntimeError("绑定监听进程退出失败")
-    print("UniFFI 双进程真实 UDP 诊断通过")
+    print("UniFFI 双进程真实 QUIC/mTLS 诊断通过")
 
 
 if __name__ == "__main__":

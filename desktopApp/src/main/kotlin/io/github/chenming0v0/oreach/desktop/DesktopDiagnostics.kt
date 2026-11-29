@@ -23,7 +23,7 @@ internal object DesktopDiagnostics {
     ): JsonObject {
         val info = response(engine, "info")
         check(info.getValue("version").jsonPrimitive.content == DISPLAY_VERSION) { "引擎版本与桌面发行版本不一致。" }
-        check(info.getValue("protocol").jsonPrimitive.content == "ornova/0.1") { "引擎协议版本不匹配。" }
+        check(info.getValue("protocol").jsonPrimitive.content == "ornova/0.2") { "引擎协议版本不匹配。" }
         val initialStatus = response(engine, "status")
         try {
             engine.request("operation_that_does_not_exist", "{}")

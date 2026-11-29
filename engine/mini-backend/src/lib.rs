@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 仅封装 Ornova 的直连监听和邀请元数据，不实现第二套握手。
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-use ornova::{DirectListener, DirectSession, Identity};
-use serde::Deserialize;
+use ornova::{CancelHandle, DirectListener, DirectSession, Identity, Invitation};
 use std::net::{IpAddr, SocketAddr};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use zeroize::Zeroizing;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
+    Cancelled,
+    InvitationUsed,
+    InvalidState,
+    AuthorizationDenied,
     InvalidInput,
     IdentityChanged,
     InvitationExpired,
@@ -21,6 +22,10 @@ pub enum Failure {
 /// 使用协议层稳定错误码，只返回本地脱敏后的分类。
 pub fn failure(error: ornova::Error) -> Failure {
     match error.code() {
+        "cancelled" => Failure::Cancelled,
+        "invitation_used" => Failure::InvitationUsed,
+        "invalid_state" => Failure::InvalidState,
+        "authorization_denied" => Failure::AuthorizationDenied,
         "invalid_input" => Failure::InvalidInput,
         "identity_changed" | "authentication_failed" => Failure::IdentityChanged,
         "invitation_expired" => Failure::InvitationExpired,
@@ -28,7 +33,6 @@ pub fn failure(error: ornova::Error) -> Failure {
         | "discovery_deadline" => Failure::Timeout,
         "unsupported"
         | "unsupported_version"
-        | "unsupported_suite"
         | "unsupported_encrypted_key"
         | "missing_required_feature"
         | "unsupported_stun_auth"
@@ -39,29 +43,13 @@ pub fn failure(error: ornova::Error) -> Failure {
 }
 
 pub fn copy_identity(identity: &Identity) -> Result<Identity, Failure> {
-    let pem = Zeroizing::new(identity.to_pkcs8_pem().map_err(failure)?);
-    Identity::from_pkcs8_pem(&pem).map_err(failure)
-}
-
-#[derive(Deserialize)]
-struct InviteMetadata {
-    expires_at: u64,
+    Ok(identity.clone())
 }
 
 pub fn expires_at(invite: &str) -> Result<u64, Failure> {
-    let encoded = invite
-        .strip_prefix("ornova://invite/v0#")
-        .ok_or(Failure::InvalidInput)?;
-    if invite.len() > 4096 {
-        return Err(Failure::InvalidInput);
-    }
-    let bytes = Zeroizing::new(
-        URL_SAFE_NO_PAD
-            .decode(encoded)
-            .map_err(|_| Failure::InvalidInput)?,
-    );
-    let meta: InviteMetadata = serde_json::from_slice(&bytes).map_err(|_| Failure::InvalidInput)?;
-    Ok(meta.expires_at)
+    Invitation::from_uri(invite)
+        .map(|invite| invite.expires_at())
+        .map_err(failure)
 }
 
 pub fn unix_seconds() -> Result<u64, Failure> {
@@ -84,7 +72,17 @@ impl MiniBackend {
         bind_addr: SocketAddr,
         advertise_ip: Option<IpAddr>,
     ) -> Result<Self, Failure> {
-        let listener = DirectListener::bind(identity, bind_addr, advertise_ip).map_err(failure)?;
+        Self::bind_pinned(identity, bind_addr, advertise_ip, None)
+    }
+    pub fn bind_pinned(
+        identity: Identity,
+        bind_addr: SocketAddr,
+        advertise_ip: Option<IpAddr>,
+        expected_peer: Option<[u8; 32]>,
+    ) -> Result<Self, Failure> {
+        let listener =
+            DirectListener::bind_pinned(identity, bind_addr, advertise_ip, expected_peer)
+                .map_err(failure)?;
         let invite = listener.invite().map_err(failure)?;
         let expires_at = expires_at(&invite)?;
         let mut address = listener.local_addr().map_err(failure)?;
@@ -97,6 +95,10 @@ impl MiniBackend {
             address,
             expires_at,
         })
+    }
+
+    pub fn cancel_handle(&self) -> CancelHandle {
+        self.listener.cancel_handle()
     }
 
     pub fn accept(&mut self, timeout: Duration) -> Result<DirectSession, Failure> {

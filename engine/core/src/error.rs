@@ -40,12 +40,19 @@ impl Error {
 impl From<Failure> for Error {
     fn from(value: Failure) -> Self {
         match value {
+            Failure::Cancelled => Self::new("cancelled", "连接操作已取消"),
+            Failure::InvitationUsed => Self::new("invitation_used", "邀请已使用，请重新生成邀请"),
+            Failure::InvalidState => Self::new("invalid_state", "当前传输状态不允许此操作"),
+            Failure::AuthorizationDenied => Self::new("authorization_denied", "对端拒绝业务授权"),
             Failure::InvalidInput => Self::invalid("协议输入无效"),
             Failure::IdentityChanged => Self::new("identity_changed", "对端身份或签名验证失败"),
             Failure::InvitationExpired => Self::new("invitation_expired", "邀请已过期"),
             Failure::Timeout => Self::timeout(),
             Failure::Unavailable => Self::unavailable(),
-            Failure::Unsupported => Self::new("unsupported", "对端协议版本或能力不受支持"),
+            Failure::Unsupported => Self::new(
+                "unsupported",
+                "对端协议版本或能力不受支持，请在对端重新生成邀请",
+            ),
             Failure::Io => Self::io(),
         }
     }

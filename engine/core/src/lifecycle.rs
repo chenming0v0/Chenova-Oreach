@@ -2,7 +2,7 @@
 use crate::error::{Error, Result};
 use crate::session::{self, Snapshot, Worker, CONNECT_TIMEOUT};
 use oreach_mini_backend::{copy_identity, failure, Failure, MiniBackend};
-use ornova::{DirectSession, Identity};
+use ornova::{CancelHandle, DirectSession, Identity};
 use serde_json::Value;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -12,6 +12,7 @@ use std::thread;
 use zeroize::Zeroizing;
 
 pub fn listener(mut mini: MiniBackend, snapshot: Snapshot) -> Result<Worker> {
+    let transport_cancel = mini.cancel_handle();
     let cancel = Arc::new(AtomicBool::new(false));
     let signal = cancel.clone();
     let (commands, receiver) = mpsc::sync_channel(8);
@@ -43,6 +44,7 @@ pub fn listener(mut mini: MiniBackend, snapshot: Snapshot) -> Result<Worker> {
         .map_err(|_| Error::io())?;
     Ok(Worker {
         cancel,
+        transport_cancel,
         commands,
         join,
     })
@@ -54,9 +56,12 @@ pub fn connector(
     identity: &Identity,
     invite: String,
     snapshot: Snapshot,
+    expected_peer: Option<[u8; 32]>,
 ) -> Result<(Worker, ConnectResult)> {
     let identity = copy_identity(identity)?;
     let invite = Zeroizing::new(invite);
+    let transport_cancel = CancelHandle::new();
+    let transport_signal = transport_cancel.clone();
     let cancel = Arc::new(AtomicBool::new(false));
     let signal = cancel.clone();
     let (commands, receiver) = mpsc::sync_channel(8);
@@ -64,12 +69,18 @@ pub fn connector(
     let join = thread::Builder::new()
         .name("oreach-connect".into())
         .spawn(move || {
-            let outcome = DirectSession::connect(identity, &invite, CONNECT_TIMEOUT)
-                .map_err(failure)
-                .map_err(Error::from);
+            let outcome = DirectSession::connect_cancellable(
+                identity,
+                &invite,
+                CONNECT_TIMEOUT,
+                expected_peer,
+                transport_signal,
+            )
+            .map_err(failure)
+            .map_err(Error::from);
             drop(invite);
             if signal.load(Ordering::Acquire) {
-                let _ = reply.send(Err(Error::unavailable()));
+                let _ = reply.send(Err(Error::new("cancelled", "连接操作已取消")));
                 return;
             }
             match outcome {
@@ -89,6 +100,7 @@ pub fn connector(
     Ok((
         Worker {
             cancel,
+            transport_cancel,
             commands,
             join,
         },

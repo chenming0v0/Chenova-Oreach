@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::diagnostic::{self, Frame};
 use crate::error::{Error, Result};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use oreach_mini_backend::{failure, Failure};
-use ornova::DirectSession;
+use ornova::{CancelHandle, DirectSession};
 use serde_json::{json, Value};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -27,7 +28,8 @@ pub fn failed(snapshot: &Snapshot, error: &Error) {
 
 pub fn connected(session: &DirectSession) -> Value {
     json!({"session_id":session.session_id(), "peer_device_id":session.peer_device_id(),
-        "transport":"ornova-udp", "status":"connected"})
+        "peer_public_key":URL_SAFE_NO_PAD.encode(session.peer_public_key()),
+        "protocol":ornova::PROTOCOL, "transport":ornova::TRANSPORT, "status":"connected"})
 }
 
 pub enum Command {
@@ -36,6 +38,7 @@ pub enum Command {
 
 pub struct Worker {
     pub cancel: Arc<AtomicBool>,
+    pub transport_cancel: CancelHandle,
     pub commands: mpsc::SyncSender<Command>,
     pub join: JoinHandle<()>,
 }
@@ -43,6 +46,14 @@ pub struct Worker {
 impl Worker {
     pub fn stop(self) -> Result<()> {
         self.cancel.store(true, Ordering::Release);
+        self.transport_cancel.cancel();
+        let deadline = Instant::now() + Duration::from_millis(900);
+        while !self.join.is_finished() {
+            if Instant::now() >= deadline {
+                return Err(Error::timeout());
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
         self.join.join().map_err(|_| Error::io())
     }
 }

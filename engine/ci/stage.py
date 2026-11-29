@@ -79,7 +79,7 @@ def run():
     ornova = [p for p in lock["package"] if p["name"] == "ornova"]
     if len(ornova) != 1 or "#" not in ornova[0].get("source", ""):
         raise RuntimeError("Cargo.lock 缺少可追溯的 Ornova commit")
-    build = {"version": VERSION, "platform": args.platform, "rust": "1.100.1", "uniffi": "0.33.0",
+    build = {"version": VERSION, "protocol": "ornova/0.2", "transport": "quic-v1", "platform": args.platform, "rust": "1.100.1", "uniffi": "0.33.0",
              "oreach_commit": os.environ["GITHUB_SHA"], "ornova_source": ornova[0]["source"],
              "run_id": os.environ["GITHUB_RUN_ID"], "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
              "capabilities": {"direct_udp": True, "backend_api": True, "stun": False, "tailscale": False,

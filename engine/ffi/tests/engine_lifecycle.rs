@@ -130,7 +130,7 @@ fn expired_and_consumed_invites_do_not_connect() {
         serde_json::from_slice(&URL_SAFE_NO_PAD.decode(encoded).unwrap()).unwrap();
     document["expires_at"] = json!(1);
     let expired = format!(
-        "ornova://invite/v0#{}",
+        "ornova://invite/v1#{}",
         URL_SAFE_NO_PAD.encode(document.to_string())
     );
     let other = Engine::new(None).unwrap();
@@ -184,8 +184,40 @@ fn disconnect_during_connect_cannot_publish_connected_later() {
     {
         std::thread::sleep(Duration::from_millis(10));
     }
+    let started = Instant::now();
     call(&engine, "disconnect", json!({}));
     assert!(join.join().unwrap().is_err());
+    assert!(started.elapsed() < Duration::from_secs(1));
     assert_eq!(call(&engine, "status", json!({}))["status"], "idle");
     engine.shutdown();
+}
+
+#[test]
+fn pins_and_authenticated_public_key_metadata() {
+    let host = Engine::new(None).unwrap();
+    let client = Engine::new(None).unwrap();
+    let host_key = call(&host, "info", json!({}))["public_key"].clone();
+    let client_key = call(&client, "info", json!({}))["public_key"].clone();
+    let metadata = call(&host, "transport_identity", json!({}));
+    assert_eq!(metadata["profile"], "quic-v1-x509/1");
+    let offer = call(
+        &host,
+        "listen",
+        json!({"bind_addr":"127.0.0.1:0", "expected_peer_public_key":client_key}),
+    );
+    assert_eq!(code(client.request("connect".into(), json!({"invite":offer["invite"], "expected_peer_public_key":URL_SAFE_NO_PAD.encode([9; 32])}).to_string()).unwrap_err()), "identity_changed");
+    let connection = call(
+        &client,
+        "connect",
+        json!({"invite":offer["invite"], "expected_peer_public_key":host_key}),
+    );
+    assert_eq!(connection["peer_public_key"], host_key);
+    assert_eq!(connection["transport"], "quic-v1");
+    assert_eq!(connection["protocol"], "ornova/0.2");
+    assert_eq!(
+        call(&client, "probe", json!({"message":"pinned"}))["message"],
+        "pinned"
+    );
+    client.shutdown();
+    host.shutdown();
 }

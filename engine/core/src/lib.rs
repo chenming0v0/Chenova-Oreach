@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 mod backend;
+pub mod coordination;
 mod diagnostic;
 mod error;
 mod lifecycle;
@@ -35,6 +36,7 @@ struct ListenInput {
     #[serde(default = "default_bind")]
     bind_addr: String,
     advertise_addr: Option<String>,
+    expected_peer_public_key: Option<String>,
 }
 fn default_bind() -> String {
     "0.0.0.0:0".into()
@@ -44,6 +46,7 @@ fn default_bind() -> String {
 #[serde(deny_unknown_fields)]
 struct ConnectInput {
     invite: String,
+    expected_peer_public_key: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -116,7 +119,7 @@ impl Engine {
         let value = match operation {
             "info" => {
                 empty(payload)?;
-                json!({"version":env!("CARGO_PKG_VERSION"), "protocol":"ornova/0.1", "device_id":self.identity.device_id(),
+                json!({"version":env!("CARGO_PKG_VERSION"), "protocol":ornova::PROTOCOL, "transport":ornova::TRANSPORT, "device_id":self.identity.device_id(),
                     "public_key":URL_SAFE_NO_PAD.encode(self.identity.public_key()),
                     "capabilities":{"direct_udp":true,"stun":false,"backend_api":true,
                     "tailscale":oreach_tunnel::TAILSCALE_SUPPORTED,"media_host":media::HOST_SUPPORTED,"media_client":media::CLIENT_SUPPORTED},
@@ -125,6 +128,15 @@ impl Engine {
             "status" => {
                 empty(payload)?;
                 self.status()
+            }
+            "transport_identity" => {
+                empty(payload)?;
+                serde_json::to_value(
+                    self.identity
+                        .transport_identity()
+                        .map_err(oreach_mini_backend::failure)?,
+                )
+                .map_err(|_| Error::io())?
             }
             "export_identity" => {
                 empty(payload)?;
@@ -143,8 +155,8 @@ impl Engine {
                 idle
             }
             "backend" => {
-                // 同步请求受十秒总时限约束；关闭等待其释放 TLS 连接。
-                let _guard = self.active()?;
+                // 后端请求有自己的时限，网络等待期间不占用 P2P worker 锁。
+                drop(self.active()?);
                 backend::request(parse(payload)?)?
             }
             "tailscale" | "media_host" | "media_client" => {
@@ -156,6 +168,7 @@ impl Engine {
     }
 
     fn listen(&self, input: ListenInput) -> Result<Value> {
+        let expected_peer = parse_peer(input.expected_peer_public_key.as_deref())?;
         let bind: SocketAddr = input
             .bind_addr
             .parse()
@@ -194,7 +207,12 @@ impl Engine {
         }
         let mut worker = self.active()?;
         Self::stop(&mut worker)?;
-        let mini = match MiniBackend::bind(copy_identity(&self.identity)?, bind, advertise) {
+        let mini = match MiniBackend::bind_pinned(
+            copy_identity(&self.identity)?,
+            bind,
+            advertise,
+            expected_peer,
+        ) {
             Ok(mini) => mini,
             Err(error) => {
                 let error = Error::from(error);
@@ -215,6 +233,7 @@ impl Engine {
     }
 
     fn connect(&self, input: ConnectInput) -> Result<Value> {
+        let expected_peer = parse_peer(input.expected_peer_public_key.as_deref())?;
         if expires_at(&input.invite)? <= unix_seconds()? {
             return Err(Error::new("invitation_expired", "邀请已过期"));
         }
@@ -222,7 +241,12 @@ impl Engine {
             let mut worker = self.active()?;
             Self::stop(&mut worker)?;
             session::publish(&self.snapshot, json!({"status":"connecting"}));
-            match lifecycle::connector(&self.identity, input.invite, self.snapshot.clone()) {
+            match lifecycle::connector(
+                &self.identity,
+                input.invite,
+                self.snapshot.clone(),
+                expected_peer,
+            ) {
                 Ok((started, result)) => {
                     *worker = Some(started);
                     result
@@ -280,4 +304,19 @@ impl Drop for Engine {
     fn drop(&mut self) {
         self.shutdown();
     }
+}
+
+fn parse_peer(value: Option<&str>) -> Result<Option<[u8; 32]>> {
+    value
+        .map(|value| {
+            if value.len() != 43 {
+                return Err(Error::invalid("对端公钥必须是 32 字节 base64url"));
+            }
+            URL_SAFE_NO_PAD
+                .decode(value)
+                .map_err(|_| Error::invalid("对端公钥格式无效"))?
+                .try_into()
+                .map_err(|_| Error::invalid("对端公钥必须是 32 字节"))
+        })
+        .transpose()
 }

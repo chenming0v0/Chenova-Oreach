@@ -36,7 +36,7 @@ class AndroidSmokeTest {
         val first = NativeEnginePort(app.secrets)
         val info = first.request("info", "{}")
         assertEquals("0.1.0-control2.1", field(info, "version"))
-        assertEquals("ornova/0.1", field(info, "protocol"))
+        assertEquals("ornova/0.2", field(info, "protocol"))
         assertNotNull(Json.parseToJsonElement(info).jsonObject["capabilities"])
         first.close()
         val second = NativeEnginePort(app.secrets)
