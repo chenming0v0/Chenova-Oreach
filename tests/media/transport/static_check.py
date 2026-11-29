@@ -25,7 +25,7 @@ assert 'branches: [dev2, main2]' in workflow and 'branches: [main2]' in workflow
 assert 'test "$HEAD" = dev2' in workflow and 'test "$HEAD_REPO" = "$REPO"' in workflow
 assert 'needs: branch-policy' in workflow and 'contents: read' in workflow
 assert 'contents: write' not in workflow and 'self-hosted' not in workflow
-assert 'ref: acd6a0291b26f33d301587065ccc170a17cc8417' in workflow
+assert 'ref: 959f725ab9547e41a704ad4ebacf94ab6ae60847' in workflow
 assert 'ref: ${{ env.OREACH_SOURCE_SHA }}' in workflow
 assert 'route: [quic, tailnet]' in workflow
 for action in re.findall(r'uses: (\S+)', workflow):
@@ -35,6 +35,7 @@ assert '--skip' not in launcher and 'byte-tests-only' not in launcher
 assert '--include-ignored' in launcher and "'--locked'" in launcher
 assert 'tailnet_fin_contract_gate' in launcher and 'proof.test_summary' in launcher
 assert 'proof.sources' in launcher and 'proof.check_lock' in launcher and 'proof.checksums' in launcher
+assert "Cargo.approved.lock" in launcher and "approved: Path" in (here / 'cloud_evidence.py').read_text(encoding='utf-8')
 fin = (repo / 'engine/media-transport/src/tailnet.rs').read_text(encoding='utf-8').split('fn finish(')[1]
 assert '.shutdown_write(' in fin and 'Unsupported' not in fin
 print(json.dumps({'status': 'passed', 'checks': ['UTF-8/LF/AST/TOML', 'branch/read/pinned-source policy',
