@@ -5,15 +5,15 @@ uniffi::setup_scaffolding!("oreach_engine");
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum EngineError {
-    #[error("{code}: {message}")]
-    Failure { code: String, message: String },
+    #[error("{code}: {detail}")]
+    Failure { code: String, detail: String },
 }
 
 impl From<oreach_core::Error> for EngineError {
     fn from(error: oreach_core::Error) -> Self {
         Self::Failure {
             code: error.code,
-            message: error.message,
+            detail: error.message,
         }
     }
 }

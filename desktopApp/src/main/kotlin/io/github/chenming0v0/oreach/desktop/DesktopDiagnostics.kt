@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.desktop
 
+import io.github.chenming0v0.oreach.ffi.EngineException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption.CREATE_NEW
@@ -24,6 +25,15 @@ internal object DesktopDiagnostics {
         check(info.getValue("version").jsonPrimitive.content == DISPLAY_VERSION) { "引擎版本与桌面发行版本不一致。" }
         check(info.getValue("protocol").jsonPrimitive.content == "ornova/0.1") { "引擎协议版本不匹配。" }
         val initialStatus = response(engine, "status")
+        try {
+            engine.request("operation_that_does_not_exist", "{}")
+            error("未知引擎操作必须失败。")
+        } catch (failure: EngineException.Failure) {
+            check(failure.code == "unsupported") { "FFI 稳定错误码丢失。" }
+            check(failure.detail.isNotBlank() && failure.detail.toByteArray(Charsets.UTF_8).size <= 512) {
+                "FFI 诊断字段无效。"
+            }
+        }
         val testKey = "self-test-${UUID.randomUUID()}"
         val secretValue = UUID.randomUUID().toString()
         withContext(Dispatchers.IO) {
@@ -71,6 +81,7 @@ internal object DesktopDiagnostics {
             put("version", info.getValue("version"))
             put("javaHome", System.getProperty("java.home"))
             put("nativeLibrary", engine.nativeLibrary.toString())
+            put("ffiErrorDetail", true)
             put("dpapiRoundTrip", true)
             put("identityPersistence", true)
             put("info", info)

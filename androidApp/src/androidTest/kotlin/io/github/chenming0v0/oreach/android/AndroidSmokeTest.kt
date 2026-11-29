@@ -10,6 +10,7 @@ import io.github.chenming0v0.oreach.android.permissions.SessionPermissions
 import io.github.chenming0v0.oreach.android.security.KeystoreSecretStore
 import io.github.chenming0v0.oreach.android.service.SessionService
 import io.github.chenming0v0.oreach.ffi.Engine
+import io.github.chenming0v0.oreach.ffi.EngineException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -44,7 +45,12 @@ class AndroidSmokeTest {
             try {
                 second.request("operation_that_does_not_exist", "{}")
                 fail("未知操作必须失败")
-            } catch (_: Exception) { /* 原生失败必须传回调用端。 */ }
+            } catch (failure: EngineException.Failure) {
+                assertEquals("unsupported", failure.code)
+                assertTrue(failure.detail.isNotBlank())
+                assertTrue(failure.detail.toByteArray(Charsets.UTF_8).size <= 512)
+                assertTrue(failure.message.orEmpty().contains("unsupported"))
+            }
         } finally { second.close() }
     }
 

@@ -20,7 +20,8 @@ adb shell am start -W -n "$APP/io.github.chenming0v0.oreach.android.MainActivity
 # 权限拒绝必须先运行，后续真实 UDP 用例才授予局域网权限。
 run_test() {
   local method="$1"
-  adb shell am instrument -w -r -e class "$TEST#$method" \
+  local test_class="${2:-$TEST}"
+  adb shell am instrument -w -r -e class "$test_class#$method" \
     "$APP.test/androidx.test.runner.AndroidJUnitRunner" | tee "dist/$method.txt"
   python3 - "dist/$method.txt" <<'PY'
 import re, sys
@@ -35,4 +36,7 @@ run_test nativeIdentitySurvivesEngineRestart
 run_test encryptedStoreIsolatedAndAuthenticated
 run_test directEncryptedRoundTrip
 run_test foregroundSurvivesRotationAndStopsFromNotification
+run_test rotationDuringHandshakeKeepsApplicationSession io.github.chenming0v0.oreach.android.SessionLifecycleTest
+run_test explicitStopDuringHandshakeRejectsLateSuccess io.github.chenming0v0.oreach.android.SessionLifecycleTest
+run_test rotationDuringLogoutClearsOnlySelectedKeystoreToken io.github.chenming0v0.oreach.android.AccountLifecycleTest
 printf '%s\n' 'All Android smoke checks passed.' > dist/smoke-passed.txt

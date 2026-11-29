@@ -6,7 +6,9 @@ import io.github.chenming0v0.oreach.SecretStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -124,17 +126,26 @@ class AccountStore(
         )
     }
 
-    fun logout() = act {
+    fun logout() = act(start = CoroutineStart.UNDISPATCHED) {
         val profile = mutable.value.selected ?: return@act
-        val token = stored { repository.token(profile) }
         var remoteFailure: Notice? = null
         try {
+            val token = stored { repository.token(profile) }
             if (token != null) backend(profile, "POST", "/v0/auth/logout", token = token)
         } catch (cancelled: CancellationException) { throw cancelled
-        } catch (error: Exception) { remoteFailure = noticeFor(error) }
-        stored { repository.clearToken(profile) }
+        } catch (error: Exception) { remoteFailure = noticeFor(error)
+        } finally {
+            // 点击退出时即建立清理路径，存储调度或网络等待被取消也清除选定档案的令牌。
+            withContext(NonCancellable) {
+                stored { repository.clearToken(profile) }
+                mutable.value = mutable.value.copy(
+                    username = null, accountId = null, hasStoredToken = false,
+                    message = "本地令牌已清除；服务器撤销结果未确认。",
+                )
+            }
+        }
         mutable.value = mutable.value.copy(
-            username = null, accountId = null, hasStoredToken = false, notice = remoteFailure,
+            notice = remoteFailure,
             message = if (remoteFailure == null) "已退出账号。" else "本地令牌已清除；服务器撤销失败，令牌将按服务端有效期过期。",
         )
     }
@@ -159,10 +170,10 @@ class AccountStore(
         return response
     }
 
-    private fun act(block: suspend () -> Unit) {
+    private fun act(start: CoroutineStart = CoroutineStart.DEFAULT, block: suspend () -> Unit) {
         if (mutable.value.busy) return
         mutable.value = mutable.value.copy(busy = true, notice = null, message = null)
-        scope.launch {
+        scope.launch(start = start) {
             try { block()
             } catch (cancelled: CancellationException) { throw cancelled
             } catch (error: Exception) {

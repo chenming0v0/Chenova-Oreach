@@ -31,6 +31,8 @@ def main():
         assert config["package_name"] == "io.github.chenming0v0.oreach.ffi"
         assert config["cdylib_name"] == "oreach_engine"
         assert config["android"] == (platform == "android")
+        if platform == "android":
+            assert config["java_8_compatible"] is True
     print(f"静态检查通过: {len(files)} 个文件，UTF-8/LF、TOML、Python AST、绑定配置一致")
 
 

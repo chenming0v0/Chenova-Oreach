@@ -46,26 +46,35 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@v4
+      - id: checkout
+        uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - id: java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
           architecture: x64
-      - uses: actions/setup-python@v5
+      - id: python
+        uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - uses: gradle/actions/setup-gradle@v4
+      - id: gradle
+        uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
-      - uses: android-actions/setup-android@v3
+      - id: android
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
       - name: Prepare shared project Android SDK
+        id: sdk
         run: |
           sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0'
           if ($LASTEXITCODE -ne 0) { throw '共享工程 Android SDK 准备失败' }
       - name: Prepare pinned toolchains and WiX 3
+        id: toolchains
         run: |
           $ErrorActionPreference = 'Stop'
           rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-msvc
@@ -97,6 +106,7 @@ jobs:
           }
           $tools | ConvertTo-Json | Set-Content (Join-Path $env:RUNNER_TEMP 'windows-tools.json') -Encoding utf8
       - name: Resolve native lockfile and build DLL
+        id: native
         run: |
           if (!(Test-Path engine/Cargo.lock)) {
             cargo +1.100.1 generate-lockfile --manifest-path engine/Cargo.toml
@@ -107,6 +117,7 @@ jobs:
           cargo +1.100.1 metadata --locked --format-version 1 --manifest-path engine/Cargo.toml --filter-platform x86_64-pc-windows-msvc > "$env:RUNNER_TEMP/windows-cargo-metadata.json"
           if ($LASTEXITCODE -ne 0) { throw '无法记录 Cargo 依赖' }
       - name: Generate Kotlin from this DLL and stage resources
+        id: bindings
         run: |
           Push-Location engine
           try {
@@ -118,12 +129,14 @@ jobs:
           git archive --format=zip --output=dist/Chenova-Oreach-v0.1.0-control2.1-source.zip HEAD
           if ($LASTEXITCODE -ne 0) { throw '源码归档失败' }
       - name: Compile shared UI checks and collect JVM dependencies
+        id: shared
         run: |
           ./gradlew.bat --no-daemon --stacktrace control2SharedCheck :desktopApp:stageJvmDependencies
           if ($LASTEXITCODE -ne 0) { throw '共享 UI 检查或依赖收集失败' }
           python scripts/windows-audit.py licenses desktopApp/build/generated/jvmDependencies desktopApp/build/generated/appResources/common/licenses/jvm
           if ($LASTEXITCODE -ne 0) { throw 'JVM 许可收集失败' }
       - name: Package EXE and self-contained application image
+        id: package
         run: |
           ./gradlew.bat --no-daemon --stacktrace :desktopApp:createDistributable :desktopApp:packageExe
           if ($LASTEXITCODE -ne 0) { throw '桌面编译或打包失败' }
@@ -138,13 +151,16 @@ jobs:
           python scripts/windows-verify.py package $image dist
           if ($LASTEXITCODE -ne 0) { throw '完整便携 ZIP 创建失败' }
       - name: Verify bundled runtime, real engine, relocation, UI and installer
+        id: smoke
         run: |
           ./scripts/windows-smoke.ps1 -ImageRoot desktopApp/build/compose/binaries/main/app/ChenovaOreachControl2 -Dist dist
       - name: Seal verified deliverables
+        id: seal
         run: |
           python scripts/windows-verify.py finalize dist --tools "$env:RUNNER_TEMP/windows-tools.json"
           if ($LASTEXITCODE -ne 0) { throw '交付完整性或哈希封存失败' }
       - name: Upload verified Windows distribution
+        id: distribution
         uses: actions/upload-artifact@v4
         with:
           name: Chenova-Oreach-exe-v0.1.0-control2.1-windows-x64
@@ -152,6 +168,27 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
+      - name: Record failed-run summary
+        if: failure()
+        env:
+          JOB_STATUS: ${{ job.status }}
+          STEP_RESULTS: ${{ toJSON(steps) }}
+        run: |
+          New-Item -ItemType Directory -Path dist/checks -Force | Out-Null
+          $outcomes = [ordered]@{}
+          $results = $env:STEP_RESULTS | ConvertFrom-Json
+          foreach ($step in $results.PSObject.Properties) {
+            $outcomes[$step.Name] = @{ outcome = $step.Value.outcome; conclusion = $step.Value.conclusion }
+          }
+          $summary = [ordered]@{
+            run_url = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
+            run_attempt = $env:GITHUB_RUN_ATTEMPT
+            source_sha = $env:GITHUB_SHA
+            job = $env:GITHUB_JOB
+            status = $env:JOB_STATUS
+            steps = $outcomes
+          }
+          $summary | ConvertTo-Json -Depth 8 | Set-Content dist/checks/failed-run.json -Encoding utf8
       - name: Upload failed-run evidence
         if: failure()
         uses: actions/upload-artifact@v4

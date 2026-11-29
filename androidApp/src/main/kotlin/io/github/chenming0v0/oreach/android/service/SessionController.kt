@@ -17,6 +17,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -75,7 +76,16 @@ class SessionController(private val context: Context, private val native: Native
     override suspend fun request(operation: String, payload: String): String {
         require(operation != "export_identity") { "unsupported: 身份导出仅供平台安全存储使用" }
         val ticket = if (operation == "disconnect") epoch.incrementAndGet() else epoch.get()
-        return withContext(Dispatchers.IO) {
+        // 页面只等待结果；建立和显式断开由 Application 持有，重建页面不取消会话。
+        return if (operation in setOf("listen", "connect", "disconnect")) {
+            scope.async { performRequest(operation, payload, ticket) }.await()
+        } else {
+            performRequest(operation, payload, ticket)
+        }
+    }
+
+    private suspend fun performRequest(operation: String, payload: String, ticket: Long): String =
+        withContext(Dispatchers.IO) {
             actions.withLock {
                 check(ticket == epoch.get()) { "unavailable: 连接操作已取消" }
                 val opens = operation in setOf("listen", "connect")
@@ -91,12 +101,12 @@ class SessionController(private val context: Context, private val native: Native
                     if (operation == "disconnect") finishLocked()
                     result
                 } catch (failure: Exception) {
+                    if (opens && ticket == epoch.get()) notices.value = "控制通道建立失败，请重新连接。"
                     if (opens || operation == "disconnect") withContext(NonCancellable) { finishLocked() }
                     throw failure
                 }
             }
         }
-    }
 
     private fun checkNetworkPermission() {
         if (Build.VERSION.SDK_INT >= 37 && ContextCompat.checkSelfPermission(

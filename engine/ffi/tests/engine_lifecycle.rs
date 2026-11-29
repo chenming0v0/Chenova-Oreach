@@ -110,6 +110,18 @@ fn identity_restore_capabilities_and_validation() {
 }
 
 #[test]
+fn ffi_failure_preserves_code_and_detail() {
+    let engine = Engine::new(None).unwrap();
+    let error = engine.request("unknown".into(), "{}".into()).unwrap_err();
+    let display = error.to_string();
+    let EngineError::Failure { code, detail } = error;
+    assert_eq!(code, "unsupported");
+    assert!(!detail.is_empty() && detail.len() <= 512);
+    assert_eq!(display, format!("{code}: {detail}"));
+    engine.shutdown();
+}
+
+#[test]
 fn expired_and_consumed_invites_do_not_connect() {
     let (host, client, offer) = pair();
     let invite = offer["invite"].as_str().unwrap();
@@ -145,9 +157,11 @@ fn expired_and_consumed_invites_do_not_connect() {
 fn stop_waiting_listener_and_reopen_same_address() {
     let engine = Engine::new(None).unwrap();
     let offer = call(&engine, "listen", json!({"bind_addr":"127.0.0.1:0"}));
+    // 让后台监听进入 accept，避免只覆盖尚未启动的线程。
+    std::thread::sleep(Duration::from_millis(100));
     let started = Instant::now();
     assert_eq!(call(&engine, "disconnect", json!({}))["status"], "idle");
-    assert!(started.elapsed() < Duration::from_secs(12));
+    assert!(started.elapsed() < Duration::from_secs(2));
     let reopened = call(&engine, "listen", json!({"bind_addr":offer["address"]}));
     assert!(reopened["invite"] != offer["invite"]);
     engine.shutdown();

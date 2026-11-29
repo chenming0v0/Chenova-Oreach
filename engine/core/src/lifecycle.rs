@@ -19,7 +19,8 @@ pub fn listener(mut mini: MiniBackend, snapshot: Snapshot) -> Result<Worker> {
         .name("oreach-listener".into())
         .spawn(move || {
             while !signal.load(Ordering::Acquire) {
-                match mini.accept(std::time::Duration::from_secs(10)) {
+                // Ornova 在多次 accept 间保留握手状态，可短轮询响应停止。
+                match mini.accept(session::POLL) {
                     Ok(session) => {
                         // 每个监听实例只承接一个会话，邀请及监听器随后立即销毁。
                         drop(mini);

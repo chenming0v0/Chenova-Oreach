@@ -17,11 +17,11 @@
 |export_identity|`{}`|pkcs8_pem|
 |backend|url、method、path、可选 body/token/certificate_pem/fingerprint|成功响应的原始 JSON；204 空正文映射为 `{}`|
 
-稳定失败为 UniFFI `EngineError.Failure(code,message)`，code 包含 invalid_input、identity_changed、invitation_expired、timeout、unavailable、unsupported、io；message 最多512个UTF-8字节。非2xx HTTP响应抛异常，诊断只含状态码，不回传错误正文中的凭据。
+稳定失败为 UniFFI `EngineError.Failure(code,detail)`，Kotlin 生成为 `EngineException.Failure`；code 包含 invalid_input、identity_changed、invitation_expired、timeout、unavailable、unsupported、io，detail 最多512个UTF-8字节。字段避免与生成的异常 `message` 属性冲突；引擎 status JSON 的 `error.message` 保持不变。非2xx HTTP响应抛异常，诊断只含状态码，不回传错误正文中的凭据。
 
-监听端复用 Ornova DirectListener，每次只接收一个会话；新监听生成新邀请。未填写发布 IP 时用系统路由选择网卡，不发送探测数据；多网卡环境可显式传 IP。监听握手调用窗口10秒、连接预算8秒、probe预算3秒、HTTPS总预算10秒。disconnect/shutdown 等待后台资源回收，取消监听最坏约10秒，取消握手最坏约8秒；平台必须后台调用 shutdown。对端不响应 probe 时进入 failed。
+监听端复用 Ornova DirectListener，每次只接收一个会话；新监听生成新邀请。未填写发布 IP 时用系统路由选择网卡，不发送探测数据；多网卡环境可显式传 IP。Ornova 在多次 accept 间保留待完成握手，引擎每200毫秒检查取消；连接预算8秒、probe预算3秒、HTTPS总预算10秒。disconnect/shutdown 等待后台资源回收，取消空闲监听通常在一个轮询周期内完成，取消建连等待其有界握手退出；平台必须后台调用 shutdown。Android 建连与显式断开由 Application 的 controller scope 持有，Activity 重建只取消页面等待；通知停止、显式断开和服务销毁通过 epoch 拒绝迟到成功。对端不响应 probe 时进入 failed。
 
-诊断 DATA 的应用格式为 `kind:u8 || id[16] || message:utf8`，kind=1请求、2响应；kind=3单字节为诊断关闭。随机标识及正文均需匹配。封装后最多512字节；加密、签名、握手和重放检查全部来自 Ornova。能力 `direct_udp/backend_api=true`，`stun/tailscale/media_host/media_client=false`。STUN协调、媒体、输入、驱动和进程内Tailscale尚未接入。
+诊断 DATA 的应用格式为 `kind:u8 || id[16] || message:utf8`，kind=1请求、2响应；kind=3单字节为诊断关闭。随机标识及正文均需匹配。协议 DATA 上限512字节，减去17字节诊断头后，用户消息上限495个UTF-8字节；加密、签名、握手和重放检查全部来自 Ornova。能力 `direct_udp/backend_api=true`，`stun/tailscale/media_host/media_client=false`。STUN协调、媒体、输入、驱动和进程内Tailscale尚未接入。
 
 ## HTTPS 信任
 
@@ -39,6 +39,6 @@ Rust1.100.1、UniFFI0.33.0。首次由Linux job生成Cargo.lock并作为 `engine
 cargo +1.100.1 run --locked --release -p oreach-bindgen -- generate <library> --language kotlin --config ffi/uniffi-desktop.toml --out-dir <output> --no-format
 ```
 
-Android使用 `ffi/uniffi-android.toml`。0.33.0的 `--config` 必须使用 `[defaults.bindings.kotlin]` 等全局格式，旧平铺格式会被忽略。两个配置固定包名和库名，仅Android开启android=true。
+Android使用 `ffi/uniffi-android.toml`。0.33.0的 `--config` 必须使用 `[defaults.bindings.kotlin]` 等全局格式，旧平铺格式会被忽略。两个配置固定包名和库名，Android 开启 `android=true` 和 `java_8_compatible=true`，避免在 API24–27 调用 API28 才提供的 `Reference.reachabilityFence`。
 
 上传产物：`engine-control2-linux-x64`（验收用so）、`engine-control2-windows-x64`（DLL）、`engine-control2-android-arm64`（API24 arm64 so、16KiB检查）。每份包含Kotlin绑定、Cargo.lock、BUILD.json、SHA256SUMS、依赖元数据及源码/许可。Android设备加载、JNA、APK和Windows JVM/安装器验收由平台工作流完成。
