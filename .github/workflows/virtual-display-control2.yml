@@ -12,6 +12,11 @@ on:
         description: 'Run actual install/extend/pixels/restore on GitHub-hosted Windows'
         type: boolean
         default: false
+      device_image:
+        description: 托管设备镜像，必须保留签名与启动策略验收
+        type: choice
+        options: [windows-2025, windows-2022]
+        default: windows-2025
 permissions:
   contents: read
 concurrency:
@@ -80,7 +85,7 @@ jobs:
   device:
     if: ${{ inputs.device_test }}
     needs: [helper, driver]
-    runs-on: windows-2022
+    runs-on: ${{ inputs.device_image }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
