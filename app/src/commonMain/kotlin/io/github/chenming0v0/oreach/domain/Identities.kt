@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package io.github.chenming0v0.oreach.domain
+
+enum class IdentitySource(val label: String) { Official("官方"), SelfHosted("自建"), Tailscale("Tailscale") }
+enum class IdentityStatus(val label: String) { Valid("已登录"), Unverified("待验证"), Expired("会话已失效"), SignedOut("未登录") }
+
+/** 只含展示信息；令牌始终通过 ProfileRepository 单独读取。 */
+data class LoginIdentity(
+    val id: String,
+    val source: IdentitySource,
+    val sourceName: String,
+    val username: String,
+    val accountId: String,
+    val lastLoginAt: Long,
+    val expiresAt: Long? = null,
+    val status: IdentityStatus = IdentityStatus.Valid,
+) {
+    fun validAt(now: Long): Boolean = status == IdentityStatus.Valid && (expiresAt == null || expiresAt > now)
+}
+
+data class IdentitySelection(val identities: List<LoginIdentity> = emptyList(), val pinnedId: String? = null) {
+    fun displayed(now: Long): LoginIdentity? {
+        val valid = identities.filter { it.validAt(now) }
+        return valid.firstOrNull { it.id == pinnedId }
+            ?: valid.sortedWith(compareBy<LoginIdentity> { it.source.ordinal }.thenByDescending { it.lastLoginAt }).firstOrNull()
+    }
+
+    fun reconciled(now: Long): IdentitySelection = copy(
+        identities = identities.map { if (it.status == IdentityStatus.Valid && !it.validAt(now)) it.copy(status = IdentityStatus.Expired) else it },
+        pinnedId = pinnedId?.takeIf { id -> identities.any { it.id == id && it.validAt(now) } },
+    )
+}

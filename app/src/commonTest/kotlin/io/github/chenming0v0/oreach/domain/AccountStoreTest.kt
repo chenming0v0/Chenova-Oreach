@@ -63,7 +63,8 @@ class AccountStoreTest {
         assertFalse(store.state.value.hasStoredToken)
         store.select(a); advanceUntilIdle()
         assertTrue(store.state.value.hasStoredToken)
-        assertNull(store.state.value.username)
+        assertEquals("alice", store.state.value.username)
+        assertEquals(a.id, store.state.value.displayIdentity?.id)
     }
 
     @Test

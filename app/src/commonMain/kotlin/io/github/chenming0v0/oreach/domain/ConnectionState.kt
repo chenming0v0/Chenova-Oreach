@@ -15,6 +15,7 @@ data class EngineInfo(
     val deviceId: String,
     val publicKey: String,
     val capabilities: Map<String, Boolean>,
+    val transport: String = "ornova-udp",
 )
 
 data class ConnectionState(
@@ -28,6 +29,9 @@ data class ConnectionState(
     val sessionId: String? = null,
     val peerDeviceId: String? = null,
     val rttMs: Double? = null,
+    val latency: LatencySample? = null,
+    val routes: RouteSelection = RouteSelection(),
+    val activeRouteName: String? = null,
     val probeReply: String? = null,
     val notice: Notice? = null,
 ) {
@@ -42,6 +46,7 @@ internal fun readInfo(json: JsonObject): EngineInfo {
     return EngineInfo(
         version = json.requiredText("version"), protocol = json.requiredText("protocol"),
         deviceId = json.requiredText("device_id"), publicKey = json.requiredText("public_key"),
+        transport = json.text("transport") ?: "ornova-udp",
         capabilities = listOf("direct_udp", "stun", "backend_api", "tailscale", "media_host", "media_client")
             .associateWith { flags.flag(it) },
     )
@@ -58,15 +63,20 @@ internal fun ConnectionState.withStatus(json: JsonObject): ConnectionState {
     }
     val connected = next == LinkPhase.Connected
     val listening = next == LinkPhase.Listening
+    val peer = if (connected) json.text("peer_device_id") ?: peerDeviceId else null
+    val session = if (connected) json.text("session_id") ?: sessionId else null
+    val sameSession = connected && peer == peerDeviceId && session == sessionId
     return copy(
         phase = next,
-        peerDeviceId = if (connected) json.text("peer_device_id") ?: peerDeviceId else null,
-        sessionId = if (connected) json.text("session_id") ?: sessionId else null,
+        peerDeviceId = peer,
+        sessionId = session,
         invite = if (listening) invite else null,
         address = if (listening) address else null,
         expiresAt = if (listening) expiresAt else null,
-        rttMs = if (connected) rttMs else null,
-        probeReply = if (connected) probeReply else null,
+        rttMs = if (sameSession) rttMs else null,
+        latency = if (sameSession) latency else null,
+        activeRouteName = if (connected) activeRouteName ?: "Ornova 直连" else null,
+        probeReply = if (sameSession) probeReply else null,
         notice = (json["error"] as? JsonObject)?.text("code")?.let { noticeForCode(it) }
             ?: json.text("error")?.takeIf { it.isNotBlank() }?.let { noticeFor(Exception(it)) }
             ?: if (next == LinkPhase.Failed) noticeForCode("unavailable") else notice,

@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import io.github.chenming0v0.oreach.domain.AccountState
 import io.github.chenming0v0.oreach.domain.AccountStore
 import io.github.chenming0v0.oreach.domain.ServerProfile
+import io.github.chenming0v0.oreach.domain.IdentitySource
 import io.github.chenming0v0.oreach.domain.normalizeOrigin
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
@@ -36,11 +37,21 @@ internal class ProfileDraft {
 
 @Composable
 internal fun AccountScreen(state: AccountState, store: AccountStore, draft: ProfileDraft, backendAvailable: Boolean) {
-    Section("服务器与账号") {
-        Hint("本地邀请连接无需账号。不同服务器拥有各自的账号与登录会话。")
-        if (state.profiles.isEmpty()) Hint("公益服务器地址尚未发布。可在高级配置中添加自己的 HTTPS 服务器。")
-        state.profiles.forEach { profile ->
+    Section("官方 CF 服务") {
+        val official = state.profiles.firstOrNull { it.source == IdentitySource.Official }
+        if (official == null) Hint("官方服务地址尚未发布 · 未登录。公益服务不提供中继。")
+        else Action(official.name, enabled = !state.busy) { store.select(official) }
+    }
+    Section("Tailscale") {
+        Hint("未登录 · 当前版本尚未接入进程内 tsnet 身份、登录与 peer 路径接口。")
+    }
+    Section("自建 HTTPS 服务") {
+        Hint("每个服务器拥有独立账号和令牌，可同时保留多个登录身份。")
+        if (state.profiles.isEmpty()) Hint("添加自己的服务器，或使用远程协助中的邀请直连。")
+        state.profiles.filter { it.source == IdentitySource.SelfHosted }.forEach { profile ->
+            val identity = state.identities.firstOrNull { it.id == profile.id }
             Action((if (profile.id == state.selectedId) "✓  " else "") + profile.name, enabled = !state.busy) { store.select(profile) }
+            Hint(if (identity?.validAt(state.now) == true) "已登录 · ${identity.username}" else if (identity != null) "未登录 · ${identity.status.label}" else if (profile.id in state.storedProfileIds) "未登录 · 令牌待验证" else "未登录")
         }
         state.selected?.let { profile ->
             SelectableValue("当前服务器", profile.url)
@@ -48,7 +59,7 @@ internal fun AccountScreen(state: AccountState, store: AccountStore, draft: Prof
             if (profile.pinned) SelectableValue("当前受信指纹", profile.fingerprint)
         }
         Action("高级 · 添加服务器", enabled = !state.busy) { draft.clear() }
-        state.selected?.let { profile ->
+        state.selected?.takeIf { it.source != IdentitySource.Official }?.let { profile ->
             Action("编辑当前服务器", enabled = !state.busy) { draft.edit(profile) }
         }
     }
@@ -99,7 +110,7 @@ private fun ProfileEditor(state: AccountState, store: AccountStore, draft: Profi
             if (draft.pin.isNotBlank() || previous?.pinned == true) confirmTrust = true
             else store.saveProfile(draft.name, draft.url, draft.pin, draft.certificate, false)
         }
-        state.selected?.let {
+        state.selected?.takeIf { it.source != IdentitySource.Official }?.let {
             Action("移除当前服务器与本地令牌", enabled = !state.busy) { confirmDelete = true }
         }
         Action("收起高级配置") { draft.expanded = false }

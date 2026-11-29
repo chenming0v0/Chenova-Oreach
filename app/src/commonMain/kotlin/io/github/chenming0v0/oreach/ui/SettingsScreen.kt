@@ -26,7 +26,7 @@ internal fun SettingsScreen(info: EngineInfo?, theme: ThemeMode, onTheme: (Theme
         Hint("本版界面使用手动邀请建立 Ornova 直连。STUN 能力由引擎报告；自动打洞协调、中继、画面与输入入口尚未开放。")
     }
     Section("关于辰夕易达") {
-        Text("对照预览 $APP_VERSION")
+        Text("辰夕易达 $APP_VERSION")
         Text("引擎 ${info?.version ?: "未加载"} · 协议 ${info?.protocol ?: "未知"}")
         PreviewNotice()
         Hint("自有代码：AGPL-3.0-only；miuix：Apache-2.0；Gradle Wrapper：Apache-2.0。未来媒体上游继续保留 GPLv3 许可。")

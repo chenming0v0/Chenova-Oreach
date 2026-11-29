@@ -38,7 +38,7 @@ kotlin {
             implementation("net.java.dev.jna:jna:5.19.1@aar")
             implementation(libs.kotlinx.coroutines.android)
         }
-        desktopMain.dependencies {
+        getByName("desktopMain").dependencies {
             implementation(libs.jna)
             implementation(libs.kotlinx.coroutines.swing)
         }

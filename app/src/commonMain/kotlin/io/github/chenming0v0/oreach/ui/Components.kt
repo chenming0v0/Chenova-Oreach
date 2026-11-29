@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
@@ -27,8 +28,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 internal fun Section(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Card(modifier = modifier.fillMaxWidth(), insideMargin = PaddingValues(20.dp)) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Card(modifier = modifier.fillMaxWidth(), cornerRadius = ComponentTokens.cardRadius, insideMargin = PaddingValues(ComponentTokens.cardPadding)) {
+        Column(verticalArrangement = Arrangement.spacedBy(ComponentTokens.itemGap)) {
             Text(title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
             content()
         }
@@ -59,7 +60,7 @@ internal fun NoticeCard(notice: Notice?) {
 @Composable
 internal fun Action(text: String, enabled: Boolean = true, primary: Boolean = false, onClick: () -> Unit) {
     Button(
-        onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth(),
+        onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = ComponentTokens.touchTarget),
         colors = if (primary) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
     ) { Text(text) }
 }
@@ -79,5 +80,5 @@ internal fun Input(
 
 @Composable
 internal fun PreviewNotice() {
-    Hint("M1 连接诊断预览 · 验证设备身份和加密通路。当前版本尚未提供远程画面、声音或输入控制。")
+    Hint("当前可验证设备身份和加密通路；远程画面、声音与输入控制正在接入。")
 }

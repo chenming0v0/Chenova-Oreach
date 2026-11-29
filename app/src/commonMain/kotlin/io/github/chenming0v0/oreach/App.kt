@@ -24,64 +24,101 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.chenming0v0.oreach.domain.AccountStore
 import io.github.chenming0v0.oreach.domain.ConnectionStore
+import io.github.chenming0v0.oreach.domain.DeviceLibrary
+import io.github.chenming0v0.oreach.domain.LinkPhase
+import io.github.chenming0v0.oreach.domain.ServerProfile
 import io.github.chenming0v0.oreach.domain.ThemeMode
+import io.github.chenming0v0.oreach.domain.ThemePreferences
 import io.github.chenming0v0.oreach.ui.AccountScreen
+import io.github.chenming0v0.oreach.ui.ComponentTokens
 import io.github.chenming0v0.oreach.ui.ConnectScreen
 import io.github.chenming0v0.oreach.ui.ConnectionDraft
 import io.github.chenming0v0.oreach.ui.Destination
+import io.github.chenming0v0.oreach.ui.DevicesScreen
 import io.github.chenming0v0.oreach.ui.Hint
 import io.github.chenming0v0.oreach.ui.HostScreen
+import io.github.chenming0v0.oreach.ui.MineScreen
+import io.github.chenming0v0.oreach.ui.OreachTheme
 import io.github.chenming0v0.oreach.ui.ProfileDraft
-import io.github.chenming0v0.oreach.ui.SettingsScreen
+import io.github.chenming0v0.oreach.ui.RouteCard
+import io.github.chenming0v0.oreach.ui.SavedDevices
 import io.github.chenming0v0.oreach.ui.navigationIcons
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlin.time.Clock
 import top.yukonga.miuix.kmp.basic.NavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarItem
 import top.yukonga.miuix.kmp.basic.NavigationRail
 import top.yukonga.miuix.kmp.basic.NavigationRailItem
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.TopAppBar
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.theme.darkColorScheme
-import top.yukonga.miuix.kmp.theme.lightColorScheme
 
 @Composable
-fun OreachApp(engine: EnginePort, secrets: SecretStore) {
+fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerProfile? = null) {
     val scope = rememberCoroutineScope()
     val connections = remember(engine, scope) { ConnectionStore(engine, scope) }
-    val accounts = remember(engine, secrets, scope) { AccountStore(engine, secrets, scope) }
+    val accounts = remember(engine, secrets, scope, officialServer) { AccountStore(engine, secrets, scope, officialServer = officialServer) }
+    val library = remember(secrets, scope) { DeviceLibrary(secrets, scope) }
+    val preferences = remember(secrets) { ThemePreferences(secrets) }
+    val preferenceGate = remember(secrets) { Mutex() }
     val connection by connections.state.collectAsState()
     val account by accounts.state.collectAsState()
-    var theme by remember { mutableStateOf(ThemeMode.System) }
+    val saved by library.state.collectAsState()
+    var theme by remember { mutableStateOf(ThemeMode.Dark) }
     var preferenceError by remember { mutableStateOf<String?>(null) }
-    var destination by remember { mutableStateOf(Destination.Connect) }
+    var destination by remember { mutableStateOf(Destination.Devices) }
+    var now by remember { mutableStateOf(Clock.System.now().toEpochMilliseconds()) }
     val connectionDraft = remember { ConnectionDraft() }
     val profileDraft = remember { ProfileDraft() }
     val scrollStates = Destination.entries.associateWith { rememberScrollState() }
+    val onServers = { destination = Destination.Servers }
+    val onAssist: (String) -> Unit = { id ->
+        connectionDraft.targetDeviceId = id
+        connections.clearTargetLatency()
+        destination = Destination.Assistance
+    }
 
     LaunchedEffect(connections) { connections.observe() }
     LaunchedEffect(accounts) { accounts.load() }
-    LaunchedEffect(secrets) {
-        try {
-            val saved = withContext(Dispatchers.Default) { secrets.read("theme") }
-            theme = ThemeMode.entries.firstOrNull { it.name == saved } ?: ThemeMode.System
+    LaunchedEffect(library) { library.load() }
+    LaunchedEffect(account.loaded, connection.info?.capabilities?.get("backend_api")) {
+        if (account.loaded && connection.info?.capabilities?.get("backend_api") == true) {
+            accounts.refreshAccounts()
+            while (true) { delay(60_000); accounts.refreshAccounts() }
+        }
+    }
+    LaunchedEffect(accounts) {
+        while (true) {
+            delay(5_000)
+            now = Clock.System.now().toEpochMilliseconds()
+            accounts.expireIdentities()
+        }
+    }
+    LaunchedEffect(account, connection.info, connection.latency) { connections.updateRoutes(account) }
+    LaunchedEffect(connection.sessionId) {
+        if (connection.phase == LinkPhase.Connected) connection.peerDeviceId?.let { library.connected(it, Clock.System.now().toEpochMilliseconds()) }
+    }
+    LaunchedEffect(preferences) {
+        try { theme = withContext(Dispatchers.Default) { preferences.load() }
         } catch (cancelled: CancellationException) { throw cancelled
-        } catch (_: Exception) { preferenceError = "无法读取外观偏好，当前跟随系统。" }
+        } catch (_: Exception) { preferenceError = "无法读取外观偏好，当前使用深色。" }
     }
     val dark = when (theme) {
         ThemeMode.System -> isSystemInDarkTheme()
         ThemeMode.Light -> false
         ThemeMode.Dark -> true
     }
-    MiuixTheme(colors = if (dark) darkColorScheme() else lightColorScheme()) {
+    OreachTheme(dark) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val rail = maxWidth >= 600.dp
             val wide = maxWidth >= 1_000.dp
             Scaffold(
-                topBar = { TopAppBar(title = "辰夕易达 · ${destination.label}", subtitle = connection.phase.label) },
+                topBar = { TopAppBar(title = destination.label, subtitle = "辰夕易达 · ${connection.phase.label}") },
                 bottomBar = {
                     if (!rail) NavigationBar {
                         Destination.entries.forEach { item ->
@@ -97,24 +134,29 @@ fun OreachApp(engine: EnginePort, secrets: SecretStore) {
                         }
                     }
                     Column(
-                        Modifier.weight(1f).fillMaxSize().verticalScroll(scrollStates.getValue(destination)).padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                        Modifier.weight(1f).fillMaxSize().verticalScroll(scrollStates.getValue(destination)).padding(if (rail) 24.dp else 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(ComponentTokens.pageGap),
                     ) {
                         preferenceError?.let { Hint(it) }
                         when (destination) {
-                            Destination.Connect -> ConnectScreen(connection, connections, connectionDraft, wide)
-                            Destination.Host -> HostScreen(connection, connections, connectionDraft)
-                            Destination.Account -> AccountScreen(account, accounts, profileDraft, connection.info?.capabilities?.get("backend_api") == true)
-                            Destination.Settings -> SettingsScreen(connection.info, theme) { mode ->
+                            Destination.Devices -> DevicesScreen(account, accounts, connection, library, saved, now, onServers, onAssist)
+                            Destination.Assistance -> {
+                                RouteCard(connection, connections, now, onServers)
+                                ConnectScreen(connection, connections, connectionDraft, wide)
+                                SavedDevices(saved, onAssist)
+                                HostScreen(connection, connections, connectionDraft)
+                            }
+                            Destination.Servers -> AccountScreen(account, accounts, profileDraft, connection.info?.capabilities?.get("backend_api") == true)
+                            Destination.Mine -> MineScreen(account, accounts, connection.info, theme, onTheme = { mode ->
                                 theme = mode
                                 scope.launch {
                                     try {
-                                        withContext(Dispatchers.Default) { secrets.write("theme", mode.name) }
+                                        preferenceGate.withLock { withContext(Dispatchers.Default) { preferences.save(mode) } }
                                         preferenceError = null
                                     } catch (cancelled: CancellationException) { throw cancelled
                                     } catch (_: Exception) { preferenceError = "当前外观已应用，但保存偏好失败。" }
                                 }
-                            }
+                            }, onServers = onServers)
                         }
                     }
                 }

@@ -14,6 +14,7 @@ data class ServerProfile(
     val url: String,
     val fingerprint: String = "",
     val certificatePem: String = "",
+    val source: IdentitySource = IdentitySource.SelfHosted,
 ) {
     val tokenKey: String get() = "profile-$id"
     val pinned: Boolean get() = fingerprint.isNotEmpty()
@@ -44,6 +45,7 @@ internal class ProfileRepository(private val secrets: SecretStore) {
             ServerProfile(
                 obj.requiredText("id"), obj.requiredText("name"), normalizeOrigin(obj.requiredText("url")),
                 normalizeFingerprint(obj.text("fingerprint").orEmpty()), obj.text("certificate_pem").orEmpty(),
+                IdentitySource.entries.firstOrNull { it.name == obj.text("source") && it != IdentitySource.Tailscale } ?: IdentitySource.SelfHosted,
             )
         }
     }
@@ -52,6 +54,7 @@ internal class ProfileRepository(private val secrets: SecretStore) {
         secrets.write("server-profiles", buildJsonObject {
             put("profiles", JsonArray(profiles.map { p -> buildJsonObject {
                 put("id", p.id); put("name", p.name); put("url", p.url)
+                put("source", p.source.name)
                 put("fingerprint", p.fingerprint); put("certificate_pem", p.certificatePem)
             } }))
         }.toString())
@@ -63,9 +66,22 @@ internal class ProfileRepository(private val secrets: SecretStore) {
         return next.toString()
     }
 
+    fun pinnedIdentity(): String? = secrets.read("display-identity")?.takeIf { it.isNotEmpty() }
+    fun pinIdentity(id: String?) {
+        if (id == null) secrets.delete("display-identity") else secrets.write("display-identity", id)
+    }
+    fun loginTime(profile: ServerProfile): Long = secrets.read("login-time-${profile.id}")?.toLongOrNull() ?: 0L
+    fun saveLoginTime(profile: ServerProfile, time: Long) = secrets.write("login-time-${profile.id}", time.toString())
+    fun expiry(profile: ServerProfile): Long? = secrets.read("expiry-${profile.id}")?.toLongOrNull()
+    fun saveExpiry(profile: ServerProfile, expiry: Long) = secrets.write("expiry-${profile.id}", expiry.toString())
+
     fun selected(): String? = secrets.read("selected-profile")
     fun select(id: String) = secrets.write("selected-profile", id)
     fun token(profile: ServerProfile): String? = secrets.read(profile.tokenKey)
     fun saveToken(profile: ServerProfile, token: String) = secrets.write(profile.tokenKey, token)
-    fun clearToken(profile: ServerProfile) = secrets.delete(profile.tokenKey)
+    fun clearToken(profile: ServerProfile) {
+        secrets.delete(profile.tokenKey)
+        secrets.delete("expiry-${profile.id}")
+        secrets.delete("login-time-${profile.id}")
+    }
 }
