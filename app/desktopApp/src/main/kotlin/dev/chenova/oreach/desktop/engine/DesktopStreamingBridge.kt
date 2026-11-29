@@ -15,7 +15,7 @@ import uniffi.mofo_engine.FrameSink
 import uniffi.mofo_engine.MofoEngine
 
 /**
- * 桌面端 Moonlight 串流桥：持有 UniFFI 引擎对象并把帧/事件转成 Compose 状态。
+ * 桌面端串流桥：持有 UniFFI 引擎对象并把帧/事件转成 Compose 状态。
  */
 class DesktopStreamingBridge : StreamingBridge {
     override val isAvailable: Boolean = EngineLoader.isEngineAvailable()

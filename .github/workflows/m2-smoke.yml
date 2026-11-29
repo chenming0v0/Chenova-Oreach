@@ -26,21 +26,14 @@ jobs:
         with:
           workspaces: engine
 
-      - name: 下载并解包 Sunshine（便携）
+      - name: 准备宿主核心（裁剪第三方前端）
         shell: pwsh
         run: |
-          $msi = "$env:RUNNER_TEMP\Sunshine.msi"
-          Invoke-WebRequest -Uri "https://github.com/LizardByte/Sunshine/releases/download/v2026.914.233613/Sunshine-Windows-AMD64-installer.msi" -OutFile $msi
-          $less = "$env:RUNNER_TEMP\lessmsi.zip"
-          Invoke-WebRequest -Uri "https://github.com/activescott/lessmsi/releases/download/v2.12.9/lessmsi-v2.12.9.zip" -OutFile $less
-          Expand-Archive $less "$env:RUNNER_TEMP\lessmsi" -Force
-          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\sunshine-extract" | Out-Null
-          Set-Location "$env:RUNNER_TEMP\sunshine-extract"
-          & "$env:RUNNER_TEMP\lessmsi\lessmsi.exe" x $msi
-          $exe = Get-ChildItem -Recurse -Filter sunshine.exe | Select-Object -First 1
-          if (-not $exe) { throw "Sunshine 解包失败：找不到 sunshine.exe" }
-          Copy-Item $exe.DirectoryName "$env:RUNNER_TEMP\sunshine" -Recurse
-          Write-Host "Sunshine: $($exe.DirectoryName)"
+          ./scripts/fetch-sunshine.ps1 -Dest ".cache/host-core" -Cache ".cache/sunshine"
+          $dir = ".cache/host-core"
+          if (-not (Test-Path (Join-Path $dir "mofo-host-core.exe"))) { throw "缺少 mofo-host-core.exe" }
+          if (Test-Path (Join-Path $dir "assets/web")) { throw "assets/web 未裁剪" }
+          if (Get-ChildItem $dir -Recurse -Filter "sunshine.exe") { throw "仍包含 sunshine.exe" }
 
       - name: 构建联调探针
         working-directory: engine
@@ -53,7 +46,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path ".local/verify" | Out-Null
           & "engine\target\release\stream-probe.exe" `
-            --sunshine-dir "$env:RUNNER_TEMP\sunshine" `
+            --host-dir "$env:GITHUB_WORKSPACE\.cache\host-core" `
             --host 127.0.0.1 `
             --out ".local/verify/m2-first-frame.png" 2>&1 | Tee-Object -FilePath "m2-smoke.log"
           exit $LASTEXITCODE

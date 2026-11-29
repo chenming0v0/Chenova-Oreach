@@ -1,30 +1,24 @@
-# mofo-sunshine-host
+# mofo-sunshine-host（宿主核心管家）
 
-Sunshine 便携宿主管家（AGPL-3.0-or-later）。
+AGPL-3.0-or-later。管理「MoFo 宿主核心」：基于 LizardByte/Sunshine 二改的无界面被控端核心。
 
-## 目录约定
+## 运行形态
 
-便携目录（含 `sunshine.exe`、`assets/`、`tools/`）由
-`scripts/fetch-sunshine.ps1` 从官方 Windows MSI 解包生成到
-`app/desktopApp/resources/common/sunshine`（jpackage 的 `appResourcesRootDir` 只收集
-`common/`、`windows/` 等平台子目录），CI 在打包 MSI 前自动执行。
+- 可执行文件：`mofo-host-core.exe`（上游 `sunshine.exe` 重命名）；
+- 无系统托盘、无第三方 Web UI 前端（`assets/web` 已裁剪），仅保留本机 `127.0.0.1` 的内部 API；
+- 状态与日志写入 `%LOCALAPPDATA%\MoFo\host-core\`；
+- 由 MoFo 应用启动/停止，用户界面只显示「宿主核心」「配对码」，不出现第三方品牌。
 
-运行时由 desktopApp 通过 jpackage 资源目录提供：
+## 打包
 
-```text
-System.getProperty("compose.application.resources.dir") + "/sunshine"
-```
+`scripts/fetch-sunshine.ps1` 从官方 Windows MSI 解包，重命名并裁剪后输出到
+`app/desktopApp/resources/common/host-core`（jpackage 的 `appResourcesRootDir`）。
+GPLv3 合规：随包保留 `LICENSE-Sunshine.txt` / `NOTICE-Sunshine.txt` 与 `HOST-CORE-SOURCE.md`。
 
-## 能力
+## API
 
-- `SunshineHost::ensure_layout`：校验便携目录完整性；
-- `set_credentials`：调用 `sunshine.exe --creds` 设置 Web 管理账号；
-- `write_config`：合并写入 `config/sunshine.conf`（port/address/file_state）；
-- `start` / `stop` / `status`：进程生命周期与 Web 端口探测；
-- `pending_pairings` / `approve_pairing`：通过 `/api/pin` 读取与批准配对（HTTPS + Basic Auth）。
-
-## 说明
-
-- Sunshine 本体为 GPLv3，独立进程分发与调用，不修改源码；
-- Windows 捕获/编码依赖 Sunshine 自身服务，首次使用可能触发管理员授权；
-- M2 阶段由客户端生成 PIN 并通过自有通道发给宿主，宿主 UI 调用 `approve_pairing` 自动批准。
+- `SunshineHost::ensure_layout`：校验宿主核心目录；
+- `set_credentials`：写 Web 管理账号；
+- `write_config`：写入 `127.0.0.1`、`system_tray=false`、`origin_web_ui_allowed=pc`、状态/日志路径；
+- `start` / `stop` / `status`：隐藏窗口启动、进程树停止、状态探测；
+- `pending_pairings` / `approve_pairing`：本机配对码读取与批准。

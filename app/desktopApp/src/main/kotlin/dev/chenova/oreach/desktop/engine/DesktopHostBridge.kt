@@ -19,7 +19,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 /**
- * Sunshine 宿主管家桥。
+ * 宿主核心管家桥。
  *
  * 宿主机 FFI（startSunshine / pendingPairing / approvePairing）由引擎侧补充，
  * 这里通过反射调用，绑定更新后无需改动 UI 层；旧绑定上会以「宿主管家不可用」降级。
@@ -54,9 +54,9 @@ class DesktopHostBridge : HostBridge {
     override suspend fun setEnabled(enabled: Boolean): Result<Unit> = runCatching {
         val target = engine ?: error("引擎未加载")
         if (enabled) {
-            val dir = locateSunshineDir() ?: error("未找到内置 Sunshine（resources/sunshine）")
+            val dir = locateHostCoreDir() ?: error("未找到内置宿主核心（resources/host-core）")
             call(target, "startSunshine", arrayOf(dir.toString(), 47989))
-            _state.value = HostRuntimeState(enabled = true, status = "Sunshine 已启动")
+            _state.value = HostRuntimeState(enabled = true, status = "宿主核心已启动")
             startPolling(target)
         } else {
             stopPolling()
@@ -87,13 +87,13 @@ class DesktopHostBridge : HostBridge {
         pollJob = null
     }
 
-    private fun locateSunshineDir(): Path? {
-        System.getenv("MOFO_SUNSHINE_DIR")?.let { return Path.of(it) }
+    private fun locateHostCoreDir(): Path? {
+        System.getenv("MOFO_HOST_CORE_DIR")?.let { return Path.of(it) }
         System.getProperty("compose.application.resources.dir")?.let {
-            val dir = Path.of(it, "sunshine")
+            val dir = Path.of(it, "host-core")
             if (Files.isDirectory(dir)) return dir
         }
-        val dev = Path.of("app", "desktopApp", "resources", "common", "sunshine")
+        val dev = Path.of("app", "desktopApp", "resources", "common", "host-core")
         return if (Files.isDirectory(dev)) dev.toAbsolutePath() else null
     }
 
