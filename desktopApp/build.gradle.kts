@@ -26,6 +26,10 @@ dependencies {
     implementation(project(":app"))
     implementation(compose.desktop.currentOs)
     implementation(compose.foundation)
+    implementation(libs.miuix.ui)
+    testImplementation(kotlin("test-junit"))
+    testImplementation(compose.desktop.uiTestJUnit4)
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
     implementation("net.java.dev.jna:jna:5.19.1")
@@ -74,7 +78,7 @@ compose.desktop {
             targetFormats(TargetFormat.Exe)
             packageName = "ChenovaOreachControl2"
             packageVersion = "0.1.0"
-            description = "辰夕易达 0.1.0-control2.1 · M1 连接诊断预览"
+            description = "Chenova Oreach 0.1.0-control2.1 Remote Desktop"
             vendor = "chenming0v0"
             includeAllModules = true
             licenseFile.set(rootProject.layout.projectDirectory.file("LICENSE"))
