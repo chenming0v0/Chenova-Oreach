@@ -95,3 +95,27 @@ jobs:
           path: ${{ runner.temp }}/media63-${{ matrix.route }}/evidence/
           if-no-files-found: error
           retention-days: 30
+      - name: Package successful transport record for Release
+        if: success()
+        env:
+          ROUTE: ${{ matrix.route }}
+        run: |
+          python - <<'PYTHON'
+          import os, pathlib, zipfile
+          route = os.environ['ROUTE']
+          root = pathlib.Path(os.environ['RUNNER_TEMP']) / ('media63-' + route) / 'evidence'
+          output = root.parent / 'release'
+          output.mkdir()
+          with zipfile.ZipFile(output / ('oreach-transport-' + route + '.zip'), 'w', zipfile.ZIP_DEFLATED) as archive:
+              for path in sorted(root.rglob('*')):
+                  if path.is_file():
+                      archive.write(path, path.relative_to(root).as_posix())
+          PYTHON
+      - name: Upload transport Release asset
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: media-transport-release-${{ matrix.route }}-${{ env.OREACH_SOURCE_SHA }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/media63-${{ matrix.route }}/release/
+          if-no-files-found: error
+          compression-level: 0
