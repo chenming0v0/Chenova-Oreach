@@ -40,7 +40,7 @@ pub fn merge_config(existing: &str, port: u16) -> String {
         ("port", port.to_string()),
         ("address", "0.0.0.0".to_string()),
         ("origin_web_ui_allowed", "lan".to_string()),
-        ("file_state", "config/sunshine_state.json".to_string()),
+        ("file_state", "sunshine_state.json".to_string()),
     ];
     let mut output: Vec<String> = Vec::new();
     let mut seen = [false; 4];
@@ -68,7 +68,7 @@ pub fn merge_config(existing: &str, port: u16) -> String {
                 seen[2] = true;
             }
             Some("file_state") => {
-                output.push("file_state = config/sunshine_state.json".to_string());
+                output.push("file_state = sunshine_state.json".to_string());
                 seen[3] = true;
             }
             _ => output.push(raw_line.to_string()),
@@ -118,7 +118,7 @@ mod tests {
         assert!(merged.contains("encoder = nvenc"));
         assert!(merged.contains("address = 0.0.0.0"));
         assert!(merged.contains("origin_web_ui_allowed = lan"));
-        assert!(merged.contains("file_state = config/sunshine_state.json"));
+        assert!(merged.contains("file_state = sunshine_state.json"));
         assert!(!merged.contains("127.0.0.1"));
     }
 

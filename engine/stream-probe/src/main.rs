@@ -115,10 +115,10 @@ fn run() -> Result<(), String> {
         let host = SunshineHost::new(&root);
         host.ensure_layout()
             .map_err(|error| format!("Sunshine 目录无效: {error}"))?;
-        host.set_credentials("mofo", "mofo-m2")
-            .map_err(|error| format!("设置 Sunshine 凭据失败: {error}"))?;
         host.write_config(47989)
             .map_err(|error| format!("写 Sunshine 配置失败: {error}"))?;
+        host.set_credentials("mofo", "mofo-m2")
+            .map_err(|error| format!("设置 Sunshine 凭据失败: {error}"))?;
         host.start()
             .map_err(|error| format!("启动 Sunshine 失败（可能需要管理员安装服务）: {error}"))?;
         println!("[probe] Sunshine 已启动，等待配对");

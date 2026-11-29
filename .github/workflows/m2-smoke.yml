@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: m2-smoke
+
+# 云端真机冒烟：GitHub Actions Windows runner 上启动 Sunshine 便携版，
+# 走 配对 → launch → Moonlight 串流 → 解码首帧。不在用户本机运行。
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev]
+    paths:
+      - ".github/workflows/m2-smoke.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+
+      - name: 下载并解包 Sunshine（便携）
+        shell: pwsh
+        run: |
+          $msi = "$env:RUNNER_TEMP\Sunshine.msi"
+          Invoke-WebRequest -Uri "https://github.com/LizardByte/Sunshine/releases/download/v2026.914.233613/Sunshine-Windows-AMD64-installer.msi" -OutFile $msi
+          $less = "$env:RUNNER_TEMP\lessmsi.zip"
+          Invoke-WebRequest -Uri "https://github.com/activescott/lessmsi/releases/download/v2.12.9/lessmsi-v2.12.9.zip" -OutFile $less
+          Expand-Archive $less "$env:RUNNER_TEMP\lessmsi" -Force
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\sunshine-extract" | Out-Null
+          Set-Location "$env:RUNNER_TEMP\sunshine-extract"
+          & "$env:RUNNER_TEMP\lessmsi\lessmsi.exe" x $msi
+          $exe = Get-ChildItem -Recurse -Filter sunshine.exe | Select-Object -First 1
+          if (-not $exe) { throw "Sunshine 解包失败：找不到 sunshine.exe" }
+          Copy-Item $exe.DirectoryName "$env:RUNNER_TEMP\sunshine" -Recurse
+          Write-Host "Sunshine: $($exe.DirectoryName)"
+
+      - name: 构建联调探针
+        working-directory: engine
+        run: cargo build -p mofo-stream-probe --release
+
+      - name: 云端真机冒烟（配对/拉流/解码首帧）
+        shell: pwsh
+        env:
+          MOFO_ALLOW_REAL_STREAM: "1"
+        run: |
+          New-Item -ItemType Directory -Force -Path ".local/verify" | Out-Null
+          & "engine\target\release\stream-probe.exe" `
+            --sunshine-dir "$env:RUNNER_TEMP\sunshine" `
+            --host 127.0.0.1 `
+            --out ".local/verify/m2-first-frame.png" 2>&1 | Tee-Object -FilePath "m2-smoke.log"
+          exit $LASTEXITCODE
+
+      - name: 上传冒烟结果
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m2-smoke-result
+          path: |
+            m2-smoke.log
+            .local/verify/m2-first-frame.png
+          if-no-files-found: warn
+
+# retrigger: 2026-11-29 creds/file_state 修复后重跑

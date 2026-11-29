@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [0.3.1-m2] - 2026-11-29
+
+### Fixed
+- Sunshine 凭据与状态文件路径统一：`--creds` 写入与启动读取使用同一 `sunshine_state.json`，修复 Web UI 一直停在欢迎页、`/api/pin` 不可用的问题。
+- 云端冒烟（GitHub Actions Windows runner）通过：Sunshine 启动 → 配对批准 → Desktop 应用 launch → Moonlight 首帧 1280×720 解码成功（24.3s，画面为 runner 黑色桌面 + 鼠标指针）。
+
 ## [0.3.0-m2] - 2026-11-29
 
 ### Added
