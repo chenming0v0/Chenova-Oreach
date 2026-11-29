@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """只在 CI 临时目录建立独立 crate，保留仓库根 workspace 完整性。"""
 import pathlib
+import re
 import shutil
 import sys
 import tomllib
@@ -16,6 +17,9 @@ workspace = tomllib.loads((engine / "Cargo.toml").read_text())["workspace"]["pac
 p = destination / "Cargo.toml"
 text = p.read_text()
 for key in ("version", "edition", "rust-version", "license"):
-    text = text.replace(f"{key}.workspace = true", f'{key} = "{workspace[key]}"')
+    text, count = re.subn(rf"(?m)^{re.escape(key)}\.workspace = true$",
+                          f'{key} = "{workspace[key]}"', text)
+    if count != 1:
+        raise SystemExit(f"expected one inherited package field: {key}")
 p.write_text(text + '\n[workspace]\n', encoding="utf-8")
 print(destination)

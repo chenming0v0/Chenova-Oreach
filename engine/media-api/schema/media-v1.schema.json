@@ -1,0 +1,3574 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oreach:media:v1",
+  "title": "Oreach media schema_version=1",
+  "$defs": {
+    "MediaSessionId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 18446744073709551615
+    },
+    "WireMediaId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 18446744073709551615
+    },
+    "SurfaceId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 18446744073709551615
+    },
+    "CaptureId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 18446744073709551615
+    },
+    "PlatformToken": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 18446744073709551615
+    },
+    "OperationId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 18446744073709551615
+    },
+    "RouteId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 18446744073709551615
+    },
+    "Generation": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 18446744073709551615
+    },
+    "SchemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "SecretPin": {
+      "type": "string",
+      "pattern": "^[0-9]{4}$",
+      "writeOnly": true
+    },
+    "MediaRole": {
+      "type": "string",
+      "enum": [
+        "host",
+        "client"
+      ]
+    },
+    "VideoCodec": {
+      "type": "string",
+      "enum": [
+        "h264",
+        "hevc",
+        "av1"
+      ]
+    },
+    "AudioMode": {
+      "type": "string",
+      "enum": [
+        "muted",
+        "stereo",
+        "surround51",
+        "surround71"
+      ]
+    },
+    "RouteKind": {
+      "type": "string",
+      "enum": [
+        "quic",
+        "tailnet"
+      ]
+    },
+    "MediaChannel": {
+      "type": "string",
+      "enum": [
+        "http",
+        "https",
+        "rtsp",
+        "video",
+        "control",
+        "audio"
+      ]
+    },
+    "StopReason": {
+      "type": "string",
+      "enum": [
+        "user",
+        "cancelled",
+        "peer_closed",
+        "transport_lost",
+        "surface_lost",
+        "capture_revoked",
+        "shutdown",
+        "failed"
+      ]
+    },
+    "MediaStage": {
+      "type": "string",
+      "enum": [
+        "request",
+        "authorization",
+        "permission",
+        "host_prepare",
+        "route",
+        "pairing",
+        "app_list",
+        "launch",
+        "negotiation",
+        "decode",
+        "present",
+        "audio",
+        "input",
+        "stop",
+        "registry"
+      ]
+    },
+    "MediaErrorCode": {
+      "type": "string",
+      "enum": [
+        "invalid_input",
+        "unsupported",
+        "busy",
+        "unauthorized",
+        "stale_generation",
+        "stale_handle",
+        "invalid_state",
+        "permission_denied",
+        "permission_required",
+        "capture_unavailable",
+        "decoder_unavailable",
+        "audio_unavailable",
+        "port_in_use",
+        "mtu_unsupported",
+        "pairing_failed",
+        "pairing_cancelled",
+        "pairing_ambiguous",
+        "certificate_changed",
+        "app_not_found",
+        "timeout",
+        "cancelled",
+        "transport_closed",
+        "queue_full",
+        "native_failure",
+        "io",
+        "internal"
+      ]
+    },
+    "MediaError": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "stage",
+        "detail",
+        "retryable",
+        "upstream_code"
+      ],
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/MediaErrorCode"
+        },
+        "stage": {
+          "$ref": "#/$defs/MediaStage"
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "upstream_code": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -2147483648,
+              "maximum": 2147483647
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "LeaseDescriptor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "peer_device_id",
+        "generation"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "peer_device_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "generation": {
+          "$ref": "#/$defs/Generation"
+        }
+      }
+    },
+    "MediaContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "media_id",
+        "wire_media_id",
+        "session_id",
+        "generation"
+      ],
+      "properties": {
+        "media_id": {
+          "$ref": "#/$defs/MediaSessionId"
+        },
+        "wire_media_id": {
+          "$ref": "#/$defs/WireMediaId"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "generation": {
+          "$ref": "#/$defs/Generation"
+        }
+      }
+    },
+    "ChannelPorts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "http",
+        "https",
+        "rtsp",
+        "video",
+        "control",
+        "audio"
+      ],
+      "properties": {
+        "http": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "https": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "rtsp": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "video": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "control": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "audio": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        }
+      }
+    },
+    "LocalGameStreamEndpoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "address",
+        "base_port",
+        "ports"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "address": {
+          "type": "string",
+          "anyOf": [
+            {
+              "format": "ipv4"
+            },
+            {
+              "format": "ipv6"
+            }
+          ]
+        },
+        "base_port": {
+          "type": "integer",
+          "minimum": 6,
+          "maximum": 65514
+        },
+        "ports": {
+          "$ref": "#/$defs/ChannelPorts"
+        }
+      }
+    },
+    "StreamOptions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "width",
+        "height",
+        "fps",
+        "bitrate_kbps",
+        "codec",
+        "bit_depth",
+        "hdr",
+        "audio",
+        "packet_size"
+      ],
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32767
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32767
+        },
+        "fps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 240
+        },
+        "bitrate_kbps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "codec": {
+          "$ref": "#/$defs/VideoCodec"
+        },
+        "bit_depth": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255,
+          "enum": [
+            8,
+            10
+          ]
+        },
+        "hdr": {
+          "type": "boolean"
+        },
+        "audio": {
+          "$ref": "#/$defs/AudioMode"
+        },
+        "packet_size": {
+          "type": "integer",
+          "minimum": 256,
+          "maximum": 1024,
+          "multipleOf": 16
+        }
+      }
+    },
+    "HostOptions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "display_id",
+        "capture_id",
+        "audio",
+        "allow_input"
+      ],
+      "properties": {
+        "display_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "capture_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CaptureId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "audio": {
+          "$ref": "#/$defs/AudioMode"
+        },
+        "allow_input": {
+          "type": "boolean"
+        }
+      }
+    },
+    "Application": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "app_id",
+        "app_name"
+      ],
+      "properties": {
+        "app_id": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "app_name": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "AppSelection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "app_id",
+        "app_name"
+      ],
+      "properties": {
+        "app_id": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4294967295
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "app_name": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "MediaOffer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "media_id",
+        "session_id",
+        "generation",
+        "role",
+        "protocol",
+        "base_port",
+        "server_certificate_sha256",
+        "app",
+        "display",
+        "codecs",
+        "input",
+        "audio"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "media_id": {
+          "$ref": "#/$defs/WireMediaId"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "generation": {
+          "$ref": "#/$defs/Generation"
+        },
+        "role": {
+          "$ref": "#/$defs/MediaRole",
+          "const": "host"
+        },
+        "protocol": {
+          "type": "string",
+          "const": "gamestream"
+        },
+        "base_port": {
+          "type": "integer",
+          "minimum": 6,
+          "maximum": 65514
+        },
+        "server_certificate_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "app": {
+          "$ref": "#/$defs/AppSelection"
+        },
+        "display": {
+          "$ref": "#/$defs/DisplayInfo"
+        },
+        "codecs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CodecCapability"
+          },
+          "minItems": 1
+        },
+        "input": {
+          "$ref": "#/$defs/InputCapabilities"
+        },
+        "audio": {
+          "$ref": "#/$defs/AudioCapabilities"
+        }
+      }
+    },
+    "HostPrepared": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "context",
+        "endpoint",
+        "offer"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "context": {
+          "$ref": "#/$defs/MediaContext"
+        },
+        "endpoint": {
+          "$ref": "#/$defs/LocalGameStreamEndpoint"
+        },
+        "offer": {
+          "$ref": "#/$defs/MediaOffer"
+        }
+      }
+    },
+    "RouteDescriptor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "route_id",
+        "context",
+        "kind",
+        "endpoint",
+        "max_datagram_size"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "route_id": {
+          "$ref": "#/$defs/RouteId"
+        },
+        "context": {
+          "$ref": "#/$defs/MediaContext"
+        },
+        "kind": {
+          "$ref": "#/$defs/RouteKind"
+        },
+        "endpoint": {
+          "$ref": "#/$defs/LocalGameStreamEndpoint"
+        },
+        "max_datagram_size": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "RouteOpenRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "context",
+        "role",
+        "kind",
+        "offer",
+        "local_endpoint"
+      ],
+      "properties": {
+        "context": {
+          "$ref": "#/$defs/MediaContext"
+        },
+        "role": {
+          "$ref": "#/$defs/MediaRole"
+        },
+        "kind": {
+          "$ref": "#/$defs/RouteKind"
+        },
+        "offer": {
+          "$ref": "#/$defs/MediaOffer"
+        },
+        "local_endpoint": {
+          "$ref": "#/$defs/LocalGameStreamEndpoint"
+        }
+      }
+    },
+    "TcpRouteHeader": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "media_id",
+        "generation",
+        "channel"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "media_id": {
+          "$ref": "#/$defs/WireMediaId"
+        },
+        "generation": {
+          "$ref": "#/$defs/Generation"
+        },
+        "channel": {
+          "$ref": "#/$defs/MediaChannel",
+          "enum": [
+            "http",
+            "https",
+            "rtsp"
+          ]
+        }
+      }
+    },
+    "PermissionState": {
+      "type": "string",
+      "enum": [
+        "not_required",
+        "granted",
+        "required",
+        "denied",
+        "revoked"
+      ]
+    },
+    "PermissionCapability": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "state"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/PermissionState"
+        }
+      }
+    },
+    "CodecCapability": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "codec",
+        "max_width",
+        "max_height",
+        "max_fps",
+        "bit_depths",
+        "hdr",
+        "hardware",
+        "implementation"
+      ],
+      "properties": {
+        "codec": {
+          "$ref": "#/$defs/VideoCodec"
+        },
+        "max_width": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "max_height": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "max_fps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "bit_depths": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          }
+        },
+        "hdr": {
+          "type": "boolean"
+        },
+        "hardware": {
+          "type": "boolean"
+        },
+        "implementation": {
+          "type": "string"
+        }
+      }
+    },
+    "InputCapabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "relative_mouse",
+        "absolute_mouse",
+        "mouse_buttons",
+        "scroll",
+        "raw_keyboard",
+        "text",
+        "touch",
+        "tap",
+        "drag",
+        "global_back",
+        "global_home",
+        "requires_accessibility"
+      ],
+      "properties": {
+        "relative_mouse": {
+          "type": "boolean"
+        },
+        "absolute_mouse": {
+          "type": "boolean"
+        },
+        "mouse_buttons": {
+          "type": "boolean"
+        },
+        "scroll": {
+          "type": "boolean"
+        },
+        "raw_keyboard": {
+          "type": "boolean"
+        },
+        "text": {
+          "type": "boolean"
+        },
+        "touch": {
+          "type": "boolean"
+        },
+        "tap": {
+          "type": "boolean"
+        },
+        "drag": {
+          "type": "boolean"
+        },
+        "global_back": {
+          "type": "boolean"
+        },
+        "global_home": {
+          "type": "boolean"
+        },
+        "requires_accessibility": {
+          "type": "boolean"
+        }
+      }
+    },
+    "AudioCapabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "playback",
+        "system_capture",
+        "modes",
+        "sample_rates"
+      ],
+      "properties": {
+        "playback": {
+          "type": "boolean"
+        },
+        "system_capture": {
+          "type": "boolean"
+        },
+        "modes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AudioMode"
+          }
+        },
+        "sample_rates": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          }
+        }
+      }
+    },
+    "DisplayInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "display_id",
+        "name",
+        "x",
+        "y",
+        "width",
+        "height",
+        "rotation_degrees",
+        "scale_milli",
+        "virtual_display",
+        "input_mappable"
+      ],
+      "properties": {
+        "display_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "x": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "y": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "rotation_degrees": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "enum": [
+            0,
+            90,
+            180,
+            270
+          ]
+        },
+        "scale_milli": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "virtual_display": {
+          "type": "boolean"
+        },
+        "input_mappable": {
+          "type": "boolean"
+        }
+      }
+    },
+    "RoleCapabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "compiled",
+        "available",
+        "reason",
+        "permissions",
+        "max_sessions",
+        "codecs",
+        "input",
+        "audio",
+        "displays"
+      ],
+      "properties": {
+        "compiled": {
+          "type": "boolean"
+        },
+        "available": {
+          "type": "boolean"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MediaError"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "permissions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PermissionCapability"
+          }
+        },
+        "max_sessions": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "codecs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CodecCapability"
+          }
+        },
+        "input": {
+          "$ref": "#/$defs/InputCapabilities"
+        },
+        "audio": {
+          "$ref": "#/$defs/AudioCapabilities"
+        },
+        "displays": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DisplayInfo"
+          }
+        }
+      }
+    },
+    "MediaCapabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "host",
+        "client",
+        "routes"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "host": {
+          "$ref": "#/$defs/RoleCapabilities"
+        },
+        "client": {
+          "$ref": "#/$defs/RoleCapabilities"
+        },
+        "routes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RouteKind"
+          }
+        }
+      }
+    },
+    "ButtonAction": {
+      "type": "string",
+      "enum": [
+        "down",
+        "up"
+      ]
+    },
+    "MouseButton": {
+      "type": "string",
+      "enum": [
+        "left",
+        "middle",
+        "right",
+        "x1",
+        "x2"
+      ]
+    },
+    "TouchAction": {
+      "type": "string",
+      "enum": [
+        "down",
+        "up",
+        "move",
+        "cancel",
+        "cancel_all",
+        "hover",
+        "hover_leave"
+      ]
+    },
+    "InputEvent": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "dx",
+            "dy"
+          ],
+          "properties": {
+            "kind": {
+              "const": "mouse_relative"
+            },
+            "dx": {
+              "type": "integer",
+              "minimum": -32768,
+              "maximum": 32767
+            },
+            "dy": {
+              "type": "integer",
+              "minimum": -32768,
+              "maximum": 32767
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "x",
+            "y",
+            "reference_width",
+            "reference_height"
+          ],
+          "properties": {
+            "kind": {
+              "const": "mouse_absolute"
+            },
+            "x": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "y": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "reference_width": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32767
+            },
+            "reference_height": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32767
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "button",
+            "action"
+          ],
+          "properties": {
+            "kind": {
+              "const": "mouse_button"
+            },
+            "button": {
+              "$ref": "#/$defs/MouseButton"
+            },
+            "action": {
+              "$ref": "#/$defs/ButtonAction"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "horizontal",
+            "vertical"
+          ],
+          "properties": {
+            "kind": {
+              "const": "wheel"
+            },
+            "horizontal": {
+              "type": "integer",
+              "minimum": -32768,
+              "maximum": 32767
+            },
+            "vertical": {
+              "type": "integer",
+              "minimum": -32768,
+              "maximum": 32767
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "virtual_key",
+            "action",
+            "modifiers",
+            "extended",
+            "non_normalized"
+          ],
+          "properties": {
+            "kind": {
+              "const": "key"
+            },
+            "virtual_key": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "action": {
+              "$ref": "#/$defs/ButtonAction"
+            },
+            "modifiers": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 15
+            },
+            "extended": {
+              "type": "boolean"
+            },
+            "non_normalized": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "text"
+          ],
+          "properties": {
+            "kind": {
+              "const": "utf8_text"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024,
+              "pattern": "^[^\\u0000]+$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "action",
+            "pointer_id",
+            "x",
+            "y",
+            "pressure",
+            "contact_major",
+            "contact_minor",
+            "rotation_degrees"
+          ],
+          "properties": {
+            "kind": {
+              "const": "touch"
+            },
+            "action": {
+              "$ref": "#/$defs/TouchAction"
+            },
+            "pointer_id": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            "x": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "y": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "pressure": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "contact_major": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "contact_minor": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "rotation_degrees": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 360
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "const": "release_all"
+            }
+          }
+        }
+      ]
+    },
+    "InputBatchRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "media_id",
+        "generation",
+        "events"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "media_id": {
+          "$ref": "#/$defs/MediaSessionId"
+        },
+        "generation": {
+          "$ref": "#/$defs/Generation"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InputEvent"
+          },
+          "minItems": 1,
+          "maxItems": 32
+        }
+      }
+    },
+    "InputAccepted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "accepted_count"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "accepted_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      }
+    },
+    "AttemptKey": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "media_id",
+        "generation",
+        "attempt_id"
+      ],
+      "properties": {
+        "media_id": {
+          "$ref": "#/$defs/MediaSessionId"
+        },
+        "generation": {
+          "$ref": "#/$defs/Generation"
+        },
+        "attempt_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      }
+    },
+    "PairingPin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "media_id",
+        "generation",
+        "attempt_id",
+        "pin"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "media_id": {
+          "$ref": "#/$defs/MediaSessionId"
+        },
+        "generation": {
+          "$ref": "#/$defs/Generation"
+        },
+        "attempt_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "pin": {
+          "$ref": "#/$defs/SecretPin"
+        }
+      }
+    },
+    "PairPrepare": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "client_unique_id",
+        "client_name",
+        "pin"
+      ],
+      "properties": {
+        "client_unique_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "client_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "pin": {
+          "$ref": "#/$defs/SecretPin"
+        }
+      }
+    },
+    "PairingPayload": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "request"
+          ],
+          "properties": {
+            "kind": {
+              "const": "prepare"
+            },
+            "request": {
+              "$ref": "#/$defs/PairPrepare"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "const": "armed"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "success",
+            "error"
+          ],
+          "properties": {
+            "kind": {
+              "const": "completed"
+            },
+            "success": {
+              "type": "boolean"
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/MediaError"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "properties": {
+            "kind": {
+              "const": "cancel"
+            },
+            "reason": {
+              "$ref": "#/$defs/StopReason"
+            }
+          }
+        }
+      ]
+    },
+    "PairingMessage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "session_id",
+        "media_id",
+        "generation",
+        "attempt_id",
+        "payload"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "media_id": {
+          "$ref": "#/$defs/WireMediaId"
+        },
+        "generation": {
+          "$ref": "#/$defs/Generation"
+        },
+        "attempt_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "payload": {
+          "$ref": "#/$defs/PairingPayload"
+        }
+      }
+    },
+    "MediaPhase": {
+      "type": "string",
+      "enum": [
+        "idle",
+        "awaiting_permission",
+        "preparing_host",
+        "pairing",
+        "negotiating",
+        "waiting_for_frame",
+        "streaming",
+        "host_active",
+        "stopping",
+        "closed"
+      ]
+    },
+    "OperationKind": {
+      "type": "string",
+      "enum": [
+        "host_prepare",
+        "client_start",
+        "pair",
+        "stop",
+        "cancel"
+      ]
+    },
+    "OperationState": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "succeeded",
+        "failed",
+        "cancelled"
+      ]
+    },
+    "OperationSnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "operation_id",
+        "media_id",
+        "generation",
+        "kind",
+        "state",
+        "error"
+      ],
+      "properties": {
+        "operation_id": {
+          "$ref": "#/$defs/OperationId"
+        },
+        "media_id": {
+          "$ref": "#/$defs/MediaSessionId"
+        },
+        "generation": {
+          "$ref": "#/$defs/Generation"
+        },
+        "kind": {
+          "$ref": "#/$defs/OperationKind"
+        },
+        "state": {
+          "$ref": "#/$defs/OperationState"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MediaError"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "MediaStatistics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "frames_received",
+        "frames_decoded",
+        "frames_presented",
+        "last_presented_pts_us",
+        "last_presented_monotonic_us",
+        "audio_packets_received",
+        "audio_frames_decoded",
+        "audio_frames_played",
+        "audio_frames_captured",
+        "video_packets_dropped",
+        "oversize_datagrams",
+        "video_queue_age_us",
+        "decoder_name",
+        "encoder_name",
+        "audio_source"
+      ],
+      "properties": {
+        "frames_received": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "frames_decoded": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "frames_presented": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "last_presented_pts_us": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_presented_monotonic_us": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "audio_packets_received": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "audio_frames_decoded": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "audio_frames_played": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "audio_frames_captured": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "video_packets_dropped": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "oversize_datagrams": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "video_queue_age_us": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "decoder_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "encoder_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "audio_source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "MediaSnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "context",
+        "role",
+        "phase",
+        "last_seq",
+        "operation",
+        "route",
+        "selected_app",
+        "statistics",
+        "error"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "context": {
+          "$ref": "#/$defs/MediaContext"
+        },
+        "role": {
+          "$ref": "#/$defs/MediaRole"
+        },
+        "phase": {
+          "$ref": "#/$defs/MediaPhase"
+        },
+        "last_seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "operation": {
+          "$ref": "#/$defs/OperationSnapshot"
+        },
+        "route": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RouteDescriptor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "selected_app": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Application"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "statistics": {
+          "$ref": "#/$defs/MediaStatistics"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MediaError"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "MediaEventKind": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "phase"
+          ],
+          "properties": {
+            "kind": {
+              "const": "phase_changed"
+            },
+            "phase": {
+              "$ref": "#/$defs/MediaPhase"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "permissions"
+          ],
+          "properties": {
+            "kind": {
+              "const": "permission_required"
+            },
+            "permissions": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/PermissionCapability"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "offer"
+          ],
+          "properties": {
+            "kind": {
+              "const": "host_ready"
+            },
+            "offer": {
+              "$ref": "#/$defs/MediaOffer"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "const": "host_active"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "attempt_id"
+          ],
+          "properties": {
+            "kind": {
+              "const": "pairing_armed"
+            },
+            "attempt_id": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "attempt_id",
+            "success",
+            "error"
+          ],
+          "properties": {
+            "kind": {
+              "const": "pairing_completed"
+            },
+            "attempt_id": {
+              "type": "string"
+            },
+            "success": {
+              "type": "boolean"
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/MediaError"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "app"
+          ],
+          "properties": {
+            "kind": {
+              "const": "application_selected"
+            },
+            "app": {
+              "$ref": "#/$defs/Application"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "const": "connection_started"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "frame_index",
+            "pts_us",
+            "monotonic_us"
+          ],
+          "properties": {
+            "kind": {
+              "const": "first_frame_presented"
+            },
+            "frame_index": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            "pts_us": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            "monotonic_us": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "statistics"
+          ],
+          "properties": {
+            "kind": {
+              "const": "statistics"
+            },
+            "statistics": {
+              "$ref": "#/$defs/MediaStatistics"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "operation"
+          ],
+          "properties": {
+            "kind": {
+              "const": "operation_completed"
+            },
+            "operation": {
+              "$ref": "#/$defs/OperationSnapshot"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "error"
+          ],
+          "properties": {
+            "kind": {
+              "const": "error"
+            },
+            "error": {
+              "$ref": "#/$defs/MediaError"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "properties": {
+            "kind": {
+              "const": "closed"
+            },
+            "reason": {
+              "$ref": "#/$defs/StopReason"
+            }
+          }
+        }
+      ]
+    },
+    "MediaEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "seq",
+        "context",
+        "operation_id",
+        "event"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "context": {
+          "$ref": "#/$defs/MediaContext"
+        },
+        "operation_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OperationId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "event": {
+          "$ref": "#/$defs/MediaEventKind"
+        }
+      }
+    },
+    "EventsRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "after_seq",
+        "max"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "after_seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "max": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        }
+      }
+    },
+    "EventsResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "events",
+        "oldest_seq",
+        "latest_seq",
+        "next_after_seq",
+        "gap"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MediaEvent"
+          },
+          "maxItems": 64
+        },
+        "oldest_seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "latest_seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "next_after_seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "gap": {
+          "type": "boolean"
+        }
+      }
+    },
+    "VersionRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        }
+      }
+    },
+    "HostPrepareRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "session_id",
+        "generation",
+        "options"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "generation": {
+          "$ref": "#/$defs/Generation"
+        },
+        "options": {
+          "$ref": "#/$defs/HostOptions"
+        }
+      }
+    },
+    "ClientStartRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "session_id",
+        "generation",
+        "offer",
+        "surface_id",
+        "options"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "generation": {
+          "$ref": "#/$defs/Generation"
+        },
+        "offer": {
+          "$ref": "#/$defs/MediaOffer"
+        },
+        "surface_id": {
+          "$ref": "#/$defs/SurfaceId"
+        },
+        "options": {
+          "$ref": "#/$defs/StreamOptions"
+        }
+      }
+    },
+    "MediaTarget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "media_id",
+        "generation"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "media_id": {
+          "$ref": "#/$defs/MediaSessionId"
+        },
+        "generation": {
+          "$ref": "#/$defs/Generation"
+        }
+      }
+    },
+    "CancelRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "operation_id"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "operation_id": {
+          "$ref": "#/$defs/OperationId"
+        }
+      }
+    },
+    "OperationAccepted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "operation_id",
+        "media_id",
+        "generation"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "operation_id": {
+          "$ref": "#/$defs/OperationId"
+        },
+        "media_id": {
+          "$ref": "#/$defs/MediaSessionId"
+        },
+        "generation": {
+          "$ref": "#/$defs/Generation"
+        }
+      }
+    },
+    "OperationReceipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "operation_id",
+        "media_id",
+        "generation",
+        "state"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "operation_id": {
+          "$ref": "#/$defs/OperationId"
+        },
+        "media_id": {
+          "$ref": "#/$defs/MediaSessionId"
+        },
+        "generation": {
+          "$ref": "#/$defs/Generation"
+        },
+        "state": {
+          "$ref": "#/$defs/OperationState"
+        }
+      }
+    },
+    "RequestFailure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "error"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "error": {
+          "$ref": "#/$defs/MediaError"
+        }
+      }
+    },
+    "NativeClientConfiguration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "context",
+        "endpoint",
+        "offer",
+        "options",
+        "client_unique_id",
+        "secret_namespace"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "context": {
+          "$ref": "#/$defs/MediaContext"
+        },
+        "endpoint": {
+          "$ref": "#/$defs/LocalGameStreamEndpoint"
+        },
+        "offer": {
+          "$ref": "#/$defs/MediaOffer"
+        },
+        "options": {
+          "$ref": "#/$defs/StreamOptions"
+        },
+        "client_unique_id": {
+          "type": "string"
+        },
+        "secret_namespace": {
+          "type": "string"
+        }
+      }
+    },
+    "NativePairRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "attempt",
+        "client_unique_id",
+        "client_name",
+        "pin"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "attempt": {
+          "$ref": "#/$defs/AttemptKey"
+        },
+        "client_unique_id": {
+          "type": "string"
+        },
+        "client_name": {
+          "type": "string"
+        },
+        "pin": {
+          "$ref": "#/$defs/SecretPin"
+        }
+      }
+    },
+    "ListAppsResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "apps"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "apps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Application"
+          }
+        }
+      }
+    },
+    "NativeLaunchRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "app",
+        "resume"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "app": {
+          "$ref": "#/$defs/Application"
+        },
+        "resume": {
+          "type": "boolean"
+        }
+      }
+    },
+    "NativeHostPrepare": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "context",
+        "endpoint",
+        "options",
+        "private_state_dir"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "context": {
+          "$ref": "#/$defs/MediaContext"
+        },
+        "endpoint": {
+          "$ref": "#/$defs/LocalGameStreamEndpoint"
+        },
+        "options": {
+          "$ref": "#/$defs/HostOptions"
+        },
+        "private_state_dir": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "NativeHostArm": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "attempt",
+        "request"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "attempt": {
+          "$ref": "#/$defs/AttemptKey"
+        },
+        "request": {
+          "$ref": "#/$defs/PairPrepare"
+        }
+      }
+    },
+    "NativeAttemptRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "attempt"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "attempt": {
+          "$ref": "#/$defs/AttemptKey"
+        }
+      }
+    },
+    "ContractDocument": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "type",
+        "value"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "type": {
+          "enum": [
+            "MediaRole",
+            "VideoCodec",
+            "AudioMode",
+            "RouteKind",
+            "MediaChannel",
+            "StopReason",
+            "MediaStage",
+            "MediaErrorCode",
+            "MediaError",
+            "LeaseDescriptor",
+            "MediaContext",
+            "ChannelPorts",
+            "LocalGameStreamEndpoint",
+            "StreamOptions",
+            "HostOptions",
+            "Application",
+            "AppSelection",
+            "MediaOffer",
+            "HostPrepared",
+            "RouteDescriptor",
+            "RouteOpenRequest",
+            "TcpRouteHeader",
+            "PermissionState",
+            "PermissionCapability",
+            "CodecCapability",
+            "InputCapabilities",
+            "AudioCapabilities",
+            "DisplayInfo",
+            "RoleCapabilities",
+            "MediaCapabilities",
+            "ButtonAction",
+            "MouseButton",
+            "TouchAction",
+            "InputEvent",
+            "InputBatchRequest",
+            "InputAccepted",
+            "AttemptKey",
+            "PairingPin",
+            "PairPrepare",
+            "PairingPayload",
+            "PairingMessage",
+            "MediaPhase",
+            "OperationKind",
+            "OperationState",
+            "OperationSnapshot",
+            "MediaStatistics",
+            "MediaSnapshot",
+            "MediaEventKind",
+            "MediaEvent",
+            "EventsRequest",
+            "EventsResponse",
+            "VersionRequest",
+            "HostPrepareRequest",
+            "ClientStartRequest",
+            "MediaTarget",
+            "CancelRequest",
+            "OperationAccepted",
+            "OperationReceipt",
+            "RequestFailure",
+            "NativeClientConfiguration",
+            "NativePairRequest",
+            "ListAppsResponse",
+            "NativeLaunchRequest",
+            "NativeHostPrepare",
+            "NativeHostArm",
+            "NativeAttemptRequest"
+          ]
+        },
+        "value": {}
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "MediaRole"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/MediaRole"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "VideoCodec"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/VideoCodec"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "AudioMode"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/AudioMode"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "RouteKind"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/RouteKind"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "MediaChannel"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/MediaChannel"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "StopReason"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/StopReason"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "MediaStage"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/MediaStage"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "MediaErrorCode"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/MediaErrorCode"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "MediaError"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/MediaError"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "LeaseDescriptor"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/LeaseDescriptor"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "MediaContext"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/MediaContext"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "ChannelPorts"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/ChannelPorts"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "LocalGameStreamEndpoint"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/LocalGameStreamEndpoint"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "StreamOptions"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/StreamOptions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "HostOptions"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/HostOptions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "Application"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/Application"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "AppSelection"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/AppSelection"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "MediaOffer"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/MediaOffer"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "HostPrepared"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/HostPrepared"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "RouteDescriptor"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/RouteDescriptor"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "RouteOpenRequest"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/RouteOpenRequest"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "TcpRouteHeader"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/TcpRouteHeader"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "PermissionState"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/PermissionState"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "PermissionCapability"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/PermissionCapability"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "CodecCapability"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/CodecCapability"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "InputCapabilities"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/InputCapabilities"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "AudioCapabilities"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/AudioCapabilities"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "DisplayInfo"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/DisplayInfo"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "RoleCapabilities"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/RoleCapabilities"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "MediaCapabilities"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/MediaCapabilities"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "ButtonAction"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/ButtonAction"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "MouseButton"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/MouseButton"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "TouchAction"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/TouchAction"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "InputEvent"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/InputEvent"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "InputBatchRequest"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/InputBatchRequest"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "InputAccepted"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/InputAccepted"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "AttemptKey"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/AttemptKey"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "PairingPin"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/PairingPin"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "PairPrepare"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/PairPrepare"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "PairingPayload"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/PairingPayload"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "PairingMessage"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/PairingMessage"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "MediaPhase"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/MediaPhase"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "OperationKind"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/OperationKind"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "OperationState"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/OperationState"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "OperationSnapshot"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/OperationSnapshot"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "MediaStatistics"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/MediaStatistics"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "MediaSnapshot"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/MediaSnapshot"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "MediaEventKind"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/MediaEventKind"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "MediaEvent"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/MediaEvent"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "EventsRequest"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/EventsRequest"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "EventsResponse"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/EventsResponse"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "VersionRequest"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/VersionRequest"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "HostPrepareRequest"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/HostPrepareRequest"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "ClientStartRequest"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/ClientStartRequest"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "MediaTarget"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/MediaTarget"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "CancelRequest"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/CancelRequest"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "OperationAccepted"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/OperationAccepted"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "OperationReceipt"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/OperationReceipt"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "RequestFailure"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/RequestFailure"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "NativeClientConfiguration"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/NativeClientConfiguration"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "NativePairRequest"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/NativePairRequest"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "ListAppsResponse"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/ListAppsResponse"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "NativeLaunchRequest"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/NativeLaunchRequest"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "NativeHostPrepare"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/NativeHostPrepare"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "NativeHostArm"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/NativeHostArm"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "NativeAttemptRequest"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/NativeAttemptRequest"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/ContractDocument"
+    }
+  ]
+}

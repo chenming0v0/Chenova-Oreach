@@ -73,6 +73,16 @@ jobs:
         run: |
           python ci/check_static.py
           cargo +1.100.1 fmt --all -- --check
+      - name: Verify shared media contract and native ABI
+        working-directory: .
+        run: |
+          python -m pip install jsonschema==4.26.0
+          python engine/media-api/tools/generate_models.py --check
+          python engine/media-api/tools/generate_abi.py --check
+          python engine/media-api/tools/check_contract.py
+          mkdir -p build/media-abi
+          cc -std=c11 -Wall -Werror -Iengine/native/include -c engine/media-api/tests/abi_smoke.c -o build/media-abi/c.o
+          c++ -std=c++17 -Wall -Werror -Iengine/native/include -c engine/media-api/tests/abi_smoke.cpp -o build/media-abi/cpp.o
       - name: Real UDP lifecycle and HTTPS integration
         run: |
           set -o pipefail

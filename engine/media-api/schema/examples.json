@@ -1,0 +1,1219 @@
+[
+  {
+    "name": "capabilities-request",
+    "type": "VersionRequest",
+    "value": {
+      "schema_version": 1
+    },
+    "operation": "media.capabilities",
+    "direction": "request"
+  },
+  {
+    "name": "capabilities-response",
+    "type": "MediaCapabilities",
+    "value": {
+      "schema_version": 1,
+      "host": {
+        "compiled": true,
+        "available": true,
+        "reason": null,
+        "permissions": [
+          {
+            "name": "interactive_desktop",
+            "state": "granted"
+          }
+        ],
+        "max_sessions": 1,
+        "codecs": [
+          {
+            "codec": "h264",
+            "max_width": 1920,
+            "max_height": 1080,
+            "max_fps": 60,
+            "bit_depths": [
+              8
+            ],
+            "hdr": false,
+            "hardware": false,
+            "implementation": "ffmpeg-h264-software"
+          }
+        ],
+        "input": {
+          "relative_mouse": true,
+          "absolute_mouse": true,
+          "mouse_buttons": true,
+          "scroll": true,
+          "raw_keyboard": true,
+          "text": true,
+          "touch": false,
+          "tap": false,
+          "drag": false,
+          "global_back": false,
+          "global_home": false,
+          "requires_accessibility": false
+        },
+        "audio": {
+          "playback": true,
+          "system_capture": true,
+          "modes": [
+            "muted",
+            "stereo"
+          ],
+          "sample_rates": [
+            48000
+          ]
+        },
+        "displays": [
+          {
+            "display_id": "display-1",
+            "name": "Desktop",
+            "x": 0,
+            "y": 0,
+            "width": 1920,
+            "height": 1080,
+            "rotation_degrees": 0,
+            "scale_milli": 1000,
+            "virtual_display": false,
+            "input_mappable": true
+          }
+        ]
+      },
+      "client": {
+        "compiled": true,
+        "available": true,
+        "reason": null,
+        "permissions": [
+          {
+            "name": "interactive_desktop",
+            "state": "granted"
+          }
+        ],
+        "max_sessions": 1,
+        "codecs": [
+          {
+            "codec": "h264",
+            "max_width": 1920,
+            "max_height": 1080,
+            "max_fps": 60,
+            "bit_depths": [
+              8
+            ],
+            "hdr": false,
+            "hardware": false,
+            "implementation": "ffmpeg-h264-software"
+          }
+        ],
+        "input": {
+          "relative_mouse": true,
+          "absolute_mouse": true,
+          "mouse_buttons": true,
+          "scroll": true,
+          "raw_keyboard": true,
+          "text": true,
+          "touch": false,
+          "tap": false,
+          "drag": false,
+          "global_back": false,
+          "global_home": false,
+          "requires_accessibility": false
+        },
+        "audio": {
+          "playback": true,
+          "system_capture": true,
+          "modes": [
+            "muted",
+            "stereo"
+          ],
+          "sample_rates": [
+            48000
+          ]
+        },
+        "displays": [
+          {
+            "display_id": "display-1",
+            "name": "Desktop",
+            "x": 0,
+            "y": 0,
+            "width": 1920,
+            "height": 1080,
+            "rotation_degrees": 0,
+            "scale_milli": 1000,
+            "virtual_display": false,
+            "input_mappable": true
+          }
+        ]
+      },
+      "routes": [
+        "quic"
+      ]
+    },
+    "operation": "media.capabilities",
+    "direction": "response"
+  },
+  {
+    "name": "host-prepare-request",
+    "type": "HostPrepareRequest",
+    "value": {
+      "schema_version": 1,
+      "session_id": "session-example",
+      "generation": 2,
+      "options": {
+        "display_id": "display-1",
+        "capture_id": null,
+        "audio": "stereo",
+        "allow_input": true
+      }
+    },
+    "operation": "media.host.prepare",
+    "direction": "request"
+  },
+  {
+    "name": "host-prepare-response",
+    "type": "OperationAccepted",
+    "value": {
+      "schema_version": 1,
+      "operation_id": 20,
+      "media_id": 7,
+      "generation": 2
+    },
+    "operation": "media.host.prepare",
+    "direction": "response"
+  },
+  {
+    "name": "client-start-request",
+    "type": "ClientStartRequest",
+    "value": {
+      "schema_version": 1,
+      "session_id": "session-example",
+      "generation": 2,
+      "offer": {
+        "schema_version": 1,
+        "media_id": 7,
+        "session_id": "session-example",
+        "generation": 2,
+        "role": "host",
+        "protocol": "gamestream",
+        "base_port": 47989,
+        "server_certificate_sha256": "1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a",
+        "app": {
+          "app_id": null,
+          "app_name": "Desktop"
+        },
+        "display": {
+          "display_id": "display-1",
+          "name": "Desktop",
+          "x": 0,
+          "y": 0,
+          "width": 1920,
+          "height": 1080,
+          "rotation_degrees": 0,
+          "scale_milli": 1000,
+          "virtual_display": false,
+          "input_mappable": true
+        },
+        "codecs": [
+          {
+            "codec": "h264",
+            "max_width": 1920,
+            "max_height": 1080,
+            "max_fps": 60,
+            "bit_depths": [
+              8
+            ],
+            "hdr": false,
+            "hardware": false,
+            "implementation": "ffmpeg-h264-software"
+          }
+        ],
+        "input": {
+          "relative_mouse": true,
+          "absolute_mouse": true,
+          "mouse_buttons": true,
+          "scroll": true,
+          "raw_keyboard": true,
+          "text": true,
+          "touch": false,
+          "tap": false,
+          "drag": false,
+          "global_back": false,
+          "global_home": false,
+          "requires_accessibility": false
+        },
+        "audio": {
+          "playback": true,
+          "system_capture": true,
+          "modes": [
+            "muted",
+            "stereo"
+          ],
+          "sample_rates": [
+            48000
+          ]
+        }
+      },
+      "surface_id": 4,
+      "options": {
+        "width": 1280,
+        "height": 720,
+        "fps": 30,
+        "bitrate_kbps": 10000,
+        "codec": "h264",
+        "bit_depth": 8,
+        "hdr": false,
+        "audio": "stereo",
+        "packet_size": 1024
+      }
+    },
+    "operation": "media.client.start",
+    "direction": "request"
+  },
+  {
+    "name": "client-start-response",
+    "type": "OperationAccepted",
+    "value": {
+      "schema_version": 1,
+      "operation_id": 21,
+      "media_id": 11,
+      "generation": 2
+    },
+    "operation": "media.client.start",
+    "direction": "response"
+  },
+  {
+    "name": "pair-request",
+    "type": "PairingPin",
+    "value": {
+      "schema_version": 1,
+      "media_id": 11,
+      "generation": 2,
+      "attempt_id": "attempt-example-1",
+      "pin": "1234"
+    },
+    "operation": "media.pair",
+    "direction": "request"
+  },
+  {
+    "name": "pair-response",
+    "type": "OperationAccepted",
+    "value": {
+      "schema_version": 1,
+      "operation_id": 22,
+      "media_id": 11,
+      "generation": 2
+    },
+    "operation": "media.pair",
+    "direction": "response"
+  },
+  {
+    "name": "input-request",
+    "type": "InputBatchRequest",
+    "value": {
+      "schema_version": 1,
+      "media_id": 11,
+      "generation": 2,
+      "events": [
+        {
+          "kind": "mouse_relative",
+          "dx": 2,
+          "dy": -1
+        },
+        {
+          "kind": "mouse_absolute",
+          "x": 0.5,
+          "y": 0.5,
+          "reference_width": 1280,
+          "reference_height": 720
+        },
+        {
+          "kind": "mouse_button",
+          "button": "left",
+          "action": "down"
+        },
+        {
+          "kind": "mouse_button",
+          "button": "left",
+          "action": "up"
+        },
+        {
+          "kind": "wheel",
+          "horizontal": 0,
+          "vertical": 120
+        },
+        {
+          "kind": "key",
+          "virtual_key": 65,
+          "action": "down",
+          "modifiers": 0,
+          "extended": false,
+          "non_normalized": false
+        },
+        {
+          "kind": "key",
+          "virtual_key": 65,
+          "action": "up",
+          "modifiers": 0,
+          "extended": false,
+          "non_normalized": false
+        },
+        {
+          "kind": "utf8_text",
+          "text": "测试输入"
+        },
+        {
+          "kind": "touch",
+          "action": "down",
+          "pointer_id": 1,
+          "x": 0.2,
+          "y": 0.4,
+          "pressure": 0.5,
+          "contact_major": 0.01,
+          "contact_minor": 0.01,
+          "rotation_degrees": null
+        },
+        {
+          "kind": "release_all"
+        }
+      ]
+    },
+    "operation": "media.input",
+    "direction": "request"
+  },
+  {
+    "name": "input-response",
+    "type": "InputAccepted",
+    "value": {
+      "schema_version": 1,
+      "accepted_count": 10
+    },
+    "operation": "media.input",
+    "direction": "response"
+  },
+  {
+    "name": "snapshot-request",
+    "type": "MediaTarget",
+    "value": {
+      "schema_version": 1,
+      "media_id": 11,
+      "generation": 2
+    },
+    "operation": "media.snapshot",
+    "direction": "request"
+  },
+  {
+    "name": "snapshot-response",
+    "type": "MediaSnapshot",
+    "value": {
+      "schema_version": 1,
+      "context": {
+        "media_id": 11,
+        "wire_media_id": 7,
+        "session_id": "session-example",
+        "generation": 2
+      },
+      "role": "client",
+      "phase": "streaming",
+      "last_seq": 12,
+      "operation": {
+        "operation_id": 21,
+        "media_id": 11,
+        "generation": 2,
+        "kind": "client_start",
+        "state": "succeeded",
+        "error": null
+      },
+      "route": {
+        "schema_version": 1,
+        "route_id": 3,
+        "context": {
+          "media_id": 11,
+          "wire_media_id": 7,
+          "session_id": "session-example",
+          "generation": 2
+        },
+        "kind": "quic",
+        "endpoint": {
+          "schema_version": 1,
+          "address": "127.0.0.1",
+          "base_port": 47989,
+          "ports": {
+            "http": 47989,
+            "https": 47984,
+            "rtsp": 48010,
+            "video": 47998,
+            "control": 47999,
+            "audio": 48000
+          }
+        },
+        "max_datagram_size": 1200
+      },
+      "selected_app": {
+        "app_id": 188881,
+        "app_name": "Desktop"
+      },
+      "statistics": {
+        "frames_received": 4,
+        "frames_decoded": 3,
+        "frames_presented": 2,
+        "audio_packets_received": 0,
+        "audio_frames_decoded": 0,
+        "audio_frames_played": 0,
+        "audio_frames_captured": 0,
+        "video_packets_dropped": 0,
+        "oversize_datagrams": 0,
+        "video_queue_age_us": 0,
+        "last_presented_pts_us": 33333,
+        "last_presented_monotonic_us": 90003333,
+        "decoder_name": "ffmpeg-h264-software",
+        "encoder_name": null,
+        "audio_source": "system_playback"
+      },
+      "error": null
+    },
+    "operation": "media.snapshot",
+    "direction": "response"
+  },
+  {
+    "name": "events-request",
+    "type": "EventsRequest",
+    "value": {
+      "schema_version": 1,
+      "after_seq": 11,
+      "max": 64
+    },
+    "operation": "media.events",
+    "direction": "request"
+  },
+  {
+    "name": "events-response",
+    "type": "EventsResponse",
+    "value": {
+      "schema_version": 1,
+      "events": [
+        {
+          "schema_version": 1,
+          "seq": 12,
+          "context": {
+            "media_id": 11,
+            "wire_media_id": 7,
+            "session_id": "session-example",
+            "generation": 2
+          },
+          "operation_id": 21,
+          "event": {
+            "kind": "first_frame_presented",
+            "frame_index": 1,
+            "pts_us": 0,
+            "monotonic_us": 90000000
+          }
+        }
+      ],
+      "oldest_seq": 1,
+      "latest_seq": 12,
+      "next_after_seq": 12,
+      "gap": false
+    },
+    "operation": "media.events",
+    "direction": "response"
+  },
+  {
+    "name": "cancel-request",
+    "type": "CancelRequest",
+    "value": {
+      "schema_version": 1,
+      "operation_id": 21
+    },
+    "operation": "media.cancel",
+    "direction": "request"
+  },
+  {
+    "name": "cancel-response",
+    "type": "OperationReceipt",
+    "value": {
+      "schema_version": 1,
+      "operation_id": 21,
+      "media_id": 11,
+      "generation": 2,
+      "state": "pending"
+    },
+    "operation": "media.cancel",
+    "direction": "response"
+  },
+  {
+    "name": "stop-request",
+    "type": "MediaTarget",
+    "value": {
+      "schema_version": 1,
+      "media_id": 11,
+      "generation": 2
+    },
+    "operation": "media.stop",
+    "direction": "request"
+  },
+  {
+    "name": "stop-response",
+    "type": "OperationAccepted",
+    "value": {
+      "schema_version": 1,
+      "operation_id": 23,
+      "media_id": 11,
+      "generation": 2
+    },
+    "operation": "media.stop",
+    "direction": "response"
+  },
+  {
+    "name": "rejected-stale-generation",
+    "type": "RequestFailure",
+    "value": {
+      "schema_version": 1,
+      "error": {
+        "code": "stale_generation",
+        "stage": "authorization",
+        "detail": "媒体世代已失效",
+        "retryable": false,
+        "upstream_code": null
+      }
+    }
+  },
+  {
+    "name": "pair-prepare",
+    "type": "PairingMessage",
+    "value": {
+      "schema_version": 1,
+      "session_id": "session-example",
+      "media_id": 7,
+      "generation": 2,
+      "attempt_id": "attempt-example-1",
+      "payload": {
+        "kind": "prepare",
+        "request": {
+          "client_unique_id": "example-persistent-id",
+          "client_name": "Oreach",
+          "pin": "1234"
+        }
+      }
+    }
+  },
+  {
+    "name": "pair-armed",
+    "type": "PairingMessage",
+    "value": {
+      "schema_version": 1,
+      "session_id": "session-example",
+      "media_id": 7,
+      "generation": 2,
+      "attempt_id": "attempt-example-1",
+      "payload": {
+        "kind": "armed"
+      }
+    }
+  },
+  {
+    "name": "pair-completed",
+    "type": "PairingMessage",
+    "value": {
+      "schema_version": 1,
+      "session_id": "session-example",
+      "media_id": 7,
+      "generation": 2,
+      "attempt_id": "attempt-example-1",
+      "payload": {
+        "kind": "completed",
+        "success": true,
+        "error": null
+      }
+    }
+  },
+  {
+    "name": "pair-completed-failure",
+    "type": "PairingMessage",
+    "value": {
+      "schema_version": 1,
+      "session_id": "session-example",
+      "media_id": 7,
+      "generation": 2,
+      "attempt_id": "attempt-example-1",
+      "payload": {
+        "kind": "completed",
+        "success": false,
+        "error": {
+          "code": "pairing_failed",
+          "stage": "pairing",
+          "detail": "上游PIN验证失败",
+          "retryable": false,
+          "upstream_code": null
+        }
+      }
+    }
+  },
+  {
+    "name": "pair-cancel",
+    "type": "PairingMessage",
+    "value": {
+      "schema_version": 1,
+      "session_id": "session-example",
+      "media_id": 7,
+      "generation": 2,
+      "attempt_id": "attempt-example-1",
+      "payload": {
+        "kind": "cancel",
+        "reason": "cancelled"
+      }
+    }
+  },
+  {
+    "name": "native-client-configuration",
+    "type": "NativeClientConfiguration",
+    "value": {
+      "schema_version": 1,
+      "context": {
+        "media_id": 11,
+        "wire_media_id": 7,
+        "session_id": "session-example",
+        "generation": 2
+      },
+      "endpoint": {
+        "schema_version": 1,
+        "address": "127.0.0.1",
+        "base_port": 47989,
+        "ports": {
+          "http": 47989,
+          "https": 47984,
+          "rtsp": 48010,
+          "video": 47998,
+          "control": 47999,
+          "audio": 48000
+        }
+      },
+      "offer": {
+        "schema_version": 1,
+        "media_id": 7,
+        "session_id": "session-example",
+        "generation": 2,
+        "role": "host",
+        "protocol": "gamestream",
+        "base_port": 47989,
+        "server_certificate_sha256": "1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a",
+        "app": {
+          "app_id": null,
+          "app_name": "Desktop"
+        },
+        "display": {
+          "display_id": "display-1",
+          "name": "Desktop",
+          "x": 0,
+          "y": 0,
+          "width": 1920,
+          "height": 1080,
+          "rotation_degrees": 0,
+          "scale_milli": 1000,
+          "virtual_display": false,
+          "input_mappable": true
+        },
+        "codecs": [
+          {
+            "codec": "h264",
+            "max_width": 1920,
+            "max_height": 1080,
+            "max_fps": 60,
+            "bit_depths": [
+              8
+            ],
+            "hdr": false,
+            "hardware": false,
+            "implementation": "ffmpeg-h264-software"
+          }
+        ],
+        "input": {
+          "relative_mouse": true,
+          "absolute_mouse": true,
+          "mouse_buttons": true,
+          "scroll": true,
+          "raw_keyboard": true,
+          "text": true,
+          "touch": false,
+          "tap": false,
+          "drag": false,
+          "global_back": false,
+          "global_home": false,
+          "requires_accessibility": false
+        },
+        "audio": {
+          "playback": true,
+          "system_capture": true,
+          "modes": [
+            "muted",
+            "stereo"
+          ],
+          "sample_rates": [
+            48000
+          ]
+        }
+      },
+      "options": {
+        "width": 1280,
+        "height": 720,
+        "fps": 30,
+        "bitrate_kbps": 10000,
+        "codec": "h264",
+        "bit_depth": 8,
+        "hdr": false,
+        "audio": "stereo",
+        "packet_size": 1024
+      },
+      "client_unique_id": "example-persistent-id",
+      "secret_namespace": "gamestream/v1/peer-example/"
+    }
+  },
+  {
+    "name": "native-pair",
+    "type": "NativePairRequest",
+    "value": {
+      "schema_version": 1,
+      "attempt": {
+        "media_id": 11,
+        "generation": 2,
+        "attempt_id": "attempt-example-1"
+      },
+      "client_unique_id": "example-persistent-id",
+      "client_name": "Oreach",
+      "pin": "1234"
+    }
+  },
+  {
+    "name": "native-list-apps",
+    "type": "ListAppsResponse",
+    "value": {
+      "schema_version": 1,
+      "apps": [
+        {
+          "app_id": 188881,
+          "app_name": "Desktop"
+        }
+      ]
+    }
+  },
+  {
+    "name": "native-launch",
+    "type": "NativeLaunchRequest",
+    "value": {
+      "schema_version": 1,
+      "app": {
+        "app_id": 188881,
+        "app_name": "Desktop"
+      },
+      "resume": false
+    }
+  },
+  {
+    "name": "host-prepared",
+    "type": "HostPrepared",
+    "value": {
+      "schema_version": 1,
+      "context": {
+        "media_id": 7,
+        "wire_media_id": 7,
+        "session_id": "session-example",
+        "generation": 2
+      },
+      "endpoint": {
+        "schema_version": 1,
+        "address": "127.0.0.1",
+        "base_port": 47989,
+        "ports": {
+          "http": 47989,
+          "https": 47984,
+          "rtsp": 48010,
+          "video": 47998,
+          "control": 47999,
+          "audio": 48000
+        }
+      },
+      "offer": {
+        "schema_version": 1,
+        "media_id": 7,
+        "session_id": "session-example",
+        "generation": 2,
+        "role": "host",
+        "protocol": "gamestream",
+        "base_port": 47989,
+        "server_certificate_sha256": "1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a",
+        "app": {
+          "app_id": null,
+          "app_name": "Desktop"
+        },
+        "display": {
+          "display_id": "display-1",
+          "name": "Desktop",
+          "x": 0,
+          "y": 0,
+          "width": 1920,
+          "height": 1080,
+          "rotation_degrees": 0,
+          "scale_milli": 1000,
+          "virtual_display": false,
+          "input_mappable": true
+        },
+        "codecs": [
+          {
+            "codec": "h264",
+            "max_width": 1920,
+            "max_height": 1080,
+            "max_fps": 60,
+            "bit_depths": [
+              8
+            ],
+            "hdr": false,
+            "hardware": false,
+            "implementation": "ffmpeg-h264-software"
+          }
+        ],
+        "input": {
+          "relative_mouse": true,
+          "absolute_mouse": true,
+          "mouse_buttons": true,
+          "scroll": true,
+          "raw_keyboard": true,
+          "text": true,
+          "touch": false,
+          "tap": false,
+          "drag": false,
+          "global_back": false,
+          "global_home": false,
+          "requires_accessibility": false
+        },
+        "audio": {
+          "playback": true,
+          "system_capture": true,
+          "modes": [
+            "muted",
+            "stereo"
+          ],
+          "sample_rates": [
+            48000
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "native-host-prepare",
+    "type": "NativeHostPrepare",
+    "value": {
+      "schema_version": 1,
+      "context": {
+        "media_id": 7,
+        "wire_media_id": 7,
+        "session_id": "session-example",
+        "generation": 2
+      },
+      "endpoint": {
+        "schema_version": 1,
+        "address": "127.0.0.1",
+        "base_port": 47989,
+        "ports": {
+          "http": 47989,
+          "https": 47984,
+          "rtsp": 48010,
+          "video": 47998,
+          "control": 47999,
+          "audio": 48000
+        }
+      },
+      "options": {
+        "display_id": "display-1",
+        "capture_id": 5,
+        "audio": "stereo",
+        "allow_input": true
+      },
+      "private_state_dir": "/data/user/0/io.github.chenming0v0.oreach/files/media"
+    }
+  },
+  {
+    "name": "native-host-arm",
+    "type": "NativeHostArm",
+    "value": {
+      "schema_version": 1,
+      "attempt": {
+        "media_id": 7,
+        "generation": 2,
+        "attempt_id": "attempt-example-1"
+      },
+      "request": {
+        "client_unique_id": "example-persistent-id",
+        "client_name": "Oreach",
+        "pin": "1234"
+      }
+    }
+  },
+  {
+    "name": "native-attempt",
+    "type": "NativeAttemptRequest",
+    "value": {
+      "schema_version": 1,
+      "attempt": {
+        "media_id": 11,
+        "generation": 2,
+        "attempt_id": "attempt-example-1"
+      }
+    }
+  },
+  {
+    "name": "tcp-route-header",
+    "type": "TcpRouteHeader",
+    "value": {
+      "schema_version": 1,
+      "media_id": 7,
+      "generation": 2,
+      "channel": "https"
+    }
+  },
+  {
+    "name": "route-open",
+    "type": "RouteOpenRequest",
+    "value": {
+      "context": {
+        "media_id": 11,
+        "wire_media_id": 7,
+        "session_id": "session-example",
+        "generation": 2
+      },
+      "role": "client",
+      "kind": "quic",
+      "offer": {
+        "schema_version": 1,
+        "media_id": 7,
+        "session_id": "session-example",
+        "generation": 2,
+        "role": "host",
+        "protocol": "gamestream",
+        "base_port": 47989,
+        "server_certificate_sha256": "1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a",
+        "app": {
+          "app_id": null,
+          "app_name": "Desktop"
+        },
+        "display": {
+          "display_id": "display-1",
+          "name": "Desktop",
+          "x": 0,
+          "y": 0,
+          "width": 1920,
+          "height": 1080,
+          "rotation_degrees": 0,
+          "scale_milli": 1000,
+          "virtual_display": false,
+          "input_mappable": true
+        },
+        "codecs": [
+          {
+            "codec": "h264",
+            "max_width": 1920,
+            "max_height": 1080,
+            "max_fps": 60,
+            "bit_depths": [
+              8
+            ],
+            "hdr": false,
+            "hardware": false,
+            "implementation": "ffmpeg-h264-software"
+          }
+        ],
+        "input": {
+          "relative_mouse": true,
+          "absolute_mouse": true,
+          "mouse_buttons": true,
+          "scroll": true,
+          "raw_keyboard": true,
+          "text": true,
+          "touch": false,
+          "tap": false,
+          "drag": false,
+          "global_back": false,
+          "global_home": false,
+          "requires_accessibility": false
+        },
+        "audio": {
+          "playback": true,
+          "system_capture": true,
+          "modes": [
+            "muted",
+            "stereo"
+          ],
+          "sample_rates": [
+            48000
+          ]
+        }
+      },
+      "local_endpoint": {
+        "schema_version": 1,
+        "address": "127.0.0.1",
+        "base_port": 47989,
+        "ports": {
+          "http": 47989,
+          "https": 47984,
+          "rtsp": 48010,
+          "video": 47998,
+          "control": 47999,
+          "audio": 48000
+        }
+      }
+    }
+  },
+  {
+    "name": "standalone-stats",
+    "type": "MediaStatistics",
+    "value": {
+      "frames_received": 4,
+      "frames_decoded": 3,
+      "frames_presented": 2,
+      "audio_packets_received": 0,
+      "audio_frames_decoded": 0,
+      "audio_frames_played": 0,
+      "audio_frames_captured": 0,
+      "video_packets_dropped": 0,
+      "oversize_datagrams": 0,
+      "video_queue_age_us": 0,
+      "last_presented_pts_us": 33333,
+      "last_presented_monotonic_us": 90003333,
+      "decoder_name": "ffmpeg-h264-software",
+      "encoder_name": null,
+      "audio_source": "system_playback"
+    }
+  },
+  {
+    "name": "standalone-role-capabilities",
+    "type": "RoleCapabilities",
+    "value": {
+      "compiled": true,
+      "available": true,
+      "reason": null,
+      "permissions": [
+        {
+          "name": "interactive_desktop",
+          "state": "granted"
+        }
+      ],
+      "max_sessions": 1,
+      "codecs": [
+        {
+          "codec": "h264",
+          "max_width": 1920,
+          "max_height": 1080,
+          "max_fps": 60,
+          "bit_depths": [
+            8
+          ],
+          "hdr": false,
+          "hardware": false,
+          "implementation": "ffmpeg-h264-software"
+        }
+      ],
+      "input": {
+        "relative_mouse": true,
+        "absolute_mouse": true,
+        "mouse_buttons": true,
+        "scroll": true,
+        "raw_keyboard": true,
+        "text": true,
+        "touch": false,
+        "tap": false,
+        "drag": false,
+        "global_back": false,
+        "global_home": false,
+        "requires_accessibility": false
+      },
+      "audio": {
+        "playback": true,
+        "system_capture": true,
+        "modes": [
+          "muted",
+          "stereo"
+        ],
+        "sample_rates": [
+          48000
+        ]
+      },
+      "displays": [
+        {
+          "display_id": "display-1",
+          "name": "Desktop",
+          "x": 0,
+          "y": 0,
+          "width": 1920,
+          "height": 1080,
+          "rotation_degrees": 0,
+          "scale_milli": 1000,
+          "virtual_display": false,
+          "input_mappable": true
+        }
+      ]
+    }
+  },
+  {
+    "name": "closed-event",
+    "type": "MediaEvent",
+    "value": {
+      "schema_version": 1,
+      "seq": 13,
+      "context": {
+        "media_id": 11,
+        "wire_media_id": 7,
+        "session_id": "session-example",
+        "generation": 2
+      },
+      "operation_id": 23,
+      "event": {
+        "kind": "closed",
+        "reason": "user"
+      }
+    }
+  },
+  {
+    "name": "stopped-snapshot",
+    "type": "MediaSnapshot",
+    "value": {
+      "schema_version": 1,
+      "context": {
+        "media_id": 11,
+        "wire_media_id": 7,
+        "session_id": "session-example",
+        "generation": 2
+      },
+      "role": "client",
+      "phase": "closed",
+      "last_seq": 13,
+      "operation": {
+        "operation_id": 23,
+        "media_id": 11,
+        "generation": 2,
+        "kind": "stop",
+        "state": "succeeded",
+        "error": null
+      },
+      "route": null,
+      "selected_app": {
+        "app_id": 188881,
+        "app_name": "Desktop"
+      },
+      "statistics": {
+        "frames_received": 4,
+        "frames_decoded": 3,
+        "frames_presented": 2,
+        "audio_packets_received": 0,
+        "audio_frames_decoded": 0,
+        "audio_frames_played": 0,
+        "audio_frames_captured": 0,
+        "video_packets_dropped": 0,
+        "oversize_datagrams": 0,
+        "video_queue_age_us": 0,
+        "last_presented_pts_us": 33333,
+        "last_presented_monotonic_us": 90003333,
+        "decoder_name": "ffmpeg-h264-software",
+        "encoder_name": null,
+        "audio_source": "system_playback"
+      },
+      "error": null
+    }
+  }
+]
