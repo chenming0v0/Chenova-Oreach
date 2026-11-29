@@ -1035,6 +1035,7 @@ version = "0.1.0-control2.1"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
+ "oreach-media-api",
  "oreach-mini-backend",
  "oreach-tunnel",
  "ornova",

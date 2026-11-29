@@ -75,7 +75,11 @@ fn server(name: &str, status: &str, body: &str, extra: &str, expired: bool) -> S
         loop {
             let mut chunk = [0u8; 1024];
             match tls.read(&mut chunk) {
-                Ok(0) | Err(_) => break,
+                Ok(0) => break,
+                Err(error) => {
+                    eprintln!("测试HTTPS服务端读取失败: {error}");
+                    break;
+                }
                 Ok(n) => {
                     bytes.extend_from_slice(&chunk[..n]);
                     if bytes.windows(4).any(|v| v == b"\r\n\r\n") {
@@ -86,8 +90,10 @@ fn server(name: &str, status: &str, body: &str, extra: &str, expired: bool) -> S
         }
         if !bytes.is_empty() {
             let _ = tx.send(bytes);
-            let _ = tls.write_all(response.as_bytes());
-            let _ = tls.flush();
+            tls.write_all(response.as_bytes())
+                .expect("测试HTTPS响应写入失败");
+            tls.conn.send_close_notify();
+            tls.flush().expect("测试HTTPS响应与TLS关闭通知发送失败");
         }
     });
     Server {
