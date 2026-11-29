@@ -42,6 +42,7 @@ pub(crate) enum Kind {
         profile: Weak<Profile>,
         epoch: String,
         key: [u8; 32],
+        relay: bool,
     },
     Invitation {
         invite: Zeroizing<String>,
@@ -236,7 +237,13 @@ impl Routes {
                 let expires = (control_plane::millis() + 30000)
                     .min(p.expires_at * 1000)
                     .min(control_plane::number(&device, "lease_expires_at")? * 1000);
-                self.insert(&input.target_device_id,expires,Kind::Control{profile:Arc::downgrade(&p),epoch:p.epoch.clone(),key},input.requested_grant,json!({"profile_id":source.profile_id,"source":p.source_kind,"name":p.source.url,"path":"direct-quic","grant":input.requested_grant,"latency":{"target":"server","target_id":p.source.url,"measurement_state":"success","rtt_ms":start.elapsed().as_secs_f64()*1000.0,"measured_at":control_plane::millis()}}))
+                if input.requested_grant == control_plane::SessionGrant::MediaSession && p.source_kind == "self_hosted" && p.capabilities["features"]["relay"] == true {
+                    let relay = self.insert(&input.target_device_id, expires,
+                        Kind::Control { profile: Arc::downgrade(&p), epoch: p.epoch.clone(), key, relay: true }, input.requested_grant,
+                        json!({"profile_id":source.profile_id,"source":p.source_kind,"name":p.source.url,"server_instance_id":p.instance,"path":"relay-quic","relay":true,"grant":input.requested_grant,"latency":{"target":"device","measurement_state":"unmeasured","rtt_ms":null}}))?;
+                    routes.push(relay);
+                }
+                self.insert(&input.target_device_id,expires,Kind::Control{profile:Arc::downgrade(&p),epoch:p.epoch.clone(),key,relay:false},input.requested_grant,json!({"profile_id":source.profile_id,"source":p.source_kind,"name":p.source.url,"path":"direct-quic","relay":false,"grant":input.requested_grant,"latency":{"target":"server","target_id":p.source.url,"measurement_state":"success","rtt_ms":start.elapsed().as_secs_f64()*1000.0,"measured_at":control_plane::millis()}}))
             })();
             routes.push(match result {Ok(v)=>v,Err(e)=>json!({"profile_id":source.profile_id,"source":"self_hosted","path":"direct-quic","available":false,"reason_code":e.code})});
         }
@@ -332,7 +339,7 @@ impl crate::Engine {
                 .ok_or_else(|| Error::invalid("选择线路需要目标设备ID"))?;
             let route = self.routes.resolve(&id, &target, input.requested_grant)?;
             match route.kind {
-                Kind::Control { profile, key, .. } => {
+                Kind::Control { profile, key, relay, .. } => {
                     self.tailnet_media.cancel_all();
                     if expected.is_some_and(|pin| pin != key) {
                         return Err(Error::new("identity_changed", "线路公钥与已配对身份不一致"));
@@ -343,6 +350,7 @@ impl crate::Engine {
                     self.start_control(
                         crate::control_plane::transport::Selection {
                             profile: p,
+                            relay,
                             target_device_id: target,
                             expected_key: key,
                             grant: route.grant,

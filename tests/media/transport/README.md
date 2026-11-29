@@ -5,7 +5,7 @@
 
 ## 独立入口
 
-检出目录同时包含本次事件完整SHA的Chenova-Oreach和固定`a4d54b7a04332cadab93d780a6eec67c275f83a0`的Chenova-Ornova。入口验证两仓HEAD及干净状态，再复制源码到新的RUNNER_TEMP目录组装workspace。工作流push/dispatch仅dev2/main2，PR仅同仓dev2→main2；PR检出其head SHA。权限contents:read，Actions固定完整SHA。主代理提交推送后触发；本机未执行此工作流。
+检出目录同时包含本次事件完整SHA的Chenova-Oreach和固定`a9f63ed2f04db22dc37fa472a10a6f42f601f6cb`的Chenova-Ornova。入口验证两仓HEAD及干净状态，再复制源码到新的RUNNER_TEMP目录组装workspace。工作流push/dispatch仅dev2/main2，PR仅同仓dev2→main2；PR检出其head SHA。权限contents:read，Actions固定完整SHA。主代理提交推送后触发；本机未执行此工作流。
 
 ```bash
 python -B "$GITHUB_WORKSPACE/Chenova-Oreach/tests/media/transport/run_cloud.py" \
@@ -29,6 +29,14 @@ python -B "$GITHUB_WORKSPACE/Chenova-Oreach/tests/media/transport/run_cloud.py" 
 - tsnet：两个实际Node经过官方testcontrol登录并读取真实peer地址；三路TCP/三路UDP并发、零长度/不同包长、取消释放、三路TCP FIN后的反向4096字节响应；直接Rust→C→Go→netstack验证重复FIN、已取消FIN、FIN后写拒绝、双向EOF、UDP明确拒绝后仍可收发、TCP/UDP真实bind冲突与重绑、部分绑定回滚和租约撤销释放六端口。
 - Go：沿用双节点实际身份/TCP/UDP测试，追加拨号/accept两侧FIN及反向响应、冲突分类；独立排队测试验证超时/取消/close/stop，仅排队调度使用net.Pipe，FIN成功必须通过官方两节点用例。
 - 单元：冻结封套、拆分/合并TCP头、有界长度、MTU对齐与音频/ENet失败、视频64包/50ms与取消。只由云端入口执行。
+
+## 任务88故障回归
+
+QUIC完整入口现含13项。原六通道回环在两端发送计划的共同边界验收，失败时记录两端MTU及首个路由错误。`quic_faults`增加真实1452/1200非对称UDP路径：client→host完整1404字节媒体包、host→client完整1152字节回包，同时让三条TCP处于已FIN待响应状态，再验收131072字节反向响应。另验证三条TCP由服务端先FIN后客户端继续上传。接收边界遵从Ornova接收资源上限，实际发送及运行中超MTU的终止行为保留；原四项代理PMTU与四项Ornova PMTU继续运行。
+
+Tailnet批准入口现含11项（consent 4、control 1、faults 4、transport 2）。peer移除通过官方testcontrol `PeersRemoved`逐端下发，记录排队回执和原生snapshot中的实际移除，随后只轮询旧lease检查后台撤销，再验证owner/binding失效。两端原8秒/5秒门禁保留。独立单边移除用例保留未获netmap更新一端的原40秒保活边界，允许45秒观测；不会把无法穿过已删除WireGuard peer的FIN当作必达通知。两端正常保活65秒、明确同意、控制流及六通道FIN验收继续执行。
+
+新增日志使用`--show-output`保存实际边界与移除耗时；上述结果须在含任务88修改的新SHA上由GitHub托管runner产生。Tailnet交付记录会在原五项六通道socket门禁后停止该阶段testcontrol，再调用同一`tailnet_media_cloud.py`真实云端入口，完整重跑双方媒体批准、控制流、四项故障/peer移除和两项媒体传输共11项用例。该入口的result、四份case原始日志、testcontrol日志及内层SHA256清单被嵌入Tailnet交付artifact；发布验收逐项检查case、源码SHA、run/attempt和哈希。独立`tailnet-consent` job仍保留，供CI单独定位失败。
 
 ## 1%丢包/乱序fixture
 

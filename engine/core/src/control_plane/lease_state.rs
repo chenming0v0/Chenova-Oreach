@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use super::{material, number, text, SessionGrant};
+use super::{SessionGrant, material, number, text};
 use crate::{Error, Result};
 use serde::Deserialize;
 use serde_json::Value;
@@ -153,6 +153,9 @@ impl SessionAuthorization {
         }
         Ok(())
     }
+    pub fn deadline(&self) -> Instant {
+        self.deadline
+    }
     pub fn revoke(&mut self) {
         self.revoked = true;
     }
@@ -241,7 +244,7 @@ impl SessionAuthorization {
                 return Err(Error::new(
                     "permission_denied",
                     "旧会话不能自动获得续租权限",
-                ))
+                ));
             }
         }
         if expires < self.expires_at

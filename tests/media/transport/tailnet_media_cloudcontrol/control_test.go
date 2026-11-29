@@ -38,24 +38,39 @@ func TestTailnetMediaControl(t *testing.T) {
 	if err := os.Rename(path+".tmp", path); err != nil {
 		t.Fatal(err)
 	}
+	faultPath := os.Getenv("OREACH_TSNET_PEER_REMOVAL")
+	var applied string
 	until := time.Now().Add(20 * time.Minute)
 	for time.Now().Before(until) {
 		if _, err := os.Stat(os.Getenv("OREACH_TSNET_CONTROL_STOP")); err == nil {
 			return
 		}
-		data, err := os.ReadFile(os.Getenv("OREACH_TSNET_PEER_REMOVAL"))
-		if err == nil {
+		data, err := os.ReadFile(faultPath)
+		if err == nil && string(data) != applied {
 			var fault struct {
 				Recipient  string `json:"recipient"`
 				RemovePeer string `json:"remove_peer"`
 			}
-			if json.Unmarshal(data, &fault) == nil {
-				nodes := control.AllNodes()
-				for _, dst := range nodes {
-					for _, peer := range nodes {
-						if string(dst.StableID) == fault.Recipient && string(peer.StableID) == fault.RemovePeer {
-							control.AddRawMapResponse(dst.Key, &tailcfg.MapResponse{PeersRemoved: []tailcfg.NodeID{peer.ID}})
-						}
+			if err := json.Unmarshal(data, &fault); err != nil {
+				t.Fatal(err)
+			}
+			nodes := control.AllNodes()
+			for _, dst := range nodes {
+				for _, peer := range nodes {
+					if string(dst.StableID) != fault.Recipient || string(peer.StableID) != fault.RemovePeer {
+						continue
+					}
+					// 返回true只证明已排队；Rust还必须读取此Node真实snapshot确认移除。
+					if !control.AddRawMapResponse(dst.Key, &tailcfg.MapResponse{PeersRemoved: []tailcfg.NodeID{peer.ID}}) {
+						continue
+					}
+					applied = string(data)
+					t.Logf("PeersRemoved enqueued recipient=%s peer=%s node_id=%d", dst.StableID, peer.StableID, peer.ID)
+					if err := os.WriteFile(faultPath+".applied.tmp", data, 0600); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Rename(faultPath+".applied.tmp", faultPath+".applied"); err != nil {
+						t.Fatal(err)
 					}
 				}
 			}

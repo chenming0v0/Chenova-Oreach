@@ -13,19 +13,20 @@ pub(crate) mod polling;
 pub(crate) mod profile;
 mod reference;
 mod registration;
+mod relay;
 mod renewal;
 mod signaling;
 pub(crate) mod transport;
 use crate::{Error, Result};
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 pub(crate) use profile::{Profile, Source};
 pub use reference::AuthenticatedSessionRef;
 use serde_json::Value;
 use std::{
     collections::{HashMap, HashSet},
     sync::{
-        atomic::{AtomicBool, Ordering},
         Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
     },
 };
 

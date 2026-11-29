@@ -184,7 +184,7 @@ impl GameStreamRoute for GameStreamProxy {
                 return Err(error(MediaErrorCode::Cancelled, "路由操作已取消"));
             }
             let id = NEXT_ROUTE
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
                 .map_err(|_| error(MediaErrorCode::Busy, "路由编号已耗尽"))?;
             let state = Arc::new(RouteState {
                 descriptor: RouteDescriptor {
@@ -306,14 +306,17 @@ impl RouteState {
         }
     }
     pub fn check_payload(&self, channel: MediaChannel, len: usize) -> bool {
-        if len > self.mtu.max_udp_payload {
+        self.check_datagram_limit(channel, len, self.mtu.max_datagram_size)
+    }
+    fn check_datagram_limit(&self, channel: MediaChannel, len: usize, max: usize) -> bool {
+        if len > max.saturating_sub(10) {
             self.counters.oversize[index(channel)].fetch_add(1, Ordering::Relaxed);
             self.fail(error(
                 MediaErrorCode::MtuUnsupported,
                 format!(
                     "channel={} captured_udp={len} envelope=10 max_datagram={}",
                     channel.wire_id(),
-                    self.mtu.max_datagram_size
+                    max
                 ),
             ));
             false
@@ -322,7 +325,12 @@ impl RouteState {
         }
     }
     pub fn incoming(&self, channel: MediaChannel, bytes: &[u8]) {
-        if !self.stop.is_set() && self.check_payload(channel, bytes.len()) {
+        // QUIC两方向独立探测PMTU；本端发送计划不能裁掉已成功收到的对端大包。
+        let max = match &*self.transport {
+            Transport::Quic(_) => ornova::transport::MEDIA_DATAGRAM_CAP,
+            Transport::Tailnet(binding) => binding.max_datagram_size,
+        };
+        if !self.stop.is_set() && self.check_datagram_limit(channel, bytes.len(), max) {
             self.incoming[index(channel)].push(bytes.to_vec(), &self.counters);
         }
     }

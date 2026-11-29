@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #[path = "mtu.rs"]
 mod mtu;
+mod quic_faults;
+mod quic_path;
 mod support;
 use oreach_media_api::*;
 use std::{
@@ -18,7 +20,7 @@ fn six_channels_fin_boundaries_mtu_and_port_ownership() {
     let endpoints = Endpoints::bind(25000);
     let base = endpoints.base;
     let pair = Pair::new();
-    let (host, client, _) = pair.open(base, 1);
+    let (host, client, events) = pair.open(base, 1);
     // 管理端口始终可由其他服务绑定，媒体代理只占六端口。
     let management = TcpListener::bind(("127.0.0.2", base + 1)).unwrap();
     assert!(TcpListener::bind(("127.0.0.2", base)).is_err());
@@ -30,13 +32,29 @@ fn six_channels_fin_boundaries_mtu_and_port_ownership() {
         64,
         511,
         1024,
-        pair.client.mtu_plan().max_udp_payload,
+        // 回环包需同时满足两端发送计划；非对称方向的完整边界另有真实路径回归。
+        pair.client
+            .mtu_plan()
+            .max_udp_payload
+            .min(pair.host.mtu_plan().max_udp_payload),
     ];
     let servers = endpoints.echo(true, lengths.clone());
     let clients = six_clients(base, true, lengths);
+    let mut completed = true;
     for worker in clients.into_iter().chain(servers) {
-        worker.join().unwrap();
+        completed &= worker.join().is_ok();
     }
+    let errors = events.0.lock().unwrap();
+    assert!(
+        completed && errors.is_empty(),
+        "六通道失败: host_mtu={:?}, client_mtu={:?}, errors={:?}",
+        pair.host.mtu_plan(),
+        pair.client.mtu_plan(),
+        *errors
+    );
+    drop(errors);
+    host.validate().unwrap();
+    client.validate().unwrap();
     assert!(pair
         .client
         .statistics(&client)

@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use super::{
-    transport::{ReferenceSlot, Selection},
     AuthenticatedSessionRef, SessionGrant,
+    transport::{ReferenceSlot, Selection},
 };
 use crate::{
+    Error, Result,
     media::{MediaManager, TransportSlot},
-    media_connection, session, Error, Result,
+    media_connection, session,
 };
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
     sync::{
+        Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc, Arc,
+        mpsc,
     },
     time::Duration,
 };
@@ -29,6 +31,7 @@ pub(super) fn serve(
     manager: Option<&MediaManager>,
     media_slot: &TransportSlot,
     reply: &mpsc::SyncSender<Result<Value>>,
+    relay: Option<&super::relay::Lifetime>,
 ) -> Result<()> {
     let profile = &selection.profile;
     let expires_at = authorization.expires_at;
@@ -60,10 +63,24 @@ pub(super) fn serve(
         reference.validate()?;
         *active = Some(reference.clone());
     }
+    if direct.is_relay() != relay.is_some() {
+        return Err(Error::new("invalid_state", "实际QUIC线路与中继owner不匹配"));
+    }
+    if let Some(relay) = relay {
+        relay.watch(reference.clone())?;
+    }
     let mut value = session::connected(&direct);
     value["route_id"] = json!(selection.route_id);
     value["source"] = json!(profile.source_kind);
-    value["path"] = json!("direct-quic");
+    value["path"] = json!(if direct.is_relay() {
+        "relay-quic"
+    } else {
+        "direct-quic"
+    });
+    value["relay"] = json!(direct.is_relay());
+    value["rtt_ms"] = json!(direct.rtt().as_secs_f64() * 1000.0);
+    value["rtt_source"] = json!("quic");
+    value["server_instance_id"] = json!(profile.instance);
     value["profile_id"] = json!(profile.source.profile_id);
     value["control_session_id"] = json!(reference.session_id());
     value["grant"] = json!(selection.grant);

@@ -41,6 +41,8 @@ enum Input {
         expected_revision: u64,
         #[serde(default)]
         expected_grant: control_plane::SessionGrant,
+        #[serde(default)]
+        relay: bool,
         expected_peer_public_key: String,
         user_confirmed: bool,
         idempotency_key: String,
@@ -116,6 +118,7 @@ impl Engine {
                 expected_revision,
                 expected_grant,
                 expected_peer_public_key,
+                relay,
                 user_confirmed,
                 idempotency_key,
                 bind_addr,
@@ -140,6 +143,7 @@ impl Engine {
                 }
                 let selection = Selection {
                     profile: p,
+                    relay,
                     target_device_id: control_plane::text(&value["initiator"], "device_id")?.into(),
                     expected_key: key,
                     grant: expected_grant,

@@ -1,21 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use super::{
+    AuthenticatedSessionRef, Profile, SessionGrant,
     lease_state::{ServerClock, SessionAuthorization},
-    material, number, text, AuthenticatedSessionRef, Profile, SessionGrant,
+    material, number, text,
 };
-use crate::{coordination, session, Error, Result};
+use crate::{Error, Result, coordination, session};
 use ornova::{CancelHandle, DirectSession, Identity};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
     sync::{
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
-        mpsc, Arc, Mutex,
+        mpsc,
     },
     time::{Duration, Instant},
 };
 
 pub(crate) struct Selection {
     pub profile: Arc<Profile>,
+    pub relay: bool,
     pub target_device_id: String,
     pub expected_key: [u8; 32],
     pub grant: SessionGrant,
@@ -55,7 +58,7 @@ pub(crate) fn start(
         .spawn(move || {
             let outcome = establish(&identity, &selection, &signal, &transport_signal, &snapshot);
             match outcome {
-                Ok((transport, authorization))
+                Ok((transport, authorization, relay))
                     if !signal.load(Ordering::Acquire) && p.check().is_ok() =>
                 {
                     let result = super::established::serve(
@@ -69,6 +72,7 @@ pub(crate) fn start(
                         media.as_ref(),
                         &media_slot,
                         &reply,
+                        relay.as_ref(),
                     );
                     if let Err(error) = result {
                         if !signal.load(Ordering::Acquire) {
@@ -161,9 +165,16 @@ fn establish(
     cancel: &Arc<AtomicBool>,
     transport_cancel: &CancelHandle,
     snapshot: &session::Snapshot,
-) -> Result<(DirectSession, SessionAuthorization)> {
+) -> Result<(
+    DirectSession,
+    SessionAuthorization,
+    Option<super::relay::Lifetime>,
+)> {
     let p = &s.profile;
     let target = s.session_id.is_some();
+    if s.relay && s.grant != SessionGrant::MediaSession {
+        return Err(Error::new("permission_denied", "诊断不可选择媒体中继"));
+    }
     // 选线后的账号失效不得继续使用尚有效的设备token建立新会话。
     let account = p.source.request(
         "GET",
@@ -237,15 +248,33 @@ fn establish(
     let accepted_expiry = material::coordination_expiry(&value)?;
     // 已接受后的候选和握手阶段同样接受邮箱终态取消。
     p.established.store(true, Ordering::Release);
-    let (socket, addr) = material::socket(&s.bind_addr, s.advertise_addr.as_deref())?;
-    let candidates = super::candidates::gather(
-        p,
-        &socket,
-        addr,
-        accepted_expiry.min(number(&value, "expires_at")?),
-        clock.lower(),
-        cancel,
-    )?;
+    let mut relay = if s.relay {
+        Some(super::relay::prepare(
+            p.clone(),
+            &value,
+            clock,
+            cancel,
+            transport_cancel.clone(),
+        )?)
+    } else {
+        None
+    };
+    let mut socket = None;
+    let candidates = if let Some(prepared) = &relay {
+        vec![super::relay::candidate(prepared, &value, clock)?]
+    } else {
+        let (udp, addr) = material::socket(&s.bind_addr, s.advertise_addr.as_deref())?;
+        let gathered = super::candidates::gather(
+            p,
+            &udp,
+            addr,
+            accepted_expiry.min(number(&value, "expires_at")?),
+            clock.lower(),
+            cancel,
+        )?;
+        socket = Some(udp);
+        gathered
+    };
     let body = json!({"candidate_generation":1,"candidates":candidates,"transport_identity":identity.transport_identity().map_err(oreach_mini_backend::failure)?});
     let receipt = p.mutation(
         "PUT",
@@ -274,7 +303,9 @@ fn establish(
         if material::coordination_expiry(&value)? != accepted_expiry {
             return Err(Error::new("permission_denied", "已批准协调截止发生变化"));
         }
-        if let Some(material) = material::materials(&value, s.grant, clock.upper())? {
+        if let Some(material) =
+            material::materials_for_path(&value, s.grant, clock.upper(), s.relay)?
+        {
             break material;
         }
         if Instant::now() >= deadline {
@@ -298,10 +329,45 @@ fn establish(
         snapshot,
         json!({"status":"connecting","route_id":s.route_id,"control_session_id":id,"profile_id":p.source.profile_id}),
     );
-    let session = if target {
+    let mut lifetime = None;
+    let session = if let Some(prepared) = relay.take() {
+        p.registry.claim(material.approved.context_id)?;
+        let invitation = material.approved.invitation()?;
+        let result = if target {
+            let peer = material
+                .initiator_transport
+                .peer_trust(material.initiator_key)
+                .map_err(oreach_mini_backend::failure)?;
+            let address = *material
+                .initiator_candidates
+                .first()
+                .ok_or_else(|| Error::invalid("缺少对端中继候选"))?;
+            prepared
+                .allocation
+                .accept(identity.clone(), invitation, peer, address, budget)
+        } else {
+            let address = material
+                .approved
+                .responder_candidates
+                .first()
+                .ok_or_else(|| Error::invalid("缺少对端中继候选"))?
+                .address();
+            prepared.allocation.connect(
+                identity.clone(),
+                invitation,
+                address,
+                material.approved.session_id,
+                s.expected_key,
+                budget,
+            )
+        };
+        let session = result.map_err(oreach_mini_backend::failure)?;
+        lifetime = Some(prepared.lifetime);
+        session
+    } else if target {
         let mut listener = p.registry.listener(
             identity.clone(),
-            socket,
+            socket.take().ok_or_else(Error::unavailable)?,
             &material.approved,
             material.initiator_key,
             &material.initiator_transport,
@@ -323,7 +389,7 @@ fn establish(
             match listener.accept(Duration::from_millis(100)) {
                 Ok(session) => break session,
                 Err(e) if matches!(e.code(), "timeout" | "handshake_timeout" | "punch_timeout") => {
-                    continue
+                    continue;
                 }
                 Err(_) => return Err(Error::new("authorization_denied", "协调握手失败")),
             }
@@ -332,7 +398,7 @@ fn establish(
         p.registry.claim(material.approved.context_id)?;
         coordination::connect(
             identity.clone(),
-            socket,
+            socket.take().ok_or_else(Error::unavailable)?,
             &material.approved,
             s.expected_key,
             budget,
@@ -351,7 +417,7 @@ fn establish(
     if session.peer_public_key() != s.expected_key {
         return Err(Error::new("identity_changed", "TLS认证身份与选线不一致"));
     }
-    Ok((session, authorization))
+    Ok((session, authorization, lifetime))
 }
 
 // 诊断调用链保留在控制面transport模块，媒体分支不调用此入口。

@@ -25,7 +25,7 @@ impl Drop for Slot {
 fn slot(state: &Arc<RouteState>) -> MediaResult<Slot> {
     state
         .active_tcp
-        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+        .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
             (n < 16).then_some(n + 1)
         })
         .map_err(|_| error(Code::Busy, "TCP并发连接上限为16"))?;

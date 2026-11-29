@@ -255,7 +255,7 @@ impl Pair {
         }
     }
     pub fn open(&self, base: u16, wire: u64) -> (Arc<RouteLease>, Arc<RouteLease>, Arc<Events>) {
-        let (op, _) = operation();
+        let (op, events) = operation();
         let host = run(self.host.open(
             self.host_lease.clone(),
             request(
@@ -269,7 +269,9 @@ impl Pair {
             op,
         ))
         .unwrap();
-        let (op, events) = operation();
+        let (mut op, _) = operation();
+        // 两端错误汇入同一记录，保留路由取消前真正的首个错误。
+        op.events = events.clone();
         let client = run(self.client.open(
             self.client_lease.clone(),
             request(
@@ -390,12 +392,21 @@ pub fn six_clients(base: u16, tcp_fin: bool, lengths: Vec<usize>) -> Vec<thread:
             if tcp_fin {
                 stream.shutdown(std::net::Shutdown::Write).unwrap();
             }
-            let mut response = vec![0; bytes.len()];
-            stream.read_exact(&mut response).unwrap();
-            assert_eq!(response, bytes);
             if tcp_fin {
-                assert_eq!(stream.read(&mut [0]).unwrap(), 0);
+                let mut response = Vec::new();
+                stream.read_to_end(&mut response).unwrap();
+                assert_eq!(
+                    response.len(),
+                    bytes.len(),
+                    "TCP半关闭响应提前EOF: received={} expected={}",
+                    response.len(),
+                    bytes.len()
+                );
+                assert_eq!(response, bytes);
             } else {
+                let mut response = vec![0; bytes.len()];
+                stream.read_exact(&mut response).unwrap();
+                assert_eq!(response, bytes);
                 thread::sleep(Duration::from_millis(100));
             }
         }));

@@ -137,18 +137,50 @@ fn tailnet_wire_replay_spoofing_and_wrong_offer_are_rejected() {
 fn tailnet_netmap_peer_removal_revokes_without_waiting_for_heartbeat() {
     let pair = Pair::new();
     let (host, client) = pair.approved();
-    let path = std::path::PathBuf::from(
-        std::env::var_os("OREACH_TSNET_PEER_REMOVAL").expect("必须使用79 testcontrol入口"),
+    host.validate().unwrap();
+    client.validate().unwrap();
+    assert_eq!(
+        host.snapshot()["peer_id"].as_str(),
+        Some(pair.host_peer.as_str())
+    );
+    assert_eq!(
+        client.snapshot()["peer_id"].as_str(),
+        Some(pair.client_peer.as_str())
     );
     let started = Instant::now();
-    std::fs::write(
-        &path,
-        serde_json::to_vec(&json!({"recipient":pair.client_peer,"remove_peer":pair.host_peer}))
-            .unwrap(),
-    )
-    .unwrap();
-    wait(Duration::from_secs(8), || host.lease().validate().err());
+    remove_peer(&pair.host, &pair.client_peer, &pair.host_peer);
+    wait_revoked(&host, Duration::from_secs(2));
     assert!(started.elapsed() < Duration::from_secs(8));
-    wait(Duration::from_secs(5), || client.lease().validate().err());
-    std::fs::remove_file(path).unwrap();
+    println!("fault88 host_revocation_error={}", host.snapshot()["error"]);
+    // 单边删除WireGuard peer后，FIN不能再保证送达另一端；另一端的netmap仍需控制服务更新。
+    let started = Instant::now();
+    remove_peer(&pair.client, &pair.host_peer, &pair.client_peer);
+    wait_revoked(&client, Duration::from_secs(2));
+    assert!(started.elapsed() < Duration::from_secs(5));
+    println!(
+        "fault88 both_netmaps_removed host={} client={}",
+        host.snapshot()["state"],
+        client.snapshot()["state"]
+    );
+}
+
+#[test]
+#[ignore = "仅云端单边真实peer移除，未获netmap更新的一端受生产保活期限约束"]
+fn tailnet_one_sided_peer_removal_keeps_remote_lease_bounded() {
+    let pair = Pair::new();
+    let (host, client) = pair.approved();
+    assert_eq!(
+        host.snapshot()["peer_id"].as_str(),
+        Some(pair.host_peer.as_str())
+    );
+    remove_peer(&pair.host, &pair.client_peer, &pair.host_peer);
+    wait_revoked(&host, Duration::from_secs(2));
+    let snapshot = request(&pair.client, "tailscale", json!({"op":"snapshot"}));
+    assert!(snapshot["peers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|p| p["id"] == pair.client_peer));
+    // 对端没有收到PeersRemoved，真实传输错误或原有40秒双向保活负责结束批准。
+    wait_revoked(&client, Duration::from_secs(45));
 }

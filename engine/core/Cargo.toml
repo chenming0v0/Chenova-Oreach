@@ -38,3 +38,7 @@ path = "../../tests/media/manager/pairing.rs"
 [[test]]
 name = "tailnet_media_transport"
 path = "../../tests/media/transport/tailnet_media_consent.rs"
+
+[[test]]
+name = "relay_control_plane"
+path = "tests/relay/control_plane.rs"

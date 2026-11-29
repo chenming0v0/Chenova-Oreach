@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use super::{decode, hex_bytes, number, text};
-use crate::{coordination::ApprovedContext, Error, Result};
-use ornova::{invite::Candidate, DeviceTransportIdentity};
+use crate::{Error, Result, coordination::ApprovedContext};
+use ornova::{DeviceTransportIdentity, invite::Candidate};
 use serde_json::Value;
 use std::net::{IpAddr, SocketAddr, UdpSocket};
 
@@ -72,7 +72,18 @@ pub(super) fn materials(
     grant: super::SessionGrant,
     time: u64,
 ) -> Result<Option<Materials>> {
+    materials_for_path(v, grant, time, false)
+}
+pub(super) fn materials_for_path(
+    v: &Value,
+    grant: super::SessionGrant,
+    time: u64,
+    relay: bool,
+) -> Result<Option<Materials>> {
     grant.check(v)?;
+    if relay && grant != super::SessionGrant::MediaSession {
+        return Err(Error::new("permission_denied", "诊断不可使用媒体中继"));
+    }
     if v["state"] != "accepted" {
         return Ok(None);
     }
@@ -111,8 +122,8 @@ pub(super) fn materials(
     };
     let a_key = peer(&v["initiator"])?;
     let b_key = peer(&v["target"])?;
-    let (a_cert, a_candidates, a_ttl) = candidate_set(a, a_key, expiry, time)?;
-    let (b_cert, b_candidates, b_ttl) = candidate_set(b, b_key, expiry, time)?;
+    let (a_cert, a_candidates, a_ttl) = candidate_set(a, a_key, expiry, time, relay)?;
+    let (b_cert, b_candidates, b_ttl) = candidate_set(b, b_key, expiry, time, relay)?;
     if a_candidates.is_empty() || b_candidates.is_empty() {
         return Ok(None);
     }
@@ -137,6 +148,7 @@ fn candidate_set(
     key: [u8; 32],
     expiry: u64,
     time: u64,
+    relay: bool,
 ) -> Result<(DeviceTransportIdentity, Vec<Candidate>, u64)> {
     if !(1..=2147483647).contains(&number(v, "candidate_generation")?) {
         return Err(Error::invalid("候选代数无效"));
@@ -160,7 +172,7 @@ fn candidate_set(
         if expires > expiry
             || expires > time + 60
             || c["transport"] != "udp"
-            || !matches!(text(c, "kind")?, "host" | "srflx")
+            || !matches!(text(c, "kind")?, "host" | "srflx" | "relay")
         {
             return Err(Error::invalid("候选期限或类型无效"));
         }
@@ -170,6 +182,12 @@ fn candidate_set(
         let port = u16::try_from(number(c, "port")?).map_err(|_| Error::invalid("端口无效"))?;
         if ip.is_unspecified() || ip.is_multicast() || port == 0 {
             return Err(Error::invalid("候选地址无效"));
+        }
+        if (c["kind"] == "relay") != relay {
+            continue;
+        }
+        if relay && !ip.is_ipv4() {
+            return Err(Error::invalid("当前TURN仅支持IPv4"));
         }
         candidates.push(Candidate {
             kind: text(c, "kind")?.into(),

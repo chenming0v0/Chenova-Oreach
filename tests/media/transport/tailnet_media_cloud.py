@@ -25,6 +25,7 @@ REQUIRED = {
         'tailnet_missing_confirmation_and_unacknowledged_lease_expire',
         'tailnet_wire_replay_spoofing_and_wrong_offer_are_rejected',
         'tailnet_netmap_peer_removal_revokes_without_waiting_for_heartbeat',
+        'tailnet_one_sided_peer_removal_keeps_remote_lease_bounded',
     },
     'tailnet_media_transport': {
         'tailnet_approved_lease_six_channels_fin_and_revocation',
@@ -114,7 +115,7 @@ def main() -> None:
             time.sleep(0.1)
         env['OREACH_TSNET_TEST_CONTROL'] = json.loads(ready.read_text())['url']
         for target, required in REQUIRED.items():
-            output = execute(target, cargo + ['--test', target, '--', '--include-ignored', '--test-threads=1'], source, 360)
+            output = execute(target, cargo + ['--test', target, '--', '--include-ignored', '--show-output', '--test-threads=1'], source, 360)
             for name in required:
                 if f'test {name} ... ok' not in output:
                     raise RuntimeError(f'缺少实际通过测试 {name}')

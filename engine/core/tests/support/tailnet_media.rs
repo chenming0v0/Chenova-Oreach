@@ -52,6 +52,66 @@ pub fn wait<T>(budget: Duration, mut read: impl FnMut() -> Option<T>) -> T {
         thread::sleep(Duration::from_millis(20));
     }
 }
+/// 只经官方控制服务下发故障；排队回执和真实netmap移除分别核对。
+pub fn remove_peer(engine: &Engine, recipient: &str, peer: &str) {
+    cloud();
+    let path = PathBuf::from(
+        std::env::var_os("OREACH_TSNET_PEER_REMOVAL").expect("必须使用Tailnet testcontrol入口"),
+    );
+    let snapshot = request(engine, "tailscale", json!({"op":"snapshot"}));
+    assert!(snapshot["peers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|p| p["id"] == peer));
+    let fault = json!({"recipient":recipient,"remove_peer":peer});
+    let temporary = path.with_extension("json.tmp");
+    std::fs::write(&temporary, serde_json::to_vec(&fault).unwrap()).unwrap();
+    std::fs::rename(temporary, &path).unwrap();
+    let started = Instant::now();
+    let acknowledgement = path.with_extension("json.applied");
+    let deadline = started + Duration::from_secs(8);
+    loop {
+        let applied = std::fs::read(&acknowledgement)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .is_some_and(|value| value == fault);
+        let snapshot = request(engine, "tailscale", json!({"op":"snapshot"}));
+        let removed = !snapshot["peers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["id"] == peer);
+        if applied && removed {
+            println!(
+                "fault88 netmap_removed recipient={recipient} peer={peer} elapsed_ms={}",
+                started.elapsed().as_millis()
+            );
+            break;
+        }
+        assert!(Instant::now() < deadline, "PeersRemoved未实际到达: recipient={recipient} peer={peer} enqueued={applied} removed={removed}");
+        thread::sleep(Duration::from_millis(20));
+    }
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_file(acknowledgement).unwrap();
+}
+
+pub fn wait_revoked(owner: &TailnetMediaOwner, budget: Duration) {
+    let deadline = Instant::now() + budget;
+    // 只观察已领取lease，不能靠owner.validate主动refresh掩盖后台维护遗漏。
+    while owner.lease().validate().is_ok() {
+        assert!(
+            Instant::now() < deadline,
+            "netmap已移除但租约未撤销: {}",
+            owner.snapshot()
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(owner.validate().is_err());
+    assert!(owner.binding().is_err());
+    assert_eq!(owner.snapshot()["status"], "media_terminated");
+}
+
 pub struct Pair {
     pub host: Engine,
     pub client: Engine,

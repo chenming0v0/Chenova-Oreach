@@ -117,7 +117,7 @@ ornova = { path = "ornova" }
         results['unit'] = proof.test_summary(evidence / 'unit.log', {'tests::mtu_headers_and_queue_budgets_follow_frozen_contract'})
         if args.route == 'quic':
             execute('quic', cargo + ['test', '--locked', '-p', 'media-route-cloud-tests', '--test',
-                                     'quic_routes', '--', '--include-ignored', '--test-threads=1'])
+                                     'quic_routes', '--', '--include-ignored', '--show-output', '--test-threads=1'])
             required = {'six_channels_fin_boundaries_mtu_and_port_ownership',
                         'conflict_rolls_back_whole_group_and_lease_revocation_releases_ports',
                         'oversize_is_terminal_and_records_actual_length',
@@ -125,6 +125,8 @@ ornova = { path = "ornova" }
                         'cancellation_breaks_tcp_backpressure_and_does_not_close_media_session',
                         'authenticated_sessions_reusing_wire_number_remain_isolated',
                         'shutdown_is_final_and_rejects_later_open',
+                        'quic_faults::asymmetric_receive_keeps_half_closed_tcp_and_routes_alive',
+                        'quic_faults::server_fin_preserves_client_upload_on_all_tcp_channels',
                         'mtu::production_packet_budget_keeps_real_error_boundary',
                         'mtu::production_1400_packets_cross_all_proxy_channels',
                         'mtu::pmtu_wait_is_revocable_and_does_not_take_readers',
@@ -172,6 +174,24 @@ ornova = { path = "ornova" }
             results['tailnet'] = proof.test_summary(evidence / 'tailnet.log', required)
             results['tailnet_fin_gate'] = 'passed'
             execute('go-mod-verify', ['go', 'mod', 'verify'], native)
+            if control_process:
+                (work / 'control-stop').touch()
+                results['testcontrol_exit_code'] = control_process.wait(timeout=30)
+                control_process = None
+                control_log.close()
+                control_log = None
+                if results['testcontrol_exit_code'] != 0:
+                    raise RuntimeError('传输testcontrol退出失败')
+            consent_work = work / 'tailnet-media-consent'
+            consent_evidence = evidence / 'tailnet-media-consent'
+            try:
+                execute('tailnet-media-consent', [sys.executable, '-B',
+                    str(oreach / 'tests/media/transport/tailnet_media_cloud.py'),
+                    '--oreach', str(oreach), '--work', str(consent_work),
+                    '--oreach-sha', args.oreach_sha], cwd=oreach, timeout=2400)
+            finally:
+                if (consent_work / 'evidence').is_dir():
+                    shutil.copytree(consent_work / 'evidence', consent_evidence)
         results['status'] = 'selected_transport_tests_passed'
     except Exception as exc:
         results.update(status='failed', error=str(exc))

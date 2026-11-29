@@ -54,7 +54,7 @@ impl DatagramRequirements {
     pub fn negotiate(self, max_datagram_size: usize) -> MediaResult<MtuPlan> {
         let payload = max_datagram_size.saturating_sub(10);
         if !(256..=1024).contains(&self.requested_video_packet_size)
-            || self.requested_video_packet_size % 16 != 0
+            || !self.requested_video_packet_size.is_multiple_of(16)
         {
             return Err(error(
                 Code::InvalidInput,
