@@ -94,6 +94,10 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Shared UI tests
+        working-directory: app
+        run: ./gradlew :shared:desktopTest
+
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
