@@ -1225,7 +1225,7 @@ dependencies = [
 [[package]]
 name = "ornova"
 version = "0.1.0-control2.1"
-source = "git+https://github.com/chenming0v0/Chenova-Ornova?rev=f1ba4df5caabde818794a88899133957f4062f0b#f1ba4df5caabde818794a88899133957f4062f0b"
+source = "git+https://github.com/chenming0v0/Chenova-Ornova?rev=a4d54b7a04332cadab93d780a6eec67c275f83a0#a4d54b7a04332cadab93d780a6eec67c275f83a0"
 dependencies = [
  "base64 0.22.1",
  "crc32fast",
