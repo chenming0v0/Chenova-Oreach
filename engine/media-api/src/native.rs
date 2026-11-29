@@ -72,20 +72,69 @@ pub const STAGE_AUDIO: u32 = 12;
 pub const STAGE_INPUT: u32 = 13;
 pub const STAGE_STOP: u32 = 14;
 pub const STAGE_REGISTRY: u32 = 15;
-pub type OnEvent = Option<unsafe extern "C" fn(userdata: *mut core::ffi::c_void, event: *const Event)>;
-pub type VideoSetup = Option<unsafe extern "C" fn(userdata: *mut core::ffi::c_void, format: *const VideoFormat, error: *mut Error) -> i32>;
-pub type VideoStart = Option<unsafe extern "C" fn(userdata: *mut core::ffi::c_void, error: *mut Error) -> i32>;
-pub type VideoSubmit = Option<unsafe extern "C" fn(userdata: *mut core::ffi::c_void, packet: *const VideoFrame, error: *mut Error) -> i32>;
+pub type OnEvent =
+    Option<unsafe extern "C" fn(userdata: *mut core::ffi::c_void, event: *const Event)>;
+pub type VideoSetup = Option<
+    unsafe extern "C" fn(
+        userdata: *mut core::ffi::c_void,
+        format: *const VideoFormat,
+        error: *mut Error,
+    ) -> i32,
+>;
+pub type VideoStart =
+    Option<unsafe extern "C" fn(userdata: *mut core::ffi::c_void, error: *mut Error) -> i32>;
+pub type VideoSubmit = Option<
+    unsafe extern "C" fn(
+        userdata: *mut core::ffi::c_void,
+        packet: *const VideoFrame,
+        error: *mut Error,
+    ) -> i32,
+>;
 pub type VideoStop = Option<unsafe extern "C" fn(userdata: *mut core::ffi::c_void)>;
-pub type VideoCleanup = Option<unsafe extern "C" fn(userdata: *mut core::ffi::c_void, error: *mut Error) -> i32>;
-pub type AudioSetup = Option<unsafe extern "C" fn(userdata: *mut core::ffi::c_void, format: *const AudioFormat, error: *mut Error) -> i32>;
-pub type AudioStart = Option<unsafe extern "C" fn(userdata: *mut core::ffi::c_void, error: *mut Error) -> i32>;
-pub type AudioSubmit = Option<unsafe extern "C" fn(userdata: *mut core::ffi::c_void, packet: *const AudioPacket, error: *mut Error) -> i32>;
+pub type VideoCleanup =
+    Option<unsafe extern "C" fn(userdata: *mut core::ffi::c_void, error: *mut Error) -> i32>;
+pub type AudioSetup = Option<
+    unsafe extern "C" fn(
+        userdata: *mut core::ffi::c_void,
+        format: *const AudioFormat,
+        error: *mut Error,
+    ) -> i32,
+>;
+pub type AudioStart =
+    Option<unsafe extern "C" fn(userdata: *mut core::ffi::c_void, error: *mut Error) -> i32>;
+pub type AudioSubmit = Option<
+    unsafe extern "C" fn(
+        userdata: *mut core::ffi::c_void,
+        packet: *const AudioPacket,
+        error: *mut Error,
+    ) -> i32,
+>;
 pub type AudioStop = Option<unsafe extern "C" fn(userdata: *mut core::ffi::c_void)>;
-pub type AudioCleanup = Option<unsafe extern "C" fn(userdata: *mut core::ffi::c_void, error: *mut Error) -> i32>;
-pub type SecretRead = Option<unsafe extern "C" fn(userdata: *mut core::ffi::c_void, key: *const Bytes, output: *mut Buffer, error: *mut Error) -> i32>;
-pub type SecretWrite = Option<unsafe extern "C" fn(userdata: *mut core::ffi::c_void, key: *const Bytes, value: *const Bytes, error: *mut Error) -> i32>;
-pub type SecretRemove = Option<unsafe extern "C" fn(userdata: *mut core::ffi::c_void, key: *const Bytes, error: *mut Error) -> i32>;
+pub type AudioCleanup =
+    Option<unsafe extern "C" fn(userdata: *mut core::ffi::c_void, error: *mut Error) -> i32>;
+pub type SecretRead = Option<
+    unsafe extern "C" fn(
+        userdata: *mut core::ffi::c_void,
+        key: *const Bytes,
+        output: *mut Buffer,
+        error: *mut Error,
+    ) -> i32,
+>;
+pub type SecretWrite = Option<
+    unsafe extern "C" fn(
+        userdata: *mut core::ffi::c_void,
+        key: *const Bytes,
+        value: *const Bytes,
+        error: *mut Error,
+    ) -> i32,
+>;
+pub type SecretRemove = Option<
+    unsafe extern "C" fn(
+        userdata: *mut core::ffi::c_void,
+        key: *const Bytes,
+        error: *mut Error,
+    ) -> i32,
+>;
 
 #[derive(Clone, Copy)]
 #[repr(C)]
@@ -164,8 +213,8 @@ pub struct Endpoint {
     pub struct_size: u32,
     pub address_family: u32,
     pub base_port: u32,
-    pub address: [u8;16],
-    pub ports: [u16;6],
+    pub address: [u8; 16],
+    pub ports: [u16; 6],
     pub reserved: u32,
 }
 const _: () = assert!(core::mem::size_of::<Endpoint>() == 48);
@@ -243,7 +292,7 @@ pub struct AudioFormat {
     pub coupled_streams: u32,
     pub samples_per_frame: u32,
     pub channel_mask: u32,
-    pub mapping: [u8;8],
+    pub mapping: [u8; 8],
 }
 const _: () = assert!(core::mem::size_of::<AudioFormat>() == 40);
 const _: () = assert!(core::mem::align_of::<AudioFormat>() == 4);
@@ -434,38 +483,150 @@ const _: () = assert!(core::mem::offset_of!(PlatformBinding, java_vm) == 24);
 const _: () = assert!(core::mem::offset_of!(PlatformBinding, java_global_ref) == 32);
 
 extern "C" {
-    pub fn oreach_media_client_create_v1(events: *const Events, secrets: *const SecretStore, out_handle: *mut u64, error: *mut Error) -> i32;
-    pub fn oreach_media_client_configure_v1(handle: u64, request_json: *const Bytes, video: *const VideoSink, audio: *const AudioSink, error: *mut Error) -> i32;
-    pub fn oreach_media_client_pair_v1(handle: u64, request_json: *const Bytes, error: *mut Error) -> i32;
-    pub fn oreach_media_client_launch_v1(handle: u64, request_json: *const Bytes, error: *mut Error) -> i32;
-    pub fn oreach_media_client_list_apps_v1(handle: u64, output_json: *mut Buffer, error: *mut Error) -> i32;
+    pub fn oreach_media_client_create_v1(
+        events: *const Events,
+        secrets: *const SecretStore,
+        out_handle: *mut u64,
+        error: *mut Error,
+    ) -> i32;
+    pub fn oreach_media_client_configure_v1(
+        handle: u64,
+        request_json: *const Bytes,
+        video: *const VideoSink,
+        audio: *const AudioSink,
+        error: *mut Error,
+    ) -> i32;
+    pub fn oreach_media_client_pair_v1(
+        handle: u64,
+        request_json: *const Bytes,
+        error: *mut Error,
+    ) -> i32;
+    pub fn oreach_media_client_launch_v1(
+        handle: u64,
+        request_json: *const Bytes,
+        error: *mut Error,
+    ) -> i32;
+    pub fn oreach_media_client_list_apps_v1(
+        handle: u64,
+        output_json: *mut Buffer,
+        error: *mut Error,
+    ) -> i32;
     pub fn oreach_media_client_start_v1(handle: u64, error: *mut Error) -> i32;
-    pub fn oreach_media_client_input_v1(handle: u64, request_json: *const Bytes, accepted_count: *mut u32, error: *mut Error) -> i32;
+    pub fn oreach_media_client_input_v1(
+        handle: u64,
+        request_json: *const Bytes,
+        accepted_count: *mut u32,
+        error: *mut Error,
+    ) -> i32;
     pub fn oreach_media_client_interrupt_v1(handle: u64, error: *mut Error) -> i32;
     pub fn oreach_media_client_request_idr_v1(handle: u64, error: *mut Error) -> i32;
     pub fn oreach_media_client_stop_v1(handle: u64, error: *mut Error) -> i32;
     pub fn oreach_media_client_destroy_v1(handle: u64, error: *mut Error) -> i32;
-    pub fn oreach_media_windows_sinks_capabilities_v1(output_json: *mut Buffer, error: *mut Error) -> i32;
-    pub fn oreach_media_windows_sinks_create_v1(binding: *const PlatformBinding, context: *const Context, events: *const Events, out_handle: *mut u64, out_video: *mut VideoSink, out_audio: *mut AudioSink, error: *mut Error) -> i32;
+    pub fn oreach_media_windows_sinks_capabilities_v1(
+        output_json: *mut Buffer,
+        error: *mut Error,
+    ) -> i32;
+    pub fn oreach_media_windows_sinks_create_v1(
+        binding: *const PlatformBinding,
+        context: *const Context,
+        events: *const Events,
+        out_handle: *mut u64,
+        out_video: *mut VideoSink,
+        out_audio: *mut AudioSink,
+        error: *mut Error,
+    ) -> i32;
     pub fn oreach_media_windows_sinks_destroy_v1(handle: u64, error: *mut Error) -> i32;
-    pub fn oreach_media_android_sinks_capabilities_v1(output_json: *mut Buffer, error: *mut Error) -> i32;
-    pub fn oreach_media_android_sinks_create_v1(binding: *const PlatformBinding, context: *const Context, events: *const Events, out_handle: *mut u64, out_video: *mut VideoSink, out_audio: *mut AudioSink, error: *mut Error) -> i32;
+    pub fn oreach_media_android_sinks_capabilities_v1(
+        output_json: *mut Buffer,
+        error: *mut Error,
+    ) -> i32;
+    pub fn oreach_media_android_sinks_create_v1(
+        binding: *const PlatformBinding,
+        context: *const Context,
+        events: *const Events,
+        out_handle: *mut u64,
+        out_video: *mut VideoSink,
+        out_audio: *mut AudioSink,
+        error: *mut Error,
+    ) -> i32;
     pub fn oreach_media_android_sinks_destroy_v1(handle: u64, error: *mut Error) -> i32;
-    pub fn oreach_media_android_host_capabilities_v1(output_json: *mut Buffer, error: *mut Error) -> i32;
-    pub fn oreach_media_android_host_create_v1(events: *const Events, out_handle: *mut u64, error: *mut Error) -> i32;
-    pub fn oreach_media_android_host_prepare_v1(handle: u64, request_json: *const Bytes, capture: *const PlatformBinding, error: *mut Error) -> i32;
-    pub fn oreach_media_android_host_snapshot_v1(handle: u64, output_json: *mut Buffer, error: *mut Error) -> i32;
-    pub fn oreach_media_android_host_arm_pairing_v1(handle: u64, request_json: *const Bytes, error: *mut Error) -> i32;
-    pub fn oreach_media_android_host_submit_pairing_pin_v1(handle: u64, request_json: *const Bytes, error: *mut Error) -> i32;
-    pub fn oreach_media_android_host_cancel_pairing_v1(handle: u64, request_json: *const Bytes, error: *mut Error) -> i32;
+    pub fn oreach_media_android_host_capabilities_v1(
+        output_json: *mut Buffer,
+        error: *mut Error,
+    ) -> i32;
+    pub fn oreach_media_android_host_create_v1(
+        events: *const Events,
+        out_handle: *mut u64,
+        error: *mut Error,
+    ) -> i32;
+    pub fn oreach_media_android_host_prepare_v1(
+        handle: u64,
+        request_json: *const Bytes,
+        capture: *const PlatformBinding,
+        error: *mut Error,
+    ) -> i32;
+    pub fn oreach_media_android_host_snapshot_v1(
+        handle: u64,
+        output_json: *mut Buffer,
+        error: *mut Error,
+    ) -> i32;
+    pub fn oreach_media_android_host_arm_pairing_v1(
+        handle: u64,
+        request_json: *const Bytes,
+        error: *mut Error,
+    ) -> i32;
+    pub fn oreach_media_android_host_submit_pairing_pin_v1(
+        handle: u64,
+        request_json: *const Bytes,
+        error: *mut Error,
+    ) -> i32;
+    pub fn oreach_media_android_host_cancel_pairing_v1(
+        handle: u64,
+        request_json: *const Bytes,
+        error: *mut Error,
+    ) -> i32;
     pub fn oreach_media_android_host_interrupt_v1(handle: u64, error: *mut Error) -> i32;
     pub fn oreach_media_android_host_stop_v1(handle: u64, error: *mut Error) -> i32;
     pub fn oreach_media_android_host_destroy_v1(handle: u64, error: *mut Error) -> i32;
-    pub fn oreach_media_register_surface_v1(platform_token: u64, registration: *const PlatformRegistration, out_id: *mut u64, error: *mut Error) -> i32;
-    pub fn oreach_media_unregister_surface_v1(platform_token: u64, id: u64, error: *mut Error) -> i32;
-    pub fn oreach_media_acquire_surface_v1(platform_token: u64, id: u64, out_pin: *mut u64, out_binding: *mut PlatformBinding, error: *mut Error) -> i32;
-    pub fn oreach_media_register_capture_v1(platform_token: u64, registration: *const PlatformRegistration, out_id: *mut u64, error: *mut Error) -> i32;
-    pub fn oreach_media_unregister_capture_v1(platform_token: u64, id: u64, error: *mut Error) -> i32;
-    pub fn oreach_media_acquire_capture_v1(platform_token: u64, id: u64, out_pin: *mut u64, out_binding: *mut PlatformBinding, error: *mut Error) -> i32;
-    pub fn oreach_media_release_platform_pin_v1(platform_token: u64, pin: u64, error: *mut Error) -> i32;
+    pub fn oreach_media_register_surface_v1(
+        platform_token: u64,
+        registration: *const PlatformRegistration,
+        out_id: *mut u64,
+        error: *mut Error,
+    ) -> i32;
+    pub fn oreach_media_unregister_surface_v1(
+        platform_token: u64,
+        id: u64,
+        error: *mut Error,
+    ) -> i32;
+    pub fn oreach_media_acquire_surface_v1(
+        platform_token: u64,
+        id: u64,
+        out_pin: *mut u64,
+        out_binding: *mut PlatformBinding,
+        error: *mut Error,
+    ) -> i32;
+    pub fn oreach_media_register_capture_v1(
+        platform_token: u64,
+        registration: *const PlatformRegistration,
+        out_id: *mut u64,
+        error: *mut Error,
+    ) -> i32;
+    pub fn oreach_media_unregister_capture_v1(
+        platform_token: u64,
+        id: u64,
+        error: *mut Error,
+    ) -> i32;
+    pub fn oreach_media_acquire_capture_v1(
+        platform_token: u64,
+        id: u64,
+        out_pin: *mut u64,
+        out_binding: *mut PlatformBinding,
+        error: *mut Error,
+    ) -> i32;
+    pub fn oreach_media_release_platform_pin_v1(
+        platform_token: u64,
+        pin: u64,
+        error: *mut Error,
+    ) -> i32;
 }

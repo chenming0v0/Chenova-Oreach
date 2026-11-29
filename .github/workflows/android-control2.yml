@@ -163,6 +163,7 @@ jobs:
           (Path(os.environ['RUNNER_TEMP']) / 'control2-preview.keystore').unlink(missing_ok=True)
           PY
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: Chenova-Oreach-android-${{ matrix.variant }}-${{ matrix.abi }}
           path: dist/

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """从同一字段表生成 Rust DTO 与 JSON Schema；--check 只读检查漂移。"""
 import argparse
+import subprocess
 import json
 import re
 from pathlib import Path
@@ -183,7 +184,7 @@ def generate():
                     choices.append(obj)
                 text += '}\n\n'
                 defs[name]={'oneOf':choices}
-        files[ROOT/'src'/f'{group}.rs']=text.rstrip()+'\n'
+        files[ROOT/'src'/f'{group}.rs']=subprocess.run(['rustfmt', '--edition', '2021', '--emit', 'stdout'], input=text, text=True, capture_output=True, check=True).stdout
     schema={'$schema':'https://json-schema.org/draft/2020-12/schema','$id':'urn:oreach:media:v1',
             'title':'Oreach media schema_version=1', '$defs':defs}
     # 每个入口显式引用定义，禁止把整份定义表当作任意对象的验证器。

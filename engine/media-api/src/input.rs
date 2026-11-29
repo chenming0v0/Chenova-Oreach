@@ -74,8 +74,7 @@ pub enum InputEvent {
         #[serde(deserialize_with = "crate::validation::required_option")]
         rotation_degrees: Option<u16>,
     },
-    ReleaseAll {
-    },
+    ReleaseAll {},
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -50,8 +50,14 @@ def verify_manifest(path, abi, debug):
     require(len(services) == 1, "会话服务缺失或重名")
     service = services[0]
     require(service.get(ANDROID + "exported") == "false", "会话服务不得对外导出")
-    require(service.get(ANDROID + "foregroundServiceType") in {"connectedDevice", "0x00000010", "16"},
-            "前台服务类型必须是 connectedDevice")
+    service_type = service.get(ANDROID + "foregroundServiceType", "")
+    # apkanalyzer 会把枚举输出为十进制或无固定补零宽度的十六进制。
+    if service_type != "connectedDevice":
+        try:
+            service_type = int(service_type, 0)
+        except ValueError:
+            pass
+    require(service_type in {"connectedDevice", 16}, "前台服务类型必须是 connectedDevice")
     activities = [item for item in application.findall("activity")
                   if item.get(ANDROID + "name") == "io.github.chenming0v0.oreach.android.MainActivity"]
     require(len(activities) == 1 and activities[0].get(ANDROID + "exported") == "true", "启动 Activity 配置错误")

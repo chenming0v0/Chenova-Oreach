@@ -22,9 +22,9 @@ class LatencyTest {
     @Test fun changedPeerOrSessionCannotInheritOldRtt() {
         val state = ConnectionState(phase = LinkPhase.Connected, peerDeviceId = "a", sessionId = "one", rttMs = 15.0,
             latency = LatencySample(LatencyTarget.Device, "a", 1000, 15.0, sessionId = "one"))
-        assertNull(state.withStatus(parseObject("""{"status":"connected","peer_device_id":"b","session_id":"two"}""")).latency)
-        assertNull(state.withStatus(parseObject("""{"status":"connected","peer_device_id":"a","session_id":"two"}""")).rttMs)
-        assertEquals(state.latency, state.withStatus(parseObject("""{"status":"connected","peer_device_id":"a","session_id":"one"}""")).latency)
+        assertNull(state.withStatus(parseObject("""{"status":"connected","protocol":"ornova/0.2","transport":"quic-v1","peer_public_key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","peer_device_id":"b","session_id":"two"}""")).latency)
+        assertNull(state.withStatus(parseObject("""{"status":"connected","protocol":"ornova/0.2","transport":"quic-v1","peer_public_key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","peer_device_id":"a","session_id":"two"}""")).rttMs)
+        assertEquals(state.latency, state.withStatus(parseObject("""{"status":"connected","protocol":"ornova/0.2","transport":"quic-v1","peer_public_key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","peer_device_id":"a","session_id":"one"}""")).latency)
         assertNull(state.withStatus(parseObject("""{"status":"idle"}""")).latency)
     }
     @Test fun expiredLeaseDoesNotRemainOnline() {

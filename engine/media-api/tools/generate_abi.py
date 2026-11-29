@@ -2,6 +2,7 @@
 """同一描述生成 C/Rust 原生布局、函数声明和 64 位 ABI 静态断言。"""
 from pathlib import Path
 import argparse
+import subprocess
 
 ROOT=Path(__file__).resolve().parents[1]
 HEADER=ROOT.parent/'native/include/oreach_media_v1.h'
@@ -205,6 +206,7 @@ compile_error!("媒体 ABI v1 只支持 64 位目标");
     r+='}\n'
     c+='\n#if defined(__cplusplus)\n}\n#endif\n#endif\n'
     # 通过 C11/C++17 与 Rust 实际编译检查每个字段，编译只能在云端执行。
+    r = subprocess.run(['rustfmt', '--edition', '2021', '--emit', 'stdout'], input=r, text=True, capture_output=True, check=True).stdout
     return {HEADER:c,ROOT/'src/native.rs':r}
 
 if __name__=='__main__':

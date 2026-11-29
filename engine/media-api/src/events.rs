@@ -104,8 +104,7 @@ pub enum MediaEventKind {
     HostReady {
         offer: MediaOffer,
     },
-    HostActive {
-    },
+    HostActive {},
     PairingArmed {
         attempt_id: String,
     },
@@ -118,8 +117,7 @@ pub enum MediaEventKind {
     ApplicationSelected {
         app: Application,
     },
-    ConnectionStarted {
-    },
+    ConnectionStarted {},
     FirstFramePresented {
         frame_index: u64,
         pts_us: u64,

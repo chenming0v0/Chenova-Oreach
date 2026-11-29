@@ -13,7 +13,8 @@ fn roundtrip<T: DeserializeOwned + Serialize + PartialEq + std::fmt::Debug>(valu
 
 #[test]
 fn examples_match_rust_dtos() {
-    let samples: Vec<Value> = serde_json::from_str(include_str!("../schema/examples.json")).unwrap();
+    let samples: Vec<Value> =
+        serde_json::from_str(include_str!("../schema/examples.json")).unwrap();
     for sample in samples {
         let value = sample["value"].clone();
         match sample["type"].as_str().unwrap() {
@@ -58,9 +59,14 @@ fn examples_match_rust_dtos() {
 #[test]
 fn reject_bad_version_zero_id_missing_nullable_and_pin() {
     assert!(serde_json::from_value::<VersionRequest>(json!({"schema_version":2})).is_err());
-    assert!(serde_json::from_value::<MediaTarget>(json!({"schema_version":1,"media_id":0,"generation":1})).is_err());
+    assert!(serde_json::from_value::<MediaTarget>(
+        json!({"schema_version":1,"media_id":0,"generation":1})
+    )
+    .is_err());
     assert!(serde_json::from_value::<AppSelection>(json!({"app_name":"Desktop"})).is_err());
-    assert!(serde_json::from_value::<VersionRequest>(json!({"schema_version":1,"pointer":1})).is_err());
+    assert!(
+        serde_json::from_value::<VersionRequest>(json!({"schema_version":1,"pointer":1})).is_err()
+    );
     for pin in ["123", "12345", "１２３４", "a234"] {
         assert!(SecretPin::new(pin.into()).is_err());
     }
@@ -71,60 +77,128 @@ fn reject_bad_version_zero_id_missing_nullable_and_pin() {
 fn endpoint_mapping_and_real_input_boundaries() {
     let address: IpAddr = "127.0.0.1".parse().unwrap();
     let endpoint = LocalGameStreamEndpoint::from_base(address, 47989).unwrap();
-    assert_eq!(endpoint.ports, ChannelPorts {http:47989,https:47984,rtsp:48010,video:47998,control:47999,audio:48000});
-    assert!(LocalGameStreamEndpoint::from_base("192.0.2.1".parse().unwrap(),47989).is_err());
+    assert_eq!(
+        endpoint.ports,
+        ChannelPorts {
+            http: 47989,
+            https: 47984,
+            rtsp: 48010,
+            video: 47998,
+            control: 47999,
+            audio: 48000
+        }
+    );
+    assert!(LocalGameStreamEndpoint::from_base("192.0.2.1".parse().unwrap(), 47989).is_err());
     assert!(ChannelPorts::from_base(5).is_err());
     assert!(ChannelPorts::from_base(65515).is_err());
     let mut wrong = endpoint;
     wrong.ports.audio = 48002;
     assert!(wrong.validate().is_err());
     let id = NonZeroU64::new(1).unwrap();
-    let mut batch = InputBatchRequest {schema_version:SchemaVersion,media_id:MediaSessionId(id),generation:Generation(id),events:vec![InputEvent::ReleaseAll {}]};
+    let mut batch = InputBatchRequest {
+        schema_version: SchemaVersion,
+        media_id: MediaSessionId(id),
+        generation: Generation(id),
+        events: vec![InputEvent::ReleaseAll {}],
+    };
     batch.validate().unwrap();
-    batch.events = vec![InputEvent::ReleaseAll {};33];
+    batch.events = vec![InputEvent::ReleaseAll {}; 33];
     assert!(batch.validate().is_err());
-    batch.events = vec![InputEvent::Utf8Text {text:"你".repeat(342)}];
+    batch.events = vec![InputEvent::Utf8Text {
+        text: "你".repeat(342),
+    }];
     assert!(batch.validate().is_err());
-    batch.events = vec![InputEvent::MouseAbsolute {x:f32::NAN,y:0.0,reference_width:1280,reference_height:720}];
+    batch.events = vec![InputEvent::MouseAbsolute {
+        x: f32::NAN,
+        y: 0.0,
+        reference_width: 1280,
+        reference_height: 720,
+    }];
     assert!(batch.validate().is_err());
 }
 
 // 类型检查即验证所有后端可作为 trait object；不创建占位后端。
 #[allow(dead_code)]
 fn object_safe_contracts(
-    _: &dyn HostBackend, _: &dyn ClientBackend, _: &dyn GameStreamRoute,
-    _: &dyn VideoSink, _: &dyn AudioSink, _: &dyn PairingControl,
-    _: &dyn PairingSecretStore, _: &dyn LeaseGuard, _: &dyn RouteResource,
-) {}
+    _: &dyn HostBackend,
+    _: &dyn ClientBackend,
+    _: &dyn GameStreamRoute,
+    _: &dyn VideoSink,
+    _: &dyn AudioSink,
+    _: &dyn PairingControl,
+    _: &dyn PairingSecretStore,
+    _: &dyn LeaseGuard,
+    _: &dyn RouteResource,
+) {
+}
 
 #[test]
 fn lease_revocation_and_attempt_generation_are_enforced() {
-    use std::sync::{atomic::{AtomicBool, Ordering}, Arc};
-    struct Guard { revoked: AtomicBool, expected: LeaseDescriptor }
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    };
+    struct Guard {
+        revoked: AtomicBool,
+        expected: LeaseDescriptor,
+    }
     impl Cancellation for Guard {
-        fn cancel(&self) { self.revoked.store(true, Ordering::Release); }
-        fn is_cancelled(&self) -> bool { self.revoked.load(Ordering::Acquire) }
+        fn cancel(&self) {
+            self.revoked.store(true, Ordering::Release);
+        }
+        fn is_cancelled(&self) -> bool {
+            self.revoked.load(Ordering::Acquire)
+        }
     }
     impl LeaseGuard for Guard {
         fn validate(&self, descriptor: &LeaseDescriptor) -> MediaResult<()> {
-            if !self.is_cancelled() && descriptor == &self.expected { return Ok(()); }
-            Err(MediaError { code:MediaErrorCode::Unauthorized,stage:MediaStage::Authorization,
-                detail:"租约已撤销".into(),retryable:false,upstream_code:None })
+            if !self.is_cancelled() && descriptor == &self.expected {
+                return Ok(());
+            }
+            Err(MediaError {
+                code: MediaErrorCode::Unauthorized,
+                stage: MediaStage::Authorization,
+                detail: "租约已撤销".into(),
+                retryable: false,
+                upstream_code: None,
+            })
         }
     }
     let id = NonZeroU64::new(2).unwrap();
-    let descriptor = LeaseDescriptor { id:"session-example".into(),peer_device_id:"peer-example".into(),generation:Generation(id) };
-    let guard = Arc::new(Guard {revoked:AtomicBool::new(false),expected:descriptor.clone()});
-    let lease = SessionLease::from_authenticated(descriptor,guard.clone()).unwrap();
-    let context = MediaContext {media_id:MediaSessionId(NonZeroU64::new(11).unwrap()),wire_media_id:WireMediaId(NonZeroU64::new(7).unwrap()),session_id:"session-example".into(),generation:Generation(id)};
-    let mut message = PairingMessage {schema_version:SchemaVersion,session_id:context.session_id.clone(),media_id:context.wire_media_id,generation:context.generation,attempt_id:"a1".into(),payload:PairingPayload::Armed {}};
-    message.validate_for(&lease,&context,"a1").unwrap();
-    assert!(message.validate_for(&lease,&context,"a2").is_err());
+    let descriptor = LeaseDescriptor {
+        id: "session-example".into(),
+        peer_device_id: "peer-example".into(),
+        generation: Generation(id),
+    };
+    let guard = Arc::new(Guard {
+        revoked: AtomicBool::new(false),
+        expected: descriptor.clone(),
+    });
+    let lease = SessionLease::from_authenticated(descriptor, guard.clone()).unwrap();
+    let context = MediaContext {
+        media_id: MediaSessionId(NonZeroU64::new(11).unwrap()),
+        wire_media_id: WireMediaId(NonZeroU64::new(7).unwrap()),
+        session_id: "session-example".into(),
+        generation: Generation(id),
+    };
+    let mut message = PairingMessage {
+        schema_version: SchemaVersion,
+        session_id: context.session_id.clone(),
+        media_id: context.wire_media_id,
+        generation: context.generation,
+        attempt_id: "a1".into(),
+        payload: PairingPayload::Armed {},
+    };
+    message.validate_for(&lease, &context, "a1").unwrap();
+    assert!(message.validate_for(&lease, &context, "a2").is_err());
     message.generation = Generation(NonZeroU64::new(1).unwrap());
-    assert!(message.validate_for(&lease,&context,"a1").is_err());
+    assert!(message.validate_for(&lease, &context, "a1").is_err());
     message.generation = context.generation;
-    message.payload = PairingPayload::Completed {success:false,error:None};
-    assert!(message.validate_for(&lease,&context,"a1").is_err());
+    message.payload = PairingPayload::Completed {
+        success: false,
+        error: None,
+    };
+    assert!(message.validate_for(&lease, &context, "a1").is_err());
     guard.cancel();
     assert!(context.validate_for(&lease).is_err());
 }

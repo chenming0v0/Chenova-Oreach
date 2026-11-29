@@ -26,6 +26,7 @@ import io.github.chenming0v0.oreach.domain.AccountStore
 import io.github.chenming0v0.oreach.domain.ConnectionStore
 import io.github.chenming0v0.oreach.domain.DeviceLibrary
 import io.github.chenming0v0.oreach.domain.LinkPhase
+import io.github.chenming0v0.oreach.domain.SavedDevice
 import io.github.chenming0v0.oreach.domain.ServerProfile
 import io.github.chenming0v0.oreach.domain.ThemeMode
 import io.github.chenming0v0.oreach.domain.ThemePreferences
@@ -61,7 +62,7 @@ import top.yukonga.miuix.kmp.basic.TopAppBar
 @Composable
 fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerProfile? = null) {
     val scope = rememberCoroutineScope()
-    val connections = remember(engine, scope) { ConnectionStore(engine, scope) }
+    val connections = remember(engine, secrets, scope) { ConnectionStore(engine, scope, secrets) }
     val accounts = remember(engine, secrets, scope, officialServer) { AccountStore(engine, secrets, scope, officialServer = officialServer) }
     val library = remember(secrets, scope) { DeviceLibrary(secrets, scope) }
     val preferences = remember(secrets) { ThemePreferences(secrets) }
@@ -79,7 +80,12 @@ fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerPr
     val onServers = { destination = Destination.Servers }
     val onAssist: (String) -> Unit = { id ->
         connectionDraft.targetDeviceId = id
-        connections.clearTargetLatency()
+        connections.selectDeviceId(id, account.devices.map { SavedDevice(it.id, it.name, it.profileId) })
+        destination = Destination.Assistance
+    }
+    val onSavedAssist: (SavedDevice) -> Unit = { device ->
+        connectionDraft.targetDeviceId = device.id
+        connections.selectDevice(device)
         destination = Destination.Assistance
     }
 
@@ -101,7 +107,7 @@ fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerPr
     }
     LaunchedEffect(account, connection.info, connection.latency) { connections.updateRoutes(account) }
     LaunchedEffect(connection.sessionId) {
-        if (connection.phase == LinkPhase.Connected) connection.peerDeviceId?.let { library.connected(it, Clock.System.now().toEpochMilliseconds()) }
+        if (connection.phase == LinkPhase.Connected) connection.authenticatedPeer?.let { library.connected(it.device, Clock.System.now().toEpochMilliseconds()) }
     }
     LaunchedEffect(preferences) {
         try { theme = withContext(Dispatchers.Default) { preferences.load() }
@@ -144,7 +150,7 @@ fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerPr
                             Destination.Assistance -> {
                                 RouteCard(connection, connections, now, onServers)
                                 ConnectScreen(connection, connections, connectionDraft, wide)
-                                SavedDevices(saved, onAssist)
+                                SavedDevices(saved, onSavedAssist)
                                 HostScreen(connection, connections, connectionDraft)
                             }
                             Destination.Servers -> AccountScreen(account, accounts, profileDraft, connection.info?.capabilities?.get("backend_api") == true)

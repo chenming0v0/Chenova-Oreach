@@ -2,14 +2,14 @@
 //! 媒体 v1 公共合同；不创建线程、平台对象或网络连接。
 mod backend;
 mod capabilities;
+mod checks;
 mod events;
 mod input;
+pub mod native;
 mod pairing;
 mod requests;
 mod types;
 mod validation;
-mod checks;
-pub mod native;
 
 pub use backend::*;
 pub use capabilities::*;

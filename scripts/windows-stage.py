@@ -53,7 +53,7 @@ def main() -> None:
     dist = root / "dist"
     dist.mkdir(exist_ok=True)
     source_archive = dist / "Chenova-Oreach-v0.1.0-control2.1-native-sources.zip"
-    with zipfile.ZipFile(source_archive, "w", zipfile.ZIP_DEFLATED) as archive:
+    with zipfile.ZipFile(source_archive, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as archive:
         for package in metadata["packages"]:
             source = Path(package["manifest_path"]).parent
             name = f'{package["name"]}-{package["version"]}'

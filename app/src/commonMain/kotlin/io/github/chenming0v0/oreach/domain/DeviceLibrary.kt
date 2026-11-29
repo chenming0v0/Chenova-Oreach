@@ -19,6 +19,8 @@ import kotlinx.serialization.json.put
 
 data class SavedDevice(val id: String, val name: String, val profileId: String? = null, val favorite: Boolean = false, val lastConnectedAt: Long? = null) {
     val key: String get() = "${profileId.orEmpty()}:$id"
+    // 长度前缀避免手动设备、profile 和含分隔符的 ID 之间发生键碰撞。
+    val trustKey: String get() = "${profileId?.let { "profile:${it.length}:$it" } ?: "manual"}:${id.length}:$id"
 }
 data class DeviceLibraryState(val devices: List<SavedDevice> = emptyList(), val notice: Notice? = null)
 
@@ -39,16 +41,18 @@ class DeviceLibrary(private val secrets: SecretStore, private val scope: Corouti
     }
 
     fun toggleFavorite(device: SavedDevice) = update {
-        val previous = mutable.value.devices.firstOrNull { it.key == device.key } ?: device
+        val previous = mutable.value.devices.firstOrNull { it.trustKey == device.trustKey } ?: device
         replace(previous.copy(favorite = !previous.favorite))
     }
 
-    fun connected(deviceId: String, at: Long) = update {
-        val previous = mutable.value.devices.firstOrNull { it.id == deviceId && it.profileId == null } ?: SavedDevice(deviceId, deviceId)
+    fun connected(deviceId: String, at: Long) = connected(SavedDevice(deviceId, deviceId), at)
+
+    fun connected(device: SavedDevice, at: Long) = update {
+        val previous = mutable.value.devices.firstOrNull { it.trustKey == device.trustKey } ?: device
         replace(previous.copy(lastConnectedAt = at))
     }
 
-    private fun replace(device: SavedDevice): List<SavedDevice> = (mutable.value.devices.filterNot { it.key == device.key } + device)
+    private fun replace(device: SavedDevice): List<SavedDevice> = (mutable.value.devices.filterNot { it.trustKey == device.trustKey } + device)
         .sortedByDescending { it.lastConnectedAt ?: 0 }.let { items -> items.filter { it.favorite } + items.filterNot { it.favorite }.take(30) }
 
     private fun update(block: suspend () -> List<SavedDevice>) = scope.launch {

@@ -101,9 +101,9 @@ class RouteSelectionTest {
     @Test fun negotiatedTransportComesFromEngineInfo() = runTest {
         val engine = object : EnginePort {
             override suspend fun request(operation: String, payload: String): String = when (operation) {
-                "info" -> INFO.replace("\"capabilities\"", "\"transport\":\"quic-v1\",\"capabilities\"")
+                "info" -> INFO
                 "status" -> """{"status":"idle"}"""
-                "connect" -> CONNECTED.replace("ornova-udp", "quic-v1")
+                "connect" -> CONNECTED
                 else -> error("unsupported")
             }
             override fun shutdown() = Unit
@@ -138,7 +138,7 @@ class RouteSelectionTest {
     }
 
     companion object {
-        private const val INFO = """{"version":"test","protocol":"ornova/0.1","device_id":"local","public_key":"key","capabilities":{"direct_udp":true}}"""
-        private const val CONNECTED = """{"status":"connected","transport":"ornova-udp","session_id":"session","peer_device_id":"peer"}"""
+        private const val INFO = """{"version":"test","protocol":"ornova/0.2","device_id":"local","public_key":"key","transport":"quic-v1","capabilities":{"direct_udp":true}}"""
+        private const val CONNECTED = """{"status":"connected","protocol":"ornova/0.2","peer_public_key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","transport":"quic-v1","session_id":"session","peer_device_id":"peer"}"""
     }
 }

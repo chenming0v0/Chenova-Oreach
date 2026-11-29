@@ -34,9 +34,15 @@ data class ConnectionState(
     val activeRouteName: String? = null,
     val probeReply: String? = null,
     val notice: Notice? = null,
+    val selectedDevice: SavedDevice? = null,
+    val deviceChoices: List<SavedDevice> = emptyList(),
+    val authenticatedPeer: AuthenticatedPeer? = null,
+    val pairingConflict: PairingConflict? = null,
+    val repairConfirmation: Boolean = false,
+    val repairAuthorized: Boolean = false,
 ) {
     val canStart: Boolean get() = info?.capabilities?.get("direct_udp") == true &&
-        !busy && phase == LinkPhase.Idle
+        !busy && phase == LinkPhase.Idle && deviceChoices.isEmpty()
     val canStop: Boolean get() = phase != LinkPhase.Stopping &&
         (busy || (phase != LinkPhase.Idle && phase != LinkPhase.Unknown))
 }
@@ -63,13 +69,17 @@ internal fun ConnectionState.withStatus(json: JsonObject): ConnectionState {
     }
     val connected = next == LinkPhase.Connected
     val listening = next == LinkPhase.Listening
-    val peer = if (connected) json.text("peer_device_id") ?: peerDeviceId else null
-    val session = if (connected) json.text("session_id") ?: sessionId else null
-    val sameSession = connected && peer == peerDeviceId && session == sessionId
+    val verified = if (connected) readAuthenticatedPeer(json) else null
+    val peer = verified?.deviceId
+    val session = verified?.sessionId
+    val sameSession = connected && peer == peerDeviceId && session == sessionId &&
+        (authenticatedPeer == null || authenticatedPeer.publicKey == verified?.publicKey)
     return copy(
         phase = next,
         peerDeviceId = peer,
         sessionId = session,
+        authenticatedPeer = if (verified != null && sameSession && verified.publicKey == authenticatedPeer?.publicKey)
+            authenticatedPeer else verified,
         invite = if (listening) invite else null,
         address = if (listening) address else null,
         expiresAt = if (listening) expiresAt else null,

@@ -125,7 +125,7 @@ class ConnectionStoreTest {
     }
 
     companion object {
-        private const val INFO = """{"version":"test","protocol":"ornova/0.1","device_id":"local","public_key":"public","capabilities":{"direct_udp":true,"backend_api":false},"status":"idle"}"""
-        private const val CONNECTED = """{"status":"connected","transport":"ornova-udp","session_id":"session","peer_device_id":"peer"}"""
+        private const val INFO = """{"version":"test","protocol":"ornova/0.2","device_id":"local","public_key":"public","transport":"quic-v1","capabilities":{"direct_udp":true,"backend_api":false},"status":"idle"}"""
+        private const val CONNECTED = """{"status":"connected","protocol":"ornova/0.2","peer_public_key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","transport":"quic-v1","session_id":"session","peer_device_id":"peer"}"""
     }
 }

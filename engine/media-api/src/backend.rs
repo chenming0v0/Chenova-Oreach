@@ -24,13 +24,22 @@ pub struct SessionLease {
     guard: Arc<dyn LeaseGuard>,
 }
 impl SessionLease {
-    pub fn from_authenticated(descriptor: LeaseDescriptor, guard: Arc<dyn LeaseGuard>) -> MediaResult<Self> {
+    pub fn from_authenticated(
+        descriptor: LeaseDescriptor,
+        guard: Arc<dyn LeaseGuard>,
+    ) -> MediaResult<Self> {
         guard.validate(&descriptor)?;
         Ok(Self { descriptor, guard })
     }
-    pub fn descriptor(&self) -> &LeaseDescriptor { &self.descriptor }
-    pub fn validate(&self) -> MediaResult<()> { self.guard.validate(&self.descriptor) }
-    pub fn is_cancelled(&self) -> bool { self.guard.is_cancelled() }
+    pub fn descriptor(&self) -> &LeaseDescriptor {
+        &self.descriptor
+    }
+    pub fn validate(&self) -> MediaResult<()> {
+        self.guard.validate(&self.descriptor)
+    }
+    pub fn is_cancelled(&self) -> bool {
+        self.guard.is_cancelled()
+    }
 }
 
 pub trait BackendEvents: Send + Sync {
@@ -43,13 +52,28 @@ pub enum BackendEvent {
     ConnectionStarted,
     IdrRequested,
     HostActive,
-    PairingSubmitted { attempt_id: String },
-    PairingVerified { attempt_id: String, result: MediaResult<()> },
+    PairingSubmitted {
+        attempt_id: String,
+    },
+    PairingVerified {
+        attempt_id: String,
+        result: MediaResult<()>,
+    },
     ApplicationSelected(Application),
-    FrameDecoded { frame_index: u64, pts_us: u64 },
+    FrameDecoded {
+        frame_index: u64,
+        pts_us: u64,
+    },
     /// 只有呈现线程或 MediaCodec OnFrameRenderedListener 可以产生此事件。
-    FramePresented { frame_index: u64, pts_us: u64, monotonic_us: u64 },
-    AudioPlayed { cumulative_frames: u64, monotonic_us: u64 },
+    FramePresented {
+        frame_index: u64,
+        pts_us: u64,
+        monotonic_us: u64,
+    },
+    AudioPlayed {
+        cumulative_frames: u64,
+        monotonic_us: u64,
+    },
     Statistics(MediaStatistics),
     Error(MediaError),
     StopRequested(StopReason),
@@ -69,13 +93,26 @@ pub struct HostPrepare {
 }
 pub trait HostBackend: Send + Sync {
     fn capabilities(&self) -> RoleCapabilities;
-    fn prepare(&self, request: HostPrepare, operation: OperationContext) -> MediaFuture<'_, HostPrepared>;
+    fn prepare(
+        &self,
+        request: HostPrepare,
+        operation: OperationContext,
+    ) -> MediaFuture<'_, HostPrepared>;
     /// 先建立 attempt 关联和 pending/stdout 监听；不得等待 getservercert 才返回 armed。
-    fn arm_pairing(&self, lease: Arc<SessionLease>, attempt: AttemptKey, request: PairPrepare,
-        operation: OperationContext) -> MediaFuture<'_, ()>;
+    fn arm_pairing(
+        &self,
+        lease: Arc<SessionLease>,
+        attempt: AttemptKey,
+        request: PairPrepare,
+        operation: OperationContext,
+    ) -> MediaFuture<'_, ()>;
     /// 等待实际 pending/无换行提示后提交；成功仅说明提交，完成以密码验证结果为准。
-    fn submit_pairing_pin(&self, lease: Arc<SessionLease>, request: PairingPin,
-        operation: OperationContext) -> MediaFuture<'_, ()>;
+    fn submit_pairing_pin(
+        &self,
+        lease: Arc<SessionLease>,
+        request: PairingPin,
+        operation: OperationContext,
+    ) -> MediaFuture<'_, ()>;
     /// 快速打断；Windows 后续 stop/重启须排空旧 stdin，再允许下一 attempt。
     fn cancel_pairing(&self, attempt: &AttemptKey) -> MediaResult<()>;
     fn interrupt(&self, context: &MediaContext);
@@ -95,15 +132,28 @@ impl RouteLease {
     pub fn new(descriptor: RouteDescriptor, resource: Arc<dyn RouteResource>) -> MediaResult<Self> {
         descriptor.endpoint.validate()?;
         resource.validate(&descriptor)?;
-        Ok(Self { descriptor, resource })
+        Ok(Self {
+            descriptor,
+            resource,
+        })
     }
-    pub fn descriptor(&self) -> &RouteDescriptor { &self.descriptor }
-    pub fn validate(&self) -> MediaResult<()> { self.resource.validate(&self.descriptor) }
-    pub fn cancel(&self) { self.resource.cancel(); }
+    pub fn descriptor(&self) -> &RouteDescriptor {
+        &self.descriptor
+    }
+    pub fn validate(&self) -> MediaResult<()> {
+        self.resource.validate(&self.descriptor)
+    }
+    pub fn cancel(&self) {
+        self.resource.cancel();
+    }
 }
 pub trait GameStreamRoute: Send + Sync {
-    fn open(&self, lease: Arc<SessionLease>, request: RouteOpenRequest,
-        operation: OperationContext) -> MediaFuture<'_, Arc<RouteLease>>;
+    fn open(
+        &self,
+        lease: Arc<SessionLease>,
+        request: RouteOpenRequest,
+        operation: OperationContext,
+    ) -> MediaFuture<'_, Arc<RouteLease>>;
     fn close(&self, route: Arc<RouteLease>) -> MediaFuture<'_, ()>;
 }
 
@@ -118,7 +168,11 @@ pub struct ClientStart {
 pub trait ClientBackend: Send + Sync {
     fn capabilities(&self) -> RoleCapabilities;
     /// 调用前已分配 media_id；返回同一 ID，不表示实际呈现。
-    fn start(&self, request: ClientStart, operation: OperationContext) -> MediaFuture<'_, MediaSessionId>;
+    fn start(
+        &self,
+        request: ClientStart,
+        operation: OperationContext,
+    ) -> MediaFuture<'_, MediaSessionId>;
     fn input(&self, request: &InputBatchRequest) -> MediaResult<InputAccepted>;
     /// 必须能与 start 并发，连通 LiInterruptConnection 及 HTTP/配对取消。
     fn interrupt(&self, context: &MediaContext);
@@ -130,12 +184,20 @@ pub trait ClientBackend: Send + Sync {
 /// 每个 attempt 邮箱只允许该后台配对操作一个消费者。
 pub trait PairingControl: Send + Sync {
     fn send(&self, lease: Arc<SessionLease>, message: PairingMessage) -> MediaFuture<'_, ()>;
-    fn recv(&self, lease: Arc<SessionLease>, context: MediaContext, attempt_id: String,
-        cancellation: Arc<dyn Cancellation>) -> MediaFuture<'_, PairingMessage>;
+    fn recv(
+        &self,
+        lease: Arc<SessionLease>,
+        context: MediaContext,
+        attempt_id: String,
+        cancellation: Arc<dyn Cancellation>,
+    ) -> MediaFuture<'_, PairingMessage>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum VideoSubmit { Accepted, NeedIdr }
+pub enum VideoSubmit {
+    Accepted,
+    NeedIdr,
+}
 #[derive(Clone, Debug)]
 pub struct VideoFormat {
     pub codec: VideoCodec,

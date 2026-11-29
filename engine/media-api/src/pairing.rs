@@ -35,8 +35,7 @@ pub enum PairingPayload {
     Prepare {
         request: PairPrepare,
     },
-    Armed {
-    },
+    Armed {},
     Completed {
         success: bool,
         #[serde(deserialize_with = "crate::validation::required_option")]
