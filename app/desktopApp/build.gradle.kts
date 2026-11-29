@@ -32,7 +32,7 @@ compose.desktop {
             targetFormats(TargetFormat.Msi)
             packageName = "MoFo-Remote"
             // jpackage 的 ProductVersion 只接受三段纯数字，里程碑后缀由 CI 改名补回
-            packageVersion = "0.1.0"
+            packageVersion = "0.2.0"
             description = "MoFo Remote - P2P remote control"
             vendor = "chenming0v0"
 
