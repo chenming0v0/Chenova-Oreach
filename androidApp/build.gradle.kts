@@ -58,8 +58,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     sourceSets.getByName("main") {
-        kotlin.srcDir(layout.buildDirectory.dir("generated/uniffi/kotlin"))
-        jniLibs.srcDir(layout.buildDirectory.dir("generated/jniLibs"))
+        // 这些输入由前置云端步骤生成；SourceSet 接收已解析目录，不传 Provider。
+        kotlin.srcDir(layout.buildDirectory.dir("generated/uniffi/kotlin").get().asFile)
+        jniLibs.srcDir(layout.buildDirectory.dir("generated/jniLibs").get().asFile)
     }
     packaging {
         jniLibs.useLegacyPackaging = false
