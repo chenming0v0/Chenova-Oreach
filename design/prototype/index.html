@@ -5,1249 +5,463 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>MoFo Remote · miuix 高保真原型</title>
 <style>
-/* ============ miuix 设计 token（取自 .temp/miuix 0.9.4） ============ */
-:root {
-  --primary: #3482FF;
-  --primary-pressed: #2A6FE0;
-  --primary-weak: #EAF2FF;
-  --error: #E94634;
-  --bg: #F2F3F5;
-  --surface: #FFFFFF;
-  --surface-2: #F7F7F7;
-  --text: #0B0B0C;
-  --text-2: rgba(0, 0, 0, 0.60);
-  --text-3: rgba(0, 0, 0, 0.38);
-  --outline: rgba(0, 0, 0, 0.08);
-  --divider: rgba(0, 0, 0, 0.06);
-  --radius: 16px;
-  --radius-lg: 20px;
-  --shadow-card: 0 1px 2px rgba(17, 24, 39, 0.04), 0 8px 24px rgba(17, 24, 39, 0.05);
-  --shadow-float: 0 12px 40px rgba(17, 24, 39, 0.18);
-  --font: "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
-  --mono: "Cascadia Code", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-}
-
-* { box-sizing: border-box; margin: 0; padding: 0; -webkit-font-smoothing: antialiased; }
-html, body { height: 100%; }
-body {
-  font-family: var(--font);
-  color: var(--text);
-  background:
-    radial-gradient(1200px 600px at 50% -10%, rgba(52, 130, 255, 0.10), transparent 60%),
-    #E9EBEF;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 100vh;
-  overflow: hidden;
-}
-body[data-embed="1"] { background: transparent; }
-button { font-family: inherit; border: none; background: none; cursor: pointer; color: inherit; }
-.svg-icon { width: 22px; height: 22px; display: block; flex: none; }
-
-/* ============ 平台切换（演示用，截图时隐藏） ============ */
-.platform-switch {
-  position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
-  display: flex; gap: 4px; padding: 5px; border-radius: 999px;
-  background: rgba(255, 255, 255, 0.86); backdrop-filter: blur(18px);
-  box-shadow: var(--shadow-float); z-index: 99;
-}
-.platform-switch button {
-  padding: 9px 20px; border-radius: 999px; font-size: 14px; font-weight: 600; color: var(--text-2);
-}
-.platform-switch button.active { background: var(--primary); color: #fff; }
-body[data-embed="1"] .platform-switch { display: none; }
-
-/* ============================================================
-   Android 手机端
-   ============================================================ */
-#android-stage { display: none; }
-body[data-platform="android"] #android-stage { display: block; }
-
-.phone {
-  width: 430px; height: 932px; border-radius: 46px;
-  background: #0A0A0C; padding: 9px;
-  box-shadow: 0 30px 80px rgba(15, 23, 42, 0.28), inset 0 0 0 1px rgba(255,255,255,0.12);
-  position: relative;
-}
-.phone::after {
-  content: ""; position: absolute; left: 50%; bottom: 17px; transform: translateX(-50%);
-  width: 122px; height: 4px; border-radius: 2px; background: rgba(0,0,0,0.26); z-index: 30;
-}
-.phone-screen {
-  width: 100%; height: 100%; border-radius: 38px; overflow: hidden;
-  background:
-    radial-gradient(120% 80% at 18% 0%, rgba(52, 130, 255, 0.14), transparent 55%),
-    radial-gradient(110% 70% at 100% 8%, rgba(138, 107, 255, 0.12), transparent 60%),
-    var(--bg);
-  position: relative; display: flex; flex-direction: column;
-}
-.statusbar {
-  height: 42px; flex: none; display: flex; align-items: center; justify-content: space-between;
-  padding: 4px 24px 0; font-size: 14px; font-weight: 600; letter-spacing: 0.2px;
-}
-.statusbar .right { display: flex; align-items: center; gap: 6px; }
-.statusbar .right svg { width: 17px; height: 17px; }
-.pagetitle {
-  flex: none; padding: 6px 20px 10px; font-size: 30px; font-weight: 700; letter-spacing: -0.4px;
-}
-.pagetitle.with-action { display: flex; align-items: center; justify-content: space-between; }
-.page-scroll { flex: 1; overflow-y: auto; padding: 2px 16px 16px; }
-.page-scroll::-webkit-scrollbar { display: none; }
-
-.section-label {
-  font-size: 13px; color: var(--text-2); font-weight: 500;
-  padding: 18px 6px 8px; letter-spacing: 0.1px;
-}
-.section-label:first-child { padding-top: 6px; }
-
-.card {
-  background: rgba(255, 255, 255, 0.76); border-radius: var(--radius);
-  border: 1px solid rgba(255, 255, 255, 0.7);
-  backdrop-filter: blur(18px) saturate(1.15);
-  box-shadow: var(--shadow-card);
-}
-.card + .card { margin-top: 10px; }
-
-.row { display: flex; align-items: center; gap: 12px; padding: 16px; }
-.icon-tile {
-  width: 42px; height: 42px; border-radius: 13px; flex: none;
-  display: flex; align-items: center; justify-content: center;
-  background: var(--primary-weak); color: var(--primary);
-}
-.icon-tile.neutral { background: #F0F1F3; color: var(--text-2); }
-.row .grow { flex: 1; min-width: 0; }
-.row .title { font-size: 17px; font-weight: 500; }
-.row .summary { font-size: 13px; color: var(--text-2); margin-top: 3px; line-height: 1.45; }
-.row .summary.mono { font-family: var(--mono); font-size: 12px; letter-spacing: 0.2px; }
-
-.switch { width: 52px; height: 32px; border-radius: 16px; background: #D8DADF; position: relative; flex: none; transition: background 0.18s; }
-.switch::after {
-  content: ""; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px;
-  border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(0,0,0,0.2); transition: transform 0.18s;
-}
-.switch.on { background: var(--primary); }
-.switch.on::after { transform: translateX(20px); }
-
-.text-button { color: var(--primary); font-size: 15px; font-weight: 600; padding: 8px 10px; border-radius: 10px; flex: none; white-space: nowrap; }
-.text-button:active { background: var(--primary-weak); }
-
-.device-card { display: flex; align-items: center; gap: 12px; padding: 15px 14px 15px 16px; }
-.device-card .meta { flex: 1; min-width: 0; }
-.device-card .name { font-size: 17px; font-weight: 600; }
-.device-card .sub { font-size: 12.5px; color: var(--text-2); margin-top: 4px; display: flex; align-items: center; gap: 6px; }
-.tag {
-  display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 7px;
-  font-size: 11px; font-weight: 600; letter-spacing: 0.2px;
-  background: var(--primary-weak); color: var(--primary);
-  white-space: nowrap;
-}
-.tag.green { background: #E8F7EE; color: #1F9D55; }
-.tag.gray { background: #F0F1F3; color: var(--text-2); }
-.tag.amber { background: #FFF4E5; color: #C77700; }
-
-.bottom-nav {
-  flex: none; height: 74px; display: flex; align-items: center; justify-content: space-around;
-  background: rgba(255,255,255,0.94); backdrop-filter: blur(20px);
-  border-top: 0.5px solid var(--divider); padding-bottom: 12px;
-}
-.bottom-nav .item {
-  display: flex; flex-direction: column; align-items: center; gap: 3px;
-  font-size: 11px; color: var(--text-3); padding: 6px 18px; border-radius: 14px;
-}
-.bottom-nav .item svg { width: 23px; height: 23px; }
-.bottom-nav .item.active { color: var(--primary); font-weight: 600; }
-
-/* 连接页 */
-.back-row { flex: none; height: 54px; display: flex; align-items: center; padding: 0 10px; }
-.icon-button { width: 42px; height: 42px; border-radius: 14px; display: flex; align-items: center; justify-content: center; color: var(--text); }
-.icon-button:active { background: rgba(0,0,0,0.05); }
-.back-row .label { font-size: 18px; font-weight: 600; margin-left: 2px; }
-
-.connect-wrap { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 10px 20px 26px; overflow-y: auto; }
-.connect-wrap::-webkit-scrollbar { display: none; }
-.status-orbit { position: relative; width: 132px; height: 132px; margin: 18px 0 16px; }
-.status-orbit .ring {
-  position: absolute; inset: 0; border-radius: 50%;
-  background: conic-gradient(from 200deg, var(--primary), #7AB0FF, var(--primary));
-  mask: radial-gradient(circle, transparent 57%, #000 58%);
-  -webkit-mask: radial-gradient(circle, transparent 57%, #000 58%);
-  opacity: 0.9;
-}
-.status-orbit .core {
-  position: absolute; inset: 22px; border-radius: 50%;
-  background: #fff; box-shadow: 0 8px 26px rgba(52,130,255,0.20);
-  display: flex; align-items: center; justify-content: center; color: var(--primary);
-}
-.status-orbit .core svg { width: 40px; height: 40px; }
-.connect-name { font-size: 24px; font-weight: 700; letter-spacing: -0.2px; }
-.connect-sub { margin-top: 6px; font-size: 13px; color: var(--text-2); display: flex; align-items: center; gap: 8px; }
-.pill { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 10px; border-radius: 999px; background: #E8F7EE; color: #1F9D55; font-size: 12px; font-weight: 600; }
-.pill.blue { background: var(--primary-weak); color: var(--primary); }
-
-.info-card { width: 100%; margin-top: 22px; }
-.info-line { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; font-size: 14px; }
-.info-line + .info-line { border-top: 0.5px solid var(--divider); }
-.info-line .k { color: var(--text-2); }
-.info-line .v { font-weight: 500; }
-.info-line .v.mono { font-family: var(--mono); font-size: 12.5px; letter-spacing: 0.3px; }
-
-.primary-button {
-  width: 100%; height: 48px; border-radius: 16px; background: var(--primary); color: #fff;
-  font-size: 16px; font-weight: 600; box-shadow: 0 8px 22px rgba(52,130,255,0.30);
-}
-.primary-button:active { background: var(--primary-pressed); }
-.danger-button {
-  width: 100%; height: 48px; border-radius: 16px; background: var(--error); color: #fff;
-  font-size: 16px; font-weight: 600; box-shadow: 0 8px 22px rgba(233,70,52,0.25);
-}
-.connect-actions { width: 100%; margin-top: auto; padding-top: 24px; }
-
-/* 服务器页 */
-.fab {
-  width: 42px; height: 42px; border-radius: 15px; background: var(--primary); color: #fff;
-  display: flex; align-items: center; justify-content: center;
-  box-shadow: 0 8px 20px rgba(52,130,255,0.32);
-}
-.server-card .row { padding: 16px; }
-.server-card .summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-
-/* 设置页 */
-.field-card { padding: 14px 16px; display: flex; align-items: center; justify-content: space-between; gap: 14px; }
-.field-card .label { font-size: 15px; color: var(--text-2); flex: none; }
-.field-card .value { font-size: 16px; font-weight: 500; text-align: right; }
-.field-card .value.mono { font-family: var(--mono); font-size: 12.5px; letter-spacing: 0.4px; line-height: 1.6; }
-.chevron { color: var(--text-3); }
-.about-card { display: flex; align-items: center; justify-content: space-between; padding: 16px; }
-.about-card .app { display: flex; align-items: center; gap: 12px; }
-.logo-mark {
-  width: 44px; height: 44px; border-radius: 13px;
-  background: linear-gradient(145deg, #4D93FF, #2A6FE0);
-  display: flex; align-items: center; justify-content: center; color: #fff;
-  font-size: 20px; font-weight: 800; letter-spacing: -1px;
-  box-shadow: 0 8px 18px rgba(52,130,255,0.30);
-}
-
-/* TOFU 弹窗 */
-.overlay {
-  position: absolute; inset: 0; z-index: 40;
-  background: rgba(10, 12, 18, 0.34); backdrop-filter: blur(3px);
-  display: flex; align-items: center; justify-content: center; padding: 26px;
-}
-.dialog {
-  width: 100%; max-width: 336px; border-radius: 24px; background: #fff;
-  box-shadow: 0 30px 80px rgba(10, 15, 30, 0.35); overflow: hidden;
-  animation: pop 0.18s ease-out;
-}
-@keyframes pop { from { transform: scale(0.96); opacity: 0; } to { transform: scale(1); opacity: 1; } }
-.dialog-body { padding: 24px 22px 8px; }
-.dialog-title { font-size: 20px; font-weight: 700; text-align: center; }
-.dialog-text { margin-top: 10px; font-size: 13.5px; color: var(--text-2); line-height: 1.65; text-align: center; }
-.fingerprint-box {
-  margin-top: 14px; padding: 13px 14px; border-radius: 14px; background: #F6F7F9;
-  font-family: var(--mono); font-size: 13px; letter-spacing: 1px; text-align: center;
-  line-height: 1.7; color: #2C3444; word-break: break-all;
-}
-.dialog-actions { display: flex; gap: 10px; padding: 18px 18px 20px; }
-.dialog-actions button { flex: 1; height: 46px; border-radius: 15px; font-size: 16px; font-weight: 600; }
-.dialog-actions .ghost { background: #F1F2F4; color: var(--text); }
-.dialog-actions .solid { background: var(--primary); color: #fff; }
-
-/* ============================================================
-   Windows 桌面端
-   ============================================================ */
-#windows-stage { display: none; }
-body[data-platform="windows"] #windows-stage { display: block; }
-
-.window {
-  width: 1240px; height: 792px; border-radius: 14px; overflow: hidden;
-  background:
-    radial-gradient(120% 80% at 8% 0%, rgba(52, 130, 255, 0.10), transparent 55%),
-    radial-gradient(100% 70% at 100% 0%, rgba(138, 107, 255, 0.10), transparent 60%),
-    var(--bg);
-  box-shadow: 0 30px 90px rgba(15, 23, 42, 0.30), inset 0 0 0 1px rgba(255,255,255,0.35);
-  display: flex; flex-direction: column;
-}
-.titlebar {
-  height: 44px; flex: none; display: flex; align-items: center;
-  background: rgba(255,255,255,0.82); backdrop-filter: blur(20px);
-  border-bottom: 0.5px solid var(--divider); padding-left: 14px;
-}
-.titlebar .brand { display: flex; align-items: center; gap: 9px; font-size: 13px; font-weight: 600; color: #33383F; }
-.titlebar .brand .mini-logo {
-  width: 22px; height: 22px; border-radius: 7px; background: linear-gradient(145deg, #4D93FF, #2A6FE0);
-  color: #fff; font-size: 11px; font-weight: 800; display: flex; align-items: center; justify-content: center;
-}
-.titlebar .spacer { flex: 1; }
-.win-controls { display: flex; height: 100%; }
-.win-controls button { width: 46px; height: 100%; display: flex; align-items: center; justify-content: center; color: #555B63; }
-.win-controls button:hover { background: rgba(0,0,0,0.06); }
-.win-controls button.close:hover { background: #E81123; color: #fff; }
-.win-controls svg { width: 12px; height: 12px; }
-
-.window-body { flex: 1; display: flex; min-height: 0; }
-.rail {
-  width: 92px; flex: none; background: rgba(255,255,255,0.72);
-  border-right: 0.5px solid var(--divider); display: flex; flex-direction: column;
-  align-items: center; padding: 16px 8px; gap: 6px;
-}
-.rail .rail-logo {
-  width: 44px; height: 44px; border-radius: 14px; margin-bottom: 14px;
-  background: linear-gradient(145deg, #4D93FF, #2A6FE0); color: #fff;
-  font-size: 19px; font-weight: 800; display: flex; align-items: center; justify-content: center;
-  box-shadow: 0 8px 18px rgba(52,130,255,0.30);
-}
-.rail .rail-item {
-  width: 76px; height: 62px; border-radius: 15px; display: flex; flex-direction: column;
-  align-items: center; justify-content: center; gap: 4px; font-size: 11px; color: var(--text-3);
-}
-.rail .rail-item svg { width: 23px; height: 23px; }
-.rail .rail-item.active { background: var(--primary-weak); color: var(--primary); font-weight: 600; }
-.rail .rail-item:not(.active):hover { background: rgba(0,0,0,0.04); }
-
-.content { flex: 1; min-width: 0; overflow-y: auto; padding: 26px 30px 30px; }
-.content::-webkit-scrollbar { width: 8px; }
-.content::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.16); border-radius: 4px; }
-.content-header { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 20px; }
-.content-header h1 { font-size: 32px; font-weight: 700; letter-spacing: -0.6px; }
-.content-header .sub { font-size: 13px; color: var(--text-2); margin-top: 4px; }
-.content-header .header-action { display: flex; align-items: center; gap: 10px; }
-.ghost-button { height: 40px; padding: 0 16px; border-radius: 13px; background: #fff; box-shadow: var(--shadow-card); font-size: 13.5px; font-weight: 600; color: var(--text-2); white-space: nowrap; }
-
-.grid-2 { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 22px; align-items: start; }
-.grid-servers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-.grid-settings { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 22px; align-items: start; }
-
-.win-card { background: rgba(255,255,255,0.78); border-radius: var(--radius); border: 1px solid rgba(255,255,255,0.7); backdrop-filter: blur(18px) saturate(1.15); box-shadow: var(--shadow-card); }
-.win-card .row { padding: 17px 18px; }
-.win-card .row .title { font-size: 16px; }
-.win-card .row .summary { font-size: 12.5px; }
-.panel-title { font-size: 13px; font-weight: 600; color: var(--text-2); margin: 0 2px 10px; letter-spacing: 0.2px; }
-.panel { background: rgba(255,255,255,0.78); border-radius: var(--radius); border: 1px solid rgba(255,255,255,0.7); backdrop-filter: blur(18px) saturate(1.15); box-shadow: var(--shadow-card); padding: 18px; }
-.panel .kv { display: flex; align-items: center; justify-content: space-between; padding: 9px 0; font-size: 13px; }
-.panel .kv + .kv { border-top: 0.5px solid var(--divider); }
-.panel .kv .k { color: var(--text-2); }
-.panel .kv .v { font-weight: 600; }
-.panel .kv .v.mono { font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.2px; }
-.stat-row { display: flex; gap: 10px; margin-bottom: 14px; }
-.stat {
-  flex: 1; background: rgba(255,255,255,0.78); border-radius: var(--radius); border: 1px solid rgba(255,255,255,0.7); backdrop-filter: blur(18px) saturate(1.15); box-shadow: var(--shadow-card); padding: 16px 18px;
-}
-.stat .num { font-size: 26px; font-weight: 700; letter-spacing: -0.4px; }
-.stat .cap { font-size: 12px; color: var(--text-2); margin-top: 2px; }
-.stat .num .unit { font-size: 13px; font-weight: 600; color: var(--text-2); margin-left: 3px; }
-
-.device-row { display: flex; align-items: center; gap: 14px; padding: 16px 18px; }
-.device-row + .device-row { border-top: 0.5px solid var(--divider); }
-.device-row .name { font-size: 15.5px; font-weight: 600; }
-.device-row .sub { font-size: 12.5px; color: var(--text-2); margin-top: 3px; }
-.device-row .actions { margin-left: auto; display: flex; align-items: center; gap: 10px; }
-.primary-small { height: 36px; padding: 0 16px; border-radius: 12px; background: var(--primary); color: #fff; font-size: 13px; font-weight: 600; box-shadow: 0 5px 14px rgba(52,130,255,0.28); white-space: nowrap; }
-.primary-small:active { background: var(--primary-pressed); }
-
-/* 连接页（桌面） */
-.connect-desktop { display: flex; gap: 24px; align-items: stretch; }
-.connect-hero {
-  flex: 1; background: #fff; border-radius: var(--radius-lg); box-shadow: var(--shadow-card);
-  padding: 34px; display: flex; flex-direction: column; align-items: center; justify-content: center;
-}
-.connect-hero .status-orbit { margin-top: 0; }
-.connect-side { width: 330px; display: flex; flex-direction: column; gap: 16px; }
-
-/* TOFU 弹窗（桌面） */
-.window .overlay { position: absolute; inset: 44px 0 0 0; border-radius: 0; }
-.window { position: relative; }
-
-body[data-platform="android"] .window { display: none; }
-
-/* ============ 线路选择（磨砂面板） ============ */
-.route-line {
-  margin-top: 6px; font-size: 12px; font-weight: 600; color: var(--primary);
-  display: inline-flex; align-items: center; gap: 3px; cursor: pointer;
-}
-.route-chip {
-  height: 32px; padding: 0 11px; border-radius: 999px; font-size: 12px; font-weight: 600;
-  color: var(--primary); background: rgba(52,130,255,0.10); border: 1px solid rgba(52,130,255,0.18);
-  white-space: nowrap;
-}
-.route-chip:hover { background: rgba(52,130,255,0.16); }
-.route-link {
-  font-size: 12.5px; font-weight: 600; color: var(--primary);
-  background: rgba(52,130,255,0.10); border-radius: 999px; padding: 4px 10px;
-}
-
-.route-backdrop {
-  position: absolute; inset: 0; z-index: 40;
-  background: rgba(12, 16, 24, 0.32); backdrop-filter: blur(3px);
-  opacity: 0; pointer-events: none; transition: opacity 0.22s ease;
-}
-.route-backdrop.open { opacity: 1; pointer-events: auto; }
-
-.route-sheet {
-  position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 41;
-  border-radius: 28px; padding: 10px 14px 18px;
-  background:
-    linear-gradient(155deg, rgba(255,255,255,0.94), rgba(244,247,255,0.86));
-  backdrop-filter: blur(30px) saturate(1.35);
-  border: 1px solid rgba(255,255,255,0.75);
-  box-shadow: 0 26px 70px rgba(15, 23, 42, 0.30);
-  transform: translateY(28px); opacity: 0; pointer-events: none;
-  transition: transform 0.26s cubic-bezier(.2,.8,.2,1), opacity 0.26s ease;
-}
-.route-sheet.open { transform: translateY(0); opacity: 1; pointer-events: auto; }
-.sheet-grabber { width: 40px; height: 4px; border-radius: 2px; background: rgba(0,0,0,0.16); margin: 2px auto 10px; }
-.sheet-head { display: flex; align-items: flex-start; justify-content: space-between; padding: 2px 6px 8px; }
-.sheet-title { font-size: 20px; font-weight: 700; letter-spacing: -0.3px; }
-.sheet-sub { font-size: 12px; color: var(--text-2); margin-top: 3px; }
-.sheet-close {
-  width: 30px; height: 30px; border-radius: 50%; background: rgba(0,0,0,0.06);
-  color: var(--text-2); font-size: 15px; display: flex; align-items: center; justify-content: center;
-}
-.route-group { font-size: 12px; font-weight: 600; color: var(--text-2); padding: 12px 6px 5px; letter-spacing: 0.2px; }
-.route-item {
-  display: flex; align-items: center; gap: 11px; padding: 10px; border-radius: 15px; cursor: pointer;
-  transition: background 0.15s ease;
-}
-.route-item:hover { background: rgba(52,130,255,0.06); }
-.route-item.selected { background: linear-gradient(90deg, rgba(52,130,255,0.14), rgba(52,130,255,0.05)); }
-.route-item.disabled { opacity: 0.55; cursor: not-allowed; }
-.route-icon {
-  width: 38px; height: 38px; border-radius: 12px; flex: none;
-  display: flex; align-items: center; justify-content: center;
-  background: rgba(52,130,255,0.12); color: var(--primary);
-}
-.route-icon svg { width: 20px; height: 20px; }
-.route-meta { flex: 1; min-width: 0; }
-.route-name { font-size: 15px; font-weight: 600; }
-.route-sub { font-size: 11.5px; color: var(--text-2); margin-top: 2px; }
-.latency {
-  font-size: 11.5px; font-weight: 700; padding: 3px 8px; border-radius: 999px; white-space: nowrap;
-}
-.latency.good { color: #2E7D32; background: rgba(46,125,50,0.12); }
-.latency.mid { color: #B26A00; background: rgba(178,106,0,0.12); }
-.latency.bad { color: var(--text-3); background: rgba(0,0,0,0.06); }
-.route-check {
-  width: 20px; height: 20px; border-radius: 50%; flex: none;
-  border: 2px solid rgba(0,0,0,0.16); position: relative;
-}
-.route-item.selected .route-check { background: var(--primary); border-color: var(--primary); }
-.route-item.selected .route-check::after {
-  content: ""; position: absolute; inset: 5px; border-radius: 50%; background: #fff;
-}
-
-/* 桌面端线路面板改为居中浮层 */
-.window .route-sheet {
-  left: 50%; right: auto; bottom: auto; top: 50%; width: 470px;
-  transform: translate(-50%, -46%) scale(0.98);
-}
-.window .route-sheet.open { transform: translate(-50%, -50%) scale(1); }
-.window .route-backdrop { border-radius: 0; }
-body[data-embed="1"] .route-sheet,
-body[data-embed="1"] .route-backdrop { transition: none; }
+:root{--primary:#3482FF;--primary-2:#8A6BFF;--bg:#F2F5FB;--text:#101418;--muted:#7A828E;--line:rgba(16,20,24,.08);--green:#2E7D32;--green-bg:rgba(46,125,50,.12);--amber:#B26A00;--amber-bg:rgba(178,106,0,.12);--red:#D93025}
+*{box-sizing:border-box;-webkit-font-smoothing:antialiased}
+html,body{margin:0;height:100%}
+body{font-family:"PingFang SC","Microsoft YaHei","Segoe UI",system-ui,sans-serif;color:var(--text);background:radial-gradient(900px 600px at 15% 0%,rgba(52,130,255,.18),transparent 60%),radial-gradient(800px 600px at 100% 100%,rgba(138,107,255,.16),transparent 55%),linear-gradient(180deg,#EAF0FB,#F7F8FC);display:flex;align-items:center;justify-content:center;min-height:100vh;padding:16px}
+body[data-embed="1"]{padding:0;background:transparent;display:block;min-height:auto}
+body[data-embed="1"] .platform-switch{display:none}
+body[data-platform="android"] #windows-stage{display:none}
+body[data-platform="windows"] #android-stage{display:none}
+.platform-switch{position:fixed;top:14px;left:14px;z-index:100;display:flex;gap:6px;background:rgba(255,255,255,.8);padding:5px;border-radius:12px;box-shadow:0 6px 20px rgba(16,24,40,.1);backdrop-filter:blur(14px)}
+.platform-switch button{border:0;background:transparent;padding:7px 12px;border-radius:9px;font-size:12px;font-weight:600;color:var(--muted);cursor:pointer}
+.platform-switch button.active{background:var(--primary);color:#fff}
+svg{display:block}
+/* Android */
+#android-stage{display:flex;align-items:center;justify-content:center;padding:14px 0}
+.phone{width:430px;height:932px;border-radius:46px;background:var(--bg);border:8px solid #17181C;position:relative;overflow:hidden;box-shadow:0 30px 80px rgba(23,34,64,.25),inset 0 0 0 2px rgba(255,255,255,.4)}
+.a-status{height:42px;display:flex;align-items:center;justify-content:space-between;padding:0 24px;font-size:13px;font-weight:600}
+.a-status .right{display:flex;gap:6px;align-items:center;font-size:12px}
+.a-scroll{height:calc(100% - 108px);overflow:auto;padding:0 16px 20px;scrollbar-width:none}
+.a-scroll::-webkit-scrollbar{display:none}
+.a-nav{position:absolute;left:0;right:0;bottom:0;height:66px;display:flex;background:rgba(255,255,255,.82);backdrop-filter:blur(22px);border-top:1px solid rgba(16,20,24,.06)}
+.a-nav .item{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:11px;color:var(--muted);cursor:pointer}
+.a-nav .item.active{color:var(--primary)}
+.a-nav .item svg{width:22px;height:22px}
+.a-home-bar{position:absolute;bottom:6px;left:50%;transform:translateX(-50%);width:120px;height:4px;border-radius:99px;background:rgba(16,20,24,.28)}
+.a-title{font-size:26px;font-weight:800;letter-spacing:-.02em;margin:14px 2px 10px}
+.a-title-row{display:flex;align-items:center;justify-content:space-between;margin:14px 2px 10px}
+.a-title-row .a-title{margin:0}
+.chip{font-size:12px;color:var(--primary);background:rgba(52,130,255,.1);padding:6px 12px;border-radius:99px;font-weight:600;display:inline-flex;align-items:center;gap:4px}
+.section{font-size:13px;color:var(--muted);margin:14px 4px 8px;display:flex;justify-content:space-between;align-items:center}
+.glass{background:rgba(255,255,255,.74);backdrop-filter:blur(20px);border:1px solid rgba(255,255,255,.7);border-radius:20px;box-shadow:0 10px 28px rgba(52,130,255,.08)}
+.card{padding:16px;margin-bottom:10px}
+.row{display:flex;align-items:center;gap:12px}
+.grow{flex:1;min-width:0}
+.name{font-size:16px;font-weight:650}
+.sub{font-size:12px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub.wrap{white-space:normal;line-height:1.55}
+.route-line{font-size:12px;color:var(--primary);margin-top:4px}
+.btn-primary{background:var(--primary);color:#fff;border:0;border-radius:12px;padding:9px 16px;font-size:13px;font-weight:650;cursor:pointer}
+.btn-block{width:100%;padding:13px;border-radius:14px;font-size:15px}
+.btn-disabled{background:#B9D1FF;color:#fff}
+.device-cover{width:76px;height:56px;border-radius:12px;position:relative;flex:none;display:flex;align-items:center;justify-content:center;color:#fff}
+.cover-win{background:linear-gradient(135deg,#3F6BFF,#8A6BFF)}
+.cover-android{background:linear-gradient(135deg,#2FB6A8,#3F7BFF)}
+.dot-online{position:absolute;top:6px;left:6px;width:8px;height:8px;border-radius:50%;background:#34C759;box-shadow:0 0 0 3px rgba(52,199,89,.22)}
+.switch{width:48px;height:28px;border-radius:99px;background:#D6DCE6;position:relative;transition:.2s}
+.switch.on{background:var(--primary)}
+.switch::after{content:"";position:absolute;width:22px;height:22px;border-radius:50%;background:#fff;top:3px;left:3px;transition:.2s;box-shadow:0 2px 6px rgba(0,0,0,.18)}
+.switch.on::after{left:23px}
+.field{background:rgba(120,130,150,.1);border-radius:12px;padding:12px 14px;font-size:14px;color:var(--muted);margin-top:10px}
+.links{display:flex;justify-content:center;align-items:center;gap:18px;margin-top:14px;color:var(--primary);font-size:14px;font-weight:600}
+.links .sep{color:rgba(16,20,24,.15)}
+.avatar{width:56px;height:56px;border-radius:50%;background:linear-gradient(135deg,#3F6BFF,#8A6BFF);color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:800;flex:none}
+.menu-row{display:flex;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid var(--line);cursor:pointer}
+.menu-row:last-child{border-bottom:0}
+.menu-row .ic{width:26px;height:26px;border-radius:8px;background:rgba(52,130,255,.1);color:var(--primary);display:flex;align-items:center;justify-content:center;flex:none}
+.menu-row .label{flex:1;font-size:15px}
+.menu-row .chev{color:#B7BEC9;font-size:16px}
+.badge{font-size:11px;padding:3px 8px;border-radius:99px;font-weight:650;white-space:nowrap}
+.badge.green{color:var(--green);background:var(--green-bg)}
+.badge.amber{color:var(--amber);background:var(--amber-bg)}
+.badge.gray{color:var(--muted);background:rgba(122,130,142,.12)}
+.kv{display:flex;justify-content:space-between;font-size:13px;padding:9px 0;color:var(--muted)}
+.kv b{color:var(--text);font-weight:600}
+.overlay{position:absolute;inset:0;background:rgba(10,16,30,.32);backdrop-filter:blur(3px);display:none;align-items:flex-end;z-index:20}
+.overlay.show{display:flex}
+.sheet{width:100%;border-radius:26px 26px 0 0;background:rgba(255,255,255,.92);backdrop-filter:blur(30px);padding:18px 16px 26px;box-shadow:0 -20px 60px rgba(16,24,40,.18)}
+.sheet h3{margin:0 0 4px;font-size:18px}
+.sheet .hint{font-size:12px;color:var(--muted);margin-bottom:10px}
+.route-item{display:flex;align-items:center;gap:10px;padding:10px;border-radius:14px;cursor:pointer}
+.route-item.selected{background:rgba(52,130,255,.1)}
+.route-ic{width:40px;height:40px;border-radius:12px;background:rgba(52,130,255,.12);color:var(--primary);display:flex;align-items:center;justify-content:center;flex:none}
+.route-item .t{font-size:14px;font-weight:600}
+.route-item .s{font-size:11px;color:var(--muted)}
+.radio{width:20px;height:20px;border-radius:50%;border:2px solid #C9D0DB;display:flex;align-items:center;justify-content:center;flex:none}
+.route-item.selected .radio{border-color:var(--primary);background:var(--primary)}
+.route-item.selected .radio::after{content:"";width:8px;height:8px;border-radius:50%;background:#fff}
+.dialog{width:320px;border-radius:24px;background:rgba(255,255,255,.95);backdrop-filter:blur(30px);padding:22px 20px;margin:auto;box-shadow:0 30px 80px rgba(16,24,40,.25)}
+.dialog h3{text-align:center;margin:0 0 10px;font-size:19px}
+.dialog p{font-size:13px;color:var(--muted);line-height:1.6;text-align:center;margin:0}
+.fp-box{font-family:ui-monospace,Consolas,monospace;font-size:13px;letter-spacing:.06em;background:rgba(120,130,150,.1);border-radius:12px;padding:12px;margin:12px 0;text-align:center;word-break:break-all}
+.dialog-actions{display:flex;gap:10px;margin-top:16px}
+.dialog-actions button{flex:1;border:0;border-radius:13px;padding:12px;font-size:14px;font-weight:650;cursor:pointer}
+.btn-cancel{background:rgba(120,130,150,.12);color:var(--text)}
+.btn-ok{background:var(--primary);color:#fff}
+.screen{display:none}
+.screen.active{display:block}
+/* Windows */
+#windows-stage{display:flex;align-items:center;justify-content:center}
+.window{width:1278px;height:830px;border-radius:16px;overflow:hidden;background:var(--bg);border:1px solid rgba(16,20,24,.12);box-shadow:0 40px 100px rgba(23,34,64,.25);display:flex;flex-direction:column;position:relative}
+.w-titlebar{height:40px;display:flex;align-items:center;padding:0 14px;gap:10px;background:rgba(255,255,255,.72);border-bottom:1px solid var(--line);font-size:12px;color:var(--muted)}
+.w-logo{width:22px;height:22px;border-radius:7px;background:linear-gradient(135deg,#3F6BFF,#8A6BFF);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800}
+.w-controls{margin-left:auto;display:flex;gap:16px;color:#8B93A1}
+.w-body{flex:1;display:flex;min-height:0}
+.w-rail{width:200px;background:rgba(255,255,255,.55);border-right:1px solid var(--line);padding:18px 12px;display:flex;flex-direction:column;gap:6px}
+.w-rail .brand{width:48px;height:48px;border-radius:16px;background:linear-gradient(135deg,#3F6BFF,#8A6BFF);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:20px;margin:0 0 18px 8px}
+.w-nav{display:flex;align-items:center;gap:10px;padding:11px 12px;border-radius:12px;color:var(--muted);font-size:13px;cursor:pointer}
+.w-nav.active{background:rgba(52,130,255,.1);color:var(--primary);font-weight:650}
+.w-nav svg{width:20px;height:20px}
+.w-main{flex:1;overflow:auto;padding:26px 30px;scrollbar-width:thin}
+.w-title{font-size:28px;font-weight:800;margin:0 0 4px}
+.w-sub{font-size:13px;color:var(--muted);margin-bottom:18px}
+.w-grid{display:grid;grid-template-columns:1fr 320px;gap:16px}
+.w-card{background:rgba(255,255,255,.78);backdrop-filter:blur(20px);border:1px solid rgba(255,255,255,.7);border-radius:18px;box-shadow:0 10px 28px rgba(52,130,255,.07);padding:16px;margin-bottom:12px}
+.w-cover{width:96px;height:64px;border-radius:14px;flex:none;display:flex;align-items:center;justify-content:center;color:#fff;position:relative}
+.w-section{font-size:12px;color:var(--muted);margin:16px 4px 8px;letter-spacing:.02em}
+.w-menu-row{display:flex;align-items:center;gap:12px;padding:13px 14px;border-bottom:1px solid var(--line);cursor:pointer;font-size:14px}
+.w-menu-row:last-child{border-bottom:0}
+.w-menu-row .ic{width:28px;height:28px;border-radius:9px;background:rgba(52,130,255,.1);color:var(--primary);display:flex;align-items:center;justify-content:center}
+.w-menu-row .label{flex:1}
+.w-menu-row .chev{color:#B7BEC9}
+.w-avatar{width:64px;height:64px;border-radius:50%;background:linear-gradient(135deg,#3F6BFF,#8A6BFF);color:#fff;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:800;flex:none}
+.w-overlay{position:absolute;inset:0;background:rgba(10,16,30,.3);backdrop-filter:blur(3px);display:none;align-items:center;justify-content:center;z-index:30}
+.w-overlay.show{display:flex}
+.w-sheet{width:460px;border-radius:22px;background:rgba(255,255,255,.96);backdrop-filter:blur(30px);padding:20px;box-shadow:0 30px 80px rgba(16,24,40,.25)}
 </style>
 </head>
-<body data-platform="android">
+<body data-platform="android" data-embed="1">
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-devices" viewBox="0 0 24 24"><path d="M3 4h18v12H3z" fill="currentColor"/><path d="M8 18h8v2H8z" fill="currentColor"/></symbol>
+  <symbol id="i-assist" viewBox="0 0 24 24"><path d="M3 4h18v11H3z" fill="currentColor"/><path d="M9 18h6v3H9z" fill="currentColor"/><path d="M16 9l4 4-2.5.5L18 17l-2 .5-1-3.5L13 15z" fill="#fff" opacity=".9"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><path d="M3 4h18v6H3zM3 14h18v6H3z" fill="currentColor"/></symbol>
+  <symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="9" r="4" fill="currentColor"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7z" fill="currentColor"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-win" viewBox="0 0 24 24"><path d="M3 5l8-1v7H3zM13 3.8L21 3v8h-8zM3 13h8v7l-8-1zM13 13h8v8l-8-1z" fill="currentColor"/></symbol>
+  <symbol id="i-android" viewBox="0 0 24 24"><path d="M7 9h10v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2z" fill="currentColor"/><circle cx="9" cy="6" r="1.4" fill="currentColor"/><circle cx="15" cy="6" r="1.4" fill="currentColor"/><path d="M8 3l1.2 2M16 3l-1.2 2" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="i-ts" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="currentColor"/><circle cx="4" cy="6" r="2" fill="currentColor"/><circle cx="20" cy="6" r="2" fill="currentColor"/><circle cx="4" cy="18" r="2" fill="currentColor"/><circle cx="20" cy="18" r="2" fill="currentColor"/><path d="M6 7l4 3M18 7l-4 3M6 17l4-3M18 17l-4-3" stroke="currentColor" stroke-width="1.4"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="12" r="4" fill="currentColor"/><path d="M12 11h9v2h-2v3h-2v-3h-5z" fill="currentColor"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h16v2H4zM4 11h16v2H4zM4 16h16v2H4z" fill="currentColor"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="currentColor"/><path d="M9.5 9a2.6 2.6 0 1 1 3.6 2.4c-.8.4-1.1.9-1.1 1.8" stroke="#fff" stroke-width="1.8" fill="none" stroke-linecap="round"/><circle cx="12" cy="17" r="1.1" fill="#fff"/></symbol>
+</svg>
+<div class="platform-switch"><button id="switch-android" class="active">Android</button><button id="switch-windows">Windows</button></div>
 
-<!-- ================= Android ================= -->
+<!-- ================= ANDROID ================= -->
 <div id="android-stage">
   <div class="phone">
-    <div class="phone-screen">
-      <div class="statusbar">
-        <span>9:41</span>
-        <span class="right">
-          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M2 16h3v5H2zM7 12h3v9H7zM12 8h3v13h-3zM17 4h3v17h-3z"/></svg>
-          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 20.5 15.2 17a4.5 4.5 0 0 0-6.4 0zM5.3 13.8l2.1 2.1a6.5 6.5 0 0 1 9.2 0l2.1-2.1a9.5 9.5 0 0 0-13.4 0zM2 10.5l2.1 2.1a11.5 11.5 0 0 1 15.8 0l2.1-2.1a14.5 14.5 0 0 0-20 0z"/></svg>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2.5" y="7" width="17" height="10" rx="3"/><rect x="4.5" y="9" width="10" height="6" rx="1.5" fill="currentColor" stroke="none"/><path d="M21 10.5v3" stroke-linecap="round"/></svg>
-        </span>
+    <div class="a-status"><span>9:41</span><span class="right">5G · 100%</span></div>
+
+    <div class="screen active" data-screen="devices">
+      <div class="a-scroll">
+        <div class="a-title-row"><div class="a-title">我的设备</div><span class="chip">全部设备</span></div>
+        <div class="glass card"><div class="row"><div class="grow"><div class="name">允许被控制</div><div class="sub">监听端口 47833 · 局域网广播开启</div></div><div class="switch on" onclick="this.classList.toggle('on')"></div></div></div>
+        <div class="section">在线设备 1 <span>⌄</span></div>
+        <div class="glass card"><div class="row"><div class="device-cover cover-win"><svg width="26" height="26"><use href="#i-win"/></svg><span class="dot-online"></span></div><div class="grow"><div class="name">老辰的笔记本</div><div class="sub">Windows · 9f3a7c21…</div><div class="route-line">线路：MoFo 公益 · 12 ms</div></div><button class="btn-primary">连接</button><svg width="16" height="16" style="color:#B7BEC9"><use href="#i-chev"/></svg></div></div>
+        <div class="section">离线设备 3 <span>⌄</span></div>
+        <div class="glass card"><div class="row"><div class="device-cover cover-win"><svg width="26" height="26"><use href="#i-win"/></svg></div><div class="grow"><div class="name">客厅台式机</div><div class="sub">Windows · 4c8102ef…</div><div class="sub">离线</div></div><svg width="16" height="16" style="color:#B7BEC9"><use href="#i-chev"/></svg></div></div>
+        <div class="glass card"><div class="row"><div class="device-cover cover-android"><svg width="26" height="26"><use href="#i-android"/></svg></div><div class="grow"><div class="name">小辰的工作站</div><div class="sub">Android · d5b29e14…</div><div class="sub">离线</div></div><svg width="16" height="16" style="color:#B7BEC9"><use href="#i-chev"/></svg></div></div>
+        <div class="glass card"><div class="row"><div class="device-cover cover-android"><svg width="26" height="26"><use href="#i-android"/></svg></div><div class="grow"><div class="name">辰林手表</div><div class="sub">Android · 2a19f4c8…</div><div class="sub">离线</div></div><svg width="16" height="16" style="color:#B7BEC9"><use href="#i-chev"/></svg></div></div>
       </div>
-
-      <!-- 首页 -->
-      <div class="android-screen" data-screen="home" style="display:flex;flex-direction:column;height:calc(100% - 42px);">
-        <div class="pagetitle">设备</div>
-        <div class="page-scroll">
-          <div class="section-label">被控端</div>
-          <div class="card">
-            <div class="row">
-              <div class="icon-tile">
-                <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 20h8M12 17v3"/></svg>
-              </div>
-              <div class="grow">
-                <div class="title">允许被控制</div>
-                <div class="summary">监听端口 47833 · 局域网广播开启</div>
-              </div>
-              <div class="switch on"></div>
-            </div>
-          </div>
-
-          <div class="section-label">已配对设备</div>
-          <div class="card device-card">
-            <div class="icon-tile">
-              <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 20h8M12 17v3"/></svg>
-            </div>
-            <div class="meta">
-              <div class="name">老辰的笔记本</div>
-              <div class="sub">指纹 9f3a 7c21… <span class="tag">Tailnet</span></div>
-              <div class="route-line" data-open-routes>线路：公益 · 12ms ▾</div>
-            </div>
-            <button class="text-button" data-goto="connect">连接</button>
-          </div>
-          <div class="card device-card">
-            <div class="icon-tile neutral">
-              <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
-            </div>
-            <div class="meta">
-              <div class="name">客厅台式机</div>
-              <div class="sub">指纹 4c81 02ef… <span class="tag gray">局域网</span></div>
-              <div class="route-line" data-open-routes>线路：局域网 · 6ms ▾</div>
-            </div>
-            <button class="text-button" data-goto="connect">连接</button>
-          </div>
-          <div class="card device-card">
-            <div class="icon-tile neutral">
-              <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 20h8M12 17v3"/></svg>
-            </div>
-            <div class="meta">
-              <div class="name">小辰的工作站</div>
-              <div class="sub">指纹 d5b2 9e14… <span class="tag gray">局域网</span></div>
-              <div class="route-line" data-open-routes>线路：Tailscale · 24ms ▾</div>
-            </div>
-            <button class="text-button" data-goto="connect">连接</button>
-          </div>
-        </div>
-        <div class="bottom-nav">
-          <div class="item active" data-tab="home">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2.5 12.2h3V21h4.5v-6h4v6H18.5v-8.8h3z"/></svg>
-            设备
-          </div>
-          <div class="item" data-tab="servers">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6.5" rx="1.6"/><rect x="3" y="13.5" width="18" height="6.5" rx="1.6"/><path d="M6.5 7.2h.01M6.5 16.7h.01"/></svg>
-            服务器
-          </div>
-          <div class="item" data-tab="settings">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg>
-            设置
-          </div>
-        </div>
+      <div class="a-nav">
+        <div class="item active" data-tab="devices"><svg><use href="#i-devices"/></svg><span>我的设备</span></div>
+        <div class="item" data-tab="assist"><svg><use href="#i-assist"/></svg><span>远程协助</span></div>
+        <div class="item" data-tab="servers"><svg><use href="#i-server"/></svg><span>服务器</span></div>
+        <div class="item" data-tab="profile"><svg><use href="#i-person"/></svg><span>我的</span></div>
       </div>
+      <div class="a-home-bar"></div>
+    </div>
 
-      <!-- 连接页 -->
-      <div class="android-screen" data-screen="connect" style="display:none;flex-direction:column;height:calc(100% - 42px);">
-        <div class="back-row">
-          <button class="icon-button" data-goto="home">
-            <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4 7 12l8 8"/></svg>
-          </button>
-          <span class="label">连接</span>
+    <div class="screen" data-screen="assist">
+      <div class="a-scroll">
+        <div class="a-title">远程协助</div>
+        <div class="glass card">
+          <div class="name" style="font-size:18px">远控伙伴设备</div>
+          <div class="sub" style="white-space:normal;line-height:1.6;margin-top:6px">通过其他设备的【设备指纹】及【验证码】启动远程控制</div>
+          <div class="field">伙伴的设备指纹</div><div class="field">6 位验证码</div>
+          <button class="btn-primary btn-block btn-disabled" style="margin-top:16px">开始远控</button>
+          <div class="links"><span>最近连接</span><span class="sep">|</span><span>收藏设备</span></div>
         </div>
-        <div class="connect-wrap">
-          <div class="status-orbit">
-            <div class="ring"></div>
-            <div class="core">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 20h8M12 17v3"/></svg>
-            </div>
-          </div>
-          <div class="connect-name">老辰的笔记本</div>
-          <div class="connect-sub"><span class="pill">● 已连接</span><span>12 ms</span></div>
+        <div class="sub" style="margin:12px 6px;white-space:normal">验证码由被控端「我的设备」页生成，5 分钟内有效。</div>
+      </div>
+      <div class="a-nav">
+        <div class="item" data-tab="devices"><svg><use href="#i-devices"/></svg><span>我的设备</span></div>
+        <div class="item active" data-tab="assist"><svg><use href="#i-assist"/></svg><span>远程协助</span></div>
+        <div class="item" data-tab="servers"><svg><use href="#i-server"/></svg><span>服务器</span></div>
+        <div class="item" data-tab="profile"><svg><use href="#i-person"/></svg><span>我的</span></div>
+      </div>
+      <div class="a-home-bar"></div>
+    </div>
 
-          <div class="card info-card">
-            <div class="info-line"><span class="k">会话加密</span><span class="v">ChaCha20-Poly1305</span></div>
-            <div class="info-line"><span class="k">对端指纹</span><span class="v mono">9f3a 7c21 b8d4 6e0a</span></div>
-            <div class="info-line"><span class="k">连接线路</span><span class="v"><button class="route-link" data-open-routes>Tailnet · 24ms ▾</button></span></div>
-            <div class="info-line"><span class="k">已连接</span><span class="v">00:12:48</span></div>
-          </div>
+    <div class="screen" data-screen="servers">
+      <div class="a-scroll">
+        <div class="a-title-row"><div class="a-title">服务器</div><span class="chip">+ 添加</span></div>
+        <div class="section">官方服务器</div>
+        <div class="glass card"><div class="row"><div class="route-ic"><svg width="20" height="20"><use href="#i-server"/></svg></div><div class="grow"><div class="name">MoFo 公益服务器</div><div class="sub">官方账号 辰林 · MoFo · 免配置</div></div><span class="badge green">已登录</span><span class="badge green">12 ms</span></div></div>
+        <div class="section">自建服务器</div>
+        <div class="glass card"><div class="row"><div class="route-ic"><svg width="20" height="20"><use href="#i-ts"/></svg></div><div class="grow"><div class="name">老辰的家</div><div class="sub wrap">https://home.chenlin.dev<br>账号 chenlin · 密码 ••••••</div></div><span class="badge green">已登录</span><span class="badge green">48 ms</span></div></div>
+        <div class="glass card"><div class="row"><div class="route-ic"><svg width="20" height="20"><use href="#i-server"/></svg></div><div class="grow"><div class="name">工作室节点</div><div class="sub">https://ts.chenova.dev · 待确认证书指纹</div></div><span class="badge amber">待确认</span></div></div>
+        <div class="section">Tailscale</div>
+        <div class="glass card"><div class="row"><div class="route-ic"><svg width="20" height="20"><use href="#i-ts"/></svg></div><div class="grow"><div class="name">chenlin-laptop</div><div class="sub">tailnet 直连 · 100.101.102.103</div></div><span class="badge green">已登录</span><span class="badge green">24 ms</span></div></div>
+      </div>
+      <div class="a-nav">
+        <div class="item" data-tab="devices"><svg><use href="#i-devices"/></svg><span>我的设备</span></div>
+        <div class="item" data-tab="assist"><svg><use href="#i-assist"/></svg><span>远程协助</span></div>
+        <div class="item active" data-tab="servers"><svg><use href="#i-server"/></svg><span>服务器</span></div>
+        <div class="item" data-tab="profile"><svg><use href="#i-person"/></svg><span>我的</span></div>
+      </div>
+      <div class="a-home-bar"></div>
+    </div>
 
-          <div class="connect-actions">
-            <button class="danger-button" data-goto="home">断开连接</button>
-          </div>
+    <div class="screen" data-screen="profile">
+      <div class="a-scroll">
+        <div class="a-title">我的</div>
+        <div class="glass card"><div class="row"><div class="avatar">辰</div><div class="grow"><div class="name" style="font-size:19px">辰林 · MoFo</div><div class="sub">官方账号 · 我的账号 ›</div></div><svg width="16" height="16" style="color:#B7BEC9"><use href="#i-chev"/></svg></div></div>
+        <div class="section">登录账号</div>
+        <div class="glass" style="overflow:hidden">
+          <div class="menu-row"><div class="ic"><svg width="15" height="15"><use href="#i-server"/></svg></div><div class="label">官方账号</div><span class="badge green">辰林 · MoFo</span></div>
+          <div class="menu-row"><div class="ic"><svg width="15" height="15"><use href="#i-ts"/></svg></div><div class="label">自建服务器</div><span class="badge green">老辰的家 · chenlin · ••••••</span></div>
+          <div class="menu-row"><div class="ic"><svg width="15" height="15"><use href="#i-person"/></svg></div><div class="label">Tailscale</div><span class="badge green">chenlin-laptop</span></div>
+        </div>
+        <div class="section">偏好</div>
+        <div class="glass" style="overflow:hidden">
+          <div class="menu-row"><div class="ic"><svg width="15" height="15"><use href="#i-person"/></svg></div><div class="label">账号显示优先级</div><span class="sub" style="margin:0">官方 &gt; 自建 &gt; TS</span><span class="chev">›</span></div>
+          <div class="menu-row"><div class="ic"><svg width="15" height="15"><use href="#i-ts"/></svg></div><div class="label">线路偏好</div><span class="sub" style="margin:0">公益 · 12ms</span><span class="chev">›</span></div>
+        </div>
+        <div class="section">更多</div>
+        <div class="glass" style="overflow:hidden">
+          <div class="menu-row"><div class="ic"><svg width="15" height="15"><use href="#i-server"/></svg></div><div class="label">我的服务器</div><span class="chev">›</span></div>
+          <div class="menu-row"><div class="ic"><svg width="15" height="15"><use href="#i-key"/></svg></div><div class="label">安全与密钥</div><span class="chev">›</span></div>
+          <div class="menu-row"><div class="ic"><svg width="15" height="15"><use href="#i-settings"/></svg></div><div class="label">设置</div><span class="chev">›</span></div>
+          <div class="menu-row"><div class="ic"><svg width="15" height="15"><use href="#i-help"/></svg></div><div class="label">帮助与反馈</div><span class="chev">›</span></div>
         </div>
       </div>
+      <div class="a-nav">
+        <div class="item" data-tab="devices"><svg><use href="#i-devices"/></svg><span>我的设备</span></div>
+        <div class="item" data-tab="assist"><svg><use href="#i-assist"/></svg><span>远程协助</span></div>
+        <div class="item" data-tab="servers"><svg><use href="#i-server"/></svg><span>服务器</span></div>
+        <div class="item active" data-tab="profile"><svg><use href="#i-person"/></svg><span>我的</span></div>
+      </div>
+      <div class="a-home-bar"></div>
+    </div>
 
-      <!-- 服务器页 -->
-      <div class="android-screen" data-screen="servers" style="display:none;flex-direction:column;height:calc(100% - 42px);">
-        <div class="pagetitle with-action">
-          <span>服务器</span>
-          <button class="fab" data-goto="servers">
-            <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-          </button>
+    <div class="screen" data-screen="profile-loggedout">
+      <div class="a-scroll">
+        <div class="a-title">我的</div>
+        <div class="glass card"><div class="row"><div class="avatar" style="background:linear-gradient(135deg,#C6CEDA,#9AA3B2)">未</div><div class="grow"><div class="name" style="font-size:19px">未登录</div><div class="sub">点击登录账号</div></div><svg width="16" height="16" style="color:#B7BEC9"><use href="#i-chev"/></svg></div></div>
+        <div class="section">登录账号</div>
+        <div class="glass" style="overflow:hidden">
+          <div class="menu-row"><div class="ic"><svg width="15" height="15"><use href="#i-server"/></svg></div><div class="label">官方账号</div><span class="badge gray">未登录</span></div>
+          <div class="menu-row"><div class="ic"><svg width="15" height="15"><use href="#i-ts"/></svg></div><div class="label">自建服务器</div><span class="badge gray">未登录</span></div>
+          <div class="menu-row"><div class="ic"><svg width="15" height="15"><use href="#i-person"/></svg></div><div class="label">Tailscale</div><span class="badge gray">未登录</span></div>
         </div>
-        <div class="page-scroll">
-          <div class="section-label">公益服务器</div>
-          <div class="card server-card">
-            <div class="row">
-              <div class="icon-tile">
-                <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6.5" rx="1.6"/><rect x="3" y="13.5" width="18" height="6.5" rx="1.6"/><path d="M6.5 7.2h.01M6.5 16.7h.01"/></svg>
-              </div>
-              <div class="grow">
-                <div class="title">MoFo 公益服务器</div>
-                <div class="summary">由社区运营 · 免登录可用 <span class="tag green">当前</span></div>
-              </div>
-            </div>
-          </div>
-
-          <div class="section-label">自建服务器</div>
-          <div class="card server-card">
-            <div class="row">
-              <div class="icon-tile">
-                <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4.5 6.5v5c0 4.6 3.2 8.1 7.5 9.5 4.3-1.4 7.5-4.9 7.5-9.5v-5z"/><path d="m9 12 2 2 4-4.5"/></svg>
-              </div>
-              <div class="grow">
-                <div class="title">老辰的家</div>
-                <div class="summary">https://home.chenlin.dev <span class="tag">指纹 7c2e…</span></div>
-              </div>
-            </div>
-          </div>
-          <div class="card server-card">
-            <div class="row">
-              <div class="icon-tile neutral">
-                <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.4"/><path d="M7 9h10M7 13h6"/></svg>
-              </div>
-              <div class="grow">
-                <div class="title">工作室节点</div>
-                <div class="summary">https://ts.chenova.dev <span class="tag amber">待确认指纹</span></div>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div class="bottom-nav">
-          <div class="item" data-tab="home">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2.5 12.2h3V21h4.5v-6h4v6H18.5v-8.8h3z"/></svg>
-            设备
-          </div>
-          <div class="item active" data-tab="servers">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6.5" rx="1.6"/><rect x="3" y="13.5" width="18" height="6.5" rx="1.6"/><path d="M6.5 7.2h.01M6.5 16.7h.01"/></svg>
-            服务器
-          </div>
-          <div class="item" data-tab="settings">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg>
-            设置
-          </div>
+        <div class="section">更多</div>
+        <div class="glass" style="overflow:hidden">
+          <div class="menu-row"><div class="ic"><svg width="15" height="15"><use href="#i-server"/></svg></div><div class="label">我的服务器</div><span class="chev">›</span></div>
+          <div class="menu-row"><div class="ic"><svg width="15" height="15"><use href="#i-settings"/></svg></div><div class="label">设置</div><span class="chev">›</span></div>
         </div>
       </div>
-
-      <!-- 设置页 -->
-      <div class="android-screen" data-screen="settings" style="display:none;flex-direction:column;height:calc(100% - 42px);">
-        <div class="pagetitle">设置</div>
-        <div class="page-scroll">
-          <div class="section-label">本机身份</div>
-          <div class="card">
-            <div class="field-card">
-              <span class="label">设备名称</span>
-              <span class="value">辰林的工作站</span>
-            </div>
-          </div>
-          <div class="card">
-            <div class="field-card">
-              <span class="label">身份指纹</span>
-              <span class="value mono">7a41 9c2e 5b8d f036<br>1c77 8a52 e4b9 6d03</span>
-            </div>
-          </div>
-
-          <div class="section-label">密钥</div>
-          <div class="card">
-            <div class="row">
-              <div class="icon-tile">
-                <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="12" r="4"/><path d="M12 12h9M18 12v3M21 12v2"/></svg>
-              </div>
-              <div class="grow">
-                <div class="title">导入 .ornkey</div>
-                <div class="summary">从文件导入身份密钥（公钥 + 可选私钥种子）</div>
-              </div>
-              <svg class="svg-icon chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg>
-            </div>
-          </div>
-
-          <div class="section-label">关于</div>
-          <div class="card">
-            <div class="about-card">
-              <div class="app">
-                <div class="logo-mark">M</div>
-                <div>
-                  <div class="title" style="font-size:16px;font-weight:600;">MoFo-Remote</div>
-                  <div class="summary" style="font-size:12.5px;color:var(--text-2);margin-top:2px;">v0.1.0-m1</div>
-                </div>
-              </div>
-              <span class="tag gray">AGPL-3.0</span>
-            </div>
-          </div>
-        </div>
-        <div class="bottom-nav">
-          <div class="item" data-tab="home">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2.5 12.2h3V21h4.5v-6h4v6H18.5v-8.8h3z"/></svg>
-            设备
-          </div>
-          <div class="item" data-tab="servers">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6.5" rx="1.6"/><rect x="3" y="13.5" width="18" height="6.5" rx="1.6"/><path d="M6.5 7.2h.01M6.5 16.7h.01"/></svg>
-            服务器
-          </div>
-          <div class="item active" data-tab="settings">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg>
-            设置
-          </div>
-        </div>
+      <div class="a-nav">
+        <div class="item" data-tab="devices"><svg><use href="#i-devices"/></svg><span>我的设备</span></div>
+        <div class="item" data-tab="assist"><svg><use href="#i-assist"/></svg><span>远程协助</span></div>
+        <div class="item" data-tab="servers"><svg><use href="#i-server"/></svg><span>服务器</span></div>
+        <div class="item active" data-tab="profile"><svg><use href="#i-person"/></svg><span>我的</span></div>
       </div>
+      <div class="a-home-bar"></div>
+    </div>
 
-      <!-- TOFU（服务器页 + 弹窗） -->
-      <div class="android-screen" data-screen="tofu" style="display:none;flex-direction:column;height:calc(100% - 42px);">
-        <div class="pagetitle with-action">
-          <span>服务器</span>
-          <button class="fab">
-            <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-          </button>
-        </div>
-        <div class="page-scroll">
-          <div class="section-label">公益服务器</div>
-          <div class="card server-card">
-            <div class="row">
-              <div class="icon-tile">
-                <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6.5" rx="1.6"/><rect x="3" y="13.5" width="18" height="6.5" rx="1.6"/><path d="M6.5 7.2h.01M6.5 16.7h.01"/></svg>
-              </div>
-              <div class="grow">
-                <div class="title">MoFo 公益服务器</div>
-                <div class="summary">由社区运营 · 免登录可用 <span class="tag green">当前</span></div>
-              </div>
-            </div>
-          </div>
-          <div class="section-label">自建服务器</div>
-          <div class="card server-card">
-            <div class="row">
-              <div class="icon-tile">
-                <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4.5 6.5v5c0 4.6 3.2 8.1 7.5 9.5 4.3-1.4 7.5-4.9 7.5-9.5v-5z"/><path d="m9 12 2 2 4-4.5"/></svg>
-              </div>
-              <div class="grow">
-                <div class="title">老辰的家</div>
-                <div class="summary">https://home.chenlin.dev <span class="tag amber">待确认指纹</span></div>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div class="overlay">
-          <div class="dialog">
-            <div class="dialog-body">
-              <div class="dialog-title">信任此服务器？</div>
-              <div class="dialog-text">服务器 home.chenlin.dev<br>请与部署 TUI 输出的指纹核对后信任。</div>
-              <div class="fingerprint-box">7c2e 91b4 5a0d e6f8<br>2b37 c195 40da 8f6c</div>
-            </div>
-            <div class="dialog-actions">
-              <button class="ghost">拒绝</button>
-              <button class="solid">信任</button>
-            </div>
-          </div>
-        </div>
+    <div class="screen" data-screen="connect">
+      <div class="a-scroll">
+        <div class="a-title-row"><div class="a-title">连接</div><span class="chip">‹ 返回</span></div>
+        <div class="glass card"><div class="row"><div class="grow"><div class="sub">当前线路</div><div class="name">MoFo 公益 · 12 ms</div></div><span class="chip">切换</span></div></div>
+        <div style="height:24px"></div>
+        <div style="text-align:center"><div style="font-size:20px;font-weight:750">已连接</div><div class="sub" style="margin-top:6px">老辰的笔记本 · 延迟 12 ms</div><div class="sub">对端指纹 9f3a7c21…</div></div>
+        <div style="height:20px"></div>
+        <div class="glass card"><div class="kv"><span>线路</span><b>MoFo 公益 · 12 ms</b></div><div class="kv"><span>加密</span><b>ChaCha20-Poly1305</b></div><div class="kv"><span>时长</span><b>00:12:48</b></div></div>
+        <button class="btn-primary btn-block" style="background:var(--red)">断开连接</button>
+      </div>
+      <div class="a-nav">
+        <div class="item active" data-tab="devices"><svg><use href="#i-devices"/></svg><span>我的设备</span></div>
+        <div class="item" data-tab="assist"><svg><use href="#i-assist"/></svg><span>远程协助</span></div>
+        <div class="item" data-tab="servers"><svg><use href="#i-server"/></svg><span>服务器</span></div>
+        <div class="item" data-tab="profile"><svg><use href="#i-person"/></svg><span>我的</span></div>
+      </div>
+      <div class="a-home-bar"></div>
+    </div>
+
+    <div class="overlay" id="a-routes">
+      <div class="sheet">
+        <h3>选择连接线路</h3><div class="hint">按延迟与可用性自动排序</div>
+        <div class="section" style="margin:6px 2px">公益线路</div>
+        <div class="route-item selected" onclick="selectRoute(this)"><div class="route-ic"><svg width="18" height="18"><use href="#i-server"/></svg></div><div class="grow"><div class="t">MoFo 公益 · 自动</div><div class="s">公益后端 · 按延迟优选</div></div><span class="badge green">12 ms</span><div class="radio"></div></div>
+        <div class="section" style="margin:6px 2px">自建线路</div>
+        <div class="route-item" onclick="selectRoute(this)"><div class="route-ic"><svg width="18" height="18"><use href="#i-ts"/></svg></div><div class="grow"><div class="t">老辰的家</div><div class="s">https://home.chenlin.dev</div></div><span class="badge green">48 ms</span><div class="radio"></div></div>
+        <div class="route-item" style="opacity:.5"><div class="route-ic"><svg width="18" height="18"><use href="#i-server"/></svg></div><div class="grow"><div class="t">工作室节点</div><div class="s">https://ts.chenova.dev</div></div><span class="badge gray">超时</span><div class="radio"></div></div>
+        <div class="section" style="margin:6px 2px">Tailscale</div>
+        <div class="route-item" onclick="selectRoute(this)"><div class="route-ic"><svg width="18" height="18"><use href="#i-ts"/></svg></div><div class="grow"><div class="t">老辰的笔记本 · Tailnet</div><div class="s">100.101.102.103</div></div><span class="badge green">24 ms</span><div class="radio"></div></div>
+        <div class="section" style="margin:6px 2px">局域网直连</div>
+        <div class="route-item" onclick="selectRoute(this)"><div class="route-ic"><svg width="18" height="18"><use href="#i-devices"/></svg></div><div class="grow"><div class="t">客厅台式机 · 局域网</div><div class="s">192.168.1.23:47833</div></div><span class="badge green">6 ms</span><div class="radio"></div></div>
       </div>
     </div>
 
-    <!-- 线路选择（Android） -->
-    <div class="route-backdrop" data-route-backdrop></div>
-    <div class="route-sheet" data-route-sheet>
-      <div class="sheet-grabber"></div>
-      <div class="sheet-head">
-        <div>
-          <div class="sheet-title">选择连接线路</div>
-          <div class="sheet-sub">按延迟与可用性自动排序</div>
-        </div>
-        <button class="sheet-close" data-close-routes>✕</button>
-      </div>
-      <div class="route-group">公益线路</div>
-      <div class="route-item selected" data-route data-name="MoFo 公益 · 自动" data-latency="12">
-        <div class="route-icon"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6.5" rx="1.6"/><rect x="3" y="13.5" width="18" height="6.5" rx="1.6"/><path d="M6.5 7.2h.01M6.5 16.7h.01"/></svg></div>
-        <div class="route-meta"><div class="route-name">MoFo 公益 · 自动</div><div class="route-sub">公益后端 · 按延迟优选</div></div>
-        <span class="latency good">12 ms</span>
-        <span class="route-check"></span>
-      </div>
-      <div class="route-group">自建线路</div>
-      <div class="route-item" data-route data-name="老辰的家" data-latency="48">
-        <div class="route-icon"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4.5 6.5v5c0 4.6 3.2 8.1 7.5 9.5 4.3-1.4 7.5-4.9 7.5-9.5v-5z"/><path d="m9 12 2 2 4-4.5"/></svg></div>
-        <div class="route-meta"><div class="route-name">老辰的家</div><div class="route-sub">https://home.chenlin.dev</div></div>
-        <span class="latency mid">48 ms</span>
-        <span class="route-check"></span>
-      </div>
-      <div class="route-item disabled" data-route data-name="工作室节点" data-latency="">
-        <div class="route-icon"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6.5" rx="1.6"/><rect x="3" y="13.5" width="18" height="6.5" rx="1.6"/><path d="M6.5 7.2h.01M6.5 16.7h.01"/></svg></div>
-        <div class="route-meta"><div class="route-name">工作室节点</div><div class="route-sub">https://ts.chenova.dev · 证书待确认</div></div>
-        <span class="latency bad">超时</span>
-        <span class="route-check"></span>
-      </div>
-      <div class="route-group">Tailscale</div>
-      <div class="route-item" data-route data-name="老辰的笔记本 · Tailnet" data-latency="24">
-        <div class="route-icon"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 20h8M12 17v3"/></svg></div>
-        <div class="route-meta"><div class="route-name">老辰的笔记本 · Tailnet</div><div class="route-sub">100.101.102.103 · 进程内 tsnet</div></div>
-        <span class="latency good">24 ms</span>
-        <span class="route-check"></span>
-      </div>
-      <div class="route-group">局域网直连</div>
-      <div class="route-item" data-route data-name="客厅台式机 · 局域网" data-latency="6">
-        <div class="route-icon"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2.5 12.2h3V21h4.5v-6h4v6H18.5v-8.8h3z"/></svg></div>
-        <div class="route-meta"><div class="route-name">客厅台式机 · 局域网</div><div class="route-sub">192.168.1.23:47833 · UDP 广播发现</div></div>
-        <span class="latency good">6 ms</span>
-        <span class="route-check"></span>
+    <div class="overlay" id="a-tofu">
+      <div class="dialog">
+        <h3>信任此服务器？</h3><p>服务器 home.chenlin.dev<br>请与部署 TUI 输出的指纹核对后信任。</p>
+        <div class="fp-box">7c2e 91b4 5a0d e6f8<br>2b37 c195 40da 8f6c</div>
+        <div class="dialog-actions"><button class="btn-cancel">拒绝</button><button class="btn-ok">信任</button></div>
       </div>
     </div>
   </div>
 </div>
 
-<!-- ================= Windows ================= -->
+<!-- ================= WINDOWS ================= -->
 <div id="windows-stage">
   <div class="window">
-    <div class="titlebar">
-      <div class="brand"><span class="mini-logo">M</span>MoFo Remote</div>
-      <div class="spacer"></div>
-      <div class="win-controls">
-        <button aria-label="最小化"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1"><path d="M2 6h8"/></svg></button>
-        <button aria-label="最大化"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1"><rect x="2.5" y="2.5" width="7" height="7" rx="0.5"/></svg></button>
-        <button class="close" aria-label="关闭"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.1"><path d="m2.5 2.5 7 7M9.5 2.5l-7 7"/></svg></button>
+    <div class="w-titlebar"><div class="w-logo">M</div><span>MoFo Remote</span><div class="w-controls">— □ ×</div></div>
+    <div class="w-body">
+      <div class="w-rail">
+        <div class="brand">M</div>
+        <div class="w-nav active" data-tab="devices"><svg><use href="#i-devices"/></svg><span>我的设备</span></div>
+        <div class="w-nav" data-tab="assist"><svg><use href="#i-assist"/></svg><span>远程协助</span></div>
+        <div class="w-nav" data-tab="servers"><svg><use href="#i-server"/></svg><span>服务器</span></div>
+        <div class="w-nav" data-tab="profile"><svg><use href="#i-person"/></svg><span>我的</span></div>
       </div>
-    </div>
-    <div class="window-body">
-      <div class="rail">
-        <div class="rail-logo">M</div>
-        <div class="rail-item active" data-tab="home">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2.5 12.2h3V21h4.5v-6h4v6H18.5v-8.8h3z"/></svg>
-          设备
-        </div>
-        <div class="rail-item" data-tab="servers">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6.5" rx="1.6"/><rect x="3" y="13.5" width="18" height="6.5" rx="1.6"/><path d="M6.5 7.2h.01M6.5 16.7h.01"/></svg>
-          服务器
-        </div>
-        <div class="rail-item" data-tab="settings">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg>
-          设置
-        </div>
-      </div>
-
-      <div class="content">
-        <!-- Windows 首页 -->
-        <div class="win-screen" data-screen="home">
-          <div class="content-header">
+      <div class="w-main">
+        <div class="screen active" data-screen="devices">
+          <div style="display:flex;align-items:flex-start"><div class="grow"><div class="w-title">我的设备</div><div class="w-sub">局域网与 Tailnet 设备会自动出现在这里</div></div><span class="chip">全部设备</span></div>
+          <div class="w-grid">
             <div>
-              <h1>设备</h1>
-              <div class="sub">局域网与 Tailnet 设备会自动出现在这里</div>
-            </div>
-            <div class="header-action"><button class="ghost-button">刷新发现</button></div>
-          </div>
-          <div class="grid-2">
-            <div>
-              <div class="stat-row">
-                <div class="stat"><div class="num">3</div><div class="cap">在线设备</div></div>
-                <div class="stat"><div class="num">1</div><div class="cap">活动会话</div></div>
-                <div class="stat"><div class="num">12<span class="unit">ms</span></div><div class="cap">当前延迟</div></div>
-              </div>
-              <div class="panel-title">已配对设备</div>
-              <div class="win-card">
-                <div class="device-row">
-                  <div class="icon-tile">
-                    <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 20h8M12 17v3"/></svg>
-                  </div>
-                  <div>
-                    <div class="name">老辰的笔记本</div>
-                    <div class="sub">指纹 9f3a 7c21 b8d4… · Tailnet</div>
-                  </div>
-                  <div class="actions"><button class="route-chip" data-open-routes>公益 · 12ms</button><span class="tag green">已连接</span><button class="primary-small" data-goto="connect">查看会话</button></div>
-                </div>
-                <div class="device-row">
-                  <div class="icon-tile neutral">
-                    <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
-                  </div>
-                  <div>
-                    <div class="name">客厅台式机</div>
-                    <div class="sub">指纹 4c81 02ef 6a77… · 局域网</div>
-                  </div>
-                  <div class="actions"><button class="route-chip" data-open-routes>局域网 · 6ms</button><button class="primary-small" data-goto="connect">连接</button></div>
-                </div>
-                <div class="device-row">
-                  <div class="icon-tile neutral">
-                    <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 20h8M12 17v3"/></svg>
-                  </div>
-                  <div>
-                    <div class="name">小辰的工作站</div>
-                    <div class="sub">指纹 d5b2 9e14 3c08… · 局域网</div>
-                  </div>
-                  <div class="actions"><button class="route-chip" data-open-routes>Tailscale · 24ms</button><button class="primary-small" data-goto="connect">连接</button></div>
-                </div>
-              </div>
+              <div class="w-card"><div class="row"><div class="grow"><div class="name">允许被控制</div><div class="sub">监听端口 47833 · 局域网广播开启</div></div><div class="switch on" onclick="this.classList.toggle('on')"></div></div></div>
+              <div class="w-section">在线设备 1</div>
+              <div class="w-card"><div class="row"><div class="w-cover cover-win"><svg width="30" height="30"><use href="#i-win"/></svg><span class="dot-online"></span></div><div class="grow"><div class="name">老辰的笔记本</div><div class="sub">Windows · 9f3a7c21… · 线路：MoFo 公益 · 12 ms</div></div><button class="btn-primary">连接</button><svg width="16" height="16" style="color:#B7BEC9"><use href="#i-chev"/></svg></div></div>
+              <div class="w-section">离线设备 3</div>
+              <div class="w-card"><div class="row"><div class="w-cover cover-win"><svg width="30" height="30"><use href="#i-win"/></svg></div><div class="grow"><div class="name">客厅台式机</div><div class="sub">Windows · 4c8102ef… · 离线</div></div><svg width="16" height="16" style="color:#B7BEC9"><use href="#i-chev"/></svg></div></div>
+              <div class="w-card"><div class="row"><div class="w-cover cover-android"><svg width="30" height="30"><use href="#i-android"/></svg></div><div class="grow"><div class="name">小辰的工作站</div><div class="sub">Android · d5b29e14… · 离线</div></div><svg width="16" height="16" style="color:#B7BEC9"><use href="#i-chev"/></svg></div></div>
+              <div class="w-card"><div class="row"><div class="w-cover cover-android"><svg width="30" height="30"><use href="#i-android"/></svg></div><div class="grow"><div class="name">辰林手表</div><div class="sub">Android · 2a19f4c8… · 离线</div></div><svg width="16" height="16" style="color:#B7BEC9"><use href="#i-chev"/></svg></div></div>
             </div>
             <div>
-              <div class="panel-title">本机状态</div>
-              <div class="panel" style="margin-bottom:16px;">
-                <div class="kv"><span class="k">允许被控制</span><span class="switch on"></span></div>
-                <div class="kv"><span class="k">监听端口</span><span class="v">47833</span></div>
-                <div class="kv"><span class="k">局域网广播</span><span class="v">已开启</span></div>
-                <div class="kv"><span class="k">身份指纹</span><span class="v mono">7a41 9c2e 5b8d f036</span></div>
-              </div>
-              <div class="panel-title">当前会话</div>
-              <div class="panel">
-                <div class="kv"><span class="k">对端</span><span class="v">老辰的笔记本</span></div>
-                <div class="kv"><span class="k">延迟</span><span class="v">12 ms</span></div>
-                <div class="kv"><span class="k">加密</span><span class="v">ChaCha20-Poly1305</span></div>
-                <div class="kv"><span class="k">时长</span><span class="v">00:12:48</span></div>
-              </div>
+              <div class="w-card"><div class="name" style="margin-bottom:8px">本机状态</div><div class="kv"><span>允许被控制</span><b>开启</b></div><div class="kv"><span>监听端口</span><b>47833</b></div><div class="kv"><span>局域网广播</span><b>已开启</b></div><div class="kv"><span>身份指纹</span><b>7a41 9c2e 5b8d f036</b></div></div>
+              <div class="w-card"><div class="name" style="margin-bottom:8px">当前会话</div><div class="kv"><span>对端</span><b>老辰的笔记本</b></div><div class="kv"><span>线路</span><b>MoFo 公益</b></div><div class="kv"><span>延迟</span><b>12 ms</b></div><div class="kv"><span>加密</span><b>ChaCha20-Poly1305</b></div><div class="kv"><span>时长</span><b>00:12:48</b></div></div>
             </div>
           </div>
         </div>
 
-        <!-- Windows 连接页 -->
-        <div class="win-screen" data-screen="connect" style="display:none;">
-          <div class="content-header">
-            <div>
-              <h1>连接</h1>
-              <div class="sub">端到端加密 · 辰转星协议 v0</div>
-            </div>
-            <div class="header-action"><button class="ghost-button" data-goto="home">返回设备</button></div>
+        <div class="screen" data-screen="assist">
+          <div class="w-title">远程协助</div><div class="w-sub">通过设备指纹与验证码发起一次性远控</div>
+          <div class="w-card" style="max-width:560px">
+            <div class="name" style="font-size:18px">远控伙伴设备</div><div class="sub" style="white-space:normal;line-height:1.7;margin-top:6px">通过其他设备的【设备指纹】及【验证码】启动远程控制</div>
+            <div class="field">伙伴的设备指纹</div><div class="field">6 位验证码</div>
+            <button class="btn-primary btn-block btn-disabled" style="margin-top:16px">开始远控</button>
+            <div class="links"><span>最近连接</span><span class="sep">|</span><span>收藏设备</span></div>
           </div>
-          <div class="connect-desktop">
-            <div class="connect-hero">
-              <div class="status-orbit">
-                <div class="ring"></div>
-                <div class="core">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 20h8M12 17v3"/></svg>
-                </div>
+        </div>
+
+        <div class="screen" data-screen="servers">
+          <div style="display:flex;align-items:flex-start"><div class="grow"><div class="w-title">服务器</div><div class="w-sub">官方、自建与 Tailscale 三组线路统一管理</div></div><span class="chip">+ 添加服务器</span></div>
+          <div class="w-section">官方服务器</div>
+          <div class="w-card"><div class="row"><div class="route-ic"><svg width="20" height="20"><use href="#i-server"/></svg></div><div class="grow"><div class="name">MoFo 公益服务器</div><div class="sub">官方账号 辰林 · MoFo · 免配置</div></div><span class="badge green">已登录</span><span class="badge green">12 ms</span></div></div>
+          <div class="w-section">自建服务器</div>
+          <div class="w-card"><div class="row"><div class="route-ic"><svg width="20" height="20"><use href="#i-ts"/></svg></div><div class="grow"><div class="name">老辰的家</div><div class="sub wrap">https://home.chenlin.dev · 账号 chenlin · 密码 ••••••</div></div><span class="badge green">已登录</span><span class="badge green">48 ms</span></div></div>
+          <div class="w-card"><div class="row"><div class="route-ic"><svg width="20" height="20"><use href="#i-server"/></svg></div><div class="grow"><div class="name">工作室节点</div><div class="sub">https://ts.chenova.dev · 待确认证书指纹</div></div><span class="badge amber">待确认</span></div></div>
+          <div class="w-section">Tailscale</div>
+          <div class="w-card"><div class="row"><div class="route-ic"><svg width="20" height="20"><use href="#i-ts"/></svg></div><div class="grow"><div class="name">chenlin-laptop</div><div class="sub">tailnet 直连 · 100.101.102.103</div></div><span class="badge green">已登录</span><span class="badge green">24 ms</span></div></div>
+        </div>
+
+        <div class="screen" data-screen="profile">
+          <div class="w-title">我的</div><div class="w-sub">账号、优先级与偏好设置</div>
+          <div class="w-grid">
+            <div>
+              <div class="w-card"><div class="row"><div class="w-avatar">辰</div><div class="grow"><div class="name" style="font-size:20px">辰林 · MoFo</div><div class="sub">官方账号 · 我的账号 ›</div></div><svg width="16" height="16" style="color:#B7BEC9"><use href="#i-chev"/></svg></div></div>
+              <div class="w-section">登录账号</div>
+              <div class="w-card" style="padding:0;overflow:hidden">
+                <div class="w-menu-row"><div class="ic"><svg width="15" height="15"><use href="#i-server"/></svg></div><div class="label">官方账号</div><span class="badge green">辰林 · MoFo</span></div>
+                <div class="w-menu-row"><div class="ic"><svg width="15" height="15"><use href="#i-ts"/></svg></div><div class="label">自建服务器</div><span class="badge green">老辰的家 · chenlin · ••••••</span></div>
+                <div class="w-menu-row"><div class="ic"><svg width="15" height="15"><use href="#i-person"/></svg></div><div class="label">Tailscale</div><span class="badge green">chenlin-laptop</span></div>
               </div>
-              <div class="connect-name">老辰的笔记本</div>
-              <div class="connect-sub"><span class="pill">● 已连接</span><span>12 ms</span></div>
-              <div class="card info-card" style="max-width:520px;">
-                <div class="info-line"><span class="k">会话加密</span><span class="v">ChaCha20-Poly1305</span></div>
-                <div class="info-line"><span class="k">对端指纹</span><span class="v mono">9f3a 7c21 b8d4 6e0a</span></div>
-                <div class="info-line"><span class="k">连接线路</span><span class="v"><button class="route-link" data-open-routes>Tailnet · 24ms ▾</button></span></div>
-                <div class="info-line"><span class="k">已连接</span><span class="v">00:12:48</span></div>
+              <div class="w-section">更多</div>
+              <div class="w-card" style="padding:0;overflow:hidden">
+                <div class="w-menu-row"><div class="ic"><svg width="15" height="15"><use href="#i-server"/></svg></div><div class="label">我的服务器</div><span class="chev">›</span></div>
+                <div class="w-menu-row"><div class="ic"><svg width="15" height="15"><use href="#i-key"/></svg></div><div class="label">安全与密钥</div><span class="chev">›</span></div>
+                <div class="w-menu-row"><div class="ic"><svg width="15" height="15"><use href="#i-settings"/></svg></div><div class="label">设置</div><span class="chev">›</span></div>
+                <div class="w-menu-row"><div class="ic"><svg width="15" height="15"><use href="#i-help"/></svg></div><div class="label">帮助与反馈</div><span class="chev">›</span></div>
               </div>
-              <button class="danger-button" style="max-width:520px;margin-top:22px;" data-goto="home">断开连接</button>
             </div>
-            <div class="connect-side">
-              <div class="panel-title">链路质量</div>
-              <div class="panel">
-                <div class="kv"><span class="k">往返延迟</span><span class="v">12 ms</span></div>
-                <div class="kv"><span class="k">丢包率</span><span class="v">0.0%</span></div>
-                <div class="kv"><span class="k">码率</span><span class="v">—</span></div>
-                <div class="kv"><span class="k">编码</span><span class="v">待接入</span></div>
-              </div>
-              <div class="panel-title" style="margin-top:16px;">安全</div>
-              <div class="panel">
-                <div class="kv"><span class="k">身份验证</span><span class="v">Ed25519</span></div>
-                <div class="kv"><span class="k">密钥交换</span><span class="v">X25519</span></div>
-                <div class="kv"><span class="k">信任模型</span><span class="v">TOFU</span></div>
-              </div>
+            <div>
+              <div class="w-card"><div class="name" style="margin-bottom:8px">显示优先级</div><div class="kv"><span>默认</span><b>官方 &gt; 自建 &gt; TS</b></div><div class="kv"><span>当前主账号</span><b>辰林 · MoFo</b></div><div class="sub" style="white-space:normal;margin-top:6px">可在「我的 → 账号显示优先级」中手动指定。</div></div>
+              <div class="w-card"><div class="name" style="margin-bottom:8px">当前线路</div><div class="kv"><span>线路</span><b>MoFo 公益</b></div><div class="kv"><span>延迟</span><b>12 ms</b></div><div class="sub" style="margin-top:6px">点击设备卡片可切换线路。</div></div>
             </div>
           </div>
         </div>
 
-        <!-- Windows 服务器页 -->
-        <div class="win-screen" data-screen="servers" style="display:none;">
-          <div class="content-header">
+        <div class="screen" data-screen="profile-loggedout">
+          <div class="w-title">我的</div><div class="w-sub">账号、优先级与偏好设置</div>
+          <div class="w-grid">
             <div>
-              <h1>服务器</h1>
-              <div class="sub">公益服务器开箱即用，自建服务器数据自持</div>
-            </div>
-            <div class="header-action"><button class="primary-small">添加服务器</button></div>
-          </div>
-          <div class="panel-title">公益服务器</div>
-          <div class="win-card" style="margin-bottom:22px;">
-            <div class="row">
-              <div class="icon-tile">
-                <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6.5" rx="1.6"/><rect x="3" y="13.5" width="18" height="6.5" rx="1.6"/><path d="M6.5 7.2h.01M6.5 16.7h.01"/></svg>
-              </div>
-              <div class="grow">
-                <div class="title">MoFo 公益服务器</div>
-                <div class="summary">由社区运营 · 免登录可用</div>
-              </div>
-              <span class="tag green">当前</span>
-            </div>
-          </div>
-          <div class="panel-title">自建服务器</div>
-          <div class="grid-servers">
-            <div class="win-card">
-              <div class="row">
-                <div class="icon-tile">
-                  <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4.5 6.5v5c0 4.6 3.2 8.1 7.5 9.5 4.3-1.4 7.5-4.9 7.5-9.5v-5z"/><path d="m9 12 2 2 4-4.5"/></svg>
-                </div>
-                <div class="grow">
-                  <div class="title">老辰的家</div>
-                  <div class="summary">https://home.chenlin.dev<br>指纹 7c2e 91b4… · 自签证书</div>
-                </div>
-                <span class="tag">已信任</span>
+              <div class="w-card"><div class="row"><div class="w-avatar" style="background:linear-gradient(135deg,#C6CEDA,#9AA3B2)">未</div><div class="grow"><div class="name" style="font-size:20px">未登录</div><div class="sub">点击登录账号</div></div><svg width="16" height="16" style="color:#B7BEC9"><use href="#i-chev"/></svg></div></div>
+              <div class="w-section">登录账号</div>
+              <div class="w-card" style="padding:0;overflow:hidden">
+                <div class="w-menu-row"><div class="ic"><svg width="15" height="15"><use href="#i-server"/></svg></div><div class="label">官方账号</div><span class="badge gray">未登录</span></div>
+                <div class="w-menu-row"><div class="ic"><svg width="15" height="15"><use href="#i-ts"/></svg></div><div class="label">自建服务器</div><span class="badge gray">未登录</span></div>
+                <div class="w-menu-row"><div class="ic"><svg width="15" height="15"><use href="#i-person"/></svg></div><div class="label">Tailscale</div><span class="badge gray">未登录</span></div>
               </div>
             </div>
-            <div class="win-card">
-              <div class="row">
-                <div class="icon-tile neutral">
-                  <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.4"/><path d="M7 9h10M7 13h6"/></svg>
-                </div>
-                <div class="grow">
-                  <div class="title">工作室节点</div>
-                  <div class="summary">https://ts.chenova.dev<br>证书指纹待确认</div>
-                </div>
-                <span class="tag amber">待确认</span>
-              </div>
-            </div>
+            <div><div class="w-card"><div class="name" style="margin-bottom:8px">提示</div><div class="sub" style="white-space:normal">未登录也可以使用公益服务器；登录后可同步设备与线路偏好。</div></div></div>
           </div>
         </div>
 
-        <!-- Windows 设置页 -->
-        <div class="win-screen" data-screen="settings" style="display:none;">
-          <div class="content-header">
+        <div class="screen" data-screen="connect">
+          <div class="w-title">连接</div><div class="w-sub">老辰的笔记本 · 已连接</div>
+          <div class="w-grid">
             <div>
-              <h1>设置</h1>
-              <div class="sub">身份、密钥与关于</div>
+              <div class="w-card"><div class="row"><div class="grow"><div class="sub">当前线路</div><div class="name">MoFo 公益 · 12 ms</div></div><span class="chip">切换</span></div></div>
+              <div class="w-card"><div class="kv"><span>状态</span><b>已连接</b></div><div class="kv"><span>对端指纹</span><b>9f3a7c21…</b></div><div class="kv"><span>加密</span><b>ChaCha20-Poly1305</b></div><div class="kv"><span>时长</span><b>00:12:48</b></div><button class="btn-primary btn-block" style="background:var(--red);margin-top:12px">断开连接</button></div>
             </div>
-          </div>
-          <div class="grid-settings">
-            <div>
-              <div class="panel-title">本机身份</div>
-              <div class="win-card" style="margin-bottom:16px;">
-                <div class="row">
-                  <div class="icon-tile">
-                    <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c.8-3.6 3.8-5.6 7.5-5.6s6.7 2 7.5 5.6"/></svg>
-                  </div>
-                  <div class="grow">
-                    <div class="title">设备名称</div>
-                    <div class="summary">辰林的工作站</div>
-                  </div>
-                </div>
-              </div>
-              <div class="win-card" style="margin-bottom:16px;">
-                <div class="row">
-                  <div class="icon-tile">
-                    <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4.5 6.5v5c0 4.6 3.2 8.1 7.5 9.5 4.3-1.4 7.5-4.9 7.5-9.5v-5z"/></svg>
-                  </div>
-                  <div class="grow">
-                    <div class="title">身份指纹</div>
-                    <div class="summary mono">7a41 9c2e 5b8d f036 1c77 8a52 e4b9 6d03</div>
-                  </div>
-                </div>
-              </div>
-              <div class="win-card">
-                <div class="row">
-                  <div class="icon-tile">
-                    <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="12" r="4"/><path d="M12 12h9M18 12v3M21 12v2"/></svg>
-                  </div>
-                  <div class="grow">
-                    <div class="title">导入 .ornkey</div>
-                    <div class="summary">从文件导入身份密钥（公钥 + 可选私钥种子）</div>
-                  </div>
-                  <svg class="svg-icon chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg>
-                </div>
-              </div>
-            </div>
-            <div>
-              <div class="panel-title">关于</div>
-              <div class="panel">
-                <div style="display:flex;align-items:center;gap:14px;">
-                  <div class="logo-mark" style="width:52px;height:52px;font-size:24px;">M</div>
-                  <div>
-                    <div style="font-size:17px;font-weight:700;">MoFo-Remote</div>
-                    <div style="font-size:12.5px;color:var(--text-2);margin-top:3px;">v0.1.0-m1 · AGPL-3.0</div>
-                  </div>
-                </div>
-                <div class="kv" style="margin-top:14px;"><span class="k">协议</span><span class="v">辰转星 v0</span></div>
-                <div class="kv"><span class="k">UI</span><span class="v">miuix 0.9.4</span></div>
-                <div class="kv"><span class="k">平台</span><span class="v">Windows · Android</span></div>
-              </div>
-            </div>
+            <div><div class="w-card"><div class="name" style="margin-bottom:8px">线路面板</div><div class="sub" style="white-space:normal">点击「切换」选择公益、自建、Tailscale 或局域网直连，每条线路显示实时延迟。</div></div></div>
           </div>
         </div>
 
-        <!-- Windows TOFU -->
-        <div class="win-screen" data-screen="tofu" style="display:none;">
-          <div class="content-header">
-            <div>
-              <h1>服务器</h1>
-              <div class="sub">公益服务器开箱即用，自建服务器数据自持</div>
-            </div>
-            <div class="header-action"><button class="primary-small">添加服务器</button></div>
-          </div>
-          <div class="panel-title">自建服务器</div>
-          <div class="grid-servers">
-            <div class="win-card">
-              <div class="row">
-                <div class="icon-tile">
-                  <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4.5 6.5v5c0 4.6 3.2 8.1 7.5 9.5 4.3-1.4 7.5-4.9 7.5-9.5v-5z"/><path d="m9 12 2 2 4-4.5"/></svg>
-                </div>
-                <div class="grow">
-                  <div class="title">老辰的家</div>
-                  <div class="summary">https://home.chenlin.dev<br>证书指纹待确认</div>
-                </div>
-                <span class="tag amber">待确认</span>
-              </div>
-            </div>
-          </div>
-          <div class="overlay">
-            <div class="dialog">
-              <div class="dialog-body">
-                <div class="dialog-title">信任此服务器？</div>
-                <div class="dialog-text">服务器 home.chenlin.dev<br>请与部署 TUI 输出的指纹核对后信任。</div>
-                <div class="fingerprint-box">7c2e 91b4 5a0d e6f8<br>2b37 c195 40da 8f6c</div>
-              </div>
-              <div class="dialog-actions">
-                <button class="ghost">拒绝</button>
-                <button class="solid">信任</button>
-              </div>
-            </div>
+        <div class="w-overlay" id="w-routes">
+          <div class="w-sheet">
+            <h3 style="margin:0 0 4px">选择连接线路</h3><div class="hint">按延迟与可用性自动排序</div>
+            <div class="section" style="margin:8px 2px">公益线路</div>
+            <div class="route-item selected" onclick="selectRoute(this)"><div class="route-ic"><svg width="18" height="18"><use href="#i-server"/></svg></div><div class="grow"><div class="t">MoFo 公益 · 自动</div><div class="s">公益后端 · 按延迟优选</div></div><span class="badge green">12 ms</span><div class="radio"></div></div>
+            <div class="section" style="margin:8px 2px">自建线路</div>
+            <div class="route-item" onclick="selectRoute(this)"><div class="route-ic"><svg width="18" height="18"><use href="#i-ts"/></svg></div><div class="grow"><div class="t">老辰的家</div><div class="s">https://home.chenlin.dev</div></div><span class="badge green">48 ms</span><div class="radio"></div></div>
+            <div class="section" style="margin:8px 2px">Tailscale</div>
+            <div class="route-item" onclick="selectRoute(this)"><div class="route-ic"><svg width="18" height="18"><use href="#i-ts"/></svg></div><div class="grow"><div class="t">老辰的笔记本 · Tailnet</div><div class="s">100.101.102.103</div></div><span class="badge green">24 ms</span><div class="radio"></div></div>
+            <div class="section" style="margin:8px 2px">局域网直连</div>
+            <div class="route-item" onclick="selectRoute(this)"><div class="route-ic"><svg width="18" height="18"><use href="#i-devices"/></svg></div><div class="grow"><div class="t">客厅台式机 · 局域网</div><div class="s">192.168.1.23:47833</div></div><span class="badge green">6 ms</span><div class="radio"></div></div>
           </div>
         </div>
-      </div>
-    </div>
 
-    <!-- 线路选择（Windows） -->
-    <div class="route-backdrop" data-route-backdrop></div>
-    <div class="route-sheet" data-route-sheet>
-      <div class="sheet-grabber"></div>
-      <div class="sheet-head">
-        <div>
-          <div class="sheet-title">选择连接线路</div>
-          <div class="sheet-sub">按延迟与可用性自动排序</div>
+        <div class="w-overlay" id="w-tofu">
+          <div class="w-sheet" style="width:380px">
+            <h3 style="text-align:center;margin:0 0 10px">信任此服务器？</h3><p style="font-size:13px;color:var(--muted);text-align:center;line-height:1.6;margin:0">服务器 home.chenlin.dev<br>请与部署 TUI 输出的指纹核对后信任。</p>
+            <div class="fp-box">7c2e 91b4 5a0d e6f8<br>2b37 c195 40da 8f6c</div>
+            <div class="dialog-actions"><button class="btn-cancel">拒绝</button><button class="btn-ok">信任</button></div>
+          </div>
         </div>
-        <button class="sheet-close" data-close-routes>✕</button>
-      </div>
-      <div class="route-group">公益线路</div>
-      <div class="route-item selected" data-route data-name="MoFo 公益 · 自动" data-latency="12">
-        <div class="route-icon"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6.5" rx="1.6"/><rect x="3" y="13.5" width="18" height="6.5" rx="1.6"/><path d="M6.5 7.2h.01M6.5 16.7h.01"/></svg></div>
-        <div class="route-meta"><div class="route-name">MoFo 公益 · 自动</div><div class="route-sub">公益后端 · 按延迟优选</div></div>
-        <span class="latency good">12 ms</span>
-        <span class="route-check"></span>
-      </div>
-      <div class="route-group">自建线路</div>
-      <div class="route-item" data-route data-name="老辰的家" data-latency="48">
-        <div class="route-icon"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4.5 6.5v5c0 4.6 3.2 8.1 7.5 9.5 4.3-1.4 7.5-4.9 7.5-9.5v-5z"/><path d="m9 12 2 2 4-4.5"/></svg></div>
-        <div class="route-meta"><div class="route-name">老辰的家</div><div class="route-sub">https://home.chenlin.dev</div></div>
-        <span class="latency mid">48 ms</span>
-        <span class="route-check"></span>
-      </div>
-      <div class="route-item disabled" data-route data-name="工作室节点" data-latency="">
-        <div class="route-icon"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6.5" rx="1.6"/><rect x="3" y="13.5" width="18" height="6.5" rx="1.6"/><path d="M6.5 7.2h.01M6.5 16.7h.01"/></svg></div>
-        <div class="route-meta"><div class="route-name">工作室节点</div><div class="route-sub">https://ts.chenova.dev · 证书待确认</div></div>
-        <span class="latency bad">超时</span>
-        <span class="route-check"></span>
-      </div>
-      <div class="route-group">Tailscale</div>
-      <div class="route-item" data-route data-name="老辰的笔记本 · Tailnet" data-latency="24">
-        <div class="route-icon"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 20h8M12 17v3"/></svg></div>
-        <div class="route-meta"><div class="route-name">老辰的笔记本 · Tailnet</div><div class="route-sub">100.101.102.103 · 进程内 tsnet</div></div>
-        <span class="latency good">24 ms</span>
-        <span class="route-check"></span>
-      </div>
-      <div class="route-group">局域网直连</div>
-      <div class="route-item" data-route data-name="客厅台式机 · 局域网" data-latency="6">
-        <div class="route-icon"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2.5 12.2h3V21h4.5v-6h4v6H18.5v-8.8h3z"/></svg></div>
-        <div class="route-meta"><div class="route-name">客厅台式机 · 局域网</div><div class="route-sub">192.168.1.23:47833 · UDP 广播发现</div></div>
-        <span class="latency good">6 ms</span>
-        <span class="route-check"></span>
       </div>
     </div>
   </div>
-</div>
-
-<div class="platform-switch">
-  <button id="switch-android" class="active">Android</button>
-  <button id="switch-windows">Windows</button>
 </div>
 
 <script>
 const params = new URLSearchParams(location.search);
 const platform = params.get('platform') === 'windows' ? 'windows' : 'android';
-const initialScreen = params.get('screen') || 'home';
-const embed = params.get('embed') === '1';
-
+const initialScreen = params.get('screen') || 'devices';
 document.body.dataset.platform = platform;
-if (embed) document.body.dataset.embed = '1';
-
-const platformButtons = {
-  android: document.getElementById('switch-android'),
-  windows: document.getElementById('switch-windows'),
-};
-platformButtons[platform].classList.add('active');
-Object.entries(platformButtons).forEach(([key, button]) => {
-  button.addEventListener('click', () => {
-    const url = new URL(location.href);
-    url.searchParams.set('platform', key);
-    location.href = url.toString();
-  });
-});
-
-function activeStage() {
-  return document.body.dataset.platform === 'windows'
-    ? document.getElementById('windows-stage')
-    : document.getElementById('android-stage');
+function activeStage(){return document.body.dataset.platform==='windows'?document.getElementById('windows-stage'):document.getElementById('android-stage');}
+function showScreen(name){
+  const stage=activeStage();
+  const routes=stage.querySelector('[id$="-routes"]');
+  const tofu=stage.querySelector('[id$="-tofu"]');
+  if(routes)routes.classList.remove('show');
+  if(tofu)tofu.classList.remove('show');
+  let target=name;
+  if(name==='routes')target='devices';
+  if(name==='tofu')target='servers';
+  stage.querySelectorAll('[data-screen]').forEach(s=>s.classList.toggle('active',s.dataset.screen===target));
+  stage.querySelectorAll('[data-tab]').forEach(item=>item.classList.toggle('active',item.dataset.tab===(target==='profile-loggedout'?'profile':target)));
+  if(name==='routes'&&routes)routes.classList.add('show');
+  if(name==='tofu'&&tofu)tofu.classList.add('show');
+  stage.querySelectorAll('.a-scroll,.w-main').forEach(el=>el.scrollTop=0);
 }
-
-function showScreen(name) {
-  if (name !== 'routes') closeRoutes();
-  const stage = activeStage();
-  stage.querySelectorAll('.android-screen, .win-screen').forEach((screen) => {
-    const visible = screen.dataset.screen === name;
-    screen.style.display = visible
-      ? (screen.classList.contains('win-screen') ? 'block' : 'flex')
-      : 'none';
-  });
-  stage.querySelectorAll('.bottom-nav .item, .rail-item').forEach((item) => {
-    const target = item.dataset.tab;
-    const screenForTab = name === 'tofu' ? 'servers' : name;
-    item.classList.toggle('active', target === screenForTab);
-  });
-  window.scrollTo(0, 0);
-}
-
-function bindNavigation(root) {
-  root.querySelectorAll('[data-goto]').forEach((element) => {
-    element.addEventListener('click', () => showScreen(element.dataset.goto));
-  });
-  root.querySelectorAll('[data-tab]').forEach((element) => {
-    element.addEventListener('click', () => showScreen(element.dataset.tab));
-  });
-}
-
-function openRoutes() {
-  const stage = activeStage();
-  stage.querySelector('[data-route-backdrop]')?.classList.add('open');
-  stage.querySelector('[data-route-sheet]')?.classList.add('open');
-}
-
-function closeRoutes() {
-  const stage = activeStage();
-  stage.querySelector('[data-route-backdrop]')?.classList.remove('open');
-  stage.querySelector('[data-route-sheet]')?.classList.remove('open');
-}
-
-function bindRoutes(root) {
-  root.querySelectorAll('[data-open-routes]').forEach((element) => {
-    element.addEventListener('click', (event) => {
-      event.stopPropagation();
-      openRoutes();
-    });
-  });
-  root.querySelectorAll('[data-close-routes], [data-route-backdrop]').forEach((element) => {
-    element.addEventListener('click', closeRoutes);
-  });
-  root.querySelectorAll('[data-route]').forEach((item) => {
-    item.addEventListener('click', () => {
-      if (item.classList.contains('disabled')) return;
-      const stage = activeStage();
-      stage.querySelectorAll('[data-route]').forEach((route) => route.classList.remove('selected'));
-      item.classList.add('selected');
-      const name = item.dataset.name || '';
-      const latency = item.dataset.latency;
-      const label = latency ? `${name} · ${latency}ms` : name;
-      stage.querySelectorAll('[data-open-routes]').forEach((entry) => {
-        if (entry.classList.contains('route-line')) entry.textContent = `线路：${label} ▾`;
-        else if (entry.classList.contains('route-link')) entry.textContent = `${label} ▾`;
-        else entry.textContent = latency ? `${name} · ${latency}ms` : name;
-      });
-      closeRoutes();
-    });
-  });
-}
-
-bindNavigation(document);
-bindRoutes(document);
-if (initialScreen === 'routes') {
-  showScreen('home');
-  if (embed) openRoutes(); else setTimeout(openRoutes, 40);
-} else {
-  showScreen(initialScreen);
-}
-
-window.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'set-platform') {
-    document.body.dataset.platform = event.data.platform;
-    showScreen(event.data.screen || 'home');
-  }
-});
+function selectRoute(el){el.parentElement.querySelectorAll('.route-item').forEach(i=>i.classList.remove('selected'));el.classList.add('selected');}
+document.querySelectorAll('[data-tab]').forEach(item=>item.addEventListener('click',()=>showScreen(item.dataset.tab)));
+document.getElementById('switch-android').addEventListener('click',()=>{document.body.dataset.platform='android';document.getElementById('switch-android').classList.add('active');document.getElementById('switch-windows').classList.remove('active');showScreen(initialScreen);});
+document.getElementById('switch-windows').addEventListener('click',()=>{document.body.dataset.platform='windows';document.getElementById('switch-windows').classList.add('active');document.getElementById('switch-android').classList.remove('active');showScreen(initialScreen);});
+showScreen(initialScreen);
 </script>
 </body>
 </html>
