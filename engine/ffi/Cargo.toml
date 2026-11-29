@@ -22,6 +22,8 @@ mofo-host = { path = "../host" }
 mofo-moonlight = { path = "../moonlight" }
 mofo-pairing = { path = "../pairing" }
 mofo-video = { path = "../video" }
+mofo-audio = { path = "../audio" }
+mofo-account = { path = "../account" }
 mofo-sunshine-host = { path = "../sunshine" }
 tokio = { workspace = true }
 ornova = { workspace = true }

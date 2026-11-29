@@ -2,8 +2,7 @@
 
 //! Moonlight 串流客户端管线（二改自 moonlight-common-c，GPLv3）。
 //!
-//! 只封装 M2 需要的部分：连接生命周期、H.264 解码单元回调、输入事件。
-//! 音频暂不启用（MVP）。
+//! 封装 M2 需要的部分：连接生命周期、H.264 解码单元回调、Opus 音频包回调、输入事件。
 
 #![cfg(windows)]
 
@@ -30,6 +29,24 @@ pub enum SessionEvent {
     ConnectionStatus(i32),
     Terminated(i32),
     StartReturned(i32),
+}
+
+/// Opus 多流音频配置（来自 common-c 的 init 回调）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AudioConfig {
+    pub sample_rate: i32,
+    pub channels: i32,
+    pub streams: i32,
+    pub coupled_streams: i32,
+    pub samples_per_frame: i32,
+    pub mapping: [u8; ffi::AUDIO_CONFIGURATION_MAX_CHANNEL_COUNT],
+}
+
+/// 一个 Opus 音频包及其配置。
+#[derive(Debug, Clone)]
+pub struct AudioPacket {
+    pub config: AudioConfig,
+    pub data: Vec<u8>,
 }
 
 /// 主机信息（来自 /serverinfo 与配对环境）。
@@ -90,6 +107,8 @@ pub enum MoonlightError {
 
 static VIDEO_SINK: Mutex<Option<Sender<Vec<u8>>>> = Mutex::new(None);
 static EVENT_SINK: Mutex<Option<Sender<SessionEvent>>> = Mutex::new(None);
+static AUDIO_SINK: Mutex<Option<Sender<AudioPacket>>> = Mutex::new(None);
+static AUDIO_CONFIG: Mutex<Option<AudioConfig>> = Mutex::new(None);
 static SESSION_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 fn emit_event(event: SessionEvent) {
@@ -145,6 +164,55 @@ unsafe extern "C" fn on_submit_decode_unit(unit: *mut DECODE_UNIT) -> i32 {
     ffi::DR_OK
 }
 
+unsafe extern "C" fn on_audio_init(
+    _audio_configuration: i32,
+    opus_config: *const ffi::OPUS_MULTISTREAM_CONFIGURATION,
+    _context: *mut std::ffi::c_void,
+    _ar_flags: i32,
+) -> i32 {
+    if opus_config.is_null() {
+        return -1;
+    }
+    let config = &*opus_config;
+    let mut mapping = [0u8; ffi::AUDIO_CONFIGURATION_MAX_CHANNEL_COUNT];
+    mapping.copy_from_slice(&config.mapping);
+    *AUDIO_CONFIG.lock() = Some(AudioConfig {
+        sample_rate: config.sampleRate,
+        channels: config.channelCount,
+        streams: config.streams,
+        coupled_streams: config.coupledStreams,
+        samples_per_frame: config.samplesPerFrame,
+        mapping,
+    });
+    eprintln!(
+        "[audio] init: {}Hz {}ch streams={} coupled={} frame={}",
+        config.sampleRate,
+        config.channelCount,
+        config.streams,
+        config.coupledStreams,
+        config.samplesPerFrame
+    );
+    ffi::DR_OK
+}
+
+unsafe extern "C" fn on_audio_decode(sample_data: *mut std::os::raw::c_char, sample_length: i32) {
+    if sample_data.is_null() || sample_length <= 0 {
+        return;
+    }
+    let Some(config) = AUDIO_CONFIG.lock().clone() else {
+        return;
+    };
+    let data =
+        std::slice::from_raw_parts(sample_data as *const u8, sample_length as usize).to_vec();
+    if let Some(sender) = AUDIO_SINK.lock().as_ref() {
+        static FIRST_PACKET: AtomicBool = AtomicBool::new(true);
+        if FIRST_PACKET.swap(false, Ordering::SeqCst) {
+            eprintln!("[audio] 收到首个音频包: {} bytes", sample_length);
+        }
+        let _ = sender.try_send(AudioPacket { config, data });
+    }
+}
+
 unsafe extern "C" fn on_stage_starting(stage: i32) {
     emit_event(SessionEvent::StageStarting(stage));
 }
@@ -183,6 +251,17 @@ impl MoonlightSession {
         video_tx: Sender<Vec<u8>>,
         event_tx: Sender<SessionEvent>,
     ) -> Result<Self, MoonlightError> {
+        Self::start_with_audio(server, config, video_tx, event_tx, None)
+    }
+
+    /// 启动串流，并可选地把 Opus 音频包送到 `audio_tx`。
+    pub fn start_with_audio(
+        server: ServerInfo,
+        config: StreamConfig,
+        video_tx: Sender<Vec<u8>>,
+        event_tx: Sender<SessionEvent>,
+        audio_tx: Option<Sender<AudioPacket>>,
+    ) -> Result<Self, MoonlightError> {
         if SESSION_ACTIVE
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
             .is_err()
@@ -192,6 +271,8 @@ impl MoonlightSession {
 
         *VIDEO_SINK.lock() = Some(video_tx);
         *EVENT_SINK.lock() = Some(event_tx);
+        *AUDIO_SINK.lock() = audio_tx;
+        *AUDIO_CONFIG.lock() = None;
 
         let stop_requested = Arc::new(AtomicBool::new(false));
         let stop_flag = stop_requested.clone();
@@ -206,6 +287,8 @@ impl MoonlightSession {
                 if result != 0 {
                     *VIDEO_SINK.lock() = None;
                     *EVENT_SINK.lock() = None;
+                    *AUDIO_SINK.lock() = None;
+                    *AUDIO_CONFIG.lock() = None;
                     SESSION_ACTIVE.store(false, Ordering::SeqCst);
                 }
                 drop(stop_flag);
@@ -214,6 +297,8 @@ impl MoonlightSession {
                 SESSION_ACTIVE.store(false, Ordering::SeqCst);
                 *VIDEO_SINK.lock() = None;
                 *EVENT_SINK.lock() = None;
+                *AUDIO_SINK.lock() = None;
+                *AUDIO_CONFIG.lock() = None;
                 MoonlightError::ThreadStartFailed(error.to_string())
             })?;
 
@@ -233,6 +318,8 @@ impl MoonlightSession {
         }
         *VIDEO_SINK.lock() = None;
         *EVENT_SINK.lock() = None;
+        *AUDIO_SINK.lock() = None;
+        *AUDIO_CONFIG.lock() = None;
         SESSION_ACTIVE.store(false, Ordering::SeqCst);
     }
 }
@@ -319,12 +406,25 @@ fn run_session(server: ServerInfo, config: StreamConfig) -> i32 {
         connection_callbacks.connectionTerminated = Some(on_connection_terminated);
         connection_callbacks.connectionStatusUpdate = Some(on_connection_status);
 
+        let has_audio = AUDIO_SINK.lock().is_some();
+        let mut audio_callbacks: ffi::AUDIO_RENDERER_CALLBACKS = std::mem::zeroed();
+        if has_audio {
+            ffi::LiInitializeAudioCallbacks(&mut audio_callbacks);
+            audio_callbacks.init = Some(on_audio_init);
+            audio_callbacks.decodeAndPlaySample = Some(on_audio_decode);
+            audio_callbacks.capabilities = 0;
+        }
+
         ffi::LiStartConnection(
             &mut server_info,
             &mut stream_config,
             &mut connection_callbacks,
             &mut decoder_callbacks,
-            std::ptr::null_mut(),
+            if has_audio {
+                &mut audio_callbacks as *mut ffi::AUDIO_RENDERER_CALLBACKS as *mut std::ffi::c_void
+            } else {
+                std::ptr::null_mut()
+            },
             std::ptr::null_mut(),
             0,
             std::ptr::null_mut(),

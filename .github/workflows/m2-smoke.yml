@@ -67,6 +67,7 @@ jobs:
           & "engine\target\release\stream-probe.exe" `
             --host-dir "$env:GITHUB_WORKSPACE\$env:HOST_CORE_DIR" `
             --host 127.0.0.1 `
+            --audio `
             --out ".local/verify/m2-first-frame.png" 2>&1 | Tee-Object -FilePath "m2-smoke.log"
           exit $LASTEXITCODE
 

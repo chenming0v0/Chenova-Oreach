@@ -81,6 +81,42 @@ pub type ConnListenerSetControllerLED = Option<unsafe extern "C" fn(u16, u8, u8,
 pub type ConnListenerSetAdaptiveTriggers =
     Option<unsafe extern "C" fn(u16, u8, u8, u8, *mut u8, *mut u8)>;
 
+pub const AUDIO_CONFIGURATION_MAX_CHANNEL_COUNT: usize = 8;
+
+#[repr(C)]
+pub struct OPUS_MULTISTREAM_CONFIGURATION {
+    pub sampleRate: c_int,
+    pub channelCount: c_int,
+    pub streams: c_int,
+    pub coupledStreams: c_int,
+    pub samplesPerFrame: c_int,
+    pub mapping: [u8; AUDIO_CONFIGURATION_MAX_CHANNEL_COUNT],
+}
+
+pub type AudioRendererInit = Option<
+    unsafe extern "C" fn(
+        audio_configuration: c_int,
+        opus_config: *const OPUS_MULTISTREAM_CONFIGURATION,
+        context: *mut c_void,
+        ar_flags: c_int,
+    ) -> c_int,
+>;
+pub type AudioRendererStart = Option<unsafe extern "C" fn()>;
+pub type AudioRendererStop = Option<unsafe extern "C" fn()>;
+pub type AudioRendererCleanup = Option<unsafe extern "C" fn()>;
+pub type AudioRendererDecodeAndPlaySample =
+    Option<unsafe extern "C" fn(sample_data: *mut c_char, sample_length: c_int)>;
+
+#[repr(C)]
+pub struct AUDIO_RENDERER_CALLBACKS {
+    pub init: AudioRendererInit,
+    pub start: AudioRendererStart,
+    pub stop: AudioRendererStop,
+    pub cleanup: AudioRendererCleanup,
+    pub decodeAndPlaySample: AudioRendererDecodeAndPlaySample,
+    pub capabilities: c_int,
+}
+
 #[repr(C)]
 pub struct CONNECTION_LISTENER_CALLBACKS {
     pub stageStarting: ConnListenerStageStarting,
@@ -130,6 +166,7 @@ extern "C" {
     pub fn LiInitializeStreamConfiguration(config: *mut STREAM_CONFIGURATION);
     pub fn LiInitializeVideoCallbacks(callbacks: *mut DECODER_RENDERER_CALLBACKS);
     pub fn LiInitializeConnectionCallbacks(callbacks: *mut CONNECTION_LISTENER_CALLBACKS);
+    pub fn LiInitializeAudioCallbacks(callbacks: *mut AUDIO_RENDERER_CALLBACKS);
 
     pub fn LiStartConnection(
         server_info: *mut SERVER_INFORMATION,

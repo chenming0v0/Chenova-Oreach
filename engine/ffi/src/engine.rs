@@ -14,6 +14,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
+use mofo_audio::{AudioPlayer, OpusStreamConfig};
 use mofo_mini_backend::MiniBackend;
 use mofo_moonlight::{
     self, MoonlightSession, ServerInfo as MoonlightServerInfo, SessionEvent, StreamConfig,
@@ -22,8 +23,8 @@ use mofo_pairing::{
     ClientIdentity, HttpApi, LaunchOptions, PairOptions, PairedHost, RemoteInputKey,
 };
 use mofo_session::{
-    build_http_client, fingerprint_hex, ClientSession, HostHandle, HostSession, SessionError,
-    SignalingClient, HANDSHAKE_TIMEOUT, SESSION_PORT,
+    fingerprint_hex, ClientSession, HostHandle, HostSession, SessionError, SignalingClient,
+    HANDSHAKE_TIMEOUT, SESSION_PORT,
 };
 use mofo_sunshine_host::SunshineHost;
 #[cfg(feature = "tailscale")]
@@ -77,6 +78,7 @@ struct StreamHandle {
     stop: Arc<AtomicBool>,
     decoder_thread: Option<JoinHandle<()>>,
     event_thread: Option<JoinHandle<()>>,
+    audio_thread: Option<JoinHandle<()>>,
 }
 
 struct EngineInner {
@@ -464,6 +466,22 @@ impl MofoEngine {
         bitrate_kbps: u32,
         sink: Arc<dyn FrameSink>,
     ) -> Result<String, EngineError> {
+        self.start_stream_with_audio(host, app_id, width, height, fps, bitrate_kbps, true, sink)
+    }
+
+    /// 启动 Moonlight 串流，可显式关闭音频。
+    #[allow(clippy::too_many_arguments)]
+    pub fn start_stream_with_audio(
+        &self,
+        host: String,
+        app_id: String,
+        width: u32,
+        height: u32,
+        fps: u32,
+        bitrate_kbps: u32,
+        audio: bool,
+        sink: Arc<dyn FrameSink>,
+    ) -> Result<String, EngineError> {
         if self.inner.lock().stream.is_some() {
             return Err(EngineError::Streaming("已有串流在进行".to_string()));
         }
@@ -524,11 +542,14 @@ impl MofoEngine {
 
         let (video_tx, video_rx) = crossbeam_channel::unbounded::<Vec<u8>>();
         let (event_tx, event_rx) = crossbeam_channel::unbounded::<SessionEvent>();
+        let (audio_tx, audio_rx) = crossbeam_channel::bounded(64);
+        let audio_sender = if audio { Some(audio_tx) } else { None };
         let session =
-            MoonlightSession::start(server, config, video_tx, event_tx).map_err(|error| {
-                let _ = api.quit();
-                EngineError::Streaming(error.to_string())
-            })?;
+            MoonlightSession::start_with_audio(server, config, video_tx, event_tx, audio_sender)
+                .map_err(|error| {
+                    let _ = api.quit();
+                    EngineError::Streaming(error.to_string())
+                })?;
 
         let stop = Arc::new(AtomicBool::new(false));
 
@@ -588,6 +609,49 @@ impl MofoEngine {
             })
             .map_err(|error| EngineError::Streaming(error.to_string()))?;
 
+        let audio_thread = if audio {
+            let audio_stop = Arc::clone(&stop);
+            Some(
+                std::thread::Builder::new()
+                    .name("mofo-audio-decode".to_string())
+                    .spawn(move || {
+                        let mut player: Option<AudioPlayer> = None;
+                        loop {
+                            if audio_stop.load(Ordering::SeqCst) {
+                                break;
+                            }
+                            match audio_rx.recv_timeout(Duration::from_millis(200)) {
+                                Ok(packet) => {
+                                    if player.is_none() {
+                                        player = Some(AudioPlayer::new(OpusStreamConfig {
+                                            sample_rate: packet.config.sample_rate,
+                                            channels: packet.config.channels,
+                                            streams: packet.config.streams,
+                                            coupled_streams: packet.config.coupled_streams,
+                                            samples_per_frame: packet.config.samples_per_frame,
+                                            mapping: packet.config.mapping,
+                                        }));
+                                    }
+                                    if let Some(player) = player.as_mut() {
+                                        if let Err(error) = player.push_packet(&packet.data) {
+                                            eprintln!("[audio] Opus 解码失败: {error}");
+                                        }
+                                    }
+                                }
+                                Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
+                                Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
+                            }
+                        }
+                        if let Some(player) = player.as_ref() {
+                            eprintln!("[audio] 会话统计: {:?}", player.stats());
+                        }
+                    })
+                    .map_err(|error| EngineError::Streaming(error.to_string()))?,
+            )
+        } else {
+            None
+        };
+
         let mut inner = self.inner.lock();
         inner.next_session += 1;
         let stream_id = format!("stream{}", inner.next_session);
@@ -598,6 +662,7 @@ impl MofoEngine {
             stop,
             decoder_thread: Some(decoder_thread),
             event_thread: Some(event_thread),
+            audio_thread,
         });
         inner.status = EngineStatus::Connected { peer: host };
         Ok(stream_id)
@@ -624,6 +689,9 @@ impl MofoEngine {
             let _ = thread.join();
         }
         if let Some(thread) = handle.event_thread.take() {
+            let _ = thread.join();
+        }
+        if let Some(thread) = handle.audio_thread.take() {
             let _ = thread.join();
         }
         if let Ok((identity, paired)) = self.pairing_context(&handle.host) {
@@ -942,85 +1010,38 @@ impl MofoEngine {
         if username.trim().is_empty() || password.is_empty() {
             return Err(EngineError::Io("账号和密码不能为空".to_string()));
         }
-        let base = backend_url.trim_end_matches('/').to_string();
-        if !(base.starts_with("https://")
-            || base.starts_with("http://127.0.0.1")
-            || base.starts_with("http://localhost"))
-        {
-            return Err(EngineError::Io(
-                "后端必须使用 HTTPS（仅本机调试允许 http://127.0.0.1）".to_string(),
-            ));
-        }
         let pin = self
             .inner
             .lock()
             .config
             .as_ref()
             .and_then(|config| config.server_cert_fingerprint.clone());
-        let client = build_http_client(&base, pin)
-            .map_err(|error| EngineError::Session(error.to_string()))?;
         let runtime = self.runtime()?;
         let kind = if kind.is_empty() {
             "self".to_string()
         } else {
             kind
         };
-
-        let session = runtime.block_on(async move {
-            let http = &client;
-            if register_first {
-                let response = http
-                    .post(format!("{base}/v1/account/register"))
-                    .json(&serde_json::json!({ "username": username, "password": password }))
-                    .send()
-                    .await
-                    .map_err(|error| EngineError::Io(format!("注册请求失败: {error}")))?;
-                let status = response.status();
-                if !status.is_success() {
-                    let body = response.text().await.unwrap_or_default();
-                    return Err(EngineError::Io(format!(
-                        "注册失败（HTTP {status}）: {}",
-                        body.chars().take(200).collect::<String>()
-                    )));
+        let account_session = runtime
+            .block_on(async move {
+                if register_first {
+                    mofo_account::register(&backend_url, &username, &password, &kind, pin.clone())
+                        .await
+                } else {
+                    mofo_account::login(&backend_url, &username, &password, &kind, pin.clone())
+                        .await
                 }
-            }
-            let response = http
-                .post(format!("{base}/v1/account/login"))
-                .json(&serde_json::json!({ "username": username, "password": password }))
-                .send()
-                .await
-                .map_err(|error| EngineError::Io(format!("登录请求失败: {error}")))?;
-            let status = response.status();
-            let body = response
-                .text()
-                .await
-                .map_err(|error| EngineError::Io(format!("读取登录响应失败: {error}")))?;
-            if !status.is_success() {
-                return Err(EngineError::Io(format!(
-                    "登录失败（HTTP {status}）: {}",
-                    body.chars().take(200).collect::<String>()
-                )));
-            }
-            let value: serde_json::Value = serde_json::from_str(&body)
-                .map_err(|error| EngineError::Io(format!("解析登录响应失败: {error}")))?;
-            let account_id = value
-                .get("account_id")
-                .and_then(|item| item.as_str())
-                .ok_or_else(|| EngineError::Io("登录响应缺少 account_id".to_string()))?;
-            let token = value
-                .get("session_token")
-                .and_then(|item| item.as_str())
-                .ok_or_else(|| EngineError::Io("登录响应缺少 session_token".to_string()))?;
-            Ok(AccountSession {
-                account: AccountInfo {
-                    id: account_id.to_string(),
-                    name: username,
-                    kind: kind.clone(),
-                },
-                backend_url: base,
-                token: token.to_string(),
             })
-        })?;
+            .map_err(|error| EngineError::Io(error.to_string()))?;
+        let session = AccountSession {
+            account: AccountInfo {
+                id: account_session.account.id,
+                name: account_session.account.name,
+                kind: account_session.account.kind,
+            },
+            backend_url: account_session.backend_url,
+            token: account_session.token,
+        };
         self.save_account(&session)?;
         let pin = self
             .inner
