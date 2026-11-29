@@ -5,6 +5,9 @@
 //! 用法：
 //!   stream-probe --sunshine-dir <便携目录> [--host 127.0.0.1] [--out frame.png]
 //!                [--pin 1234] [--no-sunshine]
+//!
+//! 安全开关：默认禁止运行。仅在用户明确同意真机联调时设置
+//! `MOFO_ALLOW_REAL_STREAM=1` 才会真正启动 Sunshine / 发起串流。
 
 use std::path::PathBuf;
 use std::sync::mpsc;
@@ -93,6 +96,12 @@ fn main() {
 }
 
 fn run() -> Result<(), String> {
+    if std::env::var("MOFO_ALLOW_REAL_STREAM").ok().as_deref() != Some("1") {
+        return Err(
+            "真机联调已禁用（用户要求）。仅在明确同意时设置 MOFO_ALLOW_REAL_STREAM=1 运行。"
+                .to_string(),
+        );
+    }
     let args = parse_args()?;
     let started = Instant::now();
     let runtime = tokio::runtime::Builder::new_multi_thread()
