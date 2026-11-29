@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+## [0.5.0-m2] - 2026-11-29
+
+### Added
+- **音频链路**：新增 `mofo-audio`（opusic-sys 多流解码 + cpal 播放），Moonlight 音频回调接入，串流默认带音频；无输出设备时仅解码统计不崩溃。
+- 音频诊断：common-c 音频 init/首个包日志；stream-probe `--audio` 与音频包统计；云端冒烟启用音频（runner 无音源，init 协商通过）。
+- 账号登录真实联调：`mofo-account` / `account-probe` 进入 onexus-smoke，覆盖注册/登录/设备绑定。
+
 ## [0.4.0-m2] - 2026-11-29
 
 ### Changed
