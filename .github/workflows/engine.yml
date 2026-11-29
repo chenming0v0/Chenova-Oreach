@@ -82,10 +82,10 @@ jobs:
           New-Item -ItemType Directory -Force -Path out | Out-Null
           Copy-Item target/release/mofo_engine.dll out/
           Compress-Archive -Path kotlin-bindings -DestinationPath "out/mofo-engine-bindings-$env:VERSION.zip"
-          Get-ChildItem out -File | Where-Object { $_.Name -ne 'SHA256SUMS' } | ForEach-Object {
+          Get-ChildItem out -File | Where-Object { $_.Name -ne 'SHA256SUMS-engine' } | ForEach-Object {
             "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
-          } | Set-Content out/SHA256SUMS
-          Get-Content out/SHA256SUMS
+          } | Set-Content out/SHA256SUMS-engine
+          Get-Content out/SHA256SUMS-engine
 
       - name: Upload engine artifact
         uses: actions/upload-artifact@v4

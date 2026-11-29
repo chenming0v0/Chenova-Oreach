@@ -58,8 +58,8 @@ jobs:
           mkdir -p out
           APK_PATH=$(find app/androidApp/build/outputs/apk/release -name "*.apk" | head -1)
           cp "$APK_PATH" "out/Chenova-Oreach-app-${VERSION}.apk"
-          (cd out && sha256sum -- * > SHA256SUMS)
-          cat out/SHA256SUMS
+          (cd out && sha256sum -- * > SHA256SUMS-app)
+          cat out/SHA256SUMS-app
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
