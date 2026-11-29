@@ -25,7 +25,7 @@ data class Notice(val code: String, val message: String)
 // 不把可能包含密码、邀请或身份材料的原生异常原文直接呈现在界面或日志中。
 internal fun noticeFor(error: Throwable): Notice = noticeForCode(
     (error as? InputFailure)?.code ?: listOf(
-        "busy", "stale_generation", "surface_lost", "capture_revoked", "decoder_unavailable", "queue_full", "port_in_use",
+        "busy", "authorization_expired", "duplicate_request", "transport_closed", "not_found", "stale_generation", "surface_lost", "capture_revoked", "decoder_unavailable", "queue_full", "port_in_use",
         "route_expired", "route_unavailable", "source_mismatch", "official_not_configured", "device_configuration",
         "state_conflict", "session_expired", "device_offline", "authorization_denied", "network_not_initialized", "invalid_state", "cancelled",
         "identity_changed", "invitation_expired", "invalid_input", "invalid_response",
@@ -55,7 +55,10 @@ internal fun noticeForCode(code: String): Notice = Notice(code, when (code) {
     "official_not_configured" -> "官方来源尚未在可信平台入口配置，请完成官方地址装配。"
     "device_configuration" -> "请先填写本机名称并选择实际系统，再注册设备。"
     "state_conflict" -> "会话状态或身份已变化，请刷新并重新确认。"
-    "session_expired" -> "会话授权已过期，请重新发起请求。"
+    "session_expired", "authorization_expired" -> "会话授权已过期，请刷新线路并重新申请。"
+    "duplicate_request" -> "这次申请已使用，请刷新线路并重新确认。"
+    "transport_closed" -> "伙伴通路已关闭，请刷新线路后重新申请。"
+    "not_found" -> "会话已不存在，请刷新当前请求。"
     "device_offline" -> "目标未在线等待连接，请让伙伴开启协助窗口。"
     "authorization_denied" -> "会话已拒绝、关闭或授权不匹配。"
     "invalid_state" -> "引擎正在处理上一项操作，请稍后重试。"

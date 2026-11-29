@@ -50,6 +50,7 @@ data class ConnectionState(
     val repairAuthorized: Boolean = false,
     val purpose: SessionPurpose = SessionPurpose.Diagnostic,
     val mediaAuthorization: MediaAuthorization? = null,
+    val tailnetSession: TailnetMediaSession? = null,
 ) {
     val canStart: Boolean get() = info?.capabilities?.get("direct_udp") == true &&
         !busy && !routesBusy && phase == LinkPhase.Idle && deviceChoices.isEmpty()
@@ -90,7 +91,7 @@ internal fun ConnectionState.withStatus(json: JsonObject): ConnectionState {
     val sameSession = connected && peer == peerDeviceId && session == sessionId &&
         (authenticatedPeer == null || authenticatedPeer.publicKey == verified?.publicKey)
     return copy(
-        phase = next, mediaAuthorization = media,
+        phase = next, mediaAuthorization = media, tailnetSession = null,
         activeRouteId = json.text("route_id"), activeProfileId = json.text("profile_id"),
         activeSource = json.text("source"), activePath = json.text("path"),
         controlSessionId = json.text("control_session_id") ?: if (connected) json.text("session_id") else null,

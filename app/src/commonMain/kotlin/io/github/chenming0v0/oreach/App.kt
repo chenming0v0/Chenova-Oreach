@@ -23,6 +23,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.github.chenming0v0.oreach.domain.TailnetApprovalStore
+import io.github.chenming0v0.oreach.domain.TAILSCALE_IDENTITY
+import io.github.chenming0v0.oreach.ui.TailnetMediaPanel
 import io.github.chenming0v0.oreach.domain.MediaPlatformPort
 import io.github.chenming0v0.oreach.domain.MediaStore
 import io.github.chenming0v0.oreach.domain.MediaRole
@@ -85,6 +88,8 @@ fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerPr
     val sessions = remember(engine, connections, scope) { ControlSessionStore(engine, connections, scope) }
     val tunnel by tunnels.state.collectAsState()
     val approval by sessions.state.collectAsState()
+    val tailnetApprovals = remember(engine, connections, scope) { TailnetApprovalStore(engine, connections, scope) }
+    val tailnetApproval by tailnetApprovals.state.collectAsState()
     val library = remember(secrets, scope) { DeviceLibrary(secrets, scope) }
     val preferences = remember(secrets) { ThemePreferences(secrets) }
     val preferenceGate = remember(secrets) { Mutex() }
@@ -101,7 +106,8 @@ fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerPr
     val onServers = { destination = Destination.Servers }
     val onAssist: (String) -> Unit = { id ->
         connectionDraft.targetDeviceId = id
-        connections.selectDeviceId(id, account.devices.map { SavedDevice(it.id, it.name, it.profileId) })
+        connections.selectDeviceId(id, account.devices.map { SavedDevice(it.id, it.name, it.profileId) } +
+            tunnel.peers.map { SavedDevice(it.id, it.name, TAILSCALE_IDENTITY) })
         destination = Destination.Assistance
     }
     val onSavedAssist: (SavedDevice) -> Unit = { device ->
@@ -134,6 +140,10 @@ fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerPr
     LaunchedEffect(tunnels, tunnel.initialized) {
         if (tunnel.initialized) while (true) { delay(5_000); tunnels.refresh() }
     }
+    LaunchedEffect(tailnetApprovals, tunnel.loggedIn, tunnel.loginAt, tunnel.addresses) {
+        tailnetApprovals.updateTailscale(tunnel)
+        if (tunnel.loggedIn) while (true) { tailnetApprovals.refresh(); delay(2_000) }
+    }
     LaunchedEffect(tunnel.identity, account.loaded, tunnel.initialized, tunnel.notice) {
         if (account.loaded && (tunnel.initialized || tunnel.notice != null)) accounts.updateTailscale(tunnel.identity)
     }
@@ -143,7 +153,7 @@ fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerPr
         media.updateAccount(account)
     }
     LaunchedEffect(connection.selectedDevice?.trustKey) {
-        connection.selectedDevice?.let { device -> connections.discoverRoutes(device.id, purpose = SessionPurpose.RemoteControl) }
+        connection.selectedDevice?.let { device -> connections.discoverRoutes(device.id, port = connectionDraft.tailnetMediaPort, purpose = SessionPurpose.RemoteControl) }
     }
     LaunchedEffect(connection.phase, connection.activeRouteId) {
         if (connection.phase == LinkPhase.TransportReady) connection.peerDeviceId?.let { peer ->
@@ -155,7 +165,10 @@ fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerPr
         if (connection.phase == LinkPhase.Connected) connection.authenticatedPeer?.let { library.connected(it.device, Clock.System.now().toEpochMilliseconds()) }
     }
     LaunchedEffect(mediaState.phase, mediaState.authorization?.sessionId) {
-        if (mediaState.phase == MediaPhase.Streaming) connection.authenticatedPeer?.let { library.connected(it.device, Clock.System.now().toEpochMilliseconds()) }
+        if (mediaState.phase == MediaPhase.Streaming) {
+            connection.authenticatedPeer?.let { library.connected(it.device, Clock.System.now().toEpochMilliseconds()) }
+            connection.tailnetSession?.let { library.connected(SavedDevice(it.peerId, it.peerName, TAILSCALE_IDENTITY), Clock.System.now().toEpochMilliseconds()) }
+        }
     }
     LaunchedEffect(preferences) {
         try { theme = withContext(Dispatchers.Default) { preferences.load() }
@@ -193,15 +206,16 @@ fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerPr
                         verticalArrangement = Arrangement.spacedBy(ComponentTokens.pageGap),
                     ) {
                         preferenceError?.let { Hint(it) }
-                        MediaNavigationStatus(connection, connections, account, mediaState) { destination = Destination.Assistance }
+                        MediaNavigationStatus(connection, connections, account, mediaState, tailnetApproval, now) { destination = Destination.Assistance }
                         MediaSessionPanel(mediaState, media, mediaContent)
                         when (destination) {
-                            Destination.Devices -> DevicesScreen(account, accounts, connection, library, saved, now, onServers, onAssist)
+                            Destination.Devices -> DevicesScreen(account, accounts, connection, library, saved, now, onServers, onAssist, tunnel)
                             Destination.Assistance -> {
                                 RouteCard(connection, connections, now, onServers)
-                                ConnectScreen(connection, connections, connectionDraft, wide, mediaState)
+                                ConnectScreen(connection, connections, connectionDraft, wide, mediaState, now)
                                 SavedDevices(saved, onSavedAssist)
                                 ControlSessionsPanel(account, accounts, approval, sessions, connection.canStart && !mediaState.retainsResources, now, media.available(MediaRole.Host))
+                                TailnetMediaPanel(tunnel, tailnetApproval, tailnetApprovals, connections.canApproveTailnet(), media.available(MediaRole.Host), now)
                                 HostScreen(connection, connections, connectionDraft)
                             }
                             Destination.Servers -> {

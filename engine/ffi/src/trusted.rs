@@ -65,6 +65,12 @@ impl Engine {
             .take_media_transport(route_id)
             .map_err(Into::into)
     }
+    pub fn take_tailnet_media(
+        &self,
+        route_id: &str,
+    ) -> Result<oreach_core::tailnet_media::TailnetMediaOwner, EngineError> {
+        self.inner.take_tailnet_media(route_id).map_err(Into::into)
+    }
     pub fn authenticated_session(
         &self,
     ) -> Result<oreach_core::control_plane::AuthenticatedSessionRef, EngineError> {

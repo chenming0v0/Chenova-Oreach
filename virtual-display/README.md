@@ -1,6 +1,6 @@
-# Windows 虚拟显示组件（任务77）
+# Windows 虚拟显示组件（任务77/84）
 
-该目录提供独立 Windows x64 C++17 helper、VirtualDrivers 固定原始源码、官方包审计和专用云端构建/设备验收入口。helper 使用真实 Windows 显示与软件设备 API，供 Oreach 的受控 Sunshine host 选择新增扩展屏。当前交付状态是源码与静态审计完成，云端编译、Windows 签名策略、安装及媒体闭环待验。
+该目录提供独立 Windows x64 C++17 helper、VirtualDrivers 固定原始源码、官方包审计和专用云端构建/设备验收入口。helper 使用真实 Windows 显示与软件设备 API，供 Oreach 的受控 Sunshine host 选择新增扩展屏。真实云端首跑发现的构建问题已修复于源码，UMDF/PnP 签名策略已核实；修复后云端编译、实际安装和媒体闭环待验。
 
 ## 固定来源和许可
 
@@ -44,16 +44,22 @@ python virtual-display/ci/inputs.py --output "$env:RUNNER_TEMP/vdd77"
 ./virtual-display/ci/install-test.ps1 -InputRoot "$env:RUNNER_TEMP/vdd77" -HelperRoot "$env:RUNNER_TEMP/vdd77" -Output "$env:RUNNER_TEMP/vdd77-device"
 ```
 
-驱动重建使用原始 `Driver.cpp`、`Driver.h`、`Trace.h`、`AdapterOption.h`，固定 Microsoft NuGet SDK/WDK `10.0.26100.2454`（内部 kit `10.0.26100.0`）、UMDF2.25、IddCx1.10，不改驱动实现。`ci/driver-build/CMakeLists.txt` 替代上游工程中开发者 Downloads 路径、全机 WDK 安装和自动签名配置；显式链接微软官方 WDF/IddCx stub，并核验 `FxDriverEntryUm` 导出。构建入口尚待首个云端编译确认。SDK/WDK 三个原始包已逐个下载/hash审计，版本和 hash 在 `ci/toolchain.lock.json`；工具链本体不放入发行源码包。
+驱动重建使用原始 `Driver.cpp`、`Driver.h`、`Trace.h`、`AdapterOption.h`，固定 Microsoft NuGet SDK/WDK `10.0.26100.2454`（内部 kit `10.0.26100.0`）、UMDF2.25、IddCx1.10，不改驱动实现。`ci/driver-build/CMakeLists.txt` 替代上游工程中开发者 Downloads 路径、全机 WDK 安装和自动签名配置；显式链接微软官方 WDF/IddCx stub，并核验 `FxDriverEntryUm` 导出。任务84保留 GUID 声明和输入路径归一修复，并纠正固定 SDK x64 NuGet 的库目录；修复后的构建待云端重跑。SDK/WDK 三个原始包已逐个下载/hash审计，版本和 hash 在 `ci/toolchain.lock.json`；工具链本体不放入发行源码包。
 
-专用 workflow：`.github/workflows/virtual-display-control2.yml`。`helper` 与 `driver` 分别构建；`driver` 做 PE/INF、Authenticode、CAT 成员、`signtool /kp` 核验。该组件将 `/kp` 作为保守安装门槛；SignPath Authenticode 不自动满足它，失败就留日志并阻止安装。是否需要 Microsoft 签名由上游澄清与目标 Windows 的真实结果决定。
+专用 workflow：`.github/workflows/virtual-display-control2.yml`。`helper` 与 `driver` 分别构建；`driver` 做 PE/INF、Authenticode、CAT `/pa` 与 INF/DLL 成员核验。固定包为 UMDF/IddCx 用户模式驱动，`/kp` 保留为非适用的内核策略诊断。签名核验不等于实际安装通过，具体依据和失败处理见 [SIGNING-POLICY.md](docs/SIGNING-POLICY.md)。
 
-`device_test=true` 要求预先配置的真实云端 Windows x64 交互设备：仓库变量 `OREACH_VDD_CLOUD_READY=true`（未配置则 hosted preflight 立即失败）、runner 标签 `oreach-cloud-vdd`、environment `virtual-display-cloud`、环境变量 `OREACH_CLOUD_DEVICE=true`，以及管理员提供的 `C:\ProgramData\OreachCloud\virtual-display-device.json`（`provider`、`cloud_resource_id`、`machine_name`）。设备需开启 Secure Boot、没有 MttVDD 实例或已暂存包。脚本不导入证书、不改测试签名或 Secure Boot、不创建 runner。
+`device_test=true` 直接使用真正 GitHub-hosted `windows-2022`，读取 Actions 内置环境和真实桌面，不需要自托管标签、仓库云端变量或手写证明文件。安装前记录管理员/session、系统版本、Secure Boot 原始状态、启动策略；拒绝 testsigning/nointegritychecks，实际调用 helper 枚举活动显示。要求没有既有 MttVDD 设备或暂存包。原包签名、系统安装、加载或图形能力拒绝均保留真实失败。
 
-设备用例：暂存官方驱动 → helper 实际绑定 → 原有屏幕不变且多一个独立 source → 两屏不同随机色块窗口 → DXGI Desktop Duplication 匹配像素并存 BMP → 支持模式切换/无效模式拒绝 → EOF移除恢复 → 再创建/强制终止/recover → 删除本次 OEM INF。所有操作保存完整输出、设备身份、拓扑 JSON、签名详情、系统事件和 setupapi 日志；缺环境失败，不用 skip 代表安装成功。默认不请求设备时 `acceptance` 明确失败/待验，helper 的构建状态仍可独立查看。
+主代理提交修复后执行：
+
+```text
+gh workflow run virtual-display-control2.yml --repo chenming0v0/Chenova-Oreach --ref dev2 -f device_test=true
+```
+
+设备用例：暂存官方驱动 → helper 实际绑定 → 原有屏幕不变且多一个独立 source → 两屏不同随机色块窗口 → DXGI Desktop Duplication 匹配像素并存 BMP → 支持模式切换/无效模式拒绝 → EOF移除恢复 → 再创建/强制终止/recover → 删除本次 OEM INF。所有操作保存完整输出、设备身份、拓扑 JSON、签名详情、Code Integrity/UMDF 事件和 setupapi 日志；acceptance 读取同 run/attempt/SHA 的实际证据与 BMP/hash，缺证据失败。默认不请求设备时 `acceptance` 明确失败/待验，helper 的构建状态仍可独立查看。
 
 本机允许：`python virtual-display/ci/check-static.py --scratch <任务临时目录>` 进行文本/归档静态检查；`inputs.py --static --package <原始ZIP>` 做字节级校验。禁止执行 helper、像素测试、构建或安装脚本。
 
 ## 后续装配
 
-详见 `docs/INTEGRATION.md`。本组件尚未接入 engine/UI，也没有手机端流媒体与输入端到端证据。主代理提交本目录和新 workflow 后才能在 GitHub dispatch；本任务不执行 Git 写入。
+详见 `docs/INTEGRATION.md`。本组件尚未接入 engine/UI，也没有手机端流媒体与输入端到端证据。任务84的原始云端失败日志在 `父仓.local/control2-ci/vdd-audit-task84/`；主代理提交修复后再 dispatch。修复交付未执行 Git 写入。

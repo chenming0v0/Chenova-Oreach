@@ -22,14 +22,14 @@ pub(super) struct Job {
     pub released: AtomicBool,
     cancelled: Mutex<bool>,
     wake: Condvar,
-    cancel: MediaConnectCancel,
+    cancel: Option<MediaConnectCancel>,
 }
 impl Job {
     pub fn new(
         id: u64,
         binding: Binding,
         lease: Arc<SessionLease>,
-        cancel: MediaConnectCancel,
+        cancel: Option<MediaConnectCancel>,
     ) -> Arc<Self> {
         Arc::new(Self {
             view: Mutex::new(MediaAuthorizationView {
@@ -95,7 +95,10 @@ impl Cancellation for Job {
     fn cancel(&self) {
         *self.cancelled.lock().unwrap() = true;
         self.wake.notify_all();
-        self.cancel.cancel();
+        self.binding.cancel();
+        if let Some(cancel) = &self.cancel {
+            cancel.cancel();
+        }
     }
     fn is_cancelled(&self) -> bool {
         *self.cancelled.lock().unwrap()

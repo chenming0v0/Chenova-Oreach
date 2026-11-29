@@ -12,9 +12,9 @@ Please also confirm the exact source commit, build parameters and dependency/too
 
 ## 2. Document supported Windows signing policy and transient software-device lifecycle
 
-The official 24.12.24 DLL and CAT contain the SignPath Foundation certificate, SHA-256 69dfd3e1cbd49f039463edfe4c0d876c1dc7fdcd3aef08700a41355dc6c15fdb. We have only inspected the archive and embedded certificates; Windows trust, CAT membership and real installation are pending.
+The official 24.12.24 DLL and CAT contain the SignPath Foundation certificate, SHA-256 69dfd3e1cbd49f039463edfe4c0d876c1dc7fdcd3aef08700a41355dc6c15fdb. GitHub-hosted Windows run 46266005059 verified Authenticode Valid for DLL/CAT and the catalog membership of INF/DLL. Kernel-policy verification failed because the certificate does not chain to a Microsoft root; actual installation has not yet run.
 
-Please document tested Windows builds, Secure Boot requirements, Microsoft attestation/WHQL status, and expected `signtool verify /kp` behavior. Can the official package be staged and instantiated through `SwDeviceCreate` with the existing `MttVDD` hardware ID, using `SWDeviceLifetimeHandle` for removal, without importing a root certificate or enabling test mode?
+Microsoft documents IDD as UMDF and distinguishes PnP `/pa` verification from kernel-mode `/kp`. Please document supported Windows editions/builds, Secure Boot and App Control conditions, and WHQL status for this user-mode package. Can the official package be staged and instantiated through `SwDeviceCreate` with the existing `MttVDD` hardware ID, using `SWDeviceLifetimeHandle` for removal, without importing a root certificate or enabling test mode?
 
 The 24.12.24 source uses shared settings/named pipe and an adapter-wide swapchain processor. We currently reject a second MttVDD instance and require one configured monitor. Please clarify whether simultaneous instances are supported and whether a public per-monitor lifecycle API exists in a maintained release.
 

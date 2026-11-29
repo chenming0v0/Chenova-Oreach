@@ -20,6 +20,9 @@ impl Secrets {
     pub fn bind(&self, profile: Option<&str>) {
         *self.profile.lock().unwrap() = profile.map(|p| URL_SAFE_NO_PAD.encode(p.as_bytes()));
     }
+    pub fn bind_tailnet(&self, namespace: String) {
+        *self.profile.lock().unwrap() = Some(namespace);
+    }
     fn key(&self, key: &str) -> MediaResult<String> {
         let profile = self
             .profile
@@ -33,7 +36,11 @@ impl Secrets {
                 "配对密钥命名空间无效",
             ));
         }
-        Ok(format!("profile/{profile}/{key}"))
+        if profile.starts_with("tailnet/") {
+            Ok(format!("{profile}/{key}"))
+        } else {
+            Ok(format!("profile/{profile}/{key}"))
+        }
     }
 }
 impl PairingSecretStore for Secrets {

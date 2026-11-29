@@ -6,10 +6,20 @@ import kotlinx.coroutines.flow.StateFlow
 enum class SessionPurpose(val wire: String) { Diagnostic("diagnostic_echo"), RemoteControl("media_session") }
 enum class MediaRole { Client, Host }
 
-/** 来自已校验的65控制面连接；这份描述不能自行创建原生授权。 */
+enum class MediaAuthorizationSource { ControlPlane, Tailscale }
+
+/** 来自79的真实节点与登录代次；平台仍须向同Engine领取并校验Rust owner。 */
+data class TailnetMediaIdentity(
+    val currentNode: String, val localGeneration: ULong, val localIp: String, val peerIp: String,
+    val peerName: String,
+)
+
+/** 已核对的批准描述；不能自行创建原生授权。TS的旧profileId/publicKey字段为空。 */
 data class MediaAuthorization(
     val routeId: String, val profileId: String, val sessionId: String, val peerDeviceId: String,
     val peerPublicKey: String, val role: MediaRole, val generation: ULong, val expiresAt: Long,
+    val source: MediaAuthorizationSource = MediaAuthorizationSource.ControlPlane,
+    val tailnet: TailnetMediaIdentity? = null,
 )
 
 data class MediaTarget(val mediaId: ULong, val generation: ULong)
@@ -28,7 +38,7 @@ data class MediaPlatformState(
 
 /**
  * 平台所有者负责真实权限、窗口、可信transport和适配器生命周期；所有阻塞工作放在后台。
- * start校验当前Engine认证引用、一次领取route transport，返回58的OperationAccepted原始JSON。
+ * start按source校验同Engine的认证引用或Tailnet owner、一次领取真实route，返回58的OperationAccepted原始JSON。
  * host调用media.host.prepare；client读取可信offer并挂载Surface后调用media.client.start。
  * interrupt须与start并发，立即取消权限/offer/启动等待，不能等待start使用的锁。
  * release须等待原生join及登记注销成功；busy抛异常并保留所有者和资源，以便再次调用。

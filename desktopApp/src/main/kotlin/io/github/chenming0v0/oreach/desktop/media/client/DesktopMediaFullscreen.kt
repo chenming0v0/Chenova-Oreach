@@ -25,7 +25,7 @@ class DesktopMediaFullscreen(private val window: Window) {
             check(user.GetWindowRect(hwnd, current))
             val monitor = user.MonitorFromWindow(hwnd, 2)
             val info = MONITORINFO()
-            check(user.GetMonitorInfo(monitor, info))
+            check(user.GetMonitorInfo(monitor, info).booleanValue())
             previousBounds = Rectangle(current.left, current.top, current.right - current.left, current.bottom - current.top)
             user.SetWindowLong(hwnd, -16, previousStyle and 0x00cf0000.inv())
             val target = info.rcMonitor

@@ -24,6 +24,7 @@ import top.yukonga.miuix.kmp.overlay.OverlayDialog
 internal class ConnectionDraft {
     var targetDeviceId by mutableStateOf("")
     var tailscalePort by mutableStateOf("")
+    var tailnetMediaPort by mutableStateOf(io.github.chenming0v0.oreach.domain.TAILNET_MEDIA_PORT.toString())
     var tailscaleNetwork by mutableStateOf("udp")
     var invite by mutableStateOf("")
     var advertiseAddress by mutableStateOf("")
@@ -31,8 +32,8 @@ internal class ConnectionDraft {
 }
 
 @Composable
-internal fun ConnectScreen(state: ConnectionState, store: ConnectionStore, draft: ConnectionDraft, wide: Boolean, media: io.github.chenming0v0.oreach.domain.MediaUiState = io.github.chenming0v0.oreach.domain.MediaUiState()) {
-    MediaRequestCard(state, store, draft, media)
+internal fun ConnectScreen(state: ConnectionState, store: ConnectionStore, draft: ConnectionDraft, wide: Boolean, media: io.github.chenming0v0.oreach.domain.MediaUiState = io.github.chenming0v0.oreach.domain.MediaUiState(), now: Long = Clock.System.now().toEpochMilliseconds()) {
+    MediaRequestCard(state, store, draft, media, now)
     if (wide) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
         // 为双列保留独立语义边界，读屏与指针定位不会混入另一列的内容。
         Column(Modifier.weight(1f).semantics { contentDescription = "高级诊断区域" }) { InviteInput(state, store, draft) }
@@ -67,7 +68,7 @@ private fun InviteInput(state: ConnectionState, store: ConnectionStore, draft: C
         Action("TS 网络：${draft.tailscaleNetwork.uppercase()} · 点击切换", enabled = !state.busy) {
             draft.tailscaleNetwork = if (draft.tailscaleNetwork == "udp") "tcp" else "udp"; store.invalidateRoutes()
         }
-        Hint("TS 端口应由伙伴提供；当前接通后显示隧道就绪，媒体入口待装配。")
+        Hint("TS 端口应由伙伴提供；此入口只验证诊断通路，远控使用上方媒体申请。")
         Action(if (state.routesBusy) "正在查询线路" else "查询 / 刷新真实线路", enabled = !state.routesBusy && !state.busy &&
             draft.targetDeviceId.isNotBlank() && state.deviceChoices.isEmpty()) {
             store.discoverRoutes(draft.targetDeviceId, draft.tailscalePort, draft.tailscaleNetwork, draft.invite)
@@ -97,6 +98,10 @@ internal fun SessionPanel(state: ConnectionState, store: ConnectionStore, draft:
         state.activity?.let { Hint(it) }
         state.peerDeviceId?.let { SelectableValue("已认证对端", it) }
         state.controlSessionId?.let { SelectableValue("控制面会话", it) }
+        state.tailnetSession?.let { session ->
+            Hint("真实 Tailnet · ${session.identity?.peerName ?: state.activeRouteName ?: session.peerId} · ${session.label}")
+            SelectableValue("Tailnet stable peer ID", session.peerId)
+        }
         if (state.phase == LinkPhase.TransportReady) Hint("Tailscale 传输通路已就绪；尚无媒体画面、声音与输入会话。")
         state.sessionId?.let { SelectableValue("会话标识", it) }
         if (state.phase == LinkPhase.Connected) {

@@ -3,18 +3,18 @@ use super::{
     binding::Binding, error, host::Host, job::Job, secrets::Secrets, AndroidMediaRouteBinding,
 };
 use crate::{
-    assembly::{MediaAuthorizationPhase as Phase, PlatformMediaRole as Role, PlatformMediaSecrets},
+    assembly::{MediaAuthorizationPhase as Phase, PlatformMediaSecrets},
     platform::PlatformRegistry,
     Engine, EngineError,
 };
 use oreach_android_media::{
     AndroidMediaLibrary, AndroidSinkFactory, AndroidSinkOptions, SurfaceRegistry,
 };
-use oreach_core::media::{HostHooks, MediaAdapters, MediaManager, RouteTransport};
+use oreach_core::media::{HostHooks, MediaAdapters, MediaManager};
 use oreach_host_android::AndroidHostBackend;
 use oreach_media_api::*;
 use oreach_media_client::{MoonlightClient, NativeLibrary};
-use oreach_media_transport::{DatagramRequirements, GameStreamProxy};
+use oreach_media_transport::GameStreamProxy;
 use std::{
     num::NonZeroU64,
     path::PathBuf,
@@ -22,7 +22,6 @@ use std::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex,
     },
-    time::{Duration, Instant},
 };
 
 pub(crate) struct AndroidAssembly {
@@ -30,6 +29,8 @@ pub(crate) struct AndroidAssembly {
     pub(super) platform: Arc<PlatformRegistry>,
     pub(super) base: MediaAdapters,
     pub(super) host: Arc<Host>,
+    pub(super) tailnet_host: Mutex<Option<Arc<Host>>>,
+    pub(super) data: PathBuf,
     pub(super) jobs: Arc<Mutex<Option<Arc<Job>>>>,
     pub(super) proxy: Mutex<Option<Arc<GameStreamProxy>>>,
     pub(super) cleanup: Mutex<()>,
@@ -100,6 +101,8 @@ impl AndroidAssembly {
             platform,
             base,
             host,
+            tailnet_host: Mutex::new(None),
+            data,
             jobs,
             secrets,
             proxy: Mutex::new(None),
@@ -147,16 +150,23 @@ impl AndroidAssembly {
         let id = NEXT
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
             .map_err(|_| error(MediaErrorCode::Busy, "授权编号耗尽"))?;
-        let transport = engine.take_media_transport(&binding.expected.route_id)?;
-        let job = Job::new(
-            id,
-            binding,
-            transport.lease.clone(),
-            transport.session.cancel_handle(),
-        );
+        let (transport, lease, cancel) = if let Some(tailnet) = &binding.tailnet {
+            tailnet.claim(engine)?;
+            (None, tailnet.owner()?.lease(), None)
+        } else {
+            let transport = engine.take_media_transport(&binding.expected.route_id)?;
+            let lease = transport.lease.clone();
+            let cancel = transport.session.cancel_handle();
+            (Some(transport), lease, Some(cancel))
+        };
+        let job = Job::new(id, binding, lease, cancel);
         // 领取后立即保留所有者，失败也由release撤销/join；绝不重复authorize。
         *slot = Some(job.clone());
-        self.secrets.bind(Some(&job.binding.expected.profile_id));
+        if let Some(tailnet) = &job.binding.tailnet {
+            self.secrets.bind_tailnet(tailnet.namespace());
+        } else {
+            self.secrets.bind(Some(&job.binding.expected.profile_id));
+        }
         let running = job.clone();
         let assembly = self.clone();
         let worker = std::thread::Builder::new()
@@ -195,66 +205,5 @@ impl AndroidAssembly {
             }
         }
         Ok(id)
-    }
-    fn install(&self, transport: RouteTransport, job: &Job) -> Result<u32, EngineError> {
-        job.check()?;
-        if job.binding.expected.role == Role::Client {
-            let deadline = Instant::now() + Duration::from_secs(60);
-            loop {
-                job.check()?;
-                match self.manager.received_offer() {
-                    Ok(offer) => {
-                        offer.validate_for(transport.lease.descriptor())?;
-                        break;
-                    }
-                    Err(e)
-                        if e.code == MediaErrorCode::InvalidState && Instant::now() < deadline =>
-                    {
-                        job.pause(Duration::from_millis(20))?
-                    }
-                    Err(e) => return Err(e.into()),
-                }
-            }
-        }
-        let requirements = DatagramRequirements {
-            video_overhead: 64,
-            max_audio_payload: 1400,
-            max_control_payload: 1400,
-            requested_video_packet_size: 1024,
-        };
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            job.check()?;
-            let size = transport
-                .session
-                .max_datagram_size()
-                .map_err(|_| error(MediaErrorCode::TransportClosed, "媒体传输已关闭"))?;
-            match requirements.negotiate(size) {
-                Ok(_) => break,
-                Err(e) if Instant::now() >= deadline => return Err(e.into()),
-                Err(_) => job.pause(Duration::from_millis(20))?,
-            }
-        }
-        let incoming = transport.incoming.take(Duration::from_secs(60), job)?;
-        job.check()?;
-        let proxy = Arc::new(GameStreamProxy::new_quic_readers(
-            transport.session,
-            transport.lease,
-            requirements,
-            incoming,
-            transport.datagrams,
-        )?);
-        let packet = proxy.mtu_plan().video_packet_size;
-        *self.proxy.lock().unwrap() = Some(proxy.clone());
-        let mut adapters = self.base.clone();
-        adapters.route = Some(proxy.clone());
-        adapters.route_kinds = vec![RouteKind::Quic];
-        adapters.close_transport = Some(Arc::new(move || {
-            let proxy = proxy.clone();
-            Box::pin(async move { proxy.shutdown().await })
-        }));
-        self.manager.configure(adapters)?;
-        job.check()?;
-        Ok(packet)
     }
 }

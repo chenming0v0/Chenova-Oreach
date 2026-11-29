@@ -44,7 +44,9 @@ def main():
         if required not in source: raise AssertionError('missing helper mechanism: ' + required)
     workflow = (ROOT.parent / '.github/workflows/virtual-display-control2.yml').read_text('utf8')
     if 'continue-on-error:' in workflow: raise AssertionError('failure suppression')
-    if 'BLOCKED/FAILED' not in workflow: raise AssertionError('missing incomplete-acceptance gate')
+    acceptance = (ROOT / 'ci/acceptance.py').read_text('utf8')
+    if 'ci/acceptance.py' not in workflow or 'BLOCKED/FAILED' not in acceptance:
+        raise AssertionError('missing incomplete-acceptance gate')
     result = {'kind': 'static_only', 'status': 'passed', 'python_asts': parsed,
               'cases': ['complete_source_hashes', 'json_parse', 'lf_own_source', 'corrupt_hash_rejected', 'path_traversal_rejected', 'helper_mechanism_review', 'no_suppressed_workflow_failures'],
               'compiled': False, 'windows_runtime': 'not_run', 'cloud_run': 'not_dispatched'}

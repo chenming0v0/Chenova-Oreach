@@ -27,6 +27,7 @@ import io.github.chenming0v0.oreach.domain.ConnectionState
 import io.github.chenming0v0.oreach.domain.DeviceLibrary
 import io.github.chenming0v0.oreach.domain.DeviceLibraryState
 import io.github.chenming0v0.oreach.domain.RemoteDevice
+import io.github.chenming0v0.oreach.domain.TailscaleState
 import io.github.chenming0v0.oreach.domain.SavedDevice
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
@@ -35,7 +36,7 @@ import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
 @Composable
 internal fun DevicesScreen(account: AccountState, accounts: AccountStore, connection: ConnectionState,
-    library: DeviceLibrary, saved: DeviceLibraryState, now: Long, onServers: () -> Unit, onAssist: (String) -> Unit) {
+    library: DeviceLibrary, saved: DeviceLibraryState, now: Long, onServers: () -> Unit, onAssist: (String) -> Unit, tailscale: TailscaleState = TailscaleState()) {
     var revoke by remember { mutableStateOf<RemoteDevice?>(null) }
     var details by remember { mutableStateOf<RemoteDevice?>(null) }
     FeatureCard(onClick = { onAssist("") }) {
@@ -53,8 +54,9 @@ internal fun DevicesScreen(account: AccountState, accounts: AccountStore, connec
     }
     listOf(true, false).forEach { online ->
         val devices = account.devices.filter { it.onlineAt(now / 1000) == online }
-        Text("${if (online) "在线设备" else "离线设备"}  ${devices.size}")
-        if (devices.isEmpty()) Hint(if (online) "暂无在线设备" else "暂无离线设备")
+        val peers = tailscale.peers.filter { it.online == online }
+        Text("${if (online) "在线设备" else "离线设备"}  ${devices.size + peers.size}")
+        if (devices.isEmpty() && peers.isEmpty()) Hint(if (online) "暂无在线设备" else "暂无离线设备")
         devices.forEach { device ->
             Card(modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp), cornerRadius = ComponentTokens.cardRadius,
                 insideMargin = PaddingValues(20.dp), pressFeedbackType = PressFeedbackType.Sink, onClick = { onAssist(device.id) }) {
@@ -68,6 +70,14 @@ internal fun DevicesScreen(account: AccountState, accounts: AccountStore, connec
                     Text("›")
                 }
                 Action("设备详情 / 收藏 / 撤销") { details = device }
+            }
+        }
+        peers.forEach { peer ->
+            FeatureCard(onClick = { onAssist(peer.id) }) {
+                Text(peer.name)
+                Hint("Tailscale · ${if (online) "在线" else "离线"} · ${peer.path}")
+                SelectableValue("Tailnet stable peer ID", peer.id)
+                Action("申请此设备远程控制", enabled = online) { onAssist(peer.id) }
             }
         }
     }

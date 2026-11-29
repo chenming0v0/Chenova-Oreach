@@ -73,7 +73,8 @@ def fetch(url, path, expected):
         raise ValueError(f'download hash mismatch: {path.name}')
 
 def cloud():
-    if os.environ.get('GITHUB_ACTIONS') != 'true' or not os.environ.get('GITHUB_RUN_ID'):
+    if (os.environ.get('GITHUB_ACTIONS') != 'true' or not os.environ.get('GITHUB_RUN_ID')
+            or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted'):
         raise RuntimeError('GitHub cloud execution required')
     if os.environ.get('COMPUTERNAME', '').lower() == 'hei1491':
         raise RuntimeError('local machine is forbidden')

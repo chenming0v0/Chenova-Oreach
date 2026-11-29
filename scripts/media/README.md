@@ -33,6 +33,12 @@ Windows 客户端从锁定源码编译 OpenSSL/curl/Expat、SDL2/Opus、FFmpeg/x
 
 验签从同一MSYS2的`pacman-conf`取得官方公钥环与信任库，复制到单进程顺序使用的临时目录，设置`lock-never`以满足pacman 6.1.0-31的VERIFY检查。禁用自动取钥/更新信任库，保留官方PGP信任链；系统密钥环不变。`pacman-key`成功后，独立GnuPG机器状态还须包含`VALIDSIG`与`TRUST_FULLY`或`TRUST_ULTIMATE`。两个Windows job都先执行真实官方包接受、篡改包拒绝、未受信任自签拒绝三项云端回归；产物保留每项原始日志和`result.json`。
 
+Windows 许可采集由 `windows_licenses.py` 直接读取已验签 binary/source 归档，并再次核对归档 SHA256 与 `.PKGINFO` 的包名、版本、pkgbase、许可声明。按真实包成员采集 `share/licenses` 以及 `share/doc`、`share/icu` 等目录的明确许可文件；完整保留 `spdx:` 表达式，不把表达式当文件路径。缺少安装许可时，优先复用同源码、同版本、同声明的拆分包，否则只取对应源码归档内顶层许可、Debian copyright 及经 PKGBUILD 核对的实际组件许可。Tcl 扩展按二进制实际安装内容选取，普通文档、测试和未使用组件不进入许可目录。
+
+ca-certificates 的 MPL/版权声明取自其对应版本源码中的 `debian/copyright`；该文件引用的 GPL-2 及 LGPLv3 引用的 GPL-3，均从本次已验签依赖包的实际正文补齐。windows-default-manifest 20260815-1 只有原始 PKGBUILD 中的公有领域声明，按版本和配方 SHA256 精确审核，记录为 `public-domain-declaration`，同时完整源码检查要求实际 `genrc.py`。未知版本、空文件、缺少许可或引用正文均失败。
+
+每条 `license_files` 保存输出路径/hash、`role`、来源归档类型/文件名/hash及嵌套成员路径；文件名使用稳定序号以适配 Windows 路径长度。重放必须逐项匹配这些记录，旧采集方式生成的 expanded lock 需重新云端采集审核。`tests/media/build/test_windows_licenses.py --work <新建临时目录>` 是独立纯文件 fixture 入口，也由现有 `test_foundation.py` 云端回归调用。真实包文件审计不能替代新 SHA 的云端验签和 Windows 构建。
+
 `protocol-mtu`从共享锁的四份原始归档准备输入，避免平台补丁改变任务73的源码hash。原有`tests/media/protocol/mtu/run_cloud.py`执行实际Opus编码/AES与双端ENet，必须测得1320及900/1400/576；`media-protocol-mtu-RUN-ATTEMPT`保留来源账本、构建身份、configure/build/test日志与测量结果。该job失败会使复用的来源工作流和最终媒体门禁失败。
 
 完整原生包提供 `BUILD-INFO.json`、`SHA256SUMS`、SPDX、许可、对应源码、构建参数与日志。原生包状态是 `built`，实际运行结果在同次 run 的 evidence artifact。下载后核对源码 SHA、锁 hash、run_id/run_attempt、完整实体集合和文件 hash，拒绝混用旧包。

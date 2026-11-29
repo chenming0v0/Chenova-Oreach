@@ -7,6 +7,8 @@ foreach(required IN ITEMS UPSTREAM WDK SDK SDK_X64)
   if(NOT DEFINED ${required})
     message(FATAL_ERROR "Missing ${required}")
   endif()
+  file(TO_CMAKE_PATH "${${required}}" normalized)
+  set(${required} "${normalized}")
 endforeach()
 set(KIT 10.0.26100.0)
 set(DRIVER "${UPSTREAM}/Virtual Display Driver (HDR)/MttVDD")
@@ -21,7 +23,8 @@ target_compile_definitions(MttVDD PRIVATE UNICODE _UNICODE UMDF_DRIVER UMDF_USIN
   UMDF_VERSION_MAJOR=2 UMDF_VERSION_MINOR=25 UMDF_MINIMUM_VERSION_REQUIRED=25
   IDDCX_VERSION_MAJOR=1 IDDCX_VERSION_MINOR=10 IDDCX_MINIMUM_VERSION_REQUIRED=3 _ATL_NO_WIN_SUPPORT)
 target_compile_options(MttVDD PRIVATE /EHa /utf-8 /W3)
-target_link_directories(MttVDD BEFORE PRIVATE "${SDK_X64}/c/Lib/${KIT}/um/x64" "${SDK_X64}/c/Lib/${KIT}/ucrt/x64")
+# 固定 NuGet 的 x64 库采用 c/um 与 c/ucrt 布局，避免退回 runner 的其他 SDK。
+target_link_directories(MttVDD BEFORE PRIVATE "${SDK_X64}/c/um/x64" "${SDK_X64}/c/ucrt/x64")
 target_link_libraries(MttVDD PRIVATE
   "${WDK}/c/Lib/wdf/umdf/x64/2.25/WdfDriverStubUm.lib"
   "${WDK}/c/Lib/${KIT}/um/x64/iddcx/1.10/iddcxstub.lib"

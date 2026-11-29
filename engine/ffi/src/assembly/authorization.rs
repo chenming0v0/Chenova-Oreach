@@ -29,6 +29,9 @@ pub(super) struct Job {
 impl Cancellation for Job {
     fn cancel(&self) {
         self.cancelled.store(true, Ordering::Release);
+        if let Some(control) = &self.control {
+            control.cancel();
+        }
         for handle in self.handles.lock().unwrap().iter() {
             handle.cancel();
         }
@@ -57,10 +60,13 @@ impl Job {
     }
     pub fn bind_transport(&self, transport: &RouteTransport) {
         self.add_cancel(transport.session.cancel_handle());
+        self.bind_lease(&transport.lease);
+    }
+    pub fn bind_lease(&self, lease: &oreach_media_api::SessionLease) {
         let mut view = self.view.lock().unwrap();
-        view.session_id = Some(transport.lease.descriptor().id.clone());
-        view.peer_device_id = Some(transport.lease.descriptor().peer_device_id.clone());
-        view.generation = transport.lease.descriptor().generation.0.get();
+        view.session_id = Some(lease.descriptor().id.clone());
+        view.peer_device_id = Some(lease.descriptor().peer_device_id.clone());
+        view.generation = lease.descriptor().generation.0.get();
         view.phase = Phase::Preparing;
     }
 }
@@ -87,13 +93,13 @@ impl WindowsAssembly {
         role: Role,
         work: impl FnOnce(&Arc<Job>) -> Result<RouteTransport, EngineError> + Send + 'static,
     ) -> Result<u64, EngineError> {
-        self.begin_bound_transport(role, None, work)
+        self.begin_bound_transport(role, None, move |job| work(job).map(Some))
     }
     pub(super) fn begin_bound_transport(
         self: &Arc<Self>,
         role: Role,
         control: Option<super::control_plane::windows::ControlBinding>,
-        work: impl FnOnce(&Arc<Job>) -> Result<RouteTransport, EngineError> + Send + 'static,
+        work: impl FnOnce(&Arc<Job>) -> Result<Option<RouteTransport>, EngineError> + Send + 'static,
     ) -> Result<u64, EngineError> {
         let _cleanup = self.cleanup.lock().unwrap();
         if self.closing.load(Ordering::Acquire) {
@@ -107,8 +113,12 @@ impl WindowsAssembly {
             return Err(error(Code::Busy, "请先停止并回收上一次连接"));
         }
         self.manager.configure(self.base.clone())?;
-        self.secrets
-            .bind(control.as_ref().map(|c| c.expected.profile_id.as_str()));
+        if let Some(tailnet) = control.as_ref().and_then(|c| c.tailnet.as_ref()) {
+            self.secrets.bind_tailnet(tailnet.namespace());
+        } else {
+            self.secrets
+                .bind(control.as_ref().map(|c| c.expected.profile_id.as_str()));
+        }
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let id = NEXT
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
@@ -132,6 +142,7 @@ impl WindowsAssembly {
             control,
             start: Mutex::new(None),
         });
+        *slot = Some(job.clone());
         let assembly = self.clone();
         let running = job.clone();
         let join = std::thread::Builder::new()
@@ -140,7 +151,18 @@ impl WindowsAssembly {
                 let result = (|| {
                     // 即使取消刚好到达，也先记录已登记会话以便统一撤销和join。
                     let transport = work(&running)?;
-                    running.bind_transport(&transport);
+                    let lease = if let Some(transport) = &transport {
+                        running.bind_transport(transport);
+                        transport.lease.clone()
+                    } else {
+                        running
+                            .control
+                            .as_ref()
+                            .and_then(|c| c.tailnet.as_ref())
+                            .ok_or_else(|| error(Code::Unauthorized, "缺少Tailnet owner"))?
+                            .owner()?
+                            .lease()
+                    };
                     // client先由同manager接收真实offer，再交接唯一acceptor。
                     if matches!(role, Role::Client) {
                         let deadline = Instant::now() + Duration::from_secs(60);
@@ -148,7 +170,7 @@ impl WindowsAssembly {
                             running.check()?;
                             match assembly.manager.received_offer() {
                                 Ok(offer) => {
-                                    offer.validate_for(transport.lease.descriptor())?;
+                                    offer.validate_for(lease.descriptor())?;
                                     break;
                                 }
                                 Err(e)
@@ -161,7 +183,10 @@ impl WindowsAssembly {
                             }
                         }
                     }
-                    assembly.install(transport, &running)
+                    match transport {
+                        Some(transport) => assembly.install(transport, &running),
+                        None => assembly.install_tailnet(&running),
+                    }
                 })();
                 let failed = result.is_err() || running.is_cancelled();
                 let mut view = running.view.lock().unwrap();
@@ -202,10 +227,19 @@ impl WindowsAssembly {
                         assembly.manager.revoke_session(&session);
                     }
                 }
-            })
-            .map_err(|_| error(Code::Io, "无法启动媒体连接线程"))?;
-        *job.worker.lock().unwrap() = Some(join);
-        *slot = Some(job);
+            });
+        match join {
+            Ok(join) => *job.worker.lock().unwrap() = Some(join),
+            Err(_) => {
+                job.cancel();
+                let mut view = job.view.lock().unwrap();
+                view.phase = Phase::Failed;
+                view.failure = Some("无法启动媒体连接线程".into());
+                if let Some(session) = &view.session_id {
+                    self.manager.revoke_session(session);
+                }
+            }
+        }
         Ok(id)
     }
     pub(super) fn cancel(&self, id: u64) -> Result<(), EngineError> {

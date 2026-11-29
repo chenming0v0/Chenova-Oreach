@@ -57,8 +57,18 @@ val verifyWindowsInputs by tasks.registering {
         check(bindings.get().asFile.walkTopDown().any { it.extension == "kt" }) {
             "缺少 UniFFI 绑定，请先执行云端 Windows 引擎构建和绑定生成步骤。"
         }
-        check(resources.get().file("windows-x64/native/oreach_engine.dll").asFile.isFile) {
-            "缺少 Windows 引擎 DLL，请先执行 scripts/windows-stage.py。"
+        listOf("oreach_engine.dll", "oreach_media_client.dll", "oreach_windows_media.dll", "oreach_tsnet.dll").forEach { name ->
+            check(resources.get().file("windows-x64/native/$name").asFile.let { it.isFile && it.length() > 0 }) {
+                "缺少正式媒体运行库 $name，请先执行 scripts/windows-stage.py。"
+            }
+        }
+        listOf("media/sunshine/sunshine.exe", "media/sunshine/assets/web/index.html",
+            "oreach-platform.json", "release-media.json", "media-compliance/clients/media-sources.zip",
+            "media-compliance/sunshine/media-sources.zip", "media-compliance/tsnet/go-sources.zip",
+            "media-compliance/rust/rust-sources.zip").forEach { name ->
+            check(resources.get().file("common/$name").asFile.let { it.isFile && it.length() > 0 }) {
+                "正式媒体发行缺少资源或对应源码：$name"
+            }
         }
         check(resources.get().file("common/licenses/AGPL-3.0.txt").asFile.isFile) {
             "缺少发行许可，请先执行 scripts/windows-stage.py。"

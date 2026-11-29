@@ -41,6 +41,7 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
     private var operation: Job? = null
     private var generation = 0
     private var targetGeneration = 0
+    private var tailnetAttempt: TailnetMediaAttempt? = null
 
     suspend fun observe() {
         refresh()
@@ -60,7 +61,7 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
         val ticket = generation
         try {
             val info = readInfo(call("info"))
-            val status = call("status")
+            val status = connectionStatus()
             if (ticket == generation && !mutable.value.busy) {
                 val result = checkedStatus(mutable.value.copy(info = info, notice = null,
                     routes = if (mutable.value.routes.routes.isEmpty()) RouteSelection(availableRoutes(AccountState(), info)) else mutable.value.routes,
@@ -70,7 +71,12 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (error: Exception) {
             if (ticket == generation && !mutable.value.busy) {
-                mutable.value = failed(mutable.value, error)
+                if (tailnetAttempt != null) {
+                    media?.stop()
+                    try { closeConnection() } catch (cancelled: CancellationException) { throw cancelled
+                    } catch (_: Exception) { /* 保留本次失败，允许重试停止。 */ }
+                }
+                if (ticket == generation) mutable.value = failed(mutable.value, error)
             }
         }
     }
@@ -79,7 +85,7 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
         if (mutable.value.busy) return@withLock
         val ticket = generation
         try {
-            val status = call("status")
+            val status = connectionStatus()
             if (ticket == generation && !mutable.value.busy) {
                 val result = checkedStatus(mutable.value, status)
                 if (ticket == generation && !mutable.value.busy) mutable.value = result
@@ -87,7 +93,12 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (error: Exception) {
             if (ticket == generation && !mutable.value.busy) {
-                mutable.value = failed(mutable.value, error)
+                if (tailnetAttempt != null) {
+                    media?.stop()
+                    try { closeConnection() } catch (cancelled: CancellationException) { throw cancelled
+                    } catch (_: Exception) { /* 保留本次失败，允许重试停止。 */ }
+                }
+                if (ticket == generation) mutable.value = failed(mutable.value, error)
             }
         }
     }
@@ -95,7 +106,7 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
     private suspend fun refreshConnecting() {
         val ticket = generation
         try {
-            val status = call("status")
+            val status = connectionStatus()
             if (ticket == generation && mutable.value.phase == LinkPhase.Connecting && status.text("status") == "awaiting_approval") {
                 mutable.value = mutable.value.copy(activity = if (mutable.value.purpose == SessionPurpose.RemoteControl) "等待伙伴批准远程控制" else "等待伙伴批准诊断连接", controlSessionId = status.text("control_session_id"))
             }
@@ -118,6 +129,7 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
             if (valid) route else route.copy(available = false, reason = "来源身份已退出或失效，请重新登录并刷新")
         }
         mutable.value = current.copy(routes = current.routes.copy(routes = routes))
+        if (tailnetAttempt?.view?.terminal != true && tailnetAttempt != null && !tailscale.loggedIn) disconnect()
         val profileId = attempt?.device?.profileId
         if (attempt?.purpose == SessionPurpose.RemoteControl && profileId != null &&
             (account.controls[profileId]?.usableAt(nowMillis() / 1000) != true ||
@@ -174,7 +186,7 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
             return
         }
         if (route.grant != (if (route.source == RouteSource.Tailscale && purpose == SessionPurpose.Diagnostic) "transport_socket" else purpose.wire) ||
-            (purpose == SessionPurpose.RemoteControl && route.source !in listOf(RouteSource.Official, RouteSource.SelfHosted))) {
+            (purpose == SessionPurpose.RemoteControl && route.source !in listOf(RouteSource.Official, RouteSource.SelfHosted, RouteSource.Tailscale))) {
             mutable.value = mutable.value.copy(notice = noticeForCode("authorization_denied")); return
         }
         val selected = mutable.value.selectedDevice
@@ -182,6 +194,10 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
         val device = SavedDevice(id, selected?.name ?: route.name, route.profileId ?: if (route.source == RouteSource.Tailscale) TAILSCALE_IDENTITY else null)
         clearTargetLatency()
         runOperation("正在通过所选线路请求连接", LinkPhase.Connecting) {
+            tailnetAttempt = if (route.source == RouteSource.Tailscale && purpose == SessionPurpose.RemoteControl)
+                TailnetMediaAttempt(route.id, id, MediaRole.Client) else null
+            if (tailnetAttempt != null) mutable.value = mutable.value.copy(tailnetSession = null, routes = mutable.value.routes.copy(
+                routes = mutable.value.routes.routes.map { if (it.id == route.id) it.copy(available = false, reason = "本次线路已消费，请刷新并重新确认") else it }))
             val context = if (route.source == RouteSource.Tailscale) PeerAttempt(null, null).also { attempt = null } else prepareAttempt(device)
             attempt = context.copy(purpose = purpose, mediaRole = if (purpose == SessionPurpose.RemoteControl) MediaRole.Client else null)
             mutable.value = mutable.value.copy(purpose = purpose)
@@ -195,10 +211,10 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
                 RouteSource.Official -> "official"; RouteSource.SelfHosted -> "self_hosted"; RouteSource.Tailscale -> "tailscale"; RouteSource.Direct -> "direct"
             } || (route.profileId != null && reply.text("profile_id") != route.profileId) ||
                 (route.source == RouteSource.Tailscale && reply.text("peer_id") != id)) {
-                call("disconnect"); throw InputFailure("source_mismatch")
+                closeConnection(); throw InputFailure("source_mismatch")
             }
             checkedStatus(mutable.value, reply, requireConnected = true, allowTransport = route.source == RouteSource.Tailscale)
-                .copy(activeRouteName = route.name, activeRouteId = route.id, activeProfileId = route.profileId)
+                .copy(activeRouteName = route.name, activeRouteId = route.id, activeProfileId = route.profileId, activePath = route.path)
         }
     }
 
@@ -254,6 +270,8 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
     }
 
     private suspend fun prepareAttempt(device: SavedDevice?): PeerAttempt {
+        tailnetAttempt = null
+        mutable.value = mutable.value.copy(tailnetSession = null)
         val pin = device?.let { trust?.read(it) }
         val repair = mutable.value.repairAuthorized && mutable.value.pairingConflict?.device?.trustKey == device?.trustKey
         mutable.value = mutable.value.copy(repairAuthorized = false)
@@ -331,6 +349,55 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
         }
     }
 
+    fun canApproveTailnet() = mutable.value.canStart && media?.available(MediaRole.Host) == true &&
+        media?.state?.value?.retainsResources == false && tailscaleContext.loggedIn
+
+    internal fun acceptTailnet(session: TailnetMediaSession) {
+        if (!canApproveTailnet() || !session.canDecide(nowMillis() / 1000)) throw InputFailure("permission_denied")
+        runOperation("正在确认Tailnet媒体请求", LinkPhase.Connecting) {
+            attempt = null
+            tailnetAttempt = TailnetMediaAttempt(session.routeId, session.peerId, MediaRole.Host, session)
+            mutable.value = mutable.value.copy(purpose = SessionPurpose.RemoteControl, tailnetSession = session,
+                activeRouteName = session.peerName, activePath = "Tailscale")
+            val reply = call("tailnet_media", session.decisionPayload(accept = true))
+            coroutineContext.ensureActive()
+            val result = checkedStatus(mutable.value, reply)
+            if (result.tailnetSession?.state !in listOf("accepted", "active", "rejected", "cancelled", "expired", "closed")) {
+                closeConnection(); throw InputFailure("invalid_response")
+            }
+            result
+        }
+    }
+
+    private suspend fun connectionStatus(): JsonObject {
+        val session = tailnetAttempt?.view ?: return call("status")
+        return call("tailnet_media", buildJsonObject { put("op", "get"); put("session_id", session.sessionId) })
+    }
+
+    private fun checkedTailnetStatus(current: ConnectionState, value: JsonObject): ConnectionState {
+        val context = tailnetAttempt ?: throw InputFailure("authorization_denied")
+        val view = context.read(value)
+        if (view.terminal) media?.stop()
+        else if (view.status == "media_authorized") (media ?: throw InputFailure("unsupported")).authorized(view.authorization())
+        return current.withTailnet(view)
+    }
+
+    private suspend fun closeConnection() {
+        val context = tailnetAttempt
+        context?.cancelled = true
+        val session = context?.view
+        if (session == null) {
+            if (call("disconnect").text("status") != "idle") throw InputFailure("invalid_response")
+        } else {
+            val closed = readTailnetMediaSession(call("tailnet_media", buildJsonObject {
+                put("op", "cancel"); put("session_id", session.sessionId)
+            }))
+            session.requireSuccessor(closed)
+            if (!closed.terminal) throw InputFailure("invalid_response")
+            if (tailnetAttempt === context) context?.view = closed
+        }
+    }
+
     fun probe(message: String) {
         if (mutable.value.phase != LinkPhase.Connected || mutable.value.busy) return
         if (message.isBlank() || message.encodeToByteArray().size > 495) {
@@ -369,16 +436,16 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
         operation = scope.launch {
             // 先通知 core 取消最长 85 秒的审批等待，再等待迟到结果退出并最终清理。
             if (previous?.isActive == true) {
-                try { call("disconnect") } catch (cancelled: CancellationException) { throw cancelled
+                try { closeConnection() } catch (cancelled: CancellationException) { throw cancelled
                 } catch (_: Exception) { /* 下方最终关闭仍会报告结果。 */ }
             }
             previous?.cancelAndJoin()
             gate.withLock {
                 try {
-                    val reply = call("disconnect")
-                    if (reply.requiredText("status") != "idle") throw InputFailure("invalid_response")
+                    closeConnection()
                     if (generation == ticket) {
                         attempt = null
+                        tailnetAttempt = null
                         val current = mutable.value
                         mutable.value = ConnectionState(info = current.info, phase = LinkPhase.Idle, routes = current.routes,
                             selectedDevice = current.selectedDevice, deviceChoices = current.deviceChoices, routeTarget = current.routeTarget,
@@ -395,6 +462,14 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
     }
 
     private suspend fun checkedStatus(current: ConnectionState, json: JsonObject, requireConnected: Boolean = false, allowTransport: Boolean = false): ConnectionState {
+        if (tailnetAttempt != null || (json.text("source") == "tailscale" && json.text("status") in listOf("media_pending", "media_authorized", "media_terminated"))) {
+            try { return checkedTailnetStatus(current, json) }
+            catch (error: Exception) {
+                media?.stop()
+                try { closeConnection() } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { /* 保留原始校验错误和停止入口。 */ }
+                throw error
+            }
+        }
         val mediaAuthorized = json.text("status") == "media_authorized"
         val connected = json.text("status") == "connected" || mediaAuthorized
         try {
@@ -436,7 +511,7 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
             // 数据不完整或身份不符时关闭原生会话，禁止留下无法核验的活动连接。
             if (connected || requireConnected) {
                 media?.stop()
-                try { call("disconnect") } catch (cancelled: CancellationException) { throw cancelled
+                try { closeConnection() } catch (cancelled: CancellationException) { throw cancelled
                 } catch (_: Exception) { /* 保留身份校验的原始错误，用户仍可再次停止连接。 */ }
             }
             throw error
@@ -465,7 +540,7 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
                     if (ticket != generation) return@withLock
                     val result = block()
                     coroutineContext.ensureActive()
-                    if (ticket == generation) mutable.value = result.copy(busy = false, activity = null)
+                    if (ticket == generation) mutable.value = result.copy(busy = false, activity = result.tailnetSession?.takeUnless { it.terminal }?.label)
                 } catch (cancelled: CancellationException) { throw cancelled
                 } catch (error: Exception) {
                     if (ticket == generation) {

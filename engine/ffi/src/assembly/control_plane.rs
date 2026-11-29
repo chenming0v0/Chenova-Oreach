@@ -67,11 +67,18 @@ impl Engine {
                 .begin_bound_transport(role, Some(trusted), move |job| {
                     job.check()?;
                     checking.validate(&self)?;
+                    if let Some(tailnet) = &checking.tailnet {
+                        tailnet.claim(&self)?;
+                        let lease = tailnet.owner()?.lease();
+                        job.bind_lease(&lease);
+                        job.check()?;
+                        return Ok(None);
+                    }
                     let transport = self.take_media_transport(&checking.expected.route_id)?;
                     // 先发布取消句柄及session，后续任何校验失败仍可撤销、join。
                     job.bind_transport(&transport);
                     checking.validate_transport(&self, &transport)?;
-                    Ok(transport)
+                    Ok(Some(transport))
                 })
         }
         #[cfg(not(windows))]
@@ -92,22 +99,34 @@ pub(super) mod windows {
     #[derive(Clone)]
     pub(crate) struct ControlBinding {
         pub expected: MediaRouteBinding,
-        reference: AuthenticatedSessionRef,
+        reference: Option<AuthenticatedSessionRef>,
+        pub tailnet: Option<Arc<super::super::tailnet::TailnetApproval>>,
     }
     impl ControlBinding {
         pub fn read(engine: &Engine, expected: MediaRouteBinding) -> Result<Self, EngineError> {
+            let tailnet = super::super::tailnet::TailnetApproval::read(engine, &expected)?;
+            let reference = if tailnet.is_some() {
+                None
+            } else {
+                Some(engine.authenticated_session()?)
+            };
             let value = Self {
                 expected,
-                reference: engine.authenticated_session()?,
+                reference,
+                tailnet,
             };
             value.validate(engine)?;
             Ok(value)
         }
         pub fn validate(&self, engine: &Engine) -> Result<(), EngineError> {
-            self.reference.validate()?;
+            if let Some(tailnet) = &self.tailnet {
+                return tailnet.validate(engine);
+            }
+            let reference = self.reference.as_ref().unwrap();
+            reference.validate()?;
             let current = engine.authenticated_session()?;
             let e = &self.expected;
-            for reference in [&self.reference, &current] {
+            for reference in [reference, &current] {
                 reference.validate()?;
                 if reference.grant() != "media_session"
                     || reference.route_id() != e.route_id
@@ -123,7 +142,7 @@ pub(super) mod windows {
             let status = serde_json::from_str(&status)
                 .map_err(|_| error(Code::Internal, "可信会话状态无效"))?;
             e.matches_status(&status)?;
-            self.reference.validate()?;
+            reference.validate()?;
             Ok(())
         }
         pub fn validate_transport(
@@ -143,7 +162,19 @@ pub(super) mod windows {
             Ok(())
         }
         pub fn check(&self) -> Result<(), EngineError> {
-            self.reference.validate().map_err(Into::into)
+            if let Some(tailnet) = &self.tailnet {
+                return tailnet.check();
+            }
+            self.reference
+                .as_ref()
+                .unwrap()
+                .validate()
+                .map_err(Into::into)
+        }
+        pub fn cancel(&self) {
+            if let Some(tailnet) = &self.tailnet {
+                tailnet.cancel();
+            }
         }
     }
 
@@ -162,8 +193,12 @@ pub(super) mod windows {
         pub fn bind(&self, profile: Option<&str>) {
             *self.profile.lock().unwrap() = profile.map(|p| URL_SAFE_NO_PAD.encode(p.as_bytes()));
         }
+        pub fn bind_tailnet(&self, namespace: String) {
+            *self.profile.lock().unwrap() = Some(namespace);
+        }
         fn key(&self, key: String) -> String {
             match self.profile.lock().unwrap().as_ref() {
+                Some(profile) if profile.starts_with("tailnet/") => format!("{profile}/{key}"),
                 Some(profile) => format!("profile/{profile}/{key}"),
                 None => key,
             }

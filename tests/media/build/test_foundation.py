@@ -19,6 +19,7 @@ from patches import apply_patch
 from cmake_sources import prepare_cpm
 from provenance import require_cloud_windows
 from source_lock import load_lock
+from test_windows_licenses import check_file_fixtures
 
 
 class FoundationTests(unittest.TestCase):
@@ -153,6 +154,9 @@ class FoundationTests(unittest.TestCase):
         patch.write_bytes(b'--- a/a\n+++ b/a\n@@ -1 +1 @@\n--- old\n+new\n')
         apply_patch(self.root, patch, sha256(patch))
         self.assertEqual((self.root / 'a').read_bytes(), b'new\n')
+
+    def test_windows_license_file_fixtures(self):
+        check_file_fixtures(self.root / 'windows-licenses')
 
     def test_python_syntax_and_lock(self):
         for file in (REPO / 'scripts/media').glob('*.py'):

@@ -7,8 +7,15 @@ import json
 import re
 import shutil
 import subprocess
+import sys
+import struct
 import zipfile
 from pathlib import Path
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "release_media"))
+from native_contract import require_exports
+from common import require_cloud
 
 
 def collect_jvm_licenses(jar_root: Path, destination: Path) -> None:
@@ -40,10 +47,12 @@ def collect_jvm_licenses(jar_root: Path, destination: Path) -> None:
 
 
 def audit(root: Path, report: Path) -> None:
+    require_cloud()
     dumpbin = shutil.which("dumpbin.exe")
     if not dumpbin:
         raise RuntimeError("需要 MSVC 开发环境中的 dumpbin.exe")
     dependencies = {}
+    exports = {}
     unresolved = []
     # Windows 系统 DLL 与 API sets；VC CRT 必须随包，不能借用 runner 全局安装。
     system = set((
@@ -59,6 +68,17 @@ def audit(root: Path, report: Path) -> None:
     ).split())
     native = [path for path in root.rglob("*") if path.suffix.lower() in {".exe", ".dll"}]
     for path in sorted(native):
+        with path.open("rb") as stream:
+            stream.seek(0x3C)
+            offset = struct.unpack("<I", stream.read(4))[0]
+            stream.seek(offset + 4)
+            if struct.unpack("<H", stream.read(2))[0] != 0x8664:
+                raise ValueError("发行运行库不是x64：" + str(path))
+        if path.name.startswith("oreach_"):
+            export_text = subprocess.check_output([dumpbin, "/exports", str(path)], text=True, errors="replace")
+            symbols = re.findall(r"^\s+\d+\s+[0-9A-F]+\s+[0-9A-F]+\s+(\w+)", export_text, re.MULTILINE)
+            require_exports(path.name, symbols)
+            exports[path.relative_to(root).as_posix()] = symbols
         result = subprocess.run([dumpbin, "/dependents", str(path)], check=True, capture_output=True, text=True, errors="replace")
         names = re.findall(r"^\s+([\w.\-]+\.dll)\s*$", result.stdout, re.MULTILINE | re.IGNORECASE)
         dependencies[path.relative_to(root).as_posix()] = names
@@ -73,7 +93,7 @@ def audit(root: Path, report: Path) -> None:
             if not any(candidate.is_file() for candidate in candidates):
                 unresolved.append(f"{path.relative_to(root)} -> {name}")
     report.parent.mkdir(parents=True, exist_ok=True)
-    report.write_text(json.dumps({"dependencies": dependencies, "unresolved": unresolved}, indent=2) + "\n", encoding="utf-8")
+    report.write_text(json.dumps({"dependencies": dependencies, "unresolved": unresolved, "exports": exports}, indent=2) + "\n", encoding="utf-8")
     if unresolved:
         raise RuntimeError("发行镜像缺少非系统依赖：" + "; ".join(unresolved))
 

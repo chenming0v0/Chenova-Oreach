@@ -1,0 +1,2898 @@
+{
+  "run_id": "46265518812",
+  "source_sha": "83124a9921f5cab5da78a1f59754558f40afc1f7",
+  "kind": "downloaded-archive-file-audit",
+  "locally_verified_signatures": false,
+  "package_count": 75,
+  "license_count": 133,
+  "packages": [
+    {
+      "name": "mingw-w64-ucrt-x86_64-binutils",
+      "version": "2.47-5",
+      "base": "mingw-w64-binutils",
+      "license": [
+        "spdx:GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-3.0-or-later AND LGPL-2.0-or-later"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-binutils-2.47-5-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-binutils-2.47-5-any.pkg.tar.zst",
+        "sha256": "5a7d1127df76c2a06e37659cee57b18a3e4a59b2714e71469aa90049831a667d"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-binutils/000-COPYING",
+          "sha256": "231f7edcc7352d7734a96eef0b8030f77982678c516876fcb81e25b32d68564c",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-binutils-2.47-5-any.pkg.tar.zst",
+            "sha256": "5a7d1127df76c2a06e37659cee57b18a3e4a59b2714e71469aa90049831a667d",
+            "members": [
+              "ucrt64/share/licenses/binutils/COPYING"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-binutils/001-COPYING.LIB",
+          "sha256": "56bdea73b6145ef6ac5259b3da390b981d840c24cb03b8e1cbc678de7ecfa18d",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-binutils-2.47-5-any.pkg.tar.zst",
+            "sha256": "5a7d1127df76c2a06e37659cee57b18a3e4a59b2714e71469aa90049831a667d",
+            "members": [
+              "ucrt64/share/licenses/binutils/COPYING.LIB"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-binutils/002-COPYING3",
+          "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-binutils-2.47-5-any.pkg.tar.zst",
+            "sha256": "5a7d1127df76c2a06e37659cee57b18a3e4a59b2714e71469aa90049831a667d",
+            "members": [
+              "ucrt64/share/licenses/binutils/COPYING3"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-binutils/003-COPYING3.LIB",
+          "sha256": "a853c2ffec17057872340eee242ae4d96cbf2b520ae27d903e1b2fef1a5f9d1c",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-binutils-2.47-5-any.pkg.tar.zst",
+            "sha256": "5a7d1127df76c2a06e37659cee57b18a3e4a59b2714e71469aa90049831a667d",
+            "members": [
+              "ucrt64/share/licenses/binutils/COPYING3.LIB"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-brotli",
+      "version": "1.2.1-1",
+      "base": "mingw-w64-brotli",
+      "license": [
+        "spdx:MIT"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-brotli-1.2.1-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-brotli-1.2.1-1-any.pkg.tar.zst",
+        "sha256": "e3257d4303fc0aca4c64f702d4c8cd766a321351c5e61927631c30bfdf2e7536"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-brotli/000-LICENSE",
+          "sha256": "3d180008e36922a4e8daec11c34c7af264fed5962d07924aea928c38e8663c94",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-brotli-1.2.1-1-any.pkg.tar.zst",
+            "sha256": "e3257d4303fc0aca4c64f702d4c8cd766a321351c5e61927631c30bfdf2e7536",
+            "members": [
+              "ucrt64/share/licenses/brotli/LICENSE"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-bzip2",
+      "version": "1.0.8-4",
+      "base": "mingw-w64-bzip2",
+      "license": [
+        "custom"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-bzip2-1.0.8-4-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-bzip2-1.0.8-4-any.pkg.tar.zst",
+        "sha256": "f03a2174034ddd2d96cecd34f617c5f8e2ef86c812b8d2bb3b8875257f2c8bfa"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-bzip2/000-LICENSE",
+          "sha256": "c6dbbf828498be844a89eaa3b84adbab3199e342eb5cb2ed2f0d4ba7ec0f38a3",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-bzip2-1.0.8-4-any.pkg.tar.zst",
+            "sha256": "f03a2174034ddd2d96cecd34f617c5f8e2ef86c812b8d2bb3b8875257f2c8bfa",
+            "members": [
+              "ucrt64/share/licenses/bzip2/LICENSE"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-ca-certificates",
+      "version": "20261123-1",
+      "base": "mingw-w64-ca-certificates",
+      "license": [
+        "MPL",
+        "GPL"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-ca-certificates-20261123-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-ca-certificates-20261123-1-any.pkg.tar.zst",
+        "sha256": "2be67b7e44fa7de45e70d7da99d085aa1298ceb096de51da6504398c6338da5c"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-ca-certificates/000-COPYING",
+          "sha256": "231f7edcc7352d7734a96eef0b8030f77982678c516876fcb81e25b32d68564c",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-binutils-2.47-5-any.pkg.tar.zst",
+            "sha256": "5a7d1127df76c2a06e37659cee57b18a3e4a59b2714e71469aa90049831a667d",
+            "members": [
+              "ucrt64/share/licenses/binutils/COPYING"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-ca-certificates/001-copyright",
+          "sha256": "1ae033c4679e4440848d2fcf6bc8e57d4da2644662775f401e2fede57862674c",
+          "role": "license",
+          "origin": {
+            "kind": "source",
+            "filename": "mingw-w64-ca-certificates-20261123-1.src.tar.zst",
+            "sha256": "f05f6e61d31c82b11ae549e9ef7507946412501e565e2a2ae509366fc62f0917",
+            "members": [
+              "mingw-w64-ca-certificates/ca-certificates_20261123.tar.xz",
+              "ca-certificates/debian/copyright"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-cc-libs",
+      "version": "16.2.0-7",
+      "base": "mingw-w64-gcc",
+      "license": [
+        "spdx:GPL-3.0-or-later WITH GCC-exception-3.1 AND GFDL-1.3-or-later"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-cc-libs-16.2.0-7-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-cc-libs-16.2.0-7-any.pkg.tar.zst",
+        "sha256": "bf7dea230d49527d4634cb959a9e500b0f15f44e8ccfc690b99cba2299f17797"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-cc-libs/000-COPYING.RUNTIME",
+          "sha256": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-gcc-16.2.0-7-any.pkg.tar.zst",
+            "sha256": "c7c5ac5a7413e9a3b5afa367288568058dcecce8fdd690059c5bbfa07def01b9",
+            "members": [
+              "ucrt64/share/licenses/gcc/COPYING.RUNTIME"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-cc-libs/001-COPYING3",
+          "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-gcc-16.2.0-7-any.pkg.tar.zst",
+            "sha256": "c7c5ac5a7413e9a3b5afa367288568058dcecce8fdd690059c5bbfa07def01b9",
+            "members": [
+              "ucrt64/share/licenses/gcc/COPYING3"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-cmake",
+      "version": "4.5.1-1",
+      "base": "mingw-w64-cmake",
+      "license": [
+        "spdx:MIT"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-cmake-4.5.1-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-cmake-4.5.1-1-any.pkg.tar.zst",
+        "sha256": "bf930a62b48f40ff42b42273d33f0800010ae0b809e310db0e741c9fd980bfa1"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-cmake/000-LICENSE.rst",
+          "sha256": "4382e7c1879ac90e3f101a395d23846fa4dbcaa1eed7265b43681e348754825d",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-cmake-4.5.1-1-any.pkg.tar.zst",
+            "sha256": "bf930a62b48f40ff42b42273d33f0800010ae0b809e310db0e741c9fd980bfa1",
+            "members": [
+              "ucrt64/share/doc/cmake/LICENSE.rst"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-cmake/001-LICENSE",
+          "sha256": "66bd64605a9dd4830c15ecdbef51ad0af49e467958e543fcd712c330646e7bfd",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-cmake-4.5.1-1-any.pkg.tar.zst",
+            "sha256": "bf930a62b48f40ff42b42273d33f0800010ae0b809e310db0e741c9fd980bfa1",
+            "members": [
+              "ucrt64/share/doc/cmake/cmrapidhash/LICENSE"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-cmake/002-Copyright.txt",
+          "sha256": "7aa92ae0b86f73f81947d177639556fe7f8ea42a74762ecdf563e3daf7106a40",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-cmake-4.5.1-1-any.pkg.tar.zst",
+            "sha256": "bf930a62b48f40ff42b42273d33f0800010ae0b809e310db0e741c9fd980bfa1",
+            "members": [
+              "ucrt64/share/doc/cmake/cmsys/Copyright.txt"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-cppdap",
+      "version": "1.65.r11.g6464cd7-1",
+      "base": "mingw-w64-cppdap",
+      "license": [
+        "spdx:Apache-2.0"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-cppdap-1.65.r11.g6464cd7-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-cppdap-1.65.r11.g6464cd7-1-any.pkg.tar.zst",
+        "sha256": "9dbf7b779531de1d47374c69421b0eb5f6152aea61dc725b012a053c96a213d8"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-cppdap/000-LICENSE",
+          "sha256": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-cppdap-1.65.r11.g6464cd7-1-any.pkg.tar.zst",
+            "sha256": "9dbf7b779531de1d47374c69421b0eb5f6152aea61dc725b012a053c96a213d8",
+            "members": [
+              "ucrt64/share/licenses/cppdap/LICENSE"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-crt",
+      "version": "14.0.0.r598.ge3d18511f-1",
+      "base": "mingw-w64-crt",
+      "license": [
+        "spdx:ZPL-2.1"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-crt-14.0.0.r598.ge3d18511f-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-crt-14.0.0.r598.ge3d18511f-1-any.pkg.tar.zst",
+        "sha256": "e863d0d1c5cef1269738f23dcc155b9b0d161d198b93d9d5aa481cb3a2f2cf53"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-crt/000-COPYING",
+          "sha256": "99a69660981156c21336fdb5661f89341b013c94e4bf9e1c7467b4745718397f",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-crt-14.0.0.r598.ge3d18511f-1-any.pkg.tar.zst",
+            "sha256": "e863d0d1c5cef1269738f23dcc155b9b0d161d198b93d9d5aa481cb3a2f2cf53",
+            "members": [
+              "ucrt64/share/licenses/crt/COPYING"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-crt/001-COPYING.MinGW-w64-runtime.txt",
+          "sha256": "1db8da07b436c68833c0673ffee3d9fcb2526047f3820b81661865dfedc79a1f",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-crt-14.0.0.r598.ge3d18511f-1-any.pkg.tar.zst",
+            "sha256": "e863d0d1c5cef1269738f23dcc155b9b0d161d198b93d9d5aa481cb3a2f2cf53",
+            "members": [
+              "ucrt64/share/licenses/crt/COPYING.MinGW-w64-runtime.txt"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-crt/002-COPYING.MinGW-w64.txt",
+          "sha256": "f38e6194bd3bfa1b654f118e5acefe0aead437bbe669eee43957ccc65a7127f1",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-crt-14.0.0.r598.ge3d18511f-1-any.pkg.tar.zst",
+            "sha256": "e863d0d1c5cef1269738f23dcc155b9b0d161d198b93d9d5aa481cb3a2f2cf53",
+            "members": [
+              "ucrt64/share/licenses/crt/COPYING.MinGW-w64.txt"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-curl",
+      "version": "8.23.0-3",
+      "base": "mingw-w64-curl",
+      "license": [
+        "spdx:MIT"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-curl-8.23.0-3-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-curl-8.23.0-3-any.pkg.tar.zst",
+        "sha256": "b7fbd278e496ee6e796c632d7a1b895b2bdbbd212970f58a6d3f8bc00d76f29c"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-curl/000-COPYING",
+          "sha256": "82f2f4427d6545ee5aaac4f0b80428da6cc8ba41c2cf5da3a03680ec327b9681",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-curl-8.23.0-3-any.pkg.tar.zst",
+            "sha256": "b7fbd278e496ee6e796c632d7a1b895b2bdbbd212970f58a6d3f8bc00d76f29c",
+            "members": [
+              "ucrt64/share/licenses/curl/COPYING"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-expat",
+      "version": "2.11.0-1",
+      "base": "mingw-w64-expat",
+      "license": [
+        "spdx:MIT"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-expat-2.11.0-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-expat-2.11.0-1-any.pkg.tar.zst",
+        "sha256": "7bdbb4069fa5540252e03dd91e4914278d1f3735514da7adf45396fba071e7a7"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-expat/000-COPYING",
+          "sha256": "31b15de82aa19a845156169a17a5488bf597e561b2c318d159ed583139b25e87",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-expat-2.11.0-1-any.pkg.tar.zst",
+            "sha256": "7bdbb4069fa5540252e03dd91e4914278d1f3735514da7adf45396fba071e7a7",
+            "members": [
+              "ucrt64/share/licenses/expat/COPYING"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-gcc",
+      "version": "16.2.0-7",
+      "base": "mingw-w64-gcc",
+      "license": [
+        "spdx:GPL-3.0-or-later WITH GCC-exception-3.1 AND GFDL-1.3-or-later"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-gcc-16.2.0-7-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-gcc-16.2.0-7-any.pkg.tar.zst",
+        "sha256": "c7c5ac5a7413e9a3b5afa367288568058dcecce8fdd690059c5bbfa07def01b9"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-gcc/000-COPYING.RUNTIME",
+          "sha256": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-gcc-16.2.0-7-any.pkg.tar.zst",
+            "sha256": "c7c5ac5a7413e9a3b5afa367288568058dcecce8fdd690059c5bbfa07def01b9",
+            "members": [
+              "ucrt64/share/licenses/gcc/COPYING.RUNTIME"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-gcc/001-COPYING3",
+          "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-gcc-16.2.0-7-any.pkg.tar.zst",
+            "sha256": "c7c5ac5a7413e9a3b5afa367288568058dcecce8fdd690059c5bbfa07def01b9",
+            "members": [
+              "ucrt64/share/licenses/gcc/COPYING3"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-gdb",
+      "version": "18.1-4",
+      "base": "mingw-w64-gdb",
+      "license": [
+        "spdx:GPL-3.0-or-later"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-gdb-18.1-4-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-gdb-18.1-4-any.pkg.tar.zst",
+        "sha256": "a774c8c49b14480c78684015304d5bd848d1114e26d70ca20996a2eea18aed12"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-gdb/000-COPYING",
+          "sha256": "231f7edcc7352d7734a96eef0b8030f77982678c516876fcb81e25b32d68564c",
+          "role": "license",
+          "origin": {
+            "kind": "source",
+            "filename": "mingw-w64-gdb-18.1-4.src.tar.zst",
+            "sha256": "b8731543e525e2537c081716f8e8b7f1fc5c24adfc7ab5c9657e715f4d8b77b8",
+            "members": [
+              "mingw-w64-gdb/gdb-18.1.tar.xz",
+              "gdb-18.1/COPYING"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-gdb/001-COPYING.LIB",
+          "sha256": "56bdea73b6145ef6ac5259b3da390b981d840c24cb03b8e1cbc678de7ecfa18d",
+          "role": "license",
+          "origin": {
+            "kind": "source",
+            "filename": "mingw-w64-gdb-18.1-4.src.tar.zst",
+            "sha256": "b8731543e525e2537c081716f8e8b7f1fc5c24adfc7ab5c9657e715f4d8b77b8",
+            "members": [
+              "mingw-w64-gdb/gdb-18.1.tar.xz",
+              "gdb-18.1/COPYING.LIB"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-gdb/002-COPYING",
+          "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+          "role": "license",
+          "origin": {
+            "kind": "source",
+            "filename": "mingw-w64-gdb-18.1-4.src.tar.zst",
+            "sha256": "b8731543e525e2537c081716f8e8b7f1fc5c24adfc7ab5c9657e715f4d8b77b8",
+            "members": [
+              "mingw-w64-gdb/gdb-18.1.tar.xz",
+              "gdb-18.1/gdb/COPYING"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-gettext-runtime",
+      "version": "1.0-1",
+      "base": "mingw-w64-gettext",
+      "license": [
+        "spdx:GPL-3.0-or-later AND LGPL-2.1-or-later"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-gettext-runtime-1.0-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-gettext-runtime-1.0-1-any.pkg.tar.zst",
+        "sha256": "ba693dda4ac375af76ce481ff3a6e7481286546cc7dc6d56c7021dae34084157"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-gettext-runtime/000-COPYING",
+          "sha256": "7ef2cdfe58e0c0460657b6598b49af29d4e03c1e41cbaf0e1da1eb8ad74b95d0",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-gettext-runtime-1.0-1-any.pkg.tar.zst",
+            "sha256": "ba693dda4ac375af76ce481ff3a6e7481286546cc7dc6d56c7021dae34084157",
+            "members": [
+              "ucrt64/share/licenses/gettext-runtime/COPYING"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-gettext-runtime/001-COPYING.LIB",
+          "sha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-gettext-runtime-1.0-1-any.pkg.tar.zst",
+            "sha256": "ba693dda4ac375af76ce481ff3a6e7481286546cc7dc6d56c7021dae34084157",
+            "members": [
+              "ucrt64/share/licenses/gettext-runtime/intl/COPYING.LIB"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-gettext-runtime/002-COPYING",
+          "sha256": "03133addae5b99a6148c538300e6d97074453089be1423b741bd081f18e2b298",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-gettext-runtime-1.0-1-any.pkg.tar.zst",
+            "sha256": "ba693dda4ac375af76ce481ff3a6e7481286546cc7dc6d56c7021dae34084157",
+            "members": [
+              "ucrt64/share/licenses/gettext-runtime/libasprintf/COPYING"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-gettext-runtime/003-COPYING.LIB",
+          "sha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-gettext-runtime-1.0-1-any.pkg.tar.zst",
+            "sha256": "ba693dda4ac375af76ce481ff3a6e7481286546cc7dc6d56c7021dae34084157",
+            "members": [
+              "ucrt64/share/licenses/gettext-runtime/libasprintf/COPYING.LIB"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-gmp",
+      "version": "6.3.0-2",
+      "base": "mingw-w64-gmp",
+      "license": [
+        "LGPL3",
+        "GPL"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-gmp-6.3.0-2-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-gmp-6.3.0-2-any.pkg.tar.zst",
+        "sha256": "e82a75968a556484a50084578238a84eb60fb93e34986fd6695c537975bd39ea"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-gmp/000-COPYING",
+          "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+          "role": "license",
+          "origin": {
+            "kind": "source",
+            "filename": "mingw-w64-gmp-6.3.0-2.src.tar.zst",
+            "sha256": "f288f944fd9609db220bcf6a8dd0703a5674eeb906ef35eb8485bb8192135994",
+            "members": [
+              "mingw-w64-gmp/gmp-6.3.0.tar.xz",
+              "gmp-6.3.0/COPYING"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-gmp/001-COPYING.LESSERv3",
+          "sha256": "a853c2ffec17057872340eee242ae4d96cbf2b520ae27d903e1b2fef1a5f9d1c",
+          "role": "license",
+          "origin": {
+            "kind": "source",
+            "filename": "mingw-w64-gmp-6.3.0-2.src.tar.zst",
+            "sha256": "f288f944fd9609db220bcf6a8dd0703a5674eeb906ef35eb8485bb8192135994",
+            "members": [
+              "mingw-w64-gmp/gmp-6.3.0.tar.xz",
+              "gmp-6.3.0/COPYING.LESSERv3"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-gnutls",
+      "version": "3.8.14-1",
+      "base": "mingw-w64-gnutls",
+      "license": [
+        "spdx:GPL-3.0-or-later",
+        "spdx:LGPL-2.1-or-later"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-gnutls-3.8.14-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-gnutls-3.8.14-1-any.pkg.tar.zst",
+        "sha256": "830c3dad6434b2a68a13178474761df8e417f53c43e0101fe110057246240460"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-gnutls/000-COPYING",
+          "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+          "role": "license",
+          "origin": {
+            "kind": "source",
+            "filename": "mingw-w64-gnutls-3.8.14-1.src.tar.zst",
+            "sha256": "2e72998f38e4a41b4e46f8c74dc3129e888a38b5f7dd7fa1d3e96fbbbe62ac94",
+            "members": [
+              "mingw-w64-gnutls/gnutls-3.8.14.tar.xz",
+              "gnutls-3.8.14/COPYING"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-gnutls/001-COPYING.LESSERv2",
+          "sha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95",
+          "role": "license",
+          "origin": {
+            "kind": "source",
+            "filename": "mingw-w64-gnutls-3.8.14-1.src.tar.zst",
+            "sha256": "2e72998f38e4a41b4e46f8c74dc3129e888a38b5f7dd7fa1d3e96fbbbe62ac94",
+            "members": [
+              "mingw-w64-gnutls/gnutls-3.8.14.tar.xz",
+              "gnutls-3.8.14/COPYING.LESSERv2"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-headers",
+      "version": "14.0.0.r598.ge3d18511f-1",
+      "base": "mingw-w64-headers",
+      "license": [
+        "spdx:ZPL-2.1 AND LGPL-2.1-or-later"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-headers-14.0.0.r598.ge3d18511f-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-headers-14.0.0.r598.ge3d18511f-1-any.pkg.tar.zst",
+        "sha256": "b3cec87298555a7c6694bd4d421d586d08a1cb47bc5bc76e79602cbf4421d3c9"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-headers/000-COPYING",
+          "sha256": "99a69660981156c21336fdb5661f89341b013c94e4bf9e1c7467b4745718397f",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-headers-14.0.0.r598.ge3d18511f-1-any.pkg.tar.zst",
+            "sha256": "b3cec87298555a7c6694bd4d421d586d08a1cb47bc5bc76e79602cbf4421d3c9",
+            "members": [
+              "ucrt64/share/licenses/headers/COPYING"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-headers/001-COPYING.MinGW-w64-runtime.txt",
+          "sha256": "1db8da07b436c68833c0673ffee3d9fcb2526047f3820b81661865dfedc79a1f",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-headers-14.0.0.r598.ge3d18511f-1-any.pkg.tar.zst",
+            "sha256": "b3cec87298555a7c6694bd4d421d586d08a1cb47bc5bc76e79602cbf4421d3c9",
+            "members": [
+              "ucrt64/share/licenses/headers/COPYING.MinGW-w64-runtime.txt"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-headers/002-COPYING.MinGW-w64.txt",
+          "sha256": "f38e6194bd3bfa1b654f118e5acefe0aead437bbe669eee43957ccc65a7127f1",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-headers-14.0.0.r598.ge3d18511f-1-any.pkg.tar.zst",
+            "sha256": "b3cec87298555a7c6694bd4d421d586d08a1cb47bc5bc76e79602cbf4421d3c9",
+            "members": [
+              "ucrt64/share/licenses/headers/COPYING.MinGW-w64.txt"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-headers/003-ddk-readme.txt",
+          "sha256": "8d8f9924e4ea5466932000bdb9a4104da1d8ca3e4c979bb8207225522ba63826",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-headers-14.0.0.r598.ge3d18511f-1-any.pkg.tar.zst",
+            "sha256": "b3cec87298555a7c6694bd4d421d586d08a1cb47bc5bc76e79602cbf4421d3c9",
+            "members": [
+              "ucrt64/share/licenses/headers/ddk-readme.txt"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-isl",
+      "version": "0.28-1",
+      "base": "mingw-w64-isl",
+      "license": [
+        "spdx:MIT"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-isl-0.28-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-isl-0.28-1-any.pkg.tar.zst",
+        "sha256": "8594e01a253d5a72646c586cf5a1626c1b1c2be7c30060fe67abd9bebe3fe223"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-isl/000-LICENSE",
+          "sha256": "3a2c398103f6bca0f50a9a9465deca9230b370b0212af5fdf31ed88a36215c30",
+          "role": "license",
+          "origin": {
+            "kind": "source",
+            "filename": "mingw-w64-isl-0.28-1.src.tar.zst",
+            "sha256": "889246cdeb8b3f731010b2c63edc16ee75a7a0e7336d267fa071710d11751b05",
+            "members": [
+              "mingw-w64-isl/isl-0.28.tar.xz",
+              "isl-0.28/LICENSE"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-jsoncpp",
+      "version": "1.9.8-1",
+      "base": "mingw-w64-jsoncpp",
+      "license": [
+        "spdx:MIT"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-jsoncpp-1.9.8-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-jsoncpp-1.9.8-1-any.pkg.tar.zst",
+        "sha256": "c8bf6af2e6d7972f748f738ba8e510777437dcfd50846c378bc6e0990ce7ce2d"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-jsoncpp/000-LICENSE",
+          "sha256": "cec0db5f6d7ed6b3a72647bd50aed02e13c3377fd44382b96dc2915534c042ad",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-jsoncpp-1.9.8-1-any.pkg.tar.zst",
+            "sha256": "c8bf6af2e6d7972f748f738ba8e510777437dcfd50846c378bc6e0990ce7ce2d",
+            "members": [
+              "ucrt64/share/licenses/jsoncpp/LICENSE"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libarchive",
+      "version": "3.8.11-3",
+      "base": "mingw-w64-libarchive",
+      "license": [
+        "spdx:BSD-2-Clause"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libarchive-3.8.11-3-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-libarchive-3.8.11-3-any.pkg.tar.zst",
+        "sha256": "36b448b5129fa5555092c9bf2b98da9cd53be810019218ec4f370ab3c578b59a"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libarchive/000-LICENSE",
+          "sha256": "30e556b3959e3985d66efefec5eaac51d4995053caa1d3cffe6eb916f146f229",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-libarchive-3.8.11-3-any.pkg.tar.zst",
+            "sha256": "36b448b5129fa5555092c9bf2b98da9cd53be810019218ec4f370ab3c578b59a",
+            "members": [
+              "ucrt64/share/licenses/libarchive/LICENSE"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libb2",
+      "version": "0.98.1-3",
+      "base": "mingw-w64-libb2",
+      "license": [
+        "custom:CC0"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libb2-0.98.1-3-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-libb2-0.98.1-3-any.pkg.tar.zst",
+        "sha256": "dfb554635119d3c46adb00c9d0c589bb38d1cb0781b10ecf31de07ce388bd0c0"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libb2/000-LICENSE",
+          "sha256": "6a1ee543e5282cd9061881edf462e6fdab181f328da71fc2c9a6950a80e94d01",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-libb2-0.98.1-3-any.pkg.tar.zst",
+            "sha256": "dfb554635119d3c46adb00c9d0c589bb38d1cb0781b10ecf31de07ce388bd0c0",
+            "members": [
+              "ucrt64/share/licenses/libb2/LICENSE"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libffi",
+      "version": "3.8.2-1",
+      "base": "mingw-w64-libffi",
+      "license": [
+        "spdx:MIT"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libffi-3.8.2-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-libffi-3.8.2-1-any.pkg.tar.zst",
+        "sha256": "98ed8f3a3b94bae0cd011bb8fbc640dc0549e5d3f42091c153850b218f4e1e96"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libffi/000-LICENSE",
+          "sha256": "17b64dc60f3b6897a60f971e288b973f655c2edcdf08b25f3c3dd5549857881c",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-libffi-3.8.2-1-any.pkg.tar.zst",
+            "sha256": "98ed8f3a3b94bae0cd011bb8fbc640dc0549e5d3f42091c153850b218f4e1e96",
+            "members": [
+              "ucrt64/share/licenses/libffi/LICENSE"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libgcc",
+      "version": "16.2.0-7",
+      "base": "mingw-w64-gcc",
+      "license": [
+        "spdx:GPL-3.0-or-later WITH GCC-exception-3.1 AND GFDL-1.3-or-later"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libgcc-16.2.0-7-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-libgcc-16.2.0-7-any.pkg.tar.zst",
+        "sha256": "bc0ae31c582e0847964b4c8c4b55bb2404a9b7ddce7ebf0b176b6693b76e0c62"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libgcc/000-COPYING.RUNTIME",
+          "sha256": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-libgcc-16.2.0-7-any.pkg.tar.zst",
+            "sha256": "bc0ae31c582e0847964b4c8c4b55bb2404a9b7ddce7ebf0b176b6693b76e0c62",
+            "members": [
+              "ucrt64/share/licenses/libgcc/COPYING.RUNTIME"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libgcc/001-COPYING3",
+          "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-libgcc-16.2.0-7-any.pkg.tar.zst",
+            "sha256": "bc0ae31c582e0847964b4c8c4b55bb2404a9b7ddce7ebf0b176b6693b76e0c62",
+            "members": [
+              "ucrt64/share/licenses/libgcc/COPYING3"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libgomp",
+      "version": "16.2.0-7",
+      "base": "mingw-w64-gcc",
+      "license": [
+        "spdx:GPL-3.0-or-later WITH GCC-exception-3.1 AND GFDL-1.3-or-later"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libgomp-16.2.0-7-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-libgomp-16.2.0-7-any.pkg.tar.zst",
+        "sha256": "ca3c10421830f19247c701bec9a2ac8f3d6514685c8c9d1733fd5c89fa2da3ef"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libgomp/000-COPYING.RUNTIME",
+          "sha256": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-libgomp-16.2.0-7-any.pkg.tar.zst",
+            "sha256": "ca3c10421830f19247c701bec9a2ac8f3d6514685c8c9d1733fd5c89fa2da3ef",
+            "members": [
+              "ucrt64/share/licenses/libgomp/COPYING.RUNTIME"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libgomp/001-COPYING3",
+          "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-libgomp-16.2.0-7-any.pkg.tar.zst",
+            "sha256": "ca3c10421830f19247c701bec9a2ac8f3d6514685c8c9d1733fd5c89fa2da3ef",
+            "members": [
+              "ucrt64/share/licenses/libgomp/COPYING3"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libiconv",
+      "version": "1.19.1-1",
+      "base": "mingw-w64-libiconv",
+      "license": [
+        "spdx:LGPL-2.1-or-later",
+        "documentation:spdx:GPL-3.0-or-later"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libiconv-1.19.1-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-libiconv-1.19.1-1-any.pkg.tar.zst",
+        "sha256": "8a45dc317a285a036bddd79e01505d67b79e44ff49fc3f6e7177a5ea98d098cf"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libiconv/000-COPYING",
+          "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-libiconv-1.19.1-1-any.pkg.tar.zst",
+            "sha256": "8a45dc317a285a036bddd79e01505d67b79e44ff49fc3f6e7177a5ea98d098cf",
+            "members": [
+              "ucrt64/share/licenses/libiconv/COPYING"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libiconv/001-COPYING.LIB",
+          "sha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-libiconv-1.19.1-1-any.pkg.tar.zst",
+            "sha256": "8a45dc317a285a036bddd79e01505d67b79e44ff49fc3f6e7177a5ea98d098cf",
+            "members": [
+              "ucrt64/share/licenses/libiconv/COPYING.LIB"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libiconv/002-README",
+          "sha256": "ff0400ffb0c3dace1a64012f4125f292a3fef58c5b8486c7f9ba0c01a0637f3c",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-libiconv-1.19.1-1-any.pkg.tar.zst",
+            "sha256": "8a45dc317a285a036bddd79e01505d67b79e44ff49fc3f6e7177a5ea98d098cf",
+            "members": [
+              "ucrt64/share/licenses/libiconv/README"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libiconv/003-COPYING.LIB",
+          "sha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-libiconv-1.19.1-1-any.pkg.tar.zst",
+            "sha256": "8a45dc317a285a036bddd79e01505d67b79e44ff49fc3f6e7177a5ea98d098cf",
+            "members": [
+              "ucrt64/share/licenses/libiconv/libcharset/COPYING.LIB"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libidn2",
+      "version": "2.3.8-5",
+      "base": "mingw-w64-libidn2",
+      "license": [
+        "spdx:GPL-2.0-or-later",
+        "spdx:LGPL-3.0-or-later"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libidn2-2.3.8-5-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-libidn2-2.3.8-5-any.pkg.tar.zst",
+        "sha256": "64d0be239a20c841919f5f3d085c77cb9c631e4ecbfcfb14ba7ca668b5026ebc"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libidn2/000-COPYING",
+          "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+          "role": "license",
+          "origin": {
+            "kind": "source",
+            "filename": "mingw-w64-libidn2-2.3.8-5.src.tar.zst",
+            "sha256": "0d8c964fc0a203bd982070c736e0fad9ca53db409c95e215b907f8a384d2e3ec",
+            "members": [
+              "mingw-w64-libidn2/libidn2-2.3.8.tar.gz",
+              "libidn2-2.3.8/COPYING"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libidn2/001-COPYING.LESSERv3",
+          "sha256": "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118",
+          "role": "license",
+          "origin": {
+            "kind": "source",
+            "filename": "mingw-w64-libidn2-2.3.8-5.src.tar.zst",
+            "sha256": "0d8c964fc0a203bd982070c736e0fad9ca53db409c95e215b907f8a384d2e3ec",
+            "members": [
+              "mingw-w64-libidn2/libidn2-2.3.8.tar.gz",
+              "libidn2-2.3.8/COPYING.LESSERv3"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libidn2/002-COPYING.unicode",
+          "sha256": "01d621eef165cf4d3d3dbb737aa0699178d94c6f18cf87e9dde6db3ca7790f46",
+          "role": "license",
+          "origin": {
+            "kind": "source",
+            "filename": "mingw-w64-libidn2-2.3.8-5.src.tar.zst",
+            "sha256": "0d8c964fc0a203bd982070c736e0fad9ca53db409c95e215b907f8a384d2e3ec",
+            "members": [
+              "mingw-w64-libidn2/libidn2-2.3.8.tar.gz",
+              "libidn2-2.3.8/COPYING.unicode"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libpsl",
+      "version": "0.21.5-3",
+      "base": "mingw-w64-libpsl",
+      "license": [
+        "spdx:MIT"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libpsl-0.21.5-3-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-libpsl-0.21.5-3-any.pkg.tar.zst",
+        "sha256": "d96e0bb50ac3f8b6e44a39ea8de8d186f7b08f6938b0676eb69a7ba1f127bcf4"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libpsl/000-COPYING",
+          "sha256": "322392e6001b2b3b0fca705dc9f11f26e12441188ecde50eb1d22909980b2925",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-libpsl-0.21.5-3-any.pkg.tar.zst",
+            "sha256": "d96e0bb50ac3f8b6e44a39ea8de8d186f7b08f6938b0676eb69a7ba1f127bcf4",
+            "members": [
+              "ucrt64/share/licenses/libpsl/COPYING"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libssh2",
+      "version": "1.11.1-4",
+      "base": "mingw-w64-libssh2",
+      "license": [
+        "spdx:BSD-3-Clause"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libssh2-1.11.1-4-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-libssh2-1.11.1-4-any.pkg.tar.zst",
+        "sha256": "ee2cff90a12579e42cc3fd1362097f46b32b1f61b19a9137c70d4afe0251f3a9"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libssh2/000-COPYING",
+          "sha256": "f7f9633cf9ff2f1333f3d7ce46973a8716a4d2a2815ad56f30d437d5fea7bafe",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-libssh2-1.11.1-4-any.pkg.tar.zst",
+            "sha256": "ee2cff90a12579e42cc3fd1362097f46b32b1f61b19a9137c70d4afe0251f3a9",
+            "members": [
+              "ucrt64/share/doc/libssh2/COPYING"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libssh2/001-COPYING",
+          "sha256": "f7f9633cf9ff2f1333f3d7ce46973a8716a4d2a2815ad56f30d437d5fea7bafe",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-libssh2-1.11.1-4-any.pkg.tar.zst",
+            "sha256": "ee2cff90a12579e42cc3fd1362097f46b32b1f61b19a9137c70d4afe0251f3a9",
+            "members": [
+              "ucrt64/share/licenses/libssh2/COPYING"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libstdc++",
+      "version": "16.2.0-7",
+      "base": "mingw-w64-gcc",
+      "license": [
+        "spdx:GPL-3.0-or-later WITH GCC-exception-3.1 AND GFDL-1.3-or-later"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libstdc++-16.2.0-7-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-libstdc++-16.2.0-7-any.pkg.tar.zst",
+        "sha256": "4dd4b216b0e92ffa160127dd50620372609e98cb219ff1c5dcb9b3fbfe153253"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libstdc++/000-COPYING.RUNTIME",
+          "sha256": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-libstdc++-16.2.0-7-any.pkg.tar.zst",
+            "sha256": "4dd4b216b0e92ffa160127dd50620372609e98cb219ff1c5dcb9b3fbfe153253",
+            "members": [
+              "ucrt64/share/licenses/libstdc++/COPYING.RUNTIME"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libstdc++/001-COPYING3",
+          "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-libstdc++-16.2.0-7-any.pkg.tar.zst",
+            "sha256": "4dd4b216b0e92ffa160127dd50620372609e98cb219ff1c5dcb9b3fbfe153253",
+            "members": [
+              "ucrt64/share/licenses/libstdc++/COPYING3"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libsystre",
+      "version": "1.0.2-3",
+      "base": "mingw-w64-libsystre",
+      "license": [
+        "spdx:BSD-2-Clause"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libsystre-1.0.2-3-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-libsystre-1.0.2-3-any.pkg.tar.zst",
+        "sha256": "62f564b1395d4862db1599b77f6588c32de5c80936845751cf369b31eee1560b"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libsystre/000-LICENSE",
+          "sha256": "3200024286eb0a33c22da3a31c470df07c7b8cfbead2b9528195d67d107264ec",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-libsystre-1.0.2-3-any.pkg.tar.zst",
+            "sha256": "62f564b1395d4862db1599b77f6588c32de5c80936845751cf369b31eee1560b",
+            "members": [
+              "ucrt64/share/licenses/libsystre/LICENSE"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libtasn1",
+      "version": "4.21.0-2",
+      "base": "mingw-w64-libtasn1",
+      "license": [
+        "spdx:GPL-3.0-or-later AND LGPL-2.1-or-later"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libtasn1-4.21.0-2-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-libtasn1-4.21.0-2-any.pkg.tar.zst",
+        "sha256": "3aebc3458de49f6c8bc22aabcc9f8eddec643d8d01bd56f683aa1074b0998f6f"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libtasn1/000-COPYING",
+          "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-libtasn1-4.21.0-2-any.pkg.tar.zst",
+            "sha256": "3aebc3458de49f6c8bc22aabcc9f8eddec643d8d01bd56f683aa1074b0998f6f",
+            "members": [
+              "ucrt64/share/licenses/libtasn1/COPYING"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libtasn1/001-COPYING.LESSERv2",
+          "sha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-libtasn1-4.21.0-2-any.pkg.tar.zst",
+            "sha256": "3aebc3458de49f6c8bc22aabcc9f8eddec643d8d01bd56f683aa1074b0998f6f",
+            "members": [
+              "ucrt64/share/licenses/libtasn1/COPYING.LESSERv2"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libtre",
+      "version": "0.9.0-2",
+      "base": "mingw-w64-libtre",
+      "license": [
+        "BSD"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libtre-0.9.0-2-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-libtre-0.9.0-2-any.pkg.tar.zst",
+        "sha256": "d50f22545c50d7c0cd584474bba83f0c7a2cd8aab1aed1ad6c1f9c6452f3c4fc"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libtre/000-LICENSE",
+          "sha256": "6a50ab50d856b30c965cf2dd899e577ec108c938242fd3a2e7a7a25eed996200",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-libtre-0.9.0-2-any.pkg.tar.zst",
+            "sha256": "d50f22545c50d7c0cd584474bba83f0c7a2cd8aab1aed1ad6c1f9c6452f3c4fc",
+            "members": [
+              "ucrt64/share/licenses/libtre/LICENSE"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libunistring",
+      "version": "1.5-1",
+      "base": "mingw-w64-libunistring",
+      "license": [
+        "spdx:LGPL-3.0-or-later OR GPL-3.0-or-later"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libunistring-1.5-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-libunistring-1.5-1-any.pkg.tar.zst",
+        "sha256": "4e95c884bba699a77973645ea39a106708c68011e40d793088a72e58ebbc25f5"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libunistring/000-LICENSE",
+          "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-libunistring-1.5-1-any.pkg.tar.zst",
+            "sha256": "4e95c884bba699a77973645ea39a106708c68011e40d793088a72e58ebbc25f5",
+            "members": [
+              "ucrt64/share/licenses/libunistring/LICENSE"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libunistring/001-LICENSE.LIB",
+          "sha256": "a853c2ffec17057872340eee242ae4d96cbf2b520ae27d903e1b2fef1a5f9d1c",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-libunistring-1.5-1-any.pkg.tar.zst",
+            "sha256": "4e95c884bba699a77973645ea39a106708c68011e40d793088a72e58ebbc25f5",
+            "members": [
+              "ucrt64/share/licenses/libunistring/LICENSE.LIB"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libuv",
+      "version": "1.53.0-1",
+      "base": "mingw-w64-libuv",
+      "license": [
+        "spdx:MIT"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libuv-1.53.0-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-libuv-1.53.0-1-any.pkg.tar.zst",
+        "sha256": "5a89b3afb8ce3a2a6e64704f7fe2ffbf57e1fc88d6033b8dae09a4c74328bcbb"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libuv/000-LICENSE",
+          "sha256": "16de0c32b265cb7d46a6d3bd614f259dd4d693a5e26b3407b04aae8d73041f0c",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-libuv-1.53.0-1-any.pkg.tar.zst",
+            "sha256": "5a89b3afb8ce3a2a6e64704f7fe2ffbf57e1fc88d6033b8dae09a4c74328bcbb",
+            "members": [
+              "ucrt64/share/doc/libuv/LICENSE"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libuv/001-LICENSE-extra",
+          "sha256": "262c44bd2cdba037e6d2a82fba15f5800d292bc993a6f5d6b6ea487744d02836",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-libuv-1.53.0-1-any.pkg.tar.zst",
+            "sha256": "5a89b3afb8ce3a2a6e64704f7fe2ffbf57e1fc88d6033b8dae09a4c74328bcbb",
+            "members": [
+              "ucrt64/share/doc/libuv/LICENSE-extra"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libuv/002-LICENSE",
+          "sha256": "16de0c32b265cb7d46a6d3bd614f259dd4d693a5e26b3407b04aae8d73041f0c",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-libuv-1.53.0-1-any.pkg.tar.zst",
+            "sha256": "5a89b3afb8ce3a2a6e64704f7fe2ffbf57e1fc88d6033b8dae09a4c74328bcbb",
+            "members": [
+              "ucrt64/share/licenses/libuv/LICENSE"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libwinpthread",
+      "version": "14.0.0.r598.ge3d18511f-1",
+      "base": "mingw-w64-winpthreads",
+      "license": [
+        "spdx:MIT AND BSD-3-Clause"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libwinpthread-14.0.0.r598.ge3d18511f-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-libwinpthread-14.0.0.r598.ge3d18511f-1-any.pkg.tar.zst",
+        "sha256": "c35d6be83d141c8cfbb61f1637dd4b53aac8f5562d766aa26d0741c40bad4e4d"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libwinpthread/000-COPYING",
+          "sha256": "63263614cdd29f2f93cba85e992f041b31f9fc7b4033692f31269489a8a1b177",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-libwinpthread-14.0.0.r598.ge3d18511f-1-any.pkg.tar.zst",
+            "sha256": "c35d6be83d141c8cfbb61f1637dd4b53aac8f5562d766aa26d0741c40bad4e4d",
+            "members": [
+              "ucrt64/share/licenses/libwinpthread/COPYING"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-lz4",
+      "version": "1.11.1-2",
+      "base": "mingw-w64-lz4",
+      "license": [
+        "spdx:BSD-2-Clause AND GPL-2.0-or-later"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-lz4-1.11.1-2-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-lz4-1.11.1-2-any.pkg.tar.zst",
+        "sha256": "b8cbe52b573a301cc03770d1521b0ba0ee554f276683c2f2cb61ca9ebecf09fb"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-lz4/000-LICENSE",
+          "sha256": "4bc9c403f6b679cc076dee210e0e21c27b4e8f6d3fb43d85364c76657bfaaac5",
+          "role": "license",
+          "origin": {
+            "kind": "source",
+            "filename": "mingw-w64-lz4-1.11.1-2.src.tar.zst",
+            "sha256": "d973e3fda2c3e771267e53dbecbddc8d15d221e4158022ef4d9329403296dddd",
+            "members": [
+              "mingw-w64-lz4/lz4-1.11.1.tar.gz",
+              "lz4-1.11.1/LICENSE"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-lz4/001-LICENSE",
+          "sha256": "8b58c446121a109ccf32edc094bba3010a3d85e4ee3702950db55e4d3e87736c",
+          "role": "license",
+          "origin": {
+            "kind": "source",
+            "filename": "mingw-w64-lz4-1.11.1-2.src.tar.zst",
+            "sha256": "d973e3fda2c3e771267e53dbecbddc8d15d221e4158022ef4d9329403296dddd",
+            "members": [
+              "mingw-w64-lz4/lz4-1.11.1.tar.gz",
+              "lz4-1.11.1/lib/LICENSE"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-lz4/002-COPYING",
+          "sha256": "609b910ef05c9c855ecc1da155a36ed0f57514eac452cf93446530b5ea4b3bc3",
+          "role": "license",
+          "origin": {
+            "kind": "source",
+            "filename": "mingw-w64-lz4-1.11.1-2.src.tar.zst",
+            "sha256": "d973e3fda2c3e771267e53dbecbddc8d15d221e4158022ef4d9329403296dddd",
+            "members": [
+              "mingw-w64-lz4/lz4-1.11.1.tar.gz",
+              "lz4-1.11.1/programs/COPYING"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-mpc",
+      "version": "1.4.1-1",
+      "base": "mingw-w64-mpc",
+      "license": [
+        "spdx:LGPL-3.0-or-later"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-mpc-1.4.1-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-mpc-1.4.1-1-any.pkg.tar.zst",
+        "sha256": "f06556e811c711ce91609484e31d358e4f495811ba29813bf2284a3b236d82ce"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-mpc/000-COPYING3",
+          "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-binutils-2.47-5-any.pkg.tar.zst",
+            "sha256": "5a7d1127df76c2a06e37659cee57b18a3e4a59b2714e71469aa90049831a667d",
+            "members": [
+              "ucrt64/share/licenses/binutils/COPYING3"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-mpc/001-COPYING.LESSER",
+          "sha256": "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768",
+          "role": "license",
+          "origin": {
+            "kind": "source",
+            "filename": "mingw-w64-mpc-1.4.1-1.src.tar.zst",
+            "sha256": "655ed4227108f08f129a0900850ab16330c2e2ad45105900d4327f036ace3a5f",
+            "members": [
+              "mingw-w64-mpc/mpc-1.4.1.tar.xz",
+              "mpc-1.4.1/COPYING.LESSER"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-mpdecimal",
+      "version": "4.0.1-3",
+      "base": "mingw-w64-mpdecimal",
+      "license": [
+        "spdx:BSD-2-Clause"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-mpdecimal-4.0.1-3-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-mpdecimal-4.0.1-3-any.pkg.tar.zst",
+        "sha256": "abf25c3869ba5e5bc3b69fdeb6cd49b060fc1a64d0d2de10918adeae9630a68d"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-mpdecimal/000-COPYRIGHT.txt",
+          "sha256": "8d99282e76b6de2247323d6fe7cc45700872b9b761f9a644ba8db7c15a984c49",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-mpdecimal-4.0.1-3-any.pkg.tar.zst",
+            "sha256": "abf25c3869ba5e5bc3b69fdeb6cd49b060fc1a64d0d2de10918adeae9630a68d",
+            "members": [
+              "ucrt64/share/doc/mpdecimal/COPYRIGHT.txt"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-mpdecimal/001-LICENSE",
+          "sha256": "dba079e24a0286052f9f36a5e0b4f6cc95bc83ada657eb26bef8c0b6473f6512",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-mpdecimal-4.0.1-3-any.pkg.tar.zst",
+            "sha256": "abf25c3869ba5e5bc3b69fdeb6cd49b060fc1a64d0d2de10918adeae9630a68d",
+            "members": [
+              "ucrt64/share/licenses/mpdecimal/LICENSE"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-mpfr",
+      "version": "4.2.2-3",
+      "base": "mingw-w64-mpfr",
+      "license": [
+        "spdx:LGPL-3.0-or-later"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-mpfr-4.2.2-3-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-mpfr-4.2.2-3-any.pkg.tar.zst",
+        "sha256": "6b70a275d2ec75c70aa50a236c218e6b7ee9a5ab4c6d52cb0b580267b7d200fe"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-mpfr/000-COPYING",
+          "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-mpfr-4.2.2-3-any.pkg.tar.zst",
+            "sha256": "6b70a275d2ec75c70aa50a236c218e6b7ee9a5ab4c6d52cb0b580267b7d200fe",
+            "members": [
+              "ucrt64/share/doc/mpfr/COPYING"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-mpfr/001-COPYING.LESSER",
+          "sha256": "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-mpfr-4.2.2-3-any.pkg.tar.zst",
+            "sha256": "6b70a275d2ec75c70aa50a236c218e6b7ee9a5ab4c6d52cb0b580267b7d200fe",
+            "members": [
+              "ucrt64/share/doc/mpfr/COPYING.LESSER"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-ncurses",
+      "version": "6.6-5",
+      "base": "mingw-w64-ncurses",
+      "license": [
+        "spdx:MIT"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-ncurses-6.6-5-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-ncurses-6.6-5-any.pkg.tar.zst",
+        "sha256": "1b06207bdd4fb14f9d227775d29527ffc06bb75d7457a4796e00c6480677c432"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-ncurses/000-LICENSE",
+          "sha256": "708999f95527e1ffa670c6fce288c6c600cb477dd04afcc1171422b3dd4ee226",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-ncurses-6.6-5-any.pkg.tar.zst",
+            "sha256": "1b06207bdd4fb14f9d227775d29527ffc06bb75d7457a4796e00c6480677c432",
+            "members": [
+              "ucrt64/share/licenses/ncurses/LICENSE"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-nettle",
+      "version": "4.0-1",
+      "base": "mingw-w64-nettle",
+      "license": [
+        "spdx:GPL-2.0-or-later",
+        "spdx:LGPL-3.0-or-later"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-nettle-4.0-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-nettle-4.0-1-any.pkg.tar.zst",
+        "sha256": "47b49f1723ef2c75ff3042b6e463910c47cdffa3342e175b6409fb9d630e64ed"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-nettle/000-COPYING3",
+          "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-binutils-2.47-5-any.pkg.tar.zst",
+            "sha256": "5a7d1127df76c2a06e37659cee57b18a3e4a59b2714e71469aa90049831a667d",
+            "members": [
+              "ucrt64/share/licenses/binutils/COPYING3"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-nettle/001-COPYING.LESSERv3",
+          "sha256": "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118",
+          "role": "license",
+          "origin": {
+            "kind": "source",
+            "filename": "mingw-w64-nettle-4.0-1.src.tar.zst",
+            "sha256": "453187e86139bce3c5b94542cc709ead7f523f0fc33ce4cc2b8fe9d5a9719cdd",
+            "members": [
+              "mingw-w64-nettle/nettle-4.0.tar.gz",
+              "nettle-4.0/COPYING.LESSERv3"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-nghttp2",
+      "version": "1.71.0-1",
+      "base": "mingw-w64-nghttp2",
+      "license": [
+        "spdx:MIT"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-nghttp2-1.71.0-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-nghttp2-1.71.0-1-any.pkg.tar.zst",
+        "sha256": "ce394855ca96785b75ec9b8bf03de29cded23770228131c1dc459f96a2ff087e"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-nghttp2/000-COPYING",
+          "sha256": "6b94f3abc1aabd0c72a7c7d92a77f79dda7c8a0cb3df839a97890b4116a2de2a",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-nghttp2-1.71.0-1-any.pkg.tar.zst",
+            "sha256": "ce394855ca96785b75ec9b8bf03de29cded23770228131c1dc459f96a2ff087e",
+            "members": [
+              "ucrt64/share/licenses/nghttp2/COPYING"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-nghttp3",
+      "version": "1.19.0-1",
+      "base": "mingw-w64-nghttp3",
+      "license": [
+        "spdx:MIT"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-nghttp3-1.19.0-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-nghttp3-1.19.0-1-any.pkg.tar.zst",
+        "sha256": "d2917a08bea179c0de58023d57fe8572f905b90f5d2f8d8798789bedfbbe5634"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-nghttp3/000-COPYING",
+          "sha256": "58cc3fc8c6d6cb2485ab35eb5918e849b5bf1e56522974e106d7a39a88d61dcd",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-nghttp3-1.19.0-1-any.pkg.tar.zst",
+            "sha256": "d2917a08bea179c0de58023d57fe8572f905b90f5d2f8d8798789bedfbbe5634",
+            "members": [
+              "ucrt64/share/licenses/nghttp3/COPYING"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-ngtcp2",
+      "version": "1.26.0-3",
+      "base": "mingw-w64-ngtcp2",
+      "license": [
+        "spdx:MIT"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-ngtcp2-1.26.0-3-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-ngtcp2-1.26.0-3-any.pkg.tar.zst",
+        "sha256": "76e9803547b986f386d61b4dd2d6efd25ab51801a23e159b1f80d41f4157f9fc"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-ngtcp2/000-COPYING",
+          "sha256": "542dd526d2ea23565f0571cc68df6f05ed11248a90ff0f32de19d8ba589db513",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-ngtcp2-1.26.0-3-any.pkg.tar.zst",
+            "sha256": "76e9803547b986f386d61b4dd2d6efd25ab51801a23e159b1f80d41f4157f9fc",
+            "members": [
+              "ucrt64/share/licenses/ngtcp2/COPYING"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-ninja",
+      "version": "1.13.2-1",
+      "base": "mingw-w64-ninja",
+      "license": [
+        "spdx:Apache-2.0"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-ninja-1.13.2-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-ninja-1.13.2-1-any.pkg.tar.zst",
+        "sha256": "514685563a84a6ebddbbeee7bbafae5f3994e363c49364fc4507fabcaa049f2b"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-ninja/000-COPYING",
+          "sha256": "eb7e9ab9690124c5c9f42bdc81383d886a3dede26345b6ed15bbad7caf81f7ea",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-ninja-1.13.2-1-any.pkg.tar.zst",
+            "sha256": "514685563a84a6ebddbbeee7bbafae5f3994e363c49364fc4507fabcaa049f2b",
+            "members": [
+              "ucrt64/share/licenses/ninja/COPYING"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-openssl",
+      "version": "4.1.0-1",
+      "base": "mingw-w64-openssl",
+      "license": [
+        "spdx:Apache-2.0"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-openssl-4.1.0-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-openssl-4.1.0-1-any.pkg.tar.zst",
+        "sha256": "e4b35719e68c9d27ec0c36b6f38a16970dd875554401ef35e14c6d35ad2a9429"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-openssl/000-LICENSE",
+          "sha256": "7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-openssl-4.1.0-1-any.pkg.tar.zst",
+            "sha256": "e4b35719e68c9d27ec0c36b6f38a16970dd875554401ef35e14c6d35ad2a9429",
+            "members": [
+              "ucrt64/share/licenses/openssl/LICENSE"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-p11-kit",
+      "version": "0.26.6-1",
+      "base": "mingw-w64-p11-kit",
+      "license": [
+        "spdx:BSD-3-Clause"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-p11-kit-0.26.6-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-p11-kit-0.26.6-1-any.pkg.tar.zst",
+        "sha256": "837ec9421987bc663bcac1bdc6bb4d3250e1449bc5cc406cdb769d2a89d6df6f"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-p11-kit/000-COPYING",
+          "sha256": "2e1ba993904df807a10c3eda1e5c272338edc35674b679773a8b3ad460731054",
+          "role": "license",
+          "origin": {
+            "kind": "source",
+            "filename": "mingw-w64-p11-kit-0.26.6-1.src.tar.zst",
+            "sha256": "88422fd04de790924798e82133e56dc6731b29d785f4e694b7a086d50f7c6ae2",
+            "members": [
+              "mingw-w64-p11-kit/p11-kit-0.26.6.tar.xz",
+              "p11-kit-0.26.6/COPYING"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-pcre2",
+      "version": "10.49-2",
+      "base": "mingw-w64-pcre2",
+      "license": [
+        "spdx:BSD-3-Clause"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-pcre2-10.49-2-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-pcre2-10.49-2-any.pkg.tar.zst",
+        "sha256": "44ca7a873b71f1e6ce2b7b671d60bc067249009bd6c732733caa822153ebc4f9"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-pcre2/000-COPYING",
+          "sha256": "99272c55f3dcfa07a8a7e15a5c1a33096e4727de74241d65fa049fccfdd59507",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-pcre2-10.49-2-any.pkg.tar.zst",
+            "sha256": "44ca7a873b71f1e6ce2b7b671d60bc067249009bd6c732733caa822153ebc4f9",
+            "members": [
+              "ucrt64/share/licenses/pcre2/COPYING"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-pcre2/001-LICENCE.md",
+          "sha256": "197d8a73ffee0d6b09adba2f9c677b5f5aede24edf89258a68e48248d010d811",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-pcre2-10.49-2-any.pkg.tar.zst",
+            "sha256": "44ca7a873b71f1e6ce2b7b671d60bc067249009bd6c732733caa822153ebc4f9",
+            "members": [
+              "ucrt64/share/licenses/pcre2/LICENCE.md"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-pkgconf",
+      "version": "1~3.0.11-2",
+      "base": "mingw-w64-pkgconf",
+      "license": [
+        "spdx:ISC"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-pkgconf-1~3.0.11-2-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-pkgconf-1~3.0.11-2-any.pkg.tar.zst",
+        "sha256": "68c157c7c19f9015b6b0b65cfef16046da6dd628aea816e2cdfe385b710263ad"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-pkgconf/000-COPYING",
+          "sha256": "055a265b839672a62f590869b0a1f8e4f5147e8f073c9ba77b17b8d7ad653966",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-pkgconf-1~3.0.11-2-any.pkg.tar.zst",
+            "sha256": "68c157c7c19f9015b6b0b65cfef16046da6dd628aea816e2cdfe385b710263ad",
+            "members": [
+              "ucrt64/share/doc/pkgconf/COPYING"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-python",
+      "version": "3.14.10-4",
+      "base": "mingw-w64-python",
+      "license": [
+        "spdx:PSF-2.0"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-python-3.14.10-4-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-python-3.14.10-4-any.pkg.tar.zst",
+        "sha256": "d732afaa3576d3c46d1760ad33ec4f3c7e6a39240891f09026b341bbd049aed8"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-python/000-LICENSE",
+          "sha256": "b0e25a78cffb43f4d92de8b61ccfa1f1f98ecbc22330b54b5251e7b6ba010231",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-python-3.14.10-4-any.pkg.tar.zst",
+            "sha256": "d732afaa3576d3c46d1760ad33ec4f3c7e6a39240891f09026b341bbd049aed8",
+            "members": [
+              "ucrt64/share/licenses/python3.14/LICENSE"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-readline",
+      "version": "8.3.003-1",
+      "base": "mingw-w64-readline",
+      "license": [
+        "spdx:GPL-3.0-or-later"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-readline-8.3.003-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-readline-8.3.003-1-any.pkg.tar.zst",
+        "sha256": "de2423c2e10fcd88272a0ab2f833f6a082cfe613d4c17c2f548cc50a5d2190c4"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-readline/000-COPYING",
+          "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-readline-8.3.003-1-any.pkg.tar.zst",
+            "sha256": "de2423c2e10fcd88272a0ab2f833f6a082cfe613d4c17c2f548cc50a5d2190c4",
+            "members": [
+              "ucrt64/share/licenses/readline/COPYING"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-rhash",
+      "version": "1.4.6-1",
+      "base": "mingw-w64-rhash",
+      "license": [
+        "spdx:0BSD"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-rhash-1.4.6-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-rhash-1.4.6-1-any.pkg.tar.zst",
+        "sha256": "56f4a05b85f066795f2c8d6a4d822bf4b25a8dbf9f4c5b1bb2f7e10f812ad73e"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-rhash/000-LICENSE",
+          "sha256": "953e55838353335148c90b5a38a4894292680b1d4c37228ffddddbf18ce54bf5",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-rhash-1.4.6-1-any.pkg.tar.zst",
+            "sha256": "56f4a05b85f066795f2c8d6a4d822bf4b25a8dbf9f4c5b1bb2f7e10f812ad73e",
+            "members": [
+              "ucrt64/share/licenses/rhash/LICENSE"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-sqlite",
+      "version": "3.54.1-2",
+      "base": "mingw-w64-sqlite",
+      "license": [
+        "PublicDomain"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-sqlite-3.54.1-2-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-sqlite-3.54.1-2-any.pkg.tar.zst",
+        "sha256": "be8941784d708ddd25b8702b32b194704233edb859ba4e6e6e109a51a3836c10"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-sqlite/000-LICENSE",
+          "sha256": "0b76663a90e034f3d7f2af5bfada4cedec5ebc275361899eccc5c18e6f01ff1f",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-sqlite-3.54.1-2-any.pkg.tar.zst",
+            "sha256": "be8941784d708ddd25b8702b32b194704233edb859ba4e6e6e109a51a3836c10",
+            "members": [
+              "ucrt64/share/licenses/sqlite/LICENSE"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-tcl",
+      "version": "8.6.18-1",
+      "base": "mingw-w64-tcl",
+      "license": [
+        "custom"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-tcl-8.6.18-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-tcl-8.6.18-1-any.pkg.tar.zst",
+        "sha256": "0c3a50ea5be8c5190e58a1fdc46c09f8113ad1b855745875646b7a78a02215df"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-tcl/000-LICENSE",
+          "sha256": "2fa64b163659f41965c9815882a8296d3d03ff546b76153e11445f9bdecf955a",
+          "role": "license",
+          "origin": {
+            "kind": "source",
+            "filename": "mingw-w64-tcl-8.6.18-1.src.tar.zst",
+            "sha256": "8a56e7744b3ec4c5e2fc446edafab2fc7ac6494752e4e5091580720eddcd93ef",
+            "members": [
+              "mingw-w64-tcl/tcl8.6.18-src.tar.gz",
+              "tcl8.6.18/libtommath/LICENSE"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-tcl/001-license.terms",
+          "sha256": "c0a69a2bfd757361ec7e6143973b103c90409316b49e9c88db26ad6388e79f16",
+          "role": "license",
+          "origin": {
+            "kind": "source",
+            "filename": "mingw-w64-tcl-8.6.18-1.src.tar.zst",
+            "sha256": "8a56e7744b3ec4c5e2fc446edafab2fc7ac6494752e4e5091580720eddcd93ef",
+            "members": [
+              "mingw-w64-tcl/tcl8.6.18-src.tar.gz",
+              "tcl8.6.18/license.terms"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-tcl/002-license.terms",
+          "sha256": "b61edfaeead97546bc62b1f205b046f2e440b83bfc517bc0932b93bc3d505865",
+          "role": "license",
+          "origin": {
+            "kind": "source",
+            "filename": "mingw-w64-tcl-8.6.18-1.src.tar.zst",
+            "sha256": "8a56e7744b3ec4c5e2fc446edafab2fc7ac6494752e4e5091580720eddcd93ef",
+            "members": [
+              "mingw-w64-tcl/tcl8.6.18-src.tar.gz",
+              "tcl8.6.18/pkgs/itcl4.3.7/license.terms"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-tcl/003-license.terms",
+          "sha256": "fafd6456aa4b7c80c190df86de5bdfab82c8c227a0c348662432c75ceeb2238d",
+          "role": "license",
+          "origin": {
+            "kind": "source",
+            "filename": "mingw-w64-tcl-8.6.18-1.src.tar.zst",
+            "sha256": "8a56e7744b3ec4c5e2fc446edafab2fc7ac6494752e4e5091580720eddcd93ef",
+            "members": [
+              "mingw-w64-tcl/tcl8.6.18-src.tar.gz",
+              "tcl8.6.18/pkgs/tdbc1.1.13/license.terms"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-tcl/004-license.terms",
+          "sha256": "fafd6456aa4b7c80c190df86de5bdfab82c8c227a0c348662432c75ceeb2238d",
+          "role": "license",
+          "origin": {
+            "kind": "source",
+            "filename": "mingw-w64-tcl-8.6.18-1.src.tar.zst",
+            "sha256": "8a56e7744b3ec4c5e2fc446edafab2fc7ac6494752e4e5091580720eddcd93ef",
+            "members": [
+              "mingw-w64-tcl/tcl8.6.18-src.tar.gz",
+              "tcl8.6.18/pkgs/tdbcmysql1.1.13/license.terms"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-tcl/005-license.terms",
+          "sha256": "fafd6456aa4b7c80c190df86de5bdfab82c8c227a0c348662432c75ceeb2238d",
+          "role": "license",
+          "origin": {
+            "kind": "source",
+            "filename": "mingw-w64-tcl-8.6.18-1.src.tar.zst",
+            "sha256": "8a56e7744b3ec4c5e2fc446edafab2fc7ac6494752e4e5091580720eddcd93ef",
+            "members": [
+              "mingw-w64-tcl/tcl8.6.18-src.tar.gz",
+              "tcl8.6.18/pkgs/tdbcodbc1.1.13/license.terms"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-tcl/006-license.terms",
+          "sha256": "d3aa1cf53b96e69469d46c62bceeebadaa3ecb9699b73962bb207246f4288a08",
+          "role": "license",
+          "origin": {
+            "kind": "source",
+            "filename": "mingw-w64-tcl-8.6.18-1.src.tar.zst",
+            "sha256": "8a56e7744b3ec4c5e2fc446edafab2fc7ac6494752e4e5091580720eddcd93ef",
+            "members": [
+              "mingw-w64-tcl/tcl8.6.18-src.tar.gz",
+              "tcl8.6.18/pkgs/tdbcpostgres1.1.13/license.terms"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-tcl/007-license.terms",
+          "sha256": "0a03981c40f7813ce6ddbdfce9882020bcfd696ea044b21ef07619ed9b86abae",
+          "role": "license",
+          "origin": {
+            "kind": "source",
+            "filename": "mingw-w64-tcl-8.6.18-1.src.tar.zst",
+            "sha256": "8a56e7744b3ec4c5e2fc446edafab2fc7ac6494752e4e5091580720eddcd93ef",
+            "members": [
+              "mingw-w64-tcl/tcl8.6.18-src.tar.gz",
+              "tcl8.6.18/pkgs/thread2.8.13/license.terms"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-termcap",
+      "version": "1.3.1-8",
+      "base": "mingw-w64-termcap",
+      "license": [
+        "spdx:GPL-2.0-or-later"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-termcap-1.3.1-8-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-termcap-1.3.1-8-any.pkg.tar.zst",
+        "sha256": "c7891143e252568d8d46df72b3aefea932f4166771e17f22317218d7dd2af23c"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-termcap/000-LICENSE",
+          "sha256": "32b1062f7da84967e7019d01ab805935caa7ab7321a7ced0e30ebe75e5df1670",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-termcap-1.3.1-8-any.pkg.tar.zst",
+            "sha256": "c7891143e252568d8d46df72b3aefea932f4166771e17f22317218d7dd2af23c",
+            "members": [
+              "ucrt64/share/licenses/termcap/LICENSE"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-tk",
+      "version": "8.6.18-1",
+      "base": "mingw-w64-tk",
+      "license": [
+        "custom"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-tk-8.6.18-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-tk-8.6.18-1-any.pkg.tar.zst",
+        "sha256": "bfa011886032962833ddc93ae9b508798ec56625b9093cc6d0ff5c95507c79c6"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-tk/000-license.terms",
+          "sha256": "2cde822b93ca16ae535c954b7dfe658b4ad10df2a193628d1b358f1765e8b198",
+          "role": "license",
+          "origin": {
+            "kind": "source",
+            "filename": "mingw-w64-tk-8.6.18-1.src.tar.zst",
+            "sha256": "3aadf0976b1ac80e09014a9c928439f1988d8c0edbc02c43ad0ab2cb556fb068",
+            "members": [
+              "mingw-w64-tk/tk8.6.18-src.tar.gz",
+              "tk8.6.18/license.terms"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-tzdata",
+      "version": "2026f-1",
+      "base": "mingw-w64-tzdata",
+      "license": [
+        "custom: public domain"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-tzdata-2026f-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-tzdata-2026f-1-any.pkg.tar.zst",
+        "sha256": "dd8af2f770b3241d8c299343c12cd4d7e3b94c47195608158d28788a01575323"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-tzdata/000-LICENSE",
+          "sha256": "0613408568889f5739e5ae252b722a2659c02002839ad970a63dc5e9174b27cf",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-tzdata-2026f-1-any.pkg.tar.zst",
+            "sha256": "dd8af2f770b3241d8c299343c12cd4d7e3b94c47195608158d28788a01575323",
+            "members": [
+              "ucrt64/share/licenses/tzdata/LICENSE"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-windows-default-manifest",
+      "version": "20260815-1",
+      "base": "mingw-w64-windows-default-manifest",
+      "license": [
+        "custom:Public Domain"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-windows-default-manifest-20260815-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-windows-default-manifest-20260815-1-any.pkg.tar.zst",
+        "sha256": "b39039f754a600cc0dec49df7d675a59a3cb2b63691d91b4ae60735ee7075eca"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-windows-default-manifest/000-PKGBUILD",
+          "sha256": "c01b38f7f32970b42d2c9ab834d35eb69fb71a0f3de30a0340ce30e40cd203e8",
+          "role": "public-domain-declaration",
+          "origin": {
+            "kind": "source",
+            "filename": "mingw-w64-windows-default-manifest-20260815-1.src.tar.zst",
+            "sha256": "bed6d206e13c6ef0149f59fb7ed0a20c8665b8f39297247aded467860830f954",
+            "members": [
+              "mingw-w64-windows-default-manifest/PKGBUILD"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-wineditline",
+      "version": "2.208-1",
+      "base": "mingw-w64-wineditline",
+      "license": [
+        "spdx:BSD-3-Clause"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-wineditline-2.208-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-wineditline-2.208-1-any.pkg.tar.zst",
+        "sha256": "b07b34de1669e16cfd6743691914f5a66ad4013500bbf0e4c7a7644046ae7b1c"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-wineditline/000-LICENSE",
+          "sha256": "e1a9520a9b3143ad64adb356c5d2fca6bb09a3ad3950cf1f7213946543582440",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-wineditline-2.208-1-any.pkg.tar.zst",
+            "sha256": "b07b34de1669e16cfd6743691914f5a66ad4013500bbf0e4c7a7644046ae7b1c",
+            "members": [
+              "ucrt64/share/licenses/wineditline/LICENSE"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-winpthreads",
+      "version": "14.0.0.r598.ge3d18511f-1",
+      "base": "mingw-w64-winpthreads",
+      "license": [
+        "spdx:MIT AND BSD-3-Clause"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-winpthreads-14.0.0.r598.ge3d18511f-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-winpthreads-14.0.0.r598.ge3d18511f-1-any.pkg.tar.zst",
+        "sha256": "282485a1e453e972b86639cedcf43686e0000dfe5eff0421e47a4405ecdd85ce"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-winpthreads/000-COPYING",
+          "sha256": "63263614cdd29f2f93cba85e992f041b31f9fc7b4033692f31269489a8a1b177",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-winpthreads-14.0.0.r598.ge3d18511f-1-any.pkg.tar.zst",
+            "sha256": "282485a1e453e972b86639cedcf43686e0000dfe5eff0421e47a4405ecdd85ce",
+            "members": [
+              "ucrt64/share/licenses/winpthreads/COPYING"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-xxhash",
+      "version": "0.8.4-1",
+      "base": "mingw-w64-xxhash",
+      "license": [
+        "spdx:BSD-2-Clause AND GPL-2.0-or-later"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-xxhash-0.8.4-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-xxhash-0.8.4-1-any.pkg.tar.zst",
+        "sha256": "a22d39e85edd6f0b4c7fe34733d28f17d49715f6c8dea67c142161c02bfbbde2"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-xxhash/000-LICENSE",
+          "sha256": "6ffedbc0f7878612d2b23589f1ff2ab15633e1df7963a5d9fc750ec5500c7e7a",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-xxhash-0.8.4-1-any.pkg.tar.zst",
+            "sha256": "a22d39e85edd6f0b4c7fe34733d28f17d49715f6c8dea67c142161c02bfbbde2",
+            "members": [
+              "ucrt64/share/licenses/xxhash/LICENSE"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-xz",
+      "version": "5.8.4-1",
+      "base": "mingw-w64-xz",
+      "license": [
+        "spdx:0BSD AND LGPL-2.1-or-later AND GPL-2.0-or-later"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-xz-5.8.4-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-xz-5.8.4-1-any.pkg.tar.zst",
+        "sha256": "a9d771f816d8c0c5bde152ffb27a687ede91079b8e77e5b8297efa3b5a835934"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-xz/000-COPYING",
+          "sha256": "616a3ad264ce29b8f1cb97e53037b139d406899ca8d1f799651e17bfa09830b8",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-xz-5.8.4-1-any.pkg.tar.zst",
+            "sha256": "a9d771f816d8c0c5bde152ffb27a687ede91079b8e77e5b8297efa3b5a835934",
+            "members": [
+              "ucrt64/share/doc/xz/COPYING"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-xz/001-COPYING.0BSD",
+          "sha256": "0b01625d853911cd0e2e088dcfb743261034a091bb379246cb25a14cc4c74bf1",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-xz-5.8.4-1-any.pkg.tar.zst",
+            "sha256": "a9d771f816d8c0c5bde152ffb27a687ede91079b8e77e5b8297efa3b5a835934",
+            "members": [
+              "ucrt64/share/doc/xz/COPYING.0BSD"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-xz/002-COPYING.GPLv2",
+          "sha256": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-xz-5.8.4-1-any.pkg.tar.zst",
+            "sha256": "a9d771f816d8c0c5bde152ffb27a687ede91079b8e77e5b8297efa3b5a835934",
+            "members": [
+              "ucrt64/share/doc/xz/COPYING.GPLv2"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-xz/003-COPYING",
+          "sha256": "616a3ad264ce29b8f1cb97e53037b139d406899ca8d1f799651e17bfa09830b8",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-xz-5.8.4-1-any.pkg.tar.zst",
+            "sha256": "a9d771f816d8c0c5bde152ffb27a687ede91079b8e77e5b8297efa3b5a835934",
+            "members": [
+              "ucrt64/share/licenses/xz/COPYING"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-xz/004-COPYING.0BSD",
+          "sha256": "0b01625d853911cd0e2e088dcfb743261034a091bb379246cb25a14cc4c74bf1",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-xz-5.8.4-1-any.pkg.tar.zst",
+            "sha256": "a9d771f816d8c0c5bde152ffb27a687ede91079b8e77e5b8297efa3b5a835934",
+            "members": [
+              "ucrt64/share/licenses/xz/COPYING.0BSD"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-xz/005-COPYING.GPLv2",
+          "sha256": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-xz-5.8.4-1-any.pkg.tar.zst",
+            "sha256": "a9d771f816d8c0c5bde152ffb27a687ede91079b8e77e5b8297efa3b5a835934",
+            "members": [
+              "ucrt64/share/licenses/xz/COPYING.GPLv2"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-xz/006-COPYING.GPLv3",
+          "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-xz-5.8.4-1-any.pkg.tar.zst",
+            "sha256": "a9d771f816d8c0c5bde152ffb27a687ede91079b8e77e5b8297efa3b5a835934",
+            "members": [
+              "ucrt64/share/licenses/xz/COPYING.GPLv3"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-xz/007-COPYING.LGPLv2.1",
+          "sha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-xz-5.8.4-1-any.pkg.tar.zst",
+            "sha256": "a9d771f816d8c0c5bde152ffb27a687ede91079b8e77e5b8297efa3b5a835934",
+            "members": [
+              "ucrt64/share/licenses/xz/COPYING.LGPLv2.1"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-zlib",
+      "version": "1.4-2",
+      "base": "mingw-w64-zlib",
+      "license": [
+        "spdx:Zlib"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-zlib-1.4-2-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-zlib-1.4-2-any.pkg.tar.zst",
+        "sha256": "172541cf5e2391a402f092104988699b0163129d22be1d6b4b201bfb84af6fcf"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-zlib/000-LICENSE",
+          "sha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-zlib-1.4-2-any.pkg.tar.zst",
+            "sha256": "172541cf5e2391a402f092104988699b0163129d22be1d6b4b201bfb84af6fcf",
+            "members": [
+              "ucrt64/share/doc/zlib/zlib/LICENSE"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-zlib/001-LICENSE",
+          "sha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-zlib-1.4-2-any.pkg.tar.zst",
+            "sha256": "172541cf5e2391a402f092104988699b0163129d22be1d6b4b201bfb84af6fcf",
+            "members": [
+              "ucrt64/share/doc/zlib/zlib1-dll/LICENSE"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-zlib/002-LICENSE",
+          "sha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-zlib-1.4-2-any.pkg.tar.zst",
+            "sha256": "172541cf5e2391a402f092104988699b0163129d22be1d6b4b201bfb84af6fcf",
+            "members": [
+              "ucrt64/share/licenses/zlib/LICENSE"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-zstd",
+      "version": "1.6.0-1",
+      "base": "mingw-w64-zstd",
+      "license": [
+        "spdx:BSD-3-Clause OR GPL-2.0-or-later"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-zstd-1.6.0-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-zstd-1.6.0-1-any.pkg.tar.zst",
+        "sha256": "d3595d9ea9f2f8dc40c497c7386a4a666479833d9b46cc3a4ea8b70cf524e0e5"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-zstd/000-LICENSE",
+          "sha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-zstd-1.6.0-1-any.pkg.tar.zst",
+            "sha256": "d3595d9ea9f2f8dc40c497c7386a4a666479833d9b46cc3a4ea8b70cf524e0e5",
+            "members": [
+              "ucrt64/share/licenses/zstd/LICENSE"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-boost",
+      "version": "1.92.0-4",
+      "base": "mingw-w64-boost",
+      "license": [
+        "spdx:BSL-1.0"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-boost-1.92.0-4-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-boost-1.92.0-4-any.pkg.tar.zst",
+        "sha256": "2f9935335e17f9930cba7e93a8db95bf699df2dd1c250cffe6dce89c7ea70154"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-boost/000-LICENSE",
+          "sha256": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-boost-1.92.0-4-any.pkg.tar.zst",
+            "sha256": "2f9935335e17f9930cba7e93a8db95bf699df2dd1c250cffe6dce89c7ea70154",
+            "members": [
+              "ucrt64/share/licenses/boost/LICENSE"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-boost-libs",
+      "version": "1.92.0-4",
+      "base": "mingw-w64-boost",
+      "license": [
+        "spdx:BSL-1.0"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-boost-libs-1.92.0-4-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-boost-libs-1.92.0-4-any.pkg.tar.zst",
+        "sha256": "7191c0f22fd14c508e5e44d3f42d28652fc54bdf307408c55ed530f896cd1bb1"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-boost-libs/000-LICENSE",
+          "sha256": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-boost-libs-1.92.0-4-any.pkg.tar.zst",
+            "sha256": "7191c0f22fd14c508e5e44d3f42d28652fc54bdf307408c55ed530f896cd1bb1",
+            "members": [
+              "ucrt64/share/licenses/boost-libs/LICENSE"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-cppwinrt",
+      "version": "3.0.260818.1-3",
+      "base": "mingw-w64-cppwinrt",
+      "license": [
+        "spdx:MIT"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-cppwinrt-3.0.260818.1-3-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-cppwinrt-3.0.260818.1-3-any.pkg.tar.zst",
+        "sha256": "017ce6a005a3dc6bf607d799b1707aab9100edde270d1ec21dfa4518fa625cd9"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-cppwinrt/000-LICENSE",
+          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-cppwinrt-3.0.260818.1-3-any.pkg.tar.zst",
+            "sha256": "017ce6a005a3dc6bf607d799b1707aab9100edde270d1ec21dfa4518fa625cd9",
+            "members": [
+              "ucrt64/share/licenses/cppwinrt/LICENSE"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-curl-winssl",
+      "version": "8.23.0-3",
+      "base": "mingw-w64-curl",
+      "license": [
+        "spdx:MIT"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-curl-winssl-8.23.0-3-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-curl-winssl-8.23.0-3-any.pkg.tar.zst",
+        "sha256": "d2c2c134fcf0df4cde02dc6345b9e23aa2709d9a2b3574f237c2412825fa0e72"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-curl-winssl/000-COPYING",
+          "sha256": "82f2f4427d6545ee5aaac4f0b80428da6cc8ba41c2cf5da3a03680ec327b9681",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-curl-winssl-8.23.0-3-any.pkg.tar.zst",
+            "sha256": "d2c2c134fcf0df4cde02dc6345b9e23aa2709d9a2b3574f237c2412825fa0e72",
+            "members": [
+              "ucrt64/share/licenses/curl/COPYING"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-icu",
+      "version": "78.3-4",
+      "base": "mingw-w64-icu",
+      "license": [
+        "spdx:ICU"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-icu-78.3-4-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-icu-78.3-4-any.pkg.tar.zst",
+        "sha256": "db9282bbd0a2e74c31d66af6bd89eb68d647a09f721eef4c661768588dca4324"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-icu/000-LICENSE",
+          "sha256": "e55522d81edc687a341a4411e0776e54ca654e90147f354a90458aaced4116af",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-icu-78.3-4-any.pkg.tar.zst",
+            "sha256": "db9282bbd0a2e74c31d66af6bd89eb68d647a09f721eef4c661768588dca4324",
+            "members": [
+              "ucrt64/share/icu/78.3/LICENSE"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libquadmath",
+      "version": "16.2.0-7",
+      "base": "mingw-w64-gcc",
+      "license": [
+        "spdx:LGPL-2.1-or-later AND GFDL-1.2-or-later"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libquadmath-16.2.0-7-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-libquadmath-16.2.0-7-any.pkg.tar.zst",
+        "sha256": "3ad7b841a0579da5462a6f82c773a2fe9ef4b7cfb5ba98474ad9a32365b5a508"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libquadmath/000-COPYING.LIB",
+          "sha256": "32434afcc8666ba060e111d715bfdb6c2d5dd8a35fa4d3ab8ad67d8f850d2f2b",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-libquadmath-16.2.0-7-any.pkg.tar.zst",
+            "sha256": "3ad7b841a0579da5462a6f82c773a2fe9ef4b7cfb5ba98474ad9a32365b5a508",
+            "members": [
+              "ucrt64/share/licenses/libquadmath/COPYING.LIB"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libssh2-wincng",
+      "version": "1.11.1-4",
+      "base": "mingw-w64-libssh2",
+      "license": [
+        "spdx:BSD-3-Clause"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libssh2-wincng-1.11.1-4-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-libssh2-wincng-1.11.1-4-any.pkg.tar.zst",
+        "sha256": "6d0a2fd0c4364cd5fd6a5c033c0387995ccffbf0b5a71ea9db23404b90883d0a"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libssh2-wincng/000-COPYING",
+          "sha256": "f7f9633cf9ff2f1333f3d7ce46973a8716a4d2a2815ad56f30d437d5fea7bafe",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-libssh2-wincng-1.11.1-4-any.pkg.tar.zst",
+            "sha256": "6d0a2fd0c4364cd5fd6a5c033c0387995ccffbf0b5a71ea9db23404b90883d0a",
+            "members": [
+              "ucrt64/share/doc/libssh2/COPYING"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libssh2-wincng/001-COPYING",
+          "sha256": "f7f9633cf9ff2f1333f3d7ce46973a8716a4d2a2815ad56f30d437d5fea7bafe",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-libssh2-wincng-1.11.1-4-any.pkg.tar.zst",
+            "sha256": "6d0a2fd0c4364cd5fd6a5c033c0387995ccffbf0b5a71ea9db23404b90883d0a",
+            "members": [
+              "ucrt64/share/licenses/libssh2/COPYING"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-libvpl",
+      "version": "2.17.0-1",
+      "base": "mingw-w64-libvpl",
+      "license": [
+        "spdx:MIT"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libvpl-2.17.0-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-libvpl-2.17.0-1-any.pkg.tar.zst",
+        "sha256": "ae9c80f22fa62e533fbef09d4650e1152588e905b9a42b8f7ae4a2c12c27ae77"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libvpl/000-LICENSE",
+          "sha256": "bf1cfac2e2792b6e1e995ce103d70796aecaf2ec7e4c5fe5474f7acec7b4a677",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-libvpl-2.17.0-1-any.pkg.tar.zst",
+            "sha256": "ae9c80f22fa62e533fbef09d4650e1152588e905b9a42b8f7ae4a2c12c27ae77",
+            "members": [
+              "ucrt64/share/licenses/libvpl/LICENSE"
+            ]
+          }
+        },
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-libvpl/001-license.txt",
+          "sha256": "bf1cfac2e2792b6e1e995ce103d70796aecaf2ec7e4c5fe5474f7acec7b4a677",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-libvpl-2.17.0-1-any.pkg.tar.zst",
+            "sha256": "ae9c80f22fa62e533fbef09d4650e1152588e905b9a42b8f7ae4a2c12c27ae77",
+            "members": [
+              "ucrt64/share/vpl/licensing/license.txt"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-MinHook",
+      "version": "1.3.4-2",
+      "base": "mingw-w64-MinHook",
+      "license": [
+        "BSD"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-MinHook-1.3.4-2-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-MinHook-1.3.4-2-any.pkg.tar.zst",
+        "sha256": "cbbf2e6134530f94cd246ffef882f97936bfba9d32213d53376f73def2f6499c"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-MinHook/000-LICENSE.txt",
+          "sha256": "d5c2224982b0b95a16b098a561335fa93f3eaf4d0aa964b7843edb986df78dc8",
+          "role": "license",
+          "origin": {
+            "kind": "source",
+            "filename": "mingw-w64-MinHook-1.3.4-2.src.tar.zst",
+            "sha256": "be1cf373ae87b037e5d82d3e976e149974844387aa0d5b5f6b05392ac070479d",
+            "members": [
+              "mingw-w64-MinHook/MinHook-1.3.4.tar.gz",
+              "minhook-1.3.4/LICENSE.txt"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-miniupnpc",
+      "version": "2.3.5-1",
+      "base": "mingw-w64-miniupnpc",
+      "license": [
+        "spdx:BSD-3-Clause"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-miniupnpc-2.3.5-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-miniupnpc-2.3.5-1-any.pkg.tar.zst",
+        "sha256": "2c457e69f1bfc27709c54df62755edcd3b2150f0aa7067f2b7cdf31a1b722821"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-miniupnpc/000-LICENSE",
+          "sha256": "ae63874b77b3d9c58ab99b2d116d83dca5f8c79d3f7d16d6bf7c23068f640fb5",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-miniupnpc-2.3.5-1-any.pkg.tar.zst",
+            "sha256": "2c457e69f1bfc27709c54df62755edcd3b2150f0aa7067f2b7cdf31a1b722821",
+            "members": [
+              "ucrt64/share/licenses/miniupnpc/LICENSE"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-nlohmann-json",
+      "version": "3.12.0-1",
+      "base": "mingw-w64-nlohmann-json",
+      "license": [
+        "MIT"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-nlohmann-json-3.12.0-1-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-nlohmann-json-3.12.0-1-any.pkg.tar.zst",
+        "sha256": "11dca2f0b7b4ddc39acab59bcfbe745512e963d33da4c95c17997c39e8f50a27"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-nlohmann-json/000-LICENSE.MIT",
+          "sha256": "46a65cffd1ea955132d95a8dd921640714a8d6b537d2e4e482d31145ae95b603",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-nlohmann-json-3.12.0-1-any.pkg.tar.zst",
+            "sha256": "11dca2f0b7b4ddc39acab59bcfbe745512e963d33da4c95c17997c39e8f50a27",
+            "members": [
+              "ucrt64/share/licenses/json/LICENSE.MIT"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "mingw-w64-ucrt-x86_64-opus",
+      "version": "1.6.1-2",
+      "base": "mingw-w64-opus",
+      "license": [
+        "spdx:BSD-3-Clause"
+      ],
+      "binary": {
+        "url": "https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-opus-1.6.1-2-any.pkg.tar.zst",
+        "filename": "mingw-w64-ucrt-x86_64-opus-1.6.1-2-any.pkg.tar.zst",
+        "sha256": "bb114bcf26225f50f874497ebfd6b8224fff2a20bda3f8ee45cd07ce5f02657b"
+      },
+      "license_files": [
+        {
+          "path": "licenses/mingw-w64-ucrt-x86_64-opus/000-COPYING",
+          "sha256": "01e1167d54a096d123cf6dfbbeb19587278845c6481d2d66d545669846079551",
+          "role": "license",
+          "origin": {
+            "kind": "binary",
+            "filename": "mingw-w64-ucrt-x86_64-opus-1.6.1-2-any.pkg.tar.zst",
+            "sha256": "bb114bcf26225f50f874497ebfd6b8224fff2a20bda3f8ee45cd07ce5f02657b",
+            "members": [
+              "ucrt64/share/licenses/opus/COPYING"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

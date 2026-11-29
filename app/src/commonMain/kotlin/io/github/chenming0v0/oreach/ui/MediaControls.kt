@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,9 +22,12 @@ import top.yukonga.miuix.kmp.overlay.OverlayDialog
 typealias MediaContent = @Composable (MediaUiState, Modifier) -> Unit
 
 @Composable
-internal fun MediaRequestCard(state: ConnectionState, store: ConnectionStore, draft: ConnectionDraft, media: MediaUiState) {
+internal fun MediaRequestCard(state: ConnectionState, store: ConnectionStore, draft: ConnectionDraft, media: MediaUiState, now: Long) {
     var confirmation by remember { mutableStateOf<ConnectionRoute?>(null) }
-    val route = state.routes.effective(draft.targetDeviceId.trim())
+    val route = state.routes.effective(draft.targetDeviceId.trim(), now)
+    LaunchedEffect(route?.id, state.routeTarget, state.phase) {
+        if (confirmation?.id != route?.id || state.phase != LinkPhase.Idle) confirmation = null
+    }
     Section("远程控制伙伴设备") {
         Input("伙伴的设备 ID", draft.targetDeviceId, { draft.targetDeviceId = it; store.invalidateRoutes() },
             enabled = !state.busy && state.selectedDevice == null && !media.retainsResources)
@@ -39,18 +43,21 @@ internal fun MediaRequestCard(state: ConnectionState, store: ConnectionStore, dr
         if (state.phase == LinkPhase.Failed && !media.retainsResources) Action("清理失败连接并重新申请") { store.disconnect() }
         Action(if (state.routesBusy) "正在查询媒体线路" else "查询 / 刷新远控线路",
             enabled = !state.busy && !state.routesBusy && draft.targetDeviceId.isNotBlank() && state.deviceChoices.isEmpty()) {
-            store.discoverRoutes(draft.targetDeviceId, purpose = SessionPurpose.RemoteControl)
+            store.discoverRoutes(draft.targetDeviceId, port = draft.tailnetMediaPort, purpose = SessionPurpose.RemoteControl)
         }
         NoticeCard(state.routeNotice)
-        if (route?.source == RouteSource.Tailscale || state.routes.routes.any { it.source == RouteSource.Tailscale && !it.available })
-            Hint("Tailscale 当前没有双方媒体授权合同，暂不可用于远程控制。")
+        if (state.selectedDevice?.profileId == TAILSCALE_IDENTITY || state.routes.routes.any { it.source == RouteSource.Tailscale }) {
+            Input("TS 媒体批准端口", draft.tailnetMediaPort, { draft.tailnetMediaPort = it; store.invalidateRoutes() }, enabled = !state.busy && !media.retainsResources)
+            Hint("使用真实 Tailnet 身份申请；伙伴需在远程协助页开启同端口监听并明确批准。默认端口 $TAILNET_MEDIA_PORT。")
+        }
         Action("请求远程控制", primary = true, enabled = state.canStart && !media.retainsResources && media.platform.clientAvailable &&
             state.routeTarget == draft.targetDeviceId.trim() && route?.grant == SessionPurpose.RemoteControl.wire) { confirmation = route }
     }
     OverlayDialog(show = confirmation != null, title = "确认请求远程控制", onDismissRequest = { confirmation = null }) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             confirmation?.let { selected ->
-                SelectableValue("伙伴设备", selected.targetDeviceId.orEmpty())
+                Text(if (selected.source == RouteSource.Tailscale) selected.name else state.selectedDevice?.name ?: selected.name)
+                SelectableValue(if (selected.source == RouteSource.Tailscale) "Tailnet stable peer ID" else "伙伴设备", selected.targetDeviceId.orEmpty())
                 Hint("线路：${selected.name} · ${selected.source.label}")
                 Hint("请求查看远程画面、播放可用声音，并通过已授权输入操作设备。伙伴可拒绝或随时停止。")
                 val valid = state.canStart && !media.retainsResources && route?.id == selected.id &&
@@ -72,7 +79,8 @@ internal fun MediaSessionPanel(state: MediaUiState, store: MediaStore, content: 
     Section("远控 · ${state.phase.label}") {
         state.authorization?.let { auth ->
             Hint(if (auth.role == MediaRole.Host) "被控端 · 共享本机屏幕" else "控制端 · 查看伙伴设备")
-            SelectableValue("已认证伙伴", auth.peerDeviceId)
+            if (auth.source == MediaAuthorizationSource.Tailscale) Hint("真实 Tailnet · ${auth.tailnet?.peerName.orEmpty()}")
+            SelectableValue(if (auth.source == MediaAuthorizationSource.Tailscale) "Tailnet stable peer ID" else "已认证伙伴", auth.peerDeviceId)
             Hint("授权会话：${auth.sessionId}")
             if (state.phase in listOf(MediaPhase.Authorized, MediaPhase.AwaitingPermission)) Hint("授权已建立，正在准备媒体。")
             state.platform.permissionHint?.let { Hint(it) }
@@ -118,10 +126,10 @@ internal fun MediaSessionPanel(state: MediaUiState, store: MediaStore, content: 
 
 @Composable
 internal fun MediaNavigationStatus(connection: ConnectionState, connections: ConnectionStore, account: AccountState,
-    media: MediaUiState, onAssistance: () -> Unit) {
+    media: MediaUiState, tailnet: TailnetApprovalState, now: Long, onAssistance: () -> Unit) {
     val pending = account.controls.values.sumOf { profile -> profile.sessions.count {
         it.state == "pending" && it.grant == SessionPurpose.RemoteControl.wire && it.target.deviceId == profile.deviceId && it.activeAt(account.now)
-    } }
+    } } + tailnet.sessions.count { it.canDecide(now / 1000) }
     val requesting = connection.purpose == SessionPurpose.RemoteControl && connection.phase == LinkPhase.Connecting
     if (pending == 0 && !requesting) return
     FeatureCard(onClick = onAssistance) {

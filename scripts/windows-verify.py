@@ -6,9 +6,14 @@ import hashlib
 import json
 import os
 import struct
+import sys
 import tomllib
 import zipfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "release_media"))
+from windows import verify_packaged
+from candidate import record as record_candidate
 
 VERSION = "0.1.0-control2.1"
 PRODUCT = "ChenovaOreachControl2"
@@ -37,6 +42,10 @@ def verify_image(root: Path) -> Path:
     for path in [root / f"{PRODUCT}.exe", root / "runtime/bin/server/jvm.dll", dlls[0]]:
         if pe_machine(path) != 0x8664:
             raise ValueError(f"镜像不是 x64：{path}")
+    resources = dlls[0].parent.parent
+    if resources != root / "app/resources":
+        raise ValueError("媒体资源必须位于Compose的app/resources安装根")
+    verify_packaged(resources)
     cfg = (root / f"app/{PRODUCT}.cfg").read_text(encoding="utf-8")
     if "io.github.chenming0v0.oreach.desktop.MainKt" not in cfg or "compose.application.resources.dir" not in cfg:
         raise ValueError("启动器未配置桌面入口或 Compose 资源目录")
@@ -77,6 +86,10 @@ def finalize(dist: Path, tools: Path) -> None:
             raise ValueError(f"安全存储验收未通过：{name}")
         if report["connection"]["status"] != "connected" or not report["probe"]["message"]:
             raise ValueError(f"M1 回环验收未通过：{name}")
+    for name in ("image", "portable", "installed"):
+        native = read_report(dist, name + "-media-load.json")
+        if native.get("status") != "passed" or len(native.get("libraries", {})) != 4:
+            raise ValueError("实际媒体DLL装载未通过：" + name)
     missing = read_report(dist, "missing-dll.json")
     if missing.get("ok") is not False or "缺少引擎文件" not in missing.get("error", ""):
         raise ValueError("缺库失败路径没有被正确验收")
@@ -101,6 +114,9 @@ def finalize(dist: Path, tools: Path) -> None:
     if len(ornova) != 1 or not ornova[0].get("source", "").startswith("git+") or "#" not in ornova[0]["source"]:
         raise ValueError("Cargo.lock 缺少唯一 Ornova git 提交记录")
     metadata = {
+        "status": "candidate",
+        "media_e2e": "pending-production-app-acceptance",
+        "virtual_display": "blocked-signature-device-acceptance",
         "version": VERSION,
         "installerVersion": "0.1.0",
         "platform": "windows-x64",
@@ -115,6 +131,7 @@ def finalize(dist: Path, tools: Path) -> None:
         "m1Evidence": "两个同机真实引擎端点进行 UDP 握手与加密消息往返",
     }
     (dist / "build-info.json").write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    record_candidate("windows", dist)
     files = sorted(path for path in dist.rglob("*") if path.is_file() and path.name != "SHA256SUMS")
     hashes = []
     for path in files:

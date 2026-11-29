@@ -4,6 +4,7 @@ package io.github.chenming0v0.oreach.desktop.media.shared
 import io.github.chenming0v0.oreach.desktop.DesktopEnginePort
 import io.github.chenming0v0.oreach.desktop.media.app.*
 import io.github.chenming0v0.oreach.domain.MediaAuthorization
+import io.github.chenming0v0.oreach.domain.MediaAuthorizationSource
 import io.github.chenming0v0.oreach.domain.MediaRole
 import io.github.chenming0v0.oreach.domain.MediaTarget
 import io.github.chenming0v0.oreach.ffi.MediaRouteBinding
@@ -15,6 +16,7 @@ internal interface SharedMediaBackend : MediaBackend {
 }
 internal class NativeSharedMediaBackend(private val engine: DesktopEnginePort) :
     SharedMediaBackend, MediaBackend by NativeMediaBackend(engine) {
+    // Rust依据同Engine的真实route选择QUIC引用或Tailnet owner，不以DTO创建授权。
     override suspend fun takeover(authorization: MediaAuthorization): ULong = engine.mediaCall {
         it.mediaRouteTakeover(authorization.binding())
     }
@@ -23,7 +25,12 @@ internal fun MediaAuthorization.binding() = MediaRouteBinding(
     profileId, routeId, sessionId, peerDeviceId, peerPublicKey,
     if (role == MediaRole.Client) PlatformMediaRole.CLIENT else PlatformMediaRole.HOST,
     generation, "media_session",
-)
+).also {
+    when (source) {
+        MediaAuthorizationSource.Tailscale -> check(profileId.isEmpty() && peerPublicKey.isEmpty() && tailnet != null)
+        MediaAuthorizationSource.ControlPlane -> check(profileId.isNotBlank() && peerPublicKey.isNotBlank() && tailnet == null)
+    }
+}
 internal fun MediaTarget.payload() = buildJsonObject {
     put("schema_version", 1); put("media_id", JsonPrimitive(mediaId)); put("generation", JsonPrimitive(generation))
 }.toString()

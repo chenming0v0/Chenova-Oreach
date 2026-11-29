@@ -43,7 +43,10 @@ class MediaStore(private val engine: EnginePort, private val scope: CoroutineSco
     internal fun authorized(value: MediaAuthorization) {
         val current = mutable.value
         if (current.authorization != null) {
-            if (current.authorization != value || current.stopping) throw InputFailure("busy")
+            // Tailnet保活会更新展示期限；同一批准只交接一次，真正有效性由Rust lease核验。
+            val same = current.authorization == value || (value.source == MediaAuthorizationSource.Tailscale &&
+                current.authorization == value.copy(expiresAt = current.authorization.expiresAt))
+            if (!same || current.stopping) throw InputFailure("busy")
             return
         }
         val platform = port ?: throw InputFailure("unsupported")
@@ -73,7 +76,7 @@ class MediaStore(private val engine: EnginePort, private val scope: CoroutineSco
 
     fun updateAccount(account: AccountState) {
         val auth = mutable.value.authorization ?: return
-        if (!account.loaded) return
+        if (!account.loaded || auth.source == MediaAuthorizationSource.Tailscale) return
         val profile = account.controls[auth.profileId]
         val session = profile?.sessions?.firstOrNull { it.id == auth.sessionId }
         if (account.identities.none { it.id == auth.profileId && it.validAt(account.now) } || profile?.usableAt(account.now) != true ||
@@ -96,7 +99,13 @@ class MediaStore(private val engine: EnginePort, private val scope: CoroutineSco
         // 一条取消失败也要尝试另一条，避免仍有权限窗口或控制面审批占用。
         val failures = supervisorScope {
             listOf(async { runCatching { platform.interrupt(auth) } }, async { runCatching {
-                if (call("disconnect").text("status") != "idle") throw InputFailure("invalid_response")
+                if (auth.source == MediaAuthorizationSource.Tailscale) {
+                    val closed = readTailnetMediaSession(call("tailnet_media", buildJsonObject {
+                        put("op", "cancel"); put("session_id", auth.sessionId)
+                    }))
+                    if (closed.sessionId != auth.sessionId || closed.routeId != auth.routeId || closed.peerId != auth.peerDeviceId ||
+                        closed.role != auth.role || !closed.terminal) throw InputFailure("source_mismatch")
+                } else if (call("disconnect").text("status") != "idle") throw InputFailure("invalid_response")
             } }).map { it.await() }
         }
         failures.firstOrNull { it.isFailure }?.exceptionOrNull()?.let { throw it }

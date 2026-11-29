@@ -5,6 +5,9 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:COMPUTERNAME -ieq 'hei1491') {
+    throw '安装和应用测试只允许真正 GitHub hosted 云端'
+}
 $ImageRoot = (Resolve-Path -LiteralPath $ImageRoot).Path
 $Dist = (Resolve-Path -LiteralPath $Dist).Path
 $checks = Join-Path $Dist 'checks'
@@ -59,11 +62,19 @@ function Invoke-Launcher([string]$Root, [string]$Mode, [string]$Name, [bool]$Exp
     }
 }
 
+python -B scripts/release_media/windows_load.py --resources (Join-Path $ImageRoot 'app/resources') --output (Join-Path $checks 'image-media-load.json')
+if ($LASTEXITCODE) { throw '最终安装目录原生媒体加载失败' }
+python -B scripts/windows-verify.py image $ImageRoot
+if ($LASTEXITCODE) { throw '原始镜像媒体材料校验失败' }
 Invoke-Launcher $ImageRoot '--self-test' 'image-self-test.json'
 $portable = Join-Path $Dist 'Chenova-Oreach-v0.1.0-control2.1-windows-x64-portable.zip'
 $relocated = Join-Path $testRoot '辰夕 易达 (portable)'
 Expand-Archive -LiteralPath $portable -DestinationPath $relocated
 $portableRoot = Join-Path $relocated 'ChenovaOreachControl2'
+python -B scripts/release_media/windows_load.py --resources (Join-Path $portableRoot 'app/resources') --output (Join-Path $checks 'portable-media-load.json')
+if ($LASTEXITCODE) { throw '最终安装目录原生媒体加载失败' }
+python -B scripts/windows-verify.py image $portableRoot
+if ($LASTEXITCODE) { throw '重定位镜像媒体材料校验失败' }
 Invoke-Launcher $portableRoot '--self-test' 'portable-self-test.json'
 Invoke-Launcher $portableRoot '--ui-smoke-test' 'ui-smoke.json'
 $dlls = @(Get-ChildItem -LiteralPath $portableRoot -Recurse -File -Filter 'oreach_engine.dll')
@@ -100,6 +111,10 @@ try {
     if (!(Test-Path -LiteralPath (Join-Path $installRoot 'ChenovaOreachControl2.exe'))) {
         throw "EXE 没有安装到指定位置：$installRoot"
     }
+    python -B scripts/release_media/windows_load.py --resources (Join-Path $installRoot 'app/resources') --output (Join-Path $checks 'installed-media-load.json')
+    if ($LASTEXITCODE) { throw '最终安装目录原生媒体加载失败' }
+    python -B scripts/windows-verify.py image $installRoot
+    if ($LASTEXITCODE) { throw '安装后的媒体材料校验失败' }
     Invoke-Launcher $installRoot '--self-test' 'installed-self-test.json'
 } finally {
     $uninstallCode = Invoke-Installer "uninstall /qn /norestart /L*v `"$uninstallLog`""

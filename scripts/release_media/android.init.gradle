@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// 发布资产源集由独立init脚本注入，应用owner保留其Gradle文件。
+gradle.beforeProject { project ->
+    if (project.path == ':androidApp') {
+        project.pluginManager.withPlugin('com.android.application') {
+            project.android.sourceSets.getByName('androidTest').java.srcDir(
+                project.rootProject.file('tests/release_media/android'))
+            project.android.sourceSets.getByName('main').assets.srcDir(
+                project.rootProject.file('build/release-media/android-assets'))
+        }
+    }
+}

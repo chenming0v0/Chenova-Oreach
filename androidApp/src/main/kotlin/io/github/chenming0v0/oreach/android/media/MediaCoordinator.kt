@@ -87,7 +87,7 @@ class MediaCoordinator(
             sessionSerial = sessionsCreated.incrementAndGet()
             cancelled = false; audio = false; allowInput = false; inputEnabled = true
             accepted = CompletableDeferred()
-            mutable.value = MediaUiState(authorization = auth, host = auth.role == MediaRole.Host, peer = auth.peerPublicKey,
+            mutable.value = MediaUiState(authorization = auth, host = auth.role == MediaRole.Host, peer = auth.peerDeviceId,
                 phase = "authorizing", detail = "正在接管已批准的媒体线路")
             try {
                 lease = native.retain()
@@ -102,10 +102,11 @@ class MediaCoordinator(
         }
         result.await()
     }
-    suspend fun configureCapture(expected: MediaAuthorization, systemAudio: Boolean, input: Boolean) = gate.withLock {
+    suspend fun configureCapture(expected: MediaAuthorization, systemAudio: Boolean, input: Boolean) = withContext(Dispatchers.IO) { gate.withLock {
         check(state.value.authorization == expected && state.value.phase == "awaiting_permission" && !cancelled) { "cancelled: 录屏请求已失效" }
+        check(bindings.authorized(requireNotNull(authorization), 0, 0)) { "cancelled: 录屏批准已撤销" }
         audio = systemAudio; allowInput = input && Build.VERSION.SDK_INT < 34
-    }
+    } }
     suspend fun enableInput(enabled: Boolean) = inputGate.withLock {
         if (!enabled && state.value.mediaId != 0L) {
             val value = state.value
@@ -194,6 +195,7 @@ class MediaCoordinator(
         scope.launch {
             try { gate.withLock {
                 check(serial == sessionSerial && !cancelled && state.value.phase == "awaiting_permission") { "cancelled: 本次录屏授权已取消" }
+                check(bindings.authorized(requireNotNull(authorization), 0, 0)) { "cancelled: 录屏批准已撤销" }
                 capture = bridge
                 val captureId = objects.capture(bridge)
                 mutable.update { it.copy(captureId = captureId) }

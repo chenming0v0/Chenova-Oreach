@@ -49,8 +49,13 @@ impl AndroidAssembly {
                 let capture = options.capture_id.ok_or_else(|| {
                     error(MediaErrorCode::PermissionRequired, "需要本次真实录屏授权")
                 })?;
-                self.host
-                    .probe(self.platform.capture_capabilities(capture)?);
+                let host = self
+                    .tailnet_host
+                    .lock()
+                    .unwrap()
+                    .clone()
+                    .unwrap_or_else(|| self.host.clone());
+                host.probe(self.platform.capture_capabilities(capture)?);
                 (
                     "media.host.prepare",
                     serde_json::to_string(&HostPrepareRequest {
@@ -213,6 +218,7 @@ impl AndroidAssembly {
             runtime.block_on(proxy.shutdown())?;
             self.proxy.lock().unwrap().take();
         }
+        self.tailnet_host.lock().unwrap().take();
         job.context.lock().unwrap().take();
         self.secrets.bind(None);
         job.released.store(true, Ordering::Release);

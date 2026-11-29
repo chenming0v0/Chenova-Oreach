@@ -5,11 +5,11 @@ import io.github.chenming0v0.oreach.ffi.PlatformMediaSecrets
 import io.github.chenming0v0.oreach.ffi.EngineException
 import java.util.Base64
 
-/** 二进制证书交现有DPAPI；正式连接增加profile前缀，内部材料键沿用冻结合同。 */
+/** 二进制证书交现有DPAPI；可信Rust按profile或Tailnet登录身份隔离配对材料。 */
 internal class DesktopMediaSecrets(private val store: DpapiSecretStore) : PlatformMediaSecrets {
     private fun checked(key: String): String {
         val original = key.split('/')
-        val parts = if (original.firstOrNull() == "profile") {
+        val parts = if (original.firstOrNull() in setOf("profile", "tailnet")) {
             require(original.size == 6 && original[1].matches(Regex("[A-Za-z0-9_-]+")))
             require(Base64.getUrlDecoder().decode(original[1]).isNotEmpty())
             original.drop(2)

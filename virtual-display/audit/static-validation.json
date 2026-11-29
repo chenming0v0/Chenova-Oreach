@@ -2,6 +2,7 @@
   "kind": "static_only",
   "status": "passed",
   "python_asts": [
+    "ci/acceptance.py",
     "ci/audit-pe.py",
     "ci/check-static.py",
     "ci/inputs.py",

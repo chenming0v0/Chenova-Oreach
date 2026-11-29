@@ -17,7 +17,9 @@ internal class RouteDiscovery(private val engine: EnginePort) {
             put("target_device_id", target); put("sources", JsonArray(profiles.map { it.controlSource() }))
             put("include_tailscale", tailscale.loggedIn)
             if (purpose == SessionPurpose.RemoteControl) put("requested_grant", purpose.wire)
-            if (tailscale.loggedIn && port != null) { put("tailscale_port", port); put("tailscale_network", network) }
+            if (tailscale.loggedIn && purpose == SessionPurpose.RemoteControl) {
+                put("tailscale_port", port ?: TAILNET_MEDIA_PORT); put("tailscale_network", "tcp")
+            } else if (tailscale.loggedIn && port != null) { put("tailscale_port", port); put("tailscale_network", network) }
             if (invite.isNotBlank()) put("invite", invite.trim())
         }.toString()))
         return readRoutes(response, target, profiles, tailscale.loggedIn, purpose)
@@ -45,8 +47,9 @@ internal fun readRoutes(value: JsonObject, target: String, profiles: List<Server
         val expiry = if (available) route.integer("expires_at") ?: throw InputFailure("invalid_response") else null
         if (expiry != null && (expiry <= generated || expiry > generated + 30_000)) throw InputFailure("route_expired")
         val grant = route.text("grant")
-        if (available && (grant != (if (source == RouteSource.Tailscale) "transport_socket" else purpose.wire) ||
-            (purpose == SessionPurpose.RemoteControl && source == RouteSource.Tailscale))) throw InputFailure("invalid_response")
+        if (source == RouteSource.Tailscale && (profileId != null || route.text("peer_public_key") != null)) throw InputFailure("source_mismatch")
+        if (available && grant != (if (source == RouteSource.Tailscale && purpose == SessionPurpose.Diagnostic) "transport_socket" else purpose.wire))
+            throw InputFailure("invalid_response")
         val latency = (route["latency"] as? JsonObject)?.let { measurement ->
             val measurementTarget = when (measurement.requiredText("target")) {
                 "server" -> LatencyTarget.Server; "device" -> LatencyTarget.Device; else -> throw InputFailure("invalid_response")

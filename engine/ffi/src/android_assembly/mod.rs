@@ -10,6 +10,8 @@ mod job;
 #[cfg(target_os = "android")]
 mod lifecycle;
 #[cfg(target_os = "android")]
+mod route;
+#[cfg(target_os = "android")]
 mod runtime;
 #[cfg(target_os = "android")]
 mod secrets;

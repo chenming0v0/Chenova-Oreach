@@ -17,7 +17,7 @@ internal object CapturePreparation {
             info.isEncoder && info.supportedTypes.any { it.equals("video/avc", true) } && runCatching {
                 val caps = info.getCapabilitiesForType("video/avc")
                 MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface in caps.colorFormats &&
-                    caps.videoCapabilities.areSizeAndRateSupported(1280, 720, 30.0) &&
+                    caps.videoCapabilities?.areSizeAndRateSupported(1280, 720, 30.0) == true &&
                     caps.profileLevels.any { it.profile == MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline }
             }.getOrDefault(false)
         } ?: error("capture_unavailable: 没有支持720p30 Baseline的H264 Surface编码器")

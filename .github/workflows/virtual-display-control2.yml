@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       device_test:
-        description: 'Run real install/extend/pixels/remove on the dedicated cloud Windows device'
+        description: 'Run actual install/extend/pixels/restore on GitHub-hosted Windows'
         type: boolean
         default: false
 permissions:
@@ -77,27 +77,11 @@ jobs:
             !${{ runner.temp }}/vdd77-driver/driver-build/**
             !${{ runner.temp }}/vdd77-driver/source/**
           if-no-files-found: error
-  device-preflight:
-    if: ${{ inputs.device_test }}
-    needs: [helper, driver]
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Require registered cloud device provisioning
-        env:
-          CLOUD_READY: ${{ vars.OREACH_VDD_CLOUD_READY }}
-        run: |
-          if [ "$CLOUD_READY" != "true" ]; then
-            echo 'BLOCKED: no provisioned cloud administrator desktop; set repository OREACH_VDD_CLOUD_READY only after provisioning.'
-            exit 1
-          fi
   device:
     if: ${{ inputs.device_test }}
-    needs: [helper, driver, device-preflight]
-    environment: virtual-display-cloud
-    runs-on: [self-hosted, Windows, X64, oreach-cloud-vdd]
+    needs: [helper, driver]
+    runs-on: windows-2022
     timeout-minutes: 30
-    env:
-      OREACH_CLOUD_DEVICE: ${{ vars.OREACH_CLOUD_DEVICE }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -133,25 +117,22 @@ jobs:
     needs: [helper, driver, device]
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: ${{ needs.device.result == 'success' }}
+        with:
+          name: vdd77-device-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence
       - name: Require actual device evidence for acceptance
+        if: always()
         env:
           HELPER: ${{ needs.helper.result }}
           DRIVER: ${{ needs.driver.result }}
           DEVICE: ${{ needs.device.result }}
           REQUESTED: ${{ inputs.device_test }}
-        run: |
-          python - <<'PY'
-          import json, os, pathlib
-          states = {k.lower(): os.environ[k] for k in ['HELPER', 'DRIVER', 'DEVICE', 'REQUESTED']}
-          states['production_installable'] = False
-          states['phone_media_end_to_end'] = 'pending_owner_integration'
-          states['accepted'] = all(states[k] == 'success' for k in ['helper', 'driver', 'device'])
-          pathlib.Path('acceptance.json').write_text(json.dumps(states, indent=2))
-          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as f:
-              f.write('Virtual-display evidence: ' + json.dumps(states) + '\n')
-          if not states['accepted']:
-              raise SystemExit('BLOCKED/FAILED: build-only or missing device/signature evidence is not acceptance')
-          PY
+        run: python virtual-display/ci/acceptance.py --evidence evidence --output acceptance.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

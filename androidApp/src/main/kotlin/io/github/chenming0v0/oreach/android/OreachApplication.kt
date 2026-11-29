@@ -11,9 +11,9 @@ class OreachApplication : Application() {
     val platform by lazy { AndroidPlatformConfiguration(this) }
     val native by lazy { NativeEnginePort(secrets, platform::configure, AndroidNativeLibraries::load) }
     val mediaBindings by lazy { MediaBindings(this, native, secrets) }
-    val media by lazy { MediaCoordinator(native, mediaBindings) { sessions } }
+    val media: MediaCoordinator by lazy { MediaCoordinator(native, mediaBindings) { sessions } }
     val mediaPort by lazy { AndroidMediaPort(native, media, mediaBindings) }
-    val sessions by lazy { SessionController(this, native) { media.stopAndAwait() } }
+    val sessions: SessionController by lazy { SessionController(this, native) { media.stopAndAwait() } }
     override fun onCreate() {
         super.onCreate()
         platform.observe(native)

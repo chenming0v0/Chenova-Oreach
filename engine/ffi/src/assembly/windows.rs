@@ -19,6 +19,7 @@ use std::{
 
 pub(crate) struct WindowsAssembly {
     pub(super) manager: MediaManager,
+    paths: Paths,
     pub(super) base: MediaAdapters,
     pub(super) routes: Arc<RouteSlot>,
     pub(super) job: Mutex<Option<Arc<Job>>>,
@@ -83,6 +84,7 @@ impl WindowsAssembly {
         manager.configure(base.clone())?;
         Ok(Arc::new(Self {
             manager,
+            paths,
             base,
             routes,
             job: Mutex::new(None),
@@ -124,11 +126,55 @@ impl WindowsAssembly {
             incoming,
             transport.datagrams,
         )?);
+        self.install_proxy(proxy, RouteKind::Quic, job)
+    }
+    pub(super) fn install_tailnet(&self, job: &Job) -> Result<u32, EngineError> {
+        job.check()?;
+        let owner = job
+            .control
+            .as_ref()
+            .and_then(|c| c.tailnet.as_ref())
+            .ok_or_else(|| error(MediaErrorCode::Unauthorized, "缺少Tailnet owner"))?
+            .owner()?;
+        let proxy = Arc::new(GameStreamProxy::new_tailnet(
+            owner.binding()?,
+            owner.lease(),
+            DatagramRequirements {
+                video_overhead: 64,
+                max_audio_payload: 1400,
+                max_control_payload: 1400,
+                requested_video_packet_size: 1024,
+            },
+        )?);
+        self.install_proxy(proxy, RouteKind::Tailnet, job)
+    }
+    fn install_proxy(
+        &self,
+        proxy: Arc<GameStreamProxy>,
+        kind: RouteKind,
+        job: &Job,
+    ) -> Result<u32, EngineError> {
         let packet = proxy.mtu_plan().video_packet_size;
         *self.routes.0.lock().unwrap() = Some(proxy.clone());
         let mut adapters = self.base.clone();
+        if let Some(tailnet) = job.control.as_ref().and_then(|c| c.tailnet.as_ref()) {
+            let host = Arc::new(WindowsHost::new(
+                HostPaths::new(&self.paths.root, &self.paths.data.join(tailnet.namespace()))?,
+                self.routes.clone(),
+            )?);
+            let binding = host.clone();
+            let completion = host.clone();
+            adapters.host = Some(host);
+            adapters.host_hooks = Some(Arc::new(HostHooks {
+                bind_route: Arc::new(move |context, route| binding.bind_route(context, route)),
+                pairing_completed: Arc::new(move |lease, message| {
+                    let host = completion.clone();
+                    Box::pin(async move { host.pairing_completed(lease, message).await })
+                }),
+            }));
+        }
         adapters.route = Some(proxy.clone());
-        adapters.route_kinds = vec![RouteKind::Quic];
+        adapters.route_kinds = vec![kind];
         adapters.close_transport = Some(Arc::new(move || {
             let proxy = proxy.clone();
             Box::pin(async move { proxy.shutdown().await })

@@ -123,7 +123,7 @@ impl Engine {
             Err(error(Code::Unsupported, "当前平台不是Android"))
         }
     }
-    /// 不读取JSON状态；逐次检查同Engine当前可信引用、lease、token及后端登记的media上下文。
+    /// 不接受壳JSON作为授权；逐次检查活引用或Tailnet owner、lease、token及后端登记的media上下文。
     pub fn android_media_is_authorized(
         &self,
         authorization_id: u64,

@@ -6,10 +6,7 @@ import android.util.Base64
 import io.github.chenming0v0.oreach.SecretStore
 import io.github.chenming0v0.oreach.android.NativeEnginePort
 import io.github.chenming0v0.oreach.domain.MediaAuthorization
-import io.github.chenming0v0.oreach.domain.MediaRole
-import io.github.chenming0v0.oreach.ffi.AndroidMediaRouteBinding
 import io.github.chenming0v0.oreach.ffi.Engine
-import io.github.chenming0v0.oreach.ffi.PlatformMediaRole
 import io.github.chenming0v0.oreach.ffi.PlatformMediaSecrets
 import java.io.File
 
@@ -18,7 +15,7 @@ class MediaBindings(private val context: Context, private val native: NativeEngi
     private var configured: Engine? = null
     private val secure = object : PlatformMediaSecrets {
         private fun checked(key: String): String {
-            require(Regex("profile/[A-Za-z0-9_-]+/gamestream/v1/.+").matches(key)) { "媒体密钥命名空间不正确" }
+            require(Regex("(profile|tailnet)/[A-Za-z0-9_-]+/gamestream/v1/.+").matches(key)) { "媒体密钥命名空间不正确" }
             return key
         }
         override fun read(key: String): ByteArray? = secrets.read(checked(key))?.let { Base64.decode(it, Base64.NO_WRAP) }
@@ -32,9 +29,8 @@ class MediaBindings(private val context: Context, private val native: NativeEngi
             configured = engine
         }
     }
-    internal fun binding(auth: MediaAuthorization) = AndroidMediaRouteBinding(auth.profileId, auth.routeId, auth.sessionId,
-        auth.peerDeviceId, auth.peerPublicKey, if (auth.role == MediaRole.Host) PlatformMediaRole.HOST else PlatformMediaRole.CLIENT,
-        auth.generation, "media_session")
+    internal fun binding(auth: MediaAuthorization) = auth.androidBinding()
+    // Rust从同Engine识别真实来源；Tailnet不借用Ornova profile或公钥创建授权。
     fun takeRoute(auth: MediaAuthorization): ULong = native.call { it.androidMediaTakeRoute(binding(auth)) }
     fun status(id: ULong) = native.call { it.androidMediaStatus(id) }
     fun cancel(id: ULong) = native.call { it.androidMediaInterrupt(id) }

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 mod api;
 mod control_plane;
+#[cfg(any(windows, target_os = "android", test))]
+pub(crate) mod tailnet;
 pub use control_plane::MediaRouteBinding;
 #[cfg(windows)]
 mod authorization;

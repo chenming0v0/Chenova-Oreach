@@ -12,7 +12,10 @@ import time
 
 
 def guard():
-    if os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('OREACH_CLOUD_DEVICE') != 'true' or os.environ.get('COMPUTERNAME', '').lower() == 'hei1491':
+    if (os.environ.get('GITHUB_ACTIONS') != 'true' or not os.environ.get('GITHUB_RUN_ID')
+            or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted'
+            or os.environ.get('RUNNER_OS') != 'Windows' or os.environ.get('RUNNER_ARCH') != 'X64'
+            or os.environ.get('COMPUTERNAME', '').lower() == 'hei1491'):
         raise RuntimeError('real cloud device required')
 
 
@@ -46,6 +49,8 @@ class Lease:
         self.thread.join(timeout=5)
         if not crash and code: raise RuntimeError(f'helper stop failed: {code}')
         self.file.close()
+        if not crash and self.response().get('state') != 'restored':
+            raise RuntimeError('helper did not confirm restoration')
 
 
 def run(args):
@@ -58,7 +63,7 @@ def run(args):
         return json.loads(result.stdout)
     def listing(name): return call([str(args.helper), 'list'], name)['displays']
     def semantic(v):
-        fields = ['monitor_device_path', 'x', 'y', 'width', 'height', 'rotation_degrees', 'refresh_numerator', 'refresh_denominator']
+        fields = ['monitor_device_path', 'x', 'y', 'width', 'height', 'rotation_degrees', 'scale_milli', 'refresh_numerator', 'refresh_denominator']
         return sorted([tuple(d[k] for k in fields) for d in v])
     def restored(before, name):
         for _ in range(60):
@@ -90,8 +95,13 @@ def run(args):
                     if not alternative: raise RuntimeError('second supported mode missing')
                     changed = lease.command('resize {width} {height} {hz}'.format(**alternative))
                     if changed.get('state') != 'active': raise RuntimeError(str(changed))
+                    resized = listing('resized')
+                    if semantic([d for d in resized if d['monitor_device_path'] != display['monitor_device_path']]) != semantic(before):
+                        raise RuntimeError('resize changed existing displays')
                     if lease.command('resize 641 481 31').get('state') != 'failed': raise RuntimeError('unsupported mode accepted')
                     if lease.command('status').get('state') != 'active': raise RuntimeError('resize failure destroyed lease')
+                    if semantic(listing('after-rejected-resize')) != semantic(resized):
+                        raise RuntimeError('unsupported resize changed topology')
                     report['cases'].append({'case': 'supported-resize-and-unsupported-rejection', 'status': 'passed'})
             finally:
                 lease.finish(crash=scenario == 'crash')
@@ -107,6 +117,7 @@ def run(args):
     finally:
         report['run_id'] = os.environ.get('GITHUB_RUN_ID')
         report['sha'] = os.environ.get('GITHUB_SHA')
+        report['attempt'] = os.environ.get('GITHUB_RUN_ATTEMPT')
         report['evidence_hashes'] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in out.iterdir() if p.is_file()}
         (out / 'device-evidence.json').write_text(json.dumps(report, indent=2), encoding='utf8')
 
