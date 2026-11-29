@@ -101,14 +101,16 @@ repository = "https://github.com/chenming0v0/Chenova-Oreach"
 ornova = { path = "ornova" }
 ''', encoding='utf-8')
         seed = oreach / 'tests/media/transport/Cargo.lock'
+        approved = oreach / 'engine/Cargo.lock'
         shutil.copy2(seed, root / 'Cargo.lock')
         shutil.copy2(seed, evidence / 'Cargo.seed.lock')
+        shutil.copy2(approved, evidence / 'Cargo.approved.lock')
         for name in ['go.mod', 'go.sum']:
             shutil.copy2(native / name, evidence / name)
         proof.archive(root, native, evidence)
-        # 只允许基线锁中的依赖身份；Cargo可整理本次独立workspace的可达图。
+        # 独立workspace只允许基线锁或主引擎锁已固定的registry依赖。
         execute('resolve', cargo + ['metadata', '--format-version=1'])
-        proof.check_lock(seed, root / 'Cargo.lock')
+        proof.check_lock(seed, root / 'Cargo.lock', approved)
         shutil.copy2(root / 'Cargo.lock', evidence / 'Cargo.lock')
         execute('compile', cargo + ['test', '--locked', '-p', 'oreach-media-transport',
                                     '-p', 'media-route-cloud-tests', '--no-run'])

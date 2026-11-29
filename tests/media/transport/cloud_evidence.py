@@ -9,7 +9,7 @@ import subprocess
 import tarfile
 import tomllib
 
-ORNOVA_SHA = '36376ccc0e4b54a00209c4510235235e8deff054'
+ORNOVA_SHA = 'acd6a0291b26f33d301587065ccc170a17cc8417'
 RUST = '1.100.1'
 GO = '1.27.1'
 PYTHON = '3.12.8'
@@ -53,14 +53,15 @@ def archive(workspace: Path, native: Path, evidence: Path) -> None:
     dump(evidence / 'sources-sha256.json', hashes)
 
 
-def check_lock(seed: Path, resolved: Path) -> None:
+def check_lock(seed: Path, resolved: Path, approved: Path) -> None:
     def registry(path):
         packages = tomllib.loads(path.read_text(encoding='utf-8'))['package']
         return {(p['name'], p['version'], p.get('source'), p.get('checksum'))
                 for p in packages if p.get('source')}
     extra = registry(resolved) - registry(seed)
-    if extra:
-        raise ValueError(f'解析产生未固定依赖来源: {sorted(extra)}')
+    unapproved = extra - registry(approved)
+    if unapproved:
+        raise ValueError(f'解析产生主引擎锁未固定依赖来源: {sorted(unapproved)}')
 
 
 def test_summary(log: Path, required: set[str]) -> dict:

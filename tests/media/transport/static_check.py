@@ -25,7 +25,7 @@ assert 'branches: [dev2, main2]' in workflow and 'branches: [main2]' in workflow
 assert 'test "$HEAD" = dev2' in workflow and 'test "$HEAD_REPO" = "$REPO"' in workflow
 assert 'needs: branch-policy' in workflow and 'contents: read' in workflow
 assert 'contents: write' not in workflow and 'self-hosted' not in workflow
-assert 'ref: 36376ccc0e4b54a00209c4510235235e8deff054' in workflow
+assert 'ref: acd6a0291b26f33d301587065ccc170a17cc8417' in workflow
 assert 'ref: ${{ env.OREACH_SOURCE_SHA }}' in workflow
 assert 'route: [quic, tailnet]' in workflow
 for action in re.findall(r'uses: (\S+)', workflow):
