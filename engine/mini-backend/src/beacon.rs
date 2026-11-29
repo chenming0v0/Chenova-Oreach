@@ -25,7 +25,7 @@ const MAX_DATAGRAM: usize = 2048;
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct BeaconPayload {
     pub name: String,
-    pub fp: String,
+    pub fingerprint: String,
     pub port: u16,
 }
 
@@ -78,7 +78,7 @@ impl BeaconService {
             return;
         };
         self.backend.upsert(DeviceEntry {
-            fingerprint: payload.fp,
+            fingerprint: payload.fingerprint,
             name: payload.name,
             session_port: payload.port,
             addr: from,
@@ -99,11 +99,33 @@ mod tests {
     fn beacon_payload_json_roundtrip() {
         let payload = BeaconPayload {
             name: "辰林的工作站".to_string(),
-            fp: "0123456789abcdef".to_string(),
+            fingerprint: "0123456789abcdef".to_string(),
             port: 47833,
         };
         let encoded = serde_json::to_vec(&payload).unwrap();
         let decoded: BeaconPayload = serde_json::from_slice(&encoded).unwrap();
         assert_eq!(payload, decoded);
+    }
+
+    /// 跨 crate 契约：mini-backend 与 ornova::discovery 的载荷字段必须互通。
+    #[test]
+    fn beacon_json_matches_ornova_contract() {
+        use ornova::discovery::{decode_beacon, encode_beacon, Beacon};
+
+        let backend = MiniBackend::new("辰林的工作站", "00112233445566778899aabbccddeeff", 47833);
+        let packet = backend.packet(MsgType::DiscoveryBeacon);
+        let (is_ack, beacon) = decode_beacon(&packet).unwrap();
+        assert!(!is_ack);
+        assert_eq!(beacon.name, "辰林的工作站");
+        assert_eq!(beacon.fingerprint, "00112233445566778899aabbccddeeff");
+        assert_eq!(beacon.port, 47833);
+
+        let remote = Beacon::new("小辰的电脑", "ffeeddccbbaa99887766554433221100", 47834);
+        let encoded = encode_beacon(7, &remote, false).unwrap();
+        let parsed = Packet::from_bytes(&encoded).unwrap();
+        let payload: BeaconPayload = serde_json::from_slice(&parsed.payload).unwrap();
+        assert_eq!(payload.name, remote.name);
+        assert_eq!(payload.fingerprint, remote.fingerprint);
+        assert_eq!(payload.port, remote.port);
     }
 }

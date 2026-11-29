@@ -116,7 +116,7 @@ impl MiniBackend {
     fn payload(&self) -> BeaconPayload {
         BeaconPayload {
             name: self.local_name.clone(),
-            fp: self.local_fp.clone(),
+            fingerprint: self.local_fp.clone(),
             port: self.session_port,
         }
     }
