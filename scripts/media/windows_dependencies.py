@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """云端收集 UCRT64 实际安装包、对应完整源码与许可证，支持审核后的锁重放。"""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -9,7 +10,7 @@ from archive_io import download
 from provenance import build_info, require_cloud_windows
 from msys_tools import native_path, verification_keyring, verify_signature
 from source_lock import DEFAULT_LOCK, dump, load_lock
-from windows_licenses import collect_licenses, open_tar
+from windows_licenses import collect_licenses, member_path, open_tar
 
 
 def run(*args):
@@ -30,14 +31,133 @@ def first_value(description, key, default):
     return next((value for value in description.get(key, []) if value.strip()), default)
 
 
+def _pack_digest(stream, size, algorithm):
+    digest_size = hashlib.new(algorithm).digest_size
+    if size < 12 + digest_size:
+        raise ValueError('Git pack 长度不足')
+    header = stream.read(12)
+    if len(header) != 12 or header[:4] != b'PACK' or int.from_bytes(header[4:8], 'big') not in (2, 3):
+        raise ValueError('Git pack 头或版本无效')
+    object_count = int.from_bytes(header[8:12], 'big')
+    if object_count < 1:
+        raise ValueError('Git pack 没有对象')
+    digest = hashlib.new(algorithm); digest.update(header)
+    remaining = size - len(header); tail = b''
+    while remaining:
+        chunk = stream.read(min(1024 * 1024, remaining))
+        if not chunk: raise ValueError('Git pack 被截断')
+        remaining -= len(chunk)
+        data = tail + chunk
+        if len(data) > digest_size:
+            digest.update(data[:-digest_size]); tail = data[-digest_size:]
+        else:
+            tail = data
+    if len(tail) != digest_size or digest.digest() != tail:
+        raise ValueError('Git pack 校验和不匹配')
+    return {'count': object_count, 'checksum': tail}
+
+
+def _valid_pack_index(data, pack, head_oid, algorithm):
+    digest_size = hashlib.new(algorithm).digest_size
+    if len(data) < 8 + 256 * 4 or data[:4] != b'\xfftOc' or int.from_bytes(data[4:8], 'big') != 2:
+        return False
+    count = int.from_bytes(data[8 + 255 * 4:12 + 255 * 4], 'big')
+    if count != pack['count'] or count < 1:
+        return False
+    oid_start = 8 + 256 * 4
+    oid_end = oid_start + count * digest_size
+    crc_end = oid_end + count * 4
+    offset_end = crc_end + count * 4
+    if offset_end > len(data): return False
+    offsets = [int.from_bytes(data[crc_end + i * 4:crc_end + (i + 1) * 4], 'big') for i in range(count)]
+    large_count = sum(bool(offset & 0x80000000) for offset in offsets)
+    checksum_start = offset_end + large_count * 8
+    if len(data) != checksum_start + 2 * digest_size: return False
+    pack_checksum = data[checksum_start:checksum_start + digest_size]
+    index_checksum = data[checksum_start + digest_size:]
+    return (pack_checksum == pack['checksum'] and
+            hashlib.new(algorithm, data[:-digest_size]).digest() == index_checksum and
+            head_oid in (data[offset:offset + digest_size] for offset in range(oid_start, oid_end, digest_size)))
+
+
+def _valid_git_mirror(root, records):
+    config = records.get(root + '/config')
+    head = records.get(root + '/HEAD')
+    packed_refs = records.get(root + '/packed-refs')
+    if not config or not head or not packed_refs:
+        return False
+    config_text = config.decode('utf-8', errors='strict')
+    object_format = re.search(r'(?im)^\s*objectformat\s*=\s*(sha1|sha256)\s*$', config_text)
+    algorithm = object_format.group(1).lower() if object_format else 'sha1'
+    size = hashlib.new(algorithm).digest_size
+    head_text = head.decode('ascii', errors='strict').strip()
+    if head_text.startswith('ref: '):
+        ref_name = head_text[5:]
+        refs = {}
+        for line in packed_refs.decode('ascii', errors='strict').splitlines():
+            fields = line.split()
+            if len(fields) == 2 and re.fullmatch(r'[0-9a-fA-F]{%d}' % (size * 2), fields[0]):
+                refs[fields[1]] = bytes.fromhex(fields[0])
+        prefix = root + '/'
+        for name, value in records.items():
+            if name.startswith(prefix + 'refs/'):
+                oid = re.fullmatch(r'[0-9a-fA-F]{%d}' % (size * 2), value.decode('ascii', errors='ignore').strip())
+                if oid: refs[name[len(prefix):]] = bytes.fromhex(oid.group(0))
+        head_oid = refs.get(ref_name)
+    else:
+        match = re.fullmatch(r'[0-9a-fA-F]{%d}' % (size * 2), head_text)
+        head_oid = bytes.fromhex(match.group(0)) if match else None
+    if head_oid is None: return False
+    packs = {}
+    indexes = {}
+    for name, record in records.items():
+        parts = name.split('/')
+        if len(parts) < 4 or parts[-3:-1] != ['objects', 'pack']:
+            continue
+        root_name = '/'.join(parts[:-3])
+        if root_name != root: continue
+        if parts[-1].endswith('.pack'):
+            packs[parts[-1][:-5]] = record
+        elif parts[-1].endswith('.idx'):
+            indexes[parts[-1][:-4]] = record
+    for stem, pack in packs.items():
+        index = indexes.get(stem)
+        if index and _valid_pack_index(index['data'], pack, head_oid, algorithm):
+            return True
+    return False
+
+
 def validate_source_archive(path):
-    # 源码包包含 PKGBUILD 和上游实体，只有下载地址的配方包不能通过。
+    # 仅签名过的源码包可进入这里；除普通源码成员外也接受可验证的 Git 裸镜像。
+    names = []
+    records = {}
+    git_roots = set()
     with open_tar(path) as tar:
-        names = [m.name for m in tar if m.isfile()]
+        for member in tar:
+            if not member.isfile(): continue
+            name = member_path(member.name); names.append(name)
+            parts = name.split('/')
+            if parts[-1] in ('config', 'HEAD', 'packed-refs'):
+                git_roots.add('/'.join(parts[:-1]))
+                records[name] = tar.extractfile(member).read(4 * 1024 * 1024 + 1)
+                if len(records[name]) > 4 * 1024 * 1024:
+                    raise ValueError('Git 元数据异常过大')
+            elif len(parts) >= 4 and parts[-3:-1] == ['objects', 'pack']:
+                root = '/'.join(parts[:-3]); git_roots.add(root)
+                if parts[-1].endswith('.pack'):
+                    config = records.get(root + '/config', b'')
+                    match = re.search(rb'(?im)^\s*objectformat\s*=\s*(sha1|sha256)\s*$', config)
+                    algorithm = match.group(1).decode().lower() if match else 'sha1'
+                    records[name] = _pack_digest(tar.extractfile(member), member.size, algorithm)
+                elif parts[-1].endswith('.idx'):
+                    if member.size > 64 * 1024 * 1024: raise ValueError('Git pack index 异常过大')
+                    records[name] = {'data': tar.extractfile(member).read()}
     if not any(n.endswith('/PKGBUILD') for n in names):
         raise ValueError(f'缺少 PKGBUILD：{path}')
-    if not any(n.endswith(('.tar.gz', '.tar.xz', '.tar.bz2', '.tar.zst', '.zip', '.tgz', '.c', '.h', '.cpp', '.py')) or '/.git/objects/' in n for n in names):
-        raise ValueError(f'源码包没有上游源码实体：{path}')
+    ordinary = any(n.endswith(('.tar.gz', '.tar.xz', '.tar.bz2', '.tar.zst', '.zip', '.tgz', '.c', '.h', '.cpp', '.py')) or '/.git/objects/' in n for n in names)
+    if ordinary or any(_valid_git_mirror(root, records) for root in git_roots):
+        return
+    raise ValueError(f'源码包没有可验证的上游源码实体：{path}')
 
 
 def prepare(output, locked=None, lock_path=DEFAULT_LOCK):

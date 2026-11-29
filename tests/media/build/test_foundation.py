@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """纯 Python 回归：下载、解包、补丁、快照和归档；不启动本机构建。"""
 import ast
+import hashlib
 import io
 import json
 import os
+import struct
+import zlib
 from pathlib import Path
 import sys
 import tarfile
@@ -18,6 +21,7 @@ from archive_io import download, extract_tar, inventory, sha256, verify_inventor
 from patches import apply_patch
 from cmake_sources import prepare_cpm
 from provenance import require_cloud_windows
+from windows_dependencies import validate_source_archive
 from source_lock import load_lock
 from test_windows_licenses import check_file_fixtures
 
@@ -157,6 +161,39 @@ class FoundationTests(unittest.TestCase):
 
     def test_windows_license_file_fixtures(self):
         check_file_fixtures(self.root / 'windows-licenses')
+
+    def test_source_archive_validates_git_mirror_pack_and_head(self):
+        blob = b'test'
+        oid = hashlib.sha1(b'blob 4\0' + blob).digest()
+        entry = b'\x34' + zlib.compress(blob)
+        body = b'PACK' + struct.pack('>II', 2, 1) + entry
+        pack_checksum = hashlib.sha1(body).digest()
+        pack = body + pack_checksum
+        fanout = b''.join(struct.pack('>I', int(oid[0] <= bucket)) for bucket in range(256))
+        idx_body = (b'\xfftOc' + struct.pack('>I', 2) + fanout + oid +
+                    struct.pack('>I', zlib.crc32(entry) & 0xffffffff) + struct.pack('>I', 12) + pack_checksum)
+        index = idx_body + hashlib.sha1(idx_body).digest()
+
+        def make_archive(target, head=oid.hex(), damaged=False):
+            files = [
+                ('root/PKGBUILD', b'pkgname=fixture\n'),
+                ('root/repository/config', b'[core]\n\tbare = true\n'),
+                ('root/repository/HEAD', b'ref: refs/heads/main\n'),
+                ('root/repository/packed-refs', f'{head} refs/heads/main\n'.encode()),
+                ('root/repository/objects/pack/pack-fixture.pack', pack[:-1] + bytes([pack[-1] ^ 1]) if damaged else pack),
+                ('root/repository/objects/pack/pack-fixture.idx', index),
+            ]
+            with tarfile.open(target, 'w:gz') as tar:
+                for name, content in files:
+                    info = tarfile.TarInfo(name); info.size = len(content); tar.addfile(info, io.BytesIO(content))
+            return target
+
+        good = make_archive(self.root / 'git-mirror.tar.gz')
+        validate_source_archive(good)
+        bad_pack = make_archive(self.root / 'git-mirror-bad-pack.tar.gz', damaged=True)
+        with self.assertRaises(ValueError): validate_source_archive(bad_pack)
+        bad_ref = make_archive(self.root / 'git-mirror-bad-ref.tar.gz', head='0' * 40)
+        with self.assertRaises(ValueError): validate_source_archive(bad_ref)
 
     def test_python_syntax_and_lock(self):
         for file in (REPO / 'scripts/media').glob('*.py'):
