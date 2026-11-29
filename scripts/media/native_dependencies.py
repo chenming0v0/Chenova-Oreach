@@ -11,6 +11,7 @@ from fetch_sources import verify_tree
 from provenance import build_info, checksum_directory, require_cloud_windows
 from source_lock import DEFAULT_LOCK, dump, load_lock
 from windows_sunshine import execute
+from msys_tools import bash_path
 
 NDK_VERSION = '28.2.13676358'
 
@@ -54,6 +55,8 @@ class Dependencies:
             require_cloud_windows()
 
     def run(self, command, name, cwd=None):
+        if not self.abi and command[0] == 'bash':
+            command = [str(bash_path()), *command[1:]]
         self.commands.append({'command': [str(c) for c in command], 'cwd': str(cwd or self.work)})
         dump(self.logs / 'commands.json', self.commands)
         execute(command, self.logs / (name + '.log'), cwd=cwd or self.work, env=self.env)

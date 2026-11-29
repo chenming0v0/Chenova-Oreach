@@ -56,6 +56,8 @@ internal data class PeerAttempt(
     val confirmedPublicKey: String? = null,
     val expectedSessionId: String? = null,
     val expectedProfileId: String? = null,
+    val purpose: SessionPurpose = SessionPurpose.Diagnostic,
+    val mediaRole: MediaRole? = null,
 ) {
     fun payload(base: JsonObject): JsonObject = buildJsonObject {
         base.forEach { (key, value) -> put(key, value) }
@@ -70,7 +72,7 @@ internal fun requirePeerPublicKey(value: String): String {
 }
 
 internal fun readAuthenticatedPeer(json: JsonObject): AuthenticatedPeer {
-    if (json.requiredText("status") != "connected" || json.requiredText("protocol") != "ornova/0.2" ||
+    if (json.requiredText("status") !in listOf("connected", "media_authorized") || json.requiredText("protocol") != "ornova/0.2" ||
         json.requiredText("transport") != "quic-v1") throw InputFailure("invalid_response")
     val id = json.requiredText("peer_device_id")
     return AuthenticatedPeer(SavedDevice(id, id), id, requirePeerPublicKey(json.requiredText("peer_public_key")), json.requiredText("session_id"))

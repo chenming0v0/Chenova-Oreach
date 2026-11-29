@@ -31,7 +31,7 @@ class ControlSessionStore(engine: EnginePort, private val connections: Connectio
         try {
             val profile = requireCurrent(session, decision = true)
             if (!profile.listeningAt(nowMillis() / 1000)) throw InputFailure("permission_denied")
-            if (session.grant != "diagnostic_echo" || session.wireVersion != "ornova/0.2") throw InputFailure("unsupported")
+            if (!connections.canApprove(session) || session.wireVersion != "ornova/0.2") throw InputFailure("unsupported")
             mutable.value = mutable.value.copy(confirmation = session, notice = null)
         } catch (error: Exception) { mutable.value = mutable.value.copy(notice = noticeFor(error)) }
     }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -22,6 +23,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.github.chenming0v0.oreach.domain.MediaPlatformPort
+import io.github.chenming0v0.oreach.domain.MediaStore
+import io.github.chenming0v0.oreach.domain.MediaRole
+import io.github.chenming0v0.oreach.domain.MediaPhase
+import io.github.chenming0v0.oreach.domain.SessionPurpose
+import io.github.chenming0v0.oreach.ui.MediaContent
+import io.github.chenming0v0.oreach.ui.MediaSessionPanel
+import io.github.chenming0v0.oreach.ui.MediaNavigationStatus
 import io.github.chenming0v0.oreach.domain.LocalDevice
 import io.github.chenming0v0.oreach.domain.ControlSessionStore
 import io.github.chenming0v0.oreach.domain.TailscaleStore
@@ -65,9 +74,12 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.TopAppBar
 
 @Composable
-fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerProfile? = null, localDevice: LocalDevice? = null) {
+fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerProfile? = null, localDevice: LocalDevice? = null,
+    mediaPlatform: MediaPlatformPort? = null, mediaContent: MediaContent? = null) {
     val scope = rememberCoroutineScope()
-    val connections = remember(engine, secrets, scope) { ConnectionStore(engine, scope, secrets) }
+    val media = remember(engine, scope, mediaPlatform) { MediaStore(engine, scope, mediaPlatform) }
+    val mediaState by media.state.collectAsState()
+    val connections = remember(engine, secrets, scope, media) { ConnectionStore(engine, scope, secrets, media = media) }
     val accounts = remember(engine, secrets, scope, officialServer, localDevice) { AccountStore(engine, secrets, scope, officialServer = officialServer, localDevice = localDevice) }
     val tunnels = remember(engine, scope) { TailscaleStore(engine, scope) }
     val sessions = remember(engine, connections, scope) { ControlSessionStore(engine, connections, scope) }
@@ -99,6 +111,8 @@ fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerPr
     }
 
     LaunchedEffect(connections) { connections.observe() }
+    LaunchedEffect(media) { media.observe() }
+    DisposableEffect(media) { onDispose { media.detach() } }
     LaunchedEffect(accounts) { accounts.load() }
     LaunchedEffect(library) { library.load() }
     LaunchedEffect(account.loaded, connection.info?.capabilities?.get("backend_api")) {
@@ -126,9 +140,10 @@ fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerPr
     LaunchedEffect(account, connection.info, connection.latency, tunnel) {
         connections.updateRoutes(account, tunnel)
         sessions.updateAccount(account)
+        media.updateAccount(account)
     }
     LaunchedEffect(connection.selectedDevice?.trustKey) {
-        connection.selectedDevice?.let { device -> connections.discoverRoutes(device.id, connectionDraft.tailscalePort, connectionDraft.tailscaleNetwork) }
+        connection.selectedDevice?.let { device -> connections.discoverRoutes(device.id, purpose = SessionPurpose.RemoteControl) }
     }
     LaunchedEffect(connection.phase, connection.activeRouteId) {
         if (connection.phase == LinkPhase.TransportReady) connection.peerDeviceId?.let { peer ->
@@ -138,6 +153,9 @@ fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerPr
     }
     LaunchedEffect(connection.sessionId) {
         if (connection.phase == LinkPhase.Connected) connection.authenticatedPeer?.let { library.connected(it.device, Clock.System.now().toEpochMilliseconds()) }
+    }
+    LaunchedEffect(mediaState.phase, mediaState.authorization?.sessionId) {
+        if (mediaState.phase == MediaPhase.Streaming) connection.authenticatedPeer?.let { library.connected(it.device, Clock.System.now().toEpochMilliseconds()) }
     }
     LaunchedEffect(preferences) {
         try { theme = withContext(Dispatchers.Default) { preferences.load() }
@@ -155,7 +173,7 @@ fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerPr
             val wide = maxWidth >= 1_000.dp
             val expandedRail = maxWidth >= 1_200.dp
             Scaffold(
-                topBar = { TopAppBar(title = destination.label, subtitle = "辰夕易达 · ${connection.phase.label}") },
+                topBar = { TopAppBar(title = destination.label, subtitle = "辰夕易达 · ${if (mediaState.retainsResources) mediaState.phase.label else connection.phase.label}") },
                 bottomBar = {
                     if (!rail) NavigationBar {
                         Destination.entries.forEach { item ->
@@ -175,13 +193,15 @@ fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerPr
                         verticalArrangement = Arrangement.spacedBy(ComponentTokens.pageGap),
                     ) {
                         preferenceError?.let { Hint(it) }
+                        MediaNavigationStatus(connection, connections, account, mediaState) { destination = Destination.Assistance }
+                        MediaSessionPanel(mediaState, media, mediaContent)
                         when (destination) {
                             Destination.Devices -> DevicesScreen(account, accounts, connection, library, saved, now, onServers, onAssist)
                             Destination.Assistance -> {
                                 RouteCard(connection, connections, now, onServers)
-                                ConnectScreen(connection, connections, connectionDraft, wide)
+                                ConnectScreen(connection, connections, connectionDraft, wide, mediaState)
                                 SavedDevices(saved, onSavedAssist)
-                                ControlSessionsPanel(account, accounts, approval, sessions, connection.canStart, now)
+                                ControlSessionsPanel(account, accounts, approval, sessions, connection.canStart && !mediaState.retainsResources, now, media.available(MediaRole.Host))
                                 HostScreen(connection, connections, connectionDraft)
                             }
                             Destination.Servers -> {

@@ -24,7 +24,8 @@ import kotlinx.serialization.json.put
 
 class ConnectionStore(private val engine: EnginePort, private val scope: CoroutineScope,
     secrets: SecretStore? = null, dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    private val nowMillis: () -> Long = { Clock.System.now().toEpochMilliseconds() }) {
+    private val nowMillis: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val media: MediaStore? = null) {
     private val discovery = RouteDiscovery(engine)
     private var accountContext = AccountState()
     private var tailscaleContext = TailscaleState()
@@ -96,7 +97,7 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
         try {
             val status = call("status")
             if (ticket == generation && mutable.value.phase == LinkPhase.Connecting && status.text("status") == "awaiting_approval") {
-                mutable.value = mutable.value.copy(activity = "等待伙伴批准诊断连接", controlSessionId = status.text("control_session_id"))
+                mutable.value = mutable.value.copy(activity = if (mutable.value.purpose == SessionPurpose.RemoteControl) "等待伙伴批准远程控制" else "等待伙伴批准诊断连接", controlSessionId = status.text("control_session_id"))
             }
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (_: Exception) { /* 连接请求负责报告最终错误。 */ }
@@ -117,6 +118,10 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
             if (valid) route else route.copy(available = false, reason = "来源身份已退出或失效，请重新登录并刷新")
         }
         mutable.value = current.copy(routes = current.routes.copy(routes = routes))
+        val profileId = attempt?.device?.profileId
+        if (attempt?.purpose == SessionPurpose.RemoteControl && profileId != null &&
+            (account.controls[profileId]?.usableAt(nowMillis() / 1000) != true ||
+                account.identities.none { it.id == profileId && it.validAt(nowMillis() / 1000) })) disconnect()
     }
 
     fun selectRoute(id: String?) {
@@ -130,18 +135,19 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
         clearTargetLatency()
     }
 
-    fun discoverRoutes(target: String, port: String = "", network: String = "udp", invite: String = "") {
+    fun discoverRoutes(target: String, port: String = "", network: String = "udp", invite: String = "",
+        purpose: SessionPurpose = SessionPurpose.Diagnostic) {
         if (mutable.value.routesBusy) return
         val ticket = ++routeGeneration
         val id = target.trim()
         val accounts = accountContext
         val ts = tailscaleContext
-        mutable.value = mutable.value.copy(routesBusy = true, routeNotice = null, routeTarget = id,
+        mutable.value = mutable.value.copy(routesBusy = true, routeNotice = null, routeTarget = id, purpose = purpose,
             routes = mutable.value.routes.copy(routes = emptyList()))
         scope.launch {
             try {
                 val portNumber = port.trim().takeIf { it.isNotEmpty() }?.let { it.toIntOrNull() ?: throw InputFailure("invalid_input") }
-                val routes = discovery.discover(id, accounts, ts, portNumber, network, invite)
+                val routes = discovery.discover(id, accounts, ts, portNumber, network, invite, purpose)
                 if (ticket == routeGeneration) {
                     mutable.value = mutable.value.copy(routes = mutable.value.routes.copy(routes = routes))
                     updateRoutes(accountContext, tailscaleContext)
@@ -155,14 +161,21 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
         }
     }
 
-    fun connectTarget(target: String) {
-        if (!mutable.value.canStart) return
+    fun connectTarget(target: String, purpose: SessionPurpose = SessionPurpose.Diagnostic, userConfirmed: Boolean = false, expectedRouteId: String? = null) {
+        if (!mutable.value.canStart || media?.state?.value?.retainsResources == true) return
+        if (purpose == SessionPurpose.RemoteControl && (!userConfirmed || media?.available(MediaRole.Client) != true)) {
+            mutable.value = mutable.value.copy(notice = noticeForCode(if (!userConfirmed) "permission_denied" else "unsupported")); return
+        }
         val id = target.trim()
         val route = mutable.value.routes.effective(id, nowMillis())
-        if (route == null || mutable.value.routeTarget != id) {
+        if (route == null || mutable.value.routeTarget != id || (expectedRouteId != null && route.id != expectedRouteId)) {
             val selected = mutable.value.routes.routes.firstOrNull { it.id == mutable.value.routes.selectedId }
             mutable.value = mutable.value.copy(notice = noticeForCode(if (selected?.expiresAt?.let { it <= nowMillis() } == true) "route_expired" else "route_unavailable"))
             return
+        }
+        if (route.grant != (if (route.source == RouteSource.Tailscale && purpose == SessionPurpose.Diagnostic) "transport_socket" else purpose.wire) ||
+            (purpose == SessionPurpose.RemoteControl && route.source !in listOf(RouteSource.Official, RouteSource.SelfHosted))) {
+            mutable.value = mutable.value.copy(notice = noticeForCode("authorization_denied")); return
         }
         val selected = mutable.value.selectedDevice
         if (selected != null && selected.id != id) { mutable.value = mutable.value.copy(notice = noticeForCode("source_mismatch")); return }
@@ -170,7 +183,13 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
         clearTargetLatency()
         runOperation("正在通过所选线路请求连接", LinkPhase.Connecting) {
             val context = if (route.source == RouteSource.Tailscale) PeerAttempt(null, null).also { attempt = null } else prepareAttempt(device)
-            val reply = call("connect", context.payload(routePayload(route, id, nowMillis())))
+            attempt = context.copy(purpose = purpose, mediaRole = if (purpose == SessionPurpose.RemoteControl) MediaRole.Client else null)
+            mutable.value = mutable.value.copy(purpose = purpose)
+            val payload = buildJsonObject {
+                routePayload(route, id, nowMillis()).forEach { (key, value) -> put(key, value) }
+                if (purpose == SessionPurpose.RemoteControl) { put("requested_grant", purpose.wire); put("user_confirmed", userConfirmed) }
+            }
+            val reply = call("connect", context.payload(payload))
             coroutineContext.ensureActive()
             if (reply.text("route_id") != route.id || reply.text("source") != when (route.source) {
                 RouteSource.Official -> "official"; RouteSource.SelfHosted -> "self_hosted"; RouteSource.Tailscale -> "tailscale"; RouteSource.Direct -> "direct"
@@ -225,10 +244,10 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
         val current = mutable.value
         val peer = current.authenticatedPeer ?: return
         val repository = trust ?: return
-        if (current.busy || current.phase != LinkPhase.Connected || peer.remembered) return
-        runOperation("正在安全保存已认证身份", LinkPhase.Connected) {
+        if (current.busy || media?.state?.value?.stopping == true || current.phase !in listOf(LinkPhase.Connected, LinkPhase.MediaAuthorized) || peer.remembered) return
+        runOperation("正在安全保存已认证身份", current.phase) {
             repository.remember(peer)
-            attempt = PeerAttempt(peer.device, peer.publicKey, expectedSessionId = attempt?.expectedSessionId, expectedProfileId = attempt?.expectedProfileId)
+            attempt = (attempt ?: PeerAttempt(peer.device, peer.publicKey)).copy(device = peer.device, expectedPublicKey = peer.publicKey)
             mutable.value.copy(authenticatedPeer = peer.copy(remembered = true), pairingConflict = null,
                 selectedDevice = mutable.value.selectedDevice ?: peer.device)
         }
@@ -242,7 +261,7 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
     }
 
     fun listen(advertiseAddress: String) {
-        if (!mutable.value.canStart) return
+        if (!mutable.value.canStart || media?.state?.value?.retainsResources == true) return
         val device = mutable.value.selectedDevice
         runOperation("正在创建短期邀请", LinkPhase.Idle) {
             val context = prepareAttempt(device)
@@ -261,7 +280,7 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
     }
 
     fun connect(invitation: String, expectedPeerDeviceId: String = "") {
-        if (!mutable.value.canStart) return
+        if (!mutable.value.canStart || media?.state?.value?.retainsResources == true) return
         val invite = invitation.trim()
         if (!invite.startsWith("ornova://") || invite.encodeToByteArray().size > 24 * 1024) {
             mutable.value = mutable.value.copy(notice = noticeForCode("invalid_input"))
@@ -282,17 +301,24 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
         }
     }
 
+    fun canApprove(session: ControlSession): Boolean = session.grant == SessionPurpose.Diagnostic.wire ||
+        (session.grant == SessionPurpose.RemoteControl.wire && media?.available(MediaRole.Host) == true)
+
     fun acceptControl(profile: ControlProfile, session: ControlSession) {
-        if (!mutable.value.canStart) throw InputFailure("invalid_state")
+        if (!mutable.value.canStart || media?.state?.value?.retainsResources == true) throw InputFailure("invalid_state")
         profile.requireSession(session, nowMillis() / 1000, decision = true)
         if (!profile.listeningAt(nowMillis() / 1000)) throw InputFailure("permission_denied")
-        if (session.grant != "diagnostic_echo" || session.wireVersion != "ornova/0.2") throw InputFailure("unsupported")
+        if (!canApprove(session) || session.wireVersion != "ornova/0.2") throw InputFailure("unsupported")
+        val purpose = if (session.grant == SessionPurpose.RemoteControl.wire) SessionPurpose.RemoteControl else SessionPurpose.Diagnostic
+        if (purpose == SessionPurpose.RemoteControl && (session.target.deviceId != mutable.value.info?.deviceId ||
+            session.target.publicKey != mutable.value.info?.publicKey)) throw InputFailure("identity_changed")
         val device = SavedDevice(session.initiator.deviceId, session.initiator.deviceId, profile.profileId)
-        runOperation("正在批准诊断请求并等待加密握手", LinkPhase.Connecting) {
+        runOperation(if (purpose == SessionPurpose.RemoteControl) "正在批准远程控制并等待加密握手" else "正在批准诊断请求并等待加密握手", LinkPhase.Connecting) {
             val context = prepareAttempt(device)
             if (context.expectedPublicKey != null && context.expectedPublicKey != session.initiator.publicKey) throw InputFailure("identity_changed")
             // 本次明确确认的公钥也约束随后 status 报告的认证身份。
-            attempt = context.copy(confirmedPublicKey = session.initiator.publicKey, expectedSessionId = session.id, expectedProfileId = profile.profileId)
+            attempt = context.copy(confirmedPublicKey = session.initiator.publicKey, expectedSessionId = session.id, expectedProfileId = profile.profileId,
+                purpose = purpose, mediaRole = if (purpose == SessionPurpose.RemoteControl) MediaRole.Host else null)
             val reply = call("control_plane", approvalPayload(session, decisionKey()))
             val accepted = try { readControlSession(profile.profileId, reply) } catch (error: Exception) { call("disconnect"); throw error }
             if (accepted.id != session.id || accepted.state != "accepted" || accepted.initiator != session.initiator ||
@@ -300,7 +326,7 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
                 accepted.revision <= session.revision || !accepted.activeAt(nowMillis() / 1000)) {
                 call("disconnect"); throw InputFailure("invalid_response")
             }
-            mutable.value.copy(phase = LinkPhase.Connecting, activeProfileId = profile.profileId, controlSessionId = session.id,
+            mutable.value.copy(phase = LinkPhase.Connecting, purpose = purpose, activeProfileId = profile.profileId, controlSessionId = session.id,
                 activeRouteName = accountContext.profiles.firstOrNull { it.id == profile.profileId }?.name)
         }
     }
@@ -331,6 +357,7 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
     fun disconnect() = disconnect(repair = false)
 
     private fun disconnect(repair: Boolean) {
+        media?.stop()
         if (mutable.value.phase == LinkPhase.Stopping) return
         val previous = operation
         val ticket = ++generation
@@ -368,11 +395,16 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
     }
 
     private suspend fun checkedStatus(current: ConnectionState, json: JsonObject, requireConnected: Boolean = false, allowTransport: Boolean = false): ConnectionState {
-        val connected = json.text("status") == "connected"
+        val mediaAuthorized = json.text("status") == "media_authorized"
+        val connected = json.text("status") == "connected" || mediaAuthorized
         try {
             if (requireConnected && !connected && !(allowTransport && json.text("status") == "transport_ready")) throw InputFailure("invalid_response")
             val result = current.withStatus(json)
+            if (mediaAuthorized && (attempt?.purpose != SessionPurpose.RemoteControl || result.mediaAuthorization?.role != attempt?.mediaRole))
+                throw InputFailure("authorization_denied")
+            if (connected && !mediaAuthorized && attempt?.purpose == SessionPurpose.RemoteControl) throw InputFailure("authorization_denied")
             if (!connected) {
+                if (result.phase in listOf(LinkPhase.Idle, LinkPhase.Failed)) media?.stop()
                 if (result.phase == LinkPhase.Idle) attempt = null
                 return if (result.phase == LinkPhase.Failed) failed(result, InputFailure(result.notice?.code ?: "unavailable")) else result
             }
@@ -384,11 +416,17 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
             val pin = context?.expectedPublicKey ?: if (context?.replacesPublicKey == null) trust?.read(device) else null
             if ((context?.confirmedPublicKey != null && context.confirmedPublicKey != peer.publicKey) ||
                 (pin != null && pin != peer.publicKey) ||
-                (context?.device != null && pin == null && context.replacesPublicKey == null && device.id != peer.deviceId)) {
+                (context?.device != null && (mediaAuthorized || (pin == null && context.replacesPublicKey == null)) && device.id != peer.deviceId)) {
                 attempt = PeerAttempt(device, pin)
                 throw InputFailure("identity_changed")
             }
-            attempt = PeerAttempt(device, pin, context?.replacesPublicKey, context?.confirmedPublicKey, context?.expectedSessionId, context?.expectedProfileId)
+            attempt = (context ?: PeerAttempt(device, pin)).copy(device = device, expectedPublicKey = pin,
+                expectedSessionId = context?.expectedSessionId ?: if (mediaAuthorized) peer.sessionId else null,
+                expectedProfileId = context?.expectedProfileId ?: if (mediaAuthorized) json.text("profile_id") else null)
+            result.mediaAuthorization?.let { authorization ->
+                if (authorization.expiresAt <= nowMillis() / 1000) throw InputFailure("session_expired")
+                (media ?: throw InputFailure("unsupported")).authorized(authorization)
+            }
             val remembered = trust?.read(device) == peer.publicKey
             return result.copy(authenticatedPeer = peer.copy(device = device, remembered = remembered,
                 replacesPublicKey = context?.replacesPublicKey ?: pin),
@@ -397,6 +435,7 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
         } catch (error: Exception) {
             // 数据不完整或身份不符时关闭原生会话，禁止留下无法核验的活动连接。
             if (connected || requireConnected) {
+                media?.stop()
                 try { call("disconnect") } catch (cancelled: CancellationException) { throw cancelled
                 } catch (_: Exception) { /* 保留身份校验的原始错误，用户仍可再次停止连接。 */ }
             }
@@ -410,7 +449,7 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
         val conflict = if (notice.code == "identity_changed" && context?.device != null && context.expectedPublicKey != null)
             PairingConflict(context.device, context.expectedPublicKey) else current.pairingConflict
         return current.copy(phase = LinkPhase.Failed, busy = false, activity = null, notice = notice,
-            peerDeviceId = null, sessionId = null, activeRouteId = null, activeProfileId = null, activeSource = null, activePath = null, controlSessionId = null, authenticatedPeer = null, invite = null, address = null, expiresAt = null,
+            mediaAuthorization = null, peerDeviceId = null, sessionId = null, activeRouteId = null, activeProfileId = null, activeSource = null, activePath = null, controlSessionId = null, authenticatedPeer = null, invite = null, address = null, expiresAt = null,
             rttMs = null, latency = null, probeReply = null, pairingConflict = conflict,
             selectedDevice = conflict?.device ?: current.selectedDevice, repairConfirmation = false, repairAuthorized = false)
     }

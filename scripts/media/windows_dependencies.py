@@ -11,6 +11,7 @@ import tarfile
 import urllib.parse
 from archive_io import download, sha256
 from provenance import build_info, require_cloud_windows
+from msys_tools import native_path, verify_signature
 from source_lock import DEFAULT_LOCK, dump, load_lock
 
 
@@ -19,7 +20,7 @@ def run(*args):
 
 
 def native(path):
-    return Path(run('cygpath', '-am', str(path)))
+    return native_path(path)
 
 
 def read_desc(path):
@@ -64,6 +65,9 @@ def prepare(output, locked=None, lock_path=DEFAULT_LOCK):
         for p in old['packages']:
             target = output / 'binary' / p['binary']['filename']
             download(p['binary']['url'], target, p['binary']['sha256'])
+            signature = target.with_suffix(target.suffix + '.sig')
+            download(p['binary']['url'] + '.sig', signature, p['binary'].get('signature_sha256'))
+            verify_signature(signature, target, output / 'signature-logs')
             binaries.append(str(target))
         subprocess.run(['pacman', '-U', '--noconfirm', *binaries], check=True)
     db = native('/var/lib/pacman/local')
@@ -106,18 +110,18 @@ def prepare(output, locked=None, lock_path=DEFAULT_LOCK):
         b = p['binary']; dest = output / 'binary' / b['filename']
         b['sha256'] = download(b['url'], dest, expected.get('binary', {}).get('sha256'))
         sig = dest.with_suffix(dest.suffix + '.sig')
-        download(b['url'] + '.sig', sig)
-        subprocess.run(['bash', '-lc', 'pacman-key --verify "$1" "$2"', 'media-signature', str(sig), str(dest)], check=True)
+        download(b['url'] + '.sig', sig, expected.get('binary', {}).get('signature_sha256'))
+        b['signature_sha256'] = verify_signature(sig, dest, output / 'signature-logs')
         s = p['source']
         if s['filename'] not in sources:
             src = output / 'source' / s['filename']
             digest = download(s['url'], src, expected.get('source', {}).get('sha256'))
             sig = src.with_suffix(src.suffix + '.sig')
-            download(s['url'] + '.sig', sig)
-            subprocess.run(['bash', '-lc', 'pacman-key --verify "$1" "$2"', 'media-signature', str(sig), str(src)], check=True)
+            download(s['url'] + '.sig', sig, expected.get('source', {}).get('signature_sha256'))
+            signature_digest = verify_signature(sig, src, output / 'signature-logs')
             validate_source_archive(src)
-            sources[s['filename']] = digest
-        s['sha256'] = sources[s['filename']]
+            sources[s['filename']] = (digest, signature_digest)
+        s['sha256'], s['signature_sha256'] = sources[s['filename']]
         licenses = []
         for name in run('pacman', '-Qlq', p['name']).splitlines():
             if '/share/licenses/' not in name or name.endswith('/'):

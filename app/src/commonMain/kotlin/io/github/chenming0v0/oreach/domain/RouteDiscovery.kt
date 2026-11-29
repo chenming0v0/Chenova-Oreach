@@ -8,7 +8,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 internal class RouteDiscovery(private val engine: EnginePort) {
-    suspend fun discover(target: String, account: AccountState, tailscale: TailscaleState, port: Int?, network: String, invite: String): List<ConnectionRoute> {
+    suspend fun discover(target: String, account: AccountState, tailscale: TailscaleState, port: Int?, network: String, invite: String, purpose: SessionPurpose = SessionPurpose.Diagnostic): List<ConnectionRoute> {
         if (target.isBlank() || target.length > 128 || (port != null && port !in 1..65535) || network !in listOf("tcp", "udp"))
             throw InputFailure("invalid_input")
         val profiles = account.profiles.filter { p -> account.controls[p.id]?.usableAt(account.now) == true &&
@@ -16,14 +16,15 @@ internal class RouteDiscovery(private val engine: EnginePort) {
         val response = parseObject(engine.request("routes", buildJsonObject {
             put("target_device_id", target); put("sources", JsonArray(profiles.map { it.controlSource() }))
             put("include_tailscale", tailscale.loggedIn)
+            if (purpose == SessionPurpose.RemoteControl) put("requested_grant", purpose.wire)
             if (tailscale.loggedIn && port != null) { put("tailscale_port", port); put("tailscale_network", network) }
             if (invite.isNotBlank()) put("invite", invite.trim())
         }.toString()))
-        return readRoutes(response, target, profiles, tailscale.loggedIn)
+        return readRoutes(response, target, profiles, tailscale.loggedIn, purpose)
     }
 }
 
-internal fun readRoutes(value: JsonObject, target: String, profiles: List<ServerProfile>, tailscaleLoggedIn: Boolean): List<ConnectionRoute> {
+internal fun readRoutes(value: JsonObject, target: String, profiles: List<ServerProfile>, tailscaleLoggedIn: Boolean, purpose: SessionPurpose = SessionPurpose.Diagnostic): List<ConnectionRoute> {
     if (value.requiredText("target_device_id") != target) throw InputFailure("source_mismatch")
     val generated = value.integer("generated_at") ?: throw InputFailure("invalid_response")
     return (value["routes"] as? JsonArray ?: throw InputFailure("invalid_response")).mapIndexed { index, item ->
@@ -44,7 +45,8 @@ internal fun readRoutes(value: JsonObject, target: String, profiles: List<Server
         val expiry = if (available) route.integer("expires_at") ?: throw InputFailure("invalid_response") else null
         if (expiry != null && (expiry <= generated || expiry > generated + 30_000)) throw InputFailure("route_expired")
         val grant = route.text("grant")
-        if (available && grant != (if (source == RouteSource.Tailscale) "transport_socket" else "diagnostic_echo")) throw InputFailure("invalid_response")
+        if (available && (grant != (if (source == RouteSource.Tailscale) "transport_socket" else purpose.wire) ||
+            (purpose == SessionPurpose.RemoteControl && source == RouteSource.Tailscale))) throw InputFailure("invalid_response")
         val latency = (route["latency"] as? JsonObject)?.let { measurement ->
             val measurementTarget = when (measurement.requiredText("target")) {
                 "server" -> LatencyTarget.Server; "device" -> LatencyTarget.Device; else -> throw InputFailure("invalid_response")

@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import shutil
 import tempfile
+import urllib.parse
 from archive_io import download, extract_tar, inventory, verify_inventory, sha256
 from patches import apply_patch
 from source_lock import DEFAULT_LOCK, REPO, dump, load_lock
@@ -54,7 +55,7 @@ def fetch(lock_path, output, cache=None):
             if gitmodules.is_file():
                 config = configparser.ConfigParser()
                 config.read(gitmodules, encoding='utf-8')
-                actual = {config[s]['path']: config[s]['url'].removesuffix('.git') for s in config.sections()}
+                actual = {config[s]['path']: urllib.parse.urljoin(p['repository'].rstrip('/') + '/', config[s]['url']).removesuffix('.git') for s in config.sections()}
                 recorded = {g['path']: g['repository'].removesuffix('.git') for g in p['gitlinks']}
                 if actual != recorded:
                     raise ValueError(f'gitmodules 与锁不符：{p["id"]}')
@@ -62,6 +63,9 @@ def fetch(lock_path, output, cache=None):
                 raise ValueError(f'缺少 gitmodules：{p["id"]}')
             if p.get('gitmodules_export_ignored') and any('package' in g for g in p['gitlinks']):
                 raise ValueError('导出忽略 gitmodules 的来源必须显式排除所有未消费的子模块')
+            for link in p['gitlinks']:
+                if link.get('bundled') and not any((dest / link['path']).rglob('*')):
+                    raise ValueError(f'官方完整归档缺少内含gitlink实体：{p["id"]}/{link["path"]}')
             for name in [*p['required_files'], *p['license_files']]:
                 if not (dest / name).is_file() or not (dest / name).stat().st_size:
                     raise ValueError(f'来源必需文件缺失：{p["id"]}/{name}')
@@ -80,6 +84,13 @@ def fetch(lock_path, output, cache=None):
                         raise ValueError(f'gitlink 非空：{target}')
                     target.rmdir()
                 shutil.copytree(sources / packages[g['package']]['source_subdir'], target)
+            if id == 'sunshine' and lock.get('android_host'):
+                # Android基线必须在Windows受控host补丁之前保存，避免修改同一nvhttp.cpp。
+                base = staging / 'prepared/sunshine-android-base'
+                base.mkdir(parents=True)
+                for name in ('src', 'third-party'):
+                    shutil.copytree(dest / name, base / name)
+                shutil.copy2(dest / 'LICENSE', base / 'LICENSE')
             for patch in p['patch_series']:
                 if patch.get('application') == 'controlled-host':
                     from integrated_sources import apply_host
@@ -96,6 +107,13 @@ def fetch(lock_path, output, cache=None):
         if lock.get('integration_files'):
             from integrated_sources import prepare_protocol
             prepare_protocol(lock, sources, staging / 'prepared/protocol')
+            if lock.get('android_host'):
+                import subprocess
+                import sys
+                subprocess.run([sys.executable, '-B', str(REPO / 'engine/host/android/stage_upstream.py'),
+                                '--source', str(staging / 'prepared/sunshine-android-base'),
+                                '--output', str(staging / 'prepared/sunshine-android'),
+                                '--patches', str(REPO / 'third_party/media/patches/sunshine-android')], check=True)
             ledger['prepared_files'] = inventory(staging / 'prepared')
             ledger['integration_files'] = lock['integration_files']
         dump(staging / 'source-ledger.json', ledger)

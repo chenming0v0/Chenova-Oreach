@@ -5,7 +5,7 @@ import kotlinx.serialization.json.JsonObject
 
 enum class LinkPhase(val label: String) {
     Unknown("正在读取引擎"), Idle("等待连接"), Listening("等待对端握手"),
-    Connecting("正在验证对端身份"), TransportReady("隧道通路已就绪"), Connected("加密通路已建立"),
+    Connecting("正在验证对端身份"), MediaAuthorized("媒体已授权 · 等待画面"), TransportReady("隧道通路已就绪"), Connected("加密通路已建立"),
     Stopping("正在停止连接"), Failed("连接状态异常"),
 }
 
@@ -48,6 +48,8 @@ data class ConnectionState(
     val pairingConflict: PairingConflict? = null,
     val repairConfirmation: Boolean = false,
     val repairAuthorized: Boolean = false,
+    val purpose: SessionPurpose = SessionPurpose.Diagnostic,
+    val mediaAuthorization: MediaAuthorization? = null,
 ) {
     val canStart: Boolean get() = info?.capabilities?.get("direct_udp") == true &&
         !busy && !routesBusy && phase == LinkPhase.Idle && deviceChoices.isEmpty()
@@ -72,13 +74,15 @@ internal fun ConnectionState.withStatus(json: JsonObject): ConnectionState {
         "listening" -> LinkPhase.Listening
         "connecting", "handshaking", "awaiting_approval" -> LinkPhase.Connecting
         "connected" -> LinkPhase.Connected
+        "media_authorized" -> LinkPhase.MediaAuthorized
         "transport_ready" -> LinkPhase.TransportReady
         "error", "failed" -> LinkPhase.Failed
         else -> throw InputFailure("invalid_response")
     }
     if (next == LinkPhase.TransportReady && (json.text("source") != "tailscale" || json.text("transport") != "tailscale" ||
         json["media_ready"] != kotlinx.serialization.json.JsonPrimitive(false) || json.text("route_id").isNullOrBlank() || json.text("peer_id").isNullOrBlank())) throw InputFailure("invalid_response")
-    val connected = next == LinkPhase.Connected
+    val media = if (next == LinkPhase.MediaAuthorized) readMediaAuthorization(json) else null
+    val connected = next == LinkPhase.Connected || media != null
     val listening = next == LinkPhase.Listening
     val verified = if (connected) readAuthenticatedPeer(json) else null
     val peer = verified?.deviceId ?: if (next == LinkPhase.TransportReady) json.requiredText("peer_id") else null
@@ -86,11 +90,11 @@ internal fun ConnectionState.withStatus(json: JsonObject): ConnectionState {
     val sameSession = connected && peer == peerDeviceId && session == sessionId &&
         (authenticatedPeer == null || authenticatedPeer.publicKey == verified?.publicKey)
     return copy(
-        phase = next,
+        phase = next, mediaAuthorization = media,
         activeRouteId = json.text("route_id"), activeProfileId = json.text("profile_id"),
         activeSource = json.text("source"), activePath = json.text("path"),
         controlSessionId = json.text("control_session_id") ?: if (connected) json.text("session_id") else null,
-        activity = if (json.text("status") == "awaiting_approval") "等待伙伴明确批准诊断连接" else null,
+        activity = if (json.text("status") == "awaiting_approval") if (purpose == SessionPurpose.RemoteControl) "等待伙伴明确批准远程控制" else "等待伙伴明确批准诊断连接" else null,
         peerDeviceId = peer,
         sessionId = session,
         authenticatedPeer = if (verified != null && sameSession && verified.publicKey == authenticatedPeer?.publicKey)

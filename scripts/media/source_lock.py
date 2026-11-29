@@ -65,6 +65,9 @@ def load_lock(path=DEFAULT_LOCK):
                 if child['revision'] != g['revision']:
                     raise ValueError(f'gitlink 版本不一致：{id}/{g["path"]}')
                 visit(child['id'], (*chain, id))
+            elif g.get('bundled'):
+                if p.get('source_kind') != 'release-archive' or not re.fullmatch('[a-f0-9]{40}', g['revision']):
+                    raise ValueError('内含gitlink必须来自固定官方完整源码归档')
             elif not g.get('excluded_reason'):
                 raise ValueError('未处理的 gitlink')
     for id in packages:

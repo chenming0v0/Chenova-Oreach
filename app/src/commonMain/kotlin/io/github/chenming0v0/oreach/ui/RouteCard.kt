@@ -38,7 +38,7 @@ import kotlin.time.Instant
 internal fun RouteCard(state: ConnectionState, store: ConnectionStore, now: Long, onServers: () -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     val effective = state.routes.effective(state.routeTarget, now)
-    val active = state.phase in listOf(LinkPhase.Connected, LinkPhase.TransportReady)
+    val active = state.phase in listOf(LinkPhase.Connected, LinkPhase.TransportReady, LinkPhase.MediaAuthorized)
     FeatureCard(onClick = { expanded = true }) {
         Text(if (active) "当前线路 · ${state.activeRouteName ?: "等待引擎状态"}" else "连接线路")
         if (active) {

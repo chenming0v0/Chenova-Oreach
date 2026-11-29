@@ -1,0 +1,12 @@
+{
+  "revision": "738edb646494753fed1a4e4155389ae8e6e11fba",
+  "normalized_lf_sha256": {
+    "src/nvhttp.cpp": "2314a216e7a16fa4cb9a0bc319aa2cffad72ebca349b38fb1022d86fd1898321",
+    "src/stream.cpp": "271d98e8c0492b17c91b6a0ae5a854d115cd0073bb7146e33657e88ab0e2d7ee",
+    "src/httpcommon.cpp": "3248c7633bcff8c5982b77dfb802bafec7d116dac912dd96a2c889f5cb655bd9",
+    "src/input.cpp": "9ff11ec612ca5c6b0db8651f4ae70bed0f6d6dc4f0ad22a2e88a2af8a85f665c",
+    "src/rtsp.cpp": "1c1096a9d10c45a95aeed21b7f0c4f9c5db747a2d8b148f0a02a5c9eaa1d32b7",
+    "src/thread_pool.h": "39187d349ab2be30d530040f2de4d74e9658ba665291b0166322c98bad39e33b",
+    "src/logging.cpp": "c3f43246b366bfadc01d4f855f4ca1ae19fb5a0de6d7134251b384f973a742ca"
+  }
+}

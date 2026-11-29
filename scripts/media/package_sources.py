@@ -39,6 +39,7 @@ def package(lock_path, sources, output, cache=None, zstd=False, dependency_bundl
         # 对应源码包含编译所需公共头、局部测试和根构建文件，隐藏文件一同保留。
         for rel in ['engine', 'desktopApp/src', 'androidApp/src', 'app/src', 'contracts',
                     'tests/media/protocol', 'tests/media/windows-client', 'tests/media/windows-host',
+                    'tests/media/android-client', 'tests/media/android-host',
                     'third_party/media/patches', 'gradle', 'gradlew', 'gradlew.bat',
                     'settings.gradle.kts', 'build.gradle.kts', 'gradle.properties',
                     'desktopApp/build.gradle.kts', 'androidApp/build.gradle.kts', 'app/build.gradle.kts',

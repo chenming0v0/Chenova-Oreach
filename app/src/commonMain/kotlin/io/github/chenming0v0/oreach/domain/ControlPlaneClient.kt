@@ -37,5 +37,6 @@ internal class ControlPlaneClient(private val engine: EnginePort) {
 internal fun approvalPayload(session: ControlSession, key: String): JsonObject = buildJsonObject {
     put("op", "accept"); put("profile_id", session.profileId); put("session_id", session.id)
     put("expected_revision", session.revision); put("expected_peer_public_key", session.initiator.publicKey)
+    put("expected_grant", session.grant)
     put("user_confirmed", true); put("idempotency_key", key); put("bind_addr", "0.0.0.0:0")
 }

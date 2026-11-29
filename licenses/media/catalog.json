@@ -1,5 +1,5 @@
 {
-  "lock_sha256": "888cdf172df197f7d49160ce3792c41d91ea914fb3712b78ba376a7ac1502c8c",
+  "lock_sha256": "476e89b82133fb1487d954600458edf39d97b5babd07df4262ecdd8c17aaf326",
   "packages": [
     {
       "id": "sunshine",
@@ -528,6 +528,17 @@
         {
           "path": "nlohmann-json/LICENSE.MIT",
           "sha256": "86b998c792894ccb911a1cb7994f7a9652894e7a094c0b5e45be2f553f45cf14"
+        }
+      ]
+    },
+    {
+      "id": "boost",
+      "license": "BSL-1.0",
+      "revision": "afdfa32505af73e3d208144b3f623f0096cb62b6",
+      "files": [
+        {
+          "path": "boost/LICENSE_1_0.txt",
+          "sha256": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566"
         }
       ]
     }

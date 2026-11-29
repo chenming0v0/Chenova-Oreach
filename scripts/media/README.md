@@ -1,43 +1,56 @@
 # 云端媒体构建与验收
 
-所有构建、应用运行和媒体测试只在 GitHub Actions 执行。脚本拒绝本机 `hei1491` 作为 runner。工作目录必须新建，避免复用旧成功证据。
+所有编译、应用运行和媒体测试只在真正 GitHub Actions 云端执行，禁止使用 hei1491 作为 runner。构建工作目录必须新建，产物与实际运行证据分别记录状态。
 
 ## 入口
 
-- `media-source-control2.yml`：来源/许可/归档回归、固定来源与补丁、受控 Sunshine 构建、SAL 排除和 PE 依赖审计。可以独立 dispatch，也供媒体 workflow 调用。
-- `media-control2.yml`：Windows UCRT64 固定客户端依赖与 DLL、C/Python ABI、两轮真实 renderer、MSVC Rust native_loading、Kotlin compileKotlin、双 ABI NDK 公共依赖与协议 DSO、可选云端交互验收。
-- Windows 最终门禁要求交互 job 成功；未配置云端交互资源时写明待验并失败。静音 renderer 只计视频/生命周期回归，不能据此声明音频通过。
+- `media-source-control2.yml`：来源/许可/归档回归、固定来源与平台补丁、受控 Sunshine 构建、SAL 排除和 PE 依赖审计。可以独立 dispatch，也供媒体 workflow 调用。
+- `media-control2.yml`：Windows UCRT64 客户端、C/Python ABI、renderer、MSVC Rust native_loading、Kotlin；双 ABI Android host/client/protocol 编译；x86_64 AVD ABI 与正式 App 客户端 instrumentation；可选云端交互验收。
+- 最终门禁要求所有构建和真实交互 job 成功。缺少已登记的云端交互资源时失败；静音 renderer 和局部 ABI 不能计作系统音频或完整媒体闭环通过。
 
 ```bash
-# 在GitHub UCRT64 shell
+# 仅在 GitHub UCRT64 shell；固定当前 MSYS2 的解释器，避免命中 WSL bash。
+export OREACH_MSYS2_BASH="$(cygpath -am /usr/bin/bash.exe)"
 python -B scripts/media/build.py --target windows-x64 --profile release
 python -B scripts/media/windows_clients.py
 python -B scripts/media/cloud_checks.py --bundle build/media-release-clients --output build/media-hosted-evidence
 
-# 在GitHub Linux，NDK由sdkmanager安装固定版本
+# 仅在 GitHub hosted Linux；两个 ABI 各自使用独立 work/output。
 python -B scripts/media/android_dependencies.py --abi arm64-v8a --ndk "$ANDROID_HOME/ndk/28.2.13676358" --work build/media-ndk-arm64-v8a --output build/media-release-arm64-v8a
 ```
 
-`build.py --component native-clients` 可选择客户端构建；请用 `--work`/`--output` 指定与 Sunshine 不同的新目录。Android 的 `--component ndk-dependencies` 同时要求 `--ndk`。`application` 仍由主集成/安装器流程处理，明确返回待接线，不能产生空应用资产。
+`build.py --component native-clients` 可选择客户端构建；用 `--work`/`--output` 指定与 Sunshine 不同的新目录。Android 的 `--component ndk-dependencies` 同时要求 `--ndk`。正式 Android 测试 App 由 `android-client` job 调用 `android_app.sh` 构建。
 
-## 来源与重放
+## 来源、签名与重放
 
-`third_party/media/upstreams.lock.json` 固定 34 个来源及 51/52 的补丁、工具 hash。Sunshine 在来源阶段调用受控 host 的 `apply_patch.py`，逐文件核对 before/after；实际工作树再次验证，构建后调用 `stage.py` 并补齐 PE 依赖。Moonlight 由 `prepare_sources.py` 生成独立 `prepared/protocol`，原始与修改后完整源码、账本和补丁同包。
+`third_party/media/upstreams.lock.json` 固定 35 个来源及集成文件 hash。Sunshine 在应用 Windows 补丁前保存 `prepared/sunshine-android-base`，再按任务56固定文件 hash 和 Android 专用补丁生成 `prepared/sunshine-android`。两个准备树和 Windows 来源树均入完整文件账本。Moonlight 保留独立 `prepared/protocol`。
 
-Windows 客户端从锁定源码编译 OpenSSL/curl/Expat、SDL2/Opus、FFmpeg/x264。OpenSSL 和 curl 为静态、OpenSSL TLS 后端；SDL/Opus/FFmpeg 为随包 DLL。关闭 FFmpeg 自动探测，避免隐式引入未归档外部库。运行库从实际 PE imports 递归补齐，错误立即失败。pkg-config 前缀改为相对 `pcfiledir` 并记录变更 hash，以支持 MSYS、原生 CMake 和下载后重定位。
+Android 新增 Boost 1.92.0 官方完整 CMake 归档，固定发布 SHA256、superproject commit 和 172 个内含 gitlink revision，许可证为 BSL-1.0。host 复用固定 OpenSSL/curl/Opus/ENet/nlohmann-json；FFmpeg 仅在真实 NDK configure 后安装公共及生成头。依赖使用静态 PIC 构建，Boost 的 CMake 目标携带传递头文件与链接依赖。
 
-两个 Windows job 的 UCRT64 包集合不同，各自产生 `windows-expanded-lock.json`。首次为 `bootstrap-review-required`，只有实际下载、签名、源码实体、许可检查成功后输出；主代理审核后分别提交再传入 `clients_expanded_lock` 与 `sunshine_expanded_lock`。不会从报告手填来源 hash。`observed-packages.json` 只是失败诊断，不能作为已审核锁使用。
+Windows 客户端从锁定源码编译 OpenSSL/curl/Expat、SDL2/Opus、FFmpeg/x264。OpenSSL/curl 为静态库；SDL/Opus/FFmpeg 为随包 DLL。关闭 FFmpeg 自动探测；运行库依据 PE imports 递归补齐。pkg-config 前缀改为相对 `pcfiledir` 并记录变更 hash。
 
-完整包提供 `BUILD-INFO.json`、`SHA256SUMS`、SPDX、许可、对应源码及构建参数/日志。原生包在测试前上传，状态是 `built/tests=pending`；实际测试结论在同次 run 的 evidence artifact。证据汇总通过完整源码 SHA、来源锁 hash、run_id/run_attempt 关联 `media-source-license` artifact。交互下载脚本核对完整实体集合、hash和同次 run，拒绝错版本输入。
+两个 Windows job 各自产生 `windows-expanded-lock.json`。首次为 `bootstrap-review-required`，实际下载、签名、源码实体和许可检查全部成功后才输出；审核后传入 `clients_expanded_lock` / `sunshine_expanded_lock`。所有 binary/source 包继续调用真实 `pacman-key --verify`，重放包也先验签再安装。`signature-logs` 保存命令、原始输出、退出码和包/签名 SHA256，坏签名导致失败。`observed-packages.json` 仅为诊断。
+
+完整原生包提供 `BUILD-INFO.json`、`SHA256SUMS`、SPDX、许可、对应源码、构建参数与日志。原生包状态是 `built`，实际运行结果在同次 run 的 evidence artifact。下载后核对源码 SHA、锁 hash、run_id/run_attempt、完整实体集合和文件 hash，拒绝混用旧包。
+
+## Android 构建与运行链
+
+`android-dependencies` 为 arm64-v8a/x86_64 各自使用 NDK 28.2.13676358/API24，编译以下真实产物：
+
+- `liboreach_android_host.so`：固定 Sunshine 核心，10 个 C ABI 导出、隐藏静态依赖、`--no-undefined`、16KiB LOAD 对齐。NDK r28 的 `jthread` 使用官方 `-fexperimental-library`，链接同 NDK 实验运行库。
+- `liboreach_media_client.so`、`liboreach_android_media.so`、该 NDK 唯一的 `libc++_shared.so`。
+- `host-abi-smoke`、`protocol-abi`、测试 JNI 和真实 FFmpeg 生成的 H.264/Opus 客户端测试输入。
+
+包内保留 prefix、对应源码/补丁/许可、host link map、CMakeCache、compile_commands、构建命令及全部 DSO 的 DT_NEEDED/16KiB 审计。host/client 共享同一 libc++；协议 DSO 隐藏其静态 C++ 实现，不跨边界交换 C++ 对象。JDK21 在云端执行 AVC 封装测试。
+
+`android-abi` 下载同次 x86_64 包，由 `android_stage.py` 校验后在 API34 AVD 执行真实 host/protocol ABI。`android-client` 额外使用 Rust1.100.1/cargo-ndk4.1.2 构建 engine、生成 UniFFI Kotlin，并用现有 tsnet Go1.27.1 固定模块图编译正式隧道库；SDK37/Build Tools37.0.0/CMake3.22.1 构建正式 debug 和 androidTest APK。APK 审计要求 engine、registry、tsnet、三类媒体库、唯一 libc++ 及测试 JNI/资源实际存在，并检查每个 ELF 和 zipalign。
+
+App 的 Gradle/Java/Kotlin 源集由任务67提供；本目录只消费约定的 `androidApp/build/generated/{jniLibs,uniffi/kotlin,androidMediaTestJni,androidMediaTestAssets}`。客户端 instrumentation 执行任务55的生产 Surface/MediaCodec/AudioTrack 与输入映射用例，保存 PixelCopy、日志和计数；完整 MediaProjection/配对/系统声音/网络输入闭环仍按 host README 和主集成矩阵验收。
 
 ## 云端交互资源
 
-只使用真正云端 Windows 主机，标签 `[self-hosted, Windows, X64, oreach-cloud-media]`。必须在登录用户的可捕获桌面运行，桌面至少 2560×1440，具备真实默认音频输出/loopback；不能作为 Session0 服务运行。仓库变量 `OREACH_MEDIA_CLOUD_READY=true` 表示资源已经配置，`OREACH_MEDIA_TESSERACT` 指向预装 Tesseract 的绝对路径，再 dispatch `interactive=true`。
+真正云端 Windows 主机标签为 `[self-hosted, Windows, X64, oreach-cloud-media]`。需要登录用户的可捕获桌面（至少2560×1440）和真实默认音频输出/loopback。仓库变量 `OREACH_MEDIA_CLOUD_READY=true` 表示已配置资源，`OREACH_MEDIA_TESSERACT` 指向 Tesseract，再 dispatch `interactive=true`。
 
-入口连接任务52 host lifecycle/真实协议OS窗口，以及任务54两轮真实呈现与OCR输入回传。系统播放随机频率测试音，观察真实收到的 Opus 解码采样并检验能量/频谱，同时要求 SDL 实际消费采样；零数据、静音或只收包不能通过。测试身份和私有配置留在独立私有目录，公开资产只收白名单结果、截图、实际音频样本和脱敏日志。
+Windows hosted job 先把实际 SessionId、UserInteractive、屏幕、音频设备与服务状态写入 `build/media-hosted-session/windows-session.json`。资源存在只是会话诊断，最终仍需真实 Sunshine 配对、画面、OS 输入和音频结果。
 
-## Android owner接入
-
-每个 `media-ndk-<ABI>` 完整包包含 `prefix`、`prepared/protocol`、`sources/opus`、`liboreach_media_client.so`、ELF审计、完整对应源码与许可。NDK 28.2.13676358/API24，ABI为arm64-v8a/x86_64；公共DSO按16KiB对齐，检查DT_NEEDED无遗漏，使用静态C++运行库并隐藏静态依赖符号。
-
-任务55现有 `tests/media/android-client/cloud_build.py` 接收 `--opus-source <解包根>/sources/opus`，并在 `androidApp/build/generated/jniLibs/<ABI>/` 合并同ABI公共协议DSO；若后续改为预构建依赖，其CMake可从 `prefix` 查找 `Opus::opus`。任务55当前使用同NDK的 `libc++_shared.so`，公共协议DSO隐藏并静态链接自身C++实现，不共享C++对象；APK仍只能包含该NDK的一份共享运行库，禁止pickFirst掩盖冲突。任务56的 host 仍需 Sunshine Android 专用依赖/构建接线。本入口没有生成完整Android应用或声明平台/四方向E2E通过。
+交互入口连接任务52 host lifecycle/协议OS窗口及任务54 renderer/OCR输入回传。系统播放随机频率测试音，检查实际 Opus 解码样本能量/频谱和 SDL 消费；静音不能通过。公开证据只收白名单结果、截图、实际音频样本和脱敏日志。

@@ -25,6 +25,7 @@ data class Notice(val code: String, val message: String)
 // 不把可能包含密码、邀请或身份材料的原生异常原文直接呈现在界面或日志中。
 internal fun noticeFor(error: Throwable): Notice = noticeForCode(
     (error as? InputFailure)?.code ?: listOf(
+        "busy", "stale_generation", "surface_lost", "capture_revoked", "decoder_unavailable", "queue_full", "port_in_use",
         "route_expired", "route_unavailable", "source_mismatch", "official_not_configured", "device_configuration",
         "state_conflict", "session_expired", "device_offline", "authorization_denied", "network_not_initialized", "invalid_state", "cancelled",
         "identity_changed", "invitation_expired", "invalid_input", "invalid_response",
@@ -35,6 +36,12 @@ internal fun noticeFor(error: Throwable): Notice = noticeForCode(
 )
 
 internal fun noticeForCode(code: String): Notice = Notice(code, when (code) {
+    "busy" -> "媒体资源仍在回收，请重试停止后再连接。"
+    "stale_generation" -> "媒体授权已失效，请停止后重新申请。"
+    "surface_lost", "capture_revoked" -> "画面或屏幕共享权限已撤销，请重新授权。"
+    "decoder_unavailable" -> "当前设备无法解码所选画面格式。"
+    "queue_full" -> "媒体队列已满，正在停止会话。"
+    "port_in_use" -> "媒体端口被占用，请停止后重新申请连接。"
     "identity_changed" -> "对端身份与邀请不一致，请向对端重新核对邀请。"
     "invitation_expired" -> "邀请已过期，请让对端重新创建。"
     "invalid_input" -> "输入格式不正确，请检查地址、邀请或账号信息。"

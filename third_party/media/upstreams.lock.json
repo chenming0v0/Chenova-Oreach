@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "baseline": "control2-task60",
+  "baseline": "control2-task68",
   "packages": [
     {
       "id": "sunshine",
@@ -1383,6 +1383,1067 @@
       "license_files": [
         "LICENSE.MIT"
       ]
+    },
+    {
+      "id": "boost",
+      "revision": "afdfa32505af73e3d208144b3f623f0096cb62b6",
+      "repository": "https://github.com/boostorg/boost",
+      "upstream_ref": "boost-1.92.0",
+      "source_kind": "release-archive",
+      "archive_url": "https://github.com/boostorg/boost/releases/download/boost-1.92.0/boost-1.92.0-cmake.tar.gz",
+      "archive_sha256": "f51707c27359a0df0cac1beada86de31bb5eed5e8285592dadec384df99c2984",
+      "source_subdir": "boost",
+      "license": "BSL-1.0",
+      "license_files": [
+        "LICENSE_1_0.txt"
+      ],
+      "required_files": [
+        "CMakeLists.txt",
+        "libs/log/src/core.cpp",
+        "libs/asio/include/boost/asio.hpp",
+        "tools/cmake/include/BoostRoot.cmake"
+      ],
+      "gitlinks": [
+        {
+          "path": "libs/system",
+          "repository": "https://github.com/boostorg/system",
+          "revision": "bc7c00fa67501ceadfde8e920835502340e8b899",
+          "bundled": true
+        },
+        {
+          "path": "libs/multi_array",
+          "repository": "https://github.com/boostorg/multi_array",
+          "revision": "a31951fd81aaf02530f3819681b0b79250cde79f",
+          "bundled": true
+        },
+        {
+          "path": "libs/math",
+          "repository": "https://github.com/boostorg/math",
+          "revision": "f12be767c04d9499aaa6f88b22d5f1b464c1c27a",
+          "bundled": true
+        },
+        {
+          "path": "libs/smart_ptr",
+          "repository": "https://github.com/boostorg/smart_ptr",
+          "revision": "6e945160d788b8efdfc49ba4af1f8797cacd7c97",
+          "bundled": true
+        },
+        {
+          "path": "libs/parameter",
+          "repository": "https://github.com/boostorg/parameter",
+          "revision": "9984eff746f0ceb7b553ff89699d0405a3bfa896",
+          "bundled": true
+        },
+        {
+          "path": "libs/algorithm",
+          "repository": "https://github.com/boostorg/algorithm",
+          "revision": "fd1cf19c0f84c483b3310c34fd600fe8b2725ccc",
+          "bundled": true
+        },
+        {
+          "path": "libs/any",
+          "repository": "https://github.com/boostorg/any",
+          "revision": "3312581e774129462e06bbdc752b919dca37e85c",
+          "bundled": true
+        },
+        {
+          "path": "libs/concept_check",
+          "repository": "https://github.com/boostorg/concept_check",
+          "revision": "235e54ebf23be678045e0eeae90f47ca0e2c95ce",
+          "bundled": true
+        },
+        {
+          "path": "libs/python",
+          "repository": "https://github.com/boostorg/python",
+          "revision": "ed1e5e9be00558ffe1196ab72eb0053e0e27d0c4",
+          "bundled": true
+        },
+        {
+          "path": "libs/tti",
+          "repository": "https://github.com/boostorg/tti",
+          "revision": "03734c54a51b6372ac3296d2fe5103b7360bcd3f",
+          "bundled": true
+        },
+        {
+          "path": "libs/functional",
+          "repository": "https://github.com/boostorg/functional",
+          "revision": "6a573e4b8333ee63ee62ce95558c3667348db233",
+          "bundled": true
+        },
+        {
+          "path": "libs/config",
+          "repository": "https://github.com/boostorg/config",
+          "revision": "115e718e0fd72329e69fc776dac99811385d6f77",
+          "bundled": true
+        },
+        {
+          "path": "libs/log",
+          "repository": "https://github.com/boostorg/log",
+          "revision": "f0d196ee03609d8cea8448bc4ad5889d52d9e4a0",
+          "bundled": true
+        },
+        {
+          "path": "libs/interprocess",
+          "repository": "https://github.com/boostorg/interprocess",
+          "revision": "79d5b935c51b302cefbcf8c8182fd584d586b39a",
+          "bundled": true
+        },
+        {
+          "path": "libs/exception",
+          "repository": "https://github.com/boostorg/exception",
+          "revision": "afcb28d8f2517eda7b6b2cba1cd8b6dc3bbaf0d9",
+          "bundled": true
+        },
+        {
+          "path": "libs/foreach",
+          "repository": "https://github.com/boostorg/foreach",
+          "revision": "904451bb8b094b426a69fbf33825c06677f2835f",
+          "bundled": true
+        },
+        {
+          "path": "libs/spirit",
+          "repository": "https://github.com/boostorg/spirit",
+          "revision": "64be6b02c5713cd175fbd2463e812cdcc8fc5941",
+          "bundled": true
+        },
+        {
+          "path": "libs/io",
+          "repository": "https://github.com/boostorg/io",
+          "revision": "342e4c6d10d586058818daa84201a2d301357a53",
+          "bundled": true
+        },
+        {
+          "path": "libs/units",
+          "repository": "https://github.com/boostorg/units",
+          "revision": "f39b667d7803a6428d869c0087d92128b1212685",
+          "bundled": true
+        },
+        {
+          "path": "libs/preprocessor",
+          "repository": "https://github.com/boostorg/preprocessor",
+          "revision": "cd1b1bd03900b68505822cfa25cb16851bd6caf1",
+          "bundled": true
+        },
+        {
+          "path": "libs/format",
+          "repository": "https://github.com/boostorg/format",
+          "revision": "66075102416bc5d0f8e0bd151a19013dadbf94ce",
+          "bundled": true
+        },
+        {
+          "path": "libs/xpressive",
+          "repository": "https://github.com/boostorg/xpressive",
+          "revision": "09002924ba85a6f4c82a3260915c4ef535a8f60d",
+          "bundled": true
+        },
+        {
+          "path": "libs/integer",
+          "repository": "https://github.com/boostorg/integer",
+          "revision": "e513075061f125c631a420e8960e0c606bd4b810",
+          "bundled": true
+        },
+        {
+          "path": "libs/thread",
+          "repository": "https://github.com/boostorg/thread",
+          "revision": "608459ab7c50092f6d91dbbe48caf349ec16ed3b",
+          "bundled": true
+        },
+        {
+          "path": "libs/tokenizer",
+          "repository": "https://github.com/boostorg/tokenizer",
+          "revision": "743082f58e964e7cef353a9678edaae055691ca0",
+          "bundled": true
+        },
+        {
+          "path": "libs/timer",
+          "repository": "https://github.com/boostorg/timer",
+          "revision": "b7f65f09a0975f26cb294eebd8b17e91a5beff3f",
+          "bundled": true
+        },
+        {
+          "path": "tools/inspect",
+          "repository": "https://github.com/boostorg/inspect",
+          "revision": "f3ea836d848291c4b75321b1cc3680614b12795e",
+          "bundled": true
+        },
+        {
+          "path": "tools/boostbook",
+          "repository": "https://github.com/boostorg/boostbook",
+          "revision": "ba221096aa0c371446eccb809d0b5c32e430df80",
+          "bundled": true
+        },
+        {
+          "path": "libs/regex",
+          "repository": "https://github.com/boostorg/regex",
+          "revision": "7760ef2a61d643c1770026f0392b440bdfb5687d",
+          "bundled": true
+        },
+        {
+          "path": "libs/crc",
+          "repository": "https://github.com/boostorg/crc",
+          "revision": "d547322aa734b37901fa79e7b5e71040d698ce69",
+          "bundled": true
+        },
+        {
+          "path": "libs/random",
+          "repository": "https://github.com/boostorg/random",
+          "revision": "08e70454559a1a58beed788dafa1631cdf9473ba",
+          "bundled": true
+        },
+        {
+          "path": "libs/serialization",
+          "repository": "https://github.com/boostorg/serialization",
+          "revision": "91c265be640294fbac4190b5084f9570f06f72ba",
+          "bundled": true
+        },
+        {
+          "path": "libs/test",
+          "repository": "https://github.com/boostorg/test",
+          "revision": "380722343f4edbda1bfb00c92836986d48297dd3",
+          "bundled": true
+        },
+        {
+          "path": "libs/date_time",
+          "repository": "https://github.com/boostorg/date_time",
+          "revision": "6248d64ed94916e446c83a038e8c8208ebb262ee",
+          "bundled": true
+        },
+        {
+          "path": "libs/logic",
+          "repository": "https://github.com/boostorg/logic",
+          "revision": "9b8703a2d6623405323b892f1d126a6b17ca1651",
+          "bundled": true
+        },
+        {
+          "path": "libs/graph",
+          "repository": "https://github.com/boostorg/graph",
+          "revision": "fc5dac2c552f945846449fd123a9b8335d5c063a",
+          "bundled": true
+        },
+        {
+          "path": "libs/numeric/conversion",
+          "repository": "https://github.com/boostorg/numeric_conversion",
+          "revision": "d1b479f7a4aa54d8ffb93d8dc4ee0c24670210d8",
+          "bundled": true
+        },
+        {
+          "path": "libs/lambda",
+          "repository": "https://github.com/boostorg/lambda",
+          "revision": "a14036e312ffadfd65cb333b15602d2b3ab45ff3",
+          "bundled": true
+        },
+        {
+          "path": "libs/mpl",
+          "repository": "https://github.com/boostorg/mpl",
+          "revision": "9d1f81ffeb055ea1ce0d96370bf07c40a2843878",
+          "bundled": true
+        },
+        {
+          "path": "libs/typeof",
+          "repository": "https://github.com/boostorg/typeof",
+          "revision": "06748a1d65182a2dacfb9e0aa5dfc6230353b66d",
+          "bundled": true
+        },
+        {
+          "path": "libs/tuple",
+          "repository": "https://github.com/boostorg/tuple",
+          "revision": "704830d883825357a83e49a2aed2a07e734a74bb",
+          "bundled": true
+        },
+        {
+          "path": "libs/utility",
+          "repository": "https://github.com/boostorg/utility",
+          "revision": "8679ac0f1f769fa8d705a1d2329afb5fb6a1eaf2",
+          "bundled": true
+        },
+        {
+          "path": "libs/dynamic_bitset",
+          "repository": "https://github.com/boostorg/dynamic_bitset",
+          "revision": "b2c17416ea930e8b6b8eb6f891970a3fd29bd134",
+          "bundled": true
+        },
+        {
+          "path": "libs/assign",
+          "repository": "https://github.com/boostorg/assign",
+          "revision": "ed938773ebdaf8cec5aba034be3d22ab20f6f2d3",
+          "bundled": true
+        },
+        {
+          "path": "libs/filesystem",
+          "repository": "https://github.com/boostorg/filesystem",
+          "revision": "d73863751bf0570fc82f1b49246f909cea61083b",
+          "bundled": true
+        },
+        {
+          "path": "libs/function",
+          "repository": "https://github.com/boostorg/function",
+          "revision": "18650af5175ea247aebc60ff12db1b477123d5dc",
+          "bundled": true
+        },
+        {
+          "path": "libs/conversion",
+          "repository": "https://github.com/boostorg/conversion",
+          "revision": "71b14ad1dae1d2be91ad310007c749ca93dc2e72",
+          "bundled": true
+        },
+        {
+          "path": "libs/optional",
+          "repository": "https://github.com/boostorg/optional",
+          "revision": "c0648f5f2d7b7d8e59c6e2c1d203f34c7aec129e",
+          "bundled": true
+        },
+        {
+          "path": "libs/property_tree",
+          "repository": "https://github.com/boostorg/property_tree",
+          "revision": "7a7b02b09d38c542ff84d10c14eafdabc21105f1",
+          "bundled": true
+        },
+        {
+          "path": "libs/bimap",
+          "repository": "https://github.com/boostorg/bimap",
+          "revision": "705a7ca7f49f197a803134ade3a8c64473617a24",
+          "bundled": true
+        },
+        {
+          "path": "libs/variant",
+          "repository": "https://github.com/boostorg/variant",
+          "revision": "e8cb128f997ff639cb678adfcb4a9e14ad9d84e1",
+          "bundled": true
+        },
+        {
+          "path": "libs/array",
+          "repository": "https://github.com/boostorg/array",
+          "revision": "3df3aafd1924084d46988590bd94cf4c1b362859",
+          "bundled": true
+        },
+        {
+          "path": "libs/iostreams",
+          "repository": "https://github.com/boostorg/iostreams",
+          "revision": "dacdb3db57e9f372ad575f02a45b5efb439d8889",
+          "bundled": true
+        },
+        {
+          "path": "libs/multi_index",
+          "repository": "https://github.com/boostorg/multi_index",
+          "revision": "b6a0722f11cd96bf5f12809efe9ae6b46fe0b5b6",
+          "bundled": true
+        },
+        {
+          "path": "tools/bcp",
+          "repository": "https://github.com/boostorg/bcp",
+          "revision": "2bb48d28b1fb96320f2d72a9299f1e5e4d41d31d",
+          "bundled": true
+        },
+        {
+          "path": "libs/ptr_container",
+          "repository": "https://github.com/boostorg/ptr_container",
+          "revision": "43d147a4bd1c05a0e669698e2f6137e94eccfe32",
+          "bundled": true
+        },
+        {
+          "path": "libs/statechart",
+          "repository": "https://github.com/boostorg/statechart",
+          "revision": "e930707f777489543a03114e5fcc3213876e0ed5",
+          "bundled": true
+        },
+        {
+          "path": "libs/static_assert",
+          "repository": "https://github.com/boostorg/static_assert",
+          "revision": "858097c08ebb53faaf1fba3201c0a76a96e49584",
+          "bundled": true
+        },
+        {
+          "path": "libs/range",
+          "repository": "https://github.com/boostorg/range",
+          "revision": "7481e429b023655a6e77799d5f2cf4788145d494",
+          "bundled": true
+        },
+        {
+          "path": "libs/rational",
+          "repository": "https://github.com/boostorg/rational",
+          "revision": "421b19c3eaa3fc8019b435faeb02666ad929493b",
+          "bundled": true
+        },
+        {
+          "path": "libs/iterator",
+          "repository": "https://github.com/boostorg/iterator",
+          "revision": "031662886357f9172b448604d11127f629efbc0b",
+          "bundled": true
+        },
+        {
+          "path": "tools/build",
+          "repository": "https://github.com/boostorg/build",
+          "revision": "05b6b638b54e1f013fb8b281f5020e337be31363",
+          "bundled": true
+        },
+        {
+          "path": "tools/quickbook",
+          "repository": "https://github.com/boostorg/quickbook",
+          "revision": "0dc2921ec2afceee1d83af42baa5bd985d20e8f5",
+          "bundled": true
+        },
+        {
+          "path": "libs/graph_parallel",
+          "repository": "https://github.com/boostorg/graph_parallel",
+          "revision": "f91d58beb1b685005ee15899c8bce8b025cb7e85",
+          "bundled": true
+        },
+        {
+          "path": "libs/property_map",
+          "repository": "https://github.com/boostorg/property_map",
+          "revision": "e50f16089854fe0a987f8b10d65c19e69021ff78",
+          "bundled": true
+        },
+        {
+          "path": "libs/program_options",
+          "repository": "https://github.com/boostorg/program_options",
+          "revision": "ae25c112b7032d288df90be95e10876ece30bee3",
+          "bundled": true
+        },
+        {
+          "path": "libs/detail",
+          "repository": "https://github.com/boostorg/detail",
+          "revision": "965826dc374165d71530d9814ecd5f4628365522",
+          "bundled": true
+        },
+        {
+          "path": "libs/numeric/interval",
+          "repository": "https://github.com/boostorg/interval",
+          "revision": "2939307e2797fda9df945ab25ab5d6b258d776d4",
+          "bundled": true
+        },
+        {
+          "path": "libs/numeric/ublas",
+          "repository": "https://github.com/boostorg/ublas",
+          "revision": "1e660d66d2bcc6e7afddbb0d0c91507f4c252bf1",
+          "bundled": true
+        },
+        {
+          "path": "libs/wave",
+          "repository": "https://github.com/boostorg/wave",
+          "revision": "240769e26ccc5e0e667bc7387fc62223a837828d",
+          "bundled": true
+        },
+        {
+          "path": "libs/type_traits",
+          "repository": "https://github.com/boostorg/type_traits",
+          "revision": "e6275ccf01c9cf8775ef0cb6188bd58f3b167a0f",
+          "bundled": true
+        },
+        {
+          "path": "libs/bind",
+          "repository": "https://github.com/boostorg/bind",
+          "revision": "8cc29fc19db49e791743c821821e201b46ab9c66",
+          "bundled": true
+        },
+        {
+          "path": "libs/pool",
+          "repository": "https://github.com/boostorg/pool",
+          "revision": "740c8076f9d02f0216e8f3dbb15d2fd80f67d7f4",
+          "bundled": true
+        },
+        {
+          "path": "libs/proto",
+          "repository": "https://github.com/boostorg/proto",
+          "revision": "ecdc3411943314c0082d76c128141dab24a9cbc5",
+          "bundled": true
+        },
+        {
+          "path": "libs/fusion",
+          "repository": "https://github.com/boostorg/fusion",
+          "revision": "017a8399fd62e81cf11ecea8c4063d055088458e",
+          "bundled": true
+        },
+        {
+          "path": "libs/function_types",
+          "repository": "https://github.com/boostorg/function_types",
+          "revision": "e454e797fbd2e1df704306e8ef70836e8bcb71ae",
+          "bundled": true
+        },
+        {
+          "path": "libs/gil",
+          "repository": "https://github.com/boostorg/gil",
+          "revision": "8420c6c4e949087df84f2748419cf53fa2f49c9b",
+          "bundled": true
+        },
+        {
+          "path": "libs/intrusive",
+          "repository": "https://github.com/boostorg/intrusive",
+          "revision": "b089da5af88981d6e87392680b0b68fd30be0b12",
+          "bundled": true
+        },
+        {
+          "path": "libs/asio",
+          "repository": "https://github.com/boostorg/asio",
+          "revision": "4fa4abee89a62fdeeccac2585caece625f40647e",
+          "bundled": true
+        },
+        {
+          "path": "libs/uuid",
+          "repository": "https://github.com/boostorg/uuid",
+          "revision": "9c5f195bcdb5d85a857831e22bd182589c3374d0",
+          "bundled": true
+        },
+        {
+          "path": "tools/litre",
+          "repository": "https://github.com/boostorg/litre",
+          "revision": "564d4d8d30b7e03ac5e25d78e14d2c19fa321c83",
+          "bundled": true
+        },
+        {
+          "path": "libs/circular_buffer",
+          "repository": "https://github.com/boostorg/circular_buffer",
+          "revision": "5d8bebb7614157768d49372618ebbe3049375820",
+          "bundled": true
+        },
+        {
+          "path": "libs/mpi",
+          "repository": "https://github.com/boostorg/mpi",
+          "revision": "536921fe649e4a712bc266f472602c0a1d185236",
+          "bundled": true
+        },
+        {
+          "path": "libs/unordered",
+          "repository": "https://github.com/boostorg/unordered",
+          "revision": "636164f1357cf217374313820a457c31b50fcfc7",
+          "bundled": true
+        },
+        {
+          "path": "libs/signals2",
+          "repository": "https://github.com/boostorg/signals2",
+          "revision": "e9fc828dd873cc1939a976ad39a585fa57f6c0ff",
+          "bundled": true
+        },
+        {
+          "path": "libs/accumulators",
+          "repository": "https://github.com/boostorg/accumulators",
+          "revision": "6bd97b3843f3488af28c18aa9d0f06275b6c6c75",
+          "bundled": true
+        },
+        {
+          "path": "libs/atomic",
+          "repository": "https://github.com/boostorg/atomic",
+          "revision": "84dccb548a7d8353c8ae4021aa7903bc94f80e0b",
+          "bundled": true
+        },
+        {
+          "path": "libs/scope_exit",
+          "repository": "https://github.com/boostorg/scope_exit",
+          "revision": "60baaae454b2da887a31cf939e22015b6263c9e4",
+          "bundled": true
+        },
+        {
+          "path": "libs/flyweight",
+          "repository": "https://github.com/boostorg/flyweight",
+          "revision": "fcd6671d978652a7debe9e2530021b047d50ae41",
+          "bundled": true
+        },
+        {
+          "path": "libs/icl",
+          "repository": "https://github.com/boostorg/icl",
+          "revision": "7de3f55655984e22f843238f7bd795fea3a5e08d",
+          "bundled": true
+        },
+        {
+          "path": "libs/predef",
+          "repository": "https://github.com/boostorg/predef",
+          "revision": "e1211a4ca467bb6512e99025772ca25afa8d6159",
+          "bundled": true
+        },
+        {
+          "path": "libs/chrono",
+          "repository": "https://github.com/boostorg/chrono",
+          "revision": "1207f5b403459f3fa2900252edcde9051f904d22",
+          "bundled": true
+        },
+        {
+          "path": "libs/polygon",
+          "repository": "https://github.com/boostorg/polygon",
+          "revision": "8ba35b57c1436c4b36f7544aadd78c2b24acc7db",
+          "bundled": true
+        },
+        {
+          "path": "libs/msm",
+          "repository": "https://github.com/boostorg/msm",
+          "revision": "56d843170ef32cdab1471c467431d9cecbc0b073",
+          "bundled": true
+        },
+        {
+          "path": "libs/heap",
+          "repository": "https://github.com/boostorg/heap",
+          "revision": "a43cc4b7e7dfa51b4f1c163f3bf29cd785047bd1",
+          "bundled": true
+        },
+        {
+          "path": "libs/coroutine",
+          "repository": "https://github.com/boostorg/coroutine",
+          "revision": "8b09bf7d0e8a13d1ef59aaff02a84d42acb034f3",
+          "bundled": true
+        },
+        {
+          "path": "libs/coroutine2",
+          "repository": "https://github.com/boostorg/coroutine2",
+          "revision": "a19f882791820f30c145663848f8bfd882815ef6",
+          "bundled": true
+        },
+        {
+          "path": "libs/ratio",
+          "repository": "https://github.com/boostorg/ratio",
+          "revision": "6eceadad2eb04f00b8cae5e400f7bee34c2d501f",
+          "bundled": true
+        },
+        {
+          "path": "libs/numeric/odeint",
+          "repository": "https://github.com/boostorg/odeint",
+          "revision": "485a46baa908df8569756ae80d72b0861427788c",
+          "bundled": true
+        },
+        {
+          "path": "libs/geometry",
+          "repository": "https://github.com/boostorg/geometry",
+          "revision": "90c27ef0bf9d1700f553b85f890f43461eced529",
+          "bundled": true
+        },
+        {
+          "path": "libs/phoenix",
+          "repository": "https://github.com/boostorg/phoenix",
+          "revision": "8913607a3788cb82d48ed461ea59c919b7bad3df",
+          "bundled": true
+        },
+        {
+          "path": "libs/move",
+          "repository": "https://github.com/boostorg/move",
+          "revision": "b1ecb39a75ed2de17c23c46a005ac79f59a528ca",
+          "bundled": true
+        },
+        {
+          "path": "libs/locale",
+          "repository": "https://github.com/boostorg/locale",
+          "revision": "94f4d99619e54e11dbb3117bad7af0cca76fd51c",
+          "bundled": true
+        },
+        {
+          "path": "tools/auto_index",
+          "repository": "https://github.com/boostorg/auto_index",
+          "revision": "91e2f15b8b1e7d609b8398286833cb9847984ecc",
+          "bundled": true
+        },
+        {
+          "path": "libs/container",
+          "repository": "https://github.com/boostorg/container",
+          "revision": "f74270de43714edccf17b33eca454348d47402b7",
+          "bundled": true
+        },
+        {
+          "path": "libs/local_function",
+          "repository": "https://github.com/boostorg/local_function",
+          "revision": "258aeaa6c1a9618c02ca4e4af2890e70833035f0",
+          "bundled": true
+        },
+        {
+          "path": "libs/context",
+          "repository": "https://github.com/boostorg/context",
+          "revision": "cc1b9e02cd530d6607becc984e1e5bfa4f7b3600",
+          "bundled": true
+        },
+        {
+          "path": "libs/type_erasure",
+          "repository": "https://github.com/boostorg/type_erasure",
+          "revision": "5281f14d3cb59f978c8cb6cbb90ce92dde4e3e13",
+          "bundled": true
+        },
+        {
+          "path": "libs/multiprecision",
+          "repository": "https://github.com/boostorg/multiprecision",
+          "revision": "ce3db86f748eb78f01cd4893295c1aed6520b381",
+          "bundled": true
+        },
+        {
+          "path": "libs/lockfree",
+          "repository": "https://github.com/boostorg/lockfree",
+          "revision": "9a06cd191f3226d4b77a1bc304df991ab470246f",
+          "bundled": true
+        },
+        {
+          "path": "libs/assert",
+          "repository": "https://github.com/boostorg/assert",
+          "revision": "fc2a476cc7d9f42b65ec104e90d24bfd6290efdc",
+          "bundled": true
+        },
+        {
+          "path": "libs/align",
+          "repository": "https://github.com/boostorg/align",
+          "revision": "440281d63d1c0b7c7fde63ded67b4860b57d5756",
+          "bundled": true
+        },
+        {
+          "path": "libs/type_index",
+          "repository": "https://github.com/boostorg/type_index",
+          "revision": "af648a10037497055d6f0823e22cf7e394e38458",
+          "bundled": true
+        },
+        {
+          "path": "libs/core",
+          "repository": "https://github.com/boostorg/core",
+          "revision": "a90a31934fe8bcb6e6be6dfea77b80492c7b6c81",
+          "bundled": true
+        },
+        {
+          "path": "libs/throw_exception",
+          "repository": "https://github.com/boostorg/throw_exception",
+          "revision": "0924b53b40d1da33301f94fb97518f5a7df31e9b",
+          "bundled": true
+        },
+        {
+          "path": "libs/winapi",
+          "repository": "https://github.com/boostorg/winapi",
+          "revision": "094612ee33a8dce960cd075537266fdb4788d059",
+          "bundled": true
+        },
+        {
+          "path": "tools/boostdep",
+          "repository": "https://github.com/boostorg/boostdep",
+          "revision": "fbc2fc704e0153f45e1f4c4a4f16e01119dd2479",
+          "bundled": true
+        },
+        {
+          "path": "libs/lexical_cast",
+          "repository": "https://github.com/boostorg/lexical_cast",
+          "revision": "35d8af6ce21fa7a163b68a2fb27437d3fb737232",
+          "bundled": true
+        },
+        {
+          "path": "libs/sort",
+          "repository": "https://github.com/boostorg/sort",
+          "revision": "48c424bee18ee2d886f83571cc592f0319b501e3",
+          "bundled": true
+        },
+        {
+          "path": "libs/convert",
+          "repository": "https://github.com/boostorg/convert",
+          "revision": "6dd61f248aba9e895346bc1c3bacc2ad007bcc9c",
+          "bundled": true
+        },
+        {
+          "path": "libs/endian",
+          "repository": "https://github.com/boostorg/endian",
+          "revision": "4bffdf3defc2836409e72622066a40d8396088ae",
+          "bundled": true
+        },
+        {
+          "path": "libs/vmd",
+          "repository": "https://github.com/boostorg/vmd",
+          "revision": "34cad2c1a574d445812c7c2432d3a5a5c843b412",
+          "bundled": true
+        },
+        {
+          "path": "libs/dll",
+          "repository": "https://github.com/boostorg/dll",
+          "revision": "de905f331abdfac9aabe895b2bbbf1fbca71a002",
+          "bundled": true
+        },
+        {
+          "path": "libs/compute",
+          "repository": "https://github.com/boostorg/compute",
+          "revision": "763f995ed15661701a6ade23159c31747711ed31",
+          "bundled": true
+        },
+        {
+          "path": "libs/hana",
+          "repository": "https://github.com/boostorg/hana",
+          "revision": "bc49ee25638e59d977edff5737b4e6bf12c1e5ea",
+          "bundled": true
+        },
+        {
+          "path": "libs/metaparse",
+          "repository": "https://github.com/boostorg/metaparse",
+          "revision": "5a7d50bda78dc7a2ef667a3b10ddef05f26c0256",
+          "bundled": true
+        },
+        {
+          "path": "libs/qvm",
+          "repository": "https://github.com/boostorg/qvm",
+          "revision": "2e574dd16f812b99423ad20fa72b3738ff053390",
+          "bundled": true
+        },
+        {
+          "path": "libs/fiber",
+          "repository": "https://github.com/boostorg/fiber",
+          "revision": "159c5c2ee465f1c0fe2eaded6a15881db3ad76d7",
+          "bundled": true
+        },
+        {
+          "path": "libs/process",
+          "repository": "https://github.com/boostorg/process",
+          "revision": "696b785c77352491ebe0e7c4a8dc348bbc9d5d53",
+          "bundled": true
+        },
+        {
+          "path": "libs/stacktrace",
+          "repository": "https://github.com/boostorg/stacktrace",
+          "revision": "4f8cabb87fb35044d5df44ae44cbf57904c65189",
+          "bundled": true
+        },
+        {
+          "path": "libs/poly_collection",
+          "repository": "https://github.com/boostorg/poly_collection",
+          "revision": "8adeacb3f4ad35379391e2f85ea74e2d42d71b8a",
+          "bundled": true
+        },
+        {
+          "path": "libs/beast",
+          "repository": "https://github.com/boostorg/beast",
+          "revision": "7c1e061f91e2ef542217b76286c314d006c0c8fc",
+          "bundled": true
+        },
+        {
+          "path": "libs/mp11",
+          "repository": "https://github.com/boostorg/mp11",
+          "revision": "c3eba6ac6be2e21af33a1b2ec97634cd01bcc447",
+          "bundled": true
+        },
+        {
+          "path": "libs/callable_traits",
+          "repository": "https://github.com/boostorg/callable_traits",
+          "revision": "2a56a3a2496cdb66496f844db55085dd992d5e49",
+          "bundled": true
+        },
+        {
+          "path": "libs/contract",
+          "repository": "https://github.com/boostorg/contract",
+          "revision": "723fe65e41c1c942e6b7637c3bdc72e283d7beca",
+          "bundled": true
+        },
+        {
+          "path": "tools/check_build",
+          "repository": "https://github.com/boostorg/check_build",
+          "revision": "092f1f300410bee1495c0b8f27d61ac32bc16c42",
+          "bundled": true
+        },
+        {
+          "path": "libs/container_hash",
+          "repository": "https://github.com/boostorg/container_hash",
+          "revision": "2698b43803c012601e6bb1a6116e83767b97986c",
+          "bundled": true
+        },
+        {
+          "path": "libs/hof",
+          "repository": "https://github.com/boostorg/hof",
+          "revision": "63ac019fca325038bfb4f56db17fbb281d2b5f49",
+          "bundled": true
+        },
+        {
+          "path": "libs/yap",
+          "repository": "https://github.com/boostorg/yap",
+          "revision": "2d44666933c2993c992a3fc348776ba62cafad6b",
+          "bundled": true
+        },
+        {
+          "path": "libs/safe_numerics",
+          "repository": "https://github.com/boostorg/safe_numerics",
+          "revision": "777e0be5ec763d0333a717c5e421a4f7c5e5bdc9",
+          "bundled": true
+        },
+        {
+          "path": "libs/parameter_python",
+          "repository": "https://github.com/boostorg/parameter_python",
+          "revision": "1f7f9ce9930119f0dda7dcd5e1ec3b5ed7c6b091",
+          "bundled": true
+        },
+        {
+          "path": "libs/headers",
+          "repository": "https://github.com/boostorg/headers",
+          "revision": "95930ca8f5d144fe345a2ad7a2a7728b8c3e5cd5",
+          "bundled": true
+        },
+        {
+          "path": "tools/boost_install",
+          "repository": "https://github.com/boostorg/boost_install",
+          "revision": "c437e5c2fce37ccb06a18b04af0159a74fbbc840",
+          "bundled": true
+        },
+        {
+          "path": "libs/outcome",
+          "repository": "https://github.com/boostorg/outcome",
+          "revision": "8580f7690fae0f99e408c32faf50a51949a08043",
+          "bundled": true
+        },
+        {
+          "path": "libs/histogram",
+          "repository": "https://github.com/boostorg/histogram",
+          "revision": "5e9b7b162e8a2801b77ccf199dedea88fa44325c",
+          "bundled": true
+        },
+        {
+          "path": "libs/variant2",
+          "repository": "https://github.com/boostorg/variant2",
+          "revision": "dde1a3ac91d6986bae27b7f740689804d56cff61",
+          "bundled": true
+        },
+        {
+          "path": "libs/nowide",
+          "repository": "https://github.com/boostorg/nowide",
+          "revision": "e45509e57f2c2b2afa08b6df538d6933fac60fcd",
+          "bundled": true
+        },
+        {
+          "path": "tools/docca",
+          "repository": "https://github.com/boostorg/docca",
+          "revision": "d623250efcb8857aa4ddc68cc40d145fb5e3159f",
+          "bundled": true
+        },
+        {
+          "path": "tools/cmake",
+          "repository": "https://github.com/boostorg/cmake",
+          "revision": "7bce8efdc57134dc86e70ac3cd914e390a6cf30d",
+          "bundled": true
+        },
+        {
+          "path": "libs/static_string",
+          "repository": "https://github.com/boostorg/static_string",
+          "revision": "2ff9d3535e853f4913e85e7fea28f84b04ea5d81",
+          "bundled": true
+        },
+        {
+          "path": "libs/stl_interfaces",
+          "repository": "https://github.com/boostorg/stl_interfaces",
+          "revision": "48375e95648bed776a2f6d34148185daf2cdce96",
+          "bundled": true
+        },
+        {
+          "path": "more",
+          "repository": "https://github.com/boostorg/more",
+          "revision": "fa746533edb93ad4d064f0bc16cc39a71f85a2aa",
+          "bundled": true
+        },
+        {
+          "path": "libs/leaf",
+          "repository": "https://github.com/boostorg/leaf",
+          "revision": "e8fe60e0cc48a559199c3a2cac64ec8579dc6a67",
+          "bundled": true
+        },
+        {
+          "path": "libs/json",
+          "repository": "https://github.com/boostorg/json",
+          "revision": "c57359dff379f278d7d5f8fa332d3dea684ba5fa",
+          "bundled": true
+        },
+        {
+          "path": "libs/pfr",
+          "repository": "https://github.com/boostorg/pfr",
+          "revision": "401385c240027423acbb1eb6dea2abe0043db5aa",
+          "bundled": true
+        },
+        {
+          "path": "libs/describe",
+          "repository": "https://github.com/boostorg/describe",
+          "revision": "5e7b4b84c8d105093687b940a45ac22df47b1ab4",
+          "bundled": true
+        },
+        {
+          "path": "libs/lambda2",
+          "repository": "https://github.com/boostorg/lambda2",
+          "revision": "dda22ab8ee70bc67d89841ce9365d6913620ceda",
+          "bundled": true
+        },
+        {
+          "path": "libs/property_map_parallel",
+          "repository": "https://github.com/boostorg/property_map_parallel",
+          "revision": "d63b8a0153f622f30a480bf24a48983cc8a6f0fc",
+          "bundled": true
+        },
+        {
+          "path": "libs/url",
+          "repository": "https://github.com/boostorg/url",
+          "revision": "a34f3a4a1a0e695f679453af71dfc050a59170e6",
+          "bundled": true
+        },
+        {
+          "path": "libs/mysql",
+          "repository": "https://github.com/boostorg/mysql",
+          "revision": "466675d89aaac199118c5ff65676fc9a552ce273",
+          "bundled": true
+        },
+        {
+          "path": "libs/compat",
+          "repository": "https://github.com/boostorg/compat",
+          "revision": "349fb928b5ef800d1b8544cb4c382c39ecde0b3c",
+          "bundled": true
+        },
+        {
+          "path": "libs/redis",
+          "repository": "https://github.com/boostorg/redis",
+          "revision": "5770217136a1fac160afc77a2de99e0384b12767",
+          "bundled": true
+        },
+        {
+          "path": "libs/cobalt",
+          "repository": "https://github.com/boostorg/cobalt",
+          "revision": "8b1cecba91d0e868ee0947b40fb04e3594680297",
+          "bundled": true
+        },
+        {
+          "path": "libs/charconv",
+          "repository": "https://github.com/boostorg/charconv",
+          "revision": "4475d6550fafc6dca45b333dccaf45d96d1cb196",
+          "bundled": true
+        },
+        {
+          "path": "libs/scope",
+          "repository": "https://github.com/boostorg/scope",
+          "revision": "c979d5e11b43cc36d5d5b8883e5b8a243478794f",
+          "bundled": true
+        },
+        {
+          "path": "tools/boostlook",
+          "repository": "https://github.com/boostorg/boostlook",
+          "revision": "abb11f37cf476c3771e1df7e783fc568d702aa9c",
+          "bundled": true
+        },
+        {
+          "path": "libs/parser",
+          "repository": "https://github.com/boostorg/parser",
+          "revision": "202b991f982f0d27e5f0f2a93acabc9dad7c8288",
+          "bundled": true
+        },
+        {
+          "path": "libs/mqtt5",
+          "repository": "https://github.com/boostorg/mqtt5",
+          "revision": "0e08e614a4c00e35e7bcf7b9d0f9009712fb4d34",
+          "bundled": true
+        },
+        {
+          "path": "libs/hash2",
+          "repository": "https://github.com/boostorg/hash2",
+          "revision": "8663d080190ec3128947c1f7e61d15bafcd9c775",
+          "bundled": true
+        },
+        {
+          "path": "libs/bloom",
+          "repository": "https://github.com/boostorg/bloom",
+          "revision": "0909b9955e2dc02a0356351a2dfb567d4d5af772",
+          "bundled": true
+        },
+        {
+          "path": "libs/openmethod",
+          "repository": "https://github.com/boostorg/openmethod",
+          "revision": "79b6f7ff73876267f094aced56e681495fa42e73",
+          "bundled": true
+        },
+        {
+          "path": "libs/decimal",
+          "repository": "https://github.com/boostorg/decimal",
+          "revision": "58c7cca6b0a7d80884428315d80de3ac7254d396",
+          "bundled": true
+        }
+      ],
+      "patch_series": [],
+      "build_options": {
+        "BUILD_SHARED_LIBS": false,
+        "CMAKE_POSITION_INDEPENDENT_CODE": true,
+        "BOOST_INCLUDE_LIBRARIES": "log;filesystem;thread;chrono;atomic;date_time;asio;process;property_tree;format;endian;uuid"
+      },
+      "cpm_name": null
     }
   ],
   "references": [
@@ -1474,6 +2535,53 @@
     {
       "path": "third_party/media/patches/moonlight/0002-common-c-lifetime-route.patch",
       "sha256": "c858cbf783d8b7c4549aac429e6fa6b14756c758d77d13155938d5af545ef291"
+    },
+    {
+      "path": "engine/host/android/stage_upstream.py",
+      "sha256": "018e87d38dc67aa607bfec0fda8c21f299170445ebb3e6d50e7fbd52c07bfb47"
+    },
+    {
+      "path": "engine/host/android/upstream-hashes.json",
+      "sha256": "bcf928c50d6901fec07902c2422cecf74292be51fd3405afc72cc425519bf437"
+    },
+    {
+      "path": "engine/host/android/native/source-manifest.cmake",
+      "sha256": "ca894311281bbd6f6535c630a06544ff98504bdb165400155909002d23a875ed"
+    },
+    {
+      "path": "engine/host/android/native/export.map",
+      "sha256": "5a9206be36472d6d54d1fa3dff7c8d3a29aee0eb025278f2109939ce4fc16c04"
+    },
+    {
+      "path": "third_party/media/patches/sunshine-android/series",
+      "sha256": "8a0e4903671c37ef9671fd37ed04c0a3159b3edd763d1053a8b64af15ef79ed5"
+    },
+    {
+      "path": "third_party/media/patches/sunshine-android/0001-android-platform-lifecycle.patch",
+      "sha256": "319dbcc8c730765d3385fdfe6181f20694e9d2474f3ac4f1ce9b08fe4a4b923f"
     }
-  ]
+  ],
+  "android_host": {
+    "ndk": "28.2.13676358",
+    "api": 24,
+    "abis": [
+      "arm64-v8a",
+      "x86_64"
+    ],
+    "sunshine_base": "prepared/sunshine-android-base",
+    "patch_series": "third_party/media/patches/sunshine-android/series",
+    "static_pic_dependencies": [
+      "boost",
+      "openssl",
+      "curl",
+      "opus",
+      "enet-98dbb897ac"
+    ],
+    "header_dependencies": [
+      "nlohmann-json",
+      "ffmpeg-946fcce07b",
+      "simple-web-server"
+    ],
+    "core_sources": "engine/host/android/native/source-manifest.cmake"
+  }
 }

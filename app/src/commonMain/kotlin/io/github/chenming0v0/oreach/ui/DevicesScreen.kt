@@ -57,7 +57,7 @@ internal fun DevicesScreen(account: AccountState, accounts: AccountStore, connec
         if (devices.isEmpty()) Hint(if (online) "暂无在线设备" else "暂无离线设备")
         devices.forEach { device ->
             Card(modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp), cornerRadius = ComponentTokens.cardRadius,
-                insideMargin = PaddingValues(20.dp), pressFeedbackType = PressFeedbackType.Sink, onClick = { details = device }) {
+                insideMargin = PaddingValues(20.dp), pressFeedbackType = PressFeedbackType.Sink, onClick = { onAssist(device.id) }) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     DeviceGlyph(device.platform)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -67,6 +67,7 @@ internal fun DevicesScreen(account: AccountState, accounts: AccountStore, connec
                     }
                     Text("›")
                 }
+                Action("设备详情 / 收藏 / 撤销") { details = device }
             }
         }
     }

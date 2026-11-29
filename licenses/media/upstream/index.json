@@ -528,5 +528,16 @@
         "sha256": "86b998c792894ccb911a1cb7994f7a9652894e7a094c0b5e45be2f553f45cf14"
       }
     ]
+  },
+  {
+    "id": "boost",
+    "license": "BSL-1.0",
+    "revision": "afdfa32505af73e3d208144b3f623f0096cb62b6",
+    "files": [
+      {
+        "path": "boost/LICENSE_1_0.txt",
+        "sha256": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566"
+      }
+    ]
   }
 ]

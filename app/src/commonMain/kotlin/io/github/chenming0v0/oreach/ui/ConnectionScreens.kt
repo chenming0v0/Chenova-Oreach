@@ -29,7 +29,8 @@ internal class ConnectionDraft {
 }
 
 @Composable
-internal fun ConnectScreen(state: ConnectionState, store: ConnectionStore, draft: ConnectionDraft, wide: Boolean) {
+internal fun ConnectScreen(state: ConnectionState, store: ConnectionStore, draft: ConnectionDraft, wide: Boolean, media: io.github.chenming0v0.oreach.domain.MediaUiState = io.github.chenming0v0.oreach.domain.MediaUiState()) {
+    MediaRequestCard(state, store, draft, media)
     if (wide) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
         Column(Modifier.weight(1f)) { InviteInput(state, store, draft) }
         Column(Modifier.weight(1f)) { SessionPanel(state, store, draft) }
@@ -38,12 +39,15 @@ internal fun ConnectScreen(state: ConnectionState, store: ConnectionStore, draft
         SessionPanel(state, store, draft)
     }
     NoticeCard(state.notice)
-    PreviewNotice()
+
 }
 
 @Composable
 private fun InviteInput(state: ConnectionState, store: ConnectionStore, draft: ConnectionDraft) {
-    Section("协助伙伴的设备") {
+    var advanced by remember { mutableStateOf(false) }
+    Action(if (advanced) "收起高级诊断" else "高级 · 邀请与通路诊断") { advanced = !advanced }
+    if (!advanced) return
+    Section("高级 · 诊断连接") {
         Input("伙伴的设备 ID", draft.targetDeviceId, { draft.targetDeviceId = it; store.invalidateRoutes() },
             enabled = !state.busy && state.selectedDevice == null && state.deviceChoices.isEmpty())
         state.selectedDevice?.let { device ->
@@ -66,8 +70,8 @@ private fun InviteInput(state: ConnectionState, store: ConnectionStore, draft: C
             store.discoverRoutes(draft.targetDeviceId, draft.tailscalePort, draft.tailscaleNetwork, draft.invite)
         }
         NoticeCard(state.routeNotice)
-        Action("按所选线路连接设备", enabled = state.canStart && state.routeTarget == draft.targetDeviceId.trim() &&
-            state.routes.effective(draft.targetDeviceId.trim())?.expiresAt != null, primary = true) { store.connectTarget(draft.targetDeviceId) }
+        Action("按所选诊断线路连接设备", enabled = state.canStart && state.routeTarget == draft.targetDeviceId.trim() &&
+            state.routes.effective(draft.targetDeviceId.trim())?.grant in listOf("diagnostic_echo", "transport_socket"), primary = true) { store.connectTarget(draft.targetDeviceId) }
         if (draft.invite.isBlank()) Hint("也可粘贴伙伴提供的完整邀请，使用无需账号的诊断直连。")
         if (state.repairAuthorized) Hint("已确认重新配对：下一次握手将验证新身份，成功后请核对公钥并明确记住。")
         var reveal by remember { mutableStateOf(false) }
@@ -110,7 +114,14 @@ internal fun SessionPanel(state: ConnectionState, store: ConnectionStore, draft:
             SelectableValue("原配对公钥", conflict.publicKey)
             if (!state.repairAuthorized) Action("重新配对此设备", enabled = !state.busy) { store.requestRepair() }
         }
-        if (state.phase == LinkPhase.Idle) Hint("尚未建立通路。查询设备线路、导入邀请，或在本页的「邀请伙伴协助」等待对端连接。")
+        if (state.phase == LinkPhase.MediaAuthorized) {
+            Hint("远控授权已建立；播放状态请查看远控卡片。")
+            state.authenticatedPeer?.let { peer ->
+                SelectableValue("已认证 Ed25519 公钥", peer.publicKey)
+                if (!peer.remembered) Action("核对并记住设备身份", enabled = !state.busy) { store.rememberPeer() }
+            }
+        }
+        if (state.phase == LinkPhase.Idle) Hint("选择伙伴设备并请求远程控制，或开启本机协助窗口等待伙伴。")
         if (state.canStop) Action(if (state.busy) "取消并关闭连接" else "断开 / 停止监听") { store.disconnect() }
         if (state.phase == LinkPhase.Stopping) Hint("正在等待原生请求结束并释放资源，请稍候。")
         Action("重新读取引擎状态", enabled = !state.busy) { store.reload() }
@@ -133,7 +144,10 @@ internal fun HostScreen(state: ConnectionState, store: ConnectionStore, draft: C
             Hint("长期私钥由平台安全存储保管；这里只展示公开身份。")
         } ?: Hint("尚未读取到本机身份，请检查引擎状态。")
     }
-    Section("邀请伙伴协助") {
+    var advanced by remember { mutableStateOf(false) }
+    Action(if (advanced) "收起诊断监听" else "高级 · 创建诊断邀请") { advanced = !advanced }
+    if (!advanced) return
+    Section("高级 · 创建诊断邀请") {
         Hint("填写对端可达的本机 IPv4 地址，例如 192.168.1.20。监听使用随机 UDP 端口，邀请按引擎返回的期限有效。")
         Input("本机通告 IP（留空由引擎选择）", draft.advertiseAddress, { draft.advertiseAddress = it }, enabled = !state.busy)
         Action("开启监听并创建邀请", enabled = state.canStart, primary = true) { store.listen(draft.advertiseAddress) }
