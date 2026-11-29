@@ -127,7 +127,7 @@ impl Tunnel {
                 })?;
             if library_path
                 .as_ref()
-                .is_some_and(|p| PathBuf::from(p) != path)
+                .is_some_and(|p| std::path::Path::new(p) != path)
                 || state_dir.as_ref().is_some_and(|p| p != &config.state_dir)
                 || hostname.as_ref().is_some_and(|p| p != &config.hostname)
                 || control_url
