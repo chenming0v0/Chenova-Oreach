@@ -1,0 +1,4 @@
+# 原始许可和源码归档保留逐字节 hash，禁止 Git 转换行尾。
+licenses/** -text whitespace=-blank-at-eol
+upstream/*.zip -text
+LICENSE -text
