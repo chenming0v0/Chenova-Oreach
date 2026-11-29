@@ -65,19 +65,20 @@ cp "${ROOT}/engine/host-core/HOST-CORE-SOURCE.md" "${OUT}/HOST-CORE-SOURCE.md"
 } > "${OUT}/HOST-CORE-BUILD.txt"
 
 echo "==> 收集 MinGW 运行库"
-if command -v ntldd >/dev/null 2>&1; then
-  ntldd -R "${OUT}/mofo-host-core.exe" \
-    | sed -n 's/.*=> \\(.*\\.dll\\).*/\\1/p' \
-    | while IFS= read -r dll; do
-        unix="$(cygpath -u "${dll}" 2>/dev/null || true)"
-        [[ -n "${unix}" && -f "${unix}" ]] && cp -n "${unix}" "${OUT}/" || true
-      done
-else
-  echo "警告: ntldd 不可用，回退 ldd 直接依赖"
-  ldd "${OUT}/mofo-host-core.exe" | awk '/\\/ucrt64\\/bin\\// {print $3}' | while IFS= read -r dll; do
+declare -A seen=()
+queue=("${OUT}/mofo-host-core.exe")
+while ((${#queue[@]})); do
+  file="${queue[0]}"
+  queue=("${queue[@]:1}")
+  while IFS= read -r dll; do
+    [[ -n "${dll}" && -f "${dll}" ]] || continue
+    base="$(basename "${dll}")"
+    [[ -n "${seen[${base}]:-}" ]] && continue
+    seen["${base}"]=1
     cp -n "${dll}" "${OUT}/" || true
-  done
-fi
+    queue+=("${dll}")
+  done < <(ldd "${file}" 2>/dev/null | awk '/\\/ucrt64\\/bin\\// {print $3}')
+done
 
 echo "==> 产物清单"
 find "${OUT}" -maxdepth 2 -type f | sort | head -40
