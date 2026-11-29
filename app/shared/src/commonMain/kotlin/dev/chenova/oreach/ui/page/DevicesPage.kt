@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import dev.chenova.oreach.LocalEngine
+import dev.chenova.oreach.LocalHost
 import dev.chenova.oreach.ui.component.GlassCard
 import dev.chenova.oreach.ui.component.RoutePickerSheet
 import dev.chenova.oreach.ui.icon.AppIcons
@@ -61,6 +62,8 @@ fun DevicesPage(uiState: AppUiState, onConnect: (String) -> Unit) {
     val selectedRouteId by uiState.selectedRouteId.collectAsState()
     val scope = rememberCoroutineScope()
     val engine = LocalEngine.current
+    val hostBridge = LocalHost.current
+    val hostRuntime by hostBridge.state.collectAsState()
     var routePickerVisible by remember { mutableStateOf(false) }
     val selectedRoute = routes.firstOrNull { it.id == selectedRouteId }
 
@@ -83,17 +86,35 @@ fun DevicesPage(uiState: AppUiState, onConnect: (String) -> Unit) {
                 Card(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
                     SwitchPreference(
                         title = "允许被控制",
-                        summary = if (host.enabled) {
-                            "监听端口 ${host.listeningPort ?: "…"} · 局域网广播${if (host.lanBeaconActive) "开启" else "关闭"}"
+                        summary = if (hostRuntime.pin != null) {
+                            "配对码 ${hostRuntime.pin} · ${hostRuntime.status}"
+                        } else if (hostRuntime.enabled) {
+                            hostRuntime.status
                         } else {
                             "已关闭"
                         },
-                        checked = host.enabled,
+                        checked = hostRuntime.enabled,
                         onCheckedChange = { enabled ->
-                            uiState.setHostEnabledLocal(enabled)
-                            scope.launch { engine.setHostEnabled(enabled) }
+                            scope.launch { hostBridge.setEnabled(enabled) }
                         },
                     )
+                    hostRuntime.pin?.let { pin ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "客户端配对码：$pin",
+                                style = MiuixTheme.textStyles.body1,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(
+                                text = "批准",
+                                onClick = { scope.launch { hostBridge.approve(pin) } },
+                                colors = ButtonDefaults.textButtonColorsPrimary(),
+                            )
+                        }
+                    }
                 }
             }
 

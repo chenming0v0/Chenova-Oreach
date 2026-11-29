@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,6 +21,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.chenova.oreach.LocalEngine
+import dev.chenova.oreach.LocalStreaming
+import dev.chenova.oreach.engine.StreamState
 import dev.chenova.oreach.ui.component.GlassCard
 import dev.chenova.oreach.ui.component.RoutePickerSheet
 import dev.chenova.oreach.ui.icon.AppIcons
@@ -37,6 +40,7 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -49,7 +53,27 @@ fun ConnectionPage(fingerprint: String, uiState: AppUiState, onBack: () -> Unit)
     val selectedRoute = routes.firstOrNull { it.id == selectedRouteId }
     val scope = rememberCoroutineScope()
     val engine = LocalEngine.current
+    val streaming = LocalStreaming.current
+    val streamState by streaming.state.collectAsState()
     var routePickerVisible by remember { mutableStateOf(false) }
+    var streamVisible by remember { mutableStateOf(false) }
+    var hostAddress by remember { mutableStateOf("127.0.0.1") }
+    var pairingPin by remember { mutableStateOf("") }
+    var streamBusy by remember { mutableStateOf(false) }
+    var streamError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(streamState) {
+        if (streamState is StreamState.Streaming) streamVisible = true
+        if (streamState is StreamState.Failed) {
+            streamError = (streamState as StreamState.Failed).message
+            streamBusy = false
+        }
+    }
+
+    if (streamVisible) {
+        StreamingScreen(host = hostAddress, onBack = { streamVisible = false })
+        return
+    }
 
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
@@ -88,6 +112,60 @@ fun ConnectionPage(fingerprint: String, uiState: AppUiState, onBack: () -> Unit)
                         onClick = { routePickerVisible = true },
                         colors = ButtonDefaults.textButtonColorsPrimary(),
                     )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            if (streaming.isAvailable) GlassCard {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    Text("Moonlight 串流", style = MiuixTheme.textStyles.title4)
+                    Text(
+                        "输入被控端地址与 Sunshine 显示的 4 位配对码",
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    TextField(
+                        value = hostAddress,
+                        onValueChange = { hostAddress = it },
+                        label = "被控端地址",
+                        singleLine = true,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    TextField(
+                        value = pairingPin,
+                        onValueChange = { pairingPin = it.filter { ch -> ch.isDigit() }.take(4) },
+                        label = "配对码（4 位）",
+                        singleLine = true,
+                    )
+                    streamError?.let {
+                        Spacer(Modifier.height(6.dp))
+                        Text(it, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.footnote1)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Button(
+                        onClick = {
+                            streamBusy = true
+                            streamError = null
+                            scope.launch {
+                                streaming.pair(hostAddress.trim(), pairingPin.trim())
+                                    .onFailure {
+                                        streamError = it.message ?: "配对失败"
+                                        streamBusy = false
+                                    }
+                                    .onSuccess {
+                                        streaming.start(hostAddress.trim())
+                                            .onFailure {
+                                                streamError = it.message ?: "启动串流失败"
+                                                streamBusy = false
+                                            }
+                                    }
+                            }
+                        },
+                        enabled = !streamBusy && pairingPin.length == 4,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(if (streamBusy) "准备串流…" else "配对并串流")
+                    }
                 }
             }
             Spacer(Modifier.height(24.dp))
