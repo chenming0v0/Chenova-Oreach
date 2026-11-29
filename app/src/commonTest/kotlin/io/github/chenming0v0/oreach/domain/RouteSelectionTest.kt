@@ -27,7 +27,7 @@ class RouteSelectionTest {
         val selection = RouteSelection(routes)
         assertEquals(selection, selection.choose("server:p"))
         assertEquals("direct", selection.effective()?.id)
-        assertTrue(routes.first { it.id == "server:p" }.reason.contains("引擎"))
+        assertTrue(routes.first { it.id == "server:p" }.reason.contains("注册"))
     }
 
     @Test fun explicitPathDoesNotSilentlyFallBackWhenUnavailable() {

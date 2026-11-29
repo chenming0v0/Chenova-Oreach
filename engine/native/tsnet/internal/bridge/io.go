@@ -21,6 +21,8 @@ type resource struct {
 	accepted  chan net.Conn
 	done      chan struct{}
 	once      sync.Once
+	// 仅在 writeGate 内访问；FIN成功后拒绝后续写入并允许重复半关闭。
+	writeClosed bool
 }
 
 func newResource(n *node) *resource {
@@ -163,7 +165,7 @@ func (r *Runtime) listen(ctx context.Context, n *node, req Request) (HandleResul
 		s.listener, err = n.server.Listen("tcp", addr)
 	}
 	if err != nil {
-		return HandleResult{}, err
+		return HandleResult{}, listenError(err, req.Network, netip.MustParseAddrPort(addr))
 	}
 	if err = ctx.Err(); err != nil {
 		s.Close()
@@ -348,6 +350,9 @@ func (r *Runtime) Write(id uint64, data []byte, to string, ms int, cancelID uint
 		return 0, err
 	}
 	defer func() { <-s.writeGate }()
+	if s.writeClosed {
+		return 0, fail("write_closed")
+	}
 	restore := deadline(ctx, s.connWriteDeadline())
 	defer restore()
 	if s.packet != nil {

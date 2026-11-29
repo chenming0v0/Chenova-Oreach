@@ -30,6 +30,10 @@ class AccountStoreTest {
         val requests = mutableListOf<JsonObject>()
         var reply: suspend () -> String = { LOGIN }
         override suspend fun request(operation: String, payload: String): String {
+            if (operation == "control_plane") return when (parseObject(payload).text("op")) {
+                "logout" -> """{"logged_out":true}"""
+                else -> error("unauthorized")
+            }
             assertEquals("backend", operation)
             requests += parseObject(payload)
             return reply()

@@ -26,9 +26,36 @@ class MultiAccountTest {
     private class Backend : EnginePort {
         val calls = mutableListOf<JsonObject>()
         var invalidOrigin: String? = null
+        private val registrations = mutableMapOf<String, JsonObject>()
         override suspend fun request(operation: String, payload: String): String {
-            assertEquals("backend", operation)
             val request = parseObject(payload)
+            if (operation == "info") return CONTROL_INFO
+            if (operation == "control_plane") {
+                val id = request.text("profile_id")
+                return when (request.text("op")) {
+                    "register" -> {
+                        val source = request["source"] as JsonObject
+                        val profileId = source.requiredText("profile_id")
+                        val suffix = if (source.requiredText("url").contains("a.example")) "a" else "b"
+                        val profile = ServerProfile(profileId, suffix, source.requiredText("url"),
+                            source = if (profileId == "official") IdentitySource.Official else IdentitySource.SelfHosted)
+                        controlProfileJson(profile, "id-$suffix", "user-$suffix").also { registrations[profileId] = parseObject(it) }
+                    }
+                    "status" -> registrations[id]?.toString() ?: error("unauthorized")
+                    "sessions" -> """{"items":[]}"""
+                    "list" -> {
+                        val suffix = if (registrations[id]?.text("origin")?.contains("a.example") == true) "a" else "b"
+                        if (request.text("cursor") == null) """{"items":[{"device_id":"device-$suffix","display_name":"电脑-$suffix","platform":"windows","online":true,"accepting_sessions":true,"lease_expires_at":4000}],"next_cursor":"next+/="}"""
+                        else {
+                            assertEquals("next+/=", request.text("cursor"))
+                            """{"items":[{"device_id":"more-$suffix","display_name":"手机","platform":"android","online":false,"accepting_sessions":false,"lease_expires_at":1}]}"""
+                        }
+                    }
+                    "logout" -> { registrations.remove(id); """{"logged_out":true,"remote_revocation":"pending"}""" }
+                    else -> error("unsupported")
+                }
+            }
+            assertEquals("backend", operation)
             calls += request
             val origin = request.requiredText("url")
             val suffix = if (origin.contains("a.example")) "a" else "b"
@@ -56,7 +83,7 @@ class MultiAccountTest {
         val secrets = UiTestSecrets()
         val backend = Backend()
         var now = 1_000_000L
-        val store = AccountStore(backend, secrets, this, StandardTestDispatcher(testScheduler), { now })
+        val store = AccountStore(backend, secrets, this, StandardTestDispatcher(testScheduler), { now }, localDevice = LocalDevice("测试电脑", "windows"))
         store.saveProfile("甲", "https://a.example", "", "", false); advanceUntilIdle()
         val a = store.state.value.selected!!
         store.login("user-a", "password-a"); advanceUntilIdle()
@@ -93,7 +120,7 @@ class MultiAccountTest {
         val repository = ProfileRepository(secrets)
         repository.save(listOf(a, b)); repository.saveToken(a, "token-a"); repository.saveToken(b, "token-b")
         repository.saveLoginTime(a, 20); repository.saveLoginTime(b, 10); repository.pinIdentity(a.id)
-        val store = AccountStore(backend, secrets, this, dispatcher, { 1_000_000 })
+        val store = AccountStore(backend, secrets, this, dispatcher, { 1_000_000 }, localDevice = LocalDevice("测试电脑", "windows"))
         store.load(); advanceUntilIdle()
         assertNull(store.state.value.displayIdentity)
         backend.invalidOrigin = a.url
@@ -111,7 +138,7 @@ class MultiAccountTest {
         repository.save(listOf(a))
         val official = ServerProfile("official", "官方服务", "https://b.example")
         repository.saveToken(a, "token-a"); repository.saveToken(official, "token-b")
-        val store = AccountStore(Backend(), secrets, this, StandardTestDispatcher(testScheduler), { 1_000_000 }, official)
+        val store = AccountStore(Backend(), secrets, this, StandardTestDispatcher(testScheduler), { 1_000_000 }, official, LocalDevice("测试电脑", "windows"))
         store.load(); advanceUntilIdle(); store.refreshAccounts(); advanceUntilIdle()
         assertEquals(IdentitySource.SelfHosted, store.state.value.profiles.first { it.id == a.id }.source)
         assertEquals(official.id, store.state.value.displayIdentity?.id)
@@ -120,7 +147,7 @@ class MultiAccountTest {
     @Test fun tokenExpiryClearsPinnedDisplayAndDeviceListWithoutNetwork() = runTest {
         val secrets = UiTestSecrets()
         var now = 1_000_000L
-        val store = AccountStore(Backend(), secrets, this, StandardTestDispatcher(testScheduler), { now })
+        val store = AccountStore(Backend(), secrets, this, StandardTestDispatcher(testScheduler), { now }, localDevice = LocalDevice("测试电脑", "windows"))
         store.saveProfile("甲", "https://a.example", "", "", false); advanceUntilIdle()
         store.login("user-a", "one-time-password"); advanceUntilIdle()
         store.pinIdentity(store.state.value.selectedId); advanceUntilIdle()

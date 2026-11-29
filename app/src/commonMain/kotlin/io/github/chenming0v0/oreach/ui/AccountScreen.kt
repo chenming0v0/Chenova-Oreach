@@ -42,9 +42,6 @@ internal fun AccountScreen(state: AccountState, store: AccountStore, draft: Prof
         if (official == null) Hint("官方服务地址尚未发布 · 未登录。公益服务不提供中继。")
         else Action(official.name, enabled = !state.busy) { store.select(official) }
     }
-    Section("Tailscale") {
-        Hint("未登录 · 当前版本尚未接入进程内 tsnet 身份、登录与 peer 路径接口。")
-    }
     Section("自建 HTTPS 服务") {
         Hint("每个服务器拥有独立账号和令牌，可同时保留多个登录身份。")
         if (state.profiles.isEmpty()) Hint("添加自己的服务器，或使用远程协助中的邀请直连。")
@@ -64,6 +61,24 @@ internal fun AccountScreen(state: AccountState, store: AccountStore, draft: Prof
         }
     }
     if (draft.expanded) ProfileEditor(state, store, draft)
+    Section("本机设备注册") {
+        var deviceName by remember(state.localDevice) { mutableStateOf(state.localDevice?.name.orEmpty()) }
+        var platform by remember(state.localDevice) { mutableStateOf(state.localDevice?.platform.orEmpty()) }
+        Input("本机名称", deviceName, { deviceName = it }, enabled = !state.busy)
+        Hint("选择这台设备的实际系统，注册后伙伴会看到此名称。")
+        Action((if (platform == "windows") "✓ " else "") + "Windows", enabled = !state.busy) { platform = "windows" }
+        Action((if (platform == "android") "✓ " else "") + "Android", enabled = !state.busy) { platform = "android" }
+        Action("保存本机注册信息", enabled = !state.busy && deviceName.isNotBlank() && platform.isNotBlank()) { store.configureDevice(deviceName, platform) }
+        state.selectedId?.let { id ->
+            if (id in state.pausedProfileIds) Hint("本机注册已撤销。需要恢复时，点击下方「验证账号并注册 / 刷新设备」。")
+            state.controls[id]?.let { profile ->
+                SelectableValue("已注册设备 ID", profile.deviceId)
+                Hint("当前注册来源：${profile.source.label} · ${profile.origin}")
+                Hint("新名称和系统信息将在下次注册时使用。")
+            }
+            state.servers[id]?.notice?.let { Hint("${it.message}（${it.code}）") }
+        }
+    }
     key(state.selectedId) {
         // 不使用 rememberSaveable；切页、切服务器及提交后即清空密码输入。
         var username by remember { mutableStateOf("") }
@@ -78,13 +93,13 @@ internal fun AccountScreen(state: AccountState, store: AccountStore, draft: Prof
                 Input("此服务器的用户名", username, { username = it }, enabled = !state.busy && backendAvailable)
                 Input("密码", password, { password = it }, enabled = !state.busy && backendAvailable, password = true)
                 Action("登录此服务器", enabled = backendAvailable && state.selected != null && !state.busy &&
-                    username.isNotBlank() && password.isNotEmpty(), primary = true) {
+                    username.isNotBlank() && password.isNotEmpty() && state.localDevice != null, primary = true) {
                     store.login(username, password)
                     password = ""
                 }
             }
             if (state.hasStoredToken) {
-                Action("验证账号会话", enabled = backendAvailable && !state.busy) { store.verifyAccount() }
+                Action("验证账号并注册 / 刷新设备", enabled = backendAvailable && !state.busy) { store.verifyAccount() }
                 Action("退出并清除本地令牌", enabled = !state.busy) { password = ""; store.logout() }
             }
             if (state.busy) Hint("正在处理，请稍候。")
@@ -133,7 +148,7 @@ private fun ProfileEditor(state: AccountState, store: AccountStore, draft: Profi
     }
     OverlayDialog(show = confirmDelete, title = "移除当前服务器？", onDismissRequest = { confirmDelete = false }) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Hint("移除 ${state.selected?.name.orEmpty()} 的本地配置和令牌。需要撤销服务器会话时，请先退出账号。")
+            Hint("移除 ${state.selected?.name.orEmpty()} 的本地配置和令牌。同时撤销此配置的本机注册与会话。")
             Action("移除", primary = true) { confirmDelete = false; store.removeSelected() }
             Action("取消") { confirmDelete = false }
         }

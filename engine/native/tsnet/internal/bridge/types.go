@@ -33,6 +33,8 @@ var messages = map[string]string{
 	"busy": "资源正在使用", "buffer_too_small": "缓冲区不足，当前数据报已丢弃",
 	"packet_too_large": "数据报超过上限", "start_failed": "tsnet 启动失败", "auth_failed": "登录或注销失败",
 	"resource_limit": "句柄数量达到上限",
+	"unsupported":    "此资源不支持写方向半关闭", "write_closed": "TCP写方向已关闭",
+	"address_in_use": "监听地址与端口已被占用",
 }
 
 func publicError(err error) *Failure {

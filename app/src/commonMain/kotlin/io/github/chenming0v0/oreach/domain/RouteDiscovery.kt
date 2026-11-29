@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package io.github.chenming0v0.oreach.domain
+
+import io.github.chenming0v0.oreach.EnginePort
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+internal class RouteDiscovery(private val engine: EnginePort) {
+    suspend fun discover(target: String, account: AccountState, tailscale: TailscaleState, port: Int?, network: String, invite: String): List<ConnectionRoute> {
+        if (target.isBlank() || target.length > 128 || (port != null && port !in 1..65535) || network !in listOf("tcp", "udp"))
+            throw InputFailure("invalid_input")
+        val profiles = account.profiles.filter { p -> account.controls[p.id]?.usableAt(account.now) == true &&
+            account.identities.any { it.id == p.id && it.validAt(account.now) } }
+        val response = parseObject(engine.request("routes", buildJsonObject {
+            put("target_device_id", target); put("sources", JsonArray(profiles.map { it.controlSource() }))
+            put("include_tailscale", tailscale.loggedIn)
+            if (tailscale.loggedIn && port != null) { put("tailscale_port", port); put("tailscale_network", network) }
+            if (invite.isNotBlank()) put("invite", invite.trim())
+        }.toString()))
+        return readRoutes(response, target, profiles, tailscale.loggedIn)
+    }
+}
+
+internal fun readRoutes(value: JsonObject, target: String, profiles: List<ServerProfile>, tailscaleLoggedIn: Boolean): List<ConnectionRoute> {
+    if (value.requiredText("target_device_id") != target) throw InputFailure("source_mismatch")
+    val generated = value.integer("generated_at") ?: throw InputFailure("invalid_response")
+    return (value["routes"] as? JsonArray ?: throw InputFailure("invalid_response")).mapIndexed { index, item ->
+        val route = item as? JsonObject ?: throw InputFailure("invalid_response")
+        val source = when (route.requiredText("source")) {
+            "official" -> RouteSource.Official; "self_hosted" -> RouteSource.SelfHosted
+            "tailscale" -> RouteSource.Tailscale; "direct" -> RouteSource.Direct
+            else -> throw InputFailure("source_mismatch")
+        }
+        val profileId = route.text("profile_id")
+        val profile = profiles.firstOrNull { it.id == profileId }
+        val available = route.flag("available")
+        if (source in listOf(RouteSource.Official, RouteSource.SelfHosted) && profile == null) throw InputFailure("source_mismatch")
+        if (available && ((source == RouteSource.Tailscale && !tailscaleLoggedIn) ||
+            (source == RouteSource.Official && profile?.source != IdentitySource.Official) ||
+            (source == RouteSource.SelfHosted && profile?.source != IdentitySource.SelfHosted))) throw InputFailure("source_mismatch")
+        if (available && route.requiredText("target_device_id") != target) throw InputFailure("source_mismatch")
+        val expiry = if (available) route.integer("expires_at") ?: throw InputFailure("invalid_response") else null
+        if (expiry != null && (expiry <= generated || expiry > generated + 30_000)) throw InputFailure("route_expired")
+        val grant = route.text("grant")
+        if (available && grant != (if (source == RouteSource.Tailscale) "transport_socket" else "diagnostic_echo")) throw InputFailure("invalid_response")
+        val latency = (route["latency"] as? JsonObject)?.let { measurement ->
+            val measurementTarget = when (measurement.requiredText("target")) {
+                "server" -> LatencyTarget.Server; "device" -> LatencyTarget.Device; else -> throw InputFailure("invalid_response")
+            }
+            val id = measurement.requiredText("target_id")
+            if ((measurementTarget == LatencyTarget.Server && id != profile?.url) ||
+                (measurementTarget == LatencyTarget.Device && id != target)) throw InputFailure("source_mismatch")
+            readMeasurement(measurement, measurementTarget, id)
+        }
+        ConnectionRoute(if (available) route.requiredText("route_id") else "unavailable:$index:${profileId.orEmpty()}",
+            profile?.name ?: route.text("name") ?: source.label, source, route.text("path") ?: "尚无可用路径", available,
+            if (available) "可连接 · 30 秒内有效" else "${noticeForCode(route.text("reason_code") ?: "route_unavailable").message}（${route.text("reason_code").orEmpty()}）",
+            profileId, target, latency, expiry, grant)
+    }.also { routes ->
+        val ids = routes.filter { it.available }.map { it.id }
+        if (ids.distinct().size != ids.size) throw InputFailure("invalid_response")
+    }
+}

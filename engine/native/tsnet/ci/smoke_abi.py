@@ -13,6 +13,15 @@ lib.oreach_tsnet_call.argtypes = (c.c_char_p, c.c_size_t)
 lib.oreach_tsnet_call.restype = c.c_void_p
 lib.oreach_tsnet_free.argtypes = (c.c_void_p,)
 lib.oreach_tsnet_close.argtypes = (c.c_uint64,)
+lib.oreach_tsnet_shutdown_write.argtypes = (c.c_uint64, c.c_uint32, c.c_uint64)
+lib.oreach_tsnet_shutdown_write.restype = c.c_void_p
+pointer = lib.oreach_tsnet_shutdown_write(0, 1000, 0)
+assert pointer
+try:
+    result = json.loads(c.string_at(pointer))
+    assert not result['ok'] and result['error']['code'] == 'invalid_handle'
+finally:
+    lib.oreach_tsnet_free(pointer)
 
 def call(request):
     payload = json.dumps(request).encode()

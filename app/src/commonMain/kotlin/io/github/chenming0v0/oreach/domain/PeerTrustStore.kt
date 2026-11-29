@@ -53,6 +53,9 @@ internal data class PeerAttempt(
     val device: SavedDevice?,
     val expectedPublicKey: String?,
     val replacesPublicKey: String? = null,
+    val confirmedPublicKey: String? = null,
+    val expectedSessionId: String? = null,
+    val expectedProfileId: String? = null,
 ) {
     fun payload(base: JsonObject): JsonObject = buildJsonObject {
         base.forEach { (key, value) -> put(key, value) }

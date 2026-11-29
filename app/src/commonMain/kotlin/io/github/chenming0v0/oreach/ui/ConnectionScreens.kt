@@ -21,6 +21,8 @@ import top.yukonga.miuix.kmp.overlay.OverlayDialog
 
 internal class ConnectionDraft {
     var targetDeviceId by mutableStateOf("")
+    var tailscalePort by mutableStateOf("")
+    var tailscaleNetwork by mutableStateOf("udp")
     var invite by mutableStateOf("")
     var advertiseAddress by mutableStateOf("")
     var message by mutableStateOf("hello")
@@ -42,25 +44,37 @@ internal fun ConnectScreen(state: ConnectionState, store: ConnectionStore, draft
 @Composable
 private fun InviteInput(state: ConnectionState, store: ConnectionStore, draft: ConnectionDraft) {
     Section("协助伙伴的设备") {
-        Input("伙伴的设备 ID", draft.targetDeviceId, { draft.targetDeviceId = it; store.clearTargetLatency() },
+        Input("伙伴的设备 ID", draft.targetDeviceId, { draft.targetDeviceId = it; store.invalidateRoutes() },
             enabled = !state.busy && state.selectedDevice == null && state.deviceChoices.isEmpty())
         state.selectedDevice?.let { device ->
             Hint("当前设备记录：${device.name} · ${device.profileId?.let { "服务器 $it" } ?: "手动配对"}")
-            Hint("连接与监听都将核验此记录已记住的公钥。")
+            Hint(if (device.profileId == io.github.chenming0v0.oreach.domain.TAILSCALE_IDENTITY) "此设备使用真实 Tailnet 身份。" else "连接与监听将核验对应服务器记录中已记住的公钥。")
             Action("改为手动输入其他设备", enabled = !state.busy) { store.selectDevice(null); draft.targetDeviceId = "" }
         }
         state.deviceChoices.forEach { device ->
             Action("选择 ${device.name} · 服务器 ${device.profileId}", enabled = !state.busy) { store.selectDevice(device) }
         }
         if (state.deviceChoices.isNotEmpty()) Hint("此设备 ID 属于多个服务器，请先选择设备记录。")
-        Hint("设备 ID 可选填，用于核对对端身份。完整邀请包含短期连接凭据。")
-        if (draft.invite.isBlank()) Hint("请先粘贴伙伴提供的完整邀请；手动邀请直连无需登录账号。")
+        Hint("输入设备 ID 查询账号线路；手动邀请也可独立连接。")
+        Input("TS 目标服务端口（使用 TS 时必填）", draft.tailscalePort, { draft.tailscalePort = it; store.invalidateRoutes() }, enabled = !state.busy)
+        Action("TS 网络：${draft.tailscaleNetwork.uppercase()} · 点击切换", enabled = !state.busy) {
+            draft.tailscaleNetwork = if (draft.tailscaleNetwork == "udp") "tcp" else "udp"; store.invalidateRoutes()
+        }
+        Hint("TS 端口应由伙伴提供；当前接通后显示隧道就绪，媒体入口待装配。")
+        Action(if (state.routesBusy) "正在查询线路" else "查询 / 刷新真实线路", enabled = !state.routesBusy && !state.busy &&
+            draft.targetDeviceId.isNotBlank() && state.deviceChoices.isEmpty()) {
+            store.discoverRoutes(draft.targetDeviceId, draft.tailscalePort, draft.tailscaleNetwork, draft.invite)
+        }
+        NoticeCard(state.routeNotice)
+        Action("按所选线路连接设备", enabled = state.canStart && state.routeTarget == draft.targetDeviceId.trim() &&
+            state.routes.effective(draft.targetDeviceId.trim())?.expiresAt != null, primary = true) { store.connectTarget(draft.targetDeviceId) }
+        if (draft.invite.isBlank()) Hint("也可粘贴伙伴提供的完整邀请，使用无需账号的诊断直连。")
         if (state.repairAuthorized) Hint("已确认重新配对：下一次握手将验证新身份，成功后请核对公钥并明确记住。")
         var reveal by remember { mutableStateOf(false) }
-        Input("连接凭据 · ornova:// 邀请", draft.invite, { draft.invite = it; store.clearTargetLatency() },
+        Input("连接凭据 · ornova:// 邀请", draft.invite, { draft.invite = it; store.invalidateRoutes() },
             enabled = !state.busy, multiline = reveal, password = !reveal)
         Action(if (reveal) "隐藏连接凭据" else "查看连接凭据") { reveal = !reveal }
-        Action("验证邀请并连接", enabled = state.canStart && state.routes.effective() != null && draft.invite.isNotBlank(), primary = true) {
+        Action("使用手动邀请诊断直连", enabled = state.canStart && (state.routes.selectedId == null || state.routes.selectedId == "direct") && draft.invite.isNotBlank(), primary = true) {
             store.connect(draft.invite, draft.targetDeviceId)
             draft.invite = ""
             reveal = false
@@ -75,6 +89,8 @@ internal fun SessionPanel(state: ConnectionState, store: ConnectionStore, draft:
     Section("连接状态 · ${state.phase.label}") {
         state.activity?.let { Hint(it) }
         state.peerDeviceId?.let { SelectableValue("已认证对端", it) }
+        state.controlSessionId?.let { SelectableValue("控制面会话", it) }
+        if (state.phase == LinkPhase.TransportReady) Hint("Tailscale 传输通路已就绪；尚无媒体画面、声音与输入会话。")
         state.sessionId?.let { SelectableValue("会话标识", it) }
         if (state.phase == LinkPhase.Connected) {
             state.authenticatedPeer?.let { peer ->
@@ -94,7 +110,7 @@ internal fun SessionPanel(state: ConnectionState, store: ConnectionStore, draft:
             SelectableValue("原配对公钥", conflict.publicKey)
             if (!state.repairAuthorized) Action("重新配对此设备", enabled = !state.busy) { store.requestRepair() }
         }
-        if (state.phase == LinkPhase.Idle) Hint("尚未建立通路。导入邀请，或在本页的「邀请伙伴协助」等待对端连接。")
+        if (state.phase == LinkPhase.Idle) Hint("尚未建立通路。查询设备线路、导入邀请，或在本页的「邀请伙伴协助」等待对端连接。")
         if (state.canStop) Action(if (state.busy) "取消并关闭连接" else "断开 / 停止监听") { store.disconnect() }
         if (state.phase == LinkPhase.Stopping) Hint("正在等待原生请求结束并释放资源，请稍候。")
         Action("重新读取引擎状态", enabled = !state.busy) { store.reload() }

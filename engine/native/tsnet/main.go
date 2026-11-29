@@ -68,4 +68,9 @@ func oreach_tsnet_write(handle C.uint64_t, data *C.uchar, length C.size_t, to *C
 	return ioResponse(n, "", err)
 }
 
+//export oreach_tsnet_shutdown_write
+func oreach_tsnet_shutdown_write(handle C.uint64_t, timeoutMS C.uint32_t, cancelID C.uint64_t) *C.char {
+	return ioResponse(0, "", runtimeBridge.ShutdownWrite(uint64(handle), int(timeoutMS), uint64(cancelID)))
+}
+
 func main() {}

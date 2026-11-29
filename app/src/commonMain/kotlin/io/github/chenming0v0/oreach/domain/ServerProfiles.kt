@@ -75,6 +75,11 @@ internal class ProfileRepository(private val secrets: SecretStore) {
     fun expiry(profile: ServerProfile): Long? = secrets.read("expiry-${profile.id}")?.toLongOrNull()
     fun saveExpiry(profile: ServerProfile, expiry: Long) = secrets.write("expiry-${profile.id}", expiry.toString())
 
+    fun registrationPaused(profile: ServerProfile): Boolean = secrets.read("registration-paused-${profile.id}") == "true"
+    fun pauseRegistration(profile: ServerProfile, paused: Boolean) {
+        if (paused) secrets.write("registration-paused-${profile.id}", "true") else secrets.delete("registration-paused-${profile.id}")
+    }
+
     fun selected(): String? = secrets.read("selected-profile")
     fun select(id: String) = secrets.write("selected-profile", id)
     fun token(profile: ServerProfile): String? = secrets.read(profile.tokenKey)

@@ -17,6 +17,9 @@ char *oreach_tsnet_read(uint64_t handle, uint8_t *buffer, size_t capacity,
 char *oreach_tsnet_write(uint64_t handle, const uint8_t *data, size_t length,
                        const char *to, size_t to_length,
                        uint32_t timeout_ms, uint64_t cancel_id);
+/* ABI v1追加入口：TCP FIN保留读方向，重复成功调用幂等；UDP返回unsupported。
+ * 与write共享排队预算，结果使用相同JSON envelope并由oreach_tsnet_free释放。 */
+char *oreach_tsnet_shutdown_write(uint64_t handle, uint32_t timeout_ms, uint64_t cancel_id);
 #ifdef __cplusplus
 }
 #endif

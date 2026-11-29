@@ -37,23 +37,31 @@ import kotlin.time.Instant
 @Composable
 internal fun RouteCard(state: ConnectionState, store: ConnectionStore, now: Long, onServers: () -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-    val effective = state.routes.effective()
+    val effective = state.routes.effective(state.routeTarget, now)
+    val active = state.phase in listOf(LinkPhase.Connected, LinkPhase.TransportReady)
     FeatureCard(onClick = { expanded = true }) {
-        Text(if (state.phase == LinkPhase.Connected) "当前线路 · ${state.activeRouteName ?: "等待引擎状态"}" else "连接线路")
-        Text((if (state.routes.selectedId == null) "自动推荐 · " else "已选择 · ") + (effective?.name ?: "暂无可用线路") + "  ›")
-        effective?.let {
-            Hint("${it.source.label} · ${it.path}")
-            Hint(if (state.phase == LinkPhase.Connected) "${state.phase.label} · ${state.info?.transport.orEmpty()}" else it.reason)
+        Text(if (active) "当前线路 · ${state.activeRouteName ?: "等待引擎状态"}" else "连接线路")
+        if (active) {
+            val source = when (state.activeSource) {
+                "official" -> "官方"; "self_hosted" -> "自建"; "tailscale" -> "Tailscale"; else -> "邀请直连"
+            }
+            Hint("$source · ${state.activePath ?: state.info?.transport.orEmpty()} · ${state.phase.label}")
+            LatencyValue(state.latency, now)
+            Text("下次连接 · ${effective?.name ?: "请刷新并选择线路"}  ›")
+            Hint("若需立即切换，请先断开，再重新连接。")
+        } else {
+            Text((if (state.routes.selectedId == null) "自动推荐 · " else "已选择 · ") + (effective?.name ?: "暂无可用线路") + "  ›")
+            effective?.let { Hint("${it.source.label} · ${it.path}"); Hint(it.reason) }
+            LatencyValue(effective?.latency, now)
         }
-        LatencyValue(if (state.phase == LinkPhase.Connected) state.latency else effective?.latency, now)
-        if (state.phase == LinkPhase.Connected || state.busy) Hint("线路选择用于下次连接。若需立即切换，请先断开，再重新连接。")
+        if (state.routes.selectedId != null && effective == null) Hint("原选择已失效，请刷新并重新选择线路。")
     }
     OverlayDialog(show = expanded, title = "选择连接线路", backgroundColor = LocalTokens.current.card.copy(alpha = 0.98f),
         onDismissRequest = { expanded = false }) {
         Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             RouteOption("自动推荐", "优先选择当前可用路径", state.routes.selectedId == null, true) { store.selectRoute(null); expanded = false }
             state.routes.routes.forEach { route ->
-                RouteOption(route.name, "${route.source.label} · ${route.path}\n${route.reason}", state.routes.selectedId == route.id, route.available,
+                RouteOption(route.name, "${route.source.label} · ${route.path}\n${if (route.expiresAt?.let { it <= now } == true) "线路已过期，请刷新" else route.reason}", state.routes.selectedId == route.id, route.usableAt(now),
                     latency = route.latency, now = now, target = if (route.source in listOf(RouteSource.Official, RouteSource.SelfHosted)) LatencyTarget.Server else LatencyTarget.Device) { store.selectRoute(route.id); expanded = false }
             }
             Action("前往服务器与登录") { expanded = false; onServers() }

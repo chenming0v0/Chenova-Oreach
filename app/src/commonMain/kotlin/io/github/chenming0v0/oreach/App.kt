@@ -22,6 +22,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.github.chenming0v0.oreach.domain.LocalDevice
+import io.github.chenming0v0.oreach.domain.ControlSessionStore
+import io.github.chenming0v0.oreach.domain.TailscaleStore
+import io.github.chenming0v0.oreach.ui.ControlSessionsPanel
+import io.github.chenming0v0.oreach.ui.TailscalePanel
 import io.github.chenming0v0.oreach.domain.AccountStore
 import io.github.chenming0v0.oreach.domain.ConnectionStore
 import io.github.chenming0v0.oreach.domain.DeviceLibrary
@@ -60,10 +65,14 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.TopAppBar
 
 @Composable
-fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerProfile? = null) {
+fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerProfile? = null, localDevice: LocalDevice? = null) {
     val scope = rememberCoroutineScope()
     val connections = remember(engine, secrets, scope) { ConnectionStore(engine, scope, secrets) }
-    val accounts = remember(engine, secrets, scope, officialServer) { AccountStore(engine, secrets, scope, officialServer = officialServer) }
+    val accounts = remember(engine, secrets, scope, officialServer, localDevice) { AccountStore(engine, secrets, scope, officialServer = officialServer, localDevice = localDevice) }
+    val tunnels = remember(engine, scope) { TailscaleStore(engine, scope) }
+    val sessions = remember(engine, connections, scope) { ControlSessionStore(engine, connections, scope) }
+    val tunnel by tunnels.state.collectAsState()
+    val approval by sessions.state.collectAsState()
     val library = remember(secrets, scope) { DeviceLibrary(secrets, scope) }
     val preferences = remember(secrets) { ThemePreferences(secrets) }
     val preferenceGate = remember(secrets) { Mutex() }
@@ -105,7 +114,28 @@ fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerPr
             accounts.expireIdentities()
         }
     }
-    LaunchedEffect(account, connection.info, connection.latency) { connections.updateRoutes(account) }
+    LaunchedEffect(accounts, sessions) {
+        while (true) { delay(4_000); accounts.refreshControls() }
+    }
+    LaunchedEffect(tunnels, tunnel.initialized) {
+        if (tunnel.initialized) while (true) { delay(5_000); tunnels.refresh() }
+    }
+    LaunchedEffect(tunnel.identity, account.loaded, tunnel.initialized, tunnel.notice) {
+        if (account.loaded && (tunnel.initialized || tunnel.notice != null)) accounts.updateTailscale(tunnel.identity)
+    }
+    LaunchedEffect(account, connection.info, connection.latency, tunnel) {
+        connections.updateRoutes(account, tunnel)
+        sessions.updateAccount(account)
+    }
+    LaunchedEffect(connection.selectedDevice?.trustKey) {
+        connection.selectedDevice?.let { device -> connections.discoverRoutes(device.id, connectionDraft.tailscalePort, connectionDraft.tailscaleNetwork) }
+    }
+    LaunchedEffect(connection.phase, connection.activeRouteId) {
+        if (connection.phase == LinkPhase.TransportReady) connection.peerDeviceId?.let { peer ->
+            val name = tunnel.peers.firstOrNull { it.id == peer }?.name ?: peer
+            library.connected(SavedDevice(peer, name, io.github.chenming0v0.oreach.domain.TAILSCALE_IDENTITY), Clock.System.now().toEpochMilliseconds())
+        }
+    }
     LaunchedEffect(connection.sessionId) {
         if (connection.phase == LinkPhase.Connected) connection.authenticatedPeer?.let { library.connected(it.device, Clock.System.now().toEpochMilliseconds()) }
     }
@@ -151,9 +181,13 @@ fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerPr
                                 RouteCard(connection, connections, now, onServers)
                                 ConnectScreen(connection, connections, connectionDraft, wide)
                                 SavedDevices(saved, onSavedAssist)
+                                ControlSessionsPanel(account, accounts, approval, sessions, connection.canStart, now)
                                 HostScreen(connection, connections, connectionDraft)
                             }
-                            Destination.Servers -> AccountScreen(account, accounts, profileDraft, connection.info?.capabilities?.get("backend_api") == true)
+                            Destination.Servers -> {
+                                AccountScreen(account, accounts, profileDraft, connection.info?.capabilities?.get("backend_api") == true)
+                                TailscalePanel(tunnel, tunnels, now, onSavedAssist)
+                            }
                             Destination.Mine -> MineScreen(account, accounts, connection.info, theme, onTheme = { mode ->
                                 theme = mode
                                 scope.launch {

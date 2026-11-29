@@ -25,6 +25,8 @@ data class Notice(val code: String, val message: String)
 // 不把可能包含密码、邀请或身份材料的原生异常原文直接呈现在界面或日志中。
 internal fun noticeFor(error: Throwable): Notice = noticeForCode(
     (error as? InputFailure)?.code ?: listOf(
+        "route_expired", "route_unavailable", "source_mismatch", "official_not_configured", "device_configuration",
+        "state_conflict", "session_expired", "device_offline", "authorization_denied", "network_not_initialized", "invalid_state", "cancelled",
         "identity_changed", "invitation_expired", "invalid_input", "invalid_response",
         "timeout", "unavailable", "unsupported", "permission_denied", "invalid_credentials",
         "certificate", "fingerprint", "unauthorized", "rate_limited", "io",
@@ -39,7 +41,19 @@ internal fun noticeForCode(code: String): Notice = Notice(code, when (code) {
     "invalid_response" -> "引擎返回的数据不符合接口契约，请更新匹配的引擎。"
     "timeout" -> "请求超时，请检查双方网络、防火墙和邀请有效期后重试。"
     "unsupported" -> "当前引擎尚未实现这项能力。"
-    "permission_denied" -> "系统未授予本地网络权限，请在系统设置中允许后重试。"
+    "permission_denied" -> "当前身份、授权窗口或平台可信配置不允许此操作。"
+    "route_expired" -> "线路已过期，请刷新并重新选择。"
+    "route_unavailable" -> "所选线路已不可用，请检查目标与账号并刷新。"
+    "source_mismatch" -> "引擎线路来源与当前账号配置不一致，已阻止连接。"
+    "official_not_configured" -> "官方来源尚未在可信平台入口配置，请完成官方地址装配。"
+    "device_configuration" -> "请先填写本机名称并选择实际系统，再注册设备。"
+    "state_conflict" -> "会话状态或身份已变化，请刷新并重新确认。"
+    "session_expired" -> "会话授权已过期，请重新发起请求。"
+    "device_offline" -> "目标未在线等待连接，请让伙伴开启协助窗口。"
+    "authorization_denied" -> "会话已拒绝、关闭或授权不匹配。"
+    "invalid_state" -> "引擎正在处理上一项操作，请稍后重试。"
+    "cancelled" -> "操作已取消。"
+    "network_not_initialized" -> "平台尚未提供真实网卡状态。"
     "invalid_credentials", "unauthorized" -> "账号会话无效，请检查账号密码或重新登录。"
     "certificate", "fingerprint" -> "服务器证书验证失败，请核对部署端证书与指纹。"
     "rate_limited" -> "请求过于频繁，请稍后重试。"

@@ -51,6 +51,11 @@ class AccountLogoutTest {
         var remoteCompleted = false
         val engine = object : EnginePort {
             override suspend fun request(operation: String, payload: String): String {
+                if (operation == "control_plane") {
+                    assertEquals("logout", parseObject(payload).text("op"))
+                    assertEquals(a.id, parseObject(payload).text("profile_id"))
+                    return """{"logged_out":true}"""
+                }
                 assertEquals("backend", operation)
                 val request = parseObject(payload)
                 assertEquals(a.url, request.text("url"))

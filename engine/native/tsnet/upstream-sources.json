@@ -31,6 +31,14 @@
     {
       "url": "https://raw.githubusercontent.com/tailscale/tailscale/v1.104.1/tstest/integration/testcontrol/testcontrol.go",
       "sha256": "bee7bb82f8d38ed3ec8391251591bdfb27db1e8f8a512e7b4265042d0849cbf6"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/tailscale/tailscale/v1.104.1/wgengine/netstack/netstack.go",
+      "sha256": "2eafcead8f32d3b58755aa6982eedeebb0fd152439e1dd498edc152cc5751d1f"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/google/gvisor/a6f909f08a72/pkg/tcpip/adapters/gonet/gonet.go",
+      "sha256": "700235f948cc7e363057e61ebf7d5186ea9fbfcc08d5abdea3b03f16879e809d"
     }
   ]
 }

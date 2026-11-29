@@ -182,6 +182,19 @@ func TestOfficialControlTCPUDPIdentity(t *testing.T) {
 					t.Fatal("回文内容不一致")
 				}
 			}
+			if network == "tcp" {
+				verifyHalfClose(t, r, dial.Handle, target)
+			} else {
+				for _, id := range []uint64{dial.Handle, target} {
+					if err := r.ShutdownWrite(id, 1000, 0); err == nil || publicError(err).Code != "unsupported" {
+						t.Fatalf("UDP半关闭必须明确拒绝: %v", err)
+					}
+				}
+			}
+			_, conflict := r.Call(Request{Op: "listen", Handle: b, Network: network, IP: ap.Addr().String(), Port: ap.Port()})
+			if conflict == nil || publicError(conflict).Code != "address_in_use" {
+				t.Fatalf("真实监听冲突分类错误: %v", conflict)
+			}
 			if network == "udp" {
 				r.Write(dial.Handle, []byte("oversized"), "", 1000, 0)
 				_, _, e := r.Read(target, make([]byte, 2), 1000, 0)

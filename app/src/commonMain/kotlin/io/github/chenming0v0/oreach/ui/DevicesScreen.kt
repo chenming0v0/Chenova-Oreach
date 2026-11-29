@@ -36,6 +36,7 @@ import top.yukonga.miuix.kmp.utils.PressFeedbackType
 @Composable
 internal fun DevicesScreen(account: AccountState, accounts: AccountStore, connection: ConnectionState,
     library: DeviceLibrary, saved: DeviceLibraryState, now: Long, onServers: () -> Unit, onAssist: (String) -> Unit) {
+    var revoke by remember { mutableStateOf<RemoteDevice?>(null) }
     var details by remember { mutableStateOf<RemoteDevice?>(null) }
     FeatureCard(onClick = { onAssist("") }) {
         Text("这台设备")
@@ -84,7 +85,17 @@ internal fun DevicesScreen(account: AccountState, accounts: AccountStore, connec
                 val favorite = saved.devices.any { it.key == entry.key && it.favorite }
                 Action(if (favorite) "取消收藏" else "收藏设备") { library.toggleFavorite(entry) }
                 Action("在远程协助中打开", primary = true) { onAssist(device.id); details = null }
+                Action("撤销此设备注册", enabled = !account.busy) { revoke = device; details = null }
                 Action("关闭") { details = null }
+            }
+        }
+    }
+    OverlayDialog(show = revoke != null, title = "撤销设备注册", onDismissRequest = { revoke = null }) {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            revoke?.let { device ->
+                Hint("撤销 ${device.name} 在 ${account.profiles.firstOrNull { it.id == device.profileId }?.name} 的注册与授权会话。再次使用需要重新注册。")
+                Action("确认撤销", enabled = !account.busy, primary = true) { accounts.revokeDevice(device.profileId, device.id); revoke = null }
+                Action("取消") { revoke = null }
             }
         }
     }

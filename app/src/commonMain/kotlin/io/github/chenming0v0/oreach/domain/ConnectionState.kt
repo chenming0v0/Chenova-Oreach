@@ -5,7 +5,7 @@ import kotlinx.serialization.json.JsonObject
 
 enum class LinkPhase(val label: String) {
     Unknown("正在读取引擎"), Idle("等待连接"), Listening("等待对端握手"),
-    Connecting("正在验证对端身份"), Connected("加密通路已建立"),
+    Connecting("正在验证对端身份"), TransportReady("隧道通路已就绪"), Connected("加密通路已建立"),
     Stopping("正在停止连接"), Failed("连接状态异常"),
 }
 
@@ -32,6 +32,14 @@ data class ConnectionState(
     val latency: LatencySample? = null,
     val routes: RouteSelection = RouteSelection(),
     val activeRouteName: String? = null,
+    val activeRouteId: String? = null,
+    val activeProfileId: String? = null,
+    val activeSource: String? = null,
+    val activePath: String? = null,
+    val controlSessionId: String? = null,
+    val routeTarget: String? = null,
+    val routesBusy: Boolean = false,
+    val routeNotice: Notice? = null,
     val probeReply: String? = null,
     val notice: Notice? = null,
     val selectedDevice: SavedDevice? = null,
@@ -42,7 +50,7 @@ data class ConnectionState(
     val repairAuthorized: Boolean = false,
 ) {
     val canStart: Boolean get() = info?.capabilities?.get("direct_udp") == true &&
-        !busy && phase == LinkPhase.Idle && deviceChoices.isEmpty()
+        !busy && !routesBusy && phase == LinkPhase.Idle && deviceChoices.isEmpty()
     val canStop: Boolean get() = phase != LinkPhase.Stopping &&
         (busy || (phase != LinkPhase.Idle && phase != LinkPhase.Unknown))
 }
@@ -53,7 +61,7 @@ internal fun readInfo(json: JsonObject): EngineInfo {
         version = json.requiredText("version"), protocol = json.requiredText("protocol"),
         deviceId = json.requiredText("device_id"), publicKey = json.requiredText("public_key"),
         transport = json.text("transport") ?: "ornova-udp",
-        capabilities = listOf("direct_udp", "stun", "backend_api", "tailscale", "media_host", "media_client")
+        capabilities = listOf("direct_udp", "stun", "backend_api", "route_selection", "device_connect", "control_plane", "tailscale_identity", "tailscale", "media_host", "media_client")
             .associateWith { flags.flag(it) },
     )
 }
@@ -62,20 +70,27 @@ internal fun ConnectionState.withStatus(json: JsonObject): ConnectionState {
     val next = when (json.requiredText("status")) {
         "idle", "closed", "disconnected" -> LinkPhase.Idle
         "listening" -> LinkPhase.Listening
-        "connecting", "handshaking" -> LinkPhase.Connecting
+        "connecting", "handshaking", "awaiting_approval" -> LinkPhase.Connecting
         "connected" -> LinkPhase.Connected
+        "transport_ready" -> LinkPhase.TransportReady
         "error", "failed" -> LinkPhase.Failed
         else -> throw InputFailure("invalid_response")
     }
+    if (next == LinkPhase.TransportReady && (json.text("source") != "tailscale" || json.text("transport") != "tailscale" ||
+        json["media_ready"] != kotlinx.serialization.json.JsonPrimitive(false) || json.text("route_id").isNullOrBlank() || json.text("peer_id").isNullOrBlank())) throw InputFailure("invalid_response")
     val connected = next == LinkPhase.Connected
     val listening = next == LinkPhase.Listening
     val verified = if (connected) readAuthenticatedPeer(json) else null
-    val peer = verified?.deviceId
+    val peer = verified?.deviceId ?: if (next == LinkPhase.TransportReady) json.requiredText("peer_id") else null
     val session = verified?.sessionId
     val sameSession = connected && peer == peerDeviceId && session == sessionId &&
         (authenticatedPeer == null || authenticatedPeer.publicKey == verified?.publicKey)
     return copy(
         phase = next,
+        activeRouteId = json.text("route_id"), activeProfileId = json.text("profile_id"),
+        activeSource = json.text("source"), activePath = json.text("path"),
+        controlSessionId = json.text("control_session_id") ?: if (connected) json.text("session_id") else null,
+        activity = if (json.text("status") == "awaiting_approval") "等待伙伴明确批准诊断连接" else null,
         peerDeviceId = peer,
         sessionId = session,
         authenticatedPeer = if (verified != null && sameSession && verified.publicKey == authenticatedPeer?.publicKey)
@@ -85,7 +100,7 @@ internal fun ConnectionState.withStatus(json: JsonObject): ConnectionState {
         expiresAt = if (listening) expiresAt else null,
         rttMs = if (sameSession) rttMs else null,
         latency = if (sameSession) latency else null,
-        activeRouteName = if (connected) activeRouteName ?: "Ornova 直连" else null,
+        activeRouteName = if (connected || next == LinkPhase.TransportReady) activeRouteName ?: if (next == LinkPhase.TransportReady) "Tailscale" else "Ornova 直连" else null,
         probeReply = if (sameSession) probeReply else null,
         notice = (json["error"] as? JsonObject)?.text("code")?.let { noticeForCode(it) }
             ?: json.text("error")?.takeIf { it.isNotBlank() }?.let { noticeFor(Exception(it)) }

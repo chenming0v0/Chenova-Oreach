@@ -54,7 +54,10 @@ NetworkState：`{default_interface,default_gateway,interfaces:[{index,mtu,name,u
 - TCP count=0 且无错误表示 EOF；写入可部分完成，错误的 result.count / Rust Error.transferred 也必须计入，禁止重发已写前缀。
 - UDP 每次调用对应一个数据报，包含零长度包；读取缓冲太小时返回 buffer_too_small，丢弃整包。发送上限 65507；接收/写入缓冲上限 65536。媒体建议使用自身协议 MTU，不把 API 上限视为合适的实际包长。
 - dial 的 socket 写入 to 为空；UDP listen 的回包 to 为 read 的 from（IP:port）。PacketConn 始终在 netstack 内，权限与路由由官方 ACL/WireGuard 实现。
-- 一个资源最多并发一读一写；排队等待包含在同一个超时预算内。close/stop/logout 会唤醒 IO 和 accept。监听器最多保留一个未交付的 accept 连接。
+- `oreach_tsnet_shutdown_write(handle,timeout_ms,cancel_id)`为ABI v1追加符号，返回相同IO envelope（成功count=0/from为空），字符串仍须free。Rust接口为`Socket::shutdown_write(&self, timeout_ms: u32, cancel: Option<&Cancellation>) -> Result<(), Error>`。直接调用官方`gonet.TCPConn.CloseWrite()`发送FIN，读方向继续；不等待对端ACK。成功后重复调用幂等，后续write返回`write_closed`。UDP返回`unsupported`。
+- 一个资源最多并发一读一写；shutdown_write与write串行，排队包含在同一个超时预算内。取消在提交FIN前生效；已经提交FIN则返回成功。close/stop/logout会唤醒IO、FIN排队和accept；已移除句柄返回`invalid_handle`。监听器最多保留一个未交付的accept连接。
+- 原6个C ABI入口、ABI版本1与JSON字段保持兼容。Rust可加载缺少新符号的旧库，只有调用shutdown_write时返回`unsupported`；完整媒体FIN门禁必须使用本次构建的新库。
+- 真实listen冲突返回稳定`address_in_use`，媒体适配器映射`PortInUse`。固定Tailscale v1.104.1的TCP注册表和UDP Bind丢失错误类型，因此只在本次listen失败处精确匹配上游格式与实际地址参数；普通IO不映射成冲突。
 - 句柄总上限 4096；Rust RAII 回收句柄，Node stop/logout 同时回收所有子句柄。显式 close 后 Rust clone 同样失效。
 
 集成补丁、验证状态与来源依据详见根仓报告 `control2/reports/42-tunnel-implementation.md`。

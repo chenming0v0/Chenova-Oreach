@@ -15,6 +15,7 @@ type Call = unsafe extern "C" fn(*const c_char, usize) -> *mut c_char;
 type Free = unsafe extern "C" fn(*mut c_char);
 type Close = unsafe extern "C" fn(u64);
 type Read = unsafe extern "C" fn(u64, *mut u8, usize, u32, u64) -> *mut c_char;
+type ShutdownWrite = unsafe extern "C" fn(u64, u32, u64) -> *mut c_char;
 type Write =
     unsafe extern "C" fn(u64, *const u8, usize, *const c_char, usize, u32, u64) -> *mut c_char;
 
@@ -27,6 +28,7 @@ pub(crate) struct Native {
     close: Close,
     pub read: Read,
     pub write: Write,
+    pub shutdown_write: Option<ShutdownWrite>,
 }
 static LIBRARY: OnceLock<Mutex<Option<Arc<Native>>>> = OnceLock::new();
 
@@ -80,6 +82,11 @@ impl Native {
                 close: symbol!("oreach_tsnet_close", Close),
                 read: symbol!("oreach_tsnet_read", Read),
                 write: symbol!("oreach_tsnet_write", Write),
+                // ABI v1旧库仍可加载；只有新功能调用明确报告缺失。
+                shutdown_write: library
+                    .get::<ShutdownWrite>(b"oreach_tsnet_shutdown_write\0")
+                    .ok()
+                    .map(|symbol| *symbol),
                 _library: library,
             });
             *slot = Some(native.clone());

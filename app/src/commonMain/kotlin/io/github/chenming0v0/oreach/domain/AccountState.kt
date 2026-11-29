@@ -4,6 +4,9 @@ package io.github.chenming0v0.oreach.domain
 import kotlin.time.Clock
 
 data class AccountState(
+    val localDevice: LocalDevice? = null,
+    val pausedProfileIds: Set<String> = emptySet(),
+    val controls: Map<String, ControlProfile> = emptyMap(),
     val profiles: List<ServerProfile> = emptyList(),
     val selectedId: String? = null,
     val identities: List<LoginIdentity> = emptyList(),

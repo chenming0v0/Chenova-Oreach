@@ -13,9 +13,11 @@ data class LatencySample(
     val milliseconds: Double? = null,
     val reachable: Boolean = true,
     val sessionId: String? = null,
+    val routeId: String? = null,
+    val measurementState: String? = null,
 ) {
     init { require(milliseconds == null || (milliseconds.isFinite() && milliseconds >= 0)) }
-    fun stale(now: Long): Boolean = now < measuredAt || now - measuredAt > 30_000
+    fun stale(now: Long): Boolean = measurementState == "stale" || now < measuredAt || now - measuredAt > 30_000
     fun label(now: Long): String = when {
         reachable && milliseconds == null -> "待测速"
         stale(now) -> if (reachable && milliseconds != null) "${value()} ms · 已过期" else "不可达 · 已过期"

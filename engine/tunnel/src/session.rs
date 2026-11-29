@@ -265,6 +265,22 @@ impl Socket {
         let result: ReadResult = self.handle.native.decode(raw)?;
         Ok(result.count)
     }
+    /// 发送TCP FIN并保留反向读取；成功后重复调用幂等，UDP返回unsupported。
+    /// 等待既有写操作计入同一预算，取消或close/stop/logout会唤醒排队。
+    pub fn shutdown_write(
+        &self,
+        timeout_ms: u32,
+        cancel: Option<&Cancellation>,
+    ) -> Result<(), Error> {
+        let shutdown = self
+            .handle
+            .native
+            .shutdown_write
+            .ok_or_else(|| Error::local("unsupported", "tsnet原生库缺少写方向半关闭入口"))?;
+        let raw = unsafe { shutdown(self.handle.id, timeout_ms, cancel_id(cancel)) };
+        let _: ReadResult = self.handle.native.decode(raw)?;
+        Ok(())
+    }
     pub fn close(&self) -> Result<(), Error> {
         close(&self.handle)
     }
