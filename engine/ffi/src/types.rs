@@ -55,6 +55,14 @@ pub struct AppInfo {
     pub title: String,
 }
 
+/// 待批准的 Sunshine 配对请求。
+#[derive(uniffi::Record, Debug, Clone)]
+pub struct PendingPairingInfo {
+    pub id: String,
+    pub name: String,
+    pub address: String,
+}
+
 /// 串流帧与事件接收器（Kotlin 侧实现）。
 #[uniffi::export(with_foreign)]
 pub trait FrameSink: Send + Sync {

@@ -56,7 +56,13 @@ pub fn hidden_command(exe: &Path) -> Command {
 /// 启动 Sunshine 主进程。
 pub fn spawn_sunshine(root: &Path, config_file: &Path) -> Result<Child, SunshineError> {
     let exe = ensure_layout(root)?;
-    let mut command = hidden_command(&exe);
+    // Sunshine 在 CREATE_NO_WINDOW 下无法完成 Web UI 初始化（实测卡在 shader 编译后），
+    // 这里使用普通进程创建并静默重定向标准流。
+    let mut command = Command::new(&exe);
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     command.current_dir(root).arg(config_file);
     command
         .spawn()

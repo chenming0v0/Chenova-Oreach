@@ -77,7 +77,7 @@ impl SunshineHost {
         }
         let child = process::spawn_sunshine(&self.root, &config_file)?;
         self.process.set(child);
-        process::wait_web_port(std::time::Duration::from_secs(20))
+        process::wait_web_port(std::time::Duration::from_secs(40))
     }
 
     /// 停止 Sunshine 进程树。
@@ -115,5 +115,12 @@ impl SunshineHost {
             .clone()
             .ok_or(SunshineError::CredentialsMissing)?;
         api::approve_pairing(&user, &pass, pairing_id, pin, name).await
+    }
+}
+
+impl Drop for SunshineHost {
+    fn drop(&mut self) {
+        // 只结束由本管家启动的子进程；外部已在运行的 Sunshine 不受影响。
+        let _ = self.process.stop();
     }
 }

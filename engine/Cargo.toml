@@ -12,6 +12,7 @@ members = [
     "session",
     "client",
     "host",
+    "stream-probe",
 ]
 
 [workspace.package]

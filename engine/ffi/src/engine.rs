@@ -25,6 +25,7 @@ use mofo_session::{
     fingerprint_hex, ClientSession, HostHandle, HostSession, SessionError, SignalingClient,
     HANDSHAKE_TIMEOUT, SESSION_PORT,
 };
+use mofo_sunshine_host::SunshineHost;
 #[cfg(feature = "tailscale")]
 use mofo_tunnel::Tunnel;
 use mofo_tunnel::{PacketIo, TokioPacketIo};
@@ -38,7 +39,9 @@ use tokio::runtime::Runtime;
 use mofo_tunnel::tailscale::TailscaleTunnel;
 
 use crate::error::EngineError;
-use crate::types::{AppInfo, DeviceInfo, EngineConfig, EngineStatus, FrameSink, PairedHostInfo};
+use crate::types::{
+    AppInfo, DeviceInfo, EngineConfig, EngineStatus, FrameSink, PairedHostInfo, PendingPairingInfo,
+};
 
 /// 已持久化的配对信息。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -73,6 +76,7 @@ struct EngineInner {
     pairing_identity: Option<Arc<ClientIdentity>>,
     paired_hosts: HashMap<String, PairedHost>,
     stream: Option<StreamHandle>,
+    sunshine: Option<Arc<SunshineHost>>,
     status: EngineStatus,
 }
 
@@ -103,6 +107,7 @@ impl MofoEngine {
                 pairing_identity: None,
                 paired_hosts: HashMap::new(),
                 stream: None,
+                sunshine: None,
                 status: EngineStatus::Idle,
             }),
             runtime: OnceLock::new(),
@@ -531,12 +536,14 @@ impl MofoEngine {
                 while let Ok(event) = event_rx.recv() {
                     let (kind, message) = describe_event(&event);
                     event_sink.on_stream_event(kind, message);
-                    match event {
-                        SessionEvent::Terminated(_) | SessionEvent::StartReturned(_) => {
-                            event_stop.store(true, Ordering::SeqCst);
-                            break;
-                        }
-                        _ => {}
+                    let terminal = match &event {
+                        SessionEvent::Terminated(_) => true,
+                        SessionEvent::StartReturned(code) => *code != 0,
+                        _ => false,
+                    };
+                    if terminal {
+                        event_stop.store(true, Ordering::SeqCst);
+                        break;
                     }
                 }
             })
@@ -587,6 +594,99 @@ impl MofoEngine {
         }
         self.inner.lock().status = EngineStatus::Idle;
         Ok(())
+    }
+
+    /// 启动内置便携版 Sunshine 被控端。
+    ///
+    /// `sunshine_dir` 为含 sunshine.exe 的便携目录；`port` 为 Sunshine HTTP 端口。
+    /// 返回状态说明（含 Web 管理地址与固定凭据）。
+    pub fn start_sunshine(&self, sunshine_dir: String, port: u32) -> Result<String, EngineError> {
+        let port = u16::try_from(port).map_err(|_| EngineError::Io(format!("非法端口: {port}")))?;
+        if port < 1024 {
+            return Err(EngineError::Io("端口必须 >= 1024".to_string()));
+        }
+        let host = SunshineHost::new(&sunshine_dir);
+        host.ensure_layout()
+            .map_err(|error| EngineError::Io(error.to_string()))?;
+        host.set_credentials("mofo", "mofo-m2")
+            .map_err(|error| EngineError::Io(error.to_string()))?;
+        host.write_config(port)
+            .map_err(|error| EngineError::Io(error.to_string()))?;
+        host.start()
+            .map_err(|error| EngineError::Io(error.to_string()))?;
+        let status = host.status();
+        let mut inner = self.inner.lock();
+        if let Some(previous) = inner.sunshine.take() {
+            let _ = previous.stop();
+        }
+        inner.sunshine = Some(Arc::new(host));
+        Ok(format!(
+            "Sunshine 已启动：web=https://127.0.0.1:47990 user=mofo pass=mofo-m2 pid={:?}",
+            status.pid
+        ))
+    }
+
+    /// 停止内置 Sunshine。
+    pub fn stop_sunshine(&self) -> Result<(), EngineError> {
+        let host = self
+            .inner
+            .lock()
+            .sunshine
+            .take()
+            .ok_or_else(|| EngineError::Io("Sunshine 未启动".to_string()))?;
+        host.stop()
+            .map_err(|error| EngineError::Io(error.to_string()))
+    }
+
+    /// Sunshine 运行状态。
+    pub fn sunshine_status(&self) -> String {
+        let inner = self.inner.lock();
+        match inner.sunshine.as_ref() {
+            Some(host) => {
+                let status = host.status();
+                format!(
+                    "running={} web_port_open={} pid={:?}",
+                    status.running, status.web_port_open, status.pid
+                )
+            }
+            None => "stopped".to_string(),
+        }
+    }
+
+    /// 查询待批准的配对请求（宿主机侧）。
+    pub fn pending_pairings(&self) -> Result<Vec<PendingPairingInfo>, EngineError> {
+        let host = self
+            .inner
+            .lock()
+            .sunshine
+            .clone()
+            .ok_or_else(|| EngineError::Io("Sunshine 未启动".to_string()))?;
+        let runtime = self.runtime()?;
+        let pairings = runtime
+            .block_on(host.pending_pairings())
+            .map_err(|error| EngineError::Io(error.to_string()))?;
+        Ok(pairings
+            .into_iter()
+            .map(|pairing| PendingPairingInfo {
+                id: pairing.id,
+                name: pairing.name,
+                address: pairing.address,
+            })
+            .collect())
+    }
+
+    /// 批准一个配对请求（PIN 由客户端展示，宿主输入）。
+    pub fn approve_pairing(&self, pairing_id: String, pin: String) -> Result<bool, EngineError> {
+        let host = self
+            .inner
+            .lock()
+            .sunshine
+            .clone()
+            .ok_or_else(|| EngineError::Io("Sunshine 未启动".to_string()))?;
+        let runtime = self.runtime()?;
+        runtime
+            .block_on(host.approve_pairing(&pairing_id, &pin, "MoFo Remote"))
+            .map_err(|error| EngineError::Io(error.to_string()))
     }
 
     /// 相对鼠标移动。
@@ -940,6 +1040,9 @@ impl Drop for MofoEngine {
         if let Some(host) = inner.host.take() {
             host.stop();
         }
+        if let Some(sunshine) = inner.sunshine.take() {
+            let _ = sunshine.stop();
+        }
         if let Some(backend) = inner.backend.take() {
             backend.stop_beacon();
         }
@@ -981,9 +1084,10 @@ fn describe_event(event: &SessionEvent) -> (String, String) {
             "terminated".to_string(),
             format!("串流结束（原因 {reason}）"),
         ),
+        SessionEvent::StartReturned(0) => ("stream-ready".to_string(), "串流已建立".to_string()),
         SessionEvent::StartReturned(code) => (
             "session-ended".to_string(),
-            format!("会话线程退出（{code}）"),
+            format!("会话启动失败（{code}）"),
         ),
     }
 }
@@ -1019,5 +1123,19 @@ mod tests {
         engine.init(test_config()).unwrap();
         let fingerprint = engine.inner.lock().fingerprint.clone().unwrap();
         assert_eq!(fingerprint.len(), 32);
+    }
+
+    #[test]
+    fn start_sunshine_rejects_missing_layout() {
+        let engine = MofoEngine::new();
+        let result =
+            engine.start_sunshine("C:/definitely-missing-mofo-sunshine-dir".to_string(), 47989);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn sunshine_status_defaults_to_stopped() {
+        let engine = MofoEngine::new();
+        assert_eq!(engine.sunshine_status(), "stopped");
     }
 }
