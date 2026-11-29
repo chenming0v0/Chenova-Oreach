@@ -85,6 +85,12 @@ interface EngineBridge {
     fun tailscaleStatus(): TailscaleStatusInfo
 
     fun deviceName(): String
+
+    /** 切换信令后端（URL + 自签指纹）。 */
+    suspend fun configureBackend(backendUrl: String?, certFingerprint: String?): Result<Unit>
+
+    /** 配置 Tailscale auth key 并启动 tailnet 节点。 */
+    suspend fun loginTailscale(authKey: String): Result<String>
 }
 
 /** M1 空实现：状态恒为断开，操作静默失败，供 UI 骨架跑通。 */
@@ -133,4 +139,12 @@ class NoopEngineBridge : EngineBridge {
         TailscaleStatusInfo(configured = false, running = false, tailnetIp = null)
 
     override fun deviceName(): String = "此设备"
+
+    override suspend fun configureBackend(
+        backendUrl: String?,
+        certFingerprint: String?,
+    ): Result<Unit> = Result.failure(UnsupportedOperationException("引擎未接入（M1 骨架）"))
+
+    override suspend fun loginTailscale(authKey: String): Result<String> =
+        Result.failure(UnsupportedOperationException("引擎未接入（M1 骨架）"))
 }

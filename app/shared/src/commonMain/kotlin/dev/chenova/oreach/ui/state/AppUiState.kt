@@ -115,7 +115,11 @@ class AppUiState(private val engine: EngineBridge) {
         username: String,
         password: String,
         register: Boolean = false,
+        certFingerprint: String? = null,
     ): Result<Unit> {
+        engine.configureBackend(backendUrl, certFingerprint).onFailure {
+            return Result.failure(it)
+        }
         val result = engine.loginAccount(backendUrl, username, password, kind, register)
         result.onSuccess {
             refreshAccount()
@@ -128,6 +132,17 @@ class AppUiState(private val engine: EngineBridge) {
     fun logout() {
         engine.logoutAccount()
         refreshAccount()
+    }
+
+    /** 登录 Tailscale（启动进程内 tailnet 节点）。 */
+    suspend fun loginTailscale(authKey: String): Result<Unit> {
+        val result = engine.loginTailscale(authKey)
+        result.onSuccess {
+            persisted = persisted.copy(tailscaleAuthKey = authKey)
+            UiStateCodec.save(persisted)
+            refreshAccount()
+        }
+        return result.map { }
     }
 
     /** 从引擎同步账号与 Tailscale 状态。 */

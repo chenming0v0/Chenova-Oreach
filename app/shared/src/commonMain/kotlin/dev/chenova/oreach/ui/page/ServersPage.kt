@@ -55,6 +55,8 @@ fun ServersPage(uiState: AppUiState) {
     val account by uiState.account.collectAsState()
     val tofu by uiState.tofu.collectAsState()
     var showAddSheet by remember { mutableStateOf(false) }
+    var showTsSheet by remember { mutableStateOf(false) }
+    var tsError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val engine = LocalEngine.current
 
@@ -146,6 +148,7 @@ fun ServersPage(uiState: AppUiState) {
                             status = if (ts?.loggedIn == true) "已登录" else "未登录",
                             statusPrimary = ts?.loggedIn == true,
                             latencyMs = null,
+                            onClick = { showTsSheet = true },
                         )
                     }
                 }
@@ -163,6 +166,24 @@ fun ServersPage(uiState: AppUiState) {
                         )
                         scope.launch { engine.addSelfHostedServer(label, url, username, password) }
                         showAddSheet = false
+                    },
+                )
+            }
+
+            if (showTsSheet) {
+                TailscaleLoginSheet(
+                    error = tsError,
+                    onDismiss = {
+                        showTsSheet = false
+                        tsError = null
+                    },
+                    onSubmit = { authKey ->
+                        scope.launch {
+                            tsError = null
+                            uiState.loginTailscale(authKey)
+                                .onSuccess { showTsSheet = false }
+                                .onFailure { tsError = it.message ?: "Tailscale 登录失败" }
+                        }
                     },
                 )
             }
@@ -190,6 +211,7 @@ private fun ServerRow(
     statusPrimary: Boolean,
     latencyMs: Int?,
     onDelete: (() -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
 ) {
     BasicComponent(
         title = title,
@@ -220,7 +242,49 @@ private fun ServerRow(
                 )
             }
         },
+        onClick = onClick,
     )
+}
+
+@Composable
+private fun TailscaleLoginSheet(
+    error: String?,
+    onDismiss: () -> Unit,
+    onSubmit: (authKey: String) -> Unit,
+) {
+    var authKey by remember { mutableStateOf("") }
+    OverlayBottomSheet(
+        show = true,
+        title = "登录 Tailscale",
+        onDismissRequest = onDismiss,
+    ) {
+        Column(
+            Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            TextField(
+                value = authKey,
+                onValueChange = { authKey = it },
+                label = "Tailscale auth key（tskey-...）",
+                singleLine = true,
+            )
+            Text(
+                "进程内接入 tailnet，不占用系统 VPN；auth key 仅保存在本机。",
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+            error?.let {
+                Text(it, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.error)
+            }
+            Button(
+                onClick = { onSubmit(authKey.trim()) },
+                enabled = authKey.startsWith("tskey-"),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("登录并启动 tailnet")
+            }
+        }
+    }
 }
 
 @Composable

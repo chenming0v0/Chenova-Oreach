@@ -799,6 +799,28 @@ impl MofoEngine {
         self.login_account_inner(backend_url, username, password, kind, false)
     }
 
+    /// 配置/切换信令后端（URL + 可选自签证书指纹）。
+    pub fn configure_backend(
+        &self,
+        backend_url: Option<String>,
+        cert_fingerprint: Option<String>,
+    ) -> Result<(), EngineError> {
+        let signal = match backend_url.as_deref() {
+            Some(url) => Some(Arc::new(
+                SignalingClient::new_with_pin(url, cert_fingerprint.clone())
+                    .map_err(|error| EngineError::Session(error.to_string()))?,
+            )),
+            None => None,
+        };
+        let mut inner = self.inner.lock();
+        if let Some(config) = inner.config.as_mut() {
+            config.backend_url = backend_url;
+            config.server_cert_fingerprint = cert_fingerprint;
+        }
+        inner.signal = signal;
+        Ok(())
+    }
+
     /// 注册并登录后端账号。
     pub fn register_account(
         &self,
@@ -889,6 +911,16 @@ impl MofoEngine {
             running,
             tailnet_ip: inner.tailscale_addr.clone(),
         }
+    }
+
+    /// 配置 Tailscale auth key（None 表示清除）。
+    pub fn configure_tailscale(&self, auth_key: Option<String>) -> Result<(), EngineError> {
+        let mut inner = self.inner.lock();
+        let Some(config) = inner.config.as_mut() else {
+            return Err(EngineError::NotInitialized);
+        };
+        config.tailscale_auth_key = auth_key;
+        Ok(())
     }
 
     /// 当前状态快照。

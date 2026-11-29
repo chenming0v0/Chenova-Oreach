@@ -41,7 +41,7 @@ class DesktopEngineBridge : EngineBridge {
                     EngineConfig(
                         deviceName = persisted.deviceName,
                         backendUrl = defaultServer?.url,
-                        tailscaleAuthKey = null,
+                        tailscaleAuthKey = persisted.tailscaleAuthKey,
                         keyPath = null,
                         serverCertFingerprint = defaultServer?.fingerprint,
                     ),
@@ -191,6 +191,27 @@ class DesktopEngineBridge : EngineBridge {
 
     override fun deviceName(): String =
         runCatching { engine?.deviceName() }.getOrNull().orEmpty().ifBlank { "此设备" }
+
+    override suspend fun configureBackend(
+        backendUrl: String?,
+        certFingerprint: String?,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val target = engine ?: return@withContext Result.failure(
+            IllegalStateException("引擎未加载"),
+        )
+        runCatching { target.configureBackend(backendUrl, certFingerprint) }
+    }
+
+    override suspend fun loginTailscale(authKey: String): Result<String> =
+        withContext(Dispatchers.IO) {
+            val target = engine ?: return@withContext Result.failure(
+                IllegalStateException("引擎未加载"),
+            )
+            runCatching {
+                target.configureTailscale(authKey)
+                target.startTailscale()
+            }
+        }
 
     private fun startDiscoveryIfNeeded(target: MofoEngine) {
         if (discoveryStarted) return

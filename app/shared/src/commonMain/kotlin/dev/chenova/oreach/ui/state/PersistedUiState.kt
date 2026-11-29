@@ -37,6 +37,8 @@ data class PersistedUiState(
     val defaultServerId: String = "community",
     val servers: List<StoredServer> = emptyList(),
     val recentDevices: List<StoredRecentDevice> = emptyList(),
+    /** M2 简化：Tailscale auth key 明文保存在本机用户目录。 */
+    val tailscaleAuthKey: String? = null,
 )
 
 /** JSON 编解码；文件损坏时回退默认值。 */

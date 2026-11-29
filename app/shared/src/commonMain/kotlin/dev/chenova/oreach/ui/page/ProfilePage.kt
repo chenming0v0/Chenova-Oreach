@@ -278,7 +278,14 @@ fun ProfilePage(
                 scope.launch {
                     loginBusy = true
                     loginError = null
-                    val result = uiState.login(kind, url, username, password, register)
+                    val result = uiState.login(
+                        kind,
+                        url,
+                        username,
+                        password,
+                        register,
+                        certFingerprint = selfServer?.fingerprint,
+                    )
                     loginBusy = false
                     result.onSuccess { loginKind = null }
                         .onFailure { loginError = it.message ?: "登录失败" }

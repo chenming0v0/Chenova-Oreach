@@ -705,6 +705,10 @@ internal object IntegrityCheckingUniffiLib {
     internal fun ensureInitialized() = Unit
     external fun uniffi_mofo_engine_checksum_method_mofoengine_approve_pairing(
     ): Int
+    external fun uniffi_mofo_engine_checksum_method_mofoengine_configure_backend(
+    ): Int
+    external fun uniffi_mofo_engine_checksum_method_mofoengine_configure_tailscale(
+    ): Int
     external fun uniffi_mofo_engine_checksum_method_mofoengine_connect(
     ): Int
     external fun uniffi_mofo_engine_checksum_method_mofoengine_connect_tailnet(
@@ -806,6 +810,10 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_mofo_engine_fn_method_mofoengine_approve_pairing(`ptr`: Long,`pairingId`: RustBuffer.ByValue,`pin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
+    external fun uniffi_mofo_engine_fn_method_mofoengine_configure_backend(`ptr`: Long,`backendUrl`: RustBuffer.ByValue,`certFingerprint`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_mofo_engine_fn_method_mofoengine_configure_tailscale(`ptr`: Long,`authKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_mofo_engine_fn_method_mofoengine_connect(`ptr`: Long,`fingerprint`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_mofo_engine_fn_method_mofoengine_connect_tailnet(`ptr`: Long,`fingerprint`: RustBuffer.ByValue,`addr`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1002,6 +1010,12 @@ private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_mofo_engine_checksum_method_mofoengine_approve_pairing() and 0xFFFF) != 42241) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_mofo_engine_checksum_method_mofoengine_configure_backend() and 0xFFFF) != 47205) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_mofo_engine_checksum_method_mofoengine_configure_tailscale() and 0xFFFF) != 53995) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_mofo_engine_checksum_method_mofoengine_connect() and 0xFFFF) != 13738) {
@@ -1988,6 +2002,16 @@ public interface MofoEngineInterface {
     fun `approvePairing`(`pairingId`: kotlin.String, `pin`: kotlin.String): kotlin.Boolean
     
     /**
+     * 配置/切换信令后端（URL + 可选自签证书指纹）。
+     */
+    fun `configureBackend`(`backendUrl`: kotlin.String?, `certFingerprint`: kotlin.String?)
+    
+    /**
+     * 配置 Tailscale auth key（None 表示清除）。
+     */
+    fun `configureTailscale`(`authKey`: kotlin.String?)
+    
+    /**
      * 连接指定设备（先查局域网设备表，再走信令寻址），返回会话 ID。
      */
     fun `connect`(`fingerprint`: kotlin.String): kotlin.String
@@ -2287,6 +2311,41 @@ open class MofoEngine: Disposable, AutoCloseable, MofoEngineInterface
     }
     )
     }
+    
+
+    
+    /**
+     * 配置/切换信令后端（URL + 可选自签证书指纹）。
+     */
+    @Throws(EngineException::class)override fun `configureBackend`(`backendUrl`: kotlin.String?, `certFingerprint`: kotlin.String?)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(EngineException) { _status ->
+    UniffiLib.uniffi_mofo_engine_fn_method_mofoengine_configure_backend(
+        it,
+        
+        FfiConverterOptionalString.lower(`backendUrl`),
+        FfiConverterOptionalString.lower(`certFingerprint`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * 配置 Tailscale auth key（None 表示清除）。
+     */
+    @Throws(EngineException::class)override fun `configureTailscale`(`authKey`: kotlin.String?)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(EngineException) { _status ->
+    UniffiLib.uniffi_mofo_engine_fn_method_mofoengine_configure_tailscale(
+        it,
+        
+        FfiConverterOptionalString.lower(`authKey`),_status)
+}
+    }
+    
     
 
     
