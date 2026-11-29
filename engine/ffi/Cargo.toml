@@ -8,13 +8,20 @@ license.workspace = true
 name = "mofo_engine"
 crate-type = ["cdylib", "lib"]
 
+[features]
+default = []
+tailscale = ["mofo-tunnel/tailscale"]
+
 [dependencies]
 uniffi = { workspace = true, features = ["cli"] }
 mofo-tunnel = { path = "../tunnel", default-features = false }
 mofo-mini-backend = { path = "../mini-backend" }
+mofo-session = { path = "../session" }
 mofo-client = { path = "../client" }
 mofo-host = { path = "../host" }
 tokio = { workspace = true }
+ornova = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 parking_lot = { workspace = true }
+base64 = { workspace = true }

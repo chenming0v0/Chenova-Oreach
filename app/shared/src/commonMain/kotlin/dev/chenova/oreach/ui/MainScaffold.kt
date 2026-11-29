@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import dev.chenova.oreach.ui.icon.AppIcons
 import top.yukonga.miuix.kmp.basic.NavigationBar
@@ -27,7 +28,7 @@ fun MainScaffold(
 ) {
     val wide = isWideScreen()
     Scaffold(
-        containerColor = MiuixTheme.colorScheme.surface,
+        containerColor = Color.Transparent,
         bottomBar = {
             if (!wide) {
                 NavigationBar {
@@ -64,7 +65,8 @@ fun MainScaffold(
 }
 
 private fun tabIcon(tab: MainTab): ImageVector = when (tab) {
-    MainTab.Home -> AppIcons.Home
+    MainTab.Devices -> AppIcons.Device
+    MainTab.Assist -> AppIcons.Assist
     MainTab.Servers -> AppIcons.Server
-    MainTab.Settings -> AppIcons.Settings
+    MainTab.Profile -> AppIcons.Person
 }

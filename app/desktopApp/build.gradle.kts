@@ -22,11 +22,17 @@ compose.desktop {
         mainClass = "dev.chenova.oreach.desktop.MainKt"
         jvmArgs += listOf("--enable-native-access=ALL-UNNAMED")
 
+        // ProGuard 7.8 对 Kotlin 2.4 字节码存在 NegativeStackSizeException 已知问题，
+        // M1 关闭桌面 release 混淆，保证 MSI 可稳定产出。
+        buildTypes.release.proguard {
+            isEnabled = false
+        }
+
         nativeDistributions {
             targetFormats(TargetFormat.Msi)
             packageName = "MoFo-Remote"
             // jpackage 的 ProductVersion 只接受三段纯数字，里程碑后缀由 CI 改名补回
-            packageVersion = "0.1.0"
+            packageVersion = "0.2.0"
             description = "MoFo Remote - P2P remote control"
             vendor = "chenming0v0"
 

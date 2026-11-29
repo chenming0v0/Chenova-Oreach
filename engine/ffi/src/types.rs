@@ -20,6 +20,10 @@ pub struct EngineConfig {
     pub backend_url: Option<String>,
     /// Tailscale auth key；None 表示不使用 Tailnet 路径
     pub tailscale_auth_key: Option<String>,
+    /// `.ornkey` 身份密钥文件路径；None 表示使用临时身份
+    pub key_path: Option<String>,
+    /// 自建后端自签证书的 SHA-256 指纹（hex，可带冒号）；None 表示标准 CA 校验
+    pub server_cert_fingerprint: Option<String>,
 }
 
 /// 引擎运行状态。
@@ -28,6 +32,7 @@ pub enum EngineStatus {
     Idle,
     Discovering,
     Connecting { peer: String },
+    Connected { peer: String },
     Hosting,
     Error { message: String },
 }

@@ -43,7 +43,12 @@ data class PairedDevice(
     val lastSeenEpochMs: Long?,
     val viaTailnet: Boolean,
     val lastServerId: String?,
+    val online: Boolean = false,
+    val os: DeviceOs = DeviceOs.WINDOWS,
 )
+
+/** 设备系统类型（列表卡片图标用）。 */
+enum class DeviceOs { WINDOWS, ANDROID }
 
 /** 被控端开关状态。 */
 data class HostState(

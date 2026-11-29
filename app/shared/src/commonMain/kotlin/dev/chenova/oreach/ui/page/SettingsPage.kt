@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TopAppBar
@@ -32,14 +33,24 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 设置页：设备名 / 身份指纹 / 密钥导入。 */
 @Composable
-fun SettingsPage(uiState: AppUiState) {
+fun SettingsPage(uiState: AppUiState, onBack: () -> Unit) {
     val identity by uiState.identity.collectAsState()
     val engine = LocalEngine.current
     val scope = rememberCoroutineScope()
     var deviceName by remember(identity.deviceName) { mutableStateOf(identity.deviceName) }
 
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(title = "设置")
+        TopAppBar(
+            title = "设置",
+            navigationIcon = {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = AppIcons.Back,
+                        contentDescription = "返回",
+                    )
+                }
+            },
+        )
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
