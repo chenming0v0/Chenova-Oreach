@@ -63,6 +63,10 @@ jobs:
         working-directory: engine
         run: cargo test --workspace
 
+      - name: Check tailscale feature
+        working-directory: engine
+        run: cargo check -p mofo-tunnel --features tailscale
+
       - name: Build engine dll
         working-directory: engine
         run: cargo build -p mofo-engine-ffi --release
