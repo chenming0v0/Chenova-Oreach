@@ -131,15 +131,30 @@ fn cycle(
 
 /// 本地取消已完成后使用旧设备凭据做一次有界撤销；不经过已停止Profile的请求门禁。
 pub(super) fn revoke_remote(p: &Profile, id: &str) -> Result<()> {
-    p.source
-        .request(
-            "DELETE",
-            &format!("/v0/sessions/{id}/lease"),
-            Some(&p.device_token),
-            None,
-            None,
-            &AtomicBool::new(false),
-            None,
+    let value = p.source.request(
+        "DELETE",
+        &format!("/v0/sessions/{id}/lease"),
+        Some(&p.device_token),
+        None,
+        None,
+        &AtomicBool::new(false),
+        None,
+    )?;
+    // 注销后的旧请求只负责远端撤销，不能重新填充已清空的配置状态。
+    if p.check().is_err() {
+        return Ok(());
+    }
+    if value["session_id"] != id
+        || !matches!(
+            value["state"].as_str(),
+            Some("closed" | "rejected" | "expired")
         )
-        .map(|_| ())
+    {
+        return Err(Error::new(
+            "invalid_response",
+            "媒体撤销响应未返回对应会话终态",
+        ));
+    }
+    // 协调轮询可能已随到期停止，必须保存DELETE确认的最终快照。
+    polling::store_session(p, value)
 }

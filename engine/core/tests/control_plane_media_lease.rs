@@ -157,7 +157,13 @@ fn media_one_side_cannot_renew_for_the_other() {
     assert!(c.session.send_datagram(b"expired").is_err());
     drop(fault);
     wait_for(Duration::from_secs(15), || {
-        current(&pair.client, id)["state"] != "accepted"
+        matches!(
+            current(&pair.client, id)["state"].as_str(),
+            Some("closed" | "expired")
+        ) && matches!(
+            current(&pair.host, id)["state"].as_str(),
+            Some("closed" | "expired")
+        )
     });
     pair.shutdown();
 }
