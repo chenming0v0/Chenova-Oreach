@@ -22,6 +22,17 @@ mkdir -p "${OUT}/assets"
 echo "==> 克隆 Sunshine ${SUNSHINE_TAG}"
 git clone --depth 1 --branch "${SUNSHINE_TAG}" "${SUNSHINE_REPO}" "${SRC}"
 
+echo "==> 初始化构建所需子模块"
+git -C "${SRC}" submodule update --init --recursive \
+  third-party/build-deps \
+  third-party/moonlight-common-c \
+  third-party/Simple-Web-Server \
+  third-party/lizardbyte-common \
+  third-party/libdisplaydevice \
+  third-party/libvirtualhid \
+  third-party/ViGEmClient \
+  third-party/nvapi
+
 echo "==> 应用 MoFo 补丁"
 NORM_PATCHES="${ROOT}/.cache/patches"
 mkdir -p "${NORM_PATCHES}"
