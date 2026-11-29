@@ -12,6 +12,7 @@ import dev.chenova.oreach.ui.page.HomePage
 import dev.chenova.oreach.ui.page.ServersPage
 import dev.chenova.oreach.ui.page.SettingsPage
 import dev.chenova.oreach.ui.state.AppUiState
+import dev.chenova.oreach.ui.theme.AppBackground
 
 /** 主页签。 */
 enum class MainTab(val label: String) {
@@ -29,24 +30,25 @@ fun AppRoot(uiState: AppUiState) {
     var selectedTab by remember { mutableStateOf(MainTab.Home) }
     var connectionTarget by remember { mutableStateOf<String?>(null) }
 
-    val target = connectionTarget
-    if (target != null) {
-        ConnectionPage(
-            fingerprint = target,
-            uiState = uiState,
-            onBack = { connectionTarget = null },
-        )
-        return
-    }
-
-    MainScaffold(
-        selectedTab = selectedTab,
-        onSelectTab = { selectedTab = it },
-    ) {
-        when (selectedTab) {
-            MainTab.Home -> HomePage(uiState = uiState, onConnect = { connectionTarget = it })
-            MainTab.Servers -> ServersPage(uiState = uiState)
-            MainTab.Settings -> SettingsPage(uiState = uiState)
+    AppBackground {
+        val target = connectionTarget
+        if (target != null) {
+            ConnectionPage(
+                fingerprint = target,
+                uiState = uiState,
+                onBack = { connectionTarget = null },
+            )
+        } else {
+            MainScaffold(
+                selectedTab = selectedTab,
+                onSelectTab = { selectedTab = it },
+            ) {
+                when (selectedTab) {
+                    MainTab.Home -> HomePage(uiState = uiState, onConnect = { connectionTarget = it })
+                    MainTab.Servers -> ServersPage(uiState = uiState)
+                    MainTab.Settings -> SettingsPage(uiState = uiState)
+                }
+            }
         }
     }
 }

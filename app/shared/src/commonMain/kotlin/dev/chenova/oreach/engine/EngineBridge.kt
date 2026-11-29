@@ -3,7 +3,9 @@
 package dev.chenova.oreach.engine
 
 import dev.chenova.oreach.ui.model.HostState
+import dev.chenova.oreach.ui.model.RouteOption
 import dev.chenova.oreach.ui.model.SessionState
+import dev.chenova.oreach.ui.model.demoRoutes
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -37,6 +39,13 @@ interface EngineBridge {
     suspend fun importIdentity(json: String): Result<Unit>
 
     suspend fun setDeviceName(name: String)
+
+    /**
+     * 查询该设备可用的连接线路（公益 / 自建 / Tailscale / 局域网）。
+     *
+     * v0 返回演示线路；M2 由引擎做真实探测与排序。
+     */
+    suspend fun availableRoutes(deviceFingerprint: String): List<RouteOption>
 }
 
 /** M1 空实现：状态恒为断开，操作静默失败，供 UI 骨架跑通。 */
@@ -61,4 +70,6 @@ class NoopEngineBridge : EngineBridge {
         Result.failure(UnsupportedOperationException("引擎未接入（M1 骨架）"))
 
     override suspend fun setDeviceName(name: String) = Unit
+
+    override suspend fun availableRoutes(deviceFingerprint: String): List<RouteOption> = demoRoutes()
 }

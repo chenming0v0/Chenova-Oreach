@@ -15,13 +15,20 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.chenova.oreach.LocalEngine
+import dev.chenova.oreach.ui.component.GlassCard
+import dev.chenova.oreach.ui.component.RoutePickerSheet
 import dev.chenova.oreach.ui.icon.AppIcons
 import dev.chenova.oreach.ui.model.PairedDevice
+import dev.chenova.oreach.ui.model.RouteOption
+import dev.chenova.oreach.ui.model.groupRoutes
 import dev.chenova.oreach.ui.state.AppUiState
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -33,15 +40,18 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
 /** 首页：被控端开关 + 已配对设备列表。 */
 @Composable
 fun HomePage(uiState: AppUiState, onConnect: (String) -> Unit) {
     val devices by uiState.devices.collectAsState()
     val host by uiState.host.collectAsState()
+    val routes by uiState.routes.collectAsState()
+    val selectedRouteId by uiState.selectedRouteId.collectAsState()
     val scope = rememberCoroutineScope()
     val engine = LocalEngine.current
+    var routePickerVisible by remember { mutableStateOf(false) }
+    val selectedRoute = routes.firstOrNull { it.id == selectedRouteId }
 
     Column(Modifier.fillMaxSize()) {
         TopAppBar(title = "设备")
@@ -73,11 +83,28 @@ fun HomePage(uiState: AppUiState, onConnect: (String) -> Unit) {
             } else {
                 items(devices.size, key = { devices[it].id }) { index ->
                     val device = devices[index]
-                    DeviceCard(device, onConnect = { onConnect(device.fingerprint) })
+                    DeviceCard(
+                        device = device,
+                        route = selectedRoute,
+                        onConnect = { onConnect(device.fingerprint) },
+                        onChooseRoute = { routePickerVisible = true },
+                    )
                     Spacer(Modifier.height(8.dp))
                 }
             }
         }
+    }
+
+    if (routePickerVisible) {
+        RoutePickerSheet(
+            groups = groupRoutes(routes),
+            selectedId = selectedRouteId,
+            onSelect = { route ->
+                uiState.selectRoute(route)
+                routePickerVisible = false
+            },
+            onDismiss = { routePickerVisible = false },
+        )
     }
 }
 
@@ -105,8 +132,13 @@ private fun EmptyDevices() {
 }
 
 @Composable
-private fun DeviceCard(device: PairedDevice, onConnect: () -> Unit) {
-    Card(onClick = onConnect, pressFeedbackType = PressFeedbackType.Sink) {
+private fun DeviceCard(
+    device: PairedDevice,
+    route: RouteOption?,
+    onConnect: () -> Unit,
+    onChooseRoute: () -> Unit,
+) {
+    GlassCard {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 imageVector = AppIcons.Device,
@@ -125,6 +157,24 @@ private fun DeviceCard(device: PairedDevice, onConnect: () -> Unit) {
             TextButton(
                 text = "连接",
                 onClick = onConnect,
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+            )
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 12.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "线路：${route?.name ?: "自动"}${route?.latencyMs?.let { " · $it ms" } ?: ""}",
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                text = "选择",
+                onClick = onChooseRoute,
                 colors = ButtonDefaults.textButtonColorsPrimary(),
             )
         }

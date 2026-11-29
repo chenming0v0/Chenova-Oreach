@@ -6,9 +6,11 @@ import dev.chenova.oreach.engine.EngineBridge
 import dev.chenova.oreach.ui.model.HostState
 import dev.chenova.oreach.ui.model.IdentityInfo
 import dev.chenova.oreach.ui.model.PairedDevice
+import dev.chenova.oreach.ui.model.RouteOption
 import dev.chenova.oreach.ui.model.ServerProfile
 import dev.chenova.oreach.ui.model.SessionState
 import dev.chenova.oreach.ui.model.TofuChallenge
+import dev.chenova.oreach.ui.model.demoRoutes
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,6 +38,12 @@ class AppUiState(private val engine: EngineBridge) {
     private val _identity = MutableStateFlow(IdentityInfo(deviceName = "此设备", fingerprint = "", hasSeedKey = false))
     val identity: StateFlow<IdentityInfo> = _identity.asStateFlow()
 
+    private val _routes = MutableStateFlow(demoRoutes())
+    val routes: StateFlow<List<RouteOption>> = _routes.asStateFlow()
+
+    private val _selectedRouteId = MutableStateFlow("public-auto")
+    val selectedRouteId: StateFlow<String> = _selectedRouteId.asStateFlow()
+
     /** 本机设备名修改（骨架期仅更新内存态）。 */
     fun updateDeviceName(name: String) {
         _identity.value = _identity.value.copy(deviceName = name)
@@ -58,5 +66,30 @@ class AppUiState(private val engine: EngineBridge) {
     /** 被控端开关的本地状态更新（引擎接入前保证 UI 可交互）。 */
     fun setHostEnabledLocal(enabled: Boolean) {
         _host.value = _host.value.copy(enabled = enabled)
+    }
+
+    /** 切换当前连接线路。 */
+    fun selectRoute(route: RouteOption) {
+        if (!route.available) return
+        _selectedRouteId.value = route.id
+        _routes.value = _routes.value.map { it.copy(selected = it.id == route.id) }
+    }
+
+    /** 当前选中的线路。 */
+    fun selectedRoute(): RouteOption? =
+        _routes.value.firstOrNull { it.id == _selectedRouteId.value } ?: _routes.value.firstOrNull()
+
+    /** 从引擎刷新线路（M2 真实探测；v0 返回演示数据）。 */
+    suspend fun refreshRoutes(deviceFingerprint: String) {
+        val routes = engine.availableRoutes(deviceFingerprint)
+        if (routes.isEmpty()) return
+        val current = _selectedRouteId.value
+        val next = routes.map { it.copy(selected = it.id == current) }
+        _routes.value = next
+        if (next.none { it.id == current }) {
+            val fallback = next.firstOrNull { it.available } ?: next.first()
+            _selectedRouteId.value = fallback.id
+            _routes.value = next.map { it.copy(selected = it.id == fallback.id) }
+        }
     }
 }
