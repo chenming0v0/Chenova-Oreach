@@ -5,6 +5,10 @@ name: m2-smoke
 # 走 配对 → launch → Moonlight 串流 → 解码首帧。不在用户本机运行。
 on:
   workflow_dispatch:
+    inputs:
+      host_core_run_id:
+        description: "可选：exe-desktop run id（含 host-core-windows artifact），留空则重新裁剪官方包"
+        required: false
   push:
     branches: [dev]
     paths:
@@ -20,6 +24,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: 下载源码构建的宿主核心
+        if: inputs.host_core_run_id != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download ${{ inputs.host_core_run_id }} --repo ${{ github.repository }} --name host-core-windows --dir host-core-dl
+          New-Item -ItemType Directory -Force -Path ".cache/host-core" | Out-Null
+          Expand-Archive "host-core-dl/host-core-windows.zip" -DestinationPath ".cache/host-core" -Force
+          if (-not (Test-Path ".cache/host-core/mofo-host-core.exe")) { throw "host-core artifact 缺少 mofo-host-core.exe" }
+          if (Test-Path ".cache/host-core/assets/web") { throw "host-core artifact 仍包含 assets/web" }
+          "HOST_CORE_DIR=.cache/host-core" | Out-File -FilePath $env:GITHUB_ENV -Append
+
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
@@ -27,6 +44,7 @@ jobs:
           workspaces: engine
 
       - name: 准备宿主核心（裁剪第三方前端）
+        if: inputs.host_core_run_id == ''
         shell: pwsh
         run: |
           ./scripts/fetch-sunshine.ps1 -Dest ".cache/host-core" -Cache ".cache/sunshine"
@@ -34,6 +52,7 @@ jobs:
           if (-not (Test-Path (Join-Path $dir "mofo-host-core.exe"))) { throw "缺少 mofo-host-core.exe" }
           if (Test-Path (Join-Path $dir "assets/web")) { throw "assets/web 未裁剪" }
           if (Get-ChildItem $dir -Recurse -Filter "sunshine.exe") { throw "仍包含 sunshine.exe" }
+          "HOST_CORE_DIR=.cache/host-core" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       - name: 构建联调探针
         working-directory: engine
@@ -46,7 +65,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path ".local/verify" | Out-Null
           & "engine\target\release\stream-probe.exe" `
-            --host-dir "$env:GITHUB_WORKSPACE\.cache\host-core" `
+            --host-dir "$env:GITHUB_WORKSPACE\$env:HOST_CORE_DIR" `
             --host 127.0.0.1 `
             --out ".local/verify/m2-first-frame.png" 2>&1 | Tee-Object -FilePath "m2-smoke.log"
           exit $LASTEXITCODE
