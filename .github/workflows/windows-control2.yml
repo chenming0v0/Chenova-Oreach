@@ -142,7 +142,7 @@ jobs:
       - name: Package EXE and self-contained application image
         id: package
         run: |
-          ./gradlew.bat --no-daemon --stacktrace -Pcompose.preserve.working.dir=true :desktopApp:createDistributable :desktopApp:packageExe
+          ./gradlew.bat --no-daemon --stacktrace '-Pcompose.preserve.working.dir=true' :desktopApp:createDistributable :desktopApp:packageExe
           if ($LASTEXITCODE -ne 0) {
             $argsFile = 'desktopApp/build/compose/tmp/packageExe.args.txt'
             if (Test-Path $argsFile) {
