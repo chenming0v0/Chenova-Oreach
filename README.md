@@ -40,6 +40,11 @@ Gradle 根在 `app/` 目录，构建统一由 GitHub Actions 执行：
 
 本地仅做配置检查（`./gradlew tasks`），不产构建产物。
 
+Rust 引擎（`engine/`）是独立 Cargo workspace，CI 见 `.github/workflows/engine.yml`：
+windows-latest 上执行 `cargo fmt/clippy/test`，构建 `mofo_engine.dll` 并用 UniFFI 生成
+Kotlin 绑定，产物 `mofo-engine-windows`（dll + 绑定 + `SHA256SUMS`）随 tag 附到 Release。
+引擎依赖 `Chenova-Ornova` 的 `dev` 分支（Cargo git 依赖，按包名自动定位 `impl/` 子目录 crate）。
+
 ## 平台
 
 仅 Windows 与 Android。iOS / macOS 不在计划内。

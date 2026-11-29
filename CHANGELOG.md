@@ -11,6 +11,11 @@
 - Android 壳：`MainActivity` + 清单权限（INTERNET / 前台服务 / 通知）+ 无 ActionBar 主题。
 - Windows 壳：标准 Compose Window + 引擎 dll 候选路径探测与缺失降级提示条 + 托盘骨架。
 - CI：`build-app.yml`（ubuntu-latest 出 APK）、`exe-desktop.yml`（windows-latest 出 MSI），tag 触发自动附加到 GitHub Release，附 `SHA256SUMS`。
+- Rust 引擎骨架：`engine/` Cargo workspace（`ffi` / `uniffi-bindgen` / `tunnel` / `mini-backend` / `client` / `host`），UniFFI 0.32.2 proc-macro 导出 `MofoEngine`（init/start_discovery/start_host/connect/disconnect/get_devices/status）。
+- 内嵌 mini 后端：UDP 47832 广播发现（2 秒 beacon、`0x08 BEACON` / `0x09 BEACON_ACK`），设备表经 FFI `get_devices` 暴露。
+- 隧道抽象：`Tunnel` trait + 直连 `NullTunnel`；官方 `tailscale` 0.7.1 以 feature 门控（Windows），Android 走 Ornova 直连。
+- `engine/STITCHING.md`：Sunshine / moonlight-embedded 的 GPLv3 搬迁边界与 SPDX 标注规则。
+- CI：`engine.yml`（windows-latest：fmt/clippy/test + dll + Kotlin 绑定 + `SHA256SUMS`，tag 附 Release）。
 - 仓库立项与目录骨架：`app/src/{common,android,desktop}`、`engine/{ffi,client,host}`、`virtual-display`。
 - AGPL-3.0 许可证。
 - 隧道模块 `engine/tunnel`：Tailscale 以 tsnet 方式进程内嵌入，不占用系统 VPN 槽位。
