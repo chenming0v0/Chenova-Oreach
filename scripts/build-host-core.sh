@@ -25,8 +25,7 @@ echo "==> 克隆 Sunshine ${SUNSHINE_TAG}"
 git clone --depth 1 --branch "${SUNSHINE_TAG}" "${SUNSHINE_REPO}" "${SRC}"
 
 echo "==> 初始化构建所需子模块"
-git -C "${SRC}" submodule update --init --recursive \
-  third-party/lizardbyte-common
+git -C "${SRC}" submodule update --init --recursive
 
 echo "==> 应用 MoFo 补丁"
 NORM_PATCHES="${ROOT}/.cache/patches"
