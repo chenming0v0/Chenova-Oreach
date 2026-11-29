@@ -18,7 +18,7 @@ fn parse_args() -> Result<Args, String> {
         fingerprint: None,
         user: String::new(),
         pass: String::new(),
-        device_id: uuid::Uuid::new_v4().to_string(),
+        device_id: uuid::Uuid::new_v4().simple().to_string(),
     };
     let mut iter = std::env::args().skip(1);
     while let Some(flag) = iter.next() {
