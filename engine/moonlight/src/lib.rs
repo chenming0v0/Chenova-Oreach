@@ -201,9 +201,13 @@ impl MoonlightSession {
             .spawn(move || {
                 let result = run_session(server, config);
                 emit_event(SessionEvent::StartReturned(result));
-                *VIDEO_SINK.lock() = None;
-                *EVENT_SINK.lock() = None;
-                SESSION_ACTIVE.store(false, Ordering::SeqCst);
+                // LiStartConnection 成功返回只代表会话已建立（非阻塞），
+                // 解码/事件回调仍由 common-c 内部线程驱动，必须保留 sink。
+                if result != 0 {
+                    *VIDEO_SINK.lock() = None;
+                    *EVENT_SINK.lock() = None;
+                    SESSION_ACTIVE.store(false, Ordering::SeqCst);
+                }
                 drop(stop_flag);
             })
             .map_err(|error| {
@@ -227,6 +231,9 @@ impl MoonlightSession {
         if let Some(handle) = self.thread.take() {
             let _ = handle.join();
         }
+        *VIDEO_SINK.lock() = None;
+        *EVENT_SINK.lock() = None;
+        SESSION_ACTIVE.store(false, Ordering::SeqCst);
     }
 }
 

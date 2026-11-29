@@ -23,6 +23,14 @@ pub enum PairingError {
 
 impl From<reqwest::Error> for PairingError {
     fn from(value: reqwest::Error) -> Self {
-        Self::Http(value.to_string())
+        let mut message = value.to_string();
+        let mut source: Option<&(dyn std::error::Error + 'static)> =
+            std::error::Error::source(&value);
+        while let Some(cause) = source {
+            message.push_str(" / ");
+            message.push_str(&cause.to_string());
+            source = cause.source();
+        }
+        Self::Http(message)
     }
 }

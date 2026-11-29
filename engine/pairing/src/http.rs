@@ -56,10 +56,14 @@ pub fn https_client(
         .with_client_auth_cert(cert_chain, key)
         .map_err(|error| PairingError::Tls(error.to_string()))?;
     tls.alpn_protocols = vec![b"http/1.1".to_vec()];
+    // Sunshine 的客户端证书校验发生在每次握手；禁用会话恢复，确保每个连接都重新出示客户端证书。
+    tls.resumption = rustls::client::Resumption::disabled();
 
     ClientBuilder::new()
         .use_preconfigured_tls(tls)
         .timeout(TIMEOUT)
+        // Sunshine 每个响应后关闭连接，禁用连接池避免复用已关闭的 keep-alive 连接。
+        .pool_max_idle_per_host(0)
         .no_proxy()
         .build()
         .map_err(PairingError::from)
@@ -78,7 +82,10 @@ pub fn get_pinned(
     } else {
         format!("https://{host}:{port}/{path}?{query}")
     };
-    let response = client.get(url).send().map_err(PairingError::from)?;
+    let response = match client.get(&url).send() {
+        Ok(response) => response,
+        Err(_) => client.get(&url).send().map_err(PairingError::from)?,
+    };
     let status = response.status().as_u16();
     let body = response.text().map_err(PairingError::from)?;
     if status != 200 {
