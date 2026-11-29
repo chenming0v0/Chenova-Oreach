@@ -7,11 +7,13 @@ on:
     tags: ["v*"]
     paths:
       - "app/**"
+      - "scripts/**"
       - ".github/workflows/exe-desktop.yml"
   pull_request:
     branches: [dev]
     paths:
       - "app/**"
+      - "scripts/**"
       - ".github/workflows/exe-desktop.yml"
   workflow_dispatch:
 

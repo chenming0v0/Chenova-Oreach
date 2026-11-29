@@ -3,7 +3,7 @@
 param(
     [string]$Version = "v2026.914.233613",
     [string]$LessMsiVersion = "v2.12.9",
-    [string]$Dest = "app/desktopApp/resources/sunshine",
+    [string]$Dest = "app/desktopApp/resources/common/sunshine",
     [string]$Cache = ".cache/sunshine"
 )
 

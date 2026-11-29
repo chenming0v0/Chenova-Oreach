@@ -5,7 +5,9 @@ Sunshine 便携宿主管家（AGPL-3.0-or-later）。
 ## 目录约定
 
 便携目录（含 `sunshine.exe`、`assets/`、`tools/`）由
-`scripts/fetch-sunshine.ps1` 从官方 Windows MSI 解包生成，CI 在打包 MSI 前自动执行。
+`scripts/fetch-sunshine.ps1` 从官方 Windows MSI 解包生成到
+`app/desktopApp/resources/common/sunshine`（jpackage 的 `appResourcesRootDir` 只收集
+`common/`、`windows/` 等平台子目录），CI 在打包 MSI 前自动执行。
 
 运行时由 desktopApp 通过 jpackage 资源目录提供：
 
