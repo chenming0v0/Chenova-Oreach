@@ -76,7 +76,11 @@ body[data-platform="android"] #android-stage { display: block; }
 }
 .phone-screen {
   width: 100%; height: 100%; border-radius: 38px; overflow: hidden;
-  background: var(--bg); position: relative; display: flex; flex-direction: column;
+  background:
+    radial-gradient(120% 80% at 18% 0%, rgba(52, 130, 255, 0.14), transparent 55%),
+    radial-gradient(110% 70% at 100% 8%, rgba(138, 107, 255, 0.12), transparent 60%),
+    var(--bg);
+  position: relative; display: flex; flex-direction: column;
 }
 .statusbar {
   height: 42px; flex: none; display: flex; align-items: center; justify-content: space-between;
@@ -98,7 +102,9 @@ body[data-platform="android"] #android-stage { display: block; }
 .section-label:first-child { padding-top: 6px; }
 
 .card {
-  background: var(--surface); border-radius: var(--radius);
+  background: rgba(255, 255, 255, 0.76); border-radius: var(--radius);
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  backdrop-filter: blur(18px) saturate(1.15);
   box-shadow: var(--shadow-card);
 }
 .card + .card { margin-top: 10px; }
@@ -255,7 +261,11 @@ body[data-platform="windows"] #windows-stage { display: block; }
 
 .window {
   width: 1240px; height: 792px; border-radius: 14px; overflow: hidden;
-  background: var(--bg); box-shadow: 0 30px 90px rgba(15, 23, 42, 0.30), inset 0 0 0 1px rgba(255,255,255,0.35);
+  background:
+    radial-gradient(120% 80% at 8% 0%, rgba(52, 130, 255, 0.10), transparent 55%),
+    radial-gradient(100% 70% at 100% 0%, rgba(138, 107, 255, 0.10), transparent 60%),
+    var(--bg);
+  box-shadow: 0 30px 90px rgba(15, 23, 42, 0.30), inset 0 0 0 1px rgba(255,255,255,0.35);
   display: flex; flex-direction: column;
 }
 .titlebar {
@@ -308,12 +318,12 @@ body[data-platform="windows"] #windows-stage { display: block; }
 .grid-servers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .grid-settings { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 22px; align-items: start; }
 
-.win-card { background: #fff; border-radius: var(--radius); box-shadow: var(--shadow-card); }
+.win-card { background: rgba(255,255,255,0.78); border-radius: var(--radius); border: 1px solid rgba(255,255,255,0.7); backdrop-filter: blur(18px) saturate(1.15); box-shadow: var(--shadow-card); }
 .win-card .row { padding: 17px 18px; }
 .win-card .row .title { font-size: 16px; }
 .win-card .row .summary { font-size: 12.5px; }
 .panel-title { font-size: 13px; font-weight: 600; color: var(--text-2); margin: 0 2px 10px; letter-spacing: 0.2px; }
-.panel { background: #fff; border-radius: var(--radius); box-shadow: var(--shadow-card); padding: 18px; }
+.panel { background: rgba(255,255,255,0.78); border-radius: var(--radius); border: 1px solid rgba(255,255,255,0.7); backdrop-filter: blur(18px) saturate(1.15); box-shadow: var(--shadow-card); padding: 18px; }
 .panel .kv { display: flex; align-items: center; justify-content: space-between; padding: 9px 0; font-size: 13px; }
 .panel .kv + .kv { border-top: 0.5px solid var(--divider); }
 .panel .kv .k { color: var(--text-2); }
@@ -321,7 +331,7 @@ body[data-platform="windows"] #windows-stage { display: block; }
 .panel .kv .v.mono { font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.2px; }
 .stat-row { display: flex; gap: 10px; margin-bottom: 14px; }
 .stat {
-  flex: 1; background: #fff; border-radius: var(--radius); box-shadow: var(--shadow-card); padding: 16px 18px;
+  flex: 1; background: rgba(255,255,255,0.78); border-radius: var(--radius); border: 1px solid rgba(255,255,255,0.7); backdrop-filter: blur(18px) saturate(1.15); box-shadow: var(--shadow-card); padding: 16px 18px;
 }
 .stat .num { font-size: 26px; font-weight: 700; letter-spacing: -0.4px; }
 .stat .cap { font-size: 12px; color: var(--text-2); margin-top: 2px; }
@@ -349,6 +359,91 @@ body[data-platform="windows"] #windows-stage { display: block; }
 .window { position: relative; }
 
 body[data-platform="android"] .window { display: none; }
+
+/* ============ 线路选择（磨砂面板） ============ */
+.route-line {
+  margin-top: 6px; font-size: 12px; font-weight: 600; color: var(--primary);
+  display: inline-flex; align-items: center; gap: 3px; cursor: pointer;
+}
+.route-chip {
+  height: 32px; padding: 0 11px; border-radius: 999px; font-size: 12px; font-weight: 600;
+  color: var(--primary); background: rgba(52,130,255,0.10); border: 1px solid rgba(52,130,255,0.18);
+  white-space: nowrap;
+}
+.route-chip:hover { background: rgba(52,130,255,0.16); }
+.route-link {
+  font-size: 12.5px; font-weight: 600; color: var(--primary);
+  background: rgba(52,130,255,0.10); border-radius: 999px; padding: 4px 10px;
+}
+
+.route-backdrop {
+  position: absolute; inset: 0; z-index: 40;
+  background: rgba(12, 16, 24, 0.32); backdrop-filter: blur(3px);
+  opacity: 0; pointer-events: none; transition: opacity 0.22s ease;
+}
+.route-backdrop.open { opacity: 1; pointer-events: auto; }
+
+.route-sheet {
+  position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 41;
+  border-radius: 28px; padding: 10px 14px 18px;
+  background:
+    linear-gradient(155deg, rgba(255,255,255,0.94), rgba(244,247,255,0.86));
+  backdrop-filter: blur(30px) saturate(1.35);
+  border: 1px solid rgba(255,255,255,0.75);
+  box-shadow: 0 26px 70px rgba(15, 23, 42, 0.30);
+  transform: translateY(28px); opacity: 0; pointer-events: none;
+  transition: transform 0.26s cubic-bezier(.2,.8,.2,1), opacity 0.26s ease;
+}
+.route-sheet.open { transform: translateY(0); opacity: 1; pointer-events: auto; }
+.sheet-grabber { width: 40px; height: 4px; border-radius: 2px; background: rgba(0,0,0,0.16); margin: 2px auto 10px; }
+.sheet-head { display: flex; align-items: flex-start; justify-content: space-between; padding: 2px 6px 8px; }
+.sheet-title { font-size: 20px; font-weight: 700; letter-spacing: -0.3px; }
+.sheet-sub { font-size: 12px; color: var(--text-2); margin-top: 3px; }
+.sheet-close {
+  width: 30px; height: 30px; border-radius: 50%; background: rgba(0,0,0,0.06);
+  color: var(--text-2); font-size: 15px; display: flex; align-items: center; justify-content: center;
+}
+.route-group { font-size: 12px; font-weight: 600; color: var(--text-2); padding: 12px 6px 5px; letter-spacing: 0.2px; }
+.route-item {
+  display: flex; align-items: center; gap: 11px; padding: 10px; border-radius: 15px; cursor: pointer;
+  transition: background 0.15s ease;
+}
+.route-item:hover { background: rgba(52,130,255,0.06); }
+.route-item.selected { background: linear-gradient(90deg, rgba(52,130,255,0.14), rgba(52,130,255,0.05)); }
+.route-item.disabled { opacity: 0.55; cursor: not-allowed; }
+.route-icon {
+  width: 38px; height: 38px; border-radius: 12px; flex: none;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(52,130,255,0.12); color: var(--primary);
+}
+.route-icon svg { width: 20px; height: 20px; }
+.route-meta { flex: 1; min-width: 0; }
+.route-name { font-size: 15px; font-weight: 600; }
+.route-sub { font-size: 11.5px; color: var(--text-2); margin-top: 2px; }
+.latency {
+  font-size: 11.5px; font-weight: 700; padding: 3px 8px; border-radius: 999px; white-space: nowrap;
+}
+.latency.good { color: #2E7D32; background: rgba(46,125,50,0.12); }
+.latency.mid { color: #B26A00; background: rgba(178,106,0,0.12); }
+.latency.bad { color: var(--text-3); background: rgba(0,0,0,0.06); }
+.route-check {
+  width: 20px; height: 20px; border-radius: 50%; flex: none;
+  border: 2px solid rgba(0,0,0,0.16); position: relative;
+}
+.route-item.selected .route-check { background: var(--primary); border-color: var(--primary); }
+.route-item.selected .route-check::after {
+  content: ""; position: absolute; inset: 5px; border-radius: 50%; background: #fff;
+}
+
+/* 桌面端线路面板改为居中浮层 */
+.window .route-sheet {
+  left: 50%; right: auto; bottom: auto; top: 50%; width: 470px;
+  transform: translate(-50%, -46%) scale(0.98);
+}
+.window .route-sheet.open { transform: translate(-50%, -50%) scale(1); }
+.window .route-backdrop { border-radius: 0; }
+body[data-embed="1"] .route-sheet,
+body[data-embed="1"] .route-backdrop { transition: none; }
 </style>
 </head>
 <body data-platform="android">
@@ -392,6 +487,7 @@ body[data-platform="android"] .window { display: none; }
             <div class="meta">
               <div class="name">老辰的笔记本</div>
               <div class="sub">指纹 9f3a 7c21… <span class="tag">Tailnet</span></div>
+              <div class="route-line" data-open-routes>线路：公益 · 12ms ▾</div>
             </div>
             <button class="text-button" data-goto="connect">连接</button>
           </div>
@@ -402,6 +498,7 @@ body[data-platform="android"] .window { display: none; }
             <div class="meta">
               <div class="name">客厅台式机</div>
               <div class="sub">指纹 4c81 02ef… <span class="tag gray">局域网</span></div>
+              <div class="route-line" data-open-routes>线路：局域网 · 6ms ▾</div>
             </div>
             <button class="text-button" data-goto="connect">连接</button>
           </div>
@@ -412,6 +509,7 @@ body[data-platform="android"] .window { display: none; }
             <div class="meta">
               <div class="name">小辰的工作站</div>
               <div class="sub">指纹 d5b2 9e14… <span class="tag gray">局域网</span></div>
+              <div class="route-line" data-open-routes>线路：Tailscale · 24ms ▾</div>
             </div>
             <button class="text-button" data-goto="connect">连接</button>
           </div>
@@ -453,7 +551,7 @@ body[data-platform="android"] .window { display: none; }
           <div class="card info-card">
             <div class="info-line"><span class="k">会话加密</span><span class="v">ChaCha20-Poly1305</span></div>
             <div class="info-line"><span class="k">对端指纹</span><span class="v mono">9f3a 7c21 b8d4 6e0a</span></div>
-            <div class="info-line"><span class="k">连接方式</span><span class="v">Tailnet · 直连</span></div>
+            <div class="info-line"><span class="k">连接线路</span><span class="v"><button class="route-link" data-open-routes>Tailnet · 24ms ▾</button></span></div>
             <div class="info-line"><span class="k">已连接</span><span class="v">00:12:48</span></div>
           </div>
 
@@ -636,6 +734,53 @@ body[data-platform="android"] .window { display: none; }
         </div>
       </div>
     </div>
+
+    <!-- 线路选择（Android） -->
+    <div class="route-backdrop" data-route-backdrop></div>
+    <div class="route-sheet" data-route-sheet>
+      <div class="sheet-grabber"></div>
+      <div class="sheet-head">
+        <div>
+          <div class="sheet-title">选择连接线路</div>
+          <div class="sheet-sub">按延迟与可用性自动排序</div>
+        </div>
+        <button class="sheet-close" data-close-routes>✕</button>
+      </div>
+      <div class="route-group">公益线路</div>
+      <div class="route-item selected" data-route data-name="MoFo 公益 · 自动" data-latency="12">
+        <div class="route-icon"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6.5" rx="1.6"/><rect x="3" y="13.5" width="18" height="6.5" rx="1.6"/><path d="M6.5 7.2h.01M6.5 16.7h.01"/></svg></div>
+        <div class="route-meta"><div class="route-name">MoFo 公益 · 自动</div><div class="route-sub">公益后端 · 按延迟优选</div></div>
+        <span class="latency good">12 ms</span>
+        <span class="route-check"></span>
+      </div>
+      <div class="route-group">自建线路</div>
+      <div class="route-item" data-route data-name="老辰的家" data-latency="48">
+        <div class="route-icon"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4.5 6.5v5c0 4.6 3.2 8.1 7.5 9.5 4.3-1.4 7.5-4.9 7.5-9.5v-5z"/><path d="m9 12 2 2 4-4.5"/></svg></div>
+        <div class="route-meta"><div class="route-name">老辰的家</div><div class="route-sub">https://home.chenlin.dev</div></div>
+        <span class="latency mid">48 ms</span>
+        <span class="route-check"></span>
+      </div>
+      <div class="route-item disabled" data-route data-name="工作室节点" data-latency="">
+        <div class="route-icon"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6.5" rx="1.6"/><rect x="3" y="13.5" width="18" height="6.5" rx="1.6"/><path d="M6.5 7.2h.01M6.5 16.7h.01"/></svg></div>
+        <div class="route-meta"><div class="route-name">工作室节点</div><div class="route-sub">https://ts.chenova.dev · 证书待确认</div></div>
+        <span class="latency bad">超时</span>
+        <span class="route-check"></span>
+      </div>
+      <div class="route-group">Tailscale</div>
+      <div class="route-item" data-route data-name="老辰的笔记本 · Tailnet" data-latency="24">
+        <div class="route-icon"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 20h8M12 17v3"/></svg></div>
+        <div class="route-meta"><div class="route-name">老辰的笔记本 · Tailnet</div><div class="route-sub">100.101.102.103 · 进程内 tsnet</div></div>
+        <span class="latency good">24 ms</span>
+        <span class="route-check"></span>
+      </div>
+      <div class="route-group">局域网直连</div>
+      <div class="route-item" data-route data-name="客厅台式机 · 局域网" data-latency="6">
+        <div class="route-icon"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2.5 12.2h3V21h4.5v-6h4v6H18.5v-8.8h3z"/></svg></div>
+        <div class="route-meta"><div class="route-name">客厅台式机 · 局域网</div><div class="route-sub">192.168.1.23:47833 · UDP 广播发现</div></div>
+        <span class="latency good">6 ms</span>
+        <span class="route-check"></span>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -695,7 +840,7 @@ body[data-platform="android"] .window { display: none; }
                     <div class="name">老辰的笔记本</div>
                     <div class="sub">指纹 9f3a 7c21 b8d4… · Tailnet</div>
                   </div>
-                  <div class="actions"><span class="tag green">已连接</span><button class="primary-small" data-goto="connect">查看会话</button></div>
+                  <div class="actions"><button class="route-chip" data-open-routes>公益 · 12ms</button><span class="tag green">已连接</span><button class="primary-small" data-goto="connect">查看会话</button></div>
                 </div>
                 <div class="device-row">
                   <div class="icon-tile neutral">
@@ -705,7 +850,7 @@ body[data-platform="android"] .window { display: none; }
                     <div class="name">客厅台式机</div>
                     <div class="sub">指纹 4c81 02ef 6a77… · 局域网</div>
                   </div>
-                  <div class="actions"><button class="primary-small" data-goto="connect">连接</button></div>
+                  <div class="actions"><button class="route-chip" data-open-routes>局域网 · 6ms</button><button class="primary-small" data-goto="connect">连接</button></div>
                 </div>
                 <div class="device-row">
                   <div class="icon-tile neutral">
@@ -715,7 +860,7 @@ body[data-platform="android"] .window { display: none; }
                     <div class="name">小辰的工作站</div>
                     <div class="sub">指纹 d5b2 9e14 3c08… · 局域网</div>
                   </div>
-                  <div class="actions"><button class="primary-small" data-goto="connect">连接</button></div>
+                  <div class="actions"><button class="route-chip" data-open-routes>Tailscale · 24ms</button><button class="primary-small" data-goto="connect">连接</button></div>
                 </div>
               </div>
             </div>
@@ -760,7 +905,7 @@ body[data-platform="android"] .window { display: none; }
               <div class="card info-card" style="max-width:520px;">
                 <div class="info-line"><span class="k">会话加密</span><span class="v">ChaCha20-Poly1305</span></div>
                 <div class="info-line"><span class="k">对端指纹</span><span class="v mono">9f3a 7c21 b8d4 6e0a</span></div>
-                <div class="info-line"><span class="k">连接方式</span><span class="v">Tailnet · 直连</span></div>
+                <div class="info-line"><span class="k">连接线路</span><span class="v"><button class="route-link" data-open-routes>Tailnet · 24ms ▾</button></span></div>
                 <div class="info-line"><span class="k">已连接</span><span class="v">00:12:48</span></div>
               </div>
               <button class="danger-button" style="max-width:520px;margin-top:22px;" data-goto="home">断开连接</button>
@@ -938,6 +1083,53 @@ body[data-platform="android"] .window { display: none; }
         </div>
       </div>
     </div>
+
+    <!-- 线路选择（Windows） -->
+    <div class="route-backdrop" data-route-backdrop></div>
+    <div class="route-sheet" data-route-sheet>
+      <div class="sheet-grabber"></div>
+      <div class="sheet-head">
+        <div>
+          <div class="sheet-title">选择连接线路</div>
+          <div class="sheet-sub">按延迟与可用性自动排序</div>
+        </div>
+        <button class="sheet-close" data-close-routes>✕</button>
+      </div>
+      <div class="route-group">公益线路</div>
+      <div class="route-item selected" data-route data-name="MoFo 公益 · 自动" data-latency="12">
+        <div class="route-icon"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6.5" rx="1.6"/><rect x="3" y="13.5" width="18" height="6.5" rx="1.6"/><path d="M6.5 7.2h.01M6.5 16.7h.01"/></svg></div>
+        <div class="route-meta"><div class="route-name">MoFo 公益 · 自动</div><div class="route-sub">公益后端 · 按延迟优选</div></div>
+        <span class="latency good">12 ms</span>
+        <span class="route-check"></span>
+      </div>
+      <div class="route-group">自建线路</div>
+      <div class="route-item" data-route data-name="老辰的家" data-latency="48">
+        <div class="route-icon"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4.5 6.5v5c0 4.6 3.2 8.1 7.5 9.5 4.3-1.4 7.5-4.9 7.5-9.5v-5z"/><path d="m9 12 2 2 4-4.5"/></svg></div>
+        <div class="route-meta"><div class="route-name">老辰的家</div><div class="route-sub">https://home.chenlin.dev</div></div>
+        <span class="latency mid">48 ms</span>
+        <span class="route-check"></span>
+      </div>
+      <div class="route-item disabled" data-route data-name="工作室节点" data-latency="">
+        <div class="route-icon"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6.5" rx="1.6"/><rect x="3" y="13.5" width="18" height="6.5" rx="1.6"/><path d="M6.5 7.2h.01M6.5 16.7h.01"/></svg></div>
+        <div class="route-meta"><div class="route-name">工作室节点</div><div class="route-sub">https://ts.chenova.dev · 证书待确认</div></div>
+        <span class="latency bad">超时</span>
+        <span class="route-check"></span>
+      </div>
+      <div class="route-group">Tailscale</div>
+      <div class="route-item" data-route data-name="老辰的笔记本 · Tailnet" data-latency="24">
+        <div class="route-icon"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 20h8M12 17v3"/></svg></div>
+        <div class="route-meta"><div class="route-name">老辰的笔记本 · Tailnet</div><div class="route-sub">100.101.102.103 · 进程内 tsnet</div></div>
+        <span class="latency good">24 ms</span>
+        <span class="route-check"></span>
+      </div>
+      <div class="route-group">局域网直连</div>
+      <div class="route-item" data-route data-name="客厅台式机 · 局域网" data-latency="6">
+        <div class="route-icon"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2.5 12.2h3V21h4.5v-6h4v6H18.5v-8.8h3z"/></svg></div>
+        <div class="route-meta"><div class="route-name">客厅台式机 · 局域网</div><div class="route-sub">192.168.1.23:47833 · UDP 广播发现</div></div>
+        <span class="latency good">6 ms</span>
+        <span class="route-check"></span>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -975,6 +1167,7 @@ function activeStage() {
 }
 
 function showScreen(name) {
+  if (name !== 'routes') closeRoutes();
   const stage = activeStage();
   stage.querySelectorAll('.android-screen, .win-screen').forEach((screen) => {
     const visible = screen.dataset.screen === name;
@@ -999,8 +1192,55 @@ function bindNavigation(root) {
   });
 }
 
+function openRoutes() {
+  const stage = activeStage();
+  stage.querySelector('[data-route-backdrop]')?.classList.add('open');
+  stage.querySelector('[data-route-sheet]')?.classList.add('open');
+}
+
+function closeRoutes() {
+  const stage = activeStage();
+  stage.querySelector('[data-route-backdrop]')?.classList.remove('open');
+  stage.querySelector('[data-route-sheet]')?.classList.remove('open');
+}
+
+function bindRoutes(root) {
+  root.querySelectorAll('[data-open-routes]').forEach((element) => {
+    element.addEventListener('click', (event) => {
+      event.stopPropagation();
+      openRoutes();
+    });
+  });
+  root.querySelectorAll('[data-close-routes], [data-route-backdrop]').forEach((element) => {
+    element.addEventListener('click', closeRoutes);
+  });
+  root.querySelectorAll('[data-route]').forEach((item) => {
+    item.addEventListener('click', () => {
+      if (item.classList.contains('disabled')) return;
+      const stage = activeStage();
+      stage.querySelectorAll('[data-route]').forEach((route) => route.classList.remove('selected'));
+      item.classList.add('selected');
+      const name = item.dataset.name || '';
+      const latency = item.dataset.latency;
+      const label = latency ? `${name} · ${latency}ms` : name;
+      stage.querySelectorAll('[data-open-routes]').forEach((entry) => {
+        if (entry.classList.contains('route-line')) entry.textContent = `线路：${label} ▾`;
+        else if (entry.classList.contains('route-link')) entry.textContent = `${label} ▾`;
+        else entry.textContent = latency ? `${name} · ${latency}ms` : name;
+      });
+      closeRoutes();
+    });
+  });
+}
+
 bindNavigation(document);
-showScreen(initialScreen);
+bindRoutes(document);
+if (initialScreen === 'routes') {
+  showScreen('home');
+  if (embed) openRoutes(); else setTimeout(openRoutes, 40);
+} else {
+  showScreen(initialScreen);
+}
 
 window.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'set-platform') {
