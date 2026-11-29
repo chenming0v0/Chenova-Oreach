@@ -9,7 +9,7 @@ import subprocess
 import tarfile
 import tomllib
 
-ORNOVA_SHA = 'bd9b62462b96f4a777489afc656b9aeb16881805'
+ORNOVA_SHA = '36376ccc0e4b54a00209c4510235235e8deff054'
 RUST = '1.100.1'
 GO = '1.27.1'
 PYTHON = '3.12.8'

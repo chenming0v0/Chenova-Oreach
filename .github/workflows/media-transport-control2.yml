@@ -64,7 +64,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: chenming0v0/Chenova-Ornova
-          ref: bd9b62462b96f4a777489afc656b9aeb16881805
+          ref: 36376ccc0e4b54a00209c4510235235e8deff054
           path: Chenova-Ornova
           persist-credentials: false
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
