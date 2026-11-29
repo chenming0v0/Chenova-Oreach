@@ -8,7 +8,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import dev.chenova.oreach.ui.page.ConnectionPage
-import dev.chenova.oreach.ui.page.HomePage
+import dev.chenova.oreach.ui.page.DevicesPage
+import dev.chenova.oreach.ui.page.ProfilePage
+import dev.chenova.oreach.ui.page.RemoteAssistPage
 import dev.chenova.oreach.ui.page.ServersPage
 import dev.chenova.oreach.ui.page.SettingsPage
 import dev.chenova.oreach.ui.state.AppUiState
@@ -16,9 +18,10 @@ import dev.chenova.oreach.ui.theme.AppBackground
 
 /** 主页签。 */
 enum class MainTab(val label: String) {
-    Home("设备"),
+    Devices("我的设备"),
+    Assist("远程协助"),
     Servers("服务器"),
-    Settings("设置"),
+    Profile("我的"),
 }
 
 /**
@@ -27,8 +30,9 @@ enum class MainTab(val label: String) {
  */
 @Composable
 fun AppRoot(uiState: AppUiState) {
-    var selectedTab by remember { mutableStateOf(MainTab.Home) }
+    var selectedTab by remember { mutableStateOf(MainTab.Devices) }
     var connectionTarget by remember { mutableStateOf<String?>(null) }
+    var settingsVisible by remember { mutableStateOf(false) }
 
     AppBackground {
         val target = connectionTarget
@@ -38,15 +42,31 @@ fun AppRoot(uiState: AppUiState) {
                 uiState = uiState,
                 onBack = { connectionTarget = null },
             )
+        } else if (settingsVisible) {
+            SettingsPage(
+                uiState = uiState,
+                onBack = { settingsVisible = false },
+            )
         } else {
             MainScaffold(
                 selectedTab = selectedTab,
                 onSelectTab = { selectedTab = it },
             ) {
                 when (selectedTab) {
-                    MainTab.Home -> HomePage(uiState = uiState, onConnect = { connectionTarget = it })
+                    MainTab.Devices -> DevicesPage(
+                        uiState = uiState,
+                        onConnect = { connectionTarget = it },
+                    )
+                    MainTab.Assist -> RemoteAssistPage(
+                        uiState = uiState,
+                        onStart = { connectionTarget = it },
+                    )
                     MainTab.Servers -> ServersPage(uiState = uiState)
-                    MainTab.Settings -> SettingsPage(uiState = uiState)
+                    MainTab.Profile -> ProfilePage(
+                        uiState = uiState,
+                        onOpenServers = { selectedTab = MainTab.Servers },
+                        onOpenSettings = { settingsVisible = true },
+                    )
                 }
             }
         }

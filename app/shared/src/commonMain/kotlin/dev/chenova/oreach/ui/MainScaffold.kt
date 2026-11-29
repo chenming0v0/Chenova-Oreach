@@ -65,7 +65,8 @@ fun MainScaffold(
 }
 
 private fun tabIcon(tab: MainTab): ImageVector = when (tab) {
-    MainTab.Home -> AppIcons.Home
+    MainTab.Devices -> AppIcons.Device
+    MainTab.Assist -> AppIcons.Assist
     MainTab.Servers -> AppIcons.Server
-    MainTab.Settings -> AppIcons.Settings
+    MainTab.Profile -> AppIcons.Person
 }

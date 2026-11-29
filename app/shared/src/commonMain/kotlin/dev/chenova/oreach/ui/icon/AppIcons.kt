@@ -23,6 +23,11 @@ object AppIcons {
     val Device: ImageVector by lazy { build("Device") { devicePath() } }
     val Plus: ImageVector by lazy { build("Plus") { plusPath() } }
     val Back: ImageVector by lazy { build("Back") { backPath() } }
+    val Person: ImageVector by lazy { build("Person") { personPath() } }
+    val Assist: ImageVector by lazy { build("Assist") { assistPath() } }
+    val Chevron: ImageVector by lazy { build("Chevron") { chevronPath() } }
+    val Key: ImageVector by lazy { build("Key") { keyPath() } }
+    val Info: ImageVector by lazy { build("Info") { infoPath() } }
 }
 
 private fun build(name: String, block: PathBuilder.() -> Unit): ImageVector =
@@ -118,5 +123,86 @@ private fun PathBuilder.backPath() {
     lineTo(13.4f, 18.6f)
     lineTo(7.8f, 13f)
     lineTo(20f, 13f)
+    close()
+}
+
+private fun PathBuilder.personPath() {
+    moveTo(12f, 4f)
+    curveTo(15.3f, 4f, 18f, 6.7f, 18f, 10f)
+    curveTo(18f, 13.3f, 15.3f, 16f, 12f, 16f)
+    curveTo(8.7f, 16f, 6f, 13.3f, 6f, 10f)
+    curveTo(6f, 6.7f, 8.7f, 4f, 12f, 4f)
+    close()
+    moveTo(4f, 21f)
+    curveTo(4f, 16.7f, 7.6f, 14f, 12f, 14f)
+    curveTo(16.4f, 14f, 20f, 16.7f, 20f, 21f)
+    close()
+}
+
+private fun PathBuilder.assistPath() {
+    moveTo(3f, 4f)
+    lineTo(21f, 4f)
+    lineTo(21f, 15f)
+    lineTo(3f, 15f)
+    close()
+    moveTo(9f, 18f)
+    lineTo(15f, 18f)
+    lineTo(15f, 21f)
+    lineTo(9f, 21f)
+    close()
+    moveTo(16.5f, 8f)
+    lineTo(20.5f, 12f)
+    lineTo(18f, 12.5f)
+    lineTo(19f, 16f)
+    lineTo(17f, 16.5f)
+    lineTo(16f, 13f)
+    lineTo(14f, 14.5f)
+    close()
+}
+
+private fun PathBuilder.chevronPath() {
+    moveTo(9f, 6f)
+    lineTo(15f, 12f)
+    lineTo(9f, 18f)
+    lineTo(7.6f, 16.6f)
+    lineTo(12.2f, 12f)
+    lineTo(7.6f, 7.4f)
+    close()
+}
+
+private fun PathBuilder.keyPath() {
+    moveTo(8f, 4f)
+    curveTo(11.3f, 4f, 14f, 6.7f, 14f, 10f)
+    curveTo(14f, 10.7f, 13.9f, 11.3f, 13.7f, 11.9f)
+    lineTo(21f, 19.2f)
+    lineTo(21f, 21f)
+    lineTo(19f, 21f)
+    lineTo(18f, 20f)
+    lineTo(16f, 20f)
+    lineTo(16f, 18f)
+    lineTo(14f, 18f)
+    lineTo(12.6f, 16.6f)
+    curveTo(11.2f, 17.5f, 9.7f, 18f, 8f, 18f)
+    curveTo(4.7f, 18f, 2f, 15.3f, 2f, 12f)
+    curveTo(2f, 8.7f, 4.7f, 4f, 8f, 4f)
+    close()
+}
+
+private fun PathBuilder.infoPath() {
+    moveTo(12f, 2f)
+    curveTo(17.5f, 2f, 22f, 6.5f, 22f, 12f)
+    curveTo(22f, 17.5f, 17.5f, 22f, 12f, 22f)
+    curveTo(6.5f, 22f, 2f, 17.5f, 2f, 12f)
+    curveTo(2f, 6.5f, 6.5f, 2f, 12f, 2f)
+    close()
+    moveTo(11f, 10f)
+    lineTo(13f, 10f)
+    lineTo(13f, 17f)
+    lineTo(11f, 17f)
+    close()
+    moveTo(11f, 6f)
+    lineTo(13f, 6f)
+    lineTo(13f, 8f)
+    lineTo(11f, 8f)
     close()
 }
