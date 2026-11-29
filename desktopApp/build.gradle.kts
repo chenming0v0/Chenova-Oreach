@@ -89,8 +89,3 @@ compose.desktop {
         }
     }
 }
-
-// 首次打包就保留 WiX 的具体错误，避免插件清理后重放丢失输入。
-tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask>().configureEach {
-    verbose.set(true)
-}
