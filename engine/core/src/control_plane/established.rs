@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+use super::{
+    transport::{ReferenceSlot, Selection},
+    AuthenticatedSessionRef, SessionGrant,
+};
+use crate::{
+    media::{MediaManager, TransportSlot},
+    media_connection, session, Error, Result,
+};
+use serde_json::{json, Value};
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc,
+    },
+    time::Duration,
+};
+
+// 此分支只有诊断会话进入session::serve；媒体控制流与DATAGRAM只交manager和平台。
+#[allow(clippy::too_many_arguments)]
+pub(super) fn serve(
+    direct: ornova::DirectSession,
+    expires_at: u64,
+    selection: &Selection,
+    cancel: Arc<AtomicBool>,
+    commands: mpsc::Receiver<session::Command>,
+    snapshot: &session::Snapshot,
+    slot: &ReferenceSlot,
+    manager: Option<&MediaManager>,
+    media_slot: &TransportSlot,
+    reply: &mpsc::SyncSender<Result<Value>>,
+) -> Result<()> {
+    let profile = &selection.profile;
+    let reference = AuthenticatedSessionRef {
+        profile: Arc::downgrade(profile),
+        cancelled: cancel.clone(),
+        session_id: direct.session_id(),
+        peer_device_id: direct.peer_device_id(),
+        peer_public_key: direct.peer_public_key(),
+        route_id: selection.route_id.clone(),
+        expires_at,
+        grant: selection.grant,
+    };
+    reference.validate()?;
+    let mut value = session::connected(&direct);
+    value["route_id"] = json!(selection.route_id);
+    value["source"] = json!(profile.source_kind);
+    value["path"] = json!("direct-quic");
+    value["profile_id"] = json!(profile.source.profile_id);
+    value["control_session_id"] = json!(reference.session_id());
+    value["grant"] = json!(selection.grant);
+    value["expires_at"] = json!(expires_at);
+    let native_cancel = direct.cancel_handle();
+    *profile.transport.lock().map_err(|_| Error::io())? =
+        Some((cancel.clone(), native_cancel.clone()));
+    match selection.grant {
+        SessionGrant::MediaSession => {
+            let manager = manager.ok_or_else(|| Error::new("unsupported", "媒体管理器未装配"))?;
+            let lease = media_connection::install(
+                direct,
+                &reference,
+                selection.session_id.is_none(),
+                manager,
+                media_slot,
+            )?;
+            if let Err(error) = reference.validate() {
+                manager.revoke_session(reference.session_id());
+                media_connection::clear(media_slot, reference.route_id());
+                return Err(error);
+            }
+            value["status"] = json!("media_authorized");
+            value["media_ready"] = json!(false);
+            value["role"] = json!(if selection.session_id.is_none() {
+                "client"
+            } else {
+                "host"
+            });
+            value["generation"] = json!(lease.descriptor().generation);
+            *slot.lock().map_err(|_| Error::io())? = Some(reference.clone());
+            profile.established.store(true, Ordering::Release);
+            session::publish(snapshot, value.clone());
+            let _ = reply.send(Ok(value));
+            while reference.validate().is_ok() && lease.validate().is_ok() {
+                // 不接收任何诊断数据或媒体字节。
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            cancel.store(true, Ordering::Release);
+            native_cancel.cancel();
+            manager.revoke_session(reference.session_id());
+            media_connection::clear(media_slot, reference.route_id());
+        }
+        SessionGrant::DiagnosticEcho => {
+            let watching = reference.clone();
+            let watch_cancel = cancel.clone();
+            let watcher = std::thread::Builder::new()
+                .name("oreach-session-expiry".into())
+                .spawn(move || {
+                    while watching.validate().is_ok() {
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                    watch_cancel.store(true, Ordering::Release);
+                    native_cancel.cancel();
+                })
+                .map_err(|_| Error::io())?;
+            *slot.lock().map_err(|_| Error::io())? = Some(reference);
+            profile.established.store(true, Ordering::Release);
+            session::publish(snapshot, value.clone());
+            let _ = reply.send(Ok(value));
+            super::transport::serve_diagnostic(direct, commands, cancel.clone(), snapshot.clone());
+            cancel.store(true, Ordering::Release);
+            let _ = watcher.join();
+        }
+    }
+    Ok(())
+}

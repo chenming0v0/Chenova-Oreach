@@ -39,6 +39,8 @@ enum Input {
         profile_id: String,
         session_id: String,
         expected_revision: u64,
+        #[serde(default)]
+        expected_grant: control_plane::SessionGrant,
         expected_peer_public_key: String,
         user_confirmed: bool,
         idempotency_key: String,
@@ -112,6 +114,7 @@ impl Engine {
                 profile_id,
                 session_id,
                 expected_revision,
+                expected_grant,
                 expected_peer_public_key,
                 user_confirmed,
                 idempotency_key,
@@ -129,6 +132,7 @@ impl Engine {
                     true,
                     idempotency_key,
                     Some(&expected_peer_public_key),
+                    expected_grant,
                 )?;
                 if p.active_session.lock().map_err(|_| Error::io())?.as_deref() == Some(&session_id)
                 {
@@ -138,6 +142,7 @@ impl Engine {
                     profile: p,
                     target_device_id: control_plane::text(&value["initiator"], "device_id")?.into(),
                     expected_key: key,
+                    grant: expected_grant,
                     route_id: control_plane::random_id()?,
                     session_id: Some(session_id),
                     bind_addr: bind_addr.unwrap_or_else(crate::default_bind),
@@ -164,6 +169,7 @@ impl Engine {
                 false,
                 idempotency_key,
                 None,
+                control_plane::SessionGrant::DiagnosticEcho,
             ),
             Input::Close {
                 profile_id,
@@ -205,6 +211,11 @@ impl Engine {
         }
     }
     pub(crate) fn start_control(&self, selection: Selection, wait: bool) -> Result<Value> {
+        let media = if selection.grant == control_plane::SessionGrant::MediaSession {
+            Some(self.media_manager()?)
+        } else {
+            None
+        };
         let (result, cancel, transport_cancel) = {
             let mut worker = self.active()?;
             if selection.session_id.is_some()
@@ -230,6 +241,8 @@ impl Engine {
                 selection,
                 self.snapshot.clone(),
                 self.authenticated.clone(),
+                media,
+                self.media_transport.clone(),
             )?;
             let cancel = started.cancel.clone();
             let transport_cancel = started.transport_cancel.clone();

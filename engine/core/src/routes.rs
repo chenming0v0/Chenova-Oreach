@@ -17,6 +17,8 @@ use zeroize::Zeroizing;
 pub(crate) struct Input {
     target_device_id: String,
     #[serde(default)]
+    requested_grant: control_plane::SessionGrant,
+    #[serde(default)]
     sources: Vec<RouteSource>,
     #[serde(default)]
     include_tailscale: bool,
@@ -58,6 +60,7 @@ pub(crate) enum Kind {
 pub(crate) struct Route {
     pub target: String,
     pub expires_at: u64,
+    pub grant: control_plane::SessionGrant,
     pub kind: Kind,
     pub public: Value,
 }
@@ -69,6 +72,7 @@ impl Routes {
         target: &str,
         expires_at: u64,
         kind: Kind,
+        grant: control_plane::SessionGrant,
         mut public: Value,
     ) -> Result<Value> {
         let id = control_plane::random_id()?;
@@ -89,13 +93,19 @@ impl Routes {
             Route {
                 target: target.into(),
                 expires_at,
+                grant,
                 kind,
                 public: public.clone(),
             },
         );
         Ok(public)
     }
-    pub fn resolve(&self, id: &str, target: &str) -> Result<Route> {
+    pub fn resolve(
+        &self,
+        id: &str,
+        target: &str,
+        grant: control_plane::SessionGrant,
+    ) -> Result<Route> {
         let r = self
             .0
             .lock()
@@ -103,6 +113,12 @@ impl Routes {
             .get(id)
             .cloned()
             .ok_or_else(|| Error::new("route_unavailable", "线路选择不存在"))?;
+        if r.grant != grant {
+            return Err(Error::new(
+                "permission_denied",
+                "线路业务权限与连接动作不一致，请重新选线",
+            ));
+        }
         if r.target != target {
             return Err(Error::new("route_unavailable", "线路与目标不匹配"));
         }
@@ -212,25 +228,37 @@ impl Routes {
                 let expires = (control_plane::millis() + 30000)
                     .min(p.expires_at * 1000)
                     .min(control_plane::number(&device, "lease_expires_at")? * 1000);
-                self.insert(&input.target_device_id,expires,Kind::Control{profile:Arc::downgrade(&p),epoch:p.epoch.clone(),key},json!({"profile_id":source.profile_id,"source":p.source_kind,"name":p.source.url,"path":"direct-quic","grant":"diagnostic_echo","latency":{"target":"server","target_id":p.source.url,"measurement_state":"success","rtt_ms":start.elapsed().as_secs_f64()*1000.0,"measured_at":control_plane::millis()}}))
+                self.insert(&input.target_device_id,expires,Kind::Control{profile:Arc::downgrade(&p),epoch:p.epoch.clone(),key},input.requested_grant,json!({"profile_id":source.profile_id,"source":p.source_kind,"name":p.source.url,"path":"direct-quic","grant":input.requested_grant,"latency":{"target":"server","target_id":p.source.url,"measurement_state":"success","rtt_ms":start.elapsed().as_secs_f64()*1000.0,"measured_at":control_plane::millis()}}))
             })();
             routes.push(match result {Ok(v)=>v,Err(e)=>json!({"profile_id":source.profile_id,"source":"self_hosted","path":"direct-quic","available":false,"reason_code":e.code})});
         }
         if let Some(invite) = input.invite {
+            if input.requested_grant != control_plane::SessionGrant::DiagnosticEcho {
+                return Err(Error::new("unsupported", "媒体邀请请使用可信平台专用入口"));
+            }
             let parsed =
                 ornova::Invitation::from_uri(&invite).map_err(oreach_mini_backend::failure)?;
             let key = crate::parse_peer(input.expected_peer_public_key.as_deref())?
                 .unwrap_or(parsed.public_key());
+            if parsed.grant() != input.requested_grant.transport() {
+                return Err(Error::new("permission_denied", "邀请权限与选线用途不一致"));
+            }
             if key != parsed.public_key()
                 || ornova::identity::hex(&ornova::identity::device_id(&key))
                     != input.target_device_id
             {
                 return Err(Error::new("identity_changed", "邀请与目标身份不匹配"));
             }
-            routes.push(self.insert(&input.target_device_id,(control_plane::millis()+30000).min(parsed.expires_at()*1000),Kind::Invitation{invite:Zeroizing::new(invite),key},json!({"source":"direct","name":"局域网 / 邀请直连","path":"direct-quic","grant":"diagnostic_echo"}))?);
+            routes.push(self.insert(&input.target_device_id,(control_plane::millis()+30000).min(parsed.expires_at()*1000),Kind::Invitation{invite:Zeroizing::new(invite),key},input.requested_grant,json!({"source":"direct","name":"局域网 / 邀请直连","path":"direct-quic","grant":"diagnostic_echo"}))?);
         }
         if input.include_tailscale {
             let result = (|| {
+                if input.requested_grant == control_plane::SessionGrant::MediaSession {
+                    return Err(Error::new(
+                        "unsupported",
+                        "TS尚未接入独立媒体批准和控制流合同",
+                    ));
+                }
                 let r = tunnel.runtime()?;
                 let generation = r.generation.load(std::sync::atomic::Ordering::Acquire);
                 let snapshot = r.snapshot()?;
@@ -253,7 +281,7 @@ impl Routes {
                 if !["tcp", "udp"].contains(&network) {
                     return Err(Error::invalid("TS网络须为tcp或udp"));
                 }
-                self.insert(&input.target_device_id,control_plane::millis()+30000,Kind::Tailscale{runtime:Arc::downgrade(&r),epoch:r.epoch.clone(),generation,peer:peer.id.clone(),network:network.into(),port},json!({"source":"tailscale","name":peer.name,"path":peer.measurement.path,"grant":"transport_socket","latency":{"target":"device","target_id":peer.id,"measurement_state":peer.measurement.measurement_state,"rtt_ms":peer.measurement.rtt_ms,"measured_at":peer.measurement.measured_at}}))
+                self.insert(&input.target_device_id,control_plane::millis()+30000,Kind::Tailscale{runtime:Arc::downgrade(&r),epoch:r.epoch.clone(),generation,peer:peer.id.clone(),network:network.into(),port},input.requested_grant,json!({"source":"tailscale","name":peer.name,"path":peer.measurement.path,"grant":"transport_socket","latency":{"target":"device","target_id":peer.id,"measurement_state":peer.measurement.measurement_state,"rtt_ms":peer.measurement.rtt_ms,"measured_at":peer.measurement.measured_at}}))
             })();
             routes.push(match result {
                 Ok(v) => v,
@@ -269,7 +297,12 @@ impl Routes {
 impl crate::Engine {
     pub(crate) fn connect_selected(&self, input: crate::ConnectInput) -> Result<Value> {
         if input.verification_code.is_some() {
-            return Err(Error::new("unsupported", "当前仅支持明确批准的诊断授权"));
+            return Err(Error::new("unsupported", "验证码连接尚未接入当前批准流程"));
+        }
+        if input.requested_grant == control_plane::SessionGrant::MediaSession
+            && !input.user_confirmed
+        {
+            return Err(Error::new("permission_denied", "媒体申请需要本机明确确认"));
         }
         let expected = crate::parse_peer(input.expected_peer_public_key.as_deref())?;
         if let Some(id) = input.route_id {
@@ -279,7 +312,7 @@ impl crate::Engine {
             let target = input
                 .target_device_id
                 .ok_or_else(|| Error::invalid("选择线路需要目标设备ID"))?;
-            let route = self.routes.resolve(&id, &target)?;
+            let route = self.routes.resolve(&id, &target, input.requested_grant)?;
             match route.kind {
                 Kind::Control { profile, key, .. } => {
                     if expected.is_some_and(|pin| pin != key) {
@@ -293,6 +326,7 @@ impl crate::Engine {
                             profile: p,
                             target_device_id: target,
                             expected_key: key,
+                            grant: route.grant,
                             route_id: id,
                             session_id: None,
                             bind_addr: input.bind_addr.unwrap_or_else(crate::default_bind),
@@ -361,6 +395,9 @@ impl crate::Engine {
                 }
             }
         } else {
+            if input.requested_grant != control_plane::SessionGrant::DiagnosticEcho {
+                return Err(Error::new("unsupported", "媒体邀请请使用可信平台专用入口"));
+            }
             let invite = input
                 .invite
                 .ok_or_else(|| Error::invalid("connect需要invite或route_id"))?;

@@ -20,7 +20,7 @@ pub(crate) struct Tunnel {
     closed: AtomicBool,
 }
 pub(crate) struct Runtime {
-    engine: TunnelEngine,
+    pub(crate) engine: TunnelEngine,
     pub node: Node,
     pub epoch: String,
     pub generation: std::sync::atomic::AtomicU64,

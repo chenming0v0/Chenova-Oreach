@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use super::{material, now, number, text, AuthenticatedSessionRef, Profile};
+use super::{material, now, number, text, AuthenticatedSessionRef, Profile, SessionGrant};
 use crate::{coordination, session, Error, Result};
 use ornova::{CancelHandle, DirectSession, Identity};
 use serde_json::{json, Value};
@@ -15,6 +15,7 @@ pub(crate) struct Selection {
     pub profile: Arc<Profile>,
     pub target_device_id: String,
     pub expected_key: [u8; 32],
+    pub grant: SessionGrant,
     pub route_id: String,
     pub session_id: Option<String>,
     pub bind_addr: String,
@@ -27,6 +28,8 @@ pub(crate) fn start(
     selection: Selection,
     snapshot: session::Snapshot,
     reference: ReferenceSlot,
+    media: Option<crate::media::MediaManager>,
+    media_slot: crate::media::TransportSlot,
 ) -> Result<StartResult> {
     let cancel = Arc::new(AtomicBool::new(false));
     let signal = cancel.clone();
@@ -52,49 +55,23 @@ pub(crate) fn start(
                 Ok((transport, expires_at))
                     if !signal.load(Ordering::Acquire) && p.check().is_ok() =>
                 {
-                    p.established.store(true, Ordering::Release);
-                    let mut value = session::connected(&transport);
-                    value["route_id"] = json!(selection.route_id);
-                    value["source"] = json!(p.source_kind);
-                    value["path"] = json!("direct-quic");
-                    value["profile_id"] = json!(p.source.profile_id);
-                    let authenticated = AuthenticatedSessionRef {
-                        profile: Arc::downgrade(&p),
-                        cancelled: signal.clone(),
-                        session_id: transport.session_id(),
-                        peer_device_id: transport.peer_device_id(),
-                        peer_public_key: transport.peer_public_key(),
-                        route_id: selection.route_id.clone(),
+                    let result = super::established::serve(
+                        transport,
                         expires_at,
-                    };
-                    *reference.lock().unwrap_or_else(|e| e.into_inner()) = Some(authenticated);
-                    session::publish(&snapshot, value.clone());
-                    let _ = reply.send(Ok(value));
-                    let watch_p = p.clone();
-                    let watch_cancel = signal.clone();
-                    let watch_transport = transport.cancel_handle();
-                    // 此监视器只处理撤销/期限，不读取 DirectSession。
-                    let watcher = std::thread::Builder::new()
-                        .name("oreach-session-expiry".into())
-                        .spawn(move || {
-                            while !watch_cancel.load(Ordering::Acquire)
-                                && watch_p.check().is_ok()
-                                && now().unwrap_or(u64::MAX) < expires_at
-                            {
-                                std::thread::sleep(Duration::from_millis(50));
-                            }
-                            watch_cancel.store(true, Ordering::Release);
-                            watch_transport.cancel();
-                        });
-                    if watcher.is_err() {
-                        signal.store(true, Ordering::Release);
-                        transport_signal.cancel();
-                    }
-                    session::serve(transport, receiver, signal.clone(), snapshot.clone());
-                    signal.store(true, Ordering::Release);
-                    transport_signal.cancel();
-                    if let Ok(w) = watcher {
-                        let _ = w.join();
+                        &selection,
+                        signal.clone(),
+                        receiver,
+                        &snapshot,
+                        &reference,
+                        media.as_ref(),
+                        &media_slot,
+                        &reply,
+                    );
+                    if let Err(error) = result {
+                        if !signal.load(Ordering::Acquire) {
+                            session::failed(&snapshot, &error);
+                        }
+                        let _ = reply.send(Err(error));
                     }
                 }
                 Ok(_) => {
@@ -195,15 +172,20 @@ fn establish(
     let mut value = if let Some(id) = &s.session_id {
         p.api_cancel("GET", &format!("/v0/sessions/{id}"), None, None, cancel)?
     } else {
-        p.create(&s.target_device_id, super::random_id()?, cancel)?
+        p.create(&s.target_device_id, s.grant, super::random_id()?, cancel)?
     };
     let id = text(&value, "session_id")?.to_owned();
     *p.active_session.lock().map_err(|_| Error::io())? = Some(id.clone());
     if target {
-        let approved = p.approved.lock().map_err(|_| Error::io())?.remove(&id);
-        if approved.as_deref() != Some(text(&value["initiator"]["identity_key"], "public_key")?) {
-            return Err(Error::new("permission_denied", "没有本机明确批准的会话"));
+        if s.session_id.as_deref() != Some(id.as_str()) {
+            return Err(Error::new("permission_denied", "批准会话ID与返回值不一致"));
         }
+        p.approved
+            .lock()
+            .map_err(|_| Error::io())?
+            .get_mut(&id)
+            .ok_or_else(|| Error::new("permission_denied", "没有本机明确批准的会话"))?
+            .consume(&value, s.expected_key, s.grant)?;
     }
     session::publish(
         snapshot,
@@ -211,7 +193,10 @@ fn establish(
     );
     let deadline = Instant::now() + Duration::from_secs(80);
     loop {
-        material::validate(&value, identity, target, &s.expected_key)?;
+        if value["session_id"] != id {
+            return Err(Error::new("permission_denied", "会话ID发生变化"));
+        }
+        material::validate(&value, identity, target, &s.expected_key, s.grant)?;
         if value["state"] == "accepted" {
             break;
         }
@@ -221,6 +206,9 @@ fn establish(
         pause(cancel, p, Duration::from_secs(4))?;
         value = p.api_cancel("GET", &format!("/v0/sessions/{id}"), None, None, cancel)?;
     }
+    let accepted_expiry = number(&value, "expires_at")?;
+    // 已接受后的候选和握手阶段同样接受邮箱终态取消。
+    p.established.store(true, Ordering::Release);
     let (socket, addr) = material::socket(&s.bind_addr, s.advertise_addr.as_deref())?;
     let candidates =
         super::candidates::gather(p, &socket, addr, number(&value, "expires_at")?, cancel)?;
@@ -238,8 +226,14 @@ fn establish(
     let material = loop {
         p.check()?;
         value = p.api_cancel("GET", &format!("/v0/sessions/{id}"), None, None, cancel)?;
-        material::validate(&value, identity, target, &s.expected_key)?;
-        if let Some(material) = material::materials(&value)? {
+        if value["session_id"] != id {
+            return Err(Error::new("permission_denied", "会话ID发生变化"));
+        }
+        material::validate(&value, identity, target, &s.expected_key, s.grant)?;
+        if number(&value, "expires_at")? != accepted_expiry {
+            return Err(Error::new("permission_denied", "已批准会话期限发生变化"));
+        }
+        if let Some(material) = material::materials(&value, s.grant)? {
             break material;
         }
         if Instant::now() >= deadline {
@@ -300,6 +294,12 @@ fn establish(
             transport_cancel.clone(),
         )?
     };
+    if session.grant() != s.grant.transport() || session.grant() != material.approved.grant {
+        return Err(Error::new(
+            "authorization_denied",
+            "TLS授权与邀请业务权限不一致",
+        ));
+    }
     if session.session_id() != id {
         return Err(Error::new("authorization_denied", "TLS会话授权ID不匹配"));
     }
@@ -307,4 +307,14 @@ fn establish(
         return Err(Error::new("identity_changed", "TLS认证身份与选线不一致"));
     }
     Ok((session, material.expires_at))
+}
+
+// 诊断调用链保留在控制面transport模块，媒体分支不调用此入口。
+pub(super) fn serve_diagnostic(
+    transport: DirectSession,
+    receiver: mpsc::Receiver<session::Command>,
+    signal: Arc<AtomicBool>,
+    snapshot: session::Snapshot,
+) {
+    session::serve(transport, receiver, signal, snapshot);
 }

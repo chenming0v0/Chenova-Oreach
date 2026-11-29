@@ -15,6 +15,7 @@ fn approved_material_to_mtls_echo_and_context_not_reissued() {
     let aa = a.local_addr().unwrap();
     let ba = b.local_addr().unwrap();
     let approved = ApprovedContext {
+        grant: ornova::Grant::DiagnosticEcho,
         context_id: [1; 16],
         admission_secret: [2; 32],
         expires_at: unix_time().unwrap() + 60,

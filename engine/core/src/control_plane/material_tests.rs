@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use super::{material, now};
+use super::{material, now, SessionGrant};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use ornova::Identity;
 use serde_json::{json, Value};
@@ -17,30 +17,88 @@ fn accepted_material_requires_participants_valid_grant_and_live_candidate_certif
     let a = Identity::generate().unwrap();
     let b = Identity::generate().unwrap();
     let v = approved(&a, &b);
-    material::validate(&v, &a, false, &b.public_key()).unwrap();
-    assert!(material::materials(&v).unwrap().is_some());
+    material::validate(&v, &a, false, &b.public_key(), SessionGrant::DiagnosticEcho).unwrap();
+    assert!(material::materials(&v, SessionGrant::DiagnosticEcho)
+        .unwrap()
+        .is_some());
     let mut wrong = v.clone();
     wrong["requested_grant"] = json!("remote_control");
     assert_eq!(
-        material::validate(&wrong, &a, false, &b.public_key())
-            .unwrap_err()
-            .code,
+        material::validate(
+            &wrong,
+            &a,
+            false,
+            &b.public_key(),
+            SessionGrant::DiagnosticEcho
+        )
+        .unwrap_err()
+        .code,
         "permission_denied"
     );
     let mut wrong = v.clone();
     wrong["target"]["device_id"] = json!(a.device_id());
-    assert!(material::validate(&wrong, &a, false, &b.public_key()).is_err());
+    assert!(material::validate(
+        &wrong,
+        &a,
+        false,
+        &b.public_key(),
+        SessionGrant::DiagnosticEcho
+    )
+    .is_err());
     let mut expired = v.clone();
     expired["admission"]["expires_at"] = json!(now().unwrap());
-    assert!(material::materials(&expired).is_err());
+    assert!(material::materials(&expired, SessionGrant::DiagnosticEcho).is_err());
     let mut expired = v.clone();
     expired["candidate_sets"][0]["candidates"][0]["expires_at"] = json!(now().unwrap());
-    assert!(material::materials(&expired).unwrap().is_none());
+    assert!(material::materials(&expired, SessionGrant::DiagnosticEcho)
+        .unwrap()
+        .is_none());
     let mut wrong = v.clone();
     wrong["candidate_sets"][0]["transport_identity"] =
         v["candidate_sets"][1]["transport_identity"].clone();
-    assert!(material::materials(&wrong).is_err());
+    assert!(material::materials(&wrong, SessionGrant::DiagnosticEcho).is_err());
     let mut duplicate = v.clone();
     duplicate["candidate_sets"][1] = v["candidate_sets"][0].clone();
-    assert!(material::materials(&duplicate).is_err());
+    assert!(material::materials(&duplicate, SessionGrant::DiagnosticEcho).is_err());
+}
+
+#[test]
+fn media_material_preserves_explicit_grant_and_rejects_diagnostic_upgrade() {
+    let a = Identity::generate().unwrap();
+    let b = Identity::generate().unwrap();
+    let mut value = approved(&a, &b);
+    assert!(material::materials(&value, SessionGrant::MediaSession).is_err());
+    value["requested_grant"] = json!("media_session");
+    material::validate(
+        &value,
+        &a,
+        false,
+        &b.public_key(),
+        SessionGrant::MediaSession,
+    )
+    .unwrap();
+    let material = material::materials(&value, SessionGrant::MediaSession)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        material.approved.invitation().unwrap().grant(),
+        ornova::Grant::MediaSession
+    );
+    assert!(material::validate(
+        &value,
+        &a,
+        false,
+        &b.public_key(),
+        SessionGrant::DiagnosticEcho
+    )
+    .is_err());
+    value["expires_at"] = json!(now().unwrap() + 121);
+    assert!(material::validate(
+        &value,
+        &a,
+        false,
+        &b.public_key(),
+        SessionGrant::MediaSession
+    )
+    .is_err());
 }

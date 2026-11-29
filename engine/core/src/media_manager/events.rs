@@ -1,0 +1,247 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+use super::{failure, state::Running};
+use oreach_media_api::*;
+use std::collections::VecDeque;
+#[derive(Default)]
+pub(crate) struct Journal {
+    seq: u64,
+    queue: VecDeque<MediaEvent>,
+}
+impl Journal {
+    pub fn read(&self, request: EventsRequest) -> MediaResult<EventsResponse> {
+        request.validate()?;
+        if request.after_seq > self.seq {
+            return Err(failure(
+                MediaErrorCode::InvalidInput,
+                MediaStage::Request,
+                "事件游标超过已发布序号",
+            ));
+        }
+        let oldest = self.queue.front().map_or(0, |e| e.seq);
+        let events: Vec<_> = self
+            .queue
+            .iter()
+            .filter(|e| e.seq > request.after_seq)
+            .take(request.max as usize)
+            .cloned()
+            .collect();
+        Ok(EventsResponse {
+            schema_version: SchemaVersion,
+            next_after_seq: events.last().map_or(request.after_seq, |e| e.seq),
+            events,
+            oldest_seq: oldest,
+            latest_seq: self.seq,
+            gap: oldest > request.after_seq.saturating_add(1),
+        })
+    }
+}
+impl Running {
+    pub fn publish(&self, event: MediaEventKind) {
+        let Some(owner) = self.owner.upgrade() else {
+            return;
+        };
+        let mut journal = owner.events.lock().unwrap();
+        let mut state = self.state.lock().unwrap();
+        if matches!(
+            state.snapshot.phase,
+            MediaPhase::Stopping | MediaPhase::Closed
+        ) && !matches!(
+            &event,
+            MediaEventKind::OperationCompleted { .. }
+                | MediaEventKind::Error { .. }
+                | MediaEventKind::Closed { .. }
+                | MediaEventKind::PhaseChanged {
+                    phase: MediaPhase::Stopping | MediaPhase::Closed
+                }
+        ) {
+            return;
+        }
+        journal.seq += 1;
+        state.snapshot.last_seq = journal.seq;
+        let item = MediaEvent {
+            schema_version: SchemaVersion,
+            seq: journal.seq,
+            context: self.context.clone(),
+            operation_id: Some(match &event {
+                MediaEventKind::OperationCompleted { operation } => operation.operation_id,
+                _ => state.snapshot.operation.operation_id,
+            }),
+            event,
+        };
+        if journal.queue.len() == 512 {
+            journal.queue.pop_front();
+        }
+        journal.queue.push_back(item);
+    }
+    pub fn phase(&self, phase: MediaPhase) {
+        {
+            let mut state = self.state.lock().unwrap();
+            if matches!(
+                state.snapshot.phase,
+                MediaPhase::Closed | MediaPhase::Stopping
+            ) && phase != MediaPhase::Closed
+            {
+                return;
+            }
+            state.snapshot.phase = phase;
+        }
+        self.publish(MediaEventKind::PhaseChanged { phase });
+    }
+    pub fn complete(&self, id: OperationId, outcome: MediaResult<()>) {
+        let op = {
+            let mut state = self.state.lock().unwrap();
+            let Some(op) = state.operations.get_mut(&id) else {
+                return;
+            };
+            if op.state != OperationState::Pending {
+                return;
+            }
+            op.state = match &outcome {
+                Ok(()) => OperationState::Succeeded,
+                Err(e)
+                    if matches!(
+                        e.code,
+                        MediaErrorCode::Cancelled | MediaErrorCode::PairingCancelled
+                    ) =>
+                {
+                    OperationState::Cancelled
+                }
+                Err(_) => OperationState::Failed,
+            };
+            op.error = outcome.err();
+            let op = op.clone();
+            if state.snapshot.operation.operation_id == id {
+                state.snapshot.operation = op.clone();
+            }
+            op
+        };
+        self.publish(MediaEventKind::OperationCompleted { operation: op });
+    }
+    pub fn error(&self, mut error: MediaError) {
+        error.detail = error.detail.chars().take(512).collect();
+        self.state.lock().unwrap().snapshot.error = Some(error.clone());
+        self.publish(MediaEventKind::Error { error });
+    }
+    pub fn backend_event(&self, event: BackendEvent) {
+        if matches!(
+            self.state.lock().unwrap().snapshot.phase,
+            MediaPhase::Closed | MediaPhase::Stopping
+        ) {
+            return;
+        }
+        match event {
+            BackendEvent::ConnectionStarted if self.role == MediaRole::Client => {
+                if self.state.lock().unwrap().last_presented.is_none() {
+                    self.phase(MediaPhase::WaitingForFrame);
+                }
+                self.publish(MediaEventKind::ConnectionStarted {});
+            }
+            BackendEvent::HostActive if self.role == MediaRole::Host => {
+                self.phase(MediaPhase::HostActive);
+                self.publish(MediaEventKind::HostActive {});
+            }
+            BackendEvent::FramePresented {
+                frame_index,
+                pts_us,
+                monotonic_us,
+            } if self.role == MediaRole::Client => {
+                let first = {
+                    let mut s = self.state.lock().unwrap();
+                    if matches!(s.snapshot.phase, MediaPhase::Stopping | MediaPhase::Closed) {
+                        return;
+                    }
+                    if s.last_presented.is_some_and(|last| frame_index <= last) {
+                        return;
+                    }
+                    let first = s.last_presented.is_none();
+                    s.last_presented = Some(frame_index);
+                    s.snapshot.statistics.frames_presented += 1;
+                    s.snapshot.statistics.last_presented_pts_us = Some(pts_us);
+                    s.snapshot.statistics.last_presented_monotonic_us = Some(monotonic_us);
+                    first
+                };
+                if first {
+                    self.phase(MediaPhase::Streaming);
+                    self.publish(MediaEventKind::FirstFramePresented {
+                        frame_index,
+                        pts_us,
+                        monotonic_us,
+                    });
+                }
+            }
+            BackendEvent::FrameDecoded { frame_index, .. } => {
+                let mut s = self.state.lock().unwrap();
+                if s.last_decoded.is_none_or(|last| frame_index > last) {
+                    s.last_decoded = Some(frame_index);
+                    s.snapshot.statistics.frames_decoded += 1;
+                }
+            }
+            BackendEvent::AudioPlayed {
+                cumulative_frames, ..
+            } => {
+                let mut s = self.state.lock().unwrap();
+                s.snapshot.statistics.audio_frames_played = s
+                    .snapshot
+                    .statistics
+                    .audio_frames_played
+                    .max(cumulative_frames);
+            }
+            BackendEvent::ApplicationSelected(app) => {
+                self.state.lock().unwrap().snapshot.selected_app = Some(app.clone());
+                self.publish(MediaEventKind::ApplicationSelected { app });
+            }
+            BackendEvent::Statistics(mut statistics) => {
+                let mut s = self.state.lock().unwrap();
+                // 呈现统计只由真实FramePresented累计，普通统计不能制造首帧。
+                statistics.frames_presented = s.snapshot.statistics.frames_presented;
+                statistics.last_presented_pts_us = s.snapshot.statistics.last_presented_pts_us;
+                statistics.last_presented_monotonic_us =
+                    s.snapshot.statistics.last_presented_monotonic_us;
+                statistics.frames_decoded = statistics
+                    .frames_decoded
+                    .max(s.snapshot.statistics.frames_decoded);
+                statistics.audio_frames_played = statistics
+                    .audio_frames_played
+                    .max(s.snapshot.statistics.audio_frames_played);
+                s.snapshot.statistics = statistics.clone();
+                drop(s);
+                self.publish(MediaEventKind::Statistics { statistics });
+            }
+            BackendEvent::Error(error) => {
+                self.error(error);
+                let _ = self.request_stop(StopReason::Failed);
+            }
+            BackendEvent::StopRequested(reason) => {
+                let _ = self.request_stop(reason);
+            }
+            BackendEvent::IdrRequested => {
+                if let Some(request) = &self.adapters.request_idr {
+                    if let Err(e) = request(&self.context) {
+                        self.error(e);
+                    }
+                }
+            }
+            // 配对状态只由关联当前attempt的可信control通道推进。
+            _ => {}
+        }
+    }
+}
+pub(crate) fn empty_statistics() -> MediaStatistics {
+    MediaStatistics {
+        frames_received: 0,
+        frames_decoded: 0,
+        frames_presented: 0,
+        last_presented_pts_us: None,
+        last_presented_monotonic_us: None,
+        audio_packets_received: 0,
+        audio_frames_decoded: 0,
+        audio_frames_played: 0,
+        audio_frames_captured: 0,
+        video_packets_dropped: 0,
+        oversize_datagrams: 0,
+        video_queue_age_us: 0,
+        decoder_name: None,
+        encoder_name: None,
+        audio_source: None,
+    }
+}

@@ -1,0 +1,402 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+use super::{
+    authorization::Authorization, cancellation::Signal, control::ControlWire, events::Journal, *,
+};
+use std::{
+    collections::HashMap,
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        mpsc, Arc, Mutex, Weak,
+    },
+    thread::JoinHandle,
+};
+
+pub(super) static CLIENT_BUSY: AtomicBool = AtomicBool::new(false);
+#[derive(Clone)]
+pub struct MediaManager {
+    pub(crate) inner: Arc<Inner>,
+}
+pub(crate) struct Inner {
+    pub adapters: Mutex<MediaAdapters>,
+    pub platform: Arc<dyn PlatformAccess>,
+    pub auth: Mutex<Option<Arc<Auth>>>,
+    pub sessions: Mutex<HashMap<MediaSessionId, Arc<Running>>>,
+    pub active: Mutex<Option<MediaSessionId>>,
+    pub events: Mutex<Journal>,
+    pub closed: AtomicBool,
+    pub retiring: Mutex<Option<JoinHandle<MediaResult<()>>>>,
+}
+pub(crate) struct Auth {
+    pub retired: AtomicBool,
+    pub role: MediaRole,
+    pub remote_offer: Mutex<Option<MediaOffer>>,
+    pub incoming: Mutex<mpsc::Receiver<MediaResult<PairingMessage>>>,
+    pub reader: Mutex<Option<JoinHandle<()>>>,
+    pub lease: Arc<SessionLease>,
+    pub guard: Arc<Authorization>,
+    pub wire: Arc<ControlWire>,
+}
+pub(crate) enum StartSpec {
+    Host(HostOptions),
+    Client(ClientStartRequest),
+}
+pub(crate) struct Running {
+    pub owner: Weak<Inner>,
+    pub context: MediaContext,
+    pub role: MediaRole,
+    pub auth: Arc<Auth>,
+    pub adapters: MediaAdapters,
+    pub state: Mutex<RunState>,
+    pub signal: Arc<Signal>,
+    pub stop_epoch: AtomicU64,
+    pub callback_tx: mpsc::SyncSender<BackendEvent>,
+    pub overflow: AtomicBool,
+    pub terminal: Mutex<Option<BackendEvent>>,
+    pub worker: Mutex<Option<JoinHandle<()>>>,
+    pub io_gate: Mutex<()>,
+}
+pub(crate) struct RunState {
+    pub snapshot: MediaSnapshot,
+    pub operations: HashMap<OperationId, OperationSnapshot>,
+    pub route: Option<Arc<RouteLease>>,
+    pub hold: Option<Box<dyn PlatformHold>>,
+    pub stop: Option<(OperationId, StopReason)>,
+    pub attempt: Option<super::pairing::Attempt>,
+    pub last_presented: Option<u64>,
+    pub last_decoded: Option<u64>,
+    pub backend_stopped: bool,
+    pub route_closed: bool,
+}
+impl MediaManager {
+    pub fn new(platform: Arc<dyn PlatformAccess>) -> Self {
+        Self {
+            inner: Arc::new(Inner {
+                adapters: Mutex::new(MediaAdapters::default()),
+                platform,
+                auth: Mutex::new(None),
+                sessions: Mutex::new(HashMap::new()),
+                active: Mutex::new(None),
+                events: Mutex::new(Journal::default()),
+                closed: AtomicBool::new(false),
+                retiring: Mutex::new(None),
+            }),
+        }
+    }
+    pub fn configure(&self, adapters: MediaAdapters) -> MediaResult<()> {
+        self.finish_retirement()?;
+        let active = self.inner.active.lock().unwrap();
+        if active.is_some() || self.inner.closed.load(Ordering::Acquire) {
+            return Err(failure(
+                MediaErrorCode::Busy,
+                MediaStage::Request,
+                "媒体会话仍占用资源",
+            ));
+        }
+        if self
+            .inner
+            .auth
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|a| a.lease.validate().is_err() && !a.retired.load(Ordering::Acquire))
+        {
+            return Err(failure(
+                MediaErrorCode::Busy,
+                MediaStage::Stop,
+                "失效媒体授权仍需完成回收",
+            ));
+        }
+        if adapters.host.is_some()
+            && (adapters.host_hooks.is_none() || adapters.host_base_port.is_none())
+        {
+            return Err(failure(
+                MediaErrorCode::InvalidInput,
+                MediaStage::HostPrepare,
+                "host必须提供路由绑定、完成通知和本机端口配置",
+            ));
+        }
+        if let Some(base) = adapters.host_base_port {
+            ChannelPorts::from_base(base)?;
+        }
+        *self.inner.adapters.lock().unwrap() = adapters;
+        Ok(())
+    }
+    /// 返回02唯一的入站流/DATAGRAM读者；可信控制读者从授权开始持有到停止join。
+    pub fn authorize(&self, approved: ApprovedMedia) -> MediaResult<RouteTransport> {
+        if let Err(error) = self
+            .finish_retirement()
+            .and_then(|_| approved.lease.validate())
+        {
+            approved.guard.cancel();
+            return Err(error);
+        }
+        let active = self.inner.active.lock().unwrap();
+        if active.is_some() || self.inner.closed.load(Ordering::Acquire) {
+            approved.guard.cancel();
+            return Err(failure(
+                MediaErrorCode::Busy,
+                MediaStage::Authorization,
+                "请先完成旧媒体会话停止",
+            ));
+        }
+        let mut auth = self.inner.auth.lock().unwrap();
+        if auth.as_ref().is_some_and(|a| a.lease.validate().is_ok()) {
+            approved.guard.cancel();
+            return Err(failure(
+                MediaErrorCode::Busy,
+                MediaStage::Authorization,
+                "已有有效媒体授权",
+            ));
+        }
+        if let Some(previous) = auth.as_ref() {
+            if !previous.retired.load(Ordering::Acquire) {
+                approved.guard.cancel();
+                return Err(failure(
+                    MediaErrorCode::Busy,
+                    MediaStage::Stop,
+                    "旧媒体授权尚未完成回收",
+                ));
+            }
+            let mut adapters = self.inner.adapters.lock().unwrap();
+            adapters.route = None;
+            adapters.close_transport = None;
+        }
+        let (lease, guard, wire, route, role) = approved.split();
+        let (messages, incoming) = mpsc::sync_channel(8);
+        let approved = Arc::new(Auth {
+            retired: AtomicBool::new(false),
+            lease,
+            guard,
+            wire,
+            role,
+            remote_offer: Mutex::new(None),
+            incoming: Mutex::new(incoming),
+            reader: Mutex::new(None),
+        });
+        let reading = approved.clone();
+        let join = std::thread::Builder::new()
+            .name("oreach-media-control".into())
+            .spawn(move || super::control_reader::read(reading, messages))
+            .map_err(|_| {
+                approved.guard.cancel();
+                failure(
+                    MediaErrorCode::Io,
+                    MediaStage::Authorization,
+                    "无法启动媒体控制读者",
+                )
+            })?;
+        *approved.reader.lock().unwrap() = Some(join);
+        *auth = Some(approved);
+        Ok(route)
+    }
+    pub fn received_offer(&self) -> MediaResult<MediaOffer> {
+        let auth = self.inner.auth.lock().unwrap().clone().ok_or_else(|| {
+            failure(
+                MediaErrorCode::Unauthorized,
+                MediaStage::Authorization,
+                "尚未授权媒体会话",
+            )
+        })?;
+        auth.lease.validate()?;
+        let offer = auth.remote_offer.lock().unwrap().clone();
+        offer.ok_or_else(|| {
+            failure(
+                MediaErrorCode::InvalidState,
+                MediaStage::HostPrepare,
+                "尚未收到可信host offer",
+            )
+        })
+    }
+    pub fn pairing_control(&self) -> Arc<dyn PairingControl> {
+        Arc::new(super::pairing::Control {
+            owner: Arc::downgrade(&self.inner),
+        })
+    }
+    pub fn capabilities(&self) -> MediaCapabilities {
+        let a = self.inner.adapters.lock().unwrap().clone();
+        MediaCapabilities {
+            schema_version: SchemaVersion,
+            host: a
+                .host
+                .as_ref()
+                .map(|b| b.capabilities())
+                .unwrap_or_else(super::dependencies::unavailable),
+            client: a
+                .client
+                .as_ref()
+                .map(|b| b.capabilities())
+                .unwrap_or_else(super::dependencies::unavailable),
+            routes: if a.route.is_some() {
+                a.route_kinds
+            } else {
+                vec![]
+            },
+        }
+    }
+    pub fn platform_lost(&self, surface: Option<SurfaceId>, capture: Option<CaptureId>) {
+        let runs: Vec<_> = self
+            .inner
+            .sessions
+            .lock()
+            .unwrap()
+            .values()
+            .cloned()
+            .collect();
+        for run in runs {
+            let matches = {
+                let state = run.state.lock().unwrap();
+                state.snapshot.phase != MediaPhase::Closed
+                    && state.hold.is_some()
+                    && (surface.is_some() && run.role == MediaRole::Client
+                        || capture.is_some() && run.role == MediaRole::Host)
+                    && state
+                        .hold
+                        .as_ref()
+                        .is_some_and(|hold| hold.validate().is_err())
+            };
+            if matches {
+                let _ = run.request_stop(if surface.is_some() {
+                    StopReason::SurfaceLost
+                } else {
+                    StopReason::CaptureRevoked
+                });
+            }
+        }
+    }
+    pub fn shutdown(&self) -> MediaResult<()> {
+        self.inner.closed.store(true, Ordering::Release);
+        self.finish_retirement()?;
+        let runs: Vec<_> = self
+            .inner
+            .sessions
+            .lock()
+            .unwrap()
+            .values()
+            .cloned()
+            .collect();
+        for run in &runs {
+            run.request_stop(StopReason::Shutdown)?;
+        }
+        // 不持有管理器全局锁等待join；失败保留句柄和平台pin，下次可重试。
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        for run in runs {
+            loop {
+                let phase = run.state.lock().unwrap().snapshot.phase;
+                if phase == MediaPhase::Closed {
+                    break;
+                }
+                if std::time::Instant::now() >= deadline {
+                    return Err(failure(
+                        MediaErrorCode::Timeout,
+                        MediaStage::Stop,
+                        "媒体仍在回收，请重试关闭",
+                    ));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            if let Some(join) = run.worker.lock().unwrap().take() {
+                join.join().map_err(|_| {
+                    failure(
+                        MediaErrorCode::Internal,
+                        MediaStage::Stop,
+                        "媒体管理线程异常",
+                    )
+                })?;
+            }
+        }
+        let auth = self.inner.auth.lock().unwrap().clone();
+        if let Some(auth) = auth {
+            if !auth.retired.load(Ordering::Acquire) {
+                self.close_idle(&auth)?;
+            }
+            self.inner.auth.lock().unwrap().take();
+        }
+        Ok(())
+    }
+    pub(crate) fn lease(&self, session: &str, generation: Generation) -> MediaResult<Arc<Auth>> {
+        let auth = self.inner.auth.lock().unwrap().clone().ok_or_else(|| {
+            failure(
+                MediaErrorCode::Unauthorized,
+                MediaStage::Authorization,
+                "尚未独立批准媒体会话",
+            )
+        })?;
+        auth.lease.validate()?;
+        if auth.lease.descriptor().id != session || auth.lease.descriptor().generation != generation
+        {
+            return Err(failure(
+                MediaErrorCode::StaleGeneration,
+                MediaStage::Authorization,
+                "媒体请求与已批准会话不匹配",
+            ));
+        }
+        Ok(auth)
+    }
+    pub(crate) fn target(
+        &self,
+        id: MediaSessionId,
+        generation: Generation,
+    ) -> MediaResult<Arc<Running>> {
+        let run = self
+            .inner
+            .sessions
+            .lock()
+            .unwrap()
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| {
+                failure(
+                    MediaErrorCode::StaleHandle,
+                    MediaStage::Request,
+                    "媒体会话不存在",
+                )
+            })?;
+        if run.context.generation != generation {
+            return Err(failure(
+                MediaErrorCode::StaleGeneration,
+                MediaStage::Request,
+                "媒体世代已失效",
+            ));
+        }
+        Ok(run)
+    }
+}
+
+impl BackendEvents for Running {
+    fn emit(&self, context: &MediaContext, event: BackendEvent) {
+        if context != &self.context || self.signal.is_cancelled() {
+            return;
+        }
+        if matches!(
+            event,
+            BackendEvent::Error(_) | BackendEvent::StopRequested(_)
+        ) {
+            let mut terminal = self.terminal.lock().unwrap();
+            if terminal.is_none() {
+                *terminal = Some(event);
+            }
+            return;
+        }
+        if self.callback_tx.try_send(event).is_err() {
+            self.overflow.store(true, Ordering::Release);
+        }
+    }
+}
+
+impl Auth {
+    pub fn close(&self) -> MediaResult<()> {
+        self.wire.cancel();
+        self.guard.close()?;
+        let join = self.reader.lock().unwrap().take();
+        if let Some(join) = join {
+            join.join().map_err(|_| {
+                failure(
+                    MediaErrorCode::Internal,
+                    MediaStage::Stop,
+                    "媒体控制读者异常",
+                )
+            })?;
+        }
+        Ok(())
+    }
+}

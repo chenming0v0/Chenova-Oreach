@@ -27,8 +27,9 @@ pub(super) fn validate(
     local: &ornova::Identity,
     target: bool,
     expected: &[u8; 32],
+    grant: super::SessionGrant,
 ) -> Result<()> {
-    if v["wire_version"] != ornova::PROTOCOL || v["requested_grant"] != "diagnostic_echo" {
+    if v["wire_version"] != ornova::PROTOCOL || v["requested_grant"] != grant.as_str() {
         return Err(Error::new("permission_denied", "协调协议或权限不匹配"));
     }
     let (me, other) = if target {
@@ -39,6 +40,9 @@ pub(super) fn validate(
     if peer(&v[me])? != local.public_key() || &peer(&v[other])? != expected {
         return Err(Error::new("identity_changed", "协调参与者不匹配"));
     }
+    if number(v, "expires_at")? > now()? + 120 {
+        return Err(Error::new("permission_denied", "协调授权期限超过120秒合同"));
+    }
     if number(v, "expires_at")? <= now()? {
         return Err(Error::new("session_expired", "协调会话已到期"));
     }
@@ -47,7 +51,8 @@ pub(super) fn validate(
     }
     Ok(())
 }
-pub(super) fn materials(v: &Value) -> Result<Option<Materials>> {
+pub(super) fn materials(v: &Value, grant: super::SessionGrant) -> Result<Option<Materials>> {
+    grant.check(v)?;
     if v["state"] != "accepted" {
         return Ok(None);
     }
@@ -93,6 +98,7 @@ pub(super) fn materials(v: &Value) -> Result<Option<Materials>> {
     }
     Ok(Some(Materials {
         approved: ApprovedContext {
+            grant: grant.transport(),
             context_id: hex_bytes::<16>(text(admission, "context_id")?)?,
             admission_secret: decode::<32>(text(admission, "admission_secret")?)?,
             expires_at: until.min(a_ttl).min(b_ttl),

@@ -1,0 +1,112 @@
+--- a/engine/core/src/lib.rs
++++ b/engine/core/src/lib.rs
+@@ -6,7 +6,7 @@
+ mod diagnostic;
+ mod error;
+ mod lifecycle;
+-mod media;
++pub mod media;
+ mod routes;
+ mod session;
+ mod trust;
+@@ -29,6 +29,7 @@
+ 
+ pub struct Engine {
+     identity: Identity,
++    media_manager: Mutex<Option<media::MediaManager>>,
+     worker: Mutex<Option<session::Worker>>,
+     snapshot: session::Snapshot,
+     closed: AtomicBool,
+@@ -101,6 +102,7 @@
+         };
+         Ok(Self {
+             identity,
++            media_manager: Mutex::new(None),
+             worker: Mutex::new(None),
+             snapshot: Arc::new(Mutex::new(json!({"status":"idle"}))),
+             closed: AtomicBool::new(false),
+@@ -148,6 +150,7 @@
+     }
+ 
+     pub fn request(&self, operation: &str, payload: &str) -> Result<String> {
++        if operation.starts_with("media.") { return self.media_request(operation, payload); }
+         if payload.len() > 65536 {
+             return Err(Error::invalid("请求不得超过 64 KiB"));
+         }
+@@ -160,7 +163,7 @@
+                 json!({"version":env!("CARGO_PKG_VERSION"), "protocol":ornova::PROTOCOL, "transport":ornova::TRANSPORT, "device_id":self.identity.device_id(),
+                     "public_key":URL_SAFE_NO_PAD.encode(self.identity.public_key()),
+                     "capabilities":{"direct_udp":true,"stun":false,"backend_api":true,
+-                    "route_selection":true,"device_connect":true,"control_plane":true,"tailscale_identity":self.tunnel.ready(),"tailscale":self.tunnel.ready(),"media_host":media::HOST_SUPPORTED,"media_client":media::CLIENT_SUPPORTED},
++                    "route_selection":true,"device_connect":true,"control_plane":true,"tailscale_identity":self.tunnel.ready(),"tailscale":self.tunnel.ready(),"media_host":self.media_ready(true),"media_client":self.media_ready(false)},
+                     "status":self.status()["status"]})
+             }
+             "status" => {
+@@ -424,6 +427,7 @@
+     }
+ 
+     pub fn shutdown(&self) {
++        if self.stop_media().is_err() { return; }
+         self.closed.store(true, Ordering::Release);
+         self.connection_epoch.fetch_add(1, Ordering::AcqRel);
+         self.control.shutdown();
+--- a/engine/core/Cargo.toml
++++ b/engine/core/Cargo.toml
+@@ -6,6 +6,7 @@
+ license.workspace = true
+ 
+ [dependencies]
++oreach-media-api = { path = "../media-api" }
+ ornova.workspace = true
+ ed25519-dalek = { version = "=2.2.0", features = ["pkcs8", "pem", "zeroize"] }
+ oreach-mini-backend = { path = "../mini-backend" }
+@@ -18,9 +19,17 @@
+ rand_core.workspace = true
+ sha2.workspace = true
+ reqwest.workspace = true
+-tokio.workspace = true
++tokio = { workspace = true, features = ["sync", "macros"] }
+ rustls.workspace = true
+ webpki-roots.workspace = true
+ 
+ [dev-dependencies]
+ rcgen.workspace = true
++
++[[test]]
++name = "media_manager_lifecycle"
++path = "../../tests/media/manager/lifecycle.rs"
++
++[[test]]
++name = "media_manager_pairing"
++path = "../../tests/media/manager/pairing.rs"
+--- a/engine/ffi/Cargo.toml
++++ b/engine/ffi/Cargo.toml
+@@ -10,6 +10,11 @@
+ crate-type = ["cdylib", "rlib"]
+ 
+ [dependencies]
++oreach-media-api = { path = "../media-api" }
++oreach-tunnel = { path = "../tunnel" }
++serde_json.workspace = true
++zeroize.workspace = true
++rand_core.workspace = true
+ oreach-core = { path = "../core" }
+ uniffi.workspace = true
+ thiserror.workspace = true
+@@ -17,3 +22,16 @@
+ [dev-dependencies]
+ serde_json.workspace = true
+ base64.workspace = true
++
++[target.'cfg(target_os = "android")'.dependencies]
++jni = "=0.21.1"
++
++[target.'cfg(windows)'.dev-dependencies]
++oreach-host-windows = { path = "../host/windows" }
++oreach-media-transport = { path = "../media-transport" }
++ornova.workspace = true
++tokio = { workspace = true, features = ["sync", "macros"] }
++
++[[test]]
++name = "media_manager_windows_host"
++path = "../../tests/media/manager/real_windows_host.rs"

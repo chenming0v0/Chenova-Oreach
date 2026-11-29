@@ -34,15 +34,18 @@ impl Profile {
     pub fn create(
         &self,
         target: &str,
+        grant: super::SessionGrant,
         key: String,
         cancel: &std::sync::atomic::AtomicBool,
     ) -> Result<Value> {
         super::hex_bytes::<32>(target)?;
-        let value=self.mutation("POST","/v0/sessions",json!({"target_device_id":target,"wire_version":ornova::PROTOCOL,"requested_grant":"diagnostic_echo"}),Some(key),cancel)?;
+        let value=self.mutation("POST","/v0/sessions",json!({"target_device_id":target,"wire_version":ornova::PROTOCOL,"requested_grant":grant}),Some(key),cancel)?;
+        grant.check(&value)?;
         polling::store_session(self, value.clone())?;
         self.state.lock().map_err(|_| Error::io())?.polling_until = now()? + 120;
         Ok(value)
     }
+    #[allow(clippy::too_many_arguments)]
     pub fn decide(
         &self,
         id: &str,
@@ -50,11 +53,13 @@ impl Profile {
         accept: bool,
         key: String,
         expected_key: Option<&str>,
+        grant: super::SessionGrant,
     ) -> Result<Value> {
+        let _decision = self.decision_io.lock().map_err(|_| Error::io())?;
         super::hex_bytes::<16>(&key)?;
         let old = self.session(id)?;
         let consent = expected_key.unwrap_or("").to_owned();
-        let request = (key.clone(), revision, accept, consent);
+        let request = (key.clone(), revision, accept, consent, grant);
         let replay = self.decisions.lock().map_err(|_| Error::io())?.get(id) == Some(&request);
         if old["target"]["device_id"] != self.device["device_id"] {
             return Err(Error::new(
@@ -66,6 +71,7 @@ impl Profile {
             return Err(Error::new("state_conflict", "会话状态已变化，请重新确认"));
         }
         if accept {
+            grant.check(&old)?;
             if !replay && self.state.lock().map_err(|_| Error::io())?.listening_until <= now()? {
                 return Err(Error::new("permission_denied", "本地监听授权窗口已关闭"));
             }
@@ -83,21 +89,50 @@ impl Profile {
             decisions.insert(id.into(), request);
         }
         let action = if accept { "accept" } else { "reject" };
+        let body = if accept {
+            json!({"expected_revision":revision,"expected_grant":grant})
+        } else {
+            json!({"expected_revision":revision})
+        };
         let value = self.mutation(
             "POST",
             &format!("/v0/sessions/{id}/{action}"),
-            json!({"expected_revision":revision}),
+            body,
             Some(key),
             &self.cancel,
         )?;
         polling::store_session(self, value.clone())?;
         if accept {
+            grant.check(&value)?;
+            if value["session_id"] != id
+                || value["state"] != "accepted"
+                || value["initiator"] != old["initiator"]
+                || value["target"] != old["target"]
+                || number(&value, "revision")? <= revision
+                || number(&value, "expires_at")? <= now()?
+            {
+                return Err(Error::new(
+                    "authorization_denied",
+                    "批准响应与本机确认不匹配",
+                ));
+            }
             self.state.lock().map_err(|_| Error::io())?.polling_until =
                 number(&value, "expires_at")?;
-            self.approved.lock().map_err(|_| Error::io())?.insert(
-                id.to_owned(),
-                text(&old["initiator"]["identity_key"], "public_key")?.to_owned(),
-            );
+            self.approved
+                .lock()
+                .map_err(|_| Error::io())?
+                .entry(id.to_owned())
+                .or_insert(super::grant::LocalApproval {
+                    session_id: id.to_owned(),
+                    pending_revision: revision,
+                    accepted_revision: number(&value, "revision")?,
+                    peer_key: super::decode(text(
+                        &old["initiator"]["identity_key"],
+                        "public_key",
+                    )?)?,
+                    grant,
+                    consumed: false,
+                });
         }
         Ok(super::public_session(value))
     }

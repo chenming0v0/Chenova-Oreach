@@ -6,7 +6,7 @@ use std::sync::{
     Arc, Weak,
 };
 
-/// 已认证诊断会话的只读引用。没有收包、私钥或媒体权限；撤销后校验立即失败。
+/// 已认证业务会话的只读引用；媒体对象只由真实DirectSession交接，引用本身不授予收包能力。
 #[derive(Clone)]
 pub struct AuthenticatedSessionRef {
     pub(crate) profile: Weak<Profile>,
@@ -16,6 +16,7 @@ pub struct AuthenticatedSessionRef {
     pub(crate) peer_public_key: [u8; 32],
     pub(crate) route_id: String,
     pub(crate) expires_at: u64,
+    pub(crate) grant: super::SessionGrant,
 }
 impl AuthenticatedSessionRef {
     pub fn validate(&self) -> Result<()> {
@@ -39,6 +40,6 @@ impl AuthenticatedSessionRef {
         &self.route_id
     }
     pub fn grant(&self) -> &str {
-        "diagnostic_echo"
+        self.grant.as_str()
     }
 }

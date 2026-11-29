@@ -72,7 +72,7 @@ pub(crate) struct State {
     pub sessions: HashMap<String, Value>,
     pub error: Option<Error>,
 }
-type DecisionRecord = (String, u64, bool, String);
+type DecisionRecord = (String, u64, bool, String, super::SessionGrant);
 type TransportCancellation = (Arc<AtomicBool>, ornova::CancelHandle);
 pub(crate) struct Profile {
     pub source: Source,
@@ -95,7 +95,8 @@ pub(crate) struct Profile {
     pub transport: Mutex<Option<TransportCancellation>>,
     pub established: AtomicBool,
     pub active_session: Mutex<Option<String>>,
-    pub approved: Mutex<HashMap<String, String>>,
+    pub approved: Mutex<HashMap<String, super::grant::LocalApproval>>,
+    pub decision_io: Mutex<()>,
     pub registry: crate::coordination::ContextRegistry,
 }
 impl Profile {
@@ -330,6 +331,7 @@ pub(super) fn register(
         lease_io: Mutex::new(()),
         desired_listen: AtomicU64::new(0),
         decisions: Mutex::new(HashMap::new()),
+        decision_io: Mutex::new(()),
         state: Mutex::new(State {
             lease: json!({}),
             listening_until: 0,

@@ -162,7 +162,13 @@ fn tick(p: &Profile) -> Result<()> {
             continue;
         }
         match p.api("GET", &format!("/v0/sessions/{id}"), None, None) {
-            Ok(v) => store_session(p, v)?,
+            Ok(v) => {
+                if event["requested_grant"] != v["requested_grant"] {
+                    p.cancel_transport();
+                    return Err(Error::new("permission_denied", "邮箱与会话权限不一致"));
+                }
+                store_session(p, v)?;
+            }
             Err(e) if e.code == "not_found" || e.code == "session_expired" => {
                 if p.active_session.lock().map_err(|_| Error::io())?.as_deref() == Some(id) {
                     p.cancel_transport();
@@ -183,6 +189,8 @@ pub(super) fn store_session(p: &Profile, v: Value) -> Result<()> {
     if v["initiator"]["device_id"] != local && v["target"]["device_id"] != local {
         return Err(Error::new("permission_denied", "会话不属于当前设备"));
     }
+    let _: super::SessionGrant = serde_json::from_value(v["requested_grant"].clone())
+        .map_err(|_| Error::new("permission_denied", "会话业务权限无效"))?;
     let revision = number(&v, "revision")?;
     let terminal = !matches!(text(&v, "state")?, "pending" | "accepted")
         || number(&v, "expires_at")? <= now()?;
@@ -195,6 +203,14 @@ pub(super) fn store_session(p: &Profile, v: Value) -> Result<()> {
     {
         return Ok(());
     }
+    if s.sessions
+        .get(&id)
+        .is_some_and(|old| old["requested_grant"] != v["requested_grant"])
+    {
+        drop(s);
+        p.cancel_transport();
+        return Err(Error::new("permission_denied", "会话权限在建立后发生变化"));
+    }
     s.sessions
         .retain(|_, v| v["expires_at"].as_u64().unwrap_or(0) + 300 > now().unwrap_or(u64::MAX));
     if s.sessions.len() >= 400 && !s.sessions.contains_key(&id) {
@@ -203,7 +219,8 @@ pub(super) fn store_session(p: &Profile, v: Value) -> Result<()> {
     s.sessions.insert(id.clone(), public_session(v));
     drop(s);
     if terminal {
-        // 每个 profile 同时只承载一个数据会话，精确取消由 transport 的监视器匹配会话ID。
+        p.approved.lock().map_err(|_| Error::io())?.remove(&id);
+        // pending拒绝由建立循环返回authorization_denied；已接受的握手和连接立即取消。
         let active = p.active_session.lock().map_err(|_| Error::io())?.clone();
         if active.as_deref() == Some(id.as_str()) && p.established.load(Ordering::Acquire) {
             p.cancel_transport();

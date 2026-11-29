@@ -15,6 +15,7 @@ use std::{
 };
 
 pub struct ApprovedContext {
+    pub grant: ornova::Grant,
     pub context_id: [u8; 16],
     pub admission_secret: [u8; 32],
     pub expires_at: u64,
@@ -37,7 +38,7 @@ impl ApprovedContext {
             "root_certificate_der":metadata.root_certificate_der,
             "root_certificate_sha256":metadata.root_certificate_sha256,
             "server_name":metadata.server_name, "admission_secret":URL_SAFE_NO_PAD.encode(self.admission_secret),
-            "expires_at":self.expires_at, "candidates":self.responder_candidates, "granted_features":["diagnostic_echo"]
+            "expires_at":self.expires_at, "candidates":self.responder_candidates, "granted_features":[self.grant.as_str()]
         });
         Invitation::from_json(&document.to_string())
             .map_err(oreach_mini_backend::failure)
@@ -108,7 +109,7 @@ pub fn connect(
         .filter(|c| c.is_ipv4() == family)
         .take(4)
         .collect();
-    DirectSession::connect_candidates_cancellable(
+    DirectSession::connect_candidates_with_grant_cancellable(
         identity,
         invite,
         socket,
@@ -117,6 +118,7 @@ pub fn connect(
         timeout,
         Some(expected_peer),
         cancel,
+        approved.grant,
     )
     .map_err(oreach_mini_backend::failure)
     .map_err(Into::into)

@@ -6,11 +6,14 @@ mod devices;
 mod diagnostic;
 mod error;
 mod lifecycle;
-mod media;
+pub mod media;
+mod media_connection;
 mod routes;
 mod session;
+mod tailnet_reference;
 mod trust;
 mod tunnel;
+pub use tailnet_reference::{TailnetPeerRef, TailnetPeerSnapshot};
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 pub use error::{Error, Result};
@@ -29,6 +32,8 @@ use zeroize::Zeroizing;
 
 pub struct Engine {
     identity: Identity,
+    media_manager: Mutex<Option<media::MediaManager>>,
+    media_transport: media::TransportSlot,
     worker: Mutex<Option<session::Worker>>,
     snapshot: session::Snapshot,
     closed: AtomicBool,
@@ -55,6 +60,10 @@ fn default_bind() -> String {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ConnectInput {
+    #[serde(default)]
+    requested_grant: control_plane::SessionGrant,
+    #[serde(default)]
+    user_confirmed: bool,
     invite: Option<String>,
     route_id: Option<String>,
     target_device_id: Option<String>,
@@ -101,6 +110,8 @@ impl Engine {
         };
         Ok(Self {
             identity,
+            media_manager: Mutex::new(None),
+            media_transport: Default::default(),
             worker: Mutex::new(None),
             snapshot: Arc::new(Mutex::new(json!({"status":"idle"}))),
             closed: AtomicBool::new(false),
@@ -154,13 +165,16 @@ impl Engine {
         if self.closed.load(Ordering::Acquire) && operation != "status" {
             return Err(Error::unavailable());
         }
+        if operation.starts_with("media.") {
+            return self.media_request(operation, payload);
+        }
         let value = match operation {
             "info" => {
                 empty(payload)?;
                 json!({"version":env!("CARGO_PKG_VERSION"), "protocol":ornova::PROTOCOL, "transport":ornova::TRANSPORT, "device_id":self.identity.device_id(),
                     "public_key":URL_SAFE_NO_PAD.encode(self.identity.public_key()),
                     "capabilities":{"direct_udp":true,"stun":false,"backend_api":true,
-                    "route_selection":true,"device_connect":true,"control_plane":true,"tailscale_identity":self.tunnel.ready(),"tailscale":self.tunnel.ready(),"media_host":media::HOST_SUPPORTED,"media_client":media::CLIENT_SUPPORTED},
+                    "route_selection":true,"device_connect":true,"control_plane":true,"tailscale_identity":self.tunnel.ready(),"tailscale":self.tunnel.ready(),"media_host":self.media_ready(true),"media_client":self.media_ready(false)},
                     "status":self.status()["status"]})
             }
             "status" => {
@@ -344,6 +358,9 @@ impl Engine {
             let worker = self.active()?;
             let before = self.status();
             bound_session = before["session_id"].clone();
+            if before["grant"] == "media_session" {
+                return Err(Error::new("permission_denied", "媒体连接不提供诊断读者"));
+            }
             if before["status"] != "connected" {
                 return Err(Error::unavailable());
             }
@@ -424,6 +441,9 @@ impl Engine {
     }
 
     pub fn shutdown(&self) {
+        if self.stop_media().is_err() {
+            return;
+        }
         self.closed.store(true, Ordering::Release);
         self.connection_epoch.fetch_add(1, Ordering::AcqRel);
         self.control.shutdown();
