@@ -5,7 +5,7 @@
 
 ## 独立入口
 
-检出目录同时包含本次事件完整SHA的Chenova-Oreach和固定`a9f63ed2f04db22dc37fa472a10a6f42f601f6cb`的Chenova-Ornova。入口验证两仓HEAD及干净状态，再复制源码到新的RUNNER_TEMP目录组装workspace。工作流push/dispatch仅dev2/main2，PR仅同仓dev2→main2；PR检出其head SHA。权限contents:read，Actions固定完整SHA。主代理提交推送后触发；本机未执行此工作流。
+检出目录同时包含本次事件完整SHA的Chenova-Oreach和固定`bd9b62462b96f4a777489afc656b9aeb16881805`的Chenova-Ornova。入口验证两仓HEAD及干净状态，再复制源码到新的RUNNER_TEMP目录组装workspace。工作流push/dispatch仅dev2/main2，PR仅同仓dev2→main2；PR检出其head SHA。权限contents:read，Actions固定完整SHA。主代理提交推送后触发；本机未执行此工作流。
 
 ```bash
 python -B "$GITHUB_WORKSPACE/Chenova-Oreach/tests/media/transport/run_cloud.py" \
