@@ -30,6 +30,39 @@ pub struct SignalingClient {
     ticket: Mutex<Option<String>>,
 }
 
+/// 构建后端 HTTP 客户端：强制 HTTPS（本机调试允许 http），可选自签证书指纹钉扎。
+pub fn build_http_client(
+    base_url: &str,
+    cert_fingerprint: Option<String>,
+) -> Result<reqwest::Client, SessionError> {
+    let lowered = base_url.to_ascii_lowercase();
+    let is_local =
+        lowered.starts_with("http://127.0.0.1") || lowered.starts_with("http://localhost");
+    if !lowered.starts_with("https://") && !is_local {
+        return Err(SessionError::Signal(
+            "后端必须使用 HTTPS（仅本机调试允许 http://127.0.0.1）".to_string(),
+        ));
+    }
+    let builder = reqwest::Client::builder().timeout(Duration::from_secs(10));
+    let builder = match cert_fingerprint {
+        Some(pin) => {
+            let pin = normalize_fingerprint(&pin)?;
+            let provider = Arc::new(rustls::crypto::ring::default_provider());
+            let config = rustls::ClientConfig::builder_with_provider(Arc::clone(&provider))
+                .with_safe_default_protocol_versions()
+                .map_err(|error| SessionError::Signal(format!("TLS 配置失败: {error}")))?
+                .dangerous()
+                .with_custom_certificate_verifier(Arc::new(PinnedCertVerifier { pin, provider }))
+                .with_no_client_auth();
+            builder.use_preconfigured_tls(config)
+        }
+        None => builder,
+    };
+    builder
+        .build()
+        .map_err(|error| SessionError::Signal(error.to_string()))
+}
+
 impl SignalingClient {
     pub fn new(base_url: impl Into<String>) -> Result<Self, SessionError> {
         Self::new_with_pin(base_url, None)
@@ -41,35 +74,7 @@ impl SignalingClient {
         cert_fingerprint: Option<String>,
     ) -> Result<Self, SessionError> {
         let base_url = base_url.into().trim_end_matches('/').to_string();
-        let lowered = base_url.to_ascii_lowercase();
-        let is_local =
-            lowered.starts_with("http://127.0.0.1") || lowered.starts_with("http://localhost");
-        if !lowered.starts_with("https://") && !is_local {
-            return Err(SessionError::Signal(
-                "后端必须使用 HTTPS（仅本机调试允许 http://127.0.0.1）".to_string(),
-            ));
-        }
-        let builder = reqwest::Client::builder().timeout(Duration::from_secs(10));
-        let builder = match cert_fingerprint {
-            Some(pin) => {
-                let pin = normalize_fingerprint(&pin)?;
-                let provider = Arc::new(rustls::crypto::ring::default_provider());
-                let config = rustls::ClientConfig::builder_with_provider(Arc::clone(&provider))
-                    .with_safe_default_protocol_versions()
-                    .map_err(|error| SessionError::Signal(format!("TLS 配置失败: {error}")))?
-                    .dangerous()
-                    .with_custom_certificate_verifier(Arc::new(PinnedCertVerifier {
-                        pin,
-                        provider,
-                    }))
-                    .with_no_client_auth();
-                builder.use_preconfigured_tls(config)
-            }
-            None => builder,
-        };
-        let http = builder
-            .build()
-            .map_err(|error| SessionError::Signal(error.to_string()))?;
+        let http = build_http_client(&base_url, cert_fingerprint)?;
         Ok(Self {
             base_url,
             http,

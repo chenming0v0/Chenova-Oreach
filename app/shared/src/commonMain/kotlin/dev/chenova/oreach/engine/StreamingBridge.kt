@@ -13,7 +13,7 @@ class VideoFrame(
     val rgba: ByteArray,
 )
 
-/** Moonlight 应用列表项。 */
+/** 串流应用列表项。 */
 data class RemoteApp(val id: String, val title: String)
 
 sealed interface StreamState {
@@ -24,14 +24,14 @@ sealed interface StreamState {
 }
 
 /**
- * Moonlight 串流控制接口（桌面端由 UniFFI 绑定实现，Android 端为占位）。
+ * 串流控制接口（桌面端由 UniFFI 绑定实现，Android 端为占位）。
  */
 interface StreamingBridge {
     val isAvailable: Boolean
     val frames: StateFlow<VideoFrame?>
     val state: StateFlow<StreamState>
 
-    /** 与对端 Sunshine 配对（PIN 由宿主机展示）。 */
+    /** 与对端宿主核心配对（PIN 由被控端展示）。 */
     suspend fun pair(host: String, pin: String): Result<Unit>
 
     /** 拉取应用列表并启动串流。 */
@@ -79,7 +79,7 @@ class NoopStreamingBridge : StreamingBridge {
     override fun scroll(delta: Int) = Unit
 }
 
-/** Sunshine 被控端状态。 */
+/** 宿主核心状态。 */
 data class HostRuntimeState(
     val enabled: Boolean = false,
     val status: String = "未启动",
@@ -87,7 +87,7 @@ data class HostRuntimeState(
 )
 
 /**
- * Sunshine 宿主管家接口（桌面端实现；Android 端占位）。
+ * 宿主核心管家接口（桌面端实现；Android 端占位）。
  */
 interface HostBridge {
     val isAvailable: Boolean

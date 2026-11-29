@@ -1,14 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Sunshine 进程生命周期管理。
+//! 宿主核心进程生命周期管理。
 
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use crate::config::WEB_PORT;
 use crate::error::SunshineError;
+
+/// 宿主核心可执行文件名。
+pub const HOST_EXE: &str = "mofo-host-core.exe";
+/// 兼容旧命名的可执行文件。
+pub const LEGACY_EXE: &str = "sunshine.exe";
 
 /// 进程状态快照。
 #[derive(Debug, Clone)]
@@ -20,13 +25,12 @@ pub struct SunshineStatus {
 
 /// 检查便携目录是否完整。
 pub fn ensure_layout(root: &Path) -> Result<PathBuf, SunshineError> {
-    let exe = root.join("sunshine.exe");
-    if !exe.exists() {
-        return Err(SunshineError::LayoutMissing(format!(
-            "缺少 {}",
-            exe.display()
-        )));
-    }
+    let exe = [root.join(HOST_EXE), root.join(LEGACY_EXE)]
+        .into_iter()
+        .find(|path| path.exists())
+        .ok_or_else(|| {
+            SunshineError::LayoutMissing(format!("缺少宿主核心可执行文件（{}）", root.display()))
+        })?;
     let assets = root.join("assets");
     if !assets.is_dir() {
         return Err(SunshineError::LayoutMissing(format!(
@@ -53,20 +57,56 @@ pub fn hidden_command(exe: &Path) -> Command {
     command
 }
 
-/// 启动 Sunshine 主进程。
-pub fn spawn_sunshine(root: &Path, config_file: &Path) -> Result<Child, SunshineError> {
-    let exe = ensure_layout(root)?;
-    // Sunshine 在 CREATE_NO_WINDOW 下无法完成 Web UI 初始化（实测卡在 shader 编译后），
-    // 这里使用普通进程创建并静默重定向标准流。
-    let mut command = Command::new(&exe);
+/// 通过 PowerShell 的 Start-Process 以隐藏窗口启动宿主核心，并返回 PID。
+#[cfg(windows)]
+fn spawn_hidden(root: &Path, exe: &Path, config_file: &Path) -> Result<u32, SunshineError> {
+    let quote = |path: &Path| path.to_string_lossy().replace('\'', "''");
+    let script = format!(
+        "$p = Start-Process -FilePath '{}' -ArgumentList '\"{}\"' -WorkingDirectory '{}' -WindowStyle Hidden -PassThru; $p.Id",
+        quote(exe),
+        quote(config_file),
+        quote(root),
+    );
+    let mut command = Command::new("powershell");
     command
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    command.current_dir(root).arg(config_file);
-    command
-        .spawn()
-        .map_err(|error| SunshineError::Process(format!("启动 sunshine.exe 失败: {error}")))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let output = command
+        .output()
+        .map_err(|error| SunshineError::Process(format!("启动宿主核心失败: {error}")))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(SunshineError::Process(format!(
+            "启动宿主核心失败: {}",
+            stderr.trim()
+        )));
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    text.lines()
+        .rev()
+        .find_map(|line| line.trim().parse::<u32>().ok())
+        .ok_or_else(|| SunshineError::Process("未能获取宿主核心 PID".to_string()))
+}
+
+/// 启动宿主核心主进程。
+pub fn spawn_sunshine(root: &Path, config_file: &Path) -> Result<u32, SunshineError> {
+    let exe = ensure_layout(root)?;
+    #[cfg(windows)]
+    {
+        spawn_hidden(root, &exe, config_file)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (root, exe, config_file);
+        Err(SunshineError::Process("仅支持 Windows".to_string()))
+    }
 }
 
 /// 停止进程树。
@@ -112,7 +152,7 @@ pub fn wait_web_port(timeout: Duration) -> Result<(), SunshineError> {
 
 /// 进程句柄包装，供上层持有。
 pub struct SunshineProcess {
-    child: Mutex<Option<Child>>,
+    pid: Mutex<Option<u32>>,
 }
 
 impl Default for SunshineProcess {
@@ -124,22 +164,18 @@ impl Default for SunshineProcess {
 impl SunshineProcess {
     pub fn new() -> Self {
         Self {
-            child: Mutex::new(None),
+            pid: Mutex::new(None),
         }
     }
 
-    pub fn set(&self, child: Child) {
-        *self.child.lock().expect("sunshine 进程锁中毒") = Some(child);
+    pub fn set(&self, pid: u32) {
+        *self.pid.lock().expect("宿主核心进程锁中毒") = Some(pid);
     }
 
     pub fn status(&self) -> SunshineStatus {
-        let mut guard = self.child.lock().expect("sunshine 进程锁中毒");
-        let mut running = false;
-        let mut pid = None;
-        if let Some(child) = guard.as_mut() {
-            pid = Some(child.id());
-            running = matches!(child.try_wait(), Ok(None));
-        }
+        let guard = self.pid.lock().expect("宿主核心进程锁中毒");
+        let pid = *guard;
+        let running = pid.map(process_alive).unwrap_or(false);
         SunshineStatus {
             running,
             web_port_open: port_open(WEB_PORT, Duration::from_millis(200)),
@@ -148,14 +184,37 @@ impl SunshineProcess {
     }
 
     pub fn stop(&self) -> Result<(), SunshineError> {
-        let mut guard = self.child.lock().expect("sunshine 进程锁中毒");
-        if let Some(mut child) = guard.take() {
-            let pid = child.id();
+        let mut guard = self.pid.lock().expect("宿主核心进程锁中毒");
+        if let Some(pid) = guard.take() {
             let _ = kill_tree(pid);
-            let _ = child.wait();
         }
         Ok(())
     }
+}
+
+/// 探测 PID 是否仍存活（tasklist 输出包含 PID 即可）。
+#[cfg(windows)]
+pub fn process_alive(pid: u32) -> bool {
+    let mut command = Command::new("tasklist");
+    command
+        .args(["/FI", &format!("PID eq {pid}"), "/NH"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+        .output()
+        .map(|output| String::from_utf8_lossy(&output.stdout).contains(&pid.to_string()))
+        .unwrap_or(false)
+}
+
+#[cfg(not(windows))]
+pub fn process_alive(_pid: u32) -> bool {
+    false
 }
 
 #[cfg(test)]

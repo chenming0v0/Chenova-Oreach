@@ -8,6 +8,7 @@ on:
     paths:
       - "app/**"
       - "engine/**"
+      - "engine/host-core/**"
       - "scripts/**"
       - ".github/workflows/exe-desktop.yml"
   pull_request:
@@ -23,14 +24,59 @@ permissions:
   contents: write
 
 env:
-  DEFAULT_VERSION: 0.3.1-m2
+  DEFAULT_VERSION: 0.4.0-m2
 
 concurrency:
   group: exe-desktop-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
+  host-core:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup MSYS2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git
+            mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-boost
+            mingw-w64-ucrt-x86_64-cppwinrt
+            mingw-w64-ucrt-x86_64-curl-winssl
+            mingw-w64-ucrt-x86_64-miniupnpc
+            mingw-w64-ucrt-x86_64-onevpl
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-opus
+            mingw-w64-ucrt-x86_64-MinHook
+
+      - name: Build host core from source
+        shell: msys2 {0}
+        run: ./scripts/build-host-core.sh
+
+      - name: Package host core
+        shell: pwsh
+        run: |
+          Compress-Archive -Path out/host-core/* -DestinationPath out/host-core-windows.zip -Force
+          (Get-FileHash out/host-core-windows.zip -Algorithm SHA256).Hash.ToLower() + "  host-core-windows.zip" | Set-Content out/SHA256SUMS
+          Get-ChildItem out/host-core -File | Measure-Object -Property Length -Sum | ForEach-Object { "host-core files: {0}, bytes: {1}" -f $_.Count, $_.Sum }
+
+      - name: Upload host core
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-core-windows
+          path: |
+            out/host-core-windows.zip
+            out/SHA256SUMS
+
   package:
+    needs: host-core
     runs-on: windows-latest
     defaults:
       run:
@@ -69,15 +115,22 @@ jobs:
           mkdir -p app/desktopApp/resources/common
           cp engine/target/release/mofo_engine.dll app/desktopApp/resources/common/
 
-      - name: Cache Sunshine portable
-        uses: actions/cache@v4
+      - name: Download host core
+        uses: actions/download-artifact@v4
         with:
-          path: .cache/sunshine
-          key: sunshine-v2026.914.233613
+          name: host-core-windows
+          path: host-core-artifact
 
-      - name: Fetch Sunshine portable
+      - name: Stage host core
         shell: pwsh
-        run: ./scripts/fetch-sunshine.ps1
+        run: |
+          $dir = "app/desktopApp/resources/common/host-core"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Expand-Archive -Path "host-core-artifact/host-core-windows.zip" -DestinationPath $dir -Force
+          if (-not (Test-Path (Join-Path $dir "mofo-host-core.exe"))) { throw "缺少 mofo-host-core.exe" }
+          if (Test-Path (Join-Path $dir "assets/web")) { throw "宿主核心仍包含 assets/web" }
+          if (Test-Path "app/desktopApp/resources/common/sunshine") { Remove-Item -Recurse -Force "app/desktopApp/resources/common/sunshine" }
+          if (Test-Path (Join-Path "app/desktopApp/resources/common" "sunshine.exe")) { throw "残留官方 sunshine.exe" }
 
       - name: Ensure WiX
         run: candle -? >/dev/null 2>&1 || choco install wixtoolset --version=3.14.1 -y --no-progress

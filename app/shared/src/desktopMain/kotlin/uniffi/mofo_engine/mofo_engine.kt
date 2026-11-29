@@ -703,9 +703,19 @@ internal object IntegrityCheckingUniffiLib {
     }
 
     internal fun ensureInitialized() = Unit
+    external fun uniffi_mofo_engine_checksum_method_mofoengine_approve_pairing(
+    ): Int
+    external fun uniffi_mofo_engine_checksum_method_mofoengine_configure_backend(
+    ): Int
+    external fun uniffi_mofo_engine_checksum_method_mofoengine_configure_tailscale(
+    ): Int
     external fun uniffi_mofo_engine_checksum_method_mofoengine_connect(
     ): Int
     external fun uniffi_mofo_engine_checksum_method_mofoengine_connect_tailnet(
+    ): Int
+    external fun uniffi_mofo_engine_checksum_method_mofoengine_current_account(
+    ): Int
+    external fun uniffi_mofo_engine_checksum_method_mofoengine_device_name(
     ): Int
     external fun uniffi_mofo_engine_checksum_method_mofoengine_disconnect(
     ): Int
@@ -715,9 +725,19 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_mofo_engine_checksum_method_mofoengine_list_apps(
     ): Int
+    external fun uniffi_mofo_engine_checksum_method_mofoengine_login_account(
+    ): Int
+    external fun uniffi_mofo_engine_checksum_method_mofoengine_logout_account(
+    ): Int
+    external fun uniffi_mofo_engine_checksum_method_mofoengine_measure_latency(
+    ): Int
     external fun uniffi_mofo_engine_checksum_method_mofoengine_pair(
     ): Int
+    external fun uniffi_mofo_engine_checksum_method_mofoengine_pending_pairings(
+    ): Int
     external fun uniffi_mofo_engine_checksum_method_mofoengine_recv(
+    ): Int
+    external fun uniffi_mofo_engine_checksum_method_mofoengine_register_account(
     ): Int
     external fun uniffi_mofo_engine_checksum_method_mofoengine_send(
     ): Int
@@ -731,6 +751,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_mofo_engine_checksum_method_mofoengine_send_scroll(
     ): Int
+    external fun uniffi_mofo_engine_checksum_method_mofoengine_set_device_name(
+    ): Int
     external fun uniffi_mofo_engine_checksum_method_mofoengine_start_discovery(
     ): Int
     external fun uniffi_mofo_engine_checksum_method_mofoengine_start_host(
@@ -739,11 +761,19 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_mofo_engine_checksum_method_mofoengine_start_stream(
     ): Int
+    external fun uniffi_mofo_engine_checksum_method_mofoengine_start_sunshine(
+    ): Int
     external fun uniffi_mofo_engine_checksum_method_mofoengine_start_tailscale(
     ): Int
     external fun uniffi_mofo_engine_checksum_method_mofoengine_status(
     ): Int
     external fun uniffi_mofo_engine_checksum_method_mofoengine_stop_stream(
+    ): Int
+    external fun uniffi_mofo_engine_checksum_method_mofoengine_stop_sunshine(
+    ): Int
+    external fun uniffi_mofo_engine_checksum_method_mofoengine_sunshine_status(
+    ): Int
+    external fun uniffi_mofo_engine_checksum_method_mofoengine_tailscale_status(
     ): Int
     external fun uniffi_mofo_engine_checksum_method_framesink_on_frame(
     ): Int
@@ -778,9 +808,19 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_mofo_engine_fn_constructor_mofoengine_new(uniffi_out_err: UniffiRustCallStatus, 
     ): Long
+    external fun uniffi_mofo_engine_fn_method_mofoengine_approve_pairing(`ptr`: Long,`pairingId`: RustBuffer.ByValue,`pin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
+    external fun uniffi_mofo_engine_fn_method_mofoengine_configure_backend(`ptr`: Long,`backendUrl`: RustBuffer.ByValue,`certFingerprint`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_mofo_engine_fn_method_mofoengine_configure_tailscale(`ptr`: Long,`authKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_mofo_engine_fn_method_mofoengine_connect(`ptr`: Long,`fingerprint`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_mofo_engine_fn_method_mofoengine_connect_tailnet(`ptr`: Long,`fingerprint`: RustBuffer.ByValue,`addr`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_mofo_engine_fn_method_mofoengine_current_account(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_mofo_engine_fn_method_mofoengine_device_name(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_mofo_engine_fn_method_mofoengine_disconnect(`ptr`: Long,`sessionId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -790,9 +830,19 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_mofo_engine_fn_method_mofoengine_list_apps(`ptr`: Long,`host`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_mofo_engine_fn_method_mofoengine_login_account(`ptr`: Long,`backendUrl`: RustBuffer.ByValue,`username`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,`kind`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_mofo_engine_fn_method_mofoengine_logout_account(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
+    external fun uniffi_mofo_engine_fn_method_mofoengine_measure_latency(`ptr`: Long,`url`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Int
     external fun uniffi_mofo_engine_fn_method_mofoengine_pair(`ptr`: Long,`host`: RustBuffer.ByValue,`pin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_mofo_engine_fn_method_mofoengine_pending_pairings(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_mofo_engine_fn_method_mofoengine_recv(`ptr`: Long,`sessionId`: RustBuffer.ByValue,`timeoutMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_mofo_engine_fn_method_mofoengine_register_account(`ptr`: Long,`backendUrl`: RustBuffer.ByValue,`username`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,`kind`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_mofo_engine_fn_method_mofoengine_send(`ptr`: Long,`sessionId`: RustBuffer.ByValue,`data`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -806,6 +856,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_mofo_engine_fn_method_mofoengine_send_scroll(`ptr`: Long,`delta`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_mofo_engine_fn_method_mofoengine_set_device_name(`ptr`: Long,`name`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
     external fun uniffi_mofo_engine_fn_method_mofoengine_start_discovery(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_mofo_engine_fn_method_mofoengine_start_host(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -814,12 +866,20 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_mofo_engine_fn_method_mofoengine_start_stream(`ptr`: Long,`host`: RustBuffer.ByValue,`appId`: RustBuffer.ByValue,`width`: Int,`height`: Int,`fps`: Int,`bitrateKbps`: Int,`sink`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_mofo_engine_fn_method_mofoengine_start_sunshine(`ptr`: Long,`sunshineDir`: RustBuffer.ByValue,`port`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_mofo_engine_fn_method_mofoengine_start_tailscale(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_mofo_engine_fn_method_mofoengine_status(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_mofo_engine_fn_method_mofoengine_stop_stream(`ptr`: Long,`sessionId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_mofo_engine_fn_method_mofoengine_stop_sunshine(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_mofo_engine_fn_method_mofoengine_sunshine_status(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_mofo_engine_fn_method_mofoengine_tailscale_status(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_mofo_engine_fn_clone_framesink(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_mofo_engine_fn_free_framesink(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -949,10 +1009,25 @@ private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
 }
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
+    if ((lib.uniffi_mofo_engine_checksum_method_mofoengine_approve_pairing() and 0xFFFF) != 42241) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_mofo_engine_checksum_method_mofoengine_configure_backend() and 0xFFFF) != 47205) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_mofo_engine_checksum_method_mofoengine_configure_tailscale() and 0xFFFF) != 53995) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_mofo_engine_checksum_method_mofoengine_connect() and 0xFFFF) != 13738) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_mofo_engine_checksum_method_mofoengine_connect_tailnet() and 0xFFFF) != 883) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_mofo_engine_checksum_method_mofoengine_current_account() and 0xFFFF) != 60050) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_mofo_engine_checksum_method_mofoengine_device_name() and 0xFFFF) != 38525) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_mofo_engine_checksum_method_mofoengine_disconnect() and 0xFFFF) != 9325) {
@@ -967,10 +1042,25 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_mofo_engine_checksum_method_mofoengine_list_apps() and 0xFFFF) != 51457) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_mofo_engine_checksum_method_mofoengine_login_account() and 0xFFFF) != 18300) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_mofo_engine_checksum_method_mofoengine_logout_account() and 0xFFFF) != 31335) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_mofo_engine_checksum_method_mofoengine_measure_latency() and 0xFFFF) != 60347) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_mofo_engine_checksum_method_mofoengine_pair() and 0xFFFF) != 15854) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_mofo_engine_checksum_method_mofoengine_pending_pairings() and 0xFFFF) != 29603) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_mofo_engine_checksum_method_mofoengine_recv() and 0xFFFF) != 26622) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_mofo_engine_checksum_method_mofoengine_register_account() and 0xFFFF) != 9176) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_mofo_engine_checksum_method_mofoengine_send() and 0xFFFF) != 46626) {
@@ -991,6 +1081,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_mofo_engine_checksum_method_mofoengine_send_scroll() and 0xFFFF) != 50666) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_mofo_engine_checksum_method_mofoengine_set_device_name() and 0xFFFF) != 11608) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_mofo_engine_checksum_method_mofoengine_start_discovery() and 0xFFFF) != 10255) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1003,6 +1096,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_mofo_engine_checksum_method_mofoengine_start_stream() and 0xFFFF) != 17060) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_mofo_engine_checksum_method_mofoengine_start_sunshine() and 0xFFFF) != 18605) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_mofo_engine_checksum_method_mofoengine_start_tailscale() and 0xFFFF) != 45010) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1010,6 +1106,15 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_mofo_engine_checksum_method_mofoengine_stop_stream() and 0xFFFF) != 39578) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_mofo_engine_checksum_method_mofoengine_stop_sunshine() and 0xFFFF) != 7796) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_mofo_engine_checksum_method_mofoengine_sunshine_status() and 0xFFFF) != 62277) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_mofo_engine_checksum_method_mofoengine_tailscale_status() and 0xFFFF) != 5675) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_mofo_engine_checksum_method_framesink_on_frame() and 0xFFFF) != 64355) {
@@ -1892,6 +1997,21 @@ public object FfiConverterTypeFrameSink: FfiConverter<FrameSink, Long> {
 public interface MofoEngineInterface {
     
     /**
+     * 批准一个配对请求（PIN 由客户端展示，宿主输入）。
+     */
+    fun `approvePairing`(`pairingId`: kotlin.String, `pin`: kotlin.String): kotlin.Boolean
+    
+    /**
+     * 配置/切换信令后端（URL + 可选自签证书指纹）。
+     */
+    fun `configureBackend`(`backendUrl`: kotlin.String?, `certFingerprint`: kotlin.String?)
+    
+    /**
+     * 配置 Tailscale auth key（None 表示清除）。
+     */
+    fun `configureTailscale`(`authKey`: kotlin.String?)
+    
+    /**
      * 连接指定设备（先查局域网设备表，再走信令寻址），返回会话 ID。
      */
     fun `connect`(`fingerprint`: kotlin.String): kotlin.String
@@ -1900,6 +2020,16 @@ public interface MofoEngineInterface {
      * 通过 Tailnet 连接对端（addr 为 tailnet IP:port）。
      */
     fun `connectTailnet`(`fingerprint`: kotlin.String, `addr`: kotlin.String): kotlin.String
+    
+    /**
+     * 当前登录会话。
+     */
+    fun `currentAccount`(): AccountSession?
+    
+    /**
+     * 当前设备名。
+     */
+    fun `deviceName`(): kotlin.String
     
     /**
      * 断开会话。
@@ -1922,14 +2052,39 @@ public interface MofoEngineInterface {
     fun `listApps`(`host`: kotlin.String): List<AppInfo>
     
     /**
+     * 登录后端账号（`kind`: official / self）。
+     */
+    fun `loginAccount`(`backendUrl`: kotlin.String, `username`: kotlin.String, `password`: kotlin.String, `kind`: kotlin.String): AccountSession
+    
+    /**
+     * 退出登录并清除持久化会话。
+     */
+    fun `logoutAccount`(): kotlin.Boolean
+    
+    /**
+     * 测试后端 TCP 连接延迟（毫秒）；失败返回 0。
+     */
+    fun `measureLatency`(`url`: kotlin.String): kotlin.UInt
+    
+    /**
      * 配对一个 Sunshine / GameStream 主机。
      */
     fun `pair`(`host`: kotlin.String, `pin`: kotlin.String): PairedHostInfo
     
     /**
+     * 查询待批准的配对请求（宿主机侧）。
+     */
+    fun `pendingPairings`(): List<PendingPairingInfo>
+    
+    /**
      * 接收加密数据；超时返回 None。
      */
     fun `recv`(`sessionId`: kotlin.String, `timeoutMs`: kotlin.ULong): kotlin.ByteArray?
+    
+    /**
+     * 注册并登录后端账号。
+     */
+    fun `registerAccount`(`backendUrl`: kotlin.String, `username`: kotlin.String, `password`: kotlin.String, `kind`: kotlin.String): AccountSession
     
     /**
      * 发送加密数据。
@@ -1962,6 +2117,11 @@ public interface MofoEngineInterface {
     fun `sendScroll`(`delta`: kotlin.Int)
     
     /**
+     * 修改设备名并持久化（beacon / 注册后续立即生效）。
+     */
+    fun `setDeviceName`(`name`: kotlin.String): kotlin.Boolean
+    
+    /**
      * 启动局域网发现（UDP 47832 广播）。
      */
     fun `startDiscovery`()
@@ -1982,6 +2142,14 @@ public interface MofoEngineInterface {
     fun `startStream`(`host`: kotlin.String, `appId`: kotlin.String, `width`: kotlin.UInt, `height`: kotlin.UInt, `fps`: kotlin.UInt, `bitrateKbps`: kotlin.UInt, `sink`: FrameSink): kotlin.String
     
     /**
+     * 启动内置便携版 Sunshine 被控端。
+     *
+     * `sunshine_dir` 为含 sunshine.exe 的便携目录；`port` 为 Sunshine HTTP 端口。
+     * 返回状态说明（含 Web 管理地址与固定凭据）。
+     */
+    fun `startSunshine`(`sunshineDir`: kotlin.String, `port`: kotlin.UInt): kotlin.String
+    
+    /**
      * 启动进程内 Tailscale 节点，返回 tailnet 地址。
      */
     fun `startTailscale`(): kotlin.String
@@ -1995,6 +2163,21 @@ public interface MofoEngineInterface {
      * 停止串流。
      */
     fun `stopStream`(`sessionId`: kotlin.String)
+    
+    /**
+     * 停止内置 Sunshine。
+     */
+    fun `stopSunshine`()
+    
+    /**
+     * Sunshine 运行状态。
+     */
+    fun `sunshineStatus`(): kotlin.String
+    
+    /**
+     * Tailscale 配置与运行状态。
+     */
+    fun `tailscaleStatus`(): TailscaleStatus
     
     companion object
 }
@@ -2113,6 +2296,60 @@ open class MofoEngine: Disposable, AutoCloseable, MofoEngineInterface
 
     
     /**
+     * 批准一个配对请求（PIN 由客户端展示，宿主输入）。
+     */
+    @Throws(EngineException::class)override fun `approvePairing`(`pairingId`: kotlin.String, `pin`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCallWithError(EngineException) { _status ->
+    UniffiLib.uniffi_mofo_engine_fn_method_mofoengine_approve_pairing(
+        it,
+        
+        FfiConverterString.lower(`pairingId`),
+        FfiConverterString.lower(`pin`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * 配置/切换信令后端（URL + 可选自签证书指纹）。
+     */
+    @Throws(EngineException::class)override fun `configureBackend`(`backendUrl`: kotlin.String?, `certFingerprint`: kotlin.String?)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(EngineException) { _status ->
+    UniffiLib.uniffi_mofo_engine_fn_method_mofoengine_configure_backend(
+        it,
+        
+        FfiConverterOptionalString.lower(`backendUrl`),
+        FfiConverterOptionalString.lower(`certFingerprint`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * 配置 Tailscale auth key（None 表示清除）。
+     */
+    @Throws(EngineException::class)override fun `configureTailscale`(`authKey`: kotlin.String?)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(EngineException) { _status ->
+    UniffiLib.uniffi_mofo_engine_fn_method_mofoengine_configure_tailscale(
+        it,
+        
+        FfiConverterOptionalString.lower(`authKey`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * 连接指定设备（先查局域网设备表，再走信令寻址），返回会话 ID。
      */
     @Throws(EngineException::class)override fun `connect`(`fingerprint`: kotlin.String): kotlin.String {
@@ -2142,6 +2379,38 @@ open class MofoEngine: Disposable, AutoCloseable, MofoEngineInterface
         
         FfiConverterString.lower(`fingerprint`),
         FfiConverterString.lower(`addr`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * 当前登录会话。
+     */override fun `currentAccount`(): AccountSession? {
+            return FfiConverterOptionalTypeAccountSession.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_mofo_engine_fn_method_mofoengine_current_account(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * 当前设备名。
+     */override fun `deviceName`(): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_mofo_engine_fn_method_mofoengine_device_name(
+        it,
+        _status)
 }
     }
     )
@@ -2219,6 +2488,61 @@ open class MofoEngine: Disposable, AutoCloseable, MofoEngineInterface
 
     
     /**
+     * 登录后端账号（`kind`: official / self）。
+     */
+    @Throws(EngineException::class)override fun `loginAccount`(`backendUrl`: kotlin.String, `username`: kotlin.String, `password`: kotlin.String, `kind`: kotlin.String): AccountSession {
+            return FfiConverterTypeAccountSession.lift(
+    callWithHandle {
+    uniffiRustCallWithError(EngineException) { _status ->
+    UniffiLib.uniffi_mofo_engine_fn_method_mofoengine_login_account(
+        it,
+        
+        FfiConverterString.lower(`backendUrl`),
+        FfiConverterString.lower(`username`),
+        FfiConverterString.lower(`password`),
+        FfiConverterString.lower(`kind`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * 退出登录并清除持久化会话。
+     */
+    @Throws(EngineException::class)override fun `logoutAccount`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCallWithError(EngineException) { _status ->
+    UniffiLib.uniffi_mofo_engine_fn_method_mofoengine_logout_account(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * 测试后端 TCP 连接延迟（毫秒）；失败返回 0。
+     */override fun `measureLatency`(`url`: kotlin.String): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_mofo_engine_fn_method_mofoengine_measure_latency(
+        it,
+        
+        FfiConverterString.lower(`url`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * 配对一个 Sunshine / GameStream 主机。
      */
     @Throws(EngineException::class)override fun `pair`(`host`: kotlin.String, `pin`: kotlin.String): PairedHostInfo {
@@ -2238,6 +2562,23 @@ open class MofoEngine: Disposable, AutoCloseable, MofoEngineInterface
 
     
     /**
+     * 查询待批准的配对请求（宿主机侧）。
+     */
+    @Throws(EngineException::class)override fun `pendingPairings`(): List<PendingPairingInfo> {
+            return FfiConverterSequenceTypePendingPairingInfo.lift(
+    callWithHandle {
+    uniffiRustCallWithError(EngineException) { _status ->
+    UniffiLib.uniffi_mofo_engine_fn_method_mofoengine_pending_pairings(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * 接收加密数据；超时返回 None。
      */
     @Throws(EngineException::class)override fun `recv`(`sessionId`: kotlin.String, `timeoutMs`: kotlin.ULong): kotlin.ByteArray? {
@@ -2249,6 +2590,27 @@ open class MofoEngine: Disposable, AutoCloseable, MofoEngineInterface
         
         FfiConverterString.lower(`sessionId`),
         FfiConverterULong.lower(`timeoutMs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * 注册并登录后端账号。
+     */
+    @Throws(EngineException::class)override fun `registerAccount`(`backendUrl`: kotlin.String, `username`: kotlin.String, `password`: kotlin.String, `kind`: kotlin.String): AccountSession {
+            return FfiConverterTypeAccountSession.lift(
+    callWithHandle {
+    uniffiRustCallWithError(EngineException) { _status ->
+    UniffiLib.uniffi_mofo_engine_fn_method_mofoengine_register_account(
+        it,
+        
+        FfiConverterString.lower(`backendUrl`),
+        FfiConverterString.lower(`username`),
+        FfiConverterString.lower(`password`),
+        FfiConverterString.lower(`kind`),_status)
 }
     }
     )
@@ -2366,6 +2728,24 @@ open class MofoEngine: Disposable, AutoCloseable, MofoEngineInterface
 
     
     /**
+     * 修改设备名并持久化（beacon / 注册后续立即生效）。
+     */
+    @Throws(EngineException::class)override fun `setDeviceName`(`name`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCallWithError(EngineException) { _status ->
+    UniffiLib.uniffi_mofo_engine_fn_method_mofoengine_set_device_name(
+        it,
+        
+        FfiConverterString.lower(`name`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * 启动局域网发现（UDP 47832 广播）。
      */
     @Throws(EngineException::class)override fun `startDiscovery`()
@@ -2439,6 +2819,28 @@ open class MofoEngine: Disposable, AutoCloseable, MofoEngineInterface
 
     
     /**
+     * 启动内置便携版 Sunshine 被控端。
+     *
+     * `sunshine_dir` 为含 sunshine.exe 的便携目录；`port` 为 Sunshine HTTP 端口。
+     * 返回状态说明（含 Web 管理地址与固定凭据）。
+     */
+    @Throws(EngineException::class)override fun `startSunshine`(`sunshineDir`: kotlin.String, `port`: kotlin.UInt): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(EngineException) { _status ->
+    UniffiLib.uniffi_mofo_engine_fn_method_mofoengine_start_sunshine(
+        it,
+        
+        FfiConverterString.lower(`sunshineDir`),
+        FfiConverterUInt.lower(`port`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * 启动进程内 Tailscale 节点，返回 tailnet 地址。
      */
     @Throws(EngineException::class)override fun `startTailscale`(): kotlin.String {
@@ -2488,6 +2890,54 @@ open class MofoEngine: Disposable, AutoCloseable, MofoEngineInterface
     
 
     
+    /**
+     * 停止内置 Sunshine。
+     */
+    @Throws(EngineException::class)override fun `stopSunshine`()
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(EngineException) { _status ->
+    UniffiLib.uniffi_mofo_engine_fn_method_mofoengine_stop_sunshine(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Sunshine 运行状态。
+     */override fun `sunshineStatus`(): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_mofo_engine_fn_method_mofoengine_sunshine_status(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Tailscale 配置与运行状态。
+     */override fun `tailscaleStatus`(): TailscaleStatus {
+            return FfiConverterTypeTailscaleStatus.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_mofo_engine_fn_method_mofoengine_tailscale_status(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
 
     
 
@@ -2522,6 +2972,101 @@ public object FfiConverterTypeMofoEngine: FfiConverter<MofoEngine, Long> {
 
     override fun write(value: MofoEngine, buf: ByteBuffer) {
         buf.putLong(lower(value))
+    }
+}
+
+
+
+/**
+ * 已登录的账号信息。
+ */
+data class AccountInfo (
+    var `id`: kotlin.String
+    , 
+    var `name`: kotlin.String
+    , 
+    /**
+     * "official" | "self"
+     */
+    var `kind`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAccountInfo: FfiConverterRustBuffer<AccountInfo> {
+    override fun read(buf: ByteBuffer): AccountInfo {
+        return AccountInfo(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AccountInfo) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterString.allocationSize(value.`kind`)
+    )
+
+    override fun write(value: AccountInfo, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterString.write(value.`kind`, buf)
+    }
+}
+
+
+
+/**
+ * 账号登录会话。
+ */
+data class AccountSession (
+    var `account`: AccountInfo
+    , 
+    var `backendUrl`: kotlin.String
+    , 
+    var `token`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAccountSession: FfiConverterRustBuffer<AccountSession> {
+    override fun read(buf: ByteBuffer): AccountSession {
+        return AccountSession(
+            FfiConverterTypeAccountInfo.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AccountSession) = (
+            FfiConverterTypeAccountInfo.allocationSize(value.`account`) +
+            FfiConverterString.allocationSize(value.`backendUrl`) +
+            FfiConverterString.allocationSize(value.`token`)
+    )
+
+    override fun write(value: AccountSession, buf: ByteBuffer) {
+            FfiConverterTypeAccountInfo.write(value.`account`, buf)
+            FfiConverterString.write(value.`backendUrl`, buf)
+            FfiConverterString.write(value.`token`, buf)
     }
 }
 
@@ -2738,6 +3283,98 @@ public object FfiConverterTypePairedHostInfo: FfiConverterRustBuffer<PairedHostI
             FfiConverterString.write(value.`serverCertPem`, buf)
             FfiConverterString.write(value.`serverVersion`, buf)
             FfiConverterUShort.write(value.`httpsPort`, buf)
+    }
+}
+
+
+
+/**
+ * 待批准的 Sunshine 配对请求。
+ */
+data class PendingPairingInfo (
+    var `id`: kotlin.String
+    , 
+    var `name`: kotlin.String
+    , 
+    var `address`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePendingPairingInfo: FfiConverterRustBuffer<PendingPairingInfo> {
+    override fun read(buf: ByteBuffer): PendingPairingInfo {
+        return PendingPairingInfo(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PendingPairingInfo) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterString.allocationSize(value.`address`)
+    )
+
+    override fun write(value: PendingPairingInfo, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterString.write(value.`address`, buf)
+    }
+}
+
+
+
+/**
+ * Tailscale 登录/运行状态。
+ */
+data class TailscaleStatus (
+    var `configured`: kotlin.Boolean
+    , 
+    var `running`: kotlin.Boolean
+    , 
+    var `tailnetIp`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTailscaleStatus: FfiConverterRustBuffer<TailscaleStatus> {
+    override fun read(buf: ByteBuffer): TailscaleStatus {
+        return TailscaleStatus(
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: TailscaleStatus) = (
+            FfiConverterBoolean.allocationSize(value.`configured`) +
+            FfiConverterBoolean.allocationSize(value.`running`) +
+            FfiConverterOptionalString.allocationSize(value.`tailnetIp`)
+    )
+
+    override fun write(value: TailscaleStatus, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`configured`, buf)
+            FfiConverterBoolean.write(value.`running`, buf)
+            FfiConverterOptionalString.write(value.`tailnetIp`, buf)
     }
 }
 
@@ -3226,6 +3863,38 @@ public object FfiConverterOptionalByteArray: FfiConverterRustBuffer<kotlin.ByteA
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeAccountSession: FfiConverterRustBuffer<AccountSession?> {
+    override fun read(buf: ByteBuffer): AccountSession? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeAccountSession.read(buf)
+    }
+
+    override fun allocationSize(value: AccountSession?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeAccountSession.allocationSize(value)
+        }
+    }
+
+    override fun write(value: AccountSession?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeAccountSession.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeAppInfo: FfiConverterRustBuffer<List<AppInfo>> {
     override fun read(buf: ByteBuffer): List<AppInfo> {
         val len = buf.getInt()
@@ -3272,6 +3941,34 @@ public object FfiConverterSequenceTypeDeviceInfo: FfiConverterRustBuffer<List<De
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeDeviceInfo.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypePendingPairingInfo: FfiConverterRustBuffer<List<PendingPairingInfo>> {
+    override fun read(buf: ByteBuffer): List<PendingPairingInfo> {
+        val len = buf.getInt()
+        return List<PendingPairingInfo>(len) {
+            FfiConverterTypePendingPairingInfo.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<PendingPairingInfo>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypePendingPairingInfo.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<PendingPairingInfo>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypePendingPairingInfo.write(it, buf)
         }
     }
 }

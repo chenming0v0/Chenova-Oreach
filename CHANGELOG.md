@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+## [0.4.0-m2] - 2026-11-29
+
+### Changed
+- **宿主核心改为 Sunshine 源码二改构建**：固定上游 tag + 本仓库补丁（headless 默认、Web 前端不构建、Publisher=MoFo），CI 编译 `mofo-host-core.exe`；MSI 不再包含官方 `sunshine.exe`、托盘或第三方网页。
+- 用户可见文案去掉 Sunshine/Moonlight 品牌，统一为「宿主核心」「高清串流」。
+
+### Added
+- 真实账号闭环：官方/自建后端登录与注册、账号会话持久化、后端切换、Tailscale auth key 登录、设备名同步、线路延迟实测。
+- UI 去演示化：设备来自引擎、服务器配置落盘、线路真实生成、未登录显示未登录。
+- 后端云端冒烟：Onexus server（HTTPS 自签）与 cf-edge（本地 Workers/D1/KV）+ 客户端信令 TLS 钉扎全链路通过。
+
 ## [0.3.1-m2] - 2026-11-29
 
 ### Fixed

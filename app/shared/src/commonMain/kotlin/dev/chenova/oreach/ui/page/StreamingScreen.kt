@@ -52,7 +52,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * Moonlight 串流窗口：Canvas 渲染帧 + 鼠标/键盘回传。
+ * 高清串流窗口：Canvas 渲染帧 + 鼠标/键盘回传。
  */
 @Composable
 fun StreamingScreen(host: String, onBack: () -> Unit) {

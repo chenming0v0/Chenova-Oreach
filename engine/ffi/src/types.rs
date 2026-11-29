@@ -63,6 +63,31 @@ pub struct PendingPairingInfo {
     pub address: String,
 }
 
+/// 已登录的账号信息。
+#[derive(uniffi::Record, Debug, Clone)]
+pub struct AccountInfo {
+    pub id: String,
+    pub name: String,
+    /// "official" | "self"
+    pub kind: String,
+}
+
+/// 账号登录会话。
+#[derive(uniffi::Record, Debug, Clone)]
+pub struct AccountSession {
+    pub account: AccountInfo,
+    pub backend_url: String,
+    pub token: String,
+}
+
+/// Tailscale 登录/运行状态。
+#[derive(uniffi::Record, Debug, Clone)]
+pub struct TailscaleStatus {
+    pub configured: bool,
+    pub running: bool,
+    pub tailnet_ip: Option<String>,
+}
+
 /// 串流帧与事件接收器（Kotlin 侧实现）。
 #[uniffi::export(with_foreign)]
 pub trait FrameSink: Send + Sync {

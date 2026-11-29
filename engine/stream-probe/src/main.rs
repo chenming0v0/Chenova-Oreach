@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! M2 真机联调探针：启动 Sunshine → 配对 → 拉流 → 解码首帧存 PNG。
+//! M2 真机联调探针：启动宿主核心 → 配对 → 拉流 → 解码首帧存 PNG。
 //!
 //! 用法：
-//!   stream-probe --sunshine-dir <便携目录> [--host 127.0.0.1] [--out frame.png]
-//!                [--pin 1234] [--no-sunshine]
+//!   stream-probe --host-dir <宿主核心目录> [--host 127.0.0.1] [--out frame.png]
+//!                [--pin 1234] [--no-host]
 //!
 //! 安全开关：默认禁止运行。仅在用户明确同意真机联调时设置
-//! `MOFO_ALLOW_REAL_STREAM=1` 才会真正启动 Sunshine / 发起串流。
+//! `MOFO_ALLOW_REAL_STREAM=1` 才会真正启动宿主核心 / 发起串流。
 
 use std::path::PathBuf;
 use std::sync::mpsc;
@@ -39,19 +39,18 @@ fn parse_args() -> Result<Args, String> {
     let mut iter = std::env::args().skip(1);
     while let Some(flag) = iter.next() {
         match flag.as_str() {
-            "--sunshine-dir" => {
-                args.sunshine_dir =
-                    Some(PathBuf::from(iter.next().ok_or("--sunshine-dir 缺少参数")?));
+            "--host-dir" | "--sunshine-dir" => {
+                args.sunshine_dir = Some(PathBuf::from(iter.next().ok_or("--host-dir 缺少参数")?));
             }
             "--host" => args.host = iter.next().ok_or("--host 缺少参数")?,
             "--out" => args.out = PathBuf::from(iter.next().ok_or("--out 缺少参数")?),
             "--pin" => args.pin = Some(iter.next().ok_or("--pin 缺少参数")?),
-            "--no-sunshine" => args.start_sunshine = false,
+            "--no-host" | "--no-sunshine" => args.start_sunshine = false,
             other => return Err(format!("未知参数: {other}")),
         }
     }
     if args.start_sunshine && args.sunshine_dir.is_none() {
-        return Err("启动 Sunshine 时必须提供 --sunshine-dir".to_string());
+        return Err("启动宿主核心时必须提供 --host-dir".to_string());
     }
     Ok(args)
 }
@@ -114,14 +113,14 @@ fn run() -> Result<(), String> {
         let root = args.sunshine_dir.clone().expect("参数已校验");
         let host = SunshineHost::new(&root);
         host.ensure_layout()
-            .map_err(|error| format!("Sunshine 目录无效: {error}"))?;
+            .map_err(|error| format!("宿主核心目录无效: {error}"))?;
         host.write_config(47989)
-            .map_err(|error| format!("写 Sunshine 配置失败: {error}"))?;
+            .map_err(|error| format!("写宿主核心配置失败: {error}"))?;
         host.set_credentials("mofo", "mofo-m2")
-            .map_err(|error| format!("设置 Sunshine 凭据失败: {error}"))?;
+            .map_err(|error| format!("设置宿主核心凭据失败: {error}"))?;
         host.start()
-            .map_err(|error| format!("启动 Sunshine 失败（可能需要管理员安装服务）: {error}"))?;
-        println!("[probe] Sunshine 已启动，等待配对");
+            .map_err(|error| format!("启动宿主核心失败: {error}"))?;
+        println!("[probe] 宿主核心已启动，等待配对");
         sunshine = Some(host);
     }
 
@@ -145,7 +144,7 @@ fn run() -> Result<(), String> {
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             if Instant::now() > deadline {
-                return Err("等待 Sunshine 配对请求超时".to_string());
+                return Err("等待宿主核心配对请求超时".to_string());
             }
             match runtime.block_on(host.pending_pairings()) {
                 Ok(pairings) if !pairings.is_empty() => {

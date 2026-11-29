@@ -3,7 +3,7 @@
 param(
     [string]$Version = "v2026.914.233613",
     [string]$LessMsiVersion = "v2.12.9",
-    [string]$Dest = "app/desktopApp/resources/common/sunshine",
+    [string]$Dest = "app/desktopApp/resources/common/host-core",
     [string]$Cache = ".cache/sunshine"
 )
 
@@ -54,13 +54,39 @@ if (Test-Path $destDir) {
     Remove-Item -Recurse -Force $destDir
 }
 New-Item -ItemType Directory -Force -Path $destDir | Out-Null
-Copy-Item (Join-Path $source "sunshine.exe") $destDir
-foreach ($name in @("zlib1.dll", "assets", "tools", "scripts")) {
+Copy-Item (Join-Path $source "sunshine.exe") (Join-Path $destDir "mofo-host-core.exe")
+foreach ($name in @("zlib1.dll", "assets", "tools")) {
     $path = Join-Path $source $name
     if (Test-Path $path) {
         Copy-Item $path $destDir -Recurse
     }
 }
 
+# 去掉第三方 Web UI 静态前端与安装/服务脚本，只保留内部 API 与编码资产。
+$web = Join-Path $destDir "assets/web"
+if (Test-Path $web) {
+    Remove-Item -Recurse -Force $web
+}
+$scripts = Join-Path $destDir "scripts"
+if (Test-Path $scripts) {
+    Remove-Item -Recurse -Force $scripts
+}
+$service = Join-Path $destDir "tools/sunshinesvc.exe"
+if (Test-Path $service) {
+    Remove-Item -Force $service
+}
+
+# GPLv3 合规：随包保留上游许可证与来源说明。
+$licenseUrl = "https://raw.githubusercontent.com/LizardByte/Sunshine/$Version/LICENSE"
+$noticeUrl = "https://raw.githubusercontent.com/LizardByte/Sunshine/$Version/NOTICE"
+Invoke-WebRequest -Uri $licenseUrl -OutFile (Join-Path $destDir "LICENSE-Sunshine.txt")
+Invoke-WebRequest -Uri $noticeUrl -OutFile (Join-Path $destDir "NOTICE-Sunshine.txt")
+@"
+MoFo 宿主核心基于 LizardByte/Sunshine $Version 二改：
+- 重命名可执行文件、去除托盘与第三方 Web UI 静态前端；
+- 仅保留本机配对的内部 API，由 MoFo 应用管理生命周期。
+许可证：GPL-3.0（见 LICENSE-Sunshine.txt / NOTICE-Sunshine.txt）。
+"@ | Set-Content -Path (Join-Path $destDir "HOST-CORE-SOURCE.md") -Encoding UTF8
+
 $size = (Get-ChildItem $destDir -Recurse -File | Measure-Object -Property Length -Sum).Sum
-Write-Host ("Sunshine 便携目录就绪: {0} ({1:N1} MB)" -f $destDir, ($size / 1MB))
+Write-Host ("宿主核心目录就绪: {0} ({1:N1} MB)" -f $destDir, ($size / 1MB))

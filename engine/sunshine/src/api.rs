@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Sunshine Web API 客户端（PIN 列表与配对批准）。
+//! 宿主核心 Web API 客户端（PIN 列表与配对批准）。
 
 use std::time::Duration;
 

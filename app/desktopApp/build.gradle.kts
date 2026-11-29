@@ -31,10 +31,10 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi)
             packageName = "MoFo-Remote"
-            // Sunshine 便携运行时随 MSI 分发，运行时路径见 compose.application.resources.dir
+            // 宿主核心（基于 Sunshine 二改，无第三方界面）随 MSI 分发，运行时路径见 compose.application.resources.dir
             appResourcesRootDir.set(project.layout.projectDirectory.dir("resources"))
             // jpackage 的 ProductVersion 只接受三段纯数字，里程碑后缀由 CI 改名补回
-            packageVersion = "0.3.1"
+            packageVersion = "0.4.0"
             description = "MoFo Remote - P2P remote control"
             vendor = "chenming0v0"
 

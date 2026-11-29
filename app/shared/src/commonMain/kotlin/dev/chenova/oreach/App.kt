@@ -19,10 +19,10 @@ import dev.chenova.oreach.ui.theme.MoFoTheme
 /** 引擎桥接的全局入口，页面通过它触发连接/被控等动作。 */
 val LocalEngine = staticCompositionLocalOf<EngineBridge> { NoopEngineBridge() }
 
-/** Moonlight 串流入口。 */
+/** 高清串流入口。 */
 val LocalStreaming = staticCompositionLocalOf<StreamingBridge> { NoopStreamingBridge() }
 
-/** Sunshine 被控端入口。 */
+/** 宿主核心被控端入口。 */
 val LocalHost = staticCompositionLocalOf<HostBridge> { NoopHostBridge() }
 
 @Composable

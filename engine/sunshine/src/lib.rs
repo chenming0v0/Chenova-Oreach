@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Sunshine 被控端管理：便携版定位、配置、进程生命周期与配对 PIN 读取。
+//! 宿主核心管理：便携版定位、配置、进程生命周期与配对 PIN 读取。
 
 pub mod api;
 pub mod config;
@@ -15,7 +15,7 @@ pub use config::{SunshinePaths, DEFAULT_HTTP_PORT, WEB_PORT};
 pub use error::SunshineError;
 pub use process::SunshineStatus;
 
-/// Sunshine 便携宿主管家。
+/// 宿主核心管家。
 pub struct SunshineHost {
     root: PathBuf,
     credentials: Mutex<Option<(String, String)>>,
@@ -45,7 +45,7 @@ impl SunshineHost {
         process::ensure_layout(&self.root)
     }
 
-    /// 设置 Web 管理凭据（调用 `sunshine.exe --creds`）。
+    /// 设置 Web 管理凭据（调用宿主核心 `--creds`）。
     pub fn set_credentials(&self, username: &str, password: &str) -> Result<(), SunshineError> {
         let exe = self.ensure_layout()?;
         let config_file = self.paths().config_file;
@@ -59,7 +59,7 @@ impl SunshineHost {
             .map_err(|error| SunshineError::Process(format!("设置凭据失败: {error}")))?;
         if !status.success() {
             return Err(SunshineError::Process(format!(
-                "sunshine --creds 退出码 {:?}",
+                "宿主核心 --creds 退出码 {:?}",
                 status.code()
             )));
         }
@@ -73,18 +73,18 @@ impl SunshineHost {
         config::write_config(&self.root, port)
     }
 
-    /// 启动 Sunshine。
+    /// 启动宿主核心。
     pub fn start(&self) -> Result<(), SunshineError> {
         let config_file = self.paths().config_file;
         if !config_file.exists() {
             self.write_config(DEFAULT_HTTP_PORT)?;
         }
-        let child = process::spawn_sunshine(&self.root, &config_file)?;
-        self.process.set(child);
+        let pid = process::spawn_sunshine(&self.root, &config_file)?;
+        self.process.set(pid);
         process::wait_web_port(std::time::Duration::from_secs(40))
     }
 
-    /// 停止 Sunshine 进程树。
+    /// 停止宿主核心进程树。
     pub fn stop(&self) -> Result<(), SunshineError> {
         self.process.stop()
     }
@@ -124,7 +124,7 @@ impl SunshineHost {
 
 impl Drop for SunshineHost {
     fn drop(&mut self) {
-        // 只结束由本管家启动的子进程；外部已在运行的 Sunshine 不受影响。
+        // 只结束由本管家启动的子进程；外部已运行的宿主核心不受影响。
         let _ = self.process.stop();
     }
 }

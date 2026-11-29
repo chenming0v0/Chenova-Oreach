@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +42,7 @@ import dev.chenova.oreach.ui.model.RouteOption
 import dev.chenova.oreach.ui.model.groupRoutes
 import dev.chenova.oreach.ui.state.AppUiState
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
@@ -57,7 +59,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 fun DevicesPage(uiState: AppUiState, onConnect: (String) -> Unit) {
     val devices by uiState.devices.collectAsState()
-    val host by uiState.host.collectAsState()
     val routes by uiState.routes.collectAsState()
     val selectedRouteId by uiState.selectedRouteId.collectAsState()
     val scope = rememberCoroutineScope()
@@ -67,13 +68,20 @@ fun DevicesPage(uiState: AppUiState, onConnect: (String) -> Unit) {
     var routePickerVisible by remember { mutableStateOf(false) }
     val selectedRoute = routes.firstOrNull { it.id == selectedRouteId }
 
+    LaunchedEffect(Unit) {
+        while (true) {
+            uiState.refreshDevices()
+            delay(5_000)
+        }
+    }
+
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             title = "我的设备",
             actions = {
                 TextButton(
-                    text = "全部设备",
-                    onClick = { },
+                    text = "刷新发现",
+                    onClick = { scope.launch { uiState.refreshDevices() } },
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                 )
             },
@@ -136,9 +144,11 @@ fun DevicesPage(uiState: AppUiState, onConnect: (String) -> Unit) {
                 }
             }
 
-            item(key = "offline-title") { DeviceGroupTitle("离线设备", offline.size) }
+            item(key = "offline-title") { DeviceGroupTitle("最近连接", offline.size) }
             if (offline.isEmpty()) {
-                item(key = "offline-empty") { EmptyDevices("暂无离线设备") }
+                item(key = "offline-empty") {
+                    EmptyDevices("暂无最近连接。开启被控端或局域网发现后，设备会出现在这里。")
+                }
             } else {
                 items(offline.size, key = { offline[it].id }) { index ->
                     DeviceCard(

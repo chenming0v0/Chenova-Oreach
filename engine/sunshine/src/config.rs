@@ -34,16 +34,31 @@ impl SunshinePaths {
     }
 }
 
+fn forward_slashes(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
+/// MoFo 宿主核心的状态/日志目录（不写第三方品牌目录）。
+pub fn state_dir() -> PathBuf {
+    std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("MoFo")
+        .join("host-core")
+}
+
 /// 合并写入配置：保留已有未知项，覆盖受管键。
-pub fn merge_config(existing: &str, port: u16) -> String {
+pub fn merge_config(existing: &str, port: u16, state_file: &Path, log_file: &Path) -> String {
     let managed = [
         ("port", port.to_string()),
-        ("address", "0.0.0.0".to_string()),
-        ("origin_web_ui_allowed", "lan".to_string()),
-        ("file_state", "sunshine_state.json".to_string()),
+        ("address", "127.0.0.1".to_string()),
+        ("origin_web_ui_allowed", "pc".to_string()),
+        ("system_tray", "false".to_string()),
+        ("file_state", forward_slashes(state_file)),
+        ("log_path", forward_slashes(log_file)),
     ];
     let mut output: Vec<String> = Vec::new();
-    let mut seen = [false; 4];
+    let mut seen = [false; 6];
 
     for raw_line in existing.lines() {
         let line = raw_line.trim();
@@ -60,16 +75,24 @@ pub fn merge_config(existing: &str, port: u16) -> String {
                 seen[0] = true;
             }
             Some("address") => {
-                output.push("address = 0.0.0.0".to_string());
+                output.push("address = 127.0.0.1".to_string());
                 seen[1] = true;
             }
             Some("origin_web_ui_allowed") => {
-                output.push("origin_web_ui_allowed = lan".to_string());
+                output.push("origin_web_ui_allowed = pc".to_string());
                 seen[2] = true;
             }
-            Some("file_state") => {
-                output.push("file_state = sunshine_state.json".to_string());
+            Some("system_tray") => {
+                output.push("system_tray = false".to_string());
                 seen[3] = true;
+            }
+            Some("file_state") => {
+                output.push(format!("file_state = {}", forward_slashes(state_file)));
+                seen[4] = true;
+            }
+            Some("log_path") => {
+                output.push(format!("log_path = {}", forward_slashes(log_file)));
+                seen[5] = true;
             }
             _ => output.push(raw_line.to_string()),
         }
@@ -90,9 +113,16 @@ pub fn merge_config(existing: &str, port: u16) -> String {
 pub fn write_config(root: &Path, port: u16) -> Result<PathBuf, SunshineError> {
     let paths = SunshinePaths::new(root);
     fs::create_dir_all(&paths.config_dir)?;
+    let state_root = state_dir();
+    fs::create_dir_all(&state_root)?;
+    let state_file = state_root.join("state.json");
+    let log_file = state_root.join("host-core.log");
 
     let existing = fs::read_to_string(&paths.config_file).unwrap_or_default();
-    fs::write(&paths.config_file, merge_config(&existing, port))?;
+    fs::write(
+        &paths.config_file,
+        merge_config(&existing, port, &state_file, &log_file),
+    )?;
 
     if !paths.apps_file.exists() {
         let source = paths.root.join("assets").join("apps.json");
@@ -113,20 +143,32 @@ mod tests {
     #[test]
     fn merge_keeps_unknown_keys_and_overrides_managed() {
         let existing = "# 注释\nport = 1234\nencoder = nvenc\naddress = 127.0.0.1\n";
-        let merged = merge_config(existing, 47989);
+        let merged = merge_config(
+            existing,
+            47989,
+            Path::new("C:/state/state.json"),
+            Path::new("C:/state/host-core.log"),
+        );
         assert!(merged.contains("port = 47989"));
         assert!(merged.contains("encoder = nvenc"));
-        assert!(merged.contains("address = 0.0.0.0"));
-        assert!(merged.contains("origin_web_ui_allowed = lan"));
-        assert!(merged.contains("file_state = sunshine_state.json"));
-        assert!(!merged.contains("127.0.0.1"));
+        assert!(merged.contains("address = 127.0.0.1"));
+        assert!(merged.contains("origin_web_ui_allowed = pc"));
+        assert!(merged.contains("system_tray = false"));
+        assert!(merged.contains("file_state = C:/state/state.json"));
+        assert!(merged.contains("log_path = C:/state/host-core.log"));
     }
 
     #[test]
     fn merge_appends_missing_keys() {
-        let merged = merge_config("", 48000);
+        let merged = merge_config(
+            "",
+            48000,
+            Path::new("C:/state/state.json"),
+            Path::new("C:/state/host-core.log"),
+        );
         assert!(merged.contains("port = 48000"));
-        assert!(merged.contains("address = 0.0.0.0"));
+        assert!(merged.contains("address = 127.0.0.1"));
+        assert!(merged.contains("system_tray = false"));
     }
 
     #[test]

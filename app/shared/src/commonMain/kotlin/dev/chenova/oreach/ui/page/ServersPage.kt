@@ -55,6 +55,8 @@ fun ServersPage(uiState: AppUiState) {
     val account by uiState.account.collectAsState()
     val tofu by uiState.tofu.collectAsState()
     var showAddSheet by remember { mutableStateOf(false) }
+    var showTsSheet by remember { mutableStateOf(false) }
+    var tsError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val engine = LocalEngine.current
 
@@ -81,11 +83,11 @@ fun ServersPage(uiState: AppUiState) {
                             summary = if (official?.loggedIn == true) {
                                 "官方账号 ${official.displayName} · 免配置"
                             } else {
-                                "由社区运营 · 未登录（免登录也可连接）"
+                                "由社区运营 · 未登录"
                             },
                             status = if (official?.loggedIn == true) "已登录" else "未登录",
                             statusPrimary = official?.loggedIn == true,
-                            latencyMs = 12,
+                            latencyMs = null,
                         )
                     }
                 }
@@ -112,9 +114,9 @@ fun ServersPage(uiState: AppUiState) {
                                 title = profile.label,
                                 summary = buildString {
                                     append(profile.url)
+                                    if (profile.username.isNotBlank()) append(" · 账号 ${profile.username}")
                                     if (loggedIn) {
-                                        append(" · 账号 ${selfAccount?.displayName}")
-                                        selfAccount?.maskedPassword?.let { append(" · 密码 $it") }
+                                        selfAccount.maskedPassword?.let { append(" · 密码 $it") }
                                     }
                                     profile.fingerprint?.let { append(" · 指纹 ${it.take(8)}…") }
                                     if (profile.fingerprintPending) append(" · 待确认指纹")
@@ -125,7 +127,8 @@ fun ServersPage(uiState: AppUiState) {
                                     else -> "未登录"
                                 },
                                 statusPrimary = loggedIn,
-                                latencyMs = if (loggedIn) 48 else null,
+                                latencyMs = null,
+                                onDelete = { uiState.removeSelfHostedServer(profile.id) },
                             )
                         }
                     }
@@ -144,7 +147,8 @@ fun ServersPage(uiState: AppUiState) {
                             },
                             status = if (ts?.loggedIn == true) "已登录" else "未登录",
                             statusPrimary = ts?.loggedIn == true,
-                            latencyMs = if (ts?.loggedIn == true) 24 else null,
+                            latencyMs = null,
+                            onClick = { showTsSheet = true },
                         )
                     }
                 }
@@ -153,10 +157,33 @@ fun ServersPage(uiState: AppUiState) {
             if (showAddSheet) {
                 AddServerSheet(
                     onDismiss = { showAddSheet = false },
-                    onAdd = { label, url, username, password ->
-                        uiState.addSelfHostedServer(label, url, username)
+                    onAdd = { label, url, username, password, fingerprint ->
+                        uiState.addSelfHostedServer(
+                            label = label,
+                            url = url,
+                            username = username,
+                            fingerprint = fingerprint.ifBlank { null },
+                        )
                         scope.launch { engine.addSelfHostedServer(label, url, username, password) }
                         showAddSheet = false
+                    },
+                )
+            }
+
+            if (showTsSheet) {
+                TailscaleLoginSheet(
+                    error = tsError,
+                    onDismiss = {
+                        showTsSheet = false
+                        tsError = null
+                    },
+                    onSubmit = { authKey ->
+                        scope.launch {
+                            tsError = null
+                            uiState.loginTailscale(authKey)
+                                .onSuccess { showTsSheet = false }
+                                .onFailure { tsError = it.message ?: "Tailscale 登录失败" }
+                        }
                     },
                 )
             }
@@ -183,6 +210,8 @@ private fun ServerRow(
     status: String,
     statusPrimary: Boolean,
     latencyMs: Int?,
+    onDelete: (() -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
 ) {
     BasicComponent(
         title = title,
@@ -196,6 +225,12 @@ private fun ServerRow(
         },
         endActions = {
             StatusChip(status, statusPrimary)
+            onDelete?.let {
+                TextButton(
+                    text = "删除",
+                    onClick = it,
+                )
+            }
             if (latencyMs != null) {
                 Text(
                     "$latencyMs ms",
@@ -207,7 +242,49 @@ private fun ServerRow(
                 )
             }
         },
+        onClick = onClick,
     )
+}
+
+@Composable
+private fun TailscaleLoginSheet(
+    error: String?,
+    onDismiss: () -> Unit,
+    onSubmit: (authKey: String) -> Unit,
+) {
+    var authKey by remember { mutableStateOf("") }
+    OverlayBottomSheet(
+        show = true,
+        title = "登录 Tailscale",
+        onDismissRequest = onDismiss,
+    ) {
+        Column(
+            Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            TextField(
+                value = authKey,
+                onValueChange = { authKey = it },
+                label = "Tailscale auth key（tskey-...）",
+                singleLine = true,
+            )
+            Text(
+                "进程内接入 tailnet，不占用系统 VPN；auth key 仅保存在本机。",
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+            error?.let {
+                Text(it, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.error)
+            }
+            Button(
+                onClick = { onSubmit(authKey.trim()) },
+                enabled = authKey.startsWith("tskey-"),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("登录并启动 tailnet")
+            }
+        }
+    }
 }
 
 @Composable
@@ -226,12 +303,13 @@ private fun StatusChip(text: String, primary: Boolean) {
 @Composable
 private fun AddServerSheet(
     onDismiss: () -> Unit,
-    onAdd: (label: String, url: String, username: String, password: String) -> Unit,
+    onAdd: (label: String, url: String, username: String, password: String, fingerprint: String) -> Unit,
 ) {
     var label by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("https://") }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var fingerprint by remember { mutableStateOf("") }
 
     OverlayBottomSheet(
         show = true,
@@ -252,8 +330,14 @@ private fun AddServerSheet(
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
             )
+            TextField(
+                value = fingerprint,
+                onValueChange = { fingerprint = it },
+                label = "证书指纹（自签时填写，可空）",
+                singleLine = true,
+            )
             Button(
-                onClick = { onAdd(label, url, username, password) },
+                onClick = { onAdd(label, url, username, password, fingerprint) },
                 enabled = label.isNotBlank() && url.startsWith("https://") && username.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
             ) {
