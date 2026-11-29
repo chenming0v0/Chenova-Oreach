@@ -1,5 +1,11 @@
 name: Virtual display control2
 on:
+  push:
+    branches: [dev2, main2]
+    paths: ['virtual-display/**', '.github/workflows/virtual-display-control2.yml']
+  pull_request:
+    branches: [main2]
+    paths: ['virtual-display/**', '.github/workflows/virtual-display-control2.yml']
   workflow_dispatch:
     inputs:
       device_test:
