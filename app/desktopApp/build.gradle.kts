@@ -22,6 +22,12 @@ compose.desktop {
         mainClass = "dev.chenova.oreach.desktop.MainKt"
         jvmArgs += listOf("--enable-native-access=ALL-UNNAMED")
 
+        // ProGuard 7.8 对 Kotlin 2.4 字节码存在 NegativeStackSizeException 已知问题，
+        // M1 关闭桌面 release 混淆，保证 MSI 可稳定产出。
+        buildTypes.release.proguard {
+            isEnabled = false
+        }
+
         nativeDistributions {
             targetFormats(TargetFormat.Msi)
             packageName = "MoFo-Remote"
