@@ -1,0 +1,34 @@
+{
+  "src/platform/windows/misc.cpp": {
+    "before": "8266cb823fb2683ff8e99432541a882b66f1cc5c2bdd918c0f71f0b5cc2adbe7",
+    "after": "472ee06f9362bebb141f4c9a2c9e10fe1a2aaae5e36ec7eead73b2686aaa211c"
+  },
+  "src/main.cpp": {
+    "before": "ea9293a16864571b6535bb04383790ccf15ba07edd93366ae57683d177c1fbcb",
+    "after": "1ebea0410a21e12a75651c98ed1fd921aa6059cd222c46c1e086a8edceeb3535"
+  },
+  "src/httpcommon.cpp": {
+    "before": "3248c7633bcff8c5982b77dfb802bafec7d116dac912dd96a2c889f5cb655bd9",
+    "after": "4eb3a647956b0a636d23443e6eba30f316d9c6bf46fd3bb194e441c19115bf7d"
+  },
+  "src/display_device.cpp": {
+    "before": "de05966aee30ce06ce578d05d2d1d1768230e90f2fae4ce8745c3a2c7ab97d4d",
+    "after": "e3e515bfac72d438b7159a3dc628cca4ff60b1b540a4842876e1b265e8c43879"
+  },
+  "src/platform/windows/windows.rc": {
+    "before": "27afaa6de4f9a57649f9a55854ea5631821ebbe12c3cf4c082149398c4808e3c",
+    "after": "646294379cf7ef7dde244535d1bb50c41783abb935255cfba056dabc80e09a78"
+  },
+  "cmake/compile_definitions/windows.cmake": {
+    "before": "901d0279b8665a5fbe1db7181147cb1b4b41071cf539755363a58ba894b81237",
+    "after": "5df303cb184d48df6a638e60088b01f0e8084c647cea08cad2d5fc82a819dd9d"
+  },
+  "src/nvhttp.cpp": {
+    "before": "2314a216e7a16fa4cb9a0bc319aa2cffad72ebca349b38fb1022d86fd1898321",
+    "after": "b5873d871d7ef40cad6ece51b64226d1cf7260dcb794ef8a87e0596a1bf8ce5b"
+  },
+  "src/platform/windows/oreach.manifest": {
+    "before": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "after": "ffe1aab4057f65f9fc31cd8b45d25aa49f4e1ca7ccc329e5441279811f706f48"
+  }
+}

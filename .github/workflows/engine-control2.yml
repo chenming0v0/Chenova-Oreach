@@ -87,10 +87,29 @@ jobs:
           mkdir -p build/media-abi
           cc -std=c11 -Wall -Werror -Iengine/native/include -c engine/media-api/tests/abi_smoke.c -o build/media-abi/c.o
           c++ -std=c++17 -Wall -Werror -Iengine/native/include -c engine/media-api/tests/abi_smoke.cpp -o build/media-abi/cpp.o
+      - name: Checkout fixed real control-plane server
+        uses: actions/checkout@v4
+        with:
+          repository: chenming0v0/Chenova-Onexus
+          ref: fe4f8d6b1d042eb8c145374dff556b21123d1954
+          path: build/onexus-control-plane
+          persist-credentials: false
+      - name: Build fixed real control-plane server
+        working-directory: build/onexus-control-plane
+        run: cargo +1.100.1 build --locked --release -p onexus-server
       - name: Real UDP lifecycle and HTTPS integration
         run: |
           set -o pipefail
           cargo +1.100.1 test --locked --workspace --all-targets 2>&1 | tee "$RUNNER_TEMP/engine-tests.log"
+      - name: Real HTTPS registration and approved peer connection
+        run: python -B ci/control_plane_e2e.py --onexus-bin ../build/onexus-control-plane/target/release/onexus-server --output "$RUNNER_TEMP/control-plane49-evidence"
+      - name: Preserve control-plane integration evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-control-plane-validation
+          path: ${{ runner.temp }}/control-plane49-evidence/
+          if-no-files-found: warn
       - name: Clippy
         run: cargo +1.100.1 clippy --locked --workspace --all-targets -- -D warnings
       - name: Build library and bindgen

@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 mod backend;
+pub mod control_plane;
 pub mod coordination;
+mod devices;
 mod diagnostic;
 mod error;
 mod lifecycle;
 mod media;
+mod routes;
 mod session;
 mod trust;
+mod tunnel;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 pub use error::{Error, Result};
@@ -28,6 +32,12 @@ pub struct Engine {
     worker: Mutex<Option<session::Worker>>,
     snapshot: session::Snapshot,
     closed: AtomicBool,
+    control: control_plane::ControlPlane,
+    routes: routes::Routes,
+    tunnel: tunnel::Tunnel,
+    authenticated: control_plane::transport::ReferenceSlot,
+    tunnel_socket: Mutex<Option<(String, oreach_tunnel::Socket)>>,
+    connection_epoch: std::sync::atomic::AtomicU64,
 }
 
 #[derive(Deserialize)]
@@ -45,13 +55,23 @@ fn default_bind() -> String {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ConnectInput {
-    invite: String,
+    invite: Option<String>,
+    route_id: Option<String>,
+    target_device_id: Option<String>,
+    verification_code: Option<String>,
+    bind_addr: Option<String>,
+    advertise_addr: Option<String>,
     expected_peer_public_key: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ProbeInput {
     message: String,
+}
+
+#[derive(Deserialize)]
+struct OperationName {
+    op: String,
 }
 
 fn parse<T: DeserializeOwned>(payload: &str) -> Result<T> {
@@ -84,6 +104,12 @@ impl Engine {
             worker: Mutex::new(None),
             snapshot: Arc::new(Mutex::new(json!({"status":"idle"}))),
             closed: AtomicBool::new(false),
+            control: Default::default(),
+            routes: Default::default(),
+            tunnel: Default::default(),
+            authenticated: Arc::new(Mutex::new(None)),
+            tunnel_socket: Mutex::new(None),
+            connection_epoch: std::sync::atomic::AtomicU64::new(0),
         })
     }
 
@@ -96,6 +122,18 @@ impl Engine {
     }
 
     fn stop(worker: &mut Option<session::Worker>) -> Result<()> {
+        if let Some(active) = worker.as_ref() {
+            active.cancel.store(true, Ordering::Release);
+            active.transport_cancel.cancel();
+            let deadline = std::time::Instant::now() + Duration::from_millis(900);
+            while !active.join.is_finished() {
+                if std::time::Instant::now() >= deadline {
+                    // 保留尚未结束的所有者，下次切换必须先等它退出，避免迟到写入新会话。
+                    return Err(Error::timeout());
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
         if let Some(worker) = worker.take() {
             worker.stop()?;
         }
@@ -122,7 +160,7 @@ impl Engine {
                 json!({"version":env!("CARGO_PKG_VERSION"), "protocol":ornova::PROTOCOL, "transport":ornova::TRANSPORT, "device_id":self.identity.device_id(),
                     "public_key":URL_SAFE_NO_PAD.encode(self.identity.public_key()),
                     "capabilities":{"direct_udp":true,"stun":false,"backend_api":true,
-                    "tailscale":oreach_tunnel::TAILSCALE_SUPPORTED,"media_host":media::HOST_SUPPORTED,"media_client":media::CLIENT_SUPPORTED},
+                    "route_selection":true,"device_connect":true,"control_plane":true,"tailscale_identity":self.tunnel.ready(),"tailscale":self.tunnel.ready(),"media_host":media::HOST_SUPPORTED,"media_client":media::CLIENT_SUPPORTED},
                     "status":self.status()["status"]})
             }
             "status" => {
@@ -144,11 +182,33 @@ impl Engine {
                 json!({"pkcs8_pem":self.identity.to_pkcs8_pem().map_err(|_| Error::io())?})
             }
             "listen" => self.listen(parse(payload)?)?,
-            "connect" => self.connect(parse(payload)?)?,
+            "connect" => self.connect_selected(parse(payload)?)?,
+            "routes" => self
+                .routes
+                .discover(parse(payload)?, &self.control, &self.tunnel)?,
+            "control_plane" => self.devices(payload)?,
+            "tailscale" => {
+                let action: OperationName = parse(payload)?;
+                if matches!(action.op.as_str(), "logout" | "stop") {
+                    let _worker = self.active()?;
+                    self.connection_epoch.fetch_add(1, Ordering::AcqRel);
+                    self.clear_tunnel_socket();
+                    if self.status()["source"] == "tailscale" {
+                        session::publish(&self.snapshot, json!({"status":"idle"}));
+                    }
+                }
+                self.tunnel.request(payload)?
+            }
             "probe" => self.probe(parse(payload)?)?,
             "disconnect" => {
                 empty(payload)?;
                 let mut worker = self.active()?;
+                self.connection_epoch.fetch_add(1, Ordering::AcqRel);
+                for p in self.control.all() {
+                    p.cancel_transport();
+                }
+                self.tunnel.cancel();
+                self.clear_tunnel_socket();
                 Self::stop(&mut worker)?;
                 let idle = json!({"status":"idle"});
                 session::publish(&self.snapshot, idle.clone());
@@ -157,9 +217,11 @@ impl Engine {
             "backend" => {
                 // 后端请求有自己的时限，网络等待期间不占用 P2P worker 锁。
                 drop(self.active()?);
-                backend::request(parse(payload)?)?
+                let input: backend::Input = parse(payload)?;
+                self.control.cancel_backend_scope(&input)?;
+                backend::request(input)?
             }
-            "tailscale" | "media_host" | "media_client" => {
+            "media_host" | "media_client" => {
                 return Err(Error::new("unsupported", "此版本未提供该传输或媒体能力"))
             }
             _ => return Err(Error::new("unsupported", "不支持此引擎操作")),
@@ -206,6 +268,9 @@ impl Engine {
             }
         }
         let mut worker = self.active()?;
+        self.connection_epoch.fetch_add(1, Ordering::AcqRel);
+        self.tunnel.cancel();
+        self.clear_tunnel_socket();
         Self::stop(&mut worker)?;
         let mini = match MiniBackend::bind_pinned(
             copy_identity(&self.identity)?,
@@ -232,21 +297,23 @@ impl Engine {
         Ok(result)
     }
 
-    fn connect(&self, input: ConnectInput) -> Result<Value> {
-        let expected_peer = parse_peer(input.expected_peer_public_key.as_deref())?;
-        if expires_at(&input.invite)? <= unix_seconds()? {
+    pub(crate) fn connect_invite(
+        &self,
+        invite: String,
+        expected_peer: Option<[u8; 32]>,
+    ) -> Result<Value> {
+        if expires_at(&invite)? <= unix_seconds()? {
             return Err(Error::new("invitation_expired", "邀请已过期"));
         }
         let result = {
             let mut worker = self.active()?;
+            self.connection_epoch.fetch_add(1, Ordering::AcqRel);
+            self.tunnel.cancel();
+            self.clear_tunnel_socket();
             Self::stop(&mut worker)?;
             session::publish(&self.snapshot, json!({"status":"connecting"}));
-            match lifecycle::connector(
-                &self.identity,
-                input.invite,
-                self.snapshot.clone(),
-                expected_peer,
-            ) {
+            match lifecycle::connector(&self.identity, invite, self.snapshot.clone(), expected_peer)
+            {
                 Ok((started, result)) => {
                     *worker = Some(started);
                     result
@@ -272,9 +339,12 @@ impl Engine {
             return Err(Error::invalid("诊断消息不得超过 495 个 UTF-8 字节"));
         }
         let (reply, result) = mpsc::sync_channel(1);
+        let bound_session;
         {
             let worker = self.active()?;
-            if self.status()["status"] != "connected" {
+            let before = self.status();
+            bound_session = before["session_id"].clone();
+            if before["status"] != "connected" {
                 return Err(Error::unavailable());
             }
             worker
@@ -287,14 +357,79 @@ impl Engine {
                 })
                 .map_err(|_| Error::unavailable())?;
         }
-        result
+        let value = result
             .recv_timeout(session::PROBE_TIMEOUT + Duration::from_secs(2))
-            .map_err(|_| Error::timeout())?
+            .map_err(|_| Error::timeout())??;
+        let status = self.status();
+        if status["status"] != "connected" || status["session_id"] != bound_session {
+            return Err(Error::unavailable());
+        }
+        let mut value = value;
+        for field in ["route_id", "path", "peer_device_id", "session_id"] {
+            if let Some(v) = status.get(field) {
+                value[field] = v.clone();
+            }
+        }
+        value["measured_at"] = json!(control_plane::millis());
+        value["measurement_state"] = json!("success");
+        value["target"] = json!("device");
+        Ok(value)
+    }
+
+    /// 受信平台壳配置官方来源；不得从邀请或远端消息调用。
+    pub fn configure_official_origin(&self, origin: &str) -> Result<()> {
+        if self.closed.load(Ordering::Acquire) {
+            return Err(Error::unavailable());
+        }
+        self.control.configure_official(origin)
+    }
+    pub fn configure_tailscale(
+        &self,
+        library_path: std::path::PathBuf,
+        config: oreach_tunnel::Config,
+    ) -> Result<()> {
+        if self.closed.load(Ordering::Acquire) {
+            return Err(Error::unavailable());
+        }
+        self.tunnel.configure(library_path, config)
+    }
+    pub fn authenticated_session(&self) -> Result<control_plane::AuthenticatedSessionRef> {
+        let r = self
+            .authenticated
+            .lock()
+            .map_err(|_| Error::io())?
+            .clone()
+            .ok_or_else(Error::unavailable)?;
+        r.validate()?;
+        Ok(r)
+    }
+    /// 媒体传输层可取得真实TS socket；该资源不授予媒体或输入权限。
+    pub fn tailscale_socket(&self, route_id: &str) -> Result<oreach_tunnel::Socket> {
+        let guard = self.tunnel_socket.lock().map_err(|_| Error::io())?;
+        let (id, socket) = guard.as_ref().ok_or_else(Error::unavailable)?;
+        if id != route_id || !self.tunnel.ready() {
+            return Err(Error::new("route_unavailable", "TS线路已失效"));
+        }
+        Ok(socket.clone())
+    }
+    fn clear_tunnel_socket(&self) {
+        if let Some((_, socket)) = self
+            .tunnel_socket
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        {
+            let _ = socket.close();
+        }
     }
 
     pub fn shutdown(&self) {
-        let mut worker = self.worker.lock().unwrap_or_else(|e| e.into_inner());
         self.closed.store(true, Ordering::Release);
+        self.connection_epoch.fetch_add(1, Ordering::AcqRel);
+        self.control.shutdown();
+        self.tunnel.shutdown();
+        self.clear_tunnel_socket();
+        let mut worker = self.worker.lock().unwrap_or_else(|e| e.into_inner());
         let _ = Self::stop(&mut worker);
         session::publish(&self.snapshot, json!({"status":"closed"}));
     }

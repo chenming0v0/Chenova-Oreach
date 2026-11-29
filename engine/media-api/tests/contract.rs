@@ -118,7 +118,7 @@ fn endpoint_mapping_and_real_input_boundaries() {
 }
 
 // 类型检查即验证所有后端可作为 trait object；不创建占位后端。
-#[allow(dead_code)]
+#[allow(dead_code, clippy::too_many_arguments)]
 fn object_safe_contracts(
     _: &dyn HostBackend,
     _: &dyn ClientBackend,

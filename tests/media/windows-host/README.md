@@ -1,0 +1,71 @@
+# Windows host 局部云端验收
+
+这些入口只在云端运行编译和 OS 测试。静态 `check_static.py` 可本机执行，不编译。工作根为 `Chenova-Oreach`。需要 Windows 10 1903+ x64 普通交互用户、物理显示或已安装签名 IDD、Rust 1.100.1、CMake 3.25+、MSVC；Sunshine 独立使用 UCRT64 和上游锁定依赖。没有活动输出直接 `capture_unavailable`，不得以合成画面或跳过测试算通过。
+
+## 构建与运行
+
+构建 owner 先把 `host/windows` 加入 `engine/Cargo.toml` 的 members。不要添加独立 `[workspace]` 绕开根配置。
+
+```bash
+cargo test --manifest-path engine/Cargo.toml -p oreach-host-windows --target x86_64-pc-windows-msvc
+cargo build --manifest-path engine/Cargo.toml -p oreach-host-windows --example windows-host-harness --target x86_64-pc-windows-msvc
+cmake -S tests/media/windows-host -B build/host-os-window
+cmake --build build/host-os-window --config Release
+python -m pip install psutil
+python tests/media/windows-host/run_lifecycle.py --harness C:/build/windows-host-harness.exe --install C:/build/package --output C:/evidence/host-run-1
+```
+
+`run_lifecycle.py` 在新的中文空格路径复制随包 host，使用不同 CWD，执行真实启动、PID/serverinfo Ready、停止、证书持久化和第二次启动、armed 后取消重启、端口占用、启动中 interrupt、Sunshine 异常退出、父进程 crash 后 Job 清理。输出 `lifecycle.json` 和脱敏错误日志。失败仍写报告并非零退出。这份结果只证明 host 生命周期，不证明远端呈现或输入闭环。
+
+## 公共 client 与 OS 联合 harness
+
+任务51的 `tests/media/protocol/native_client.py` 作为只读依赖；使用已构建的公共 client DLL，不复制或另造 GameStream 配对。
+
+```bash
+python tests/media/windows-host/run_protocol_os.py --harness C:/build/windows-host-harness.exe --install C:/build/package --library C:/build/oreach_media_client.dll --window C:/build/oreach-host-os-window.exe --output C:/evidence/host-protocol-os
+```
+
+该脚本执行真实错误 PIN、无换行提示等待期间取消、正确配对、真实 applist、恢复持久证书、30秒访问单元接收、系统输入与第二次连接。输出 `protocol-os.json`、`window-current.json` 和 `received.h264`；`presented_frames=0` 明确表示此脚本采用压缩数据 sink。平台实际呈现和输入后的画面回传仍由04/05 sinks的E2E确认。报告收集仅白名单 JSON/码流/脱敏日志，**不要归档私有 host 状态目录**。
+
+## OS 证据窗口
+
+```bash
+C:/build/oreach-host-os-window.exe C:/evidence/window-current.json
+```
+
+窗口自己生成 nonce，WM_TIMER 增加帧号，显示色块、按钮、文本框。JSON 文件是原子替换的本地只读证据接口，包含 HWND/PID、nonce、帧号、按钮和文本区域屏幕矩形以及实际收到的系统事件计数。读取时允许短暂重试文件共享冲突。证据窗口没有客户端消息/HTTP 控制入口，`observed` 只来自 Windows 消息循环。
+
+保存输入前快照，通过公共 client 的真实 LiSend 调用移动、点击、滚轮、按键 down/up 和随机 Unicode 文本，再保存输入后快照：
+
+```bash
+python tests/media/windows-host/verify_os_evidence.py --before C:/evidence/before.json --after C:/evidence/after.json --expected-text "云端输入随机串" --output C:/evidence/os-input.json
+```
+
+同时由 Windows/Android client 保存真实呈现目标截图，检查相同 nonce、递增帧号和输入后的变化。默认720p30持续30秒、至少60个不同已呈现帧、首帧≤10秒。不能用窗口本地截图、host ready 或 input accepted 代替远端呈现证据。
+
+## host harness JSON 行协议
+
+启动参数：`windows-host-harness INSTALL_ROOT DATA_ROOT BASE_PORT`，均为本机路径。stdin 一行一个 JSON；stdout 一行一个响应/事件。包含 PIN 的请求仅写私有管道，不保存完整请求日志。所有命令可带 `request_id`。
+
+- `prepare`：可选 `display_id`，立即 accepted，后台返回完整 `HostPrepared` 或 `MediaError`。
+- `bind_local`：将测试直连租约绑定到当前 endpoint。此测试租约不构成认证或 QUIC 证据。正式 E2E 应由管理器传入实际 `GameStreamRoute` 和认证 lease。
+- `arm`：`attempt_id` 与 `request:{client_unique_id,client_name,pin}`；立即 armed，不等 getservercert。
+- `pin`：`request` 为冻结 `PairingPin`（schema_version=1、media_id=1、generation=1、attempt_id、pin）。后台等真实提示；返回 submitted 仅证明写入。
+- `completed`：`message` 为冻结 `PairingMessage`（session_id=local-os-harness、media_id=2、generation=1）。只转发公共 client 实际密码验证后的结果，不自行伪造 success。
+- `cancel_pairing`：`attempt_id`，快速取消，后台关路由并重启；`wait_ready` 等待恢复，之后重新 `bind_local` 和新 attempt。
+- `snapshot`（含实际 PID、提示计数和允许的诊断标签）、`interrupt`、`revoke`、`stop`、`crash`、`exit`。
+
+`prepare`/`pin` 在独立调用线程等待，stdin 控制线程仍可发 cancel/stop。事件只允许 host_active、pairing_submitted、pairing_verified、error、stop_requested；没有冒充 client 的 frame_presented。
+
+## 公共 client/QUIC 集成必跑场景
+
+1. 真实租约→host.prepare→route.open→host.bind_route→发布 offer；应用初始 ID 为 null。公共 client 配对后读取真实 applist 唯一匹配 Desktop，再 launch 实际 ID。
+2. pair.prepare→arm 返回→pair.armed→getservercert→后台 submit→client 验证→completed→画面与输入闭环。管理 B+1 不转发。
+3. 错 PIN：host 的 prepare/PIN 为同一值，公共 client 故意用另一 PIN 执行上游挑战；必须上游失败、不得保存证书，host 收失败 completed 后重启。不能只调用 host 本地 PIN 不一致校验冒充错 PIN 握手测试。
+4. 客户端发 getservercert 后，在无换行提示等待期间 cancel；确认旧请求断开、旧 PID/端口退出、状态证书不变、新 attempt 可以完整配对。另测提交 PIN 后半途断线/超时。
+5. 对错误 client_unique_id 的真实 getservercert 不提交 PIN，返回 pairing_ambiguous 后恢复。
+6. 普通窗口相对/绝对鼠标、点击、双向滚轮、按键 down/up、Unicode；停止后不再接受输入，已按下键由上游 reset 释放。锁屏/安全桌面明确停止。管理员窗口不能只凭 accepted 标成功。
+7. 配对证书已保存后的第二次连接；可沿已验证证书跳过新 PIN。主动拔显示应停止且不输出黑帧假成功；无显示 prepare 返回 capture_unavailable。
+8. Stereo 模式需要真实默认 WASAPI 端点。检查实际音频捕获/播放证据；本模块的 probe 不作为采样统计。
+
+以上整合场景需要51公共client、04/05 sinks、02/49真实控制路由与交互 runner，由主代理装配执行。本目录不包含替代媒体协议或替代 QUIC 的假实现。

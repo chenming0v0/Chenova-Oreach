@@ -1,0 +1,124 @@
+--- a/src/platform/windows/misc.cpp
++++ b/src/platform/windows/misc.cpp
+@@ -166,6 +166,17 @@
+   decltype(WlanSetInterface) *fn_WlanSetInterface = nullptr;  ///< Fn wlan set interface.
+ 
+   std::filesystem::path appdata() {
++    // Oreach 在创建子进程时提供私有目录，静态初始化也必须使用同一路径。
++    const auto required = GetEnvironmentVariableW(L"OREACH_PRIVATE_STATE_DIR", nullptr, 0);
++    if (required > 1) {
++      std::vector<wchar_t> value(required);
++      if (GetEnvironmentVariableW(L"OREACH_PRIVATE_STATE_DIR", value.data(), required) > 0) {
++        const std::filesystem::path path {value.data()};
++        if (path.is_absolute()) {
++          return path;
++        }
++      }
++    }
+     std::array<WCHAR, MAX_PATH> sunshine_path;
+     GetModuleFileNameW(nullptr, sunshine_path.data(), sunshine_path.size());
+     return std::filesystem::path {sunshine_path.data()}.remove_filename() / L"config"sv;
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -105,6 +105,8 @@
+ LRESULT CALLBACK SessionMonitorWindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
+   switch (uMsg) {
+     case WM_CLOSE:
++      // Oreach 的本机停止入口进入上游 SIGINT 清理，释放输入及媒体工作线程。
++      lifetime::exit_sunshine(0, true);
+       DestroyWindow(hwnd);
+       return 0;
+     case WM_DESTROY:
+@@ -260,6 +262,9 @@
+   // if anything is logged prior to this point, it will appear in stdout, but not in the log viewer in the UI
+   // the version should be printed to the log before anything else
+   BOOST_LOG(info) << PROJECT_NAME << " version: " << PROJECT_VERSION << " commit: " << PROJECT_VERSION_COMMIT;
++
++  // Oreach 校验补丁接缝，防止未补丁二进制被误认为受控 host。
++  BOOST_LOG(info) << "OREACH_HOST_INTEGRATION_V1";
+ 
+   // Log publisher metadata
+   log_publisher_data();
+--- a/src/httpcommon.cpp
++++ b/src/httpcommon.cpp
+@@ -67,8 +67,12 @@
+       return -1;
+     }
+     if (!user_creds_exist(config::sunshine.credentials_file)) {
+-      BOOST_LOG(info) << "Open the Web UI to set your new username and password and getting started";
+-    } else if (reload_user_creds(config::sunshine.credentials_file)) {
++      // Oreach 不显示 WebUI 初始化页；复用上游随机数与凭据格式，口令不出进程。
++      if (save_user_creds(config::sunshine.credentials_file, "oreach-local", crypto::rand_alphabet(48), false)) {
++        return -1;
++      }
++    }
++    if (reload_user_creds(config::sunshine.credentials_file)) {
+       return -1;
+     }
+     return 0;
+--- a/src/display_device.cpp
++++ b/src/display_device.cpp
+@@ -930,6 +930,12 @@
+   }
+ 
+   std::string map_output_name(const std::string &output_name) {
++#ifdef _WIN32
++    // Oreach 只传 EnumDisplayDevicesW 返回的活动 GDI 输出；DXGI 原生使用该名称。
++    if (output_name.starts_with(R"(\\.\DISPLAY)")) {
++      return output_name;
++    }
++#endif
+     std::lock_guard lock {DD_DATA.mutex};
+     if (!DD_DATA.sm_instance) {
+       // Fallback to giving back the output name if the platform is not supported.
+--- a/src/platform/windows/windows.rc
++++ b/src/platform/windows/windows.rc
+@@ -4,8 +4,12 @@
+  */
+ #include "winver.h"
+ 
++
+ #define STRINGIFY(x) #x
+ #define TOSTRING(x) STRINGIFY(x)
++
++// UTF-8 ACP 保证上游窄路径接口接收中文及空格路径。
++1 24 TOSTRING(PROJECT_MANIFEST_PATH)
+ 
+ VS_VERSION_INFO VERSIONINFO
+ FILEVERSION     PROJECT_VERSION_MAJOR,PROJECT_VERSION_MINOR,RC_VERSION_BUILD,RC_VERSION_REVISION
+--- a/cmake/compile_definitions/windows.cmake
++++ b/cmake/compile_definitions/windows.cmake
+@@ -60,7 +60,7 @@
+ # Set minimal properties for RC compilation - only what's needed for the resource file
+ # Otherwise compilation can fail due to "line too long" errors
+ set_target_properties(sunshine_rc_object PROPERTIES
+-    COMPILE_DEFINITIONS "PROJECT_ICON_PATH=${SUNSHINE_ICON_PATH};PROJECT_NAME=${PROJECT_NAME};PROJECT_VENDOR=${SUNSHINE_PUBLISHER_NAME};PROJECT_VERSION=${PROJECT_VERSION};PROJECT_VERSION_MAJOR=${PROJECT_VERSION_MAJOR};PROJECT_VERSION_MINOR=${PROJECT_VERSION_MINOR};PROJECT_VERSION_PATCH=${PROJECT_VERSION_PATCH};RC_VERSION_BUILD=${RC_VERSION_BUILD};RC_VERSION_REVISION=${RC_VERSION_REVISION}"  # cmake-lint: disable=C0301
++    COMPILE_DEFINITIONS "PROJECT_MANIFEST_PATH=${CMAKE_SOURCE_DIR}/src/platform/windows/oreach.manifest;PROJECT_ICON_PATH=${SUNSHINE_ICON_PATH};PROJECT_NAME=${PROJECT_NAME};PROJECT_VENDOR=${SUNSHINE_PUBLISHER_NAME};PROJECT_VERSION=${PROJECT_VERSION};PROJECT_VERSION_MAJOR=${PROJECT_VERSION_MAJOR};PROJECT_VERSION_MINOR=${PROJECT_VERSION_MINOR};PROJECT_VERSION_PATCH=${PROJECT_VERSION_PATCH};RC_VERSION_BUILD=${RC_VERSION_BUILD};RC_VERSION_REVISION=${RC_VERSION_REVISION}"  # cmake-lint: disable=C0301
+     INCLUDE_DIRECTORIES ""
+ )
+ 
+--- a/src/nvhttp.cpp
++++ b/src/nvhttp.cpp
+@@ -1056,6 +1056,8 @@
+     }
+ 
+     std::string pin;
++    // 本机父进程按客户端标识关联 attempt，PIN 仍只由原始无换行提示触发。
++    std::cout << "OREACH_PAIR_PENDING_V1 " << nlohmann::json {{"client_unique_id", unique_id}}.dump() << std::endl;
+     std::cout << "Please insert pin: "sv;
+     std::getline(std::cin, pin);
+ 
+--- a/src/platform/windows/oreach.manifest
++++ b/src/platform/windows/oreach.manifest
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
++<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
++  <assemblyIdentity version="1.0.0.0" processorArchitecture="*" name="Oreach.Sunshine.Host" type="win32"/>
++  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges>
++    <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
++  </requestedPrivileges></security></trustInfo>
++  <application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings>
++    <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
++    <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>
++  </windowsSettings></application>
++</assembly>

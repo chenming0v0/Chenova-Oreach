@@ -56,6 +56,19 @@ impl Drop for ApprovedContext {
 #[derive(Default)]
 pub struct ContextRegistry(Mutex<HashSet<[u8; 16]>>);
 impl ContextRegistry {
+    pub fn claim(&self, context_id: [u8; 16]) -> Result<()> {
+        let mut used = self.0.lock().map_err(|_| Error::io())?;
+        if used.len() >= 4096 {
+            return Err(Error::new("unavailable", "协调上下文容量已满，请重新登录"));
+        }
+        if !used.insert(context_id) {
+            return Err(Error::new(
+                "invitation_used",
+                "此协调上下文已启动，必须申请新上下文",
+            ));
+        }
+        Ok(())
+    }
     pub fn listener(
         &self,
         identity: Identity,
@@ -74,17 +87,7 @@ impl ContextRegistry {
         listener
             .set_punch_candidates(initiator_candidates)
             .map_err(oreach_mini_backend::failure)?;
-        if !self
-            .0
-            .lock()
-            .map_err(|_| Error::io())?
-            .insert(approved.context_id)
-        {
-            return Err(Error::new(
-                "invitation_used",
-                "此协调上下文已启动，必须申请新上下文",
-            ));
-        }
+        self.claim(approved.context_id)?;
         Ok(listener)
     }
 }

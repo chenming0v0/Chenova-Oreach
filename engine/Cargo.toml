@@ -1,5 +1,5 @@
 [workspace]
-members = ["core", "ffi", "mini-backend", "tunnel", "bindings", "media-api"]
+members = ["core", "ffi", "mini-backend", "tunnel", "bindings", "media-api", "host/windows"]
 default-members = ["ffi"]
 resolver = "2"
 

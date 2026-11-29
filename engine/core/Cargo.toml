@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 ornova.workspace = true
+ed25519-dalek = { version = "=2.2.0", features = ["pkcs8", "pem", "zeroize"] }
 oreach-mini-backend = { path = "../mini-backend" }
 oreach-tunnel = { path = "../tunnel" }
 serde.workspace = true

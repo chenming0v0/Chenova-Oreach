@@ -8,7 +8,7 @@ use reqwest::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use zeroize::Zeroizing;
 
@@ -17,16 +17,17 @@ const MAX_RESPONSE: u64 = 1024 * 1024;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Input {
-    url: String,
-    certificate_pem: Option<String>,
-    fingerprint: Option<String>,
-    method: String,
-    path: String,
-    body: Option<Value>,
-    token: Option<String>,
+    pub(crate) url: String,
+    pub(crate) certificate_pem: Option<String>,
+    pub(crate) fingerprint: Option<String>,
+    pub(crate) method: String,
+    pub(crate) path: String,
+    pub(crate) body: Option<Value>,
+    pub(crate) token: Option<String>,
+    pub(crate) idempotency_key: Option<String>,
 }
 
-fn target(origin: &str, path: &str) -> Result<Url> {
+pub(crate) fn target(origin: &str, path: &str) -> Result<Url> {
     let url = Url::parse(origin).map_err(|_| Error::invalid("服务器 URL 无效"))?;
     if url.scheme() != "https"
         || url.host_str().is_none()
@@ -58,18 +59,47 @@ fn target(origin: &str, path: &str) -> Result<Url> {
 }
 
 pub fn request(input: Input) -> Result<Value> {
+    request_cancellable(input, &AtomicBool::new(false), None)
+}
+
+pub(crate) fn request_cancellable(
+    input: Input,
+    cancel: &AtomicBool,
+    retry_after: Option<&std::sync::atomic::AtomicU64>,
+) -> Result<Value> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|_| Error::io())?;
-    runtime.block_on(async {
-        tokio::time::timeout(Duration::from_secs(10), execute(input))
-            .await
-            .map_err(|_| Error::timeout())?
-    })
+    let result = runtime.block_on(async {
+        let mut work = Box::pin(execute(input, retry_after));
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            if cancel.load(Ordering::Acquire) {
+                return Err(Error::new("cancelled", "控制面请求已取消"));
+            }
+            if std::time::Instant::now() >= deadline {
+                return Err(Error::timeout());
+            }
+            match tokio::time::timeout(Duration::from_millis(25), work.as_mut()).await {
+                Ok(value) => {
+                    if cancel.load(Ordering::Acquire) {
+                        return Err(Error::new("cancelled", "控制面请求已取消"));
+                    }
+                    return value;
+                }
+                Err(_) => continue,
+            }
+        }
+    });
+    runtime.shutdown_timeout(Duration::from_millis(50));
+    result
 }
 
-async fn execute(input: Input) -> Result<Value> {
+async fn execute(
+    input: Input,
+    retry_after: Option<&std::sync::atomic::AtomicU64>,
+) -> Result<Value> {
     let url = target(&input.url, &input.path)?;
     let method = match input.method.as_str() {
         "GET" => Method::GET,
@@ -81,11 +111,13 @@ async fn execute(input: Input) -> Result<Value> {
     };
     let body = input
         .body
-        .map(|value| {
+        .map(|mut value| {
             if !value.is_object() {
                 return Err(Error::invalid("后端 body 必须是 JSON 对象"));
             }
-            let bytes = serde_json::to_vec(&value).map_err(|_| Error::invalid("后端 body 无效"))?;
+            let encoded = serde_json::to_vec(&value);
+            crate::control_plane::wipe_json(&mut value);
+            let bytes = encoded.map_err(|_| Error::invalid("后端body无效"))?;
             if bytes.len() > 16384 {
                 return Err(Error::invalid("后端 body 不得超过 16 KiB"));
             }
@@ -120,6 +152,17 @@ async fn execute(input: Input) -> Result<Value> {
         value.set_sensitive(true);
         request = request.header(AUTHORIZATION, value);
     }
+    if let Some(key) = input.idempotency_key {
+        if key.len() != 32
+            || !key
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            || key.bytes().all(|b| b == b'0')
+        {
+            return Err(Error::invalid("幂等键必须是非零的16字节小写十六进制"));
+        }
+        request = request.header("Idempotency-Key", key);
+    }
     if let Some(body) = body {
         request = request
             .header("Content-Type", "application/json")
@@ -135,16 +178,17 @@ async fn execute(input: Input) -> Result<Value> {
         }
     })?;
     let status = response.status();
-    if !status.is_success() {
-        return Err(Error::new(
-            "unavailable",
-            &format!("后端返回 HTTP {}", status.as_u16()),
-        ));
-    }
-    if response
-        .content_length()
-        .is_some_and(|size| size > MAX_RESPONSE)
-    {
+    let retry_header = response
+        .headers()
+        .get("Retry-After")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok());
+    let limit = if status.is_success() {
+        MAX_RESPONSE
+    } else {
+        16 * 1024
+    };
+    if response.content_length().is_some_and(|size| size > limit) {
         return Err(Error::new("io", "后端响应过大"));
     }
     let mut bytes = Zeroizing::new(Vec::new());
@@ -155,13 +199,72 @@ async fn execute(input: Input) -> Result<Value> {
             Error::new("io", "读取 HTTPS 响应失败")
         }
     })? {
-        if bytes.len() as u64 + chunk.len() as u64 > MAX_RESPONSE {
+        if bytes.len() as u64 + chunk.len() as u64 > limit {
             return Err(Error::new("io", "后端响应过大"));
         }
         bytes.extend_from_slice(&chunk);
+    }
+    if !status.is_success() {
+        let document: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        let delay = retry_header
+            .or_else(|| document["error"]["retry_after_seconds"].as_u64())
+            .unwrap_or(30)
+            .clamp(1, 86400);
+        if let Some(retry) = retry_after {
+            if status.as_u16() == 429 || status.as_u16() == 503 {
+                retry.store(delay, Ordering::Release);
+            }
+        }
+        return Err(http_error(status.as_u16(), &document));
     }
     if status.as_u16() == 204 && bytes.is_empty() {
         return Ok(json!({}));
     }
     serde_json::from_slice(&bytes).map_err(|_| Error::new("io", "后端成功响应不是有效 JSON"))
+}
+
+fn http_error(status: u16, body: &Value) -> Error {
+    let code = match (status, body["error"]["code"].as_str().unwrap_or("")) {
+        (401, _) => "unauthorized",
+        (403, _) => "permission_denied",
+        (429, _) => "rate_limited",
+        (404, _) => "not_found",
+        (410, "CURSOR_EXPIRED") => "cursor_expired",
+        (410, "POLL_WINDOW_CLOSED") => "poll_window_closed",
+        (410, "CHALLENGE_EXPIRED") => "challenge_expired",
+        (410, _) => "session_expired",
+        (409, "DEVICE_OFFLINE") => "device_offline",
+        (409, "DEVICE_ID_CONFLICT") => "device_id_conflict",
+        (409, "IDEMPOTENCY_CONFLICT") => "idempotency_conflict",
+        (409, _) => "state_conflict",
+        (422, _) => "unsupported",
+        (400 | 413 | 415, _) => "invalid_input",
+        _ => "unavailable",
+    };
+    // 不转发不可信服务端文本，防止凭据和候选进入 UI 错误或日志。
+    Error::new(code, &format!("控制面请求失败（HTTP {status}，{code}）"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn structured_failures_keep_classification_without_remote_secrets() {
+        for (status, remote, expected) in [
+            (401, "INVALID_CREDENTIALS", "unauthorized"),
+            (403, "FORBIDDEN", "permission_denied"),
+            (429, "QUOTA_EXCEEDED", "rate_limited"),
+            (410, "CURSOR_EXPIRED", "cursor_expired"),
+            (410, "POLL_WINDOW_CLOSED", "poll_window_closed"),
+            (409, "DEVICE_OFFLINE", "device_offline"),
+            (502, "", "unavailable"),
+        ] {
+            let error = http_error(
+                status,
+                &json!({"error":{"code":remote,"message":"a1_secret-d1_secret"}}),
+            );
+            assert_eq!(error.code, expected);
+            assert!(!error.message.contains("secret"));
+        }
+    }
 }

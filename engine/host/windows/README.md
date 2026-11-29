@@ -1,0 +1,53 @@
+# 随包 Windows Sunshine host
+
+`WindowsHost` 实现冻结 `oreach_media_api::HostBackend`，构造注入本机 `HostPaths` 与 `Arc<dyn GameStreamRoute>`。软件 H.264 最大1280×720/30fps，8-bit SDR；静音或经 WASAPI loopback 初始化确认的 Stereo。音视频、加密和输入协议均由固定 Sunshine 实现。
+
+## 管理器装配
+
+```rust,ignore
+let concrete = Arc::new(WindowsHost::new(
+    HostPaths::new(&install_root, &application_data_root)?,
+    routes.clone(),
+)?);
+let host: Arc<dyn HostBackend> = concrete.clone();
+let prepared = host.prepare(request, operation).await?;
+// routes.open 消费真实认证 SessionLease、host role、prepared.offer 与 endpoint。
+concrete.bind_route(&prepared.context, route.clone())?;
+// 发布 offer；arm_pairing 成功后马上回 pair.armed，再后台 await submit_pairing_pin。
+// 经认证控制邮箱收到 client 上游验证结果后调用：
+concrete.pairing_completed(lease, completed_message).await?;
+```
+
+`cancel_pairing` 快速使 attempt 失效、取消 route。后台 `routes.close` 等待路由回收，再停进程、重启、重新校验 Ready；保留 state 和证书。`prepared()` 在恢复期间为 None，恢复后返回新快照，管理器必须重新 open/bind route 后才允许新 attempt。每个 context 的 attempt_id 不复用。正常 stop 幂等，失败保留 session/busy 可再次 stop。停止会先关闭路由，再通过上游 SIGINT 退出并 join 输出线程，超时终止 Job。
+
+路由 close future 在本模块专用线程 `futures_executor::block_on`。路由 owner 应返回已在所属运行时安排的 join/完成 future，不能依赖调用线程存在 Tokio reactor。BackendEvents 只能投递，不可同步回调 host.stop。
+
+首次 app_id 为 null；名称 Desktop 来自实际 apps 配置。公共 client 读取配对后的真实 applist 并发布 ApplicationSelected，host 不猜 ID。只以 `CLIENT CONNECTED` 且本 PID 三路 UDP 绑定确认后发 HostActive，不发 FramePresented。
+
+Windows `display_id` 直接使用 `enumerate_displays()` 返回的 GDI 输出名；09的 IDD 创建后同样重新枚举并传入实际独立输出名。本模块不创建或修改 `virtual_display.rs`。
+
+## 构建与打包
+
+由构建 owner 注册 `engine/host/windows` 到 workspace；依赖详见 Cargo.toml，不将 UCRT64 库链接进 MSVC Rust。上游源码必须为 `738edb646494753fed1a4e4155389ae8e6e11fba` 且完成锁定子模块与依赖获取。
+
+云端 UCRT64 中配置局部 `CMakeLists.txt`，传入 `OREACH_SUNSHINE_SOURCE`；ExternalProject 依次严格校验补丁、构建 sunshine/web-ui、暂存运行物。`OREACH_SUNSHINE_EXTRA_CMAKE_ARGS` 传入构建 owner 的固定依赖路径/离线参数。设置 `LIBVIRTUALHID_BUILD_WINDOWS_DRIVER/BROKER/TOOLS=OFF`、`BUILD_TESTS=OFF`、`BUILD_DOCS=OFF`、`SUNSHINE_ENABLE_TRAY=OFF`。不运行 release 安装器、服务注册、驱动或防火墙脚本。
+
+随包路径：
+
+- `resources/media/sunshine/sunshine.exe`
+- 同目录 `oreach-host-build.json`，固定 revision、integration=1 和 exe hash
+- `assets/`：实际构建 WebUI、shaders、Desktop封面及上游公共/Windows资源
+- 实际 PE 审计所需 DLL。特别补齐上游通过 LoadLibrary 使用的 `zlib1.dll`；不能只扫描静态 import table。本地 stage 复制构建根 DLL，构建 owner 仍需补齐并审计依赖。
+- `LICENSE.Sunshine`，发行总许可清单需同时包含 GPLv3、libvirtualhid MIT/HIDMaestro MIT 及实际媒体依赖许可；完整源码资产包含本补丁和所有锁定源。
+
+CMake 不负责全局 CI、安装器或发行清单。Windows 10 1903+ manifest 使用 UTF-8 ACP，配合 CreateProcessW/绝对路径支持中文空格路径。`HostPaths::new` 接收安装根与应用数据根。配置/state/key/cert/Web凭据和辅助持久状态在 `APP_DATA/media/host-windows/`，ACL 仅当前用户与 SYSTEM，目录锁排斥另一个实例。私钥按 ACL 策略保存，供上游直接加载；管理口令在上游内部随机生成，仅保存上游 salted hash。持久身份不随每次 prepare 清空。
+
+`sunshine.conf`、`apps.json`、`sunshine-private.log` 在完整停止后清理；证书、私钥、配对 state 和管理凭据保留。应用日志仅输出允许的诊断标签和退出/Win32错误码，不转存请求、PIN、rikey或私钥。
+
+## Ready 与能力限制
+
+prepare 校验活动显示、普通输入桌面、资源/构建标记与软件编码探测；内核 IP Helper 核对 HTTP/HTTPS/RTSP/WebUI 监听所属 PID，加真实 serverinfo 和证书指纹后返回。Sunshine 三路 UDP 在 launch 时才出现，HostActive 时再核对。启动前端口 preflight 仅用于尽早报告，最终 bind/Ready 仍是权威结果。
+
+没有活动显示返回 capture_unavailable；软件编码 probe 回退到硬件也拒绝，避免偏离当前声明能力。已运行时检测显示拔除、锁屏/安全桌面、lease 撤销或进程异常，关闭路由并停 host。普通进程不支持对更高完整性管理员窗口注入；UI 明示该范围，OS证据验证普通窗口实际事件。
+
+云端命令、生命周期 runner、真实 OS 窗口和媒体闭环接入方法见 `tests/media/windows-host/README.md`。
