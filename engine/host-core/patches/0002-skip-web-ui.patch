@@ -1,8 +1,20 @@
+diff --git a/cmake/prep/options.cmake b/cmake/prep/options.cmake
+index fe5de0c..4160ea5 100644
+--- a/cmake/prep/options.cmake
++++ b/cmake/prep/options.cmake
+@@ -12,6 +12,7 @@ option(BUILD_TESTS "Build tests" ON)
+ option(NPM_OFFLINE "Use offline npm packages. You must ensure packages are in your npm cache." OFF)
+ 
+ option(BUILD_WERROR "Enable -Werror flag." OFF)
++option(SUNSHINE_BUILD_WEB_UI "Build the web UI frontend." OFF)
+ 
+ # if this option is set, the build will exit after configuring special package configuration files
+ option(SUNSHINE_CONFIGURE_ONLY "Configure special files only, then exit." OFF)
 diff --git a/cmake/targets/common.cmake b/cmake/targets/common.cmake
-index 19e1a9a..38dd8b7 100644
+index 1d3cbef..f2da139 100644
 --- a/cmake/targets/common.cmake
 +++ b/cmake/targets/common.cmake
-@@ -47,6 +47,7 @@ else()
+@@ -49,6 +49,7 @@ else()
      set(NPM_BUILD_HOMEBREW "")
  endif()
  
@@ -10,16 +22,9 @@ index 19e1a9a..38dd8b7 100644
  #WebUI build
  find_program(NPM npm REQUIRED)
  
-@@ -87,12 +88,13 @@ if (NPM_OFFLINE)
-     set(NPM_INSTALL_FLAGS "${NPM_INSTALL_FLAGS} --offline")
- endif()
- 
--add_custom_target(web-ui ALL
-+add_custom_target(web-ui
-         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-         COMMENT "Installing NPM Dependencies and Building the Web UI"
-         COMMAND "${CMAKE_COMMAND}" -E env "${NPM_PATH}" ${NPM_COMMAND} "${NPM}" ci ${NPM_INSTALL_FLAGS}
-         COMMAND "${CMAKE_COMMAND}" -E env "${NPM_PATH}" "SUNSHINE_BUILD_HOMEBREW=${NPM_BUILD_HOMEBREW}" "SUNSHINE_SOURCE_ASSETS_DIR=${NPM_SOURCE_ASSETS_DIR}" "SUNSHINE_ASSETS_DIR=${NPM_ASSETS_DIR}" ${NPM_COMMAND} "${NPM}" run build  # cmake-lint: disable=C0301
+@@ -101,6 +102,7 @@ add_custom_target(web-ui ALL
+                 "SUNSHINE_LIBVIRTUALHID_ICON=${libvirtualhid_SOURCE_DIR}/libvirtualhid.svg"
+                 ${NPM_COMMAND} "${NPM}" run build
          VERBATIM)
 +endif()
  
