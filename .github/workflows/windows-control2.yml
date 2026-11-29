@@ -143,7 +143,14 @@ jobs:
         id: package
         run: |
           ./gradlew.bat --no-daemon --stacktrace :desktopApp:createDistributable :desktopApp:packageExe
-          if ($LASTEXITCODE -ne 0) { throw '桌面编译或打包失败' }
+          if ($LASTEXITCODE -ne 0) {
+            $argsFile = 'desktopApp/build/compose/tmp/packageExe.args.txt'
+            if (Test-Path $argsFile) {
+              & "$env:JAVA_HOME/bin/jpackage.exe" "@$argsFile" --verbose 2>&1 | Tee-Object -FilePath dist/jpackage-verbose.log
+            }
+            Get-ChildItem desktopApp/build/compose/logs/packageExe -Filter '*.txt' | ForEach-Object { Get-Content $_.FullName }
+            throw '桌面编译或打包失败；已收集详细 jpackage 日志'
+          }
           $installers = @(Get-ChildItem desktopApp/build/compose/binaries/main/exe -Filter '*.exe' -File)
           if ($installers.Count -ne 1) { throw '需要唯一 EXE 安装器' }
           Copy-Item $installers[0].FullName dist/Chenova-Oreach-v0.1.0-control2.1-windows-x64-setup.exe
@@ -213,6 +220,7 @@ jobs:
           name: Windows-Control2-failure-${{ github.run_id }}
           path: |
             dist/checks/
+            dist/jpackage-verbose.log
             engine/Cargo.lock
             desktopApp/build/reports/
             desktopApp/build/compose/logs/
