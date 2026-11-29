@@ -1,0 +1,10 @@
+[package]
+name = "mofo-video"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "H.264 解码与 RGBA 帧转换（OpenH264）"
+
+[dependencies]
+openh264 = "0.9.10"
+thiserror = { workspace = true }
