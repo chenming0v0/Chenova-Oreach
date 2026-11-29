@@ -19,6 +19,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import dev.chenova.oreach.LocalEngine
 import dev.chenova.oreach.LocalStreaming
@@ -31,6 +32,7 @@ import dev.chenova.oreach.ui.model.SessionState
 import dev.chenova.oreach.ui.model.groupRoutes
 import dev.chenova.oreach.ui.state.AppUiState
 import kotlinx.coroutines.launch
+import kotlin.random.Random
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -43,6 +45,10 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+/** 生成 4 位配对码（允许前导零）。 */
+private fun generatePairingPin(): String =
+    Random.nextInt(0, 10_000).toString().padStart(4, '0')
 
 /** 连接页：会话状态机展示 + 连接/断开操作。 */
 @Composable
@@ -58,7 +64,7 @@ fun ConnectionPage(fingerprint: String, uiState: AppUiState, onBack: () -> Unit)
     var routePickerVisible by remember { mutableStateOf(false) }
     var streamVisible by remember { mutableStateOf(false) }
     var hostAddress by remember { mutableStateOf("127.0.0.1") }
-    var pairingPin by remember { mutableStateOf("") }
+    var pairingPin by remember { mutableStateOf(generatePairingPin()) }
     var streamBusy by remember { mutableStateOf(false) }
     var streamError by remember { mutableStateOf<String?>(null) }
 
@@ -119,7 +125,7 @@ fun ConnectionPage(fingerprint: String, uiState: AppUiState, onBack: () -> Unit)
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
                     Text("高清串流", style = MiuixTheme.textStyles.title4)
                     Text(
-                        "输入被控端地址与 4 位配对码",
+                        "输入被控端地址，配对码会自动生成",
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
@@ -130,13 +136,30 @@ fun ConnectionPage(fingerprint: String, uiState: AppUiState, onBack: () -> Unit)
                         label = "被控端地址",
                         singleLine = true,
                     )
-                    Spacer(Modifier.height(8.dp))
-                    TextField(
-                        value = pairingPin,
-                        onValueChange = { pairingPin = it.filter { ch -> ch.isDigit() }.take(4) },
-                        label = "配对码（4 位）",
-                        singleLine = true,
-                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "请在被控端输入配对码",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                            Text(
+                                pairingPin,
+                                style = MiuixTheme.textStyles.title1,
+                                color = MiuixTheme.colorScheme.primary,
+                                modifier = Modifier.testTag("pairing-pin"),
+                            )
+                        }
+                        TextButton(
+                            text = "换一个",
+                            onClick = { pairingPin = generatePairingPin() },
+                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                        )
+                    }
                     streamError?.let {
                         Spacer(Modifier.height(6.dp))
                         Text(it, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.footnote1)
@@ -153,15 +176,17 @@ fun ConnectionPage(fingerprint: String, uiState: AppUiState, onBack: () -> Unit)
                                         streamBusy = false
                                     }
                                     .onSuccess {
+                                        pairingPin = ""
                                         streaming.start(hostAddress.trim())
                                             .onFailure {
                                                 streamError = it.message ?: "启动串流失败"
                                                 streamBusy = false
+                                                pairingPin = generatePairingPin()
                                             }
                                     }
                             }
                         },
-                        enabled = !streamBusy && pairingPin.length == 4,
+                        enabled = !streamBusy && hostAddress.isNotBlank() && pairingPin.length == 4,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(if (streamBusy) "准备串流…" else "配对并串流")

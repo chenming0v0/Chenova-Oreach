@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+@file:OptIn(org.jetbrains.compose.ExperimentalComposeLibrary::class)
+
+import org.gradle.api.tasks.testing.Test
+
 plugins {
     alias(libs.plugins.androidKotlinMultiplatformLibrary)
     alias(libs.plugins.kotlinMultiplatform)
@@ -39,5 +43,16 @@ kotlin {
         getByName("commonTest").dependencies {
             implementation(kotlin("test"))
         }
+        getByName("desktopTest").dependencies {
+            implementation(compose.uiTest)
+            implementation(compose.desktop.currentOs)
+            implementation(kotlin("test"))
+            implementation("junit:junit:4.13.2")
+        }
     }
+}
+
+tasks.withType<Test>().configureEach {
+    systemProperty("java.awt.headless", "true")
+    systemProperty("skiko.renderApi", "SOFTWARE")
 }

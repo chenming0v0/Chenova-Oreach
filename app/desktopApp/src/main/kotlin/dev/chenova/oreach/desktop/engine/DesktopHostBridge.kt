@@ -4,6 +4,7 @@ package dev.chenova.oreach.desktop.engine
 
 import dev.chenova.oreach.engine.HostBridge
 import dev.chenova.oreach.engine.HostRuntimeState
+import dev.chenova.oreach.engine.PendingPairing
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -18,12 +19,7 @@ import uniffi.mofo_engine.MofoEngine
 import java.nio.file.Files
 import java.nio.file.Path
 
-/**
- * 宿主核心管家桥。
- *
- * 宿主机 FFI（startSunshine / pendingPairing / approvePairing）由引擎侧补充，
- * 这里通过反射调用，绑定更新后无需改动 UI 层；旧绑定上会以「宿主管家不可用」降级。
- */
+/** 宿主核心管家桥：直接调用 UniFFI 生成绑定。 */
 class DesktopHostBridge : HostBridge {
     override val isAvailable: Boolean = EngineLoader.isEngineAvailable()
 
@@ -55,28 +51,45 @@ class DesktopHostBridge : HostBridge {
         val target = engine ?: error("引擎未加载")
         if (enabled) {
             val dir = locateHostCoreDir() ?: error("未找到内置宿主核心（resources/host-core）")
-            call(target, "startSunshine", arrayOf(dir.toString(), 47989))
-            _state.value = HostRuntimeState(enabled = true, status = "宿主核心已启动")
+            target.startSunshine(dir.toString(), 47989u)
+            _state.value = HostRuntimeState(
+                enabled = true,
+                status = "宿主核心已启动",
+                pendingPairings = _state.value.pendingPairings,
+            )
             startPolling(target)
         } else {
             stopPolling()
-            call(target, "stopSunshine", emptyArray())
+            target.stopSunshine()
             _state.value = HostRuntimeState(enabled = false, status = "已停止")
         }
     }
 
-    override suspend fun approve(pin: String): Result<Unit> = runCatching {
+    override suspend fun pendingPairings(): Result<List<PendingPairing>> = runCatching {
         val target = engine ?: error("引擎未加载")
-        call(target, "approvePairing", arrayOf(pin, pin))
-        _state.value = _state.value.copy(pin = null, status = "配对已批准")
+        target.pendingPairings().map { PendingPairing(it.id, it.name, it.address) }
+    }
+
+    override suspend fun approve(pairingId: String, pin: String): Result<Unit> = runCatching {
+        val target = engine ?: error("引擎未加载")
+        if (!target.approvePairing(pairingId, pin)) {
+            error("配对码错误或请求已失效")
+        }
+        _state.value = _state.value.copy(
+            status = "配对已批准",
+            pendingPairings = _state.value.pendingPairings.filterNot { it.id == pairingId },
+        )
     }
 
     private fun startPolling(target: MofoEngine) {
         stopPolling()
         pollJob = scope.launch {
             while (true) {
-                val pin = runCatching { call(target, "pendingPairing", emptyArray()) as? String }.getOrNull()
-                _state.value = _state.value.copy(pin = pin?.takeIf { it.isNotBlank() })
+                runCatching {
+                    target.pendingPairings().map { PendingPairing(it.id, it.name, it.address) }
+                }.onSuccess { pending ->
+                    _state.value = _state.value.copy(pendingPairings = pending)
+                }
                 delay(2000)
             }
         }
@@ -97,10 +110,4 @@ class DesktopHostBridge : HostBridge {
         return if (Files.isDirectory(dev)) dev.toAbsolutePath() else null
     }
 
-    /** 反射调用宿主机 FFI；绑定未包含该方法时抛 UnsupportedOperationException。 */
-    private fun call(target: MofoEngine, name: String, args: Array<Any>): Any? {
-        val method = target.javaClass.methods.firstOrNull { it.name == name }
-            ?: throw UnsupportedOperationException("当前引擎构建不含 $name（宿主管家待更新 dll）")
-        return method.invoke(target, *args)
-    }
 }

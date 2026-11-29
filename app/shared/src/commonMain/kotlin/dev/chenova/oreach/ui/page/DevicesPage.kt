@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,6 +49,7 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -66,6 +68,8 @@ fun DevicesPage(uiState: AppUiState, onConnect: (String) -> Unit) {
     val hostBridge = LocalHost.current
     val hostRuntime by hostBridge.state.collectAsState()
     var routePickerVisible by remember { mutableStateOf(false) }
+    var hostError by remember { mutableStateOf<String?>(null) }
+    val pendingPins = remember { mutableStateMapOf<String, String>() }
     val selectedRoute = routes.firstOrNull { it.id == selectedRouteId }
 
     LaunchedEffect(Unit) {
@@ -94,8 +98,8 @@ fun DevicesPage(uiState: AppUiState, onConnect: (String) -> Unit) {
                 Card(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
                     SwitchPreference(
                         title = "允许被控制",
-                        summary = if (hostRuntime.pin != null) {
-                            "配对码 ${hostRuntime.pin} · ${hostRuntime.status}"
+                        summary = if (hostRuntime.pendingPairings.isNotEmpty()) {
+                            "有 ${hostRuntime.pendingPairings.size} 个配对请求待批准"
                         } else if (hostRuntime.enabled) {
                             hostRuntime.status
                         } else {
@@ -106,22 +110,56 @@ fun DevicesPage(uiState: AppUiState, onConnect: (String) -> Unit) {
                             scope.launch { hostBridge.setEnabled(enabled) }
                         },
                     )
-                    hostRuntime.pin?.let { pin ->
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                    hostRuntime.pendingPairings.forEach { pending ->
+                        Column(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                         ) {
                             Text(
-                                "客户端配对码：$pin",
+                                "${pending.name} · ${pending.address}",
                                 style = MiuixTheme.textStyles.body1,
-                                modifier = Modifier.weight(1f),
                             )
-                            TextButton(
-                                text = "批准",
-                                onClick = { scope.launch { hostBridge.approve(pin) } },
-                                colors = ButtonDefaults.textButtonColorsPrimary(),
-                            )
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                TextField(
+                                    value = pendingPins[pending.id].orEmpty(),
+                                    onValueChange = { value ->
+                                        pendingPins[pending.id] =
+                                            value.filter { it.isDigit() }.take(4)
+                                    },
+                                    label = "客户端显示的 4 位配对码",
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(
+                                    text = "批准",
+                                    onClick = {
+                                        val pin = pendingPins[pending.id].orEmpty()
+                                        scope.launch {
+                                            hostBridge.approve(pending.id, pin)
+                                                .onSuccess {
+                                                    hostError = null
+                                                    pendingPins.remove(pending.id)
+                                                }
+                                                .onFailure {
+                                                    hostError = it.message ?: "批准失败"
+                                                }
+                                        }
+                                    },
+                                    enabled = pendingPins[pending.id]?.length == 4,
+                                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                                )
+                            }
                         }
+                    }
+                    hostError?.let { message ->
+                        Text(
+                            message,
+                            color = MiuixTheme.colorScheme.error,
+                            style = MiuixTheme.textStyles.footnote1,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
                     }
                 }
             }

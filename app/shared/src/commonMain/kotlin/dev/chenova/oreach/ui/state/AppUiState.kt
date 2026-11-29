@@ -65,14 +65,14 @@ class AppUiState(private val engine: EngineBridge) {
     )
     val identity: StateFlow<IdentityInfo> = _identity.asStateFlow()
 
+    private val _tailscale = MutableStateFlow(engine.tailscaleStatus())
+    val tailscale: StateFlow<TailscaleStatusInfo> = _tailscale.asStateFlow()
+
     private val _routes = MutableStateFlow(buildRoutes(persisted, _servers.value, _devices.value))
     val routes: StateFlow<List<RouteOption>> = _routes.asStateFlow()
 
     private val _selectedRouteId = MutableStateFlow(persisted.selectedRouteId ?: "public")
     val selectedRouteId: StateFlow<String> = _selectedRouteId.asStateFlow()
-
-    private val _tailscale = MutableStateFlow(engine.tailscaleStatus())
-    val tailscale: StateFlow<TailscaleStatusInfo> = _tailscale.asStateFlow()
 
     private val _account = MutableStateFlow(
         buildAccountState(

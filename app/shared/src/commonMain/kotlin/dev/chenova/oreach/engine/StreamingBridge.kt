@@ -83,7 +83,14 @@ class NoopStreamingBridge : StreamingBridge {
 data class HostRuntimeState(
     val enabled: Boolean = false,
     val status: String = "未启动",
-    val pin: String? = null,
+    val pendingPairings: List<PendingPairing> = emptyList(),
+)
+
+/** 等待宿主批准的客户端配对请求。 */
+data class PendingPairing(
+    val id: String,
+    val name: String,
+    val address: String,
 )
 
 /**
@@ -95,8 +102,11 @@ interface HostBridge {
 
     suspend fun setEnabled(enabled: Boolean): Result<Unit>
 
-    /** 批准客户端配对（API 或手动确认）。 */
-    suspend fun approve(pin: String): Result<Unit>
+    /** 查询等待批准的客户端配对请求。 */
+    suspend fun pendingPairings(): Result<List<PendingPairing>>
+
+    /** 用客户端展示的 4 位配对码批准指定请求。 */
+    suspend fun approve(pairingId: String, pin: String): Result<Unit>
 }
 
 class NoopHostBridge : HostBridge {
@@ -107,6 +117,9 @@ class NoopHostBridge : HostBridge {
     override suspend fun setEnabled(enabled: Boolean): Result<Unit> =
         Result.failure(UnsupportedOperationException("宿主管家未接入"))
 
-    override suspend fun approve(pin: String): Result<Unit> =
+    override suspend fun pendingPairings(): Result<List<PendingPairing>> =
+        Result.success(emptyList())
+
+    override suspend fun approve(pairingId: String, pin: String): Result<Unit> =
         Result.failure(UnsupportedOperationException("宿主管家未接入"))
 }

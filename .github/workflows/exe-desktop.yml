@@ -24,7 +24,7 @@ permissions:
   contents: write
 
 env:
-  DEFAULT_VERSION: 0.5.0-m2
+  DEFAULT_VERSION: 0.5.1-m2
 
 concurrency:
   group: exe-desktop-${{ github.ref }}
@@ -93,6 +93,10 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+
+      - name: Shared UI tests
+        working-directory: app
+        run: ./gradlew :shared:desktopTest
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
