@@ -19,9 +19,14 @@ mofo-mini-backend = { path = "../mini-backend" }
 mofo-session = { path = "../session" }
 mofo-client = { path = "../client" }
 mofo-host = { path = "../host" }
+mofo-moonlight = { path = "../moonlight" }
+mofo-pairing = { path = "../pairing" }
+mofo-video = { path = "../video" }
 tokio = { workspace = true }
 ornova = { workspace = true }
 serde_json = { workspace = true }
+serde = { workspace = true }
 thiserror = { workspace = true }
 parking_lot = { workspace = true }
 base64 = { workspace = true }
+crossbeam-channel = "0.5"

@@ -19,6 +19,12 @@ pub enum EngineError {
     Session(String),
     #[error("IO 错误: {0}")]
     Io(String),
+    #[error("配对失败: {0}")]
+    Pairing(String),
+    #[error("串流失败: {0}")]
+    Streaming(String),
+    #[error("主机未配对: {0}")]
+    NotPaired(String),
     #[error("功能尚未实现: {0}")]
     NotImplemented(String),
 }
