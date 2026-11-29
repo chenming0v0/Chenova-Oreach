@@ -146,7 +146,7 @@ impl StreamOptions {
             || self.bitrate_kbps == 0
             || ![8, 10].contains(&self.bit_depth)
             || !(256..=1024).contains(&self.packet_size)
-            || self.packet_size % 16 != 0
+            || !self.packet_size.is_multiple_of(16)
             || (self.hdr && self.bit_depth != 10)
             || (self.codec == VideoCodec::H264 && (self.bit_depth != 8 || self.hdr))
         {
