@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package io.github.chenming0v0.oreach.desktop
+
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardOpenOption.CREATE_NEW
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+
+internal object DesktopDiagnostics {
+    suspend fun selfTest(
+        engine: DesktopEnginePort,
+        secrets: DpapiSecretStore,
+        paths: DesktopPaths,
+    ): JsonObject {
+        val info = response(engine, "info")
+        check(info.getValue("version").jsonPrimitive.content == DISPLAY_VERSION) { "引擎版本与桌面发行版本不一致。" }
+        check(info.getValue("protocol").jsonPrimitive.content == "ornova/0.1") { "引擎协议版本不匹配。" }
+        val initialStatus = response(engine, "status")
+        val testKey = "self-test-${UUID.randomUUID()}"
+        val secretValue = UUID.randomUUID().toString()
+        withContext(Dispatchers.IO) {
+            try {
+                secrets.write(testKey, secretValue)
+                check(DpapiSecretStore(paths.secrets).read(testKey) == secretValue) { "DPAPI 持久化往返失败。" }
+            } finally {
+                secrets.delete(testKey)
+            }
+            check(secrets.read(testKey) == null) { "DPAPI 删除失败。" }
+        }
+        val peer = DesktopEnginePort.open(DpapiSecretStore(paths.data.resolve("diagnostic-peer/secrets")))
+        val connection: JsonObject
+        val probe: JsonObject
+        try {
+            val listener = response(engine, "listen", buildJsonObject {
+                put("bind_addr", "127.0.0.1:0")
+                put("advertise_addr", "127.0.0.1")
+            })
+            connection = response(peer, "connect", buildJsonObject {
+                put("invite", listener.getValue("invite"))
+            })
+            check(connection.getValue("status").jsonPrimitive.content == "connected") { "回环握手未连接。" }
+            val nonce = "windows-self-test-${UUID.randomUUID()}"
+            probe = response(peer, "probe", buildJsonObject { put("message", nonce) })
+            check(probe.getValue("message").jsonPrimitive.content == nonce) { "加密消息往返不匹配。" }
+            response(peer, "disconnect")
+        } finally {
+            withContext(Dispatchers.IO) { peer.shutdown() }
+        }
+        val disconnected = response(engine, "disconnect")
+        check(disconnected.getValue("status").jsonPrimitive.content == "idle") { "引擎没有退出连接。" }
+        withContext(Dispatchers.IO) { engine.shutdown() }
+        val restored = DesktopEnginePort.open(DpapiSecretStore(paths.secrets))
+        try {
+            val restoredInfo = response(restored, "info")
+            check(restoredInfo.getValue("device_id") == info.getValue("device_id")) { "重新加载后设备身份改变。" }
+        } finally {
+            withContext(Dispatchers.IO) { restored.shutdown() }
+        }
+        return buildJsonObject {
+            put("ok", true)
+            put("status", "passed")
+            put("mode", "self-test")
+            put("version", info.getValue("version"))
+            put("javaHome", System.getProperty("java.home"))
+            put("nativeLibrary", engine.nativeLibrary.toString())
+            put("dpapiRoundTrip", true)
+            put("identityPersistence", true)
+            put("info", info)
+            put("initialStatus", initialStatus)
+            put("connection", connection)
+            put("probe", probe)
+            put("disconnected", disconnected)
+        }
+    }
+
+    private suspend fun response(
+        engine: DesktopEnginePort,
+        operation: String,
+        payload: JsonObject = buildJsonObject {},
+    ): JsonObject = Json.parseToJsonElement(engine.request(operation, payload.toString())).jsonObject
+
+    fun write(output: Path?, report: JsonObject) {
+        val text = report.toString() + "\n"
+        if (output == null) {
+            println(text)
+        } else {
+            Files.createDirectories(output.parent)
+            Files.writeString(output, text, CREATE_NEW)
+        }
+    }
+
+    fun failure(error: Throwable): JsonObject = buildJsonObject {
+        put("ok", false)
+        put("status", "failed")
+        put("version", DISPLAY_VERSION)
+        put("errorType", error.javaClass.simpleName)
+        put("error", message(error))
+    }
+
+    fun message(error: Throwable): String {
+        // 日志不输出请求载荷或堆栈，身份材料即便进入异常消息也必须移除。
+        val redacted = (error.message ?: error.javaClass.simpleName)
+            .replace(Regex("-----BEGIN [^-]+-----[\\s\\S]*"), "[身份材料已隐藏]")
+        return redacted.take(512).takeWhileUtf8(512)
+    }
+
+    private fun String.takeWhileUtf8(maxBytes: Int): String {
+        var result = this
+        while (result.toByteArray(Charsets.UTF_8).size > maxBytes) result = result.dropLast(1)
+        return result
+    }
+}

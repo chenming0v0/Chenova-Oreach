@@ -1,0 +1,114 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+param(
+    [Parameter(Mandatory = $true)][string]$ImageRoot,
+    [Parameter(Mandatory = $true)][string]$Dist
+)
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+$ImageRoot = (Resolve-Path -LiteralPath $ImageRoot).Path
+$Dist = (Resolve-Path -LiteralPath $Dist).Path
+$checks = Join-Path $Dist 'checks'
+New-Item -ItemType Directory -Path $checks -Force | Out-Null
+$testRoot = Join-Path $env:RUNNER_TEMP ('oreach-windows-' + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $testRoot | Out-Null
+
+function Invoke-Launcher([string]$Root, [string]$Mode, [string]$Name, [bool]$ExpectFailure = $false) {
+    $output = Join-Path $checks $Name
+    $data = Join-Path $testRoot ('data-' + [guid]::NewGuid())
+    if (Test-Path -LiteralPath $output) { throw "诊断输出已存在：$output" }
+    $start = [Diagnostics.ProcessStartInfo]::new()
+    $start.FileName = Join-Path $Root 'ChenovaOreachControl2.exe'
+    $start.WorkingDirectory = $testRoot
+    $start.UseShellExecute = $false
+    $start.Environment['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot"
+    $start.Environment.Remove('JAVA_HOME') | Out-Null
+    foreach ($variable in @('JDK_JAVA_OPTIONS', 'JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS')) {
+        $start.Environment.Remove($variable) | Out-Null
+    }
+    foreach ($value in @($Mode, '--output', $output, '--data-dir', $data)) {
+        $start.ArgumentList.Add($value)
+    }
+    $process = [Diagnostics.Process]::Start($start)
+    try {
+        if (!$process.WaitForExit(120000)) {
+            $process.Kill($true)
+            throw "诊断超时：$Name"
+        }
+        $code = $process.ExitCode
+    } finally { $process.Dispose() }
+    if (!(Test-Path -LiteralPath $output)) { throw "诊断没有生成报告：$Name，退出码 $code" }
+    $result = Get-Content -LiteralPath $output -Raw | ConvertFrom-Json
+    if ($ExpectFailure) {
+        if ($code -eq 0 -or $result.ok -ne $false -or $result.error -notmatch '缺少引擎文件') {
+            throw '缺库必须以明确错误和非零状态退出'
+        }
+        return
+    }
+    if ($code -ne 0) { throw "诊断失败：$Name，退出码 $code" }
+    if ($Mode -eq '--ui-smoke-test' -and $result.status -eq 'skipped' -and $result.reason -eq 'headless') {
+        Write-Warning 'Runner 无图形环境，UI 截图验收已明确记录为 skipped。'
+        return
+    }
+    if ($result.ok -ne $true) { throw "诊断未通过：$Name" }
+    $actualRuntime = [IO.Path]::GetFullPath($result.javaHome).TrimEnd('\')
+    $expectedRuntime = [IO.Path]::GetFullPath((Join-Path $Root 'runtime')).TrimEnd('\')
+    if ($actualRuntime -ine $expectedRuntime) { throw '运行时不是随包 JRE' }
+    $dll = [IO.Path]::GetFullPath($result.nativeLibrary)
+    if (!$dll.StartsWith($Root.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        throw '引擎未从当前发行镜像加载'
+    }
+}
+
+Invoke-Launcher $ImageRoot '--self-test' 'image-self-test.json'
+$portable = Join-Path $Dist 'Chenova-Oreach-v0.1.0-control2.1-windows-x64-portable.zip'
+$relocated = Join-Path $testRoot '辰夕 易达 (portable)'
+Expand-Archive -LiteralPath $portable -DestinationPath $relocated
+$portableRoot = Join-Path $relocated 'ChenovaOreachControl2'
+Invoke-Launcher $portableRoot '--self-test' 'portable-self-test.json'
+Invoke-Launcher $portableRoot '--ui-smoke-test' 'ui-smoke.json'
+$dlls = @(Get-ChildItem -LiteralPath $portableRoot -Recurse -File -Filter 'oreach_engine.dll')
+if ($dlls.Count -ne 1) { throw '便携包应含唯一引擎 DLL' }
+$dll = $dlls[0].FullName
+$hidden = "$dll.disabled"
+Move-Item -LiteralPath $dll -Destination $hidden
+try {
+    Invoke-Launcher $portableRoot '--self-test' 'missing-dll.json' $true
+} finally {
+    Move-Item -LiteralPath $hidden -Destination $dll
+}
+
+$installer = Join-Path $Dist 'Chenova-Oreach-v0.1.0-control2.1-windows-x64-setup.exe'
+$installRoot = Join-Path $testRoot 'Installed Oreach'
+$installLog = Join-Path $checks 'install.log'
+$uninstallLog = Join-Path $checks 'uninstall.log'
+function Invoke-Installer([string]$Arguments) {
+    $process = Start-Process -FilePath $installer -ArgumentList $Arguments -PassThru
+    try {
+        if (!$process.WaitForExit(180000)) {
+            $process.Kill($true)
+            throw '安装器超时'
+        }
+        if ($process.ExitCode -notin @(0, 3010)) { throw "安装器失败：$($process.ExitCode)" }
+        return $process.ExitCode
+    } finally { $process.Dispose() }
+}
+
+# 参数依据 OpenJDK 21 的 WindowsHelper.createExePackageHandlers。
+$installCode = Invoke-Installer "/qn /norestart INSTALLDIR=`"$installRoot`" /L*v `"$installLog`""
+$uninstallCode = $null
+try {
+    if (!(Test-Path -LiteralPath (Join-Path $installRoot 'ChenovaOreachControl2.exe'))) {
+        throw "EXE 没有安装到指定位置：$installRoot"
+    }
+    Invoke-Launcher $installRoot '--self-test' 'installed-self-test.json'
+} finally {
+    $uninstallCode = Invoke-Installer "uninstall /qn /norestart /L*v `"$uninstallLog`""
+}
+if (Test-Path -LiteralPath (Join-Path $installRoot 'ChenovaOreachControl2.exe')) { throw '卸载后启动器仍存在' }
+@{
+    installed = $true
+    uninstalled = $true
+    installExitCode = $installCode
+    uninstallExitCode = $uninstallCode
+    signatureStatus = (Get-AuthenticodeSignature -LiteralPath $installer).Status.ToString()
+} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $checks 'installer.json') -Encoding utf8

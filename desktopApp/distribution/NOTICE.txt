@@ -1,0 +1,18 @@
+Chenova Oreach Control2 0.1.0-control2.1
+Copyright (c) 2026 chenming0v0
+
+本项目自有代码采用 AGPL-3.0-only，完整许可随包位于 licenses/AGPL-3.0.txt。
+项目与对应源码：https://github.com/chenming0v0/Chenova-Oreach
+协议源码：https://github.com/chenming0v0/Chenova-Ornova
+精确构建提交、依赖锁文件和构建记录随发行资产提供。
+
+随包 JVM 为 Eclipse Temurin/OpenJDK 21，保留 runtime/legal 中全部许可。
+Compose Multiplatform、Kotlin、协程及序列化组件保留原 JAR 的许可元数据。
+JNA 与 jna-platform 按 LGPL-2.1-or-later / Apache-2.0 双许可分发，
+本发行选择 Apache-2.0；JAR 内保留上游版权及许可文本。
+miuix 按上游许可证分发，原 JAR 与收集的许可元数据一起保留。
+原生引擎依赖的许可及第三方声明随构建从 Cargo 源目录收集。
+GPLv3 上游及其修改仍遵循 GPLv3；不得将其声明改写为本项目自有许可。
+
+本版本提供连接诊断预览。媒体采集、解码、输入控制、Tailscale 和虚拟显示器
+以实际引擎能力为准，不将连接或首帧验收结果作为媒体功能交付证明。

@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+[defaults.bindings.kotlin]
+package_name = "io.github.chenming0v0.oreach.ffi"
+cdylib_name = "oreach_engine"
+android = true

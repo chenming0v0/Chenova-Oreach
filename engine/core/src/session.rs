@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+use crate::diagnostic::{self, Frame};
+use crate::error::{Error, Result};
+use oreach_mini_backend::{failure, Failure};
+use ornova::DirectSession;
+use serde_json::{json, Value};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    mpsc, Arc, Mutex,
+};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+pub const POLL: Duration = Duration::from_millis(200);
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
+pub const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
+pub type Reply = mpsc::SyncSender<Result<Value>>;
+pub type Snapshot = Arc<Mutex<Value>>;
+
+pub fn publish(snapshot: &Snapshot, value: Value) {
+    *snapshot.lock().unwrap_or_else(|e| e.into_inner()) = value;
+}
+
+pub fn failed(snapshot: &Snapshot, error: &Error) {
+    publish(snapshot, json!({"status":"failed", "error":error}));
+}
+
+pub fn connected(session: &DirectSession) -> Value {
+    json!({"session_id":session.session_id(), "peer_device_id":session.peer_device_id(),
+        "transport":"ornova-udp", "status":"connected"})
+}
+
+pub enum Command {
+    Probe { message: String, reply: Reply },
+}
+
+pub struct Worker {
+    pub cancel: Arc<AtomicBool>,
+    pub commands: mpsc::SyncSender<Command>,
+    pub join: JoinHandle<()>,
+}
+
+impl Worker {
+    pub fn stop(self) -> Result<()> {
+        self.cancel.store(true, Ordering::Release);
+        self.join.join().map_err(|_| Error::io())
+    }
+}
+
+struct Pending {
+    id: [u8; 16],
+    message: String,
+    started: Instant,
+    reply: Reply,
+}
+
+/// 两端均可发起诊断；每次响应都来自经过 Ornova 验证、解密的网络报文。
+pub fn serve(
+    mut session: DirectSession,
+    commands: mpsc::Receiver<Command>,
+    cancel: Arc<AtomicBool>,
+    snapshot: Snapshot,
+) {
+    let mut pending: Option<Pending> = None;
+    let mut failure_reason = None;
+    while !cancel.load(Ordering::Acquire) {
+        match commands.try_recv() {
+            Ok(Command::Probe { message, reply }) => {
+                if pending.is_some() {
+                    let _ = reply.send(Err(Error::new("unavailable", "已有诊断请求正在等待响应")));
+                } else {
+                    let request = diagnostic::nonce().and_then(|id| {
+                        let bytes = diagnostic::encode(&Frame::Probe {
+                            id,
+                            message: message.clone(),
+                        })?;
+                        session.send(&bytes).map_err(failure).map_err(Error::from)?;
+                        Ok(id)
+                    });
+                    match request {
+                        Ok(id) => {
+                            pending = Some(Pending {
+                                id,
+                                message,
+                                started: Instant::now(),
+                                reply,
+                            })
+                        }
+                        Err(error) => {
+                            let _ = reply.send(Err(error));
+                        }
+                    }
+                }
+            }
+            Err(mpsc::TryRecvError::Disconnected) => break,
+            Err(mpsc::TryRecvError::Empty) => {}
+        }
+        match session.recv(POLL) {
+            Ok(bytes) => match diagnostic::decode(&bytes) {
+                Ok(Frame::Probe { id, message }) => {
+                    let response =
+                        diagnostic::encode(&Frame::Reply { id, message }).and_then(|bytes| {
+                            session.send(&bytes).map_err(failure).map_err(Error::from)
+                        });
+                    if let Err(error) = response {
+                        failure_reason = Some(error);
+                        break;
+                    }
+                }
+                Ok(Frame::Reply { id, message }) => {
+                    if pending
+                        .as_ref()
+                        .is_some_and(|p| p.id == id && p.message == message)
+                    {
+                        let p = pending.take().expect("已检查待响应请求");
+                        let _ = p.reply.send(Ok(json!({"message":message,"rtt_ms":p.started.elapsed().as_secs_f64()*1000.0})));
+                    }
+                }
+                Ok(Frame::Close) => {
+                    failure_reason = Some(Error::unavailable());
+                    break;
+                }
+                Err(error) => {
+                    failure_reason = Some(error);
+                    break;
+                }
+            },
+            Err(error) => {
+                let kind = failure(error);
+                if kind != Failure::Timeout {
+                    failure_reason = Some(kind.into());
+                    break;
+                }
+            }
+        }
+        if pending
+            .as_ref()
+            .is_some_and(|p| p.started.elapsed() >= PROBE_TIMEOUT)
+        {
+            if let Some(p) = pending.take() {
+                let _ = p.reply.send(Err(Error::timeout()));
+            }
+            failure_reason = Some(Error::timeout());
+            break;
+        }
+    }
+    // 诊断关闭同样走已认证的 DATA；socket 的释放由会话所有权保证。
+    if let Ok(bytes) = diagnostic::encode(&Frame::Close) {
+        let _ = session.send(&bytes);
+    }
+    if let Some(p) = pending {
+        let _ = p.reply.send(Err(Error::unavailable()));
+    }
+    while let Ok(Command::Probe { reply, .. }) = commands.try_recv() {
+        let _ = reply.send(Err(Error::unavailable()));
+    }
+    if !cancel.load(Ordering::Acquire) {
+        failed(
+            &snapshot,
+            &failure_reason.unwrap_or_else(Error::unavailable),
+        );
+    }
+}

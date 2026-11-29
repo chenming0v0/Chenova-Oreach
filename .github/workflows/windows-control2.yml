@@ -1,0 +1,167 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Windows Control2
+
+on:
+  push:
+    branches: [dev2, main2]
+  pull_request:
+    branches: [main2]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-control2-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  branch-policy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require same-repository dev2 pull requests
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD: ${{ github.head_ref }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          if [[ "$EVENT" == "pull_request" ]]; then
+            [[ "$HEAD" == "dev2" && "$HEAD_REPOSITORY" == "$REPOSITORY" ]] || {
+              echo 'Only same-repository dev2 -> main2 pull requests are accepted.' >&2
+              exit 1
+            }
+          fi
+
+  windows:
+    needs: branch-policy
+    runs-on: windows-2022
+    timeout-minutes: 75
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/engine/target
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+      CARGO_TERM_COLOR: never
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          architecture: x64
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+      - uses: android-actions/setup-android@v3
+      - name: Prepare shared project Android SDK
+        run: |
+          sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0'
+          if ($LASTEXITCODE -ne 0) { throw '共享工程 Android SDK 准备失败' }
+      - name: Prepare pinned toolchains and WiX 3
+        run: |
+          $ErrorActionPreference = 'Stop'
+          rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw 'Rust 工具链安装失败' }
+          if (!$env:WIX) { throw 'Runner 缺少 WiX 3 配置' }
+          $wixBin = Join-Path $env:WIX 'bin'
+          foreach ($tool in @('candle.exe', 'light.exe')) {
+            if (!(Test-Path (Join-Path $wixBin $tool))) { throw "缺少 WiX 工具 $tool" }
+          }
+          $wixVersion = (Get-Item (Join-Path $wixBin 'candle.exe')).VersionInfo.FileVersion
+          if (!$wixVersion.StartsWith('3.')) { throw "JDK 21 需要 WiX 3，当前 $wixVersion" }
+          $wixBin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $visualStudio = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$visualStudio) { throw '缺少 MSVC 工具链' }
+          $toolset = Get-ChildItem (Join-Path $visualStudio 'VC/Tools/MSVC') -Directory | Sort-Object Name -Descending | Select-Object -First 1
+          (Join-Path $toolset.FullName 'bin/Hostx64/x64') | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          $tools = @{
+            rust = ((rustc +1.100.1 -Vv) -join "`n")
+            java = ((& "$env:JAVA_HOME/bin/java.exe" -version 2>&1) -join "`n")
+            jpackage = ((& "$env:JAVA_HOME/bin/jpackage.exe" --version) -join "`n")
+            gradle = '9.7.0'
+            wix = $wixVersion
+            kotlin = '2.4.21'
+            compose = '1.12.2'
+            uniffi = '0.33.0'
+            jna = '5.19.1'
+          }
+          $tools | ConvertTo-Json | Set-Content (Join-Path $env:RUNNER_TEMP 'windows-tools.json') -Encoding utf8
+      - name: Resolve native lockfile and build DLL
+        run: |
+          if (!(Test-Path engine/Cargo.lock)) {
+            cargo +1.100.1 generate-lockfile --manifest-path engine/Cargo.toml
+            if ($LASTEXITCODE -ne 0) { throw '初次云端锁文件生成失败' }
+          }
+          cargo +1.100.1 build --locked --release --manifest-path engine/Cargo.toml -p oreach-ffi --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw '引擎 DLL 构建失败' }
+          cargo +1.100.1 metadata --locked --format-version 1 --manifest-path engine/Cargo.toml --filter-platform x86_64-pc-windows-msvc > "$env:RUNNER_TEMP/windows-cargo-metadata.json"
+          if ($LASTEXITCODE -ne 0) { throw '无法记录 Cargo 依赖' }
+      - name: Generate Kotlin from this DLL and stage resources
+        run: |
+          Push-Location engine
+          try {
+            cargo +1.100.1 run --locked --release -p oreach-bindgen --target x86_64-pc-windows-msvc -- generate --library target/x86_64-pc-windows-msvc/release/oreach_engine.dll --language kotlin --config ffi/uniffi-desktop.toml --out-dir ../desktopApp/build/generated/uniffi/kotlin --no-format
+            if ($LASTEXITCODE -ne 0) { throw 'UniFFI Kotlin 生成失败' }
+          } finally { Pop-Location }
+          python scripts/windows-stage.py --metadata "$env:RUNNER_TEMP/windows-cargo-metadata.json"
+          if ($LASTEXITCODE -ne 0) { throw 'DLL/绑定/许可暂存失败' }
+          git archive --format=zip --output=dist/Chenova-Oreach-v0.1.0-control2.1-source.zip HEAD
+          if ($LASTEXITCODE -ne 0) { throw '源码归档失败' }
+      - name: Compile shared UI checks and collect JVM dependencies
+        run: |
+          ./gradlew.bat --no-daemon --stacktrace control2SharedCheck :desktopApp:stageJvmDependencies
+          if ($LASTEXITCODE -ne 0) { throw '共享 UI 检查或依赖收集失败' }
+          python scripts/windows-audit.py licenses desktopApp/build/generated/jvmDependencies desktopApp/build/generated/appResources/common/licenses/jvm
+          if ($LASTEXITCODE -ne 0) { throw 'JVM 许可收集失败' }
+      - name: Package EXE and self-contained application image
+        run: |
+          ./gradlew.bat --no-daemon --stacktrace :desktopApp:createDistributable :desktopApp:packageExe
+          if ($LASTEXITCODE -ne 0) { throw '桌面编译或打包失败' }
+          $installers = @(Get-ChildItem desktopApp/build/compose/binaries/main/exe -Filter '*.exe' -File)
+          if ($installers.Count -ne 1) { throw '需要唯一 EXE 安装器' }
+          Copy-Item $installers[0].FullName dist/Chenova-Oreach-v0.1.0-control2.1-windows-x64-setup.exe
+          $image = 'desktopApp/build/compose/binaries/main/app/ChenovaOreachControl2'
+          python scripts/windows-verify.py image $image
+          if ($LASTEXITCODE -ne 0) { throw '发行镜像结构检查失败' }
+          python scripts/windows-audit.py pe $image dist/checks/pe-dependencies.json
+          if ($LASTEXITCODE -ne 0) { throw '原生依赖缺失' }
+          python scripts/windows-verify.py package $image dist
+          if ($LASTEXITCODE -ne 0) { throw '完整便携 ZIP 创建失败' }
+      - name: Verify bundled runtime, real engine, relocation, UI and installer
+        run: |
+          ./scripts/windows-smoke.ps1 -ImageRoot desktopApp/build/compose/binaries/main/app/ChenovaOreachControl2 -Dist dist
+      - name: Seal verified deliverables
+        run: |
+          python scripts/windows-verify.py finalize dist --tools "$env:RUNNER_TEMP/windows-tools.json"
+          if ($LASTEXITCODE -ne 0) { throw '交付完整性或哈希封存失败' }
+      - name: Upload verified Windows distribution
+        uses: actions/upload-artifact@v4
+        with:
+          name: Chenova-Oreach-exe-v0.1.0-control2.1-windows-x64
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - name: Upload failed-run evidence
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Windows-Control2-failure-${{ github.run_id }}
+          path: |
+            dist/checks/
+            engine/Cargo.lock
+            desktopApp/build/reports/
+            desktopApp/build/compose/logs/
+            app/build/reports/
+          if-no-files-found: error
+          retention-days: 14

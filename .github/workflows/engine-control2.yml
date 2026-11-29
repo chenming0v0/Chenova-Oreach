@@ -1,0 +1,189 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Engine control2
+
+on:
+  push:
+    branches: [dev2, main2]
+  pull_request:
+    branches: [main2]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-control2-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  branch-policy:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Validate control2 source
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD: ${{ github.head_ref }}
+          REF: ${{ github.ref_name }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          if [[ "$EVENT" == pull_request ]]; then
+            [[ "$HEAD" == dev2 && "$HEAD_REPO" == "$REPO" ]]
+          else
+            [[ "$REF" == dev2 || "$REF" == main2 ]]
+          fi
+
+  linux:
+    needs: branch-policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install exact Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+      - name: Bootstrap lock only when absent
+        run: |
+          if [[ ! -f Cargo.lock ]]; then cargo +1.100.1 generate-lockfile; fi
+          cargo +1.100.1 metadata --locked --format-version 1 > "$RUNNER_TEMP/engine-metadata.json"
+      - name: Save exact lock for this build
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-control2-lock
+          path: engine/Cargo.lock
+          if-no-files-found: error
+      - name: Static checks
+        run: |
+          python ci/check_static.py
+          cargo +1.100.1 fmt --all -- --check
+      - name: Real UDP lifecycle and HTTPS integration
+        run: cargo +1.100.1 test --locked --workspace --all-targets
+      - name: Clippy
+        run: cargo +1.100.1 clippy --locked --workspace --all-targets -- -D warnings
+      - name: Build library and bindgen
+        run: cargo +1.100.1 build --locked --release -p oreach-ffi -p oreach-bindgen
+      - name: Generate desktop Android and Python bindings
+        run: |
+          target/release/oreach-bindgen generate target/release/liboreach_engine.so --language kotlin --config ffi/uniffi-desktop.toml --out-dir ../build/generated/uniffi-desktop --no-format
+          target/release/oreach-bindgen generate target/release/liboreach_engine.so --language kotlin --config ffi/uniffi-android.toml --out-dir ../build/generated/uniffi-android --no-format
+          target/release/oreach-bindgen generate target/release/liboreach_engine.so --language python --out-dir ../build/generated/uniffi-python --no-format
+      - name: Load actual cdylib through generated UniFFI in two processes
+        run: |
+          cp target/release/liboreach_engine.so ../build/generated/uniffi-python/
+          PYTHONPATH="$GITHUB_WORKSPACE/build/generated/uniffi-python" python ci/ffi_smoke.py
+      - name: Stage dist
+        run: |
+          python ci/stage.py --platform linux-x64 --library target/release/liboreach_engine.so --bindings ../build/generated/uniffi-desktop --metadata "$RUNNER_TEMP/engine-metadata.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-control2-linux-x64
+          path: dist/linux-x64/
+          if-no-files-found: error
+
+  windows:
+    needs: linux
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine-control2-lock
+          path: engine
+      - name: Install exact Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-msvc
+      - name: Windows real UDP and HTTPS tests
+        run: cargo +1.100.1 test --locked --workspace --all-targets
+      - name: Build Windows native library and bindgen
+        run: |
+          cargo +1.100.1 build --locked --release -p oreach-ffi -p oreach-bindgen --target x86_64-pc-windows-msvc
+          cargo +1.100.1 metadata --locked --format-version 1 > "$RUNNER_TEMP/engine-metadata.json"
+      - name: Generate Windows bindings from DLL
+        run: |
+          target/x86_64-pc-windows-msvc/release/oreach-bindgen.exe generate target/x86_64-pc-windows-msvc/release/oreach_engine.dll --language kotlin --config ffi/uniffi-desktop.toml --out-dir ../build/generated/uniffi-desktop --no-format
+          target/x86_64-pc-windows-msvc/release/oreach-bindgen.exe generate target/x86_64-pc-windows-msvc/release/oreach_engine.dll --language python --out-dir ../build/generated/uniffi-python --no-format
+      - name: Load actual Windows DLL through generated bindings
+        run: |
+          cp target/x86_64-pc-windows-msvc/release/oreach_engine.dll ../build/generated/uniffi-python/
+          PYTHONPATH="$GITHUB_WORKSPACE/build/generated/uniffi-python" python ci/ffi_smoke.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine-control2-linux-x64
+          path: build/reference-linux
+      - name: Compare generated desktop API across native targets
+        run: diff -r ../build/reference-linux/bindings ../build/generated/uniffi-desktop
+      - name: Stage dist
+        run: python ci/stage.py --platform windows-x64 --library target/x86_64-pc-windows-msvc/release/oreach_engine.dll --bindings ../build/generated/uniffi-desktop --metadata "$RUNNER_TEMP/engine-metadata.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-control2-windows-x64
+          path: dist/windows-x64/
+          if-no-files-found: error
+
+  android:
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: engine
+    env:
+      CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS: '-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine-control2-lock
+          path: engine
+      - name: Install Rust and pinned NDK
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --target aarch64-linux-android
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;28.2.13676358'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          cargo +1.100.1 install cargo-ndk --version 4.1.2 --locked
+      - name: Build arm64 library at API 24
+        run: |
+          cargo +1.100.1 ndk -t arm64-v8a --platform 24 -o ../build/native/jniLibs build --locked --release -p oreach-ffi --lib
+          cargo +1.100.1 build --locked --release -p oreach-bindgen
+          cargo +1.100.1 metadata --locked --format-version 1 > "$RUNNER_TEMP/engine-metadata.json"
+      - name: Generate bindings from actual Android library
+        run: target/release/oreach-bindgen generate target/aarch64-linux-android/release/liboreach_engine.so --language kotlin --config ffi/uniffi-android.toml --out-dir ../build/generated/uniffi-android --no-format
+      - name: Validate 16 KiB ELF segment alignment
+        run: |
+          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -lW target/aarch64-linux-android/release/liboreach_engine.so > "$RUNNER_TEMP/engine-elf.txt"
+          python ci/check_elf.py "$RUNNER_TEMP/engine-elf.txt"
+      - name: Stage dist
+        run: python ci/stage.py --platform android-arm64 --library target/aarch64-linux-android/release/liboreach_engine.so --bindings ../build/generated/uniffi-android --metadata "$RUNNER_TEMP/engine-metadata.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-control2-android-arm64
+          path: dist/android-arm64/
+          if-no-files-found: error

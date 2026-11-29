@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""不编译：检查源码编码、配置、跨平台包名及 Python 语法。"""
+import ast
+from pathlib import Path
+import tomllib
+
+ROOT = Path(__file__).resolve().parents[2]
+ENGINE = ROOT / "engine"
+
+
+def main():
+    files = [p for p in ENGINE.rglob("*") if p.is_file() and not any(v in {"target", "__pycache__"} for v in p.relative_to(ENGINE).parts)]
+    files += [ROOT / "rust-toolchain.toml", ROOT / ".github/workflows/engine-control2.yml"]
+    for path in files:
+        data = path.read_bytes()
+        assert b"\r" not in data, f"CRLF: {path}"
+        text = data.decode("utf-8")
+        assert not text.startswith("\ufeff"), f"BOM: {path}"
+        if path.suffix in {".rs", ".py"}:
+            assert "SPDX-License-Identifier: AGPL-3.0-only" in text.splitlines()[0], path
+        if path.suffix == ".toml":
+            tomllib.loads(text)
+        if path.suffix == ".py":
+            ast.parse(text, filename=str(path))
+    manifest = tomllib.loads((ENGINE / "Cargo.toml").read_text(encoding="utf-8"))
+    assert manifest["workspace"]["package"]["version"] == "0.1.0-control2.1"
+    for member in manifest["workspace"]["members"]:
+        assert (ENGINE / member / "Cargo.toml").is_file()
+    for platform in ["desktop", "android"]:
+        config = tomllib.loads((ENGINE / "ffi" / f"uniffi-{platform}.toml").read_text(encoding="utf-8"))["defaults"]["bindings"]["kotlin"]
+        assert config["package_name"] == "io.github.chenming0v0.oreach.ffi"
+        assert config["cdylib_name"] == "oreach_engine"
+        assert config["android"] == (platform == "android")
+    print(f"静态检查通过: {len(files)} 个文件，UTF-8/LF、TOML、Python AST、绑定配置一致")
+
+
+if __name__ == "__main__":
+    main()
