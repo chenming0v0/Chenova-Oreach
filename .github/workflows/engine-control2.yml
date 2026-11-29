@@ -14,6 +14,7 @@ permissions:
 env:
   PYTHONUTF8: '1'
   PYTHONIOENCODING: utf-8
+  OREACH_MEDIA_CLOUD_ACK: hosted-runner
 
 concurrency:
   group: engine-control2-${{ github.ref }}
