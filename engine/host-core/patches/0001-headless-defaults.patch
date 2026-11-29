@@ -1,0 +1,26 @@
+diff --git a/src/config.cpp b/src/config.cpp
+index e0e8647..e06f22b 100644
+--- a/src/config.cpp
++++ b/src/config.cpp
+@@ -827,7 +827,7 @@ namespace config {
+    * @brief Default NVHTTP server configuration values used before file and CLI overrides.
+    */
+   nvhttp_t nvhttp {
+-    "lan",  // origin web manager
++    "pc",  // origin web manager
+ 
+     PRIVATE_KEY_FILE,
+     CERTIFICATE_FILE,
+@@ -884,10 +884,10 @@ namespace config {
+     {},  // cmd args
+     47989,  // Base port number
+     "ipv4",  // Address family
+-    {},  // Bind address
++    "127.0.0.1",  // Bind address
+     platf::appdata().string() + "/sunshine.log",  // log file
+     false,  // notify_pre_releases
+-    true,  // system_tray
++    false,  // system_tray
+     {},  // prep commands
+     {},  // csrf_allowed_origins
+   };
