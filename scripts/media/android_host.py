@@ -23,8 +23,15 @@ def build_host(deps, snapshot, work, logs):
             '-DOPUS_INCLUDE_DIR=' + str(prefix / 'include'), '-DOPUS_LIBRARY=' + str(prefix / 'lib/libopus.a'),
             '-DOPENSSL_ROOT_DIR=' + str(prefix), '-DCURL_USE_STATIC_LIBS=TRUE']
     dump(logs / 'configure-command.json', [str(x) for x in args])
-    execute(args, logs / 'configure.log', env=deps.env)
-    execute(['cmake', '--build', work, '--parallel', '2', '--verbose'], logs / 'build.log', env=deps.env)
+    try:
+        execute(args, logs / 'configure.log', env=deps.env)
+        # 尽量完成其余编译单元，单次云端失败可同时收集后续真实诊断。
+        execute(['cmake', '--build', work, '--parallel', '2', '--verbose', '--', '-k', '0'],
+                logs / 'build.log', env=deps.env)
+    finally:
+        for name in ('CMakeCache.txt', 'compile_commands.json', 'build.ninja', 'host-link.map'):
+            if (work / name).is_file():
+                shutil.copy2(work / name, logs / name)
     tools = deps.ndk / 'toolchains/llvm/prebuilt/linux-x86_64/bin'
     binary = work / 'liboreach_android_host.so'
     execute([tools / 'llvm-nm', '-D', '--defined-only', binary], logs / 'symbols.txt')
@@ -36,6 +43,4 @@ def build_host(deps, snapshot, work, logs):
     execute([tools / (target + '-clang'), '-std=gnu11', '-Wl,-z,max-page-size=16384',
              '-I' + str(REPO / 'engine/native/include'), REPO / 'tests/media/android-host/abi_smoke.c',
              '-ldl', '-o', work / 'host-abi-smoke'], logs / 'abi-build.log')
-    for name in ('CMakeCache.txt', 'compile_commands.json', 'build.ninja', 'host-link.map'):
-        shutil.copy2(work / name, logs / name)
     return binary

@@ -1,0 +1,11 @@
+--- a/src/stream.cpp
++++ b/src/stream.cpp
+@@ -37,6 +37,8 @@
+ #else
+ #include "process.h"
+ #endif
++// Android移除了process.h，直接引用固定上游的完整RTSP会话定义。
++#include "rtsp.h"
+ #include "stream.h"
+ #include "sync.h"
+ #ifdef OREACH_ANDROID_HOST

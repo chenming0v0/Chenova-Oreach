@@ -7,10 +7,12 @@ import sys
 import tempfile
 import unittest
 from unittest import mock
+from types import SimpleNamespace
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / 'scripts/media'))
-from msys_tools import bash_path, verify_signature
+from msys_tools import bash_path, verification_keyring, verify_signature
+from android_host import build_host
 from source_lock import load_lock
 from android_dependencies import audit_elf
 
@@ -20,7 +22,7 @@ class CloudBuildFixes(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             tools = root / 'MSYS with spaces/usr/bin'; tools.mkdir(parents=True)
-            for name in ('bash.exe', 'cygpath.exe', 'pacman.exe', 'pacman-key', 'msys-2.0.dll'):
+            for name in ('bash.exe', 'cygpath.exe', 'pacman.exe', 'pacman-conf.exe', 'pacman-key', 'gpg.exe', 'msys-2.0.dll'):
                 (tools / name).write_bytes(b'fixture-not-executable')
             payload = root / 'payload.pkg.tar.zst'; payload.write_bytes(b'fixture')
             signature = root / 'payload.sig'; signature.write_bytes(b'invalid-signature')
@@ -28,15 +30,66 @@ class CloudBuildFixes(unittest.TestCase):
             with mock.patch.dict(os.environ, OREACH_MSYS2_BASH=str(tools / 'bash.exe')):
                 with mock.patch('msys_tools.subprocess.run', return_value=result) as run:
                     with self.assertRaises(subprocess.CalledProcessError):
-                        verify_signature(signature, payload, root / 'logs')
+                        verify_signature(signature, payload, root / 'logs', keyring=root / 'keyring')
                     command = run.call_args.args[0]
                     self.assertEqual(command[0], str(tools / 'bash.exe'))
-                    self.assertIn('exec /usr/bin/pacman-key --verify "$1" "$2"', command[4])
+                    self.assertIn('exec /usr/bin/pacman-key --gpgdir "$keyring" --verify "$signature" "$payload"', command[4])
                     self.assertEqual(command[-2:], [str(signature), str(payload)])
                     self.assertIn('BAD signature', (root / 'logs' / (payload.name + '.log')).read_text())
                 (tools / 'msys-2.0.dll').unlink()
                 with self.assertRaises(RuntimeError):
                     bash_path()
+
+    def test_keyring_snapshot_preserves_official_trust_without_private_keys(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); source = root / 'official'; source.mkdir()
+            for name in ('pubring.gpg', 'trustdb.gpg', 'secring.gpg'):
+                (source / name).write_bytes(name.encode())
+            result = subprocess.CompletedProcess([], 0, stdout='official tool versions\n')
+            with mock.patch('msys_tools.bash_path', return_value=root / 'bash.exe'), \
+                 mock.patch('msys_tools.subprocess.check_output', return_value='/official\n'), \
+                 mock.patch('msys_tools.native_path', return_value=source), \
+                 mock.patch('msys_tools.subprocess.run', return_value=result):
+                with verification_keyring(root / 'logs') as keyring:
+                    for name in ('pubring.gpg', 'trustdb.gpg'):
+                        self.assertEqual((keyring / name).read_bytes(), (source / name).read_bytes())
+                    self.assertFalse((keyring / 'secring.gpg').exists())
+                    self.assertIn('lock-never', (keyring / 'gpg.conf').read_text())
+                    self.assertFalse((source / 'gpg.conf').exists())
+                self.assertFalse(keyring.exists())
+
+    def test_pacman_success_alone_does_not_accept_untrusted_signature(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); payload = root / 'payload'; payload.write_bytes(b'fixture')
+            signature = root / 'payload.sig'; signature.write_bytes(b'fixture-signature')
+            for status, code, accepted in [('VALIDSIG fingerprint\n[GNUPG:] TRUST_FULLY 0 pgp', 0, True),
+                                            ('VALIDSIG fingerprint\n[GNUPG:] TRUST_UNDEFINED 0 pgp', 0, False),
+                                            ('TRUST_FULLY 0 pgp', 0, False),
+                                            ('VALIDSIG fingerprint\n[GNUPG:] TRUST_FULLY 0 pgp', 1, False)]:
+                results = [subprocess.CompletedProcess([], 0, stdout='pacman-key exit 0\n'),
+                           subprocess.CompletedProcess([], code, stdout='[GNUPG:] ' + status + '\n')]
+                with self.subTest(status=status, code=code), \
+                     mock.patch('msys_tools.bash_path', return_value=root / 'bash.exe'), \
+                     mock.patch('msys_tools.subprocess.run', side_effect=results):
+                    if accepted:
+                        self.assertEqual(len(verify_signature(signature, payload, root / 'logs', keyring=root)), 64)
+                    else:
+                        with self.assertRaises((ValueError, subprocess.CalledProcessError)):
+                            verify_signature(signature, payload, root / 'logs', keyring=root)
+
+    def test_failed_host_build_preserves_generated_compile_metadata(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); work = root / 'host'; work.mkdir()
+            for name in ('CMakeCache.txt', 'compile_commands.json', 'build.ninja'):
+                (work / name).write_text('generated compilation metadata')
+            deps = SimpleNamespace(prefix=root / 'prefix', cmake_args=[], env={})
+            failure = subprocess.CalledProcessError(1, ['cmake', '--build'])
+            with mock.patch('android_host.execute', side_effect=[None, failure]):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    build_host(deps, root / 'snapshot', work, root / 'logs')
+            for name in ('CMakeCache.txt', 'compile_commands.json', 'build.ninja'):
+                self.assertEqual((root / 'logs' / name).read_bytes(), (work / name).read_bytes())
+            self.assertFalse((root / 'logs/host-link.map').exists())
 
     def test_missing_msys_binding_never_falls_back_to_path(self):
         with mock.patch.dict(os.environ, OREACH_MSYS2_BASH=''):

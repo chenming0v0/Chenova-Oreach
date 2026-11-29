@@ -83,6 +83,12 @@ jobs:
       - name: Record actual hosted desktop and audio session
         shell: pwsh
         run: ./scripts/media/windows_session.ps1
+      - name: Verify official signatures and reject tampered or untrusted payloads
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          export OREACH_MSYS2_BASH="$(cygpath -am /usr/bin/bash.exe)"
+          python -B tests/media/build/test_msys_signatures.py --output build/media-signature-regression
       - name: Build fixed native clients and full source bundle
         id: native-build
         shell: msys2 {0}
@@ -155,6 +161,7 @@ jobs:
             build/media-clients/dependencies/msys2/expanded-lock.json
             build/media-clients/dependencies/msys2/observed-packages.json
             build/media-clients/dependencies/msys2/signature-logs/
+            build/media-signature-regression/
           include-hidden-files: true
           if-no-files-found: warn
       - uses: actions/upload-artifact@v4

@@ -2,6 +2,8 @@
 
 本目录实现固定 Sunshine `738edb646494753fed1a4e4155389ae8e6e11fba` 的 Android 平台。源码、补丁与静态检查已交付；NDK 编译、链接、设备授权、真实媒体和输入测试交给 GitHub 云端。此目录不会自动修改主工程或自动下载依赖。
 
+任务78根据run 46259224904的双ABI真实错误补充`0002-stream-rtsp-dependency.patch`：移除桌面`process.h`传递依赖后，`stream.cpp`直接包含固定上游`rtsp.h`，使用原始`launch_session_t`和`launch_session_clear`。`upstream-hashes.json`锁定全部12个核心编译单元及相关头，共19份原始文件。构建入口在失败时也归档已生成的CMakeCache、compile_commands、build.ninja与link map；Ninja继续收集其余编译单元的错误，任何失败仍使云端job失败。
+
 ## 入口与责任
 
 `src/host.rs::AndroidHostBackend` 实现公共 `HostBackend`。构造参数是本 Engine 的本机 `PlatformToken` 和应用私有 `filesDir/oreach-host` 绝对路径。root Cargo workspace 由构建 owner 加入 `engine/host/android`；Android 工程与最终 engine 依赖由 owner 接入。

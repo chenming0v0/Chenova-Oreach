@@ -27,6 +27,7 @@ on:
       - engine/host/windows/upstream/**
       - tests/media/protocol/prepare_sources.py
       - tests/media/protocol/dependencies.json
+      - tests/media/protocol/mtu/**
       - licenses/media/**
       - NOTICE.media.md
       - tests/media/build/**
@@ -39,6 +40,7 @@ on:
       - engine/host/windows/upstream/**
       - tests/media/protocol/prepare_sources.py
       - tests/media/protocol/dependencies.json
+      - tests/media/protocol/mtu/**
       - licenses/media/**
       - NOTICE.media.md
       - tests/media/build/**
@@ -92,6 +94,35 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           compression-level: 0
+  protocol-mtu:
+    needs: source-license
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Measure actual fixed Opus and ENet packet limits
+        env:
+          CMAKE_POLICY_VERSION_MINIMUM: '3.5'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake libssl-dev
+          python -B scripts/media/protocol_mtu.py --work build/media-protocol-mtu --cache build/media-download-cache
+      - name: Preserve actual MTU measurements on success or failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: media-protocol-mtu-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/media-protocol-mtu/BUILD-INFO.json
+            build/media-protocol-mtu/sources/source-ledger.json
+            build/media-protocol-mtu/evidence/*.json
+            build/media-protocol-mtu/evidence/*.log
+          if-no-files-found: error
   windows-sunshine:
     needs: source-license
     if: inputs.windows || !contains(toJSON(inputs), '"windows"')
@@ -137,6 +168,11 @@ jobs:
             mingw-w64-ucrt-x86_64-MinHook
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-pkgconf
+      - name: Verify official signatures and reject tampered or untrusted payloads
+        run: |
+          set -euo pipefail
+          export OREACH_MSYS2_BASH="$(cygpath -am /usr/bin/bash.exe)"
+          python -B tests/media/build/test_msys_signatures.py --output build/media-signature-regression
       - name: Build, audit, and package Sunshine
         env:
           EXPANDED_LOCK: ${{ inputs.expanded_lock }}
@@ -156,6 +192,13 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           compression-level: 0
+      - name: Preserve real signature regression evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: media-source-signatures-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/media-signature-regression/
+          if-no-files-found: error
       - name: Preserve failed-run build diagnostics
         if: failure()
         uses: actions/upload-artifact@v4

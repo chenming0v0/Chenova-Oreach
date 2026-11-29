@@ -4,7 +4,7 @@
 
 ## 入口
 
-- `media-source-control2.yml`：来源/许可/归档回归、固定来源与平台补丁、受控 Sunshine 构建、SAL 排除和 PE 依赖审计。可以独立 dispatch，也供媒体 workflow 调用。
+- `media-source-control2.yml`：来源/许可/归档回归、固定来源与平台补丁、受控 Sunshine 构建、SAL 排除和 PE 依赖审计；独立 `protocol-mtu` job 测量固定 Opus/ENet 实际包长。可以独立 dispatch，也供媒体 workflow 调用。
 - `media-control2.yml`：Windows UCRT64 客户端、C/Python ABI、renderer、MSVC Rust native_loading、Kotlin；双 ABI Android host/client/protocol 编译；x86_64 AVD ABI 与正式 App 客户端 instrumentation；可选云端交互验收。
 - 最终门禁要求所有构建和真实交互 job 成功。缺少已登记的云端交互资源时失败；静音 renderer 和局部 ABI 不能计作系统音频或完整媒体闭环通过。
 
@@ -30,6 +30,10 @@ Android 新增 Boost 1.92.0 官方完整 CMake 归档，固定发布 SHA256、su
 Windows 客户端从锁定源码编译 OpenSSL/curl/Expat、SDL2/Opus、FFmpeg/x264。OpenSSL/curl 为静态库；SDL/Opus/FFmpeg 为随包 DLL。关闭 FFmpeg 自动探测；运行库依据 PE imports 递归补齐。pkg-config 前缀改为相对 `pcfiledir` 并记录变更 hash。
 
 两个 Windows job 各自产生 `windows-expanded-lock.json`。首次为 `bootstrap-review-required`，实际下载、签名、源码实体和许可检查全部成功后才输出；审核后传入 `clients_expanded_lock` / `sunshine_expanded_lock`。所有 binary/source 包继续调用真实 `pacman-key --verify`，重放包也先验签再安装。`signature-logs` 保存命令、原始输出、退出码和包/签名 SHA256，坏签名导致失败。`observed-packages.json` 仅为诊断。
+
+验签从同一MSYS2的`pacman-conf`取得官方公钥环与信任库，复制到单进程顺序使用的临时目录，设置`lock-never`以满足pacman 6.1.0-31的VERIFY检查。禁用自动取钥/更新信任库，保留官方PGP信任链；系统密钥环不变。`pacman-key`成功后，独立GnuPG机器状态还须包含`VALIDSIG`与`TRUST_FULLY`或`TRUST_ULTIMATE`。两个Windows job都先执行真实官方包接受、篡改包拒绝、未受信任自签拒绝三项云端回归；产物保留每项原始日志和`result.json`。
+
+`protocol-mtu`从共享锁的四份原始归档准备输入，避免平台补丁改变任务73的源码hash。原有`tests/media/protocol/mtu/run_cloud.py`执行实际Opus编码/AES与双端ENet，必须测得1320及900/1400/576；`media-protocol-mtu-RUN-ATTEMPT`保留来源账本、构建身份、configure/build/test日志与测量结果。该job失败会使复用的来源工作流和最终媒体门禁失败。
 
 完整原生包提供 `BUILD-INFO.json`、`SHA256SUMS`、SPDX、许可、对应源码、构建参数与日志。原生包状态是 `built`，实际运行结果在同次 run 的 evidence artifact。下载后核对源码 SHA、锁 hash、run_id/run_attempt、完整实体集合和文件 hash，拒绝混用旧包。
 

@@ -7,6 +7,18 @@
     "src/input.cpp": "9ff11ec612ca5c6b0db8651f4ae70bed0f6d6dc4f0ad22a2e88a2af8a85f665c",
     "src/rtsp.cpp": "1c1096a9d10c45a95aeed21b7f0c4f9c5db747a2d8b148f0a02a5c9eaa1d32b7",
     "src/thread_pool.h": "39187d349ab2be30d530040f2de4d74e9658ba665291b0166322c98bad39e33b",
-    "src/logging.cpp": "c3f43246b366bfadc01d4f855f4ca1ae19fb5a0de6d7134251b384f973a742ca"
+    "src/logging.cpp": "c3f43246b366bfadc01d4f855f4ca1ae19fb5a0de6d7134251b384f973a742ca",
+    "src/crypto.cpp": "d3d24693f9603320550398f89c5a2cc9cfee4ed408f1c55edd5802cdc57880ed",
+    "src/network.cpp": "0e74fb97e52386db1d3f32b1cb0b9986053a773e87d8247cd7a2e64441794145",
+    "src/config.cpp": "d602d3eb9f4f23465f502950dd3a887358fa41e25d01a56c9977c7e1a1ea8dee",
+    "src/file_handler.cpp": "7a11e8f28f088abe689bbade864b9fddfd992d7d0866a4d43eab992a2c451e62",
+    "src/globals.cpp": "31f1edc8245235b0f02915ce14011bdc412cbbdf70931414f516c0567219e624",
+    "src/stat_trackers.cpp": "b8645fd0564d2885b9463b5fe026b6d80499235b431ff0d1f77762b28119fff2",
+    "src/rtsp.h": "abb1341a7c6a63e89266a74835b157045b9ccc248a7347f337cca54a727b2677",
+    "src/process.h": "b90b2cf1e24cb1f1c927ed2af3df08ba80880ed8b0a4271f3d8d88462073bfee",
+    "src/platform/common.h": "41c316a197fe32c28f63a34bbc8f8ddb14b6e39f81eef961bd3d252130d10192",
+    "src/video.h": "ff845b9a6116946cab7bf93b47f8a7e3bd7d2476ef71aabc1c51d2cabc07954d",
+    "src/audio.h": "a5eb59df66732a3615e1270186cc8b6ace83d55368a35cc54c1d10a8824b9f5d",
+    "src/input.h": "634c307b5da532bb125b6cb636bf1c719cda0bca0320799f008ed125afee811e"
   }
 }

@@ -2542,7 +2542,7 @@
     },
     {
       "path": "engine/host/android/upstream-hashes.json",
-      "sha256": "bcf928c50d6901fec07902c2422cecf74292be51fd3405afc72cc425519bf437"
+      "sha256": "50fd2678d102f967a9721dd51081c0620201a2c5c1fde84b8ad38673295e3bd5"
     },
     {
       "path": "engine/host/android/native/source-manifest.cmake",
@@ -2554,11 +2554,15 @@
     },
     {
       "path": "third_party/media/patches/sunshine-android/series",
-      "sha256": "8a0e4903671c37ef9671fd37ed04c0a3159b3edd763d1053a8b64af15ef79ed5"
+      "sha256": "8861f30b7dc4de73df0dcdaefe3151731841d96c6d5b541d9254092eb7fe4e5a"
     },
     {
       "path": "third_party/media/patches/sunshine-android/0001-android-platform-lifecycle.patch",
       "sha256": "319dbcc8c730765d3385fdfe6181f20694e9d2474f3ac4f1ce9b08fe4a4b923f"
+    },
+    {
+      "path": "third_party/media/patches/sunshine-android/0002-stream-rtsp-dependency.patch",
+      "sha256": "7dbdb84057d2a5da30fc9df65287cb8987bbc44c47ffd6a01457e1c7985ca11c"
     }
   ],
   "android_host": {
