@@ -67,3 +67,5 @@ jobs:
             m2-smoke.log
             .local/verify/m2-first-frame.png
           if-no-files-found: warn
+
+# retrigger: 2026-11-29 creds/file_state 修复后重跑
