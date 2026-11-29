@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use parking_lot::RwLock;
@@ -22,8 +23,71 @@ pub enum TunnelError {
     PeerNotFound(String),
     #[error("隧道启动失败: {0}")]
     StartFailed(String),
+    #[error("隧道 I/O 失败: {0}")]
+    Io(String),
     #[error("当前构建不支持该隧道类型: {0}")]
     Unsupported(String),
+}
+
+/// 数据面报文通道：直连（系统 UDP）与 Tailnet（用户态 netstack）共用。
+#[async_trait]
+pub trait PacketIo: Send + Sync {
+    /// 本端绑定地址。
+    fn local_addr(&self) -> Result<SocketAddr, TunnelError>;
+    /// 发送一个数据报，返回发送字节数。
+    async fn send_to(&self, buf: &[u8], addr: SocketAddr) -> Result<usize, TunnelError>;
+    /// 接收一个数据报，返回（字节数，来源地址）。
+    async fn recv_from(&self, buf: &mut [u8]) -> Result<(usize, SocketAddr), TunnelError>;
+}
+
+/// 系统 UDP 实现（直连 / 局域网路径）。
+pub struct TokioPacketIo {
+    socket: Arc<tokio::net::UdpSocket>,
+}
+
+impl TokioPacketIo {
+    /// 绑定本机 UDP 端口。
+    pub async fn bind(addr: SocketAddr) -> Result<Self, TunnelError> {
+        let socket = tokio::net::UdpSocket::bind(addr)
+            .await
+            .map_err(|error| TunnelError::Io(format!("UDP 绑定 {addr} 失败: {error}")))?;
+        Ok(Self {
+            socket: Arc::new(socket),
+        })
+    }
+
+    /// 复用已绑定的 socket。
+    pub fn from_socket(socket: Arc<tokio::net::UdpSocket>) -> Self {
+        Self { socket }
+    }
+
+    /// 获取内部 socket（会话层需要克隆 Arc 时使用）。
+    pub fn socket(&self) -> Arc<tokio::net::UdpSocket> {
+        self.socket.clone()
+    }
+}
+
+#[async_trait]
+impl PacketIo for TokioPacketIo {
+    fn local_addr(&self) -> Result<SocketAddr, TunnelError> {
+        self.socket
+            .local_addr()
+            .map_err(|error| TunnelError::Io(format!("读取本地 UDP 地址失败: {error}")))
+    }
+
+    async fn send_to(&self, buf: &[u8], addr: SocketAddr) -> Result<usize, TunnelError> {
+        self.socket
+            .send_to(buf, addr)
+            .await
+            .map_err(|error| TunnelError::Io(format!("UDP 发送到 {addr} 失败: {error}")))
+    }
+
+    async fn recv_from(&self, buf: &mut [u8]) -> Result<(usize, SocketAddr), TunnelError> {
+        self.socket
+            .recv_from(buf)
+            .await
+            .map_err(|error| TunnelError::Io(format!("UDP 接收失败: {error}")))
+    }
 }
 
 /// 隧道抽象：对上只暴露本端/对端 UDP 端点。
@@ -104,5 +168,49 @@ pub fn create_tunnel(kind: TunnelKind) -> Result<Box<dyn Tunnel>, TunnelError> {
                 ))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn tokio_packet_io_roundtrip_on_loopback() {
+        let receiver = TokioPacketIo::bind("127.0.0.1:0".parse().unwrap())
+            .await
+            .unwrap();
+        let sender = TokioPacketIo::bind("127.0.0.1:0".parse().unwrap())
+            .await
+            .unwrap();
+        let receiver_addr = receiver.local_addr().unwrap();
+
+        let sent = sender.send_to(b"ping", receiver_addr).await.unwrap();
+        assert_eq!(sent, 4);
+
+        let mut buffer = [0u8; 16];
+        let (len, from) = receiver.recv_from(&mut buffer).await.unwrap();
+        assert_eq!(&buffer[..len], b"ping");
+        assert_eq!(from, sender.local_addr().unwrap());
+    }
+
+    #[test]
+    fn null_tunnel_registers_peer() {
+        let tunnel = NullTunnel::new();
+        let addr: SocketAddr = "100.64.0.7:47833".parse().unwrap();
+        tunnel.register_peer("fingerprint-a", addr);
+        assert_eq!(
+            futures_lite_block_on(tunnel.peer_endpoint("fingerprint-a")).unwrap(),
+            addr
+        );
+        assert!(futures_lite_block_on(tunnel.peer_endpoint("missing")).is_err());
+    }
+
+    /// 测试里没有 async runtime 时，用最小 executor 驱动一次 future。
+    fn futures_lite_block_on<F: std::future::Future>(future: F) -> F::Output {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(future)
     }
 }
