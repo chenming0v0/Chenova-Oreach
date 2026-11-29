@@ -1,0 +1,110 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: engine
+
+on:
+  push:
+    branches: [dev, main]
+    tags: ["v*"]
+    paths:
+      - "engine/**"
+      - ".github/workflows/engine.yml"
+  pull_request:
+    branches: [dev]
+    paths:
+      - "engine/**"
+      - ".github/workflows/engine.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  DEFAULT_VERSION: 0.1.0-m1
+
+concurrency:
+  group: engine-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+
+      - name: Resolve version
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          else
+            echo "VERSION=${DEFAULT_VERSION}" >> "$GITHUB_ENV"
+          fi
+
+      - name: Format check
+        working-directory: engine
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        working-directory: engine
+        run: cargo clippy --workspace --all-targets
+
+      - name: Test
+        working-directory: engine
+        run: cargo test --workspace
+
+      - name: Build engine dll
+        working-directory: engine
+        run: cargo build -p mofo-engine-ffi --release
+
+      - name: Generate Kotlin bindings
+        working-directory: engine
+        run: cargo run -p uniffi-bindgen -- generate --library target/release/mofo_engine.dll --language kotlin --out-dir kotlin-bindings
+
+      - name: Collect artifacts
+        shell: pwsh
+        working-directory: engine
+        run: |
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          Copy-Item target/release/mofo_engine.dll out/
+          Compress-Archive -Path kotlin-bindings -DestinationPath "out/mofo-engine-bindings-$env:VERSION.zip"
+          Get-ChildItem out -File | Where-Object { $_.Name -ne 'SHA256SUMS' } | ForEach-Object {
+            "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
+          } | Set-Content out/SHA256SUMS
+          Get-Content out/SHA256SUMS
+
+      - name: Upload engine artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mofo-engine-windows
+          path: engine/out/*
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: windows
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: mofo-engine-windows
+          path: out
+
+      - name: Attach to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1 \
+            || gh release create "${GITHUB_REF_NAME}" --title "${GITHUB_REF_NAME}" --notes "Chenova-Oreach ${GITHUB_REF_NAME}" \
+            || true
+          gh release upload "${GITHUB_REF_NAME}" out/* --clobber
