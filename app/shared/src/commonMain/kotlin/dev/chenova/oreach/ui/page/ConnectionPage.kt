@@ -181,6 +181,7 @@ fun ConnectionPage(fingerprint: String, uiState: AppUiState, onBack: () -> Unit)
                                             .onFailure {
                                                 streamError = it.message ?: "启动串流失败"
                                                 streamBusy = false
+                                                pairingPin = generatePairingPin()
                                             }
                                     }
                             }
