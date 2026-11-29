@@ -2,23 +2,44 @@
 
 //! 引擎对象：KMP 侧唯一句柄。
 //!
-//! M1 只提供生命周期与设备发现骨架；真实连接/托管在 M2 由 Ornova 会话层接入。
+//! M1.5：真实身份、UDP 会话、局域网发现、信令寻址与 Tailscale 双路径已接通；
+//! 流媒体管线（Sunshine/Moonlight）在 M2 接入。
 
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use mofo_mini_backend::MiniBackend;
+use mofo_session::{
+    fingerprint_hex, ClientSession, HostHandle, HostSession, SessionError, SignalingClient,
+    HANDSHAKE_TIMEOUT, SESSION_PORT,
+};
+use mofo_tunnel::TokioPacketIo;
+#[cfg(feature = "tailscale")]
+use mofo_tunnel::{PacketIo, Tunnel};
+use ornova::crypto::{IdentityKey, KeyFile};
 use parking_lot::Mutex;
 use tokio::runtime::Runtime;
+
+#[cfg(feature = "tailscale")]
+use mofo_tunnel::tailscale::TailscaleTunnel;
 
 use crate::error::EngineError;
 use crate::types::{DeviceInfo, EngineConfig, EngineStatus};
 
 struct EngineInner {
     config: Option<EngineConfig>,
+    identity: Option<Arc<IdentityKey>>,
+    fingerprint: Option<String>,
     backend: Option<Arc<MiniBackend>>,
+    signal: Option<Arc<SignalingClient>>,
+    host: Option<HostHandle>,
+    #[cfg(feature = "tailscale")]
+    tailscale: Option<Arc<TailscaleTunnel>>,
+    sessions: HashMap<String, ClientSession>,
+    next_session: u64,
     status: EngineStatus,
-    sessions: HashMap<String, String>,
 }
 
 /// 引擎主对象，Kotlin 侧通过 UniFFI 生成绑定持有。
@@ -36,23 +57,60 @@ impl MofoEngine {
         Arc::new(Self {
             inner: Mutex::new(EngineInner {
                 config: None,
+                identity: None,
+                fingerprint: None,
                 backend: None,
-                status: EngineStatus::Idle,
+                signal: None,
+                host: None,
+                #[cfg(feature = "tailscale")]
+                tailscale: None,
                 sessions: HashMap::new(),
+                next_session: 0,
+                status: EngineStatus::Idle,
             }),
             runtime: OnceLock::new(),
         })
     }
 
-    /// 初始化引擎。设备身份密钥在 M2 接入 Ornova 后由密钥库生成/加载。
+    /// 初始化引擎：加载/生成身份密钥，建立设备表与信令客户端。
     pub fn init(&self, config: EngineConfig) -> Result<(), EngineError> {
         let mut inner = self.inner.lock();
         if inner.config.is_some() {
             return Err(EngineError::AlreadyInitialized);
         }
-        // TODO(M2): 绑定 Ornova 身份密钥后，用真实指纹替换空串。
-        let backend = MiniBackend::new(config.device_name.clone(), String::new(), 47833);
+
+        let identity = match config.key_path.as_deref() {
+            Some(path) => {
+                let text = std::fs::read_to_string(path)
+                    .map_err(|error| EngineError::Io(format!("读取密钥文件失败: {error}")))?;
+                let key_file = KeyFile::from_json(&text)
+                    .map_err(|error| EngineError::Protocol(format!("解析密钥文件失败: {error}")))?;
+                Arc::new(
+                    key_file
+                        .import_identity()
+                        .map_err(|error| EngineError::Protocol(error.to_string()))?,
+                )
+            }
+            None => Arc::new(IdentityKey::generate()),
+        };
+        let fingerprint = fingerprint_hex(&identity.fingerprint());
+        let backend = MiniBackend::new(
+            config.device_name.clone(),
+            fingerprint.clone(),
+            SESSION_PORT,
+        );
+        let signal = match config.backend_url.as_deref() {
+            Some(url) => Some(Arc::new(
+                SignalingClient::new(url)
+                    .map_err(|error| EngineError::Session(error.to_string()))?,
+            )),
+            None => None,
+        };
+
+        inner.identity = Some(identity);
+        inner.fingerprint = Some(fingerprint);
         inner.backend = Some(backend);
+        inner.signal = signal;
         inner.config = Some(config);
         inner.status = EngineStatus::Idle;
         Ok(())
@@ -75,40 +133,268 @@ impl MofoEngine {
         Ok(())
     }
 
-    /// 作为被控端启动监听（M2 接入 Sunshine 采集编码管线）。
+    /// 作为被控端启动监听（直连/局域网路径）。
     pub fn start_host(&self) -> Result<(), EngineError> {
-        self.ensure_initialized()?;
-        Err(EngineError::NotImplemented(
-            "被控端管线在 M2 接入".to_string(),
-        ))
-    }
-
-    /// 连接指定设备，返回会话 ID（M2 接入 Ornova 握手与 Moonlight 管线）。
-    pub fn connect(&self, fingerprint: String) -> Result<String, EngineError> {
-        self.ensure_initialized()?;
-        let exists = self
+        let identity = self.identity()?;
+        let backend = self
             .inner
             .lock()
             .backend
-            .as_ref()
-            .map(|backend| backend.contains(&fingerprint))
-            .unwrap_or(false);
-        if !exists {
-            return Err(EngineError::SessionNotFound(fingerprint));
+            .clone()
+            .ok_or(EngineError::NotInitialized)?;
+        let runtime = self.runtime()?;
+        let io = runtime
+            .block_on(TokioPacketIo::bind(SocketAddr::from((
+                [0, 0, 0, 0],
+                SESSION_PORT,
+            ))))
+            .map_err(|error| EngineError::TunnelFailed(error.to_string()))?;
+        let host = HostSession::start(Arc::new(io), identity)
+            .map_err(|error| EngineError::Session(error.to_string()))?;
+        {
+            let mut inner = self.inner.lock();
+            inner.host = Some(host);
+            inner.status = EngineStatus::Hosting;
         }
-        Err(EngineError::NotImplemented(
-            "会话握手在 M2 接入".to_string(),
-        ))
+        runtime.spawn(async move {
+            let _ = backend.start_beacon().await;
+        });
+        Ok(())
+    }
+
+    /// 作为被控端在 Tailnet 上监听（需先 start_tailscale）。
+    pub fn start_host_tailnet(&self) -> Result<String, EngineError> {
+        #[cfg(feature = "tailscale")]
+        {
+            let identity = self.identity()?;
+            let tunnel =
+                self.inner.lock().tailscale.clone().ok_or_else(|| {
+                    EngineError::TunnelFailed("请先调用 start_tailscale".to_string())
+                })?;
+            let runtime = self.runtime()?;
+            let io = runtime
+                .block_on(tunnel.open_packet_io())
+                .map_err(|error| EngineError::TunnelFailed(error.to_string()))?;
+            let local = io
+                .local_addr()
+                .map_err(|error| EngineError::TunnelFailed(error.to_string()))?;
+            let host = HostSession::start(io, identity)
+                .map_err(|error| EngineError::Session(error.to_string()))?;
+            let mut inner = self.inner.lock();
+            inner.host = Some(host);
+            inner.status = EngineStatus::Hosting;
+            Ok(local.to_string())
+        }
+        #[cfg(not(feature = "tailscale"))]
+        {
+            Err(EngineError::NotImplemented(
+                "当前 dll 未启用 tailscale feature".to_string(),
+            ))
+        }
+    }
+
+    /// 启动进程内 Tailscale 节点，返回 tailnet 地址。
+    pub fn start_tailscale(&self) -> Result<String, EngineError> {
+        #[cfg(feature = "tailscale")]
+        {
+            let (auth_key, fingerprint) = {
+                let inner = self.inner.lock();
+                let config = inner.config.as_ref().ok_or(EngineError::NotInitialized)?;
+                let auth_key = config.tailscale_auth_key.clone().ok_or_else(|| {
+                    EngineError::TunnelFailed("未配置 Tailscale auth key".to_string())
+                })?;
+                let fingerprint = inner
+                    .fingerprint
+                    .clone()
+                    .ok_or(EngineError::NotInitialized)?;
+                (auth_key, fingerprint)
+            };
+
+            let state_dir = std::env::temp_dir().join("mofo-remote-ts");
+            std::fs::create_dir_all(&state_dir)
+                .map_err(|error| EngineError::Io(format!("创建状态目录失败: {error}")))?;
+            let short = fingerprint.get(..8).unwrap_or("node");
+            let tunnel = Arc::new(
+                TailscaleTunnel::new()
+                    .with_auth_key(auth_key)
+                    .with_state_path(state_dir.join("tsrs_keys.json"))
+                    .with_hostname(format!("mofo-{short}")),
+            );
+            let addr = self
+                .runtime()?
+                .block_on(tunnel.start(SESSION_PORT))
+                .map_err(|error| EngineError::TunnelFailed(error.to_string()))?;
+            self.inner.lock().tailscale = Some(tunnel);
+            Ok(addr.to_string())
+        }
+        #[cfg(not(feature = "tailscale"))]
+        {
+            Err(EngineError::NotImplemented(
+                "当前 dll 未启用 tailscale feature".to_string(),
+            ))
+        }
+    }
+
+    /// 连接指定设备（先查局域网设备表，再走信令寻址），返回会话 ID。
+    pub fn connect(&self, fingerprint: String) -> Result<String, EngineError> {
+        let identity = self.identity()?;
+        let (backend, signal, local_fp) = {
+            let inner = self.inner.lock();
+            (
+                inner.backend.clone().ok_or(EngineError::NotInitialized)?,
+                inner.signal.clone(),
+                inner
+                    .fingerprint
+                    .clone()
+                    .ok_or(EngineError::NotInitialized)?,
+            )
+        };
+        let runtime = self.runtime()?;
+        self.inner.lock().status = EngineStatus::Connecting {
+            peer: fingerprint.clone(),
+        };
+
+        let mut addr = backend
+            .devices()
+            .into_iter()
+            .find(|device| device.fingerprint == fingerprint)
+            .map(|device| SocketAddr::new(device.addr.ip(), device.session_port));
+
+        if addr.is_none() {
+            if let Some(signal) = signal {
+                addr = Some(runtime.block_on(async {
+                    signal
+                        .register(
+                            &local_fp,
+                            &hex::encode(identity.public()),
+                            None,
+                            SESSION_PORT,
+                        )
+                        .await
+                        .map_err(|error| EngineError::Session(error.to_string()))?;
+                    let response = signal
+                        .lookup(&fingerprint)
+                        .await
+                        .map_err(|error| EngineError::Session(error.to_string()))?;
+                    if !response.target.online {
+                        return Err(EngineError::SessionNotFound(fingerprint.clone()));
+                    }
+                    response
+                        .target
+                        .candidates
+                        .iter()
+                        .find_map(|candidate| {
+                            format!("{}:{}", candidate.ip, candidate.port)
+                                .parse::<SocketAddr>()
+                                .ok()
+                        })
+                        .ok_or(EngineError::SessionNotFound(fingerprint.clone()))
+                })?);
+            }
+        }
+        let addr = addr.ok_or_else(|| EngineError::SessionNotFound(fingerprint.clone()))?;
+
+        let io = runtime
+            .block_on(TokioPacketIo::bind(SocketAddr::from(([0, 0, 0, 0], 0))))
+            .map_err(|error| EngineError::TunnelFailed(error.to_string()))?;
+        let client = runtime
+            .block_on(ClientSession::connect(
+                Arc::new(io),
+                addr,
+                identity,
+                Some(&fingerprint),
+                HANDSHAKE_TIMEOUT,
+            ))
+            .map_err(|error| EngineError::Session(error.to_string()))?;
+
+        let mut inner = self.inner.lock();
+        inner.next_session += 1;
+        let session_id = format!("s{}", inner.next_session);
+        inner.sessions.insert(session_id.clone(), client);
+        inner.status = EngineStatus::Connected { peer: fingerprint };
+        Ok(session_id)
+    }
+
+    /// 通过 Tailnet 连接对端（addr 为 tailnet IP:port）。
+    pub fn connect_tailnet(
+        &self,
+        fingerprint: String,
+        addr: String,
+    ) -> Result<String, EngineError> {
+        #[cfg(feature = "tailscale")]
+        {
+            let identity = self.identity()?;
+            let tunnel =
+                self.inner.lock().tailscale.clone().ok_or_else(|| {
+                    EngineError::TunnelFailed("请先调用 start_tailscale".to_string())
+                })?;
+            let peer: SocketAddr = addr
+                .parse()
+                .map_err(|_| EngineError::Io(format!("无效的 tailnet 地址: {addr}")))?;
+            let runtime = self.runtime()?;
+            let io: Arc<dyn PacketIo> = runtime
+                .block_on(tunnel.open_packet_io())
+                .map_err(|error| EngineError::TunnelFailed(error.to_string()))?;
+            let client = runtime
+                .block_on(ClientSession::connect(
+                    io,
+                    peer,
+                    identity,
+                    Some(&fingerprint),
+                    HANDSHAKE_TIMEOUT,
+                ))
+                .map_err(|error| EngineError::Session(error.to_string()))?;
+            let mut inner = self.inner.lock();
+            inner.next_session += 1;
+            let session_id = format!("t{}", inner.next_session);
+            inner.sessions.insert(session_id.clone(), client);
+            inner.status = EngineStatus::Connected { peer: fingerprint };
+            Ok(session_id)
+        }
+        #[cfg(not(feature = "tailscale"))]
+        {
+            let _ = (fingerprint, addr);
+            Err(EngineError::NotImplemented(
+                "当前 dll 未启用 tailscale feature".to_string(),
+            ))
+        }
+    }
+
+    /// 发送加密数据。
+    pub fn send(&self, session_id: String, data: Vec<u8>) -> Result<(), EngineError> {
+        let mut session = self.take_session(&session_id)?;
+        let result = self
+            .runtime()?
+            .block_on(session.send(&data))
+            .map_err(|error| EngineError::Session(error.to_string()));
+        self.inner.lock().sessions.insert(session_id, session);
+        result
+    }
+
+    /// 接收加密数据；超时返回 None。
+    pub fn recv(
+        &self,
+        session_id: String,
+        timeout_ms: u64,
+    ) -> Result<Option<Vec<u8>>, EngineError> {
+        let mut session = self.take_session(&session_id)?;
+        let result = self
+            .runtime()?
+            .block_on(session.recv(Duration::from_millis(timeout_ms)));
+        self.inner.lock().sessions.insert(session_id, session);
+        match result {
+            Ok(data) => Ok(Some(data)),
+            Err(SessionError::HandshakeTimeout) => Ok(None),
+            Err(error) => Err(EngineError::Session(error.to_string())),
+        }
     }
 
     /// 断开会话。
     pub fn disconnect(&self, session_id: String) -> Result<(), EngineError> {
-        let mut inner = self.inner.lock();
-        inner
-            .sessions
-            .remove(&session_id)
-            .map(|_| ())
-            .ok_or(EngineError::SessionNotFound(session_id))
+        let mut session = self.take_session(&session_id)?;
+        let _ = self.runtime()?.block_on(session.close());
+        self.inner.lock().status = EngineStatus::Idle;
+        Ok(())
     }
 
     /// 当前发现的局域网设备。
@@ -137,6 +423,22 @@ impl MofoEngine {
 }
 
 impl MofoEngine {
+    fn identity(&self) -> Result<Arc<IdentityKey>, EngineError> {
+        self.inner
+            .lock()
+            .identity
+            .clone()
+            .ok_or(EngineError::NotInitialized)
+    }
+
+    fn take_session(&self, session_id: &str) -> Result<ClientSession, EngineError> {
+        self.inner
+            .lock()
+            .sessions
+            .remove(session_id)
+            .ok_or_else(|| EngineError::SessionNotFound(session_id.to_string()))
+    }
+
     /// 获取（必要时创建）引擎自持的 tokio 运行时。
     fn runtime(&self) -> Result<&Runtime, EngineError> {
         if let Some(runtime) = self.runtime.get() {
@@ -152,19 +454,15 @@ impl MofoEngine {
             .get()
             .ok_or_else(|| EngineError::Io("tokio 运行时初始化失败".to_string()))
     }
-
-    fn ensure_initialized(&self) -> Result<(), EngineError> {
-        if self.inner.lock().config.is_some() {
-            Ok(())
-        } else {
-            Err(EngineError::NotInitialized)
-        }
-    }
 }
 
 impl Drop for MofoEngine {
     fn drop(&mut self) {
-        if let Some(backend) = self.inner.get_mut().backend.take() {
+        let inner = self.inner.get_mut();
+        if let Some(host) = inner.host.take() {
+            host.stop();
+        }
+        if let Some(backend) = inner.backend.take() {
             backend.stop_beacon();
         }
     }
@@ -179,6 +477,7 @@ mod tests {
             device_name: "测试设备".to_string(),
             backend_url: None,
             tailscale_auth_key: None,
+            key_path: None,
         }
     }
 
@@ -191,5 +490,13 @@ mod tests {
             .join()
             .unwrap();
         assert!(result.is_ok());
+    }
+
+    #[test]
+    fn init_generates_real_fingerprint() {
+        let engine = MofoEngine::new();
+        engine.init(test_config()).unwrap();
+        let fingerprint = engine.inner.lock().fingerprint.clone().unwrap();
+        assert_eq!(fingerprint.len(), 32);
     }
 }

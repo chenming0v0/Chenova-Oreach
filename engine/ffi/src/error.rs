@@ -15,6 +15,8 @@ pub enum EngineError {
     TunnelFailed(String),
     #[error("协议错误: {0}")]
     Protocol(String),
+    #[error("会话错误: {0}")]
+    Session(String),
     #[error("IO 错误: {0}")]
     Io(String),
     #[error("功能尚未实现: {0}")]
