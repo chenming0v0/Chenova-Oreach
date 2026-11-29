@@ -5,10 +5,11 @@
 //! M1 只提供生命周期与设备发现骨架；真实连接/托管在 M2 由 Ornova 会话层接入。
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use mofo_mini_backend::MiniBackend;
 use parking_lot::Mutex;
+use tokio::runtime::Runtime;
 
 use crate::error::EngineError;
 use crate::types::{DeviceInfo, EngineConfig, EngineStatus};
@@ -24,6 +25,8 @@ struct EngineInner {
 #[derive(uniffi::Object)]
 pub struct MofoEngine {
     inner: Mutex<EngineInner>,
+    /// 引擎自持的异步运行时；UniFFI 从 Kotlin 同步调用时没有外部 runtime。
+    runtime: OnceLock<Runtime>,
 }
 
 #[uniffi::export]
@@ -37,6 +40,7 @@ impl MofoEngine {
                 status: EngineStatus::Idle,
                 sessions: HashMap::new(),
             }),
+            runtime: OnceLock::new(),
         })
     }
 
@@ -46,6 +50,7 @@ impl MofoEngine {
         if inner.config.is_some() {
             return Err(EngineError::AlreadyInitialized);
         }
+        // TODO(M2): 绑定 Ornova 身份密钥后，用真实指纹替换空串。
         let backend = MiniBackend::new(config.device_name.clone(), String::new(), 47833);
         inner.backend = Some(backend);
         inner.config = Some(config);
@@ -61,9 +66,7 @@ impl MofoEngine {
             .backend
             .clone()
             .ok_or(EngineError::NotInitialized)?;
-        let runtime = tokio::runtime::Handle::try_current()
-            .map_err(|_| EngineError::Io("start_discovery 需要处于 tokio 运行时内".to_string()))?;
-        runtime.spawn(async move {
+        self.runtime()?.spawn(async move {
             if let Err(error) = backend.start_beacon().await {
                 eprintln!("beacon 启动失败: {error}");
             }
@@ -134,11 +137,59 @@ impl MofoEngine {
 }
 
 impl MofoEngine {
+    /// 获取（必要时创建）引擎自持的 tokio 运行时。
+    fn runtime(&self) -> Result<&Runtime, EngineError> {
+        if let Some(runtime) = self.runtime.get() {
+            return Ok(runtime);
+        }
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .thread_name("mofo-engine")
+            .enable_all()
+            .build()
+            .map_err(|error| EngineError::Io(format!("创建 tokio 运行时失败: {error}")))?;
+        let _ = self.runtime.set(runtime);
+        self.runtime
+            .get()
+            .ok_or_else(|| EngineError::Io("tokio 运行时初始化失败".to_string()))
+    }
+
     fn ensure_initialized(&self) -> Result<(), EngineError> {
         if self.inner.lock().config.is_some() {
             Ok(())
         } else {
             Err(EngineError::NotInitialized)
         }
+    }
+}
+
+impl Drop for MofoEngine {
+    fn drop(&mut self) {
+        if let Some(backend) = self.inner.get_mut().backend.take() {
+            backend.stop_beacon();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_config() -> EngineConfig {
+        EngineConfig {
+            device_name: "测试设备".to_string(),
+            backend_url: None,
+            tailscale_auth_key: None,
+        }
+    }
+
+    /// 没有外部 tokio runtime 的普通线程（等价 UniFFI 调用路径）也能启动发现。
+    #[test]
+    fn start_discovery_does_not_require_external_runtime() {
+        let engine = MofoEngine::new();
+        engine.init(test_config()).unwrap();
+        let result = std::thread::spawn(move || engine.start_discovery())
+            .join()
+            .unwrap();
+        assert!(result.is_ok());
     }
 }
