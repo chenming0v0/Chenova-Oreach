@@ -2,7 +2,10 @@
 
 package dev.chenova.oreach.ui.model
 
+import kotlinx.serialization.Serializable
+
 /** 登录类型：官方公益账号 / 自建 TUI / Tailscale。 */
+@Serializable
 enum class LoginKind { NONE, OFFICIAL, SELF_HOSTED, TAILSCALE }
 
 /**
@@ -23,7 +26,7 @@ data class LoginAccount(
  * preferredKind 由用户在「我的」里手动指定，覆盖默认顺序。
  */
 data class AccountState(
-    val accounts: List<LoginAccount> = demoAccounts(),
+    val accounts: List<LoginAccount> = emptyList(),
     val preferredKind: LoginKind? = null,
 ) {
     fun primaryAccount(): LoginAccount? {
@@ -53,25 +56,3 @@ fun LoginKind.label(): String = when (this) {
     LoginKind.NONE -> "未登录"
 }
 
-/** 演示账号：三种登录都覆盖，默认官方在线。 */
-fun demoAccounts(): List<LoginAccount> = listOf(
-    LoginAccount(
-        kind = LoginKind.OFFICIAL,
-        displayName = "辰林 · MoFo",
-        serverName = "MoFo 公益服务器",
-        loggedIn = true,
-    ),
-    LoginAccount(
-        kind = LoginKind.SELF_HOSTED,
-        displayName = "chenlin",
-        serverName = "老辰的家",
-        maskedPassword = "••••••",
-        loggedIn = true,
-    ),
-    LoginAccount(
-        kind = LoginKind.TAILSCALE,
-        displayName = "chenlin-laptop",
-        serverName = "tailnet",
-        loggedIn = true,
-    ),
-)

@@ -117,9 +117,9 @@ fun ConnectionPage(fingerprint: String, uiState: AppUiState, onBack: () -> Unit)
             Spacer(Modifier.height(16.dp))
             if (streaming.isAvailable) GlassCard {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("Moonlight 串流", style = MiuixTheme.textStyles.title4)
+                    Text("高清串流", style = MiuixTheme.textStyles.title4)
                     Text(
-                        "输入被控端地址与 Sunshine 显示的 4 位配对码",
+                        "输入被控端地址与 4 位配对码",
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
@@ -238,7 +238,7 @@ private fun ConnectedCard(state: SessionState.Connected, route: RouteOption?) {
         Column(Modifier.padding(16.dp)) {
             Text(state.peerName, style = MiuixTheme.textStyles.title3)
             Text(
-                "延迟 ${state.latencyMs} ms",
+                if (state.latencyMs >= 0) "延迟 ${state.latencyMs} ms" else "延迟 —",
                 style = MiuixTheme.textStyles.body1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )

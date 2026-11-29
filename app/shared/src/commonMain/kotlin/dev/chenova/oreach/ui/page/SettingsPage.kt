@@ -107,7 +107,7 @@ fun SettingsPage(uiState: AppUiState, onBack: () -> Unit) {
             item(key = "about-title") { SmallTitle("关于") }
             item(key = "about") {
                 Card(Modifier.fillMaxWidth()) {
-                    BasicComponent(title = "MoFo-Remote", summary = "v0.1.0-m1")
+                    BasicComponent(title = "MoFo-Remote", summary = "v0.3.1-m2")
                 }
             }
         }

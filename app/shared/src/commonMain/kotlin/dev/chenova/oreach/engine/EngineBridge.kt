@@ -3,9 +3,9 @@
 package dev.chenova.oreach.engine
 
 import dev.chenova.oreach.ui.model.HostState
+import dev.chenova.oreach.ui.model.PairedDevice
 import dev.chenova.oreach.ui.model.RouteOption
 import dev.chenova.oreach.ui.model.SessionState
-import dev.chenova.oreach.ui.model.demoRoutes
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -46,6 +46,9 @@ interface EngineBridge {
      * v0 返回演示线路；M2 由引擎做真实探测与排序。
      */
     suspend fun availableRoutes(deviceFingerprint: String): List<RouteOption>
+
+    /** 当前局域网发现的设备（真实 beacon 结果，空表示没发现）。 */
+    suspend fun discoveredDevices(): List<PairedDevice>
 }
 
 /** M1 空实现：状态恒为断开，操作静默失败，供 UI 骨架跑通。 */
@@ -71,5 +74,7 @@ class NoopEngineBridge : EngineBridge {
 
     override suspend fun setDeviceName(name: String) = Unit
 
-    override suspend fun availableRoutes(deviceFingerprint: String): List<RouteOption> = demoRoutes()
+    override suspend fun availableRoutes(deviceFingerprint: String): List<RouteOption> = emptyList()
+
+    override suspend fun discoveredDevices(): List<PairedDevice> = emptyList()
 }
