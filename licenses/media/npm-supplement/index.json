@@ -1,0 +1,33 @@
+[
+  {
+    "name": "saxes",
+    "version": "6.0.0",
+    "repository": "https://github.com/lddubeau/saxes",
+    "revision": "211fa0ebec9b628affc09219199639887174bfc3",
+    "license_files": [
+      {
+        "path": "licenses/media/npm-supplement/saxes/LICENSE",
+        "sha256": "0fac2374380621b22e6b50451057721a9c52935b02d16d106a9f04897f061d0e",
+        "upstream_path": "LICENSE"
+      }
+    ]
+  },
+  {
+    "name": "type-fest",
+    "version": "2.19.0",
+    "repository": "https://github.com/sindresorhus/type-fest",
+    "revision": "d07df21f8b79e35ad8411cb9ceb8b5cb8f40f9d4",
+    "license_files": [
+      {
+        "path": "licenses/media/npm-supplement/type-fest/license-cc0",
+        "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499",
+        "upstream_path": "license-cc0"
+      },
+      {
+        "path": "licenses/media/npm-supplement/type-fest/license-mit",
+        "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3",
+        "upstream_path": "license-mit"
+      }
+    ]
+  }
+]

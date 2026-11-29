@@ -1,0 +1,62 @@
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -89,7 +89,7 @@
+           "${PROJECT_SOURCE_DIR}/third-party/lizardbyte-common/src/common/env.cpp"
+           "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/platform/windows/windows_backend.cpp"
+           "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/platform/windows/windows_broker_client.cpp"
+-          "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/platform/windows/windows_license.cpp")
++          "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/platform/license_unavailable.cpp")
+         target_include_directories(${target_name}
+           PRIVATE
+           "${PROJECT_SOURCE_DIR}/third-party/lizardbyte-common/src/include"
+--- a/src/platform/windows/windows_backend.cpp
++++ b/src/platform/windows/windows_backend.cpp
+@@ -30,8 +30,6 @@
+ #include "platform/windows/control_protocol.hpp"
+ #include "platform/windows/keylayout.hpp"
+ #include "platform/windows/shared/generic_pid_rumble.hpp"
+-#include "platform/windows/shared/keyboard_protocol.hpp"
+-#include "platform/windows/shared/mouse_protocol.hpp"
+ #include "platform/windows/windows_broker_client.hpp"
+ 
+ #include <libvirtualhid/profiles.hpp>
+@@ -1775,7 +1773,8 @@
+      * @return Report descriptor bytes.
+      */
+     std::vector<std::uint8_t> make_keyboard_report_descriptor() {
+-      return {windows::keyboard_report_descriptor.begin(), windows::keyboard_report_descriptor.end()};
++      // 此构建只使用 SendInput，不创建驱动键盘。
++      return {};
+     }
+ 
+     /**
+@@ -2286,7 +2285,8 @@
+      * @return Report descriptor bytes.
+      */
+     std::vector<std::uint8_t> make_mouse_report_descriptor() {
+-      return {windows::mouse_report_descriptor.begin(), windows::mouse_report_descriptor.end()};
++      // 此构建只使用 SendInput，不创建驱动鼠标。
++      return {};
+     }
+ 
+     /**
+@@ -3047,7 +3047,7 @@
+     class WindowsBackend final: public Backend {
+     public:
+       WindowsBackend():
+-          WindowsBackend(open_brokered_control_channels()) {}
++          WindowsBackend(WindowsControlChannels {}) {}
+ 
+       explicit WindowsBackend(WindowsControlChannels channels):
+           WindowsBackend(std::move(channels.command), std::move(channels.event)) {}
+@@ -3056,8 +3056,8 @@
+         std::unique_ptr<WindowsControlChannel> command_channel,
+         std::unique_ptr<WindowsControlChannel> event_channel
+       ) {
+-        capabilities_.backend_name = "windows-umdf";
+-        capabilities_.requires_installed_driver = true;
++        capabilities_.backend_name = "windows-sendinput";
++        capabilities_.requires_installed_driver = false;
+         capabilities_.supports_keyboard = true;
+         capabilities_.supports_mouse = true;
+         capabilities_.supports_touchscreen = synthetic_pointer_available(synthetic_pointer_api());
