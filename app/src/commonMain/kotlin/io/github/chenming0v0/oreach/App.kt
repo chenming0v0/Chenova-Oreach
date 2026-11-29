@@ -117,6 +117,7 @@ fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerPr
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val rail = maxWidth >= 600.dp
             val wide = maxWidth >= 1_000.dp
+            val expandedRail = maxWidth >= 1_200.dp
             Scaffold(
                 topBar = { TopAppBar(title = destination.label, subtitle = "辰夕易达 · ${connection.phase.label}") },
                 bottomBar = {
@@ -128,7 +129,7 @@ fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerPr
                 },
             ) { padding ->
                 Row(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
-                    if (rail) NavigationRail(expanded = maxWidth >= 1_200.dp, defaultWindowInsetsPadding = false) {
+                    if (rail) NavigationRail(expanded = expandedRail, defaultWindowInsetsPadding = false) {
                         Destination.entries.forEach { item ->
                             NavigationRailItem(destination == item, { destination = item }, navigationIcons.getValue(item), item.label)
                         }
