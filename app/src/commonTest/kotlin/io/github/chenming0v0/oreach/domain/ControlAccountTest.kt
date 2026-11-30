@@ -32,7 +32,7 @@ class ControlAccountTest {
         assertEquals("windows", register.text("platform"))
         assertEquals(CONTROL_LOCAL, store.state.value.controls.getValue(profile.id).deviceId)
         assertEquals(CONTROL_PEER, store.state.value.devices.single().id)
-        assertFalse(secrets.values.values.any { "one-time-password" in it })
+        assertEquals("one-time-password", secrets.values[profile.passwordKey])
         assertEquals(CONTROL_TOKEN, secrets.values[profile.tokenKey])
         assertTrue(engine.calls.any { it.second.text("op") == "sessions" })
     }
@@ -63,6 +63,7 @@ class ControlAccountTest {
         val b = store.state.value.selected!!
         store.pinIdentity(b.id); advanceUntilIdle(); store.logout(); advanceUntilIdle()
         assertEquals(CONTROL_TOKEN, secrets.values[a.tokenKey]); assertNull(secrets.values[b.tokenKey])
+        assertEquals("a-password", secrets.values[a.passwordKey]); assertNull(secrets.values[b.passwordKey])
         assertEquals(setOf(a.id), engine.registered.keys)
         assertEquals(a.id, store.state.value.displayIdentity?.id)
         assertNull(store.state.value.pinnedIdentityId)

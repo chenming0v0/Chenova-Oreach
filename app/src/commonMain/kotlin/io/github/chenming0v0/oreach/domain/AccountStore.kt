@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,7 +21,7 @@ import kotlinx.serialization.json.put
 
 class AccountStore(
     engine: EnginePort,
-    secrets: SecretStore,
+    private val secrets: SecretStore,
     private val scope: CoroutineScope,
     private val storageDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val nowMillis: () -> Long = { Clock.System.now().toEpochMilliseconds() },
@@ -64,19 +65,33 @@ class AccountStore(
         mutable.value = mutable.value.copy(pinnedIdentityId = id, identityMessage = if (id == null) "已恢复自动选择身份。" else "已置顶此身份。")
     }
 
-    fun saveProfile(name: String, url: String, fingerprint: String, certificate: String, trustConfirmed: Boolean) = act {
+    fun saveProfile(
+        name: String,
+        url: String,
+        fingerprint: String,
+        certificate: String,
+        trustConfirmed: Boolean,
+        existingProfileId: String? = null,
+    ) = act {
         val origin = normalizeOrigin(url)
         val pin = normalizeFingerprint(fingerprint)
         if (name.isBlank() || name.length > 80) throw InputFailure("invalid_input")
-        val previous = mutable.value.profiles.firstOrNull { it.url == origin }
+        val previous = if (existingProfileId == null) mutable.value.profiles.firstOrNull { it.url == origin }
+            else mutable.value.profiles.firstOrNull { it.id == existingProfileId }
+        if (existingProfileId != null && previous == null) throw InputFailure("invalid_input")
+        if (mutable.value.profiles.any { it.url == origin && it.id != previous?.id }) throw InputFailure("invalid_input")
         if (previous?.source == IdentitySource.Official) throw InputFailure("invalid_input")
         if ((pin.isNotEmpty() || previous?.pinned == true) && !trustConfirmed) throw InputFailure("fingerprint")
         if (certificate.isNotBlank() && (pin.isEmpty() || !certificate.trim().startsWith("-----BEGIN CERTIFICATE-----"))) throw InputFailure("invalid_input")
         val profile = ServerProfile(previous?.id ?: stored { repository.newId() }, name.trim(), origin, pin, certificate.trim())
-        val changedTrust = previous != null && (previous.fingerprint != pin || previous.certificatePem != profile.certificatePem)
-        if (changedTrust) {
-            retire(previous!!)
-            stored { repository.clearToken(previous) }
+        val changedEndpointOrTrust = previous != null &&
+            (previous.url != origin || previous.fingerprint != pin || previous.certificatePem != profile.certificatePem)
+        if (changedEndpointOrTrust) {
+            val oldProfile = previous!!
+            val hasAuthorization = oldProfile.id in mutable.value.storedProfileIds ||
+                oldProfile.id in mutable.value.controls || stored { repository.token(oldProfile) != null }
+            if (hasAuthorization) retire(oldProfile)
+            stored { repository.clearToken(oldProfile) }
             invalidate(profile.id, IdentityStatus.Expired, clearStored = true)
         }
         val profiles = mutable.value.profiles.filterNot { it.id == profile.id } + profile
@@ -84,22 +99,80 @@ class AccountStore(
         mutable.value = mutable.value.copy(
             profiles = profiles, selectedId = profile.id,
             identities = mutable.value.identities.map { if (it.id == profile.id) it.copy(sourceName = profile.name) else it },
-            message = if (changedTrust) "证书信任配置已更新，请重新登录。" else "服务器配置已保存。",
+            passwordDisplayRevision = mutable.value.passwordDisplayRevision + (if (changedEndpointOrTrust) 1L else 0L),
+            message = if (changedEndpointOrTrust) "服务器地址或证书信任配置已更新，请重新登录。" else "服务器配置已保存。",
         )
     }
 
-    fun removeSelected() = act {
+    fun removeSelected() = act(start = CoroutineStart.UNDISPATCHED) {
         val profile = mutable.value.selected ?: return@act
         if (profile.source == IdentitySource.Official) throw InputFailure("invalid_input")
-        retire(profile)
-        stored { repository.clearToken(profile) }
-        invalidate(profile.id, IdentityStatus.SignedOut, clearStored = true)
+
+        var pending = false
+        var remoteFailure: Notice? = null
+        var cancelled: CancellationException? = null
+        try {
+            pending = retire(profile)
+        } catch (error: CancellationException) {
+            cancelled = error
+        } catch (error: Exception) {
+            remoteFailure = noticeFor(error)
+        }
+
         val remaining = mutable.value.profiles.filterNot { it.id == profile.id }
-        stored { repository.save(remaining); repository.select(remaining.firstOrNull()?.id.orEmpty()) }
-        mutable.value = mutable.value.copy(
-            profiles = remaining, selectedId = remaining.firstOrNull()?.id,
-            identities = mutable.value.identities.filterNot { it.id == profile.id }, message = "已移除本地配置和令牌。",
-        )
+        var cleanupFailure: Notice? = null
+        withContext(NonCancellable) {
+            suspend fun attemptLocalCleanup(action: suspend () -> Unit) {
+                try { action() }
+                catch (error: Exception) { if (cleanupFailure == null) cleanupFailure = noticeFor(error) }
+            }
+
+            // 页面取消或注销失败都不能打断目标 profile 的本地密钥与配置清理。
+            for (key in listOf(
+                profile.tokenKey,
+                profile.passwordKey,
+                "expiry-${profile.id}",
+                "login-time-${profile.id}",
+                "registration-paused-${profile.id}",
+            )) {
+                attemptLocalCleanup { stored { secrets.delete(key) } }
+            }
+            if (mutable.value.pinnedIdentityId == profile.id) {
+                attemptLocalCleanup { stored { repository.pinIdentity(null) } }
+            }
+            attemptLocalCleanup { stored { repository.save(remaining) } }
+            attemptLocalCleanup { stored { repository.select(remaining.firstOrNull()?.id.orEmpty()) } }
+
+            val current = mutable.value
+            val message = when {
+                cleanupFailure != null && pending ->
+                    "当前列表已移除目标服务器；本地清理未完整完成；远端撤销仍在处理中，请查看诊断代码。"
+                cleanupFailure != null && (remoteFailure != null || cancelled != null) ->
+                    "当前列表已移除目标服务器；本地清理未完整完成；远端撤销未确认，请查看诊断代码。"
+                cleanupFailure != null ->
+                    "当前列表已移除目标服务器；本地清理未完整完成，请查看诊断代码。"
+                remoteFailure != null || cancelled != null ->
+                    "当前列表已移除目标服务器；本地配置、令牌和密码清理已完成；远端撤销未确认，请查看诊断代码。"
+                pending -> "本地服务器配置、令牌和密码已清理；远端撤销处理中。"
+                else -> "已移除本地配置、令牌和密码。"
+            }
+            mutable.value = current.copy(
+                profiles = remaining,
+                selectedId = remaining.firstOrNull()?.id,
+                identities = current.identities.filterNot { it.id == profile.id },
+                pinnedIdentityId = current.pinnedIdentityId.takeUnless { it == profile.id },
+                identityMessage = if (current.pinnedIdentityId == profile.id)
+                    "置顶身份已失效或退出，已恢复自动选择。" else current.identityMessage,
+                storedProfileIds = current.storedProfileIds - profile.id,
+                pausedProfileIds = current.pausedProfileIds - profile.id,
+                controls = current.controls - profile.id,
+                servers = current.servers - profile.id,
+                passwordDisplayRevision = current.passwordDisplayRevision + 1,
+                notice = cleanupFailure?.copy(remoteCode = remoteFailure?.code) ?: remoteFailure,
+                message = message,
+            )
+        }
+        cancelled?.let { throw it }
     }
 
     fun login(username: String, password: String) = act {
@@ -115,8 +188,14 @@ class AccountStore(
         val account = response["account"] as? JsonObject ?: throw InputFailure("invalid_response")
         val identity = LoginIdentity(profile.id, profile.source, profile.name, account.requiredText("username"),
             account.requiredText("account_id"), nowMillis(), expiresAt)
-        stored { repository.saveToken(profile, token); repository.saveExpiry(profile, expiresAt); repository.saveLoginTime(profile, identity.lastLoginAt) }
+        stored {
+            repository.saveToken(profile, token)
+            repository.saveExpiry(profile, expiresAt)
+            repository.saveLoginTime(profile, identity.lastLoginAt)
+            repository.savePassword(profile, password)
+        }
         accept(identity)
+        mutable.value = mutable.value.copy(passwordDisplayRevision = mutable.value.passwordDisplayRevision + 1)
         resumeRegistration(profile)
         refreshServer(profile)
         mutable.value = mutable.value.copy(message = if (profile.id in mutable.value.controls) "账号已验证，当前设备已注册。" else "账号已验证；当前设备尚未注册，请查看服务器提示。")
@@ -159,6 +238,7 @@ class AccountStore(
     fun logout() = act(start = CoroutineStart.UNDISPATCHED) {
         val profile = mutable.value.selected ?: return@act
         var remoteFailure: Notice? = null
+        var localFailure: Notice? = null
         var retired = false
         var pending = false
         try {
@@ -169,22 +249,91 @@ class AccountStore(
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (error: Exception) { remoteFailure = noticeFor(error)
         } finally {
-            // 页面取消不能跳过本地 core 撤销；令牌清理在网络结果之后仍必定执行。
+            // 页面取消不能跳过远端撤销尝试和本地密钥清理。
             withContext(NonCancellable) {
-                try { if (!retired) { pending = retire(profile); retired = true }
-                } catch (error: Exception) { remoteFailure = noticeFor(error)
-                } finally {
-                    stored { repository.clearToken(profile) }
-                    invalidate(profile.id, IdentityStatus.SignedOut, clearStored = true)
+                if (!retired) {
+                    try { pending = retire(profile); retired = true
+                    } catch (error: Exception) {
+                        if (remoteFailure == null) remoteFailure = noticeFor(error)
+                    }
                 }
-                mutable.value = mutable.value.copy(notice = remoteFailure, message = when {
-                    remoteFailure != null -> "本地令牌已清除；服务器撤销失败，请查看诊断代码。"
+
+                suspend fun attemptLocalCleanup(action: suspend () -> Unit) {
+                    try { action()
+                    } catch (_: Exception) {
+                        if (localFailure == null) localFailure = noticeForCode("io")
+                    }
+                }
+
+                for (key in listOf(
+                    profile.tokenKey,
+                    profile.passwordKey,
+                    "expiry-${profile.id}",
+                    "login-time-${profile.id}",
+                )) {
+                    attemptLocalCleanup { stored { secrets.delete(key) } }
+                }
+                val wasPinned = mutable.value.pinnedIdentityId == profile.id
+                if (wasPinned) attemptLocalCleanup { stored { repository.pinIdentity(null) } }
+
+                val current = mutable.value
+                val message = when {
+                    localFailure != null && remoteFailure != null ->
+                        "本地凭据清理未完整完成；服务器撤销未确认，请查看诊断代码。"
+                    localFailure != null && pending ->
+                        "本地凭据清理未完整完成；服务器撤销仍在处理中，请查看诊断代码。"
+                    localFailure != null ->
+                        "本地凭据清理未完整完成，当前账号已从此设备退出，请查看诊断代码。"
+                    remoteFailure != null -> "本地账号凭据已清除；服务器撤销失败，请查看诊断代码。"
                     pending -> "本机注册与授权已关闭；服务器撤销处理中。"
                     retired -> "本地账号已退出，注册与会话已关闭。"
-                    else -> "本地令牌已清除；服务器撤销结果未确认。"
-                })
+                    else -> "本地账号凭据已清除；服务器撤销结果未确认。"
+                }
+                val notice = localFailure?.copy(remoteCode = remoteFailure?.code) ?: remoteFailure
+                mutable.value = current.copy(
+                    identities = current.identities.map {
+                        if (it.id == profile.id) it.copy(status = IdentityStatus.SignedOut) else it
+                    },
+                    storedProfileIds = current.storedProfileIds - profile.id,
+                    pinnedIdentityId = current.pinnedIdentityId.takeUnless { it == profile.id },
+                    controls = current.controls - profile.id,
+                    servers = current.servers - profile.id,
+                    identityMessage = if (wasPinned) "置顶身份已失效或退出，已恢复自动选择。" else current.identityMessage,
+                    passwordDisplayRevision = current.passwordDisplayRevision + 1,
+                    notice = notice,
+                    message = message,
+                )
             }
         }
+    }
+
+    /** 仅在“我的”显式请求时读取当前展示身份的凭据；密码不进入共享 AccountState。 */
+    fun loadDisplayedPassword(
+        identityId: String,
+        expectedRevision: Long,
+        onResult: (PasswordDisplayResult) -> Unit,
+    ): Job = scope.launch {
+        val snapshot = mutable.value
+        val identity = snapshot.displayIdentity
+        val result = when {
+            snapshot.passwordDisplayRevision != expectedRevision || identity == null || identity.id != identityId || !identity.validAt(nowMillis() / 1000) ->
+                PasswordDisplayResult.Unavailable
+            identity.source == IdentitySource.Tailscale -> PasswordDisplayResult.NoPassword
+            else -> {
+                val profile = snapshot.profiles.firstOrNull { it.id == identity.id && it.source == identity.source }
+                if (profile == null) PasswordDisplayResult.Unavailable else try {
+                    stored { repository.password(profile) }?.let { PasswordDisplayResult.Saved(it) } ?: PasswordDisplayResult.NotSaved
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    PasswordDisplayResult.Unavailable
+                }
+            }
+        }
+        val latest = mutable.value
+        val stillCurrent = latest.passwordDisplayRevision == expectedRevision &&
+            latest.displayIdentity?.let { it.id == identityId && it.validAt(nowMillis() / 1000) } == true
+        onResult(if (stillCurrent) result else PasswordDisplayResult.Unavailable)
     }
 
     private suspend fun verify(profile: ServerProfile) {

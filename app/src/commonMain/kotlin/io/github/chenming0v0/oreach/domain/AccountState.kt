@@ -19,6 +19,7 @@ data class AccountState(
     val notice: Notice? = null,
     val message: String? = null,
     val identityMessage: String? = null,
+    val passwordDisplayRevision: Long = 0L,
 ) {
     val selected: ServerProfile? get() = profiles.firstOrNull { it.id == selectedId }
     val selectedIdentity: LoginIdentity? get() = identities.firstOrNull { it.id == selectedId && it.validAt(now) }

@@ -7,7 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** 服务器档案只含公开配置；密码始终留在单次登录调用中。 */
+/** 服务器档案只含公开配置；令牌和账号密码分别保存在平台加密 SecretStore。 */
 data class ServerProfile(
     val id: String,
     val name: String,
@@ -17,6 +17,7 @@ data class ServerProfile(
     val source: IdentitySource = IdentitySource.SelfHosted,
 ) {
     val tokenKey: String get() = "profile-$id"
+    val passwordKey: String get() = "profile-$id-password"
     val pinned: Boolean get() = fingerprint.isNotEmpty()
 }
 
@@ -84,8 +85,12 @@ internal class ProfileRepository(private val secrets: SecretStore) {
     fun select(id: String) = secrets.write("selected-profile", id)
     fun token(profile: ServerProfile): String? = secrets.read(profile.tokenKey)
     fun saveToken(profile: ServerProfile, token: String) = secrets.write(profile.tokenKey, token)
+    fun password(profile: ServerProfile): String? = secrets.read(profile.passwordKey)
+    fun savePassword(profile: ServerProfile, password: String) = secrets.write(profile.passwordKey, password)
+    fun clearPassword(profile: ServerProfile) = secrets.delete(profile.passwordKey)
     fun clearToken(profile: ServerProfile) {
         secrets.delete(profile.tokenKey)
+        clearPassword(profile)
         secrets.delete("expiry-${profile.id}")
         secrets.delete("login-time-${profile.id}")
     }

@@ -23,16 +23,18 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 
 internal class ProfileDraft {
+    var editingProfileId by mutableStateOf<String?>(null)
     var name by mutableStateOf("")
     var url by mutableStateOf("")
     var pin by mutableStateOf("")
     var certificate by mutableStateOf("")
     var expanded by mutableStateOf(false)
     fun edit(profile: ServerProfile) {
+        editingProfileId = profile.id
         name = profile.name; url = profile.url; pin = profile.fingerprint
         certificate = profile.certificatePem; expanded = true
     }
-    fun clear() { name = ""; url = ""; pin = ""; certificate = ""; expanded = true }
+    fun clear() { editingProfileId = null; name = ""; url = ""; pin = ""; certificate = ""; expanded = true }
 }
 
 @Composable
@@ -43,7 +45,7 @@ internal fun AccountScreen(state: AccountState, store: AccountStore, draft: Prof
         else Action(official.name, enabled = !state.busy) { store.select(official) }
     }
     Section("自建 HTTPS 服务") {
-        Hint("每个服务器拥有独立账号和令牌，可同时保留多个登录身份。")
+        Hint("每个服务器拥有独立登录凭据，可同时保留多个登录身份。")
         if (state.profiles.isEmpty()) Hint("添加自己的服务器，或使用远程协助中的邀请直连。")
         state.profiles.filter { it.source == IdentitySource.SelfHosted }.forEach { profile ->
             val identity = state.identities.firstOrNull { it.id == profile.id }
@@ -100,7 +102,7 @@ internal fun AccountScreen(state: AccountState, store: AccountStore, draft: Prof
             }
             if (state.hasStoredToken) {
                 Action("验证账号并注册 / 刷新设备", enabled = backendAvailable && !state.busy) { store.verifyAccount() }
-                Action("退出并清除本地令牌", enabled = !state.busy) { password = ""; store.logout() }
+                Action("退出并清除本地凭据", enabled = !state.busy) { password = ""; store.logout() }
             }
             if (state.busy) Hint("正在处理，请稍候。")
             state.message?.let { Hint(it) }
@@ -114,7 +116,8 @@ private fun ProfileEditor(state: AccountState, store: AccountStore, draft: Profi
     var confirmTrust by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val origin = runCatching { normalizeOrigin(draft.url) }.getOrNull()
-    val previous = state.profiles.firstOrNull { it.url == origin }
+    val previous = state.profiles.firstOrNull { it.id == draft.editingProfileId }
+        ?: state.profiles.firstOrNull { it.url == origin }
     Section("高级服务器配置") {
         Input("显示名称", draft.name, { draft.name = it }, enabled = !state.busy)
         Input("HTTPS 地址（只填域名 / IP 与端口）", draft.url, { draft.url = it }, enabled = !state.busy)
@@ -123,10 +126,10 @@ private fun ProfileEditor(state: AccountState, store: AccountStore, draft: Profi
         Input("PEM 证书（自签名时按引擎要求提供）", draft.certificate, { draft.certificate = it }, enabled = !state.busy, multiline = true)
         Action("保存服务器", enabled = !state.busy && draft.url.isNotBlank() && draft.name.isNotBlank(), primary = true) {
             if (draft.pin.isNotBlank() || previous?.pinned == true) confirmTrust = true
-            else store.saveProfile(draft.name, draft.url, draft.pin, draft.certificate, false)
+            else store.saveProfile(draft.name, draft.url, draft.pin, draft.certificate, false, draft.editingProfileId)
         }
         state.selected?.takeIf { it.source != IdentitySource.Official }?.let {
-            Action("移除当前服务器与本地令牌", enabled = !state.busy) { confirmDelete = true }
+            Action("移除当前服务器与账号凭据", enabled = !state.busy) { confirmDelete = true }
         }
         Action("收起高级配置") { draft.expanded = false }
     }
@@ -138,17 +141,17 @@ private fun ProfileEditor(state: AccountState, store: AccountStore, draft: Profi
                 SelectableValue("待信任指纹", draft.pin)
                 Hint("请与服务器部署工具输出的叶证书 SHA-256 逐项核对。账号密码将在 TLS 验证通过后发送。")
             } else Hint("你正在移除证书钉扎，后续连接将使用公共 CA 与主机名验证。")
-            Hint("更改证书或指纹会清除原令牌，需要重新登录。")
+            Hint("更改服务器地址、证书或指纹会清除原凭据，需要重新登录。")
             Action("已核对，保存信任配置", primary = true) {
                 confirmTrust = false
-                store.saveProfile(draft.name, draft.url, draft.pin, draft.certificate, true)
+                store.saveProfile(draft.name, draft.url, draft.pin, draft.certificate, true, draft.editingProfileId)
             }
             Action("取消") { confirmTrust = false }
         }
     }
     OverlayDialog(show = confirmDelete, title = "移除当前服务器？", onDismissRequest = { confirmDelete = false }) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Hint("移除 ${state.selected?.name.orEmpty()} 的本地配置和令牌。同时撤销此配置的本机注册与会话。")
+            Hint("移除 ${state.selected?.name.orEmpty()} 的本地配置、令牌和密码。同时撤销此配置的本机注册与会话。")
             Action("移除", primary = true) { confirmDelete = false; store.removeSelected() }
             Action("取消") { confirmDelete = false }
         }

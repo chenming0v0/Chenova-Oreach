@@ -9,6 +9,9 @@ import kotlin.test.assertTrue
 
 class LatencyTest {
     @Test fun latencySeparatesServerAndDeviceAndExpires() {
+        val unmeasured = LatencySample(LatencyTarget.Server, "profile", 1_000)
+        assertEquals("待测速", unmeasured.label(1_001))
+        assertFalse(unmeasured.label(1_001).contains("0 ms"))
         val server = LatencySample(LatencyTarget.Server, "profile", 1_000, 12.5)
         assertEquals("12.5 ms", server.label(10_000))
         assertEquals(LatencyTarget.Server, server.target)

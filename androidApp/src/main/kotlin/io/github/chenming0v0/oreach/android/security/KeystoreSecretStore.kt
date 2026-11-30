@@ -4,6 +4,9 @@ package io.github.chenming0v0.oreach.android.security
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import android.util.AtomicFile
 import io.github.chenming0v0.oreach.SecretStore
 import java.io.File
@@ -63,7 +66,7 @@ class KeystoreSecretStore(context: Context) : SecretStore {
     }
 
     @Synchronized
-    override fun delete(key: String) = guarded { fileFor(key).delete() }
+    override fun delete(key: String) = guarded { deleteAtomicFileAndVerify(fileFor(key)) }
 
     private fun fileFor(key: String): AtomicFile {
         require(key.isNotBlank()) { "安全存储键不能为空" }
@@ -80,4 +83,25 @@ class KeystoreSecretStore(context: Context) : SecretStore {
     }
 
     companion object { private const val KEY_ALIAS = "oreach.control2.secrets.v1" }
+}
+
+internal fun deleteAtomicFileAndVerify(
+    file: AtomicFile,
+    delete: (AtomicFile) -> Unit = { it.delete() },
+    lstat: (String) -> Unit = { path ->
+        Os.lstat(path)
+        Unit
+    },
+) {
+    delete(file)
+    val basePath = file.baseFile.path
+    listOf(basePath, "$basePath.new", "$basePath.bak").forEach { path ->
+        val missing = try {
+            lstat(path)
+            false
+        } catch (failure: ErrnoException) {
+            if (failure.errno == OsConstants.ENOENT) true else throw failure
+        }
+        check(missing) { "AtomicFile删除后仍有残留文件" }
+    }
 }

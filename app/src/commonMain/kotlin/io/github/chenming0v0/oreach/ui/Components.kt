@@ -54,6 +54,7 @@ internal fun NoticeCard(notice: Notice?) {
     if (notice != null) Section("操作提示") {
         Text(notice.message, color = MiuixTheme.colorScheme.error)
         Hint("诊断代码：${notice.code}")
+        notice.remoteCode?.let { Hint("远端诊断代码：$it") }
     }
 }
 

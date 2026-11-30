@@ -220,6 +220,7 @@ fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerPr
                             }
                             Destination.Servers -> {
                                 AccountScreen(account, accounts, profileDraft, connection.info?.capabilities?.get("backend_api") == true)
+                                RouteCard(connection, connections, now, onServers)
                                 TailscalePanel(tunnel, tunnels, now, onSavedAssist)
                             }
                             Destination.Mine -> MineScreen(account, accounts, connection.info, theme, onTheme = { mode ->

@@ -20,7 +20,7 @@ internal fun JsonObject.number(key: String): Double? = (get(key) as? JsonPrimiti
 internal fun JsonObject.integer(key: String): Long? = (get(key) as? JsonPrimitive)?.longOrNull
 internal class InputFailure(val code: String) : IllegalArgumentException(code)
 
-data class Notice(val code: String, val message: String)
+data class Notice(val code: String, val message: String, val remoteCode: String? = null)
 
 // 不把可能包含密码、邀请或身份材料的原生异常原文直接呈现在界面或日志中。
 internal fun noticeFor(error: Throwable): Notice = noticeForCode(

@@ -50,7 +50,7 @@ class AccountStoreTest {
     }
 
     @Test
-    fun loginStoresOnlyTokenAndProfilesRemainIsolated() = runTest {
+    fun loginStoresEncryptedProfileCredentialsAndProfilesRemainIsolated() = runTest {
         val secrets = MemorySecrets()
         val engine = Backend()
         val store = AccountStore(engine, secrets, this, StandardTestDispatcher(testScheduler))
@@ -59,10 +59,13 @@ class AccountStoreTest {
         store.login("alice", "test-only-password"); advanceUntilIdle()
         assertEquals("alice", store.state.value.username)
         assertEquals("test-only-token", secrets.values[a.tokenKey])
-        assertFalse(secrets.values.values.any { "test-only-password" in it })
+        assertEquals("test-only-password", secrets.values[a.passwordKey])
+        assertFalse(secrets.values["server-profiles"].orEmpty().contains("test-only-password"))
         store.saveProfile("乙", "https://b.example", "", "", false); advanceUntilIdle()
         val b = store.state.value.selected!!
         assertNotEquals(a.tokenKey, b.tokenKey)
+        assertNotEquals(a.passwordKey, b.passwordKey)
+        assertNull(secrets.values[b.passwordKey])
         assertNull(store.state.value.username)
         assertFalse(store.state.value.hasStoredToken)
         store.select(a); advanceUntilIdle()
@@ -104,9 +107,31 @@ class AccountStoreTest {
         store.login("alice", "test-only-password"); advanceUntilIdle()
         assertEquals(pinA, engine.requests.last().text("fingerprint"))
         val key = store.state.value.selected!!.tokenKey
+        assertEquals("test-only-password", secrets.values[store.state.value.selected!!.passwordKey])
         store.saveProfile("甲", "https://a.example", pinB, "", true); advanceUntilIdle()
         assertNull(secrets.values[key])
+        assertNull(secrets.values[store.state.value.selected!!.passwordKey])
         assertFalse(store.state.value.hasStoredToken)
+    }
+
+    @Test
+    fun invalidLoginDoesNotSaveOrOverwriteProfilePassword() = runTest {
+        val secrets = MemorySecrets()
+        val engine = Backend()
+        val store = AccountStore(engine, secrets, this, StandardTestDispatcher(testScheduler))
+        store.saveProfile("甲", "https://a.example", "", "", false); advanceUntilIdle()
+        val profile = store.state.value.selected!!
+        val repository = ProfileRepository(secrets)
+        repository.savePassword(profile, "previous-saved-password")
+        engine.reply = { """{"access_token":"bad-token","token_type":"Bearer","expires_at":4102444800,"account":{"username":"alice"}}""" }
+        store.login("alice", "attempted-password"); advanceUntilIdle()
+        assertEquals("previous-saved-password", secrets.values[profile.passwordKey])
+        assertNull(secrets.values[profile.tokenKey])
+        engine.reply = { """{"access_token":"bad-token","token_type":"Bearer","expires_at":1,"account":{"username":"alice","account_id":"a"}}""" }
+        store.login("alice", "another-attempt"); advanceUntilIdle()
+        assertEquals("previous-saved-password", secrets.values[profile.passwordKey])
+        assertNull(secrets.values[profile.tokenKey])
+        assertNull(store.state.value.username)
     }
 
     @Test
@@ -118,11 +143,15 @@ class AccountStoreTest {
         engine.reply = { error("unsupported") }
         store.login("alice", "test-only-password"); advanceUntilIdle()
         assertEquals("unsupported", store.state.value.notice?.code)
+        assertNull(secrets.values[store.state.value.selected!!.passwordKey])
         assertNull(store.state.value.username)
         engine.reply = { LOGIN }
         store.login("alice", "test-only-password"); advanceUntilIdle()
+        val profile = store.state.value.selected!!
+        assertEquals("test-only-password", secrets.values[profile.passwordKey])
         engine.reply = { error("timeout") }
         store.logout(); advanceUntilIdle()
+        assertNull(secrets.values[profile.passwordKey])
         assertFalse(store.state.value.hasStoredToken)
         assertTrue(store.state.value.message.orEmpty().contains("服务器撤销失败"))
     }

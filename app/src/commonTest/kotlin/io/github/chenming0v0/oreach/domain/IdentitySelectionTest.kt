@@ -33,4 +33,16 @@ class IdentitySelectionTest {
         val identities = listOf(official.copy(status = IdentityStatus.Unverified), self.copy(status = IdentityStatus.SignedOut), ts)
         assertEquals(ts, IdentitySelection(identities, self.id).reconciled(1).displayed(1))
     }
+    @Test fun accountStateUsesPriorityAndValidManualOverrideForMineDisplay() {
+        val identities = listOf(ts, self, official)
+        assertNull(AccountState(now = 100).displayIdentity)
+        assertEquals(official, AccountState(now = 100, identities = identities).displayIdentity)
+        assertEquals(self, AccountState(now = 100, identities = identities, pinnedIdentityId = self.id).displayIdentity)
+        assertEquals(self, AccountState(now = 100,
+            identities = identities.map { if (it.id == official.id) it.copy(expiresAt = 100) else it },
+            pinnedIdentityId = official.id).displayIdentity)
+        assertNull(AccountState(now = 100, identities = listOf(
+            ts.copy(status = IdentityStatus.SignedOut), self.copy(status = IdentityStatus.Unverified),
+        )).displayIdentity)
+    }
 }
