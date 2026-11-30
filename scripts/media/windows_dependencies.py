@@ -3,9 +3,10 @@
 import argparse
 import hashlib
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import subprocess
+from urllib.parse import unquote, urlsplit
 from archive_io import download
 from provenance import build_info, require_cloud_windows
 from msys_tools import native_path, verification_keyring, verify_signature
@@ -127,16 +128,178 @@ def _valid_git_mirror(root, records):
     return False
 
 
-def validate_source_archive(path):
-    # 仅签名过的源码包可进入这里；除普通源码成员外也接受可验证的 Git 裸镜像。
+def _sha256_stream(stream):
+    digest = hashlib.sha256()
+    while chunk := stream.read(1024 * 1024):
+        digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _shell_array(text, name):
+    match = re.search(r'(?m)^\s*' + re.escape(name) + r'\s*=\s*\(', text)
+    if not match:
+        raise ValueError(f'PKGBUILD 缺少 {name}=()')
+    opening = text.find('(', match.start(), match.end())
+    depth = 1
+    quote = None
+    escaped = False
+    comment = False
+    index = opening + 1
+    while index < len(text):
+        char = text[index]
+        if comment:
+            if char == '\n':
+                comment = False
+        elif escaped:
+            escaped = False
+        elif char == '\\' and quote != "'":
+            escaped = True
+        elif quote:
+            if char == quote:
+                quote = None
+        elif char in "'\"":
+            quote = char
+        elif char == '#':
+            comment = True
+        elif char == '(':
+            depth += 1
+        elif char == ')':
+            depth -= 1
+            if depth == 0:
+                import shlex
+                body = text[opening + 1:index].replace('\\\n', ' ')
+                return shlex.split(body, comments=True, posix=True)
+        index += 1
+    raise ValueError(f'PKGBUILD 的 {name}=() 未闭合')
+
+
+def _recipe_assignments(text):
+    import shlex
+    values = {}
+    for name in ('_realname', 'pkgver', 'pkgrel'):
+        match = re.search(r'(?m)^\s*' + re.escape(name) + r'\s*=\s*([^\n#]+)', text)
+        if not match:
+            raise ValueError(f'PKGBUILD 缺少 {name}')
+        parts = shlex.split(match.group(1), comments=True, posix=True)
+        if len(parts) != 1 or not parts[0]:
+            raise ValueError(f'PKGBUILD 的 {name} 不是固定值')
+        values[name] = parts[0]
+    return values
+
+
+def _expand_recipe_words(words, values):
+    expanded = []
+    variable = re.compile(r'\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)')
+    for word in words:
+        def substitute(match):
+            name = match.group(1) or match.group(2)
+            if name not in values:
+                raise ValueError(f'PKGBUILD source 使用未固定变量：{name}')
+            return values[name]
+        word = variable.sub(substitute, word)
+        brace = re.fullmatch(r'(.+)\{,([^{}]+)\}', word)
+        expanded.extend((brace.group(1), brace.group(1) + brace.group(2)) if brace else (word,))
+    return expanded
+
+
+def _srcinfo_fields(data):
+    fields = {}
+    for line in data.decode('utf-8').splitlines():
+        match = re.match(r'^\s*([a-z0-9_]+)\s*=\s*(.*?)\s*$', line)
+        if match:
+            fields.setdefault(match.group(1), []).append(match.group(2))
+    return fields
+
+
+def _source_target(entry):
+    target, separator, remote = entry.partition('::')
+    if separator:
+        return str(member_path(target))
+    parsed = urlsplit(entry)
+    return PurePosixPath(unquote(parsed.path)).name
+
+
+def _verify_lzip_recipe(pkbuild, srcinfo, source_root, version, homepage, members):
+    recipe = pkbuild.decode('utf-8')
+    assignments = _recipe_assignments(recipe)
+    expected_version = version.split(':')[-1].rsplit('-', 1)
+    if (len(expected_version) != 2 or assignments['pkgver'] != expected_version[0]
+            or assignments['pkgrel'] != expected_version[1]
+            or assignments['_realname'] != source_root.removeprefix('mingw-w64-')):
+        raise ValueError('gettext PKGBUILD 名称或版本与已安装包不符')
+    fields = _srcinfo_fields(srcinfo)
+    if (fields.get('pkgbase') != [source_root] or fields.get('pkgver') != [expected_version[0]]
+            or fields.get('pkgrel') != [expected_version[1]]):
+        raise ValueError('gettext .SRCINFO 名称或版本与已安装包不符')
+
+    declared_source = _expand_recipe_words(_shell_array(recipe, 'source'), assignments)
+    declared_sums = _shell_array(recipe, 'sha256sums')
+    srcinfo_source = fields.get('source', [])
+    srcinfo_sums = fields.get('sha256sums', [])
+    if declared_source != srcinfo_source or declared_sums != srcinfo_sums:
+        raise ValueError('gettext PKGBUILD 与 .SRCINFO 的 source/SHA-256 不一致')
+    if len(srcinfo_source) != len(srcinfo_sums) or not srcinfo_source:
+        raise ValueError('gettext source 与 SHA-256 数量不匹配或为空')
+
+    homepage_host = urlsplit(homepage).hostname
+    if not homepage_host:
+        raise ValueError('gettext 包缺少有效上游主页')
+    homepage_host = homepage_host.lower().rstrip('.')
+    site_root = homepage_host[4:] if homepage_host.startswith('www.') else homepage_host
+    matched = set()
+    for entry, checksum in zip(srcinfo_source, srcinfo_sums):
+        target = _source_target(entry)
+        if not target.endswith('.tar.lz'):
+            continue
+        remote = entry.partition('::')[2] or entry
+        parsed = urlsplit(remote)
+        if (parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password
+                or parsed.port not in (None, 443) or parsed.query or parsed.fragment):
+            raise ValueError('gettext 上游源码 URL 格式无效')
+        host = parsed.hostname.lower().rstrip('.')
+        if host != site_root and not host.endswith('.' + site_root):
+            raise ValueError('gettext 上游源码 URL 与包主页不属于同一站点')
+        if not re.fullmatch(r'[0-9a-fA-F]{64}', checksum):
+            raise ValueError('gettext 上游 .tar.lz 缺少固定 SHA-256')
+        candidates = [name for name in members if name == source_root + '/' + target]
+        if len(candidates) != 1:
+            raise ValueError('gettext 上游源码 URL 未对应唯一的归档成员')
+        digest = members[candidates[0]]
+        if digest != checksum.lower():
+            raise ValueError('gettext 上游源码成员 SHA-256 与 PKGBUILD/.SRCINFO 不符')
+        matched.add(candidates[0])
+    if len(matched) != 1 or matched != set(members):
+        raise ValueError('gettext 必须且只能包含配方固定的一个 .tar.lz 上游实体')
+    return len(matched)
+
+
+def validate_source_archive(path, package=None):
+    # 调用方先验证外层官方签名；这里核对真实上游实体、配方与内容摘要。
     names = []
     records = {}
     git_roots = set()
+    lzip_members = {}
+    gettext_package = package is not None and package.get('base') == 'mingw-w64-gettext'
+    source_root = package['base'] if gettext_package else None
+    srcinfo = None
+    pkbuild = None
     with open_tar(path) as tar:
         for member in tar:
             if not member.isfile(): continue
             name = member_path(member.name); names.append(name)
             parts = name.split('/')
+            if gettext_package and name == source_root + '/.SRCINFO':
+                if member.size > 4 * 1024 * 1024:
+                    raise ValueError('.SRCINFO 异常过大')
+                srcinfo = tar.extractfile(member).read()
+            elif gettext_package and name == source_root + '/PKGBUILD':
+                if member.size > 4 * 1024 * 1024:
+                    raise ValueError('PKGBUILD 异常过大')
+                pkbuild = tar.extractfile(member).read()
+            if gettext_package and name.endswith('.tar.lz'):
+                if name in lzip_members:
+                    raise ValueError(f'源码归档重复包含 .tar.lz 实体：{name}')
+                lzip_members[name] = _sha256_stream(tar.extractfile(member))
             if parts[-1] in ('config', 'HEAD', 'packed-refs'):
                 git_roots.add('/'.join(parts[:-1]))
                 records[name] = tar.extractfile(member).read(4 * 1024 * 1024 + 1)
@@ -154,6 +317,12 @@ def validate_source_archive(path):
                     records[name] = {'data': tar.extractfile(member).read()}
     if not any(n.endswith('/PKGBUILD') for n in names):
         raise ValueError(f'缺少 PKGBUILD：{path}')
+    if gettext_package:
+        if pkbuild is None or srcinfo is None:
+            raise ValueError('gettext 源码包缺少同目录的 PKGBUILD 或 .SRCINFO')
+        _verify_lzip_recipe(pkbuild, srcinfo, source_root, package['version'],
+                            package['homepage'], lzip_members)
+        return
     ordinary = any(n.endswith(('.tar.gz', '.tar.xz', '.tar.bz2', '.tar.zst', '.zip', '.tgz', '.c', '.h', '.cpp', '.py')) or '/.git/objects/' in n for n in names)
     if ordinary or any(_valid_git_mirror(root, records) for root in git_roots):
         return
@@ -232,7 +401,7 @@ def prepare_packages(output, locked, lock_path, keyring):
             sig = src.with_suffix(src.suffix + '.sig')
             download(s['url'] + '.sig', sig, expected.get('source', {}).get('signature_sha256'))
             signature_digest = verify_signature(sig, src, output / 'signature-logs', keyring=keyring)
-            validate_source_archive(src)
+            validate_source_archive(src, p)
             sources[s['filename']] = (digest, signature_digest)
         s['sha256'], s['signature_sha256'] = sources[s['filename']]
         print('已验签归档', p['name'], p['version'], flush=True)

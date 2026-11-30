@@ -12,7 +12,7 @@ SERIES = ROOT / 'third_party/media/patches/moonlight'
 
 def apply(root, patch):
     lines = patch.read_text(encoding='utf-8').splitlines(keepends=True)
-    i = 0
+    i = 1 if lines and lines[0] == '# SPDX-License-Identifier: GPL-3.0-only\n' else 0
     while i < len(lines):
         if not lines[i].startswith('--- a/'):
             raise ValueError(f'非法补丁头: {patch}:{i + 1}')

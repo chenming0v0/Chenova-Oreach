@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 --- a/moonlight-common-c/src/Connection.c
 +++ b/moonlight-common-c/src/Connection.c
 @@ -5,6 +5,8 @@

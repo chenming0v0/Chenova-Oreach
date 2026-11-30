@@ -7,6 +7,9 @@ import re
 import sys
 
 REPO = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(REPO / 'scripts/media'))
+from source_lock import GPL_PATCH_BINDINGS, PATCH_LICENSE
+
 SOURCE_ROOTS = (
     'engine',
     'scripts/media',
@@ -244,6 +247,11 @@ def _check_integration_patch(root, lock, packages, relative, record, errors):
     except ValueError:
         _fail(errors, relative, '锁定补丁目标路径无效')
         target = None
+    binding = GPL_PATCH_BINDINGS.get(relative)
+    if binding and (component_id != binding['component']
+                    or target != binding['target']
+                    or license_expression != PATCH_LICENSE):
+        _fail(errors, relative, 'GPL 来源补丁角色与固定绑定不一致')
     source_target = f'sources/{component["source_subdir"]}'
     prepared_target = lock.get('android_host', {}).get('sunshine_base')
     if target != source_target and not (
@@ -290,7 +298,9 @@ def _scan_code(root, windows_license, sunshine_license, errors):
             if not path.is_file() or path.is_symlink() or path.suffix.lower() not in CODE_SUFFIXES:
                 continue
             relative = path.relative_to(root).as_posix()
-            if SKIP_PARTS.intersection(PurePosixPath(relative).parts):
+            # 按源码根内的路径过滤生成目录，避免将源码根自身的 build 名称误判为产物。
+            source_relative = PurePosixPath(path.relative_to(directory).as_posix())
+            if SKIP_PARTS.intersection(source_relative.parts):
                 continue
             checked += 1
             expected = _expected_code_license(relative, windows_license, sunshine_license)

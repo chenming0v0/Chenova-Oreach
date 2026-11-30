@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 --- a/src/nvhttp.cpp
 +++ b/src/nvhttp.cpp
 @@ -25,7 +25,11 @@

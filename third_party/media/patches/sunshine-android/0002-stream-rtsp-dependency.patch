@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 --- a/src/stream.cpp
 +++ b/src/stream.cpp
 @@ -37,6 +37,8 @@

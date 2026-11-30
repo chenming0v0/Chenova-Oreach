@@ -2,6 +2,7 @@
 """许可归档的纯文件 fixture；只读写文件/hash，不启动媒体、构建或测试 runner。"""
 import argparse
 import copy
+import hashlib
 import io
 from pathlib import Path
 import sys
@@ -38,6 +39,38 @@ def package(root, short, binary=(), source=(), base=None, license=None, version=
         p[kind] = {'filename': path.name, 'sha256': sha256(path)}
     return p
 
+
+def gettext_fixture(root, *, source_url='https://ftp.gnu.org/pub/gnu/gettext/gettext-1.0.tar.lz',
+                    recipe_url=None, expected_sha=None, include_source=True, include_srcinfo=True,
+                    include_helper=False, source_entries=None, checksum_entries=None,
+                    empty_source=False, extra_lzip=False):
+    root.mkdir(parents=True, exist_ok=True)
+    source_data = b'fixed gettext upstream source fixture'
+    source_sha = hashlib.sha256(source_data).hexdigest()
+    target = 'gettext-1.0.tar.lz'
+    source_entries = source_entries if source_entries is not None else [source_url, source_url + '.sig']
+    checksum_entries = checksum_entries if checksum_entries is not None else [expected_sha or source_sha, 'SKIP']
+    recipe_url = recipe_url or 'https://ftp.gnu.org/pub/gnu/${_realname}/${_realname}-${pkgver}.tar.lz{,.sig}'
+    source_array = '()' if empty_source else '(' + recipe_url + ')'
+    build = ('_realname=gettext\npkgver=1.0\npkgrel=1\nsource=' + source_array + '\n'
+             'sha256sums=(' + ' '.join(checksum_entries) + ')\n').encode()
+    info = ['pkgbase = mingw-w64-gettext', 'pkgver = 1.0', 'pkgrel = 1',
+            *[f'source = {item}' for item in source_entries],
+            *[f'sha256sums = {item}' for item in checksum_entries]]
+    members = [('mingw-w64-gettext/PKGBUILD', build)]
+    if include_srcinfo:
+        members.append(('mingw-w64-gettext/.SRCINFO', ('\n'.join(info) + '\n').encode()))
+    if include_source:
+        members.append(('mingw-w64-gettext/' + target, source_data))
+    if include_helper:
+        members.append(('mingw-w64-gettext/helper.py', b'print("source")'))
+    if extra_lzip:
+        members.append(('mingw-w64-gettext/unlisted.tar.lz', b'unlisted source'))
+    archive = root / 'gettext-source.tar.gz'
+    archive.write_bytes(tar_bytes(members))
+    package_info = {'base': 'mingw-w64-gettext', 'version': '1.0-1',
+                    'homepage': 'https://www.gnu.org/software/gettext/'}
+    return archive, package_info
 
 def rejected(action, message):
     try:
@@ -147,6 +180,48 @@ def check_file_fixtures(root):
     archive.write_bytes(tar_bytes([('recipe/PKGBUILD', b'source=(genrc.py)'), ('recipe/genrc.py', b'print("source")')]))
     validate_source_archive(archive)
     done('纯配方拒绝、Python 源码实体接受')
+    gettext, gettext_package = gettext_fixture(root / 'gettext-valid')
+    validate_source_archive(gettext, gettext_package)
+    done('gettext .tar.lz 经 PKGBUILD/.SRCINFO 变量展开、源站与固定 SHA 验证')
+    gettext, gettext_package = gettext_fixture(root / 'gettext-no-source', include_source=False)
+    rejected(lambda: validate_source_archive(gettext, gettext_package), '未对应唯一的归档成员')
+    done('gettext 缺少配方声明的源码实体时拒绝')
+    gettext, gettext_package = gettext_fixture(root / 'gettext-no-source-helper',
+                                                 include_source=False, include_helper=True)
+    rejected(lambda: validate_source_archive(gettext, gettext_package), '未对应唯一的归档成员')
+    done('gettext 缺少 .tar.lz 时不接受 helper.py 普通实体回退')
+    gettext, gettext_package = gettext_fixture(root / 'gettext-missing-srcinfo-helper',
+                                                 include_source=False, include_srcinfo=False,
+                                                 include_helper=True)
+    rejected(lambda: validate_source_archive(gettext, gettext_package), '缺少同目录的 PKGBUILD 或 .SRCINFO')
+    done('gettext 缺少 .SRCINFO 时不接受 helper.py 普通实体回退')
+    gettext, gettext_package = gettext_fixture(root / 'gettext-wrong-version-helper',
+                                                 include_source=False, include_helper=True)
+    gettext_package['version'] = '1.0-2'
+    rejected(lambda: validate_source_archive(gettext, gettext_package), 'PKGBUILD 名称或版本')
+    done('gettext 版本不符且缺少 .tar.lz 时不接受 helper.py 普通实体回退')
+    gettext, gettext_package = gettext_fixture(root / 'gettext-extra-lzip', extra_lzip=True)
+    rejected(lambda: validate_source_archive(gettext, gettext_package), '必须且只能包含配方固定的一个')
+    done('gettext 未声明的额外 .tar.lz 实体拒绝')
+    gettext, gettext_package = gettext_fixture(root / 'gettext-empty', source_entries=[],
+                                                 checksum_entries=[], empty_source=True)
+    rejected(lambda: validate_source_archive(gettext, gettext_package), 'source 与 SHA-256 数量不匹配或为空')
+    done('gettext 空 source 配方拒绝')
+    evil = 'https://attacker.invalid/pub/gettext/gettext-1.0.tar.lz'
+    gettext, gettext_package = gettext_fixture(root / 'gettext-wrong-url', source_url=evil,
+        recipe_url='https://attacker.invalid/pub/gettext/${_realname}-${pkgver}.tar.lz{,.sig}')
+    rejected(lambda: validate_source_archive(gettext, gettext_package), '不属于同一站点')
+    done('gettext 错误上游 URL 拒绝')
+    gettext, gettext_package = gettext_fixture(root / 'gettext-srcinfo-drift',
+        source_url=evil)
+    rejected(lambda: validate_source_archive(gettext, gettext_package), 'PKGBUILD 与 .SRCINFO')
+    done('gettext PKGBUILD 与 .SRCINFO 来源声明漂移拒绝')
+    gettext, gettext_package = gettext_fixture(root / 'gettext-hash-drift', expected_sha='0' * 64)
+    rejected(lambda: validate_source_archive(gettext, gettext_package), '成员 SHA-256')
+    done('gettext 来源摘要漂移拒绝')
+    gettext, gettext_package = gettext_fixture(root / 'gettext-missing-srcinfo', include_srcinfo=False)
+    rejected(lambda: validate_source_archive(gettext, gettext_package), '缺少同目录的 PKGBUILD 或 .SRCINFO')
+    done('gettext 缺少 .SRCINFO 拒绝')
     manifest = package(root / 'manifest', 'windows-default-manifest', version='20260815-1', license=['custom:Public Domain'])
     rejected(lambda: read_source(root / 'manifest/source' / manifest['source']['filename'], manifest, set()), '需重新审核')
     done('公有领域声明 hash 变化拒绝')

@@ -25,7 +25,7 @@ def stage(source: Path, output: Path, patches: Path) -> None:
         if not patch or patch.startswith('#'):
             continue
         lines = (patches / patch).read_text(encoding='utf-8').splitlines(True)
-        cursor = 0
+        cursor = 1 if lines and lines[0] == '# SPDX-License-Identifier: GPL-3.0-only\n' else 0
         while cursor < len(lines):
             if not lines[cursor].startswith('--- a/'):
                 raise ValueError('unexpected patch header')

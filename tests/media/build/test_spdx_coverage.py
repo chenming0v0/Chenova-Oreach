@@ -13,12 +13,15 @@ sys.path.insert(0, str(Path(__file__).parent))
 from check_spdx_coverage import (
     ANDROID_GPL_FILES,
     CODE_SUFFIXES,
+    GPL_PATCH_BINDINGS,
     LicenseCheckError,
+    PATCH_LICENSE,
     SOURCE_ROOTS,
     scan_repository,
 )
 
 FIXTURE_PATCH = 'third_party/media/patches/vendor/0001-vendor.patch'
+FIXTURE_GPL_PATCH = 'third_party/media/patches/sunshine-android/0001-android-platform-lifecycle.patch'
 FIXTURE_PACKAGE_PATCH = 'scripts/media/patches/vendor-policy.patch'
 FIXTURE_SUNSHINE_REVISION = 'a' * 40
 FIXTURE_VENDOR_REVISION = 'b' * 40
@@ -49,6 +52,7 @@ def _write_lock(root):
     package_patch = _write_source(root, FIXTURE_PACKAGE_PATCH, 'MIT', 'lock-bound package patch')
     package_patch.write_text('package patch fixture\n', encoding='utf-8', newline='\n')
     integration_patch = _write_source(root, FIXTURE_PATCH, 'MIT', 'locked patch fixture')
+    gpl_patch = _write_source(root, FIXTURE_GPL_PATCH, PATCH_LICENSE, 'fixed Sunshine GPL patch fixture')
     packages = [
         {
             'id': 'sunshine', 'license': 'GPL-3.0-only',
@@ -64,8 +68,10 @@ def _write_lock(root):
             }],
         },
     ]
+    binding = GPL_PATCH_BINDINGS[FIXTURE_GPL_PATCH]
     lock = {
         'schema': 1,
+        'android_host': {'sunshine_base': binding['target']},
         'packages': packages,
         'integration_files': [{
             'path': FIXTURE_PATCH,
@@ -74,6 +80,14 @@ def _write_lock(root):
             'target': 'sources/vendor-test',
             'source_revision': FIXTURE_VENDOR_REVISION,
             'source_license': 'MIT',
+        }, {
+            'path': FIXTURE_GPL_PATCH,
+            'sha256': hashlib.sha256(gpl_patch.read_bytes()).hexdigest(),
+            'license': PATCH_LICENSE,
+            'component': binding['component'],
+            'target': binding['target'],
+            'source_revision': FIXTURE_SUNSHINE_REVISION,
+            'source_license': 'GPL-3.0-only',
         }],
     }
     path = root / 'third_party/media/upstreams.lock.json'
@@ -162,7 +176,7 @@ class SpdxCoverageTests(unittest.TestCase):
     def test_multilanguage_and_locked_third_party_licenses_pass(self):
         report = scan_repository(self.root)
         self.assertGreaterEqual(report['code_files'], 18)
-        self.assertEqual(report['locked_integration_patches'], 1)
+        self.assertEqual(report['locked_integration_patches'], 2)
         self.assertEqual(report['locked_package_patches'], 1)
         self.assertTrue({'.rs', '.c', '.cpp', '.h', '.java', '.kt', '.go', '.py'} <= CODE_SUFFIXES)
 
@@ -170,6 +184,31 @@ class SpdxCoverageTests(unittest.TestCase):
         report = scan_repository(REPO)
         self.assertGreater(report['code_files'], 200)
         self.assertEqual(report['locked_integration_patches'], 4)
+
+    def test_source_build_directory_is_included_in_file_count(self):
+        before = scan_repository(self.root)['code_files']
+        _write_source(self.root, 'tests/media/build/new_fixture.py', 'AGPL-3.0-only')
+        report = scan_repository(self.root)
+        self.assertEqual(report['code_files'], before + 1)
+
+    def test_wrong_license_in_source_build_directory_fails(self):
+        _write_source(self.root, 'tests/media/build/new_fixture.py', 'GPL-3.0-only')
+        with self.assertRaisesRegex(LicenseCheckError, 'new_fixture.py: SPDX 与来源许可不匹配'):
+            scan_repository(self.root)
+
+    def test_unmarked_source_build_directory_file_fails(self):
+        path = self.root / 'tests/media/build/new_fixture.py'
+        path.write_text('fixture body', encoding='utf-8')
+        with self.assertRaisesRegex(LicenseCheckError, 'new_fixture.py: 缺少唯一的 SPDX 标记'):
+            scan_repository(self.root)
+
+    def test_generated_build_output_is_skipped(self):
+        before = scan_repository(self.root)['code_files']
+        generated = self.root / 'tests/media/build/build/generated.py'
+        generated.parent.mkdir(parents=True, exist_ok=True)
+        generated.write_text('generated output without SPDX', encoding='utf-8')
+        report = scan_repository(self.root)
+        self.assertEqual(report['code_files'], before)
 
     def test_cpp_gpl_derivative_mislabeled_agpl_fails(self):
         _write_source(self.root, 'engine/client/windows/native/renderer.cpp', 'AGPL-3.0-only')
@@ -208,6 +247,20 @@ class SpdxCoverageTests(unittest.TestCase):
         lock_path = self.root / 'third_party/media/upstreams.lock.json'
         lock_path.write_text(json.dumps(self.lock, indent=2) + '\n', encoding='utf-8', newline='\n')
         with self.assertRaisesRegex(LicenseCheckError, '锁定补丁目标与组件来源树不一致'):
+            scan_repository(self.root)
+
+    def test_fixed_gpl_patch_rejects_matching_but_wrong_agpl_lock_and_header(self):
+        patch = self.root / FIXTURE_GPL_PATCH
+        patch.write_text('# SPDX-License-Identifier: AGPL-3.0-only\nwrong role\n',
+                         encoding='utf-8', newline='\n')
+        record = next(item for item in self.lock['integration_files']
+                      if item['path'] == FIXTURE_GPL_PATCH)
+        record['license'] = 'AGPL-3.0-only'
+        record['sha256'] = hashlib.sha256(patch.read_bytes()).hexdigest()
+        lock_path = self.root / 'third_party/media/upstreams.lock.json'
+        lock_path.write_text(json.dumps(self.lock, indent=2) + '\n',
+                             encoding='utf-8', newline='\n')
+        with self.assertRaisesRegex(LicenseCheckError, 'GPL 来源补丁角色与固定绑定不一致'):
             scan_repository(self.root)
 
     def test_wrong_third_party_expression_fails(self):

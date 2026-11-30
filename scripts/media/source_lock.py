@@ -7,6 +7,47 @@ from archive_io import safe_path, https_url, sha256
 
 REPO = Path(__file__).resolve().parents[2]
 DEFAULT_LOCK = REPO / 'third_party/media/upstreams.lock.json'
+PATCH_LICENSE = 'GPL-3.0-only'
+GPL_PATCH_BINDINGS = {
+    'third_party/media/patches/moonlight/0001-embedded-identity-pinning.patch': {
+        'component': 'moonlight-embedded', 'target': 'sources/moonlight-embedded',
+        'target_prefix': 'moonlight-embedded/'},
+    'third_party/media/patches/moonlight/0002-common-c-lifetime-route.patch': {
+        'component': 'moonlight-common-c', 'target': 'sources/moonlight-common-c',
+        'target_prefix': 'moonlight-common-c/'},
+    'third_party/media/patches/sunshine-android/0001-android-platform-lifecycle.patch': {
+        'component': 'sunshine', 'target': 'prepared/sunshine-android-base', 'target_prefix': 'src/'},
+    'third_party/media/patches/sunshine-android/0002-stream-rtsp-dependency.patch': {
+        'component': 'sunshine', 'target': 'prepared/sunshine-android-base', 'target_prefix': 'src/'},
+}
+
+
+def _validate_patch_binding(record, packages, lock):
+    expected = GPL_PATCH_BINDINGS[record['path']]
+    component_id = record.get('component')
+    component = packages.get(component_id)
+    if component_id != expected['component'] or component is None:
+        raise ValueError(f'补丁来源组件不匹配：{record["path"]}')
+    if record.get('target') != expected['target']:
+        raise ValueError(f'补丁目标树不匹配：{record["path"]}')
+    if record.get('source_revision') != component['revision']:
+        raise ValueError(f'补丁来源修订不匹配：{record["path"]}')
+    if record.get('license') != PATCH_LICENSE or record.get('source_license') != component['license']:
+        raise ValueError(f'补丁许可与固定来源许可不匹配：{record["path"]}')
+    if component['license'] not in ('GPL-3.0-only', 'GPL-3.0-or-later'):
+        raise ValueError(f'补丁目标组件不是已锁定的 GPLv3 来源：{record["path"]}')
+    if expected['target'].startswith('prepared/'):
+        if lock.get('android_host', {}).get('sunshine_base') != expected['target']:
+            raise ValueError(f'Android Sunshine 准备树与补丁目标不匹配：{record["path"]}')
+    elif expected['target'] != f'sources/{component["source_subdir"]}':
+        raise ValueError(f'补丁来源目录与组件不匹配：{record["path"]}')
+    patch_path = REPO / record['path']
+    lines = patch_path.read_bytes().splitlines()
+    if not lines or lines[0] != f'# SPDX-License-Identifier: {PATCH_LICENSE}'.encode():
+        raise ValueError(f'补丁文件头 SPDX 与来源锁不匹配：{record["path"]}')
+    targets = [line[6:].split(b'\t', 1)[0].decode('utf-8') for line in lines if line.startswith(b'+++ b/')]
+    if not targets or any(not target.startswith(expected['target_prefix']) for target in targets):
+        raise ValueError(f'补丁文件目标路径与固定组件不匹配：{record["path"]}')
 
 
 def load_lock(path=DEFAULT_LOCK):
@@ -72,10 +113,19 @@ def load_lock(path=DEFAULT_LOCK):
                 raise ValueError('未处理的 gitlink')
     for id in packages:
         visit(id)
+    integration_paths = set()
     for record in data.get('integration_files', []):
-        safe_path(record['path'])
-        if sha256(REPO / record['path']) != record['sha256']:
-            raise ValueError(f'集成文件与来源锁不一致：{record["path"]}')
+        relative = str(safe_path(record['path']))
+        if relative in integration_paths:
+            raise ValueError(f'集成文件路径重复：{relative}')
+        integration_paths.add(relative)
+        if relative in GPL_PATCH_BINDINGS:
+            _validate_patch_binding(record, packages, data)
+        if sha256(REPO / relative) != record['sha256']:
+            raise ValueError(f'集成文件与来源锁不一致：{relative}')
+    missing_patches = set(GPL_PATCH_BINDINGS) - integration_paths
+    if missing_patches:
+        raise ValueError(f'GPL 来源补丁未绑定来源锁：{sorted(missing_patches)}')
     data['_sha256'] = sha256(path)
     return data
 

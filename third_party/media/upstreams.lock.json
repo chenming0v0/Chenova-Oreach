@@ -2518,7 +2518,7 @@
     },
     {
       "path": "tests/media/protocol/prepare_sources.py",
-      "sha256": "963e542601804b3a9eacce540b3102850203bcf9a6393bad3ef70c1e078e61d5"
+      "sha256": "ca18532543233f0e76432fd641efe563b48a75ebc7112d1909fa1eb42b124f99"
     },
     {
       "path": "tests/media/protocol/dependencies.json",
@@ -2530,15 +2530,25 @@
     },
     {
       "path": "third_party/media/patches/moonlight/0001-embedded-identity-pinning.patch",
-      "sha256": "0f2694a052536cec6efede90c6044c2e5a3ca4b902d2c99e5835a43e4762b8ee"
+      "sha256": "63c74cc20415508d8fb74d70bb1a2b014a4985a22eb52dfc77a17a7f1e85b01f",
+      "target": "sources/moonlight-embedded",
+      "source_revision": "33142e58ebd576085a076f4ce24881d20b3c4ef5",
+      "component": "moonlight-embedded",
+      "license": "GPL-3.0-only",
+      "source_license": "GPL-3.0-or-later"
     },
     {
       "path": "third_party/media/patches/moonlight/0002-common-c-lifetime-route.patch",
-      "sha256": "c858cbf783d8b7c4549aac429e6fa6b14756c758d77d13155938d5af545ef291"
+      "sha256": "6b666e10e7bca04220608cd4417ed7a25d7546f19b1ff04829ce9482cb08a1a1",
+      "target": "sources/moonlight-common-c",
+      "source_revision": "b618ef257573b49d779ed8bf47ff1f46deca7154",
+      "component": "moonlight-common-c",
+      "license": "GPL-3.0-only",
+      "source_license": "GPL-3.0-only"
     },
     {
       "path": "engine/host/android/stage_upstream.py",
-      "sha256": "018e87d38dc67aa607bfec0fda8c21f299170445ebb3e6d50e7fbd52c07bfb47"
+      "sha256": "63e4c4cff2663ffc0810df9358191618b45bdd289dbe7b0ee5c5a7ddef9c760c"
     },
     {
       "path": "engine/host/android/upstream-hashes.json",
@@ -2558,11 +2568,21 @@
     },
     {
       "path": "third_party/media/patches/sunshine-android/0001-android-platform-lifecycle.patch",
-      "sha256": "319dbcc8c730765d3385fdfe6181f20694e9d2474f3ac4f1ce9b08fe4a4b923f"
+      "sha256": "4ee6b29fe4c7df6b9cd7d976ba04398aff0aad918e08344af865ee2e6f5cbc1c",
+      "target": "prepared/sunshine-android-base",
+      "source_revision": "738edb646494753fed1a4e4155389ae8e6e11fba",
+      "component": "sunshine",
+      "license": "GPL-3.0-only",
+      "source_license": "GPL-3.0-only"
     },
     {
       "path": "third_party/media/patches/sunshine-android/0002-stream-rtsp-dependency.patch",
-      "sha256": "7dbdb84057d2a5da30fc9df65287cb8987bbc44c47ffd6a01457e1c7985ca11c"
+      "sha256": "70c0f7e990962192d1d370a697c4e967d0067cae8e9a2b83fcd54050292281cf",
+      "target": "prepared/sunshine-android-base",
+      "source_revision": "738edb646494753fed1a4e4155389ae8e6e11fba",
+      "component": "sunshine",
+      "license": "GPL-3.0-only",
+      "source_license": "GPL-3.0-only"
     }
   ],
   "android_host": {
