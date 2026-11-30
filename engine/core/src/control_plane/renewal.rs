@@ -10,6 +10,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// 服务端续租窗口为30秒，本地保守截止会提前1秒；提前到20秒续租，避免边界竞态。
+const RENEW_INTERVAL_SECONDS: u64 = 20;
+
 /// 网络线程与本地到期监视分离；退出无需等待HTTP，迟到响应仍须经过共享授权检查。
 pub(super) fn spawn(
     p: Arc<Profile>,
@@ -29,7 +32,7 @@ pub(super) fn spawn(
     std::thread::Builder::new()
         .name("oreach-media-lease".into())
         .spawn(move || {
-            let mut next = Instant::now() + Duration::from_secs(30);
+            let mut next = Instant::now() + Duration::from_secs(RENEW_INTERVAL_SECONDS);
             while reference.validate().is_ok() && lease.validate().is_ok() {
                 if Instant::now() < next {
                     std::thread::sleep(Duration::from_millis(25));
@@ -38,7 +41,7 @@ pub(super) fn spawn(
                 let started = Instant::now();
                 let result = cycle(&p, &reference, &lease);
                 let delay = match result {
-                    Ok(()) => 30,
+                    Ok(()) => RENEW_INTERVAL_SECONDS,
                     Err(ref e) if e.code == "rate_limited" => {
                         p.retry_after.load(Ordering::Acquire).max(1)
                     }

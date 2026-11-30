@@ -65,15 +65,19 @@ fn relay_approved_media_1400_rolls_past_candidate_window_then_revokes() {
     });
     let start = std::time::Instant::now();
     while start.elapsed() < Duration::from_secs(130) {
-        for (sender, receiver) in [
-            (&ct.session, &mut ht.datagrams),
-            (&ht.session, &mut ct.datagrams),
+        for (direction, sender, receiver) in [
+            ("client->host", &ct.session, &mut ht.datagrams),
+            ("host->client", &ht.session, &mut ct.datagrams),
         ] {
             sender.send_datagram(&[87; 1410]).unwrap();
-            assert_eq!(
-                receiver.read_datagram(Duration::from_secs(3)).unwrap(),
-                [87; 1410]
-            );
+            match receiver.read_datagram(Duration::from_secs(3)) {
+                Ok(payload) => assert_eq!(payload, [87; 1410]),
+                Err(error) => panic!(
+                    "中继数据在 {:?} 时中断（{direction}）：{error:?}；会话={}",
+                    start.elapsed(),
+                    current(&pair.client, id),
+                ),
+            };
         }
         thread::sleep(Duration::from_secs(2));
     }
