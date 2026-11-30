@@ -64,34 +64,56 @@ fn relay_approved_media_1400_rolls_past_candidate_window_then_revokes() {
             && ht.session.max_datagram_size().unwrap() >= 1410
     });
     let start = std::time::Instant::now();
+    let mut sent = 0u64;
+    let mut delivered = 0u64;
+    let mut missed_streak = 0u64;
+    let mut last_delivery = std::time::Instant::now();
+    // QUIC DATAGRAM 本身不保证送达；权限刷新窗口允许个别丢失，但必须持续有数据且送达率≥95%。
     while start.elapsed() < Duration::from_secs(130) {
         for (direction, sender, receiver) in [
             ("client->host", &ct.session, &mut ht.datagrams),
             ("host->client", &ht.session, &mut ct.datagrams),
         ] {
             sender.send_datagram(&[87; 1410]).unwrap();
+            sent += 1;
             match receiver.read_datagram(Duration::from_secs(3)) {
-                Ok(payload) => assert_eq!(payload, [87; 1410]),
-                Err(error) => panic!(
-                    "中继数据在 {:?} 时中断（{direction}）：{error:?}；closed={} cancelled={} 会话={} 客户端={:?} 主机={:?}",
-                    start.elapsed(),
-                    ct.session.is_closed(),
-                    ct.session.cancel_handle().is_cancelled(),
-                    current(&pair.client, id),
-                    call(&pair.client, "status", json!({})),
-                    call(&pair.host, "status", json!({})),
-                ),
-            };
+                Ok(payload) => {
+                    assert_eq!(payload, [87; 1410]);
+                    delivered += 1;
+                    missed_streak = 0;
+                    last_delivery = std::time::Instant::now();
+                }
+                Err(error) => {
+                    missed_streak += 1;
+                    eprintln!(
+                        "中继丢失 {direction} 第 {missed_streak} 个数据报，已送达 {delivered}/{sent}，{:?}：{error:?}",
+                        start.elapsed()
+                    );
+                    if missed_streak >= 5 {
+                        panic!(
+                            "中继数据在 {:?} 时连续丢失（{direction}）；closed={} cancelled={} 会话={} 客户端={:?} 主机={:?}",
+                            start.elapsed(),
+                            ct.session.is_closed(),
+                            ct.session.cancel_handle().is_cancelled(),
+                            current(&pair.client, id),
+                            call(&pair.client, "status", json!({})),
+                            call(&pair.host, "status", json!({})),
+                        );
+                    }
+                }
+            }
         }
         if start.elapsed().as_secs() % 20 < 3 {
             eprintln!(
-                "中继滚动 {:?}，revision={}",
+                "中继滚动 {:?}，revision={}，送达={delivered}/{sent}",
                 start.elapsed(),
                 current(&pair.client, id)["revision"]
             );
         }
         thread::sleep(Duration::from_secs(2));
     }
+    assert!(delivered * 100 >= sent * 95, "中继送达率低于95%：{delivered}/{sent}");
+    assert!(last_delivery.elapsed() < Duration::from_secs(8), "中继末尾八秒无数据送达");
     let latest = current(&pair.client, id);
     assert_eq!(
         initial["coordination_expires_at"],
