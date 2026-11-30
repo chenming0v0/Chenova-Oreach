@@ -3,6 +3,10 @@ use crate::error::fail;
 use oreach_media_api::*;
 use windows::Win32::{Foundation::E_FAIL, Media::Audio::*, System::Com::*};
 
+fn e_fail(message: &str) -> windows::core::Error {
+    e_fail(message)
+}
+
 pub(crate) fn muted_capabilities() -> AudioCapabilities {
     AudioCapabilities {
         playback: false,
@@ -33,7 +37,7 @@ pub(crate) fn probe() -> MediaResult<AudioCapabilities> {
             let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
             let format = client.GetMixFormat()?;
             if format.is_null() {
-                return Err(windows::core::Error::new(E_FAIL, "WASAPI GetMixFormat 返回空指针"));
+                return Err(e_fail("WASAPI GetMixFormat 返回空指针"));
             }
             let stereo = (*format).nChannels >= 2;
             let initialized = client.Initialize(
@@ -546,7 +550,7 @@ mod tests {
         let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
         let format = client.GetMixFormat()?;
         if format.is_null() {
-            return Err(windows::core::Error::new(E_FAIL, "WASAPI GetMixFormat 返回空指针"));
+            return Err(e_fail("WASAPI GetMixFormat 返回空指针"));
         }
         let details = mix_format(format);
         let initialized = client.Initialize(
@@ -560,14 +564,14 @@ mod tests {
         CoTaskMemFree(Some(format.cast()));
         initialized?;
         let details =
-            details.ok_or_else(|| windows::core::Error::new(E_FAIL, "WASAPI 混音格式无法解析"))?;
+            details.ok_or_else(|| e_fail("WASAPI 混音格式无法解析"))?;
         let capture: IAudioCaptureClient = client.GetService()?;
         client.Start()?;
         let wave = test_tone_wave();
         let _stop_tone = StopTestTone;
         let flags = SND_FLAGS(SND_MEMORY.0 | SND_ASYNC.0 | SND_NODEFAULT.0);
         if !PlaySoundW(PCWSTR(wave.as_ptr().cast()), None, flags).as_bool() {
-            return Err(windows::core::Error::new(E_FAIL, "PlaySoundW 无法播放测试音"));
+            return Err(e_fail("PlaySoundW 无法播放测试音"));
         }
 
         let count = usize::from(details.channels.min(2));
@@ -594,7 +598,7 @@ mod tests {
             let silent = flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0;
             if !silent && data.is_null() {
                 capture.ReleaseBuffer(frames)?;
-                return Err(windows::core::Error::new(E_FAIL, "WASAPI 非静音包返回空指针"));
+                return Err(e_fail("WASAPI 非静音包返回空指针"));
             }
             let packet = if silent || frames == 0 {
                 None
@@ -610,7 +614,7 @@ mod tests {
                     let sample = if let Some(packet) = packet {
                         let start = frame * details.block_align + channel * details.sample_bytes();
                         decode_sample(&packet[start..start + details.sample_bytes()], details)
-                            .ok_or_else(|| windows::core::Error::new(E_FAIL, "WASAPI 采样格式不受支持"))?
+                            .ok_or_else(|| e_fail("WASAPI 采样格式不受支持"))?
                     } else {
                         0.0
                     };
