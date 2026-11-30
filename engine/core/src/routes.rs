@@ -237,7 +237,10 @@ impl Routes {
                 let expires = (control_plane::millis() + 30000)
                     .min(p.expires_at * 1000)
                     .min(control_plane::number(&device, "lease_expires_at")? * 1000);
-                if input.requested_grant == control_plane::SessionGrant::MediaSession && p.source_kind == "self_hosted" && p.capabilities["features"]["relay"] == true {
+                if input.requested_grant == control_plane::SessionGrant::MediaSession
+                    && p.source_kind == "self_hosted"
+                    && p.capabilities["features"]["relay"] == true
+                {
                     let relay = self.insert(&input.target_device_id, expires,
                         Kind::Control { profile: Arc::downgrade(&p), epoch: p.epoch.clone(), key, relay: true }, input.requested_grant,
                         json!({"profile_id":source.profile_id,"source":p.source_kind,"name":p.source.url,"server_instance_id":p.instance,"path":"relay-quic","relay":true,"grant":input.requested_grant,"latency":{"target":"device","measurement_state":"unmeasured","rtt_ms":null}}))?;
@@ -339,7 +342,12 @@ impl crate::Engine {
                 .ok_or_else(|| Error::invalid("选择线路需要目标设备ID"))?;
             let route = self.routes.resolve(&id, &target, input.requested_grant)?;
             match route.kind {
-                Kind::Control { profile, key, relay, .. } => {
+                Kind::Control {
+                    profile,
+                    key,
+                    relay,
+                    ..
+                } => {
                     self.tailnet_media.cancel_all();
                     if expected.is_some_and(|pin| pin != key) {
                         return Err(Error::new("identity_changed", "线路公钥与已配对身份不一致"));

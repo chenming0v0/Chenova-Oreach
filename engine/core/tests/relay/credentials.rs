@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use super::credentials;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 fn session() -> Value {
     json!({"session_id":"87".repeat(16),"state":"accepted","requested_grant":"media_session","expires_at":1120,"media_lease":{},"initiator":{"device_id":"11".repeat(32)},"target":{"device_id":"22".repeat(32)}})
 }

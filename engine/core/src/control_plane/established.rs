@@ -1,19 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use super::{
-    AuthenticatedSessionRef, SessionGrant,
     transport::{ReferenceSlot, Selection},
+    AuthenticatedSessionRef, SessionGrant,
 };
 use crate::{
-    Error, Result,
     media::{MediaManager, TransportSlot},
-    media_connection, session,
+    media_connection, session, Error, Result,
 };
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::{
     sync::{
-        Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc,
+        mpsc, Arc,
     },
     time::Duration,
 };

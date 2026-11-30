@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use super::{SessionGrant, material, number, text};
+use super::{material, number, text, SessionGrant};
 use crate::{Error, Result};
 use serde::Deserialize;
 use serde_json::Value;

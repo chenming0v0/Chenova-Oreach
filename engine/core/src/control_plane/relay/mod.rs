@@ -4,18 +4,17 @@ mod credentials;
 #[path = "../../../tests/relay/credentials.rs"]
 mod tests;
 use super::{
-    AuthenticatedSessionRef, Profile, SessionGrant,
     lease_state::{MediaLease, ServerClock},
-    material, number, text,
+    material, number, text, AuthenticatedSessionRef, Profile, SessionGrant,
 };
 use crate::{Error, Result};
 use ornova::{
-    CancelHandle,
     transport::relay::{AllocationLease, TurnAllocation},
+    CancelHandle,
 };
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::{
-    sync::{Arc, atomic::AtomicBool},
+    sync::{atomic::AtomicBool, Arc},
     time::Duration,
 };
 

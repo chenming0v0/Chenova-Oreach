@@ -4,7 +4,7 @@ mod control;
 #[path = "../../../../tests/media/manager/support.rs"]
 mod media_support;
 use control::*;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::{thread, time::Duration};
 fn establish(pair: &Pair) -> (Value, Value) {
     let routes = call(&pair.client, "routes", json!({"target_device_id":pair.target,"requested_grant":"media_session","sources":[source()]})).unwrap();

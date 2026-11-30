@@ -18,15 +18,15 @@ mod renewal;
 mod signaling;
 pub(crate) mod transport;
 use crate::{Error, Result};
-use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 pub(crate) use profile::{Profile, Source};
 pub use reference::AuthenticatedSessionRef;
 use serde_json::Value;
 use std::{
     collections::{HashMap, HashSet},
     sync::{
-        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
     },
 };
 

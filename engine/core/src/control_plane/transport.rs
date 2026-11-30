@@ -1,17 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use super::{
-    AuthenticatedSessionRef, Profile, SessionGrant,
     lease_state::{ServerClock, SessionAuthorization},
-    material, number, text,
+    material, number, text, AuthenticatedSessionRef, Profile, SessionGrant,
 };
-use crate::{Error, Result, coordination, session};
+use crate::{coordination, session, Error, Result};
 use ornova::{CancelHandle, DirectSession, Identity};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::{
     sync::{
-        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
-        mpsc,
+        mpsc, Arc, Mutex,
     },
     time::{Duration, Instant},
 };
