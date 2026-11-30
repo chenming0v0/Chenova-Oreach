@@ -206,7 +206,10 @@ jobs:
                   if preparation.get("status") != "passed":
                       errors.append("WASAPI endpoint preparation did not pass")
                   prep_identity = preparation.get("identity")
-                  if not isinstance(prep_identity, dict) or prep_identity.get("source_sha") != identity["source_sha"]:
+                  prep_sha = prep_identity.get("source_sha") if isinstance(prep_identity, dict) else None
+                  if prep_sha is None and isinstance(prep_identity, dict):
+                      prep_sha = prep_identity.get("git_sha")
+                  if prep_sha != identity["source_sha"]:
                       errors.append("WASAPI endpoint preparation source SHA does not match this run")
           else:
               errors.append("WASAPI endpoint preparation result missing")
