@@ -563,8 +563,7 @@ mod tests {
         );
         CoTaskMemFree(Some(format.cast()));
         initialized?;
-        let details =
-            details.ok_or_else(|| e_fail("WASAPI 混音格式无法解析"))?;
+        let details = details.ok_or_else(|| e_fail("WASAPI 混音格式无法解析"))?;
         let capture: IAudioCaptureClient = client.GetService()?;
         client.Start()?;
         let wave = test_tone_wave();
