@@ -73,7 +73,7 @@ fn relay_approved_media_1400_rolls_past_candidate_window_then_revokes() {
             match receiver.read_datagram(Duration::from_secs(3)) {
                 Ok(payload) => assert_eq!(payload, [87; 1410]),
                 Err(error) => panic!(
-                    "中继数据在 {:?} 时中断（{direction}）：{error:?}；closed={} cancelled={} 会话={} 客户端={} 主机={}",
+                    "中继数据在 {:?} 时中断（{direction}）：{error:?}；closed={} cancelled={} 会话={} 客户端={:?} 主机={:?}",
                     start.elapsed(),
                     ct.session.is_closed(),
                     ct.session.cancel_handle().is_cancelled(),
