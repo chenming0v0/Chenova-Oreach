@@ -33,7 +33,10 @@ pub(crate) fn probe() -> MediaResult<AudioCapabilities> {
             let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
             let format = client.GetMixFormat()?;
             if format.is_null() {
-                return Err(windows::core::Error::from_win32());
+                return Err(windows::core::Error::new(
+                    windows::Win32::Foundation::E_FAIL,
+                    "WASAPI GetMixFormat 返回空指针",
+                ));
             }
             let stereo = (*format).nChannels >= 2;
             let initialized = client.Initialize(
@@ -546,7 +549,10 @@ mod tests {
         let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
         let format = client.GetMixFormat()?;
         if format.is_null() {
-            return Err(windows::core::Error::from_win32());
+            return Err(windows::core::Error::new(
+                    windows::Win32::Foundation::E_FAIL,
+                    "WASAPI GetMixFormat 返回空指针",
+                ));
         }
         let details = mix_format(format);
         let initialized = client.Initialize(
@@ -566,7 +572,10 @@ mod tests {
         let _stop_tone = StopTestTone;
         let flags = SND_FLAGS(SND_MEMORY.0 | SND_ASYNC.0 | SND_NODEFAULT.0);
         if !PlaySoundW(PCWSTR(wave.as_ptr().cast()), None, flags).as_bool() {
-            return Err(windows::core::Error::from_win32());
+            return Err(windows::core::Error::new(
+                    windows::Win32::Foundation::E_FAIL,
+                    "WASAPI GetMixFormat 返回空指针",
+                ));
         }
 
         let count = usize::from(details.channels.min(2));
@@ -593,7 +602,10 @@ mod tests {
             let silent = flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0;
             if !silent && data.is_null() {
                 capture.ReleaseBuffer(frames)?;
-                return Err(windows::core::Error::from_win32());
+                return Err(windows::core::Error::new(
+                    windows::Win32::Foundation::E_FAIL,
+                    "WASAPI GetMixFormat 返回空指针",
+                ));
             }
             let packet = if silent || frames == 0 {
                 None
