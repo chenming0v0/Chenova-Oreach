@@ -129,6 +129,11 @@ pub(super) fn serve(
                 // 不接收任何诊断数据或媒体字节。
                 std::thread::sleep(Duration::from_millis(25));
             }
+            if let Err(error) = reference.validate() {
+                eprintln!("媒体会话结束: 引用失效 {}", error.code);
+            } else if let Err(error) = lease.validate() {
+                eprintln!("媒体会话结束: 租约失效 {error:?}");
+            }
             reference.revoke();
             native_cancel.cancel();
             manager.revoke_session(reference.session_id());

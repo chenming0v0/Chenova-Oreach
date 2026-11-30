@@ -62,6 +62,11 @@ pub(super) fn spawn(
                 }
                 next = started + Duration::from_secs(delay);
             }
+            if let Err(error) = reference.validate() {
+                eprintln!("媒体续租停止: 引用失效 {}", error.code);
+            } else if let Err(error) = lease.validate() {
+                eprintln!("媒体续租停止: 租约失效 {error:?}");
+            }
             reference.revoke();
         })
         .map_err(|_| Error::io())?;

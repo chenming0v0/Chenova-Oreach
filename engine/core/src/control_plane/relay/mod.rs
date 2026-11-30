@@ -68,7 +68,8 @@ impl Lifetime {
                             .map_err(oreach_mini_backend::failure)
                             .map_err(Into::into)
                     });
-                    if result.is_err() {
+                    if let Err(error) = &result {
+                        eprintln!("relay allocation 监视中止: {}", error.code);
                         break;
                     }
                     std::thread::sleep(Duration::from_millis(20));
