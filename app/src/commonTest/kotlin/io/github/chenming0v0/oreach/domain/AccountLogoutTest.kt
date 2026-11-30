@@ -105,7 +105,7 @@ class AccountLogoutTest {
         assertEquals("io", after.notice?.code)
         assertEquals("timeout", after.notice?.remoteCode)
         assertTrue(after.message.orEmpty().contains("本地凭据清理未完整完成"))
-        assertTrue(after.message.orEmpty().contains("远端撤销未确认"))
+        assertTrue(after.message.orEmpty().contains("服务器撤销未确认"))
         assertFalse(after.message.orEmpty().contains("本地账号凭据已清除"))
         assertFalse(after.notice.toString().contains("logout-password"))
         assertEquals(2, engine.calls.count { it.first == "control_plane" && it.second.text("op") == "logout" })

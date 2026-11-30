@@ -231,12 +231,7 @@ impl Pair {
     pub fn state(engine: &Engine, id: &str) -> Value {
         request(engine, "tailnet_media", json!({"op":"get","session_id":id}))
     }
-    pub fn wait_expired_state(
-        host: &Engine,
-        client: &Engine,
-        id: &str,
-        budget: Duration,
-    ) -> Value {
+    pub fn wait_expired_state(host: &Engine, client: &Engine, id: &str, budget: Duration) -> Value {
         let started = Instant::now();
         let deadline = started + budget;
         loop {
