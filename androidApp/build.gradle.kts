@@ -10,7 +10,7 @@ val androidAbis = providers.gradleProperty("androidAbis").orElse("arm64-v8a").ge
 require(androidAbis.size == 1 && androidAbis.single() in setOf("arm64-v8a", "x86_64")) {
     "androidAbis 必须是 arm64-v8a 或 x86_64"
 }
-val officialOrigin = providers.gradleProperty("oreachOfficialOrigin").orElse("").get()
+val officialOrigin = providers.gradleProperty("oreachOfficialOrigin").orElse("https://p2p.chenl.ing").get()
 require(officialOrigin.isEmpty() || Regex("https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?").matches(officialOrigin)) {
     "oreachOfficialOrigin 必须是可信构建配置中的 HTTPS origin"
 }

@@ -143,7 +143,7 @@ jobs:
       - name: Build signed arm64 release
         if: matrix.variant == 'release'
         env:
-          OFFICIAL_ORIGIN: ${{ vars.OREACH_OFFICIAL_ORIGIN }}
+          OFFICIAL_ORIGIN: ${{ vars.OREACH_OFFICIAL_ORIGIN || 'https://p2p.chenl.ing' }}
           CONTROL2_KEYSTORE_PATH: ${{ runner.temp }}/control2-preview.keystore
           CONTROL2_KEYSTORE_PASSWORD: ${{ secrets.CONTROL2_KEYSTORE_PASSWORD }}
           CONTROL2_KEY_ALIAS: ${{ secrets.CONTROL2_KEY_ALIAS }}
@@ -152,7 +152,7 @@ jobs:
       - name: Build emulator app and instrumentation
         if: matrix.variant == 'debug'
         env:
-          OFFICIAL_ORIGIN: ${{ vars.OREACH_OFFICIAL_ORIGIN }}
+          OFFICIAL_ORIGIN: ${{ vars.OREACH_OFFICIAL_ORIGIN || 'https://p2p.chenl.ing' }}
         run: bash ./gradlew --no-daemon -I scripts/release_media/android.init.gradle -PandroidAbis=x86_64 -PmediaInstrumentation=true "-PoreachOfficialOrigin=$OFFICIAL_ORIGIN" :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest :androidApp:lintDebug
       - name: Verify final APK and collect distribution
         env:

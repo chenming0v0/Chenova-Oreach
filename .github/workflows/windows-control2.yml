@@ -158,7 +158,7 @@ jobs:
       - name: Generate Kotlin from this DLL and stage resources
         id: bindings
         env:
-          OFFICIAL_ORIGIN: ${{ vars.OREACH_OFFICIAL_ORIGIN }}
+          OFFICIAL_ORIGIN: ${{ vars.OREACH_OFFICIAL_ORIGIN || 'https://p2p.chenl.ing' }}
         run: |
           Push-Location engine
           try {
