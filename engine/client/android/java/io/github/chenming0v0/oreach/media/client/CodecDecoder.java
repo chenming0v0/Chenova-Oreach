@@ -98,15 +98,17 @@ public final class CodecDecoder {
                 }
                 if (au.picture.length == 0) return 0;
                 if (waitingIdr && !au.idr) return 1;
-                if (sendConfig) {
-                    if (config.length == 0) return 1;
-                    if (!queue(config, 0, MediaCodec.BUFFER_FLAG_CODEC_CONFIG)) return requestRecovery();
-                    sendConfig = false;
-                }
-                // 重复或倒退的上游 PTS 使用本 decoder 的唯一票据，回调恢复原始 PTS。
                 long codecPts = Math.max(pts, lastCodecPts + 1);
                 if (pending.size() >= 120) return requestRecovery();
-                if (!queue(au.picture, codecPts, au.idr ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0)) return requestRecovery();
+                if (sendConfig) {
+                    if (config.length == 0) return 1;
+                    // 部分C2软件解码器忽略独立CODEC_CONFIG输入；参数集与首个图像放在同一访问单元。
+                    byte[] combined = new byte[config.length + au.picture.length];
+                    System.arraycopy(config, 0, combined, 0, config.length);
+                    System.arraycopy(au.picture, 0, combined, config.length, au.picture.length);
+                    if (!queue(combined, codecPts, MediaCodec.BUFFER_FLAG_KEY_FRAME)) return requestRecovery();
+                    sendConfig = false;
+                } else if (!queue(au.picture, codecPts, au.idr ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0)) return requestRecovery();
                 pending.put(codecPts, new Stamp(frame, pts)); lastCodecPts = codecPts; waitingIdr = false;
                 return 0;
             } catch (IllegalArgumentException e) { return requestRecovery(); }
