@@ -84,7 +84,11 @@ fn relay_approved_media_1400_rolls_past_candidate_window_then_revokes() {
             };
         }
         if start.elapsed().as_secs() % 20 < 3 {
-            eprintln!("中继滚动 {:?}，revision={}", start.elapsed(), current(&pair.client, id)["revision"]);
+            eprintln!(
+                "中继滚动 {:?}，revision={}",
+                start.elapsed(),
+                current(&pair.client, id)["revision"]
+            );
         }
         thread::sleep(Duration::from_secs(2));
     }
