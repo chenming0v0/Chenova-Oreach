@@ -108,6 +108,10 @@ impl Profile {
         Ok(())
     }
     pub fn stop(&self) {
+        eprintln!(
+            "profile stop 调用:\n{}",
+            std::backtrace::Backtrace::force_capture()
+        );
         self.cancel.store(true, Ordering::Release);
         self.desired_listen.store(0, Ordering::Release);
         self.cancel_transport();
@@ -122,6 +126,10 @@ impl Profile {
         s.polling_until = 0;
     }
     pub fn cancel_transport(&self) {
+        eprintln!(
+            "cancel_transport 调用:\n{}",
+            std::backtrace::Backtrace::force_capture()
+        );
         if let Some(reference) = self
             .active_reference
             .lock()
