@@ -151,12 +151,22 @@ fn tailnet_netmap_peer_removal_revokes_without_waiting_for_heartbeat() {
     remove_peer(&pair.host, &pair.client_peer, &pair.host_peer);
     wait_revoked(&host, Duration::from_secs(2));
     assert!(started.elapsed() < Duration::from_secs(8));
-    println!("fault88 host_revocation_error={}", host.snapshot()["error"]);
+    let host_snapshot = host.snapshot();
+    assert_eq!(
+        host_snapshot["error"], "identity_changed",
+        "host lease必须由真实netmap身份变化撤销，不能由心跳超时替代"
+    );
+    println!("fault88 host_revocation_error={}", host_snapshot["error"]);
     // 单边删除WireGuard peer后，FIN不能再保证送达另一端；另一端的netmap仍需控制服务更新。
     let started = Instant::now();
     remove_peer(&pair.client, &pair.host_peer, &pair.client_peer);
     wait_revoked(&client, Duration::from_secs(2));
     assert!(started.elapsed() < Duration::from_secs(5));
+    let client_snapshot = client.snapshot();
+    assert_eq!(
+        client_snapshot["error"], "identity_changed",
+        "client lease必须由真实netmap身份变化撤销，不能由心跳超时替代"
+    );
     println!(
         "fault88 both_netmaps_removed host={} client={}",
         host.snapshot()["state"],

@@ -90,14 +90,15 @@ fn tailnet_pending_expires_and_never_revives() {
     let pair = Pair::new();
     let (s, p) = pair.begin();
     let id = s["session_id"].as_str().unwrap();
-    wait(Duration::from_secs(70), || {
-        (Pair::state(&pair.host, id)["state"] == "expired").then_some(())
-    });
+    let expired = Pair::wait_expired_state(&pair.host, &pair.client, id, Duration::from_secs(70));
+    assert_eq!(expired["state"], "expired");
     assert!(pair.host.request("tailnet_media", &json!({"op":"accept","session_id":id,"expected_revision":p["revision"],"expected_peer_id":p["peer_id"],"expected_grant":"media_session","user_confirmed":true}).to_string()).is_err());
+    assert_eq!(Pair::state(&pair.host, id)["state"], "expired");
     assert!(pair
         .host
         .take_tailnet_media(p["route_id"].as_str().unwrap())
         .is_err());
+    assert_eq!(Pair::state(&pair.host, id)["state"], "expired");
 }
 
 #[test]

@@ -231,6 +231,44 @@ impl Pair {
     pub fn state(engine: &Engine, id: &str) -> Value {
         request(engine, "tailnet_media", json!({"op":"get","session_id":id}))
     }
+    pub fn wait_expired_state(
+        host: &Engine,
+        client: &Engine,
+        id: &str,
+        budget: Duration,
+    ) -> Value {
+        let started = Instant::now();
+        let deadline = started + budget;
+        loop {
+            let host_state = Self::state(host, id);
+            let client_state = Self::state(client, id);
+            let elapsed_ms = started.elapsed().as_millis();
+            if host_state["state"] == "expired" {
+                println!(
+                    "tailnet_pending_expiry_evidence={}",
+                    json!({"host":{"state":host_state["state"],"status":host_state["status"],
+                        "revision":host_state.get("revision"),"expires_at":host_state.get("expires_at"),
+                        "error":host_state.get("error")},
+                        "client":{"state":client_state["state"],"status":client_state["status"],
+                        "revision":client_state.get("revision"),"expires_at":client_state.get("expires_at"),
+                        "error":client_state.get("error")},"elapsed_ms":elapsed_ms})
+                );
+                return host_state;
+            }
+            if Instant::now() >= deadline {
+                panic!(
+                    "Tailnet pending未观察到expired: host={} client={} elapsed_ms={elapsed_ms}",
+                    json!({"state":host_state.get("state"),"status":host_state.get("status"),
+                        "revision":host_state.get("revision"),"expires_at":host_state.get("expires_at"),
+                        "error":host_state.get("error")}),
+                    json!({"state":client_state.get("state"),"status":client_state.get("status"),
+                        "revision":client_state.get("revision"),"expires_at":client_state.get("expires_at"),
+                        "error":client_state.get("error")})
+                );
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
     pub fn owners(
         &self,
         started: &Value,
