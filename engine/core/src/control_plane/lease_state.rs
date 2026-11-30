@@ -271,10 +271,6 @@ impl SessionAuthorization {
             return Err(Error::new("permission_denied", "媒体快照修订与期限不一致"));
         }
         self.deadline = self.clock.deadline(expires)?;
-        eprintln!(
-            "session authorization 更新: revision={revision} expires={expires} 剩余={:?}",
-            self.deadline.saturating_duration_since(Instant::now())
-        );
         self.expires_at = expires;
         self.revision = revision;
         self.lease = lease;

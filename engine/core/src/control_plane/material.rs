@@ -67,6 +67,7 @@ pub(super) fn coordination_expiry(v: &Value) -> Result<u64> {
         Err(Error::new("invalid_response", "媒体租约缺少固定协调截止"))
     }
 }
+#[cfg(test)]
 pub(super) fn materials(
     v: &Value,
     grant: super::SessionGrant,
