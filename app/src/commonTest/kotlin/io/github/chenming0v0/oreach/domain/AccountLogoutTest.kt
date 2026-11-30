@@ -57,7 +57,8 @@ class AccountLogoutTest {
             }
         }
         val dispatcher = StandardTestDispatcher(testScheduler)
-        val store = AccountStore(engine, secrets, this, dispatcher, { 1_000_000 })
+        val store = AccountStore(engine, secrets, this, dispatcher, { 1_000_000 },
+            localDevice = LocalDevice("注销测试电脑", "windows"))
         store.saveProfile("注销测试", "https://logout.example", "", "", false)
         advanceUntilIdle()
         val profile = store.state.value.selected ?: error("测试 profile 未保存")
