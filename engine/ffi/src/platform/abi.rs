@@ -5,7 +5,7 @@ use std::{
     panic::{catch_unwind, AssertUnwindSafe},
 };
 unsafe fn header<T>(pointer: *const T) -> Result<(), MediaError> {
-    if pointer.is_null() || (pointer as usize) % align_of::<T>() != 0 {
+    if pointer.is_null() || !(pointer as usize).is_multiple_of(align_of::<T>()) {
         return Err(error(MediaErrorCode::InvalidInput, "ABI指针为空或未对齐"));
     }
     let header = pointer.cast::<u32>();
@@ -78,7 +78,7 @@ unsafe fn result(
     status
 }
 unsafe fn output(out: *mut u64) -> Result<(), MediaError> {
-    if out.is_null() || (out as usize) % align_of::<u64>() != 0 {
+    if out.is_null() || !(out as usize).is_multiple_of(align_of::<u64>()) {
         return Err(error(MediaErrorCode::InvalidInput, "输出句柄指针无效"));
     }
     *out = 0;
