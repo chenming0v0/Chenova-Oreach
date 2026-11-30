@@ -112,8 +112,14 @@ fn relay_approved_media_1400_rolls_past_candidate_window_then_revokes() {
         }
         thread::sleep(Duration::from_secs(2));
     }
-    assert!(delivered * 100 >= sent * 95, "中继送达率低于95%：{delivered}/{sent}");
-    assert!(last_delivery.elapsed() < Duration::from_secs(8), "中继末尾八秒无数据送达");
+    assert!(
+        delivered * 100 >= sent * 95,
+        "中继送达率低于95%：{delivered}/{sent}"
+    );
+    assert!(
+        last_delivery.elapsed() < Duration::from_secs(8),
+        "中继末尾八秒无数据送达"
+    );
     let latest = current(&pair.client, id);
     assert_eq!(
         initial["coordination_expires_at"],
