@@ -190,7 +190,15 @@ impl SessionAuthorization {
     }
     pub fn apply(&mut self, v: &Value) -> Result<bool> {
         let result = self.apply_checked(v);
-        if result.is_err() {
+        if let Err(error) = &result {
+            eprintln!(
+                "session authorization apply 失败: revision={:?} state={:?} expires={:?} error={} {}",
+                v.get("revision"),
+                v.get("state"),
+                v.get("expires_at"),
+                error.code,
+                error.message
+            );
             self.revoke();
         }
         result
