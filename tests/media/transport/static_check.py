@@ -25,7 +25,25 @@ assert 'branches: [dev2, main2]' in workflow and 'branches: [main2]' in workflow
 assert 'test "$HEAD" = dev2' in workflow and 'test "$HEAD_REPO" = "$REPO"' in workflow
 assert 'needs: branch-policy' in workflow and 'contents: read' in workflow
 assert 'contents: write' not in workflow and 'self-hosted' not in workflow
-assert 'ref: 959f725ab9547e41a704ad4ebacf94ab6ae60847' in workflow
+evidence_source = ast.parse((here / 'cloud_evidence.py').read_text(encoding='utf-8'))
+ornova_pin = next(
+    ast.literal_eval(node.value)
+    for node in ast.walk(evidence_source)
+    if isinstance(node, ast.Assign)
+    and any(isinstance(target, ast.Name) and target.id == 'ORNOVA_SHA' for target in node.targets)
+)
+workflow_pin = re.search(
+    r'(?ms)^      - name: Checkout fixed Ornova media transport\n.*?'
+    r'^          repository: chenming0v0/Chenova-Ornova\n'
+    r'          ref: ([0-9a-f]{40})\n',
+    workflow,
+)
+assert re.fullmatch(r'[0-9a-f]{40}', ornova_pin), f'无效Ornova源码SHA: {ornova_pin!r}'
+assert workflow_pin, 'workflow缺少固定Ornova源码检出步骤'
+assert workflow_pin.group(1) == ornova_pin, (
+    f'Ornova固定来源不一致: workflow={workflow_pin.group(1)}, '
+    f'cloud_evidence.py={ornova_pin}'
+)
 assert 'ref: ${{ env.OREACH_SOURCE_SHA }}' in workflow
 assert 'route: [quic, tailnet]' in workflow
 for action in re.findall(r'uses: (\S+)', workflow):
