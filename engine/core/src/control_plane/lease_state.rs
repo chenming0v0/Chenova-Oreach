@@ -146,6 +146,9 @@ impl SessionAuthorization {
     }
     pub fn validate(&mut self, at: Instant) -> Result<()> {
         if at >= self.deadline {
+            if !self.revoked {
+                eprintln!("session authorization 截止已过: revision={}", self.revision);
+            }
             self.revoked = true;
         }
         if self.revoked {
@@ -157,6 +160,13 @@ impl SessionAuthorization {
         self.deadline
     }
     pub fn revoke(&mut self) {
+        if !self.revoked {
+            eprintln!(
+                "session authorization 被吊销: revision={} 剩余={:?}",
+                self.revision,
+                self.deadline.saturating_duration_since(Instant::now())
+            );
+        }
         self.revoked = true;
     }
     pub fn begin_renewal(&mut self) -> Result<Option<u64>> {
@@ -253,6 +263,10 @@ impl SessionAuthorization {
             return Err(Error::new("permission_denied", "媒体快照修订与期限不一致"));
         }
         self.deadline = self.clock.deadline(expires)?;
+        eprintln!(
+            "session authorization 更新: revision={revision} expires={expires} 剩余={:?}",
+            self.deadline.saturating_duration_since(Instant::now())
+        );
         self.expires_at = expires;
         self.revision = revision;
         self.lease = lease;
