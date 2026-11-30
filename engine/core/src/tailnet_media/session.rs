@@ -103,8 +103,19 @@ impl Session {
             return Err(Error::new("unauthorized", "Tailnet媒体批准已失效"));
         }
         if self.channel.stopped() {
-            self.terminate(Phase::Closed);
-            return Err(Error::new("transport_closed", "Tailnet控制连接已关闭"));
+            // pending会话没有可保留的媒体通道，对端先判过期关闭控制连接时按过期收敛。
+            let phase = if self.phase() == Phase::Pending {
+                Phase::Expired
+            } else {
+                Phase::Closed
+            };
+            self.terminate(phase);
+            let code = if phase == Phase::Expired {
+                "authorization_expired"
+            } else {
+                "transport_closed"
+            };
+            return Err(Error::new(code, "Tailnet控制连接已关闭"));
         }
         if let Err(error) = self.identity.check_generation() {
             self.fail(&error);
