@@ -5,6 +5,7 @@ param([Parameter(Mandatory=$true)][string]$EvidenceRoot)
 . "$PSScriptRoot/Common.ps1"
 . "$PSScriptRoot/Environment.ps1"
 . "$PSScriptRoot/Cable.ps1"
+. "$PSScriptRoot/InstalledCable.ps1"
 
 $ErrorActionPreference = 'Stop'
 $evidence = [IO.Path]::GetFullPath($EvidenceRoot)
