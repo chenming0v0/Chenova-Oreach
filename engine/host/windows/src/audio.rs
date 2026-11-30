@@ -4,7 +4,7 @@ use oreach_media_api::*;
 use windows::Win32::{Foundation::E_FAIL, Media::Audio::*, System::Com::*};
 
 fn e_fail(message: &str) -> windows::core::Error {
-    e_fail(message)
+    windows::core::Error::new(E_FAIL, message)
 }
 
 pub(crate) fn muted_capabilities() -> AudioCapabilities {
@@ -542,7 +542,7 @@ mod tests {
     }
 
     unsafe fn record_loopback_tone() -> windows::core::Result<Recording> {
-        CoInitializeEx(None, COINIT_MULTITHREADED)?;
+        CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
         let _com = ComApartment;
         let enumerator: IMMDeviceEnumerator =
             CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
