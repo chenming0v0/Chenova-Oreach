@@ -115,6 +115,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Prepare the fixed signed Windows render endpoint
+        id: wasapi-audio-setup
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $root = Join-Path (Join-Path $env:RUNNER_TEMP 'wasapi-tone-evidence') 'audio-preparation'
+          New-Item -ItemType Directory -Force $root | Out-Null
+          pwsh -NoLogo -NoProfile -NonInteractive -File scripts/media/hosted_desktop/prepare_audio.ps1 -EvidenceRoot $root
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Install fixed locked Rust toolchain
         shell: pwsh
         run: |
@@ -122,6 +131,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Run ignored WASAPI stereo target-tone recording
         id: wasapi-tone
+        if: ${{ steps.wasapi-audio-setup.outcome == 'success' }}
         continue-on-error: true
         shell: pwsh
         env:
@@ -138,6 +148,7 @@ jobs:
         shell: pwsh
         env:
           TEST_OUTCOME: ${{ steps.wasapi-tone.outcome }}
+          AUDIO_SETUP: ${{ steps.wasapi-audio-setup.outcome }}
         run: |
           @'
           import hashlib
@@ -154,6 +165,7 @@ jobs:
           log_path = root / "wasapi-test.log"
           exit_path = root / "test-exit-code.txt"
           validation_path = root / "validation.json"
+          prep_path = root / "audio-preparation/result.json"
           errors = []
 
           def read_json(path):
@@ -183,6 +195,21 @@ jobs:
           }
           if os.environ.get("TEST_OUTCOME") != "success":
               errors.append(f"WASAPI cargo test outcome is {os.environ.get('TEST_OUTCOME')!r}")
+          if os.environ.get("AUDIO_SETUP") != "success":
+              errors.append(f"WASAPI endpoint preparation outcome is {os.environ.get('AUDIO_SETUP')!r}")
+          preparation = None
+          if prep_path.is_file():
+              preparation = read_json(prep_path)
+              if not isinstance(preparation, dict):
+                  errors.append("WASAPI endpoint preparation result is not a JSON object")
+              else:
+                  if preparation.get("status") != "passed":
+                      errors.append("WASAPI endpoint preparation did not pass")
+                  prep_identity = preparation.get("identity")
+                  if not isinstance(prep_identity, dict) or prep_identity.get("source_sha") != identity["source_sha"]:
+                      errors.append("WASAPI endpoint preparation source SHA does not match this run")
+          else:
+              errors.append("WASAPI endpoint preparation result missing")
           try:
               test_exit_code = int(exit_path.read_text(encoding="ascii").strip())
               if test_exit_code != 0:
@@ -302,6 +329,7 @@ jobs:
               "recording_json_sha256": recording_hash,
               "build_info_sha256": sha256(build_path) if build_path.is_file() else None,
               "test_log_sha256": sha256(log_path) if log_path.is_file() else None,
+              "audio_preparation_sha256": sha256(prep_path) if prep_path.is_file() else None,
               "artifact_name": f"media-wasapi-tone-{identity['run_id']}-{identity['run_attempt']}",
               "errors": errors,
           }
