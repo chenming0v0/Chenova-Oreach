@@ -121,7 +121,7 @@ impl WindowsAssembly {
         }
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let id = NEXT
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
             .map_err(|_| error(Code::Busy, "授权编号耗尽"))?;
         let job = Arc::new(Job {
             view: Mutex::new(View {

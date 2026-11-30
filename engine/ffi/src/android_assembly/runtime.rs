@@ -148,7 +148,7 @@ impl AndroidAssembly {
         self.manager.configure(self.base.clone())?;
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let id = NEXT
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
             .map_err(|_| error(MediaErrorCode::Busy, "授权编号耗尽"))?;
         let (transport, lease, cancel) = if let Some(tailnet) = &binding.tailnet {
             tailnet.claim(engine)?;

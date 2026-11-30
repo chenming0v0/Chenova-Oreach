@@ -16,7 +16,7 @@ fn registries() -> &'static Mutex<HashMap<u64, Arc<PlatformRegistry>>> {
 }
 static IDS: AtomicU64 = AtomicU64::new(1);
 fn id() -> u64 {
-    IDS.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
+    IDS.try_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
         .expect("平台注册ID耗尽")
 }
 struct Entry {
