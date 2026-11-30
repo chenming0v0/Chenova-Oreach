@@ -73,11 +73,18 @@ fn relay_approved_media_1400_rolls_past_candidate_window_then_revokes() {
             match receiver.read_datagram(Duration::from_secs(3)) {
                 Ok(payload) => assert_eq!(payload, [87; 1410]),
                 Err(error) => panic!(
-                    "中继数据在 {:?} 时中断（{direction}）：{error:?}；会话={}",
+                    "中继数据在 {:?} 时中断（{direction}）：{error:?}；closed={} cancelled={} 会话={} 客户端={} 主机={}",
                     start.elapsed(),
+                    ct.session.is_closed(),
+                    ct.session.cancel_handle().is_cancelled(),
                     current(&pair.client, id),
+                    call(&pair.client, "status", json!({})),
+                    call(&pair.host, "status", json!({})),
                 ),
             };
+        }
+        if start.elapsed().as_secs() % 20 < 3 {
+            eprintln!("中继滚动 {:?}，revision={}", start.elapsed(), current(&pair.client, id)["revision"]);
         }
         thread::sleep(Duration::from_secs(2));
     }
