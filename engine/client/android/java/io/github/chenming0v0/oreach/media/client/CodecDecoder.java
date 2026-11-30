@@ -8,6 +8,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.view.Surface;
 import java.nio.ByteBuffer;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -92,7 +93,9 @@ public final class CodecDecoder {
             if (!surface.isValid()) { lostSurface(); return 0; }
             try {
                 AvcAccessUnit au = AvcAccessUnit.copy(borrowed);
-                if (au.config.length != 0) { config = au.config; sendConfig = true; }
+                if (au.config.length != 0 && !Arrays.equals(au.config, config)) {
+                    config = au.config; sendConfig = true;
+                }
                 if (au.picture.length == 0) return 0;
                 if (waitingIdr && !au.idr) return 1;
                 if (sendConfig) {
