@@ -164,7 +164,8 @@ def run_scenario(args, target, name, deadline):
             upstream_port, proxy_port = free_port(), free_port()
             url = f"https://127.0.0.1:{proxy_port}"
             subprocess.run([str(args.onexus_bin), "init", "--data-dir", str(directory), "--url", url,
-                            "--bind", f"127.0.0.1:{upstream_port}", "--registration", "open"],
+                            "--bind", f"127.0.0.1:{upstream_port}", "--registration", "open",
+                            "--no-relay"],
                            check=True, stdout=subprocess.DEVNULL, timeout=30)
             cert = directory / "tls-cert.pem"
             log = cleanup.enter_context((output / ("onexus" + suffix + ".log")).open("wb"))
