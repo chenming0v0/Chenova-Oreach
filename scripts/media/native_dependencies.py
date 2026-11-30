@@ -112,7 +112,13 @@ class Dependencies:
                    '-DCURL_ZLIB=OFF', '-DCURL_BROTLI=OFF', '-DCURL_ZSTD=OFF', '-DUSE_NGHTTP2=OFF',
                    '-DUSE_LIBIDN2=OFF', '-DHTTP_ONLY=ON', '-DCURL_USE_PKGCONFIG=OFF',
                    '-DOPENSSL_USE_STATIC_LIBS=TRUE', '-DOPENSSL_ROOT_DIR=' + self.prefix.as_posix()])
-        self.cmake('opus', self.sources / 'opus', ['-DBUILD_SHARED_LIBS=' + ('OFF' if self.abi else 'ON'),
+        opus = self.work / 'opus-source'
+        shutil.copytree(self.sources / 'opus', opus)
+        package_version = opus / 'package_version'
+        if not package_version.is_file():
+            # 固定tarball不带.git和package_version，CMake会把版本算成0；补入锁定的发布版本。
+            package_version.write_text('PACKAGE_VERSION="1.6.1"\n', encoding='ascii', newline='\n')
+        self.cmake('opus', opus, ['-DBUILD_SHARED_LIBS=' + ('OFF' if self.abi else 'ON'),
                    '-DOPUS_BUILD_TESTING=OFF', '-DOPUS_BUILD_PROGRAMS=OFF', '-DOPUS_INSTALL_PKG_CONFIG_MODULE=ON'])
 
     def windows_video(self):

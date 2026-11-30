@@ -228,7 +228,7 @@ class MediaCoordinator(
         stop()
     }
     override fun onFailure(code: String, detail: String) { mutable.update { it.copy(phase = code, detail = detail, failure = "$code: $detail") }; stop() }
-    internal fun onInputMappingChanged(bridge: HostCaptureBridge, available: Boolean, detail: String) {
+    override fun onInputMappingChanged(bridge: HostCaptureBridge, available: Boolean, detail: String) {
         if (capture != null && capture !== bridge) return
         inputNotice = if (available) "默认显示坐标已映射，无障碍输入可用。" else detail
         mutable.update { it.copy(detail = listOfNotNull(captureNotice, inputNotice).joinToString(" ")) }
