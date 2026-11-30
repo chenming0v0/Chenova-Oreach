@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+#[allow(dead_code)]
 #[path = "../../../engine/media-client/src/ffi.rs"]
 mod ffi;
 use oreach_media_api::*;
