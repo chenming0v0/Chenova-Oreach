@@ -101,6 +101,7 @@ type Options = unsafe extern "C" fn(
     *mut n::Error,
 ) -> i32;
 type Readback = unsafe extern "C" fn(u64, *const n::Bytes, *mut n::Error) -> i32;
+type SetVolume = unsafe extern "C" fn(u64, u64, u32, *mut n::Error) -> i32;
 
 pub struct WindowsMediaLibrary {
     _library: Library,
@@ -108,6 +109,7 @@ pub struct WindowsMediaLibrary {
     pub(crate) destroy: Destroy,
     pub(crate) options: Options,
     pub(crate) readback: Readback,
+    set_volume: SetVolume,
     capabilities: Capabilities,
 }
 impl WindowsMediaLibrary {
@@ -133,9 +135,18 @@ impl WindowsMediaLibrary {
             destroy: symbol(&library, b"oreach_media_windows_sinks_destroy_v1\0")?,
             options: symbol(&library, b"oreach_windows_sinks_options_v1\0")?,
             readback: symbol(&library, b"oreach_windows_sinks_readback_v1\0")?,
+            set_volume: symbol(&library, b"oreach_windows_sinks_set_volume_v1\0")?,
             capabilities: symbol(&library, b"oreach_media_windows_sinks_capabilities_v1\0")?,
             _library: library,
         }))
+    }
+    pub(crate) fn set_volume(
+        &self,
+        media_id: u64,
+        generation: u64,
+        percent: u32,
+    ) -> MediaResult<()> {
+        checked(|e| unsafe { (self.set_volume)(media_id, generation, percent, e) }).map(|_| ())
     }
     pub fn capabilities(&self) -> MediaResult<RoleCapabilities> {
         let mut data = vec![0u8; 65536];

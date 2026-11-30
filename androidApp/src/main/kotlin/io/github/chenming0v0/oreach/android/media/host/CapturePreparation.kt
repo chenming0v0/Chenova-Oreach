@@ -22,8 +22,11 @@ internal object CapturePreparation {
             }.getOrDefault(false)
         } ?: error("capture_unavailable: 没有支持720p30 Baseline的H264 Surface编码器")
         val audio = Build.VERSION.SDK_INT >= 29 && context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        val input = Build.VERSION.SDK_INT < 34 && RemoteAccessibilityService.current != null &&
-            (Build.VERSION.SDK_INT >= 32 || metrics.widthPixels.toLong() * 720 == metrics.heightPixels.toLong() * 1280)
+        val inputMappable = DisplayInputGeometry.isMappable(
+            Build.VERSION.SDK_INT, metrics.widthPixels, metrics.heightPixels,
+            metrics.widthPixels, metrics.heightPixels, defaultDisplayRequested = true,
+        )
+        val input = inputMappable && RemoteAccessibilityService.current != null
         return JSONObject().apply {
             put("compiled", true); put("available", true); put("reason", JSONObject.NULL); put("max_sessions", 1)
             put("permissions", JSONArray().put(JSONObject().put("name", "media_projection").put("state", "granted"))
@@ -41,7 +44,7 @@ internal object CapturePreparation {
                 .put("sample_rates", JSONArray().apply { if (audio) put(48000) }))
             put("displays", JSONArray().put(JSONObject().put("display_id", "android-default").put("name", "Android Screen")
                 .put("x", 0).put("y", 0).put("width", metrics.widthPixels).put("height", metrics.heightPixels)
-                .put("rotation_degrees", rotation * 90).put("scale_milli", (metrics.density * 1000).toInt()).put("virtual_display", false).put("input_mappable", input)))
+                .put("rotation_degrees", rotation * 90).put("scale_milli", (metrics.density * 1000).toInt()).put("virtual_display", false).put("input_mappable", inputMappable)))
         }.toString()
     }
 }

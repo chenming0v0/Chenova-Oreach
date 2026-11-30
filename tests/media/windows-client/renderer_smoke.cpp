@@ -11,6 +11,7 @@
 #include <mutex>
 #include <set>
 #include <vector>
+#include <cstdlib>
 extern "C" {
 #include <libavcodec/avcodec.h>
 }
@@ -68,11 +69,13 @@ static void run(const std::filesystem::path& fixture,const std::filesystem::path
     check(oreach_media_windows_sinks_create_v1(&binding,&context,&events,&owner,&video,&sound,nullptr));
     SinkCleanup cleanup{owner,video,sound};
     check(oreach_windows_sinks_options_v1(owner,hardware,!audio,0,nullptr,nullptr,nullptr));
+    if(audio) check(oreach_windows_sinks_set_volume_v1(context.media_id,context.generation,0,nullptr));
     auto vf=header<oreach_media_video_format_v1>();vf.codec=1;vf.width=1280;vf.height=720;vf.fps=30;vf.bit_depth=8;vf.colorspace=1;
     check(video.setup(video.userdata,&vf,nullptr));
     require(oreach_media_windows_sinks_destroy_v1(owner,nullptr)==OREACH_MEDIA_BUSY,-25,1,"Active destroy must return busy");
     auto af=header<oreach_media_audio_format_v1>();af.sample_rate=48000;af.channels=2;af.streams=1;af.coupled_streams=1;af.samples_per_frame=960;af.channel_mask=3;af.mapping[1]=1;
     check(sound.setup(sound.userdata,&af,nullptr));check(video.start(video.userdata,nullptr));check(sound.start(sound.userdata,nullptr));
+    if(audio) check(oreach_windows_sinks_set_volume_v1(context.media_id,context.generation,100,nullptr));
     int err=0;OpusMSEncoder* encoder=opus_multistream_encoder_create(48000,2,1,1,af.mapping,OPUS_APPLICATION_AUDIO,&err);
     require(encoder && err==OPUS_OK,-13,12,"Opus fixture encoder unavailable");
     std::vector<float> pcm(1920);std::vector<uint8_t> opus(4096);uint64_t audio_index=0;
@@ -120,6 +123,7 @@ int wmain(int argc,wchar_t** argv) {
         require(argc>=3,-2,1,"Usage: renderer_smoke fixture.h264 absolute-output [hardware] [audio]");
         auto fixture=std::filesystem::path(argv[1]),output=std::filesystem::path(argv[2]);std::filesystem::create_directories(output);
         bool hardware=argc>3 && std::wstring(argv[3])==L"hardware",audio=argc>4 && std::wstring(argv[4])==L"audio";
+        if(!audio) require(_putenv_s("SDL_AUDIODRIVER","oreach-no-audio-output")==0,-13,12,"Cannot force muted no-output-device smoke");
         run(fixture,output,1,hardware,audio);run(fixture,output,2,hardware,audio);return 0;
     } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
 }

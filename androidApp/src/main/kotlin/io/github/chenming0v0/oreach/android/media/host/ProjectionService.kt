@@ -25,6 +25,8 @@ class ProjectionService : Service() {
         fun isSessionAuthorized(bridge: HostCaptureBridge, mediaId: Long, generation: Long): Boolean
         /** 必须使 CaptureId 失效并调度统一媒体 stop；不在此回调等待 join。 */
         fun onRevoked(bridge: HostCaptureBridge, reason: String)
+        /** 捕获区域几何变化只关闭无法映射的输入，仍保留用户已批准的观看会话。 */
+        fun onInputMappingChanged(bridge: HostCaptureBridge, available: Boolean, detail: String) = Unit
         fun onFailure(code: String, detail: String)
     }
     private var bridge: HostCaptureBridge? = null

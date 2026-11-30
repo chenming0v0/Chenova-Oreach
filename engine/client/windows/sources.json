@@ -21,6 +21,7 @@
     "oreach_media_windows_sinks_create_v1",
     "oreach_media_windows_sinks_destroy_v1",
     "oreach_windows_sinks_options_v1",
-    "oreach_windows_sinks_readback_v1"
+    "oreach_windows_sinks_readback_v1",
+    "oreach_windows_sinks_set_volume_v1"
   ]
 }

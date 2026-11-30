@@ -76,7 +76,7 @@ harness必须遵循：
 - 录像同时覆盖系统授权、客户端呈现和输入反馈；截图/录像提取的nonce、帧号关联同一运行。client固定协商720p30、H264、Rec.709 limited（encoderCscMode=2）、stereo；其他参数明确拒绝。固定H264文件、测试生成码流仅能用作封装/协议局部验证。
 - 停止后验证CaptureId失效、旧generation输入被拒绝、前台服务退出、端口释放，重新授权第二次可启动。
 
-矩阵：API24（横屏16:9输入）、API29（同上，播放音频）、API32/33（任意默认显示比例letterbox输入）；API34及当前target API（仅观看，确认input=false和输入拒绝、重复token失败）。在两个KVM AVD跑Android→Android，再Windows client→Android host，最后云端连接的arm64真机。API34+全套输入不是本轮已实现能力，不能把仅观看用例计为输入通过。
+矩阵历史覆盖目标：API24（横屏16:9输入）、API29（同上，播放音频）、API32/33（任意默认显示比例letterbox输入）；API34+使用默认显示配置，只有系统回报正尺寸 `onCapturedContentResize`、捕获与显示尺寸匹配且用户启用了无障碍服务时才允许真实输入。无法映射时继续观看并关闭输入。双端 hosted job 当前使用 API34 x86_64 AVD；这不代表 API24/29/32/33 或 arm64 已运行。
 
 必跑异常：拒绝录屏、授权后立即停止、API34重复消费、旋转后需要新授权、无障碍关闭、断线、再次启动、受保护内容黑屏/不可采集结果。API29+系统音频用允许捕获的播放源，另测拒绝RECORD_AUDIO与不允许捕获的源应用；muted状态必须显示audio_source=none且capture计数为0。
 
@@ -84,6 +84,19 @@ harness必须遵循：
 
 由真实harness生成JSON，再运行 `python tests/media/android-host/verify_evidence.py <run>/evidence.json`。该脚本只核验索引、SHA256、30秒时间跨度、nonce/帧序、输入前后结果和必需用例记录；签字前仍要人工审阅原始录像/截图。不得手填passed、合成截图或伪造计数。
 
-字段约定：`schema_version=1`、`capture_source=android_media_projection`、`client_decode_source=moonlight_common_c`、`duration_ms`、`nonce`；`artifacts[]`每项含`path/sha256/kind`。kind包括system-consent-video/client-render-video/host-ui-events/native-log/device-metadata/client-screenshot。`presented_samples[]`含source=client_rendered_pixels、nonce、frame_index、monotonic_ms、screenshot；`input_results[]`含kind(button/text)、source=host_application_observation、transport=gamestream、nonce、before/expected/observed、artifact。`cases`包含脚本列出的8个必跑case，每项status与artifacts。`stop`含closed/old_capture_id_rejected/old_generation_input_rejected布尔。完整闭环证据索引用于API24–33；API34+仅观看证据单独记录，不送入完整输入核验器。
+字段约定：`schema_version=1`、`capture_source=android_media_projection`、`client_decode_source=moonlight_common_c`、`duration_ms`、`nonce`；`artifacts[]`每项含`path/sha256/kind`。kind包括system-consent-video/client-render-video/host-ui-events/native-log/device-metadata/client-screenshot。`presented_samples[]`含source=client_rendered_pixels、nonce、frame_index、monotonic_ms、screenshot；`input_results[]`含kind(button/text)、source=host_application_observation、transport=gamestream、nonce、before/expected/observed、artifact。`cases`包含脚本列出的8个必跑case，每项status与artifacts。`stop`含closed/old_capture_id_rejected/old_generation_input_rejected布尔。完整闭环证据索引适用于实际输入映射可用的平台；API34+只有在观察到系统resize且捕获/显示尺寸吻合时才纳入输入闭环，明确仅观看的场景仍使用独立证据记录。
 
-当前没有产生上述证据JSON、APK、SO或运行成功记录。
+当前没有产生完整验收证据JSON、APK、SO或运行成功记录。`media-control2.yml` 的 `android-host-pair` 在 GitHub-hosted Ubuntu 24.04 上使用同次 `android-client` job 的正式 debug app/androidTest APK，启动两台 API34 x86_64 Google APIs AVD，并调用 `tests/media/app/android/cloud_pair.py` 执行真实双端用例。host 端通过 Android 系统无障碍设置页面启用 `RemoteAccessibilityService`；MediaProjection 授权与停止、RECORD_AUDIO 撤销/请求、旋转、MediaCodec 和 AudioTrack 均由真实系统路径完成。
+
+运行前须在 `Chenova-Oreach` 仓库配置以下 Actions 项。密码、PIN和用户名使用 repository secrets；控制面 HTTPS 地址使用 repository variable。缺配置、AVD启动失败、系统用例失败或必需证据缺失都会以非零状态阻断 `windows-media-gate`，并上传可收集的失败诊断。
+
+| 名称 | 类型 | 用途 |
+|---|---|---|
+| `OREACH_MEDIA_TEST_PASSWORD` | Secret | 临时双端控制面账号密码 |
+| `CONTROL_PIN` | Secret | 控制面证书 SHA-256 pin |
+| `CONTROL_USER` | Secret | 临时双端控制面用户名 |
+| `OREACH_MEDIA_CONTROL_URL` | Variable | GitHub-hosted runner 与两个AVD都可访问、证书有效的外部 HTTPS 控制面 URL |
+
+hosted workflow 先以录音权限拒绝状态验证30秒真实画面和GameStream输入，再允许系统播放捕获并通过真实 AudioTrack 播放头门槛；然后分别执行旋转像素点击、框架 Projection stop/owner 回收、录屏拒绝、权限等待取消和API34重复token拒绝。每个场景保存双端 instrumentation、完整 logcat、设备信息、screenrecord、应用私有 evidence/fixture tar、run/SHA/API/ABI/build fingerprint/APK SHA、退出码和 SHA-256。失败场景仍执行清理并收集能取得的证据。
+
+GitHub-hosted runner 同时运行两台 AVD 的资源和配额稳定性尚无实测。workflow 要求 KVM，AVD启动最长等待六分钟，整体job限时150分钟；启动或资源失败会保留失败状态并阻断 gate。当前工作流不会启动Onexus控制面服务，必须提供已经运行且可从runner和两个AVD访问的外部HTTPS地址。x86_64 AVD 结果不覆盖 arm64 真机行为或正式发布环境。

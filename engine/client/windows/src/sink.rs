@@ -17,6 +17,7 @@ pub trait InputDispatcher: Send + Sync {
 pub struct WindowsSinkOptions {
     pub prefer_d3d11va: bool,
     pub native_input: bool,
+    pub initial_audio_volume: u32,
 }
 pub(crate) struct InputState {
     dispatcher: Arc<dyn InputDispatcher>,
@@ -45,6 +46,9 @@ pub struct WindowsSinks {
 unsafe impl Send for WindowsSinks {}
 unsafe impl Sync for WindowsSinks {}
 impl WindowsSinkFactory {
+    pub fn set_volume(&self, media_id: u64, generation: u64, percent: u32) -> MediaResult<()> {
+        self.library.set_volume(media_id, generation, percent)
+    }
     /// # Safety
     /// events.userdata 必须存活到 client_stop 和 owner.close 成功；回调不可重入销毁。
     pub unsafe fn create_owned(
@@ -112,6 +116,14 @@ impl WindowsSinkFactory {
                 e,
             )
         }) {
+            owner.close()?;
+            return Err(e);
+        }
+        if let Err(e) = self.library.set_volume(
+            context.media_id.0.get(),
+            context.generation.0.get(),
+            self.options.initial_audio_volume,
+        ) {
             owner.close()?;
             return Err(e);
         }

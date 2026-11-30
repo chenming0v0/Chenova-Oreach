@@ -39,6 +39,7 @@ import java.awt.Robot
 import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicReference
 import javax.imageio.ImageIO
+import javax.swing.JOptionPane
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -59,6 +60,7 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
         val media = remember { MediaSessionController(NativeMediaBackend(engine), engine.nativeLibrary, scope) }
         var showMedia by remember { mutableStateOf(false) }
         var closeError by remember { mutableStateOf<String?>(null) }
+        var driverStatus by remember { mutableStateOf<String?>(null) }
         var closing by remember { mutableStateOf(false) }
         LaunchedEffect(platform) { platform.load() }
         if (showMedia) MediaWindow(media, engine.mediaConfigurationError) {
@@ -89,6 +91,30 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
                 Column {
                     MiuixTheme(colors = darkColorScheme()) {
                         Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            MediaButton("安装虚拟副屏驱动…", "virtual-display-driver-install", !closing) {
+                                if (JOptionPane.showConfirmDialog(window,
+                                        "仅在 Windows 设置中明确确认后请求管理员权限。当前驱动包是否通过 Windows 信任和设备验收，以安装结果为准。",
+                                        "安装虚拟副屏驱动", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION) {
+                                    scope.launch {
+                                        driverStatus = "正在请求 Windows 管理员确认…"
+                                        runCatching { engine.manageVirtualDisplayDriver(install = true) }
+                                            .onSuccess { driverStatus = "副屏驱动已由 Windows 安装程序接受；设备可用状态会在本次共享时检查。" }
+                                            .onFailure { driverStatus = "副屏驱动未安装：${DesktopDiagnostics.message(it)}" }
+                                    }
+                                }
+                            }
+                            MediaButton("卸载虚拟副屏驱动…", "virtual-display-driver-uninstall", !closing) {
+                                if (JOptionPane.showConfirmDialog(window,
+                                        "将只移除与固定副屏包 hash 匹配的唯一驱动包。是否请求 Windows 管理员权限继续？",
+                                        "卸载虚拟副屏驱动", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION) {
+                                    scope.launch {
+                                        driverStatus = "正在请求 Windows 管理员确认…"
+                                        runCatching { engine.manageVirtualDisplayDriver(install = false) }
+                                            .onSuccess { driverStatus = "固定副屏驱动包已从 Windows 驱动库移除。" }
+                                            .onFailure { driverStatus = "副屏驱动未卸载：${DesktopDiagnostics.message(it)}" }
+                                    }
+                                }
+                            }
                             MediaButton("高级 · 手动媒体邀请", "open-remote-media", !closing && !showMedia) {
                                 scope.launch {
                                     try { platform.useManual(true); showMedia = true }
@@ -96,6 +122,7 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
                                 }
                             }
                             if (closing) Text("正在关闭连接…")
+                            driverStatus?.let { Text(it) }
                             closeError?.let { Text(it) }
                             engine.platformNotices.firstOrNull()?.let { Text(it) }
                         }

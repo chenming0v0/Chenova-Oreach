@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-3.0-only
+cmake_minimum_required(VERSION 3.24)
+project(oreach_windows_audio_volume_cloud LANGUAGES C CXX)
+if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+    message(FATAL_ERROR "Windows audio volume acceptance requires Windows x64")
+endif()
+set(OREACH_WINDOWS_MEDIA_TESTS OFF CACHE BOOL "" FORCE)
+add_subdirectory(../../../engine/client/windows media)
+add_executable(audio_volume_smoke audio_volume_smoke.cpp)
+target_include_directories(audio_volume_smoke PRIVATE
+    ../../../engine/native/include
+    ../../../engine/client/windows/native)
+target_compile_features(audio_volume_smoke PRIVATE cxx_std_17)
+target_compile_definitions(audio_volume_smoke PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX SDL_MAIN_HANDLED)
+if(MSVC)
+    target_compile_options(audio_volume_smoke PRIVATE /W4 /utf-8 /EHsc)
+else()
+    target_compile_options(audio_volume_smoke PRIVATE -Wall -Wextra -Wpedantic)
+    target_link_options(audio_volume_smoke PRIVATE -municode)
+endif()
+target_link_libraries(audio_volume_smoke PRIVATE PkgConfig::OPUS user32)

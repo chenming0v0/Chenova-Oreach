@@ -11,7 +11,7 @@
 5. start返回原样OperationAccepted；共享层消费同manager snapshot/events。仅真实FramePresented推进Streaming；host单独显示HostActive。
 6. interrupt独立取消路由/offer/权限等待。Application级任务停止输入、撤销、stop、Closed、join，再注销Surface/capture。busy保留授权和Engine租约，回收成功后才能重试。
 
-API34+保留真实仅观看，UI说明无法确认全屏输入坐标并禁用输入。API24–31仅显示与720p相同比例时提供受限输入；API32–33按实际全屏映射。运行时音量、全屏和PIN展示没有已实现的可用接口，因此共享控件保持禁用/空值；配对仍由可信控制流自动执行。
+API34+使用系统默认显示 MediaProjection 配置，并等待正尺寸 `onCapturedContentResize` 回调；只有捕获区与默认显示尺寸吻合且用户启用了正式无障碍服务时才开放可映射输入，否则继续观看并关闭输入。API24–31仅显示与720p相同比例时提供受限输入；API32–33按实际全屏映射。运行时音量、全屏和PIN展示没有已实现的可用接口，因此共享控件保持禁用/空值；配对仍由可信控制流自动执行。
 
 host系统权限控件位于共享页面上方：71目前只为client调用mediaContent，Android在此接系统权限，不另建邀请页面。旧 `AndroidMediaPanel` 与 `PendingAndroidMediaIntegration` 已移除。
 
@@ -73,22 +73,25 @@ MEDIA_TEST_JNI="$RUNNER_TEMP/media-test-jni" \
 
 ## 正式控制面双设备harness
 
-云端先准备两个可达设备/双KVM AVD，以及真实Onexus HTTPS控制面和临时测试账号。两端同账号登录，独立真实Engine身份；证书SAN与访问地址一致，pin为确认的SHA256。登录仅准备共享账号存储，申请和批准均点击生产共享UI。`CloudMediaRouteActivity`只在debug Manifest登记，指定双AVD固定bind/advertise，其余使用生产port与共享页面。
+`media-control2.yml` 的 `android-host-pair` 在 GitHub-hosted Ubuntu 24.04 上创建 API34、x86_64 Google APIs 双AVD，复用同次 `android-client` 上传的正式 debug app/androidTest APK。job 固定 checkout 公开 Onexus `chenming0v0/Chenova-Onexus` SHA `97058ed969eab0efbcc10774d03eb8497d57fac6`，用 Rust 1.100.1 与该 SHA 自带的 Cargo.lock 构建真实 `onexus-server`。
+
+每次 job 在独立 `$RUNNER_TEMP` 私有目录生成短期 P-256 TLS 证书，SAN 含 `10.0.2.2` 与 `127.0.0.1`。Onexus 只绑定当前 runner 的 `0.0.0.0:8443`，开启临时注册并关闭 TURN；runner 通过信任该临时证书且验证 loopback IP 的标准库 TLS context 请求 `GET /v0/health` 和真实 `POST /v0/auth/register`。两台 AVD 访问 `https://10.0.2.2:8443`，正式 Oreach verifier 对叶证书 DER SHA-256 精确 pin 后继续检查 IP SAN、有效期与 TLS 签名。
+
+每个 job 随机生成一次性账号和强密码，逐值发送 GitHub `add-mask`，仅写入同一 job 的 `$GITHUB_ENV` 供 Android 步骤读取。账号、pin、密码、证书、key、SQLite 与服务日志不进入 workflow 源码或可下载 artifact。`cloud_pair.py` 会递归脱敏失败 trace、logcat、文件和 tar 成员；上传前另有 artifact 秘密与私有文件扫描。测试失败仍保留脱敏后的 Android 诊断证据并阻断最终 gate。
+
+登录仅准备共享账号存储；设备注册、共享申请/批准和媒体 session 仍通过真实 app 与生产共享 UI，系统录屏/录音权限仍由 Android 系统弹窗处理。`CloudMediaRouteActivity` 只在 debug Manifest 登记，指定双AVD固定 bind/advertise；媒体与 QUIC 使用真实双端系统路径。本 job 关闭 TURN，仅验收两台 AVD 直连可达的控制面和媒体链路，不表示公共 CF/TURN 服务通过。
 
 ```bash
-# 密码由云端机密环境提供，脚本不打印。
-export OREACH_MEDIA_TEST_PASSWORD
-python3 tests/media/app/android/cloud_pair.py \
+# 只在 media-control2.yml 的真实 GitHub-hosted android-host-pair job 中运行。
+python3 -B tests/media/app/android/cloud_pair.py \
   --host emulator-5554 --client emulator-5556 \
   --advertise-ip 10.0.2.2 \
-  --control-url https://10.0.2.2:8443 --control-pin "$CONTROL_PIN" \
-  --control-user "$CONTROL_USER" \
   --app-apk androidApp/build/outputs/apk/debug/androidApp-debug.apk \
   --test-apk androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk \
-  --case realThirtySecondCaptureAndInputThenRestart
+  --case realThirtySecondCaptureAndInputThenRestart --enable-host-accessibility
 ```
 
-控制面需监听云端AVD可达接口；自签证书应包含10.0.2.2 SAN。脚本默认host UDP48751、client UDP48752，在10.0.2.2模式为两AVD分别添加并最终移除重定向，保持真实QUIC。其他设备使用其实际通告IP及可达网络。host API24–33输入用例先在云端手动启用无障碍，并设横屏1280×720或同宽高比；API29+增加 `--audio` 核验实际系统捕获和播放头，默认静音。
+脚本默认 host UDP 48751、client UDP 48752，在 `10.0.2.2` 模式为两台 AVD 分别添加并最终移除 UDP 重定向，保留真实 QUIC。host API24–33 的输入用例要求先在云端启用无障碍并设横屏 1280×720 或同宽高比；API29+ 使用 `--audio` 核验真实系统播放捕获与播放头，默认静音。
 
 `--case`：
 

@@ -8,6 +8,8 @@ import android.os.SystemClock
 import android.view.PixelCopy
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.View
+import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -37,18 +39,105 @@ class AndroidMediaSinkTest {
         }
         packets
     }
+    private fun evidenceDirectory(): File {
+        val root = requireNotNull(instrumentation.targetContext.getExternalFilesDir(null)) { "Android 测试外部文件目录不可用" }
+        return File(root, "media-evidence").apply { check(isDirectory || mkdirs()) }
+    }
     private fun attach(scenario: ActivityScenario<MainActivity>): SurfaceView {
-        val ready = CountDownLatch(1); lateinit var view: SurfaceView
+        val created = CountDownLatch(1); val sized = CountDownLatch(1); lateinit var view: SurfaceView
         scenario.onActivity { activity ->
-            view = SurfaceView(activity)
+            activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            view = SurfaceView(activity).apply { isFocusable = true; isFocusableInTouchMode = true }
             view.holder.addCallback(object : SurfaceHolder.Callback {
-                override fun surfaceCreated(holder: SurfaceHolder) { ready.countDown() }
-                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) { }
+                override fun surfaceCreated(holder: SurfaceHolder) { if (holder.surface.isValid) created.countDown() }
+                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                    if (width > 0 && height > 0 && holder.surface.isValid) sized.countDown()
+                }
                 override fun surfaceDestroyed(holder: SurfaceHolder) { NativeBridge.detachSurface(holder.surface) }
             })
             activity.setContentView(FrameLayout(activity).apply { addView(view, FrameLayout.LayoutParams(-1, -1)) })
         }
-        assertTrue("真实 Surface 创建超时", ready.await(10, TimeUnit.SECONDS)); return view
+        val createdReady = created.await(10, TimeUnit.SECONDS)
+        if (!createdReady) File(evidenceDirectory(), "surface-readiness-failure.json").writeText(
+            JSONObject().put("stage", "surface-created").put("timeout_ms", 10_000).toString(2))
+        assertTrue("真实 Surface 创建超时", createdReady)
+        val sizeReady = sized.await(10, TimeUnit.SECONDS)
+        if (!sizeReady) File(evidenceDirectory(), "surface-readiness-failure.json").writeText(
+            JSONObject().put("stage", "surface-changed").put("timeout_ms", 10_000).toString(2))
+        assertTrue("真实 Surface 尺寸配置超时", sizeReady)
+        var visible = false; var state = JSONObject()
+        val deadline = SystemClock.elapsedRealtime() + 10_000
+        while (!visible && SystemClock.elapsedRealtime() < deadline) {
+            scenario.onActivity { activity ->
+                state = JSONObject().put("attached", view.isAttachedToWindow).put("shown", view.isShown)
+                    .put("window_visibility", view.windowVisibility).put("window_focus", activity.hasWindowFocus())
+                    .put("width", view.width).put("height", view.height).put("surface_valid", view.holder.surface.isValid)
+                visible = view.isAttachedToWindow && view.isShown && view.windowVisibility == View.VISIBLE &&
+                    view.width > 0 && view.height > 0 && view.holder.surface.isValid
+                if (visible) view.requestFocus()
+            }
+            if (!visible) SystemClock.sleep(20)
+        }
+        if (!visible) File(evidenceDirectory(), "surface-readiness-failure.json").writeText(
+            JSONObject().put("stage", "view-visible").put("timeout_ms", 10_000).put("surface", state).toString(2))
+        assertTrue("SurfaceView 尚未附着并进入可见窗口：$state", visible)
+        return view
+    }
+    private fun recordFailure(
+        scenario: ActivityScenario<MainActivity>, view: SurfaceView, handle: Long, pass: Int,
+        stage: String, expectedMetric: String, expectedValue: Long,
+        submitted: Int, accepted: Int, recoveryRequests: Int,
+    ): JSONObject {
+        val stats = NativeSinkFixture.stats(handle)
+        var surface = JSONObject()
+        scenario.onActivity { activity ->
+            surface = JSONObject().put("attached", view.isAttachedToWindow).put("shown", view.isShown)
+                .put("window_visibility", view.windowVisibility).put("window_focus", activity.hasWindowFocus())
+                .put("width", view.width).put("height", view.height).put("surface_valid", view.holder.surface.isValid)
+        }
+        val sinkStats = JSONObject().put("frames_decoded", stats[0]).put("frames_presented", stats[1])
+            .put("audio_frames_played", stats[2]).put("idr_requests", stats[3])
+            .put("sink_errors", stats[4]).put("last_presented_pts_us", stats[5])
+        val codecStats = runCatching { JSONObject(NativeSinkFixture.statistics(handle)) }
+            .getOrElse { JSONObject().put("read_error", it.message.orEmpty()) }
+        val value = JSONObject().put("schema", 1).put("kind", "android_media_sink_failure")
+            .put("pass", pass).put("stage", stage).put("expected_metric", expectedMetric).put("expected_value", expectedValue)
+            .put("requested_codec", args.getString("mediaCodec", ""))
+            .put("video_packets_submitted", submitted).put("video_packets_accepted", accepted)
+            .put("video_recovery_requests", recoveryRequests).put("sink_stats", sinkStats)
+            .put("codec_stats", codecStats).put("surface", surface)
+        File(evidenceDirectory(), "failure-pass-$pass-$stage.json").writeText(value.toString(2))
+        return value
+    }
+    private fun awaitPresented(
+        scenario: ActivityScenario<MainActivity>, view: SurfaceView, handle: Long, pass: Int,
+        expectedFrames: Long, stage: String, submitted: Int, accepted: Int, recoveryRequests: Int,
+    ) {
+        val deadline = SystemClock.elapsedRealtime() + 10_000
+        var stats = NativeSinkFixture.stats(handle)
+        while (stats[1] < expectedFrames && SystemClock.elapsedRealtime() < deadline) {
+            SystemClock.sleep(10); stats = NativeSinkFixture.stats(handle)
+        }
+        if (stats[1] < expectedFrames) {
+            val evidence = recordFailure(scenario, view, handle, pass, stage, "frames_presented", expectedFrames,
+                submitted, accepted, recoveryRequests)
+            fail("呈现回调未达到 $expectedFrames 帧；已保存失败快照：$evidence")
+        }
+    }
+    private fun awaitAudioPlayback(
+        scenario: ActivityScenario<MainActivity>, view: SurfaceView, handle: Long, pass: Int,
+        submitted: Int, accepted: Int, recoveryRequests: Int,
+    ) {
+        val deadline = SystemClock.elapsedRealtime() + 10_000
+        var stats = NativeSinkFixture.stats(handle)
+        while (stats[2] < 48000 && SystemClock.elapsedRealtime() < deadline) {
+            SystemClock.sleep(10); stats = NativeSinkFixture.stats(handle)
+        }
+        if (stats[2] < 48000) {
+            val evidence = recordFailure(scenario, view, handle, pass, "audio-playback", "audio_frames_played", 48000,
+                submitted, accepted, recoveryRequests)
+            fail("AudioTrack 播放头没有推进；已保存失败快照：$evidence")
+        }
     }
     private fun snapshot(view: SurfaceView, name: String): Long {
         val bitmap = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888)
@@ -81,6 +170,7 @@ class AndroidMediaSinkTest {
         }
     }
     @Test fun realSurfaceOpusRecoveryAndSecondConnection() {
+        evidenceDirectory()
         val video = packets("video.au"); val audio = packets("audio.opus")
         assertTrue(video.size >= 120); assertTrue(audio.size >= 150)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -91,18 +181,23 @@ class AndroidMediaSinkTest {
                 var closed = false
                 try {
                     var audioIndex = 0; val start = SystemClock.elapsedRealtime(); var firstHash = 0L
+                    var submitted = 0; var accepted = 0; var recoveryRequests = 0
                     for (i in video.indices) {
                         val target = start + i * 1000L / 30
                         if (target > SystemClock.elapsedRealtime()) SystemClock.sleep(target - SystemClock.elapsedRealtime())
                         val rc = NativeSinkFixture.video(handle, video[i], i + 1L, i * 1_000_000L / 30)
                         assertTrue("video submit=$rc", rc == 0 || rc == 1)
+                        submitted++; if (rc == 0) accepted++ else recoveryRequests++
                         while (audioIndex < audio.size && audioIndex * 20 <= i * 1000 / 30) {
                             assertEquals(0, NativeSinkFixture.audio(handle, audio[audioIndex++]));
                         }
-                        if (i == 45) { waitFor("真实首帧未呈现") { NativeSinkFixture.stats(handle)[1] > 0 }; firstHash = snapshot(surface, "pass-$pass-before") }
+                        if (i == 45) {
+                            awaitPresented(scenario, surface, handle, pass, 1, "first-frame", submitted, accepted, recoveryRequests)
+                            firstHash = snapshot(surface, "pass-$pass-before")
+                        }
                     }
-                    waitFor("至少呈现 60 帧") { NativeSinkFixture.stats(handle)[1] >= 60 }
-                    waitFor("AudioTrack 播放头没有推进") { NativeSinkFixture.stats(handle)[2] >= 48000 }
+                    awaitPresented(scenario, surface, handle, pass, 60, "minimum-frames", submitted, accepted, recoveryRequests)
+                    awaitAudioPlayback(scenario, surface, handle, pass, submitted, accepted, recoveryRequests)
                     assertNotEquals(firstHash, snapshot(surface, "pass-$pass-after"))
                     val before = NativeSinkFixture.stats(handle)
                     assertEquals(1, NativeSinkFixture.video(handle, byteArrayOf(3, 4, 5, 6), 10000, 9_000_000))

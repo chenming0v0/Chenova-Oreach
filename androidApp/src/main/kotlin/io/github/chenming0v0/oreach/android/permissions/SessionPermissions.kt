@@ -46,10 +46,12 @@ class SessionPermissions(private val activity: ComponentActivity, private val no
         }
     }
 
-    suspend fun requirePlaybackCaptureAudio() = withContext(Dispatchers.Main.immediate) {
+    suspend fun requestPlaybackCaptureAudio(): Boolean = withContext(Dispatchers.Main.immediate) {
         mutex.withLock {
             check(Build.VERSION.SDK_INT >= 29) { "系统播放音频捕获需要 Android 10 及以上，请取消声音选项后重试。" }
-            check(request(Manifest.permission.RECORD_AUDIO)) { "未授权系统播放音频，请取消声音选项后重试。" }
+            val granted = request(Manifest.permission.RECORD_AUDIO)
+            if (!granted) notice("录音权限未授予；本次共享继续静音，画面仍可观看。")
+            granted
         }
     }
 

@@ -253,6 +253,7 @@ impl WindowsAssembly {
         if let Some(session) = session {
             self.manager.revoke_session(&session);
         }
+        self.interrupt_virtual_display(id);
         Ok(())
     }
     pub(super) fn release(&self, id: u64) -> Result<(), EngineError> {
@@ -262,6 +263,7 @@ impl WindowsAssembly {
             return Ok(());
         }
         job.cancel();
+        self.interrupt_virtual_display(id);
         let started = job
             .start
             .try_lock()
@@ -329,6 +331,7 @@ impl WindowsAssembly {
             runtime.block_on(proxy.shutdown())?;
             self.routes.0.lock().unwrap().take();
         }
+        self.stop_virtual_display(id)?;
         let mut view = job.view.lock().unwrap();
         view.phase = Phase::Cancelled;
         view.invitation = None;

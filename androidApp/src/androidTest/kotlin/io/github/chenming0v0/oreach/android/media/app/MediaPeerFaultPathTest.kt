@@ -31,6 +31,36 @@ class MediaPeerFaultPathTest {
                         ui.scenario!!.onActivity { view = requireNotNull(RenderedMarker.media(it.window.decorView)) }
                         val reply = JSONObject().put("attempt", attempt).put("id", command.getString("id"))
                         when (command.getString("command")) {
+                            "input_after_rotation" -> {
+                                val details = command.getJSONObject("details")
+                                val fixture = JSONObject(File(ui.directory, "fixture.json").readText())
+                                val nonce = details.getString("nonce")
+                                check(fixture.getString("attempt") == attempt && fixture.getString("nonce") == nonce)
+                                val rect = fixture.getJSONArray("button")
+                                ui.scenario!!.onActivity {
+                                    val x = view.surfaceView.left +
+                                        (rect.getDouble(0) + rect.getDouble(2) / 2) * view.surfaceView.width
+                                    val y = view.surfaceView.top +
+                                        (rect.getDouble(1) + rect.getDouble(3) / 2) * view.surfaceView.height
+                                    val time = SystemClock.uptimeMillis()
+                                    for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+                                        val event = android.view.MotionEvent.obtain(time,
+                                            time + if (action == android.view.MotionEvent.ACTION_UP) 100 else 0,
+                                            action, x.toFloat(), y.toFloat(), 0)
+                                        try { check(view.dispatchTouchEvent(event)) } finally { event.recycle() }
+                                    }
+                                }
+                                val baseline = details.getLong("baseline_clicks")
+                                var pixels: RenderedMarker.Value? = null
+                                ui.await("旋转后的远端点击出现在真实视频像素", 15_000) {
+                                    val bitmap = runCatching { RenderedMarker.copy(view) }.getOrNull() ?: return@await false
+                                    try {
+                                        val value = runCatching { RenderedMarker.decode(bitmap, fixture.getJSONArray("marker")) }.getOrNull()
+                                        if (value?.nonce == nonce && value.clicks > baseline) { pixels = value; true } else false
+                                    } finally { bitmap.recycle() }
+                                }
+                                reply.put("nonce", nonce).put("clicks", requireNotNull(pixels).clicks)
+                            }
                             "input_after_accessibility_revoked" -> {
                                 ui.scenario!!.onActivity {
                                     view.requestFocus()

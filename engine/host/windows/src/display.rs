@@ -1,6 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::error::fail;
 use oreach_media_api::*;
+use std::sync::{OnceLock, RwLock};
+
+static VIRTUAL_DISPLAY_ID: OnceLock<RwLock<Option<String>>> = OnceLock::new();
+
+/// 由同进程受信 helper lease 设置；用真实 GDI ID 标记本次创建的输出。
+pub fn set_virtual_display_id(display_id: Option<String>) {
+    *VIRTUAL_DISPLAY_ID
+        .get_or_init(|| RwLock::new(None))
+        .write()
+        .unwrap() = display_id;
+}
+fn is_virtual_display(output: &str) -> bool {
+    VIRTUAL_DISPLAY_ID
+        .get()
+        .and_then(|id| id.read().ok().map(|v| v.as_deref() == Some(output)))
+        .unwrap_or(false)
+}
 
 #[derive(Clone, Debug)]
 pub struct HostDisplay {
@@ -71,7 +88,7 @@ pub fn enumerate_displays() -> MediaResult<Vec<HostDisplay>> {
                     height: mode.dmPelsHeight,
                     rotation_degrees: mode.Anonymous1.Anonymous2.dmDisplayOrientation * 90,
                     scale_milli: dx * 1000 / 96,
-                    virtual_display: adapter.to_lowercase().contains("oreach"),
+                    virtual_display: is_virtual_display(&output),
                     input_mappable: true,
                 },
                 adapter,

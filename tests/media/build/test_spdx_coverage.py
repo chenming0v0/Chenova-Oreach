@@ -1,0 +1,241 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""多语言 SPDX 与固定来源补丁许可映射的标准库回归。"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+REPO = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(Path(__file__).parent))
+from check_spdx_coverage import (
+    ANDROID_GPL_FILES,
+    CODE_SUFFIXES,
+    LicenseCheckError,
+    SOURCE_ROOTS,
+    scan_repository,
+)
+
+FIXTURE_PATCH = 'third_party/media/patches/vendor/0001-vendor.patch'
+FIXTURE_PACKAGE_PATCH = 'scripts/media/patches/vendor-policy.patch'
+FIXTURE_SUNSHINE_REVISION = 'a' * 40
+FIXTURE_VENDOR_REVISION = 'b' * 40
+
+
+def _comment(relative):
+    suffix = Path(relative).suffix.lower()
+    if suffix == '.py':
+        return '#'
+    if suffix == '.h':
+        return '/*'
+    return '//'
+
+
+def _write_source(root, relative, license_expression, body='fixture body'):
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    marker = f'SPDX-License-Identifier: {license_expression}'
+    if _comment(relative) == '/*':
+        header = f'/* {marker} */'
+    else:
+        header = f'{_comment(relative)} {marker}'
+    path.write_text(f'{header}\n{body}\n', encoding='utf-8', newline='\n')
+    return path
+
+
+def _write_lock(root):
+    package_patch = _write_source(root, FIXTURE_PACKAGE_PATCH, 'MIT', 'lock-bound package patch')
+    package_patch.write_text('package patch fixture\n', encoding='utf-8', newline='\n')
+    integration_patch = _write_source(root, FIXTURE_PATCH, 'MIT', 'locked patch fixture')
+    packages = [
+        {
+            'id': 'sunshine', 'license': 'GPL-3.0-only',
+            'revision': FIXTURE_SUNSHINE_REVISION, 'source_subdir': 'sunshine',
+            'patch_series': [],
+        },
+        {
+            'id': 'vendor-test', 'license': 'MIT',
+            'revision': FIXTURE_VENDOR_REVISION, 'source_subdir': 'vendor-test',
+            'patch_series': [{
+                'path': FIXTURE_PACKAGE_PATCH,
+                'sha256': hashlib.sha256(package_patch.read_bytes()).hexdigest(),
+            }],
+        },
+    ]
+    lock = {
+        'schema': 1,
+        'packages': packages,
+        'integration_files': [{
+            'path': FIXTURE_PATCH,
+            'sha256': hashlib.sha256(integration_patch.read_bytes()).hexdigest(),
+            'license': 'MIT', 'component': 'vendor-test',
+            'target': 'sources/vendor-test',
+            'source_revision': FIXTURE_VENDOR_REVISION,
+            'source_license': 'MIT',
+        }],
+    }
+    path = root / 'third_party/media/upstreams.lock.json'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(lock, indent=2) + '\n', encoding='utf-8', newline='\n')
+    return lock
+
+
+def _write_fixture(root):
+    for directory in SOURCE_ROOTS:
+        (root / directory).mkdir(parents=True, exist_ok=True)
+    for relative in [
+        'engine/core/src/glue.rs',
+        'engine/native/tsnet/main.go',
+        'engine/media-api/tests/abi_smoke.c',
+        'engine/media-api/tests/abi_smoke.cpp',
+        'engine/client/windows/native/renderer.cpp',
+        'engine/client/windows/native/audio.h',
+        'engine/host/android/native/audio_android.cpp',
+        'scripts/media/fixture.py',
+        'tests/media/build/fixture.py',
+        'tests/media/protocol/fixture.rs',
+        'tests/media/windows-client/fixture.cpp',
+        'tests/media/windows-host/fixture.h',
+        'tests/media/android-client/fixture.java',
+        'tests/media/android-host/fixture.kt',
+        'app/src/Main.kt',
+        'androidApp/src/Main.java',
+        'desktopApp/src/Main.kt',
+        'contracts/abi.rs',
+    ]:
+        license_expression = 'GPL-3.0-only' if (
+            relative.startswith('engine/client/windows/native/')
+            or relative == 'engine/host/android/native/audio_android.cpp'
+        ) else 'AGPL-3.0-only'
+        _write_source(root, relative, license_expression)
+
+    for relative in (
+            'settings.gradle.kts', 'build.gradle.kts', 'desktopApp/build.gradle.kts',
+            'androidApp/build.gradle.kts', 'app/build.gradle.kts'):
+        _write_source(root, relative, 'AGPL-3.0-only')
+
+    for relative in ANDROID_GPL_FILES:
+        _write_source(root, relative, 'GPL-3.0-only')
+
+    windows_sources = root / 'engine/client/windows/sources.json'
+    windows_sources.write_text(json.dumps({
+        'upstream': {
+            'repository': 'https://github.com/moonlight-stream/moonlight-qt',
+            'revision': 'c' * 40,
+            'license': 'GPL-3.0-only',
+            'source_sha256': {'app/example.cpp': 'd' * 64},
+        },
+    }, indent=2) + '\n', encoding='utf-8', newline='\n')
+    (root / 'engine/client/windows/SOURCES.md').write_text(
+        'Moonlight Qt reference uses GPL-3.0-only for native sources.\n',
+        encoding='utf-8', newline='\n')
+    android_names = ', '.join(Path(path).name for path in sorted(ANDROID_GPL_FILES))
+    (root / 'engine/client/android/SOURCES.md').write_text(
+        f'Moonlight Android GPL-3.0-only source files: {android_names}.\n',
+        encoding='utf-8', newline='\n')
+    return _write_lock(root)
+
+
+def _workflow_job(text, name):
+    lines = text.splitlines()
+    start = next((index for index, line in enumerate(lines)
+                  if line == f'  {name}:'), None)
+    if start is None:
+        return ''
+    end = next((index for index in range(start + 1, len(lines))
+                if lines[index].startswith('  ') and not lines[index].startswith('    ')
+                and lines[index].endswith(':')), len(lines))
+    return '\n'.join(lines[start:end])
+
+
+class SpdxCoverageTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix='oreach-spdx-fixture-')
+        self.root = Path(self.temporary.name)
+        self.lock = _write_fixture(self.root)
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def test_multilanguage_and_locked_third_party_licenses_pass(self):
+        report = scan_repository(self.root)
+        self.assertGreaterEqual(report['code_files'], 18)
+        self.assertEqual(report['locked_integration_patches'], 1)
+        self.assertEqual(report['locked_package_patches'], 1)
+        self.assertTrue({'.rs', '.c', '.cpp', '.h', '.java', '.kt', '.go', '.py'} <= CODE_SUFFIXES)
+
+    def test_real_source_archive_tree_passes(self):
+        report = scan_repository(REPO)
+        self.assertGreater(report['code_files'], 200)
+        self.assertEqual(report['locked_integration_patches'], 4)
+
+    def test_cpp_gpl_derivative_mislabeled_agpl_fails(self):
+        _write_source(self.root, 'engine/client/windows/native/renderer.cpp', 'AGPL-3.0-only')
+        with self.assertRaisesRegex(LicenseCheckError, 'renderer.cpp: SPDX 与来源许可不匹配'):
+            scan_repository(self.root)
+
+    def test_agpl_glue_mislabeled_gpl_fails(self):
+        _write_source(self.root, 'engine/core/src/glue.rs', 'GPL-3.0-only')
+        with self.assertRaisesRegex(LicenseCheckError, 'glue.rs: SPDX 与来源许可不匹配'):
+            scan_repository(self.root)
+
+    def test_unmarked_locked_patch_fails_without_echoing_body(self):
+        patch = self.root / FIXTURE_PATCH
+        patch.write_text('secret-fixture-patch-body\n', encoding='utf-8', newline='\n')
+        with self.assertRaises(LicenseCheckError) as caught:
+            scan_repository(self.root)
+        self.assertIn('0001-vendor.patch: 缺少唯一的 SPDX 标记', str(caught.exception))
+        self.assertNotIn('secret-fixture-patch-body', str(caught.exception))
+
+    def test_go_source_with_wrong_role_license_fails(self):
+        _write_source(self.root, 'engine/native/tsnet/main.go', 'GPL-3.0-only')
+        with self.assertRaisesRegex(LicenseCheckError, 'main.go: SPDX 与来源许可不匹配'):
+            scan_repository(self.root)
+
+    def test_changed_lock_patch_path_fails_closed(self):
+        self.lock['integration_files'][0]['path'] = 'third_party/media/patches/vendor/renamed.patch'
+        lock_path = self.root / 'third_party/media/upstreams.lock.json'
+        lock_path.write_text(json.dumps(self.lock, indent=2) + '\n', encoding='utf-8', newline='\n')
+        with self.assertRaises(LicenseCheckError) as caught:
+            scan_repository(self.root)
+        self.assertIn('0001-vendor.patch: 补丁目标未绑定来源锁', str(caught.exception))
+        self.assertIn('renamed.patch: 来源锁补丁目标不存在', str(caught.exception))
+
+    def test_changed_lock_target_tree_fails_closed(self):
+        self.lock['integration_files'][0]['target'] = 'sources/another-component'
+        lock_path = self.root / 'third_party/media/upstreams.lock.json'
+        lock_path.write_text(json.dumps(self.lock, indent=2) + '\n', encoding='utf-8', newline='\n')
+        with self.assertRaisesRegex(LicenseCheckError, '锁定补丁目标与组件来源树不一致'):
+            scan_repository(self.root)
+
+    def test_wrong_third_party_expression_fails(self):
+        self.lock['integration_files'][0]['license'] = 'Apache-2.0'
+        lock_path = self.root / 'third_party/media/upstreams.lock.json'
+        lock_path.write_text(json.dumps(self.lock, indent=2) + '\n', encoding='utf-8', newline='\n')
+        with self.assertRaisesRegex(LicenseCheckError, '0001-vendor.patch: SPDX 与来源许可不匹配'):
+            scan_repository(self.root)
+
+    def test_hosted_license_and_final_gate_wiring_remain_connected(self):
+        source_workflow = (REPO / '.github/workflows/media-source-control2.yml').read_text(encoding='utf-8')
+        media_workflow = (REPO / '.github/workflows/media-control2.yml').read_text(encoding='utf-8')
+        source_job = _workflow_job(source_workflow, 'source-license')
+        gate_job = _workflow_job(media_workflow, 'windows-media-gate')
+        producer_job = _workflow_job(media_workflow, 'sources-and-sunshine')
+        self.assertEqual(source_workflow.count('python -B tests/media/build/test_spdx_coverage.py'), 1)
+        self.assertIn('needs: branch-policy', producer_job)
+        self.assertIn('uses: ./.github/workflows/media-source-control2.yml', producer_job)
+        self.assertIn('needs:', gate_job)
+        self.assertIn('sources-and-sunshine', gate_job)
+        self.assertIn('Static archive and patch regressions', source_job)
+        self.assertIn('python -B tests/media/build/test_spdx_coverage.py', source_job)
+
+
+if __name__ == '__main__':
+    if os.environ.get('GITHUB_ACTIONS') == 'true':
+        unittest.main(verbosity=2)
+    elif len(sys.argv) > 1 and sys.argv[1] == '--local':
+        unittest.main(verbosity=2)
+    else:
+        raise SystemExit('fixture 回归仅由 hosted workflow 或 --local 显式调用')

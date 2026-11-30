@@ -247,6 +247,7 @@ impl Engine {
                     }
                     let options: HostOptions = serde_json::from_str(&options)
                         .map_err(|_| error(Code::InvalidInput, "被控选项格式错误"))?;
+                    assembly.validate_host_display(authorization_id, &options.display_id)?;
                     (
                         "media.host.prepare",
                         serde_json::to_string(&HostPrepareRequest {
@@ -297,6 +298,82 @@ impl Engine {
         {
             let _ = (authorization_id, options, surface_id);
             Err(error(Code::Unsupported, "当前平台未装配此媒体入口"))
+        }
+    }
+    pub fn media_set_volume(
+        &self,
+        authorization_id: u64,
+        media_id: u64,
+        generation: u64,
+        percent: i32,
+    ) -> Result<(), EngineError> {
+        #[cfg(windows)]
+        {
+            self.windows_assembly()?.set_client_volume(
+                authorization_id,
+                media_id,
+                generation,
+                percent,
+            )
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (authorization_id, media_id, generation, percent);
+            Err(error(Code::Unsupported, "当前平台未装配 Windows 音量控制"))
+        }
+    }
+    pub fn media_virtual_display_start(
+        &self,
+        authorization_id: u64,
+        width: u32,
+        height: u32,
+        hz: u32,
+    ) -> Result<String, EngineError> {
+        #[cfg(windows)]
+        {
+            self.windows_assembly()?
+                .start_virtual_display(authorization_id, width, height, hz)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (authorization_id, width, height, hz);
+            Err(error(Code::Unsupported, "当前平台未装配 Windows 副屏"))
+        }
+    }
+    pub fn media_virtual_display_driver_install(
+        &self,
+        user_confirmed: bool,
+    ) -> Result<(), EngineError> {
+        #[cfg(windows)]
+        {
+            self.windows_assembly()?
+                .install_virtual_display_driver(user_confirmed)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = user_confirmed;
+            Err(error(
+                Code::Unsupported,
+                "当前平台未装配 Windows 副屏驱动管理",
+            ))
+        }
+    }
+    pub fn media_virtual_display_driver_uninstall(
+        &self,
+        user_confirmed: bool,
+    ) -> Result<(), EngineError> {
+        #[cfg(windows)]
+        {
+            self.windows_assembly()?
+                .uninstall_virtual_display_driver(user_confirmed)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = user_confirmed;
+            Err(error(
+                Code::Unsupported,
+                "当前平台未装配 Windows 副屏驱动管理",
+            ))
         }
     }
 }

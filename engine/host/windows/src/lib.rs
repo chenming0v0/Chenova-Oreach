@@ -17,7 +17,7 @@ mod process;
 mod worker;
 
 pub use config::{HostPaths, SUNSHINE_REVISION};
-pub use display::{enumerate_displays, HostDisplay};
+pub use display::{enumerate_displays, set_virtual_display_id, HostDisplay};
 use oreach_media_api::*;
 #[cfg(windows)]
 pub use worker::WindowsHost;
@@ -39,12 +39,7 @@ pub(crate) fn input_capabilities(enabled: bool) -> InputCapabilities {
     }
 }
 pub(crate) fn audio_capabilities() -> AudioCapabilities {
-    AudioCapabilities {
-        playback: false,
-        system_capture: false,
-        modes: vec![AudioMode::Muted],
-        sample_rates: vec![],
-    }
+    audio::probe().unwrap_or_else(|_| audio::muted_capabilities())
 }
 pub(crate) fn codec(implementation: &str) -> CodecCapability {
     CodecCapability {

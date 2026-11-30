@@ -100,15 +100,60 @@ internal class CloudMediaUi : AutoCloseable {
             }
         }
     }
-    fun projection(approve: Boolean) { openProjection(); answerProjection(approve) }
-    fun openProjection() {
-        if (args.getString("audio") == "true") tap("media-audio")
-        if (android.os.Build.VERSION.SDK_INT < 34) tap("media-input")
+    fun projection(
+        approve: Boolean,
+        requestAudio: Boolean = args.getString("audio") == "true",
+        allowAudioPermission: Boolean = true,
+        requestInput: Boolean = true,
+    ) {
+        openProjection(requestAudio, allowAudioPermission, requestInput)
+        answerProjection(approve)
+    }
+    fun openProjection(
+        requestAudio: Boolean = args.getString("audio") == "true",
+        allowAudioPermission: Boolean = true,
+        requestInput: Boolean = true,
+    ) {
+        if (requestAudio) tap("media-audio")
+        if (requestInput) tap("media-input")
         tap("media-projection")
-        allowRuntimePermissions()
+        if (requestAudio) answerAudioPermission(allowAudioPermission) else allowRuntimePermissions()
         device.waitForIdle()
         device.dumpWindowHierarchy(File(evidence, "projection-dialog.xml"))
         device.takeScreenshot(File(evidence, "projection-dialog.png"))
+    }
+    fun revokeRecordAudio() {
+        val command = "pm revoke ${context.packageName} android.permission.RECORD_AUDIO && " +
+            "pm clear-permission-flags ${context.packageName} android.permission.RECORD_AUDIO user-set user-fixed && " +
+            "printf 'permission-revoked\\n'"
+        val output = android.os.ParcelFileDescriptor.AutoCloseInputStream(
+            instrumentation.uiAutomation.executeShellCommand(command),
+        ).bufferedReader().use { it.readText() }
+        check(output.contains("permission-revoked")) { "系统没有完成 RECORD_AUDIO 撤权：$output" }
+        val deadline = SystemClock.elapsedRealtime() + 5_000
+        while (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED && SystemClock.elapsedRealtime() < deadline) {
+            SystemClock.sleep(50)
+        }
+        check(androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) ==
+            android.content.pm.PackageManager.PERMISSION_DENIED) { "系统 RECORD_AUDIO 权限仍处于授予状态" }
+        File(evidence, "record-audio-revoke.txt").writeText(output)
+    }
+    private fun answerAudioPermission(allow: Boolean) {
+        val packageName = "com.android.permissioncontroller"
+        val resources = if (allow) listOf("permission_allow_button", "permission_allow_foreground_only_button", "permission_allow_one_time_button")
+            else listOf("permission_deny_button", "permission_deny_and_dont_ask_again_button")
+        val button = resources.firstNotNullOfOrNull { device.wait(Until.findObject(By.res(packageName, it)), 1200) }
+            ?: run {
+                val labels = if (allow) listOf("Allow", "允许", "While using the app") else listOf("Deny", "Don’t allow", "不允许")
+                labels.firstNotNullOfOrNull { device.wait(Until.findObject(By.text(it)), 500) }
+            }
+        if (button != null) button.click()
+        else if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO)
+            != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            error("录音权限弹窗未出现，无法记录允许/拒绝结果")
+        }
+        device.waitForIdle()
     }
     fun answerProjection(approve: Boolean) {
         val labels = if (approve) listOf("Start now", "Start", "立即开始", "开始") else listOf("Cancel", "取消")

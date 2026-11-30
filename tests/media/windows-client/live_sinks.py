@@ -12,7 +12,8 @@ Binding = struct('Binding', [('kind', U32), ('reserved', U32), ('native_object',
 
 
 class NativeWindow:
-    def __init__(self):
+    def __init__(self, rect=None):
+        self.rect = rect or {'left': 900, 'top': 60, 'width': 1280, 'height': 800}
         self.messages = queue.Queue()
         self.thread = threading.Thread(target=self._run)
         self.thread.start()
@@ -42,7 +43,9 @@ class NativeWindow:
             return user.DefWindowProcW(hwnd, message, wparam, lparam)
         cls = Class(proc=proc, instance=kernel.GetModuleHandleW(None), name='OreachLiveRenderer')
         user.RegisterClassW(C.byref(cls))
-        hwnd = user.CreateWindowExW(0, cls.name, 'Oreach live renderer', 0x10CF0000, 900, 60, 1280, 800, None, None, cls.instance, None)
+        hwnd = user.CreateWindowExW(0, cls.name, 'Oreach live renderer', 0x10CF0000,
+                                    self.rect['left'], self.rect['top'], self.rect['width'],
+                                    self.rect['height'], None, None, cls.instance, None)
         if not hwnd:
             self.messages.put(RuntimeError('无法创建云端交互呈现窗口'))
             return
@@ -62,10 +65,10 @@ class NativeWindow:
 
 
 class LiveSinks:
-    def __init__(self, library, client, output, muted=False):
+    def __init__(self, library, client, output, muted=False, window_rect=None):
         self.library = C.CDLL(str(library))
         self.client, self.output = client, output
-        self.window = NativeWindow()
+        self.window = NativeWindow(window_rect)
         self.presented = []
         self.played, self.errors, self.idr_pending = 0, [], False
         self.started = time.monotonic()

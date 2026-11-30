@@ -12,6 +12,9 @@ mod paths;
 mod route;
 mod secrets;
 #[cfg(windows)]
+#[path = "../virtual_display/mod.rs"]
+mod virtual_display;
+#[cfg(windows)]
 mod windows;
 pub use api::{MediaAuthorizationPhase, MediaAuthorizationView, PlatformMediaRole};
 pub use secrets::PlatformMediaSecrets;

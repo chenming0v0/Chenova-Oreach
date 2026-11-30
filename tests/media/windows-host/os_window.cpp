@@ -5,6 +5,7 @@
 #include <windowsx.h>
 #include <bcrypt.h>
 #include <shellapi.h>
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -151,9 +152,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
   cls.hInstance = instance; cls.lpfnWndProc = procedure; cls.lpszClassName = L"OreachHostEvidenceV1";
   cls.hCursor = LoadCursorW(nullptr, IDC_ARROW);
   if (!RegisterClassW(&cls)) return 5;
+  const int screen_width = GetSystemMetrics(SM_CXSCREEN);
+  const int screen_height = GetSystemMetrics(SM_CYSCREEN);
+  if (screen_width < 940 || screen_height < 530) return 6;
+  const int window_width = std::min(1000, screen_width - 24);
+  const int window_height = std::min(650, screen_height - 24);
   window = CreateWindowExW(0, cls.lpszClassName, L"Oreach · Windows OS input evidence", WS_OVERLAPPEDWINDOW,
-                           30, 30, 1000, 650, nullptr, nullptr, instance, nullptr);
-  if (!window) return 6;
+                           12, 12, window_width, window_height, nullptr, nullptr, instance, nullptr);
+  if (!window) return 7;
   ShowWindow(window, show); SetForegroundWindow(window); UpdateWindow(window);
   MSG message;
   while (GetMessageW(&message, nullptr, 0, 0) > 0) { TranslateMessage(&message); DispatchMessageW(&message); }

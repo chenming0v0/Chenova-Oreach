@@ -2,7 +2,7 @@
 package io.github.chenming0v0.oreach.android.media.app
 
 import android.content.Intent
-import android.content.pm.ActivityInfo
+
 import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
 import io.github.chenming0v0.oreach.android.media.CloudMediaFixtureActivity
@@ -18,6 +18,7 @@ class ProductionHostDeviceHarness : HostDeviceHarness {
     private var fixture: ActivityScenario<CloudMediaFixtureActivity>? = null
     private var attempt = ""
     private var previous = io.github.chenming0v0.oreach.android.media.MediaUiState()
+    private var restoreNaturalOrientation = false
     private fun approvedPermissionWait() {
         val peer = ui.args.getString("mediaPeerKey") ?: error("缺少另一端真实身份 mediaPeerKey")
         attempt = UUID.randomUUID().toString()
@@ -38,12 +39,52 @@ class ProductionHostDeviceHarness : HostDeviceHarness {
             val state = ui.app.media.state.value
             return HostConsentObservation(state.failure?.startsWith("permission_denied:") == true, false, state.captureId)
         }
+        return awaitCaptureReady()
+    }
+    override fun consentWithAudioDenied(): HostConsentObservation {
+        check(android.os.Build.VERSION.SDK_INT >= 29) { "播放捕获录音权限要求 API29+" }
+        approvedPermissionWait()
+        ui.revokeRecordAudio()
+        ui.projection(approve = true, requestAudio = true, allowAudioPermission = false, requestInput = true)
+        return awaitCaptureReady()
+    }
+    override fun consentViewOnly(): HostConsentObservation {
+        approvedPermissionWait()
+        ui.projection(approve = true, requestAudio = ui.args.getString("audio") == "true", requestInput = false)
+        return awaitCaptureReady()
+    }
+    private fun awaitCaptureReady(): HostConsentObservation {
         ui.await("真实 host listener 与采集准备", 30_000) {
             val state = ui.app.media.state.value
             state.captureId > 0 && state.snapshot.isNotEmpty() && !JSONObject(state.snapshot).isNull("route")
         }
         previous = ui.app.media.state.value
-        return HostConsentObservation(false, true, previous.captureId)
+        val bridge = requireNotNull(ui.app.media.captureForVerification())
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            ui.await("MediaProjection 系统确认捕获区域尺寸", 10_000) {
+                val current = JSONObject(bridge.capabilityObservation())
+                current.getInt("resize_callbacks") > 0 && current.getInt("capture_width") > 0 &&
+                    current.getInt("capture_height") > 0
+            }
+        }
+        val observed = JSONObject(bridge.capabilityObservation())
+        return HostConsentObservation(
+            permissionDenied = false,
+            ready = true,
+            captureId = previous.captureId,
+            sdk = observed.getInt("sdk"),
+            inputMappable = observed.getBoolean("input_mappable"),
+            inputAvailable = observed.getBoolean("input_available"),
+            audioCapture = observed.getBoolean("audio_capture"),
+            captureWidth = observed.getInt("capture_width"),
+            captureHeight = observed.getInt("capture_height"),
+            displayWidth = observed.getInt("display_width"),
+            displayHeight = observed.getInt("display_height"),
+            rotationDegrees = observed.getInt("rotation_degrees"),
+            resizeCallbacks = observed.getInt("resize_callbacks"),
+            inputDetail = observed.getString("input_detail"),
+            appDetail = previous.detail,
+        )
     }
     override fun streamFor(nonce: String, durationMs: Long): HostStreamObservation {
         check(durationMs >= 30_000)
@@ -113,10 +154,33 @@ class ProductionHostDeviceHarness : HostDeviceHarness {
             val running = ui.context.getSystemService(android.app.ActivityManager::class.java).getRunningServices(Int.MAX_VALUE)
             running.none { it.service.className == ProjectionService::class.java.name }
         }
+        if (restoreNaturalOrientation) { ui.device.setOrientationNatural(); restoreNaturalOrientation = false }
         File(ui.evidence, "stop.json").writeText(JSONObject().put("old_capture_rejected", registryRejected)
             .put("old_generation_input_rejected", staleInput).put("ports_released", true).toString())
         fixture?.close(); fixture = null
         return HostStopObservation(ui.app.media.state.value.phase == "closed", registryRejected, staleInput)
+    }
+    override fun frameworkStopAndAwaitOwnerReleased(): HostStopObservation {
+        val old = previous
+        val id = requireNotNull(ui.app.media.authorizationForVerification())
+        val bridge = requireNotNull(ui.app.media.captureForVerification())
+        bridge.stopProjectionForVerification()
+        ui.await("MediaProjection 框架停止并完成 owner 回收", 30_000) {
+            ui.app.media.state.value.phase == "closed" && ui.app.media.state.value.captureId == 0L
+        }
+        val oldCaptureRejected = !ui.app.native.call {
+            it.androidMediaIsAuthorized(id, old.mediaId.toULong(), old.generation.toULong(), it.platformToken())
+        }
+        val oldInputRejected = !bridge.input(old.mediaId, old.generation, 1, 0.5, 0.5, 0, byteArrayOf())
+        ui.await("Projection 前台服务退出", 5_000) {
+            @Suppress("DEPRECATION")
+            ui.context.getSystemService(android.app.ActivityManager::class.java)
+                .getRunningServices(Int.MAX_VALUE).none { it.service.className == ProjectionService::class.java.name }
+        }
+        File(ui.evidence, "framework-stop.json").writeText(JSONObject()
+            .put("capture_id", old.captureId).put("owner_revoked", oldCaptureRejected)
+            .put("old_input_rejected", oldInputRejected).put("service_stopped", true).toString())
+        return HostStopObservation(ui.app.media.state.value.phase == "closed", oldCaptureRejected, oldInputRejected, old.captureId)
     }
     override fun duplicateRouteAndContextAreRejected(): Boolean {
         val auth = requireNotNull(ui.app.media.state.value.authorization)
@@ -153,10 +217,63 @@ class ProductionHostDeviceHarness : HostDeviceHarness {
         return oldRejected && reuseRejected && ui.app.media.state.value.captureId == 0L
     }
     override fun rotateAndObserveReconsent(): Boolean {
-        ui.scenario!!.onActivity { it.requestedOrientation = if (it.resources.configuration.orientation == 2)
-            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
-        ui.await("旋转撤销录屏", 15_000) { ui.app.media.state.value.phase == "closed" }
-        return ui.app.media.state.value.captureId == 0L
+        val bridge = requireNotNull(ui.app.media.captureForVerification())
+        val nonce = UUID.randomUUID().toString()
+        fixture?.close()
+        fixture = ActivityScenario.launch(Intent(ui.context, CloudMediaFixtureActivity::class.java).putExtra("nonce", nonce))
+        val fixtureFile = File(ui.directory, "fixture.json")
+        ui.await("旋转输入夹具", 5_000) {
+            runCatching { JSONObject(fixtureFile.readText()).getString("nonce") == nonce }.getOrDefault(false)
+        }
+        fixtureFile.writeText(JSONObject(fixtureFile.readText()).put("attempt", attempt).toString())
+        val hostObservationFile = File(ui.directory, "host-observation.json")
+        ui.await("旋转输入基线", 5_000) {
+            runCatching { JSONObject(hostObservationFile.readText()).getString("nonce") == nonce }.getOrDefault(false)
+        }
+        val baselineClicks = JSONObject(hostObservationFile.readText()).getInt("clicks")
+        val before = JSONObject(bridge.capabilityObservation())
+        fun geometryChanged(): Boolean {
+            val now = JSONObject(bridge.capabilityObservation())
+            return now.getInt("rotation_degrees") != before.getInt("rotation_degrees") ||
+                now.getInt("display_width") != before.getInt("display_width") ||
+                now.getInt("display_height") != before.getInt("display_height")
+        }
+        ui.device.setOrientationNatural()
+        val naturalDeadline = SystemClock.elapsedRealtime() + 5_000
+        while (!geometryChanged() && SystemClock.elapsedRealtime() < naturalDeadline) SystemClock.sleep(100)
+        if (!geometryChanged()) ui.device.setOrientationLeft()
+        restoreNaturalOrientation = true
+        ui.await("旋转后显示尺寸更新", 15_000) { geometryChanged() }
+        val deadline = SystemClock.elapsedRealtime() + 15_000
+        var after = JSONObject(bridge.capabilityObservation())
+        while (SystemClock.elapsedRealtime() < deadline &&
+            (after.getInt("capture_width") != after.getInt("display_width") ||
+                after.getInt("capture_height") != after.getInt("display_height"))) {
+            SystemClock.sleep(100)
+            after = JSONObject(bridge.capabilityObservation())
+        }
+        // 屏幕捕获尺寸未回到默认显示尺寸时，输入必须关闭；尺寸吻合且无障碍可用时，另一端实点夹具按钮。
+        requireNotNull(fixture).onActivity { }
+        val resizedFixture = JSONObject(fixtureFile.readText())
+        check(resizedFixture.getString("nonce") == nonce) { "旋转后输入夹具已更换" }
+        fixtureFile.writeText(resizedFixture.put("attempt", attempt).toString())
+        val fullDisplay = after.getInt("capture_width") == after.getInt("display_width") &&
+            after.getInt("capture_height") == after.getInt("display_height")
+        val geometrySafe = !after.getBoolean("input_available") ||
+            (after.getBoolean("input_mappable") && fullDisplay)
+        val resizeObserved = android.os.Build.VERSION.SDK_INT < 34 ||
+            after.getInt("resize_callbacks") > before.getInt("resize_callbacks")
+        var rotatedInputVerified = !after.getBoolean("input_available")
+        if (after.getBoolean("input_available")) {
+            val response = command("input_after_rotation", JSONObject().put("nonce", nonce)
+                .put("baseline_clicks", baselineClicks))
+            rotatedInputVerified = response.getString("nonce") == nonce && response.getInt("clicks") > baselineClicks
+        }
+        File(ui.evidence, "display-resize.json").writeText(JSONObject().put("before", before).put("after", after)
+            .put("full_display_dimensions_match", fullDisplay).put("resize_callback_observed", resizeObserved)
+            .put("rotated_input_verified_from_returned_pixels", rotatedInputVerified).toString(2))
+        return ui.app.media.state.value.captureId > 0 && ui.app.media.state.value.phase != "closed" &&
+            fullDisplay && geometrySafe && rotatedInputVerified && resizeObserved
     }
     override fun reuseConsumedConsentIsRejected(): Boolean {
         // 生产桥只消费一次 Projection；重复 prepare 在创建第二个 VirtualDisplay 前拒绝。
@@ -192,9 +309,10 @@ class ProductionHostDeviceHarness : HostDeviceHarness {
         show(true)
         return command("protected_after").getBoolean("protected_observed")
     }
-    private fun command(kind: String): JSONObject {
+    private fun command(kind: String, details: JSONObject = JSONObject()): JSONObject {
         val id = UUID.randomUUID().toString()
-        File(ui.directory, "peer-command.json").writeText(JSONObject().put("attempt", attempt).put("id", id).put("command", kind).toString())
+        File(ui.directory, "peer-command.json").writeText(JSONObject().put("attempt", attempt).put("id", id)
+            .put("command", kind).put("details", details).toString())
         var result: JSONObject? = null
         ui.await("真实客户端 $kind", 15_000) {
             result = runCatching { JSONObject(File(ui.directory, "peer-observation.json").readText()) }.getOrNull()

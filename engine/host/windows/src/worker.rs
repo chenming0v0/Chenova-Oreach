@@ -411,7 +411,7 @@ impl Worker {
         let display = display::select(&request.options.display_id)?;
         ports::preflight(&request.endpoint)?;
         let audio = if request.options.audio == AudioMode::Muted {
-            audio_capabilities()
+            crate::audio::muted_capabilities()
         } else {
             crate::audio::probe()?
         };

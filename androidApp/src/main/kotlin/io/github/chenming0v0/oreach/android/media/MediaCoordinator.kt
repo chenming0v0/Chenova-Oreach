@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.android.media
 
-import android.os.Build
 import io.github.chenming0v0.oreach.domain.MediaAuthorization
 import io.github.chenming0v0.oreach.domain.MediaRole
 import android.view.Surface
@@ -50,6 +49,8 @@ class MediaCoordinator(
     private var foreground = false
     private var audio = false
     private var allowInput = false
+    private var captureNotice: String? = null
+    private var inputNotice: String? = null
     private var polling: Job? = null
 
     init { scope.launch {
@@ -85,7 +86,7 @@ class MediaCoordinator(
             check(!isCancelled()) { "cancelled: 本次批准已撤销" }
             val ticket = epoch.get()
             sessionSerial = sessionsCreated.incrementAndGet()
-            cancelled = false; audio = false; allowInput = false; inputEnabled = true
+            cancelled = false; audio = false; allowInput = false; captureNotice = null; inputNotice = null; inputEnabled = true
             accepted = CompletableDeferred()
             mutable.value = MediaUiState(authorization = auth, host = auth.role == MediaRole.Host, peer = auth.peerDeviceId,
                 phase = "authorizing", detail = "正在接管已批准的媒体线路")
@@ -102,10 +103,12 @@ class MediaCoordinator(
         }
         result.await()
     }
-    suspend fun configureCapture(expected: MediaAuthorization, systemAudio: Boolean, input: Boolean) = withContext(Dispatchers.IO) { gate.withLock {
+    suspend fun configureCapture(expected: MediaAuthorization, systemAudio: Boolean, input: Boolean, audioPermissionDenied: Boolean = false) = withContext(Dispatchers.IO) { gate.withLock {
         check(state.value.authorization == expected && state.value.phase == "awaiting_permission" && !cancelled) { "cancelled: 录屏请求已失效" }
         check(bindings.authorized(requireNotNull(authorization), 0, 0)) { "cancelled: 录屏批准已撤销" }
-        audio = systemAudio; allowInput = input && Build.VERSION.SDK_INT < 34
+        audio = systemAudio; allowInput = input
+        captureNotice = if (audioPermissionDenied) "录音权限未授予，本次继续共享画面，系统音频静音。" else null
+        if (captureNotice != null) mutable.update { it.copy(detail = captureNotice!!) }
     } }
     suspend fun enableInput(enabled: Boolean) = inputGate.withLock {
         if (!enabled && state.value.mediaId != 0L) {
@@ -130,7 +133,8 @@ class MediaCoordinator(
                     MediaAuthorizationPhase.READY -> {
                         if (state.value.mediaId == 0L) {
                             if (state.value.host) {
-                                if (capture == null) mutable.update { it.copy(phase = "awaiting_permission", detail = "身份已验证，请授权本次屏幕共享") }
+                                if (capture == null) mutable.update { it.copy(phase = "awaiting_permission",
+                                    detail = captureNotice ?: "身份已验证，请授权本次屏幕共享") }
                                 else startIfReady()
                             } else if (surface != 0L) startIfReady()
                             else mutable.update { it.copy(phase = "awaiting_surface", detail = "身份已验证，正在准备画面") }
@@ -158,8 +162,10 @@ class MediaCoordinator(
         val raw = bindings.startMedia(id,
             if (host) hostOptions(state.value.captureId, audio, allowInput) else streamOptions(audio), if (host) null else surface)
         val operation = JSONObject(raw)
+        val notices = listOfNotNull(captureNotice, inputNotice).joinToString(" ")
         mutable.update { it.copy(mediaId = operation.getString("media_id").toULong().toLong(), generation = operation.getString("generation").toULong().toLong(),
-            phase = if (host) "preparing_host" else "pairing", detail = "正在准备媒体并执行配对") }
+            phase = if (host) "preparing_host" else "pairing",
+            detail = if (notices.isEmpty()) "正在准备媒体并执行配对。" else "$notices 正在准备媒体并执行配对。") }
         accepted.complete(raw)
     }
     private suspend fun refreshSnapshot() {
@@ -187,6 +193,9 @@ class MediaCoordinator(
             }
             override fun onFailure(code: String, detail: String) {
                 if (serial == sessionSerial && !cancelled) this@MediaCoordinator.onFailure(code, detail)
+            }
+            override fun onInputMappingChanged(bridge: HostCaptureBridge, available: Boolean, detail: String) {
+                if (serial == sessionSerial && !cancelled) this@MediaCoordinator.onInputMappingChanged(bridge, available, detail)
             }
         }
     }
@@ -219,6 +228,11 @@ class MediaCoordinator(
         stop()
     }
     override fun onFailure(code: String, detail: String) { mutable.update { it.copy(phase = code, detail = detail, failure = "$code: $detail") }; stop() }
+    internal fun onInputMappingChanged(bridge: HostCaptureBridge, available: Boolean, detail: String) {
+        if (capture != null && capture !== bridge) return
+        inputNotice = if (available) "默认显示坐标已映射，无障碍输入可用。" else detail
+        mutable.update { it.copy(detail = listOfNotNull(captureNotice, inputNotice).joinToString(" ")) }
+    }
     override fun registerSurface(surface: Surface): Long = registerSurfaceFor(requireNotNull(state.value.authorization), surface)
     internal fun registerSurfaceFor(auth: MediaAuthorization, value: Surface): Long = synchronized(surfaceMonitor) {
         check(!cancelled && state.value.authorization == auth) { "cancelled: 媒体授权已停止" }

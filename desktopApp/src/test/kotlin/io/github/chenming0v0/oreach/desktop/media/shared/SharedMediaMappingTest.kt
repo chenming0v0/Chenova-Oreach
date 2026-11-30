@@ -34,8 +34,11 @@ class SharedMediaMappingTest {
         assertFailsWith<IllegalStateException> { inputSupported(raw, auth.copy(sessionId = "other")) }
     }
     @Test fun hostOptionsUseRealDisplayInventory() {
-        val caps = jsonObject("""{"host":{"available":true,"displays":[{"display_id":"DISPLAY-A"}]}}""")
-        assertEquals("DISPLAY-A", jsonObject(hostOptions(caps))["display_id"]?.let { it.toString().trim('"') })
-        assertFailsWith<IllegalStateException> { hostOptions(jsonObject("""{"host":{"available":true,"displays":[]}}""")) }
+        val caps = jsonObject("""{"host":{"available":true,"audio":{"system_capture":true,"modes":["muted","stereo"]},"displays":[{"display_id":"DISPLAY-A"}]}}""")
+        assertEquals("DISPLAY-A", jsonObject(hostOptions(caps, "DISPLAY-A"))["display_id"]?.let { it.toString().trim('"') })
+        assertEquals("stereo", jsonObject(hostOptions(caps, "DISPLAY-A"))["audio"]?.let { it.toString().trim('"') })
+        val muted = jsonObject("""{"host":{"available":true,"audio":{"system_capture":false,"modes":["muted"]},"displays":[]}}""")
+        assertEquals("muted", jsonObject(hostOptions(muted, "DISPLAY-B"))["audio"]?.let { it.toString().trim('"') })
+        assertFailsWith<IllegalStateException> { hostOptions(jsonObject("""{"host":{"available":true,"audio":{"system_capture":true,"modes":["stereo"]}}}"""), "") }
     }
 }

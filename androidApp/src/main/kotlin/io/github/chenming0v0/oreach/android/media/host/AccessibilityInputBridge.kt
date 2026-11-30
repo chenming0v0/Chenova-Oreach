@@ -16,7 +16,6 @@ import java.util.ArrayDeque
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlin.math.min
 
 /** 当前会话的有限输入队列；绝对/相对鼠标通过触摸手势执行。 */
 class AccessibilityInputBridge(private val authorized: () -> Boolean, private val failure: (String) -> Unit) {
@@ -25,10 +24,15 @@ class AccessibilityInputBridge(private val authorized: () -> Boolean, private va
     private val lock = Any()
     private val queue = ArrayDeque<Event>()
     private var active = false
+    private var closed = false
+    private var mappingEnabled = false
     private var media = 0L
     private var epoch = 0L
+    private var captureWidth = 0
+    private var captureHeight = 0
     private var width = 0
     private var height = 0
+    private var mappingRevision = 0L
     private var x = 0f
     private var y = 0f
     private var pressed = false
@@ -41,13 +45,52 @@ class AccessibilityInputBridge(private val authorized: () -> Boolean, private va
     private var down24 = 0L
     private var invalidPointer = false
 
-    fun activate(mediaId: Long, generation: Long, captureWidth: Int, captureHeight: Int): Boolean = synchronized(lock) {
-        check(!active)
-        media = mediaId; epoch = generation; width = captureWidth; height = captureHeight
+    fun activate(
+        mediaId: Long,
+        generation: Long,
+        capturedWidth: Int,
+        capturedHeight: Int,
+        displayWidth: Int,
+        displayHeight: Int,
+        mappable: Boolean,
+    ): Boolean = synchronized(lock) {
+        check(!active && !closed)
+        media = mediaId; epoch = generation
+        captureWidth = capturedWidth; captureHeight = capturedHeight
+        width = displayWidth; height = displayHeight; mappingEnabled = mappable
         x = width / 2f; y = height / 2f
-        active = RemoteAccessibilityService.current != null
+        active = mappable && RemoteAccessibilityService.current != null
         if (active) instances.add(this)
         active
+    }
+    fun updateGeometry(
+        mediaId: Long,
+        generation: Long,
+        capturedWidth: Int,
+        capturedHeight: Int,
+        displayWidth: Int,
+        displayHeight: Int,
+        mappable: Boolean,
+    ): Boolean {
+        val service = RemoteAccessibilityService.current
+        var changed = false
+        val available = synchronized(lock) {
+            if (closed || mediaId != media || generation != epoch) return false
+            changed = this.captureWidth != capturedWidth || this.captureHeight != capturedHeight ||
+                width != displayWidth || height != displayHeight || mappingEnabled != mappable
+            if (changed) {
+                queue.clear()
+                mappingRevision++
+                active = false
+            }
+            this.captureWidth = capturedWidth; this.captureHeight = capturedHeight
+            width = displayWidth; height = displayHeight; mappingEnabled = mappable
+            x = width / 2f; y = height / 2f
+            (mappable && service != null).also { active = it }
+        }
+        if (available) instances.add(this) else instances.remove(this)
+        if (changed || !available) main.post { finishStroke(service) }
+        return available
     }
     fun capabilities(available: Boolean): JSONObject = JSONObject().apply {
         for (key in listOf("relative_mouse", "absolute_mouse", "mouse_buttons", "scroll", "text", "tap", "drag", "global_back", "global_home")) put(key, available)
@@ -89,16 +132,14 @@ class AccessibilityInputBridge(private val authorized: () -> Boolean, private va
         }
     }
     private fun map(nx: Double, ny: Double): Boolean {
-        val scale = min(1280.0 / width, 720.0 / height)
-        val mappedX = (nx * 1279 - (1280 - width * scale) / 2) / scale
-        val mappedY = (ny * 719 - (720 - height * scale) / 2) / scale
-        if (nx !in 0.0..1.0 || ny !in 0.0..1.0 || mappedX < 0 || mappedY < 0 || mappedX >= width || mappedY >= height) {
+        val point = DisplayInputGeometry.mapVideoPoint(nx, ny, width, height)
+        if (point == null) {
             invalidPointer = true
             failure("输入位置不在已捕获的显示内容内")
             return false
         }
         invalidPointer = false
-        x = mappedX.toFloat().coerceAtMost((width - 1).toFloat()); y = mappedY.toFloat().coerceAtMost((height - 1).toFloat())
+        x = point.x; y = point.y
         return true
     }
     private fun down(service: RemoteAccessibilityService) {
@@ -134,11 +175,12 @@ class AccessibilityInputBridge(private val authorized: () -> Boolean, private va
     private fun dispatch(service: RemoteAccessibilityService, next: GestureDescription.StrokeDescription) {
         busy = true; stroke = next; strokeX = x; strokeY = y
         val saved = epoch
+        val savedMapping = mappingRevision
         val accepted = service.dispatchGesture(GestureDescription.Builder().addStroke(next).build(), object : AccessibilityService.GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
                 busy = false
                 if (Build.VERSION.SDK_INT < 26 || !next.willContinue()) stroke = null
-                if (!synchronized(lock) { active } || epoch != saved) finishStroke(service) else pump()
+                if (!synchronized(lock) { active } || epoch != saved || mappingRevision != savedMapping) finishStroke(service) else pump()
             }
             override fun onCancelled(gestureDescription: GestureDescription?) {
                 busy = false; pressed = false; stroke = null; path24 = null
@@ -189,7 +231,7 @@ class AccessibilityInputBridge(private val authorized: () -> Boolean, private va
         check(finished.await(5, TimeUnit.SECONDS)) { "系统未完成输入收尾，不能报告停止完成" }
     }
     fun release() {
-        synchronized(lock) { active = false; queue.clear() }
+        synchronized(lock) { closed = true; active = false; queue.clear(); mappingRevision++ }
         instances.remove(this)
         main.post { finishStroke(RemoteAccessibilityService.current) }
     }

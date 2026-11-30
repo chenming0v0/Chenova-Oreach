@@ -21,13 +21,16 @@ class Audio {
     oreach_media_audio_format_v1 format_{};
     std::thread worker_;
     std::atomic<bool> stopping_{true};
-    bool initialized_ = false, configured_ = false, muted_ = false;
+    std::atomic<uint32_t> volume_{100};
+    std::atomic<bool> muted_{false};
+    bool initialized_ = false, configured_ = false;
     static void SDLCALL consume(void* userdata, Uint8* stream, int len) noexcept;
     void run() noexcept;
 public:
     Audio(Events e, Counters& c) : events_(e), counters_(c) {}
     ~Audio();
     void muted(bool value);
+    void volume(uint32_t percent);
     void setup(const oreach_media_audio_format_v1& f);
     void start();
     void submit(const oreach_media_audio_packet_v1& p);

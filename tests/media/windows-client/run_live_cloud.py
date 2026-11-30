@@ -31,12 +31,14 @@ def main():
     a = p.parse_args()
     if os.name != 'nt' or os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('COMPUTERNAME', '').lower() == 'hei1491':
         p.error('只允许真正云端 GitHub Windows 交互 runner')
+    root = Path(__file__).resolve().parents[3]
+    sys.path.insert(0, str(root / 'scripts/media/hosted_desktop'))
+    from desktop import desktop_snapshot, window_layout, place_window, read_desktop_pixel, window_root_at
+    desktop = desktop_snapshot()
+    layout = window_layout(desktop)
+    width, height = desktop['screen_pixels']['width'], desktop['screen_pixels']['height']
     user = C.WinDLL('user32', use_last_error=True)
     user.SetProcessDPIAware()
-    width, height = user.GetSystemMetrics(0), user.GetSystemMetrics(1)
-    if width < 2560 or height < 1440:
-        p.error('真实单机闭环要求至少 2560x1440 桌面，确保 host 测试窗口与客户端窗口均可见')
-    root = Path(__file__).resolve().parents[3]
     sys.path.insert(0, str(root / 'tests/media/protocol'))
     from native_client import Client, configuration
     from sunshine_harness import Sunshine, pair
@@ -44,38 +46,56 @@ def main():
     output = a.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     observations = output / 'host-observation.json'
+    layout_path = output / 'desktop-layout.json'
+    layout_path.write_text(json.dumps({'desktop': desktop, 'layout': layout}, indent=2) + '\n', encoding='utf-8')
     host = Sunshine(a.sunshine.resolve(), output / 'private-host', a.base)
-    target = subprocess.Popen([str(a.input_window.resolve()), str(observations)])
     store = {'gamestream/v1/local/client_unique_id': b'a183fae159bd0123'}
-    evidence = {'kind': 'windows_native_loopback', 'route': 'loopback', 'rounds': []}
-    client = sinks = None
+    evidence = {'kind': 'windows_native_loopback', 'route': 'loopback', 'status': 'running',
+                'audio_output_driver': os.environ.get('SDL_AUDIODRIVER'),
+                'desktop': desktop, 'window_layout': layout, 'rounds': []}
+    client = sinks = target = None
     user.FindWindowW.argtypes = [W.LPCWSTR, W.LPCWSTR]
     user.FindWindowW.restype = W.HWND
     user.GetDlgItem.argtypes = [W.HWND, C.c_int]
     user.GetDlgItem.restype = W.HWND
     user.GetWindowRect.argtypes = [W.HWND, C.POINTER(W.RECT)]
     user.SetForegroundWindow.argtypes = [W.HWND]
+
     def read_observed():
         try:
-            return json.loads(observations.read_text())
+            return json.loads(observations.read_text(encoding='utf-8'))
         except (OSError, ValueError):
             return None
+
     def click(hwnd):
         rect = W.RECT()
         assert user.GetWindowRect(hwnd, C.byref(rect))
-        client.input([{'kind': 'mouse_absolute', 'x': ((rect.left+rect.right)/2)/(width-1), 'y': ((rect.top+rect.bottom)/2)/(height-1),
-                       'reference_width': 1280, 'reference_height': 720},
+        client.input([{'kind': 'mouse_absolute', 'x': ((rect.left + rect.right) / 2) / (width - 1),
+                       'y': ((rect.top + rect.bottom) / 2) / (height - 1),
+                       'reference_width': width, 'reference_height': height},
                       {'kind': 'mouse_button', 'button': 'left', 'action': 'down'},
                       {'kind': 'mouse_button', 'button': 'left', 'action': 'up'}])
+
     try:
+        target = subprocess.Popen([str(a.input_window.resolve()), str(observations)])
         observed = wait_until(read_observed)
         nonce = observed['nonce']
         hwnd = wait_until(lambda: user.FindWindowW('OreachInputRoundtrip', None))
+        target_rect = place_window(hwnd, layout['target_window'])
+        user.SetForegroundWindow(hwnd)
+        target_point = (layout['target_window']['left'] + 120, layout['target_window']['top'] + 170)
+        target_pixel = read_desktop_pixel(*target_point)
+        if window_root_at(*target_point) != int(hwnd):
+            raise RuntimeError('OS 输入窗口被遮挡，无法证明真实桌面画面可见')
+        evidence['window_layout']['target_actual_rect'] = target_rect
+        evidence['window_layout']['target_pixel_probe'] = {
+            'x': target_point[0], 'y': target_point[1], 'colorref': target_pixel}
         host.start()
         config = configuration(a.base, host.fingerprint())
         for round_number in (1, 2):
             client = Client(a.protocol.resolve(), store)
-            sinks = LiveSinks(a.sinks.resolve(), client, output)
+            sinks = LiveSinks(a.sinks.resolve(), client, output,
+                              window_rect=layout['renderer_window'])
             client.configure(config)
             if round_number == 1:
                 pair(client, host, attempt='windows-live-first')
@@ -99,35 +119,74 @@ def main():
             while time.monotonic() - sinks.started < 30:
                 sinks.poll()
                 time.sleep(.05)
+            render_point = (layout['renderer_window']['left'] + layout['renderer_window']['width'] // 2,
+                            layout['renderer_window']['top'] + layout['renderer_window']['height'] // 2)
+            render_pixel = read_desktop_pixel(*render_point)
+            if window_root_at(*render_point) != int(sinks.window.hwnd):
+                raise RuntimeError('SDL renderer 未在真实桌面上可见')
             picture = output / f'live-{round_number}.bmp'
             sinks.readback(picture)
             wait_until(lambda: picture.exists() and picture.stat().st_size > 1000)
             time.sleep(.2)
-            ocr = subprocess.run([str(a.tesseract.resolve()), str(picture), 'stdout'], check=True, capture_output=True, text=True).stdout
+            ocr = subprocess.run([str(a.tesseract.resolve()), str(picture), 'stdout'],
+                                 check=True, capture_output=True, text=True).stdout
             normalized = ''.join(ocr.split()).lower()
             assert nonce.lower() in normalized and expected.lower() in normalized, '真实呈现读回未识别到 nonce 与输入文本'
             client.input([{'kind': 'key', 'virtual_key': 0x10, 'action': 'down', 'modifiers': 1, 'extended': False, 'non_normalized': False}])
             wait_until(lambda: (r := read_observed()) and r['keys_down'] > 0)
             client.close()
             wait_until(lambda: (r := read_observed()) and r['keys_down'] == 0 and r['buttons_down'] == 0)
-            assert len(set(sinks.presented)) >= 60 and (sinks.first-sinks.started) <= 10 and sinks.played > 0
-            evidence['rounds'].append({'round': round_number, 'presented_frames': len(sinks.presented), 'first_frame_ms': (sinks.first-sinks.started)*1000,
-                'audio_frames_played': sinks.played, 'decoder_name': sinks.statistics.get('decoder_name'), 'input_expected': expected,
-                'input_observed': read_observed(), 'render_readback_ocr': ocr, 'screenshot': picture.name})
+            if len(set(sinks.presented)) < 60 or (sinks.first - sinks.started) > 10 or sinks.played <= 0:
+                raise AssertionError('真实呈现、首帧时限或 SDL 音频消费门槛失败')
+            evidence['rounds'].append({'round': round_number, 'duration_seconds': time.monotonic() - sinks.started,
+                'presented_frames': len(sinks.presented), 'first_frame_ms': (sinks.first - sinks.started) * 1000,
+                'audio_frames_played': sinks.played, 'decoder_name': sinks.statistics.get('decoder_name'),
+                'input_expected': expected, 'input_observed': read_observed(), 'render_readback_ocr': ocr,
+                'screenshot': picture.name,
+                'desktop_render_pixel': {'x': render_point[0], 'y': render_point[1], 'colorref': render_pixel}})
             sinks.close()
             client = sinks = None
-        evidence.update(cleanup_completed=True, second_connection_succeeded=True, nonce=nonce,
-                        source_sha=os.environ.get('GITHUB_SHA'), lock_sha256=hashlib.sha256((root/'third_party/media/upstreams.lock.json').read_bytes()).hexdigest())
-        evidence['artifacts'] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in output.glob('*.bmp')}
-        (output/'live-evidence.json').write_text(json.dumps(evidence, ensure_ascii=False, indent=2), encoding='utf-8')
+        evidence.update(status='passed', cleanup_completed=True, second_connection_succeeded=True,
+                        nonce=nonce, source_sha=os.environ.get('GITHUB_SHA'),
+                        run_id=os.environ.get('GITHUB_RUN_ID'),
+                        run_attempt=os.environ.get('GITHUB_RUN_ATTEMPT'),
+                        lock_sha256=hashlib.sha256((root / 'third_party/media/upstreams.lock.json').read_bytes()).hexdigest())
+    except Exception as error:
+        evidence.update(status='failed', error=str(error), source_sha=os.environ.get('GITHUB_SHA'),
+                        run_id=os.environ.get('GITHUB_RUN_ID'), run_attempt=os.environ.get('GITHUB_RUN_ATTEMPT'))
+        raise
     finally:
+        cleanup_errors = []
         if client:
-            client.close()
+            try:
+                client.close()
+            except Exception as error:
+                cleanup_errors.append('client: ' + str(error))
         if sinks:
-            sinks.close()
-        host.stop()
-        target.terminate()
-        target.wait(timeout=10)
+            try:
+                sinks.close()
+            except Exception as error:
+                cleanup_errors.append('renderer: ' + str(error))
+        try:
+            host.stop()
+        except Exception as error:
+            cleanup_errors.append('Sunshine: ' + str(error))
+        if target:
+            if target.poll() is None:
+                target.terminate()
+            try:
+                target.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                target.kill()
+                target.wait(timeout=5)
+                cleanup_errors.append('OS input window required forced process termination')
+        if cleanup_errors:
+            evidence['cleanup_errors'] = cleanup_errors
+            evidence['status'] = 'failed'
+        evidence['artifacts'] = {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+                                 for path in output.glob('*.bmp')}
+        (output / 'live-evidence.json').write_text(
+            json.dumps(evidence, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
 
 
 if __name__ == '__main__':

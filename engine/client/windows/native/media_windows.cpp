@@ -4,14 +4,16 @@
 #include <map>
 #include <memory>
 #include <filesystem>
+#include <algorithm>
 #include "capabilities.h"
 
 namespace oreach::windows {
 struct Owner {
     Counters counters;
+    oreach_media_context_v1 context;
     Video video;
     Audio audio;
-    Owner(HWND hwnd, Events e) : video(hwnd, e, counters), audio(e, counters) {}
+    Owner(HWND hwnd, Events e) : context(e.context), video(hwnd, e, counters), audio(e, counters) {}
 };
 static std::mutex owners_mutex;
 static std::map<uint64_t, std::unique_ptr<Owner>> owners;
@@ -70,6 +72,17 @@ EXPORT oreach_windows_sinks_options_v1(uint64_t handle, uint32_t hardware, uint3
         std::lock_guard lock(owners_mutex); auto& o = lookup(handle);
         require(o.video.clean() && o.audio.clean(), -8, 1, "Sink options require idle owner");
         o.video.options(hardware, native_input, input, userdata); o.audio.muted(muted);
+    });
+}
+EXPORT oreach_windows_sinks_set_volume_v1(uint64_t media_id, uint64_t generation, uint32_t percent, oreach_media_error_v1* error) {
+    return boundary(error, [&] {
+        require(media_id && generation && percent <= 100, -2, 12, "Invalid Windows audio volume request");
+        std::lock_guard lock(owners_mutex);
+        auto it = std::find_if(owners.begin(), owners.end(), [&](const auto& entry) {
+            return entry.second->context.media_id == media_id && entry.second->context.generation == generation;
+        });
+        require(it != owners.end(), -7, 12, "Windows audio target is stale");
+        it->second->audio.volume(percent);
     });
 }
 EXPORT oreach_windows_sinks_readback_v1(uint64_t handle, const oreach_media_bytes_v1* path, oreach_media_error_v1* error) {

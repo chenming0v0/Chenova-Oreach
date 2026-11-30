@@ -15,6 +15,12 @@ import kotlinx.coroutines.swing.Swing
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
+import javax.swing.JOptionPane
+
+/** 用户本次选择的实际显示输出；虚拟副屏仍由 engine helper 返回真实 displayId。 */
+internal data class HostDisplayChoice(val displayId: String, val label: String, val virtual: Boolean) {
+    override fun toString() = label
+}
 
 /** 所有者和状态在Application dispatcher上串行；等待、取消与回收使用独立协程。 */
 internal class WindowsMediaPlatformPort(
@@ -23,6 +29,13 @@ internal class WindowsMediaPlatformPort(
     private val applicationScope: CoroutineScope,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Swing,
     private val configurationError: String? = null,
+    private val hostDisplayChooser: suspend (List<HostDisplayChoice>) -> HostDisplayChoice? = { choices ->
+        withContext(Dispatchers.Swing) {
+            val selected = JOptionPane.showInputDialog(null, "选择要共享的显示器；创建副屏需要先在 Windows 设置中安装驱动。",
+                "Windows 屏幕共享", JOptionPane.QUESTION_MESSAGE, null, choices.toTypedArray(), choices.firstOrNull())
+            choices.firstOrNull { it == selected }
+        }
+    },
 ) : MediaPlatformPort {
     private val mutable = MutableStateFlow(MediaPlatformState(volume = 0))
     override val state = mutable.asStateFlow()
@@ -42,6 +55,8 @@ internal class WindowsMediaPlatformPort(
         val interrupted = CompletableDeferred<Unit>()
         var stopping = false
         var canControl = false
+        var audioEnabled = false
+        var virtualDisplay = false
     }
 
     suspend fun load() = withContext(dispatcher) {
@@ -118,16 +133,35 @@ internal class WindowsMediaPlatformPort(
             }
         }
         checkRunning(current)
-        val inputAvailable = if (auth.role == MediaRole.Client) inputSupported(backend.offer(), auth) else false
+        val offer = if (auth.role == MediaRole.Client) backend.offer() else null
+        val inputAvailable = offer?.let { inputSupported(it, auth) } ?: false
         checkRunning(current)
-        val options = if (auth.role == MediaRole.Client) clientOptions() else hostOptions(requireNotNull(capabilities))
+        val options = if (auth.role == MediaRole.Client) {
+            val clientAudio = requireNotNull(capabilities).getValue("client").jsonObject.getValue("audio").jsonObject
+            current.audioEnabled = clientAudio["playback"] == JsonPrimitive(true) &&
+                clientAudio.getValue("modes").jsonArray.contains(JsonPrimitive("stereo")) &&
+                stereoSupported(requireNotNull(offer), auth)
+            clientOptions(current.audioEnabled)
+        } else {
+            val choice = hostDisplayChooser(hostDisplayChoices(requireNotNull(capabilities)))
+                ?: error("cancelled: 已取消显示器选择。")
+            current.virtualDisplay = choice.virtual
+            val displayId = if (choice.virtual) {
+                withContext(Dispatchers.IO) { backend.startVirtualDisplay(requireNotNull(current.id), 1280u, 720u, 30u) }
+            } else choice.displayId
+            hostOptions(requireNotNull(capabilities), displayId)
+        }
         return withContext(NonCancellable) {
             val accepted = backend.start(id, options, surfaceId)
             val target = acceptedTarget(accepted, auth)
             current.target = target
             current.surface?.bind(target) { owner === current && current.canControl && !current.stopping }
+            val hostAudio = if (auth.role == MediaRole.Host) jsonObject(options).text("audio") == "stereo" else false
             mutable.value = mutable.value.copy(inputAvailable = inputAvailable, fullscreenAvailable = current.surface != null,
-                permissionHint = if (auth.role == MediaRole.Host) "正在共享已登记的首个显示器，允许已批准伙伴操作键鼠；声音静音。" else "画面在独立窗口显示；声音静音。")
+                volumeAvailable = current.audioEnabled, volume = 0,
+                permissionHint = if (auth.role == MediaRole.Host) {
+                    "正在共享${if (current.virtualDisplay) "本次明确选择的虚拟副屏" else "本次选择的显示器"}；${if (hostAudio) "提供立体声。" else "声音关闭。"}"
+                } else if (current.audioEnabled) "画面在独立窗口显示；声音默认静音，可使用音量控制。" else "画面在独立窗口显示；此设备当前没有可用的立体声播放。")
             if (current.stopping) backend.cancel(id)
             accepted
         }
@@ -191,7 +225,18 @@ internal class WindowsMediaPlatformPort(
         }
     }
     suspend fun showSurface() = withContext(dispatcher) { owner?.surface?.show() }
-    override suspend fun setVolume(target: MediaTarget, percent: Int): Unit = error("unsupported: 当前播放链路没有音量控制接口。")
+    override suspend fun setVolume(target: MediaTarget, percent: Int) = withContext(dispatcher) {
+        require(percent in 0..100) { "音量必须在 0 到 100 之间。" }
+        controls.withLock {
+            val current = controllable(target)
+            check(current.authorization.role == MediaRole.Client && current.audioEnabled && state.value.volumeAvailable) {
+                "unsupported: 当前媒体没有可用的立体声播放。"
+            }
+            backend.setVolume(requireNotNull(current.id), target, percent)
+            check(owner === current && !current.stopping) { "cancelled: 媒体正在停止。" }
+            mutable.value = mutable.value.copy(volume = percent)
+        }
+    }
     override suspend fun setInputEnabled(target: MediaTarget, enabled: Boolean) = withContext(dispatcher) {
         controls.withLock {
             val current = controllable(target)
@@ -206,6 +251,15 @@ internal class WindowsMediaPlatformPort(
             requireNotNull(controllable(target).surface).fullscreen(enabled)
             mutable.value = mutable.value.copy(fullscreen = enabled)
         }
+    }
+    private fun hostDisplayChoices(capabilities: JsonObject): List<HostDisplayChoice> {
+        val host = capabilities.getValue("host").jsonObject
+        val displays = host.getValue("displays").jsonArray.map { value ->
+            val display = value.jsonObject
+            val id = requireNotNull(display.text("display_id"))
+            HostDisplayChoice(id, display.text("name")?.let { "$it · $id" } ?: id, virtual = false)
+        }
+        return displays + HostDisplayChoice("virtual", "创建受控虚拟副屏 · 1280×720 @30 Hz", virtual = true)
     }
     private fun controllable(target: MediaTarget): Owner = requireNotNull(owner).also {
         check(it.target == target && it.canControl && !it.stopping) { "stale_handle: 当前画面尚不可操作。" }

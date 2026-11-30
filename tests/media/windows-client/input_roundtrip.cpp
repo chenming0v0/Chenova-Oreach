@@ -31,10 +31,10 @@ static void save() {
 static LRESULT CALLBACK proc(HWND window,UINT message,WPARAM w,LPARAM l) {
     switch(message) {
     case WM_CREATE:
-        label=CreateWindowW(L"STATIC",nonce.c_str(),WS_CHILD|WS_VISIBLE,30,30,650,80,window,nullptr,nullptr,nullptr);
-        button=CreateWindowW(L"BUTTON",L"Cloud input button",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,30,150,260,60,window,reinterpret_cast<HMENU>(1),nullptr,nullptr);
-        editor=CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,30,250,650,60,window,reinterpret_cast<HMENU>(2),nullptr,nullptr);
-        font=CreateFontW(32,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,DEFAULT_QUALITY,DEFAULT_PITCH,L"Segoe UI");
+        label=CreateWindowW(L"STATIC",nonce.c_str(),WS_CHILD|WS_VISIBLE,30,24,650,58,window,nullptr,nullptr,nullptr);
+        button=CreateWindowW(L"BUTTON",L"Cloud input button",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,30,105,260,52,window,reinterpret_cast<HMENU>(1),nullptr,nullptr);
+        editor=CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,30,180,650,56,window,reinterpret_cast<HMENU>(2),nullptr,nullptr);
+        font=CreateFontW(28,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,DEFAULT_QUALITY,DEFAULT_PITCH,L"Segoe UI");
         for(HWND child : {button,editor,label})SendMessageW(child,WM_SETFONT,reinterpret_cast<WPARAM>(font),TRUE);
         SetTimer(window,1,33,nullptr);return 0;
     case WM_TIMER: {
@@ -54,7 +54,7 @@ int wmain(int argc,wchar_t** argv) {
     std::random_device random;std::wostringstream id;id<<L"oreach-"<<std::hex<<random()<<random();nonce=id.str();
     WNDCLASSW wc{};wc.lpfnWndProc=proc;wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=L"OreachInputRoundtrip";
     wc.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);wc.hCursor=LoadCursor(nullptr,IDC_ARROW);RegisterClassW(&wc);
-    HWND window=CreateWindowW(wc.lpszClassName,L"Oreach OS input roundtrip",WS_OVERLAPPEDWINDOW|WS_VISIBLE,120,120,740,420,nullptr,nullptr,wc.hInstance,nullptr);
+    HWND window=CreateWindowW(wc.lpszClassName,L"Oreach OS input roundtrip",WS_OVERLAPPEDWINDOW|WS_VISIBLE,120,120,740,300,nullptr,nullptr,wc.hInstance,nullptr);
     if(!window)return 3;
     MSG msg;
     while(GetMessageW(&msg,nullptr,0,0)>0) {

@@ -122,6 +122,44 @@ class WindowsMediaPlatformPortTest {
         advanceTimeBy(1_001); runCurrent()
         assertTrue(f.surface.disposed)
     }
+    @Test fun clientStereoNegotiatesAndVolumeZeroReachesTheAuthorizedNativeSink() = runTest {
+        val f = SharedMediaFixture(this); f.start()
+        assertTrue("\"audio\":\"stereo\"" in f.backend.startedOptions)
+        f.port.present(f.playing())
+        assertTrue(f.port.state.value.volumeAvailable)
+        f.port.setVolume(f.target, 0)
+        assertEquals(listOf(f.target to 0), f.backend.volumeCalls)
+        assertEquals(0, f.port.state.value.volume)
+        assertFailsWith<IllegalStateException> { f.port.setVolume(f.target.copy(generation = 2u), 50) }
+        f.port.release(f.auth)
+        assertEquals(0, f.port.state.value.volume)
+    }
+    @Test fun clientMutesWhenTheTrustedHostOfferHasNoStereoCapture() = runTest {
+        val f = SharedMediaFixture(this)
+        f.backend.stereoCapture = false
+        f.start()
+        assertTrue("\"audio\":\"muted\"" in f.backend.startedOptions)
+        assertFalse(f.port.state.value.volumeAvailable)
+        f.port.release(f.auth)
+    }
+    @Test fun hostSelectsVirtualDisplayAndUsesHelperReturnedDisplayId() = runTest {
+        val f = SharedMediaFixture(this)
+        val port = WindowsMediaPlatformPort(f.backend, SharedSurfaceFactory { _, _, _, _, _ -> error("host must not create a client surface") },
+            backgroundScope, StandardTestDispatcher(testScheduler), hostDisplayChooser = { choices -> choices.single { it.virtual } })
+        port.load(); port.start(f.auth.copy(role = MediaRole.Host))
+        assertTrue("virtual-display:17:1280:720:30" in f.calls)
+        assertTrue(f.backend.startedOptions.contains("\\\\.\\DISPLAY9"))
+        port.release(f.auth.copy(role = MediaRole.Host))
+    }
+    @Test fun hostExplicitlySelectsPhysicalDisplayWithoutCreatingHelper() = runTest {
+        val f = SharedMediaFixture(this)
+        val port = WindowsMediaPlatformPort(f.backend, SharedSurfaceFactory { _, _, _, _, _ -> error("host must not create a client surface") },
+            backgroundScope, StandardTestDispatcher(testScheduler), hostDisplayChooser = { choices -> choices.single { !it.virtual } })
+        port.load(); port.start(f.auth.copy(role = MediaRole.Host))
+        assertFalse(f.calls.any { it.startsWith("virtual-display:") })
+        assertTrue(f.backend.startedOptions.contains("real-display"))
+        port.release(f.auth.copy(role = MediaRole.Host))
+    }
     @Test fun hostUsesApprovedRouteWithoutCanvasOrManualInvitation() = runTest {
         val f = SharedMediaFixture(this); f.start(MediaRole.Host)
         assertFalse("create-surface" in f.calls)

@@ -13,12 +13,20 @@ import kotlinx.serialization.json.*
 
 internal interface SharedMediaBackend : MediaBackend {
     suspend fun takeover(authorization: MediaAuthorization): ULong
+    suspend fun setVolume(authorizationId: ULong, target: MediaTarget, percent: Int)
+    suspend fun startVirtualDisplay(authorizationId: ULong, width: UInt, height: UInt, hz: UInt): String
 }
 internal class NativeSharedMediaBackend(private val engine: DesktopEnginePort) :
     SharedMediaBackend, MediaBackend by NativeMediaBackend(engine) {
     // Rust依据同Engine的真实route选择QUIC引用或Tailnet owner，不以DTO创建授权。
     override suspend fun takeover(authorization: MediaAuthorization): ULong = engine.mediaCall {
         it.mediaRouteTakeover(authorization.binding())
+    }
+    override suspend fun setVolume(authorizationId: ULong, target: MediaTarget, percent: Int) = engine.mediaCall {
+        it.mediaSetVolume(authorizationId, target.mediaId, target.generation, percent)
+    }
+    override suspend fun startVirtualDisplay(authorizationId: ULong, width: UInt, height: UInt, hz: UInt): String = engine.mediaCall {
+        it.mediaVirtualDisplayStart(authorizationId, width, height, hz)
     }
 }
 internal fun MediaAuthorization.binding() = MediaRouteBinding(
@@ -57,20 +65,29 @@ internal fun checkedSnapshot(raw: String, auth: MediaAuthorization, target: Medi
     return value
 }
 /** 能力来自同manager的可信offer；对端未授权键鼠时保持禁用。 */
-internal fun inputSupported(offer: String, auth: MediaAuthorization): Boolean {
-    val value = jsonObject(offer)
+private fun checkedHostOffer(offer: String, auth: MediaAuthorization): JsonObject = jsonObject(offer).also { value ->
     check(value["schema_version"] == JsonPrimitive(1) && value.text("session_id") == auth.sessionId &&
         value.number("generation") == auth.generation && value.text("role") == "host") { "可信画面offer上下文不匹配。" }
-    val input = value.getValue("input").jsonObject
+}
+internal fun inputSupported(offer: String, auth: MediaAuthorization): Boolean {
+    val input = checkedHostOffer(offer, auth).getValue("input").jsonObject
     return listOf("absolute_mouse", "mouse_buttons", "scroll", "raw_keyboard").all { input[it] == JsonPrimitive(true) }
 }
-internal fun clientOptions() = """{"width":1280,"height":720,"fps":30,"bitrate_kbps":8000,"codec":"h264","bit_depth":8,"hdr":false,"packet_size":1024,"audio":"muted"}"""
-internal fun hostOptions(capabilities: JsonObject): String {
+internal fun stereoSupported(offer: String, auth: MediaAuthorization): Boolean {
+    val audio = checkedHostOffer(offer, auth).getValue("audio").jsonObject
+    return audio["system_capture"] == JsonPrimitive(true) &&
+        audio.getValue("modes").jsonArray.contains(JsonPrimitive("stereo"))
+}
+internal fun clientOptions(audioEnabled: Boolean) = """{"width":1280,"height":720,"fps":30,"bitrate_kbps":8000,"codec":"h264","bit_depth":8,"hdr":false,"packet_size":1024,"audio":"${if (audioEnabled) "stereo" else "muted"}"}"""
+internal fun hostOptions(capabilities: JsonObject, displayId: String): String {
     val host = capabilities.getValue("host").jsonObject
     check(host["available"] == JsonPrimitive(true)) { "本机屏幕共享不可用。" }
-    val display = host.getValue("displays").jsonArray.firstOrNull()?.jsonObject ?: error("没有可共享的显示器。")
-    val displayId = requireNotNull(display.text("display_id")).also { check(it.isNotBlank()) }
+    check(displayId.isNotBlank())
+    val audio = host.getValue("audio").jsonObject
+    val stereo = audio["system_capture"] == JsonPrimitive(true) &&
+        audio.getValue("modes").jsonArray.contains(JsonPrimitive("stereo"))
     return buildJsonObject {
-        put("display_id", displayId); put("capture_id", JsonNull); put("allow_input", true); put("audio", "muted")
+        put("display_id", displayId); put("capture_id", JsonNull); put("allow_input", true)
+        put("audio", if (stereo) "stereo" else "muted")
     }.toString()
 }
