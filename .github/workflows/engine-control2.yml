@@ -92,26 +92,92 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: chenming0v0/Chenova-Onexus
-          ref: b5cf51fbbd1afaa7c61981bf89b448570411128f
+          ref: b0b229f64d360caca8b4d9ba2a233d327985440a
           path: build/onexus-control-plane
           persist-credentials: false
+      - name: Verify pinned relay backend contract
+        env:
+          ONEXUS_SOURCE: ../build/onexus-control-plane
+        run: python -B core/tests/relay/test_run_cloud.py
       - name: Build fixed real control-plane server
         working-directory: build/onexus-control-plane
         run: cargo +1.100.1 build --locked --release -p onexus-server
+      - name: Prepare relay tests outside isolated network
+        run: |
+          cargo +1.100.1 test --locked -p oreach-core --lib control_plane::relay::tests --no-run
+          cargo +1.100.1 test --locked -p oreach-core --test relay_control_plane --no-run
+      - name: Real HTTPS and UDP relay lifecycle
+        env:
+          ONEXUS_ISOLATED_NET: '1'
+          RUSTUP_TOOLCHAIN: '1.100.1'
+        run: |
+          set -euo pipefail
+          for tool in sudo unshare ip setpriv readlink python; do
+            command -v "$tool" >/dev/null || { echo "缺少 network namespace 工具：$tool" >&2; exit 1; }
+          done
+          sudo -n true
+          runner_uid="$(id -u)"
+          runner_gid="$(id -g)"
+          host_netns="$(readlink /proc/self/ns/net)"
+          sudo -n --preserve-env=HOME,CARGO_HOME,RUSTUP_HOME,RUSTUP_TOOLCHAIN,GITHUB_ACTIONS,RUNNER_ENVIRONMENT,GITHUB_RUN_ID,GITHUB_SHA,RUNNER_TEMP,GITHUB_WORKSPACE,OREACH_MEDIA_CLOUD_ACK \
+            env "PATH=$PATH" unshare --net -- bash -euo pipefail -c '
+              [[ "$(readlink /proc/self/ns/net)" != "$3" ]]
+              ip link set lo up
+              ip address add 11.87.0.1/32 dev lo
+              route="$(ip -4 route get 11.87.0.1)"
+              [[ "$route" == local\ 11.87.0.1\ dev\ lo* ]]
+              [[ -z "$(ip -4 route show default)" ]]
+              [[ -z "$(ip -6 route show default)" ]]
+              exec setpriv --reuid "$1" --regid "$2" --init-groups \
+                env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY \
+                    -u http_proxy -u https_proxy -u all_proxy \
+                    CARGO_NET_OFFLINE=true \
+                    NO_PROXY=localhost,127.0.0.1,11.87.0.1 \
+                    no_proxy=localhost,127.0.0.1,11.87.0.1 \
+                    ONEXUS_ISOLATED_NET=1 \
+                    ONEXUS_HOST_NETNS_ID="$3" \
+                    ONEXUS_EXPECTED_UID="$1" \
+                    RUSTUP_TOOLCHAIN=1.100.1 \
+                    python -B core/tests/relay/run_cloud.py \
+                      --onexus-bin "$4" \
+                      --backend-sha b0b229f64d360caca8b4d9ba2a233d327985440a \
+                      --output "$5"
+            ' bash "$runner_uid" "$runner_gid" "$host_netns" \
+              ../build/onexus-control-plane/target/release/onexus-server \
+              "$RUNNER_TEMP/relay-control-plane-evidence"
       - name: Real UDP lifecycle and HTTPS integration
         run: |
           set -o pipefail
-          # 原生DLL装载集成测试在media-control2运行；此处保留对应Rust单元测试。
-          cargo +1.100.1 test --locked --workspace --all-targets --exclude oreach-media-client --exclude oreach-windows-media 2>&1 | tee "$RUNNER_TEMP/engine-tests.log"
+          # relay_control_plane由前置真实Onexus harness逐项运行；此处完整执行其他Engine targets。
+          cargo +1.100.1 test --locked --workspace --all-targets --exclude oreach-core --exclude oreach-media-client --exclude oreach-windows-media 2>&1 | tee "$RUNNER_TEMP/engine-tests.log"
+          core_test_targets=(
+            --test backend_https
+            --test control_plane_e2e
+            --test control_plane_media
+            --test control_plane_media_lease
+            --test control_plane_tailscale
+            --test coordination
+            --test media_manager_lifecycle
+            --test media_manager_pairing
+            --test probe_timeout
+            --test routes
+            --test tailnet_media_consent
+            --test tailnet_media_control
+            --test tailnet_media_faults
+            --test tailnet_media_transport
+          )
+          cargo +1.100.1 test --locked -p oreach-core --lib "${core_test_targets[@]}" 2>&1 | tee -a "$RUNNER_TEMP/engine-tests.log"
           cargo +1.100.1 test --locked -p oreach-media-client -p oreach-windows-media --lib 2>&1 | tee -a "$RUNNER_TEMP/engine-tests.log"
       - name: Real HTTPS registration and approved peer connection
-        run: python -B ci/control_plane_e2e.py --onexus-bin ../build/onexus-control-plane/target/release/onexus-server --backend-sha b5cf51fbbd1afaa7c61981bf89b448570411128f --output "$RUNNER_TEMP/control-plane49-evidence"
+        run: python -B ci/control_plane_e2e.py --onexus-bin ../build/onexus-control-plane/target/release/onexus-server --backend-sha b0b229f64d360caca8b4d9ba2a233d327985440a --output "$RUNNER_TEMP/control-plane49-evidence"
       - name: Preserve control-plane integration evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: engine-control-plane-validation
-          path: ${{ runner.temp }}/control-plane49-evidence/
+          path: |
+            ${{ runner.temp }}/control-plane49-evidence/
+            ${{ runner.temp }}/relay-control-plane-evidence/
           if-no-files-found: warn
       - name: Clippy
         run: cargo +1.100.1 clippy --locked --workspace --all-targets -- -D warnings
@@ -169,8 +235,25 @@ jobs:
       - name: Windows real UDP and HTTPS tests
         run: |
           set -o pipefail
-          # 原生DLL装载集成测试在media-control2运行；此处保留对应Rust单元测试。
-          cargo +1.100.1 test --locked --workspace --all-targets --exclude oreach-media-client --exclude oreach-windows-media 2>&1 | tee "$RUNNER_TEMP/engine-tests.log"
+          # relay_control_plane在Linux真实Onexus harness运行；Windows完整执行其他Engine targets。
+          cargo +1.100.1 test --locked --workspace --all-targets --exclude oreach-core --exclude oreach-media-client --exclude oreach-windows-media 2>&1 | tee "$RUNNER_TEMP/engine-tests.log"
+          core_test_targets=(
+            --test backend_https
+            --test control_plane_e2e
+            --test control_plane_media
+            --test control_plane_media_lease
+            --test control_plane_tailscale
+            --test coordination
+            --test media_manager_lifecycle
+            --test media_manager_pairing
+            --test probe_timeout
+            --test routes
+            --test tailnet_media_consent
+            --test tailnet_media_control
+            --test tailnet_media_faults
+            --test tailnet_media_transport
+          )
+          cargo +1.100.1 test --locked -p oreach-core --lib "${core_test_targets[@]}" 2>&1 | tee -a "$RUNNER_TEMP/engine-tests.log"
           cargo +1.100.1 test --locked -p oreach-media-client -p oreach-windows-media --lib 2>&1 | tee -a "$RUNNER_TEMP/engine-tests.log"
       - name: Build Windows native library and bindgen
         run: |

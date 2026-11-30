@@ -12,9 +12,9 @@ on:
         type: string
         default: ''
       interactive:
-        description: 使用已登记的真正云端交互桌面验收
+        description: 使用标准 GitHub-hosted Windows 运行完整交互媒体验收；仅显式关闭才做部分运行
         type: boolean
-        default: false
+        default: true
   push:
     branches: [dev2, main2]
     paths:
@@ -32,6 +32,7 @@ on:
       - engine/Cargo.toml
       - engine/Cargo.lock
       - tests/media/**
+      - androidApp/**
       - desktopApp/src/main/kotlin/io/github/chenming0v0/oreach/desktop/media/client/**
       - .github/workflows/media-control2.yml
       - .github/workflows/media-source-control2.yml
@@ -58,6 +59,278 @@ jobs:
     with:
       windows: true
       expanded_lock: ${{ inputs.sunshine_expanded_lock || '' }}
+  windows-wasapi-tone:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - name: Prepare failure-safe WASAPI artifact directory
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $evidenceRoot = Join-Path $env:RUNNER_TEMP 'wasapi-tone-evidence'
+          New-Item -ItemType Directory -Force $evidenceRoot | Out-Null
+          [ordered]@{
+            schema_version = 1
+            status = 'pending'
+            repository = $env:GITHUB_REPOSITORY
+            source_sha = $env:GITHUB_SHA
+            run_id = $env:GITHUB_RUN_ID
+            run_attempt = $env:GITHUB_RUN_ATTEMPT
+          } | ConvertTo-Json -Depth 3 | Set-Content -Encoding utf8 (Join-Path $evidenceRoot 'collection-state.json')
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Create source-bound WASAPI evidence metadata
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+            throw 'WASAPI target-tone gate requires a GitHub-hosted runner'
+          }
+          $source = (Resolve-Path 'engine/host/windows/src/audio.rs').Path
+          $lock = (Resolve-Path 'engine/Cargo.lock').Path
+          $checkoutSha = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $checkoutSha -ne $env:GITHUB_SHA) {
+            throw 'Checked-out source SHA differs from this workflow run'
+          }
+          $evidenceRoot = Join-Path $env:RUNNER_TEMP 'wasapi-tone-evidence'
+          New-Item -ItemType Directory -Force $evidenceRoot | Out-Null
+          $buildInfo = [ordered]@{
+            schema_version = 1
+            repository = $env:GITHUB_REPOSITORY
+            source_sha = $env:GITHUB_SHA
+            checkout_sha = $checkoutSha
+            run_id = $env:GITHUB_RUN_ID
+            run_attempt = $env:GITHUB_RUN_ATTEMPT
+            ref = $env:GITHUB_REF
+            runner_environment = $env:RUNNER_ENVIRONMENT
+            runner_os = $env:RUNNER_OS
+            runner_arch = $env:RUNNER_ARCH
+            rust_toolchain = '1.100.1'
+            rust_target = 'x86_64-pc-windows-msvc'
+            audio_rs_sha256 = (Get-FileHash -Algorithm SHA256 $source).Hash.ToLowerInvariant()
+            cargo_lock_sha256 = (Get-FileHash -Algorithm SHA256 $lock).Hash.ToLowerInvariant()
+          }
+          $buildInfo | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 (Join-Path $evidenceRoot 'BUILD-INFO.json')
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install fixed locked Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Run ignored WASAPI stereo target-tone recording
+        id: wasapi-tone
+        continue-on-error: true
+        shell: pwsh
+        env:
+          OREACH_WASAPI_EVIDENCE: ${{ runner.temp }}\wasapi-loopback-recording.json
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $log = Join-Path (Join-Path $env:RUNNER_TEMP 'wasapi-tone-evidence') 'wasapi-test.log'
+          cargo +1.100.1 test --manifest-path engine/Cargo.toml --locked --target x86_64-pc-windows-msvc -p oreach-host-windows cloud_wasapi_loopback_records_stereo_test_tone -- --ignored --nocapture 2>&1 | Tee-Object -FilePath $log
+          $testExitCode = $LASTEXITCODE
+          [System.IO.File]::WriteAllText((Join-Path (Split-Path $log) 'test-exit-code.txt'), "$testExitCode`n", [System.Text.UTF8Encoding]::new($false))
+          if ($testExitCode -ne 0) { exit $testExitCode }
+      - name: Validate WASAPI evidence and bind it to this run attempt
+        if: always()
+        shell: pwsh
+        env:
+          TEST_OUTCOME: ${{ steps.wasapi-tone.outcome }}
+        run: |
+          @'
+          import hashlib
+          import json
+          import math
+          import os
+          import subprocess
+          from pathlib import Path
+
+          root = Path(os.environ["RUNNER_TEMP"]) / "wasapi-tone-evidence"
+          raw_recording = Path(os.environ["RUNNER_TEMP"]) / "wasapi-loopback-recording.json"
+          saved_recording = root / "wasapi-loopback-recording.json"
+          build_path = root / "BUILD-INFO.json"
+          log_path = root / "wasapi-test.log"
+          exit_path = root / "test-exit-code.txt"
+          validation_path = root / "validation.json"
+          errors = []
+
+          def read_json(path):
+              try:
+                  return json.loads(path.read_text(encoding="utf-8-sig"))
+              except Exception as exc:
+                  errors.append(f"{path.name}: {type(exc).__name__}: {exc}")
+                  return None
+
+          def sha256(path):
+              digest = hashlib.sha256()
+              with path.open("rb") as source:
+                  for block in iter(lambda: source.read(1024 * 1024), b""):
+                      digest.update(block)
+              return digest.hexdigest()
+
+          def numeric(value):
+              return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+          identity = {
+              "repository": os.environ.get("GITHUB_REPOSITORY", ""),
+              "source_sha": os.environ.get("GITHUB_SHA", ""),
+              "run_id": os.environ.get("GITHUB_RUN_ID", ""),
+              "run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT", ""),
+              "ref": os.environ.get("GITHUB_REF", ""),
+              "runner_environment": os.environ.get("RUNNER_ENVIRONMENT", ""),
+          }
+          if os.environ.get("TEST_OUTCOME") != "success":
+              errors.append(f"WASAPI cargo test outcome is {os.environ.get('TEST_OUTCOME')!r}")
+          try:
+              test_exit_code = int(exit_path.read_text(encoding="ascii").strip())
+              if test_exit_code != 0:
+                  errors.append(f"WASAPI cargo test exited {test_exit_code}")
+          except Exception as exc:
+              test_exit_code = None
+              errors.append(f"test exit code unavailable: {type(exc).__name__}: {exc}")
+          if not log_path.is_file() or log_path.stat().st_size == 0:
+              errors.append("WASAPI test log missing or empty")
+          if raw_recording.is_file():
+              saved_recording.write_bytes(raw_recording.read_bytes())
+          else:
+              errors.append("WASAPI recording JSON missing")
+
+          build_info = read_json(build_path)
+          if isinstance(build_info, dict):
+              if build_info.get("schema_version") != 1:
+                  errors.append("BUILD-INFO schema_version must be 1")
+              expected_build = {
+                  "repository": identity["repository"],
+                  "source_sha": identity["source_sha"],
+                  "run_id": identity["run_id"],
+                  "run_attempt": identity["run_attempt"],
+                  "ref": identity["ref"],
+                  "runner_environment": "github-hosted",
+                  "runner_os": "Windows",
+                  "runner_arch": "X64",
+                  "rust_toolchain": "1.100.1",
+                  "rust_target": "x86_64-pc-windows-msvc",
+              }
+              for key, expected in expected_build.items():
+                  if build_info.get(key) != expected:
+                      errors.append(f"BUILD-INFO {key} does not match this run")
+              try:
+                  checkout_sha = subprocess.run(
+                      ["git", "rev-parse", "HEAD"], check=True, capture_output=True, text=True
+                  ).stdout.strip()
+                  if checkout_sha != identity["source_sha"] or build_info.get("checkout_sha") != checkout_sha:
+                      errors.append("checked-out source SHA is not bound to GITHUB_SHA")
+              except Exception as exc:
+                  errors.append(f"checkout SHA unavailable: {type(exc).__name__}: {exc}")
+              source_path = Path("engine/host/windows/src/audio.rs")
+              lock_path = Path("engine/Cargo.lock")
+              for key, path in (("audio_rs_sha256", source_path), ("cargo_lock_sha256", lock_path)):
+                  try:
+                      if build_info.get(key) != sha256(path):
+                          errors.append(f"BUILD-INFO {key} does not match the checked-out file")
+                  except Exception as exc:
+                      errors.append(f"{key} unavailable: {type(exc).__name__}: {exc}")
+          else:
+              errors.append("BUILD-INFO is not a JSON object")
+
+          recording = read_json(saved_recording) if saved_recording.is_file() else None
+          if isinstance(recording, dict):
+              for key, expected in (("status", "passed"), ("run_id", identity["run_id"]),
+                                    ("source_sha", identity["source_sha"]),
+                                    ("endpoint_role", "eMultimedia")):
+                  if recording.get(key) != expected:
+                      errors.append(f"recording {key} does not match the required value")
+              if recording.get("target_hz") != 440 or recording.get("frequency_tolerance_hz") != 2:
+                  errors.append("recording target frequency/tolerance do not match 440Hz ±2Hz")
+              sample_rate = recording.get("sample_rate")
+              captured_frames = recording.get("captured_frames")
+              channels = recording.get("channels")
+              if not isinstance(sample_rate, int) or isinstance(sample_rate, bool) or sample_rate <= 0:
+                  errors.append("recording sample_rate must be a positive integer")
+              if not isinstance(captured_frames, int) or isinstance(captured_frames, bool) or captured_frames <= 0:
+                  errors.append("recording captured_frames must be a positive integer")
+              elif isinstance(sample_rate, int) and not isinstance(sample_rate, bool) and sample_rate > 0 and captured_frames < sample_rate * 2:
+                  errors.append("recording is shorter than the complete 2-second stimulus")
+              if not isinstance(channels, int) or isinstance(channels, bool) or channels < 2:
+                  errors.append("recording must contain at least two source channels")
+              thresholds = recording.get("thresholds")
+              required_thresholds = {
+                  "minimum_peak_amplitude": 0.01,
+                  "minimum_snr_db": 8.0,
+                  "minimum_coded_waveform_correlation": 0.92,
+              }
+              if not isinstance(thresholds, dict):
+                  errors.append("recording thresholds object missing")
+              else:
+                  for key, expected in required_thresholds.items():
+                      value = thresholds.get(key)
+                      if not numeric(value) or not math.isclose(value, expected, rel_tol=0.0, abs_tol=1e-9):
+                          errors.append(f"recording threshold {key} differs from {expected}")
+              analysis = recording.get("channel_analysis")
+              if not isinstance(analysis, list) or len(analysis) != 2:
+                  errors.append("recording must contain exactly two channel analyses")
+              else:
+                  for expected_channel, result in enumerate(analysis):
+                      if (not isinstance(result, dict)
+                              or not isinstance(result.get("channel"), int)
+                              or isinstance(result.get("channel"), bool)
+                              or result.get("channel") != expected_channel):
+                          errors.append(f"channel analysis {expected_channel} missing or out of order")
+                          continue
+                      if result.get("accepted") is not True:
+                          errors.append(f"channel {expected_channel} was not accepted by the Rust analyzer")
+                      frequency = result.get("frequency_hz")
+                      if not numeric(frequency) or abs(frequency - 440.0) > 2.0:
+                          errors.append(f"channel {expected_channel} frequency is outside 440Hz ±2Hz")
+                      for key, minimum in (("peak_amplitude", 0.01),
+                                           ("coded_waveform_correlation", 0.92), ("snr_db", 8.0)):
+                          value = result.get(key)
+                          if not numeric(value) or value < minimum:
+                              errors.append(f"channel {expected_channel} {key} is below {minimum}")
+          else:
+              errors.append("WASAPI recording is not a JSON object")
+
+          recording_hash = sha256(saved_recording) if saved_recording.is_file() else None
+          result = {
+              "schema_version": 1,
+              "status": "passed" if not errors else "failed",
+              "identity": identity,
+              "test_outcome": os.environ.get("TEST_OUTCOME"),
+              "test_exit_code": test_exit_code,
+              "recording_json_sha256": recording_hash,
+              "build_info_sha256": sha256(build_path) if build_path.is_file() else None,
+              "test_log_sha256": sha256(log_path) if log_path.is_file() else None,
+              "artifact_name": f"media-wasapi-tone-{identity['run_id']}-{identity['run_attempt']}",
+              "errors": errors,
+          }
+          validation_path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+          collection_state = {
+              "schema_version": 1,
+              "status": result["status"],
+              "repository": identity["repository"],
+              "source_sha": identity["source_sha"],
+              "run_id": identity["run_id"],
+              "run_attempt": identity["run_attempt"],
+              "recording_json_sha256": recording_hash,
+              "errors": errors,
+          }
+          (root / "collection-state.json").write_text(
+              json.dumps(collection_state, indent=2) + chr(10), encoding="utf-8"
+          )
+          print(json.dumps(result, indent=2))
+          if errors:
+              raise SystemExit(1)
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: media-wasapi-tone-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wasapi-tone-evidence/
+          if-no-files-found: error
+          retention-days: 30
   windows-native:
     needs: branch-policy
     runs-on: windows-2022
@@ -66,6 +339,21 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Initialize stereo zero-volume renderer evidence
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:GITHUB_WORKSPACE 'build/media-stereo-zero-evidence'
+          New-Item -ItemType Directory -Force $root | Out-Null
+          [ordered]@{
+            schema_version = 1
+            status = 'pending'
+            source_sha = $env:GITHUB_SHA
+            run_id = $env:GITHUB_RUN_ID
+            run_attempt = $env:GITHUB_RUN_ATTEMPT
+            endpoint_preparation = 'pending'
+            stereo_renderer = 'pending'
+          } | ConvertTo-Json -Depth 3 | Set-Content -Encoding utf8 (Join-Path $root 'collection-state.json')
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -101,6 +389,7 @@ jobs:
           export OREACH_MSYS2_BASH="$(cygpath -am /usr/bin/bash.exe)"
           python -B scripts/media/windows_clients.py "${args[@]}"
       - name: Publish native bundle and actual dependency lock
+        if: always() && steps.native-build.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: media-native-clients-${{ github.run_id }}-${{ github.run_attempt }}
@@ -141,6 +430,198 @@ jobs:
           New-Item -ItemType Directory -Force build/media-host-tools | Out-Null
           Copy-Item engine/target/x86_64-pc-windows-msvc/debug/examples/windows-host-harness.exe build/media-host-tools/
           Copy-Item build/host-os-window/Release/oreach-host-os-window.exe build/media-host-tools/
+      - name: Initialize SDL real-audio evidence
+        if: ${{ !cancelled() && steps.native-build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:GITHUB_WORKSPACE 'build/media-sdl-volume-evidence'
+          New-Item -ItemType Directory -Force (Join-Path $root 'audio-preparation') | Out-Null
+          [ordered]@{ status='pending'; source_sha=$env:GITHUB_SHA; run_id=$env:GITHUB_RUN_ID; run_attempt=$env:GITHUB_RUN_ATTEMPT } |
+            ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $root 'collection-state.json')
+      - name: Prepare the fixed signed Windows render endpoint
+        id: sdl-audio-setup
+        if: ${{ !cancelled() && steps.native-build.outcome == 'success' }}
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          pwsh -NoLogo -NoProfile -NonInteractive -File scripts/media/hosted_desktop/prepare_audio.ps1 -EvidenceRoot build/media-sdl-volume-evidence/audio-preparation
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Run stereo zero-volume renderer on the real WASAPI endpoint
+        id: stereo-zero-audio
+        if: ${{ !cancelled() && steps.sdl-audio-setup.outcome == 'success' }}
+        shell: msys2 {0}
+        env:
+          SDL_AUDIODRIVER: wasapi
+        run: |
+          set -euo pipefail
+          printf 'SDL_AUDIODRIVER=%s\n' "$SDL_AUDIODRIVER" > build/media-stereo-zero-evidence/sdl-driver.log
+          test "$SDL_AUDIODRIVER" = wasapi
+          python -B scripts/media/cloud_checks.py --bundle build/media-release-clients --output build/media-stereo-zero-evidence/renderer --audio
+      - name: Run actual SDL and Opus volume, flush and cleanup checks
+        id: sdl-volume
+        if: ${{ !cancelled() && steps.sdl-audio-setup.outcome == 'success' }}
+        continue-on-error: true
+        shell: msys2 {0}
+        env:
+          SDL_AUDIODRIVER: wasapi
+        run: |
+          set +e
+          : > build/media-sdl-volume-evidence/sdl-volume.log
+          printf 'SDL_AUDIODRIVER=%s\n' "${SDL_AUDIODRIVER:-}" >> build/media-sdl-volume-evidence/sdl-volume.log
+          if [[ "$SDL_AUDIODRIVER" != wasapi ]]; then exit 1; fi
+          python -B tests/media/windows/run_cloud.py --build build/media-sdl-volume-build --prefix build/media-clients/prefix --runtime-bin build/media-clients/prefix/bin --output build/media-sdl-volume-evidence >> build/media-sdl-volume-evidence/sdl-volume.log 2>&1
+          status=$?
+          cat build/media-sdl-volume-evidence/sdl-volume.log
+          exit "$status"
+      - name: Validate SDL audio results and bind the real endpoint to this run
+        id: sdl-volume-validation
+        if: always()
+        shell: pwsh
+        env:
+          AUDIO_SETUP: ${{ steps.sdl-audio-setup.outcome }}
+          SDL_TEST: ${{ steps.sdl-volume.outcome }}
+        run: |
+          @'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          root = Path('build/media-sdl-volume-evidence')
+          errors = []
+          def read(path):
+              try: return json.loads(path.read_text(encoding='utf-8-sig'))
+              except (OSError, ValueError): return None
+          preparation = read(root / 'audio-preparation/result.json')
+          raw = read(root / 'audio-volume-native.json')
+          summary = read(root / 'volume-evidence.json')
+          if os.environ.get('AUDIO_SETUP') != 'success' or not preparation or preparation.get('status') != 'passed':
+              errors.append('fixed signed audio endpoint/default route did not pass')
+          if os.environ.get('SDL_TEST') != 'success' or not raw or not summary:
+              errors.append('SDL/Opus test or its evidence is missing')
+          if raw:
+              if raw.get('audio_initial_frames', 0) <= 0: errors.append('SDL did not consume real audio frames')
+              if raw.get('muted_frames_before') != raw.get('muted_frames_after'): errors.append('muted SDL sink consumed queued audio')
+              if raw.get('resumed_frames', 0) <= raw.get('muted_frames_after', 0): errors.append('SDL playback did not resume')
+              if raw.get('stale_generation_rejected') is not True: errors.append('stale generation was accepted')
+              if raw.get('cleanup_joined') is not True: errors.append('SDL stop/cleanup did not join')
+          if summary:
+              for key, env in [('source_sha', 'GITHUB_SHA'), ('run_id', 'GITHUB_RUN_ID'),
+                               ('run_attempt', 'GITHUB_RUN_ATTEMPT')]:
+                  if str(summary.get(key)) != os.environ.get(env): errors.append('run identity mismatch: ' + key)
+              if summary.get('runner_environment') != 'github-hosted': errors.append('runner is not GitHub-hosted')
+              audio_log = root / 'sdl-volume.log'
+              if not audio_log.is_file() or 'SDL_AUDIODRIVER=wasapi' not in audio_log.read_text(encoding='utf-8', errors='replace'):
+                  errors.append('SDL is not using the real Windows WASAPI endpoint')
+              actual = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                        for p in sorted(root.rglob('*')) if p.is_file() and p.name != 'volume-evidence.json'}
+              if summary.get('files') != actual: errors.append('SDL raw evidence hash inventory mismatch')
+          print(json.dumps({'status': 'passed' if not errors else 'failed', 'errors': errors}, indent=2))
+          if errors: raise SystemExit(1)
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Validate stereo zero-volume renderer evidence
+        if: always()
+        shell: pwsh
+        env:
+          AUDIO_SETUP: ${{ steps.sdl-audio-setup.outcome }}
+          STEREO_RENDERER: ${{ steps.stereo-zero-audio.outcome }}
+        run: |
+          @'
+          import json
+          import os
+          from pathlib import Path
+
+          root = Path('build/media-stereo-zero-evidence')
+          root.mkdir(parents=True, exist_ok=True)
+          state_path = root / 'collection-state.json'
+          info_path = root / 'renderer' / 'BUILD-INFO.json'
+          errors = []
+
+          def read_json(path):
+              try:
+                  return json.loads(path.read_text(encoding='utf-8-sig'))
+              except (OSError, ValueError):
+                  return None
+
+          state = read_json(state_path)
+          info = read_json(info_path)
+          if state is None:
+              state = {}
+              errors.append('stereo evidence collection state is missing')
+          for key, env in [('source_sha', 'GITHUB_SHA'), ('run_id', 'GITHUB_RUN_ID'),
+                           ('run_attempt', 'GITHUB_RUN_ATTEMPT')]:
+              if str(state.get(key, '')) != os.environ.get(env, ''):
+                  errors.append('source/run/attempt mismatch: ' + key)
+          if os.environ.get('AUDIO_SETUP') != 'success':
+              errors.append('fixed signed Windows audio endpoint preparation did not pass')
+          if os.environ.get('STEREO_RENDERER') != 'success':
+              errors.append('stereo zero-volume renderer did not pass')
+          if not info or info.get('status') != 'passed':
+              errors.append('cloud_checks BUILD-INFO is missing or not passed')
+          else:
+              if info.get('audio') != 'device-playback-passed':
+                  errors.append('renderer did not record real device playback as passed')
+              if info.get('checks', {}).get('renderer-evidence') != 'passed':
+                  errors.append('two-round renderer evidence verification did not pass')
+              for key, env in [('source_sha', 'GITHUB_SHA'), ('run_id', 'GITHUB_RUN_ID'),
+                               ('run_attempt', 'GITHUB_RUN_ATTEMPT')]:
+                  if str(info.get(key, '')) != os.environ.get(env, ''):
+                      errors.append('renderer evidence identity mismatch: ' + key)
+          driver_log = root / 'sdl-driver.log'
+          if not driver_log.is_file() or 'SDL_AUDIODRIVER=wasapi' not in driver_log.read_text(encoding='utf-8', errors='replace'):
+              errors.append('renderer did not record SDL_AUDIODRIVER=wasapi')
+          if not (root / 'renderer' / 'SHA256SUMS').is_file():
+              errors.append('renderer SHA256SUMS evidence is missing')
+          for round_number in (1, 2):
+              smoke = read_json(root / 'renderer' / f'smoke-{round_number}.json')
+              if not smoke:
+                  errors.append(f'stereo renderer round {round_number} evidence is missing')
+              elif smoke.get('muted') is not False or smoke.get('audio_frames_played', 0) < 48000:
+                  errors.append(f'stereo renderer round {round_number} did not prove real audio playback')
+
+          result = {
+              'schema_version': 1,
+              'status': 'failed' if errors else 'passed',
+              'source_sha': os.environ.get('GITHUB_SHA', ''),
+              'run_id': os.environ.get('GITHUB_RUN_ID', ''),
+              'run_attempt': os.environ.get('GITHUB_RUN_ATTEMPT', ''),
+              'endpoint_preparation': os.environ.get('AUDIO_SETUP'),
+              'stereo_renderer': os.environ.get('STEREO_RENDERER'),
+              'audio': info.get('audio') if info else None,
+              'errors': errors,
+          }
+          state.update(result)
+          state_path.write_text(json.dumps(state, indent=2) + '\n', encoding='utf-8')
+          (root / 'validation.json').write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
+          print(json.dumps(result, indent=2))
+          if errors:
+              raise SystemExit(1)
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: media-stereo-zero-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/media-stereo-zero-evidence/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Seal SDL real-audio evidence
+        if: always()
+        shell: pwsh
+        env:
+          VALIDATION: ${{ steps.sdl-volume-validation.outcome }}
+        run: |
+          New-Item -ItemType Directory -Force build/media-sdl-volume-evidence | Out-Null
+          $status = if ($env:VALIDATION -eq 'success') { 'success' } else { 'failure' }
+          python -B scripts/media/seal_artifact.py --root build/media-sdl-volume-evidence --stage windows-sdl-volume --status $status
+      - name: Publish SDL real-audio evidence on success or failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: media-sdl-volume-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/media-sdl-volume-evidence/
+          if-no-files-found: error
+          retention-days: 30
       - name: Seal hosted evidence and diagnostics
         if: always()
         shell: pwsh
@@ -349,6 +830,384 @@ jobs:
             build/media-app-logs/
             build/media-app-tunnel/
             androidApp/build/reports/androidTests/
+            androidApp/build/outputs/apk/debug/androidApp-debug.apk
+            androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk
+  android-host-pair:
+    if: always() && !cancelled()
+    needs: [android-client]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - name: Prepare failure-safe host-pair evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/android-host-pair-evidence"
+          mkdir -p "$root"
+          cat > "$root/collection-state.json" <<JSON
+          {"schema_version":1,"status":"pending","repository":"${GITHUB_REPOSITORY}","source_sha":"${GITHUB_SHA}","run_id":"${GITHUB_RUN_ID}","run_attempt":"${GITHUB_RUN_ATTEMPT}"}
+          JSON
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Checkout fixed public Onexus source
+        uses: actions/checkout@v4
+        with:
+          repository: chenming0v0/Chenova-Onexus
+          ref: 97058ed969eab0efbcc10774d03eb8497d57fac6
+          path: onexus-source
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: media-android-client-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/incoming/android-client
+      - name: Verify same-run Android APKs and record their hashes
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/android-host-pair-evidence"
+          app_apk=build/incoming/android-client/androidApp/build/outputs/apk/debug/androidApp-debug.apk
+          test_apk=build/incoming/android-client/androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk
+          [[ -s "$app_apk" && -s "$test_apk" ]]
+          sha256sum "$app_apk" "$test_apk" > "$root/apk-SHA256SUMS"
+          printf 'HOST_PAIR_APP_APK=%s\nHOST_PAIR_TEST_APK=%s\n' "$app_apk" "$test_apk" >> "$GITHUB_ENV"
+          python3 -B - "$root" "$app_apk" "$test_apk" <<'PY'
+          import hashlib
+          import json
+          import os
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          root, *apk_names = map(Path, sys.argv[1:])
+          checkout_sha = subprocess.run(['git', 'rev-parse', 'HEAD'], check=True, capture_output=True, text=True).stdout.strip()
+          if checkout_sha != os.environ['GITHUB_SHA']:
+              raise SystemExit('Checked-out source SHA differs from this hosted run')
+          def sha256(path):
+              digest = hashlib.sha256()
+              with path.open('rb') as source:
+                  for block in iter(lambda: source.read(1024 * 1024), b''):
+                      digest.update(block)
+              return digest.hexdigest()
+          info = {
+              'schema_version': 1,
+              'repository': os.environ['GITHUB_REPOSITORY'],
+              'source_sha': os.environ['GITHUB_SHA'],
+              'checkout_sha': checkout_sha,
+              'run_id': os.environ['GITHUB_RUN_ID'],
+              'run_attempt': os.environ['GITHUB_RUN_ATTEMPT'],
+              'runner_environment': os.environ['RUNNER_ENVIRONMENT'],
+              'runner_os': os.environ['RUNNER_OS'],
+              'runner_arch': os.environ['RUNNER_ARCH'],
+              'android_api': 34,
+              'android_abi': 'x86_64',
+              'avd_names': ['oreach-host-api34', 'oreach-client-api34'],
+              'serials': {'host': 'emulator-5554', 'client': 'emulator-5556'},
+              'cloud_pair_sha256': sha256(Path('tests/media/app/android/cloud_pair.py')),
+              'apks': [{'path': str(path), 'sha256': sha256(path)} for path in apk_names],
+          }
+          (root / 'host-pair-build-info.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
+          PY
+      - name: Verify pinned Onexus source package and lock before build
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B tests/media/app/android/onexus_ephemeral.py verify-source --source-root "$GITHUB_WORKSPACE/onexus-source" --evidence-root "$RUNNER_TEMP/android-host-pair-evidence"
+      - name: Build pinned Onexus server with its committed lock
+        shell: bash
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/onexus-target
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.100.1 --profile minimal
+          cargo +1.100.1 build --locked --release --manifest-path "$GITHUB_WORKSPACE/onexus-source/Cargo.toml" --package onexus-server --bin onexus-server
+          test -x "$CARGO_TARGET_DIR/release/onexus-server"
+      - name: Start private ephemeral Onexus and register a one-shot account
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B tests/media/app/android/onexus_ephemeral.py start --source-root "$GITHUB_WORKSPACE/onexus-source" --binary "$RUNNER_TEMP/onexus-target/release/onexus-server" --private-root "$RUNNER_TEMP/android-host-pair-onexus" --evidence-root "$RUNNER_TEMP/android-host-pair-evidence"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install API34 x86_64 Google APIs emulator image
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager 'platform-tools' 'emulator' 'system-images;android-34;google_apis;x86_64'
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+      - name: Enable hosted KVM
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -e /dev/kvm
+      - name: Run real Android host and client system tests on two AVDs
+        shell: bash
+        env:
+          OREACH_MEDIA_ADVERTISE_IP: 10.0.2.2
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          root="$RUNNER_TEMP/android-host-pair-evidence"
+          app_apk="$HOST_PAIR_APP_APK"
+          test_apk="$HOST_PAIR_TEST_APK"
+          host_avd=oreach-host-api34
+          client_avd=oreach-client-api34
+          host_serial=emulator-5554
+          client_serial=emulator-5556
+          host_pid=
+          client_pid=
+          suite_complete=false
+          cleanup() {
+            rc=$?
+            adb -s "$host_serial" emu kill >/dev/null 2>&1 || true
+            adb -s "$client_serial" emu kill >/dev/null 2>&1 || true
+            if [[ -n "$host_pid" ]]; then kill "$host_pid" >/dev/null 2>&1 || true; fi
+            if [[ -n "$client_pid" ]]; then kill "$client_pid" >/dev/null 2>&1 || true; fi
+            if [[ "$suite_complete" != true ]]; then
+              python3 -B - "$root/collection-state.json" "$rc" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          path, code = Path(sys.argv[1]), int(sys.argv[2])
+          try:
+              state = json.loads(path.read_text(encoding='utf-8'))
+          except Exception:
+              state = {'schema_version': 1}
+          state.update(status='failed', exit_code=code, failure_stage='avd_boot_or_host_pair_suite')
+          path.write_text(json.dumps(state, indent=2) + '\n', encoding='utf-8')
+          PY
+            fi
+          }
+          trap cleanup EXIT
+          printf 'no\n' | avdmanager create avd --force --name "$host_avd" --package 'system-images;android-34;google_apis;x86_64' --device pixel_2 > "$root/avd-host-create.txt" 2>&1
+          printf 'no\n' | avdmanager create avd --force --name "$client_avd" --package 'system-images;android-34;google_apis;x86_64' --device pixel_2 > "$root/avd-client-create.txt" 2>&1
+          "$ANDROID_HOME/emulator/emulator" -avd "$host_avd" -port 5554 -no-window -gpu swiftshader_indirect -no-boot-anim -no-snapshot -wipe-data > "$root/emulator-host.log" 2>&1 &
+          host_pid=$!
+          "$ANDROID_HOME/emulator/emulator" -avd "$client_avd" -port 5556 -no-window -gpu swiftshader_indirect -no-boot-anim -no-snapshot -wipe-data > "$root/emulator-client.log" 2>&1 &
+          client_pid=$!
+          printf '%s\n' "$host_pid" > "$root/emulator-host.pid"
+          printf '%s\n' "$client_pid" > "$root/emulator-client.pid"
+          adb start-server
+          for serial in "$host_serial" "$client_serial"; do
+            timeout 360 adb -s "$serial" wait-for-device
+            deadline=$((SECONDS + 360))
+            until [[ "$(adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]]; do
+              if (( SECONDS >= deadline )); then
+                echo "Android emulator boot timed out: $serial" >&2
+                exit 1
+              fi
+              sleep 4
+            done
+            adb -s "$serial" shell input keyevent 82
+            adb -s "$serial" shell settings put global animator_duration_scale 0
+            adb -s "$serial" shell settings put global transition_animation_scale 0
+            adb -s "$serial" shell settings put global window_animation_scale 0
+            api=$(adb -s "$serial" shell getprop ro.build.version.sdk | tr -d '\r')
+            abi=$(adb -s "$serial" shell getprop ro.product.cpu.abi | tr -d '\r')
+            [[ "$api" == 34 && "$abi" == x86_64 ]]
+          done
+          export ANDROID_HOST_SERIAL="$host_serial" ANDROID_CLIENT_SERIAL="$client_serial"
+          python3 -B - "$root" "$app_apk" "$test_apk" <<'PY'
+          import hashlib
+          import json
+          import os
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          root, app_apk, test_apk = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
+          def sha256(path):
+              digest = hashlib.sha256()
+              with path.open('rb') as source:
+                  for block in iter(lambda: source.read(1024 * 1024), b''):
+                      digest.update(block)
+              return digest.hexdigest()
+          def device(serial):
+              def prop(name):
+                  return subprocess.run(['adb', '-s', serial, 'shell', 'getprop', name], check=True,
+                      capture_output=True, text=True).stdout.strip()
+              return {'serial': serial, 'api': prop('ro.build.version.sdk'), 'abi': prop('ro.product.cpu.abi'),
+                      'build_fingerprint': prop('ro.build.fingerprint')}
+          info = {
+              'schema_version': 1,
+              'repository': os.environ['GITHUB_REPOSITORY'],
+              'source_sha': os.environ['GITHUB_SHA'],
+              'run_id': os.environ['GITHUB_RUN_ID'],
+              'run_attempt': os.environ['GITHUB_RUN_ATTEMPT'],
+              'runner_environment': os.environ['RUNNER_ENVIRONMENT'],
+              'api': 34,
+              'abi': 'x86_64',
+              'host': device(os.environ['ANDROID_HOST_SERIAL']),
+              'client': device(os.environ['ANDROID_CLIENT_SERIAL']),
+              'app_apk_sha256': sha256(app_apk),
+              'test_apk_sha256': sha256(test_apk),
+              'cloud_pair_sha256': sha256(Path('tests/media/app/android/cloud_pair.py')),
+          }
+          (root / 'android-host-pair-run.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
+          PY
+          printf 'case\taudio\texit_code\n' > "$root/scenario-exit-codes.tsv"
+          failed=0
+          run_case() {
+            local case_name="$1"
+            local audio="$2"
+            shift 2
+            local case_root="$root/$case_name"
+            mkdir -p "$case_root"
+            local -a audio_args=()
+            if [[ "$audio" == true ]]; then audio_args+=(--audio); fi
+            local rc=0
+            if python3 -B tests/media/app/android/cloud_pair.py \
+                --host "$host_serial" --client "$client_serial" \
+                --app-apk "$app_apk" --test-apk "$test_apk" \
+                --case "$case_name" --output "$case_root" "$@" "${audio_args[@]}" \
+                > "$case_root/runner.log" 2>&1; then
+              rc=0
+            else
+              rc=$?
+              failed=1
+            fi
+            printf '%s\t%s\t%s\n' "$case_name" "$audio" "$rc" >> "$root/scenario-exit-codes.tsv"
+            python3 -B - "$case_root" <<'PY'
+          import hashlib
+          import sys
+          from pathlib import Path
+          root = Path(sys.argv[1])
+          lines = []
+          for path in sorted(root.iterdir()):
+              if path.is_file() and path.name != 'SHA256SUMS':
+                  lines.append(f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}')
+          (root / 'SHA256SUMS').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+          PY
+          }
+          run_case realThirtySecondCaptureAndInputThenRestart false --enable-host-accessibility
+          run_case realThirtySecondCaptureAndInputThenRestart true
+          run_case consentStopAndRotation false
+          run_case frameworkProjectionStopRevokesAndReleasesOwner false
+          run_case deniedConsentNeverBecomesReady false
+          run_case cancelPermissionWaitRejectsOldSession false
+          run_case consumedApi34ConsentCannotCreateAnotherDisplay false
+          if (( failed )); then suite_result=failed; else suite_result=passed; fi
+          suite_complete=true
+          python3 -B - "$root" "$suite_result" <<'PY'
+          import hashlib
+          import json
+          import sys
+          from pathlib import Path
+
+          root, claimed = Path(sys.argv[1]), sys.argv[2]
+          errors = []
+          expected = [
+              ('realThirtySecondCaptureAndInputThenRestart', False),
+              ('realThirtySecondCaptureAndInputThenRestart', True),
+              ('consentStopAndRotation', False),
+              ('frameworkProjectionStopRevokesAndReleasesOwner', False),
+              ('deniedConsentNeverBecomesReady', False),
+              ('cancelPermissionWaitRejectsOldSession', False),
+              ('consumedApi34ConsentCannotCreateAnotherDisplay', False),
+          ]
+          rows = [line.split('\t') for line in (root / 'scenario-exit-codes.tsv').read_text(encoding='utf-8').splitlines()[1:]]
+          results = []
+          for case, audio in expected:
+              status_path = root / case / 'run-status.json'
+              matching = [row for row in rows if len(row) == 3 and row[0] == case and row[1] == str(audio).lower()]
+              if len(matching) != 1 or matching[0][2] != '0':
+                  errors.append(f'{case} audio={str(audio).lower()} runner did not exit zero')
+              try:
+                  status = json.loads(status_path.read_text(encoding='utf-8'))
+              except Exception as exc:
+                  status = None
+                  errors.append(f'{case} audio={str(audio).lower()} run-status missing or invalid: {type(exc).__name__}')
+              if not isinstance(status, dict) or status.get('status') != 'passed':
+                  errors.append(f'{case} audio={str(audio).lower()} system/evidence status did not pass')
+              sums = root / case / 'SHA256SUMS'
+              try:
+                  for line in sums.read_text(encoding='utf-8').splitlines():
+                      digest, name = line.split('  ', 1)
+                      path = root / case / name
+                      if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+                          errors.append(f'{case} evidence hash mismatch: {name}')
+              except Exception as exc:
+                  errors.append(f'{case} SHA256SUMS invalid: {type(exc).__name__}')
+              results.append({'case': case, 'audio': audio, 'status': status.get('status') if isinstance(status, dict) else 'missing',
+                              'exit_code': int(matching[0][2]) if len(matching) == 1 and matching[0][2].isdigit() else None})
+          import os
+          failed_scenarios = sum(1 for item in results if item['status'] != 'passed' or item['exit_code'] != 0)
+          final = {'schema_version': 1, 'status': 'passed' if not errors and claimed == 'passed' else 'failed',
+                   'repository': os.environ['GITHUB_REPOSITORY'],
+                   'source_sha': os.environ['GITHUB_SHA'],
+                   'run_id': os.environ['GITHUB_RUN_ID'],
+                   'run_attempt': os.environ['GITHUB_RUN_ATTEMPT'],
+                   'api': 34, 'abi': 'x86_64', 'scenarios': results, 'errors': errors}
+          (root / 'suite-status.json').write_text(json.dumps(final, indent=2) + '\n', encoding='utf-8')
+          state_path = root / 'collection-state.json'
+          state = json.loads(state_path.read_text(encoding='utf-8'))
+          state.update(status=final['status'], scenario_count=len(results), failed_scenarios=failed_scenarios,
+                       validation_error_count=len(errors), suite_status='suite-status.json')
+          state_path.write_text(json.dumps(state, indent=2) + '\n', encoding='utf-8')
+          print(json.dumps(final, indent=2))
+          if errors or claimed != 'passed':
+              raise SystemExit(1)
+          PY
+      - name: Mark Android host-pair setup or test failure
+        if: failure()
+        shell: bash
+        run: |
+          python3 -B - "$RUNNER_TEMP/android-host-pair-evidence/collection-state.json" <<'PY'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+          path = Path(sys.argv[1])
+          try:
+              state = json.loads(path.read_text(encoding='utf-8'))
+          except Exception:
+              state = {'schema_version': 1}
+          state.update(status='failed', failure_job=os.environ.get('GITHUB_JOB', 'android-host-pair'))
+          path.write_text(json.dumps(state, indent=2) + '\n', encoding='utf-8')
+          PY
+      - name: Stop Onexus and remove private temporary state
+        if: always()
+        shell: bash
+        run: |
+          python3 -B tests/media/app/android/onexus_ephemeral.py cleanup --private-root "$RUNNER_TEMP/android-host-pair-onexus" --evidence-root "$RUNNER_TEMP/android-host-pair-evidence"
+      - name: Audit Android evidence for account secrets and private files
+        id: artifact-audit
+        if: always()
+        shell: bash
+        run: |
+          python3 -B tests/media/app/android/onexus_ephemeral.py audit --private-root "$RUNNER_TEMP/android-host-pair-onexus" --evidence-root "$RUNNER_TEMP/android-host-pair-evidence" --runner-temp "$RUNNER_TEMP"
+      - name: Clear ephemeral Onexus job environment
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in OREACH_MEDIA_CONTROL_URL CONTROL_PIN CONTROL_USER OREACH_MEDIA_TEST_PASSWORD; do
+            printf '%s=\n' "$name" >> "$GITHUB_ENV"
+          done
+      - name: Seal Android host-pair evidence
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+        run: python3 scripts/media/seal_artifact.py --root "$RUNNER_TEMP/android-host-pair-evidence" --stage android-host-pair --status "$RESULT"
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.artifact-audit.outputs.upload_safe == 'true'
+        with:
+          name: media-android-host-pair-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/android-host-pair-evidence/
+          if-no-files-found: error
+          retention-days: 30
   interactive-resource:
     needs: branch-policy
     runs-on: ubuntu-24.04
@@ -357,27 +1216,32 @@ jobs:
     steps:
       - id: check
         env:
+          EVENT_NAME: ${{ github.event_name }}
           REQUESTED: ${{ inputs.interactive }}
-          REGISTERED: ${{ vars.OREACH_MEDIA_CLOUD_READY }}
         run: |
-          if [[ "$REQUESTED" == true && "$REGISTERED" == true ]]; then
+          if [[ "$EVENT_NAME" != workflow_dispatch || "$REQUESTED" == true ]]; then
             echo 'ready=true' >> "$GITHUB_OUTPUT"
+            echo '真实交互验收将在标准 GitHub-hosted Windows runner 执行。' >> "$GITHUB_STEP_SUMMARY"
           else
             echo 'ready=false' >> "$GITHUB_OUTPUT"
-            echo '真实Sunshine配对/采集/系统音频/OS输入待验：未请求或尚无登记的云端交互桌面。' >> "$GITHUB_STEP_SUMMARY"
+            echo '本次 workflow_dispatch 显式关闭交互媒体验收；最终 windows-media-gate 仍将该部分运行判为未完成。' >> "$GITHUB_STEP_SUMMARY"
           fi
   interactive:
     needs: [interactive-resource, windows-native, sources-and-sunshine]
     if: needs.interactive-resource.outputs.ready == 'true'
-    runs-on: [self-hosted, Windows, X64, oreach-cloud-media]
-    timeout-minutes: 30
-    env:
-      OREACH_CLOUD_INTERACTIVE: 'true'
+    runs-on: windows-2022
+    timeout-minutes: 90
     steps:
-      - name: Reject local machine before checkout
+      - name: Initialize failure-safe interactive evidence
         shell: pwsh
         run: |
-          if ($env:COMPUTERNAME.ToLowerInvariant() -eq 'hei1491') { throw '禁止当前电脑作为媒体runner' }
+          $preparation = Join-Path $env:GITHUB_WORKSPACE 'build/media-interactive-preparation'
+          $evidence = Join-Path $env:GITHUB_WORKSPACE 'build/media-interactive-evidence'
+          New-Item -ItemType Directory -Force $preparation, $evidence | Out-Null
+          [ordered]@{ status='pending'; source_sha=$env:GITHUB_SHA; run_id=$env:GITHUB_RUN_ID; run_attempt=$env:GITHUB_RUN_ATTEMPT } |
+            ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $preparation 'preparation.json')
+          [ordered]@{ status='pending'; source_sha=$env:GITHUB_SHA; run_id=$env:GITHUB_RUN_ID; run_attempt=$env:GITHUB_RUN_ATTEMPT } |
+            ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $evidence 'collection-state.json')
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -397,26 +1261,80 @@ jobs:
         with:
           name: media-host-tools-${{ github.run_id }}-${{ github.run_attempt }}
           path: build/host-tools
-      - name: Verify bundles and stage controlled Sunshine
+      - name: Verify same-SHA bundles and stage controlled Sunshine
+        id: bundle-preparation
         shell: pwsh
         run: python -B scripts/media/prepare_interactive.py --incoming build/incoming --output build/interactive-input
-      - name: Real host, pairing, renderer, OS input and system tone
+      - name: Prepare actual hosted desktop, signed audio and pinned OCR
+        id: hosted-prepare
+        if: ${{ steps.bundle-preparation.outcome == 'success' }}
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          python -B scripts/media/hosted_desktop/prepare.py --output build/media-interactive-preparation --tools-root (Join-Path $env:RUNNER_TEMP 'oreach-hosted-tools')
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Run real pairing, 30-second video/audio, OCR, OS input and release
+        id: interactive-test
+        if: ${{ steps.bundle-preparation.outcome == 'success' && steps.hosted-prepare.outcome == 'success' }}
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          python -B scripts/media/cloud_interactive.py --clients build/interactive-input/clients --sunshine build/interactive-input/install --harness build/host-tools/windows-host-harness.exe --os-window build/host-tools/oreach-host-os-window.exe --tooling-manifest build/media-interactive-preparation/tooling-manifest.json --preparation build/media-interactive-preparation --output build/media-interactive-evidence
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Validate full interactive evidence and source/run binding
+        id: interactive-validation
+        if: always()
         shell: pwsh
         env:
-          TESSERACT: ${{ vars.OREACH_MEDIA_TESSERACT }}
+          BUNDLES: ${{ steps.bundle-preparation.outcome }}
+          HOSTED_PREPARATION: ${{ steps.hosted-prepare.outcome }}
+          INTERACTIVE_TEST: ${{ steps.interactive-test.outcome }}
         run: |
-          if (-not $env:TESSERACT) { throw '云端需配置实际Tesseract完整路径' }
-          python -B scripts/media/cloud_interactive.py --clients build/interactive-input/clients --sunshine build/interactive-input/install --harness build/host-tools/windows-host-harness.exe --os-window build/host-tools/oreach-host-os-window.exe --tesseract "$env:TESSERACT" --output build/media-interactive-evidence
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          @'
+          import hashlib, json, os
+          from pathlib import Path
+          preparation = Path('build/media-interactive-preparation')
+          evidence = Path('build/media-interactive-evidence')
+          errors = []
+          if os.environ.get('BUNDLES') != 'success': errors.append('same-run client/Sunshine bundle validation failed')
+          if os.environ.get('HOSTED_PREPARATION') != 'success': errors.append('actual desktop/audio/OCR preparation failed')
+          if os.environ.get('INTERACTIVE_TEST') != 'success': errors.append('real interactive media test did not pass')
+          prep_path = preparation / 'preparation.json'
+          info_path = evidence / 'BUILD-INFO.json'
+          prep = json.loads(prep_path.read_text(encoding='utf-8-sig')) if prep_path.is_file() else {}
+          info = json.loads(info_path.read_text(encoding='utf-8-sig')) if info_path.is_file() else {}
+          for record in (prep, info):
+              for key, env in [('source_sha','GITHUB_SHA'),('run_id','GITHUB_RUN_ID'),('run_attempt','GITHUB_RUN_ATTEMPT')]:
+                  if str(record.get(key)) != os.environ.get(env): errors.append('source/run/attempt mismatch: ' + key)
+          if prep.get('status') != 'passed': errors.append('preparation result is not passed')
+          if info.get('status') != 'passed' or info.get('media_e2e') != 'windows-native-loopback-passed':
+              errors.append('full native loopback evidence is not passed')
+          sums = evidence / 'SHA256SUMS'
+          if info.get('status') == 'passed' and sums.is_file():
+              expected = {}
+              for line in sums.read_text(encoding='utf-8').splitlines():
+                  digest, name = line.split('  ', 1)
+                  expected[name] = digest
+              actual = {p.relative_to(evidence).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                        for p in evidence.rglob('*') if p.is_file() and p.name != 'SHA256SUMS'}
+              if expected != actual: errors.append('interactive evidence SHA256SUMS mismatch')
+          elif info.get('status') == 'passed': errors.append('interactive SHA256SUMS missing')
+          print(json.dumps({'status':'passed' if not errors else 'failed','errors':errors}, indent=2))
+          if errors: raise SystemExit(1)
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: media-interactive-evidence-${{ github.run_id }}-${{ github.run_attempt }}
-          path: build/media-interactive-evidence/
-          if-no-files-found: warn
+          path: |
+            build/media-interactive-preparation/
+            build/media-interactive-evidence/
+          if-no-files-found: error
+          retention-days: 30
   windows-media-gate:
     if: always()
-    needs: [windows-native, sources-and-sunshine, kotlin, android-dependencies, android-abi, android-client, interactive-resource, interactive]
+    needs: [windows-wasapi-tone, windows-native, sources-and-sunshine, kotlin, android-dependencies, android-abi, android-client, android-host-pair, interactive-resource, interactive]
     runs-on: ubuntu-24.04
     steps:
       - name: Report actual native and interactive results

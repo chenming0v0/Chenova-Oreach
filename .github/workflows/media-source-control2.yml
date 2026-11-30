@@ -82,6 +82,7 @@ jobs:
           python -B tests/media/build/test_foundation.py
           python -B tests/media/build/test_integration.py
           python -B tests/media/build/test_cloud_fixes.py
+          python -B tests/media/build/test_spdx_coverage.py
       - name: Fetch immutable source trees and licenses
         run: python -B scripts/media/fetch_sources.py --lock third_party/media/upstreams.lock.json --output build/media-sources --verify --locked
       - name: Package full corresponding sources

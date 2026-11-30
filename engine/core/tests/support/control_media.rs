@@ -15,8 +15,22 @@ pub fn call(e: &Engine, op: &str, v: Value) -> Result<Value, Error> {
 pub fn cp(e: &Engine, v: Value) -> Value {
     call(e, "control_plane", v).unwrap()
 }
+fn required_env(name: &str) -> String {
+    let value = std::env::var(name).unwrap_or_else(|error| {
+        panic!("真实Onexus relay测试缺少必需环境变量 {name} ({error})；请由GitHub-hosted run_cloud.py启动服务并提供该变量")
+    });
+    assert!(
+        !value.trim().is_empty(),
+        "真实Onexus relay测试环境变量 {name} 为空；请由GitHub-hosted run_cloud.py提供有效值"
+    );
+    value
+}
 pub fn source() -> Value {
-    json!({"profile_id":"media65","url":std::env::var("OREACH_TEST_URL").unwrap(),"fingerprint":std::env::var("OREACH_TEST_PIN").unwrap()})
+    json!({
+        "profile_id": "media65",
+        "url": required_env("OREACH_TEST_URL"),
+        "fingerprint": required_env("OREACH_TEST_PIN")
+    })
 }
 pub struct Pair {
     pub host: Arc<Engine>,
@@ -156,7 +170,7 @@ pub struct Fault;
 impl Fault {
     pub fn set(value: Value) -> Self {
         media_support::cloud();
-        let path = std::path::PathBuf::from(std::env::var("OREACH_TEST_FAULT_FILE").unwrap());
+        let path = std::path::PathBuf::from(required_env("OREACH_TEST_FAULT_FILE"));
         let temporary = path.with_extension("next");
         std::fs::write(&temporary, serde_json::to_vec(&value).unwrap()).unwrap();
         std::fs::rename(temporary, path).unwrap();
@@ -165,12 +179,12 @@ impl Fault {
 }
 impl Drop for Fault {
     fn drop(&mut self) {
-        let path = std::env::var("OREACH_TEST_FAULT_FILE").unwrap();
+        let path = required_env("OREACH_TEST_FAULT_FILE");
         std::fs::write(path, "{}\n").unwrap();
     }
 }
 pub fn events() -> Vec<Value> {
-    std::fs::read_to_string(std::env::var("OREACH_TEST_HTTP_EVENTS").unwrap())
+    std::fs::read_to_string(required_env("OREACH_TEST_HTTP_EVENTS"))
         .unwrap()
         .lines()
         .filter_map(|line| serde_json::from_str(line).ok())
