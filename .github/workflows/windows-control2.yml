@@ -180,6 +180,8 @@ jobs:
           if ($LASTEXITCODE) { throw '完整媒体资源封存失败' }
       - name: Run formal Windows platform tests
         id: platform_tests
+        env:
+          OREACH_WINDOWS_SETTINGS_NATIVE_TEST: '1'
         run: |
           New-Item -ItemType Directory -Path dist/checks/windows-platform-tests -Force | Out-Null
           ./gradlew.bat --no-daemon --stacktrace --no-build-cache --rerun-tasks :desktopApp:test 2>&1 | Tee-Object -FilePath dist/checks/windows-platform-tests/gradle.log
