@@ -411,6 +411,10 @@ jobs:
       - name: Check Moonlight configuration source, delivery and failure gates
         shell: pwsh
         run: |
+          python -B tests/media/protocol/test_stream_restart.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tests/media/protocol/test_restart_cloud.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B tests/media/windows-client/test_mode_probe.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B tests/media/windows-client/test_stream_observation.py
@@ -449,16 +453,11 @@ jobs:
         run: |
           rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-msvc
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: MSVC Rust loads actual UCRT64 DLLs
-        if: ${{ !cancelled() && hashFiles('build/media-release-clients/BUILD-INFO.json') != '' }}
+      - name: MSVC Rust loads actual UCRT64 DLLs and tests cached restart
+        if: ${{ !cancelled() && steps.native-build.outcome == 'success' }}
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force build/media-hosted-evidence | Out-Null
-          $native = (Resolve-Path 'build/media-release-clients/native').Path
-          $env:PATH = "$native;$env:PATH"
-          $env:OREACH_PROTOCOL_LIBRARY = "$native/oreach_media_client.dll"
-          $env:OREACH_WINDOWS_MEDIA_LIBRARY = "$native/oreach_windows_media.dll"
-          cargo +1.100.1 test --manifest-path engine/Cargo.toml --locked --target x86_64-pc-windows-msvc -p oreach-media-client -p oreach-windows-media --test native_loading 2>&1 | Tee-Object build/media-hosted-evidence/rust-native-loading.log
+          python -B tests/media/protocol/run_restart_cloud.py --bundle build/media-release-clients --fixtures build/media-clients/native-build/bin --output build/media-hosted-evidence/restart
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build actual Windows host harness
         shell: pwsh
@@ -1456,7 +1455,10 @@ jobs:
         run: |
           $preparation = Join-Path $env:GITHUB_WORKSPACE 'build/media-interactive-preparation'
           $evidence = Join-Path $env:GITHUB_WORKSPACE 'build/media-interactive-evidence'
-          New-Item -ItemType Directory -Force $preparation, $evidence | Out-Null
+          $cached = Join-Path $env:GITHUB_WORKSPACE 'build/media-cached-restart-evidence'
+          New-Item -ItemType Directory -Force $preparation, $evidence, $cached | Out-Null
+          [ordered]@{ status='pending'; source_sha=$env:GITHUB_SHA; run_id=$env:GITHUB_RUN_ID; run_attempt=$env:GITHUB_RUN_ATTEMPT } |
+            ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $cached 'collection-state.json')
           [ordered]@{ status='pending'; source_sha=$env:GITHUB_SHA; run_id=$env:GITHUB_RUN_ID; run_attempt=$env:GITHUB_RUN_ATTEMPT } |
             ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $preparation 'preparation.json')
           [ordered]@{ status='pending'; source_sha=$env:GITHUB_SHA; run_id=$env:GITHUB_RUN_ID; run_attempt=$env:GITHUB_RUN_ATTEMPT } |
@@ -1500,6 +1502,31 @@ jobs:
         run: |
           python -B scripts/media/cloud_interactive.py --clients build/interactive-input/clients --sunshine build/interactive-input/install --harness build/host-tools/windows-host-harness.exe --os-window build/host-tools/oreach-host-os-window.exe --tooling-manifest build/media-interactive-preparation/tooling-manifest.json --preparation build/media-interactive-preparation --output build/media-interactive-evidence
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Run real HTTPS cached pairing and two native restarts
+        id: cached-restart-test
+        if: ${{ !cancelled() && steps.bundle-preparation.outcome == 'success' && steps.hosted-prepare.outcome == 'success' }}
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          python -B tests/media/protocol/cached_restart_cloud.py run --inputs build/interactive-input --preparation build/media-interactive-preparation --output build/media-cached-restart-evidence --private (Join-Path $env:RUNNER_TEMP 'cached-restart-private')
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Require exact cached restart checks and same-run evidence
+        if: always()
+        shell: pwsh
+        env:
+          CACHED_RESTART_TEST: ${{ steps.cached-restart-test.outcome }}
+        run: |
+          if ($env:CACHED_RESTART_TEST -ne 'success') { throw '真实缓存重启未执行或失败' }
+          python -B tests/media/protocol/cached_restart_cloud.py verify --inputs build/interactive-input --preparation build/media-interactive-preparation --output build/media-cached-restart-evidence
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Archive public cached restart evidence on success or failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: media-cached-restart-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/media-cached-restart-evidence/
+          if-no-files-found: error
+          retention-days: 30
       - name: Validate full interactive evidence and source/run binding
         id: interactive-validation
         if: always()

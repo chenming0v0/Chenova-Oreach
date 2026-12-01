@@ -15,3 +15,14 @@ target_include_directories(oreach_protocol_client PRIVATE "${CMAKE_CURRENT_SOURC
 target_link_libraries(oreach_protocol_client PRIVATE oreach_media_client)
 add_test(NAME protocol-c-abi COMMAND oreach_protocol_client --abi)
 set_tests_properties(protocol-c-abi PROPERTIES TIMEOUT 20)
+
+# 仅测试的两份动态库；旧库刻意不导出私有重启能力，不安装到正式包。
+foreach(target IN ITEMS oreach_restart_mock oreach_restart_legacy)
+  add_library(${target} SHARED "${CMAKE_CURRENT_SOURCE_DIR}/cached_restart_mock.cpp")
+  target_include_directories(${target} PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../engine/native/include")
+  target_link_libraries(${target} PRIVATE nlohmann_json::nlohmann_json Threads::Threads)
+  set_target_properties(${target} PROPERTIES
+    PREFIX "" CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES)
+endforeach()
+target_compile_definitions(oreach_restart_legacy PRIVATE OREACH_TEST_LEGACY_ONLY=1)
