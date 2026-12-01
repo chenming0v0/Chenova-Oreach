@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package io.github.chenming0v0.oreach.ui.phone
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import io.github.chenming0v0.oreach.EnginePort
+import io.github.chenming0v0.oreach.domain.MediaPlatformPort
+import io.github.chenming0v0.oreach.domain.MediaStore
+import io.github.chenming0v0.oreach.domain.MediaUiState
+import io.github.chenming0v0.oreach.ui.MediaContent
+import io.github.chenming0v0.oreach.ui.theme.OreachTheme
+import kotlinx.coroutines.delay
+
+@Composable
+fun PhoneApp(
+    engine: EnginePort,
+    mediaPlatform: MediaPlatformPort? = null,
+    mediaContent: MediaContent? = null,
+    onGuide: (() -> Unit)? = null,
+    onScan: (() -> Unit)? = null,
+    back: PhoneBackController? = null,
+) {
+    val scope = rememberCoroutineScope()
+    val state = remember { PhoneUiState(scope) }
+    val media = remember(engine, mediaPlatform) { MediaStore(engine, scope, mediaPlatform) }
+    val mediaState by media.state.collectAsState()
+
+    LaunchedEffect(media) { media.observe() }
+    DisposableEffect(media) { onDispose { media.detach() } }
+    LaunchedEffect(state) {
+        while (true) {
+            delay(4000)
+            if (!state.measuring) state.sampleLatency()
+        }
+    }
+
+    OreachTheme(dark = state.dark) {
+        PhoneShell(state, mediaState, mediaContent, onGuide, onScan, back)
+    }
+}
+
+@Composable
+fun PhoneShell(
+    state: PhoneUiState,
+    mediaState: MediaUiState? = null,
+    mediaContent: MediaContent? = null,
+    onGuide: (() -> Unit)? = null,
+    onScan: (() -> Unit)? = null,
+    back: PhoneBackController? = null,
+) {
+    val c = OreachTheme.colors
+    SideEffect {
+        back?.handler = {
+            when {
+                state.session != null -> { state.closeSession(); true }
+                state.top() != null -> { state.pop(); true }
+                state.detailId != null -> { state.closeDetail(); true }
+                else -> false
+            }
+        }
+    }
+    Box(Modifier.fillMaxSize().background(c.bg)) {
+        if (state.session != null) {
+            PhoneSessionScreen(state, mediaState, mediaContent)
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    val detailId = state.detailId
+                    val viewKey = if (detailId != null) "device:$detailId" else state.tab.name
+                    AnimatedContent(
+                        targetState = viewKey,
+                        transitionSpec = {
+                            val intoDetail = targetState.startsWith("device:") && !initialState.startsWith("device:")
+                            val fromDetail = !targetState.startsWith("device:") && initialState.startsWith("device:")
+                            when {
+                                intoDetail -> (slideInHorizontally(tween(380)) { it / 5 } + fadeIn(tween(260))) togetherWith fadeOut(tween(160))
+                                fromDetail -> fadeIn(tween(260)) togetherWith (slideOutHorizontally(tween(380)) { it / 5 } + fadeOut(tween(160)))
+                                else -> fadeIn(tween(260)) togetherWith fadeOut(tween(150))
+                            }
+                        },
+                        label = "phone-page",
+                    ) { key ->
+                        when {
+                            key.startsWith("device:") -> {
+                                val device = state.devices.firstOrNull { it.id == key.removePrefix("device:") }
+                                if (device != null) PhoneDevicePage(state, device)
+                            }
+                            key == PhoneTab.Devices.name -> PhoneDevicesPage(state)
+                            key == PhoneTab.Assist.name -> PhoneAssistPage(state)
+                            key == PhoneTab.Servers.name -> PhoneServersPage(state)
+                            else -> PhoneMinePage(state, onGuide, onScan)
+                        }
+                    }
+                }
+                if (state.detailId == null) PhoneNavigation(state)
+            }
+        }
+
+        val top = state.top()
+        if (top != null) {
+            if (top is PhoneModal.Scan) PhoneScanPage(state, top) else PhoneModalHost(state)
+        }
+
+        val toast = state.toastMessage
+        if (toast != null) {
+            LaunchedEffect(toast.id) {
+                delay(2000)
+                state.dismissToast(toast.id)
+            }
+            Box(Modifier.fillMaxSize().padding(bottom = if (state.detailId == null && state.session == null) 100.dp else 36.dp), contentAlignment = Alignment.BottomCenter) {
+                Box(
+                    Modifier.widthIn(max = 342.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xF0242424))
+                        .padding(horizontal = 18.dp, vertical = 11.dp),
+                ) {
+                    PText(toast.text, PhoneType.bodyTight, Color.White, textAlign = TextAlign.Center)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhoneNavigation(state: PhoneUiState) {
+    val c = OreachTheme.colors
+    Row(
+        Modifier.fillMaxWidth().height(80.dp).background(c.nav)
+            .drawBehind { drawLine(c.divider, start = androidx.compose.ui.geometry.Offset(0f, 0f), end = androidx.compose.ui.geometry.Offset(size.width, 0f), strokeWidth = 1.dp.toPx()) }
+            .padding(start = 8.dp, end = 8.dp, top = 7.dp, bottom = 20.dp),
+    ) {
+        PhoneTab.entries.forEach { tab ->
+            val active = state.tab == tab && state.detailId == null
+            Pressable(Modifier.weight(1f), scale = 0.93f, onClick = { state.selectTab(tab) }) {
+                Column(
+                    Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    PhoneIcon(tab.icon, 26.dp, if (active) c.primary else c.onSurface2, if (active) 2f else 1.7f)
+                    Spacer(Modifier.height(4.dp))
+                    PText(
+                        tab.label,
+                        PhoneType.nav.copy(fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium),
+                        if (active) c.primary else c.onSurface2,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhoneSessionScreen(state: PhoneUiState, mediaState: MediaUiState?, mediaContent: MediaContent?) {
+    val session = state.session ?: return
+    val c = OreachTheme.colors
+    val live = mediaState?.takeIf { it.authorization != null }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        if (live != null && mediaContent != null) {
+            mediaContent(live, Modifier.fillMaxSize())
+        } else {
+            DesktopThumb(Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.18f)))
+        }
+        Box(
+            Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.78f), Color.Transparent)))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PhoneIconButton("chev-l", size = 38.dp, iconSize = 24.dp, tint = Color.White) { state.closeSession() }
+                Column(Modifier.weight(1f)) {
+                    PText(session.name, PhoneType.rowTitle, Color.White, maxLines = 1)
+                    PText(
+                        "${session.pathName} · ${if (session.relay) "中转" else "打洞直连"}",
+                        PhoneType.caption, Color.White.copy(alpha = 0.7f), maxLines = 1,
+                    )
+                }
+                if (session.relay) PhoneTag("中转", c.fair)
+                Pressable(
+                    Modifier.height(34.dp).clip(RoundedCornerShape(17.dp)).background(Color.White.copy(alpha = 0.14f)),
+                    onClick = { state.closeSession() },
+                ) {
+                    Box(Modifier.padding(horizontal = 14.dp).fillMaxSize(), contentAlignment = Alignment.Center) {
+                        PText("断开", PhoneType.small, Color.White)
+                    }
+                }
+            }
+        }
+        Row(
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp)
+                .clip(RoundedCornerShape(18.dp)).background(Color.Black.copy(alpha = 0.55f))
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            SignalBars("good", Color(0xFF5EF29B))
+            PText("端到端加密", PhoneType.caption, Color.White.copy(alpha = 0.75f))
+            Box(Modifier.width(1.dp).height(12.dp).background(Color.White.copy(alpha = 0.2f)))
+            PText(if (session.relay) "中继" else "P2P", PhoneType.caption, Color.White.copy(alpha = 0.75f))
+        }
+    }
+}
