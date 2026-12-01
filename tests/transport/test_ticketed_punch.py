@@ -374,6 +374,30 @@ class OrchestrationTests(unittest.TestCase):
 
 
 class MainLifecycleTests(unittest.TestCase):
+    def test_isolated_worker_uses_real_optin_configuration(self):
+        with tempfile.TemporaryDirectory() as temporary, runner.ExitStack() as stack:
+            directory = Path(temporary)
+            edge = directory / "source/cf-edge"
+            edge.mkdir(parents=True)
+            (edge / "wrangler.jsonc").write_text('{"compatibility_date":"2026-01-01"}', encoding="utf-8")
+            runtime = Mock(root=directory / "source", temp=directory, wrangler=["mock-node", "mock-wrangler"])
+            runtime.port.side_effect = [40000, 40001]
+            observer = Mock(origin="https://127.0.0.1:40000", lock=threading.Lock(), events=[])
+            modules = {"cf_punch_checks": SimpleNamespace(check_grant=Mock()),
+                       "cf_punch_runtime": SimpleNamespace(Api=Mock())}
+            endpoint = {"host": "127.0.0.1", "port": 30000, "transport": "udp"}
+            with patch.dict("sys.modules", modules), patch.object(runner, "Observer", return_value=observer), \
+                    patch.object(runner.threading, "Thread"):
+                runner.start_cf(runtime, "unit-only-secret", [endpoint], "unit-cert", "unit-key", directory / "policy", stack)
+            config = json.loads((directory / "cf/wrangler.json").read_text(encoding="utf-8"))
+            self.assertEqual(config["vars"]["PUNCH_ENABLED"], "true")
+            self.assertEqual(json.loads(config["vars"]["PUNCH_UDP_ENDPOINTS"]), [endpoint])
+            self.assertEqual(config["vars"]["PUBLIC_ORIGIN"], observer.origin)
+            self.assertNotIn("PUNCH_TICKET_SECRET", config["vars"])
+            self.assertEqual((directory / "cf/.dev.vars").read_text(encoding="utf-8"), "PUNCH_TICKET_SECRET=unit-only-secret\n")
+            self.assertNotIn("PUNCH_ENABLED", json.loads((edge / "wrangler.jsonc").read_text(encoding="utf-8")))
+            runtime.start.assert_called_once()
+
     def simulate(self, fault):
         events, packets, marks = fixture()
         if fault == "gate":

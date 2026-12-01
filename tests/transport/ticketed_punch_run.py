@@ -80,7 +80,7 @@ def start_cf(runtime, secret, endpoints, cert, key, policy, stack):
     config = {"name": "oreach-ticketed-client-test", "main": str(edge / "src/index.ts"),
               "compatibility_date": production["compatibility_date"], "compatibility_flags": ["nodejs_compat"],
               "vars": {"PUBLIC_ORIGIN": observer.origin, "REGISTRATION_MODE": "open", "DEPLOYMENT_MODE": "public",
-                       "CORS_ORIGINS": "", "PUNCH_UDP_ENDPOINTS": json.dumps(endpoints)},
+                       "CORS_ORIGINS": "", "PUNCH_ENABLED": "true", "PUNCH_UDP_ENDPOINTS": json.dumps(endpoints)},
               "d1_databases": [{"binding": "DB", "database_name": "oreach-ticketed-client-test",
                                 "database_id": "00000000-0000-0000-0000-000000000329",
                                 "migrations_dir": str(edge / "migrations")}]}

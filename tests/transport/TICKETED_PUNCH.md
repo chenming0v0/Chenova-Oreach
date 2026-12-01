@@ -2,7 +2,7 @@
 
 入口运行实际 Oreach 双 Engine，通过真实 CF HTTPS 完成注册、双方明确批准、各自签票，再核对固定 Rust 服务的验票响应与既有 Ornova QUIC/TLS 媒体授权。纯 Python 回归、Rust transport 场景通过和整体携票验收分别记录。
 
-**当前固定来源存在门控阻断：** Onexus `e17a398c04ed538367dda65026a3f7c054254f2a` 的 `cf-edge/src/meta.ts:25` 返回 `features.punch=false`；Oreach `engine/core/src/control_plane/candidates.rs:137` 和 `transport.rs:341` 因而跳过申请票据。当前组合不能取得携票成功。入口会非零退出；`production_punch_gate_disabled` 表示观察到该阻断。若更早的真实运行失败，报告保留实际失败阶段。不得修改代理响应、手工签票、替客户端调用签票 API 或忽略该失败来得到绿灯。主任务需先决定有授权的测试能力入口，才能验收当前关闭的生产分支。
+固定 Onexus 来源为 `012538b12decc6b16ce09b2f1e9fbf7b61c7edfe`。本入口仅在隔离临时 Worker 的真实配置中设置 `PUNCH_ENABLED="true"`，配合同次运行的有效验票端点和随机密钥，让实际客户端按 capabilities 进入签票分支。默认部署和线上服务继续关闭。`production_punch_gate_disabled` 仍使入口失败；不改写能力响应，不代替 Engine 申请票据。
 
 ## 云端入口
 
@@ -41,7 +41,7 @@ artifact `engine-ticketed-client-<run_id>-<run_attempt>` 只上传去敏 JSON：
 
 报告使用 `schema_version=2`；`test_runtime_capabilities` 记录隔离 Worker 的实际响应，`production_feature_enabled` 保持 false，避免把临时测试开关误记为线上已启用。
 
-336 的真实 Onexus 能力配置完成后，由主任务统一更新 `ticketed_punch_checks.py::ONEXUS_SHA`、本 job 的 Onexus checkout ref 和本文固定来源说明，并在 `ticketed_punch_run.py::start_cf` 生成的临时 `config["vars"]` 中接入该版本正式提供的 opt-in 字段。默认部署/线上仍关闭；代理和 Engine 不增加能力伪造或手工签票路径。
+真实配置由 `start_cf` 写入本次临时 Wrangler 配置，`ticketed_punch_checks.py::ONEXUS_SHA` 与 workflow checkout 使用同一固定来源。配置失效时能力仍关闭，客户端与最终验证器保留原门控；测试实例的 true 不会改变仓库默认配置或线上部署。
 
 即使后续完整入口通过，结论也仅为 GitHub-hosted loopback 上的真实协议链。公网 NAT、跨网络硬件、媒体画面和生产 capability 必须另取真实证据；本入口不更改生产功能开关。
 

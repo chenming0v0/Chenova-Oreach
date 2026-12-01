@@ -917,7 +917,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: chenming0v0/Chenova-Onexus
-          ref: e17a398c04ed538367dda65026a3f7c054254f2a
+          ref: 012538b12decc6b16ce09b2f1e9fbf7b61c7edfe
           path: onexus-source
           persist-credentials: false
       - uses: actions/setup-python@v5

@@ -38,7 +38,8 @@ class RelayBackendContractTests(unittest.TestCase):
             r"repository:\s*chenming0v0/Chenova-Onexus\s*\n\s*ref:\s*([0-9a-f]{40})",
             self.workflow,
         )
-        self.assertEqual([revision], checkouts)
+        # relay 与新增携票客户端 job 各自检出同一已固定后端。
+        self.assertEqual([revision, revision], checkouts)
         self.assertEqual(2, self.workflow.count(f"--backend-sha {revision}"))
         self.assertLess(self.workflow.index("Verify pinned relay backend contract"),
                         self.workflow.index("Build fixed real control-plane server"))
