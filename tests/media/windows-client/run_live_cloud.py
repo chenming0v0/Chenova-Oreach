@@ -25,7 +25,7 @@ def wait_until(test, timeout=10):
 
 def main():
     p = argparse.ArgumentParser()
-    for name in ('protocol', 'sinks', 'sunshine', 'input-window', 'tesseract', 'output'):
+    for name in ('protocol', 'sinks', 'sunshine', 'input-window', 'tesseract', 'tessdata', 'output'):
         p.add_argument('--' + name, type=Path, required=True)
     p.add_argument('--base', type=int, default=47989)
     a = p.parse_args()
@@ -128,7 +128,8 @@ def main():
             sinks.readback(picture)
             wait_until(lambda: picture.exists() and picture.stat().st_size > 1000)
             time.sleep(.2)
-            ocr = subprocess.run([str(a.tesseract.resolve()), str(picture), 'stdout'],
+            ocr = subprocess.run([str(a.tesseract.resolve()), str(picture), 'stdout',
+                                  '--tessdata-dir', str(a.tessdata.resolve()), '-l', 'eng'],
                                  check=True, capture_output=True, text=True).stdout
             normalized = ''.join(ocr.split()).lower()
             assert nonce.lower() in normalized and expected.lower() in normalized, '真实呈现读回未识别到 nonce 与输入文本'

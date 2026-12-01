@@ -13,7 +13,7 @@ from urllib.parse import urlparse
 from datetime import datetime, timezone
 
 from desktop import desktop_snapshot, hosted_windows
-from ocr import extract_ocr
+from ocr import extract_ocr, probe_ocr
 
 HERE = Path(__file__).resolve().parent
 
@@ -155,17 +155,11 @@ def run(args):
         tessdata = executable.parent / 'tessdata'
         tessdata.mkdir(parents=True, exist_ok=True)
         shutil.copy2(model, tessdata / 'eng.traineddata')
-        version = subprocess.run([str(executable), '--version'], check=True, timeout=20,
-                                  capture_output=True, text=True)
-        languages = subprocess.run([str(executable), '--list-langs'], check=True, timeout=20,
-                                   capture_output=True, text=True)
-        first_line = (version.stdout or version.stderr).splitlines()[0].strip()
-        if not first_line.startswith('tesseract 5.5.0') or 'eng' not in languages.stdout.split():
-            raise RuntimeError('固定 OCR 版本或英语模型验证失败')
+        first_line, languages = probe_ocr(executable, tessdata, output)
         manifest = {'schema_version': 1, 'version': first_line,
                     'executable': str(executable), 'executable_sha256': digest(executable),
                     'english_model_sha256': digest(tessdata / 'eng.traineddata'),
-                    'languages': [line.strip() for line in languages.stdout.splitlines()[1:] if line.strip()],
+                    'tessdata': str(tessdata.resolve()), 'languages': languages,
                     'source_sha': result['source_sha'], 'run_id': result['run_id'],
                     'run_attempt': result['run_attempt']}
         tooling_manifest = output / 'tooling-manifest.json'

@@ -28,3 +28,33 @@ def extract_ocr(installer, install_dir, output):
     if len(executables) != 1:
         raise RuntimeError(f'固定 OCR 解包后没有唯一 tesseract.exe：{len(executables)}')
     return executables[0].resolve()
+
+
+def probe_ocr(executable, tessdata, output):
+    """保存真实版本与显式模型目录的输出，失败时也保留诊断。"""
+    records = {}
+    for name, arguments in (
+            ('version', ['--version']),
+            ('languages', ['--list-langs', '--tessdata-dir', str(tessdata)])):
+        command = [str(executable), *arguments]
+        completed = subprocess.run(command, check=False, timeout=20,
+                                   capture_output=True, text=True)
+        (output / f'tesseract-{name}.stdout.log').write_text(completed.stdout, encoding='utf-8')
+        (output / f'tesseract-{name}.stderr.log').write_text(completed.stderr, encoding='utf-8')
+        records[name] = {'command': command, 'returncode': completed.returncode,
+                         'stdout': completed.stdout, 'stderr': completed.stderr}
+        (output / 'tesseract-probes.json').write_text(
+            json.dumps(records, indent=2) + '\n', encoding='utf-8')
+    if any(record['returncode'] for record in records.values()):
+        raise RuntimeError('固定 OCR 版本或语言查询执行失败，详见 tesseract-probes.json')
+    version_lines = (records['version']['stdout'] or records['version']['stderr']).splitlines()
+    first_line = version_lines[0].strip() if version_lines else ''
+    # 上游 configure 使用 git describe，Windows 发布版可带 v 前缀和固定构建日期。
+    allowed = {f'tesseract {prefix}5.5.0{suffix}'
+               for prefix in ('', 'v') for suffix in ('', '.20241111')}
+    languages = [line.strip() for line in records['languages']['stdout'].splitlines()[1:] if line.strip()]
+    if first_line not in allowed:
+        raise RuntimeError('固定 OCR 版本不匹配：' + repr(first_line))
+    if 'eng' not in languages:
+        raise RuntimeError('固定 OCR 显式模型目录缺少英语模型，详见 tesseract-probes.json')
+    return first_line, languages

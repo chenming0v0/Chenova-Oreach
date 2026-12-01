@@ -14,6 +14,7 @@ from archive_io import sha256
 from provenance import build_info, checksum_directory
 from source_lock import REPO, dump, load_lock
 from windows_sunshine import execute
+from hosted_desktop.ocr import probe_ocr
 
 
 def require_json(path):
@@ -91,10 +92,14 @@ def main():
         parser.error('OCR 必须由本次 runner 自动准备在 RUNNER_TEMP 内')
     if sha256(tesseract) != tooling.get('executable_sha256'):
         parser.error('本次云端 OCR 可执行文件摘要与准备清单不符')
-    version = subprocess.run([str(tesseract), '--version'], check=True, timeout=20,
-                              capture_output=True, text=True)
-    if not (version.stdout or version.stderr).splitlines()[0].startswith('tesseract 5.5.0'):
-        parser.error('云端 OCR 运行版本不符合固定版本')
+    tessdata = Path(tooling['tessdata']).resolve()
+    english_model = tessdata / 'eng.traineddata'
+    if (not tessdata.is_relative_to(runner_temp) or not english_model.is_file()
+            or sha256(english_model) != ocr_lock['english_model']['sha256']):
+        parser.error('实际使用的英语 OCR 模型路径或摘要不符合本次固定来源')
+    runtime_version, _ = probe_ocr(tesseract, tessdata, output)
+    if runtime_version != tooling['version']:
+        parser.error('云端 OCR 运行版本与准备清单不符')
     audio = require_json(preparation / 'audio' / 'render-endpoints.json')
     if (audio.get('identity', {}).get('git_sha') != os.environ['GITHUB_SHA']
             or audio.get('identity', {}).get('run_id') != os.environ['GITHUB_RUN_ID']):
@@ -176,7 +181,7 @@ def main():
                     '--sinks', str(runtime / 'oreach_windows_media.dll'),
                     '--sunshine', str((args.sunshine / 'resources/media/sunshine/sunshine.exe').resolve()),
                     '--input-window', str(runtime / 'input_roundtrip.exe'),
-                    '--tesseract', str(tesseract), '--output', str(live)]
+                    '--tesseract', str(tesseract), '--tessdata', str(tessdata), '--output', str(live)]
         try:
             run_live_cloud.main()
         finally:

@@ -98,7 +98,7 @@ python -B tests/media/windows-client/run_live_cloud.py \
   --sinks C:/cloud/package/native/oreach_windows_media.dll \
   --sunshine C:/cloud/package/media/sunshine/sunshine.exe \
   --input-window C:/cloud/build/input_roundtrip.exe \
-  --tesseract C:/cloud/tools/tesseract.exe --output build/windows-live-evidence
+  --tesseract C:/cloud/tools/tesseract.exe --tessdata C:/cloud/tools/tessdata --output build/windows-live-evidence
 ```
 
 脚本执行真实配对、applist、launch、30秒播放、真实输入点击与随机字符串、呈现目标 OCR 识别 nonce/text、按住 Shift 后断开释放、第二次连接。`input_roundtrip`只从 Win32 OS 消息更新 button/text与按下集合；无直接注入结果接口。证据 `live-evidence.json` / `live-*.bmp`。`private-host/` 含测试身份，不能公开归档。
