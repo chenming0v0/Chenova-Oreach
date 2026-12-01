@@ -9,6 +9,7 @@
 int renderer_smoke_original_main(int argc, wchar_t** argv);
 namespace reorder {
 void run_restore(const Fixture& fixture, const std::filesystem::path& output);
+void run_stream_observation(const Fixture& fixture, const std::filesystem::path& output);
 void ensure(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
@@ -87,6 +88,7 @@ int wmain(int argc, wchar_t** argv) {
                 reorder::run_sink(streaming, low_delay, false);
                 reorder::run_sink(streaming, low_delay, true);
                 reorder::run_restore(streaming, low_delay);
+                reorder::run_stream_observation(streaming, low_delay);
             }
         } catch (const std::exception& error) {
             std::cerr << error.what() << '\n'; result = 1;

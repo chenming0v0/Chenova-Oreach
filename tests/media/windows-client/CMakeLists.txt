@@ -9,7 +9,7 @@ endif()
 set(MEDIA_NATIVE ${CMAKE_CURRENT_SOURCE_DIR}/../../../engine/client/windows/native)
 # 既有 cloud_checks.py 仅运行并打包 renderer_smoke；入口串行保留旧两轮并追加重排回归。
 set_source_files_properties(renderer_smoke.cpp PROPERTIES COMPILE_DEFINITIONS "wmain=renderer_smoke_original_main")
-add_executable(renderer_smoke renderer_smoke.cpp test_window.cpp
+add_executable(renderer_smoke renderer_smoke.cpp test_window.cpp stream_observation.cpp
     reorder/cloud_main.cpp reorder/fixture.cpp reorder/sink_regression.cpp reorder/bridge_regression.cpp
     ${MEDIA_NATIVE}/moonlight_bridge.cpp
     ${MEDIA_NATIVE}/../vendor/moonlight-qt/h264bitstream/h264_nal.c)
@@ -27,7 +27,7 @@ foreach(target renderer_smoke input_roundtrip abi_loader)
 endforeach()
 target_compile_features(renderer_smoke PRIVATE cxx_std_17)
 target_compile_features(input_roundtrip PRIVATE cxx_std_17)
-target_link_libraries(renderer_smoke PRIVATE oreach_windows_media PkgConfig::FFMPEG PkgConfig::OPUS user32)
+target_link_libraries(renderer_smoke PRIVATE oreach_windows_media PkgConfig::FFMPEG PkgConfig::OPUS PkgConfig::SDL user32)
 target_link_libraries(input_roundtrip PRIVATE user32 gdi32)
 target_link_libraries(abi_loader PRIVATE user32)
 # 测试执行由 run_cloud.py 显式调度；不在配置阶段或普通 cargo build 中运行。

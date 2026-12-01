@@ -60,11 +60,6 @@ internal class CurrentStreamJson(private val value: JsonObject, fields: String) 
     }
     fun uint(key: String): UInt = unsigned(key).also { require(it <= UInt.MAX_VALUE.toULong()) }.toUInt()
     fun int(key: String): Int = unsigned(key).also { require(it <= Int.MAX_VALUE.toULong()) }.toInt()
-    fun signed(key: String): Long {
-        val p = primitive(key)
-        require(!p.isString && signedPattern.matches(p.content))
-        return p.content.toLongOrNull() ?: invalid()
-    }
     fun double(key: String): Double {
         val p = primitive(key)
         require(!p.isString)
@@ -73,7 +68,6 @@ internal class CurrentStreamJson(private val value: JsonObject, fields: String) 
     fun nullableUnsigned(key: String): ULong? = nullable(key) { unsigned(key) }
     fun nullableUInt(key: String): UInt? = nullable(key) { uint(key) }
     fun nullableInt(key: String): Int? = nullable(key) { int(key) }
-    fun nullableSigned(key: String): Long? = nullable(key) { signed(key) }
     fun strings(key: String): List<String> = (value.getValue(key) as? JsonArray ?: invalid()).map {
         val p = it as? JsonPrimitive ?: invalid()
         require(p.isString)
@@ -88,7 +82,6 @@ internal class CurrentStreamJson(private val value: JsonObject, fields: String) 
 
     companion object {
         private val unsignedPattern = Regex("0|[1-9][0-9]*")
-        private val signedPattern = Regex("-?(0|[1-9][0-9]*)")
         fun objectValue(raw: String): JsonObject = Json.parseToJsonElement(raw) as? JsonObject ?: invalid()
         private fun invalid(): Nothing = throw IllegalArgumentException("流切换v2字段类型或数值无效")
     }

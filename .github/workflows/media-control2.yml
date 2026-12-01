@@ -413,6 +413,8 @@ jobs:
         run: |
           python -B tests/media/windows-client/test_mode_probe.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tests/media/windows-client/test_stream_observation.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B tests/media/windows-host/test_stream_config.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B tests/media/windows-client/mode_probe/test_cloud.py --work "$env:RUNNER_TEMP/moonlight-config-mocks"

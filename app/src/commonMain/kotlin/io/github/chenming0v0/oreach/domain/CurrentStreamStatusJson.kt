@@ -47,7 +47,7 @@ internal object CurrentStreamStatusJson {
         CurrentStreamHostObservation(it.text("source"), it.text("process_instance"), it.unsigned("session_serial"),
             it.unsigned("config_revision"), it.nullableUnsigned("probe_round"), it.text("encoder"), it.text("backend"),
             it.uint("rtsp_budget_kbps"), it.uint("rtsp_encoder_bitrate_kbps"), accepted(it.objectValue("accepted")),
-            actual(it.objectValue("actual")), it.nullableSigned("first_idr_pts_us"))
+            actual(it.objectValue("actual")), it.nullableUnsigned("first_idr_pts_us"))
     }
     private fun accepted(value: JsonObject): CurrentStreamAccepted = CurrentStreamJson(value, "width height fps encoder_bitrate_bps").let {
         CurrentStreamAccepted(it.int("width"), it.int("height"), it.int("fps"), it.unsigned("encoder_bitrate_bps"))
@@ -59,13 +59,13 @@ internal object CurrentStreamStatusJson {
     private fun decoder(value: JsonObject): CurrentStreamDecoderObservation = CurrentStreamJson(value,
         "source sink_instance decoder_serial frame_index pts_us coded_width coded_height visible_width visible_height implementation").let {
         CurrentStreamDecoderObservation(it.text("source"), it.unsigned("sink_instance"), it.unsigned("decoder_serial"),
-            it.unsigned("frame_index"), it.signed("pts_us"), it.int("coded_width"), it.int("coded_height"),
+            it.unsigned("frame_index"), it.unsigned("pts_us"), it.int("coded_width"), it.int("coded_height"),
             it.int("visible_width"), it.int("visible_height"), it.text("implementation"))
     }
     private fun presented(value: JsonObject): CurrentStreamPresentedObservation = CurrentStreamJson(value,
         "sink_instance decoder_serial frame_index pts_us monotonic_us").let {
         CurrentStreamPresentedObservation(it.unsigned("sink_instance"), it.unsigned("decoder_serial"),
-            it.unsigned("frame_index"), it.signed("pts_us"), it.unsigned("monotonic_us"))
+            it.unsigned("frame_index"), it.unsigned("pts_us"), it.unsigned("monotonic_us"))
     }
     private fun measured(value: JsonObject): CurrentStreamMeasured = CurrentStreamJson(value,
         "stream_revision frames window_us presented_fps").let {

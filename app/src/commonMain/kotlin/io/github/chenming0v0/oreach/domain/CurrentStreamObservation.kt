@@ -10,15 +10,15 @@ data class CurrentStreamHostObservation(
     val source: String, val processInstance: String, val sessionSerial: ULong,
     val configRevision: ULong, val probeRound: ULong?, val encoder: String, val backend: String,
     val rtspBudgetKbps: UInt, val rtspEncoderBitrateKbps: UInt,
-    val accepted: CurrentStreamAccepted, val actual: CurrentStreamActual, val firstIdrPtsUs: Long?,
+    val accepted: CurrentStreamAccepted, val actual: CurrentStreamActual, val firstIdrPtsUs: ULong?,
 )
 data class CurrentStreamDecoderObservation(
     val source: String, val sinkInstance: ULong, val decoderSerial: ULong,
-    val frameIndex: ULong, val ptsUs: Long, val codedWidth: Int, val codedHeight: Int,
+    val frameIndex: ULong, val ptsUs: ULong, val codedWidth: Int, val codedHeight: Int,
     val visibleWidth: Int, val visibleHeight: Int, val implementation: String,
 )
 data class CurrentStreamPresentedObservation(
-    val sinkInstance: ULong, val decoderSerial: ULong, val frameIndex: ULong, val ptsUs: Long, val monotonicUs: ULong,
+    val sinkInstance: ULong, val decoderSerial: ULong, val frameIndex: ULong, val ptsUs: ULong, val monotonicUs: ULong,
 )
 
 /** 当前revision实际呈现窗口；独立于编码器目标fps，缺少窗口时保持null。 */
@@ -47,12 +47,12 @@ data class CurrentStreamObservation(
         }
         decoder?.let {
             require(it.source in setOf("avcodec_receive_frame", "mediacodec_output_format"))
-            require(it.sinkInstance > 0uL && it.decoderSerial > 0uL && it.frameIndex > 0uL)
+            require(it.sinkInstance > 0uL && it.decoderSerial > 0uL)
             require(it.codedWidth in 1..32767 && it.codedHeight in 1..32767)
             require(it.visibleWidth in 1..it.codedWidth && it.visibleHeight in 1..it.codedHeight)
             require(it.implementation.isNotBlank())
         }
-        firstPresented?.let { require(it.sinkInstance > 0uL && it.decoderSerial > 0uL && it.frameIndex > 0uL) }
+        firstPresented?.let { require(it.sinkInstance > 0uL && it.decoderSerial > 0uL && it.monotonicUs > 0uL) }
         measured?.let {
             require(it.streamRevision == revision && it.windowUs > 0uL)
             require(it.presentedFps.isFinite() && it.presentedFps >= 0.0)

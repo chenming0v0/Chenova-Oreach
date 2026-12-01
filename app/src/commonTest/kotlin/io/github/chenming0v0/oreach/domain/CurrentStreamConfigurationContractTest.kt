@@ -216,6 +216,27 @@ class CurrentStreamConfigurationContractTest {
         assertFalse(payload.getValue("expected_stream_revision").jsonPrimitive.isString)
     }
 
+    @Test fun unsignedPtsAndZeroFrameIndexMatchTheRustAndNativeContract() {
+        var root = json(CurrentStreamContractFixtures.applied)
+        val maximum = Json.parseToJsonElement(ULong.MAX_VALUE.toString())
+        for (part in listOf("decoder", "first_presented")) {
+            root = replace(root, listOf("observed", part, "pts_us"), maximum)
+            root = replace(root, listOf("observed", part, "frame_index"), JsonPrimitive(0))
+        }
+        root = replace(root, listOf("observed", "host", "first_idr_pts_us"), maximum)
+        val status = CurrentStreamStatus.parse(root.toString())
+        assertTrue(status.strictApplied())
+        assertEquals(ULong.MAX_VALUE, status.observed.decoder?.ptsUs)
+        assertEquals(ULong.MAX_VALUE, status.observed.firstPresented?.ptsUs)
+        assertEquals(ULong.MAX_VALUE, status.observed.host?.firstIdrPtsUs)
+        assertEquals(0uL, status.observed.decoder?.frameIndex)
+        for (part in listOf("decoder", "first_presented")) {
+            assertFailsWith<IllegalArgumentException> {
+                CurrentStreamStatus.parse(replace(root, listOf("observed", part, "pts_us"), JsonPrimitive(-1)).toString())
+            }
+        }
+    }
+
     private fun json(raw: String) = Json.parseToJsonElement(raw).jsonObject
     private fun objects(value: JsonObject, path: List<String> = emptyList()): List<Pair<List<String>, JsonObject>> =
         listOf(path to value) + value.entries.flatMap { (name, child) -> if (child is JsonObject) objects(child, path + name) else emptyList() }
