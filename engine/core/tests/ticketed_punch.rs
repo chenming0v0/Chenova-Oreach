@@ -115,8 +115,12 @@ fn establish(pair: &Pair, label: &str, key: u8) -> (Value, RouteTransport, Route
 
 fn assert_closed(pair: &Pair, ct: &RouteTransport, ht: &RouteTransport) {
     revoked(&[&ct.lease, &ht.lease]);
+    // QUIC关闭可先使租约失效；引用由独立工作线程撤销，须在同一等待窗口确认。
     wait_for(Duration::from_secs(10), || {
-        ct.session.cancel_handle().is_cancelled() && ht.session.cancel_handle().is_cancelled()
+        ct.session.cancel_handle().is_cancelled()
+            && ht.session.cancel_handle().is_cancelled()
+            && pair.client.authenticated_session().is_err()
+            && pair.host.authenticated_session().is_err()
     });
     for transport in [ct, ht] {
         assert!(transport

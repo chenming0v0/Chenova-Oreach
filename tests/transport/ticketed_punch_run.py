@@ -18,6 +18,7 @@ import tomllib
 
 from ticketed_punch_capture import read_pcap
 from ticketed_punch_checks import CASE, ONEXUS_SHA, ORNOVA_SHA, CheckError, digest, one, require, test_completed, verify
+from ticketed_punch_diagnostics import summarize_engine_log
 from ticketed_punch_proxy import Observer
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -197,9 +198,12 @@ def main():
                     save()
                     capture, path, errors = start_capture(runtime, stack)
                     code, log, checkpoints = run_clients(runtime, executable, observer, cert, policy, stack)
+                    report.update(engine_checkpoints=checkpoints, engine_exit_code=code,
+                                  engine_diagnostics=summarize_engine_log(log, sources["oreach_source_sha256"]))
+                    # 抓包校验失败也必须保留已执行客户端的退出码与去敏失败位置。
+                    save()
                     packets = finish_capture(runtime, capture, path, errors)
-                    report.update(engine_checkpoints=checkpoints, packets=packets, engine_exit_code=code)
-                    report["phase"] = "client_chain_verification"
+                    report.update(packets=packets, phase="client_chain_verification")
                     save()
                     test_completed(code, log)
                     runtime.alive()

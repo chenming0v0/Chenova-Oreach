@@ -15,6 +15,7 @@ import zlib
 
 import ticketed_punch_capture as capture
 import ticketed_punch_checks as checks
+import ticketed_punch_diagnostics as diagnostics
 import ticketed_punch_proxy as proxy
 import ticketed_punch_run as runner
 
@@ -177,6 +178,34 @@ class EvidenceTests(unittest.TestCase):
                           (0, valid.replace("0 ignored", "1 ignored")), (0, valid.replace(checks.CASE, "other"))):
             with self.assertRaises(checks.CheckError):
                 checks.test_completed(code, log)
+
+
+class DiagnosticsTests(unittest.TestCase):
+    def test_rust_panic_locations_use_only_known_source_paths(self):
+        source = "engine/core/tests/ticketed_punch.rs"
+        for location, thread in (("core/tests/ticketed_punch.rs", "'unit'"),
+                                 (source, "'unit' (123)"),
+                                 ("/private-unit-prefix/" + source, "'private-unit-thread' (456)")):
+            with self.subTest(location=location):
+                log = f"thread {thread} panicked at {location}:136:5:\nprivate-unit-payload\n"
+                result = diagnostics.summarize_engine_log(log, {source: "unit-hash"})
+                self.assertEqual(result, {"log_sha256": checks.digest(log), "panic_count": 1,
+                                         "panic_locations": [{"file": source, "line": 136, "column": 5}]})
+                self.assertNotIn("private-unit", json.dumps(result))
+
+    def test_unknown_panic_paths_and_messages_are_not_exported(self):
+        log = ("thread 'private-unit-thread' panicked at /private-unit-path/unknown.rs:10:2:\n"
+               "called Result::unwrap() on Err: Bearer private-unit-token p1.private-unit-ticket\n")
+        result = diagnostics.summarize_engine_log(log, ["engine/core/tests/ticketed_punch.rs"])
+        self.assertEqual(result, {"log_sha256": checks.digest(log), "panic_count": 1, "panic_locations": []})
+        self.assertNotIn("private-unit", json.dumps(result))
+
+    def test_log_without_panic_does_not_imply_success(self):
+        for log in ("", "private-unit-error", f"test {checks.CASE} ... ok\n"):
+            result = diagnostics.summarize_engine_log(log, [])
+            self.assertEqual(result, {"log_sha256": checks.digest(log), "panic_count": 0, "panic_locations": []})
+            with self.assertRaisesRegex(checks.CheckError, "engine_test_failed"):
+                checks.test_completed(101, log)
 
 
 class CaptureTests(unittest.TestCase):
@@ -409,6 +438,11 @@ class MainLifecycleTests(unittest.TestCase):
         runtime.rust.return_value = {"config": {"tls_cert": "memory-cert", "tls_key": "memory-key"}}
         runtime.processes = []
         log = f"test {checks.CASE} ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored;"
+        code = 1 if fault == "exit" else 0
+        if fault in ("panic", "capture"):
+            code, marks = 101, marks[:2]
+            log = (f"thread '{checks.CASE}' (123) panicked at core/tests/ticketed_punch.rs:136:5:\n"
+                   "private-unit-panic-payload\n")
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary) / "unit-evidence.json"
             output.write_text('{"status":"passed","stale":true}', encoding="utf-8")
@@ -419,12 +453,15 @@ class MainLifecycleTests(unittest.TestCase):
             arguments = ["unit", "--onexus-source", temporary, "--build-messages", temporary, "--output", str(output)]
             with patch.dict(runner.os.environ, env, clear=True), patch.dict("sys.modules", modules), \
                     patch.object(runner, "require_cloud"), patch.object(runner.sys, "argv", arguments), \
-                    patch.object(runner, "provenance", return_value=(Path(temporary) / "unit", {"validation": "memory_only"})), \
+                    patch.object(runner, "provenance", return_value=(Path(temporary) / "unit", {
+                        "validation": "memory_only", "oreach_source_sha256": {"engine/core/tests/ticketed_punch.rs": "unit-hash"}})), \
                     patch.object(runner, "start_cf", return_value=(observer, api)), \
                     patch.object(runner, "start_capture", return_value=(Mock(), Mock(), Mock())), \
-                    patch.object(runner, "finish_capture", return_value=packets), \
+                    patch.object(runner, "finish_capture", return_value=packets) as capture_done, \
                     patch.object(runner, "run_clients") as clients:
-                clients.return_value = (1 if fault == "exit" else 0, log, marks)
+                clients.return_value = (code, log, marks)
+                if fault == "capture":
+                    capture_done.side_effect = checks.CheckError("capture_dropped_packets_or_missing_statistics")
                 if fault == "timeout":
                     clients.side_effect = runner.subprocess.TimeoutExpired("memory-only", 240)
                 if fault == "cleanup":
@@ -450,6 +487,18 @@ class MainLifecycleTests(unittest.TestCase):
         for fault in (None, "gate", "exit", "timeout", "cleanup"):
             with self.subTest(fault=fault):
                 self.simulate(fault)
+
+    def test_failed_engine_diagnostics_survive_capture_validation(self):
+        for fault, check in (("panic", "engine_test_failed"), ("capture", "capture_dropped_packets_or_missing_statistics")):
+            with self.subTest(fault=fault):
+                result = self.simulate(fault)
+                self.assertEqual(result["engine_exit_code"], 101)
+                self.assertEqual(result["check"], check)
+                self.assertEqual([v["stage"] for v in result["engine_checkpoints"]], list(checks.STAGES[:2]))
+                self.assertEqual(result["engine_diagnostics"]["panic_count"], 1)
+                self.assertEqual(result["engine_diagnostics"]["panic_locations"], [
+                    {"file": "engine/core/tests/ticketed_punch.rs", "line": 136, "column": 5}])
+                self.assertNotIn("private-unit-panic-payload", json.dumps(result))
 
     def test_capture_start_does_not_require_first_udp_packet(self):
         with tempfile.TemporaryDirectory() as temporary, runner.ExitStack() as stack:
