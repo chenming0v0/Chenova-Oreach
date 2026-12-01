@@ -1355,7 +1355,7 @@ dependencies = [
 [[package]]
 name = "ornova"
 version = "0.1.0-control2.1"
-source = "git+https://github.com/chenming0v0/Chenova-Ornova?rev=b48125bf327183d352675bf034823ddd6eb9312f#b48125bf327183d352675bf034823ddd6eb9312f"
+source = "git+https://github.com/chenming0v0/Chenova-Ornova?rev=1c2c613f3a61eea277e22368598407875ee8a011#1c2c613f3a61eea277e22368598407875ee8a011"
 dependencies = [
  "async-trait",
  "base64 0.22.1",

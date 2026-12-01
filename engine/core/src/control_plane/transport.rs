@@ -336,14 +336,8 @@ fn establish(
     } else {
         let (udp, addr) = material::socket(&s.bind_addr, s.advertise_addr.as_deref())?;
         let session_expiry = accepted_expiry.min(number(&value, "expires_at")?);
-        let mut gathered = super::candidates::gather(
-            p,
-            &udp,
-            addr,
-            session_expiry,
-            clock.lower(),
-            cancel,
-        )?;
+        let mut gathered =
+            super::candidates::gather(p, &udp, addr, session_expiry, clock.lower(), cancel)?;
         if super::candidates::punch_enabled(s.grant, s.relay, &capabilities) {
             if let Some(grant) =
                 request_punch_grant(p, &id, &value, clock, cancel, transport_cancel)?

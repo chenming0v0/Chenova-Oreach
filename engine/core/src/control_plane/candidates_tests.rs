@@ -74,7 +74,11 @@ fn punch_is_requested_only_for_enabled_non_relay_media_sessions() {
     let disabled = json!({"features":{"punch":false}});
     assert!(punch_enabled(SessionGrant::MediaSession, false, &enabled));
     assert!(!punch_enabled(SessionGrant::MediaSession, false, &disabled));
-    assert!(!punch_enabled(SessionGrant::DiagnosticEcho, false, &enabled));
+    assert!(!punch_enabled(
+        SessionGrant::DiagnosticEcho,
+        false,
+        &enabled
+    ));
     assert!(!punch_enabled(SessionGrant::MediaSession, true, &enabled));
 }
 
@@ -82,15 +86,8 @@ fn punch_is_requested_only_for_enabled_non_relay_media_sessions() {
 fn punch_grant_response_binds_identity_deadline_relay_and_udp_endpoints() {
     let session = accepted_session();
     let mut valid = response();
-    let grant = PunchGrant::from_response(
-        &mut valid,
-        &session,
-        SESSION_ID,
-        DEVICE_ID,
-        1000,
-        1001,
-    )
-    .unwrap();
+    let grant =
+        PunchGrant::from_response(&mut valid, &session, SESSION_ID, DEVICE_ID, 1000, 1001).unwrap();
     assert_eq!(grant.ticket.as_str(), TEST_TICKET);
     assert_eq!(grant.expires_at, 1020);
     assert_eq!(valid["ticket"], "");
@@ -139,15 +136,10 @@ fn punch_grant_response_binds_identity_deadline_relay_and_udp_endpoints() {
     oversized_ticket["ticket"] = json!("x".repeat(514));
     cases.push(oversized_ticket);
     for mut value in cases {
-        assert!(PunchGrant::from_response(
-            &mut value,
-            &session,
-            SESSION_ID,
-            DEVICE_ID,
-            1000,
-            1001
-        )
-        .is_err());
+        assert!(
+            PunchGrant::from_response(&mut value, &session, SESSION_ID, DEVICE_ID, 1000, 1001)
+                .is_err()
+        );
         assert_eq!(value["ticket"], "");
     }
 }
@@ -179,7 +171,10 @@ fn ticketed_probe_tries_next_endpoint_on_same_socket_and_caps_candidate_expiry()
         let mut packet = [0; 1200];
         let (length, source) = responder.recv_from(&mut packet).unwrap();
         assert_eq!(source, client_address);
-        assert_eq!(request_username(&packet[..length]), Some(TEST_TICKET.as_bytes()));
+        assert_eq!(
+            request_username(&packet[..length]),
+            Some(TEST_TICKET.as_bytes())
+        );
         let transaction_id: [u8; 12] = packet[8..20].try_into().unwrap();
         let response = ornova::stun::encode_binding_success(transaction_id, mapped);
         responder.send_to(&response, source).unwrap();
@@ -252,7 +247,10 @@ fn cancelled_ticketed_probe_restores_existing_socket_timeout() {
     });
     let mut packet = [0; 1200];
     let (length, _) = server.recv_from(&mut packet).unwrap();
-    assert_eq!(request_username(&packet[..length]), Some(TEST_TICKET.as_bytes()));
+    assert_eq!(
+        request_username(&packet[..length]),
+        Some(TEST_TICKET.as_bytes())
+    );
     cancel.cancel();
     probe.join().unwrap();
 }

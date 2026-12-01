@@ -76,10 +76,7 @@ impl PunchGrant {
                 ));
             }
             if response["relay_allowed"] != false {
-                return Err(Error::new(
-                    "invalid_response",
-                    "PunchGrant 不得授权中继",
-                ));
+                return Err(Error::new("invalid_response", "PunchGrant 不得授权中继"));
             }
             let expires_at = number(response, "expires_at")?;
             let session_expiry = number(session, "expires_at")?;
@@ -87,7 +84,10 @@ impl PunchGrant {
             let coordination_expiry = super::material::coordination_expiry(session)?;
             if expires_at <= server_time_upper
                 || expires_at > server_time_lower.saturating_add(30)
-                || expires_at > session_expiry.min(admission_expiry).min(coordination_expiry)
+                || expires_at
+                    > session_expiry
+                        .min(admission_expiry)
+                        .min(coordination_expiry)
             {
                 return Err(Error::new(
                     "invalid_response",
@@ -98,27 +98,18 @@ impl PunchGrant {
                 .as_array()
                 .ok_or_else(|| Error::new("invalid_response", "PunchGrant UDP端点无效"))?;
             if !(1..=4).contains(&endpoints.len()) {
-                return Err(Error::new(
-                    "invalid_response",
-                    "PunchGrant UDP端点数量无效",
-                ));
+                return Err(Error::new("invalid_response", "PunchGrant UDP端点数量无效"));
             }
             let mut parsed_endpoints = Vec::with_capacity(endpoints.len());
             for endpoint in endpoints {
                 let host = text(endpoint, "host")?;
                 if !valid_endpoint_host(host) {
-                    return Err(Error::new(
-                        "invalid_response",
-                        "PunchGrant UDP地址无效",
-                    ));
+                    return Err(Error::new("invalid_response", "PunchGrant UDP地址无效"));
                 }
                 let port = u16::try_from(number(endpoint, "port")?)
                     .map_err(|_| Error::new("invalid_response", "PunchGrant UDP端口无效"))?;
                 if port == 0 || endpoint["transport"] != "udp" {
-                    return Err(Error::new(
-                        "invalid_response",
-                        "PunchGrant UDP端点无效",
-                    ));
+                    return Err(Error::new("invalid_response", "PunchGrant UDP端点无效"));
                 }
                 parsed_endpoints.push(PunchEndpoint {
                     host: host.to_owned(),
