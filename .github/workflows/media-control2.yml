@@ -903,11 +903,12 @@ jobs:
     needs: [android-client]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
-    env:
-      SCAN_EVIDENCE: ${{ runner.temp }}/scan-evidence
     steps:
       - name: Prepare failure-safe scan evidence
+        env:
+          SCAN_EVIDENCE: ${{ runner.temp }}/scan-evidence
         run: |
+          echo "SCAN_EVIDENCE=$SCAN_EVIDENCE" >> "$GITHUB_ENV"
           mkdir -p "$SCAN_EVIDENCE"
           python3 -B - <<'PY'
           import json
