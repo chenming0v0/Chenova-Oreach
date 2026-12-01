@@ -48,8 +48,8 @@ fun SettingsPage(model: DesktopModel) {
         Column(Modifier.fillMaxWidth().prototypeEnter(sequenceKey = model.settingsTab), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when (model.settingsTab) {
                 "general" -> {
-                    SettingRow("power", "开机自动启动", null, toggle = model.prefs.autostart, onToggle = { model.prefs = model.prefs.copy(autostart = it) })
-                    SettingRow("bolt", "防止电脑休眠", "休眠后无法被远控，建议开启", toggle = model.prefs.nosleep, onToggle = { model.prefs = model.prefs.copy(nosleep = it) })
+                    SettingRow("power", "开机自动启动", "当前桌面平台暂未接入", trailing = { DTxt("未接入", color = c.onSurface2, size = 13.5.sp) })
+                    SettingRow("bolt", "防止电脑休眠", "当前桌面平台暂未接入", trailing = { DTxt("未接入", color = c.onSurface2, size = 13.5.sp) })
                     SettingRow("refresh", "自动更新", "空闲时自动更新，不打扰正在进行的远控", toggle = model.prefs.autoupdate, onToggle = { model.prefs = model.prefs.copy(autoupdate = it) })
                     SettingRow("image", "外观", null, trailing = { ThemeSegment(model) })
                     val shown = model.shownIdentity()
@@ -131,15 +131,20 @@ private fun SettingRow(
 @Composable
 private fun ThemeSegment(model: DesktopModel) {
     val c = OreachTheme.colors
+    val modes = if (model.snapshot.theme == ThemeMode.System) {
+        listOf(ThemeMode.Light to "浅色", ThemeMode.Dark to "深色", ThemeMode.System to "跟随系统")
+    } else {
+        listOf(ThemeMode.Light to "浅色", ThemeMode.Dark to "深色")
+    }
     Row(
         Modifier
-            .width(220.dp)
+            .width(if (modes.size == 3) 220.dp else 176.dp)
             .height(34.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(c.surface2)
             .padding(3.dp),
     ) {
-        listOf(ThemeMode.Light to "浅色", ThemeMode.Dark to "深色", ThemeMode.System to "跟随系统").forEach { (mode, label) ->
+        modes.forEach { (mode, label) ->
             val on = model.snapshot.theme == mode
             Box(
                 Modifier

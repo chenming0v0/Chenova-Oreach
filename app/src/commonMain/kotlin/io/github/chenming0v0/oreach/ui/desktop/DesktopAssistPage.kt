@@ -21,7 +21,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
@@ -75,13 +74,7 @@ fun AssistPage(model: DesktopModel) {
                         .background(c.surface2)
                         .then(if (!model.host.allow) Modifier.alpha(0.4f) else Modifier),
                 ) {
-                    HostRow("本设备 ID", model.host.id, trailing = {})
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
-                    HostRow("验证码", "暂未接入", trailing = {
-                        Box(Modifier.guide(GuideTargetIds.ASSIST_REFRESH)) {
-                            DIconButton("refresh", onClick = { model.unsupported("设备验证码") }, iconSize = 20.dp, tint = c.onSurface)
-                        }
-                    })
+                    HostRow("本设备 ID", model.host.id, wrapValue = true, trailing = {})
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     DTxt(
@@ -185,12 +178,13 @@ private fun RecentChip(model: DesktopModel, id: String) {
 }
 
 @Composable
-private fun HostRow(label: String, value: String, trailing: @Composable () -> Unit) {
+private fun HostRow(label: String, value: String, wrapValue: Boolean = false, trailing: @Composable () -> Unit) {
     val c = OreachTheme.colors
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             DTxt(label, color = c.onSurface2, size = 12.5.sp)
-            DTxt(value, modifier = Modifier.padding(top = 3.dp), size = 22.sp, weight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val displayValue = if (wrapValue) value.chunked(4).joinToString("\u200B") else value
+            DTxt(value = displayValue, modifier = Modifier.padding(top = 3.dp), size = 22.sp, weight = FontWeight.SemiBold)
         }
         trailing()
     }

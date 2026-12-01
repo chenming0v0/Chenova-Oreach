@@ -497,7 +497,7 @@ fun DPageColumn(content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.fillMaxSize()) {
         Column(
             Modifier
-                .widthIn(max = 820.dp)
+                .widthIn(max = 908.dp)
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
                 .verticalScroll(rememberScrollState())
