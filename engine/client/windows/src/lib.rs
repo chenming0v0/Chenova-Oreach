@@ -2,6 +2,7 @@
 mod native;
 mod registry;
 mod sink;
+mod stream_observation;
 mod traits;
 
 pub use native::WindowsMediaLibrary;

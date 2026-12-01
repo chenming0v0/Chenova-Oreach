@@ -101,10 +101,13 @@ type Options = unsafe extern "C" fn(
     *mut n::Error,
 ) -> i32;
 type Readback = unsafe extern "C" fn(u64, *const n::Bytes, *mut n::Error) -> i32;
+pub(crate) type Observation = unsafe extern "C" fn(u64, *mut n::Buffer, *mut n::Error) -> i32;
 type SetVolume = unsafe extern "C" fn(u64, u64, u32, *mut n::Error) -> i32;
 
 pub struct WindowsMediaLibrary {
     _library: Library,
+    pub(crate) observation: Option<Observation>,
+    pub(crate) observations: crate::stream_observation::ObservationRegistry,
     pub(crate) create: Create,
     pub(crate) destroy: Destroy,
     pub(crate) options: Options,
@@ -131,6 +134,8 @@ impl WindowsMediaLibrary {
             )
         })?;
         Ok(Arc::new(Self {
+            observation: library.get::<Observation>(b"oreach_windows_sinks_observation_v2\0").ok().map(|s| *s),
+            observations: Default::default(),
             create: symbol(&library, b"oreach_media_windows_sinks_create_v1\0")?,
             destroy: symbol(&library, b"oreach_media_windows_sinks_destroy_v1\0")?,
             options: symbol(&library, b"oreach_windows_sinks_options_v1\0")?,
@@ -147,6 +152,15 @@ impl WindowsMediaLibrary {
         percent: u32,
     ) -> MediaResult<()> {
         checked(|e| unsafe { (self.set_volume)(media_id, generation, percent, e) }).map(|_| ())
+    }
+    pub(crate) fn observe_owner(&self, owner: u64) -> MediaResult<serde_json::Value> {
+        let getter = self.observation.ok_or_else(|| error(MediaErrorCode::Unsupported, MediaStage::Decode, "缺少流输出观察接口"))?;
+        // 固定getter快照有界；缓冲查询不触发setup或重置原生观察。
+        let mut data = vec![0u8; 65536];
+        let mut out = buffer(&mut data);
+        checked(|e| unsafe { getter(owner, &mut out, e) })?;
+        if out.written > data.len() as u64 { return Err(error(MediaErrorCode::NativeFailure, MediaStage::Decode, "流观察超出缓冲区")); }
+        serde_json::from_slice(&data[..out.written as usize]).map_err(|_| error(MediaErrorCode::NativeFailure, MediaStage::Decode, "流观察JSON损坏"))
     }
     pub fn capabilities(&self) -> MediaResult<RoleCapabilities> {
         let mut data = vec![0u8; 65536];
