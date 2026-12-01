@@ -23,19 +23,26 @@ def applied(revision, budget):
 
 
 def fixture():
-    ctx=dict(session_id='session',media_id=7,generation=9,authorization_generation=9)
+    ctx=dict(session_id='session',media_id=7,generation=9,authorization_generation=9,peer_device_id='host-id',peer_public_key='host-key')
     identity=dict(capture_trace_id='trace',projection_identity=10,virtual_display_identity=20,virtual_display_id=3,
                   virtual_display_creations=1,capture_id=55)
     host=dict(attempt='attempt',case='positive',binding={},status='passed',closed=True,old_capture_rejected=True,old_input_rejected=True,
-        context=dict(ctx,media_id=8),capture_id=55,initial=identity,captures=[dict(identity,stream=dict(config_revision=n,first_idr_pts_us=n)) for n in (2,3,4)])
+        context=dict(ctx,media_id=8,peer_device_id='client-id',peer_public_key='client-key'),capture_id=55,initial=identity,captures=[dict(identity,stream=dict(config_revision=n,first_idr_pts_us=n)) for n in (2,3,4)])
     client=dict(attempt='attempt',case='positive',binding={},status='passed',closed=True,surface_removed=True,context=ctx,
         context_after=ctx,surface_id=99,surface_after=99,volume=43,volume_after=43,statuses=[applied(2,14000),applied(3,8000)])
     names=['get_media_projection_call','get_media_projection_return','create_virtual_display_call','create_virtual_display_return',
            'configure_return','prepared_configure_return','prepared_configure_return','capture_closed']
     trace=[dict(sequence=i+1,monotonic_ns=i+1,trace_id='trace',event=n) for i,n in enumerate(names)]
+    trace[1]['projection_identity']=10
+    trace[3].update(virtual_display_identity=20,virtual_display_id=3)
+    host['stream_fps']=client['stream_fps']=30
+    host['initial']=dict(identity,system_trace=copy.deepcopy(trace[:4]))
+    host['final']=dict(identity,system_trace=copy.deepcopy(trace))
+    for index,capture in enumerate(host['captures']):
+        capture.update(system_trace=copy.deepcopy(trace[:5+index]),audio_capture=True,audio_requested=True)
     native=[]
     for serial in (1,2,3):
-        native.append(dict(event='stream_allocated',session_serial=serial,stream_revision=serial,process_instance='b'*32))
+        native.append(dict(event='stream_allocated',session_serial=serial,stream_revision=serial,process_instance='b'*32,request_id=str(serial)*32 if serial>1 else None))
         if serial>1:native.append(dict(event='stream_finished',session_serial=serial,stream_revision=serial,process_instance='b'*32,request_id=str(serial)*32))
         for kind in ('stream_threads_joined','stream_slot_removed'):
             native.append(dict(event=kind,session_serial=serial,stream_revision=serial,process_instance='b'*32))
@@ -43,7 +50,7 @@ def fixture():
         receipt=status['observed']['host']; actual=receipt['actual']
         host['captures'][index+1]['stream'].update(encoder_name=receipt['encoder'],encoder_bitrate_kbps=receipt['rtsp_encoder_bitrate_kbps'],
             output_width=actual['width'],output_height=actual['height'],**{'output_frame-rate':actual['fps_num'],'output_bitrate':actual['encoder_bitrate_bps']})
-        native.append(dict(event='stream_prepared',request_id=status['request_id'],permit_id=status['request_id']))
+        native.append(dict(event='stream_prepared',request_id=status['request_id'],permit_id=status['request_id'],process_instance='b'*32))
         native.append(dict(event='rtsp_accepted',permit_id=status['request_id'],capture_trace_id='trace',rtsp_budget_kbps=receipt['rtsp_budget_kbps'],
                            encoder_bitrate_kbps=receipt['rtsp_encoder_bitrate_kbps'],config_revision=receipt['config_revision']))
     return host,client,trace,native
@@ -99,5 +106,12 @@ class PairTests(unittest.TestCase):
     def test_no_host_finalize_rejects(self):self.rejected(lambda h,c,t,n:n.__setitem__(4,dict(n[4],event='wrong')))
     def test_incomplete_stop_rejects(self):self.rejected(lambda h,c,t,n:h.update(old_input_rejected=False))
     def test_duplicate_projection_call_rejects(self):self.rejected(lambda h,c,t,n:t.append(dict(t[0])))
+    def test_raw_system_object_identity_rejects(self):self.rejected(lambda h,c,t,n:t[1].update(projection_identity=99))
+    def test_raw_trace_summary_divergence_rejects(self):self.rejected(lambda h,c,t,n:h['final']['system_trace'][1].update(event='fabricated'))
+    def test_wrong_fps_or_audio_rejects(self):
+        self.rejected(lambda h,c,t,n:c['statuses'][0]['requested'].update(fps=60))
+        self.rejected(lambda h,c,t,n:c['statuses'][0]['requested'].update(audio='muted'))
+    def test_allocated_serial_must_match_receipt(self):self.rejected(lambda h,c,t,n:n[3].update(session_serial=99))
+    def test_duplicate_join_rejects(self):self.rejected(lambda h,c,t,n:n.append(dict(n[1])))
 
 if __name__=='__main__':unittest.main(verbosity=2)

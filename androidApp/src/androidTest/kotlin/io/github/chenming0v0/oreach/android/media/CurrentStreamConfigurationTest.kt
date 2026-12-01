@@ -81,6 +81,7 @@ class CurrentStreamClientSystemTest {
             val attempt = requireNotNull(ui.args.getString("attempt"))
             val evidence = JSONObject().put("attempt", attempt).put("case", case).put("status", "running")
                 .put("binding", StreamConfigurationEvidence.binding())
+                .put("stream_fps", (ui.args.getString("streamFps") ?: "30").toInt())
             val statuses = JSONArray(); evidence.put("statuses", statuses)
             val raw = File(ui.evidence, "stream-change-client-$attempt.jsonl")
             raw.writeText("")
@@ -134,32 +135,52 @@ class CurrentStreamClientSystemTest {
                     val before = requireNotNull(port.streamConfiguration.value.currentStream)
                     val selected = port.streamConfiguration.value.nextPreference.copy(bitrateKbps = budget,
                         fps = (ui.args.getString("streamFps") ?: "30").toInt(), qualityPreset = null)
-                    val result = port.changeCurrent(attached.target, selected)
-                    check(result !is StreamChangeResult.Unsupported && result !is StreamChangeResult.Failed) { "S1公共controller尚未装配：$result" }
-                    val change = requireNotNull(port.streamConfiguration.value.currentChange)
-                    check(change.key.fromStreamRevision == before.streamRevision)
-                    val deadline = SystemClock.elapsedRealtime() + 65_000
-                    var applied = false; var stopped = false
-                    while (SystemClock.elapsedRealtime() < deadline) {
-                        val reply = ui.app.native.request(CurrentStreamRequests.statusOperation,
-                            CurrentStreamRequests.status(change.key.attempt, change.key.target, change.key.requestId))
-                        raw.appendText(reply + "\n")
-                        val status = CurrentStreamStatus.parse(reply, change.submission)
-                        statuses.put(JSONObject(reply)); save()
-                        if (case == "phase_stop" && status.phase.wire == requireNotNull(ui.args.getString("stopPhase"))) {
-                            ui.app.mediaPort.interrupt(auth); ui.app.mediaPort.release(auth); stopped = true; break
-                        }
-                        if (status.outcome == CurrentStreamOutcome.Applied) {
-                            check(case == "positive" && status.strictApplied()); applied = true; break
-                        }
-                        if (status.outcome in setOf(CurrentStreamOutcome.Failed, CurrentStreamOutcome.Stopped)) {
-                            check(case == "projection_stop") { "严格流确认失败：${status.error}" }; stopped = true; break
-                        }
-                        check(status.outcome == CurrentStreamOutcome.Pending)
-                        delay(20)
+                    val completed = coroutineScope {
+                        val previousRequest = port.streamConfiguration.value.currentChange?.key?.requestId
+                        // 公共入口等待终态；并行观察才能在真实中间阶段停止，并保留失败原文。
+                        val changing = async { port.changeCurrent(attached.target, selected) }
+                        try {
+                            withTimeout(10_000) {
+                                while (true) {
+                                    val observed = port.streamConfiguration.value.currentChange
+                                    // owner先登记，首次真实回执到达后才可按request_id查询引擎。
+                                    if (observed != null && observed.key.requestId != previousRequest && observed.status != null) break
+                                    check(!changing.isCompleted) { "S1未提交实际交易：${changing.await()}" }
+                                    delay(10)
+                                }
+                            }
+                            val change = requireNotNull(port.streamConfiguration.value.currentChange)
+                            check(change.key.fromStreamRevision == before.streamRevision)
+                            val deadline = SystemClock.elapsedRealtime() + 65_000
+                            var applied = false; var stopped = false
+                            while (SystemClock.elapsedRealtime() < deadline) {
+                                val reply = ui.app.native.request(CurrentStreamRequests.statusOperation,
+                                    CurrentStreamRequests.status(change.key.attempt, change.key.target, change.key.requestId))
+                                raw.appendText(reply + "\n")
+                                val status = CurrentStreamStatus.parse(reply, change.submission)
+                                statuses.put(JSONObject(reply)); save()
+                                if (case == "phase_stop" && status.phase.wire == requireNotNull(ui.args.getString("stopPhase"))) {
+                                    evidence.put("stop_phase", status.phase.wire)
+                                    ui.app.mediaPort.interrupt(auth); ui.app.mediaPort.release(auth); stopped = true; break
+                                }
+                                if (status.outcome == CurrentStreamOutcome.Applied) {
+                                    check(case == "positive" && status.strictApplied()); applied = true; break
+                                }
+                                if (status.outcome in setOf(CurrentStreamOutcome.Failed, CurrentStreamOutcome.Stopped)) {
+                                    check(case == "projection_stop") { "严格流确认失败：${status.error}" }; stopped = true; break
+                                }
+                                check(status.outcome == CurrentStreamOutcome.Pending)
+                                delay(10)
+                            }
+                            if (case == "positive") {
+                                check(applied) { "流切换未在截止内完成严格Applied" }
+                                val result = changing.await()
+                                check(result is StreamChangeResult.Current) { "公共controller未确认交易终态：$result" }
+                            } else check(stopped) { "未观察到要求的实际停止阶段" }
+                            applied
+                        } finally { changing.cancelAndJoin() }
                     }
-                    if (case != "positive") { check(stopped); break }
-                    check(applied) { "流切换未在截止内完成严格Applied" }
+                    if (!completed) break
                     check(FormalMediaEvidence.surface(ui) == surface && ui.app.media.objects.contains(surface))
                     check(ui.app.media.state.value.authorization == auth)
                     if (audio) ui.await("新sink恢复原会话音量", 5000) { ui.app.mediaPort.state.value.volume == 43 }
@@ -172,6 +193,7 @@ class CurrentStreamClientSystemTest {
                         .put("decode_source", "moonlight_common_c").put("samples", samples).put("clicks", value.clicks).put("text_hash", value.textHash)
                     File(ui.directory, "client-observation.json").writeText(result.toString())
                     evidence.put("surface_after", FormalMediaEvidence.surface(ui)).put("context_after", StreamConfigurationEvidence.context(ui.app))
+                        .put("statistics", JSONObject(ui.app.media.state.value.snapshot).getJSONObject("statistics"))
                         .put("samples", samples).put("volume_after", if (audio) ui.app.mediaPort.state.value.volume else JSONObject.NULL)
                 } else {
                     File(ui.directory, "stream-change-stop.json").writeText(JSONObject().put("attempt", attempt).put("stopped", true).toString())

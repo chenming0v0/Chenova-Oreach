@@ -82,6 +82,7 @@ class StreamChangeHostSystemTest {
         var monitor: Job? = null
         var fixture: ActivityScenario<CloudMediaFixtureActivity>? = null
         val document = JSONObject().put("case", case).put("status", "running").put("binding", StreamConfigurationEvidence.binding())
+            .put("stream_fps", (args.getString("streamFps") ?: "30").toInt())
         fun save() = synchronized(monitorLock) {
             val attempt = harness.configurationAttempt()
             document.put("attempt", attempt).put("captures", observations)
