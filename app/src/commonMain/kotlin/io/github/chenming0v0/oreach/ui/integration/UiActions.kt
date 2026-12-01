@@ -119,7 +119,7 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
         UiResult.Unavailable("当前平台不支持此音量操作") else { media.setVolume(action.percent); UiResult.Accepted() }
     is UiAction.SetFullscreen -> if (sessionMode == UiSessionMode.View || !media.state.value.canControl || !media.state.value.platform.fullscreenAvailable)
         UiResult.Unavailable("当前平台不支持全屏切换") else { media.setFullscreen(action.enabled); UiResult.Accepted() }
-    is UiAction.SendInput -> UiResult.Unavailable(if (sessionMode == UiSessionMode.View) "观看模式不允许发送输入" else "自定义键盘尚未接入平台输入接口；画面原生输入仍由平台处理")
+    is UiAction.SendInput -> inputs.send(action)
     is UiAction.SetTheme -> saveTheme(action.mode)
     is UiAction.ToggleFavorite -> { library.toggleFavorite(action.device).join(); library.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Completed("收藏已更新") }
     is UiAction.Window -> window.perform(action.action)

@@ -54,8 +54,8 @@ sealed interface UiAction {
     data class SetInputEnabled(val enabled: Boolean) : UiAction
     data class SetVolume(val percent: Int) : UiAction
     data class SetFullscreen(val enabled: Boolean) : UiAction
-    /** 自定义键盘未接平台输入批次前明确返回不可用，不把echo当作发送。 */
-    data class SendInput(val input: UiInput) : UiAction
+    /** 目标在点击时固定，排队期间不能把旧会话输入送进新会话。 */
+    data class SendInput(val input: UiInput, val target: MediaTarget? = null) : UiAction
     data class SetTheme(val mode: ThemeMode) : UiAction
     data class ToggleFavorite(val device: SavedDevice) : UiAction
     data class Window(val action: UiWindowAction) : UiAction
@@ -65,6 +65,9 @@ sealed interface UiAction {
 sealed interface UiInput {
     data class Text(val value: String) : UiInput
     data class Key(val code: String, val down: Boolean) : UiInput
+    data class MouseButton(val button: String, val down: Boolean) : UiInput
+    data class Scroll(val horizontal: Int, val vertical: Int) : UiInput
+    data class RelativePointer(val dx: Int, val dy: Int) : UiInput
     data object ReleaseAll : UiInput
 }
 

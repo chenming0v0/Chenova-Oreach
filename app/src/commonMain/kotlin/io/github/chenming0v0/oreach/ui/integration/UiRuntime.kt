@@ -42,6 +42,7 @@ class UiRuntime(
     private var disposed = false
     private val mutable = MutableStateFlow(UiSnapshot(nowMillis = clock()))
     override val state = mutable.asStateFlow()
+    internal val inputs = UiInputSender(engine, { state.value }, media::stop)
 
     internal fun publish() {
         val actual = media.state.value
@@ -69,8 +70,7 @@ class UiRuntime(
             launch {
                 preferenceGate.withLock {
                     try { theme = withContext(Dispatchers.Default) { preferences.load() } }
-                    catch (cancelled: CancellationException) { throw cancelled }
-                    catch (_: Exception) { preferenceError = "无法读取外观偏好，当前使用深色。" }
+                    catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { preferenceError = "无法读取外观偏好，当前使用深色。" }
                     publish()
                 }
             }
@@ -161,16 +161,14 @@ class UiRuntime(
             withContext(Dispatchers.Default) { preferences.save(mode) }
             preferenceError = null
             UiResult.Completed("外观偏好已保存")
-        } catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { preferenceError = "当前外观已应用，但保存偏好失败。"; UiResult.Unavailable(preferenceError!!) }
+        } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { preferenceError = "当前外观已应用，但保存偏好失败。"; UiResult.Unavailable(preferenceError!!) }
         finally { publish() }
     }
 
     override suspend fun dispatch(action: UiAction): UiResult {
         if (disposed) return UiResult.Unavailable("界面已关闭")
         return try { execute(action).also { publish() } }
-        catch (cancelled: CancellationException) { throw cancelled }
-        catch (error: Exception) { UiResult.Unavailable(noticeFor(error).message) }
+        catch (cancelled: CancellationException) { throw cancelled } catch (error: Exception) { UiResult.Unavailable(noticeFor(error).message) }
     }
 
     /** 先停观察，取消所有旧操作；平台所有者负责异步interrupt/stop/join及失败重试。 */
