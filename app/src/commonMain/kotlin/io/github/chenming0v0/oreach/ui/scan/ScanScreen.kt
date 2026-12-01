@@ -11,6 +11,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -32,6 +35,7 @@ fun ScanScreen(
     onConfirmedDesktop: (ScanDesktopCode) -> Unit = {},
     onUnavailableTool: (String) -> Unit = {},
 ) {
+    val tools = LocalScanTools.current
     Box(Modifier.fillMaxSize().background(Brush.radialGradient(
         listOf(Color(0xFF1D2434), Color(0xFF0B0D13), Color(0xFF050609)),
         center = Offset(540f, 520f), radius = 1300f,
@@ -54,8 +58,12 @@ fun ScanScreen(
             }
             Spacer(Modifier.weight(1f))
             if (result == null) Row(horizontalArrangement = Arrangement.spacedBy(76.dp)) {
-                ScanTool("bolt", "手电筒") { onUnavailableTool("手电筒") }
-                ScanTool("image", "相册") { onUnavailableTool("相册") }
+                ScanTool("bolt", "手电筒", tools?.let { if (it.torchOn) "已开启" else "已关闭" }) {
+                    if (tools != null) tools.toggleTorch() else onUnavailableTool("手电筒")
+                }
+                ScanTool("image", "相册") {
+                    if (tools != null) tools.pickImage() else onUnavailableTool("相册")
+                }
             }
             Spacer(Modifier.height(76.dp))
         }
@@ -71,9 +79,10 @@ fun ScanScreen(
 }
 
 @Composable
-private fun ScanTool(icon: String, label: String, onClick: () -> Unit) {
+private fun ScanTool(icon: String, label: String, state: String? = null, onClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        SinkBox(onClick = onClick, modifier = Modifier.size(54.dp), shape = CircleShape, color = Color.White.copy(alpha = .13f)) {
+        SinkBox(onClick = onClick, modifier = Modifier.size(54.dp).semantics { contentDescription = label; state?.let { stateDescription = it } },
+            shape = CircleShape, color = Color.White.copy(alpha = if (state == "已开启") .22f else .13f)) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Glyph(icon, 22.dp, Color.White, 1.7f) }
         }
         BasicText(label, Modifier.padding(top = 8.dp), style = TextStyle(fontSize = 12.5.sp, color = Color.White.copy(alpha = .8f)))

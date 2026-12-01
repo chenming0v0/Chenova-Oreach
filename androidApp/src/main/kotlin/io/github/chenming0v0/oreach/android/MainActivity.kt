@@ -73,8 +73,10 @@ class MainActivity : ComponentActivity() {
         val shared = ComposeView(this).apply {
             setContent {
                 val remotePlatform = io.github.chenming0v0.oreach.android.media.rememberAndroidRemotePlatform(applicationState.mediaPort)
+                val scanTools = io.github.chenming0v0.oreach.android.scan.rememberAndroidScanTools(this@MainActivity)
                 androidx.compose.runtime.CompositionLocalProvider(
                     io.github.chenming0v0.oreach.ui.integration.LocalUiRemotePlatform provides remotePlatform,
+                    io.github.chenming0v0.oreach.ui.scan.LocalScanTools provides scanTools,
                 ) {
                     PhoneApp(
                         engine = platformEngine,

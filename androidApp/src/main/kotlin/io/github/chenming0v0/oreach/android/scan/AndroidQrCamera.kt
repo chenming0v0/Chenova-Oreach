@@ -15,30 +15,40 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.google.zxing.BarcodeFormat
-import com.journeyapps.barcodescanner.BarcodeCallback
-import com.journeyapps.barcodescanner.BarcodeResult
 import com.journeyapps.barcodescanner.BarcodeView
-import com.journeyapps.barcodescanner.CameraPreview
 import com.journeyapps.barcodescanner.DefaultDecoderFactory
+import io.github.chenming0v0.oreach.ui.scan.LocalScanTools
 
-/** 相机仅随扫描页面和前台生命周期运行；识别结果交共享层预览确认。 */
+/** 相机与选图结果共用当前页面回调；结果仍由共享层预览确认。 */
 @Composable
 fun AndroidQrCamera(activity: ComponentActivity, modifier: Modifier, onResult: (String) -> Unit, onError: (String) -> Unit) {
     val latestResult by rememberUpdatedState(onResult)
     val latestError by rememberUpdatedState(onError)
-    var granted by remember(activity) { mutableStateOf(
-        ContextCompat.checkSelfPermission(activity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-    ) }
+    val tools = LocalScanTools.current as? AndroidScanTools ?: rememberAndroidScanTools(activity)
+    val session = remember(tools) { ScanSession({ latestResult(it) }, { latestError(it) }) }
+    DisposableEffect(tools, session) {
+        tools.attach(session)
+        onDispose { tools.detach(session) }
+    }
+    fun hasPermission() = ContextCompat.checkSelfPermission(activity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+    var granted by remember(activity) { mutableStateOf(hasPermission()) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         granted = allowed
-        if (!allowed) latestError("没有相机权限，允许后就能扫码")
+        if (!allowed) latestError("没有相机权限，允许后就能扫码，也可以从相册选择图片")
+    }
+    DisposableEffect(activity) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) granted = hasPermission()
+        }
+        activity.lifecycle.addObserver(observer)
+        onDispose { activity.lifecycle.removeObserver(observer) }
     }
     val available = remember(activity) { activity.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
     LaunchedEffect(activity) {
         if (available && !granted) permission.launch(Manifest.permission.CAMERA)
     }
     if (!available) {
-        AndroidView(factory = { TextView(it).apply { text = "这台设备没有可用的摄像头" } }, modifier = modifier)
+        AndroidView(factory = { TextView(it).apply { text = "这台设备没有可用的摄像头，可以从相册选择图片" } }, modifier = modifier)
         return
     }
     if (!granted) {
@@ -56,46 +66,15 @@ fun AndroidQrCamera(activity: ComponentActivity, modifier: Modifier, onResult: (
         }
     }
     AndroidView(factory = { camera }, modifier = modifier)
-    DisposableEffect(camera, activity) {
-        var active = true
-        var running = false
-        camera.addStateListener(object : CameraPreview.StateListener {
-            override fun previewSized() = Unit
-            override fun previewStarted() = Unit
-            override fun previewStopped() = Unit
-            override fun cameraClosed() = Unit
-            override fun cameraError(error: Exception) {
-                if (active) latestError("相机启动失败，请返回后重试或检查相机占用")
-            }
-        })
-        camera.decodeContinuous(object : BarcodeCallback {
-            override fun barcodeResult(result: BarcodeResult) {
-                if (active && activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                    result.text?.let(latestResult)
-                }
-            }
-        })
-        fun start() {
-            if (active && !running) {
-                try { camera.resume(); running = true }
-                catch (_: Exception) { latestError("无法打开相机，请检查相机权限") }
-            }
-        }
-        fun stop() { if (running) { camera.pause(); running = false } }
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_RESUME -> start()
-                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP, Lifecycle.Event.ON_DESTROY -> stop()
-                else -> Unit
-            }
-        }
-        activity.lifecycle.addObserver(observer)
-        if (activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) start()
+    DisposableEffect(camera, activity, session) {
+        val controller = AndroidScanCamera(camera, ::hasPermission,
+            { activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) },
+            { granted = false }, { tools.cameraResult(session, it) },
+            { tools.cameraError(session, it) }, { tools.torchState(session, it) })
+        tools.camera(session, controller)
         onDispose {
-            active = false
-            activity.lifecycle.removeObserver(observer)
-            camera.stopDecoding()
-            stop()
+            tools.camera(session, null)
+            controller.dispose()
         }
     }
 }
