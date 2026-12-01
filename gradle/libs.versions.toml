@@ -2,6 +2,8 @@
 [versions]
 kotlin = "2.4.21"
 compose = "1.12.2"
+# Web 正式语义映射修复；来源与制品摘要见 compose-web-source.properties。
+composeWeb = "1.13.0"
 agp = "9.3.1"
 miuix = "0.9.4"
 coroutines = "1.11.0"
@@ -26,6 +28,7 @@ kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref 
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 compose-multiplatform = { id = "org.jetbrains.compose", version.ref = "compose" }
+compose-web = { id = "org.jetbrains.compose", version.ref = "composeWeb" }
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-kotlin-multiplatform-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
