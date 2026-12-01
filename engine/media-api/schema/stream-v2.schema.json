@@ -1,0 +1,1202 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oreach:media:stream:v2",
+  "title": "Oreach independent stream change v2",
+  "$ref": "#/$defs/StreamContractDocument",
+  "$defs": {
+    "MediaTarget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "media_id",
+        "generation"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "media_id": {
+          "$ref": "#/$defs/MediaSessionId"
+        },
+        "generation": {
+          "$ref": "#/$defs/Generation"
+        }
+      }
+    },
+    "SchemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "MediaSessionId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 18446744073709551615
+    },
+    "Generation": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 18446744073709551615
+    },
+    "StreamOptions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "width",
+        "height",
+        "fps",
+        "bitrate_kbps",
+        "codec",
+        "bit_depth",
+        "hdr",
+        "audio",
+        "packet_size"
+      ],
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32767
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32767
+        },
+        "fps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 240
+        },
+        "bitrate_kbps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "codec": {
+          "$ref": "#/$defs/VideoCodec"
+        },
+        "bit_depth": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255,
+          "enum": [
+            8,
+            10
+          ]
+        },
+        "hdr": {
+          "type": "boolean"
+        },
+        "audio": {
+          "$ref": "#/$defs/AudioMode"
+        },
+        "packet_size": {
+          "type": "integer",
+          "minimum": 256,
+          "maximum": 1024,
+          "multipleOf": 16
+        }
+      }
+    },
+    "VideoCodec": {
+      "type": "string",
+      "enum": [
+        "h264",
+        "hevc",
+        "av1"
+      ]
+    },
+    "AudioMode": {
+      "type": "string",
+      "enum": [
+        "muted",
+        "stereo",
+        "surround51",
+        "surround71"
+      ]
+    },
+    "StreamSchemaVersion": {
+      "type": "integer",
+      "const": 2
+    },
+    "StreamRequestId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "StreamRevision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 18446744073709551615
+    },
+    "StreamOutcomeV2": {
+      "type": "string",
+      "enum": [
+        "idle",
+        "pending",
+        "applied",
+        "unsupported",
+        "rejected",
+        "failed",
+        "stopped"
+      ]
+    },
+    "StreamPhaseV2": {
+      "type": "string",
+      "enum": [
+        "stable",
+        "validating",
+        "preparing",
+        "peer_prepared",
+        "draining",
+        "committing",
+        "starting",
+        "awaiting_receipts",
+        "finalizing",
+        "stopping",
+        "closed"
+      ]
+    },
+    "StreamErrorStageV2": {
+      "type": "string",
+      "enum": [
+        "validate",
+        "prepare",
+        "drain",
+        "commit",
+        "start",
+        "observe",
+        "awaiting_receipts",
+        "finalize",
+        "stop"
+      ]
+    },
+    "StreamErrorCodeV2": {
+      "type": "string",
+      "enum": [
+        "peer_stream_change_unsupported",
+        "adapter_unsupported",
+        "unsupported_option_change",
+        "stale_revision",
+        "busy",
+        "request_conflict",
+        "mode_not_supported",
+        "attempt_limit",
+        "change_in_progress",
+        "session_stopping",
+        "receipt_timeout",
+        "timeout",
+        "cancelled",
+        "unauthorized",
+        "pairing_failed",
+        "certificate_changed",
+        "observed_mismatch",
+        "native_failure",
+        "transport_closed",
+        "surface_lost",
+        "capture_revoked",
+        "missing_evidence",
+        "invalid_state"
+      ]
+    },
+    "MissingStreamEvidence": {
+      "type": "string",
+      "enum": [
+        "host_session_parameters",
+        "decoder_output_dimensions",
+        "first_new_frame"
+      ]
+    },
+    "HostStreamSourceV2": {
+      "type": "string",
+      "enum": [
+        "sunshine_encoder_session",
+        "mediacodec_output_format"
+      ]
+    },
+    "DecoderOutputSourceV2": {
+      "type": "string",
+      "enum": [
+        "avcodec_receive_frame",
+        "mediacodec_output_format"
+      ]
+    },
+    "StreamChangeRequestV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "session_id",
+        "target",
+        "request_id",
+        "expected_stream_revision",
+        "options"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/StreamSchemaVersion"
+        },
+        "session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "target": {
+          "$ref": "#/$defs/MediaTarget"
+        },
+        "request_id": {
+          "$ref": "#/$defs/StreamRequestId"
+        },
+        "expected_stream_revision": {
+          "$ref": "#/$defs/StreamRevision"
+        },
+        "options": {
+          "$ref": "#/$defs/StreamOptions"
+        }
+      }
+    },
+    "StreamStatusRequestV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "session_id",
+        "target",
+        "request_id"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/StreamSchemaVersion"
+        },
+        "session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "target": {
+          "$ref": "#/$defs/MediaTarget"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StreamRequestId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "StreamErrorV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "stage",
+        "detail",
+        "retryable"
+      ],
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/StreamErrorCodeV2"
+        },
+        "stage": {
+          "$ref": "#/$defs/StreamErrorStageV2"
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      }
+    },
+    "StreamCapabilityV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "control_version",
+        "route_epoch_version",
+        "can_change_current",
+        "reason"
+      ],
+      "properties": {
+        "control_version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "enum": [
+            1,
+            2
+          ]
+        },
+        "route_epoch_version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "enum": [
+            1,
+            2
+          ]
+        },
+        "can_change_current": {
+          "type": "boolean"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StreamErrorCodeV2"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "EncoderAcceptedV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "width",
+        "height",
+        "fps",
+        "encoder_bitrate_bps"
+      ],
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32767
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32767
+        },
+        "fps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 240
+        },
+        "encoder_bitrate_bps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 18446744073709551615
+        }
+      }
+    },
+    "EncoderActualV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "width",
+        "height",
+        "fps_num",
+        "fps_den",
+        "encoder_bitrate_bps"
+      ],
+      "properties": {
+        "width": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "height": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fps_num": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fps_den": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "encoder_bitrate_bps": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "HostStreamReceiptV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "process_instance",
+        "session_serial",
+        "config_revision",
+        "probe_round",
+        "encoder",
+        "backend",
+        "rtsp_budget_kbps",
+        "rtsp_encoder_bitrate_kbps",
+        "accepted",
+        "actual",
+        "first_idr_pts_us"
+      ],
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/HostStreamSourceV2"
+        },
+        "process_instance": {
+          "$ref": "#/$defs/StreamRequestId"
+        },
+        "session_serial": {
+          "$ref": "#/$defs/StreamRevision"
+        },
+        "config_revision": {
+          "$ref": "#/$defs/StreamRevision"
+        },
+        "probe_round": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "encoder": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "backend": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "rtsp_budget_kbps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "rtsp_encoder_bitrate_kbps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "accepted": {
+          "$ref": "#/$defs/EncoderAcceptedV2"
+        },
+        "actual": {
+          "$ref": "#/$defs/EncoderActualV2"
+        },
+        "first_idr_pts_us": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "DecoderOutputV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "sink_instance",
+        "decoder_serial",
+        "frame_index",
+        "pts_us",
+        "coded_width",
+        "coded_height",
+        "visible_width",
+        "visible_height",
+        "implementation"
+      ],
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/DecoderOutputSourceV2"
+        },
+        "sink_instance": {
+          "$ref": "#/$defs/StreamRevision"
+        },
+        "decoder_serial": {
+          "$ref": "#/$defs/StreamRevision"
+        },
+        "frame_index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "pts_us": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "coded_width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32767
+        },
+        "coded_height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32767
+        },
+        "visible_width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32767
+        },
+        "visible_height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32767
+        },
+        "implementation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      }
+    },
+    "FirstPresentedV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sink_instance",
+        "decoder_serial",
+        "frame_index",
+        "pts_us",
+        "monotonic_us"
+      ],
+      "properties": {
+        "sink_instance": {
+          "$ref": "#/$defs/StreamRevision"
+        },
+        "decoder_serial": {
+          "$ref": "#/$defs/StreamRevision"
+        },
+        "frame_index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "pts_us": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "monotonic_us": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        }
+      }
+    },
+    "MeasuredStreamV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stream_revision",
+        "frames",
+        "window_us",
+        "presented_fps"
+      ],
+      "properties": {
+        "stream_revision": {
+          "$ref": "#/$defs/StreamRevision"
+        },
+        "frames": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "window_us": {
+          "$ref": "#/$defs/StreamRevision"
+        },
+        "presented_fps": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "StreamObservationsV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "host",
+        "decoder",
+        "first_presented",
+        "measured"
+      ],
+      "properties": {
+        "host": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HostStreamReceiptV2"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "decoder": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DecoderOutputV2"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "first_presented": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FirstPresentedV2"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "measured": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MeasuredStreamV2"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "StreamStatusV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "session_id",
+        "target",
+        "request_id",
+        "outcome",
+        "phase",
+        "stream_revision",
+        "applied_revision",
+        "from_stream_revision",
+        "to_stream_revision",
+        "requested",
+        "capability",
+        "current_stream_usable",
+        "cleanup_pending",
+        "remaining_ms",
+        "observed",
+        "missing_evidence",
+        "error"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/StreamSchemaVersion"
+        },
+        "session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "target": {
+          "$ref": "#/$defs/MediaTarget"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StreamRequestId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "outcome": {
+          "$ref": "#/$defs/StreamOutcomeV2"
+        },
+        "phase": {
+          "$ref": "#/$defs/StreamPhaseV2"
+        },
+        "stream_revision": {
+          "$ref": "#/$defs/StreamRevision"
+        },
+        "applied_revision": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StreamRevision"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "from_stream_revision": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StreamRevision"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "to_stream_revision": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StreamRevision"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "requested": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StreamOptions"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "capability": {
+          "$ref": "#/$defs/StreamCapabilityV2"
+        },
+        "current_stream_usable": {
+          "type": "boolean"
+        },
+        "cleanup_pending": {
+          "type": "boolean"
+        },
+        "remaining_ms": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "observed": {
+          "$ref": "#/$defs/StreamObservationsV2"
+        },
+        "missing_evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MissingStreamEvidence"
+          }
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StreamErrorV2"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "StreamContractDocument": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "type",
+        "value"
+      ],
+      "properties": {
+        "schema_version": {
+          "$ref": "#/$defs/StreamSchemaVersion"
+        },
+        "type": {
+          "enum": [
+            "StreamOutcomeV2",
+            "StreamPhaseV2",
+            "StreamErrorStageV2",
+            "StreamErrorCodeV2",
+            "MissingStreamEvidence",
+            "HostStreamSourceV2",
+            "DecoderOutputSourceV2",
+            "StreamChangeRequestV2",
+            "StreamStatusRequestV2",
+            "StreamErrorV2",
+            "StreamCapabilityV2",
+            "EncoderAcceptedV2",
+            "EncoderActualV2",
+            "HostStreamReceiptV2",
+            "DecoderOutputV2",
+            "FirstPresentedV2",
+            "MeasuredStreamV2",
+            "StreamObservationsV2",
+            "StreamStatusV2"
+          ]
+        },
+        "value": {}
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "StreamOutcomeV2"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/StreamOutcomeV2"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "StreamPhaseV2"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/StreamPhaseV2"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "StreamErrorStageV2"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/StreamErrorStageV2"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "StreamErrorCodeV2"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/StreamErrorCodeV2"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "MissingStreamEvidence"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/MissingStreamEvidence"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "HostStreamSourceV2"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/HostStreamSourceV2"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "DecoderOutputSourceV2"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/DecoderOutputSourceV2"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "StreamChangeRequestV2"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/StreamChangeRequestV2"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "StreamStatusRequestV2"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/StreamStatusRequestV2"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "StreamErrorV2"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/StreamErrorV2"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "StreamCapabilityV2"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/StreamCapabilityV2"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "EncoderAcceptedV2"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/EncoderAcceptedV2"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "EncoderActualV2"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/EncoderActualV2"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "HostStreamReceiptV2"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/HostStreamReceiptV2"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "DecoderOutputV2"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/DecoderOutputV2"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "FirstPresentedV2"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/FirstPresentedV2"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "MeasuredStreamV2"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/MeasuredStreamV2"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "StreamObservationsV2"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/StreamObservationsV2"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "StreamStatusV2"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/StreamStatusV2"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
