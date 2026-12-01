@@ -2607,11 +2607,11 @@
     },
     {
       "path": "engine/host/android/stage_upstream.py",
-      "sha256": "63e4c4cff2663ffc0810df9358191618b45bdd289dbe7b0ee5c5a7ddef9c760c"
+      "sha256": "64f1078511fdbcf7d66ed54d82979833f8c33a5642ba035469db441fef919c34"
     },
     {
       "path": "engine/host/android/upstream-hashes.json",
-      "sha256": "50fd2678d102f967a9721dd51081c0620201a2c5c1fde84b8ad38673295e3bd5"
+      "sha256": "3caf9cff77e1d2934f12a6ba41656a69d6157df39674054fcc9f308e029b0fe1"
     },
     {
       "path": "engine/host/android/native/source-manifest.cmake",
@@ -2619,7 +2619,7 @@
     },
     {
       "path": "engine/host/android/native/export.map",
-      "sha256": "5a9206be36472d6d54d1fa3dff7c8d3a29aee0eb025278f2109939ce4fc16c04"
+      "sha256": "c46eb9565aa24566e9ef32fc92e6a8c7208e804fa1b05745d9d48d5a9dd5ef6f"
     },
     {
       "path": "third_party/media/patches/sunshine-android/series",
@@ -2636,7 +2636,7 @@
     },
     {
       "path": "third_party/media/patches/sunshine-android/0002-stream-rtsp-dependency.patch",
-      "sha256": "70c0f7e990962192d1d370a697c4e967d0067cae8e9a2b83fcd54050292281cf",
+      "sha256": "4c5a03d716d33311ffcf04b18be274529d7b555bcf01137b534376f0f39ff511",
       "target": "prepared/sunshine-android-base",
       "source_revision": "738edb646494753fed1a4e4155389ae8e6e11fba",
       "component": "sunshine",

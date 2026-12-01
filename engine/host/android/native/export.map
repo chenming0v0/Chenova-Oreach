@@ -10,5 +10,6 @@ OREACH_ANDROID_HOST_1 {
     oreach_media_android_host_interrupt_v1;
     oreach_media_android_host_stop_v1;
     oreach_media_android_host_destroy_v1;
+    oreach_android_host_stream_command_v2;
   local: *;
 };

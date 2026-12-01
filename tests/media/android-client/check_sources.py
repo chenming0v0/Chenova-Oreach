@@ -50,7 +50,8 @@ def main():
     signatures = {}
     names = {'void': 'V', 'int': 'I', 'long': 'J', 'boolean': 'Z', 'String': 'Ljava/lang/String;',
              'Surface': 'Landroid/view/Surface;', 'ByteBuffer': 'Ljava/nio/ByteBuffer;',
-             'StreamOutputObservation': 'Lio/github/chenming0v0/oreach/media/client/StreamOutputObservation;'}
+             'StreamOutputObservation': 'Lio/github/chenming0v0/oreach/media/client/StreamOutputObservation;',
+             'StreamAudioBinding': 'Lio/github/chenming0v0/oreach/media/client/NativeBridge$StreamAudioBinding;'}
     for class_name in ['NativeBridge']:
         source = (java / (class_name + '.java')).read_text(encoding='utf-8')
         pattern = r'(?:public|private)\s+(?:static\s+)?(?:native\s+)?(void|int|long|boolean|String)\s+(\w+)\(([^)]*)\)'
