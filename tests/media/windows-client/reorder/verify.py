@@ -164,5 +164,13 @@ def verify_reorder(root: Path):
         summary = json.loads((source / f"{name}.json").read_text(encoding="utf-8"))
         events = [json.loads(line) for line in (source / f"{name}-events.jsonl").read_text(encoding="utf-8").splitlines()]
         result[name] = check_events(*identities[name == "bridge"], events, summary, name)
-    print("真实 B 帧桥接、完整低延迟播放、64 位身份与 stop/tag 回收证据通过：" + json.dumps(result))
+    from .verify_restore import check_restore
+    source = root / "low-delay"
+    try:
+        summary = json.loads((source / "restore.json").read_text(encoding="utf-8"))
+        records = [json.loads(line) for line in (source / "restore-events.jsonl").read_text(encoding="utf-8").splitlines()]
+    except FileNotFoundError as error:
+        raise ValueError("同 sink 隐藏恢复场景尚未运行或证据缺失：" + str(error)) from error
+    result["restore"] = check_restore(*identities[False], records, summary)
+    print("真实 B 帧桥接、完整低延迟播放、同 sink 隐藏恢复与 stop/tag 回收证据通过：" + json.dumps(result))
     return result

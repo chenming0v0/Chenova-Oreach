@@ -13,6 +13,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from reorder.verify import (DECODED, PRESENTED, STATISTICS, INDEX_BASE, FPS,
                             identity_table, sections, check_events, verify_reorder, read_identity)
+from reorder.verify_restore import check_restore, PHASES
 import verify_evidence
 
 
@@ -55,6 +56,99 @@ def evidence(name):
         summary.update(kind="windows_low_delay_sink", hidden=name == "hidden", idle_presented=len(selected), cleanup_us=100,
                        events_after_destroy=len(events), hwnd_preserved=True, stale_handle_rejected=True, cleanup_completed=True)
     return units, order, events, summary
+
+
+
+def restore_evidence(mode="continuous"):
+    """纯内存阶段模型；允许显式模拟真实请求、NEED_IDR 和在途帧中断。"""
+    units, order, _, _ = evidence("present")
+    records, phase, source, t, request_count = [], None, 0, 1000000, 0
+    identity = dict(hwnd=100, owner=2**32 + 371, video_userdata=200, media_id=371, wire_media_id=371, generation=1)
+
+    def append(record):
+        nonlocal t
+        t += 1000
+        record.update(observed_us=t, media_id=371, wire_media_id=371, generation=1)
+        if record["record"] != "event":
+            record.update(identity, visible=phase not in ("hidden", "hidden_drained", "show_requested"))
+            record.update(decoded=sum(r.get("kind") == DECODED for r in records),
+                          presented=sum(r.get("kind") == PRESENTED for r in records),
+                          event_count=sum(r["record"] == "event" for r in records))
+        records.append(record)
+        return record
+
+    def event(kind, sequence=0, payload=""):
+        return append(dict(record="event", kind=kind, frame_index=INDEX_BASE + sequence if kind in (DECODED, PRESENTED) else 0,
+                           pts_us=2**33 + sequence * 1000000 // FPS if kind in (DECODED, PRESENTED) else 0,
+                           monotonic_us=t + 1000 if kind == PRESENTED else 0, status=0, payload=payload))
+
+    def mark(name):
+        nonlocal phase
+        phase = name
+        return append(dict(record="phase", phase=name))
+
+    def send(begin, end):
+        nonlocal source, request_count
+        for sequence in range(begin, end):
+            if sequence == 24 and mode == "event":
+                source = 0
+            elif sequence == 25 and mode in ("need_idr", "in_flight"):
+                source = 0
+            unit = units[source]
+            append(dict(record="submit", phase=phase, sequence=sequence, source_au=source,
+                        frame_index=INDEX_BASE + sequence, pts_us=2**33 + sequence * 1000000 // FPS,
+                        offset=unit["offset"], size=unit["size"], flags=int(unit["key"]), idr_requests=request_count))
+            interrupted = sequence == 24 and mode in ("need_idr", "in_flight")
+            if not interrupted:
+                event(DECODED, sequence)
+                if phase != "hidden":
+                    event(PRESENTED, sequence)
+            append(dict(record="submit_result", sequence=sequence, result=1 if interrupted and mode == "need_idr" else 0))
+            if interrupted and mode == "in_flight":
+                event(11)
+                request_count += 1
+            source += 1
+
+    mark("visible"); send(0, 12)
+    mark("hide_requested"); mark("hidden"); send(12, 24)
+    mark("hidden_drained"); mark("show_requested")
+    if mode == "event":
+        event(11)
+        request_count += 1
+    restored = mark("restored"); send(24, 48)
+    idle = mark("idle_begin"); mark("idle_end")
+    stopping = mark("stop")
+    final = dict(frames_received=48, frames_decoded=idle["decoded"], frames_presented=idle["presented"],
+                 video_packets_dropped=48-idle["presented"], decoder_name="moonlight-h264-software")
+    event(STATISTICS, payload=json.dumps(final))
+    mark("cleaned"); destroyed = mark("destroyed")
+    t += 100000
+    quiet = mark("quiet")
+    first = next(r for r in records if r.get("kind") == PRESENTED and r["frame_index"] >= INDEX_BASE + 24)
+    summary = dict(kind="windows_same_sink_hidden_restore", submitted=48, decoded=quiet["decoded"], presented=quiet["presented"],
+                   idle_presented=idle["presented"], cleanup_us=destroyed["observed_us"]-stopping["observed_us"],
+                   events_after_destroy=destroyed["event_count"], idr_requests=request_count, need_idr_returns=int(mode == "need_idr"),
+                   first_restored_frame_index=first["frame_index"], first_restored_pts_us=first["pts_us"],
+                   first_restored_monotonic_us=first["monotonic_us"], restore_latency_us=first["monotonic_us"]-restored["observed_us"],
+                   hwnd_preserved=True, stale_handle_rejected=True, cleanup_completed=True)
+    return units, order, records, summary
+
+
+def recount_restore(records, summary):
+    """反例同步摘要和快照，避免仅因计数错配被拒绝而漏验阶段语义。"""
+    decoded = presented = count = 0
+    for record in records:
+        if record["record"] == "event":
+            count += 1
+            decoded += record["kind"] == DECODED
+            presented += record["kind"] == PRESENTED
+            if record["kind"] == STATISTICS:
+                final = json.loads(record["payload"])
+                final.update(frames_decoded=decoded, frames_presented=presented, video_packets_dropped=48-presented)
+                record["payload"] = json.dumps(final)
+        else:
+            record.update(decoded=decoded, presented=presented, event_count=count)
+    summary.update(decoded=decoded, presented=presented, idle_presented=presented, events_after_destroy=count)
 
 
 class ReorderEvidenceTests(unittest.TestCase):
@@ -198,6 +292,9 @@ class ReorderEvidenceTests(unittest.TestCase):
             prefix = "" if name == "bridge" else "low-delay/"
             files[f"{prefix}{name}.json"] = json.dumps(summary)
             files[f"{prefix}{name}-events.jsonl"] = "\n".join(map(json.dumps, events))
+        _, _, records, summary = restore_evidence()
+        files["low-delay/restore.json"] = json.dumps(summary)
+        files["low-delay/restore-events.jsonl"] = "\n".join(map(json.dumps, records))
         with patch.object(Path, "read_text", lambda path, **kwargs: files[path.relative_to("memory").as_posix()]), \
              patch.object(Path, "read_bytes", lambda path: bitstreams[path.relative_to("memory").as_posix()]), \
              patch("sys.stdout", new_callable=io.StringIO):
@@ -240,6 +337,138 @@ class ReorderEvidenceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing reorder"):
                 verify_evidence.smoke(Path("memory"))
             gate.assert_called_once_with(Path("memory/reorder"))
+
+
+    def test_restore_continuous_and_requested_real_idr(self):
+        for mode in ("continuous", "event", "need_idr", "in_flight"):
+            with self.subTest(mode=mode):
+                result = check_restore(*restore_evidence(mode))
+                self.assertGreaterEqual(result["first_restored_frame_index"], INDEX_BASE + 24)
+                self.assertEqual(result["submitted"], 48)
+                self.assertEqual(result["dropped"], 13 if mode in ("need_idr", "in_flight") else 12)
+
+    def test_restore_requires_all_phase_boundaries(self):
+        for phase in PHASES:
+            units, order, records, summary = restore_evidence()
+            records = [r for r in records if r.get("phase") != phase or r["record"] != "phase"]
+            with self.subTest(phase=phase), self.assertRaises(ValueError):
+                check_restore(units, order, records, summary)
+
+    def test_restore_rejects_recreated_sink_and_foreign_context(self):
+        for key in ("hwnd", "owner", "video_userdata", "media_id", "wire_media_id", "generation"):
+            units, order, records, summary = restore_evidence()
+            next(r for r in records if r.get("phase") == "restored")[key] += 1
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "偷换"):
+                check_restore(units, order, records, summary)
+        for key in ("media_id", "wire_media_id", "generation"):
+            units, order, records, summary = restore_evidence()
+            next(r for r in records if r.get("kind") == PRESENTED and r["frame_index"] == INDEX_BASE + 24)[key] += 1
+            with self.subTest(event_key=key), self.assertRaisesRegex(ValueError, "context"):
+                check_restore(units, order, records, summary)
+
+    def test_restore_rejects_hidden_present_with_consistent_counts(self):
+        units, order, records, summary = restore_evidence()
+        position = next(i for i, r in enumerate(records) if r.get("kind") == DECODED and r["frame_index"] == INDEX_BASE + 12)
+        extra = dict(records[position], kind=PRESENTED, observed_us=records[position]["observed_us"] + 1,
+                     monotonic_us=records[position]["observed_us"] + 1)
+        records.insert(position + 1, extra)
+        recount_restore(records, summary)
+        with self.assertRaisesRegex(ValueError, "隐藏阶段新增 Present"):
+            check_restore(units, order, records, summary)
+
+    def test_restore_requires_fresh_present_despite_old_idle_count(self):
+        units, order, records, summary = restore_evidence()
+        records = [r for r in records if not (r.get("kind") == PRESENTED and r["frame_index"] >= INDEX_BASE + 24)]
+        recount_restore(records, summary)
+        old = next(r for r in records if r.get("kind") == PRESENTED)
+        summary.update(first_restored_frame_index=old["frame_index"], first_restored_pts_us=old["pts_us"],
+                       first_restored_monotonic_us=old["monotonic_us"])
+        with self.assertRaisesRegex(ValueError, "没有新提交帧"):
+            check_restore(units, order, records, summary)
+
+    def test_show_transition_old_frame_does_not_establish_recovery(self):
+        units, order, records, summary = restore_evidence()
+        position = next(i for i, r in enumerate(records) if r.get("phase") == "restored")
+        hidden = next(r for r in records if r.get("kind") == DECODED and r["frame_index"] == INDEX_BASE + 23)
+        old = dict(hidden, kind=PRESENTED, observed_us=records[position]["observed_us"]-1,
+                   monotonic_us=records[position]["observed_us"]-1)
+        records.insert(position, old)
+        recount_restore(records, summary)
+        self.assertEqual(check_restore(units, order, records, summary)["first_restored_frame_index"], INDEX_BASE + 24)
+        records = [r for r in records if not (r.get("kind") == PRESENTED and r["frame_index"] >= INDEX_BASE + 24)]
+        recount_restore(records, summary)
+        with self.assertRaisesRegex(ValueError, "没有新提交帧"):
+            check_restore(units, order, records, summary)
+
+    def test_restore_rejects_wrong_pts_truncation_and_clock(self):
+        for kind, field, value in (("submit", "frame_index", 124), ("submit", "pts_us", 0),
+                                   ("event", "pts_us", 1), ("event", "monotonic_us", 1), ("event", "observed_us", 1)):
+            units, order, records, summary = restore_evidence()
+            record = next(r for r in records if r["record"] == kind and r.get("frame_index") == INDEX_BASE + 24
+                          and (kind != "event" or r["kind"] == PRESENTED))
+            record[field] = value
+            with self.subTest(kind=kind, field=field), self.assertRaises(ValueError):
+                check_restore(units, order, records, summary)
+
+    def test_restore_idr_preserves_source_au_flags_and_requests(self):
+        for field, value in (("source_au", 24), ("flags", 0), ("offset", 7), ("size", 9), ("idr_requests", 2)):
+            units, order, records, summary = restore_evidence("event")
+            next(r for r in records if r["record"] == "submit" and r["sequence"] == 24)[field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                check_restore(units, order, records, summary)
+        units, order, records, summary = restore_evidence()
+        next(r for r in records if r["record"] == "submit" and r["sequence"] == 24).update(source_au=0, offset=0, flags=1)
+        with self.assertRaisesRegex(ValueError, "无请求重放 IDR"):
+            check_restore(units, order, records, summary)
+
+    def test_restore_rejects_unrecovered_idr_at_end(self):
+        units, order, records, summary = restore_evidence()
+        position = next(i for i, r in enumerate(records) if r.get("phase") == "idle_begin")
+        request = dict(record="event", kind=11, frame_index=0, pts_us=0, monotonic_us=0, status=0, payload="",
+                       media_id=371, wire_media_id=371, generation=1, observed_us=records[position]["observed_us"]-1)
+        records.insert(position, request)
+        summary["idr_requests"] = 1
+        recount_restore(records, summary)
+        with self.assertRaisesRegex(ValueError, "IDR 请求后"):
+            check_restore(units, order, records, summary)
+
+    def test_restore_requires_final_reclamation(self):
+        for mutation in ("missing_stats", "wrong_dropped", "early_stats", "missing_decode"):
+            units, order, records, summary = restore_evidence()
+            position = next(i for i, r in enumerate(records) if r.get("kind") == STATISTICS)
+            if mutation == "missing_stats":
+                records.pop(position)
+                recount_restore(records, summary)
+            elif mutation == "wrong_dropped":
+                final = json.loads(records[position]["payload"])
+                final["video_packets_dropped"] -= 1
+                records[position]["payload"] = json.dumps(final)
+            elif mutation == "early_stats":
+                record = records.pop(position)
+                position = next(i for i, r in enumerate(records) if r.get("phase") == "stop")
+                record["observed_us"] = records[position]["observed_us"]-1
+                records.insert(position, record)
+                recount_restore(records, summary)
+            else:
+                records = [r for r in records if not (r.get("kind") in (DECODED, PRESENTED) and r["frame_index"] == INDEX_BASE + 47)]
+                recount_restore(records, summary)
+            with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                check_restore(units, order, records, summary)
+
+    def test_restore_rejects_cleanup_failure_late_callback_and_old_first_frame(self):
+        for field, value in (("cleanup_completed", False), ("hwnd_preserved", False), ("stale_handle_rejected", False),
+                             ("events_after_destroy", 0), ("cleanup_us", 10000000), ("restore_latency_us", 0),
+                             ("first_restored_frame_index", INDEX_BASE)):
+            units, order, records, summary = restore_evidence()
+            summary[field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                check_restore(units, order, records, summary)
+        units, order, records, summary = restore_evidence()
+        event = next(r for r in records if r.get("kind") == STATISTICS).copy()
+        event["observed_us"] = records[-1]["observed_us"]+1
+        records.append(event)
+        with self.assertRaisesRegex(ValueError, "join 后仍有回调"):
+            check_restore(units, order, records, summary)
 
     def test_ffprobe_sections_accept_side_data_and_reject_truncation(self):
         text = "[FRAME]\npkt_pos=0\n[SIDE_DATA]\nside_data_type=SEI\n[/SIDE_DATA]\n[/FRAME]\n"

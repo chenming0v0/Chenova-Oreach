@@ -9,7 +9,11 @@
 namespace reorder {
 struct Event {
     uint32_t kind;
-    uint64_t index, pts;
+    uint64_t index, pts, monotonic_us, observed_us;
+};
+struct TracePoint {
+    uint64_t at;
+    size_t decoded = 0, presented = 0, count = 0;
 };
 class EventLog {
     mutable std::mutex mutex_;
@@ -22,13 +26,31 @@ public:
     static void OREACH_MEDIA_CALL callback(void* userdata, const oreach_media_event_v1* event) {
         auto& self = *static_cast<EventLog*>(userdata);
         std::lock_guard lock(self.mutex_);
-        self.events_.push_back({event->kind, event->frame_index, event->pts_us});
+        auto observed = oreach::windows::clock_us();
+        self.events_.push_back({event->kind, event->frame_index, event->pts_us, event->monotonic_us, observed});
         std::string payload;
         if (event->payload.len) payload.assign(reinterpret_cast<const char*>(event->payload.data), size_t(event->payload.len));
-        self.log_ << "{\"kind\":" << event->kind << ",\"frame_index\":" << event->frame_index
+        self.log_ << "{\"record\":\"event\",\"observed_us\":" << observed
+                  << ",\"kind\":" << event->kind << ",\"frame_index\":" << event->frame_index
                   << ",\"pts_us\":" << event->pts_us << ",\"monotonic_us\":" << event->monotonic_us
                   << ",\"media_id\":" << event->context.media_id << ",\"generation\":" << event->context.generation
+                  << ",\"wire_media_id\":" << event->context.wire_media_id << ",\"status\":" << event->status
                   << ",\"payload\":" << oreach::windows::quote(payload) << "}\n" << std::flush;
+    }
+    // 阶段和提交与回调共用一把锁，计数快照与日志顺序属于同一观察时刻。
+    TracePoint record(const std::string& fields) {
+        std::lock_guard lock(mutex_);
+        TracePoint point{oreach::windows::clock_us()};
+        point.count = events_.size();
+        for (const auto& event : events_) {
+            point.decoded += event.kind == OREACH_MEDIA_EVENT_FRAME_DECODED;
+            point.presented += event.kind == OREACH_MEDIA_EVENT_FRAME_PRESENTED;
+        }
+        log_ << '{' << fields << ",\"observed_us\":" << point.at
+             << ",\"decoded\":" << point.decoded << ",\"presented\":" << point.presented
+             << ",\"event_count\":" << point.count << "}\n" << std::flush;
+        ensure(bool(log_), "Cannot write phase/submit evidence");
+        return point;
     }
     oreach_media_events_v1 table() {
         auto result = oreach::windows::header<oreach_media_events_v1>();
