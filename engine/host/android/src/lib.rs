@@ -3,4 +3,5 @@
 mod host;
 mod native;
 mod worker;
+mod stream_change;
 pub use host::AndroidHostBackend;

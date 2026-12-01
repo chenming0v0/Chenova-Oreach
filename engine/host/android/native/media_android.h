@@ -2,6 +2,7 @@
 #pragma once
 #include "oreach_media_v1.h"
 #include "android_hooks.h"
+#include "stream_change.h"
 #include <jni.h>
 #include <nlohmann/json.hpp>
 #include <atomic>
@@ -60,6 +61,7 @@ struct Host {
   oreach_media_context_v1 context{1, sizeof(oreach_media_context_v1), 0, 0, 0};
   std::mutex control, mutex, stream_mutex;
   StreamConfiguration pending_stream, accepted_stream;
+  StreamLedger stream;
   bool stream_configuring=false, stream_accepted=false;
   unsigned prepare_display_calls=0;
   std::condition_variable wake;

@@ -54,6 +54,7 @@ class HostCaptureBridge internal constructor(
     @Volatile private var captureHeight = if (Build.VERSION.SDK_INT >= 34) 0 else displayHeight
     @Volatile private var resizeCallbacks = 0
     @Volatile private var inputRequested = false
+    @Volatile private var streamInputPaused = false
     @Volatile private var inputActivated = false
     @Volatile private var inputMappable = false
     @Volatile private var inputAvailable = false
@@ -70,7 +71,7 @@ class HostCaptureBridge internal constructor(
             current.surface = surface
             if (!isAuthorized()) { current.surface = null; error("capture_revoked: 新编码器附着已取消") }
         } },
-        publishGeometry = { onMain { check(isAuthorized()); updateInputMapping() } },
+        publishGeometry = { onMain { check(isAuthorized()); streamInputPaused = false; updateInputMapping() } },
         revoke = { revoke("failed") },
         observeStage = ::configurationStage)
     private val callback = object : MediaProjection.Callback() {
@@ -202,6 +203,22 @@ class HostCaptureBridge internal constructor(
         trace.record("configure_return", result)
         return result.toString()
     }
+    @Synchronized fun armStreamChange(permitId: String, expectedConfigRevision: Long): Boolean {
+        check(isAuthorized())
+        return stream.armReconfigure(permitId, expectedConfigRevision).also { armed ->
+            if (armed) trace.record("stream_change_armed", JSONObject().put("permit_id", permitId)
+                .put("from_config_revision", expectedConfigRevision))
+        }
+    }
+    @Synchronized fun configurePreparedStream(permitId: String, width: Int, height: Int, fps: Int, encoderBitrateKbps: Int): String {
+        trace.record("prepared_configure_request", JSONObject().put("permit_id", permitId)
+            .put("width", width).put("height", height).put("fps", fps).put("encoder_bitrate_kbps", encoderBitrateKbps))
+        val result = JSONObject(stream.configurePrepared(permitId, width, height, fps, encoderBitrateKbps, sourceRefreshRate))
+            .put("capture_trace_id", trace.id)
+        trace.record("prepared_configure_return", result)
+        return result.toString()
+    }
+    fun streamObservation(): String = stream.observation().put("capture_trace_id", trace.id).toString()
     private fun configurationStage(stage: String) {
         trace.record(stage, stream.observation())
         configurationObserverForVerification?.invoke(this, stage)
@@ -212,7 +229,10 @@ class HostCaptureBridge internal constructor(
     fun readAudio(destination: ByteBuffer, frames: Int): Int = audio?.read(destination, frames) ?: -1
     fun input(mediaId: Long, epoch: Long, kind: Int, x: Double, y: Double, action: Int, text: ByteArray): Boolean =
         isAuthorized() && input.enqueue(mediaId, epoch, kind, x, y, action, text)
-    fun releaseInput() = input.release()
+    fun releaseInput() {
+        streamInputPaused = true
+        input.pauseAndJoin()
+    }
     fun interrupt() {
         live.set(false)
         input.release()
@@ -297,7 +317,7 @@ class HostCaptureBridge internal constructor(
         else -> "系统未能确认当前显示区域，无法可靠映射；输入已禁用，画面仍可观看。"
     }
     private fun updateInputMapping() {
-        if (!inputActivated || !live.get() || stream.reconfiguring) return
+        if (!inputActivated || !live.get() || stream.reconfiguring || streamInputPaused) return
         geometryRevision++
         val value = geometry()
         val mappable = geometryMappable(value)

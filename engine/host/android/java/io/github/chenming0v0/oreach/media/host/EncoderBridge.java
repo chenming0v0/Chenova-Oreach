@@ -39,6 +39,9 @@ public final class EncoderBridge implements AutoCloseable {
     private volatile int bitrateBps;
     private volatile long firstIdrPts = -1, firstIdrAtNanos;
     private volatile MediaFormat outputFormat;
+    private MediaFormat observedFormat;
+    private Object previousOutputFps, previousOutputBitrate;
+    private boolean parametersChanged, freshFps, freshBitrate;
     private final long handle;
     private static final class Frame {
         final byte[] bytes; final long pts, revision; final boolean idr;
@@ -104,7 +107,6 @@ public final class EncoderBridge implements AutoCloseable {
         synchronized (codecLock) {
             if (!running.get()) throw new IllegalStateException("编码器已停止");
             minimumIdrPts = System.nanoTime() / 1000;
-            firstIdrPts = -1; firstIdrAtNanos = 0;
             syncRevision.incrementAndGet(); frames.clear(); syncRequested.set(true);
         }
     }
@@ -115,6 +117,12 @@ public final class EncoderBridge implements AutoCloseable {
                 throw new IllegalArgumentException("编码目标码率超出实际编码器范围");
             Bundle values = new Bundle(); values.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, bps);
             codec.setParameters(values);
+            // setParameters接受值不能使旧outputFormat成为新配置的实际证据。
+            previousOutputFps = observedNumber(outputFormat, MediaFormat.KEY_FRAME_RATE);
+            previousOutputBitrate = observedNumber(outputFormat, MediaFormat.KEY_BIT_RATE);
+            parametersChanged = true;
+            firstIdrPts = -1; firstIdrAtNanos = 0;
+            observedFormat = null; freshFps = false; freshBitrate = false;
             bitrateBps = bps;
         }
     }
@@ -126,9 +134,12 @@ public final class EncoderBridge implements AutoCloseable {
                 .put("repeat_previous_frame_after_us", 1_000_000L / fps)
                 .put("first_idr_pts_us", firstIdrPts >= 0 ? firstIdrPts : JSONObject.NULL)
                 .put("first_idr_monotonic_ns", firstIdrAtNanos > 0 ? firstIdrAtNanos : JSONObject.NULL);
-        MediaFormat actual = outputFormat;
-        for (String key : new String[]{MediaFormat.KEY_WIDTH, MediaFormat.KEY_HEIGHT, MediaFormat.KEY_FRAME_RATE, MediaFormat.KEY_BIT_RATE})
-            value.put("output_" + key, observedNumber(actual, key));
+        synchronized (codecLock) {
+            value.put("output_width", observedNumber(observedFormat, MediaFormat.KEY_WIDTH));
+            value.put("output_height", observedNumber(observedFormat, MediaFormat.KEY_HEIGHT));
+            value.put("output_frame-rate", freshFps ? observedNumber(observedFormat, MediaFormat.KEY_FRAME_RATE) : JSONObject.NULL);
+            value.put("output_bitrate", freshBitrate ? observedNumber(observedFormat, MediaFormat.KEY_BIT_RATE) : JSONObject.NULL);
+        }
         return value;
     }
     private static Object observedNumber(MediaFormat format, String key) {
@@ -166,6 +177,11 @@ public final class EncoderBridge implements AutoCloseable {
                     int index = codec.dequeueOutputBuffer(info, 10_000);
                     if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                         outputFormat = codec.getOutputFormat();
+                        observedFormat = outputFormat;
+                        freshFps = !parametersChanged || !java.util.Objects.equals(previousOutputFps,
+                                observedNumber(outputFormat, MediaFormat.KEY_FRAME_RATE));
+                        freshBitrate = !parametersChanged || !java.util.Objects.equals(previousOutputBitrate,
+                                observedNumber(outputFormat, MediaFormat.KEY_BIT_RATE));
                         if (outputFormat.containsKey(MediaFormat.KEY_WIDTH) && outputFormat.getInteger(MediaFormat.KEY_WIDTH) != width ||
                             outputFormat.containsKey(MediaFormat.KEY_HEIGHT) && outputFormat.getInteger(MediaFormat.KEY_HEIGHT) != height)
                             throw new IllegalStateException("编码器实际输出尺寸与协商不一致");
