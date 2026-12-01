@@ -7,14 +7,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,9 +34,7 @@ fun PhoneAssistPage(state: PhoneUiState) {
     val home = state.hostHome()
     val host = state.snapshot.hostProfile()
     val clipboard = LocalClipboardManager.current
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 28.dp),
-    ) {
+    PhonePageColumn {
         LargeTitle("远程协助")
         Column(
             Modifier.fillMaxWidth().prototypeEnter(0, PrototypeEnter.Page, state.tab).clip(RoundedCornerShape(24.dp)).background(c.surface)
@@ -117,8 +112,8 @@ fun PhoneAssistPage(state: PhoneUiState) {
                     }
                     RowDivider()
                     HostRow(
-                        label = "验证码",
-                        value = "使用明确批准",
+                        label = "批准方式",
+                        value = "由对方明确批准",
                     ) {
                         Box(Modifier.guide(GuideTargetIds.ASSIST_REFRESH)) {
                             PhoneIconButton("refresh", size = 34.dp, iconSize = 20.dp) { state.refreshHostCode() }
@@ -147,6 +142,7 @@ fun PhoneAssistPage(state: PhoneUiState) {
 
 @Composable
 private fun HostRow(label: String, value: String, actions: @Composable () -> Unit) {
+    val readableValue = value.chunked(8).joinToString("\u200B")
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -154,7 +150,7 @@ private fun HostRow(label: String, value: String, actions: @Composable () -> Uni
         Column(Modifier.weight(1f)) {
             PText(label, PhoneType.caption, OreachTheme.colors.onSurface2)
             Spacer(Modifier.height(3.dp))
-            PText(value, PhoneType.pageName.copy(fontSize = 22.sp, lineHeight = 28.sp, letterSpacing = 1.5.sp))
+            PText(readableValue, PhoneType.pageName.copy(fontSize = 18.sp, lineHeight = 22.sp, letterSpacing = 0.5.sp))
         }
         Row(verticalAlignment = Alignment.CenterVertically) { actions() }
     }

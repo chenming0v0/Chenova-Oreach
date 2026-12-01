@@ -17,6 +17,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -362,6 +363,18 @@ fun PhoneRow(
 }
 
 @Composable
+fun PhonePageColumn(content: @Composable ColumnScope.() -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                .padding(horizontal = if (maxWidth > maxHeight) 42.dp else 16.dp)
+                .padding(bottom = 28.dp),
+            content = content,
+        )
+    }
+}
+
+@Composable
 fun LargeTitle(title: String, modifier: Modifier = Modifier, end: @Composable RowScope.() -> Unit = {}) {
     Row(
         modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 14.dp, bottom = 16.dp),
@@ -377,7 +390,7 @@ fun LargeTitle(title: String, modifier: Modifier = Modifier, end: @Composable Ro
 fun PillButton(text: String, icon: String? = null, onClick: () -> Unit) {
     val c = OreachTheme.colors
     Pressable(Modifier.height(40.dp).clip(RoundedCornerShape(20.dp)).background(c.surface), scale = 0.93f, onClick = onClick) {
-        Row(Modifier.padding(horizontal = 16.dp).fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.height(40.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (icon != null) PhoneIcon(icon, 20.dp, c.onSurface, 1.7f)
             PText(text, PhoneType.body, c.onSurface, maxLines = 1)
         }

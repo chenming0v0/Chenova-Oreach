@@ -2,6 +2,7 @@
 package io.github.chenming0v0.oreach.ui.phone
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,9 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
@@ -37,9 +36,7 @@ fun PhoneDevicesPage(state: PhoneUiState) {
     val c = OreachTheme.colors
     val all = state.visibleDevices()
     val filterLabel = state.filters.firstOrNull { it.first == state.filter }?.second ?: "全部设备"
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 28.dp),
-    ) {
+    PhonePageColumn {
         LargeTitle("可控设备") {
             if (all.isNotEmpty()) {
                 Box(Modifier.guide(GuideTargetIds.HOME_FILTER)) { PillButton(filterLabel, "devices", onClick = { state.push(PhoneModal.FilterPick()) }) }
@@ -47,10 +44,6 @@ fun PhoneDevicesPage(state: PhoneUiState) {
         }
         if (all.isEmpty()) {
             EmptyDeviceHero(state)
-            Spacer(Modifier.height(14.dp))
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                DialogLink("如何添加设备") { state.push(PhoneModal.HowAdd()) }
-            }
         } else {
             val list = all.filter { state.matchFilter(it) }
             if (list.isEmpty()) {
@@ -93,7 +86,8 @@ private fun EmptyDeviceHero(state: PhoneUiState) {
         Column(
             Modifier.align(Alignment.BottomCenter).padding(14.dp).fillMaxWidth()
                 .clip(RoundedCornerShape(20.dp))
-                .background(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.06f))))
+                .background(Brush.linearGradient(listOf(Color(0xFF75AFFF).copy(alpha = 0.52f), Color(0xFF075BFF).copy(alpha = 0.82f))))
+                .border(1.dp, Color(0xFF9CC5FF).copy(alpha = 0.62f), RoundedCornerShape(20.dp))
                 .padding(horizontal = 18.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
