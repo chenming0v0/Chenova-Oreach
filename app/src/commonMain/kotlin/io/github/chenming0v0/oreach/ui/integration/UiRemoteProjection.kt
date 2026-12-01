@@ -46,5 +46,5 @@ internal fun UiSnapshot.remoteRuntime(presentation: UiRemotePresentation, elapse
     elapsedSeconds = elapsedSeconds, pointerCaptured = presentation.pointerCaptured.takeIf { presentation.size != null && presentation.input.relativePointer },
     error = media.notice?.message,
 )
-/** 冻结快照未提供FPS/Mbps/媒体RTT/丢包率，保留null。显示输出尺寸也不冒充实际解码分辨率。 */
-internal fun UiSnapshot.remoteStatistics(): RemoteStatistics = RemoteStatistics()
+/** FPS来自同媒体目标的实际呈现采样；其余缺失统计保持null，显示尺寸不冒充解码尺寸。 */
+internal fun UiSnapshot.remoteStatistics(): RemoteStatistics = RemoteStatistics(framesPerSecond = media.presentedFramesPerSecond())

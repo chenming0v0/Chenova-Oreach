@@ -6,6 +6,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 enum class MediaPhase(val label: String) {
     Idle("尚未发起远控"), Authorized("媒体授权已建立"), AwaitingPermission("等待系统权限 / 画面挂载"),
@@ -20,6 +22,7 @@ data class MediaUiState(
     val audioFramesPlayed: ULong = 0u, val paired: Boolean = false, val stopping: Boolean = false,
     val viewOnly: Boolean = false,
     val stopBusy: Boolean = false, val wireMediaId: ULong? = null, val notice: Notice? = null, val platform: MediaPlatformState = MediaPlatformState(),
+    internal val presentedFrameRate: PresentedFrameRate? = null,
 ) {
     val retainsResources: Boolean get() = authorization != null
     val canPresent: Boolean get() = phase == MediaPhase.Streaming && firstFrame && !stopping && notice == null && authorization?.role == MediaRole.Client
@@ -70,7 +73,7 @@ internal fun mediaPhase(value: String): MediaPhase = when (value) {
     else -> throw InputFailure("invalid_response")
 }
 
-internal fun MediaUiState.snapshot(value: JsonObject): MediaUiState {
+internal fun MediaUiState.snapshot(value: JsonObject, observedAt: TimeMark = TimeSource.Monotonic.markNow()): MediaUiState {
     value.mediaVersion()
     val context = value["context"] as? JsonObject ?: throw InputFailure("invalid_response")
     requireContext(context)
@@ -83,10 +86,11 @@ internal fun MediaUiState.snapshot(value: JsonObject): MediaUiState {
         (reported == MediaPhase.HostActive && authorization?.role != MediaRole.Host)) throw InputFailure("invalid_response")
     val phase = if (reported == MediaPhase.Streaming && !presented) MediaPhase.WaitingForFrame else reported
     val failure = value["error"] as? JsonObject
-    return copy(phase = if (stopping && phase != MediaPhase.Closed) MediaPhase.Stopping else phase,
+    val next = copy(phase = if (stopping && phase != MediaPhase.Closed) MediaPhase.Stopping else phase,
         wireMediaId = context.mediaNumber("wire_media_id", true),
         firstFrame = presented, framesPresented = frames, audioFramesPlayed = stats.mediaNumber("audio_frames_played"),
         notice = failure?.text("code")?.let(::noticeForCode) ?: notice)
+    return next.copy(presentedFrameRate = next.samplePresentationRate(stats, observedAt))
 }
 
 /** 首帧只能来自manager呈现事件或包含实际呈现计数与时钟的快照。 */
