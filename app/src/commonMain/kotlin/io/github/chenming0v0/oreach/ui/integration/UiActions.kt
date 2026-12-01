@@ -145,6 +145,12 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
         is StreamChangeResult.SavedForNextStart -> UiResult.Completed("已保存，供下次连接使用")
         is StreamChangeResult.Unsupported -> UiResult.Unavailable(result.reason)
         is StreamChangeResult.Failed -> UiResult.Unavailable(result.reason)
+        is StreamChangeResult.Current -> UiResult.Unavailable("保存下次配置返回了无效的当前流结果")
+    }
+    is UiAction.ChangeCurrentStreamConfiguration -> {
+        if (media.state.value.target != action.target || !media.state.value.canPresent)
+            UiResult.Unavailable("当前媒体目标已失效")
+        else media.streamConfigurations.changeCurrent(action.target, action.value).currentStreamUiResult()
     }
     is UiAction.SendInput -> inputs.send(action)
     is UiAction.SetTheme -> saveTheme(action.mode)

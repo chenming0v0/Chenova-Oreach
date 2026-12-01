@@ -61,8 +61,9 @@ sealed interface UiAction {
     data class SetVolume(val percent: Int) : UiAction
     data class SetFullscreen(val enabled: Boolean) : UiAction
     data class SaveNextStreamConfiguration(val value: StreamPreference) : UiAction
+    data class ChangeCurrentStreamConfiguration(val target: MediaTarget, val value: StreamPreference) : UiAction
     /** 目标在点击时固定，排队期间不能把旧会话输入送进新会话。 */
-    data class SendInput(val input: UiInput, val target: MediaTarget? = null) : UiAction
+    data class SendInput(val input: UiInput, val target: MediaTarget? = null, val token: InputPauseToken? = null) : UiAction
     data class SetTheme(val mode: ThemeMode) : UiAction
     data class ToggleFavorite(val device: SavedDevice) : UiAction
     data class Window(val action: UiWindowAction) : UiAction
@@ -80,6 +81,7 @@ sealed interface UiInput {
 
 interface UiActions {
     val state: StateFlow<UiSnapshot>
+    val inputBarrier: MediaInputBarrier? get() = null
     suspend fun dispatch(action: UiAction): UiResult
 }
 

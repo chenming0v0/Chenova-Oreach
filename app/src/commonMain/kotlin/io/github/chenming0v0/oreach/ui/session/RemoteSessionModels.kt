@@ -209,6 +209,15 @@ class RemoteSessionState(
         if (reason != null) { notice = reason; return }
         callback(value)
     }
+    fun applyCurrentStream() {
+        val configuration = info.streamConfiguration ?: return unavailable("当前流配置")
+        val callback = actions.changeCurrentStream ?: return unavailable("当前流切换")
+        if (configuration.currentStreamRetired || configuration.currentChange?.pending == true) return
+        val value = configuration.nextPreference
+        val reason = io.github.chenming0v0.oreach.domain.StreamConfigurationPolicy.validateForStart(value, configuration.capability)
+        if (reason != null) { notice = reason; return }
+        callback(value)
+    }
     fun setQuality(value: String) { actions.setQuality?.invoke(value) ?: unavailable("画质") }
     fun setQualityMode(mode: RemoteQualityMode) { qualityEditor = mode }
     fun setFps(value: Int) { actions.setFps?.invoke(value) ?: unavailable("帧率") }

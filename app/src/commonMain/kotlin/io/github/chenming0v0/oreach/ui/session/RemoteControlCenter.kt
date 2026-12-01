@@ -318,6 +318,7 @@ private fun NextQualitySubmenu(state: RemoteSessionState) {
             end = if (fps.enabled) null else "未确认", enabled = fps.enabled,
             onClick = { state.saveNextFps(fps.value) })
     }
+    CurrentStreamControls(state)
 }
 
 @Composable

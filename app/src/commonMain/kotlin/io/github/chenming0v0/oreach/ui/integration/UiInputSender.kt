@@ -4,6 +4,8 @@ package io.github.chenming0v0.oreach.ui.integration
 
 import io.github.chenming0v0.oreach.EnginePort
 import io.github.chenming0v0.oreach.domain.MediaTarget
+import io.github.chenming0v0.oreach.domain.MediaInputBarrier
+import io.github.chenming0v0.oreach.domain.InputPauseToken
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -14,15 +16,32 @@ internal class UiInputSender(
     private val engine: EnginePort,
     private val snapshot: () -> UiSnapshot,
     private val stopAfterFailure: () -> Unit,
+    private val inputBarrier: () -> MediaInputBarrier?,
 ) {
+    constructor(engine: EnginePort, snapshot: () -> UiSnapshot, stopAfterFailure: () -> Unit) :
+        this(engine, snapshot, stopAfterFailure, { null })
     private val gate = Mutex()
     private var owner: MediaTarget? = null
     private val keys = mutableSetOf<String>()
     private val buttons = mutableSetOf<String>()
 
+    private var inputToken: InputPauseToken? = null
+
     suspend fun send(action: UiAction.SendInput): UiResult = gate.withLock {
-        val target = action.target ?: return@withLock UiResult.Unavailable("输入缺少当前媒体目标")
-        if (snapshot().media.target != target) return@withLock UiResult.Unavailable("会话已变化，已丢弃旧输入")
+        val barrier = inputBarrier() ?: return@withLock sendCurrent(action)
+        val token = action.token ?: return@withLock UiResult.Unavailable("输入缺少入队时的流代次")
+        if (token.target != action.target) return@withLock UiResult.Completed("已丢弃其他会话的输入")
+        var result: UiResult = UiResult.Completed("已丢弃切换前的旧输入")
+        barrier.send(token) {
+            if (inputToken != token) { keys.clear(); buttons.clear(); inputToken = token }
+            result = sendCurrent(action)
+        }
+        result
+    }
+
+    private suspend fun sendCurrent(action: UiAction.SendInput): UiResult = run {
+        val target = action.target ?: return@run UiResult.Unavailable("输入缺少当前媒体目标")
+        if (snapshot().media.target != target) return@run UiResult.Unavailable("会话已变化，已丢弃旧输入")
         if (owner != target) { keys.clear(); buttons.clear(); owner = target }
         val input = action.input
         val releasing = when (input) {
@@ -31,10 +50,10 @@ internal class UiInputSender(
             is UiInput.MouseButton -> !input.down && input.button in buttons
             else -> false
         }
-        if (!snapshot().inputAllowed && !releasing) return@withLock UiResult.Unavailable("当前会话不允许发送输入")
-        if (input == UiInput.ReleaseAll && keys.isEmpty() && buttons.isEmpty()) return@withLock UiResult.Completed("输入已释放")
+        if (!snapshot().inputAllowed && !releasing) return@run UiResult.Unavailable("当前会话不允许发送输入")
+        if (input == UiInput.ReleaseAll && keys.isEmpty() && buttons.isEmpty()) return@run UiResult.Completed("输入已释放")
         val events = try { events(input) } catch (_: IllegalArgumentException) {
-            return@withLock UiResult.Unavailable("该输入无法映射到当前远端协议")
+            return@run UiResult.Unavailable("该输入无法映射到当前远端协议")
         }
         try {
             for (batch in events.chunked(32)) {

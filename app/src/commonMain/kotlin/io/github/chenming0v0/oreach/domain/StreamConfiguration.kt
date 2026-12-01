@@ -70,6 +70,7 @@ sealed interface StreamChangeResult {
     data class SavedForNextStart(val revision: Long) : StreamChangeResult
     data class Unsupported(val reason: String) : StreamChangeResult
     data class Failed(val reason: String) : StreamChangeResult
+    data class Current(val result: CurrentStreamChangeResult) : StreamChangeResult
 }
 
 interface StreamConfigurationPort {

@@ -42,7 +42,8 @@ class UiRuntime(
     private var disposed = false
     private val mutable = MutableStateFlow(UiSnapshot(nowMillis = clock()))
     override val state = mutable.asStateFlow()
-    internal val inputs = UiInputSender(engine, { state.value }, media::stop)
+    override val inputBarrier: MediaInputBarrier? get() = media.streamConfigurations.inputBarrier
+    internal val inputs = UiInputSender(engine, { state.value }, media::stop, { inputBarrier })
 
     internal fun publish() {
         val actual = media.state.value

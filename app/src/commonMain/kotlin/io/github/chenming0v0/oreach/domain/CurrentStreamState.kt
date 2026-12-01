@@ -36,7 +36,7 @@ internal object CurrentStreamState {
     fun observe(state: StreamConfigurationState, key: CurrentStreamKey, status: CurrentStreamStatus): StreamConfigurationState? {
         val attached = state.currentStream ?: return null
         val change = state.currentChange ?: return null
-        if (!live(state) || !matches(state.attempt, key.attempt) || key.target != attached.target) return null
+        if (change.localFailure != null || !live(state) || !matches(state.attempt, key.attempt) || key.target != attached.target) return null
         if (runCatching { status.requireValid() }.isFailure) return null
         if (!status.matches(key) || !status.matches(change.key) || status.requested != change.submission.options) return null
         val previous = change.status

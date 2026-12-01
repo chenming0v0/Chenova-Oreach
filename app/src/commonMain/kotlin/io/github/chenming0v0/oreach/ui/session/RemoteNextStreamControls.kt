@@ -53,6 +53,7 @@ internal fun PhoneNextStreamControls(state: RemoteSessionState) {
         )
         BasicText("原画需要 30 Mbps，超出当前 20 Mbps 上限", style = TextStyle(fontSize = 11.sp, color = RemotePalette.white55))
     } else NextStreamBitrate(state)
+    CurrentStreamControls(state)
 }
 
 @Composable

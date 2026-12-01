@@ -47,7 +47,11 @@ internal class UiRemoteInputBridge(
         } finally { withContext(NonCancellable) { release() } }
     }
     private suspend fun release() {
-        if (target != null && matches()) actions.dispatch(UiAction.SendInput(UiInput.ReleaseAll, target))
+        if (target != null && matches()) {
+            val barrier = actions.inputBarrier
+            val token = barrier?.capture(target)
+            if (barrier == null || token != null) actions.dispatch(UiAction.SendInput(UiInput.ReleaseAll, target, token))
+        }
     }
     /** 实例内固定lambda；重组不替换接收端，旧实例始终绑定旧目标。 */
     val input: (RemoteInputEvent) -> Unit = { event ->
@@ -60,7 +64,12 @@ internal class UiRemoteInputBridge(
     }
     fun submit(action: UiAction) {
         if (closed || !matches()) return
-        if (!queue.trySend(action).isSuccess) {
+        val queued = if (action is UiAction.SendInput && actions.inputBarrier != null) {
+            val inputTarget = action.target ?: return
+            val token = action.token ?: actions.inputBarrier?.capture(inputTarget) ?: return
+            action.copy(token = token)
+        } else action
+        if (!queue.trySend(queued).isSuccess) {
             closed = true; queue.close()
             onFailure("输入队列拥塞，正在停止会话以释放按键")
             // 不在新会话上补发旧停止；队列中的事件先由当前worker排空。

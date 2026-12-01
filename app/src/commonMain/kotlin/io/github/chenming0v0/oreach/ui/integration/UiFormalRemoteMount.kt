@@ -96,6 +96,24 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
             }
             Unit
         }) else null,
+        changeCurrentStream = if (canPresent && mount.actions.inputBarrier != null &&
+            snapshot.media.streamConfiguration.currentStream?.options != null &&
+            !snapshot.media.streamConfiguration.currentStreamRetired) ({ value ->
+            val target = snapshot.media.target
+            if (target != null) scope.launch {
+                val current = currentMount.value
+                val active = current.snapshot.media.authorization
+                if (active == null || active.sessionId != auth.sessionId || active.generation != auth.generation || current.snapshot.media.target != target) return@launch
+                val result = current.actions.dispatch(UiAction.ChangeCurrentStreamConfiguration(target, value))
+                val latest = currentMount.value.snapshot.media
+                if (latest.authorization?.sessionId == auth.sessionId && latest.target == target) message = when (result) {
+                    is UiResult.Completed -> result.message
+                    is UiResult.Accepted -> result.message
+                    is UiResult.Unavailable -> result.reason
+                }
+            }
+            Unit
+        }) else null,
         minimize = presentation.minimize, restore = presentation.restore, maximize = presentation.maximize,
         enterPip = presentation.enterPip?.takeIf { canPresent && !snapshot.media.stopBusy }?.let { enter ->
             {

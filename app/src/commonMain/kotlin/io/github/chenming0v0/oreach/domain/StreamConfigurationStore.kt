@@ -11,6 +11,8 @@ class StreamConfigurationStore(private val port: StreamConfigurationPort?) {
     val state: StateFlow<StreamConfigurationState> = port?.streamConfiguration
         ?: MutableStateFlow(StreamConfigurationState()).asStateFlow()
 
+    val inputBarrier: MediaInputBarrier? get() = port?.inputBarrier
+
     suspend fun saveNextStart(value: StreamPreference): StreamChangeResult = call { it.saveNextStart(value) }
     suspend fun changeCurrent(target: MediaTarget, value: StreamPreference): StreamChangeResult = call { it.changeCurrent(target, value) }
 

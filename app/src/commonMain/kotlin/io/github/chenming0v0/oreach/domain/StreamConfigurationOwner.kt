@@ -73,9 +73,11 @@ class StreamConfigurationOwner : StreamConfigurationPort {
         CurrentStreamState.bindOptions(it, key, options)
     }
 
-    fun beginChange(target: MediaTarget, value: StreamPreference, requestId: String): CurrentStreamSubmission? {
+    fun beginChange(target: MediaTarget, value: StreamPreference, requestId: String,
+        expected: CurrentStreamAttachment? = null): CurrentStreamSubmission? {
         while (true) {
             val current = mutable.value
+            if (expected != null && current.currentStream != expected) return null
             val (next, submission) = CurrentStreamState.begin(current, target, value, requestId) ?: return null
             if (mutable.compareAndSet(current, next)) return submission
         }
@@ -83,6 +85,20 @@ class StreamConfigurationOwner : StreamConfigurationPort {
 
     fun observeChange(key: CurrentStreamKey, status: CurrentStreamStatus): Boolean = update(key.attempt) {
         CurrentStreamState.observe(it, key, status)
+    }
+
+    /** 本地传输失败单独记录；不会制造引擎的Applied/Stopped回执。 */
+    fun failCurrentChange(key: CurrentStreamKey, reason: String, retired: Boolean): Boolean = update(key.attempt) { state ->
+        val change = state.currentChange
+        if (change == null || change.submission.key != key || !change.pending) null
+        else state.copy(currentChange = change.copy(localFailure = reason),
+            currentStreamRetired = state.currentStreamRetired || retired)
+    }
+
+    fun currentStopFailed(key: CurrentStreamKey): Boolean = update(key.attempt) { state ->
+        val change = state.currentChange
+        if (change == null || !state.currentStreamRetired || change.submission.key != key) null
+        else state.copy(currentChange = change.copy(localFailure = "停止请求尚未确认，请重试停止以完成资源回收"))
     }
 
     fun retireCurrent(key: StreamAttemptKey) {

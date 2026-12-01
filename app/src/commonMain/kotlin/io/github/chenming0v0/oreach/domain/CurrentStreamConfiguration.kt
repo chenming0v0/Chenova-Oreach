@@ -28,19 +28,6 @@ interface MediaInputBarrier {
     fun resume(token: InputPauseToken)
 }
 
-/** C0只固定接缝；I1完成所有生产输入路径与交易接线之后才允许开放。 */
-class CurrentStreamConfigurationController(
-    private val owner: StreamConfigurationOwner,
-    private val transport: CurrentStreamTransport,
-) : StreamConfigurationPort {
-    override val streamConfiguration = owner.streamConfiguration
-    override val inputBarrier: MediaInputBarrier? get() = null
-
-    override suspend fun saveNextStart(value: StreamPreference): StreamChangeResult = owner.saveNextStart(value)
-
-    override suspend fun changeCurrent(target: MediaTarget, value: StreamPreference): StreamChangeResult =
-        StreamChangeResult.Unsupported("当前流切换尚未完成输入闸门与交易接线，可保存用于下次连接")
-}
 
 /** 初次启动的完整options必须由真实启动payload绑定，尤其不能猜测音频策略。 */
 data class CurrentStreamAttachment(
@@ -51,9 +38,10 @@ data class CurrentStreamAttachment(
     internal val requests: Map<String, CurrentStreamSubmission> = emptyMap(),
 )
 
-data class CurrentStreamChange(val submission: CurrentStreamSubmission, val status: CurrentStreamStatus? = null) {
+data class CurrentStreamChange(val submission: CurrentStreamSubmission, val status: CurrentStreamStatus? = null,
+    val localFailure: String? = null) {
     val key: CurrentStreamKey get() = submission.key.copy(toStreamRevision = status?.toStreamRevision ?: submission.key.toStreamRevision)
-    val pending: Boolean get() = status == null || status.outcome == CurrentStreamOutcome.Pending
+    val pending: Boolean get() = localFailure == null && (status == null || status.outcome == CurrentStreamOutcome.Pending)
     val result: CurrentStreamChangeResult? get() = status?.result()
 }
 
