@@ -4,6 +4,7 @@ import copy
 import io
 import json
 from pathlib import Path
+import re
 import struct
 import sys
 import unittest
@@ -163,10 +164,22 @@ class ReorderEvidenceTests(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 check_events(units, order, events, summary, "present")
 
+    def test_stream_probe_reads_frames_for_reference_count(self):
+        fixture = Path(__file__).with_name("fixture.cpp").read_text(encoding="utf-8")
+        calls = re.findall(r'cloud_process\(tools / "ffprobe\.exe", \{(.*?)\},\s*output, output / "([^"]+)"',
+                           fixture, re.S)
+        probes = [re.findall(r'L"([^"]*)"', args) for args, output in calls if output == "stream.txt"]
+        self.assertEqual(len(probes), 1)
+        args = probes[0]
+        self.assertIn("-show_streams", args)
+        # 固定 FFmpeg 946fcce 的 refs 只在 do_read_frames 为真时输出；show_entries 不开启读取。
+        self.assertTrue(set(args) & {"-show_frames", "-count_frames", "-analyze_frames"},
+                        "stream 探测必须读取真实帧，否则固定 ffprobe 不输出 refs")
+
     def test_full_reader_in_memory_requires_every_scenario(self):
         def text(records, section):
             return "\n".join(f"[{section}]\n" + "\n".join(f"{k}={v}" for k, v in row.items()) + f"\n[/{section}]" for row in records)
-        files = {}
+        files, bitstreams = {}, {}
         for reordered in (True, False):
             prefix = "" if reordered else "low-delay/"
             packets, frames = metadata(reordered)
@@ -178,24 +191,37 @@ class ReorderEvidenceTests(unittest.TestCase):
                                                        has_b_frames="1" if reordered else "0")], "STREAM")
             contract = "h264-bframe-identity" if reordered else "moonlight-h264-low-delay"
             files[prefix + "input.json"] = json.dumps(dict(kind="ffprobe_au_identity", stream_contract=contract, fps=FPS, units=units))
+            # 字节只存在于内存，用于边界读取测试，不是可解码媒体。
+            bitstreams[prefix + "fixture.h264"] = (b"\x00\x00\x01" + b"x" * 7) * 48
         for name in ("bridge", "present", "hidden"):
             _, _, events, summary = evidence(name)
             prefix = "" if name == "bridge" else "low-delay/"
             files[f"{prefix}{name}.json"] = json.dumps(summary)
             files[f"{prefix}{name}-events.jsonl"] = "\n".join(map(json.dumps, events))
-        # 字节只存在于内存，用于边界读取测试，不是可解码媒体。
         with patch.object(Path, "read_text", lambda path, **kwargs: files[path.relative_to("memory").as_posix()]), \
-             patch.object(Path, "read_bytes", return_value=(b"\x00\x00\x01" + b"x" * 7) * 48), \
+             patch.object(Path, "read_bytes", lambda path: bitstreams[path.relative_to("memory").as_posix()]), \
              patch("sys.stdout", new_callable=io.StringIO):
             result = verify_reorder(Path("memory"))
             self.assertEqual(result["hidden"]["dropped"], 12)
-            for key in ("bridge-events.jsonl", "low-delay/present.json", "low-delay/hidden.json"):
-                saved = files.pop(key)
-                with self.subTest(key=key), self.assertRaises(KeyError):
+            for mapping in (files, bitstreams):
+                for key in tuple(mapping):
+                    saved = mapping.pop(key)
+                    with self.subTest(missing=key), self.assertRaises(KeyError):
+                        verify_reorder(Path("memory"))
+                    mapping[key] = saved
+            for key, old, new, message in (
+                ("low-delay/stream.txt", "refs=1", "refs=3", "单参考帧"),
+                ("low-delay/stream.txt", "has_b_frames=0", "has_b_frames=1", "单参考帧"),
+                ("stream.txt", "has_b_frames=1", "has_b_frames=0", "真实 B 帧"),
+                ("low-delay/input.json", "moonlight-h264-low-delay", "h264-bframe-identity", "码流合同"),
+            ):
+                saved = files[key]
+                files[key] = saved.replace(old, new)
+                with self.subTest(key=key, value=new), self.assertRaisesRegex(ValueError, message):
                     verify_reorder(Path("memory"))
                 files[key] = saved
-            files["low-delay/stream.txt"] = files["low-delay/stream.txt"].replace("refs=1", "refs=3")
-            with self.assertRaisesRegex(ValueError, "单参考帧"):
+            files["low-delay/stream.txt"] = files["low-delay/stream.txt"].replace("refs=1\n", "")
+            with self.assertRaisesRegex(KeyError, "refs"):
                 verify_reorder(Path("memory"))
 
     def test_existing_smoke_entry_requires_reorder_evidence(self):

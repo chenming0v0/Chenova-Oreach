@@ -11,7 +11,9 @@
 
 固定 Moonlight 上游 `ffmpeg.cpp` 在无 AVC reference-frame invalidation 的路径启用 SPS fixup，将 `num_ref_frames` 与 `max_dec_frame_buffering` 设为 1。x264 的真实 B 帧至少需要两个 DPB 槽；因此多参考 B 帧用于桥接身份回归，完整播放使用 Sunshine 的低延迟码流合同。此划分保留固定上游源码、生产解码路径与冻结 ABI。测试不能用低延迟码流替代 B 帧回归，也不能把桥接接点测试当作实际 Windows Present。
 
-两套目录分别保存 `stream.txt`、`packets.txt`、`frames.txt`、`input.json` 与编码日志。`packets.txt` 记录解码顺序中的 AU 位置与长度；`frames.txt` 由 ffprobe 实际解码记录呈现顺序中的 packet 来源、帧类型。每个输出对应唯一 AU。输入身份为明确的 64 位 index（`2^32 + 100 + decode_order`）和 PTS（`2^33 + presentation_order * 1000000 / 12`），不使用 raw Annex-B 缺失的容器时间戳猜测身份。`input.json` 标明 `h264-bframe-identity` 或 `moonlight-h264-low-delay` 合同。
+两套目录分别保存 `stream.txt`、`packets.txt`、`frames.txt`、`input.json` 与编码日志。`stream.txt` 通过 `-count_frames -show_streams` 获取：固定 FFmpeg `946fcce07b` 仅在读取帧时输出 `refs`，其值来自 H264 解码器实际读取的 SPS `ref_frame_count`；单独指定 `-show_streams` 或 `-show_entries` 不会输出该字段。`has_b_frames` 来自流参数 `video_delay`，同时仍须以逐帧 `pict_type` 和顺序验证 B 帧合同。
+
+`packets.txt` 记录解码顺序中的 AU 位置与长度；`frames.txt` 由 ffprobe 实际解码记录呈现顺序中的 packet 来源、帧类型。每个输出对应唯一 AU。输入身份为明确的 64 位 index（`2^32 + 100 + decode_order`）和 PTS（`2^33 + presentation_order * 1000000 / 12`），不使用 raw Annex-B 缺失的容器时间戳猜测身份。`input.json` 标明 `h264-bframe-identity` 或 `moonlight-h264-low-delay` 合同。
 
 ## 必需场景
 
@@ -35,4 +37,4 @@ python -B tests/media/windows-client/verify_evidence.py --smoke <renderer-output
 python -B tests/media/windows-client/verify_evidence.py --reorder <renderer-output>/reorder
 ```
 
-Python 测试仅构造内存元数据和事件，覆盖 FIFO 错配、假 B 帧/无重排、合同混用、错误参考帧数、64 位截断、重复 Present、释放计数、清理和缺产物。它们的通过不计为真实 Windows 媒体执行通过。
+Python 测试检查实际探测参数是否开启读取帧，并构造内存元数据和事件，覆盖 FIFO 错配、假 B 帧/无重排、合同混用、缺失或错误参考帧数、64 位截断、重复 Present、释放计数、清理和两套目录中每项必需证据缺失。它们的通过不计为真实 Windows 媒体执行通过。

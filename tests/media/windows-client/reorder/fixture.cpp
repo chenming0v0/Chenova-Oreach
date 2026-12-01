@@ -55,8 +55,9 @@ Fixture make_fixture(const std::filesystem::path& tools, const std::filesystem::
     cloud_process(tools / "ffprobe.exe", {L"-v", L"error", L"-select_streams", L"v:0",
         L"-show_frames", L"-show_entries", L"frame=pkt_pos,pkt_size,pict_type,key_frame,width,height",
         L"-of", L"default", L"fixture.h264"}, output, output / "frames.txt", output / "frames.log");
+    // 固定 ffprobe 仅在读取帧后输出 refs；count_frames 使其来自实际解码的 SPS。
     cloud_process(tools / "ffprobe.exe", {L"-v", L"error", L"-select_streams", L"v:0",
-        L"-show_streams", L"-show_entries", L"stream=codec_name,width,height,refs,has_b_frames",
+        L"-count_frames", L"-show_streams", L"-show_entries", L"stream=codec_name,width,height,refs,has_b_frames",
         L"-of", L"default", L"fixture.h264"}, output, output / "stream.txt", output / "stream.log");
     auto streams = sections(output / "stream.txt", "STREAM");
     ensure(streams.size() == 1 && streams[0].at("codec_name") == "h264" &&
