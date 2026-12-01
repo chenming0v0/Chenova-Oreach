@@ -40,6 +40,9 @@ def main():
         check('protocol-python-abi', [sys.executable, '-B', REPO / 'tests/media/protocol/abi_harness.py',
               '--library', runtime / 'oreach_media_client.dll', '--output', output / 'protocol-abi.json'])
         check('windows-c-abi', [runtime / 'abi_loader.exe', runtime / 'oreach_windows_media.dll'])
+        # 固定 hosted 场景验证 AUTO 的实际软件回退；样本成功不提升目标 FPS 证据等级。
+        check('decoder-auto-probe', [sys.executable, '-B', REPO / 'tests/media/windows-client/check_mode_probe.py',
+              '--log', output / 'windows-c-abi.log', '--require-software'])
         # ffmpeg 仅用于生成夹具，其 Windows 构建按 ANSI 解析 argv，非 ASCII 路径会被当成非法文件名。
         fixture = Path('fixture.h264')
         check('fixture', [runtime / 'ffmpeg.exe', '-hide_banner', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30',

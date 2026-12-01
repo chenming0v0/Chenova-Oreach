@@ -31,6 +31,12 @@ STREAM_METHODS = {
     'busyUnregisterDoesNotCloseConfigurationUntilRetryCompletes',
     'rejectedEntryReleasesConfigurationReservationAndHostDoesNotBeginClientAttempt',
     'runtimeFailureCannotTurnARequestIntoConfirmedStream',
+    'currentAutoSampleSourceAllowsOnlyDefaultAndNeverClaimsConfigureAccepted',
+    'currentSourceRejectsInflatedIncompleteAndUnsupportedEnvelopes',
+    'missingOldAndForeignProbeSourcesCannotSupplyCandidateEvidence',
+    'sampleCandidateHolesAndLaterSuccessCannotEnableHighModes',
+    'failedAutoProbeReplacesOldSuccessAndHighRejectionNeverStartsNative',
+    'nativeProbeFailureExplainsWhyCurrentCapabilitiesWereInvalidated',
 }
 CLOUD_CASE = ('io.github.chenming0v0.oreach.desktop.media.app.NativeMediaWindowCloudTest',
               'realWindowApprovalCancellationPresentationAndReconnect')

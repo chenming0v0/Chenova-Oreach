@@ -24,12 +24,18 @@ pub(crate) struct ModeTable {
 impl ModeTable {
     pub fn selected(&self) -> SelectedEncoder {
         // v1 只有上限包络：遇到第一个未验证产品档位即停止，不能跨洞取最大值。
-        let max_fps = RATES.iter().zip(&self.tuples).take_while(|(_, t)| t.accepted)
-            .map(|(fps, _)| *fps).last().unwrap_or(0);
+        let max_fps = RATES
+            .iter()
+            .zip(&self.tuples)
+            .take_while(|(_, t)| t.accepted)
+            .map(|(fps, _)| *fps)
+            .last()
+            .unwrap_or(0);
         self.encoder.clone().with_max_fps(max_fps)
     }
     fn matches(&self, value: &Value) -> bool {
-        value["output"] == self.output && value["adapter"] == self.adapter
+        value["output"] == self.output
+            && value["adapter"] == self.adapter
             && selected(value).as_ref() == Some(&self.encoder)
     }
     fn json(&self) -> Value {
@@ -77,14 +83,21 @@ impl StreamModes {
         self.pending.is_some()
     }
     pub fn failed(&self) -> bool {
-        self.failure.is_some() || self.pending.as_ref()
-            .is_some_and(|p| p.started.elapsed() >= Duration::from_secs(30))
+        self.failure.is_some()
+            || self
+                .pending
+                .as_ref()
+                .is_some_and(|p| p.started.elapsed() >= Duration::from_secs(30))
     }
     pub fn ready(&self) -> Option<SelectedEncoder> {
         self.table.as_ref().map(ModeTable::selected)
     }
     pub fn selection_changed(&mut self, encoder: Option<&SelectedEncoder>) {
-        if self.table.as_ref().is_some_and(|t| Some(&t.encoder) != encoder) {
+        if self
+            .table
+            .as_ref()
+            .is_some_and(|t| Some(&t.encoder) != encoder)
+        {
             self.invalidate("selected_backend_changed");
         }
     }
@@ -133,20 +146,32 @@ impl StreamModes {
     fn probe_event(&mut self, round: u64, v: &Value) -> bool {
         match v["event"].as_str() {
             Some("begin") => {
-                if round <= self.latest_round || !keys(v, &["event","round","output","count"], &[])
-                    || v["count"] != 5 || output(v).is_none() {
+                if round <= self.latest_round
+                    || !keys(v, &["event", "round", "output", "count"], &[])
+                    || v["count"] != 5
+                    || output(v).is_none()
+                {
                     return false;
                 }
                 self.latest_round = round;
                 self.table = None;
                 self.clear_stream();
                 self.failure = None;
-                self.pending = Some(Pending { round, output:output(v).unwrap().into(), identity:None,
-                    tuples:std::array::from_fn(|_| None), started:Instant::now() });
+                self.pending = Some(Pending {
+                    round,
+                    output: output(v).unwrap().into(),
+                    identity: None,
+                    tuples: std::array::from_fn(|_| None),
+                    started: Instant::now(),
+                });
                 true
             }
             Some("tuple") => {
-                if !keys(v, &["event","round","accepted","stage","bitrate_bps"], &[IDENTITY,TUPLE]) {
+                if !keys(
+                    v,
+                    &["event", "round", "accepted", "stage", "bitrate_bps"],
+                    &[IDENTITY, TUPLE],
+                ) {
                     return false;
                 }
                 let Some(index) = tuple_index(v) else {
@@ -158,8 +183,21 @@ impl StreamModes {
                 let Some(bitrate) = v["bitrate_bps"].as_u64() else {
                     return false;
                 };
-                let Some(stage) = v["stage"].as_str().filter(|s| matches!(*s,
-                    "display"|"identity"|"device"|"configure"|"convert"|"idr"|"deadline"|"configuration")) else { return false; };
+                let Some(stage) = v["stage"].as_str().filter(|s| {
+                    matches!(
+                        *s,
+                        "display"
+                            | "identity"
+                            | "device"
+                            | "configure"
+                            | "convert"
+                            | "idr"
+                            | "deadline"
+                            | "configuration"
+                    )
+                }) else {
+                    return false;
+                };
                 if accepted && (stage != "idr" || bitrate == 0) {
                     return false;
                 }
@@ -176,18 +214,30 @@ impl StreamModes {
                     return false;
                 }
                 if let Some((previous_adapter, previous_encoder)) = &p.identity {
-                    if previous_encoder != &encoder || (!adapter.is_empty() && previous_adapter != adapter) {
+                    if previous_encoder != &encoder
+                        || (!adapter.is_empty() && previous_adapter != adapter)
+                    {
                         return false;
                     }
                 } else if !adapter.is_empty() {
                     p.identity = Some((adapter.into(), encoder));
                 }
-                p.tuples[index] = Some(Tuple { accepted, stage:stage.into(), bitrate_bps:bitrate });
+                p.tuples[index] = Some(Tuple {
+                    accepted,
+                    stage: stage.into(),
+                    bitrate_bps: bitrate,
+                });
                 true
             }
             Some("end") => {
-                if !keys(v, &["event","round","count","complete","baseline"], &[IDENTITY])
-                    || v["complete"] != true || v["baseline"] != true || v["count"] != 5 {
+                if !keys(
+                    v,
+                    &["event", "round", "count", "complete", "baseline"],
+                    &[IDENTITY],
+                ) || v["complete"] != true
+                    || v["baseline"] != true
+                    || v["count"] != 5
+                {
                     return false;
                 }
                 let Some(p) = self.pending.take() else {
@@ -197,11 +247,22 @@ impl StreamModes {
                     return false;
                 };
                 if p.started.elapsed() >= Duration::from_secs(30)
-                    || round != p.round || v["output"] != p.output || v["adapter"] != adapter
-                    || selected(v).as_ref() != Some(&encoder) || p.tuples.iter().any(Option::is_none)
-                    || !p.tuples[0].as_ref().is_some_and(|t| t.accepted) { return false; }
-                self.table = Some(ModeTable { round, output:p.output, adapter, encoder,
-                    tuples:p.tuples.map(Option::unwrap) });
+                    || round != p.round
+                    || v["output"] != p.output
+                    || v["adapter"] != adapter
+                    || selected(v).as_ref() != Some(&encoder)
+                    || p.tuples.iter().any(Option::is_none)
+                    || !p.tuples[0].as_ref().is_some_and(|t| t.accepted)
+                {
+                    return false;
+                }
+                self.table = Some(ModeTable {
+                    round,
+                    output: p.output,
+                    adapter,
+                    encoder,
+                    tuples: p.tuples.map(Option::unwrap),
+                });
                 true
             }
             _ => false,
@@ -219,16 +280,35 @@ impl StreamModes {
         }
         match v["event"].as_str() {
             Some("begin") => {
-                if !keys(v, &["event","round","revision"], &[]) || revision <= self.revision
-                    || self.table.is_none() { return false; }
+                if !keys(v, &["event", "round", "revision"], &[])
+                    || revision <= self.revision
+                    || self.table.is_none()
+                {
+                    return false;
+                }
                 self.revision = revision;
                 self.stream_pending = Some(revision);
                 self.stream = None;
                 true
             }
             Some("configured") => {
-                if !keys(v, &["event","round","revision","fps_num","fps_den","bitrate_bps","stage"], &[IDENTITY,TUPLE])
-                    || self.stream_pending != Some(revision) || v["stage"] != "session_created" { return false; }
+                if !keys(
+                    v,
+                    &[
+                        "event",
+                        "round",
+                        "revision",
+                        "fps_num",
+                        "fps_den",
+                        "bitrate_bps",
+                        "stage",
+                    ],
+                    &[IDENTITY, TUPLE],
+                ) || self.stream_pending != Some(revision)
+                    || v["stage"] != "session_created"
+                {
+                    return false;
+                }
                 let Some(table) = &self.table else {
                     return false;
                 };
@@ -238,9 +318,13 @@ impl StreamModes {
                 let Some(den) = v["fps_den"].as_u64().filter(|v| *v > 0 && *v <= 1001) else {
                     return false;
                 };
-                if !table.matches(v) || !table.tuples[index].accepted
+                if !table.matches(v)
+                    || !table.tuples[index].accepted
                     || v["fps_num"].as_u64() != Some(u64::from(RATES[index]) * den)
-                    || !v["bitrate_bps"].as_u64().is_some_and(|b| b > 0) { return false; }
+                    || !v["bitrate_bps"].as_u64().is_some_and(|b| b > 0)
+                {
+                    return false;
+                }
                 self.stream_pending = None;
                 self.stream = Some(v.clone());
                 true
@@ -255,24 +339,40 @@ fn keys(v: &Value, base: &[&str], groups: &[&[&str]]) -> bool {
         return false;
     };
     o.len() == base.len() + groups.iter().map(|g| g.len()).sum::<usize>()
-        && base.iter().chain(groups.iter().flat_map(|g| g.iter())).all(|k| o.contains_key(*k))
+        && base
+            .iter()
+            .chain(groups.iter().flat_map(|g| g.iter()))
+            .all(|k| o.contains_key(*k))
 }
 fn output(v: &Value) -> Option<&str> {
-    v["output"].as_str().filter(|s| s.strip_prefix(r"\\.\DISPLAY")
-        .is_some_and(|n| !n.is_empty() && n.len() <= 10 && n.bytes().all(|b| b.is_ascii_digit())))
+    v["output"].as_str().filter(|s| {
+        s.strip_prefix(r"\\.\DISPLAY").is_some_and(|n| {
+            !n.is_empty() && n.len() <= 10 && n.bytes().all(|b| b.is_ascii_digit())
+        })
+    })
 }
 fn adapter(v: &Value, empty: bool) -> Option<&str> {
-    v["adapter"].as_str().filter(|s| (empty && s.is_empty()) || (s.len() <= 32
-        && s.split_once(':').is_some_and(|(hi,lo)| hi.parse::<i32>().is_ok() && lo.parse::<u32>().is_ok())))
+    v["adapter"].as_str().filter(|s| {
+        (empty && s.is_empty())
+            || (s.len() <= 32
+                && s.split_once(':')
+                    .is_some_and(|(hi, lo)| hi.parse::<i32>().is_ok() && lo.parse::<u32>().is_ok()))
+    })
 }
 fn selected(v: &Value) -> Option<SelectedEncoder> {
-    SelectedEncoder::from_probe(&format!("{} [{}]", v["encoder"].as_str()?, v["backend"].as_str()?))
+    SelectedEncoder::from_probe(&format!(
+        "{} [{}]",
+        v["encoder"].as_str()?,
+        v["backend"].as_str()?
+    ))
 }
 fn tuple_index(v: &Value) -> Option<usize> {
     if v["width"] != 1280 || v["height"] != 720 || v["bit_depth"] != 8 || v["hdr"] != false {
         return None;
     }
-    RATES.iter().position(|fps| v["fps"].as_u64() == Some(u64::from(*fps)))
+    RATES
+        .iter()
+        .position(|fps| v["fps"].as_u64() == Some(u64::from(*fps)))
 }
 
 #[cfg(test)]

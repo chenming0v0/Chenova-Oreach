@@ -137,7 +137,8 @@ impl Scanner {
             out.modes.invalidate("capture_failed");
             out.diagnostics.push_back("上游显示或编码器探测失败".into());
         }
-        if !out.modes.probing() && (out.encoder.is_some() || out.modes.ready().is_some())
+        if !out.modes.probing()
+            && (out.encoder.is_some() || out.modes.ready().is_some())
             && [
                 "Couldn't acquire next frame",
                 "Failed to map texture",
@@ -176,14 +177,22 @@ mod tests {
     fn legacy_and_candidate_logs_never_provide_exact_modes() {
         let mut parser = Scanner::default();
         let mut out = Observation::default();
-        for message in ["OREACH_HOST_INTEGRATION_V1", "Trying encoder [nvenc]",
-            "Creating encoder [h264_nvenc]", "Found H.264 encoder: libx264 [software]"] {
+        for message in [
+            "OREACH_HOST_INTEGRATION_V1",
+            "Trying encoder [nvenc]",
+            "Creating encoder [h264_nvenc]",
+            "Found H.264 encoder: libx264 [software]",
+        ] {
             info(&mut parser, &mut out, message);
             assert!(out.ready_encoder().unwrap().is_none());
         }
         info(&mut parser, &mut out, "OREACH_HOST_INTEGRATION_V2");
         assert!(out.ready_encoder().unwrap().is_none());
-        info(&mut parser, &mut out, "Found H.264 encoder: h264_future [nvenc]");
+        info(
+            &mut parser,
+            &mut out,
+            "Found H.264 encoder: h264_future [nvenc]",
+        );
         assert_eq!(out.encoder.as_ref().unwrap().hardware(), None);
         assert!(out.diagnostics.iter().any(|v| v.contains("硬件属性未知")));
     }

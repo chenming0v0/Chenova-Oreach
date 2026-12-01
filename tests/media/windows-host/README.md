@@ -34,7 +34,7 @@ Python 日志回放是独立合同模型，静态检查绑定实际配置、完�
 
 正式入口在首次异步等待前冻结共享偏好及 revision，拿到本次可信 host offer 后重新读取本机 capabilities，再按同一 codec record 联合校验完整模式。默认仍是 H.264、1280×720@30、8000kbps、8-bit SDR、packet_size=1024；超清预设为 14000kbps，自定义网络预算为 2000–20000kbps，越限拒绝。音频取双方实际交集，初始播放音量保持 0。等待或播放期间保存返回 SavedForNextStart，仅供下一次新批准连接使用。
 
-当前 Windows host offer 保持 720p30。Windows decoder 的 v1 能力中 INT_MAX 表示未知整数上限，已有软件 720p60 自检也不构成 AUTO 逐模式配置证据，因此正式客户端当前只开放默认 720p30。60/90/120/144 候选均给出双方证据与拒绝原因；其他 host 发布更高上限也不能绕过本机证据门槛。能力中的 hardware 与 GPU 名称不证明当前 session 实际硬解。
+Windows host 通过 integration2 的完整逐档探测发布连续通过的 720p 候选包络。客户端使用 Moonlight AUTO 逐候选初始化和真实后端诊断；当前来源 `moonlight-ffmpeg-h264-auto-sample-v1` 的固定720p60样本跳过目标帧率调度配置，因此客户端仍只开放默认720p30。旧 INT_MAX 来源同样只保留默认档；60/90/120/144 继续给出双方证据与拒绝原因。能力中的 hardware 与 GPU 名称不能替代当前 session 的实际硬解记录。
 
 正式 WindowsSinkOptions.prefer_d3d11va=true 沿已有 WindowsSinks → Video::run 进入 Moonlight VDS_AUTO，尝试硬件并保留上游软件回退；native_input=false、默认静音和原 renderer/pacer/帧身份逻辑保持原合同。AUTO 选择结果需在真实同 session 观察 AVHWDeviceContext 类型、adapter 与解码帧。
 
@@ -46,7 +46,7 @@ OperationAccepted 只进入 Submitted，实际首帧只进入 StreamingUnconfirm
 python -B tests/media/windows-host/test_stream_config.py
 ```
 
-父集成应把 `io.github.chenming0v0.oreach.desktop.media.shared.WindowsStreamConfigurationTest` 加入 Windows 必需 JUnit 名单，并核验 15 项实际执行、失败/跳过为零。正式 `scripts/release_media/windows_platform_tests.py` 已从源码枚举全部测试并拒绝缺项/跳过；局部 `tests/media/app/windows/run_cloud.py --role unit` 的过滤名单还需由父集成补入新类。新增测试源码仅云端执行：
+`io.github.chenming0v0.oreach.desktop.media.shared.WindowsStreamConfigurationTest` 已加入 Windows 必需 JUnit 名单，共21项必须实际执行且失败/跳过为零。正式 `scripts/release_media/windows_platform_tests.py` 从源码枚举完整平台测试并拒绝缺项/跳过，局部 `tests/media/app/windows/run_cloud.py --role unit` 也已包含该类。配置测试仅云端执行：
 
 ```bash
 ./gradlew :desktopApp:test --tests '*WindowsStreamConfigurationTest' --tests '*WindowsMediaPlatformPortTest' --tests '*SharedMediaMappingTest' --tests '*TailnetMediaPlatformPortTest' --tests '*WindowsRemoteSurfaceTest'

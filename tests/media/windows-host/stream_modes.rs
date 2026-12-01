@@ -18,8 +18,12 @@ fn tuple(round: u64, fps: u32, accepted: bool) -> Value {
 }
 fn end(round: u64) -> Value {
     let mut v = identity("end", round);
-    v.as_object_mut().unwrap().extend(json!({"count":5,"complete":true,"baseline":true})
-        .as_object().unwrap().clone());
+    v.as_object_mut().unwrap().extend(
+        json!({"count":5,"complete":true,"baseline":true})
+            .as_object()
+            .unwrap()
+            .clone(),
+    );
     v
 }
 fn feed(m: &mut StreamModes, v: Value) {
@@ -28,7 +32,9 @@ fn feed(m: &mut StreamModes, v: Value) {
 fn full(m: &mut StreamModes, round: u64, hole: u32) {
     feed(m, begin(round));
     // tuple 结果按键收集，允许完整重排，但重复项或缺项均失败。
-    for fps in [120, 60, 144, 30, 90] { feed(m, tuple(round, fps, fps != hole)); }
+    for fps in [120, 60, 144, 30, 90] {
+        feed(m, tuple(round, fps, fps != hole));
+    }
     feed(m, end(round));
 }
 #[test]
@@ -57,7 +63,9 @@ fn missing_duplicate_mismatch_future_and_reordered_end_fail_closed() {
         feed(&mut m, begin(2));
         assert!(m.ready().is_none());
         for fps in RATES {
-            if case == 0 && fps == 90 { continue; }
+            if case == 0 && fps == 90 {
+                continue;
+            }
             let mut v = tuple(2, fps, true);
             if fps == 90 {
                 match case {
@@ -100,9 +108,14 @@ fn stream_requires_same_round_revision_identity_and_actual_parameters() {
         full(&mut m, 1, 0);
         m.feed(r#"OREACH_STREAM_CONFIG_V1 {"event":"begin","round":1,"revision":1}"#);
         let mut v = identity("configured", 1);
-        v.as_object_mut().unwrap().extend(json!({"revision":1,"width":1280,"height":720,"fps":120,
+        v.as_object_mut().unwrap().extend(
+            json!({"revision":1,"width":1280,"height":720,"fps":120,
             "fps_num":120,"fps_den":1,"bitrate_bps":4908000,"bit_depth":8,"hdr":false,
-            "stage":"session_created"}).as_object().unwrap().clone());
+            "stage":"session_created"})
+            .as_object()
+            .unwrap()
+            .clone(),
+        );
         match wrong {
             1 => v["revision"] = json!(2),
             2 => v["adapter"] = json!("0:124"),
@@ -126,13 +139,23 @@ fn stream_requires_same_round_revision_identity_and_actual_parameters() {
 }
 #[test]
 fn scanner_requires_v2_stdout_and_complete_lines() {
-    let events = std::iter::once(begin(1)).chain(RATES.into_iter().map(|f| tuple(1,f,true)))
-        .chain(std::iter::once(end(1))).map(|v| format!("OREACH_STREAM_PROBE_V1 {v}\n"))
+    let events = std::iter::once(begin(1))
+        .chain(RATES.into_iter().map(|f| tuple(1, f, true)))
+        .chain(std::iter::once(end(1)))
+        .map(|v| format!("OREACH_STREAM_PROBE_V1 {v}\n"))
         .collect::<String>();
     for legacy in [true, false] {
         let mut scanner = Scanner::default();
         let mut out = Observation::default();
-        scanner.feed(if legacy { b"OREACH_HOST_INTEGRATION_V1\n" } else { b"OREACH_HOST_INTEGRATION_V2\n" }, true, &mut out);
+        scanner.feed(
+            if legacy {
+                b"OREACH_HOST_INTEGRATION_V1\n"
+            } else {
+                b"OREACH_HOST_INTEGRATION_V2\n"
+            },
+            true,
+            &mut out,
+        );
         scanner.feed(events.as_bytes(), false, &mut out);
         assert!(out.ready_encoder().unwrap().is_none());
         // 任意分包后只有结束行的换行使整轮可见。
@@ -148,8 +171,16 @@ fn scanner_requires_v2_stdout_and_complete_lines() {
 fn real_baseline_and_lifecycle_failures_are_not_hidden_by_candidates() {
     let mut scanner = Scanner::default();
     let mut out = Observation::default();
-    scanner.feed(b"OREACH_HOST_INTEGRATION_V2\nFound H.264 encoder: libx264 [software]\n", true, &mut out);
-    scanner.feed(format!("OREACH_STREAM_PROBE_V1 {}\n", begin(1)).as_bytes(), true, &mut out);
+    scanner.feed(
+        b"OREACH_HOST_INTEGRATION_V2\nFound H.264 encoder: libx264 [software]\n",
+        true,
+        &mut out,
+    );
+    scanner.feed(
+        format!("OREACH_STREAM_PROBE_V1 {}\n", begin(1)).as_bytes(),
+        true,
+        &mut out,
+    );
     scanner.feed(b"Error: Could not encode video packet\n", true, &mut out);
     assert!(!out.runtime_capture_failed);
     full(&mut out.modes, 2, 0);
@@ -166,7 +197,7 @@ fn deadline_and_overflow_remove_published_evidence() {
     let mut scanner = Scanner::default();
     let mut out = Observation::default();
     full(&mut out.modes, 1, 0);
-    scanner.feed(&vec![b'x';4097], true, &mut out);
+    scanner.feed(&vec![b'x'; 4097], true, &mut out);
     assert!(out.modes.ready().is_none());
 }
 

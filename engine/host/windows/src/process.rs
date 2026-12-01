@@ -88,7 +88,11 @@ impl SunshineProcess {
     }
     pub fn alive(&self) -> MediaResult<()> {
         if let Some(code) = self.child.exit_code()? {
-            self.observation.lock().unwrap().modes.retire("process_exited");
+            self.observation
+                .lock()
+                .unwrap()
+                .modes
+                .retire("process_exited");
             let diag = self
                 .observation
                 .lock()

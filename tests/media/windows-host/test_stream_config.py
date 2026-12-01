@@ -138,10 +138,14 @@ class StreamConfigurationSourceTests(unittest.TestCase):
                           'if (params->vds != StreamingPreferences::VDS_FORCE_HARDWARE)',
                           'tryInitializeRendererForUnknownDecoder(decoder, params, false)')
 
-    def test_native_sources_still_describe_default_envelope_not_hfr_measurement(self):
+    def test_native_sources_bind_host_probe_and_keep_client_default_envelope(self):
         host = source('engine/host/windows/src/lib.rs')
-        for value in ('max_width: 1280', 'max_height: 720', 'max_fps: 30', 'bit_depths: vec![8]', 'hdr: false'):
+        for value in ('max_width: 1280', 'max_height: 720', 'max_fps: encoder.max_fps()', 'bit_depths: vec![8]', 'hdr: false'):
             self.assertIn(value, host)
+        modes = source('engine/host/windows/src/stream_modes.rs')
+        self.assertIn('.take_while(|(_, t)| t.accepted)', modes)
+        self.assertIn('self.encoder.clone().with_max_fps(max_fps)', modes)
+        self.assertIn('max_fps: 30', source('engine/host/windows/src/encoder.rs'))
         self.assertIn('max_stream_resolution = 1280x720', source('engine/host/windows/src/config.rs'))
         native = source('engine/client/windows/native/capabilities.cpp')
         probe = source('engine/client/windows/native/mode_probe.cpp')
