@@ -2,6 +2,7 @@
 package io.github.chenming0v0.oreach.android
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
@@ -32,10 +33,16 @@ class MainActivity : ComponentActivity() {
     private lateinit var noticeView: TextView
     private lateinit var noticeRow: LinearLayout
     private val applicationState get() = application as OreachApplication
+    private lateinit var pipWindow: io.github.chenming0v0.oreach.android.media.AndroidPipWindow
+    private lateinit var rootView: LinearLayout
+    private var pictureInPicture = false
+    private var noticeVisible = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        pipWindow = io.github.chenming0v0.oreach.android.media.AndroidPipWindow(this)
+        applicationState.mediaPort.pip.attach(pipWindow)
         permissions = SessionPermissions(this, ::showNotice)
         val platformEngine = object : EnginePort {
             override suspend fun request(operation: String, payload: String): String {
@@ -49,6 +56,7 @@ class MainActivity : ComponentActivity() {
             override fun shutdown() = applicationState.sessions.shutdown()
         }
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        rootView = root
         noticeRow = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
         noticeView = TextView(this).apply { setPadding(24, 12, 24, 8) }
         noticeRow.addView(noticeView)
@@ -95,7 +103,8 @@ class MainActivity : ComponentActivity() {
             }
         }
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+            val bars = if (pictureInPicture) androidx.core.graphics.Insets.NONE
+                else insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             WindowInsetsCompat.CONSUMED
         }
@@ -108,20 +117,43 @@ class MainActivity : ComponentActivity() {
 
     private fun showNotice(message: String) {
         noticeView.text = message
-        noticeRow.visibility = View.VISIBLE
+        noticeVisible = true
+        noticeRow.visibility = if (pictureInPicture) View.GONE else View.VISIBLE
     }
 
     override fun onResume() {
         super.onResume()
         applicationState.mediaPort.attachWindow(this)
+        applicationState.mediaPort.pip.resumed(pipWindow)
     }
 
     override fun onPause() {
-        applicationState.mediaPort.detachWindow(this)
+        applicationState.mediaPort.pip.paused(pipWindow)
+        if (!applicationState.mediaPort.pip.retainsWindow(pipWindow)) applicationState.mediaPort.detachWindow(this)
         super.onPause()
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (::pipWindow.isInitialized) applicationState.mediaPort.pip.focusChanged(pipWindow, hasFocus)
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        pictureInPicture = isInPictureInPictureMode
+        applicationState.mediaPort.pip.modeChanged(pipWindow, pictureInPicture)
+        noticeRow.visibility = if (!pictureInPicture && noticeVisible) View.VISIBLE else View.GONE
+        ViewCompat.requestApplyInsets(rootView)
+    }
+
+    override fun onStop() {
+        // 系统 PiP 可见时只 pause；关闭小窗后的 stop 才回收本窗口捕获的会话。
+        applicationState.mediaPort.pip.stopped(pipWindow)
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        applicationState.mediaPort.pip.destroyed(pipWindow)
         applicationState.mediaPort.detachWindow(this)
         captureControls.close()
         // 共享运行时的DisposableEffect把媒体与挂起连接回收交给Application所有者。

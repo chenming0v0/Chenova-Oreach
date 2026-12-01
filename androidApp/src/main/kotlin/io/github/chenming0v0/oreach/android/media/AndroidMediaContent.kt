@@ -30,13 +30,14 @@ fun AndroidMediaContent(port: AndroidMediaPort, shared: SharedMediaState, modifi
 internal fun AndroidMediaContent(port: AndroidMediaPort, shared: SharedMediaState, modifier: Modifier,
     options: io.github.chenming0v0.oreach.ui.session.RemoteSurfaceOptions?, captureState: AndroidPointerCaptureState?) {
     val local by port.coordinator.state.collectAsState()
+    val pip by port.pip.state.collectAsState()
     val auth = shared.authorization ?: return
     if (auth.role != MediaRole.Client || local.authorization != auth) return
     key(auth.sessionId, auth.generation) {
         val captureOwner = remember { Any() }
         DisposableEffect(captureState, captureOwner) {
             captureState?.claim(captureOwner)
-            onDispose { captureState?.release(captureOwner) }
+            onDispose { captureState?.release(captureOwner); port.pipSurface.unbind(captureOwner) }
         }
         AndroidView(modifier = modifier, factory = { context ->
             val lifecycle = ClientSurfaceLifecycle(ClientSurfaceOwner(port.coordinator, auth), port.coordinator.scope)
@@ -46,12 +47,13 @@ internal fun AndroidMediaContent(port: AndroidMediaPort, shared: SharedMediaStat
                 }).apply { contentDescription = "media-surface" }
         }, update = { view ->
             captureState?.claim(captureOwner)
+            port.pipSurface.bind(auth, captureOwner, view)
             view.input.capabilities = local.input
             val width = local.remoteWidth
             val height = local.remoteHeight
             if (width != null && height != null) view.videoGeometry(width, height)
             if (options != null) {
-                view.setPinchZoomEnabled(options.pinchZoom)
+                view.setPinchZoomEnabled(options.pinchZoom && !pip.active)
                 view.input.nativePointerEnabled = options.nativePointerEnabled
                 view.input.touchMode = if (options.touchMode == io.github.chenming0v0.oreach.ui.session.TouchMode.TOUCH)
                     ClientInputMapper.TouchMode.DIRECT else ClientInputMapper.TouchMode.TRACKPAD
@@ -61,7 +63,7 @@ internal fun AndroidMediaContent(port: AndroidMediaPort, shared: SharedMediaStat
                 view.input.nativePointerEnabled = true
                 view.input.rightButtonMode = false
             }
-            val inputActive = local.phase == "streaming" && shared.platform.inputEnabled && shared.canControl &&
+            val inputActive = !pip.inputBlocked && local.phase == "streaming" && shared.platform.inputEnabled && shared.canControl &&
                 (options == null || width != null && height != null) &&
                 (options == null || options.nativePointerEnabled || options.pointerCaptureRequested)
             view.input.session(local.mediaId, local.generation, inputActive)

@@ -58,7 +58,8 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
             loaded = true
         } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { loadingError = "读取键位或引导记录失败，请重试" }
     }
-    val bridge = remember(mount.actions, auth.sessionId, auth.generation, mount.snapshot.media.target) {
+    var inputRevision by remember { mutableStateOf(0) }
+    val bridge = remember(mount.actions, auth.sessionId, auth.generation, mount.snapshot.media.target, inputRevision) {
         UiRemoteInputBridge(mount.actions, auth.sessionId, auth.generation, mount.snapshot.media.target, scope,
             { currentPresentation.value }, { message = it })
     }
@@ -69,19 +70,35 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
     val snapshot = mount.snapshot
     val permitted = snapshot.mode == UiSessionMode.Control && snapshot.media.canControl
     val canPresent = snapshot.media.canPresent
+    val presentationInput: (RemoteInputEvent) -> Unit = remember(bridge) {
+        { event ->
+            val blocked = currentPresentation.value.inputSuspended || currentPresentation.value.pictureInPicture
+            if (!blocked || event is RemoteInputEvent.Button && !event.down) bridge.input(event)
+        }
+    }
     val actions = RemoteSessionActions(
         stop = { bridge.submit(UiAction.Stop) },
-        input = bridge.input.takeIf { snapshot.media.target != null && presentation.input.any && snapshot.media.platform.inputAvailable },
+        input = presentationInput.takeIf { snapshot.media.target != null && presentation.input.any && snapshot.media.platform.inputAvailable },
         setVolume = if (canPresent && snapshot.media.platform.volumeAvailable) ({ bridge.submit(UiAction.SetVolume(it)) }) else null,
         setInputEnabled = if (permitted && snapshot.media.platform.inputAvailable) ({ bridge.submit(UiAction.SetInputEnabled(it)) }) else null,
         setFullscreen = if (canPresent && snapshot.media.platform.fullscreenAvailable) ({ bridge.submit(UiAction.SetFullscreen(it)) }) else null,
         selectNextLine = { bridge.submit(UiAction.SelectRoute(it)) },
         minimize = presentation.minimize, restore = presentation.restore, maximize = presentation.maximize,
+        enterPip = presentation.enterPip?.takeIf { canPresent && !snapshot.media.stopBusy }?.let { enter ->
+            {
+                // 排空虚拟输入并发送 release_all，再交给平台关闭原生输入和进入 PiP。
+                bridge.close()
+                scope.launch {
+                    try { bridge.join(); enter() } finally { inputRevision++ }
+                }
+                Unit
+            }
+        },
         touchModeAvailable = presentation.touchModeAvailable, tabletModeAvailable = false,
         rightButtonAvailable = presentation.rightButtonAvailable, pinchZoomAvailable = presentation.pinchZoomAvailable,
     )
     val info = snapshot.remoteInfo()
-    val confirmed = snapshot.remoteRuntime(presentation, elapsed)
+    val confirmed = presentation.withPresentation(snapshot.remoteRuntime(presentation, elapsed))
     val statistics = snapshot.remoteStatistics()
     val remote = remember { RemoteSessionState(info, actions, confirmed, statistics).apply { if (phone) touchMode = TouchMode.TOUCH } }
     SideEffect { remote.update(info, confirmed, statistics, actions) }
@@ -120,7 +137,8 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
         }
         if (!snapshot.streaming && !snapshot.media.stopping && snapshot.media.notice == null) BasicText(
             snapshot.media.phase.label, Modifier.background(Color(0xCC000000)).padding(8.dp), style = TextStyle(color = Color.White))
-        message?.let { OreachToast(it) }
+        if (!presentation.pictureInPicture) message?.let { OreachToast(it) }
     }
+    LaunchedEffect(presentation.presentationNotice) { presentation.presentationNotice?.let { message = it } }
     LaunchedEffect(message) { if (message != null) { delay(4_000); message = null } }
 }

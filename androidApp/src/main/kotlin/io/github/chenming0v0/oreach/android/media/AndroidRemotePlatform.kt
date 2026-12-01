@@ -28,6 +28,12 @@ fun rememberAndroidRemotePlatform(port: AndroidMediaPort): UiRemotePlatform = re
         presentation = { shared ->
             val local by port.coordinator.state.collectAsState()
             val pointerCaptured by pointerCapture.state.collectAsState()
+            val pip by port.pip.state.collectAsState()
+            val authorization by port.pipAuthorization.collectAsState()
+            SideEffect {
+                port.pip.dimensions(authorization, local.remoteWidth, local.remoteHeight)
+                port.pip.update(shared)
+            }
             if (local.authorization != shared.authorization) UiRemotePresentation()
             else {
                 val size = local.remoteWidth?.let { w -> local.remoteHeight?.let { h -> UiRemoteSize(w, h) } }
@@ -37,7 +43,11 @@ fun rememberAndroidRemotePlatform(port: AndroidMediaPort): UiRemotePlatform = re
                     touchModeAvailable = size != null && (input.touch || input.absoluteMouse) && input.relativeMouse && input.mouseButtons,
                     rightButtonAvailable = size != null && input.mouseButtons && input.absoluteMouse,
                     pinchZoomAvailable = size != null,
-                    pointerCaptured = pointerCaptured)
+                    pointerCaptured = pointerCaptured,
+                    pictureInPicture = pip.active && pip.session?.authorization == shared.authorization && pip.session?.target == shared.target,
+                    inputSuspended = pip.inputBlocked,
+                    enterPip = port.pip.action(shared),
+                    presentationNotice = pip.failure)
             }
         },
     )

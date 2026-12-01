@@ -24,6 +24,8 @@ data class RemoteRuntimeState(
     val elapsedSeconds: Long = 0,
     val pointerCaptured: Boolean? = null,
     val error: String? = null,
+    val pictureInPicture: Boolean = false,
+    val inputSuspended: Boolean = false,
 )
 
 /** 非空回调才表示能力可用；提交请求后由宿主回填结果，不能在回调里伪造成功。 */
@@ -65,6 +67,13 @@ data class RemoteSurfaceOptions(
     /** Android 3D键位请求系统捕获；宿主必须以真实系统回调确认状态。 */
     val pointerCaptureRequested: Boolean = false,
 )
+
+/** 只关闭输入和缩放，不改变媒体内容的挂载身份。 */
+internal fun RemoteSurfaceOptions.forPresentation(runtime: RemoteRuntimeState): RemoteSurfaceOptions =
+    if (runtime.pictureInPicture || runtime.inputSuspended) copy(
+        nativePointerEnabled = false, independentPointerEnabled = false, pointerCaptureRequested = false,
+        rightButtonMode = false, pinchZoom = false,
+    ) else this
 
 fun remoteStatisticsLines(info: RemoteSessionInfo, runtime: RemoteRuntimeState, stats: RemoteStatistics): List<String> = listOf(
     formatRemoteDuration(runtime.elapsedSeconds),

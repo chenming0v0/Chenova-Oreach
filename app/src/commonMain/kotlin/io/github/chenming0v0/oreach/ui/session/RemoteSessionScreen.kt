@@ -62,12 +62,17 @@ fun PhoneRemoteScreen(
 ) {
     var guideStep by remember { mutableStateOf(0) }
     var powerConfirm by remember { mutableStateOf<Boolean?>(null) }
-    val input = rememberRemoteInput(state) { keymap.edit || guideStep != 0 || powerConfirm != null }
+    val pip = state.runtime.pictureInPicture
+    val input = rememberRemoteInput(state) { state.runtime.inputSuspended || pip || keymap.edit || guideStep != 0 || powerConfirm != null }
     val onExit = { input.releaseAll(); state.requestStop() }
     val onMinimize = { input.releaseAll(); state.requestMinimize() }
     val focused = LocalWindowInfo.current.isWindowFocused
-    LaunchedEffect(state.canControl, state.minimized, focused) {
-        if (!state.canControl || state.minimized || !focused) { state.rightButtonMode = false; state.modifiers = emptyList() }
+    LaunchedEffect(state.canControl, state.minimized, focused, state.runtime.inputSuspended, pip) {
+        if (state.runtime.inputSuspended || pip) {
+            input.releaseAll()
+            state.closePanel(); state.keyboardTab = null
+        }
+        if (!state.canControl || state.minimized || !focused || state.runtime.inputSuspended || pip) { state.rightButtonMode = false; state.modifiers = emptyList() }
     }
     LaunchedEffect(guideSeen, state.watchOnly) {
         if (!guideSeen && !state.watchOnly) {
@@ -78,7 +83,7 @@ fun PhoneRemoteScreen(
     val editOverlay = keymap.edit
     val barHidden = state.hideBar == HideBarMode.ALL ||
         (state.hideBar == HideBarMode.KEYMAP && keymap.on)
-    val railWidth = if (state.fullscreen) 0.dp else 72.dp
+    val railWidth = if (state.fullscreen || pip) 0.dp else 72.dp
 
     Box(modifier.fillMaxSize().background(Color.Black)) {
         Box(
@@ -98,141 +103,143 @@ fun PhoneRemoteScreen(
             )
         }
 
-        when {
-            state.fullscreen -> {
-                RemoteFullscreenHandle(
-                    onClick = { state.toggleFullscreen() },
-                    modifier = Modifier.align(Alignment.CenterEnd),
-                )
-            }
-            keyboardOpen || editOverlay -> Unit
-            barHidden && !state.panelOpen && guideStep == 0 -> {
-                RemoteFab(
-                    onClick = { state.openPanel(RemotePanelPage.MAIN) },
-                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 14.dp),
-                )
-            }
-            else -> {
-                RemoteRail(
-                    panelOpen = state.panelOpen,
-                    keyboardOpen = keyboardOpen,
-                    tasksOpen = false,
-                    onOps = {
-                        input.releaseAll()
-                        if (state.panelOpen) state.closePanel() else state.openPanel(RemotePanelPage.MAIN)
-                    },
-                    onKeyboard = {
-                        input.releaseAll()
-                        state.closePanel()
-                        if (input.enabled && state.keyboardTab == null) state.keyboardTab = RemoteKeyboardTab.PC
-                    },
-                    onShowDesktop = {
-                        input.chord("Win+D")
-                    },
-                    onTasks = {
-                        input.chord("Win+Tab")
-                    },
-                    modifier = Modifier.align(Alignment.CenterEnd),
-                )
-            }
-        }
-
-        if (state.panelOpen && !state.fullscreen) {
-            Box(Modifier.fillMaxSize().padding(end = 72.dp)) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .pointerInput(Unit) {
-                            awaitEachGesture {
-                                awaitFirstDown(requireUnconsumed = false)
-                                state.closePanel()
-                            }
+        if (!pip) {
+            when {
+                state.fullscreen -> {
+                    RemoteFullscreenHandle(
+                        onClick = { state.toggleFullscreen() },
+                        modifier = Modifier.align(Alignment.CenterEnd),
+                    )
+                }
+                keyboardOpen || editOverlay -> Unit
+                barHidden && !state.panelOpen && guideStep == 0 -> {
+                    RemoteFab(
+                        onClick = { state.openPanel(RemotePanelPage.MAIN) },
+                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 14.dp),
+                    )
+                }
+                else -> {
+                    RemoteRail(
+                        panelOpen = state.panelOpen,
+                        keyboardOpen = keyboardOpen,
+                        tasksOpen = false,
+                        onOps = {
+                            input.releaseAll()
+                            if (state.panelOpen) state.closePanel() else state.openPanel(RemotePanelPage.MAIN)
                         },
-                )
-                RemoteOperationPanel(
-                    state = state,
-                    keymap = keymap,
-                    onNavigate = { state.navigate(it) },
-                    onBack = { state.navigate(state.backFromPage()) },
-                    input = input,
-                    onToast = onToast,
-                    onMinimize = onMinimize,
-                    onExit = onExit,
-                    onConfirmPower = { restart -> if (state.canControl && state.actions.power != null) powerConfirm = restart },
-                    onStartOperationGuide = {
-                        state.closePanel()
-                        guideStep = 1
-                    },
-                    onEditKeymap = {
-                        state.closePanel()
-                        state.keyboardTab = null
-                        input.releaseAll()
-                        keymap.on = true
-                        keymap.beginEdit()
-                    },
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .width(300.dp)
-                        .fillMaxHeight(),
-                )
-            }
-        }
-
-        if (keyboardOpen) {
-            RemoteKeyboardPanel(
-                state = state,
-                input = input,
-                onClose = { state.keyboardTab = null },
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .fillMaxHeight(0.74f),
-            )
-        }
-
-        if (!(state.panelOpen && state.page == RemotePanelPage.KEYMAP_SETTINGS)) KeymapEditOverlay(
-            state = keymap,
-            onToast = onToast,
-            modifier = Modifier.fillMaxSize(),
-        )
-
-        if (guideStep != 0) {
-            OperationGuide(
-                step = guideStep,
-                onStep = { guideStep = it },
-                onDone = {
-                    guideStep = 0
-                    onGuideDone()
-                },
-            )
-        }
-
-        if (state.minimized) MinimizedPlaceholder(state, state::requestRestore, Modifier.fillMaxSize())
-        if (state.stopRequested || state.runtime.stopping || state.runtime.error != null) {
-            Box(Modifier.fillMaxSize().background(Color(0x88000000)).clickable { }, contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    BasicText(state.runtime.error ?: "正在结束远控…", style = TextStyle(color = Color.White))
-                    if (state.runtime.error != null) SinkBox(onClick = onExit) { BasicText("重试停止", style = TextStyle(color = RemotePalette.blue)) }
+                        onKeyboard = {
+                            input.releaseAll()
+                            state.closePanel()
+                            if (input.enabled && state.keyboardTab == null) state.keyboardTab = RemoteKeyboardTab.PC
+                        },
+                        onShowDesktop = {
+                            input.chord("Win+D")
+                        },
+                        onTasks = {
+                            input.chord("Win+Tab")
+                        },
+                        modifier = Modifier.align(Alignment.CenterEnd),
+                    )
                 }
             }
-        }
-        if (powerConfirm != null) {
-            val restart = powerConfirm == true
-            val what = if (restart) "重启" else "关机"
-            OreachConfirmDialog(
-                title = "$what ${state.info.name}？",
-                description = if (restart) {
-                    "远控会断开，对方重启完成后可以重新连接"
-                } else {
-                    "远控会断开；关机后要等对方开机才能再连"
-                },
-                okLabel = what,
-                onCancel = { powerConfirm = null },
-                onConfirm = {
-                    powerConfirm = null
-                    if (state.canControl) { input.releaseAll(); state.actions.power?.invoke(restart) }
-                },
+
+            if (state.panelOpen && !state.fullscreen) {
+                Box(Modifier.fillMaxSize().padding(end = 72.dp)) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .pointerInput(Unit) {
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false)
+                                    state.closePanel()
+                                }
+                            },
+                    )
+                    RemoteOperationPanel(
+                        state = state,
+                        keymap = keymap,
+                        onNavigate = { state.navigate(it) },
+                        onBack = { state.navigate(state.backFromPage()) },
+                        input = input,
+                        onToast = onToast,
+                        onMinimize = onMinimize,
+                        onExit = onExit,
+                        onConfirmPower = { restart -> if (state.canControl && state.actions.power != null) powerConfirm = restart },
+                        onStartOperationGuide = {
+                            state.closePanel()
+                            guideStep = 1
+                        },
+                        onEditKeymap = {
+                            state.closePanel()
+                            state.keyboardTab = null
+                            input.releaseAll()
+                            keymap.on = true
+                            keymap.beginEdit()
+                        },
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .width(300.dp)
+                            .fillMaxHeight(),
+                    )
+                }
+            }
+
+            if (keyboardOpen) {
+                RemoteKeyboardPanel(
+                    state = state,
+                    input = input,
+                    onClose = { state.keyboardTab = null },
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.74f),
+                )
+            }
+
+            if (!(state.panelOpen && state.page == RemotePanelPage.KEYMAP_SETTINGS)) KeymapEditOverlay(
+                state = keymap,
+                onToast = onToast,
+                modifier = Modifier.fillMaxSize(),
             )
+
+            if (guideStep != 0) {
+                OperationGuide(
+                    step = guideStep,
+                    onStep = { guideStep = it },
+                    onDone = {
+                        guideStep = 0
+                        onGuideDone()
+                    },
+                )
+            }
+
+            if (state.minimized) MinimizedPlaceholder(state, state::requestRestore, Modifier.fillMaxSize())
+            if (state.stopRequested || state.runtime.stopping || state.runtime.error != null) {
+                Box(Modifier.fillMaxSize().background(Color(0x88000000)).clickable { }, contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        BasicText(state.runtime.error ?: "正在结束远控…", style = TextStyle(color = Color.White))
+                        if (state.runtime.error != null) SinkBox(onClick = onExit) { BasicText("重试停止", style = TextStyle(color = RemotePalette.blue)) }
+                    }
+                }
+            }
+            if (powerConfirm != null) {
+                val restart = powerConfirm == true
+                val what = if (restart) "重启" else "关机"
+                OreachConfirmDialog(
+                    title = "$what ${state.info.name}？",
+                    description = if (restart) {
+                        "远控会断开，对方重启完成后可以重新连接"
+                    } else {
+                        "远控会断开；关机后要等对方开机才能再连"
+                    },
+                    okLabel = what,
+                    onCancel = { powerConfirm = null },
+                    onConfirm = {
+                        powerConfirm = null
+                        if (state.canControl) { input.releaseAll(); state.actions.power?.invoke(restart) }
+                    },
+                )
+            }
         }
     }
 }
@@ -284,8 +291,8 @@ private fun PhoneStage(
         ) {
             Box(
                 Modifier
-                    .fillMaxHeight()
-                    .aspectRatio(16f / 9f)
+                    .then(if (state.runtime.pictureInPicture) Modifier.fillMaxSize()
+                        else Modifier.fillMaxHeight().aspectRatio(16f / 9f))
                     .clipToBounds()
                     .background(Color(0xFF0B1230)),
             ) {
@@ -300,7 +307,7 @@ private fun PhoneStage(
                 )
             }
         }
-        if (!state.fullscreen) {
+        if (!state.fullscreen && !state.runtime.pictureInPicture) {
             RemotePerformanceStats(
                 state = state,
                 modifier = Modifier
@@ -331,31 +338,33 @@ private fun RemoteDesk(
     val options = remoteSurfaceOptions(state, LocalWindowInfo.current.isWindowFocused,
         blocked = keymap.edit || guideStep != 0 || modalOpen || state.panelOpen || state.keyboardTab != null,
         pointerOwnedByKeymap = view3d, pinchZoom = keymap.pinchZoom,
-        pointerCaptureRequested = input.enabled && keymap.on && !keymap.edit && keymap.v3d.on)
+        pointerCaptureRequested = input.enabled && keymap.on && !keymap.edit && keymap.v3d.on).forPresentation(state.runtime)
     Box(modifier) {
         RemoteMediaSlot(options, Modifier.fillMaxSize(), mediaContent)
-        KeymapLayer(
-            state = keymap, input = input,
-            onFunction = { when (it) {
-                io.github.chenming0v0.oreach.ui.keymap.KeymapFunction.KEYBOARD -> state.keyboardTab = RemoteKeyboardTab.PC
-                io.github.chenming0v0.oreach.ui.keymap.KeymapFunction.HIDE_KEYS -> { input.releaseAll(); keymap.toggle() }
-            } },
-            modifier = Modifier.fillMaxSize(), pointerCaptured = state.runtime.pointerCaptured,
-            onHaptic = state.actions.haptic,
-        )
-        val showMouse = state.canControl && !keymap.on &&
-            (if (state.touchMode == TouchMode.POINTER) state.showMouseButtons else state.virtualMouse)
-        if (showMouse) Row(
-            Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 34.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            MouseButton("L", if (state.rightButtonMode) RemoteMouseButton.RIGHT else RemoteMouseButton.LEFT, input)
-            MouseButton("R", RemoteMouseButton.RIGHT, input)
-            WheelCluster(input)
+        if (!state.runtime.pictureInPicture) {
+            KeymapLayer(
+                state = keymap, input = input,
+                onFunction = { when (it) {
+                    io.github.chenming0v0.oreach.ui.keymap.KeymapFunction.KEYBOARD -> state.keyboardTab = RemoteKeyboardTab.PC
+                    io.github.chenming0v0.oreach.ui.keymap.KeymapFunction.HIDE_KEYS -> { input.releaseAll(); keymap.toggle() }
+                } },
+                modifier = Modifier.fillMaxSize(), pointerCaptured = state.runtime.pointerCaptured,
+                onHaptic = state.actions.haptic,
+            )
+            val showMouse = state.canControl && !keymap.on &&
+                (if (state.touchMode == TouchMode.POINTER) state.showMouseButtons else state.virtualMouse)
+            if (showMouse) Row(
+                Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 34.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                MouseButton("L", if (state.rightButtonMode) RemoteMouseButton.RIGHT else RemoteMouseButton.LEFT, input)
+                MouseButton("R", RemoteMouseButton.RIGHT, input)
+                WheelCluster(input)
+            }
+            if (state.watchOnly) Badge("仅观看 · 不会操作对方", Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 32.dp))
+            if (state.rightButtonMode) Badge("右键模式 · 松手恢复", Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 32.dp))
+            if (state.actions.input == null && !state.watchOnly) Badge("虚拟输入当前不可用", Modifier.align(Alignment.TopCenter).padding(top = 14.dp))
         }
-        if (state.watchOnly) Badge("仅观看 · 不会操作对方", Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 32.dp))
-        if (state.rightButtonMode) Badge("右键模式 · 松手恢复", Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 32.dp))
-        if (state.actions.input == null && !state.watchOnly) Badge("虚拟输入当前不可用", Modifier.align(Alignment.TopCenter).padding(top = 14.dp))
     }
 }
 

@@ -31,7 +31,17 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
     @Volatile private var window: java.lang.ref.WeakReference<Window>? = null
     private val mutable = MutableStateFlow(MediaPlatformState(clientReason = "正在加载Android媒体组件", hostReason = "正在加载Android媒体组件"))
     override val state = mutable.asStateFlow()
+    private var requestedInputEnabled = true
+    @Volatile private var pipInput: Pair<PipSession, Boolean>? = null
+    private val verifiedPip = MutableStateFlow<PipSession?>(null)
+    internal val pipAuthorization = verifiedPip.asStateFlow()
+    internal val pipSurface = AndroidPipSurface()
+    internal val pip = AndroidPipOwner(coordinator.scope, pipSurface,
+        current = { pipSession()?.takeIf { it == verifiedPip.value } },
+        authorized = ::pipAuthorized, inputGate = ::pipInputGate,
+        flushInput = ::reconcilePipInput, closeSession = ::closePipSession)
     init {
+        coordinator.scope.launch(Dispatchers.Main.immediate) { verifiedPip.collect { pip.refresh() } }
         coordinator.scope.launch {
             try {
                 bindings.configure(); configured = true
@@ -44,9 +54,11 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
                     val value = coordinator.state.value
                     val input = value.input
                     val volume = currentVolume()
+                    val session = pipSession()
+                    verifiedPip.value = session?.takeIf(::pipAuthorized)
                     mutable.update { it.copy(permissionHint = value.failure ?: value.detail.takeIf { value.active },
                         inputAvailable = !value.host && (input.absoluteMouse || input.relativeMouse || input.text || input.touch),
-                        inputEnabled = coordinator.inputEnabled && value.phase == "streaming",
+                        inputEnabled = coordinator.inputEnabled && value.phase == "streaming" && pipInput?.second != true,
                         volumeAvailable = volume != null, volume = volume ?: 100) }
                 }
             }
@@ -59,6 +71,7 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
             check(interrupted != authorization) { "cancelled: 本次批准已被取消" }
             Owner(authorization).also { value ->
                 owner = value; revision++
+                requestedInputEnabled = true; pipInput = null; verifiedPip.value = null
                 mutable.update { it.copy(clientAvailable = false, hostAvailable = false,
                     clientReason = "当前媒体会话仍持有资源", hostReason = "当前媒体会话仍持有资源",
                     volumeAvailable = false, volume = 100) }
@@ -73,6 +86,7 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
             interrupted = authorization
             owner?.also {
                 it.cancelled.set(true)
+                verifiedPip.value = null
                 mutable.update { state -> state.copy(volumeAvailable = false, volume = 100) }
             }
         }
@@ -83,15 +97,19 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
         val held = synchronized(monitor) { owner?.takeIf { it.auth == authorization } } ?: return@withContext
         releaseGate.withLock {
             if (synchronized(monitor) { owner !== held }) return@withLock
-            withTimeout(20_000) { held.starting.join() }
-            coordinator.stopAndAwait()
-            withContext(Dispatchers.Main.immediate) { window?.get()?.let { applyFullscreen(it, false) } }
-            synchronized(monitor) { if (owner === held) {
-                owner = null; revision++
-                mutable.update { it.copy(clientAvailable = configured, hostAvailable = configured, clientReason = "", hostReason = "",
-                    fullscreen = false, volumeAvailable = false, volume = 100) }
-            } }
+            releaseOwner(held)
         }
+    }
+    private suspend fun releaseOwner(held: Owner) {
+        withTimeout(20_000) { held.starting.join() }
+        coordinator.stopAndAwait()
+        withContext(Dispatchers.Main.immediate) { window?.get()?.let { applyFullscreen(it, false) } }
+        synchronized(monitor) { if (owner === held) {
+            owner = null; revision++
+            pipInput = null; verifiedPip.value = null
+            mutable.update { it.copy(clientAvailable = configured, hostAvailable = configured, clientReason = "", hostReason = "",
+                inputEnabled = false, fullscreen = false, volumeAvailable = false, volume = 100) }
+        } }
     }
     override fun onUiDetached(authorization: MediaAuthorization?) {
         val captured = synchronized(monitor) { (authorization ?: owner?.auth) to revision }
@@ -99,10 +117,15 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
         // 离屏时立即捕获所有者；即使当时auth为空，迟到任务也不能关闭后来建立的会话。
         coordinator.scope.launch {
             runCatching {
-                if (synchronized(monitor) { revision != captured.second || (current != null && owner?.auth?.let { it != current } == true) }) return@runCatching
-                if (current != null) interrupt(current)
-                native.request("disconnect", "{}")
-                if (current != null) release(current)
+                releaseGate.withLock {
+                    val held = synchronized(monitor) {
+                        if (revision != captured.second || (current != null && owner?.auth?.let { it != current } == true)) return@withLock
+                        owner
+                    }
+                    if (current != null) interrupt(current)
+                    native.request("disconnect", "{}")
+                    if (held != null) releaseOwner(held)
+                }
             }.onFailure { failure -> mutable.update { it.copy(permissionHint = "回收未完成，请重试停止：${failure.message}") } }
         }
     }
@@ -129,9 +152,66 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
         val current = coordinator.state.value
         check(current.mediaId.toULong() == target.mediaId && current.generation.toULong() == target.generation && current.phase == "streaming") { "stale_generation: 媒体目标已变化" }
     }
-    override suspend fun setInputEnabled(target: MediaTarget, enabled: Boolean) {
-        checkTarget(target); coordinator.enableInput(enabled)
-        mutable.update { it.copy(inputEnabled = enabled) }
+    override suspend fun setInputEnabled(target: MediaTarget, enabled: Boolean) = releaseGate.withLock {
+        checkTarget(target)
+        synchronized(monitor) { requestedInputEnabled = enabled }
+        val applied = enabled && pipInput?.second != true
+        coordinator.enableInput(applied)
+        mutable.update { it.copy(inputEnabled = applied) }
+    }
+
+    private fun pipSession(): PipSession? = synchronized(monitor) {
+        val held = owner?.takeUnless { it.cancelled.get() } ?: return@synchronized null
+        val local = coordinator.state.value
+        if (held.auth.role != MediaRole.Client || local.host || local.authorization != held.auth ||
+            local.phase != "streaming" || local.presented <= 0 || local.failure != null || local.mediaId == 0L) return@synchronized null
+        PipSession(held.auth, MediaTarget(local.mediaId.toULong(), local.generation.toULong()))
+    }
+    private fun pipAuthorized(session: PipSession): Boolean = runCatching {
+        val id = coordinator.authorizationForVerification() ?: return@runCatching false
+        pipSession() == session && bindings.clientPlaybackAuthorized(id, session.authorization, session.target)
+    }.getOrDefault(false)
+
+    private fun pipInputGate(session: PipSession, blocked: Boolean) {
+        synchronized(monitor) {
+            if (pipSession() != session || pipInput == (session to blocked)) return
+            pipInput = session to blocked
+            if (blocked) mutable.update { it.copy(inputEnabled = false) }
+        }
+        coordinator.scope.launch {
+            runCatching { reconcilePipInput(session) }.onFailure { closePipSession(session) }
+        }
+    }
+    private suspend fun reconcilePipInput(session: PipSession) = withContext(Dispatchers.IO) {
+        releaseGate.withLock {
+            if (pipSession() != session) return@withLock
+            val enabled = synchronized(monitor) { requestedInputEnabled && pipInput?.second != true }
+            if (enabled && !pipAuthorized(session)) return@withLock
+            if (coordinator.inputEnabled != enabled) coordinator.enableInput(enabled)
+            if (pipSession() == session) mutable.update { it.copy(inputEnabled = enabled && pipInput?.second != true) }
+        }
+    }
+    private fun closePipSession(session: PipSession) {
+        val held = synchronized(monitor) {
+            val value = owner?.takeIf { it.auth == session.authorization } ?: return
+            val local = coordinator.state.value
+            if (local.authorization != session.authorization || local.mediaId.toULong() != session.target.mediaId ||
+                local.generation.toULong() != session.target.generation) return
+            value.cancelled.set(true); interrupted = session.authorization; verifiedPip.value = null
+            mutable.update { it.copy(inputEnabled = false) }
+            value
+        }
+        coordinator.scope.launch {
+            runCatching {
+                releaseGate.withLock {
+                    if (synchronized(monitor) { owner !== held }) return@withLock
+                    // 锁内先撤销和断开，再释放 owner；新会话不能插入旧 disconnect 之前。
+                    coordinator.stop()
+                    native.request("disconnect", "{}")
+                    releaseOwner(held)
+                }
+            }.onFailure { failure -> mutable.update { it.copy(permissionHint = "回收画中画未完成：${failure.message}") } }
+        }
     }
     private fun currentVolume(): Int? = owner?.takeUnless { it.cancelled.get() }?.let { held ->
         runCatching { coordinator.playbackVolume.percent(held.auth) }.getOrNull()

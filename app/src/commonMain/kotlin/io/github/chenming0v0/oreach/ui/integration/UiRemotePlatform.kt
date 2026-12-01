@@ -29,6 +29,15 @@ data class UiRemotePresentation(
     val restore: (() -> Unit)? = null,
     val maximize: (() -> Unit)? = null,
     val pinchZoomAvailable: Boolean = false,
+    val pictureInPicture: Boolean = false,
+    val inputSuspended: Boolean = false,
+    val enterPip: (() -> Unit)? = null,
+    val presentationNotice: String? = null,
+)
+
+/** PiP 只投影窗口状态；观看权限和用户输入偏好仍由原会话决定。 */
+internal fun UiRemotePresentation.withPresentation(runtime: io.github.chenming0v0.oreach.ui.session.RemoteRuntimeState) = runtime.copy(
+    pictureInPicture = pictureInPicture, inputSuspended = inputSuspended,
 )
 
 /** 平台自行核对shared的authorization/target后投影；不改变现有MediaContent入口。 */
