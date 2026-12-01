@@ -184,7 +184,7 @@ private fun HostRow(label: String, value: String, wrapValue: Boolean = false, tr
         Column(Modifier.weight(1f)) {
             DTxt(label, color = c.onSurface2, size = 12.5.sp)
             val displayValue = if (wrapValue) value.chunked(4).joinToString("\u200B") else value
-            DTxt(value = displayValue, modifier = Modifier.padding(top = 3.dp), size = 22.sp, weight = FontWeight.SemiBold)
+            DTxt(text = displayValue, modifier = Modifier.padding(top = 3.dp), size = 22.sp, weight = FontWeight.SemiBold)
         }
         trailing()
     }
