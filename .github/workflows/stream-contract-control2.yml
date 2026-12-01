@@ -17,6 +17,9 @@ jobs:
     if: github.repository == 'chenming0v0/Chenova-Oreach' && github.ref == 'refs/heads/dev'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
     env:
       CARGO_TERM_COLOR: never
       PYTHONDONTWRITEBYTECODE: '1'
