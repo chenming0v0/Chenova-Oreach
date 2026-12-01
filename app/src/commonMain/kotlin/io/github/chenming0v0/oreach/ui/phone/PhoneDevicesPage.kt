@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,7 +20,6 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
@@ -82,38 +82,45 @@ fun PhoneDevicesPage(state: PhoneUiState) {
 @Composable
 private fun EmptyDeviceHero(state: PhoneUiState) {
     val signedIn = state.identities().isNotEmpty()
-    Box(Modifier.fillMaxWidth().height(470.dp).clip(RoundedCornerShape(26.dp))) {
+    BoxWithConstraints(Modifier.fillMaxWidth().height(470.dp).clip(RoundedCornerShape(26.dp))) {
+        val imageWidth = maxWidth
         PortraitThumb(Modifier.fillMaxSize(), positionY = PrototypeCrop.empty)
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x66060B1F), Color(0xCC060B1F)))))
-        Column(
+        Box(
             Modifier.align(Alignment.BottomCenter).padding(14.dp).fillMaxWidth()
                 .clip(RoundedCornerShape(20.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFF75AFFF).copy(alpha = 0.52f), Color(0xFF075BFF).copy(alpha = 0.82f))))
-                .border(1.dp, Color(0xFF9CC5FF).copy(alpha = 0.62f), RoundedCornerShape(20.dp))
-                .padding(horizontal = 18.dp, vertical = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(20.dp)),
         ) {
-            PText("还没有可控设备", PhoneType.dialogTitle.copy(fontSize = 20.sp), Color.White, maxLines = 1)
-            Spacer(Modifier.height(8.dp))
-            PText(
-                if (signedIn) "设备列表暂时为空，可刷新或检查其他设备的登录状态。" else "登录后，你名下的设备会出现在这里。",
-                PhoneType.small,
-                Color.White.copy(alpha = 0.8f),
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(14.dp))
-            PhoneButton(
-                if (signedIn) "刷新设备" else "去登录",
-                Modifier.fillMaxWidth().height(46.dp).guide(GuideTargetIds.WELCOME_LOGIN),
-                primary = false,
-                enabled = !signedIn || !state.snapshot.account.busy,
-                background = Color.White,
-                textColor = Color(0xFF0D1D55),
-                onClick = {
-                    if (signedIn) state.perform(UiAction.RefreshAccounts)
-                    else state.push(PhoneModal.LoginPick())
-                },
-            )
+            BoxWithConstraints(Modifier.matchParentSize()) {
+                PhoneEmptyDeviceGlass(imageWidth, 470.dp, 14.dp,
+                    470.dp - 14.dp - maxHeight, Modifier.fillMaxSize())
+            }
+            Column(
+                Modifier.fillMaxWidth().padding(start = 19.dp, end = 19.dp, top = 21.dp, bottom = 17.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                PText("还没有可控设备", PhoneType.dialogTitle.copy(fontSize = 20.sp, lineHeight = 27.sp,
+                    lineHeightStyle = phoneEmptyGlassLineHeight), Color.White, maxLines = 1)
+                Spacer(Modifier.height(8.dp))
+                PText(
+                    if (signedIn) "设备列表暂时为空，可刷新或检查其他设备的登录状态。" else "登录后，你名下的设备会出现在这里。",
+                    PhoneType.small.copy(lineHeight = 22.275.sp, lineHeightStyle = phoneEmptyGlassLineHeight),
+                    Color.White.copy(alpha = 0.8f),
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(14.dp))
+                PhoneButton(
+                    if (signedIn) "刷新设备" else "去登录",
+                    Modifier.fillMaxWidth().height(46.dp).guide(GuideTargetIds.WELCOME_LOGIN),
+                    primary = false,
+                    enabled = !signedIn || !state.snapshot.account.busy,
+                    background = Color.White,
+                    textColor = Color(0xFF0D1D55),
+                    onClick = {
+                        if (signedIn) state.perform(UiAction.RefreshAccounts)
+                        else state.push(PhoneModal.LoginPick())
+                    },
+                )
+            }
         }
     }
 }
@@ -159,7 +166,7 @@ private fun DeviceCard(state: PhoneUiState, device: PhoneDevice, index: Int, gui
         onClick = { state.openDevice(device.id) },
     ) {
         Row(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().weight(0.42f)) {
+            Box(Modifier.fillMaxSize().weight(0.42f).background(Color(0xFF0A1230))) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (device.online) 1f else 0.5f }) {
                     DeviceThumb(device, Modifier.fillMaxSize())
                 }
