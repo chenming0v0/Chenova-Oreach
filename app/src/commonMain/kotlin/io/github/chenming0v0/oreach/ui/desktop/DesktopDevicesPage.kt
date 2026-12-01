@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.ui.desktop
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -51,12 +53,7 @@ fun AllDevicesPage(model: DesktopModel) {
     val c = OreachTheme.colors
     val devs = model.visibleDevices()
     DPageColumn {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 26.dp, bottom = 18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            DTxt("全部设备", size = 28.sp, weight = FontWeight.Bold)
-        }
+        DPageTitle("全部设备", desktopStyle = true)
         if (devs.isEmpty()) {
             EmptyHero(model)
             return@DPageColumn
@@ -176,7 +173,7 @@ private fun DeviceRow(model: DesktopModel, d: DesktopDevice, guideId: String? = 
             Spacer(Modifier.width(12.dp))
             DTxt(
                 d.name, size = 15.5.sp, weight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = if (d.online) c.onSurface else c.onSurface2,
+                color = c.onSurface,
             )
             Spacer(Modifier.width(8.dp))
             DeviceTags(model, d)
@@ -210,12 +207,13 @@ fun OsSquare(os: String, online: Boolean, size: androidx.compose.ui.unit.Dp) {
 
 @Composable
 private fun EmptyHero(model: DesktopModel) {
-    Box(
+    BoxWithConstraints(
         Modifier
             .fillMaxWidth()
             .height(450.dp)
             .clip(RoundedCornerShape(26.dp)),
     ) {
+            val imageWidth = maxWidth
             DArt(Modifier.fillMaxWidth().height(450.dp), portrait = false, positionY = PrototypeCrop.empty)
             Box(
                 Modifier
@@ -223,16 +221,20 @@ private fun EmptyHero(model: DesktopModel) {
                     .padding(24.dp)
                     .width(380.dp)
                     .clip(RoundedCornerShape(20.dp))
-                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0x33FFFFFF), Color(0x0FFFFFFF))))
-                    .padding(horizontal = 18.dp, vertical = 20.dp),
+                    .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(20.dp)),
                 contentAlignment = Alignment.Center,
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    DTxt("还没有可控设备", color = Color.White, size = 20.sp, weight = FontWeight.SemiBold)
+                BoxWithConstraints(Modifier.matchParentSize()) {
+                    PrototypeEmptyGlassBackground(imageWidth, 450.dp, imageWidth - 24.dp - maxWidth,
+                        450.dp - 24.dp - maxHeight, Modifier.fillMaxSize())
+                }
+                Column(Modifier.padding(start = 19.dp, end = 19.dp, top = 21.dp, bottom = 17.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    DTxt("还没有可控设备", color = Color.White, size = 20.sp, weight = FontWeight.SemiBold, lineHeight = 27.sp)
                     DTxt(
                         if (model.identities().isEmpty()) "登录后，你名下的设备会出现在这里。" else "设备列表暂时为空，可刷新或检查其他设备的登录状态。",
                         modifier = Modifier.padding(top = 8.dp, bottom = 14.dp),
-                        color = Color(0xCCFFFFFF), size = 13.5.sp,
+                        color = Color(0xCCFFFFFF), size = 13.5.sp, lineHeight = 22.275.sp, align = androidx.compose.ui.text.style.TextAlign.Center,
                     )
                     Box(
                         Modifier

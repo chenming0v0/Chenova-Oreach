@@ -31,19 +31,24 @@ import io.github.chenming0v0.oreach.domain.ThemeMode
 fun SettingsPage(model: DesktopModel) {
     val c = OreachTheme.colors
     DPageColumn {
-        DPageTitle("设置")
-        Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(26.dp)) {
-            listOf("general" to "常规", "route" to "线路", "safe" to "安全", "about" to "关于").forEach { (key, label) ->
-                val on = model.settingsTab == key
-                Box(Modifier.clickable { model.settingsTab = key }) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        DTxt(label, color = if (on) c.onSurface else c.onSurface2, size = 15.sp, weight = if (on) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.padding(top = 8.dp, bottom = 12.dp))
-                        Box(Modifier.width(22.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(if (on) c.primary else androidx.compose.ui.graphics.Color.Transparent))
+        DPageTitle("设置", desktopStyle = true, bottom = 14.dp)
+        Box(Modifier.fillMaxWidth()) {
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(1.dp).background(c.divider))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(26.dp)) {
+                listOf("general" to "常规", "route" to "线路", "safe" to "安全", "about" to "关于").forEach { (key, label) ->
+                    val on = model.settingsTab == key
+                    Box(Modifier.clickable { model.settingsTab = key }) {
+                        Box {
+                            DTxt(label, color = if (on) c.onSurface else c.onSurface2, size = 15.sp, lineHeight = 20.sp,
+                                weight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                                modifier = Modifier.padding(top = 8.dp, bottom = 12.dp))
+                            Box(Modifier.align(Alignment.BottomCenter).width(22.dp).height(3.dp).clip(RoundedCornerShape(2.dp))
+                                .background(if (on) c.primary else androidx.compose.ui.graphics.Color.Transparent))
+                        }
                     }
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
         Spacer(Modifier.height(16.dp))
         Column(Modifier.fillMaxWidth().prototypeEnter(sequenceKey = model.settingsTab), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when (model.settingsTab) {
@@ -166,11 +171,12 @@ private fun ThemeSegment(model: DesktopModel) {
     }
     Row(
         Modifier
-            .width(if (modes.size == 3) 220.dp else 176.dp)
+            .width(if (modes.size == 3) 220.dp else 140.dp)
             .height(34.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(c.surface2)
             .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         modes.forEach { (mode, label) ->
             val on = model.snapshot.theme == mode

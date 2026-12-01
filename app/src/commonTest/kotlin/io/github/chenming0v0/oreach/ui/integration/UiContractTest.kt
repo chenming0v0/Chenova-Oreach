@@ -11,6 +11,30 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.*
 
 class UiContractTest {
+    @Test fun displayOrderIsStableAcrossSourcesWithoutChangingDeviceIdentity() {
+        val home = ServerProfile("home", "家庭", "https://home.example")
+        val official = ServerProfile("official", "官方", "https://official.example", source = IdentitySource.Official)
+        val profiles = listOf(home, official)
+        val account = AccountState(profiles = profiles, now = 1000,
+            identities = profiles.map { LoginIdentity(it.id, it.source, it.name, "alice", "account", 10, 2000) },
+            servers = profiles.associate { profile -> profile.id to ServerSnapshot(devices = listOf(
+                RemoteDevice(profile.id, "same", profile.name, "windows", true, true, 2000),
+                RemoteDevice(profile.id, "second", profile.name + "离线", "android", false, false, 900))) })
+        val value = UiSnapshot(account = account, nowMillis = 1_000_000,
+            tailscale = TailscaleState(loggedIn = true, peers = listOf(
+                TailscalePeer("same", "Tailnet", emptyList(), true, "derp", null, null))))
+        val original = value.projectDevices()
+        val expected = listOf("official", "official", "home", "home", TAILSCALE_IDENTITY)
+        assertEquals(expected, value.phoneDevices().map { it.profileId })
+        assertEquals(expected, value.desktopDevices().map { it.profileId })
+        assertEquals(listOf("same", "second", "same", "second", "same"), value.phoneDevices().map { it.did })
+        assertEquals(original.map { it.key }.toSet(), value.phoneDevices().map { it.id }.toSet())
+        assertEquals(original, value.projectDevices())
+        value.phoneDevices().forEach { assertEquals(it.profileId, value.savedDevice(it.id)?.profileId) }
+        val expired = value.copy(account = account.copy(identities = account.identities.filter { it.id != official.id }))
+        assertEquals(listOf("home", "home", TAILSCALE_IDENTITY), expired.desktopDevices().map { it.profileId })
+    }
+
     @Test fun freshModelsContainNoInventedAccountDeviceOrRoute() = runTest {
         val phone = PhoneUiState(this)
         val desktop = DesktopModel(this)

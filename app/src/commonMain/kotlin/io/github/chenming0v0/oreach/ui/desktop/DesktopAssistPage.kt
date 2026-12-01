@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -39,12 +40,12 @@ fun AssistPage(model: DesktopModel) {
     val home = model.hostHome()
     val recentChips = model.recent
     DPageColumn {
-        DPageTitle("远程协助")
+        DPageTitle("远程协助", desktopStyle = true)
         Column(
-            Modifier.fillMaxWidth().prototypeEnter(0).clip(RoundedCornerShape(24.dp)).background(c.surface).padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 20.dp),
+            Modifier.fillMaxWidth().prototypeEnter(0).clip(RoundedCornerShape(18.dp)).background(c.surface),
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                DTxt("本设备", size = 19.sp, weight = FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                DTxt("本设备", size = 17.sp, weight = FontWeight.SemiBold)
                 Spacer(Modifier.weight(1f))
                 if (home != null) {
                     DTxt("允许他人远程协助", color = c.onSurface2, size = 13.5.sp)
@@ -56,43 +57,46 @@ fun AssistPage(model: DesktopModel) {
                     )
                 }
             }
-            if (home == null) {
-                DTxt(
-                    if (signed && model.tsLoggedIn && !model.officialLoggedIn && model.servers.none { it.loggedIn }) "Tailscale 使用节点身份，可在下方开启监听。"
-                    else if (signed) "本机尚未注册，请查看服务器状态。"
-                    else "登录并允许远程协助后，可在本机批准对方的请求。",
-                    modifier = Modifier.guide(GuideTargetIds.ASSIST_TS_ONLY).padding(top = 14.dp, bottom = 4.dp),
-                    color = c.onSurface2, size = 13.5.sp,
-                )
-            } else {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .guide(GuideTargetIds.ASSIST_HOST)
-                        .padding(top = 16.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(c.surface2)
-                        .then(if (!model.host.allow) Modifier.alpha(0.4f) else Modifier),
-                ) {
-                    HostRow("本设备 ID", model.host.id, wrapValue = true, trailing = {})
-                }
-                Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            DDivider()
+            Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 20.dp)) {
+                if (home == null) {
                     DTxt(
-                        if (model.host.allow) "设备 ID 由 $home 分配，连接请求需在本机批准。" else "此账号的监听已关闭。",
-                        modifier = Modifier.weight(1f),
-                        color = c.onSurface2, size = 12.5.sp,
+                        if (signed && model.tsLoggedIn && !model.officialLoggedIn && model.servers.none { it.loggedIn }) "Tailscale 使用节点身份，可在下方开启监听。"
+                        else if (signed) "本机尚未注册，请查看服务器状态。"
+                        else "登录并允许远程协助后，可在本机批准对方的请求。",
+                        modifier = Modifier.guide(GuideTargetIds.ASSIST_TS_ONLY).padding(top = 12.dp),
+                        color = c.onSurface2, size = 13.5.sp,
                     )
-                    Spacer(Modifier.width(10.dp))
-                    DSmallButton("复制设备 ID") {
-                        val id = model.host.id
-                        if (id.isNotBlank()) runCatching { clipboard.setText(AnnotatedString(id)) }
-                            .onSuccess { model.showToast("设备 ID 已复制") }.onFailure { model.showToast("剪贴板写入失败") }
+                } else {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .guide(GuideTargetIds.ASSIST_HOST)
+                            .padding(top = 16.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(c.surface2)
+                            .then(if (!model.host.allow) Modifier.alpha(0.4f) else Modifier),
+                    ) {
+                        HostRow("本设备 ID", model.host.id, wrapValue = true, trailing = {})
+                    }
+                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        DTxt(
+                            if (model.host.allow) "设备 ID 由 $home 分配，连接请求需在本机批准。" else "此账号的监听已关闭。",
+                            modifier = Modifier.weight(1f),
+                            color = c.onSurface2, size = 12.5.sp,
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        DSmallButton("复制设备 ID") {
+                            val id = model.host.id
+                            if (id.isNotBlank()) runCatching { clipboard.setText(AnnotatedString(id)) }
+                                .onSuccess { model.showToast("设备 ID 已复制") }.onFailure { model.showToast("剪贴板写入失败") }
+                        }
                     }
                 }
-            }
-            HostListening(model)
-            Box(Modifier.padding(top = 12.dp)) {
-                DSmallButton("协助请求 · ${model.pendingCount()}") { model.openModal(ApprovalsModal()) }
+                HostListening(model)
+                Box(Modifier.padding(top = 12.dp)) {
+                    DSmallButton("协助请求 · ${model.pendingCount()}") { model.openModal(ApprovalsModal()) }
+                }
             }
         }
         Column(
@@ -100,52 +104,58 @@ fun AssistPage(model: DesktopModel) {
                 .fillMaxWidth()
                 .padding(top = 16.dp)
                 .prototypeEnter(1)
-                .clip(RoundedCornerShape(24.dp))
-                .background(c.surface)
-                .padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 20.dp),
+                .clip(RoundedCornerShape(18.dp))
+                .background(c.surface),
         ) {
-            DTxt("远控伙伴设备", size = 19.sp, weight = FontWeight.SemiBold)
-            DTxt("选择伙伴所在账号，通过设备 ID 发起请求", modifier = Modifier.padding(top = 8.dp, bottom = 18.dp), color = c.onSurface2, size = 14.sp)
-            DTxt("伙伴的设备 ID", color = c.onSurface2, size = 14.sp, modifier = Modifier.padding(bottom = 8.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                DTextField(
-                    model.partnerId,
-                    { raw -> model.partnerId = raw },
-                    Modifier.weight(1f).guide(GuideTargetIds.ASSIST_FIELD),
-                    placeholder = "请输入设备 ID",
-                )
-                if (signed) {
-                    DPrimaryButton("连接", Modifier.width(180.dp), enabled = ready, height = 50.dp) {
-                        openAssist(model, model.partnerId)
-                    }
-                } else {
-                    DPrimaryButton("登录后连接", Modifier.width(180.dp), height = 50.dp) { model.openModal(LoginPickModal()) }
-                }
+            Column(Modifier.padding(horizontal = 22.dp, vertical = 18.dp)) {
+                DTxt("远控伙伴设备", size = 17.sp, weight = FontWeight.SemiBold)
+                DTxt("选择伙伴所在账号，通过设备 ID 发起请求", modifier = Modifier.padding(top = 4.dp), color = c.onSurface2, size = 13.sp)
             }
-            Column(Modifier.fillMaxWidth().guide(GuideTargetIds.ASSIST_RECENT)) {
-                Row(Modifier.fillMaxWidth().padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                    DTxt("最近连接", color = c.onSurface2, size = 13.5.sp, weight = FontWeight.Medium)
-                    Spacer(Modifier.weight(1f))
-                    if (recentChips.isNotEmpty()) {
-                        Row(Modifier.clickable { model.perform(UiAction.ClearRecent) }, verticalAlignment = Alignment.CenterVertically) {
-                            DIcon("trash", 15.dp, c.primary, 1.8f)
-                            Spacer(Modifier.width(4.dp))
-                            DTxt("清除记录", color = c.primary, size = 13.5.sp)
+            DDivider()
+            Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 20.dp)) {
+                DTxt("伙伴的设备 ID", color = c.onSurface2, size = 14.sp, modifier = Modifier.padding(bottom = 8.dp))
+                Row(Modifier.widthIn(max = 452.dp).fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    DTextField(
+                        model.partnerId,
+                        { raw -> model.partnerId = raw },
+                        Modifier.weight(1f).guide(GuideTargetIds.ASSIST_FIELD),
+                        placeholder = "请输入设备 ID",
+                        background = c.surface2,
+                    )
+                    if (signed) {
+                        DPrimaryButton("连接", Modifier.width(120.dp), enabled = ready, height = 50.dp) {
+                            openAssist(model, model.partnerId)
                         }
+                    } else {
+                        DPrimaryButton("登录后连接", Modifier.width(120.dp), height = 50.dp) { model.openModal(LoginPickModal()) }
                     }
                 }
-                if (recentChips.isEmpty()) {
-                    DTxt("还没有记录", modifier = Modifier.padding(top = 12.dp), color = c.onSurface3, size = 13.5.sp)
-                } else {
-                    DScrollRow(Modifier.padding(top = 10.dp), content = {
-                        recentChips.forEach { r ->
-                            RecentChip(
-                                model = model,
-                                id = r.deviceId ?: return@forEach,
-                            )
-                            Spacer(Modifier.width(8.dp))
+                Column(Modifier.fillMaxWidth().guide(GuideTargetIds.ASSIST_RECENT)) {
+                    DDivider(Modifier.padding(top = 22.dp))
+                    Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        DTxt("最近连接", size = 14.5.sp, weight = FontWeight.Medium)
+                        Spacer(Modifier.weight(1f))
+                        if (recentChips.isNotEmpty()) {
+                            Row(Modifier.clickable { model.perform(UiAction.ClearRecent) }, verticalAlignment = Alignment.CenterVertically) {
+                                DIcon("trash", 15.dp, c.primary, 1.8f)
+                                Spacer(Modifier.width(4.dp))
+                                DTxt("清除记录", color = c.primary, size = 13.5.sp)
+                            }
                         }
-                    })
+                    }
+                    if (recentChips.isEmpty()) {
+                        DTxt("还没有记录", modifier = Modifier.padding(top = 10.dp), color = c.onSurface3, size = 13.5.sp)
+                    } else {
+                        DScrollRow(Modifier.padding(top = 10.dp), content = {
+                            recentChips.forEach { r ->
+                                RecentChip(
+                                    model = model,
+                                    id = r.deviceId ?: return@forEach,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                            }
+                        })
+                    }
                 }
             }
         }

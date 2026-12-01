@@ -17,12 +17,17 @@ fun UiSnapshot.phoneServers(): List<PhoneServer> = account.profiles.filter { it.
 fun UiSnapshot.desktopServers(): List<DesktopServer> = phoneServers().map {
     DesktopServer(it.id, it.name, it.url, it.fp, it.loggedIn, it.online, it.relay, it.fed, it.base)
 }
-fun UiSnapshot.phoneDevices(): List<PhoneDevice> = projectDevices().map {
+/** 原型按官方、自建、Tailnet展示；同一来源内部保持服务端顺序。 */
+private fun UiSnapshot.displayDevices(): List<UiDevice> = projectDevices().sortedBy {
+    when (it.sourceKey) { "official" -> 0; "ts" -> 2; else -> 1 }
+}
+
+fun UiSnapshot.phoneDevices(): List<PhoneDevice> = displayDevices().map {
     PhoneDevice(it.key, it.device.name, if (it.platform == "android") DeviceOs.Android else DeviceOs.Windows,
         it.online, noShare = !it.accepting, via = listOf(it.sourceKey), did = it.device.id,
         profileId = it.device.profileId, platform = it.platform)
 }
-fun UiSnapshot.desktopDevices(): List<DesktopDevice> = projectDevices().map {
+fun UiSnapshot.desktopDevices(): List<DesktopDevice> = displayDevices().map {
     DesktopDevice(it.key, it.device.name, when (it.platform) { "windows" -> "win"; "android" -> "android"; else -> "unknown" },
         it.online, noShare = !it.accepting, via = listOf(it.sourceKey), did = it.device.id, profileId = it.device.profileId)
 }

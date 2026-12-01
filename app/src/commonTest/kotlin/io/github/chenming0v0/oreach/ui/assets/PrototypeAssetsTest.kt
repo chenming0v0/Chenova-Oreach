@@ -14,6 +14,16 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PrototypeAssetsTest {
+    @Test fun emptyGlassSaturationPreservesAlphaAndNeutralColors() {
+        val matrix = prototypeEmptyGlassMatrix()
+        assertEquals(1f, matrix[3, 3])
+        for (row in 0..2) {
+            assertEquals(1f, (0..2).sumOf { matrix[row, it].toDouble() }.toFloat(), .0001f)
+            assertEquals(0f, matrix[row, 4])
+            assertTrue(matrix[row, row] > 1f)
+        }
+    }
+
     @Test
     fun everyOriginalIconBuildsAtThreeStrokeWidths() {
         assertEquals(73, prototypeGlyphNames.size)
