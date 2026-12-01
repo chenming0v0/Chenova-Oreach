@@ -159,3 +159,46 @@ ProjectionService为每次实际授权建立独立ProjectionTrace，仅观察调
 唯一readVideo原生消费者仍为video_mediacodec.cpp，分配并读取long[3]；CaptureStreamConfiguration要求三项并填写revision。EncoderBridge.read是同进程内部的PTS/IDR两项生产者，其调用方传入同一个三项数组。既有android_runtime.py→host-abi-smoke路径只加载10项C ABI并测未prepare句柄，不读取视频，保留原样。新instrumentation在真实APK中反射核对configureStream/readVideo/requestSyncFrame类型，正式网络用例再执行JNI；release R8仍由原HostCaptureBridge公开方法keep规则覆盖，云端编译和实际产物验收不能由静态检查代替。
 
 实际接线与精确方法、source/run/APK绑定、三轮增量场景及硬件待验项见tests/media/android-host/README.md的374节。
+
+
+## 同批准流切换平台实现（397，固定dc900a0合同）
+
+`AndroidHostBackend`在同一个Arc owner实现`HostStreamControl`。`prepare`只校验并登记旧流serial和20秒许可窗口；`drain_and_arm`等待真实旧native session结束、输入reset任务及手势完成、RTSP slot移除，然后调用`armStreamChange`登记同CaptureId的配置许可。完整Stop仍走原interrupt/join，系统/授权watch沿首次HostPrepare的session取消源；交易取消不启动新的全局watch。
+
+`stream_change.cpp`提供独立私有命令导出：
+
+```c
+int32_t oreach_android_host_stream_command_v2(uint64_t handle,
+    const oreach_media_bytes_v1* request, oreach_media_buffer_v1* output,
+    oreach_media_error_v1* error);
+```
+
+请求/回复使用设计§6.5的`oreach.host-stream.local`、version=2；initialize幂等读取原始ledger/current serial，arm/drain_arm/abort/finish使用完整key+permit并缓存精确回复，query只读取。短buffer重读不会重做drain。初始化身份在Host.start的既有上下文建立后、listener发布前安装。原10个v1导出及C结构不变。Rust通过同一已加载DSO的可选符号解析，旧包缺符号时`HostStreamControl.supported=false`。
+
+上游`0002-stream-rtsp-dependency.patch`保留原直接rtsp.h依赖并增加以下受控生命周期接缝：
+
+- session.alloc返回前记录同配对client/cert及单调serial；新流只能在Kotlin许可配置接受后分配。
+- ENet正常disconnect与显式RTSP owner drain分别标识结束原因；session.stop只允许匹配旧serial、有效窗口及该原因进入预期结束。其他停止、应用取消、cert撤销、编码错误和超时继续完整Stop。
+- session.join完成video/audio/control之后，input.reset通过原单线程task_pool排空旧输入队列并等待实际释放；失败立即完整Stop。随后join hook及RTSP erase hook共同产生回收证明。
+- RTSP本地drain通过io_context投递，原host控制线程不在stream_mutex中重入RTSP slots锁。空slot也每250ms检查许可截止。
+- configuredBitrateKbps在原FEC/音频/协议开销归一前另存原始预算，归一算法保持原样。stage_upstream同时核原源、补丁摘要及三个修改单元的最终摘要。
+
+Kotlin新增公开私有JNI方法：`armStreamChange(String,Long):Boolean`为`(Ljava/lang/String;J)Z`；`configurePreparedStream(String,Int,Int,Int,Int):String`为`(Ljava/lang/String;IIII)Ljava/lang/String;`；`streamObservation():String`为`()Ljava/lang/String;`。已有HostCaptureBridge public keep覆盖三者。
+
+`CaptureStreamConfiguration.configure`仍拒绝第二次普通调用；新configurePrepared只消费精确旧revision的一次性permit。相同mode保留codec，用setParameters更新接受值、清AU、请求新IDR；不同mode保留原pause→detach→join/release→同implementation新codec→同VD resize/attach→重核授权→geometry发布顺序。原Projection、VD和音频采集对象保留。流级releaseInput采用可恢复pauseAndJoin，完整interrupt继续永久release。
+
+`EncoderBridge`的实际输出证据独立于接受值。setParameters清空本次观察；新的INFO_OUTPUT_FORMAT_CHANGED可发布实际尺寸，同mode与旧值相同的fps/bitrate保持null。首IDR按配置代次保存，不因后续丢包IDR请求改写。若设备不给新鲜fps/bitrate，manager必须Pending到期后Failed并完整Stop；平台没有PartialApplied。
+
+客户端408的真实MediaCodec/Stamp/recovery观察算法与JSON保持原样。Rust AndroidSinkFactory实现ClientStreamObservation，在实际create后将预约绑定handle/context，read与close使用同一个owner锁；native destroy和Surface pin释放完成前不能retire。同一library随实际factory保有登记表，不新增第二个native owner。
+
+为保留同Surface的播放音量，NativeBridge新增纯Java StreamAudioBinding接缝；旧AudioOutput停止前记录当前音量，下一sink构造时由同coordinator重新登记SessionAudioOutput并绑定原批准/target，新audioStart在首个PCM提交前恢复音量。观察JSON与JNI现有18签名不变。主线程停止先退休公共owner，旧音频重绑和迟到status不能恢复停止的Surface。PiP在同target交易Pending期间继续核真实lease/offer并保留既有窗口。
+
+平台端AndroidCurrentStreamConfiguration只委托同一个公共controller；初次完整options来自实际startMedia参数，streaming后用严格v2 status绑定可信stream revision。公共C0默认Unsupported保留，实际controller、所有共享输入入口、M1/route/client runtime由父集成接线。coordinator原独立输入队列已接同controller.inputBarrier，token在入队时捕获、发送前复核。
+
+### 父集成必须应用的装配增量
+
+1. `native/export.map`原10项global后增加`oreach_android_host_stream_command_v2;`，并将此私有附加符号登记到release/native_contract和host导出校验。当前此名单按任务归父集成；未增加前Rust会保持Unsupported。冻结v1 header/生成表不变。
+2. FFI的Host wrapper委托同native AndroidHostBackend的HostStreamControl；runtime和Tailnet装配均使用对应原Host owner。将实际AndroidSinkFactory包装为共享Arc，同时交MoonlightClient与ClientStreamObservation，不能另造factory；其原构造字段未改变。route/client扩展由411/412 runtime装配。
+3. android-client/check_sources.py的names增加`StreamAudioBinding: Lio/github/chenming0v0/oreach/media/client/NativeBridge$StreamAudioBinding;`；这是纯Java方法参数，未增加JNI。旧host test_stream_config.py的两个文本锚点改为stream_can_configure和先保存options再startMedia，语义检查保留。
+4. 必需单机instrumentation原15类66项后追加CurrentStreamConfigurationTest（4项）、host.StreamChangeHostTest（3项）；6个新S1系统方法经stream_change_pair单独编排。原13+3场景保留。严格缺实际输出失败的原始JSONL仍必须归档。
+5. 共享来源锁及catalog根据本次补丁/stage/hash delta由父集成串行更新；本任务未改公共锁。最终双ABI/R8/JNI、Kotlin/Java/Rust/C++类型及真实媒体检查均在同一候选SHA的真正云端执行。
