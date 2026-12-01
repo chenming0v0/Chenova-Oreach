@@ -31,7 +31,7 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
     @Volatile private var window: java.lang.ref.WeakReference<Window>? = null
     private val mutable = MutableStateFlow(MediaPlatformState(clientReason = "正在加载Android媒体组件", hostReason = "正在加载Android媒体组件"))
     override val state = mutable.asStateFlow()
-    override val streamConfigurationPort: StreamConfigurationPort = coordinator.streamConfiguration.owner
+    override val streamConfigurationPort: StreamConfigurationPort = coordinator.currentStreamConfiguration.controller
     private var requestedInputEnabled = true
     @Volatile private var pipInput: Pair<PipSession, Boolean>? = null
     private val verifiedPip = MutableStateFlow<PipSession?>(null)
@@ -172,13 +172,27 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
     private fun pipSession(): PipSession? = synchronized(monitor) {
         val held = owner?.takeUnless { it.cancelled.get() } ?: return@synchronized null
         val local = coordinator.state.value
+        val target = MediaTarget(local.mediaId.toULong(), local.generation.toULong())
+        val changing = coordinator.currentStreamConfiguration.retainsPresentation(target)
         if (held.auth.role != MediaRole.Client || local.host || local.authorization != held.auth ||
-            local.phase != "streaming" || local.presented <= 0 || local.failure != null || local.mediaId == 0L) return@synchronized null
-        PipSession(held.auth, MediaTarget(local.mediaId.toULong(), local.generation.toULong()))
+            (local.phase != "streaming" && !changing) || local.phase in setOf("stopping", "closed", "failed") ||
+            local.presented <= 0 || local.failure != null || local.mediaId == 0L) return@synchronized null
+        PipSession(held.auth, target)
     }
     private fun pipAuthorized(session: PipSession): Boolean = runCatching {
         val id = coordinator.authorizationForVerification() ?: return@runCatching false
-        pipSession() == session && bindings.clientPlaybackAuthorized(id, session.authorization, session.target)
+        if (pipSession() != session) return@runCatching false
+        if (!coordinator.currentStreamConfiguration.retainsPresentation(session.target))
+            return@runCatching bindings.clientPlaybackAuthorized(id, session.authorization, session.target)
+        // 切换期间仍核真实批准和可信offer；不因暂时等待新帧结束既有PiP窗口。
+        val view = bindings.status(id)
+        val offer = org.json.JSONObject(bindings.offer())
+        view.phase == io.github.chenming0v0.oreach.ffi.MediaAuthorizationPhase.READY &&
+            view.role == io.github.chenming0v0.oreach.ffi.PlatformMediaRole.CLIENT &&
+            view.sessionId == session.authorization.sessionId && view.generation == session.authorization.generation &&
+            view.peerDeviceId == session.authorization.peerDeviceId &&
+            offer.getString("session_id") == session.authorization.sessionId &&
+            offer.getString("generation").toULong() == session.authorization.generation
     }.getOrDefault(false)
 
     private fun pipInputGate(session: PipSession, blocked: Boolean) {
