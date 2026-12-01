@@ -1,0 +1,284 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package io.github.chenming0v0.oreach.ui.desktop
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
+import io.github.chenming0v0.oreach.ui.theme.OreachTheme
+
+@Composable
+fun DeviceTags(model: DesktopModel, device: DesktopDevice, showCount: Boolean = false) {
+    val c = OreachTheme.colors
+    val keys = device.via.filter { model.srcOk(it) }.distinct()
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (showCount) DTxt("绑定了 ${device.via.size} 个账号", color = c.onSurface2, size = 13.sp, maxLines = 1)
+        keys.forEach { key ->
+            when {
+                key == "official" -> DTag("官方", c.srcOfficial)
+                key == "ts" -> DTag("TS", c.srcTs)
+                else -> DTag(model.servers.firstOrNull { "server:" + it.id == key }?.name ?: "自有", c.srcServer)
+            }
+        }
+    }
+}
+
+@Composable
+fun AllDevicesPage(model: DesktopModel) {
+    val c = OreachTheme.colors
+    val devs = model.visibleDevices()
+    DPageColumn {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 26.dp, bottom = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DTxt("全部设备", size = 28.sp, weight = FontWeight.Bold)
+        }
+        if (devs.isEmpty()) {
+            EmptyHero(model)
+            return@DPageColumn
+        }
+        if (model.bannerVisible) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 16.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(c.surface)
+                    .padding(start = 18.dp, end = 8.dp, top = 16.dp, bottom = 16.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Box(Modifier.padding(top = 1.dp)) { DIcon("info", 20.dp, c.primary, 2f) }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    DTxt("添加你的其他设备", size = 15.sp, weight = FontWeight.SemiBold)
+                    DTxt(
+                        "在另一台设备上安装辰夕易达并登录同一个账号，就能在这里远控它。",
+                        modifier = Modifier.padding(top = 6.dp, bottom = 12.dp),
+                        color = c.onSurface2, size = 13.5.sp,
+                    )
+                    DSmallButton("如何添加设备") { model.openModal(HowAddModal()) }
+                }
+                DIconButton("close", onClick = { model.bannerVisible = false }, iconSize = 18.dp, tint = c.onSurface2)
+            }
+        }
+        val pcs = devs.filter { it.os == "win" }
+        val phones = devs.filter { it.os == "android" }
+        val firstRowId = if (pcs.isEmpty() && phones.isNotEmpty()) phones.first().id else null
+        DeviceGroup(model, "all-pc", "电脑 ${pcs.size + 1}") {
+            LocalRow(model)
+            pcs.forEachIndexed { index, d -> DeviceRow(model, d, guideId = if (index == 0) GuideTargetIds.ALL_DEVICE_ROW else null) }
+        }
+        if (phones.isNotEmpty()) {
+            DeviceGroup(model, "all-phone", "手机与平板 ${phones.size}") {
+                phones.forEach { d ->
+                    DeviceRow(model, d, guideId = if (d.id == firstRowId) GuideTargetIds.ALL_DEVICE_ROW else null)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeviceGroup(model: DesktopModel, key: String, label: String, content: @Composable ColumnScope.() -> Unit) {
+    val c = OreachTheme.colors
+    val collapsed = model.isGroupCollapsed(key)
+    DHoverBox(
+        Modifier.fillMaxWidth().height(36.dp),
+        shape = RoundedCornerShape(8.dp),
+        onClick = { model.toggleGroup(key) },
+    ) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            DIcon(if (collapsed) "chev-d" else "chev-u", 16.dp, c.onSurface2, 2f)
+            Spacer(Modifier.width(6.dp))
+            DTxt(label, color = c.onSurface2, size = 14.5.sp, weight = FontWeight.Medium)
+        }
+    }
+    if (!collapsed) {
+        Column(Modifier.fillMaxWidth().padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun LocalRow(model: DesktopModel) {
+    val c = OreachTheme.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 60.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(c.surface)
+            .padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        OsSquare("win", true, 34.dp)
+        Spacer(Modifier.width(12.dp))
+        DTxt(model.localName, size = 15.5.sp, weight = FontWeight.Medium)
+        Spacer(Modifier.width(8.dp))
+        Box(
+            Modifier.clip(RoundedCornerShape(6.dp)).background(c.primary.copy(alpha = 0.16f)).padding(horizontal = 7.dp, vertical = 2.dp),
+        ) { DTxt("本机", color = c.primary, size = 11.5.sp, weight = FontWeight.Medium) }
+        Spacer(Modifier.weight(1f))
+        DTxt("在线", color = c.good, size = 13.sp)
+        Spacer(Modifier.width(18.dp))
+    }
+}
+
+@Composable
+private fun DeviceRow(model: DesktopModel, d: DesktopDevice, guideId: String? = null) {
+    val c = OreachTheme.colors
+    val controlled = model.controllers(d).isNotEmpty()
+    DSurfaceRow(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 60.dp)
+            .then(if (guideId != null) Modifier.guide(guideId) else Modifier),
+        onClick = {
+            model.popover = null
+            model.view = DesktopView.Device(d.id)
+        },
+    ) {
+        Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            OsSquare(d.os, d.online, 34.dp)
+            Spacer(Modifier.width(12.dp))
+            DTxt(
+                d.name, size = 15.5.sp, weight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = if (d.online) c.onSurface else c.onSurface2,
+            )
+            Spacer(Modifier.width(8.dp))
+            DeviceTags(model, d)
+            Spacer(Modifier.weight(1f))
+            DTxt(
+                if (controlled) "被控中" else if (d.online) "在线" else (d.seen ?: "离线"),
+                color = if (controlled) c.primary else if (d.online) c.good else c.onSurface2,
+                size = 13.sp, maxLines = 1,
+            )
+            Spacer(Modifier.width(6.dp))
+            DIconButton("info", onClick = { model.openModal(DeviceInfoModal(d.id)) }, iconSize = 20.dp, tint = c.onSurface)
+            Spacer(Modifier.width(2.dp))
+            DIcon("chev-r", 18.dp, c.onSurface3, 1.8f)
+        }
+    }
+}
+
+@Composable
+fun OsSquare(os: String, online: Boolean, size: androidx.compose.ui.unit.Dp) {
+    val c = OreachTheme.colors
+    Box(
+        Modifier
+            .size(size)
+            .clip(RoundedCornerShape(if (size > 24.dp) 9.dp else 6.dp))
+            .background(if (os == "win" && online) Color(0xFF3482FF) else c.off),
+        contentAlignment = Alignment.Center,
+    ) {
+        DIcon(if (os == "win") "win" else "android", if (size > 24.dp) 18.dp else 13.dp, Color.White, 2f)
+    }
+}
+
+@Composable
+private fun EmptyHero(model: DesktopModel) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(450.dp)
+            .clip(RoundedCornerShape(26.dp)),
+    ) {
+            DArt(Modifier.fillMaxWidth().height(450.dp), portrait = false)
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(24.dp)
+                    .width(380.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0x33FFFFFF), Color(0x0FFFFFFF))))
+                    .padding(horizontal = 18.dp, vertical = 20.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    DTxt("还没有可控设备", color = Color.White, size = 20.sp, weight = FontWeight.SemiBold)
+                    DTxt(
+                        "登录后，你名下的设备会出现在这里。",
+                        modifier = Modifier.padding(top = 8.dp, bottom = 14.dp),
+                        color = Color(0xCCFFFFFF), size = 13.5.sp,
+                    )
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(46.dp)
+                            .guide(GuideTargetIds.WELCOME_LOGIN)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color.White)
+                            .clickable { model.openModal(LoginPickModal()) },
+                        contentAlignment = Alignment.Center,
+                    ) { DTxt("去登录", color = Color(0xFF0D1D55), size = 16.sp, weight = FontWeight.Medium) }
+                }
+            }
+        }
+}
+
+@Composable
+fun FavoritesPage(model: DesktopModel) {
+    val c = OreachTheme.colors
+    DPageColumn {
+        DPageTitle("收藏设备") {
+            DSecondaryButton("添加收藏设备", Modifier.width(150.dp).height(36.dp), height = 36.dp, onClick = { model.openModal(FavNewModal()) })
+        }
+        if (model.favorites.isEmpty()) {
+            DTxt("还没有收藏设备", modifier = Modifier.fillMaxWidth().padding(top = 60.dp), color = c.onSurface2, size = 13.sp, align = androidx.compose.ui.text.style.TextAlign.Center)
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                model.favorites.forEachIndexed { index, fav ->
+                    DSurfaceRow(Modifier.fillMaxWidth().heightIn(min = 60.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(Color(0xFFF5A524)),
+                                contentAlignment = Alignment.Center,
+                            ) { DIcon("star", 17.dp, Color.White, 2f) }
+                            Spacer(Modifier.width(12.dp))
+                            DTxt(fav.name, size = 15.5.sp, weight = FontWeight.Medium)
+                            Spacer(Modifier.weight(1f))
+                            DTxt(fav.id, color = c.onSurface2, size = 14.sp, modifier = Modifier.padding(end = 16.dp))
+                            Box(
+                                Modifier
+                                    .height(36.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(c.primary)
+                                    .clickable {
+                                        model.partnerId = fav.id
+                                        model.openModal(AssistModal(fav.id))
+                                    }
+                                    .padding(horizontal = 16.dp),
+                                contentAlignment = Alignment.Center,
+                            ) { DTxt("连接", color = c.onPrimary, size = 14.sp, weight = FontWeight.Medium) }
+                            DIconButton("trash", onClick = { model.favorites.removeAt(index) }, iconSize = 18.dp, tint = c.onSurface2)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

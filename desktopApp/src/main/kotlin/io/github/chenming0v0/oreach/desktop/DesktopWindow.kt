@@ -34,6 +34,7 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import io.github.chenming0v0.oreach.OreachApp
+import io.github.chenming0v0.oreach.ui.desktop.DesktopRoot
 import java.awt.Rectangle
 import java.awt.Robot
 import java.nio.file.Files
@@ -82,59 +83,13 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
                 }
             },
             title = "辰夕易达 · $DISPLAY_VERSION",
-            state = rememberWindowState(width = 1120.dp, height = 760.dp),
+            state = rememberWindowState(width = 1200.dp, height = 760.dp),
         ) {
             Box(Modifier.fillMaxSize().drawWithContent {
                 drawContent()
                 firstDraw.complete(Unit)
             }) {
-                Column {
-                    MiuixTheme(colors = darkColorScheme()) {
-                        Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            MediaButton("安装虚拟副屏驱动…", "virtual-display-driver-install", !closing) {
-                                if (JOptionPane.showConfirmDialog(window,
-                                        "仅在 Windows 设置中明确确认后请求管理员权限。当前驱动包是否通过 Windows 信任和设备验收，以安装结果为准。",
-                                        "安装虚拟副屏驱动", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION) {
-                                    scope.launch {
-                                        driverStatus = "正在请求 Windows 管理员确认…"
-                                        runCatching { engine.manageVirtualDisplayDriver(install = true) }
-                                            .onSuccess { driverStatus = "副屏驱动已由 Windows 安装程序接受；设备可用状态会在本次共享时检查。" }
-                                            .onFailure { driverStatus = "副屏驱动未安装：${DesktopDiagnostics.message(it)}" }
-                                    }
-                                }
-                            }
-                            MediaButton("卸载虚拟副屏驱动…", "virtual-display-driver-uninstall", !closing) {
-                                if (JOptionPane.showConfirmDialog(window,
-                                        "将只移除与固定副屏包 hash 匹配的唯一驱动包。是否请求 Windows 管理员权限继续？",
-                                        "卸载虚拟副屏驱动", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION) {
-                                    scope.launch {
-                                        driverStatus = "正在请求 Windows 管理员确认…"
-                                        runCatching { engine.manageVirtualDisplayDriver(install = false) }
-                                            .onSuccess { driverStatus = "固定副屏驱动包已从 Windows 驱动库移除。" }
-                                            .onFailure { driverStatus = "副屏驱动未卸载：${DesktopDiagnostics.message(it)}" }
-                                    }
-                                }
-                            }
-                            MediaButton("高级 · 手动媒体邀请", "open-remote-media", !closing && !showMedia) {
-                                scope.launch {
-                                    try { platform.useManual(true); showMedia = true }
-                                    catch (error: Exception) { closeError = DesktopDiagnostics.message(error) }
-                                }
-                            }
-                            if (closing) Text("正在关闭连接…")
-                            driverStatus?.let { Text(it) }
-                            closeError?.let { Text(it) }
-                            engine.platformNotices.firstOrNull()?.let { Text(it) }
-                        }
-                    }
-                    Box(Modifier.weight(1f)) {
-                        OreachApp(engine, secrets, officialServer = engine.officialServer,
-                            localDevice = System.getenv("COMPUTERNAME")?.takeIf { it.isNotBlank() }?.let {
-                                io.github.chenming0v0.oreach.domain.LocalDevice(it, "windows")
-                            }, mediaPlatform = platform,
-                            mediaContent = { state, modifier -> WindowsMediaContent(platform, state, modifier) })
-                    }
-                }
+                DesktopRoot()
             }
             if (args.mode == LaunchMode.UI_SMOKE_TEST) {
                 LaunchedEffect(Unit) {

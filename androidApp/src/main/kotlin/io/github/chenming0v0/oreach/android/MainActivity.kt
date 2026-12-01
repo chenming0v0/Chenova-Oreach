@@ -11,6 +11,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.activity.addCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.view.ViewCompat
@@ -19,9 +20,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.chenming0v0.oreach.EnginePort
-import io.github.chenming0v0.oreach.OreachApp
 import io.github.chenming0v0.oreach.android.permissions.SessionPermissions
 import io.github.chenming0v0.oreach.android.permissions.requiresLocalNetwork
+import io.github.chenming0v0.oreach.ui.phone.PhoneApp
+import io.github.chenming0v0.oreach.ui.phone.PhoneBackController
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -59,14 +61,28 @@ class MainActivity : ComponentActivity() {
         root.addView(noticeRow)
         captureControls = io.github.chenming0v0.oreach.android.media.AndroidCaptureControls(this, applicationState.media, permissions, ::showNotice)
         root.addView(captureControls.view)
+        val phoneBack = PhoneBackController()
         val shared = ComposeView(this).apply {
-            setContent { OreachApp(platformEngine, applicationState.secrets, applicationState.platform.officialServer,
-                io.github.chenming0v0.oreach.domain.LocalDevice(android.os.Build.MODEL, "android"),
-                mediaPlatform = applicationState.mediaPort,
-                mediaContent = { state, modifier -> io.github.chenming0v0.oreach.android.media.AndroidMediaContent(applicationState.mediaPort, state, modifier) }) }
+            setContent {
+                PhoneApp(
+                    engine = platformEngine,
+                    mediaPlatform = applicationState.mediaPort,
+                    mediaContent = { state, modifier ->
+                        io.github.chenming0v0.oreach.android.media.AndroidMediaContent(applicationState.mediaPort, state, modifier)
+                    },
+                    back = phoneBack,
+                )
+            }
         }
         root.addView(shared, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
+        onBackPressedDispatcher.addCallback(this) {
+            if (phoneBack.handler?.invoke() != true) {
+                isEnabled = false
+                onBackPressedDispatcher.onBackPressed()
+                isEnabled = true
+            }
+        }
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
