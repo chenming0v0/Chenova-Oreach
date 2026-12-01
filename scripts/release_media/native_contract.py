@@ -26,6 +26,7 @@ def exports_for(name):
         platform = 'windows' if 'windows' in name else 'android'
         symbols = {f'oreach_media_{platform}_sinks_{part}_v1' for part in ('capabilities', 'create', 'destroy')}
         symbols.add('oreach_windows_sinks_options_v1' if platform == 'windows' else 'oreach_media_android_sinks_options_v1')
+        symbols.add(f'oreach_{platform}_sinks_observation_v2')
         if platform == 'android':
             symbols.add('JNI_OnLoad')
         return symbols

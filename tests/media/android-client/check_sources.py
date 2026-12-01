@@ -12,7 +12,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 ROOTS = [REPO / 'engine/client/android', Path(__file__).parent,
          REPO / 'androidApp/src/main/kotlin/io/github/chenming0v0/oreach/android/media/client',
-         REPO / 'androidApp/src/androidTest/kotlin/io/github/chenming0v0/oreach/android/media/client']
+         REPO / 'androidApp/src/androidTest/kotlin/io/github/chenming0v0/oreach/android/media/client',
+         REPO / 'androidApp/src/androidTest/java/io/github/chenming0v0/oreach/media/client']
 
 
 def main():
@@ -48,7 +49,8 @@ def main():
     java = ROOTS[0] / 'java/io/github/chenming0v0/oreach/media/client'
     signatures = {}
     names = {'void': 'V', 'int': 'I', 'long': 'J', 'boolean': 'Z', 'String': 'Ljava/lang/String;',
-             'Surface': 'Landroid/view/Surface;', 'ByteBuffer': 'Ljava/nio/ByteBuffer;'}
+             'Surface': 'Landroid/view/Surface;', 'ByteBuffer': 'Ljava/nio/ByteBuffer;',
+             'StreamOutputObservation': 'Lio/github/chenming0v0/oreach/media/client/StreamOutputObservation;'}
     for class_name in ['NativeBridge']:
         source = (java / (class_name + '.java')).read_text(encoding='utf-8')
         pattern = r'(?:public|private)\s+(?:static\s+)?(?:native\s+)?(void|int|long|boolean|String)\s+(\w+)\(([^)]*)\)'

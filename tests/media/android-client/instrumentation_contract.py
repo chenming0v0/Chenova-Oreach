@@ -20,7 +20,11 @@ CLASSES = tuple(PREFIX + name for name in (
     'app.CloudRegistrationDiagnosticsTest', 'host.CloudUiSearchTest',
     'ClientPlaybackVolumeTest', 'client.SessionVolumeNativeSinkTest', 'AndroidPipOwnerTest', 'AndroidPipAvailabilityTest',
     'AndroidStreamConfigurationTest', 'host.StreamConfigurationHostTest', 'host.DisplayInputGeometryTest',
-)) + ('io.github.chenming0v0.oreach.media.client.AudioOutputVolumeTest',)
+)) + (
+    'io.github.chenming0v0.oreach.media.client.AudioOutputVolumeTest',
+    'io.github.chenming0v0.oreach.media.client.StreamOutputObservationTest',
+    'io.github.chenming0v0.oreach.media.client.StreamOutputObservationDeviceTest',
+)
 IDENTITY = {'repository': 'GITHUB_REPOSITORY', 'source_sha': 'GITHUB_SHA',
             'run_id': 'GITHUB_RUN_ID', 'run_attempt': 'GITHUB_RUN_ATTEMPT'}
 
