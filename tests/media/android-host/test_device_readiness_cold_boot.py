@@ -164,6 +164,30 @@ class ColdBootTests(unittest.TestCase):
         self.assertEqual(result['reason'], 'unhandled_foreground_window')
         self.assertFalse(self.fake.actions)
 
+    def assert_disappearing_launcher_dialog_blocks(self, missing_rounds):
+        self.missing_rounds = missing_rounds
+        self.fake.blocked, self.fake.logs = True, fixtures.anr()
+        def inject(argv, timeout):
+            if 'uiautomator' in argv:
+                self.fake.blocked = False
+            return self.inject(argv, timeout)
+        self.fake.inject = inject
+        result = self.run_check()
+        self.assertEqual((result['status'], result['reason']), ('blocked', 'unverified_dialog'))
+        self.assertEqual(self.round, 1)
+        self.assertFalse(self.fake.actions)
+        self.assertFalse(result['recoveries'])
+        first = result['snapshots'][0]
+        self.assertNotIn('resample', first)
+        self.assertEqual(first['context_before']['focus'], f'Application Not Responding: {fixtures.LAUNCHER}')
+        self.assertFalse(first['context_after']['focus'].startswith('Application Not Responding:'))
+
+    def test_disappearing_launcher_dialog_with_missing_xml_is_not_retried(self):
+        self.assert_disappearing_launcher_dialog_blocks(1)
+
+    def test_disappearing_launcher_dialog_with_fresh_xml_is_not_backgrounded(self):
+        self.assert_disappearing_launcher_dialog_blocks(0)
+
     def test_launcher_dialog_without_xml_does_not_authorize_retry_or_recovery(self):
         self.fake.blocked, self.fake.logs = True, fixtures.anr()
         result = self.run_check()

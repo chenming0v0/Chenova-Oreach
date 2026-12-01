@@ -96,6 +96,11 @@ class Readiness:
             if context['kind'] == 'blocked':
                 entry['diagnosis'] = context
                 return entry
+        if (prior['focus'].startswith('Application Not Responding:')
+                and prior['focus'] != current['focus']):
+            # 弹窗在采样期间消失后已无法用当前 XML 核实，不能当作无故障重试。
+            entry['diagnosis'] = dict(prior, kind='blocked', reason='unverified_dialog')
+            return entry
         missing = f'cat: {remote}: No such file or directory'.encode()
         absent = ((read.stdout.strip(), read.stderr.strip()) in {(missing, b''), (b'', missing)}
                   and read.returncode in {0, 1})
