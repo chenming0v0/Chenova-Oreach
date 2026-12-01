@@ -728,6 +728,7 @@ jobs:
           python -B -m unittest discover -s tests/media/app/android -p 'test_volume_*.py'
           python -B tests/media/android-host/test_device_readiness.py --work "$RUNNER_TEMP/readiness-mocks"
           python -B -m unittest discover -s tests/media/app/android -p 'test_readiness_wiring.py'
+          python -B -m unittest discover -s tests/media/app/android -p 'test_onexus_ephemeral.py'
       - name: Verify original Moonlight sources and production JNI wiring
         run: |
           mkdir -p build/moonlight-source-check
