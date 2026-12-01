@@ -123,10 +123,10 @@ impl Package {
                 "副屏驱动路径不属于当前安装包",
             ));
         }
-        admin::verify_driver_package(self)
+        self.verify_driver_package()
     }
     pub(super) fn recover(&self) -> Result<(), EngineError> {
-        admin::recover_topology(self)
+        self.recover_topology()
     }
     pub(super) fn start_lease(
         &self,

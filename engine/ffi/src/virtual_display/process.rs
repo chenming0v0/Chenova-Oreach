@@ -149,14 +149,14 @@ struct Protocol {
 }
 
 /// owner 持有 helper 到停止及 topology restore 都成功，错误时由 FFI 槽保留重试。
-pub(super) struct Lease {
+pub(in crate::assembly) struct Lease {
     package: Package,
     protocol: Arc<Protocol>,
     interrupted: AtomicBool,
     display_id: Mutex<Option<String>>,
 }
 impl Lease {
-    pub(super) fn start(
+    pub(in crate::assembly) fn start(
         package: Package,
         width: u32,
         height: u32,
@@ -207,7 +207,7 @@ impl Lease {
             display_id: Mutex::new(None),
         })
     }
-    pub(super) fn active_display_id(&self) -> Result<String, EngineError> {
+    pub(in crate::assembly) fn active_display_id(&self) -> Result<String, EngineError> {
         if let Some(value) = self.display_id.lock().unwrap().clone() {
             return Ok(value);
         }
@@ -263,13 +263,13 @@ impl Lease {
         *self.display_id.lock().unwrap() = Some(display_id.clone());
         Ok(display_id)
     }
-    pub(super) fn interrupt(&self) {
+    pub(in crate::assembly) fn interrupt(&self) {
         self.interrupted.store(true, Ordering::Release);
         let _ = unsafe {
             DisconnectNamedPipe(self.protocol.input.lock().unwrap().as_raw_handle() as HANDLE)
         };
     }
-    pub(super) fn stop_and_restore(&self) -> Result<(), EngineError> {
+    pub(in crate::assembly) fn stop_and_restore(&self) -> Result<(), EngineError> {
         let interrupted = self.interrupted.load(Ordering::Acquire);
         let exited = {
             let mut child = self.protocol.child.lock().unwrap();
@@ -385,7 +385,9 @@ fn valid_display_id(value: &str) -> bool {
         .strip_prefix("\\\\.\\DISPLAY")
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
-fn response_reader(output: std::fs::File) -> Result<Receiver<Result<String, String>>, EngineError> {
+fn response_reader(
+    output: impl std::io::Read + Send + 'static,
+) -> Result<Receiver<Result<String, String>>, EngineError> {
     let (send, receive) = mpsc::channel();
     thread::Builder::new()
         .name("oreach-vdd-response".into())
@@ -452,8 +454,6 @@ pub(super) fn run_helper(
     let responses = response_reader(output)?;
     let deadline = Instant::now() + timeout;
     let value = responses
-        .lock()
-        .unwrap()
         .recv_timeout(timeout)
         .map_err(|_| failure(MediaErrorCode::Busy, "副屏 helper 命令超时"))?
         .map_err(|_| failure(MediaErrorCode::Busy, "副屏 helper 命令提前退出"))?;

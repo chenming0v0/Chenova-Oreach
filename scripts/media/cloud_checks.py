@@ -26,7 +26,11 @@ def main():
     runtime = output / '中文 空格运行目录'
     shutil.copytree(a.bundle.resolve() / 'native', runtime)
     env = dict(os.environ)
-    env['PATH'] = os.pathsep.join([str(runtime), str(Path(env['SystemRoot']) / 'System32'), env['SystemRoot']])
+    system_root = env.get('SystemRoot') or env.get('SYSTEMROOT') or r'C:\Windows'
+    env['PATH'] = os.pathsep.join([
+        str(runtime), str(Path(system_root) / 'System32'), system_root,
+        str(Path(sys.executable).resolve().parent),
+    ])
     def check(name, args):
         execute(args, output / (name + '.log'), cwd=runtime, env=env)
         info['checks'][name] = 'passed'

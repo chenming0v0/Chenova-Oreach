@@ -157,7 +157,7 @@ impl Package {
             ],
         )
     }
-    pub(super) fn recover_topology(&self) -> Result<(), EngineError> {
+    pub(in crate::assembly) fn recover_topology(&self) -> Result<(), EngineError> {
         let restore = self.private.join("restore.bin");
         if !restore.exists() {
             return Ok(());
@@ -190,7 +190,7 @@ impl Package {
             ))
         }
     }
-    pub(super) fn verify_driver_package(&self) -> Result<(), EngineError> {
+    pub(in crate::assembly) fn verify_driver_package(&self) -> Result<(), EngineError> {
         let root = self
             .driver
             .canonicalize()
@@ -218,7 +218,7 @@ impl Package {
         verify_hash(&cat, CAT_SHA256)?;
         verify_signature(&cat, Some(SIGNER_SHA256))
     }
-    pub(super) fn install_driver(&self, confirmed: bool) -> Result<(), EngineError> {
+    pub(in crate::assembly) fn install_driver(&self, confirmed: bool) -> Result<(), EngineError> {
         if !confirmed {
             return Err(failure(
                 MediaErrorCode::PermissionRequired,
@@ -252,7 +252,7 @@ impl Package {
         }
     }
 
-    pub(super) fn uninstall_driver(&self, confirmed: bool) -> Result<(), EngineError> {
+    pub(in crate::assembly) fn uninstall_driver(&self, confirmed: bool) -> Result<(), EngineError> {
         if !confirmed {
             return Err(failure(
                 MediaErrorCode::PermissionRequired,

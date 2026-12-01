@@ -58,7 +58,12 @@ def main():
                 if not destination.exists():
                     shutil.copy2(dll, destination)
 
-    os.environ["PATH"] = os.pathsep.join([str(stage), str(Path(os.environ["SystemRoot"]) / "System32"), os.environ["SystemRoot"]])
+    system_root = os.environ.get("SystemRoot") or os.environ.get("SYSTEMROOT") or r"C:\Windows"
+    msys_bin = Path(sys.executable).resolve().parent
+    os.environ["PATH"] = os.pathsep.join([
+        str(stage), str(Path(system_root) / "System32"), system_root,
+        str(msys_bin), str(prefix / "bin"),
+    ])
     test_evidence = output / "audio-volume-native.json"
     run([stage / "audio_volume_smoke.exe", stage / media_dll.name, test_evidence], cwd=stage)
     inventory = {
