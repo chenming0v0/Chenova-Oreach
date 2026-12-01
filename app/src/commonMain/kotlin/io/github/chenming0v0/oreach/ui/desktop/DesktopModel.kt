@@ -562,7 +562,14 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
         if (desktop == null || reachable(desktop).none { it.id == line.id }) { unsupported("所选线路已失效，请刷新并确认"); return }
         modals.filterIsInstance<ConnectRouteModal>().forEach { dismiss(it) }
         val m = ConnectModal(target, line.id, mode, pathOf(line)); modals += m
-        m.operation = perform(UiAction.Connect(d, line.id, if (mode == "view") UiSessionMode.View else UiSessionMode.Control, true)) { if (it is UiResult.Unavailable) { m.fail = true; m.failure = it.reason } }
+        m.operation = perform(UiAction.Connect(d, line.id, if (mode == "view") UiSessionMode.View else UiSessionMode.Control, true)) {
+            if (it is UiResult.Unavailable) { m.fail = true; m.failure = it.reason }
+            else {
+                // 新弹窗可能先收到旧快照；本次动作完成时重新读取失败及其文案。
+                m.fail = snapshot.connectionFailure()
+                m.failure = snapshot.media.notice?.message ?: snapshot.connection.notice?.message
+            }
+        }
     }
     fun tickConnect(m: ConnectModal) {
         m.stage = snapshot.connectionStage()

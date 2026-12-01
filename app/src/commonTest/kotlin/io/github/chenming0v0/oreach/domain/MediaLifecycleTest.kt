@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.domain
 
+import io.github.chenming0v0.oreach.EnginePort
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.*
 
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, kotlinx.serialization.ExperimentalSerializationApi::class)
 class MediaLifecycleTest {
     @Test fun connectionStartedDecodedStatisticsAndPhaseAreNotFirstFrame() {
         val state = MediaUiState(authorization = MEDIA_AUTH).acceptOperation(parseObject(MEDIA_ACCEPTED))
@@ -104,5 +109,97 @@ class MediaLifecycleTest {
         val active = host.snapshot(mediaSnapshot("host_active", role = "host"))
         assertEquals(MediaPhase.HostActive, active.phase); assertFalse(active.canControl); assertFalse(active.firstFrame)
         assertFailsWith<InputFailure> { active.event(mediaEvent("first_frame_presented")) }
+    }
+
+    @Test fun retiredSnapshotAndEventRepliesCannotFailOrPresentTheNextAuthorization() = runTest {
+        val oldEvents = """{"schema_version":1,"events":[${mediaEvent("first_frame_presented")}],"oldest_seq":1,"latest_seq":1,"next_after_seq":1,"gap":false}"""
+        for ((operation, reply) in listOf(
+            "media.snapshot" to null, "media.events" to null, "media.events" to "{}",
+            "media.snapshot" to mediaSnapshot("streaming", 1u, 100u).toString(), "media.events" to oldEvents,
+        )) {
+            val h = DelayedMediaRead()
+            val media = MediaStore(h.engine, this, h.port)
+            val observer = backgroundScope.launch { media.observe() }
+            media.authorized(MEDIA_AUTH); runCurrent()
+            h.blockOperation = operation
+            advanceTimeBy(250); runCurrent()
+            assertTrue(h.waiting)
+            media.stop(); runCurrent()
+            assertFalse(media.state.value.retainsResources)
+            assertEquals(1, h.delegate.releases)
+            media.prepareNextStart()
+            val next = MEDIA_AUTH.copy(sessionId = "new-session", generation = 2u)
+            media.authorized(next); runCurrent()
+            assertEquals(next, media.state.value.authorization)
+            if (reply == null) h.reply.completeExceptionally(InputFailure("timeout")) else h.reply.complete(reply)
+            runCurrent()
+            assertEquals(next, media.state.value.authorization)
+            assertEquals(MediaTarget(7u, 2u), media.state.value.target)
+            assertEquals(MediaPhase.WaitingForFrame, media.state.value.phase)
+            assertNull(media.state.value.notice)
+            assertFalse(media.state.value.firstFrame); assertEquals(0uL, media.state.value.framesPresented)
+            assertEquals(1, h.delegate.releases)
+            media.stop(); runCurrent()
+            assertFalse(media.state.value.retainsResources); assertEquals(2, h.delegate.releases)
+            observer.cancel()
+        }
+    }
+
+    @Test fun currentPollFailureStillStopsAndCancellationStillPropagates() = runTest {
+        for (cancel in listOf(false, true)) {
+            val h = DelayedMediaRead()
+            val media = MediaStore(h.engine, this, h.port)
+            val observer = backgroundScope.launch { media.observe() }
+            media.authorized(MEDIA_AUTH); runCurrent()
+            h.blockOperation = "media.snapshot"
+            advanceTimeBy(250); runCurrent()
+            assertTrue(h.waiting)
+            h.reply.completeExceptionally(if (cancel) CancellationException("界面已关闭") else InputFailure("timeout"))
+            runCurrent()
+            if (cancel) {
+                assertTrue(observer.isCancelled)
+                assertNull(media.state.value.notice)
+                assertEquals(MEDIA_AUTH, media.state.value.authorization)
+                media.stop(); runCurrent()
+            } else {
+                assertEquals("timeout", media.state.value.notice?.code)
+                assertEquals(MediaPhase.Closed, media.state.value.phase)
+            }
+            assertFalse(media.state.value.retainsResources); assertEquals(1, h.delegate.releases)
+            observer.cancel()
+        }
+    }
+
+    /** 延迟只发生在指定的一次读取；停止和平台释放能独立完成。 */
+    private class DelayedMediaRead {
+        val delegate = MediaTestPort()
+        private val native = MediaTestEngine()
+        private var authorization = MEDIA_AUTH
+        var blockOperation: String? = null
+        var waiting = false
+        val reply = CompletableDeferred<String>()
+        val port = object : MediaPlatformPort by delegate {
+            override suspend fun start(authorization: MediaAuthorization): String {
+                this@DelayedMediaRead.authorization = authorization
+                native.snapshot = mediaSnapshot()
+                return parseObject(delegate.start(authorization)).tsEdit("generation" to JsonPrimitive(authorization.generation)).toString()
+            }
+        }
+        val engine = object : EnginePort {
+            override suspend fun request(operation: String, payload: String): String {
+                if (blockOperation == operation) {
+                    blockOperation = null; waiting = true
+                    return reply.await()
+                }
+                val result = native.request(operation, payload)
+                return when (operation) {
+                    "media.snapshot" -> parseObject(result).tsEdit("context" to mediaContext(authorization.sessionId).tsEdit(
+                        "generation" to JsonPrimitive(authorization.generation))).toString()
+                    "media.stop" -> parseObject(result).tsEdit("generation" to JsonPrimitive(authorization.generation)).toString()
+                    else -> result
+                }
+            }
+            override fun shutdown() = Unit
+        }
     }
 }

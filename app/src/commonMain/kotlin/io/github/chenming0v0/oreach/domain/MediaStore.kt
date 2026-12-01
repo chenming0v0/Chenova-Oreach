@@ -72,6 +72,13 @@ class MediaStore(private val engine: EnginePort, private val scope: CoroutineSco
         }
     }
 
+    /** 新的显式连接已通过前置校验；只清理已释放会话的错误，保留流配置诊断。 */
+    internal fun prepareNextStart() {
+        val current = mutable.value
+        check(!current.retainsResources)
+        mutable.value = current.copy(notice = null)
+    }
+
     fun detach() {
         val auth = mutable.value.authorization
         if (auth != null) mutable.value = mutable.value.copy(stopping = true, phase = MediaPhase.Stopping)
@@ -137,29 +144,35 @@ class MediaStore(private val engine: EnginePort, private val scope: CoroutineSco
     internal suspend fun refresh() = reads.withLock {
         val target = mutable.value.target ?: return@withLock
         val auth = mutable.value.authorization ?: return@withLock
-        val snapshot = call("media.snapshot", target.payload())
-        if (mutable.value.authorization != auth) return@withLock
-        mutable.value = mutable.value.snapshot(snapshot)
-        val page = call("media.events", buildJsonObject {
-            put("schema_version", 1); put("after_seq", JsonPrimitive(after)); put("max", 128)
-        })
-        page.mediaVersion()
-        val next = page.mediaNumber("next_after_seq")
-        if (next < after || next > page.mediaNumber("latest_seq")) throw InputFailure("invalid_response")
-        if (mutable.value.authorization != auth) return@withLock
-        // gap后重新读当前唯一活动快照；游标始终用本批next，不能越过未读事件。
-        if (page.flag("gap")) {
-            val recovered = call("media.snapshot", target.payload())
+        try {
+            val snapshot = call("media.snapshot", target.payload())
             if (mutable.value.authorization != auth) return@withLock
-            mutable.value = mutable.value.snapshot(recovered)
+            mutable.value = mutable.value.snapshot(snapshot)
+            val page = call("media.events", buildJsonObject {
+                put("schema_version", 1); put("after_seq", JsonPrimitive(after)); put("max", 128)
+            })
+            if (mutable.value.authorization != auth) return@withLock
+            page.mediaVersion()
+            val next = page.mediaNumber("next_after_seq")
+            if (next < after || next > page.mediaNumber("latest_seq")) throw InputFailure("invalid_response")
+            // gap后重新读当前唯一活动快照；游标始终用本批next，不能越过未读事件。
+            if (page.flag("gap")) {
+                val recovered = call("media.snapshot", target.payload())
+                if (mutable.value.authorization != auth) return@withLock
+                mutable.value = mutable.value.snapshot(recovered)
+            }
+            for (entry in page["events"] as? JsonArray ?: throw InputFailure("invalid_response")) {
+                val event = entry as? JsonObject ?: throw InputFailure("invalid_response")
+                val seq = event.mediaNumber("seq", true)
+                if (seq > next) throw InputFailure("invalid_response")
+                if (seq > after) mutable.value = mutable.value.event(event)
+            }
+            after = next
+        } catch (cancelled: CancellationException) { throw cancelled
+        } catch (error: Exception) {
+            // 释放不等待轮询；旧请求的异常也必须留在原授权内，不能停止后来的会话。
+            if (mutable.value.authorization == auth) throw error
         }
-        for (entry in page["events"] as? JsonArray ?: throw InputFailure("invalid_response")) {
-            val event = entry as? JsonObject ?: throw InputFailure("invalid_response")
-            val seq = event.mediaNumber("seq", true)
-            if (seq > next) throw InputFailure("invalid_response")
-            if (seq > after) mutable.value = mutable.value.event(event)
-        }
-        after = next
     }
 
     fun setVolume(percent: Int) = control(presentation = true) { platform, target ->

@@ -479,6 +479,8 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
         push(modal)
         perform(UiAction.Connect(device, line.id, if (mode == DeviceMode.View) UiSessionMode.View else UiSessionMode.Control, true)) {
             if (it is UiResult.Unavailable) { modal.fail = true; modal.error = it.reason }
+            // 动作排队期间的重组可能投影旧失败；以本次 Connect 返回后的实际状态为准。
+            else modal.fail = snapshot.connectionFailure()
         }
     }
     fun enterSession(modal: PhoneModal.Connect) { if (snapshot.liveClient) applySnapshot(snapshot) }

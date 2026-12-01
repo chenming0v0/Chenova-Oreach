@@ -195,7 +195,7 @@ internal fun ConnectModal(state: PhoneUiState, modal: PhoneModal.Connect) {
                 }
             }
             DialogRow("实际状态", snapshot.connection.activity ?: snapshot.media.phase.label.takeIf { snapshot.media.authorization != null } ?: snapshot.connection.phase.label)
-            ErrorText(modal.error ?: snapshot.connection.notice?.message ?: snapshot.media.notice?.message)
+            ErrorText(snapshot.phoneConnectError(modal.error))
             if (modal.fail) PreconnectStreamConfiguration(stream, failed = true, enabled = !modal.pending)
             if (modal.pending) WaitingBox(if (modal.cancelling) "正在停止连接并释放媒体资源…" else "正在停止旧会话并重新查询…")
         }
@@ -205,3 +205,7 @@ internal fun ConnectModal(state: PhoneUiState, modal: PhoneModal.Connect) {
         }
     }
 }
+
+/** 正常回收产生的连接取消提示不能覆盖媒体启动的实际失败。 */
+internal fun UiSnapshot.phoneConnectError(actionError: String? = null): String? =
+    actionError ?: media.notice?.message ?: connection.notice?.message
