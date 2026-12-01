@@ -359,7 +359,7 @@ private fun LinePage(state: RemoteSessionState, onToast: (String) -> Unit) {
 
 @Composable
 private fun DisplayPage(state: RemoteSessionState) {
-    if (state.info.streamConfiguration != null) PhoneNextStreamControls(state) else CurrentStreamControls(state)
+    if (state.info.streamConfiguration != null) PhoneNextStreamControls(state) else LegacyStreamControls(state)
     RemoteSectionTitle("多显示屏")
     PanelCard {
         Column {
@@ -395,7 +395,7 @@ private fun DisplayPage(state: RemoteSessionState) {
 }
 
 @Composable
-private fun CurrentStreamControls(state: RemoteSessionState) {
+private fun LegacyStreamControls(state: RemoteSessionState) {
     RemoteSectionTitle("帧率与画面 · 配置值")
     if (state.actions.setFps == null) CapabilityHint("帧率")
     if (state.actions.setQuality == null) CapabilityHint("画质")
