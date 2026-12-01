@@ -59,7 +59,7 @@
 
 ## 依赖与云端交付
 
-- Maven `org.jcodec:jcodec:0.2.5`（与固定上游一致，BSD-2-Clause），真实H264Utils/SeqParameterSet/VUIParameters。
+- Maven `org.jcodec:jcodec:0.2.5` 的许可按来源锁记录为 `BSD-2-Clause AND Apache-2.0`；原始声明文件及 Apache 正文由 source lock/license catalog 校验。实际使用真实H264Utils/SeqParameterSet/VUIParameters。
 - Android framework API24+，Java17；Gradle源集包含java、compat、vendor三个目录及上述变体manifest。
 - Opus 1.6.1，revision `22244de5a79bd1d6d623c32e72bf1954b56235be`，BSD-3-Clause，仍由既有锁文件管理。
 - 原有`AudioOutput.java`参考上游AndroidAudioRenderer；`native/audio_opus.cpp`参考上游callbacks.c，音频逻辑保持不变。
