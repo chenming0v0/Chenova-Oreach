@@ -59,6 +59,8 @@ WINDOWS_GPL_TEST_FILES = frozenset({
     'tests/media/windows-client/reorder/fixture.cpp',
     'tests/media/windows-client/reorder/fixture.h',
     'tests/media/windows-client/reorder/sink_regression.cpp',
+    'tests/media/windows-client/mode_probe/cloud_main.cpp',
+    'tests/media/windows-client/stream_observation.cpp',
 })
 PATCH_ROOT = 'third_party/media/patches'
 
