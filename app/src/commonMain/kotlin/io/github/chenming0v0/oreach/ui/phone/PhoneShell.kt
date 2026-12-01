@@ -87,7 +87,7 @@ fun PhoneApp(
     OreachTheme(dark = state.dark) {
         CompositionLocalProvider(LocalPhoneGuideTargets provides guideTargets, LocalScanCamera provides scanner) {
         PhoneShell(state, snapshot.media, mediaContent,
-            onGuide = onGuide ?: { guideReplay++ }, onScan = onScan, back = back,
+            onGuide = onGuide ?: { guideReplay++; Unit }, onScan = onScan, back = back,
             sessionContent = { mounts.phoneSession(UiSessionMount(snapshot, runtime, mediaContent, state::closeSession)) },
             guideContent = {
                 if (mounts.phoneGuide != null) mounts.phoneGuide.invoke(UiGuideMount(snapshot,
