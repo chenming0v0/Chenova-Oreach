@@ -42,7 +42,8 @@ internal class WindowsMediaPlatformPort(
     private val mutable = MutableStateFlow(MediaPlatformState(volume = 0))
     override val state = mutable.asStateFlow()
     private val streamConfiguration = StreamConfigurationOwner()
-    override val streamConfigurationPort: StreamConfigurationPort get() = streamConfiguration
+    private val currentStream = WindowsCurrentStreamConfiguration(streamConfiguration, backend)
+    override val streamConfigurationPort: StreamConfigurationPort get() = currentStream.port
     private val remoteMutable = MutableStateFlow<RemoteDisplay?>(null)
     internal val remoteDisplay = remoteMutable.asStateFlow()
     internal data class RemoteDisplay(val authorization: MediaAuthorization, val size: UiRemoteSize?, val input: UiRemoteInputCapabilities)
@@ -65,6 +66,8 @@ internal class WindowsMediaPlatformPort(
         var pointerEnabled = true
         var audioEnabled = false
         var virtualDisplay = false
+        var attachmentStarted = false
+        var attachment: Job? = null
     }
 
     suspend fun load() = withContext(dispatcher) {
@@ -215,6 +218,8 @@ internal class WindowsMediaPlatformPort(
     }
     override suspend fun interrupt(authorization: MediaAuthorization) = withContext(dispatcher) {
         val current = matching(authorization) ?: return@withContext
+        current.stream?.retireCurrent()
+        current.attachment?.cancel()
         current.stopping = true; current.canControl = false; current.interrupted.complete(Unit)
         mutable.value = mutable.value.copy(inputEnabled = false, pairingPin = null, pairingSessionId = null, pairingAttemptId = null)
         // 两条取消独立运行；输入失败不阻止原生唤醒配对/offer/start。
@@ -243,6 +248,8 @@ internal class WindowsMediaPlatformPort(
         }
     }
     private suspend fun stopNative(current: Owner) {
+        current.stream?.retireCurrent()
+        current.attachment?.cancel()
         current.target?.let { target ->
             backend.request("media.stop", target.payload())
             withTimeout(20_000) {
@@ -272,7 +279,16 @@ internal class WindowsMediaPlatformPort(
             if (!current.stopping) {
                 val notice = value.notice
                 if (notice != null) current.stream?.failed("媒体运行：${notice.message}")
-                else if (value.canPresent) current.stream?.streaming(requireNotNull(value.target))
+                else if (value.canPresent) {
+                    current.stream?.streaming(requireNotNull(value.target))
+                    val stream = current.stream
+                    if (stream != null && !current.attachmentStarted) {
+                        current.attachmentStarted = true
+                        current.attachment = applicationScope.launch(dispatcher) {
+                            currentStream.attach(stream, requireNotNull(value.target))
+                        }
+                    }
+                }
             }
             val canControl = value.canControl && !current.stopping
             val pointerEnabled = options?.independentPointerEnabled ?: true
