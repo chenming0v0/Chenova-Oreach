@@ -7,9 +7,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::*;
-use std::{net::UdpSocket, thread};
-
 const SESSION_ID: &str = "11111111111111111111111111111111";
 const DEVICE_ID: &str = "2222222222222222222222222222222222222222222222222222222222222222";
 const TEST_TICKET: &str = "synthetic-punch-ticket-v1-opaque-test-value";
