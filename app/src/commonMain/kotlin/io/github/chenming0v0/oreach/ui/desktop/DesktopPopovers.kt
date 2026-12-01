@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.ui.theme.*
 import io.github.chenming0v0.oreach.ui.integration.*
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
+import io.github.chenming0v0.oreach.domain.TAILSCALE_IDENTITY
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll

@@ -509,6 +509,7 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
             is LoginOfficialModal -> { parent.account = m.draft.username.trim(); parent.password = "" }
             is ServerDetailModal -> { parent.username = m.draft.username.trim(); parent.password = "" }
             is AddServerModal -> { parent.username = m.draft.username.trim(); parent.pwd = "" }
+            else -> Unit
         }
         dismiss(m)
         showToast("账号已创建，请登录")
