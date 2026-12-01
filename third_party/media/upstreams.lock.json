@@ -2444,6 +2444,65 @@
         "BOOST_INCLUDE_LIBRARIES": "log;filesystem;thread;chrono;atomic;date_time;asio;process;property_tree;format;endian;uuid"
       },
       "cpm_name": null
+    },
+    {
+      "id": "jcodec",
+      "repository": "https://github.com/jcodec/jcodec",
+      "revision": "05b2e96dc7970fff12b7226ed057d77c39b6b7ae",
+      "upstream_ref": "05b2e96dc7970fff12b7226ed057d77c39b6b7ae",
+      "archive_url": "https://codeload.github.com/jcodec/jcodec/tar.gz/05b2e96dc7970fff12b7226ed057d77c39b6b7ae",
+      "archive_sha256": "fef83d65f3d236c143d71552b91fa6860d4bf8c81d6df12916d02ea55a00d121",
+      "license": "BSD-2-Clause AND Apache-2.0",
+      "source_subdir": "jcodec",
+      "version": "0.2.5",
+      "gitlinks": [],
+      "license_files": [
+        "LICENSE",
+        "src/main/java/org/jcodec/common/Preconditions.java",
+        "src/main/java/org/jcodec/common/StringUtils.java",
+        "src/test/java/org/jcodec/HexDump.java"
+      ],
+      "required_files": [
+        "pom.xml",
+        "README.md",
+        "src/main/java/org/jcodec/codecs/h264/H264Utils.java",
+        "src/main/java/org/jcodec/codecs/h264/io/model/SeqParameterSet.java",
+        "src/main/java/org/jcodec/codecs/h264/io/model/VUIParameters.java"
+      ],
+      "patch_series": [],
+      "build_options": {},
+      "cpm_name": null,
+      "maven": {
+        "coordinates": "org.jcodec:jcodec:0.2.5",
+        "pom": {
+          "url": "https://repo.maven.apache.org/maven2/org/jcodec/jcodec/0.2.5/jcodec-0.2.5.pom",
+          "sha256": "30f132c786d253a720acbc773fa800a4dfb23c8eb9bf7690bbbcc6aa33d4ee8a"
+        },
+        "sources": {
+          "url": "https://repo.maven.apache.org/maven2/org/jcodec/jcodec/0.2.5/jcodec-0.2.5-sources.jar",
+          "sha256": "9945efa92e16b3fbe8eb8bf37f00be53fa0adb52d09ac978a0744ca2ef3697db"
+        },
+        "binary": {
+          "url": "https://repo.maven.apache.org/maven2/org/jcodec/jcodec/0.2.5/jcodec-0.2.5.jar",
+          "sha256": "890329dad124e8b739c1d6602a59a53c8a474daddff265c2561e21c498496c81"
+        },
+        "revision_evidence": {
+          "entry": "git.properties",
+          "property": "git.commit.id.abbrev",
+          "value": "05b2e96"
+        },
+        "java_source_count": 708,
+        "upstream_pom_version": "0.2.4-SNAPSHOT",
+        "revision_note": "官方无0.2.5 tag；revision来自Maven发布JAR构建记录，全部708份Java与sources.jar逐字节一致。上游POM与发布POM仅版本号不同。"
+      },
+      "license_text_refs": [
+        {
+          "license": "Apache-2.0",
+          "package": "vulkan-headers-c46850864f",
+          "path": "LICENSES/Apache-2.0.txt",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        }
+      ]
     }
   ],
   "references": [

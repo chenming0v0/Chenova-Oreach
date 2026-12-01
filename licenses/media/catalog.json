@@ -1,5 +1,5 @@
 {
-  "lock_sha256": "c352f31ab68f39c89cef9eeab5c35aa44267cd50a05a1cb2d1809984ccfefaf2",
+  "lock_sha256": "995beb85718def57e00c4470661a41dce79e596988580513337387caf18e0f09",
   "packages": [
     {
       "id": "sunshine",
@@ -539,6 +539,29 @@
         {
           "path": "boost/LICENSE_1_0.txt",
           "sha256": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566"
+        }
+      ]
+    },
+    {
+      "id": "jcodec",
+      "license": "BSD-2-Clause AND Apache-2.0",
+      "revision": "05b2e96dc7970fff12b7226ed057d77c39b6b7ae",
+      "files": [
+        {
+          "path": "jcodec/LICENSE",
+          "sha256": "6efafe168148923d10c15f222c737e4b64afede7414dd2372b48471fb1f37274"
+        },
+        {
+          "path": "jcodec/src/main/java/org/jcodec/common/Preconditions.java",
+          "sha256": "687b078f0f8a8cc01101ead64f21b2649941d679a77841f1dd8925855017e61d"
+        },
+        {
+          "path": "jcodec/src/main/java/org/jcodec/common/StringUtils.java",
+          "sha256": "2d179cc84a499f59b8afc4713d3d043647abc99fa7a725c3660fdbb7ef73f243"
+        },
+        {
+          "path": "jcodec/src/test/java/org/jcodec/HexDump.java",
+          "sha256": "a92e25eea482d99981944b28a369dea1d3c700897fc3f284364604bdb784c5a1"
         }
       ]
     }
