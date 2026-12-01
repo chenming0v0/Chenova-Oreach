@@ -66,6 +66,7 @@ data class RemoteSessionInfo(
     val viewMode: String = "自适应",
     val resolution: String? = null,
     val hardNat: Boolean = false,
+    val streamConfiguration: io.github.chenming0v0.oreach.domain.StreamConfigurationState? = null,
 ) {
     val currentLatency: Int?
         get() = latencyMs
@@ -151,7 +152,7 @@ class RemoteSessionState(
     var pipInQuickBar by mutableStateOf(true)
     var hideBar by mutableStateOf(HideBarMode.KEYMAP)
     var rightButtonMode by mutableStateOf(false)
-    var qualityEditor by mutableStateOf(info.qualityMode)
+    var qualityEditor by mutableStateOf(if (info.streamConfiguration != null && info.streamConfiguration.nextPreference.qualityPreset == null) RemoteQualityMode.CUSTOM else info.qualityMode)
     val micOn = false
     val autoPip = false
     val notchAdaptive = false
@@ -200,6 +201,13 @@ class RemoteSessionState(
         val callback = actions.selectNextLine ?: return "当前平台不支持设置下次连接线路"
         callback(line.id)
         return null
+    }
+    fun saveNextStream(value: io.github.chenming0v0.oreach.domain.StreamPreference) {
+        val configuration = info.streamConfiguration ?: return unavailable("流配置")
+        val callback = actions.saveNextStream ?: return unavailable("流配置")
+        val reason = io.github.chenming0v0.oreach.domain.StreamConfigurationPolicy.validateForStart(value, configuration.capability)
+        if (reason != null) { notice = reason; return }
+        callback(value)
     }
     fun setQuality(value: String) { actions.setQuality?.invoke(value) ?: unavailable("画质") }
     fun setQualityMode(mode: RemoteQualityMode) { qualityEditor = mode }

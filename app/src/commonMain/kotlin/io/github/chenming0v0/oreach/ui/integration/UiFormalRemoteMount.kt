@@ -83,6 +83,19 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
         setInputEnabled = if (permitted && snapshot.media.platform.inputAvailable) ({ bridge.submit(UiAction.SetInputEnabled(it)) }) else null,
         setFullscreen = if (canPresent && snapshot.media.platform.fullscreenAvailable) ({ bridge.submit(UiAction.SetFullscreen(it)) }) else null,
         selectNextLine = { bridge.submit(UiAction.SelectRoute(it)) },
+        saveNextStream = if (canPresent && snapshot.media.streamConfiguration.capability.canConfigureNextStart) ({ value: io.github.chenming0v0.oreach.domain.StreamPreference ->
+            scope.launch {
+                val current = currentMount.value
+                val active = current.snapshot.media.authorization
+                if (active == null || active.sessionId != auth.sessionId || active.generation != auth.generation) return@launch
+                message = when (val result = current.actions.dispatch(UiAction.SaveNextStreamConfiguration(value))) {
+                    is UiResult.Completed -> result.message
+                    is UiResult.Accepted -> result.message
+                    is UiResult.Unavailable -> result.reason
+                }
+            }
+            Unit
+        }) else null,
         minimize = presentation.minimize, restore = presentation.restore, maximize = presentation.maximize,
         enterPip = presentation.enterPip?.takeIf { canPresent && !snapshot.media.stopBusy }?.let { enter ->
             {

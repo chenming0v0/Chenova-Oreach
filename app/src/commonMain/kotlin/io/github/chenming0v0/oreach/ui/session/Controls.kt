@@ -162,7 +162,7 @@ fun OreachSlider(
     }
 }
 
-data class SegmentOption(val label: String, val sub: String? = null)
+data class SegmentOption(val label: String, val sub: String? = null, val enabled: Boolean = true)
 
 /** 分段控件；选中块直接换底色，切换时不打断布局。 */
 @Composable
@@ -186,6 +186,7 @@ fun OreachSegmented(
     ) {
         options.forEachIndexed { index, option ->
             val selected = index == selectedIndex
+            val selectable = enabled && option.enabled
             val color by animateColorAsState(
                 if (selected) onTrack else Color.Transparent,
                 spring(stiffness = 900f),
@@ -197,8 +198,9 @@ fun OreachSegmented(
                     .height(if (mini) 28.dp else if (tall) 44.dp else 34.dp)
                     .clip(RoundedCornerShape(if (mini) 9.dp else 11.dp))
                     .background(color)
-                    .pointerInput(index, enabled) {
-                        if (!enabled) return@pointerInput
+                    .graphicsLayer { alpha = if (option.enabled) 1f else 0.45f }
+                    .pointerInput(index, selectable) {
+                        if (!selectable) return@pointerInput
                         awaitEachGesture {
                             awaitFirstDown().consume()
                             var pressed = true

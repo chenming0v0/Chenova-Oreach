@@ -51,6 +51,7 @@ data class RemoteSessionActions(
     val tabletModeAvailable: Boolean = surfaceOptionsAvailable,
     val rightButtonAvailable: Boolean = surfaceOptionsAvailable,
     val pinchZoomAvailable: Boolean = surfaceOptionsAvailable,
+    val saveNextStream: ((io.github.chenming0v0.oreach.domain.StreamPreference) -> Unit)? = null,
 )
 
 /** 原生内容必须遵守输入闸门；原生触摸和鼠标只由一个适配器发送。

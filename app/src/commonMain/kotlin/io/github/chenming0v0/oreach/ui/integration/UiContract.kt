@@ -60,6 +60,7 @@ sealed interface UiAction {
     data class SetInputEnabled(val enabled: Boolean) : UiAction
     data class SetVolume(val percent: Int) : UiAction
     data class SetFullscreen(val enabled: Boolean) : UiAction
+    data class SaveNextStreamConfiguration(val value: StreamPreference) : UiAction
     /** 目标在点击时固定，排队期间不能把旧会话输入送进新会话。 */
     data class SendInput(val input: UiInput, val target: MediaTarget? = null) : UiAction
     data class SetTheme(val mode: ThemeMode) : UiAction

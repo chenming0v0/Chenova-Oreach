@@ -36,7 +36,8 @@ internal fun UiSnapshot.remoteInfo(): RemoteSessionInfo {
                 ok = route.usableAt(nowMillis), offline = !route.available,
                 latencyTarget = if (sample?.target == LatencyTarget.Device) RemoteLatencyTarget.DEVICE else RemoteLatencyTarget.SERVER,
                 measurementState = status)
-        }, lineId = auth.routeId, relay = connection.activePath == "relay")
+        }, lineId = auth.routeId, relay = connection.activePath == "relay",
+        streamConfiguration = media.streamConfiguration)
 }
 internal fun UiSnapshot.remoteRuntime(presentation: UiRemotePresentation, elapsedSeconds: Long): RemoteRuntimeState = RemoteRuntimeState(
     active = streaming, watchOnly = !inputAllowed,

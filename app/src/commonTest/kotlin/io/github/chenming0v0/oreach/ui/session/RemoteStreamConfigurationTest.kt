@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package io.github.chenming0v0.oreach.ui.session
+
+import io.github.chenming0v0.oreach.domain.*
+import kotlin.test.*
+
+class RemoteStreamConfigurationTest {
+    private fun configuration(fps: Int = 30): StreamConfigurationState {
+        val modes = listOf(30, fps).distinct().flatMap { rate ->
+            listOf(MediaRole.Host, MediaRole.Client).map { role ->
+                StreamModeEvidence(StreamMode(1280, 720, rate), "avc-fixture", role,
+                    StreamModeEvidenceLevel.ConfigureAccepted, "session-fixture", 1000)
+            }
+        }
+        return StreamConfigurationState(capability = StreamConfigurationCapability(modes = modes, canConfigureNextStart = true))
+    }
+    private fun info(config: StreamConfigurationState = configuration()) = RemoteSessionInfo("主机",
+        path = RemotePath("直连", "直连", RemoteSource.SERVER), streamConfiguration = config)
+
+    @Test fun phoneAndDesktopUseSameFiveCandidatesWithExactEligibility() {
+        val choices = remoteNextFpsChoices(configuration(120), true)
+        assertEquals(listOf(30, 60, 90, 120, 144), choices.map { it.value })
+        assertEquals(listOf(30, 120), choices.filter { it.enabled }.map { it.value })
+        assertTrue(choices.filterNot { it.enabled }.all { it.reason != null })
+        assertTrue(remoteNextFpsChoices(configuration(120), false).none { it.enabled })
+    }
+
+    @Test fun originalQualityIsUnavailableInsteadOfClampedTo20Mbps() {
+        val choices = remoteNextQualityChoices(configuration(), true)
+        assertEquals(listOf("自动", "高清", "超清"), choices.filter { it.enabled }.map { it.value })
+        assertNotNull(choices.single { it.value == "原画" }.reason)
+        val sent = mutableListOf<StreamPreference>()
+        val state = RemoteSessionState(info(), RemoteSessionActions(stop = {}, saveNextStream = { sent.add(it) }))
+        state.saveNextQuality("原画")
+        assertTrue(sent.isEmpty()); assertNotNull(state.notice)
+    }
+
+    @Test fun selectionsSaveNextPreferenceWithoutChangingCurrentOrInventingConfirmation() {
+        val sent = mutableListOf<StreamPreference>()
+        var currentWrites = 0
+        val original = info(configuration(120)).copy(fps = 30, bitrateMbps = 8)
+        val state = RemoteSessionState(original, RemoteSessionActions(stop = {}, saveNextStream = { sent.add(it) },
+            setFps = { currentWrites++ }, setBitrate = { currentWrites++ }, setQuality = { currentWrites++ }))
+        state.saveNextFps(120)
+        state.saveNextQuality("超清")
+        state.saveNextBitrate(14)
+        assertEquals(3, sent.size)
+        assertEquals(120, sent[0].fps)
+        assertEquals(14000, sent[1].bitrateKbps)
+        assertEquals("超清", sent[1].qualityPreset)
+        assertEquals(14000, sent[2].bitrateKbps); assertNull(sent[2].qualityPreset)
+        assertEquals(0, currentWrites); assertEquals(original, state.info)
+        assertNull(state.info.streamConfiguration?.confirmed)
+    }
+
+    @Test fun unavailableModesAndOutOfRangeBudgetDoNotStopOrSubmit() {
+        var stopped = 0
+        val sent = mutableListOf<StreamPreference>()
+        val state = RemoteSessionState(info(), RemoteSessionActions(stop = { stopped++ }, saveNextStream = { sent.add(it) }))
+        state.saveNextFps(120); state.saveNextBitrate(500)
+        assertTrue(sent.isEmpty()); assertEquals(0, stopped); assertFalse(state.stopRequested)
+    }
+
+    @Test fun missingPlatformCannotReportSavedSettings() {
+        val state = RemoteSessionState(info(), RemoteSessionActions(stop = {}))
+        state.saveNextQuality("超清")
+        assertNotNull(state.notice)
+        assertEquals(8000, state.info.streamConfiguration?.nextPreference?.bitrateKbps)
+    }
+
+    @Test fun nextPreferenceLabelsNeverBecomeMeasuredStatistics() {
+        val next = configuration(120).copy(nextPreference = StreamPreference(fps = 120, bitrateKbps = 14000, qualityPreset = "超清"))
+        val value = info(next)
+        assertEquals("下次 120 帧 · 14 Mbps", value.nextStreamLabel)
+        val lines = remoteStatisticsLines(value, RemoteRuntimeState(), RemoteStatistics())
+        assertTrue("帧率：待采集" in lines)
+        assertFalse(lines.any { "120" in it || "14 Mbps" in it })
+        assertTrue("58.0 fps" in remoteStatisticsLines(value, RemoteRuntimeState(), RemoteStatistics(framesPerSecond = 58f)))
+    }
+
+    @Test fun confirmedStoreProjectionIsRequiredBeforeCheckmarkChanges() {
+        val original = info()
+        val state = RemoteSessionState(original, RemoteSessionActions(stop = {}, saveNextStream = {}))
+        state.saveNextQuality("超清")
+        assertEquals("高清", state.info.streamConfiguration?.nextPreference?.qualityPreset)
+        val saved = original.copy(streamConfiguration = configuration().copy(nextPreference = StreamPreference(
+            revision = 1, bitrateKbps = 14000, qualityPreset = "超清")))
+        state.update(saved, RemoteRuntimeState(), RemoteStatistics())
+        assertEquals("超清", state.info.streamConfiguration?.nextPreference?.qualityPreset)
+        assertNull(state.info.streamConfiguration?.submittedPreference)
+    }
+}

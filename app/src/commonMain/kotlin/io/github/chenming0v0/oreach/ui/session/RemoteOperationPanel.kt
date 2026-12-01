@@ -359,6 +359,43 @@ private fun LinePage(state: RemoteSessionState, onToast: (String) -> Unit) {
 
 @Composable
 private fun DisplayPage(state: RemoteSessionState) {
+    if (state.info.streamConfiguration != null) PhoneNextStreamControls(state) else CurrentStreamControls(state)
+    RemoteSectionTitle("多显示屏")
+    PanelCard {
+        Column {
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .size(18.dp)
+                        .background(Color.White, CircleShape)
+                        .border(5.dp, RemotePalette.blue, CircleShape),
+                )
+                Spacer(Modifier.width(12.dp))
+                BasicText("显示屏信息未提供", style = TextStyle(fontSize = 14.sp, color = Color.White))
+            }
+            OreachDivider()
+            RemoteValueRow(null, "分辨率", state.statistics.resolution ?: "待采集", enabled = false)
+            OreachDivider()
+            RemoteValueRow(null, "缩放", "当前不可用", enabled = false)
+        }
+    }
+    Spacer(Modifier.height(10.dp))
+    PanelCard {
+        ToggleRow(
+            icon = "pip",
+            label = "自适应防遮挡",
+            desc = "当前平台不可用",
+            checked = state.notchAdaptive,
+            onChange = {}, enabled = false,
+        )
+    }
+}
+
+@Composable
+private fun CurrentStreamControls(state: RemoteSessionState) {
     RemoteSectionTitle("帧率与画面 · 配置值")
     if (state.actions.setFps == null) CapabilityHint("帧率")
     if (state.actions.setQuality == null) CapabilityHint("画质")
@@ -420,38 +457,6 @@ private fun DisplayPage(state: RemoteSessionState) {
         style = TextStyle(fontSize = 12.sp, color = Color.White.copy(alpha = 0.55f)),
     )
 
-    RemoteSectionTitle("多显示屏")
-    PanelCard {
-        Column {
-            Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier
-                        .size(18.dp)
-                        .background(Color.White, CircleShape)
-                        .border(5.dp, RemotePalette.blue, CircleShape),
-                )
-                Spacer(Modifier.width(12.dp))
-                BasicText("显示屏信息未提供", style = TextStyle(fontSize = 14.sp, color = Color.White))
-            }
-            OreachDivider()
-            RemoteValueRow(null, "分辨率", state.statistics.resolution ?: "待采集", enabled = false)
-            OreachDivider()
-            RemoteValueRow(null, "缩放", "当前不可用", enabled = false)
-        }
-    }
-    Spacer(Modifier.height(10.dp))
-    PanelCard {
-        ToggleRow(
-            icon = "pip",
-            label = "自适应防遮挡",
-            desc = "当前平台不可用",
-            checked = state.notchAdaptive,
-            onChange = {}, enabled = false,
-        )
-    }
 }
 
 @Composable

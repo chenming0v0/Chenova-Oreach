@@ -105,7 +105,7 @@ private fun ControlMainMenu(
         ControlSection.entries.forEach { section ->
             val end = when (section) {
                 ControlSection.ROUTE -> state.info.path.name
-                ControlSection.QUALITY -> state.info.qualityLabel
+                ControlSection.QUALITY -> state.info.nextStreamLabel ?: state.info.qualityLabel
                 ControlSection.WINDOW -> state.info.viewMode
                 ControlSection.SOUND -> state.runtime.volumePercent?.let { "$it%" } ?: "未提供"
                 ControlSection.SECURITY -> null
@@ -265,6 +265,7 @@ private fun RouteSubmenu(state: RemoteSessionState, onToast: (String) -> Unit) {
 
 @Composable
 private fun QualitySubmenu(state: RemoteSessionState) {
+    if (state.info.streamConfiguration != null) { NextQualitySubmenu(state); return }
     BasicText("以下为配置值，实时数据见画面统计", style = TextStyle(fontSize = 12.sp, color = RemotePalette.white55))
     val presets = listOf("自动（高清）", "原画", "超清", "高清")
     val custom = state.info.qualityMode == RemoteQualityMode.CUSTOM
@@ -296,6 +297,26 @@ private fun QualitySubmenu(state: RemoteSessionState) {
             checked = state.info.fps == fps,
             onClick = { state.setFps(fps) }, enabled = state.actions.setFps != null,
         )
+    }
+}
+
+@Composable
+private fun NextQualitySubmenu(state: RemoteSessionState) {
+    val config = state.info.streamConfiguration ?: return
+    val available = state.actions.saveNextStream != null
+    NextStreamHint(state)
+    remoteNextQualityChoices(config, available).forEach { quality ->
+        PopCheckRow(label = quality.value, checked = config.nextPreference.qualityPreset == quality.value,
+            end = if (quality.enabled) null else "不可用", enabled = quality.enabled,
+            onClick = { state.saveNextQuality(quality.value) })
+    }
+    BasicText("原画需要 30 Mbps，超出当前 20 Mbps 上限", style = TextStyle(fontSize = 11.sp, color = RemotePalette.white55))
+    Box(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp)) { NextStreamBitrate(state) }
+    PopSeparator()
+    remoteNextFpsChoices(config, available).asReversed().forEach { fps ->
+        PopCheckRow(label = "${fps.value} 帧", checked = config.nextPreference.fps == fps.value,
+            end = if (fps.enabled) null else "未确认", enabled = fps.enabled,
+            onClick = { state.saveNextFps(fps.value) })
     }
 }
 
