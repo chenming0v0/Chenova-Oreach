@@ -16,10 +16,11 @@ internal class CurrentStreamInputBarrier(private val owner: StreamConfigurationO
         while (true) {
             val before = state.value
             val stream = owner.streamConfiguration.value
-            val active = stream.currentStream.takeIf { !stream.currentStreamRetired && stream.phase in setOf(
-                StreamConfigurationPhase.StreamingUnconfirmed, StreamConfigurationPhase.Confirmed) }
-            if (before.attempt == active?.attempt && before.target == active?.target) return before
-            val next = State(active?.attempt, active?.target, before.epoch + 1, active == null)
+            // 输入身份属于本次已提交启动；可选v2状态晚到不能换代或阻断旧引擎播放。
+            val active = stream.attempt.takeIf { !stream.currentStreamRetired && it?.target != null && stream.phase in setOf(
+                StreamConfigurationPhase.Submitted, StreamConfigurationPhase.StreamingUnconfirmed, StreamConfigurationPhase.Confirmed) }
+            if (before.attempt == active && before.target == active?.target) return before
+            val next = State(active, active?.target, before.epoch + 1, active == null)
             if (state.compareAndSet(before, next)) return next
         }
     }

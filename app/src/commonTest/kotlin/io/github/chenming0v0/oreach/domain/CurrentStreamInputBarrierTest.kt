@@ -7,6 +7,38 @@ import kotlin.test.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CurrentStreamInputBarrierTest {
+    @Test fun legacyPlaybackAndLateStatusKeepSubmittedInputIdentity() = runTest {
+        val f = CurrentStreamControllerFixture(); val owner = StreamConfigurationOwner()
+        val barrier = CurrentStreamInputBarrier(owner); val start = owner.begin(f.authorization)
+        assertNull(barrier.capture(f.target))
+        assertTrue(owner.submitted(start.key, f.target))
+        val submitted = requireNotNull(barrier.capture(f.target))
+        assertTrue(owner.streaming(start.key, f.target))
+        assertEquals(submitted, barrier.capture(f.target))
+        var sent = 0
+        assertTrue(barrier.send(submitted) { sent++ })
+        assertNull(owner.streamConfiguration.value.currentStream)
+        assertTrue(owner.attachCurrent(start.key, f.target, 1uL))
+        assertEquals(submitted, barrier.capture(f.target))
+        assertTrue(barrier.send(submitted) { sent++ }); assertEquals(2, sent)
+        owner.retireCurrent(start.key)
+        assertNull(barrier.capture(f.target))
+        assertFalse(barrier.send(submitted) { fail("停止后不能复用初次输入") })
+    }
+
+    @Test fun lateStatusCannotReopenPausedInput() = runTest {
+        val f = CurrentStreamControllerFixture(); val owner = StreamConfigurationOwner()
+        val barrier = CurrentStreamInputBarrier(owner); val start = owner.begin(f.authorization)
+        assertTrue(owner.submitted(start.key, f.target)); assertTrue(owner.streaming(start.key, f.target))
+        val old = requireNotNull(barrier.capture(f.target)); val paused = barrier.pause(f.target)
+        assertTrue(owner.attachCurrent(start.key, f.target, 1uL))
+        assertNull(barrier.capture(f.target))
+        assertFalse(barrier.send(old) { fail("晚到的状态不能恢复旧输入") })
+        barrier.resume(paused)
+        assertNotEquals(old, barrier.capture(f.target))
+        assertTrue(barrier.send(requireNotNull(barrier.capture(f.target))) {})
+    }
+
     @Test fun pauseWaitsForInFlightSendThenInvalidatesQueuedTokens() = runTest {
         val f = CurrentStreamControllerFixture(); val barrier = CurrentStreamInputBarrier(f.owner)
         val token = requireNotNull(barrier.capture(f.target)); val finish = CompletableDeferred<Unit>()
