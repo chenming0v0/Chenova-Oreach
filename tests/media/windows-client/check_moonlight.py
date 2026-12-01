@@ -143,7 +143,8 @@ def verify(root, archive=None):
         data = (module / "vendor/moonlight-qt/app/shaders" / (name + ".fxc")).read_bytes()
         assert data.startswith(b"DXBC")
     need(generator, ["BYTES HEX", "Path::readDataFile", "QByteArray(reinterpret_cast<const char*>"])
-    need(read("native/capabilities.cpp"), ["FFmpegVideoDecoder decoder(true)", "decoder.getDecoderMaxResolution()", "std::to_string(INT_MAX)"])
+    from check_mode_probe import verify_sources
+    verify_sources(root)
     return {"vendor_files": len(expected), "shaders": len(shaders), "pull_functions": len(LI),
             "archive_verified": bool(archive), "compiled": False, "media_executed": False}
 

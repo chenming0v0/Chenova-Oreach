@@ -82,6 +82,122 @@ class WindowsStreamConfigurationTest {
         assertFalse(capability(f).supports(StreamMode(1280, 720, 30)))
     }
 
+    @Test fun currentAutoSampleSourceAllowsOnlyDefaultAndNeverClaimsConfigureAccepted() = runTest {
+        val f = SharedMediaFixture(this)
+        f.backend.hostCodecs = listOf(streamCodec(fps = 144))
+        f.backend.clientCodecs = listOf(streamCodec(implementation = "moonlight-ffmpeg-h264-auto-sample-v1"))
+        val caps = capability(f)
+        assertTrue(caps.supports(StreamMode(1280, 720, 30)))
+        for (mode in StreamConfigurationPolicy.modes.filter { it.fps > 30 }) {
+            val client = caps.modes.single { it.mode == mode && it.role == MediaRole.Client }
+            assertTrue(client.unsupportedReason.orEmpty().contains("testOnly 未验证目标 FPS"))
+            assertFalse(caps.supports(mode))
+        }
+        assertTrue(caps.modes.all { it.level == StreamModeEvidenceLevel.LegacyOfferEnvelope })
+        f.start(); f.port.present(f.playing())
+        assertEquals(StreamConfigurationPhase.StreamingUnconfirmed, state(f).phase)
+        assertNull(state(f).confirmed)
+        f.port.release(f.auth)
+        assertEquals(StreamConfigurationPhase.Closed, state(f).phase)
+    }
+
+    @Test fun currentSourceRejectsInflatedIncompleteAndUnsupportedEnvelopes() = runTest {
+        val f = SharedMediaFixture(this)
+        f.backend.hostCodecs = listOf(streamCodec(fps = 144))
+        val record = streamCodec(implementation = "moonlight-ffmpeg-h264-auto-sample-v1")
+        val invalid = listOf(
+            JsonObject(record - "max_fps"), JsonObject(record - "hdr"),
+            JsonObject(record + ("max_fps" to JsonPrimitive(60))),
+            JsonObject(record + ("max_fps" to JsonPrimitive(144))),
+            JsonObject(record + ("max_fps" to JsonPrimitive(Int.MAX_VALUE))),
+            JsonObject(record + ("max_width" to JsonPrimitive(1920))),
+            JsonObject(record + ("max_height" to JsonPrimitive(1080))),
+            JsonObject(record + ("codec" to JsonPrimitive("hevc"))),
+            JsonObject(record + ("bit_depths" to JsonArray(listOf(JsonPrimitive(10))))),
+            JsonObject(record + ("hdr" to JsonPrimitive(true))),
+        )
+        for (codec in invalid) {
+            f.backend.clientCodecs = listOf(codec)
+            val caps = capability(f)
+            assertTrue(StreamConfigurationPolicy.modes.none { caps.supports(it) })
+            assertTrue(caps.modes.filter { it.role == MediaRole.Client }
+                .all { it.unsupportedReason.orEmpty().contains("包络无效") })
+        }
+    }
+
+    @Test fun missingOldAndForeignProbeSourcesCannotSupplyCandidateEvidence() = runTest {
+        val f = SharedMediaFixture(this)
+        f.backend.hostCodecs = listOf(streamCodec(fps = 144))
+        for (implementation in listOf("moonlight-ffmpeg-h264-auto-sample-v0", "foreign-finite-probe", "")) {
+            f.backend.clientCodecs = listOf(streamCodec(fps = 144, implementation = implementation))
+            assertTrue(StreamConfigurationPolicy.modes.none { capability(f).supports(it) })
+        }
+        f.backend.clientCodecs = emptyList()
+        assertFalse(capability(f).supports(StreamMode(1280, 720, 30)))
+        f.backend.clientCodecs = listOf(streamCodec(fps = Int.MAX_VALUE, implementation = "moonlight-ffmpeg-h264"))
+        assertTrue(capability(f).supports(StreamMode(1280, 720, 30)))
+        assertFalse(capability(f).supports(StreamMode(1280, 720, 120)))
+    }
+
+    @Test fun sampleCandidateHolesAndLaterSuccessCannotEnableHighModes() = runTest {
+        val f = SharedMediaFixture(this)
+        f.backend.hostCodecs = listOf(streamCodec(fps = 144))
+        f.backend.clientCodecs = listOf(30, 60, 120, 144).map {
+            streamCodec(fps = it, implementation = "moonlight-ffmpeg-h264-auto-sample-v1")
+        }
+        assertTrue(capability(f).supports(StreamMode(1280, 720, 30)))
+        for (fps in listOf(60, 90, 120, 144)) {
+            assertFalse(capability(f).supports(StreamMode(1280, 720, fps)))
+        }
+        f.backend.clientCodecs = f.backend.clientCodecs.drop(1)
+        assertFalse(capability(f).supports(StreamMode(1280, 720, 30)))
+    }
+
+    @Test fun failedAutoProbeReplacesOldSuccessAndHighRejectionNeverStartsNative() = runTest {
+        for (fps in listOf(60, 90, 120, 144)) {
+            val f = SharedMediaFixture(this)
+            f.backend.hostCodecs = listOf(streamCodec(fps = 144))
+            f.backend.clientCodecs = listOf(streamCodec(implementation = "moonlight-ffmpeg-h264-auto-sample-v1"))
+            f.port.streamConfigurationPort.saveNextStart(StreamPreference(fps = fps))
+            assertFailsWith<IllegalStateException> { f.start() }
+            assertTrue(state(f).error.orEmpty().contains("testOnly 未验证目标 FPS"))
+            assertTrue(f.backend.submittedOptions.isEmpty())
+            f.port.release(f.auth)
+        }
+        val f = SharedMediaFixture(this)
+        f.backend.clientCodecs = listOf(streamCodec(implementation = "moonlight-ffmpeg-h264-auto-sample-v1"))
+        assertTrue(capability(f).supports(StreamMode(1280, 720, 30)))
+        f.port.load()
+        f.backend.clientAvailable = false; f.backend.clientCodecs = emptyList()
+        assertFailsWith<IllegalStateException> { f.port.start(f.auth) }
+        assertTrue(f.backend.submittedOptions.isEmpty())
+        f.port.release(f.auth)
+        assertEquals(StreamConfigurationPhase.Closed, state(f).phase)
+    }
+
+    @Test fun nativeProbeFailureExplainsWhyCurrentCapabilitiesWereInvalidated() = runTest {
+        val f = SharedMediaFixture(this)
+        val local = jsonObject(f.backend.request("media.capabilities", "{}"))
+        val failures = mapOf(
+            "desktop_output_changed_during_probe" to "显示设备发生变化",
+            "sdl_resources_in_use" to "资源忙",
+            "decoder_or_renderer_initialization_failed" to "初始化失败",
+            "capability_probe_exception" to "探测失败",
+            "not_probed" to "尚无空闲状态",
+        )
+        for ((detail, expected) in failures) {
+            val client = JsonObject(local.getValue("client").jsonObject + mapOf(
+                "available" to JsonPrimitive(false), "codecs" to JsonArray(emptyList()),
+                "reason" to buildJsonObject { put("detail", detail) },
+            ))
+            val caps = WindowsStreamCapabilities.read(f.backend.offer(), f.auth,
+                JsonObject(local + ("client" to client)), StreamAttemptKey(f.auth.sessionId, f.auth.generation, 7), 1234)
+            assertTrue(caps.modes.filter { it.role == MediaRole.Client }
+                .all { it.unsupportedReason.orEmpty().contains(expected) })
+            assertFalse(caps.supports(StreamMode(1280, 720, 30)))
+        }
+    }
+
     @Test fun preferenceIsFrozenBeforeDispatcherEntry() = runTest {
         val f = SharedMediaFixture(this); f.port.load()
         val starting = backgroundScope.async(start = CoroutineStart.UNDISPATCHED) { f.port.start(f.auth) }

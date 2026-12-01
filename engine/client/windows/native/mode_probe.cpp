@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "mode_probe.h"
+#include "common.h"
+#include "streaming/video/ffmpeg.h"
+#include <windows.h>
+#include <memory>
+#include <opus_multistream.h>
+extern "C" {
+#include <libavutil/log.h>
+}
+
+namespace oreach::windows {
+namespace {
+class SdlSubsystem {
+    Uint32 flags_;
+    bool initialized_;
+public:
+    explicit SdlSubsystem(Uint32 flags) : flags_(flags), initialized_(SDL_InitSubSystem(flags) == 0) {}
+    ~SdlSubsystem() { if (initialized_) SDL_QuitSubSystem(flags_); }
+    bool ready() const { return initialized_; }
+};
+class ProbeGlobals {
+    int log_level_ = av_log_get_level();
+    bool had_hint_ = SDL_GetHint(SDL_HINT_RENDER_DIRECT3D_THREADSAFE) != nullptr;
+    std::string hint_ = had_hint_ ? SDL_GetHint(SDL_HINT_RENDER_DIRECT3D_THREADSAFE) : "";
+public:
+    ~ProbeGlobals() {
+        av_log_set_level(log_level_);
+        if (had_hint_) SDL_SetHintWithPriority(SDL_HINT_RENDER_DIRECT3D_THREADSAFE, hint_.c_str(), SDL_HINT_OVERRIDE);
+        else SDL_ResetHint(SDL_HINT_RENDER_DIRECT3D_THREADSAFE);
+    }
+};
+using ProbeWindow = std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)>;
+using OpusDecoder = std::unique_ptr<OpusMSDecoder, decltype(&opus_multistream_decoder_destroy)>;
+
+DecoderModeProbe probe_mode(SDL_Window* window, DecoderMode mode) {
+    DecoderModeProbe result;
+    result.mode = mode;
+    try {
+        // 每个实例退出后才进入下一候选；窗口由外层持有，始终晚于 decoder 销毁。
+        FFmpegVideoDecoder decoder(true);
+        DECODER_PARAMETERS params{};
+        params.window = window;
+        params.width = mode.width; params.height = mode.height; params.frameRate = mode.fps;
+        params.videoFormat = VIDEO_FORMAT_H264;
+        params.vds = StreamingPreferences::VDS_AUTO;
+        params.renderer = StreamingPreferences::RS_AUTO;
+        params.enableVsync = true; params.enableFramePacing = true;
+        // 与正式流相同地创建 renderer。仅在本线程独占 SDL 时允许上游刷新窗口事件。
+        params.testOnly = false;
+        result.initialized = decoder.initialize(&params);
+        if (result.initialized) {
+            result.hardware = decoder.isHardwareAccelerated();
+            result.backend = decoder.getBackendRenderer()->getRendererName();
+            result.reason = "fps_not_validated_by_test_only";
+        } else {
+            result.reason = "decoder_or_renderer_initialization_failed";
+        }
+    } catch (const std::exception&) {
+        result.initialized = false; result.hardware = false; result.backend.clear();
+        result.reason = "decoder_probe_exception";
+    }
+    return result;
+}
+
+bool probe_audio() {
+    SdlSubsystem audio(SDL_INIT_AUDIO);
+    if (!audio.ready()) return false;
+    int error = 0;
+    unsigned char mapping[]{0, 1};
+    OpusDecoder opus(opus_multistream_decoder_create(48000, 2, 1, 1, mapping, &error), opus_multistream_decoder_destroy);
+    SDL_AudioSpec wanted{}, have{};
+    wanted.freq = 48000; wanted.channels = 2; wanted.format = AUDIO_F32SYS; wanted.samples = 512;
+    SDL_AudioDeviceID id = SDL_OpenAudioDevice(nullptr, 0, &wanted, &have, 0);
+    bool available = id && opus && error == OPUS_OK;
+    if (id) SDL_CloseAudioDevice(id);
+    return available;
+}
+}
+
+DecoderProbe probe_decoder_modes() {
+    DecoderProbe result;
+    for (size_t i = 0; i < decoder_probe_modes.size(); ++i) result.modes[i].mode = decoder_probe_modes[i];
+    // 上游 SDL renderer 会 Pump/Flush 窗口事件，不能借用其它线程已有的 SDL 子系统。
+    if (SDL_WasInit(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_AUDIO)) {
+        result.reason = "sdl_resources_in_use";
+        return result;
+    }
+    SDL_SetMainReady();
+    ProbeGlobals globals;
+    {
+        SdlSubsystem video(SDL_INIT_VIDEO | SDL_INIT_EVENTS);
+        if (!video.ready()) {
+            result.reason = "sdl_video_initialization_failed";
+            return result;
+        }
+        ProbeWindow window(SDL_CreateWindow("Oreach Moonlight capability probe", 0, 0, 1280, 720,
+                                             SDL_WINDOW_HIDDEN), SDL_DestroyWindow);
+        if (!window) {
+            result.reason = "probe_window_creation_failed";
+            return result;
+        }
+        for (size_t i = 0; i < decoder_probe_modes.size(); ++i) {
+            result.modes[i] = probe_mode(window.get(), decoder_probe_modes[i]);
+        }
+        result.reason = result.modes.front().initialized ? "" : result.modes.front().reason;
+    }
+    result.audio = probe_audio();
+    return result;
+}
+
+std::wstring decoder_probe_environment() {
+    HDESK desktop = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);
+    if (!desktop) return {};
+    wchar_t name[256]{};
+    DWORD needed = 0;
+    bool named = GetUserObjectInformationW(desktop, UOI_NAME, name, sizeof(name), &needed) != FALSE;
+    CloseDesktop(desktop);
+    if (!named) return {};
+    std::wostringstream identity;
+    identity << name;
+    bool found = false;
+    for (DWORD index = 0;; ++index) {
+        DISPLAY_DEVICEW device{}; device.cb = sizeof(device);
+        if (!EnumDisplayDevicesW(nullptr, index, &device, 0)) break;
+        if (!(device.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP)) continue;
+        DEVMODEW mode{}; mode.dmSize = sizeof(mode);
+        if (!EnumDisplaySettingsExW(device.DeviceName, ENUM_CURRENT_SETTINGS, &mode, 0)) return {};
+        found = true;
+        identity << L'|' << device.DeviceName << L'|' << device.DeviceID << L'|' << device.DeviceKey
+                 << L'|' << device.StateFlags << L'|' << mode.dmPosition.x << L',' << mode.dmPosition.y
+                 << L'|' << mode.dmPelsWidth << L'x' << mode.dmPelsHeight << L'@' << mode.dmDisplayFrequency
+                 << L'|' << mode.dmBitsPerPel << L'|' << mode.dmDisplayOrientation;
+        for (DWORD output = 0;; ++output) {
+            DISPLAY_DEVICEW monitor{}; monitor.cb = sizeof(monitor);
+            if (!EnumDisplayDevicesW(device.DeviceName, output, &monitor, EDD_GET_DEVICE_INTERFACE_NAME)) break;
+            identity << L'|' << monitor.DeviceName << L'|' << monitor.DeviceID << L'|' << monitor.DeviceKey << L'|' << monitor.StateFlags;
+        }
+    }
+    return found ? identity.str() : std::wstring{};
+}
+
+std::string decoder_probe_diagnostic(const DecoderProbe& probe, uint64_t probe_id) {
+    std::ostringstream out;
+    out << "{\"version\":1,\"probe_id\":" << probe_id << ",\"process_id\":" << GetCurrentProcessId()
+        << ",\"observed_monotonic_us\":" << clock_us() << ",\"implementation\":" << quote(decoder_probe_implementation)
+        << ",\"selection\":\"auto\",\"renderer_selection\":\"auto\",\"sample_width\":1280,\"sample_height\":720,\"sample_fps\":60"
+        << ",\"available\":" << (probe.available() ? "true" : "false")
+        << ",\"published_max_fps\":" << (probe.available() ? 30 : 0) << ",\"reason\":" << quote(probe.reason) << ",\"modes\":[";
+    for (size_t i = 0; i < probe.modes.size(); ++i) {
+        const auto& row = probe.modes[i];
+        if (i) out << ',';
+        out << "{\"width\":" << row.mode.width << ",\"height\":" << row.mode.height << ",\"fps\":" << row.mode.fps
+            << ",\"initialize_accepted\":" << (row.initialized ? "true" : "false")
+            << ",\"fps_configure_accepted\":false,\"hardware\":" << (row.hardware ? "true" : "false")
+            << ",\"backend\":" << quote(row.backend) << ",\"reason\":" << quote(row.reason) << '}';
+    }
+    return out.str() + "]}";
+}
+}
