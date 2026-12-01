@@ -96,6 +96,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation("org.jetbrains.compose.ui:ui:${libs.versions.compose.get()}")
     implementation("org.jcodec:jcodec:0.2.5")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation("net.java.dev.jna:jna:${libs.versions.jna.get()}@aar")

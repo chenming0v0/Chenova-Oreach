@@ -74,6 +74,9 @@ class MainActivity : ComponentActivity() {
                         io.github.chenming0v0.oreach.android.media.AndroidMediaContent(applicationState.mediaPort, state, modifier)
                     },
                     back = phoneBack,
+                    scanner = { modifier, onResult, onError ->
+                        io.github.chenming0v0.oreach.android.scan.AndroidQrCamera(this@MainActivity, modifier, onResult, onError)
+                    },
                 )
             }
         }

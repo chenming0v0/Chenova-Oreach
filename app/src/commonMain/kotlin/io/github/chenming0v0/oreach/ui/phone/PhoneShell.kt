@@ -50,6 +50,8 @@ import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
 import io.github.chenming0v0.oreach.ui.guide.GuideTargets
 import io.github.chenming0v0.oreach.ui.guide.SecretGuideSeenStore
 import io.github.chenming0v0.oreach.ui.guide.rememberGuideRegistry
+import io.github.chenming0v0.oreach.ui.scan.LocalScanCamera
+import io.github.chenming0v0.oreach.ui.scan.ScanCameraContent
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.chenming0v0.oreach.domain.MediaPlatformPort
@@ -70,6 +72,7 @@ fun PhoneApp(
     onScan: (() -> Unit)? = null,
     back: PhoneBackController? = null,
     mounts: UiMounts = UiMounts(),
+    scanner: ScanCameraContent? = null,
 ) {
     val runtime = rememberUiRuntime(engine, secrets, officialServer, localDevice, mediaPlatform)
     val scope = rememberCoroutineScope()
@@ -82,7 +85,7 @@ fun PhoneApp(
     val guideTargets = remember(runtime) { GuideTargets() }
     SideEffect { state.systemDark = systemDark; state.applySnapshot(snapshot) }
     OreachTheme(dark = state.dark) {
-        CompositionLocalProvider(LocalPhoneGuideTargets provides guideTargets) {
+        CompositionLocalProvider(LocalPhoneGuideTargets provides guideTargets, LocalScanCamera provides scanner) {
         PhoneShell(state, snapshot.media, mediaContent,
             onGuide = onGuide ?: { guideReplay++ }, onScan = onScan, back = back,
             sessionContent = { mounts.phoneSession(UiSessionMount(snapshot, runtime, mediaContent, state::closeSession)) },
