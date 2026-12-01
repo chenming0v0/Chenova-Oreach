@@ -21,6 +21,10 @@ from formal_evidence import CASE as FORMAL_CASE, source_manifest, validate_archi
 from volume_evidence import CASES as VOLUME_CASES, source_manifest as volume_source_manifest
 from volume_evidence import validate_archives as validate_volume_archives
 from volume_pair import run_pair as run_volume_pair
+from pip_evidence import CASES as PIP_CASES, source_manifest as pip_source_manifest
+from pip_evidence import validate_archives as validate_pip_archives, junit_passed as pip_passed
+from pip_pair import run_pair as run_pip_pair
+from pip_network import PipNetwork
 
 APP = 'io.github.chenming0v0.oreach.control2.debug'
 PREFIX = 'io.github.chenming0v0.oreach.android.media.'
@@ -35,6 +39,7 @@ HOST_CASES = (
     'cancelPermissionWaitRejectsOldSession',
     'consumedApi34ConsentCannotCreateAnotherDisplay',
     *VOLUME_CASES,
+    *PIP_CASES,
 )
 ACCESSIBILITY_COMPONENT = f'{APP}/io.github.chenming0v0.oreach.android.media.host.RemoteAccessibilityService'
 
@@ -269,6 +274,9 @@ def main():
     if args.case in VOLUME_CASES:
         if (args.audio, args.view_only) != VOLUME_CASES[args.case]:
             parser.error('音量场景的 --audio/--view-only 必须与 case 一致')
+    elif args.case in PIP_CASES:
+        if not args.audio or args.view_only != (PIP_CASES[args.case] == 'watch'):
+            parser.error('PiP 两轮都需要真实音频；watch 使用本地仅观看选择')
     elif args.audio and args.case != 'realThirtySecondCaptureAndInputThenRestart':
         parser.error('--audio 只用于真实双端播放捕获用例')
     shared_params = {"controlUrl": args.control_url, "controlPin": args.control_pin, "controlUser": args.control_user, "controlPassword": password, "advertiseIp": args.advertise_ip}
@@ -277,6 +285,7 @@ def main():
     client_attempts = []
     formal_validation = None
     volume_source = volume_validation = None
+    pip_source = pip_validation = pip_network = None
     collection_codes = {}
     collection_errors = []
     run_error = None
@@ -285,6 +294,9 @@ def main():
         if args.case in VOLUME_CASES:
             volume_source = volume_source_manifest(Path(__file__).resolve().parents[4], os.environ, args.app_apk, args.test_apk)
             (args.output / 'volume-source.json').write_text(json.dumps(volume_source, indent=2) + '\n', encoding='utf-8')
+        if args.case in PIP_CASES:
+            pip_source = pip_source_manifest(Path(__file__).resolve().parents[4], os.environ, args.app_apk, args.test_apk)
+            (args.output / 'pip-source.json').write_text(json.dumps(pip_source, indent=2) + '\n', encoding='utf-8')
         if args.case == FORMAL_CASE:
             manifest = source_manifest(Path(__file__).resolve().parents[4], os.environ['GITHUB_SHA'], args.app_apk, args.test_apk)
             (args.output / 'formal-source.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
@@ -298,6 +310,9 @@ def main():
             proc.wait(timeout=45); output.close()
             if not passed(args.output / f'{role}-identity-test.txt'):
                 raise RuntimeError('真实引擎身份读取失败')
+        if args.case in PIP_CASES:
+            pip_network = PipNetwork(args, adb, APP)
+            pip_network.prepare()
         if args.enable_host_accessibility:
             enable_host_accessibility(args.host, args.output)
         for role, serial in [('host', args.host), ('client', args.client)]:
@@ -310,7 +325,10 @@ def main():
         if not host_identity or not client_identity:
             raise RuntimeError('缺少真实两端身份')
         if args.advertise_ip == '10.0.2.2':
-            for serial, port in [(args.host, args.host_port), (args.client, args.client_port)]:
+            endpoints = [(args.host, args.host_port)]
+            if args.case not in PIP_CASES:
+                endpoints.append((args.client, args.client_port))
+            for serial, port in endpoints:
                 adb(serial, 'emu', 'redir', 'add', f'udp:{port}:{port}', stdout=subprocess.DEVNULL)
                 redirects.append((serial, port))
         if args.case in VOLUME_CASES:
@@ -322,6 +340,15 @@ def main():
                 return proc
             run_volume_pair(args, shared_params, host_identity, client_identity, volume_source,
                 launch=launch, read=read, write=write, passed=passed, attempts=client_attempts)
+        elif args.case in PIP_CASES:
+            def launch_pip(serial, method, params, label, path):
+                proc, output = test(serial, method, params, path)
+                processes.append(proc); instrumentation.append((label, proc)); streams.append(output)
+                if label == 'client-0':
+                    clients.append((proc, path))
+                return proc
+            run_pip_pair(args, shared_params, host_identity, client_identity, pip_source,
+                launch=launch_pip, read=read, write=write, passed=pip_passed, attempts=client_attempts, network=pip_network)
         else:
             old = read(args.host, 'request-ready.json')
             previous = old.get('attempt') if old else None
@@ -405,6 +432,11 @@ def main():
             collection_codes[f'{role}_screenrecord'] = record.returncode if record.returncode is not None else -1
         for output in streams:
             output.close()
+        if pip_network is not None:
+            try:
+                collection_errors.extend(pip_network.close())
+            except Exception as exc:
+                collection_errors.append(f'PiP network cleanup: {type(exc).__name__}: {exc}')
         for serial, port in redirects:
             try:
                 result = subprocess.run(['adb', '-s', serial, 'emu', 'redir', 'del', f'udp:{port}'],
@@ -518,6 +550,16 @@ def main():
                 volume_validation = {'root': 'PhoneApp', 'status': 'failed', 'error': str(exc)}
                 collection_errors.append('volume evidence validation: ' + str(exc))
             (args.output / 'volume-validation.json').write_text(json.dumps(volume_validation, indent=2) + '\n', encoding='utf-8')
+        if args.case in PIP_CASES:
+            try:
+                if len(client_paths) != 1 or pip_source is None or pip_network is None:
+                    raise ValueError('PiP 场景缺少精确一份客户端 instrumentation、来源或网络记录')
+                pip_validation = validate_pip_archives(args.output / 'host-files.tar', args.output / 'client-files.tar',
+                    client_attempts, case=args.case, source=pip_source, network=pip_network.document)
+            except (OSError, ValueError, KeyError, TypeError, IndexError, tarfile.TarError) as exc:
+                pip_validation = {'activity': 'MainActivity', 'status': 'failed', 'error': str(exc)}
+                collection_errors.append('PiP evidence validation: ' + str(exc))
+            (args.output / 'pip-validation.json').write_text(json.dumps(pip_validation, indent=2) + '\n', encoding='utf-8')
         secrets = [password, args.control_pin, args.control_user, args.control_url]
         redaction = _redact_tree(args.output, secrets)
         if redaction['modified_binary_files']:
@@ -530,6 +572,7 @@ def main():
             'case': args.case,
             'formal_validation': formal_validation,
             'volume_validation': volume_validation,
+            'pip_validation': pip_validation,
             'view_only': args.view_only,
             'client_attempts': client_attempts,
             'audio_requested': args.audio,

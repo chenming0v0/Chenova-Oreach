@@ -40,6 +40,8 @@ class SystemPipUserPathTest {
                 ui.await("正式 MainActivity 真实注册", 30_000) {
                     runBlocking { JSONObject(ui.app.native.request("control_plane", """{"op":"status","profile_id":"media75"}""")).getBoolean("registered") }
                 }
+                SystemPipEvidence.awaitNetwork(ui, evidence)
+                evidence.put("activity", originalActivity.javaClass.name)
                 ui.formalUi.openAssist()
                 ui.connect(false, requireNotNull(ui.args.getString("mediaPeerKey")), requireNotNull(ui.args.getString("mediaTarget")))
                 ui.await("PiP 实际首帧", 90_000) { ui.app.media.state.value.phase == "streaming" && ui.app.media.state.value.presented > 0 }
@@ -90,6 +92,11 @@ class SystemPipUserPathTest {
                         check(marker.nonce == attempt)
                         if (samples.length() > 0) check(marker.frame > samples.getJSONObject(samples.length() - 1).getLong("frame"))
                         samples.put(JSONObject().put("stage", stage).put("frame", marker.frame).put("presented", now.presented)
+                            .put("nonce", marker.nonce).put("source", "client_rendered_pixels")
+                            .put("context", FormalMediaEvidence.context(ui)).put("surface_id", FormalMediaEvidence.surface(ui))
+                            .put("native_owner", ui.app.media.authorizationForVerification().toString())
+                            .put("session_serial", FormalMediaEvidence.field(ui.app.media, "sessionSerial"))
+                            .put("view_identity", System.identityHashCode(view)).put("surface_identity", System.identityHashCode(surface))
                             .put("same_activity", true).put("same_surface", true).put("same_native_owner", true))
                         File(ui.evidence, "pip-$stage-$attempt.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
                     } finally { bitmap.recycle() }
@@ -101,6 +108,7 @@ class SystemPipUserPathTest {
                     ui.formalUi.tap("操作")
                 }
                 val inputBefore = ui.app.mediaPort.state.value.inputEnabled
+                evidence.put("input_before", inputBefore)
                 assertEquals(!watch, inputBefore)
                 val target = io.github.chenming0v0.oreach.domain.MediaTarget(before.mediaId.toULong(), before.generation.toULong())
                 ui.await("真实会话音量能力", 10_000) { ui.app.mediaPort.state.value.volumeAvailable }
@@ -118,7 +126,8 @@ class SystemPipUserPathTest {
                     assertNull(ui.app.mediaPort.pip.action(shared.copy(target = target.copy(mediaId = target.mediaId + 1u))))
                     assertNull(ui.app.mediaPort.pip.action(shared.copy(target = target.copy(generation = target.generation + 1u))))
                 }
-                if (!watch) {
+                fun pressRemote() {
+                    ui.device.waitForIdle()
                     ui.instrumentation.runOnMainSync {
                         val rect = definition.getJSONArray("button")
                         val x = view.surfaceView.left + (rect.getDouble(0) + rect.getDouble(2) / 2) * view.surfaceView.width
@@ -127,7 +136,10 @@ class SystemPipUserPathTest {
                         val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x.toFloat(), y.toFloat(), 0)
                         try { check(view.dispatchTouchEvent(down)) } finally { down.recycle() }
                     }
-                    FormalMediaEvidence.probe(ui, attempt, true)
+                }
+                if (!watch) {
+                    pressRemote()
+                    evidence.put("input_down", FormalMediaEvidence.probe(ui, attempt, true))
                 }
                 ui.formalUi.tap("操作"); ui.formalUi.tap("小窗模式")
                 ui.await("系统 PiP 实际进入回调", 15_000) {
@@ -137,7 +149,10 @@ class SystemPipUserPathTest {
                 assertFalse(FormalMediaEvidence.inputFlag(ui, view, "connected"))
                 assertFalse(FormalMediaEvidence.inputFlag(ui, view, "held"))
                 ui.instrumentation.runOnMainSync { assertFalse(view.hasPointerCapture()) }
-                if (!watch) FormalMediaEvidence.probe(ui, attempt, false)
+                evidence.put("input_released", FormalMediaEvidence.probe(ui, attempt, false))
+                    .put("pip_input_disabled", !ui.app.mediaPort.state.value.inputEnabled)
+                    .put("mapper_released", !FormalMediaEvidence.inputFlag(ui, view, "held"))
+                ui.instrumentation.runOnMainSync { evidence.put("pointer_capture_released", !view.hasPointerCapture()) }
                 val inPipFrame = ui.app.media.state.value.presented
                 ui.await("PiP 内实际画面继续呈现", 10_000) { ui.app.media.state.value.presented > inPipFrame + 3 }
                 verifySameOwner("pip")
@@ -146,17 +161,31 @@ class SystemPipUserPathTest {
                 ui.await("系统 PiP 恢复回调和焦点", 15_000) {
                     !ui.app.mediaPort.pip.state.value.active && !originalActivity.isInPictureInPictureMode && originalActivity.hasWindowFocus()
                 }
-                ui.await("恢复原输入选择", 5_000) { ui.app.mediaPort.state.value.inputEnabled == inputBefore }
+                ui.await("恢复原输入选择", 5_000) {
+                    ui.app.mediaPort.state.value.inputEnabled == inputBefore &&
+                        FormalMediaEvidence.inputFlag(ui, view, "connected") == inputBefore
+                }
                 assertEquals(volumeBefore, ui.app.mediaPort.state.value.volume)
+                evidence.put("volume_before", volumeBefore).put("volume_restored", ui.app.mediaPort.state.value.volume)
                 verifySameOwner("restored")
                 // 屏幕尺寸配置变化必须保留相同 Activity/Surface；super 负责更新 Compose 配置资源。
                 ui.device.setOrientationLeft()
                 ui.await("旋转后继续出帧", 10_000) { ui.app.media.state.value.presented > inPipFrame + 10 }
                 verifySameOwner("rotated")
                 runBlocking { ui.app.mediaPort.setFullscreen(target, true) }
+                if (!watch) {
+                    pressRemote()
+                    evidence.put("fullscreen_input_down", FormalMediaEvidence.probe(ui, attempt, true))
+                }
                 ui.instrumentation.runOnMainSync { savedAction!!.invoke() }
                 ui.await("第二次系统 PiP 回调", 15_000) { ui.app.mediaPort.pip.state.value.active }
                 assertTrue(ui.app.mediaPort.state.value.fullscreen)
+                assertFalse(ui.app.mediaPort.state.value.inputEnabled)
+                assertFalse(FormalMediaEvidence.inputFlag(ui, view, "connected"))
+                assertFalse(FormalMediaEvidence.inputFlag(ui, view, "held"))
+                ui.instrumentation.runOnMainSync { assertFalse(view.hasPointerCapture()) }
+                evidence.put("fullscreen_input_released", FormalMediaEvidence.probe(ui, attempt, false))
+                evidence.put("fullscreen_retained", ui.app.mediaPort.state.value.fullscreen)
                 verifySameOwner("fullscreen-pip")
                 SystemPipEvidence.systemButton(ui, expand = false)
                 ui.await("关闭 PiP 后释放原生媒体与 Surface", 30_000) {

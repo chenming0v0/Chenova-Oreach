@@ -54,7 +54,7 @@ else
     instrumentation_started=true
     set +e
     adb shell am instrument -w -r \
-        -e class io.github.chenming0v0.oreach.android.media.client.AndroidMediaSinkTest,io.github.chenming0v0.oreach.android.media.client.ClientInputMapperTest,io.github.chenming0v0.oreach.android.media.client.AndroidMediaViewPointerCaptureTest,io.github.chenming0v0.oreach.android.media.app.CloudRegistrationDiagnosticsTest,io.github.chenming0v0.oreach.android.media.host.CloudUiSearchTest,io.github.chenming0v0.oreach.media.client.AudioOutputVolumeTest,io.github.chenming0v0.oreach.android.media.ClientPlaybackVolumeTest,io.github.chenming0v0.oreach.android.media.client.SessionVolumeNativeSinkTest \
+        -e class io.github.chenming0v0.oreach.android.media.client.AndroidMediaSinkTest,io.github.chenming0v0.oreach.android.media.client.ClientInputMapperTest,io.github.chenming0v0.oreach.android.media.client.AndroidMediaViewPointerCaptureTest,io.github.chenming0v0.oreach.android.media.app.CloudRegistrationDiagnosticsTest,io.github.chenming0v0.oreach.android.media.host.CloudUiSearchTest,io.github.chenming0v0.oreach.media.client.AudioOutputVolumeTest,io.github.chenming0v0.oreach.android.media.ClientPlaybackVolumeTest,io.github.chenming0v0.oreach.android.media.client.SessionVolumeNativeSinkTest,io.github.chenming0v0.oreach.android.media.AndroidPipOwnerTest,io.github.chenming0v0.oreach.android.media.AndroidPipAvailabilityTest \
         -e mediaCodec "${MEDIA_CODEC:-}" \
         "$media_test_package/androidx.test.runner.AndroidJUnitRunner" \
         > "$media_evidence/instrumentation.stdout.txt" \

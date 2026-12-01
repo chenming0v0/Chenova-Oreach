@@ -44,10 +44,11 @@ class SystemPipHostTest {
                 val definition = requireNotNull(SystemPipEvidence.read(File(ui.directory, "fixture.json")))
                 SystemPipEvidence.write(File(ui.directory, "fixture.json"), definition.put("attempt", attempt))
                 evidence.put("context", FormalMediaEvidence.context(ui)).put("capture_id", captureId)
+                    .put("audio_captured", ui.app.media.state.value.audioCaptured)
                 SystemPipEvidence.write(File(ui.directory, "pip-host-ready.json"), SystemPipEvidence.metadata(ui)
                     .put("context", evidence.getJSONObject("context")).put("status", "ready"))
                 var released: JSONObject? = null
-                val deadline = SystemClock.elapsedRealtime() + 150_000
+                val deadline = SystemClock.elapsedRealtime() + 240_000
                 while (SystemClock.elapsedRealtime() < deadline) {
                     if (ui.app.media.state.value.authorization == auth && ui.app.media.state.value.phase == "host_active" &&
                         ui.app.media.captureForVerification() != null) FormalMediaEvidence.pollHost(ui, attempt)

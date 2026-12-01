@@ -722,6 +722,10 @@ jobs:
       - name: Install fixed source parsers
         run: |
           python -m pip install --only-binary=:all: tree-sitter==0.27.0 tree-sitter-java==0.23.5 tree-sitter-kotlin==1.1.0 tree-sitter-cpp==0.23.4 tree-sitter-rust==0.24.2
+      - name: Verify PiP orchestration and existing volume gates
+        run: |
+          python -B -m unittest discover -s tests/media/app/android -p 'test_pip_*.py'
+          python -B -m unittest discover -s tests/media/app/android -p 'test_volume_*.py'
       - name: Verify original Moonlight sources and production JNI wiring
         run: |
           mkdir -p build/moonlight-source-check
@@ -1167,6 +1171,8 @@ jobs:
           run_case realSessionVolumeControl true --enable-host-accessibility
           run_case realSessionVolumeViewOnly true --view-only
           run_case realSessionVolumeNoAudio false --enable-host-accessibility
+          run_case realSystemPipControl true --enable-host-accessibility
+          run_case realSystemPipWatch true --view-only --enable-host-accessibility
           if (( failed )); then suite_result=failed; else suite_result=passed; fi
           suite_complete=true
           python3 -B - "$root" "$suite_result" <<'PY'
@@ -1189,12 +1195,14 @@ jobs:
               ('realSessionVolumeControl', True),
               ('realSessionVolumeViewOnly', True),
               ('realSessionVolumeNoAudio', False),
+              ('realSystemPipControl', True),
+              ('realSystemPipWatch', True),
           ]
           rows = [line.split('\t') for line in (root / 'scenario-exit-codes.tsv').read_text(encoding='utf-8').splitlines()[1:]]
           if len(rows) != len(expected) or {(row[0], row[1]) for row in rows if len(row) == 3} != {
               (case, str(audio).lower()) for case, audio in expected
           }:
-              errors.append('scenario list must match all eleven executions exactly')
+              errors.append('scenario list must match all thirteen executions exactly')
           results = []
           for case, audio in expected:
               case_root = root / case / f'audio-{str(audio).lower()}'
@@ -1220,6 +1228,15 @@ jobs:
                           app_apk=os.environ['HOST_PAIR_APP_APK'], test_apk=os.environ['HOST_PAIR_TEST_APK'])
                   except Exception as exc:
                       errors.append(f'{case} volume validation failed: {type(exc).__name__}: {exc}')
+              if case.startswith('realSystemPip'):
+                  import os
+                  sys.path.insert(0, 'tests/media/app/android')
+                  from pip_evidence import validate_run as validate_pip_run
+                  try:
+                      validate_pip_run(case_root, status, case=case, environment=os.environ,
+                          app_apk=os.environ['HOST_PAIR_APP_APK'], test_apk=os.environ['HOST_PAIR_TEST_APK'])
+                  except Exception as exc:
+                      errors.append(f'{case} PiP validation failed: {type(exc).__name__}: {exc}')
               sums = case_root / 'SHA256SUMS'
               try:
                   for line in sums.read_text(encoding='utf-8').splitlines():

@@ -164,7 +164,8 @@ class WorkflowWiringFixtures(unittest.TestCase):
             ['formalPhoneAppCaptureInputAndRestart', 'false', '--enable-host-accessibility'],
         ]
         self.assertEqual(original, runs[:8])
-        self.assertEqual(11, len(runs))
+        self.assertEqual(13, len(runs))
+        self.assertEqual(['realSystemPipControl', 'realSystemPipWatch'], [run[0] for run in runs[11:]])
         for case, (audio, view_only) in CASES.items():
             matching = [run for run in runs if run[0] == case]
             self.assertEqual(1, len(matching))

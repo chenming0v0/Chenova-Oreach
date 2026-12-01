@@ -171,9 +171,38 @@ class AndroidPipOwnerTest {
             h.window.inPip = true; h.owner.modeChanged(h.window, true); h.owner.paused(h.window)
             h.current = h.original.copy(authorization = h.auth.copy(sessionId = "replacement"), target = MediaTarget(30u, 7u))
             h.owner.refresh()
-            h.owner.modeChanged(h.window, false); h.owner.stopped(h.window)
+            h.owner.modeChanged(h.window, false); h.owner.stopped(h.window); h.owner.destroyed(h.window)
             assertTrue(h.closed.isEmpty())
             assertEquals(0, h.window.finished)
+        }
+    }
+
+    @Test fun replacementBetweenStopAndDestroyCannotBecomeCleanupTarget() = Harness().use { h ->
+        h.enter(); h.await { h.window.calls == 1 }
+        h.main {
+            h.window.inPip = true; h.owner.modeChanged(h.window, true); h.owner.paused(h.window)
+            h.owner.stopped(h.window)
+            h.current = h.original.copy(authorization = h.auth.copy(sessionId = "new"), target = MediaTarget(30u, 7u))
+            h.owner.refresh(); h.owner.destroyed(h.window)
+            assertEquals(listOf(h.original), h.closed)
+            assertEquals(0, h.window.finished)
+        }
+    }
+
+    @Test fun retiredLeaseCanOnlyRestoreInputAfterTheWindowReturns() = Harness().use { h ->
+        h.enter(); h.await { h.window.calls == 1 }
+        h.main {
+            h.window.inPip = true; h.owner.modeChanged(h.window, true); h.owner.paused(h.window)
+            h.owner.focusChanged(h.window, false)
+            h.current = h.original.copy(authorization = h.auth.copy(sessionId = "new"), target = MediaTarget(30u, 7u))
+            h.shared = h.shared.copy(authorization = h.current!!.authorization, target = h.current!!.target)
+            h.update()
+            assertTrue(h.owner.state.value.inputBlocked)
+            h.window.inPip = false; h.owner.modeChanged(h.window, false)
+            h.owner.resumed(h.window); h.owner.focusChanged(h.window, true)
+            assertFalse(h.owner.state.value.inputBlocked)
+            assertNotNull(h.owner.action(h.shared))
+            assertTrue(h.closed.isEmpty())
         }
     }
 

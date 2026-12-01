@@ -30,6 +30,8 @@ internal class AndroidPipOwner(
 ) {
     private class Lease(val window: PipWindow, val session: PipSession) {
         var finishing = false
+        var closed = false
+        var retired = false
     }
     private var window: PipWindow? = null
     private var lease: Lease? = null
@@ -41,7 +43,7 @@ internal class AndroidPipOwner(
 
     fun attach(candidate: PipWindow) {
         if (window === candidate) return
-        lease?.let { closeSession(it.session) }
+        lease?.let { closeLease(it.window) }
         lease = null
         window = candidate
         resumed = false; focused = false
@@ -56,12 +58,12 @@ internal class AndroidPipOwner(
         val actual = current()
         if (held != null && actual != held.session) {
             if (actual != null) {
-                // 新会话已接管时只丢弃旧呈现租约，不能关闭承载新会话的 Activity。
-                lease = null
+                // 保留旧租约作为迟到 stop/destroy 的回收目标，直到窗口真正恢复。
+                held.retired = true
                 publish(active = false, entering = false)
                 return
             }
-            if (!held.finishing) { held.finishing = true; held.window.finish() }
+            if (!held.closed && !held.retired && !held.finishing) { held.finishing = true; held.window.finish() }
         }
         publish()
     }
@@ -159,7 +161,9 @@ internal class AndroidPipOwner(
     }
     private fun closeLease(candidate: PipWindow) {
         val held = lease?.takeIf { it.window === candidate } ?: return
-        lease = null
+        if (held.closed) return
+        // stop 后仍可能收到 destroy；不能再次取 current() 误回收后来接管的会话。
+        held.closed = true
         closeSession(held.session)
     }
     private fun publish(
