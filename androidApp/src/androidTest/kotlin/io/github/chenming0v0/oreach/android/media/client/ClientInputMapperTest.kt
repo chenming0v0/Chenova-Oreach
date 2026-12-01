@@ -2,16 +2,50 @@
 package io.github.chenming0v0.oreach.android.media.client
 
 import android.graphics.RectF
+import android.os.Build
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.json.JSONObject
 import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class ClientInputMapperTest {
+    @Test fun capturedMouseUsesRelativeAxesAndCaptureLossReleasesHeldKeys() {
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+        val batches = mutableListOf<JSONObject>()
+        val mapper = ClientInputMapper { batches.add(JSONObject(it)) }
+        mapper.capabilities = ClientInputMapper.Capabilities(true, true, true, true, true, true, false)
+        mapper.geometry(RectF(0f, 0f, 1000f, 600f), 1920, 1080)
+        mapper.session(21, 4, true); mapper.focus(true)
+        mapper.nativePointerEnabled = false
+        mapper.pointerCaptureChanged(true)
+        val properties = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_MOUSE }
+        val coordinates = MotionEvent.PointerCoords().apply {
+            x = 500f; y = 300f
+            setAxisValue(MotionEvent.AXIS_RELATIVE_X, 13f)
+            setAxisValue(MotionEvent.AXIS_RELATIVE_Y, -8f)
+        }
+        val captured = MotionEvent.obtain(0, 10, MotionEvent.ACTION_MOVE, 1, arrayOf(properties), arrayOf(coordinates),
+            0, 0, 1f, 1f, 1, 0, InputDevice.SOURCE_MOUSE, 0)
+        try {
+            assertTrue(mapper.capturedPointer(captured))
+            val relative = batches.last().getJSONArray("events").getJSONObject(0)
+            assertEquals("mouse_relative", relative.getString("kind"))
+            assertEquals(13, relative.getInt("dx")); assertEquals(-8, relative.getInt("dy"))
+        } finally { captured.recycle() }
+        assertTrue(mapper.key(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A)))
+        mapper.pointerCaptureChanged(false)
+        assertEquals("release_all", batches.last().getJSONArray("events").getJSONObject(0).getString("kind"))
+        val afterLoss = MotionEvent.obtain(0, 20, MotionEvent.ACTION_MOVE, 1, arrayOf(properties), arrayOf(coordinates),
+            0, 0, 1f, 1f, 1, 0, InputDevice.SOURCE_MOUSE, 0)
+        try { assertFalse(mapper.capturedPointer(afterLoss)) } finally { afterLoss.recycle() }
+    }
+
     @Test fun letterboxMouseFallbackFocusAndIme() {
         val batches = mutableListOf<JSONObject>()
         val mapper = ClientInputMapper { batches.add(JSONObject(it)) }

@@ -330,7 +330,8 @@ private fun RemoteDesk(
     val view3d = input.enabled && keymap.on && !keymap.edit && keymap.v3d.on && state.runtime.pointerCaptured == true
     val options = remoteSurfaceOptions(state, LocalWindowInfo.current.isWindowFocused,
         blocked = keymap.edit || guideStep != 0 || modalOpen || state.panelOpen || state.keyboardTab != null,
-        pointerOwnedByKeymap = view3d, pinchZoom = keymap.pinchZoom)
+        pointerOwnedByKeymap = view3d, pinchZoom = keymap.pinchZoom,
+        pointerCaptureRequested = input.enabled && keymap.on && !keymap.edit && keymap.v3d.on)
     Box(modifier) {
         RemoteMediaSlot(options, Modifier.fillMaxSize(), mediaContent)
         KeymapLayer(

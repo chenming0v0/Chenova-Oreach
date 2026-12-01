@@ -11,13 +11,15 @@ fun remoteSurfaceOptions(
     blocked: Boolean = false,
     pointerOwnedByKeymap: Boolean = false,
     pinchZoom: Boolean = false,
+    pointerCaptureRequested: Boolean = false,
 ): RemoteSurfaceOptions = RemoteSurfaceOptions(
     nativePointerEnabled = state.canControl && !state.minimized && focused && !blocked && !pointerOwnedByKeymap,
     touchMode = state.touchMode,
     tabletMode = state.tabletMode && state.actions.tabletModeAvailable,
     rightButtonMode = state.rightButtonMode && state.actions.rightButtonAvailable,
-    pinchZoom = pinchZoom && state.actions.pinchZoomAvailable,
+    pinchZoom = pinchZoom && state.actions.pinchZoomAvailable && !state.minimized,
     independentPointerEnabled = state.canControl && !state.minimized && !blocked && !pointerOwnedByKeymap,
+    pointerCaptureRequested = pointerCaptureRequested && state.canControl && !state.minimized && focused && !blocked,
 )
 
 @Composable

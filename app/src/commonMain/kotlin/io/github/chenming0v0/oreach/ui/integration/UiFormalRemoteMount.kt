@@ -77,7 +77,8 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
         setFullscreen = if (canPresent && snapshot.media.platform.fullscreenAvailable) ({ bridge.submit(UiAction.SetFullscreen(it)) }) else null,
         selectNextLine = { bridge.submit(UiAction.SelectRoute(it)) },
         minimize = presentation.minimize, restore = presentation.restore, maximize = presentation.maximize,
-        touchModeAvailable = presentation.touchModeAvailable, rightButtonAvailable = presentation.rightButtonAvailable,
+        touchModeAvailable = presentation.touchModeAvailable, tabletModeAvailable = false,
+        rightButtonAvailable = presentation.rightButtonAvailable, pinchZoomAvailable = presentation.pinchZoomAvailable,
     )
     val info = snapshot.remoteInfo()
     val confirmed = snapshot.remoteRuntime(presentation, elapsed)

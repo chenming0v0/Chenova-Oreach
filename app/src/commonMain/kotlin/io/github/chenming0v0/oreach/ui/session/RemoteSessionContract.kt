@@ -62,6 +62,8 @@ data class RemoteSurfaceOptions(
     val pinchZoom: Boolean,
     /** 独立画面使用自身焦点；宿主弹层/观看/停止仍共同关闭此闸门。 */
     val independentPointerEnabled: Boolean = nativePointerEnabled,
+    /** Android 3D键位请求系统捕获；宿主必须以真实系统回调确认状态。 */
+    val pointerCaptureRequested: Boolean = false,
 )
 
 fun remoteStatisticsLines(info: RemoteSessionInfo, runtime: RemoteRuntimeState, stats: RemoteStatistics): List<String> = listOf(

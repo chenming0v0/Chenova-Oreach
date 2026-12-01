@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package io.github.chenming0v0.oreach.android.media.client
+
+import android.graphics.RectF
+import android.os.Build
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.Surface
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.chenming0v0.oreach.android.MainActivity
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+@RunWith(AndroidJUnit4::class)
+class AndroidMediaViewPointerCaptureTest {
+    private class SurfaceLifecycle {
+        val created = CountDownLatch(1)
+        val destroyed = CountDownLatch(1)
+        @Volatile var createCount = 0
+        @Volatile var destroyCount = 0
+        @Volatile var lastSurface: Surface? = null
+        fun created(surface: Surface) { lastSurface = surface; createCount++; created.countDown() }
+        fun destroyed() { destroyCount++; destroyed.countDown() }
+    }
+
+    private class CaptureDriver : AndroidPointerCaptureDriver {
+        var apiSupported = true
+        var accept = true
+        var throwOnRequest = false
+        var captured = false
+        var requests = 0
+        var releases = 0
+        override fun supported() = apiSupported
+        override fun request(view: android.view.View) {
+            requests++
+            if (throwOnRequest) throw IllegalStateException("capture request failed")
+            captured = accept
+        }
+        override fun release(view: android.view.View) { releases++; captured = false }
+        override fun hasCapture(view: android.view.View) = apiSupported && captured
+    }
+
+    private data class Fixture(
+        val view: AndroidMediaView,
+        val surface: SurfaceLifecycle,
+        val driver: CaptureDriver,
+        val batches: MutableList<JSONObject>,
+        val states: MutableList<Boolean?>,
+    )
+
+    private data class TouchPointer(val id: Int, val x: Float, val y: Float)
+
+    private fun attach(scenario: ActivityScenario<MainActivity>, driver: CaptureDriver = CaptureDriver()): Fixture {
+        lateinit var fixture: Fixture
+        scenario.onActivity { activity ->
+            val surface = SurfaceLifecycle()
+            val batches = mutableListOf<JSONObject>()
+            val states = mutableListOf<Boolean?>()
+            val mapper = ClientInputMapper { batches.add(JSONObject(it)) }
+            val view = AndroidMediaView(activity, surface::created, surface::destroyed, mapper, driver) { _, state -> states.add(state) }
+            fixture = Fixture(view, surface, driver, batches, states)
+            activity.setContentView(FrameLayout(activity).apply {
+                addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            })
+        }
+        assertTrue("Android Surface 未创建", fixture.surface.created.await(10, TimeUnit.SECONDS))
+        val deadline = SystemClock.elapsedRealtime() + 10_000
+        var ready = false
+        while (!ready && SystemClock.elapsedRealtime() < deadline) {
+            scenario.onActivity { ready = fixture.view.isAttachedToWindow && fixture.view.width > 0 && fixture.view.height > 0 }
+            if (!ready) SystemClock.sleep(10)
+        }
+        assertTrue("AndroidMediaView 未完成布局", ready)
+        scenario.onActivity {
+            fixture.view.requestFocus()
+            fixture.view.input.capabilities = ClientInputMapper.Capabilities(true, true, true, true, true, true, false)
+            fixture.view.input.session(11, 3, true)
+            fixture.view.input.focus(true)
+            val child = fixture.view.surfaceView
+            fixture.view.input.geometry(RectF(child.left.toFloat(), child.top.toFloat(), child.right.toFloat(), child.bottom.toFloat()), 1280, 720)
+        }
+        awaitViewFocus(scenario, fixture)
+        return fixture
+    }
+
+    private fun awaitViewFocus(scenario: ActivityScenario<MainActivity>, fixture: Fixture) {
+        val deadline = SystemClock.elapsedRealtime() + 10_000
+        var focused = false
+        while (!focused && SystemClock.elapsedRealtime() < deadline) {
+            scenario.onActivity {
+                focused = fixture.view.isAttachedToWindow && fixture.view.hasFocus() && fixture.view.hasWindowFocus()
+            }
+            if (!focused) SystemClock.sleep(10)
+        }
+        assertTrue("AndroidMediaView 未取得窗口焦点", focused)
+    }
+
+    private fun pointerEvent(
+        downTime: Long,
+        eventTime: Long,
+        action: Int,
+        actionIndex: Int = 0,
+        pointers: List<TouchPointer>,
+    ): MotionEvent {
+        val encodedAction = if (action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_POINTER_UP)
+            action or (actionIndex shl MotionEvent.ACTION_POINTER_INDEX_SHIFT) else action
+        val properties = Array(pointers.size) { index ->
+            MotionEvent.PointerProperties().apply { id = pointers[index].id; toolType = MotionEvent.TOOL_TYPE_FINGER }
+        }
+        val coordinates = Array(pointers.size) { index ->
+            MotionEvent.PointerCoords().apply {
+                x = pointers[index].x; y = pointers[index].y; pressure = 1f; size = 1f
+            }
+        }
+        return MotionEvent.obtain(downTime, eventTime, encodedAction, pointers.size, properties, coordinates,
+            0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+    }
+
+    private fun send(view: AndroidMediaView, event: MotionEvent) {
+        try { assertTrue(view.onTouchEvent(event)) } finally { event.recycle() }
+    }
+
+    private fun lastEvent(fixture: Fixture): JSONObject {
+        val events = fixture.batches.last().getJSONArray("events")
+        return events.getJSONObject(0)
+    }
+
+    private fun requestCapture(scenario: ActivityScenario<MainActivity>, fixture: Fixture) {
+        scenario.onActivity { fixture.view.requestFocus() }
+        awaitViewFocus(scenario, fixture)
+        scenario.onActivity { fixture.view.setPointerCaptureRequested(true) }
+        assertTrue("捕获请求没有到达平台", fixture.driver.requests > 0)
+    }
+
+    @Test fun pinchPansAndMapsNextClickWithoutReplacingTheMediaSurface() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val fixture = attach(scenario, CaptureDriver().apply { apiSupported = false })
+            val originalSurface = fixture.surface.lastSurface
+            scenario.onActivity {
+                val view = fixture.view
+                view.setPinchZoomEnabled(true)
+                val cx = view.width / 2f; val cy = view.height / 2f
+                send(view, pointerEvent(0, 1, MotionEvent.ACTION_DOWN, pointers = listOf(TouchPointer(0, cx - 80f, cy))))
+                send(view, pointerEvent(0, 2, MotionEvent.ACTION_POINTER_DOWN, 1,
+                    listOf(TouchPointer(0, cx - 80f, cy), TouchPointer(1, cx + 80f, cy))))
+                val afterPairDown = fixture.batches.size
+                send(view, pointerEvent(0, 3, MotionEvent.ACTION_POINTER_DOWN, 2,
+                    listOf(TouchPointer(0, cx - 80f, cy), TouchPointer(1, cx + 80f, cy), TouchPointer(2, cx, cy + 100f))))
+                send(view, pointerEvent(0, 4, MotionEvent.ACTION_MOVE, pointers =
+                    listOf(TouchPointer(0, cx - 80f, cy), TouchPointer(1, cx + 80f, cy), TouchPointer(2, cx + 300f, cy + 300f))))
+                assertEquals("第三指移动不得改变双指缩放或发送远端输入", afterPairDown, fixture.batches.size)
+                send(view, pointerEvent(0, 5, MotionEvent.ACTION_MOVE, pointers =
+                    listOf(TouchPointer(0, cx - 150f, cy + 20f), TouchPointer(1, cx + 250f, cy + 20f), TouchPointer(2, cx + 300f, cy + 300f))))
+                assertEquals(2.5f, view.surfaceView.scaleX, 0.02f)
+                assertTrue(view.surfaceView.translationX > 0f)
+                send(view, pointerEvent(0, 6, MotionEvent.ACTION_POINTER_UP, 1,
+                    listOf(TouchPointer(0, cx - 150f, cy + 20f), TouchPointer(1, cx + 250f, cy + 20f), TouchPointer(2, cx + 300f, cy + 300f))))
+                send(view, pointerEvent(0, 7, MotionEvent.ACTION_POINTER_UP, 1,
+                    listOf(TouchPointer(0, cx - 150f, cy + 20f), TouchPointer(2, cx + 300f, cy + 300f))))
+                send(view, pointerEvent(0, 8, MotionEvent.ACTION_UP, pointers = listOf(TouchPointer(0, cx - 150f, cy + 20f))))
+                val x = cx
+                val transformedLeft = view.width / 2f + view.surfaceView.translationX +
+                    view.surfaceView.scaleX * (view.surfaceView.left - view.width / 2f)
+                val expected = ((x - transformedLeft) / (view.surfaceView.width * view.surfaceView.scaleX)).coerceIn(0f, 1f)
+                send(view, pointerEvent(10, 11, MotionEvent.ACTION_DOWN, pointers = listOf(TouchPointer(0, x, cy))))
+                assertEquals("鼠标点击使用缩放/平移的逆坐标", expected.toDouble(), lastEvent(fixture).getDouble("x"), 0.002)
+                assertEquals("mouse_absolute", lastEvent(fixture).getString("kind"))
+                send(view, pointerEvent(10, 12, MotionEvent.ACTION_CANCEL, pointers = listOf(TouchPointer(0, x, cy))))
+                assertEquals("release_all", lastEvent(fixture).getString("kind"))
+                send(view, pointerEvent(20, 21, MotionEvent.ACTION_DOWN, pointers = listOf(TouchPointer(0, x, cy))))
+                assertEquals("mouse_button", lastEvent(fixture).getString("kind"))
+                val beforeFocusLoss = fixture.batches.size
+                view.onWindowFocusChanged(false)
+                assertEquals("release_all", lastEvent(fixture).getString("kind"))
+                send(view, pointerEvent(20, 22, MotionEvent.ACTION_MOVE, pointers = listOf(TouchPointer(0, x + 10, cy))))
+                assertEquals("失焦后旧手势不再发送输入", beforeFocusLoss + 1, fixture.batches.size)
+                assertEquals(1, fixture.surface.createCount)
+                assertEquals(0, fixture.surface.destroyCount)
+                assertSame(originalSurface, fixture.surface.lastSurface)
+            }
+            scenario.onActivity { it.setContentView(FrameLayout(it)) }
+            assertTrue("View退出后 Surface 未清理", fixture.surface.destroyed.await(10, TimeUnit.SECONDS))
+            assertEquals(1, fixture.surface.destroyCount)
+        }
+    }
+
+    @Test fun captureCallbackFocusLossAndSystemCancelReleasePressedInput() {
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val fixture = attach(scenario)
+            requestCapture(scenario, fixture)
+            assertTrue("只在平台确认后报告捕获", fixture.states.last() == true)
+            scenario.onActivity {
+                fixture.view.input.key(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A))
+                fixture.driver.captured = false
+                fixture.view.onPointerCaptureChange(false)
+                assertFalse(fixture.states.last() == true)
+                assertEquals("release_all", lastEvent(fixture).getString("kind"))
+            }
+            scenario.onActivity {
+                fixture.driver.accept = true
+                fixture.view.setPointerCaptureRequested(false)
+                fixture.view.setPointerCaptureRequested(true)
+                fixture.view.input.key(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_B))
+                fixture.view.onWindowFocusChanged(false)
+                assertEquals("release_all", lastEvent(fixture).getString("kind"))
+            }
+        }
+    }
+
+    @Test fun deniedAndThrowingCaptureRequestsStayClosedAndReleaseInput() {
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val denied = attach(scenario, CaptureDriver().apply { accept = false })
+            requestCapture(scenario, denied)
+            assertEquals(false, denied.states.last())
+            scenario.onActivity { denied.view.setPointerCaptureRequested(false) }
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val failed = attach(scenario, CaptureDriver().apply { throwOnRequest = true })
+            scenario.onActivity { failed.view.input.key(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A)) }
+            requestCapture(scenario, failed)
+            assertEquals(false, failed.states.last())
+            assertEquals("release_all", lastEvent(failed).getString("kind"))
+        }
+    }
+
+    @Test fun capturedPointerCancelExitsCaptureAndReleasesAll() {
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val fixture = attach(scenario)
+            requestCapture(scenario, fixture)
+            scenario.onActivity {
+                fixture.view.input.key(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A))
+                val properties = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_MOUSE }
+                val coordinates = MotionEvent.PointerCoords().apply { x = 20f; y = 20f }
+                val cancel = MotionEvent.obtain(0, 15, MotionEvent.ACTION_CANCEL, 1, arrayOf(properties), arrayOf(coordinates),
+                    0, 0, 1f, 1f, 1, 0, InputDevice.SOURCE_MOUSE, 0)
+                try { assertTrue(fixture.view.onCapturedPointerEvent(cancel)) } finally { cancel.recycle() }
+                assertFalse(fixture.driver.captured)
+                assertEquals(false, fixture.states.last())
+                assertEquals("release_all", lastEvent(fixture).getString("kind"))
+            }
+        }
+    }
+}

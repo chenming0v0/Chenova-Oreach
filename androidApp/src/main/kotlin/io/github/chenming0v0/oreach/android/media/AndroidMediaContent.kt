@@ -2,9 +2,11 @@
 package io.github.chenming0v0.oreach.android.media
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import io.github.chenming0v0.oreach.android.media.client.AndroidMediaView
@@ -21,27 +23,50 @@ fun AndroidMediaContent(port: AndroidMediaPort, shared: SharedMediaState, modifi
 /** 正式根使用options；三参数入口继续服务原有媒体测试。禁输入仅释放mapper，不移除画面。 */
 @Composable
 fun AndroidMediaContent(port: AndroidMediaPort, shared: SharedMediaState, modifier: Modifier,
-    options: io.github.chenming0v0.oreach.ui.session.RemoteSurfaceOptions?) {
+    options: io.github.chenming0v0.oreach.ui.session.RemoteSurfaceOptions?) =
+    AndroidMediaContent(port, shared, modifier, options, null)
+
+@Composable
+internal fun AndroidMediaContent(port: AndroidMediaPort, shared: SharedMediaState, modifier: Modifier,
+    options: io.github.chenming0v0.oreach.ui.session.RemoteSurfaceOptions?, captureState: AndroidPointerCaptureState?) {
     val local by port.coordinator.state.collectAsState()
     val auth = shared.authorization ?: return
     if (auth.role != MediaRole.Client || local.authorization != auth) return
     key(auth.sessionId, auth.generation) {
+        val captureOwner = remember { Any() }
+        DisposableEffect(captureState, captureOwner) {
+            captureState?.claim(captureOwner)
+            onDispose { captureState?.release(captureOwner) }
+        }
         AndroidView(modifier = modifier, factory = { context ->
-            AndroidMediaView(context, ClientSurfaceLifecycle(ClientSurfaceOwner(port.coordinator, auth), port.coordinator.scope),
-                ClientInputMapper(port.coordinator::enqueueInput)).apply { contentDescription = "media-surface" }
+            val lifecycle = ClientSurfaceLifecycle(ClientSurfaceOwner(port.coordinator, auth), port.coordinator.scope)
+            AndroidMediaView(context, lifecycle::created, lifecycle::destroyed,
+                ClientInputMapper(port.coordinator::enqueueInput), captureState = { _, state ->
+                    captureState?.update(captureOwner, state)
+                }).apply { contentDescription = "media-surface" }
         }, update = { view ->
+            captureState?.claim(captureOwner)
             view.input.capabilities = local.input
             val width = local.remoteWidth
             val height = local.remoteHeight
             if (width != null && height != null) view.videoGeometry(width, height)
             if (options != null) {
+                view.setPinchZoomEnabled(options.pinchZoom)
+                view.input.nativePointerEnabled = options.nativePointerEnabled
                 view.input.touchMode = if (options.touchMode == io.github.chenming0v0.oreach.ui.session.TouchMode.TOUCH)
                     ClientInputMapper.TouchMode.DIRECT else ClientInputMapper.TouchMode.TRACKPAD
                 view.input.rightButtonMode = options.rightButtonMode
+            } else {
+                view.setPinchZoomEnabled(false)
+                view.input.nativePointerEnabled = true
+                view.input.rightButtonMode = false
             }
-            view.input.session(local.mediaId, local.generation, local.phase == "streaming" && shared.platform.inputEnabled &&
-                !shared.viewOnly && (options?.nativePointerEnabled != false) &&
-                (options == null || width != null && height != null))
+            val inputActive = local.phase == "streaming" && shared.platform.inputEnabled && shared.canControl &&
+                (options == null || width != null && height != null) &&
+                (options == null || options.nativePointerEnabled || options.pointerCaptureRequested)
+            view.input.session(local.mediaId, local.generation, inputActive)
+            view.setPointerCaptureRequested(inputActive && local.input.relativeMouse && options?.pointerCaptureRequested == true)
+            view.refreshPointerCaptureState()
         })
     }
 }

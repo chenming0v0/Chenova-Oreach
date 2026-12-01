@@ -28,6 +28,7 @@ data class UiRemotePresentation(
     val minimize: (() -> Unit)? = null,
     val restore: (() -> Unit)? = null,
     val maximize: (() -> Unit)? = null,
+    val pinchZoomAvailable: Boolean = false,
 )
 
 /** 平台自行核对shared的authorization/target后投影；不改变现有MediaContent入口。 */

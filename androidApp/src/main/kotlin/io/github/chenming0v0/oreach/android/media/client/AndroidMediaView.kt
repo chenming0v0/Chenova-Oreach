@@ -1,67 +1,307 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.android.media.client
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.RectF
+import android.os.Build
 import android.text.InputType
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.View
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.widget.FrameLayout
+import androidx.annotation.RequiresApi
 
-/** 可直接嵌入 Compose AndroidView；按远端宽高居中布局，黑边不参与坐标映射。 */
-class AndroidMediaView(
+internal interface AndroidPointerCaptureDriver {
+    fun supported(): Boolean
+    fun request(view: View)
+    fun release(view: View)
+    fun hasCapture(view: View): Boolean
+}
+
+@SuppressLint("NewApi")
+private object SystemPointerCaptureDriver : AndroidPointerCaptureDriver {
+    override fun supported() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+    override fun request(view: View) { if (supported()) view.requestPointerCapture() }
+    override fun release(view: View) { if (supported()) view.releasePointerCapture() }
+    override fun hasCapture(view: View) = supported() && view.hasPointerCapture()
+}
+
+/** 可嵌入 Compose AndroidView；画面缩放只变换现有 SurfaceView，不重建媒体 Surface。 */
+class AndroidMediaView internal constructor(
     context: Context,
-    private val lifecycle: ClientSurfaceLifecycle,
+    private val onMediaSurfaceCreated: (Surface) -> Unit,
+    private val onMediaSurfaceDestroyed: () -> Unit,
     val input: ClientInputMapper,
+    private val captureDriver: AndroidPointerCaptureDriver = SystemPointerCaptureDriver,
+    private val captureState: (AndroidMediaView, Boolean?) -> Unit = { _, _ -> },
 ) : FrameLayout(context), SurfaceHolder.Callback {
     val surfaceView = SurfaceView(context)
     private var remoteWidth = 1280
     private var remoteHeight = 720
-    private var lastContent = RectF()
-    private var geometryChanged = true
+    private val viewport = VideoViewportTransform()
+    private var pinchZoomEnabled = false
+    private var pinchIds: Pair<Int, Int>? = null
+    private var pinchAnchor: VideoViewportTransform.PinchAnchor? = null
+    private var ignorePointersUntilUp = false
+    private var captureRequested = false
+    private var captureAttempted = false
+    private var captureFocusEligible = false
+
+    constructor(context: Context, lifecycle: ClientSurfaceLifecycle, input: ClientInputMapper) :
+        this(context, lifecycle::created, lifecycle::destroyed, input)
+
     init {
         setBackgroundColor(android.graphics.Color.BLACK)
         isFocusable = true; isFocusableInTouchMode = true
+        clipChildren = true; clipToPadding = true
         addView(surfaceView); surfaceView.holder.addCallback(this)
     }
+
     fun videoGeometry(width: Int, height: Int) {
         require(width in 1..32767 && height in 1..32767)
         if (remoteWidth == width && remoteHeight == height) return
-        remoteWidth = width; remoteHeight = height; geometryChanged = true; requestLayout()
+        remoteWidth = width; remoteHeight = height; requestLayout()
     }
-    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        val scale = minOf(width.toFloat() / remoteWidth, height.toFloat() / remoteHeight)
-        val w = (remoteWidth * scale).toInt(); val h = (remoteHeight * scale).toInt()
-        val x = (width - w) / 2; val y = (height - h) / 2
-        surfaceView.layout(x, y, x + w, y + h)
-        val content = RectF(x.toFloat(), y.toFloat(), (x + w).toFloat(), (y + h).toFloat())
-        if (content != lastContent || geometryChanged) {
-            input.geometry(content, remoteWidth, remoteHeight); lastContent = content; geometryChanged = false
+
+    fun setPinchZoomEnabled(enabled: Boolean) {
+        if (pinchZoomEnabled == enabled) return
+        pinchZoomEnabled = enabled
+        clearPinchGesture()
+        input.releaseAll()
+        if (!enabled) {
+            viewport.reset()
+            applyViewport(releaseInput = false)
         }
     }
-    override fun surfaceCreated(holder: SurfaceHolder) {
-        lifecycle.created(holder.surface); input.focus(hasFocus() && hasWindowFocus())
+
+    fun refreshPointerCaptureState() {
+        if (!captureDriver.supported()) { captureState(this, null); return }
+        val actual = runCatching { captureDriver.hasCapture(this) }.getOrNull()
+        if (actual == null) { input.releaseAll(); captureState(this, null) } else reportCapture(actual)
     }
-    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) { /* 同一 Surface 按布局缩放。 */ }
-    override fun surfaceDestroyed(holder: SurfaceHolder) { input.focus(false); lifecycle.destroyed() }
+
+    fun setPointerCaptureRequested(enabled: Boolean) {
+        if (captureRequested == enabled) return
+        captureRequested = enabled
+        captureAttempted = false
+        if (enabled) reconcilePointerCapture() else releasePointerCapture()
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        val geometryChanged = viewport.configure(width, height, remoteWidth, remoteHeight)
+        val base = viewport.baseRect()
+        if (!base.isEmpty) {
+            surfaceView.layout(base.left.toInt(), base.top.toInt(), base.right.toInt(), base.bottom.toInt())
+            surfaceView.pivotX = width / 2f - base.left
+            surfaceView.pivotY = height / 2f - base.top
+            applyViewport(releaseInput = geometryChanged)
+        }
+    }
+
+    private fun applyViewport(releaseInput: Boolean) {
+        val base = viewport.baseRect()
+        if (base.isEmpty) return
+        surfaceView.scaleX = viewport.zoom
+        surfaceView.scaleY = viewport.zoom
+        surfaceView.translationX = viewport.panX
+        surfaceView.translationY = viewport.panY
+        val displayed = viewport.displayRect()
+        if (releaseInput) input.geometry(displayed, remoteWidth, remoteHeight)
+        else input.transformedGeometry(displayed)
+    }
+
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        onMediaSurfaceCreated(holder.surface)
+        updateCaptureFocus(hasFocus() && hasWindowFocus())
+    }
+
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+        resetPointerGesture()
+        input.focus(false)
+        captureAttempted = false
+        releasePointerCapture()
+        onMediaSurfaceDestroyed()
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) requestFocus()
-        return input.motion(event) || super.onTouchEvent(event)
+        if (!pinchZoomEnabled) return input.motion(event) || super.onTouchEvent(event)
+        return pinchMotion(event)
     }
-    override fun onGenericMotionEvent(event: MotionEvent) = input.motion(event) || super.onGenericMotionEvent(event)
-    override fun dispatchKeyEvent(event: KeyEvent) = input.key(event) || super.dispatchKeyEvent(event)
+
+    private fun pinchMotion(event: MotionEvent): Boolean {
+        if (ignorePointersUntilUp) {
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                ignorePointersUntilUp = false
+            }
+            if (event.actionMasked == MotionEvent.ACTION_CANCEL) cancelInputAndCapture()
+            return true
+        }
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { input.motion(event); return true }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                val current = pinchIds
+                if (current != null) return true // 只接受最初的两指；其余触点不参与缩放或远端输入。
+                if (event.pointerCount >= 2) {
+                    input.releaseAll()
+                    val first = event.getPointerId(0); val second = event.getPointerId(1)
+                    val anchor = viewport.beginPinch(event.getX(0), event.getY(0), event.getX(1), event.getY(1))
+                    if (anchor == null) ignorePointersUntilUp = true
+                    else { pinchIds = first to second; pinchAnchor = anchor }
+                    return true
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val ids = pinchIds ?: run { input.motion(event); return true }
+                val first = event.findPointerIndex(ids.first)
+                val second = event.findPointerIndex(ids.second)
+                val anchor = pinchAnchor
+                if (first < 0 || second < 0 || anchor == null) {
+                    input.releaseAll(); clearPinchGesture(); ignorePointersUntilUp = true
+                    return true
+                }
+                if (viewport.updatePinch(anchor, event.getX(first), event.getY(first), event.getX(second), event.getY(second))) {
+                    applyViewport(releaseInput = false)
+                }
+                return true
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                val ids = pinchIds ?: run { input.motion(event); return true }
+                val lifted = event.getPointerId(event.actionIndex)
+                if (lifted == ids.first || lifted == ids.second) {
+                    clearPinchGesture()
+                    ignorePointersUntilUp = true
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (pinchIds != null) clearPinchGesture()
+                input.motion(event)
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                clearPinchGesture(); cancelInputAndCapture()
+                return true
+            }
+        }
+        input.motion(event)
+        return true
+    }
+
+    private fun clearPinchGesture() { pinchIds = null; pinchAnchor = null }
+    private fun resetPointerGesture() { clearPinchGesture(); ignorePointersUntilUp = false }
+
+    private fun cancelInputAndCapture() {
+        input.releaseAll()
+        releasePointerCapture()
+    }
+
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && captureDriver.hasCapture(this)) return input.capturedPointer(event)
+        return input.motion(event) || super.onGenericMotionEvent(event)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    override fun onCapturedPointerEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            cancelInputAndCapture()
+            return true
+        }
+        return input.capturedPointer(event)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    override fun onPointerCaptureChange(hasCapture: Boolean) {
+        reportCapture(hasCapture)
+        if (!hasCapture) captureAttempted = true
+    }
+
+    private fun reportCapture(captured: Boolean) {
+        input.pointerCaptureChanged(captured)
+        captureState(this, captured)
+    }
+
+    private fun reconcilePointerCapture() {
+        if (!captureDriver.supported()) { captureState(this, null); return }
+        if (!captureRequested || !isAttachedToWindow || !hasFocus() || !hasWindowFocus() || captureAttempted) return
+        captureAttempted = true
+        try {
+            captureDriver.request(this)
+            reportCapture(captureDriver.hasCapture(this))
+        } catch (_: Exception) {
+            input.releaseAll()
+            val actual = runCatching { captureDriver.hasCapture(this) }.getOrNull()
+            if (actual == null) captureState(this, null) else reportCapture(actual)
+        }
+    }
+
+    private fun releasePointerCapture() {
+        if (!captureDriver.supported()) {
+            input.pointerCaptureChanged(false)
+            captureState(this, null)
+            return
+        }
+        try {
+            if (captureDriver.hasCapture(this)) captureDriver.release(this)
+            reportCapture(captureDriver.hasCapture(this))
+        } catch (_: Exception) {
+            input.releaseAll()
+            val actual = runCatching { captureDriver.hasCapture(this) }.getOrNull()
+            if (actual == null) captureState(this, null) else reportCapture(actual)
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        val actual = if (captureDriver.supported()) runCatching { captureDriver.hasCapture(this) }.getOrNull() else null
+        if (actual == null) captureState(this, null) else reportCapture(actual)
+        updateCaptureFocus(hasFocus() && hasWindowFocus())
+    }
+
+    override fun onDetachedFromWindow() {
+        resetPointerGesture()
+        input.focus(false)
+        captureFocusEligible = false
+        releasePointerCapture()
+        captureState(this, null)
+        captureAttempted = false
+        super.onDetachedFromWindow()
+    }
+
     override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {
-        super.onFocusChanged(gainFocus, direction, previouslyFocusedRect); input.focus(gainFocus && hasWindowFocus())
+        super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
+        updateCaptureFocus(gainFocus && hasWindowFocus())
     }
+
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
-        super.onWindowFocusChanged(hasWindowFocus); input.focus(hasWindowFocus && hasFocus())
+        super.onWindowFocusChanged(hasWindowFocus)
+        updateCaptureFocus(hasWindowFocus && hasFocus())
     }
+
+    private fun updateCaptureFocus(focused: Boolean) {
+        input.focus(focused)
+        if (focused) {
+            if (!captureFocusEligible) captureAttempted = false
+            captureFocusEligible = true
+            reconcilePointerCapture()
+        } else {
+            resetPointerGesture()
+            captureFocusEligible = false
+            releasePointerCapture()
+        }
+    }
+
     override fun onCheckIsTextEditor() = input.textMode && input.capabilities.text
+
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         if (!onCheckIsTextEditor()) return null
         outAttrs.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE

@@ -40,15 +40,25 @@ class RemoteSessionStateTest {
         assertTrue(state.runtime.ended)
     }
     @Test fun surfaceGateHandlesWatchEditFocusMinimizeWithoutChangingContentIdentity() {
-        val state = RemoteSessionState(info, RemoteSessionActions(stop = {}), RemoteRuntimeState(active = true, watchOnly = false))
+        val state = RemoteSessionState(info, RemoteSessionActions(stop = {}, pinchZoomAvailable = true),
+            RemoteRuntimeState(active = true, watchOnly = false))
         assertTrue(remoteSurfaceOptions(state, true).nativePointerEnabled)
         assertFalse(remoteSurfaceOptions(state, false).nativePointerEnabled)
         assertFalse(remoteSurfaceOptions(state, true, blocked = true).nativePointerEnabled)
         assertFalse(remoteSurfaceOptions(state, true, pointerOwnedByKeymap = true).nativePointerEnabled)
+        val active = remoteSurfaceOptions(state, true, pinchZoom = true, pointerCaptureRequested = true)
+        assertTrue(active.pinchZoom)
+        assertTrue(active.pointerCaptureRequested)
+        assertFalse(active.tabletMode)
+        assertFalse(remoteSurfaceOptions(state, false, pointerCaptureRequested = true).pointerCaptureRequested)
+        assertFalse(remoteSurfaceOptions(state, true, blocked = true, pointerCaptureRequested = true).pointerCaptureRequested)
         state.update(info, state.runtime.copy(watchOnly = true), RemoteStatistics())
         assertFalse(remoteSurfaceOptions(state, true).nativePointerEnabled)
+        assertTrue(remoteSurfaceOptions(state, true, pinchZoom = true).pinchZoom)
+        assertFalse(remoteSurfaceOptions(state, true, pointerCaptureRequested = true).pointerCaptureRequested)
         state.update(info, state.runtime.copy(watchOnly = false, minimized = true), RemoteStatistics())
         assertFalse(remoteSurfaceOptions(state, true).nativePointerEnabled)
+        assertFalse(remoteSurfaceOptions(state, true, pinchZoom = true).pinchZoom)
         assertEquals(info, state.info)
     }
     @Test fun watchRequestClosesGateBeforeHostAcknowledges() {

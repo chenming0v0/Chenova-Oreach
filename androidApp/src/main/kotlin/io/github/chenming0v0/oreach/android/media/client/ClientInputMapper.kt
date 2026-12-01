@@ -2,8 +2,10 @@
 package io.github.chenming0v0.oreach.android.media.client
 
 import android.graphics.RectF
+import android.os.Build
 import android.view.KeyEvent
 import android.view.MotionEvent
+import androidx.annotation.RequiresApi
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.roundToInt
@@ -17,6 +19,9 @@ class ClientInputMapper(private val sendBatch: (String) -> Unit) {
         val globalBack: Boolean = false, val globalHome: Boolean = false,
     )
     var capabilities = Capabilities(false, false, false, false, false, false, false)
+    var nativePointerEnabled = true
+        set(value) { if (field != value) { field = value; if (!value) releaseAll() } }
+    private var pointerCaptured = false
     var touchMode = TouchMode.DIRECT
         set(value) { if (field != value) { releaseAll(); field = value } }
     var textMode = false
@@ -48,10 +53,18 @@ class ClientInputMapper(private val sendBatch: (String) -> Unit) {
         mediaId = id; generation = epoch; connected = active
     }
     fun focus(value: Boolean) { if (!value) releaseAll(); focused = value }
+    fun pointerCaptureChanged(value: Boolean) {
+        if (pointerCaptured != value) {
+            pointerCaptured = value
+            if (!value) releaseAll()
+        }
+    }
     fun geometry(rect: RectF, width: Int, height: Int) {
         require(width in 1..32767 && height in 1..32767)
         releaseAll(); content = RectF(rect); remoteWidth = width; remoteHeight = height
     }
+    /** pinch 期间只更新逆映射矩形；手势切换处已先释放远端按键。 */
+    fun transformedGeometry(rect: RectF) { content = RectF(rect) }
     private fun event(kind: String) = JSONObject().put("kind", kind)
     private fun emit(events: List<JSONObject>) {
         if (!ready || events.isEmpty()) return
@@ -87,7 +100,11 @@ class ClientInputMapper(private val sendBatch: (String) -> Unit) {
     }
     fun motion(e: MotionEvent): Boolean {
         if (!ready || content.isEmpty) return false
-        if (e.isFromSource(android.view.InputDevice.SOURCE_MOUSE)) return mouse(e)
+        if (e.isFromSource(android.view.InputDevice.SOURCE_MOUSE)) {
+            if (pointerCaptured || !nativePointerEnabled) return false
+            return mouse(e)
+        }
+        if (!nativePointerEnabled) return false
         if (e.actionMasked == MotionEvent.ACTION_CANCEL) { releaseAll(); return true }
         val index = e.actionIndex
         val id = e.getPointerId(index)
@@ -135,6 +152,32 @@ class ClientInputMapper(private val sendBatch: (String) -> Unit) {
             }
             else -> return false
         }
+        return true
+    }
+    /** Pointer Capture 下系统鼠标坐标使用相对轴；不再按屏幕绝对位置映射。 */
+    @RequiresApi(Build.VERSION_CODES.O)
+    fun capturedPointer(e: MotionEvent): Boolean {
+        if (!ready || !pointerCaptured || !capabilities.relativeMouse ||
+            !e.isFromSource(android.view.InputDevice.SOURCE_MOUSE)) return false
+        if (e.actionMasked == MotionEvent.ACTION_CANCEL) { pointerCaptureChanged(false); return true }
+        val batch = mutableListOf<JSONObject>()
+        if (e.actionMasked == MotionEvent.ACTION_MOVE) {
+            val dx = e.getAxisValue(MotionEvent.AXIS_RELATIVE_X).roundToInt().coerceIn(-32768, 32767)
+            val dy = e.getAxisValue(MotionEvent.AXIS_RELATIVE_Y).roundToInt().coerceIn(-32768, 32767)
+            if (dx != 0 || dy != 0) batch.add(event("mouse_relative").put("dx", dx).put("dy", dy))
+        }
+        if (capabilities.mouseButtons) {
+            val names = listOf(MotionEvent.BUTTON_PRIMARY to "left", MotionEvent.BUTTON_TERTIARY to "middle",
+                MotionEvent.BUTTON_SECONDARY to "right", MotionEvent.BUTTON_BACK to "x1", MotionEvent.BUTTON_FORWARD to "x2")
+            val buttons = e.buttonState
+            names.forEach { (mask, name) -> if ((buttons xor mouseButtons) and mask != 0) batch.add(button(name, buttons and mask != 0)) }
+            mouseButtons = buttons
+            if (mouseButtons != 0) held = true
+        }
+        if (e.actionMasked == MotionEvent.ACTION_SCROLL && capabilities.scroll) batch.add(event("wheel")
+            .put("horizontal", (e.getAxisValue(MotionEvent.AXIS_HSCROLL) * 120).roundToInt().coerceIn(-32768, 32767))
+            .put("vertical", (e.getAxisValue(MotionEvent.AXIS_VSCROLL) * 120).roundToInt().coerceIn(-32768, 32767)))
+        emit(batch)
         return true
     }
     private fun mouse(e: MotionEvent): Boolean {
