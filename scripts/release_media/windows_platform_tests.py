@@ -14,6 +14,24 @@ SURFACE_METHODS = {
     'absentGeometryDisablesNativePointerWithoutPreventingMediaStart',
     'closingGateDrainsBeforeRevokingSendAndSurvivesEffectCancellation',
 }
+STREAM_CLASS = 'io.github.chenming0v0.oreach.desktop.media.shared.WindowsStreamConfigurationTest'
+STREAM_METHODS = {
+    'defaultCapabilityHasBothRolesBoundToThisAttemptWithoutConfirmation',
+    'currentHostRejectsEveryHigherCandidateBeforeNativeStart',
+    'codecRecordsCannotCombineResolutionRateCodecOrBitDepth',
+    'highHostOfferAndIntegerOrFiniteDecoderMaximaDoNotSupplyExactModeEvidence',
+    'preferenceIsFrozenBeforeDispatcherEntry',
+    'savingAcrossEveryStartupWaitOnlyAffectsTheNextApproval',
+    'activeChangeAndInvalidSaveLeavePresentationAndResourcesIntact',
+    'capabilitiesAreRefreshedAndUnavailableDecoderCannotStart',
+    'foreignTrustedOfferFailsWithoutNativeStart',
+    'nativeStartFailureKeepsRequestAndErrorUntilFullRelease',
+    'cancellationDuringCapabilityReadCannotPublishCapabilityOrStart',
+    'lateAcceptedTargetIsOnlyUsedForCleanup',
+    'busyUnregisterDoesNotCloseConfigurationUntilRetryCompletes',
+    'rejectedEntryReleasesConfigurationReservationAndHostDoesNotBeginClientAttempt',
+    'runtimeFailureCannotTurnARequestIntoConfirmedStream',
+}
 CLOUD_CASE = ('io.github.chenming0v0.oreach.desktop.media.app.NativeMediaWindowCloudTest',
               'realWindowApprovalCancellationPresentationAndReconnect')
 CLOUD_REASON = '需要两台真实云端Windows、交互桌面及host/client交换环境；未启用OREACH_MEDIA_APP_CLOUD=true，不能计为真实媒体通过。'
@@ -36,9 +54,10 @@ def expected_tests(source):
             raise ValueError('源码测试名称重复：' + str(path))
         expected.update(cases)
         files[path.relative_to(source).as_posix()] = sha256(path)
-    required = {(SURFACE_CLASS, method) for method in SURFACE_METHODS} | {CLOUD_CASE}
+    required = ({(SURFACE_CLASS, method) for method in SURFACE_METHODS} | {CLOUD_CASE}
+                | {(STREAM_CLASS, method) for method in STREAM_METHODS})
     if not required <= expected:
-        raise ValueError('源码缺少三个正式画面测试或双机媒体测试')
+        raise ValueError('源码缺少正式画面、流配置或双机媒体必需测试')
     return expected, files
 
 
@@ -93,6 +112,9 @@ def inspect_results(results, expected, cloud_enabled):
     for method in sorted(SURFACE_METHODS):
         if cases.get((SURFACE_CLASS, method), {}).get('status') != 'passed':
             errors.append('正式画面必需测试未实际通过：' + method)
+    for method in sorted(STREAM_METHODS):
+        if cases.get((STREAM_CLASS, method), {}).get('status') != 'passed':
+            errors.append('正式流配置必需测试未实际通过：' + method)
     return dict(totals={status: sum(case['status'] == status for case in cases.values())
                         for status in ('passed', 'failed', 'skipped')},
                 cases=[cases[key] for key in sorted(cases)], xml_sha256=files, errors=errors)
