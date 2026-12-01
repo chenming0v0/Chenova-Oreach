@@ -438,7 +438,7 @@ private val TOURS: Map<GuideScreen, List<GuideStep>> = mapOf(
             id = "session-4",
             targetId = GuideTargetIds.CC_ROUTE,
             title = "线路",
-            textPhone = "远控中也能随时换线路，画面不会中断。",
+            textPhone = "选择的线路用于下次连接；要立即切换，请先断开再重新连接。",
             scene = GuideScene.CONTROL_CENTER,
             side = GuideSide.LEFT,
         ),

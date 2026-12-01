@@ -129,6 +129,7 @@ fun GuideHost(
 ) {
     var session by remember { mutableStateOf<GuideSession?>(null) }
     var index by remember { mutableStateOf(0) }
+    var direction by remember { mutableStateOf(1) }
     var origin by remember { mutableStateOf(Offset.Zero) }
     var bubbleW by remember { mutableStateOf(0) }
     var bubbleH by remember { mutableStateOf(0) }
@@ -164,15 +165,14 @@ fun GuideHost(
         }
     }
 
-    fun advance(direction: Int, markOnEnd: Boolean = true) {
+    fun advance(stepDirection: Int, markOnEnd: Boolean = true) {
         val current = session ?: return
         val from = current.steps.getOrNull(index) ?: return
-        var next = index + direction
-        while (next in current.steps.indices && targets.get(current.steps[next].targetId) == null) {
-            next += direction
-        }
+        direction = stepDirection
+        // 先让 moveTo 打开场景，布局登记目标后再决定是否跳过。
+        val next = index + stepDirection
         if (next !in current.steps.indices) {
-            stop(markSeen = markOnEnd && direction > 0, keepScene = from.keep)
+            stop(markSeen = markOnEnd && stepDirection > 0, keepScene = from.keep)
             return
         }
         moveTo(next)
@@ -199,6 +199,7 @@ fun GuideHost(
             return
         }
         index = 0
+        direction = 1
         session = GuideSession(screen, built.map { it.first }, steps)
         setScene(first.scene)
     }
@@ -245,7 +246,7 @@ fun GuideHost(
     LaunchedEffect(active, index, rawRect) {
         if (step == null || rawRect != null) return@LaunchedEffect
         delay(1400)
-        if (targets.get(step.targetId) == null) advance(1, markOnEnd = false)
+        if (targets.get(step.targetId) == null) advance(direction, markOnEnd = false)
     }
 
     if (active == null || step == null) return
