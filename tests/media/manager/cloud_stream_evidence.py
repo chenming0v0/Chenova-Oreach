@@ -49,10 +49,14 @@ def main(output):
         paths = ['engine/media-api/tests/stream_v2.rs', 'tests/media/manager/stream_change.rs',
                  'tests/media/manager/stream_wire.rs', 'tests/media/manager/stream_support.rs',
                  'engine/Cargo.lock', '.github/workflows/stream-manager-control2.yml']
+        legacy_paths = ['tests/media/manager/lifecycle.rs', 'tests/media/manager/pairing.rs']
+        paths += legacy_paths + ['tests/media/manager/support.rs', 'tests/media/manager/cloud_stream_evidence.py',
+                                 'engine/core/Cargo.toml', 'engine/Cargo.toml']
         paths += subprocess.check_output(['git', '-C', str(ROOT), 'ls-files', 'engine/core/src', 'engine/media-api/src'], text=True).splitlines()
         result['sources'] = {p: hashlib.sha256((ROOT / p).read_bytes()).hexdigest() for p in sorted(set(paths))}
         result['contract'] = verify_log(output / 'contract.log', test_names(paths[:1]))
         result['manager'] = verify_log(output / 'manager.log', test_names(paths[1:3]))
+        result['legacy_manager'] = verify_log(output / 'legacy-manager.log', test_names(legacy_paths))
         result['status'] = 'passed'
     except Exception as error:
         result['status'] = 'failed'
