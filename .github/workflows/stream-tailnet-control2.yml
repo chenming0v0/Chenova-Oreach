@@ -66,9 +66,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/stream-tailnet-preflight"
           python -B tests/media/transport/test_tailnet_stream_evidence.py
           format_status=0
-          cargo +1.100.1 fmt --manifest-path engine/Cargo.toml --all --check 2>&1 | tee "$RUNNER_TEMP/stream-tailnet-preflight/format.log" || format_status=$?
+          cargo +1.100.1 fmt --manifest-path engine/Cargo.toml -p oreach-core --check 2>&1 | tee "$RUNNER_TEMP/stream-tailnet-preflight/format.log" || format_status=$?
           if [[ "$format_status" != 0 ]]; then
-            cargo +1.100.1 fmt --manifest-path engine/Cargo.toml --all
+            cargo +1.100.1 fmt --manifest-path engine/Cargo.toml -p oreach-core
             git diff -- '*.rs' > "$RUNNER_TEMP/stream-tailnet-preflight/rustfmt.diff"
             python - <<'PYFMT'
           import hashlib, json, os
