@@ -10,9 +10,12 @@ final class AvcAccessUnit {
     final byte[] config;
     final byte[] picture;
     final byte[] raw;
+    final byte[] sps;
+    final byte[] pps;
     final boolean idr;
-    private AvcAccessUnit(byte[] config, byte[] picture, byte[] raw, boolean idr) {
-        this.config = config; this.picture = picture; this.raw = raw; this.idr = idr;
+    private AvcAccessUnit(byte[] config, byte[] picture, byte[] raw, byte[] sps, byte[] pps, boolean idr) {
+        this.config = config; this.picture = picture; this.raw = raw;
+        this.sps = sps; this.pps = pps; this.idr = idr;
     }
     private static int prefix(byte[] b, int p) {
         if (p + 2 < b.length && b[p] == 0 && b[p + 1] == 0) {
@@ -24,6 +27,7 @@ final class AvcAccessUnit {
     static AvcAccessUnit copy(ByteBuffer borrowed) {
         byte[] data = new byte[borrowed.remaining()]; borrowed.duplicate().get(data);
         ByteArrayOutputStream csd = new ByteArrayOutputStream(), frame = new ByteArrayOutputStream();
+        byte[] sps = null, pps = null;
         boolean idr = false, vcl = false;
         int start = 0;
         while (start < data.length && prefix(data, start) == 0 && data[start] == 0) start++;
@@ -36,13 +40,17 @@ final class AvcAccessUnit {
             if (type == 7) {
                 byte[] patched = patchSps(Arrays.copyOfRange(data, nal, end));
                 csd.write(0); csd.write(0); csd.write(0); csd.write(1); csd.write(patched, 0, patched.length);
-            } else if (type == 8) csd.write(data, start, end - start);
+                sps = patched;
+            } else if (type == 8) {
+                csd.write(data, start, end - start);
+                pps = Arrays.copyOfRange(data, nal, end);
+            }
             else { frame.write(data, start, end - start); if (type >= 1 && type <= 5) vcl = true; }
             idr |= type == 5;
             start = end;
         }
         if (!vcl && csd.size() == 0) throw new IllegalArgumentException("access unit 缺少图像或参数集");
-        return new AvcAccessUnit(csd.toByteArray(), vcl ? frame.toByteArray() : new byte[0], data, idr);
+        return new AvcAccessUnit(csd.toByteArray(), vcl ? frame.toByteArray() : new byte[0], data, sps, pps, idr);
     }
 
     // 只重写 VUI 的缓冲限制；高 profile、缩放矩阵、HRD 及色彩信息按原位保留。

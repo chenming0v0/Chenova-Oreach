@@ -4,12 +4,15 @@ package io.github.chenming0v0.oreach.media.client;
 
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
+import android.media.MediaFormat;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.view.Surface;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -27,6 +30,7 @@ public final class CodecDecoder {
     private long lastCodecPts = -1;
     private int recoveries;
     private MediaCodecInfo selected;
+    private List<MediaCodecInfo> candidates = new ArrayList<>();
     private int width, height, fps, colorspace;
     private boolean fastConfiguration;
     private volatile String lastError = "";
@@ -44,25 +48,11 @@ public final class CodecDecoder {
             if (codec != null) return fail("decoder 已 setup");
             if (!surface.isValid()) return fail("Surface 已失效");
             callbacks = new HandlerThread("Oreach-frame-rendered"); callbacks.start();
-            for (MediaCodecInfo candidate : CodecSelector.candidates(width, height, fps, forcedCodec)) {
-                for (boolean fast : new boolean[]{true, false}) {
-                    MediaCodec trial = null;
-                    try {
-                        trial = MediaCodec.createByCodecName(candidate.getName());
-                        trial.configure(CodecSelector.format(candidate, width, height, fps, colorspace, fast), surface, null, 0);
-                        trial.setOnFrameRenderedListener((source, pts, ns) -> onRendered(source, pts, ns), new Handler(callbacks.getLooper()));
-                        codec = trial; decoderName = candidate.getName(); lastError = "";
-                        selected = candidate; this.width = width; this.height = height; this.fps = fps;
-                        this.colorspace = colorspace; fastConfiguration = fast;
-                        return 0;
-                    } catch (Exception e) {
-                        lastError = candidate.getName() + ": " + diagnostic(e);
-                        if (trial != null) try { trial.release(); } catch (RuntimeException ignored) { }
-                    }
-                }
-            }
-            if (lastError.isEmpty()) lastError = "没有满足请求尺寸/fps 的 H.264 decoder: " + forcedCodec;
-            return -12;
+            candidates = CodecSelector.candidates(width, height, fps, forcedCodec);
+            this.width = width; this.height = height; this.fps = fps; this.colorspace = colorspace;
+            if (candidates.isEmpty()) { lastError = "没有满足请求尺寸/fps 的 H.264 decoder: " + forcedCodec; return -12; }
+            selected = candidates.get(0); decoderName = selected.getName(); lastError = "";
+            return 0;
         }
     }
     private String diagnostic(Exception e) {
@@ -71,12 +61,37 @@ public final class CodecDecoder {
     private int fail(String detail) { lastError = detail; return -12; }
     public int start() {
         synchronized (lock) {
-            if (codec == null || started) return fail("decoder start 状态无效");
-            try {
-                codec.start(); started = true; running.set(true);
-                drain = new Thread(this::drainLoop, "Oreach-video-output"); drain.start(); return 0;
-            } catch (RuntimeException e) { return fail(decoderName + ": " + diagnostic(e)); }
+            if (started || !surface.isValid()) return fail("decoder start 状态无效");
+            started = true; running.set(true);
+            if (codec != null) startDrain();
+            return 0;
         }
+    }
+    private void startDrain() {
+        if (drain == null) { drain = new Thread(this::drainLoop, "Oreach-video-output"); drain.start(); }
+    }
+    private int configure(AvcAccessUnit au) {
+        for (MediaCodecInfo candidate : candidates) {
+            for (boolean fast : new boolean[]{true, false}) {
+                MediaCodec trial = null;
+                try {
+                    trial = MediaCodec.createByCodecName(candidate.getName());
+                    MediaFormat format = CodecSelector.format(candidate, width, height, fps, colorspace, fast);
+                    if (au.sps != null && au.sps.length > 0) format.setByteBuffer("csd-0", ByteBuffer.wrap(au.sps));
+                    if (au.pps != null && au.pps.length > 0) format.setByteBuffer("csd-1", ByteBuffer.wrap(au.pps));
+                    trial.configure(format, surface, null, 0);
+                    trial.setOnFrameRenderedListener((source, pts, ns) -> onRendered(source, pts, ns), new Handler(callbacks.getLooper()));
+                    trial.start();
+                    codec = trial; selected = candidate; decoderName = candidate.getName();
+                    fastConfiguration = fast; lastError = ""; startDrain();
+                    return 0;
+                } catch (Exception e) {
+                    lastError = candidate.getName() + ": " + diagnostic(e);
+                    if (trial != null) try { trial.release(); } catch (RuntimeException ignored) { }
+                }
+            }
+        }
+        return -12;
     }
     private void onRendered(MediaCodec source, long codecPts, long ns) {
         synchronized (lock) {
@@ -98,6 +113,9 @@ public final class CodecDecoder {
                 }
                 if (au.picture.length == 0) return 0;
                 if (waitingIdr && !au.idr) return 1;
+                if (codec == null) {
+                    if (config.length == 0 || configure(au) != 0) return -12;
+                }
                 long codecPts = Math.max(pts, lastCodecPts + 1);
                 if (pending.size() >= 120) return requestRecovery();
                 if (sendConfig) {
