@@ -147,3 +147,14 @@ python3 -B tests/media/app/android/cloud_pair.py \
 `formal-source.json` 记录当前 GitHub SHA、两个 APK 和正式链路/测试源码哈希。每轮独立保留 `formal-client-<attempt>.json`、`formal-host-<attempt>.json`、两端实际按下/释放探针、PixelCopy PNG；host 的 `formal-host-rounds.json` 必须与 runner 实际启动的两个 attempt 相符。`formal_evidence.py` 从 tar 读取并核验 UI 步骤、真实操作返回、route/profile/peer/代次、像素时长和回环、面板释放与停止。缺少任一关键证据、少/多跑客户端或复用旧轮次都判失败，结果写 `formal-validation.json` 并纳入 `run-status.json`。云端失败仍保存 UI 路径、现场 XML/截图、原始 instrumentation 与脱敏归档。
 
 本机只允许静态与文件归档夹具；新场景的 Android 编译、UI 语义定位、真实媒体与双轮回收结果，以后续云端产物为准。
+
+
+### 272：操作就绪与注册请求诊断
+
+`cloud_pair.py` 的无障碍设置采样使用每次唯一的设备XML文件，并在原30秒窗口内处理暂时缺失/无效XML。`accessibility-settings.commands.txt` 保存真实dump/cat输出，`accessibility-settings.samples.jsonl` 保存每次结果；只有有效hierarchy参与定位，最终仍检查真实服务已启用。
+
+共享UI按文字定位后，等待最近可点击祖先和沿途节点全部enabled。线路请求保留15秒等待，确认弹窗不滚动背景页面；普通滚动查找两个方向共享总时限。`request-control-before/after.{png,xml}` 记录点击前后；`ui-action-failure.{png,xml}` 在操作失败时立即保留现场。
+
+两种debug根的实际EnginePort调用会写入应用归档 `files/media-evidence/app/registration-requests.jsonl`。按 `registration.json` 的attempt、instance_monotonic_ms及request_id对应started/response/response_error/invalid_json/thrown记录，结合observed_at_epoch_ms排除历史文件。阶段包括引擎信息、账号验证、控制面status/register/list/sessions/listen/accept以及routes/connect；数据只含白名单错误码、时间及响应结构布尔值。它不另发请求、不重试注册，也不改变原30秒注册失败；若没有account_verify或control_register，需结合启动状态定位调用未发生的原因，不能直接判为账号无效。
+
+下一真实hosted运行必须保持旧七轮及正式PhoneApp第八轮全部通过；静态夹具和新增诊断不改变媒体、输入、授权、停止与双轮证据门槛。

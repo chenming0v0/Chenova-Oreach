@@ -31,6 +31,8 @@ class CloudMediaRouteActivity : ComponentActivity() {
         permissions = SessionPermissions(this) { message ->
             File(filesDir, "media-evidence/app").apply { mkdirs() }.resolve("permission-error.txt").writeText(message)
         }
+        val registrationRequests = CloudRegistrationRequests(File(filesDir, "media-evidence/app"),
+            intent.getIntExtra("diagnosticAttempt", 0))
         val engine = object : EnginePort {
             override suspend fun request(operation: String, payload: String): String {
                 if (requiresLocalNetwork(operation, payload)) permissions.requireNetworkPermission()
@@ -40,7 +42,9 @@ class CloudMediaRouteActivity : ComponentActivity() {
                     request.put("bind_addr", requireNotNull(intent.getStringExtra("bindAddress")))
                     request.put("advertise_addr", requireNotNull(intent.getStringExtra("advertiseAddress")))
                 }
-                val response = app.sessions.request(operation, request.toString())
+                val response = registrationRequests.observe(operation, request) {
+                    app.sessions.request(operation, request.toString())
+                }
                 if (intent.getStringExtra("uiRoot") == "PhoneApp") formalObservation.engineResult(operation, request, response)
                 return response
             }

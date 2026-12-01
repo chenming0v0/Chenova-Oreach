@@ -27,6 +27,7 @@ internal class CloudMediaUi(val formal: Boolean = false) : AutoCloseable {
     val registration = CloudRegistrationDiagnostics(evidence)
     val formalUi by lazy { FormalPhoneUi(this) }
     fun open() {
+        if (registration.attemptNumber == 0) File(evidence, "registration-requests.jsonl").delete()
         registration.begin()
         try {
             scenario?.close()
@@ -34,6 +35,7 @@ internal class CloudMediaUi(val formal: Boolean = false) : AutoCloseable {
             prepareProfile()
             registration.stage(CloudRegistrationDiagnostics.Stage.activity_launch_requested)
             scenario = ActivityScenario.launch(Intent(context, CloudMediaRouteActivity::class.java)
+                .putExtra("diagnosticAttempt", registration.attemptNumber + 1)
                 .putExtra("uiRoot", if (formal) "PhoneApp" else "OreachApp")
                 .putExtra("bindAddress", args.getString("bindAddress") ?: error("缺少云端绑定地址"))
                 .putExtra("advertiseAddress", args.getString("advertiseIp") ?: error("缺少云端通告地址")))
@@ -60,14 +62,31 @@ internal class CloudMediaUi(val formal: Boolean = false) : AutoCloseable {
         if (formal) formalUi.openAssist() else tapText("远程协助")
         allowRuntimePermissions()
     }
-    fun tapText(label: String) {
-        val element = requireNotNull(CloudUiScroll.find(device, context.packageName, By.text(label))
-            ?: device.wait(Until.findObject(By.text(label)), 10_000)) {
-            saveState()
-            "找不到共享UI $label；已保存层级和截图"
+    fun tapText(label: String, timeoutMs: Long = 10_000, scroll: Boolean = true, evidenceName: String? = null) {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        try {
+            if (scroll) CloudUiScroll.find(device, context.packageName, By.text(label), timeoutMs)
+            var target: androidx.test.uiautomator.UiObject2? = null
+            await("可点击共享UI $label", (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0)) {
+                target = CloudUiScroll.clickable(device.findObject(By.text(label)))
+                target != null
+            }
+            evidenceName?.let { saveWindow("$it-before") }
+            // 保存层级会经过重组，再取一次节点，不能点击已经失效的旧引用。
+            target = CloudUiScroll.clickable(device.findObject(By.text(label)))
+            check(target != null) { "共享UI点击前已不可用：$label" }
+            requireNotNull(target).click()
+            evidenceName?.let { saveWindow("$it-after") }
+        } catch (failure: Exception) {
+            try { saveWindow("ui-action-failure") } catch (_: Exception) {
+                failure.addSuppressed(IllegalStateException("保存UI操作现场失败"))
+            }
+            throw failure
         }
-        check(element.isEnabled) { "共享UI尚不可用：$label" }
-        element.click()
+    }
+    private fun saveWindow(name: String) {
+        device.takeScreenshot(File(evidence, "$name.png"))
+        device.dumpWindowHierarchy(File(evidence, "$name.xml"))
     }
     private fun allowRuntimePermissions() {
         repeat(4) {
@@ -107,12 +126,8 @@ internal class CloudMediaUi(val formal: Boolean = false) : AutoCloseable {
             field.text = requireNotNull(target)
             hideKeyboardWithoutLeavingActivity()
             tapText("查询 / 刷新远控线路")
-            await("真实媒体线路", 15_000) {
-                val button = device.findObject(By.text("请求远程控制"))
-                button != null && button.isEnabled
-            }
-            tapText("请求远程控制")
-            tapText("确认并发送远控请求")
+            tapText("请求远程控制", timeoutMs = 15_000, evidenceName = "request-control")
+            tapText("确认并发送远控请求", scroll = false)
         }
         allowRuntimePermissions()
         await("批准后的真实伙伴身份") {

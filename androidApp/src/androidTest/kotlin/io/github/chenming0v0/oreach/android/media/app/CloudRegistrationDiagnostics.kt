@@ -19,6 +19,7 @@ internal class CloudRegistrationDiagnostics(private val directory: File) {
     }
 
     private val attempts = JSONArray()
+    val attemptNumber: Int get() = attempts.length()
     private var current = JSONObject()
     private var startedAt = 0L
     private var lastWriteAt = 0L

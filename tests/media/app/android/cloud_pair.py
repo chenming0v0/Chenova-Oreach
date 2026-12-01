@@ -13,6 +13,7 @@ import sys
 import tarfile
 import time
 import traceback
+import uuid
 import xml.etree.ElementTree as ET
 
 from onexus_artifact_audit import redact_tree, secret_leak_count
@@ -84,14 +85,53 @@ def _settings_enabled(serial):
     return ACCESSIBILITY_COMPONENT in result.stdout
 
 
-def _hierarchy(serial, path):
-    remote = '/sdcard/oreach-accessibility-window.xml'
-    adb(serial, 'shell', 'uiautomator', 'dump', '--compressed', remote,
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    raw = adb(serial, 'exec-out', 'cat', remote, capture_output=True).stdout
-    text = raw.decode('utf-8', errors='replace')
-    path.write_text(text, encoding='utf-8')
-    return ET.fromstring(text)
+def _hierarchy(serial, path, deadline):
+    # 每次读取独立文件，失败的dump不能复用上一屏的XML。
+    remote = f'/sdcard/oreach-accessibility-{uuid.uuid4().hex}.xml'
+    record = {'sample': remote.rsplit('/', 1)[-1], 'result': 'pending'}
+    root = None
+    phase = 'dump'
+    try:
+        for phase, command in (
+            ('dump', ('shell', 'uiautomator', 'dump', '--compressed', remote)),
+            ('cat', ('exec-out', 'cat', remote)),
+        ):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                record['result'] = 'deadline'
+                return None
+            result = adb(serial, *command, capture_output=True, timeout=min(5, remaining))
+            record[phase + '_returncode'] = result.returncode
+            with path.with_suffix('.commands.txt').open('ab') as log:
+                log.write((record['sample'] + ' ' + phase + '\n').encode())
+                log.write(result.stdout + result.stderr + b'\n')
+        text = result.stdout.decode('utf-8', errors='replace')
+        path.write_text(text, encoding='utf-8')
+        root = ET.fromstring(text)
+        if root.tag != 'hierarchy':
+            root = None
+            record['result'] = 'invalid_root'
+        else:
+            record['result'] = 'valid'
+    except ET.ParseError:
+        record['result'] = 'invalid_xml'
+    except subprocess.CalledProcessError as failure:
+        record.update(result=phase + '_failed', **{phase + '_returncode': failure.returncode})
+        with path.with_suffix('.commands.txt').open('ab') as log:
+            log.write((record['sample'] + ' ' + phase + '\n').encode())
+            log.write((failure.stdout or b'') + (failure.stderr or b'') + b'\n')
+    except subprocess.TimeoutExpired:
+        record['result'] = phase + '_timeout'
+    finally:
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            try:
+                adb(serial, 'shell', 'rm', '-f', remote, capture_output=True, timeout=min(2, remaining))
+            except (subprocess.SubprocessError, OSError):
+                record['cleanup_failed'] = True
+        with path.with_suffix('.samples.jsonl').open('a', encoding='utf-8') as log:
+            log.write(json.dumps(record) + '\n')
+    return root
 
 
 def _tap_node(serial, node):
@@ -115,7 +155,10 @@ def enable_host_accessibility(serial, output):
         deadline = time.monotonic() + 30
         service_open = False
         while time.monotonic() < deadline:
-            root = _hierarchy(serial, hierarchy_path)
+            root = _hierarchy(serial, hierarchy_path, deadline)
+            if root is None:
+                time.sleep(min(0.5, max(0, deadline - time.monotonic())))
+                continue
             service_node = next((node for node in root.iter()
                 if ('远程输入' in (node.attrib.get('text', '') + node.attrib.get('content-desc', '')) or
                     ('oreach' in (node.attrib.get('text', '') + node.attrib.get('content-desc', '')).casefold() and
@@ -133,7 +176,10 @@ def enable_host_accessibility(serial, output):
         allow_clicked = False
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline and not _settings_enabled(serial):
-            root = _hierarchy(serial, hierarchy_path)
+            root = _hierarchy(serial, hierarchy_path, deadline)
+            if root is None:
+                time.sleep(min(0.5, max(0, deadline - time.monotonic())))
+                continue
             switches = [node for node in root.iter()
                 if node.attrib.get('class', '').endswith(('Switch', 'SwitchCompat')) or
                    node.attrib.get('checkable') == 'true']

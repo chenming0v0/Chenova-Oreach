@@ -3,6 +3,7 @@ package io.github.chenming0v0.oreach.android.media.app
 
 import android.os.SystemClock
 import androidx.test.uiautomator.By
+import io.github.chenming0v0.oreach.android.media.host.CloudUiScroll
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import kotlinx.coroutines.runBlocking
@@ -14,11 +15,7 @@ import java.io.File
 internal class FormalPhoneUi(private val ui: CloudMediaUi) {
     private var steps = JSONArray()
     fun reset() { steps = JSONArray() }
-    private fun clickable(node: UiObject2): UiObject2? {
-        var target = node
-        while (!target.isClickable && target.parent != null) target = requireNotNull(target.parent)
-        return target.takeIf { it.isClickable && it.isEnabled }
-    }
+    private fun clickable(node: UiObject2): UiObject2? = CloudUiScroll.clickable(node)
     private fun clicked(node: UiObject2) = requireNotNull(clickable(node)) { "正式 UI 节点不可点击：${node.text}" }.click()
     private fun option(label: String, step: String) {
         // Compose 合并语义可能把名称、账号和延迟放在同一个文本节点；仍只点击真实可用行。
@@ -33,10 +30,7 @@ internal class FormalPhoneUi(private val ui: CloudMediaUi) {
         save("formal-path.json")
     }
     fun tap(label: String, step: String = label) {
-        val found = io.github.chenming0v0.oreach.android.media.host.CloudUiScroll.find(ui.device, ui.context.packageName, By.text(label))
-        check(found != null) { "找不到正式 UI $label" }
-        ui.await("正式 UI $label", 15_000) { ui.device.findObject(By.text(label))?.isEnabled == true }
-        clicked(requireNotNull(ui.device.findObject(By.text(label))))
+        ui.tapText(label, timeoutMs = 15_000)
         record(step)
     }
     private fun skipGuide() {
