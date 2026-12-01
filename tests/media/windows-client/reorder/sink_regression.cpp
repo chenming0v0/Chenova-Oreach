@@ -10,7 +10,7 @@
 
 namespace reorder {
 using namespace oreach::windows;
-static void success(int result) { ensure(result == 0, "B-frame sink ABI operation failed"); }
+static void success(int result) { ensure(result == 0, "Low-delay sink ABI operation failed"); }
 struct Sink {
     uint64_t owner = 0;
     oreach_media_video_sink_v1 video = header<oreach_media_video_sink_v1>();
@@ -24,6 +24,7 @@ struct Sink {
     }
 };
 void run_sink(const Fixture& fixture, const std::filesystem::path& output, bool hidden) {
+    ensure(!fixture.reordered, "Moonlight full sink requires the low-delay stream contract");
     const std::string name = hidden ? "hidden" : "present";
     EventLog events(output / (name + "-events.jsonl"));
     TestWindow window;
@@ -50,9 +51,9 @@ void run_sink(const Fixture& fixture, const std::filesystem::path& output, bool 
         auto frame = fixture.frame(i, context);
         success(sink.video.submit(sink.video.userdata, &frame, nullptr));
     }
-    // 等待已可输出的帧；冻结 ABI 没有 EOS，剩余重排尾帧由 stop 回收。
+    // 无 B 帧码流不需要 EOS；等待全部输出，隐藏窗口仍须解码并准确回收。
     auto deadline = clock_us() + 3000000;
-    while (events.count(OREACH_MEDIA_EVENT_FRAME_DECODED) < submitted - 3 && clock_us() < deadline)
+    while (events.count(OREACH_MEDIA_EVENT_FRAME_DECODED) < submitted && clock_us() < deadline)
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
     size_t before_idle = events.count(OREACH_MEDIA_EVENT_FRAME_PRESENTED);
@@ -77,7 +78,7 @@ void run_sink(const Fixture& fixture, const std::filesystem::path& output, bool 
     ensure(events.snapshot().size() == after_destroy, "Callback arrived after destroy");
     events.validate(fixture, submitted, hidden);
     std::ofstream summary(output / (name + ".json"));
-    summary << "{\"kind\":\"windows_reorder_sink\",\"submitted\":" << submitted
+    summary << "{\"kind\":\"windows_low_delay_sink\",\"submitted\":" << submitted
             << ",\"decoded\":" << events.count(OREACH_MEDIA_EVENT_FRAME_DECODED)
             << ",\"presented\":" << events.count(OREACH_MEDIA_EVENT_FRAME_PRESENTED)
             << ",\"idle_presented\":" << before_idle << ",\"cleanup_us\":" << cleanup_us

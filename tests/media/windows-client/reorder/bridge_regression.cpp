@@ -10,6 +10,7 @@
 namespace reorder {
 using namespace oreach::windows;
 void run_bridge(const Fixture& fixture, const std::filesystem::path& output) {
+    ensure(fixture.reordered, "Bridge identity regression requires actual B-frame reordering");
     EventLog log(output / "bridge-events.jsonl");
     auto context = header<oreach_media_context_v1>();
     context.media_id = 2981; context.wire_media_id = 2981; context.generation = 1;

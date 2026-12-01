@@ -41,12 +41,13 @@ oreach_media_video_frame_v1 Fixture::frame(size_t n, const oreach_media_context_
     frame.flags = unit.key ? OREACH_MEDIA_FRAME_KEY : 0; frame.colorspace = 1;
     return frame;
 }
-Fixture make_fixture(const std::filesystem::path& tools, const std::filesystem::path& output) {
+Fixture make_fixture(const std::filesystem::path& tools, const std::filesystem::path& output, bool reordered) {
     cloud_process(tools / "ffmpeg.exe", {L"-hide_banner", L"-y", L"-f", L"lavfi", L"-i",
         L"testsrc2=size=640x360:rate=12", L"-frames:v", L"48", L"-c:v", L"libx264",
-        L"-preset", L"medium", L"-bf", L"2", L"-g", L"48", L"-pix_fmt", L"yuv420p",
+        L"-preset", L"medium", L"-bf", reordered ? L"2" : L"0", L"-g", L"48", L"-pix_fmt", L"yuv420p",
         L"-colorspace", L"bt709", L"-x264-params",
-        L"b-adapt=0:b-pyramid=none:scenecut=0:open-gop=0:repeat-headers=1:aud=1:threads=1",
+        reordered ? L"b-adapt=0:b-pyramid=none:scenecut=0:open-gop=0:repeat-headers=1:aud=1:threads=1"
+                  : L"ref=1:bframes=0:rc-lookahead=0:sync-lookahead=0:mbtree=0:scenecut=0:open-gop=0:repeat-headers=1:aud=1:threads=1",
         L"-f", L"h264", L"fixture.h264"}, output, output / "encode.stdout", output / "encode.log");
     cloud_process(tools / "ffprobe.exe", {L"-v", L"error", L"-select_streams", L"v:0",
         L"-show_packets", L"-show_entries", L"packet=pos,size,flags", L"-of", L"default", L"fixture.h264"},
@@ -54,10 +55,21 @@ Fixture make_fixture(const std::filesystem::path& tools, const std::filesystem::
     cloud_process(tools / "ffprobe.exe", {L"-v", L"error", L"-select_streams", L"v:0",
         L"-show_frames", L"-show_entries", L"frame=pkt_pos,pkt_size,pict_type,key_frame,width,height",
         L"-of", L"default", L"fixture.h264"}, output, output / "frames.txt", output / "frames.log");
+    cloud_process(tools / "ffprobe.exe", {L"-v", L"error", L"-select_streams", L"v:0",
+        L"-show_streams", L"-show_entries", L"stream=codec_name,width,height,refs,has_b_frames",
+        L"-of", L"default", L"fixture.h264"}, output, output / "stream.txt", output / "stream.log");
+    auto streams = sections(output / "stream.txt", "STREAM");
+    ensure(streams.size() == 1 && streams[0].at("codec_name") == "h264" &&
+           number(streams[0], "width") == Width && number(streams[0], "height") == Height,
+           "Unexpected fixture stream format");
+    ensure(reordered ? number(streams[0], "has_b_frames") > 0
+                     : number(streams[0], "has_b_frames") == 0 && number(streams[0], "refs") == 1,
+           "Fixture violates its H264 stream contract");
     auto packets = sections(output / "packets.txt", "PACKET");
     auto pictures = sections(output / "frames.txt", "FRAME");
     ensure(packets.size() == FrameCount && pictures.size() == FrameCount, "B-frame fixture count mismatch");
     Fixture fixture;
+    fixture.reordered = reordered;
     std::ifstream stream(output / "fixture.h264", std::ios::binary);
     ensure(bool(stream), "Missing B-frame bitstream");
     fixture.bytes.assign(std::istreambuf_iterator<char>(stream), {});
@@ -75,7 +87,7 @@ Fixture make_fixture(const std::filesystem::path& tools, const std::filesystem::
     }
     ensure(end == fixture.bytes.size() && fixture.units.front().key, "Invalid Annex-B/IDR provenance");
     std::set<size_t> observed;
-    size_t b_frames = 0, reordered = 0;
+    size_t b_frames = 0, reordered_count = 0;
     for (const auto& picture : pictures) {
         size_t decode = offsets.at(number(picture, "pkt_pos"));
         auto& unit = fixture.units[decode];
@@ -86,12 +98,15 @@ Fixture make_fixture(const std::filesystem::path& tools, const std::filesystem::
         unit.display = unsigned(fixture.presentation.size());
         unit.pts = PtsBase + uint64_t(unit.display) * 1000000 / Fps;
         unit.picture = picture.at("pict_type").at(0);
-        b_frames += unit.picture == 'B'; reordered += decode != unit.display;
+        b_frames += unit.picture == 'B'; reordered_count += decode != unit.display;
         fixture.presentation.push_back(decode);
     }
-    ensure(b_frames > 0 && reordered > 0, "Fixture has no actual B-frame reordering");
+    ensure(reordered ? b_frames > 0 && reordered_count > 0 : b_frames == 0 && reordered_count == 0,
+           "Fixture output order violates its stream contract");
     std::ofstream table(output / "input.json");
-    table << "{\"kind\":\"ffprobe_au_identity\",\"fps\":" << Fps << ",\"units\":[";
+    table << "{\"kind\":\"ffprobe_au_identity\",\"stream_contract\":\""
+          << (reordered ? "h264-bframe-identity" : "moonlight-h264-low-delay")
+          << "\",\"fps\":" << Fps << ",\"units\":[";
     for (size_t i = 0; i < fixture.units.size(); ++i) {
         const auto& unit = fixture.units[i];
         if (i) table << ',';

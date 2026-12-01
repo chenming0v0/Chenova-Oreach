@@ -47,7 +47,7 @@ public:
         int previous = -1;
         for (const auto& event : events) {
             ensure(event.kind != OREACH_MEDIA_EVENT_ERROR && event.kind != OREACH_MEDIA_EVENT_IDR_REQUESTED,
-                   "Unexpected decoder error or IDR request in B-frame fixture");
+                   "Unexpected decoder error or IDR request in identity fixture");
             if (event.kind == OREACH_MEDIA_EVENT_FRAME_DECODED) {
                 ensure(display < fixture.presentation.size(), "Extra decoded output");
                 size_t decode = fixture.presentation[display++];
@@ -64,8 +64,9 @@ public:
                 previous = int(unit.display);
             }
         }
-        ensure(decoded.size() >= submitted - 3 && decoded.size() < submitted,
-               "Expected actual decoder output and buffered B-frame tail before stop");
+        ensure(fixture.reordered ? decoded.size() >= submitted - 3 && decoded.size() < submitted
+                                 : decoded.size() == submitted,
+               "Decoded coverage does not match the stream contract");
         ensure(hidden ? presented.empty() : presented.size() >= 12, "Actual Present coverage threshold failed");
     }
 };

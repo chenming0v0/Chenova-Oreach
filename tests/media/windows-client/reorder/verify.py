@@ -36,7 +36,7 @@ def number(record, key):
     return int(value)
 
 
-def identity_table(packets, frames, stream_size):
+def identity_table(packets, frames, stream_size, reordered=True):
     require(len(packets) == len(frames) == FRAME_COUNT, "重排夹具必须恰有 48 个 AU 和输出帧")
     units, by_offset, end = [], {}, 0
     for i, packet in enumerate(packets):
@@ -60,12 +60,19 @@ def identity_table(packets, frames, stream_size):
         unit.update(presentation_order=display, pts_us=PTS_BASE + display * 1000000 // FPS,
                     pict_type=frame["pict_type"])
         presentation.append(unit["decode_order"])
-    require(any(u["pict_type"] == "B" for u in units), "夹具没有真实 B 帧")
-    require(presentation != list(range(FRAME_COUNT)), "夹具没有实际帧重排")
+    if reordered:
+        require(any(u["pict_type"] == "B" for u in units), "夹具没有真实 B 帧")
+        require(presentation != list(range(FRAME_COUNT)), "夹具没有实际帧重排")
+    else:
+        require(not any(u["pict_type"] == "B" for u in units), "完整 Moonlight 低延迟夹具不能含 B 帧")
+        require(presentation == list(range(FRAME_COUNT)), "低延迟夹具出现重排")
     return units, presentation
 
 
 def check_events(units, presentation, events, summary, name):
+    reordered = name == "bridge"
+    require(any(u["pict_type"] == "B" for u in units) == reordered, "场景与码流合同不一致")
+    require((presentation != list(range(FRAME_COUNT))) == reordered, "场景与重排合同不一致")
     submitted = 12 if name == "hidden" else FRAME_COUNT
     require(summary["submitted"] == submitted, "提交数量不匹配")
     media_id = {"bridge": 2981, "present": 2982, "hidden": 2983}[name]
@@ -94,10 +101,13 @@ def check_events(units, presentation, events, summary, name):
                 presented.append(index)
         elif kind == STATISTICS:
             stats.append(json.loads(event["payload"]))
-    require(submitted - 3 <= len(decoded) < submitted, "缺少真实解码覆盖或 stop 前没有缓冲尾帧")
-    require(any(a > b for a, b in zip(decoded, decoded[1:])), "实际 receive 没有观察到重排")
+    if reordered:
+        require(submitted - 3 <= len(decoded) < submitted, "缺少真实解码覆盖或 stop 前没有缓冲尾帧")
+        require(any(a > b for a, b in zip(decoded, decoded[1:])), "实际 receive 没有观察到重排")
+    else:
+        require(len(decoded) == submitted, "低延迟码流必须完整解码所有提交帧")
     require(not presented if name == "hidden" else len(presented) >= 12, "实际 Present 覆盖不足")
-    if presented:
+    if presented and reordered:
         require(any(a > b for a, b in zip(presented, presented[1:])), "实际呈现身份没有观察到重排")
     require(summary["decoded"] == len(decoded) and summary["presented"] == len(presented), "摘要与原始事件不符")
     require(stats, "缺少 stop/最后引用释放后的统计")
@@ -115,7 +125,7 @@ def check_events(units, presentation, events, summary, name):
         require(summary["dropped_before_last_unref"] + 1 == summary["dropped_after_last_unref"]
                 == final["video_packets_dropped"], "最后引用释放未恰好计一次 dropped")
     else:
-        require(summary["kind"] == "windows_reorder_sink" and summary["hidden"] == (name == "hidden"), "sink 场景错误")
+        require(summary["kind"] == "windows_low_delay_sink" and summary["hidden"] == (name == "hidden"), "sink 场景错误")
         require(summary["idle_presented"] == len(presented), "空闲重绘重复计数")
         require(0 <= summary["cleanup_us"] < 10000000 and summary["cleanup_completed"], "stop/cleanup 未及时完成")
         require(summary["hwnd_preserved"] and summary["stale_handle_rejected"], "sink 所有权回收错误")
@@ -123,20 +133,36 @@ def check_events(units, presentation, events, summary, name):
     return dict(submitted=submitted, decoded=len(decoded), presented=len(presented), dropped=final["video_packets_dropped"])
 
 
-def verify_reorder(root: Path):
+def read_identity(root: Path, reordered):
     packets = sections((root / "packets.txt").read_text(encoding="utf-8"), "PACKET")
     frames = sections((root / "frames.txt").read_text(encoding="utf-8"), "FRAME")
     stream = (root / "fixture.h264").read_bytes()
-    units, presentation = identity_table(packets, frames, len(stream))
+    streams = sections((root / "stream.txt").read_text(encoding="utf-8"), "STREAM")
+    require(len(streams) == 1 and streams[0]["codec_name"] == "h264", "夹具不是单路 H264")
+    require(number(streams[0], "width") == 640 and number(streams[0], "height") == 360, "码流尺寸错误")
+    if reordered:
+        require(number(streams[0], "has_b_frames") > 0, "ffprobe 未确认真实 B 帧")
+    else:
+        require(number(streams[0], "has_b_frames") == 0 and number(streams[0], "refs") == 1,
+                "完整 Moonlight 低延迟夹具必须无 B 帧且单参考帧")
+    units, presentation = identity_table(packets, frames, len(stream), reordered)
     for unit in units:
         start = unit["offset"]
         require(stream[start:start + 4].startswith((b"\x00\x00\x01", b"\x00\x00\x00\x01")), "AU 缺少 Annex-B 起始码")
     table = json.loads((root / "input.json").read_text(encoding="utf-8"))
-    require(table == dict(kind="ffprobe_au_identity", fps=FPS, units=units), "输入身份表与独立 ffprobe 来源不符")
+    contract = "h264-bframe-identity" if reordered else "moonlight-h264-low-delay"
+    require(table == dict(kind="ffprobe_au_identity", stream_contract=contract, fps=FPS, units=units),
+            "输入身份表与独立 ffprobe 来源或码流合同不符")
+    return units, presentation
+
+
+def verify_reorder(root: Path):
+    identities = {True: read_identity(root, True), False: read_identity(root / "low-delay", False)}
     result = {}
     for name in ("bridge", "present", "hidden"):
-        summary = json.loads((root / f"{name}.json").read_text(encoding="utf-8"))
-        events = [json.loads(line) for line in (root / f"{name}-events.jsonl").read_text(encoding="utf-8").splitlines()]
-        result[name] = check_events(units, presentation, events, summary, name)
-    print("真实 B 帧来源、64 位输出身份、Present 去重与 stop/tag 回收证据通过：" + json.dumps(result))
+        source = root if name == "bridge" else root / "low-delay"
+        summary = json.loads((source / f"{name}.json").read_text(encoding="utf-8"))
+        events = [json.loads(line) for line in (source / f"{name}-events.jsonl").read_text(encoding="utf-8").splitlines()]
+        result[name] = check_events(*identities[name == "bridge"], events, summary, name)
+    print("真实 B 帧桥接、完整低延迟播放、64 位身份与 stop/tag 回收证据通过：" + json.dumps(result))
     return result

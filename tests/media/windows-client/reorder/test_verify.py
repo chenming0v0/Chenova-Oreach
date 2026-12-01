@@ -11,26 +11,29 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from reorder.verify import (DECODED, PRESENTED, STATISTICS, INDEX_BASE, FPS,
-                            identity_table, sections, check_events, verify_reorder)
+                            identity_table, sections, check_events, verify_reorder, read_identity)
 import verify_evidence
 
 
-def metadata():
+def metadata(reordered=True):
     order = [0]
     for start in range(1, 48, 3):
         order.extend(range(start + 1, min(start + 3, 48)))
         order.append(start)
+    if not reordered:
+        order = list(range(48))
     packets = [dict(pos=str(i * 10), size="10", flags="K_" if i == 0 else "__") for i in range(48)]
-    frames = [dict(pkt_pos=str(i * 10), pkt_size="10", pict_type="I" if i == 0 else "P" if i % 3 == 1 else "B",
+    frames = [dict(pkt_pos=str(i * 10), pkt_size="10", pict_type="I" if i == 0 else "P" if not reordered or i % 3 == 1 else "B",
                    key_frame="1" if i == 0 else "0", width="640", height="360") for i in order]
     return packets, frames
 
 
 def evidence(name):
-    packets, frames = metadata()
-    units, order = identity_table(packets, frames, 480)
+    reordered = name == "bridge"
+    packets, frames = metadata(reordered)
+    units, order = identity_table(packets, frames, 480, reordered)
     submitted = 12 if name == "hidden" else 48
-    decoded = order[:submitted - 1]
+    decoded = order[:submitted - 1 if reordered else submitted]
     selected = [] if name == "hidden" else [i for i in decoded if name != "bridge" or units[i]["presentation_order"] % 2 == 0]
     media_id = {"bridge": 2981, "present": 2982, "hidden": 2983}[name]
     events = []
@@ -48,7 +51,7 @@ def evidence(name):
         summary.update(kind="real_ffmpeg_bridge_lifecycle", present_calls=2 * len(selected), held_index=INDEX_BASE + held,
                        dropped_before_last_unref=submitted - len(selected) - 1, dropped_after_last_unref=submitted - len(selected))
     else:
-        summary.update(kind="windows_reorder_sink", hidden=name == "hidden", idle_presented=len(selected), cleanup_us=100,
+        summary.update(kind="windows_low_delay_sink", hidden=name == "hidden", idle_presented=len(selected), cleanup_us=100,
                        events_after_destroy=len(events), hwnd_preserved=True, stale_handle_rejected=True, cleanup_completed=True)
     return units, order, events, summary
 
@@ -60,15 +63,14 @@ class ReorderEvidenceTests(unittest.TestCase):
                 check_events(*evidence(name), name)
 
     def test_old_fifo_identity_is_rejected(self):
-        units, order, events, summary = evidence("present")
+        units, order, events, summary = evidence("bridge")
         cursor = 0
         for event in events:
-            if event["kind"] in (DECODED, PRESENTED):
+            if event["kind"] == DECODED:
                 event.update(frame_index=units[cursor]["frame_index"], pts_us=units[cursor]["pts_us"])
-                if event["kind"] == PRESENTED:
-                    cursor += 1
+                cursor += 1
         with self.assertRaisesRegex(ValueError, "FIFO"):
-            check_events(units, order, events, summary, "present")
+            check_events(units, order, events, summary, "bridge")
 
     def test_no_b_frame_or_no_reorder_is_rejected(self):
         for mutate in ("no_b", "decode_order"):
@@ -81,6 +83,25 @@ class ReorderEvidenceTests(unittest.TestCase):
                 frames.sort(key=lambda f: int(f["pkt_pos"]))
             with self.subTest(mutate=mutate), self.assertRaises(ValueError):
                 identity_table(packets, frames, 480)
+
+    def test_b_frames_cannot_be_used_as_low_delay_sink_evidence(self):
+        packets, frames = metadata()
+        with self.assertRaisesRegex(ValueError, "不能含 B 帧"):
+            identity_table(packets, frames, 480, False)
+        units, order, events, summary = evidence("bridge")
+        with self.assertRaisesRegex(ValueError, "码流合同"):
+            check_events(units, order, events, summary, "present")
+
+    def test_low_delay_evidence_cannot_replace_b_frame_regression(self):
+        units, order, events, summary = evidence("present")
+        with self.assertRaisesRegex(ValueError, "码流合同"):
+            check_events(units, order, events, summary, "bridge")
+
+    def test_low_delay_requires_every_decoded_frame(self):
+        units, order, events, summary = evidence("hidden")
+        events = [event for event in events if event["kind"] != DECODED or event["frame_index"] != units[11]["frame_index"]]
+        with self.assertRaisesRegex(ValueError, "完整解码"):
+            check_events(units, order, events, summary, "hidden")
 
     def test_untrustworthy_packet_provenance_is_rejected(self):
         for key, value in (("pkt_pos", "N/A"), ("pkt_pos", "0"), ("pkt_size", "9"), ("width", "800")):
@@ -143,24 +164,38 @@ class ReorderEvidenceTests(unittest.TestCase):
                 check_events(units, order, events, summary, "present")
 
     def test_full_reader_in_memory_requires_every_scenario(self):
-        packets, frames = metadata()
         def text(records, section):
             return "\n".join(f"[{section}]\n" + "\n".join(f"{k}={v}" for k, v in row.items()) + f"\n[/{section}]" for row in records)
-        files = {"packets.txt": text(packets, "PACKET"), "frames.txt": text(frames, "FRAME")}
-        units, _ = identity_table(packets, frames, 480)
-        files["input.json"] = json.dumps(dict(kind="ffprobe_au_identity", fps=FPS, units=units))
+        files = {}
+        for reordered in (True, False):
+            prefix = "" if reordered else "low-delay/"
+            packets, frames = metadata(reordered)
+            units, _ = identity_table(packets, frames, 480, reordered)
+            files[prefix + "packets.txt"] = text(packets, "PACKET")
+            files[prefix + "frames.txt"] = text(frames, "FRAME")
+            files[prefix + "stream.txt"] = text([dict(codec_name="h264", width="640", height="360",
+                                                       refs="3" if reordered else "1",
+                                                       has_b_frames="1" if reordered else "0")], "STREAM")
+            contract = "h264-bframe-identity" if reordered else "moonlight-h264-low-delay"
+            files[prefix + "input.json"] = json.dumps(dict(kind="ffprobe_au_identity", stream_contract=contract, fps=FPS, units=units))
         for name in ("bridge", "present", "hidden"):
             _, _, events, summary = evidence(name)
-            files[f"{name}.json"] = json.dumps(summary)
-            files[f"{name}-events.jsonl"] = "\n".join(map(json.dumps, events))
+            prefix = "" if name == "bridge" else "low-delay/"
+            files[f"{prefix}{name}.json"] = json.dumps(summary)
+            files[f"{prefix}{name}-events.jsonl"] = "\n".join(map(json.dumps, events))
         # 字节只存在于内存，用于边界读取测试，不是可解码媒体。
-        with patch.object(Path, "read_text", lambda path, **kwargs: files[path.name]), \
+        with patch.object(Path, "read_text", lambda path, **kwargs: files[path.relative_to("memory").as_posix()]), \
              patch.object(Path, "read_bytes", return_value=(b"\x00\x00\x01" + b"x" * 7) * 48), \
              patch("sys.stdout", new_callable=io.StringIO):
             result = verify_reorder(Path("memory"))
             self.assertEqual(result["hidden"]["dropped"], 12)
-            del files["bridge-events.jsonl"]
-            with self.assertRaises(KeyError):
+            for key in ("bridge-events.jsonl", "low-delay/present.json", "low-delay/hidden.json"):
+                saved = files.pop(key)
+                with self.subTest(key=key), self.assertRaises(KeyError):
+                    verify_reorder(Path("memory"))
+                files[key] = saved
+            files["low-delay/stream.txt"] = files["low-delay/stream.txt"].replace("refs=1", "refs=3")
+            with self.assertRaisesRegex(ValueError, "单参考帧"):
                 verify_reorder(Path("memory"))
 
     def test_existing_smoke_entry_requires_reorder_evidence(self):

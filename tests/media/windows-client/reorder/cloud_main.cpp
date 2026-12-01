@@ -79,8 +79,12 @@ int wmain(int argc, wchar_t** argv) {
                 std::filesystem::create_directories(output);
                 auto fixture = reorder::make_fixture(std::filesystem::path(module).parent_path(), output);
                 reorder::run_bridge(fixture, output);
-                reorder::run_sink(fixture, output, false);
-                reorder::run_sink(fixture, output, true);
+                // 固定上游的 SPS fixup 使用单参考帧；完整播放另验真实低延迟码流。
+                auto low_delay = output / "low-delay";
+                std::filesystem::create_directories(low_delay);
+                auto streaming = reorder::make_fixture(std::filesystem::path(module).parent_path(), low_delay, false);
+                reorder::run_sink(streaming, low_delay, false);
+                reorder::run_sink(streaming, low_delay, true);
             }
         } catch (const std::exception& error) {
             std::cerr << error.what() << '\n'; result = 1;

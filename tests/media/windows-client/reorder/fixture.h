@@ -14,6 +14,7 @@ struct AccessUnit {
     char picture = '?';
 };
 struct Fixture {
+    bool reordered = true;
     std::vector<uint8_t> bytes;
     std::vector<AccessUnit> units;
     std::vector<size_t> presentation;
@@ -23,7 +24,7 @@ void ensure(bool condition, const char* message);
 void cloud_process(const std::filesystem::path& exe, const std::vector<std::wstring>& args,
                    const std::filesystem::path& cwd, const std::filesystem::path& out,
                    const std::filesystem::path& err);
-Fixture make_fixture(const std::filesystem::path& tools, const std::filesystem::path& output);
+Fixture make_fixture(const std::filesystem::path& tools, const std::filesystem::path& output, bool reordered = true);
 void run_sink(const Fixture& fixture, const std::filesystem::path& output, bool hidden);
 void run_bridge(const Fixture& fixture, const std::filesystem::path& output);
 }

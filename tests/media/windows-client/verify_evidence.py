@@ -31,7 +31,7 @@ def smoke(root):
             hashes.add(hashlib.sha256(data).hexdigest())
         assert len(hashes) == 3, "不同时间/尺寸的呈现读回未变化"
     verify_reorder(root / "reorder")
-    print("两轮 sink 与真实 B 帧云端回归证据完整；真实 capture/network/input 另由 --roundtrip 验证")
+    print("两轮 sink、真实 B 帧桥接与完整低延迟播放云端回归证据完整；真实 capture/network/input 另由 --roundtrip 验证")
 
 
 def roundtrip(path):
