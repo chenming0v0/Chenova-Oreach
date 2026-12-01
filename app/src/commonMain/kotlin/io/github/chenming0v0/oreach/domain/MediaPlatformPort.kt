@@ -44,6 +44,7 @@ data class MediaPlatformState(
  * release须等待原生join及登记注销成功；busy抛异常并保留所有者和资源，以便再次调用。
  */
 interface MediaPlatformPort {
+    val streamConfigurationPort: StreamConfigurationPort? get() = null
     val state: StateFlow<MediaPlatformState>
     suspend fun start(authorization: MediaAuthorization): String
     suspend fun interrupt(authorization: MediaAuthorization)

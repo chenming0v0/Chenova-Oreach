@@ -23,6 +23,7 @@ data class MediaUiState(
     val viewOnly: Boolean = false,
     val stopBusy: Boolean = false, val wireMediaId: ULong? = null, val notice: Notice? = null, val platform: MediaPlatformState = MediaPlatformState(),
     internal val presentedFrameRate: PresentedFrameRate? = null,
+    val streamConfiguration: StreamConfigurationState = StreamConfigurationState(),
 ) {
     val retainsResources: Boolean get() = authorization != null
     val canPresent: Boolean get() = phase == MediaPhase.Streaming && firstFrame && !stopping && notice == null && authorization?.role == MediaRole.Client

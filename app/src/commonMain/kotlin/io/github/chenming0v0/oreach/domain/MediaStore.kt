@@ -16,7 +16,9 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 class MediaStore(private val engine: EnginePort, private val scope: CoroutineScope, private val port: MediaPlatformPort? = null) {
-    private val mutable = MutableStateFlow(MediaUiState(platform = port?.state?.value ?: MediaPlatformState()))
+    val streamConfigurations = StreamConfigurationStore(port?.streamConfigurationPort)
+    private val mutable = MutableStateFlow(MediaUiState(platform = port?.state?.value ?: MediaPlatformState(),
+        streamConfiguration = streamConfigurations.state.value))
     val state = mutable.asStateFlow()
     private var starting: Job? = null
     private var stopping: Job? = null
@@ -26,6 +28,7 @@ class MediaStore(private val engine: EnginePort, private val scope: CoroutineSco
     fun available(role: MediaRole) = port?.state?.value?.available(role) == true
 
     suspend fun observe(): Unit = coroutineScope {
+        launch { streamConfigurations.state.collect { value -> mutable.value = mutable.value.copy(streamConfiguration = value) } }
         port?.let { platform -> launch { platform.state.collect { value -> mutable.value = mutable.value.copy(platform = value) } } }
         while (true) {
             delay(250)
@@ -52,7 +55,8 @@ class MediaStore(private val engine: EnginePort, private val scope: CoroutineSco
         val platform = port ?: throw InputFailure("unsupported")
         if (!available(value.role)) throw InputFailure("unsupported")
         after = 0u
-        mutable.value = MediaUiState(authorization = value, phase = MediaPhase.Authorized, platform = platform.state.value)
+        mutable.value = MediaUiState(authorization = value, phase = MediaPhase.Authorized, platform = platform.state.value,
+            streamConfiguration = streamConfigurations.state.value)
         starting = scope.launch {
             try {
                 if (mutable.value.stopping) return@launch
@@ -126,7 +130,8 @@ class MediaStore(private val engine: EnginePort, private val scope: CoroutineSco
             }
         }
         controls.withLock { platform.release(auth) }
-        mutable.value = MediaUiState(phase = MediaPhase.Closed, notice = mutable.value.notice, platform = platform.state.value)
+        mutable.value = MediaUiState(phase = MediaPhase.Closed, notice = mutable.value.notice, platform = platform.state.value,
+            streamConfiguration = streamConfigurations.state.value)
     }
 
     internal suspend fun refresh() = reads.withLock {
