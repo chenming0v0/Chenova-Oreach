@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package io.github.chenming0v0.oreach.ui.desktop
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.chenming0v0.oreach.domain.*
+import io.github.chenming0v0.oreach.ui.integration.*
+import io.github.chenming0v0.oreach.ui.theme.OreachTheme
+
+@Composable
+internal fun ProfileChoice(model: DesktopModel, selected: String?, onSelect: (String) -> Unit) {
+    DialogDesc("选择设备所在的账号", 4.dp)
+    model.snapshot.orderedIdentities().forEach { identity ->
+        Row(Modifier.fillMaxWidth().clickable { onSelect(identity.id) }.padding(horizontal = 24.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DCheck(selected == identity.id)
+            DTxt("${identity.sourceName} · ${identity.username}", size = 14.sp)
+        }
+    }
+    if (model.identities().isEmpty()) BtnRow {
+        DPrimaryButton("登录", Modifier.weight(1f)) { model.openModal(LoginPickModal()) }
+    }
+}
+
+@Composable
+internal fun FavNewContent(model: DesktopModel, m: FavNewModal) {
+    DialogTitle("添加收藏设备")
+    Spacer(Modifier.height(12.dp))
+    DialogField("设备 ID", m.id, { m.id = it }, "请输入设备 ID")
+    DialogField("备注名称（可选）", m.name, { m.name = it }, "请输入名称")
+    ProfileChoice(model, m.profileId) { m.profileId = it }
+    BtnRow {
+        DSecondaryButton("取消", Modifier.weight(1f)) { model.closeModal() }
+        DPrimaryButton("添加", Modifier.weight(1f), enabled = !m.busy) {
+            val id = m.id.trim()
+            val profile = m.profileId
+            if (id.isEmpty() || model.snapshot.orderedIdentities().none { it.id == profile }) m.error = "请填写设备 ID 并选择已登录账号"
+            else {
+                val device = SavedDevice(id, m.name.trim().ifEmpty { id }, profile)
+                if (model.snapshot.library.devices.any { it.trustKey == device.trustKey && it.favorite }) m.error = "这台设备已收藏"
+                else model.submit(m, UiAction.ToggleFavorite(device)) { model.dismiss(m) }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun FavoritesContent(model: DesktopModel) {
+    DialogTitle("收藏设备")
+    DialogDesc("按收藏时选择的账号连接")
+    model.favorites.forEach { favorite ->
+        val device = model.snapshot.savedDevice(favorite.id) ?: return@forEach
+        Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f).clickable { model.openModal(ConnectRouteModal(device.trustKey, "control", null, device)) }) {
+                DTxt(device.name, size = 16.sp)
+                DTxt(device.id, color = OreachTheme.colors.onSurface2, size = 13.sp)
+            }
+            DIconButton("trash", onClick = { model.toggleFavorite(device.trustKey) }, iconSize = 18.dp)
+        }
+    }
+    if (model.favorites.isEmpty()) DialogDesc("还没有收藏设备")
+    BtnRow {
+        DSecondaryButton("添加", Modifier.weight(1f)) { model.openModal(FavNewModal()) }
+        DPrimaryButton("关闭", Modifier.weight(1f)) { model.closeModal() }
+    }
+}
+
+@Composable
+internal fun RecentContent(model: DesktopModel) {
+    DialogTitle("最近连接")
+    if (model.recent.isEmpty()) DialogDesc("还没有连接记录")
+    model.recent.forEach { recent ->
+        val key = recent.deviceId ?: return@forEach
+        Row(Modifier.fillMaxWidth().clickable { model.openDevice(key) }.padding(horizontal = 24.dp, vertical = 12.dp)) {
+            Column(Modifier.weight(1f)) {
+                DTxt(recent.name, size = 16.sp)
+                DTxt(recent.path, color = OreachTheme.colors.onSurface2, size = 13.sp)
+            }
+            DTxt(recent.whenText, color = OreachTheme.colors.onSurface2, size = 13.sp)
+        }
+    }
+    BtnRow { DSecondaryButton("关闭", Modifier.weight(1f)) { model.closeModal() } }
+}

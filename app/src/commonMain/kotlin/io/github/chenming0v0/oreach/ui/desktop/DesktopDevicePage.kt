@@ -32,7 +32,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
-import io.github.chenming0v0.oreach.ui.theme.OreachTheme
+import io.github.chenming0v0.oreach.ui.theme.*
+import io.github.chenming0v0.oreach.ui.integration.*
 
 @Composable
 fun DevicePage(model: DesktopModel, d: DesktopDevice) {
@@ -59,16 +60,16 @@ fun DevicePage(model: DesktopModel, d: DesktopDevice) {
                 DTxt(if (on) "在线" else "离线", color = if (on) c.good else c.onSurface2, size = 13.sp, weight = FontWeight.Medium)
             }
             DTxt(d.name, modifier = Modifier.weight(1f), size = 28.sp, weight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Box(Modifier.guide(GuideTargetIds.DEVICE_MORE)) {
+            Box(Modifier.guide(GuideTargetIds.DEVICE_MORE).desktopAnchor(model, DesktopPopoverKind.DeviceMenu, d.id)) {
                 DIconButton("more", onClick = { model.openPopover(DesktopPopoverKind.DeviceMenu, d.id) }, iconSize = 22.dp, tint = c.onSurface)
             }
         }
         Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            DTxt("绑定了 ${d.via.size} 个账号", color = c.onSurface2, size = 13.sp)
+            DTxt(d.did, modifier = Modifier.weight(1f), color = c.onSurface2, size = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             DeviceTags(model, d)
         }
         if (mine) ControlledBar(model, d)
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.surface)) {
+        Column(Modifier.fillMaxWidth().prototypeEnter(1, PrototypeEnter.Push, d.id).clip(RoundedCornerShape(18.dp)).background(c.surface)) {
             ScreenCard(model, d, mine)
             Row(Modifier.fillMaxWidth().guide(GuideTargetIds.DEVICE_TOOLS).padding(horizontal = 6.dp, vertical = 4.dp)) {
                 val tools: List<Triple<String, String, String>> = if (phone) {
@@ -82,7 +83,9 @@ fun DevicePage(model: DesktopModel, d: DesktopDevice) {
                     if (index > 0) {
                         Box(Modifier.padding(top = 16.dp, bottom = 16.dp).width(1.dp).height(18.dp).background(c.divider))
                     }
-                    ToolButton(key, icon, label, Modifier.weight(1f), enabled = on) { model.openModal(ConnectRouteModal(d.id, key, model.defaultPick(d))) }
+                    ToolButton(key, icon, label, Modifier.weight(1f), enabled = on) {
+                        if (key == "view") model.openModal(ConnectRouteModal(d.id, key, null)) else model.unsupported(label)
+                    }
                 }
                 Box(Modifier.padding(top = 16.dp, bottom = 16.dp).width(1.dp).height(18.dp).background(c.divider))
                 DHoverBox(Modifier.width(56.dp).height(50.dp), onClick = { model.openModal(ToolsModal(d.id)) }) {
@@ -163,7 +166,7 @@ private fun ToolButton(key: String, icon: String, label: String, modifier: Modif
 @Composable
 private fun ControlledBar(model: DesktopModel, d: DesktopDevice) {
     val c = OreachTheme.colors
-    val controllers = model.controllers(d)
+    val controllers = listOfNotNull(model.session?.takeIf { it.deviceId == d.id && model.snapshot.streaming })
     Column(
         Modifier
             .fillMaxWidth()
@@ -180,10 +183,10 @@ private fun ControlledBar(model: DesktopModel, d: DesktopDevice) {
         ) {
             DIcon("cast", 20.dp, c.primary, 1.8f)
             Spacer(Modifier.width(10.dp))
-            DTxt("被控中", color = c.primary, size = 14.sp, weight = FontWeight.SemiBold)
+            DTxt(if (model.snapshot.mode == UiSessionMode.View) "观看中" else "远控中", color = c.primary, size = 14.sp, weight = FontWeight.SemiBold)
             Box(Modifier.padding(horizontal = 10.dp).width(1.dp).height(14.dp).background(c.divider))
             DTxt(
-                "本机正在控制${if (d.os == "win") "此电脑" else "此设备"}",
+                if (model.snapshot.mode == UiSessionMode.View) "本机正在观看此设备" else "本机正在控制此设备",
                 modifier = Modifier.weight(1f), color = c.onSurface2, size = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Box(

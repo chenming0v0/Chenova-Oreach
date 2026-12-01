@@ -42,6 +42,16 @@ import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 import kotlinx.coroutines.delay
 import io.github.chenming0v0.oreach.ui.integration.*
+import io.github.chenming0v0.oreach.ui.theme.*
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.runtime.*
 
 @Composable
 fun DesktopApp(model: DesktopModel, titleDragArea: @Composable (@Composable () -> Unit) -> Unit = { it() },
@@ -61,8 +71,24 @@ fun DesktopApp(model: DesktopModel, titleDragArea: @Composable (@Composable () -
         delay(2200)
         if (model.toastSeq == seq) model.toastMessage = null
     }
+    val focus = remember { FocusRequester() }
+    var viewport by remember { mutableStateOf(IntSize.Zero) }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(model.view) { model.popover = null }
     CompositionLocalProvider(LocalGuideTargets provides model.guideTargets) {
-        Box(Modifier.fillMaxSize().background(palette.sideBg)) {
+        Box(Modifier.fillMaxSize().onGloballyPositioned { model.surfaceOrigin = it.positionInRoot() }.background(palette.sideBg).focusRequester(focus)
+            .onPreviewKeyEvent { event ->
+                if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
+                    when {
+                        model.modals.isNotEmpty() -> { model.closeModal(); true }
+                        model.popover != null -> { model.popover = null; true }
+                        else -> false
+                    }
+                } else false
+            }.focusable().onSizeChanged {
+                if (viewport != IntSize.Zero && viewport != it) model.popover = null
+                viewport = it
+            }) {
             Column(Modifier.fillMaxSize()) {
                 DesktopTitleBar(model, titleDragArea)
                 Row(Modifier.fillMaxWidth().weight(1f)) {
@@ -78,7 +104,7 @@ fun DesktopApp(model: DesktopModel, titleDragArea: @Composable (@Composable () -
                             is DesktopView.Device -> {
                                 val d = model.device(v.id)
                                 if (d == null || !model.visibleDevices().contains(d)) {
-                                    model.view = DesktopView.All
+                                    LaunchedEffect(v.id) { model.view = DesktopView.All }
                                     AllDevicesPage(model)
                                 } else DevicePage(model, d)
                             }
@@ -148,11 +174,12 @@ private fun DesktopTitleBar(model: DesktopModel, dragArea: @Composable (@Composa
             TitleAction("screens", "手机作副屏", model, DesktopPopoverKind.Screen)
             Box {
                 TitleAction("bell", "通知", model, DesktopPopoverKind.Notice)
-                Box(Modifier.align(Alignment.TopEnd).offset(x = (-9).dp, y = 7.dp).size(7.dp).clip(CircleShape).background(c.poor))
+                if (model.pendingCount() > 0) Box(Modifier.align(Alignment.TopEnd).offset(x = (-9).dp, y = 7.dp).size(7.dp).clip(CircleShape).background(c.poor))
             }
             Box(
                 Modifier
                     .size(38.dp, 34.dp)
+                    .desktopAnchor(model, DesktopPopoverKind.Account)
                     .clip(RoundedCornerShape(10.dp))
                     .clickable { togglePopover(model, DesktopPopoverKind.Account) },
                 contentAlignment = Alignment.Center,
@@ -177,7 +204,7 @@ private fun DesktopTitleBar(model: DesktopModel, dragArea: @Composable (@Composa
 @Composable
 private fun TitleAction(icon: String, title: String, model: DesktopModel, kind: DesktopPopoverKind) {
     DHoverBox(
-        Modifier.size(38.dp, 34.dp),
+        Modifier.size(38.dp, 34.dp).desktopAnchor(model, kind),
         shape = RoundedCornerShape(10.dp),
         onClick = { togglePopover(model, kind) },
     ) {
@@ -218,7 +245,7 @@ private fun DesktopSidebar(model: DesktopModel) {
                         guideId = GuideTargetIds.SHELL_SERVERS,
                         end = {
                             if (cur != null) DLatency(model, cur, 12.sp)
-                            else DTxt("未登录", color = c.onSurface2, size = 12.5.sp, maxLines = 1)
+                            else DTxt(if (model.identities().isEmpty()) "未登录" else "待选设备", color = c.onSurface2, size = 12.5.sp, maxLines = 1)
                         },
                     )
                     Box(Modifier.align(Alignment.CenterStart).padding(start = 0.dp)) {}
@@ -306,7 +333,7 @@ private fun SideDevice(model: DesktopModel, d: DesktopDevice) {
                     .background(if (d.os == "win" && d.online) Color(0xFF3482FF) else c.off),
                 contentAlignment = Alignment.Center,
             ) {
-                DIcon(if (d.os == "win") "win" else "android", 12.dp, Color.White, 1.8f)
+                DIcon(when (d.os) { "win" -> "win"; "android" -> "android"; else -> "devices" }, 12.dp, Color.White, 1.8f)
             }
             Spacer(Modifier.width(8.dp))
             DTxt(
@@ -324,7 +351,7 @@ private fun SideDevice(model: DesktopModel, d: DesktopDevice) {
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     DIcon("cast", 11.dp, c.primary, 2f)
-                    DTxt("1", color = c.primary, size = 10.5.sp)
+                    DTxt("${model.controllers(d).size}", color = c.primary, size = 10.5.sp)
                 }
             }
         }

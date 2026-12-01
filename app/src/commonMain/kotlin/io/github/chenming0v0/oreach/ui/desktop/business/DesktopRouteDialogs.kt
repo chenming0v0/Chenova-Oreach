@@ -1,0 +1,179 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package io.github.chenming0v0.oreach.ui.desktop
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
+import io.github.chenming0v0.oreach.ui.theme.OreachTheme
+import io.github.chenming0v0.oreach.ui.theme.dialogShape
+
+import androidx.compose.runtime.*
+import io.github.chenming0v0.oreach.domain.*
+import io.github.chenming0v0.oreach.ui.integration.*
+import io.github.chenming0v0.oreach.ui.theme.*
+
+/* —— 默认线路 —— */
+@Composable
+internal fun RouteContent(model: DesktopModel, m: RouteModal) {
+    val c = OreachTheme.colors
+    val lines = model.lines()
+    val cur = model.currentLine()
+    val auto = model.isAuto()
+    val best = model.autoLine()
+    DialogTitle("默认线路")
+    DialogDesc("连接设备时默认走这条，连接前还能临时换", 4.dp)
+    Column(Modifier.fillMaxWidth()) {
+        RouteAutoRow(model, selected = auto, best = best, guideId = GuideTargetIds.ROUTE_AUTO)
+        RouteGroup("官方服务器", if (model.officialLoggedIn) model.officialAccount else "", GuideTargetIds.ROUTE_OFFICIAL) {
+            if (model.officialLoggedIn) {
+                lines.filter { it.src == "official" }.forEach { l -> RouteLineRow(model, l, selected = !auto && cur?.id == l.id, inUse = auto && cur?.id == l.id) }
+            } else {
+                RouteLoginPrompt("未登录", "登录后选择设备，再查询真实线路", "去登录") { model.openModal(LoginOfficialModal()) }
+            }
+        }
+        RouteGroup("我的服务器", if (model.servers.isEmpty()) "" else "${model.servers.size} 台", GuideTargetIds.ROUTE_SERVER) {
+            if (model.servers.isEmpty()) {
+                RouteLoginPrompt("还没有服务器", "粘贴 TUI 输出的两项凭证即可添加", "添加") { model.openModal(AddServerModal()) }
+            } else {
+                lines.filter { it.src == "server" }.forEach { l -> RouteLineRow(model, l, selected = !auto && cur?.id == l.id, inUse = auto && cur?.id == l.id) }
+            }
+        }
+        RouteGroup("Tailscale", if (model.tsLoggedIn) model.tsName else "", GuideTargetIds.ROUTE_TS) {
+            if (model.tsLoggedIn) {
+                lines.filter { it.src == "ts" }.forEach { l -> RouteLineRow(model, l, selected = !auto && cur?.id == l.id, inUse = auto && cur?.id == l.id) }
+            } else {
+                RouteLoginPrompt("未登录", "登录后可选点对点直连或 DERP 中转", "去登录") { model.openModal(LoginTsModal()) }
+            }
+        }
+    }
+    val target = model.snapshot.connection.selectedDevice
+    if (lines.isEmpty()) DialogDesc(if (model.snapshot.connection.routesBusy) "正在查询目标线路…" else "先在设备页选择目标并查询线路", 0.dp)
+    ErrText(model.snapshot.connection.routeNotice?.message ?: model.snapshot.connection.notice?.message)
+    BtnRow {
+        DSecondaryButton(if (m.busy) "测速中…" else "测设备 RTT", Modifier.weight(1f), enabled = !m.busy && target != null) {
+            target?.let { model.submit(m, UiAction.MeasureDevice(it)) }
+        }
+        DPrimaryButton("完成", Modifier.weight(1f)) { model.closeModal() }
+    }
+}
+
+@Composable
+internal fun RouteGroup(title: String, right: String, guideId: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    val c = OreachTheme.colors
+    Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        DTxt(title, color = c.onSurface2, size = 12.5.sp, weight = FontWeight.Medium)
+        Spacer(Modifier.weight(1f))
+        DTxt(right, color = c.onSurface2, size = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    Column(Modifier.fillMaxWidth().then(if (guideId != null) Modifier.guide(guideId) else Modifier), content = content)
+}
+
+@Composable
+internal fun RouteAutoRow(model: DesktopModel, selected: Boolean, best: DesktopLine?, guideId: String? = null) {
+    val c = OreachTheme.colors
+    DHoverBox(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 62.dp)
+            .then(if (guideId != null) Modifier.guide(guideId) else Modifier),
+        shape = RoundedCornerShape(0.dp),
+        selected = selected,
+        selectedColor = c.primary.copy(alpha = 0.12f),
+        onClick = { model.perform(UiAction.SelectRoute(null)) },
+    ) {
+        Row(Modifier.fillMaxSize().background(if (selected) c.primary.copy(alpha = 0.12f) else Color.Transparent).padding(horizontal = 24.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Box(Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(c.primary), contentAlignment = Alignment.Center) { DIcon("bolt", 14.dp, Color.White, 2.2f) }
+            Column(Modifier.weight(1f)) {
+                DTxt("自动选择", color = if (selected) c.primary else c.onSurface, size = 16.sp, weight = FontWeight.Medium)
+                DTxt(if (best != null) "当前自动候选：${best.name}" else "查询设备后按真实候选选择", modifier = Modifier.padding(top = 2.dp), color = if (selected) c.primary else c.onSurface2, size = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (selected) DIcon("check", 20.dp, c.primary, 2.2f)
+        }
+    }
+}
+
+@Composable
+fun RouteLineRow(model: DesktopModel, l: DesktopLine, selected: Boolean, inUse: Boolean) {
+    val c = OreachTheme.colors
+    val srcColor = when (l.src) { "official" -> c.srcOfficial; "server" -> c.srcServer; else -> c.srcTs }
+    DHoverBox(
+        Modifier.fillMaxWidth().heightIn(min = 62.dp),
+        shape = RoundedCornerShape(0.dp),
+        selected = selected,
+        selectedColor = c.primary.copy(alpha = 0.12f),
+        enabled = l.ok,
+        onClick = if (l.ok) {
+            {
+                model.perform(UiAction.SelectRoute(l.id))
+            }
+        } else null,
+    ) {
+        Row(Modifier.fillMaxSize().background(if (selected) c.primary.copy(alpha = 0.12f) else Color.Transparent).padding(horizontal = 24.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Box(Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(if (l.ok) srcColor else c.off), contentAlignment = Alignment.Center) {
+                DIcon("srv", 14.dp, Color.White, 2.2f)
+            }
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    DTxt(l.name, color = if (l.ok) (if (selected) c.primary else c.onSurface) else c.onSurface3, size = 16.sp, weight = FontWeight.Medium, maxLines = 1)
+                    if (inUse) {
+                        Spacer(Modifier.width(6.dp))
+                        DTag("自动在用", c.primary)
+                    }
+                }
+                DTxt(
+                    if (l.offline) "${model.hostOf(l.serverId?.let { model.serverOf(it)?.url } ?: "")} · 离线" else l.sub,
+                    modifier = Modifier.padding(top = 2.dp),
+                    color = if (selected) c.primary else c.onSurface2, size = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            DTxt(l.latencyLabel, color = c.onSurface2, size = 12.sp)
+            if (selected) DIcon("check", 20.dp, c.primary, 2.2f)
+        }
+    }
+}
+
+@Composable
+internal fun RouteLoginPrompt(title: String, sub: String, link: String, onClick: () -> Unit) {
+    val c = OreachTheme.colors
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 24.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Box(Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(c.off)) {}
+        Column(Modifier.weight(1f)) {
+            DTxt(title, size = 16.sp, weight = FontWeight.Medium)
+            DTxt(sub, modifier = Modifier.padding(top = 2.dp), color = c.onSurface2, size = 12.5.sp)
+        }
+        DTxt(link, color = c.primary, size = 14.sp, weight = FontWeight.Medium)
+    }
+}
