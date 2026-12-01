@@ -441,6 +441,7 @@ impl RouteState {
         let epoch = lock(&self.epoch).take();
         let result = epoch.as_ref().map_or(Ok(()), |epoch| epoch.join());
         let monitor = self.jobs.join();
+        if let Some(epoch) = &epoch { epoch.release_local(); }
         drop(epoch);
         lock(&self.bindings).take();
         result.and(monitor)

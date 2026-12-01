@@ -303,7 +303,7 @@ fn bridge(
                         Ok(0) => return tx.finish(),
                         Ok(n) => tx.write(&buffer[..n])?,
                         Err(err) if would_block(&err) => {}
-                        Err(err) => return Err(connection_io_error(err)),
+                        Err(err) => return Err(connection_io_error(state, err)),
                     }
                 }
                 Err(error(Code::Cancelled, "TCP复制已取消"))
@@ -363,14 +363,17 @@ fn write_local(
             Ok(0) => return Err(error(Code::TransportClosed, "本地TCP已关闭")),
             Ok(n) => offset += n,
             Err(err) if would_block(&err) => {}
-            Err(err) => return Err(connection_io_error(err)),
+            Err(err) => return Err(connection_io_error(state, err)),
         }
     }
     Ok(())
 }
 
-fn connection_io_error(err: std::io::Error) -> oreach_media_api::MediaError {
+fn connection_io_error(state: &RouteState, err: std::io::Error) -> oreach_media_api::MediaError {
     use std::io::ErrorKind;
+    if state.stream.profile == oreach_media_api::StreamControlProfile::Legacy {
+        return io_error(err);
+    }
     match err.kind() {
         ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted | ErrorKind::BrokenPipe
         | ErrorKind::NotConnected => error(Code::TransportClosed, "本地TCP连接已结束"),

@@ -10,11 +10,12 @@ use crate::{
 use oreach_media_api::*;
 use std::{
     net::{SocketAddr, UdpSocket},
-    sync::{atomic::AtomicUsize, Arc},
+    sync::{atomic::AtomicUsize, Arc, Mutex},
 };
 
 /// 只投递连接终止及创建时的 key；管理器按 retiring revision 隔离预期断开。
 /// 当前流的意外连接终止仍须完整 Stop，不能忽略所有此类通知。
+/// 回调只入队，不得阻塞或重入 route 的 quiesce/close。
 pub trait RouteEpochEvents: Send + Sync {
     fn connection_closed(&self, key: &StreamKey, channel: MediaChannel, error: MediaError);
 }
@@ -40,7 +41,7 @@ pub(crate) struct StreamRouteEpoch {
     pub incoming: [PacketQueue; 3],
     pub outgoing: [PacketQueue; 3],
     // 保留旧 host 临时端口，直到下一轮三个端口全部绑定成功。
-    pub local: Vec<(MediaChannel, Arc<UdpSocket>)>,
+    local: Mutex<Vec<(MediaChannel, Arc<UdpSocket>)>>,
     _session_cancel: Hook,
 }
 impl StreamRouteEpoch {
@@ -67,14 +68,15 @@ impl StreamRouteEpoch {
         let stop = Arc::new(Stop::default());
         let cancel = stop.clone();
         let hook = state.stop.hook(move || cancel.cancel());
+        let revision = key.revision;
         Ok(Arc::new(Self {
             key,
             stop,
             jobs: Jobs::default(),
             active_tcp: AtomicUsize::new(0),
-            incoming: UDP.map(PacketQueue::new),
-            outgoing: UDP.map(PacketQueue::new),
-            local,
+            incoming: UDP.map(|channel| PacketQueue::for_revision(channel, revision)),
+            outgoing: UDP.map(|channel| PacketQueue::for_revision(channel, revision)),
+            local: Mutex::new(local),
             _session_cancel: hook,
         }))
     }
@@ -94,9 +96,12 @@ impl StreamRouteEpoch {
         udp_proxy::start(
             state,
             self.clone(),
-            self.local.clone(),
+            lock(&self.local).clone(),
             bindings.tailnet.as_ref().map(|network| network.udp.clone()),
         )
+    }
+    pub fn release_local(&self) {
+        lock(&self.local).clear();
     }
     pub fn join(&self) -> MediaResult<()> {
         self.stop.cancel();
@@ -193,6 +198,7 @@ impl RouteState {
         *lock(&self.epoch) = Some(next.clone());
         *lock(&self.quiescent) = None;
         // old 保留到新 host 三路临时 socket 全部绑定后，阻止旧端口被立即复用。
+        old.release_local();
         drop(old);
         if let Err(err) = next.start(self.clone(), bindings).and_then(|_| self.check()) {
             self.fail(err.clone());

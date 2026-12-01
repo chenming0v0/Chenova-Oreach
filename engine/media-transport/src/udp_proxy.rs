@@ -175,7 +175,7 @@ fn start_channel(
             // 队列归 current 独占；使用创建时的 key，绝不查询最新 epoch 改标旧包。
             let bytes = control::encode_packet(
                 current.key.context.wire_media_id, channel, route.stream.profile,
-                current.key.revision, &packet.bytes,
+                packet.revision, &packet.bytes,
             );
             let result = match &*route.transport {
                 Transport::Quic(quic) => quic.session.send_datagram(&bytes).map_err(ornova_error),

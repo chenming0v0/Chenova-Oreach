@@ -5,7 +5,7 @@ use crate::{
 };
 use oreach_media_api::{
     MediaChannel, MediaErrorCode as Code, MediaResult, RouteKind, SessionLease,
-    StreamControlProfile, STREAM_DATAGRAM_HEADER_BYTES,
+    StreamControlProfile, StreamRevision, STREAM_DATAGRAM_HEADER_BYTES,
 };
 use std::{
     collections::VecDeque,
@@ -141,10 +141,12 @@ pub(crate) fn index(channel: MediaChannel) -> usize {
     (channel.wire_id() - 3) as usize
 }
 pub(crate) struct Packet {
+    pub revision: StreamRevision,
     pub bytes: Vec<u8>,
     pub at: Instant,
 }
 pub(crate) struct PacketQueue {
+    revision: StreamRevision,
     packets: Mutex<VecDeque<Packet>>,
     closed: AtomicBool,
     ready: Condvar,
@@ -154,12 +156,16 @@ pub(crate) struct PacketQueue {
 }
 impl PacketQueue {
     pub fn new(channel: MediaChannel) -> Self {
+        Self::for_revision(channel, std::num::NonZeroU64::new(1).unwrap())
+    }
+    pub fn for_revision(channel: MediaChannel, revision: StreamRevision) -> Self {
         let (cap, age) = match channel {
             MediaChannel::Video => (64, 50),
             MediaChannel::Control => (32, 100),
             _ => (32, 50),
         };
         Self {
+            revision,
             packets: Mutex::new(VecDeque::new()),
             closed: AtomicBool::new(false),
             ready: Condvar::new(),
@@ -194,6 +200,7 @@ impl PacketQueue {
             counters.dropped[self.index].fetch_add(1, Ordering::Relaxed);
         }
         packets.push_back(Packet {
+            revision: self.revision,
             bytes,
             at: Instant::now(),
         });
