@@ -138,7 +138,7 @@ class Dependencies:
                   '--arch=x86_64', '--disable-autodetect', '--disable-everything', '--disable-doc', '--disable-debug',
                   '--disable-x86asm', '--enable-shared', '--disable-static', '--enable-gpl', '--enable-libx264',
                   '--enable-ffmpeg', '--enable-ffprobe', '--enable-avcodec', '--enable-avformat', '--enable-avfilter',
-                  '--enable-avdevice', '--enable-swscale', '--enable-swresample', '--enable-decoder=h264,pcm_s16le',
+                  '--enable-avdevice', '--enable-swscale', '--enable-swresample', '--enable-decoder=h264,pcm_s16le,wrapped_avframe',
                   '--enable-parser=h264', '--enable-demuxer=h264,wav', '--enable-muxer=h264,wav',
                   '--enable-protocol=file,pipe', '--enable-indev=lavfi',
                   '--enable-filter=testsrc2,format,scale,sine,aresample,null,anull,trim,atrim,aformat', '--enable-encoder=libx264,pcm_s16le',
