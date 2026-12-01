@@ -141,6 +141,7 @@ mod app {
             Arc::new(Routes),
         )?);
         let mut jobs = Vec::new();
+        let stream_permits = Arc::new(Mutex::new(std::collections::HashMap::<String, StreamPermit>::new()));
         let operation = |id| OperationContext {
             operation_id: OperationId(nz(id)),
             cancellation: Arc::new(Guard(AtomicBool::new(false))),
@@ -272,6 +273,47 @@ mod app {
                     request
                         .validate_for(&lease)
                         .map(|_| json!({"supported":true}))
+                }
+                "stream_prepare" => {
+                    let request_id = StreamRequestId::new(value["stream_request_id"].as_str().unwrap_or("").into())?;
+                    let request = StreamPrepare {
+                        key: StreamKey { context: context.clone(), request_id: Some(request_id.clone()),
+                            revision: serde_json::from_value(value["to_stream_revision"].clone())? },
+                        from_revision: serde_json::from_value(value["from_stream_revision"].clone())?,
+                        options: serde_json::from_value(value["options"].clone())?,
+                    };
+                    let host = host.clone(); let lease = lease.clone(); let output = output.clone();
+                    let permits = stream_permits.clone(); let op = operation(id);
+                    jobs.push(thread::spawn(move || {
+                        let result = block_on(HostStreamControl::prepare(host.as_ref(), lease, request, op));
+                        let payload = result.as_ref().ok().map(|permit| {
+                            permits.lock().unwrap().insert(request_id.to_string(), permit.clone());
+                            json!({"permit_id":permit.permit_id,"old_session_serial":permit.old_session_serial,
+                                "stream_revision":permit.key.revision})
+                        });
+                        send(&output, json!({"request_id":id,"result":payload,"error":result.err()}));
+                    }));
+                    Ok(json!({"accepted":true}))
+                }
+                "stream_drain" | "stream_abort" | "stream_finish" | "stream_observe" => {
+                    let key = value["stream_request_id"].as_str().unwrap_or("");
+                    let permit = stream_permits.lock().unwrap().get(key).cloned()
+                        .ok_or_else(|| error(MediaErrorCode::InvalidState, "没有对应流许可"))?;
+                    if command == "stream_observe" {
+                        HostStreamControl::observe(host.as_ref(), &permit).map(|value| json!({"observation":value.map(|v| v.host)}))
+                    } else {
+                        let host = host.clone(); let output = output.clone(); let op = operation(id);
+                        jobs.push(thread::spawn(move || {
+                            let result = match command.as_str() {
+                                "stream_drain" => block_on(host.drain_and_arm(permit, op)).map(|proof|
+                                    json!({"old_host_joined":true,"old_session_serial":proof.permit().old_session_serial})),
+                                "stream_abort" => block_on(host.abort_prepare(permit)).map(|usable| json!({"old_stream_usable":usable})),
+                                _ => block_on(host.finish(permit)).map(|_| json!({"finished":true})),
+                            };
+                            send(&output, json!({"request_id":id,"result":result.as_ref().ok(),"error":result.err()}));
+                        }));
+                        Ok(json!({"accepted":true}))
+                    }
                 }
                 "snapshot" => {
                     Ok(json!({"prepared":host.prepared(), "diagnostics":host.diagnostics()}))
