@@ -341,3 +341,63 @@ jobs:
           name: engine-control2-android-arm64
           path: dist/android-arm64/
           if-no-files-found: error
+
+  ticketed-punch:
+    needs: branch-policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: chenming0v0/Chenova-Onexus
+          ref: e17a398c04ed538367dda65026a3f7c054254f2a
+          path: build/onexus-ticketed
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - name: Verify ticketed orchestration and evidence regressions
+        run: python -B tests/transport/test_ticketed_punch.py
+      - name: Prepare pinned real runtimes and passive capture
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          rustup toolchain install 1.100.1 --profile minimal
+          npm install --global npm@11.19.1
+          npm ci --prefix build/onexus-ticketed/cf-edge
+          sudo apt-get update
+          sudo apt-get install -y tcpdump libcap2-bin
+          sudo setcap cap_net_raw,cap_net_admin=eip "$(command -v tcpdump)"
+      - name: Build fixed Onexus signer runtime and UDP service
+        working-directory: build/onexus-ticketed
+        run: |
+          cargo +1.100.1 build --locked --release --workspace
+          git diff --exit-code -- Cargo.lock cf-edge/package-lock.json
+      - name: Build actual Oreach client integration binary
+        working-directory: engine
+        run: |
+          cargo +1.100.1 test --locked -p oreach-core --test ticketed_punch --no-run --message-format=json > "$RUNNER_TEMP/ticketed-build.jsonl"
+          git diff --exit-code -- Cargo.lock
+      - name: Actual ticketed clients and same socket QUIC authorization
+        id: ticketed
+        env:
+          OREACH_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          timeout --signal=TERM --kill-after=40s 420s \
+            python -B tests/transport/ticketed_punch_run.py \
+              --onexus-source build/onexus-ticketed \
+              --build-messages "$RUNNER_TEMP/ticketed-build.jsonl" \
+              --output "$RUNNER_TEMP/ticketed-client-evidence.json"
+      - name: Preserve redacted ticketed client evidence
+        if: ${{ always() && (steps.ticketed.outcome == 'success' || steps.ticketed.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-ticketed-client-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ticketed-client-evidence.json
+          if-no-files-found: error
+          retention-days: 14
