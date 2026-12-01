@@ -21,3 +21,7 @@ pub use tailnet::TailnetBinding;
 #[cfg(test)]
 #[path = "../../../tests/media/transport/unit.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../../tests/media/transport/stream_epoch_codec.rs"]
+mod stream_epoch_codec;

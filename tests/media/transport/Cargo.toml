@@ -20,3 +20,7 @@ path = "quic_routes.rs"
 [[test]]
 name = "tailnet_routes"
 path = "tailnet_routes.rs"
+
+[[test]]
+name = "stream_epoch"
+path = "stream_epoch.rs"
