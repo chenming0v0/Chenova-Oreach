@@ -21,7 +21,7 @@ add_custom_command(OUTPUT ${SHADER_OUTPUT}
         ${ML_SHADERS}/d3d11_y410_pixel.fxc
     VERBATIM)
 add_library(oreach_windows_media SHARED
-    native/media_windows.cpp native/capabilities.cpp native/mode_probe.cpp native/audio_opus.cpp
+    native/media_windows.cpp native/capabilities.cpp native/mode_probe.cpp native/mode_probe_session.cpp native/audio_opus.cpp
     native/window_input.cpp native/window_surface.cpp native/moonlight_video.cpp
     native/moonlight_bridge.cpp native/moonlight_observer.cpp
     native/upstream_ffmpeg.cpp native/upstream_sdl.cpp

@@ -5,8 +5,8 @@
 #include <string>
 
 namespace oreach::windows {
-// 此版本只证明固定样本和资源初始化；不能投影任何高帧率配置接受结果。
-inline constexpr char decoder_probe_implementation[] = "moonlight-ffmpeg-h264-auto-sample-v1";
+// 新版本证明正式 decoder/renderer/Pacer 接受目标配置；持续吞吐仍需真实流验收。
+inline constexpr char decoder_probe_implementation[] = "moonlight-ffmpeg-h264-auto-config-v2";
 struct DecoderMode { int width, height, fps; };
 inline constexpr std::array<DecoderMode, 5> decoder_probe_modes{{
     {1280, 720, 30}, {1280, 720, 60}, {1280, 720, 90}, {1280, 720, 120}, {1280, 720, 144},
@@ -14,15 +14,20 @@ inline constexpr std::array<DecoderMode, 5> decoder_probe_modes{{
 struct DecoderModeProbe {
     DecoderMode mode{};
     bool initialized = false;
+    bool pull_ready = false;
+    bool cleanup_completed = false;
     bool hardware = false;
     std::string backend;
     std::string reason = "not_probed";
+    bool configured() const { return initialized && pull_ready && cleanup_completed && reason.empty(); }
 };
 struct DecoderProbe {
     std::array<DecoderModeProbe, decoder_probe_modes.size()> modes{};
     bool audio = false;
     std::string reason = "not_probed";
-    bool available() const { return reason.empty() && modes.front().initialized; }
+    int max_fps() const;
+    bool hardware() const;
+    bool available() const { return max_fps() != 0; }
 };
 // 调用者持有 sink owners_mutex；仅在无 owner 时创建独占 SDL 资源。
 DecoderProbe probe_decoder_modes();

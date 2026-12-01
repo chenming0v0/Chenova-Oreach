@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "mode_probe.h"
 #include "common.h"
-#include "streaming/video/ffmpeg.h"
+#include "mode_probe_session.h"
+#include "moonlight_bridge.h"
+#include <SDL.h>
 #include <windows.h>
 #include <memory>
 #include <opus_multistream.h>
@@ -33,36 +35,6 @@ public:
 using ProbeWindow = std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)>;
 using OpusDecoder = std::unique_ptr<OpusMSDecoder, decltype(&opus_multistream_decoder_destroy)>;
 
-DecoderModeProbe probe_mode(SDL_Window* window, DecoderMode mode) {
-    DecoderModeProbe result;
-    result.mode = mode;
-    try {
-        // 每个实例退出后才进入下一候选；窗口由外层持有，始终晚于 decoder 销毁。
-        FFmpegVideoDecoder decoder(true);
-        DECODER_PARAMETERS params{};
-        params.window = window;
-        params.width = mode.width; params.height = mode.height; params.frameRate = mode.fps;
-        params.videoFormat = VIDEO_FORMAT_H264;
-        params.vds = StreamingPreferences::VDS_AUTO;
-        params.renderer = StreamingPreferences::RS_AUTO;
-        params.enableVsync = true; params.enableFramePacing = true;
-        // 与正式流相同地创建 renderer。仅在本线程独占 SDL 时允许上游刷新窗口事件。
-        params.testOnly = false;
-        result.initialized = decoder.initialize(&params);
-        if (result.initialized) {
-            result.hardware = decoder.isHardwareAccelerated();
-            result.backend = decoder.getBackendRenderer()->getRendererName();
-            result.reason = "fps_not_validated_by_test_only";
-        } else {
-            result.reason = "decoder_or_renderer_initialization_failed";
-        }
-    } catch (const std::exception&) {
-        result.initialized = false; result.hardware = false; result.backend.clear();
-        result.reason = "decoder_probe_exception";
-    }
-    return result;
-}
-
 bool probe_audio() {
     SdlSubsystem audio(SDL_INIT_AUDIO);
     if (!audio.ready()) return false;
@@ -86,6 +58,10 @@ DecoderProbe probe_decoder_modes() {
         result.reason = "sdl_resources_in_use";
         return result;
     }
+    if (MoonlightBridge::active()) {
+        result.reason = "moonlight_bridge_in_use";
+        return result;
+    }
     SDL_SetMainReady();
     ProbeGlobals globals;
     {
@@ -101,9 +77,9 @@ DecoderProbe probe_decoder_modes() {
             return result;
         }
         for (size_t i = 0; i < decoder_probe_modes.size(); ++i) {
-            result.modes[i] = probe_mode(window.get(), decoder_probe_modes[i]);
+            result.modes[i] = configure_decoder_mode(window.get(), decoder_probe_modes[i]);
         }
-        result.reason = result.modes.front().initialized ? "" : result.modes.front().reason;
+        result.reason = result.modes.front().configured() ? "" : result.modes.front().reason;
     }
     result.audio = probe_audio();
     return result;
@@ -140,19 +116,48 @@ std::wstring decoder_probe_environment() {
     return found ? identity.str() : std::wstring{};
 }
 
+int DecoderProbe::max_fps() const {
+    if (!reason.empty()) return 0;
+    int accepted = 0;
+    for (size_t i = 0; i < modes.size(); ++i) {
+        const auto& row = modes[i];
+        const auto& expected = decoder_probe_modes[i];
+        if (row.mode.width != expected.width || row.mode.height != expected.height ||
+            row.mode.fps != expected.fps || !row.configured()) break;
+        accepted = row.mode.fps;
+    }
+    return accepted;
+}
+
+bool DecoderProbe::hardware() const {
+    const int maximum = max_fps();
+    if (!maximum) return false;
+    for (const auto& row : modes) {
+        if (row.mode.fps > maximum) break;
+        if (!row.hardware) return false;
+    }
+    return true;
+}
+
 std::string decoder_probe_diagnostic(const DecoderProbe& probe, uint64_t probe_id) {
     std::ostringstream out;
-    out << "{\"version\":1,\"probe_id\":" << probe_id << ",\"process_id\":" << GetCurrentProcessId()
+    out << "{\"version\":2,\"probe_id\":" << probe_id << ",\"process_id\":" << GetCurrentProcessId()
         << ",\"observed_monotonic_us\":" << clock_us() << ",\"implementation\":" << quote(decoder_probe_implementation)
         << ",\"selection\":\"auto\",\"renderer_selection\":\"auto\",\"sample_width\":1280,\"sample_height\":720,\"sample_fps\":60"
+        << ",\"sample_source\":\"moonlight-qt-a85f933ed0bcdefd47e70719a3b8d2f98b840897:k_H264TestFrame\""
+        << ",\"fps_consumer\":\"Pacer::initialize\",\"throughput_measured\":false"
         << ",\"available\":" << (probe.available() ? "true" : "false")
-        << ",\"published_max_fps\":" << (probe.available() ? 30 : 0) << ",\"reason\":" << quote(probe.reason) << ",\"modes\":[";
+        << ",\"published_max_fps\":" << probe.max_fps() << ",\"reason\":" << quote(probe.reason) << ",\"modes\":[";
     for (size_t i = 0; i < probe.modes.size(); ++i) {
         const auto& row = probe.modes[i];
         if (i) out << ',';
-        out << "{\"width\":" << row.mode.width << ",\"height\":" << row.mode.height << ",\"fps\":" << row.mode.fps
+        out << "{\"codec\":\"h264\",\"bit_depth\":8,\"hdr\":false,\"width\":" << row.mode.width
+            << ",\"height\":" << row.mode.height << ",\"fps\":" << row.mode.fps
             << ",\"initialize_accepted\":" << (row.initialized ? "true" : "false")
-            << ",\"fps_configure_accepted\":false,\"hardware\":" << (row.hardware ? "true" : "false")
+            << ",\"pull_ready\":" << (row.pull_ready ? "true" : "false")
+            << ",\"cleanup_completed\":" << (row.cleanup_completed ? "true" : "false")
+            << ",\"fps_configure_accepted\":" << (row.configured() ? "true" : "false")
+            << ",\"hardware\":" << (row.hardware ? "true" : "false")
             << ",\"backend\":" << quote(row.backend) << ",\"reason\":" << quote(row.reason) << '}';
     }
     return out.str() + "]}";

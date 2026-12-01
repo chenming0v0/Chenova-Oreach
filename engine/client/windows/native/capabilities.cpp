@@ -55,10 +55,11 @@ std::string capabilities(bool active) {
     const std::string reason = video ? "null" :
         "{\"code\":\"decoder_unavailable\",\"stage\":\"present\",\"detail\":" + quote(cached.reason) +
         ",\"retryable\":true,\"upstream_code\":null}";
-    // 固定样本不能证明目标 FPS；此来源版本只保留原默认720p30合同。
+    // 仅投影从默认30起连续接受的完整候选；遇洞截断，不代表持续呈现吞吐。
     const std::string codecs = video ?
-        "[{\"codec\":\"h264\",\"max_width\":1280,\"max_height\":720,\"max_fps\":30,\"bit_depths\":[8],\"hdr\":false,\"hardware\":" +
-        std::string(cached.modes.front().hardware ? "true" : "false") + ",\"implementation\":" + quote(decoder_probe_implementation) + "}]" : "[]";
+        "[{\"codec\":\"h264\",\"max_width\":1280,\"max_height\":720,\"max_fps\":" + std::to_string(cached.max_fps()) +
+        ",\"bit_depths\":[8],\"hdr\":false,\"hardware\":" + std::string(cached.hardware() ? "true" : "false") +
+        ",\"implementation\":" + quote(decoder_probe_implementation) + "}]" : "[]";
     return "{\"compiled\":true,\"available\":" + std::string(video ? "true" : "false") + ",\"reason\":" + reason +
         ",\"permissions\":[],\"max_sessions\":1,\"codecs\":" + codecs + ","
         "\"input\":{\"relative_mouse\":true,\"absolute_mouse\":true,\"mouse_buttons\":true,\"scroll\":true,\"raw_keyboard\":true,\"text\":true,\"touch\":false,\"tap\":false,\"drag\":true,\"global_back\":false,\"global_home\":false,\"requires_accessibility\":false},"

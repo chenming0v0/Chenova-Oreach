@@ -181,6 +181,9 @@ class WindowsStreamConfigurationTest {
         val failures = mapOf(
             "desktop_output_changed_during_probe" to "显示设备发生变化",
             "sdl_resources_in_use" to "资源忙",
+            "moonlight_bridge_in_use" to "资源忙",
+            "decoder_pull_not_ready" to "受控等待",
+            "probe_renderer_error" to "配置失败",
             "decoder_or_renderer_initialization_failed" to "初始化失败",
             "capability_probe_exception" to "探测失败",
             "not_probed" to "尚无空闲状态",
@@ -195,6 +198,93 @@ class WindowsStreamConfigurationTest {
             assertTrue(caps.modes.filter { it.role == MediaRole.Client }
                 .all { it.unsupportedReason.orEmpty().contains(expected) })
             assertFalse(caps.supports(StreamMode(1280, 720, 30)))
+        }
+    }
+
+    @Test fun realConfigEnvelopeAllowsOnlyItsContinuousPrefixAndKeepsHostEvidence() = runTest {
+        val f = SharedMediaFixture(this)
+        f.backend.hostCodecs = listOf(streamCodec(fps = 144))
+        for (maximum in listOf(30, 60, 90, 120, 144)) {
+            f.backend.clientCodecs = listOf(streamCodec(fps = maximum, implementation = "moonlight-ffmpeg-h264-auto-config-v2"))
+            val caps = capability(f)
+            for (mode in StreamConfigurationPolicy.modes) {
+                assertEquals(mode.fps <= maximum, caps.supports(mode))
+                val client = caps.modes.single { it.mode == mode && it.role == MediaRole.Client }
+                assertEquals(if (mode.fps <= maximum) StreamModeEvidenceLevel.ConfigureAccepted
+                    else StreamModeEvidenceLevel.LegacyOfferEnvelope, client.level)
+            }
+            assertTrue(caps.modes.filter { it.role == MediaRole.Host }
+                .all { it.level == StreamModeEvidenceLevel.LegacyOfferEnvelope })
+        }
+    }
+
+    @Test fun realConfigSourceRejectsMalformedAndMultipleEnvelopes() = runTest {
+        val f = SharedMediaFixture(this)
+        f.backend.hostCodecs = listOf(streamCodec(fps = 144))
+        val valid = streamCodec(fps = 120, implementation = "moonlight-ffmpeg-h264-auto-config-v2")
+        val invalid = listOf(
+            JsonObject(valid - "max_fps"), JsonObject(valid - "hdr"),
+            JsonObject(valid + ("max_fps" to JsonPrimitive(119))),
+            JsonObject(valid + ("max_fps" to JsonPrimitive(Int.MAX_VALUE))),
+            JsonObject(valid + ("max_fps" to JsonPrimitive("120"))),
+            JsonObject(valid + ("max_width" to JsonPrimitive(1920))),
+            JsonObject(valid + ("max_height" to JsonPrimitive(1080))),
+            JsonObject(valid + ("codec" to JsonPrimitive("hevc"))),
+            JsonObject(valid + ("bit_depths" to JsonArray(listOf(JsonPrimitive(8), JsonPrimitive(10))))),
+            JsonObject(valid + ("hdr" to JsonPrimitive(true))),
+        )
+        for (records in invalid.map { listOf(it) } + listOf(listOf(valid, valid), listOf(valid, streamCodec()))) {
+            f.backend.clientCodecs = records
+            val caps = capability(f)
+            assertTrue(StreamConfigurationPolicy.modes.none { caps.supports(it) })
+            assertTrue(caps.modes.none { it.level == StreamModeEvidenceLevel.ConfigureAccepted })
+        }
+    }
+
+    @Test fun realConfigHighStartUsesRequestedFpsWithoutConfirmingThroughput() = runTest {
+        val f = SharedMediaFixture(this)
+        f.backend.hostCodecs = listOf(streamCodec(fps = 120))
+        f.backend.clientCodecs = listOf(streamCodec(fps = 120, implementation = "moonlight-ffmpeg-h264-auto-config-v2"))
+        f.port.streamConfigurationPort.saveNextStart(StreamPreference(fps = 120))
+        f.start()
+        assertEquals(120, jsonObject(f.backend.startedOptions).getValue("fps").jsonPrimitive.int)
+        assertEquals(StreamConfigurationPhase.Submitted, state(f).phase)
+        assertNull(state(f).confirmed)
+        f.port.present(f.playing())
+        assertEquals(StreamConfigurationPhase.StreamingUnconfirmed, state(f).phase)
+        assertNull(state(f).confirmed)
+        f.port.release(f.auth)
+        assertEquals(StreamConfigurationPhase.Closed, state(f).phase)
+    }
+
+    @Test fun realConfigCannotBypassHostLimitOrARefreshedFailure() = runTest {
+        val f = SharedMediaFixture(this)
+        f.backend.clientCodecs = listOf(streamCodec(fps = 144, implementation = "moonlight-ffmpeg-h264-auto-config-v2"))
+        f.port.streamConfigurationPort.saveNextStart(StreamPreference(fps = 120))
+        assertFailsWith<IllegalStateException> { f.start() }
+        assertTrue(f.backend.submittedOptions.isEmpty())
+        f.port.release(f.auth)
+        f.backend.hostCodecs = listOf(streamCodec(fps = 144))
+        assertTrue(capability(f).supports(StreamMode(1280, 720, 120)))
+        f.backend.clientAvailable = false
+        val caps = capability(f)
+        assertFalse(caps.supports(StreamMode(1280, 720, 120)))
+        assertTrue(caps.modes.none { it.level == StreamModeEvidenceLevel.ConfigureAccepted })
+        assertFailsWith<IllegalStateException> { f.port.start(f.auth) }
+        assertTrue(f.backend.submittedOptions.isEmpty())
+        f.port.release(f.auth)
+    }
+
+    @Test fun realConfigTruncationAndUnknownVersionsCannotFillMissingModes() = runTest {
+        val f = SharedMediaFixture(this)
+        f.backend.hostCodecs = listOf(streamCodec(fps = 144))
+        // native 在90失败时只发布60，即使120/144随后成功也不能跨过缺口。
+        f.backend.clientCodecs = listOf(streamCodec(fps = 60, implementation = "moonlight-ffmpeg-h264-auto-config-v2"))
+        assertTrue(capability(f).supports(StreamMode(1280, 720, 60)))
+        assertFalse(capability(f).supports(StreamMode(1280, 720, 120)))
+        for (source in listOf("moonlight-ffmpeg-h264-auto-config-v1", "moonlight-ffmpeg-h264-auto-config-v3")) {
+            f.backend.clientCodecs = listOf(streamCodec(fps = 144, implementation = source))
+            assertTrue(StreamConfigurationPolicy.modes.none { capability(f).supports(it) })
         }
     }
 

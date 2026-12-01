@@ -33,6 +33,9 @@ target_link_libraries(abi_loader PRIVATE user32)
 # 测试执行由 run_cloud.py 显式调度；不在配置阶段或普通 cargo build 中运行。
 install(TARGETS renderer_smoke input_roundtrip abi_loader RUNTIME DESTINATION tests/windows-client)
 
+# 独立配置/清理验证由父集成显式运行，不改动 renderer/reorder 的入口。
+add_subdirectory(mode_probe)
+
 if(MINGW)
     target_link_options(renderer_smoke PRIVATE -municode)
     target_link_options(input_roundtrip PRIVATE -municode)

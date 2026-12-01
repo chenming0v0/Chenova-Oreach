@@ -36,7 +36,7 @@ class MoonlightBridge {
     std::condition_variable wake_;
     std::shared_ptr<PendingFrame> pending_;
     std::atomic<bool> live_{false};
-    bool stopped_=false, interrupt_=false;
+    bool stopped_=false, interrupt_=false, waiting_for_frame_=false;
     std::atomic<bool> hdr_{false};
     std::wstring screenshot_;
     std::string decoder_name_="moonlight-ffmpeg";
@@ -47,6 +47,8 @@ public:
     static MoonlightBridge* active();
     int submit(const oreach_media_video_frame_v1& frame,uint32_t codec);
     bool take(VIDEO_FRAME_HANDLE* handle,PDECODE_UNIT* unit,bool wait);
+    // 私有配置探测只观察空队列阻塞，不提交帧或改变正式 pull 的退出条件。
+    bool waitForIdlePull(std::chrono::milliseconds timeout);
     void complete(PendingFrame* frame,int result);
     int send(AVCodecContext* context,const AVPacket* packet);
     void wake();

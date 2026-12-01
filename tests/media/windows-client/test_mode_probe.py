@@ -1,14 +1,15 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """候选探测来源与日志反例；输入为 Python mock，不执行 native。"""
 from copy import deepcopy
+from itertools import product
 from pathlib import Path
 import unittest
-from check_mode_probe import IMPLEMENTATION, MODES, verify_diagnostic, verify_sources
+from check_mode_probe import IMPLEMENTATION, SAMPLE_IMPLEMENTATION, SAMPLE_SOURCE, MODES, verify_diagnostic, verify_sources
 
 
 def sample_result():
     return {'version': 1, 'probe_id': 1, 'process_id': 42, 'observed_monotonic_us': 100,
-            'implementation': IMPLEMENTATION, 'selection': 'auto', 'renderer_selection': 'auto',
+            'implementation': SAMPLE_IMPLEMENTATION, 'selection': 'auto', 'renderer_selection': 'auto',
             'sample_width': 1280, 'sample_height': 720, 'sample_fps': 60,
             'available': True, 'published_max_fps': 30, 'reason': '',
             'modes': [{'width': w, 'height': h, 'fps': fps, 'initialize_accepted': True,
@@ -16,10 +17,20 @@ def sample_result():
                        'reason': 'fps_not_validated_by_test_only'} for w, h, fps in MODES]}
 
 
+def config_result():
+    value = sample_result()
+    value.update(version=2, implementation=IMPLEMENTATION, sample_source=SAMPLE_SOURCE,
+                 fps_consumer='Pacer::initialize', throughput_measured=False, published_max_fps=144)
+    for row in value['modes']:
+        row.update(codec='h264', bit_depth=8, hdr=False, pull_ready=True, cleanup_completed=True,
+                   fps_configure_accepted=True, reason='')
+    return value
+
+
 class DecoderModeProbeTests(unittest.TestCase):
     def test_real_source_contract(self):
         result = verify_sources(Path(__file__).resolve().parents[3])
-        self.assertFalse(result['fps_configure_evidence'])
+        self.assertTrue(result['fps_configure_seam'])
 
     def test_every_sample_can_pass_without_high_frame_rate_evidence(self):
         result = verify_diagnostic(sample_result(), require_software=True)
@@ -82,6 +93,76 @@ class DecoderModeProbeTests(unittest.TestCase):
         value['modes'][0]['initialize_accepted'] = False
         with self.assertRaises(AssertionError):
             verify_diagnostic(value)
+
+
+class RealConfigProbeTests(unittest.TestCase):
+    def test_full_configuration_is_distinct_from_throughput(self):
+        result = verify_diagnostic(config_result(), require_software=True)
+        self.assertEqual(result['configured_fps'], [30, 60, 90, 120, 144])
+        self.assertTrue(result['fps_configure_evidence'])
+        self.assertFalse(result['throughput_measured'])
+
+    def test_all_32_candidate_outcomes_truncate_at_first_hole(self):
+        for accepted in product((False, True), repeat=5):
+            value = config_result()
+            prefix = 0
+            for index, success in enumerate(accepted):
+                if not success:
+                    value['modes'][index].update(initialize_accepted=False, pull_ready=False,
+                        fps_configure_accepted=False, backend='', reason='decoder_or_renderer_initialization_failed')
+                if all(accepted[:index + 1]):
+                    prefix = MODES[index][2]
+            value.update(available=bool(prefix), published_max_fps=prefix,
+                         reason='' if accepted[0] else 'decoder_or_renderer_initialization_failed')
+            self.assertEqual(verify_diagnostic(value)['published_max_fps'], prefix)
+            if prefix != 144:
+                inflated = deepcopy(value); inflated.update(available=True, published_max_fps=144)
+                with self.assertRaises(AssertionError):
+                    verify_diagnostic(inflated)
+
+    def test_initialize_without_pull_or_cleanup_cannot_claim_configured(self):
+        for field in ('initialize_accepted', 'pull_ready', 'cleanup_completed'):
+            value = config_result(); value['modes'][2][field] = False
+            with self.assertRaises(AssertionError):
+                verify_diagnostic(value)
+        value = config_result()
+        value['modes'][2].update(pull_ready=False, fps_configure_accepted=False, reason='decoder_pull_not_ready')
+        value['published_max_fps'] = 60
+        verify_diagnostic(value)
+
+    def test_full_tuple_and_source_consumers_are_required(self):
+        for key, bad in [('version', 1), ('implementation', 'moonlight-ffmpeg-h264-auto-config-v1'),
+                         ('sample_source', 'other-sample'), ('sample_fps', 120),
+                         ('fps_consumer', 'testOnly'), ('throughput_measured', True)]:
+            value = config_result(); value[key] = bad
+            with self.assertRaises(AssertionError):
+                verify_diagnostic(value)
+        for key, bad in [('width', 1920), ('codec', 'hevc'), ('bit_depth', 10), ('hdr', True)]:
+            value = config_result(); value['modes'][2][key] = bad
+            with self.assertRaises(AssertionError):
+                verify_diagnostic(value)
+
+    def test_missing_duplicate_and_out_of_order_config_results_rejected(self):
+        rows = config_result()['modes']
+        for bad in (rows[:-1], rows[1:], rows[::-1], rows + [rows[0]]):
+            value = config_result(); value['modes'] = bad
+            with self.assertRaises(AssertionError):
+                verify_diagnostic(value)
+
+    def test_output_invalidation_and_renderer_error_close_envelope(self):
+        value = config_result()
+        value.update(available=False, published_max_fps=0, reason='desktop_output_changed_during_probe')
+        self.assertFalse(verify_diagnostic(value)['available'])
+        value = config_result()
+        value['modes'][0].update(fps_configure_accepted=False, reason='probe_renderer_error')
+        value.update(available=False, published_max_fps=0, reason='probe_renderer_error')
+        self.assertFalse(verify_diagnostic(value)['available'])
+
+    def test_software_evidence_requires_actual_backend_for_every_candidate(self):
+        value = config_result(); value['modes'][3].update(hardware=True, backend='D3D11VA')
+        verify_diagnostic(value)
+        with self.assertRaises(AssertionError):
+            verify_diagnostic(value, require_software=True)
 
 
 if __name__ == '__main__':

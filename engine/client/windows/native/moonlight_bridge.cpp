@@ -61,10 +61,20 @@ int MoonlightBridge::submit(const oreach_media_video_frame_v1& f,uint32_t codec)
 }
 bool MoonlightBridge::take(VIDEO_FRAME_HANDLE* handle,PDECODE_UNIT* unit,bool wait) {
     std::unique_lock lock(mutex_);
-    if(wait)wake_.wait(lock,[&]{return stopped_ || interrupt_ || pending_;});
+    if(wait) {
+        waiting_for_frame_=!stopped_ && !interrupt_ && !pending_;
+        wake_.notify_all();
+        wake_.wait(lock,[&]{return stopped_ || interrupt_ || pending_;});
+        waiting_for_frame_=false;
+    }
     if(interrupt_){interrupt_=false;return false;}
     if(stopped_ || !pending_)return false;
     submitting=pending_.get();*handle=submitting;*unit=&submitting->unit;return true;
+}
+bool MoonlightBridge::waitForIdlePull(std::chrono::milliseconds timeout) {
+    std::unique_lock lock(mutex_);
+    return wake_.wait_for(lock,timeout,[&]{return waiting_for_frame_ || stopped_;}) &&
+        waiting_for_frame_ && !stopped_ && !interrupt_ && !pending_;
 }
 void MoonlightBridge::complete(PendingFrame* frame,int result) {
     std::lock_guard lock(mutex_);
