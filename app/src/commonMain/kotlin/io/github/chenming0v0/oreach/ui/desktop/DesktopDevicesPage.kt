@@ -27,7 +27,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
-import io.github.chenming0v0.oreach.ui.theme.OreachTheme
+import io.github.chenming0v0.oreach.ui.theme.*
+import io.github.chenming0v0.oreach.ui.integration.*
 
 @Composable
 fun DeviceTags(model: DesktopModel, device: DesktopDevice, showCount: Boolean = false) {
@@ -86,7 +87,7 @@ fun AllDevicesPage(model: DesktopModel) {
         }
         val pcs = devs.filter { it.os == "win" }
         val phones = devs.filter { it.os == "android" }
-        val firstRowId = if (pcs.isEmpty() && phones.isNotEmpty()) phones.first().id else null
+        val firstRowId = (pcs.firstOrNull() ?: phones.firstOrNull() ?: devs.firstOrNull())?.id
         DeviceGroup(model, "all-pc", "电脑 ${pcs.size + 1}") {
             LocalRow(model)
             pcs.forEachIndexed { index, d -> DeviceRow(model, d, guideId = if (index == 0) GuideTargetIds.ALL_DEVICE_ROW else null) }
@@ -97,6 +98,13 @@ fun AllDevicesPage(model: DesktopModel) {
                     DeviceRow(model, d, guideId = if (d.id == firstRowId) GuideTargetIds.ALL_DEVICE_ROW else null)
                 }
             }
+        }
+        val other = devs.filter { it.os !in listOf("win", "android") }
+        if (other.isNotEmpty()) DeviceGroup(model, "all-other", "其他设备 ${other.size}") {
+            other.forEach { DeviceRow(model, it, guideId = if (it.id == firstRowId) GuideTargetIds.ALL_DEVICE_ROW else null) }
+        }
+        model.snapshot.account.servers.forEach { (profile, server) ->
+            if (server.nextCursor != null) DSmallButton("加载更多设备") { model.perform(UiAction.MoreDevices(profile)) }
         }
     }
 }
@@ -143,7 +151,7 @@ private fun LocalRow(model: DesktopModel) {
             Modifier.clip(RoundedCornerShape(6.dp)).background(c.primary.copy(alpha = 0.16f)).padding(horizontal = 7.dp, vertical = 2.dp),
         ) { DTxt("本机", color = c.primary, size = 11.5.sp, weight = FontWeight.Medium) }
         Spacer(Modifier.weight(1f))
-        DTxt("在线", color = c.good, size = 13.sp)
+        DTxt(if (model.local.online) "引擎已就绪" else "引擎未就绪", color = if (model.local.online) c.good else c.onSurface2, size = 13.sp)
         Spacer(Modifier.width(18.dp))
     }
 }
@@ -156,10 +164,11 @@ private fun DeviceRow(model: DesktopModel, d: DesktopDevice, guideId: String? = 
         Modifier
             .fillMaxWidth()
             .heightIn(min = 60.dp)
+            .prototypeEnter(kind = PrototypeEnter.ListItem, sequenceKey = d.id)
             .then(if (guideId != null) Modifier.guide(guideId) else Modifier),
         onClick = {
             model.popover = null
-            model.view = DesktopView.Device(d.id)
+            model.openDevice(d.id)
         },
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -195,7 +204,7 @@ fun OsSquare(os: String, online: Boolean, size: androidx.compose.ui.unit.Dp) {
             .background(if (os == "win" && online) Color(0xFF3482FF) else c.off),
         contentAlignment = Alignment.Center,
     ) {
-        DIcon(if (os == "win") "win" else "android", if (size > 24.dp) 18.dp else 13.dp, Color.White, 2f)
+        DIcon(when (os) { "win" -> "win"; "android" -> "android"; else -> "devices" }, if (size > 24.dp) 18.dp else 13.dp, Color.White, 2f)
     }
 }
 
@@ -207,7 +216,7 @@ private fun EmptyHero(model: DesktopModel) {
             .height(450.dp)
             .clip(RoundedCornerShape(26.dp)),
     ) {
-            DArt(Modifier.fillMaxWidth().height(450.dp), portrait = false)
+            DArt(Modifier.fillMaxWidth().height(450.dp), portrait = false, positionY = PrototypeCrop.empty)
             Box(
                 Modifier
                     .align(Alignment.BottomEnd)
@@ -221,7 +230,7 @@ private fun EmptyHero(model: DesktopModel) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     DTxt("还没有可控设备", color = Color.White, size = 20.sp, weight = FontWeight.SemiBold)
                     DTxt(
-                        "登录后，你名下的设备会出现在这里。",
+                        if (model.identities().isEmpty()) "登录后，你名下的设备会出现在这里。" else "设备列表暂时为空，可刷新或检查其他设备的登录状态。",
                         modifier = Modifier.padding(top = 8.dp, bottom = 14.dp),
                         color = Color(0xCCFFFFFF), size = 13.5.sp,
                     )
@@ -232,9 +241,9 @@ private fun EmptyHero(model: DesktopModel) {
                             .guide(GuideTargetIds.WELCOME_LOGIN)
                             .clip(RoundedCornerShape(16.dp))
                             .background(Color.White)
-                            .clickable { model.openModal(LoginPickModal()) },
+                            .clickable { if (model.identities().isEmpty()) model.openModal(LoginPickModal()) else model.perform(UiAction.RefreshAccounts) },
                         contentAlignment = Alignment.Center,
-                    ) { DTxt("去登录", color = Color(0xFF0D1D55), size = 16.sp, weight = FontWeight.Medium) }
+                    ) { DTxt(if (model.identities().isEmpty()) "去登录" else "刷新设备", color = Color(0xFF0D1D55), size = 16.sp, weight = FontWeight.Medium) }
                 }
             }
         }
@@ -252,7 +261,7 @@ fun FavoritesPage(model: DesktopModel) {
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 model.favorites.forEachIndexed { index, fav ->
-                    DSurfaceRow(Modifier.fillMaxWidth().heightIn(min = 60.dp)) {
+                    DSurfaceRow(Modifier.fillMaxWidth().heightIn(min = 60.dp).prototypeEnter(index, PrototypeEnter.ListItem, fav.id)) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(Color(0xFFF5A524)),
@@ -261,20 +270,19 @@ fun FavoritesPage(model: DesktopModel) {
                             Spacer(Modifier.width(12.dp))
                             DTxt(fav.name, size = 15.5.sp, weight = FontWeight.Medium)
                             Spacer(Modifier.weight(1f))
-                            DTxt(fav.id, color = c.onSurface2, size = 14.sp, modifier = Modifier.padding(end = 16.dp))
+                            DTxt(model.savedDevice(fav.id)?.id.orEmpty(), color = c.onSurface2, size = 14.sp, modifier = Modifier.padding(end = 16.dp))
                             Box(
                                 Modifier
                                     .height(36.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(c.primary)
                                     .clickable {
-                                        model.partnerId = fav.id
-                                        model.openModal(AssistModal(fav.id))
+                                        model.openModal(ConnectRouteModal(fav.id, "control", null, model.savedDevice(fav.id)))
                                     }
                                     .padding(horizontal = 16.dp),
                                 contentAlignment = Alignment.Center,
                             ) { DTxt("连接", color = c.onPrimary, size = 14.sp, weight = FontWeight.Medium) }
-                            DIconButton("trash", onClick = { model.favorites.removeAt(index) }, iconSize = 18.dp, tint = c.onSurface2)
+                            DIconButton("trash", onClick = { model.toggleFavorite(fav.id) }, iconSize = 18.dp, tint = c.onSurface2)
                         }
                     }
                 }

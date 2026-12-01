@@ -23,7 +23,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.chenming0v0.oreach.ui.theme.OreachTheme
+import io.github.chenming0v0.oreach.ui.theme.*
+import io.github.chenming0v0.oreach.ui.integration.*
+import io.github.chenming0v0.oreach.domain.ThemeMode
 
 @Composable
 fun SettingsPage(model: DesktopModel) {
@@ -43,7 +45,7 @@ fun SettingsPage(model: DesktopModel) {
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
         Spacer(Modifier.height(16.dp))
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().prototypeEnter(sequenceKey = model.settingsTab), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when (model.settingsTab) {
                 "general" -> {
                     SettingRow("power", "开机自动启动", null, toggle = model.prefs.autostart, onToggle = { model.prefs = model.prefs.copy(autostart = it) })
@@ -63,7 +65,7 @@ fun SettingsPage(model: DesktopModel) {
                         if (cur != null) "${cur.name} · ${if (cur.src == "official") "官方服务器" else if (cur.src == "server") "自有服务器" else "Tailscale"}${if (model.isAuto()) "（自动）" else ""}" else "登录后可选",
                         trailing = { DSmallButton("选择") { model.openModal(RouteModal()) } },
                     )
-                    SettingRow("bolt", "自动测速", "每 4 秒测一次各线路延迟", toggle = model.prefs.autoMeasure, onToggle = { model.prefs = model.prefs.copy(autoMeasure = it) })
+                    SettingRow("bolt", "自动测速", "定时测速设置当前尚未接入", toggle = model.prefs.autoMeasure, onToggle = { model.prefs = model.prefs.copy(autoMeasure = it) })
                     SettingRow("server", "打洞失败时自动改走中继", "只对支持中继的线路生效，官方线路除外", toggle = model.prefs.autoRelay, onToggle = { model.prefs = model.prefs.copy(autoRelay = it) })
                     SettingRow(
                         "shield", "接受官方转交", "在每台自建服务器的详情里单独设置",
@@ -78,8 +80,8 @@ fun SettingsPage(model: DesktopModel) {
                 }
                 else -> {
                     SettingRow(
-                        "info", "版本", "辰夕易达 0.2.0 · AGPL-3.0",
-                        trailing = { DSmallButton("检查更新") { model.showToast("已是最新版本") } },
+                        "info", "版本", "引擎 ${model.snapshot.connection.info?.version ?: "未加载"} · AGPL-3.0",
+                        trailing = { DSmallButton("检查更新") { model.unsupported("检查更新") } },
                     )
                     SettingRow(
                         "code", "开源与许可", "Moonlight、Sunshine、miuix、Tailscale 等上游声明",
@@ -131,21 +133,21 @@ private fun ThemeSegment(model: DesktopModel) {
     val c = OreachTheme.colors
     Row(
         Modifier
-            .width(140.dp)
+            .width(220.dp)
             .height(34.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(c.surface2)
             .padding(3.dp),
     ) {
-        listOf(false to "浅色", true to "深色").forEach { (dark, label) ->
-            val on = model.dark == dark
+        listOf(ThemeMode.Light to "浅色", ThemeMode.Dark to "深色", ThemeMode.System to "跟随系统").forEach { (mode, label) ->
+            val on = model.snapshot.theme == mode
             Box(
                 Modifier
                     .weight(1f)
                     .height(28.dp)
                     .clip(RoundedCornerShape(9.dp))
                     .background(if (on) c.primary else androidx.compose.ui.graphics.Color.Transparent)
-                    .clickable { model.dark = dark },
+                    .clickable { model.perform(UiAction.SetTheme(mode)) },
                 contentAlignment = Alignment.Center,
             ) {
                 DTxt(label, color = if (on) c.onPrimary else c.onSurface2, size = 12.5.sp, weight = if (on) FontWeight.SemiBold else FontWeight.Normal)

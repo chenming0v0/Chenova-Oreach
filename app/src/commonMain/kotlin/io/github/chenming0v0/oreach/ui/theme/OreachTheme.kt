@@ -4,6 +4,7 @@ package io.github.chenming0v0.oreach.ui.theme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -12,6 +13,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 辰夕易达界面令牌，取值逐项对齐原型 css/tokens.css。 */
 data class OreachColors(
@@ -129,15 +131,7 @@ object OreachSpace {
     val xl: Dp = 32.dp
 }
 
-object OreachMotion {
-    val sink = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
-    val rise = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0.9f, 0.25f, 1f)
-    const val fastMs = 160
-    const val baseMs = 240
-    const val slowMs = 360
-}
-
-/** 原型字体栈在终端不可用，按字重给出等价层级。 */
+/** 使用平台 SansSerif 回退；实际字形仍需与原型字体栈逐平台比对。 */
 class OreachType {
     val display = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 34.sp, lineHeight = 40.sp)
     val title = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 28.sp)
@@ -160,11 +154,21 @@ object OreachTheme {
 
 @Composable
 fun OreachTheme(dark: Boolean = true, content: @Composable () -> Unit) {
-    CompositionLocalProvider(
-        LocalOreachColors provides if (dark) OreachDarkColors else OreachLightColors,
-        LocalOreachType provides OreachType(),
-        content = content,
-    )
+    OreachTheme(dark, popupHost = true, content = content)
+}
+
+/** 自带 Scaffold 的调用者设 popupHost=false，由该 Scaffold 独占弹层宿主。 */
+@Composable
+fun OreachTheme(dark: Boolean = true, popupHost: Boolean, content: @Composable () -> Unit) {
+    val colors = if (dark) OreachDarkColors else OreachLightColors
+    val type = remember { OreachType() }
+    val miuixColors = remember(colors) { colors.toMiuixColors() }
+    val miuixTextStyles = remember(type) { type.toMiuixTextStyles() }
+    CompositionLocalProvider(LocalOreachColors provides colors, LocalOreachType provides type) {
+        MiuixTheme(colors = miuixColors, textStyles = miuixTextStyles) {
+            if (popupHost) OreachPopupHost(content) else content()
+        }
+    }
 }
 
 fun cardShape(): RoundedCornerShape = RoundedCornerShape(OreachRadius.card)

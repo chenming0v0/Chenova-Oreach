@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package io.github.chenming0v0.oreach.ui.phone
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.unit.dp
+import io.github.chenming0v0.oreach.domain.*
+import io.github.chenming0v0.oreach.ui.integration.*
+import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
+import io.github.chenming0v0.oreach.ui.theme.*
+
+@Composable
+internal fun LoginPickModal(state: PhoneUiState) {
+    BusinessDialog(onDismiss = state::pop) {
+        DialogTitle("登录")
+        DialogDesc("三种方式任选，也可以都登录。")
+        MethodRow(SourceKind.Official, "官方账号", "公益 HTTPS 控制面，不提供中继", modifier = Modifier.guide(GuideTargetIds.LOGIN_OFFICIAL).prototypeEnter(0, PrototypeEnter.DialogItem)) { state.push(PhoneModal.LoginOfficial()) }
+        MethodRow(SourceKind.Server, "自己的服务器", "使用部署端的地址和证书指纹", modifier = Modifier.guide(GuideTargetIds.LOGIN_SERVER).prototypeEnter(1, PrototypeEnter.DialogItem)) { state.push(PhoneModal.AddServer()) }
+        MethodRow(SourceKind.Tailscale, "Tailscale", "不用装客户端，不占系统 VPN", modifier = Modifier.guide(GuideTargetIds.LOGIN_TS).prototypeEnter(2, PrototypeEnter.DialogItem)) { state.push(PhoneModal.LoginTs()) }
+        DialogButtons { PhoneButton("稍后再说", Modifier.weight(1f), primary = false, onClick = state::pop) }
+    }
+}
+
+@Composable
+internal fun LoginOfficialModal(state: PhoneUiState, modal: PhoneModal.LoginOfficial) {
+    val profile = state.snapshot.account.profiles.firstOrNull { it.source == IdentitySource.Official }
+    DisposableEffect(modal) { onDispose { modal.password = "" } }
+    BusinessDialog(onDismiss = state::pop) {
+        DialogTitle("登录官方服务器")
+        DialogDesc("公益 HTTPS 控制面，不承载媒体与中继。")
+        DialogBody {
+            FieldBlock("账号") { PhoneTextField(modal.account, { if (!modal.pending) modal.account = it }, "用户名或邮箱") }
+            FieldBlock("密码") { PhoneTextField(modal.password, { if (!modal.pending) modal.password = it }, "密码", password = true) }
+            ModalStatus(state, modal, "正在验证账号…")
+            if (profile == null) ErrorText("当前构建未配置官方服务器")
+        }
+        DialogButtons {
+            PhoneButton("取消", Modifier.weight(1f), primary = false, onClick = state::pop)
+            PhoneButton("登录", Modifier.weight(1f), enabled = !modal.pending && profile != null) {
+                if (modal.account.isBlank() || modal.password.isBlank()) modal.error = "请填写账号和密码"
+                else if (profile != null) state.submit(modal, UiAction.Login(profile.id, modal.account.trim(), modal.password)) {
+                    if (state.snapshot.orderedIdentities().any { it.id == profile.id }) state.finishLogin(modal)
+                    else modal.error = "账号尚未登录，请检查服务器状态"
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().padding(top = 14.dp), contentAlignment = Alignment.Center) {
+            DialogLink("注册账号") { state.perform(UiAction.Unsupported("注册账号")) }
+        }
+    }
+}
+
+@Composable
+internal fun LoginServerModal(state: PhoneUiState, modal: PhoneModal.LoginServer) {
+    val profile = state.snapshot.account.profiles.firstOrNull { it.id == modal.profileId }
+    DisposableEffect(modal) { onDispose { modal.password = "" } }
+    BusinessDialog(onDismiss = state::pop) {
+        DialogTitle("登录 ${profile?.name ?: "服务器"}")
+        DialogDesc(profile?.url ?: "服务器配置已移除")
+        DialogBody {
+            FieldBlock("账号") { PhoneTextField(modal.account, { if (!modal.pending) modal.account = it }, "服务器账号") }
+            FieldBlock("密码") { PhoneTextField(modal.password, { if (!modal.pending) modal.password = it }, "账号密码", password = true) }
+            ModalStatus(state, modal, "正在验证账号…")
+        }
+        DialogButtons {
+            PhoneButton("取消", Modifier.weight(1f), primary = false, onClick = state::pop)
+            PhoneButton("登录", Modifier.weight(1f), enabled = !modal.pending && profile != null) {
+                if (modal.account.isBlank() || modal.password.isBlank()) modal.error = "请填写账号和密码"
+                else state.submit(modal, UiAction.Login(modal.profileId, modal.account.trim(), modal.password)) {
+                    if (state.snapshot.orderedIdentities().any { it.id == modal.profileId }) state.finishLogin(modal)
+                    else modal.error = "账号尚未登录，请检查服务器状态"
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun OfficialDetailModal(state: PhoneUiState) {
+    val modal = LocalPhoneModal.current.modal
+    val profile = state.snapshot.account.profiles.firstOrNull { it.source == IdentitySource.Official }
+    BusinessDialog(onDismiss = state::pop) {
+        DialogTitle("官方服务器")
+        DialogDesc("公益 HTTPS 控制面 · 永不收费")
+        DialogBody {
+            DialogRow("账号", state.officialAccount.ifEmpty { "未登录" })
+            DialogRow("地址", profile?.url.orEmpty())
+            DialogRow("提供", "账号、设备、信令与候选交换")
+            DialogRow("延迟", profile?.let { state.snapshot.phoneServerLatency(it.id) } ?: "待测速")
+            ModalStatus(state, modal)
+        }
+        DialogButtons {
+            PhoneButton("退出登录", Modifier.weight(1f), primary = false, enabled = !modal.pending && profile != null) {
+                if (profile != null) state.submit(modal, UiAction.Logout(profile.id)) {
+                    if (!state.officialLoggedIn) state.pop() else modal.error = "登录状态尚未退出"
+                }
+            }
+            PhoneButton("关闭", Modifier.weight(1f), primary = false, onClick = state::pop)
+        }
+    }
+}
+
+@Composable
+internal fun LoginTsModal(state: PhoneUiState, modal: PhoneModal.LoginTs) {
+    val tunnel = state.snapshot.tailscale
+    val uri = LocalUriHandler.current
+    var openedUrl by remember(modal) { mutableStateOf<String?>(null) }
+    fun openLogin(url: String) {
+        if (!url.startsWith("https://", ignoreCase = true)) { modal.error = "授权地址不是 HTTPS，无法打开"; return }
+        runCatching { uri.openUri(url) }.onFailure { modal.error = "无法打开浏览器，请重试打开授权页" }
+    }
+    LaunchedEffect(modal.waiting, tunnel.loginUrl, tunnel.loggedIn, modal.pending) {
+        if (modal.waiting && !modal.closing) {
+            if (tunnel.loggedIn && !modal.pending) state.finishLogin(modal)
+            else tunnel.loginUrl?.let { url -> if (openedUrl != url) { openedUrl = url; openLogin(url) } }
+        }
+    }
+    DisposableEffect(modal) { onDispose { modal.key = "" } }
+    BusinessDialog(onDismiss = state::pop) {
+        DialogTitle(if (modal.waiting) "等待授权" else "登录 Tailscale")
+        DialogDesc(if (modal.waiting) "在浏览器完成授权后，此处会显示实际登录结果。" else "不用装 Tailscale 客户端，也不占系统 VPN。")
+        DialogBody {
+            if (modal.waiting) {
+                if (modal.error == null && tunnel.notice == null) WaitingBox(tunnel.loginUrl ?: "正在获取授权地址…", OreachTheme.colors.srcTs, tunnel.backendState)
+                tunnel.loginUrl?.let { url ->
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        DialogLink("重新打开授权页") { modal.error = null; openLogin(url) }
+                    }
+                }
+            } else {
+                MethodRow(SourceKind.Tailscale, "浏览器授权登录", "打开实际授权页", icon = "globe") { if (!modal.pending) state.startTailscaleWait(modal) }
+                MethodRow(SourceKind.Tailscale, "使用 Auth Key", "输入管理后台生成的密钥", icon = "key") { modal.keyMode = true }
+                if (modal.keyMode) FieldBlock("Auth Key") { PhoneTextField(modal.key, { if (!modal.pending) modal.key = it }, "tskey-auth-…", password = true) }
+            }
+            ModalStatus(state, modal, "正在接入 Tailnet…")
+            ErrorText(tunnel.notice?.message)
+            if (modal.waiting && !modal.pending && (modal.error != null || tunnel.notice != null)) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    DialogLink("重新请求授权") { openedUrl = null; state.startTailscaleWait(modal) }
+                }
+            }
+        }
+        DialogButtons {
+            PhoneButton("取消", Modifier.weight(1f), primary = false, onClick = state::pop)
+            if (!modal.waiting && modal.keyMode) PhoneButton("登录", Modifier.weight(1f), enabled = !modal.pending) {
+                if (modal.key.isBlank()) modal.error = "请填写 Auth Key"
+                else state.submit(modal, UiAction.LoginTailscaleKey(modal.key.trim())) {
+                    modal.key = ""
+                    if (state.tsLoggedIn) state.finishLogin(modal) else modal.error = "Tailnet 尚未完成登录"
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun TsDetailModal(state: PhoneUiState) {
+    val modal = LocalPhoneModal.current.modal
+    BusinessDialog(onDismiss = state::pop) {
+        DialogTitle("Tailscale")
+        DialogDesc("进程内 Tailnet · 不占系统 VPN")
+        DialogBody {
+            DialogRow("账号", state.tsName)
+            DialogRow("状态", state.tsTailnet)
+            DialogRow("本机地址", state.snapshot.tailscale.addresses.joinToString(" / "))
+            ModalStatus(state, modal)
+        }
+        DialogButtons {
+            PhoneButton("退出登录", Modifier.weight(1f), primary = false, enabled = !modal.pending) {
+                state.submit(modal, UiAction.LogoutTailscale) {
+                    if (!state.tsLoggedIn) state.pop() else modal.error = "Tailnet 尚未退出"
+                }
+            }
+            PhoneButton("关闭", Modifier.weight(1f), primary = false, onClick = state::pop)
+        }
+    }
+}

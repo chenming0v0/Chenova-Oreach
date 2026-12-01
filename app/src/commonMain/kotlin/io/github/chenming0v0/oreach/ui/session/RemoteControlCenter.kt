@@ -13,9 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -27,7 +25,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -47,8 +44,6 @@ fun RemoteControlCenter(
     onMinimize: () -> Unit,
     onExit: () -> Unit,
     onFullscreen: () -> Unit,
-    onFileTransfer: () -> Unit,
-    onWatchMode: () -> Unit,
     modifier: Modifier = Modifier,
     guideTargets: GuideTargets? = null,
 ) {
@@ -112,7 +107,7 @@ private fun ControlMainMenu(
                 ControlSection.ROUTE -> state.info.path.name
                 ControlSection.QUALITY -> state.info.qualityLabel
                 ControlSection.WINDOW -> state.info.viewMode
-                ControlSection.SOUND -> "${state.volume.toInt()}%"
+                ControlSection.SOUND -> state.runtime.volumePercent?.let { "$it%" } ?: "未提供"
                 ControlSection.SECURITY -> null
                 ControlSection.TOOLS -> null
             }
@@ -137,12 +132,14 @@ private fun ControlMainMenu(
         ControlMenuRow(
             icon = "expand",
             label = "全屏",
+            enabled = state.actions.setFullscreen != null,
             end = "Ctrl+Alt+F",
             onClick = onFullscreen,
         )
         ControlMenuRow(
             icon = "min",
             label = "最小化到后台",
+            enabled = state.actions.minimize != null,
             guideModifier = guideTargets?.let {
                 Modifier.guideTarget(it, GuideTargetIds.CC_MIN)
             } ?: Modifier,
@@ -168,6 +165,7 @@ private fun ControlMenuRow(
     active: Boolean = false,
     danger: Boolean = false,
     guideModifier: Modifier = Modifier,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     Row(
@@ -180,6 +178,7 @@ private fun ControlMenuRow(
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
+                enabled = enabled,
                 onClick = onClick,
             )
             .padding(horizontal = 10.dp),
@@ -188,7 +187,7 @@ private fun ControlMenuRow(
     ) {
         Glyph(icon, 18.dp, if (danger) RemotePalette.red else Color.White, 1.7f)
         BasicText(
-            label,
+            if (enabled) label else "$label · 不可用",
             modifier = Modifier.weight(1f),
             style = TextStyle(
                 fontSize = 14.sp,
@@ -229,8 +228,7 @@ private fun ControlSubmenu(
             ControlSection.SOUND -> SoundSubmenu(state)
             ControlSection.SECURITY -> SecuritySubmenu(state)
             ControlSection.TOOLS -> ToolsSubmenu(
-                onFileTransfer = { onToast("文件传输") },
-                onWatchMode = { onToast("启用观看模式") },
+                state = state,
             )
         }
     }
@@ -241,22 +239,23 @@ private fun RouteSubmenu(state: RemoteSessionState, onToast: (String) -> Unit) {
     val lines = state.info.lines
     if (lines.isEmpty()) {
         BasicText(
-            "这次经 ${state.info.path.name}（${state.info.path.label}）连接，线路由服务器决定",
+            "这次经 ${state.info.path.name}（${state.info.path.label}）连接，暂无可选线路",
             modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 10.dp),
             style = TextStyle(fontSize = 13.sp, lineHeight = 20.sp, color = Color.White.copy(alpha = 0.55f)),
         )
         return
     }
     BasicText(
-        "${if (state.info.relay) "当前走中转" else "当前打洞直连"}，选一条换过去",
+        "当前${state.info.path.label}，选择用于下次连接，当前线路保持不变",
         modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 4.dp),
         style = TextStyle(fontSize = 12.sp, color = Color.White.copy(alpha = 0.55f)),
     )
     lines.forEach { line ->
         PopCheckRow(
             label = line.name,
-            end = line.latencyMs?.let { "$it ms" },
+            end = line.measurementText,
             checked = state.info.lineId == line.id,
+            enabled = line.ok && !line.offline && state.actions.selectNextLine != null,
         ) {
             val message = state.switchLine(line)
             if (message != null) onToast(message)
@@ -266,27 +265,28 @@ private fun RouteSubmenu(state: RemoteSessionState, onToast: (String) -> Unit) {
 
 @Composable
 private fun QualitySubmenu(state: RemoteSessionState) {
+    BasicText("以下为配置值，实时数据见画面统计", style = TextStyle(fontSize = 12.sp, color = RemotePalette.white55))
     val presets = listOf("自动（高清）", "原画", "超清", "高清")
     val custom = state.info.qualityMode == RemoteQualityMode.CUSTOM
     presets.forEach { quality ->
         PopCheckRow(
             label = quality,
             checked = !custom && state.info.quality == quality,
-            onClick = { state.setQuality(quality) },
+            onClick = { state.setQuality(quality) }, enabled = state.actions.setQuality != null,
         )
     }
     PopCheckRow(
         label = "自定义码率",
-        end = "${state.info.bitrateMbps} Mbps",
+        end = state.info.bitrateMbps?.let { "$it Mbps" } ?: "未提供配置",
         checked = custom,
-        onClick = { state.setBitrate(state.info.bitrateMbps) },
+        onClick = { state.setBitrate(state.info.bitrateMbps ?: 2) }, enabled = state.actions.setBitrate != null,
     )
     Box(Modifier.padding(start = 36.dp, end = 10.dp, bottom = 10.dp)) {
         OreachSlider(
-            value = remoteBitratePosition(state.info.bitrateMbps.toFloat()),
+            value = remoteBitratePosition((state.info.bitrateMbps ?: 2).toFloat()),
             onValueChange = { state.setBitrate(remoteBitrateFromPosition(it)) },
             modifier = Modifier.fillMaxWidth(),
-            valueRange = 0f..100f,
+            valueRange = 0f..100f, enabled = state.actions.setBitrate != null,
         )
     }
     PopSeparator()
@@ -294,7 +294,7 @@ private fun QualitySubmenu(state: RemoteSessionState) {
         PopCheckRow(
             label = "$fps 帧",
             checked = state.info.fps == fps,
-            onClick = { state.setFps(fps) },
+            onClick = { state.setFps(fps) }, enabled = state.actions.setFps != null,
         )
     }
 }
@@ -305,13 +305,15 @@ private fun WindowSubmenu(state: RemoteSessionState) {
         PopCheckRow(
             label = mode,
             checked = state.info.viewMode == mode,
-            onClick = { state.setViewMode(mode) },
+            onClick = { if (mode == "小窗模式") state.requestPip() else state.setViewMode(mode) },
+            enabled = if (mode == "小窗模式") state.actions.enterPip != null else state.actions.setViewMode != null,
         )
     }
 }
 
 @Composable
 private fun SoundSubmenu(state: RemoteSessionState) {
+    if (state.actions.setVolume == null) CapabilityHint("音量")
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -321,14 +323,14 @@ private fun SoundSubmenu(state: RemoteSessionState) {
         BasicText("音量", style = TextStyle(fontSize = 14.sp, color = Color.White))
         Spacer(Modifier.weight(1f))
         BasicText(
-            "${state.volume.toInt()}%",
+            state.runtime.volumePercent?.let { "$it%" } ?: "未提供",
             style = TextStyle(fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.55f)),
         )
     }
     Box(Modifier.padding(horizontal = 10.dp)) {
         OreachSlider(
             value = state.volume,
-            onValueChange = { state.volume = it },
+            onValueChange = { state.setVolume(it.toInt()) }, enabled = state.actions.setVolume != null,
             modifier = Modifier.fillMaxWidth(),
         )
     }
@@ -340,18 +342,16 @@ private fun SecuritySubmenu(state: RemoteSessionState) {
         PopCheckRow(
             label = pref.label,
             checked = state.prefs[pref] ?: false,
-            onClick = { state.togglePref(pref) },
+            onClick = { state.togglePref(pref) }, enabled = false,
         )
     }
 }
 
 @Composable
-private fun ToolsSubmenu(
-    onFileTransfer: () -> Unit,
-    onWatchMode: () -> Unit,
-) {
-    PopIconRow(icon = "folder", label = "文件传输", onClick = onFileTransfer)
-    PopIconRow(icon = "play", label = "启用观看模式", onClick = onWatchMode)
+private fun ToolsSubmenu(state: RemoteSessionState) {
+    PopIconRow(icon = "folder", label = "文件传输", enabled = false, onClick = {})
+    PopIconRow(icon = "play", label = if (state.watchOnly) "恢复控制" else "启用观看模式",
+        enabled = state.actions.setInputEnabled != null, onClick = state::toggleWatch)
 }
 
 @Composable
@@ -359,6 +359,7 @@ private fun PopCheckRow(
     label: String,
     checked: Boolean,
     end: String? = null,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     Row(
@@ -369,6 +370,7 @@ private fun PopCheckRow(
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
+                enabled = enabled,
                 onClick = onClick,
             )
             .padding(horizontal = 10.dp),
@@ -379,7 +381,7 @@ private fun PopCheckRow(
             if (checked) Glyph("check", 16.dp, RemotePalette.blue, 2.2f)
         }
         BasicText(
-            label,
+            if (enabled) label else "$label · 不可用",
             modifier = Modifier.weight(1f),
             style = TextStyle(fontSize = 14.sp, color = Color.White),
             maxLines = 1,
@@ -395,7 +397,7 @@ private fun PopCheckRow(
 }
 
 @Composable
-private fun PopIconRow(icon: String, label: String, onClick: () -> Unit) {
+private fun PopIconRow(icon: String, label: String, enabled: Boolean = true, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -404,6 +406,7 @@ private fun PopIconRow(icon: String, label: String, onClick: () -> Unit) {
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
+                enabled = enabled,
                 onClick = onClick,
             )
             .padding(horizontal = 10.dp),
@@ -411,7 +414,7 @@ private fun PopIconRow(icon: String, label: String, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Glyph(icon, 18.dp, Color.White, 1.7f)
-        BasicText(label, style = TextStyle(fontSize = 14.sp, color = Color.White))
+        BasicText(if (enabled) label else "$label · 不可用", style = TextStyle(fontSize = 14.sp, color = Color.White))
     }
 }
 
@@ -424,66 +427,4 @@ private fun PopSeparator() {
             .height(1.dp)
             .background(Color.White.copy(alpha = 0.07f)),
     )
-}
-
-/** 桌面远控窗口：标题栏 + 画面 + 右下角性能数据 + 控制中心。 */
-@Composable
-fun DesktopRemoteWindow(
-    state: RemoteSessionState,
-    ui: RemoteControlCenterState,
-    onExit: () -> Unit,
-    onMinimize: () -> Unit,
-    onToast: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    guideTargets: GuideTargets? = null,
-) {
-    Box(
-        modifier = modifier.fillMaxSize().background(Color.Black),
-    ) {
-        Column(Modifier.fillMaxSize()) {
-            DesktopRemoteTitleBar(
-                state = state,
-                controlCenterOpen = ui.expanded,
-                onToggleControlCenter = {
-                    ui.expanded = !ui.expanded
-                    if (!ui.expanded) ui.section = null
-                },
-                onExit = onExit,
-                onMinimize = onMinimize,
-                guideTargets = guideTargets,
-            )
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                RemoteDesktopStage(state = state, modifier = Modifier.fillMaxSize())
-                Box(
-                    Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = 14.dp, bottom = 54.dp)
-                        .then(
-                            if (guideTargets != null) {
-                                Modifier.guideTarget(guideTargets, GuideTargetIds.SESSION_STATS)
-                            } else {
-                                Modifier
-                            },
-                        ),
-                ) {
-                    RemotePerformanceStats(state = state)
-                }
-            }
-        }
-        RemoteControlCenter(
-            state = state,
-            ui = ui,
-            onClose = {
-                ui.expanded = false
-                ui.section = null
-            },
-            onToast = onToast,
-            onMinimize = onMinimize,
-            onExit = onExit,
-            onFullscreen = { onToast("已切换全屏") },
-            onFileTransfer = { onToast("文件传输") },
-            onWatchMode = { onToast("启用观看模式") },
-            guideTargets = guideTargets,
-        )
-    }
 }

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -23,30 +22,21 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import io.github.chenming0v0.oreach.domain.TailnetApprovalStore
+import io.github.chenming0v0.oreach.ui.integration.*
 import io.github.chenming0v0.oreach.domain.TAILSCALE_IDENTITY
 import io.github.chenming0v0.oreach.ui.TailnetMediaPanel
 import io.github.chenming0v0.oreach.domain.MediaPlatformPort
-import io.github.chenming0v0.oreach.domain.MediaStore
 import io.github.chenming0v0.oreach.domain.MediaRole
-import io.github.chenming0v0.oreach.domain.MediaPhase
 import io.github.chenming0v0.oreach.domain.SessionPurpose
 import io.github.chenming0v0.oreach.ui.MediaContent
 import io.github.chenming0v0.oreach.ui.MediaSessionPanel
 import io.github.chenming0v0.oreach.ui.MediaNavigationStatus
 import io.github.chenming0v0.oreach.domain.LocalDevice
-import io.github.chenming0v0.oreach.domain.ControlSessionStore
-import io.github.chenming0v0.oreach.domain.TailscaleStore
 import io.github.chenming0v0.oreach.ui.ControlSessionsPanel
 import io.github.chenming0v0.oreach.ui.TailscalePanel
-import io.github.chenming0v0.oreach.domain.AccountStore
-import io.github.chenming0v0.oreach.domain.ConnectionStore
-import io.github.chenming0v0.oreach.domain.DeviceLibrary
-import io.github.chenming0v0.oreach.domain.LinkPhase
 import io.github.chenming0v0.oreach.domain.SavedDevice
 import io.github.chenming0v0.oreach.domain.ServerProfile
 import io.github.chenming0v0.oreach.domain.ThemeMode
-import io.github.chenming0v0.oreach.domain.ThemePreferences
 import io.github.chenming0v0.oreach.ui.AccountScreen
 import io.github.chenming0v0.oreach.ui.ComponentTokens
 import io.github.chenming0v0.oreach.ui.ConnectScreen
@@ -61,14 +51,7 @@ import io.github.chenming0v0.oreach.ui.ProfileDraft
 import io.github.chenming0v0.oreach.ui.RouteCard
 import io.github.chenming0v0.oreach.ui.SavedDevices
 import io.github.chenming0v0.oreach.ui.navigationIcons
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
-import kotlin.time.Clock
 import top.yukonga.miuix.kmp.basic.NavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarItem
 import top.yukonga.miuix.kmp.basic.NavigationRail
@@ -80,26 +63,26 @@ import top.yukonga.miuix.kmp.basic.TopAppBar
 fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerProfile? = null, localDevice: LocalDevice? = null,
     mediaPlatform: MediaPlatformPort? = null, mediaContent: MediaContent? = null) {
     val scope = rememberCoroutineScope()
-    val media = remember(engine, scope, mediaPlatform) { MediaStore(engine, scope, mediaPlatform) }
-    val mediaState by media.state.collectAsState()
-    val connections = remember(engine, secrets, scope, media) { ConnectionStore(engine, scope, secrets, media = media) }
-    val accounts = remember(engine, secrets, scope, officialServer, localDevice) { AccountStore(engine, secrets, scope, officialServer = officialServer, localDevice = localDevice) }
-    val tunnels = remember(engine, scope) { TailscaleStore(engine, scope) }
-    val sessions = remember(engine, connections, scope) { ControlSessionStore(engine, connections, scope) }
-    val tunnel by tunnels.state.collectAsState()
-    val approval by sessions.state.collectAsState()
-    val tailnetApprovals = remember(engine, connections, scope) { TailnetApprovalStore(engine, connections, scope) }
-    val tailnetApproval by tailnetApprovals.state.collectAsState()
-    val library = remember(secrets, scope) { DeviceLibrary(secrets, scope) }
-    val preferences = remember(secrets) { ThemePreferences(secrets) }
-    val preferenceGate = remember(secrets) { Mutex() }
-    val connection by connections.state.collectAsState()
-    val account by accounts.state.collectAsState()
-    val saved by library.state.collectAsState()
-    var theme by remember { mutableStateOf(ThemeMode.Dark) }
-    var preferenceError by remember { mutableStateOf<String?>(null) }
+    val runtime = rememberUiRuntime(engine, secrets, officialServer, localDevice, mediaPlatform)
+    val current by runtime.state.collectAsState()
+    val media = runtime.media
+    val mediaState = current.media
+    val connections = runtime.connections
+    val accounts = runtime.accounts
+    val tunnels = runtime.tunnels
+    val sessions = runtime.approvals
+    val tailnetApprovals = runtime.tailnetApprovals
+    val library = runtime.library
+    val tunnel = current.tailscale
+    val approval = current.approval
+    val tailnetApproval = current.tailnetApproval
+    val connection = current.connection
+    val account = current.account
+    val saved = current.library
+    val theme = current.theme
+    val preferenceError = current.preferenceError
     var destination by remember { mutableStateOf(Destination.Devices) }
-    var now by remember { mutableStateOf(Clock.System.now().toEpochMilliseconds()) }
+    val now = current.nowMillis
     val connectionDraft = remember { ConnectionDraft() }
     val profileDraft = remember { ProfileDraft() }
     val scrollStates = Destination.entries.associateWith { rememberScrollState() }
@@ -116,64 +99,9 @@ fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerPr
         destination = Destination.Assistance
     }
 
-    LaunchedEffect(connections) { connections.observe() }
-    LaunchedEffect(media) { media.observe() }
-    DisposableEffect(media) { onDispose { media.detach() } }
-    LaunchedEffect(accounts) { accounts.load() }
-    LaunchedEffect(library) { library.load() }
-    LaunchedEffect(account.loaded, connection.info?.capabilities?.get("backend_api")) {
-        if (account.loaded && connection.info?.capabilities?.get("backend_api") == true) {
-            accounts.refreshAccounts()
-            while (true) { delay(60_000); accounts.refreshAccounts() }
-        }
-    }
-    LaunchedEffect(accounts) {
-        while (true) {
-            delay(5_000)
-            now = Clock.System.now().toEpochMilliseconds()
-            accounts.expireIdentities()
-        }
-    }
-    LaunchedEffect(accounts, sessions) {
-        while (true) { delay(4_000); accounts.refreshControls() }
-    }
-    LaunchedEffect(tunnels, tunnel.initialized) {
-        if (tunnel.initialized) while (true) { delay(5_000); tunnels.refresh() }
-    }
-    LaunchedEffect(tailnetApprovals, tunnel.loggedIn, tunnel.loginAt, tunnel.addresses) {
-        tailnetApprovals.updateTailscale(tunnel)
-        if (tunnel.loggedIn) while (true) { tailnetApprovals.refresh(); delay(2_000) }
-    }
-    LaunchedEffect(tunnel.identity, account.loaded, tunnel.initialized, tunnel.notice) {
-        if (account.loaded && (tunnel.initialized || tunnel.notice != null)) accounts.updateTailscale(tunnel.identity)
-    }
-    LaunchedEffect(account, connection.info, connection.latency, tunnel) {
-        connections.updateRoutes(account, tunnel)
-        sessions.updateAccount(account)
-        media.updateAccount(account)
-    }
     LaunchedEffect(connection.selectedDevice?.trustKey) {
-        connection.selectedDevice?.let { device -> connections.discoverRoutes(device.id, port = connectionDraft.tailnetMediaPort, purpose = SessionPurpose.RemoteControl) }
-    }
-    LaunchedEffect(connection.phase, connection.activeRouteId) {
-        if (connection.phase == LinkPhase.TransportReady) connection.peerDeviceId?.let { peer ->
-            val name = tunnel.peers.firstOrNull { it.id == peer }?.name ?: peer
-            library.connected(SavedDevice(peer, name, io.github.chenming0v0.oreach.domain.TAILSCALE_IDENTITY), Clock.System.now().toEpochMilliseconds())
-        }
-    }
-    LaunchedEffect(connection.sessionId) {
-        if (connection.phase == LinkPhase.Connected) connection.authenticatedPeer?.let { library.connected(it.device, Clock.System.now().toEpochMilliseconds()) }
-    }
-    LaunchedEffect(mediaState.phase, mediaState.authorization?.sessionId) {
-        if (mediaState.phase == MediaPhase.Streaming) {
-            connection.authenticatedPeer?.let { library.connected(it.device, Clock.System.now().toEpochMilliseconds()) }
-            connection.tailnetSession?.let { library.connected(SavedDevice(it.peerId, it.peerName, TAILSCALE_IDENTITY), Clock.System.now().toEpochMilliseconds()) }
-        }
-    }
-    LaunchedEffect(preferences) {
-        try { theme = withContext(Dispatchers.Default) { preferences.load() }
-        } catch (cancelled: CancellationException) { throw cancelled
-        } catch (_: Exception) { preferenceError = "无法读取外观偏好，当前使用深色。" }
+        connection.selectedDevice?.let { device -> connections.discoverRoutes(device.id,
+            port = connectionDraft.tailnetMediaPort, purpose = SessionPurpose.RemoteControl) }
     }
     val dark = when (theme) {
         ThemeMode.System -> isSystemInDarkTheme()
@@ -224,14 +152,7 @@ fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerPr
                                 TailscalePanel(tunnel, tunnels, now, onSavedAssist)
                             }
                             Destination.Mine -> MineScreen(account, accounts, connection.info, theme, onTheme = { mode ->
-                                theme = mode
-                                scope.launch {
-                                    try {
-                                        preferenceGate.withLock { withContext(Dispatchers.Default) { preferences.save(mode) } }
-                                        preferenceError = null
-                                    } catch (cancelled: CancellationException) { throw cancelled
-                                    } catch (_: Exception) { preferenceError = "当前外观已应用，但保存偏好失败。" }
-                                }
+                                scope.launch { runtime.dispatch(UiAction.SetTheme(mode)) }
                             }, onServers = onServers)
                         }
                     }

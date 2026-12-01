@@ -68,7 +68,11 @@ fun keymapDefaultScheme(): List<KeymapKey> = listOf(
 )
 
 @Stable
-class KeymapState {
+class KeymapState(
+    initial: KeymapProfile = KeymapProfile(),
+    val storage: KeymapStorage? = null,
+    val profileId: String = "default",
+) {
     var on by mutableStateOf(false)
     var name by mutableStateOf("默认方案")
     var keys by mutableStateOf(keymapDefaultScheme())
@@ -86,8 +90,22 @@ class KeymapState {
     var vibrate by mutableStateOf(true)
     var v3d by mutableStateOf(Keymap3D())
 
-    private var snapshot: List<KeymapKey>? = null
+    var saving by mutableStateOf(false)
+        private set
+    var saveError by mutableStateOf<String?>(null)
+        private set
+    private var snapshot: KeymapProfile? = null
     private var nextId = 100
+
+    init { applyProfile(initial) }
+
+    fun profile(): KeymapProfile = KeymapProfile(name, keys.toList(), alpha, scale, sensitivity, pinchZoom, vibrate, v3d)
+
+    private fun applyProfile(value: KeymapProfile) {
+        name = value.name; keys = value.keys.toList(); alpha = value.alpha; scale = value.scale
+        sensitivity = value.sensitivity; pinchZoom = value.pinchZoom; vibrate = value.vibrate; v3d = value.view3d
+        nextId = (keys.maxOfOrNull { it.id } ?: 99) + 1
+    }
 
     fun reset() {
         on = false
@@ -107,11 +125,14 @@ class KeymapState {
         vibrate = true
         v3d = Keymap3D()
         snapshot = null
+        nextId = (keys.maxOfOrNull { it.id } ?: 99) + 1
     }
 
     fun toggle() {
+        if (saving) return
         on = !on
         if (!on) {
+            if (edit) cancelEdit()
             edit = false
             pick = null
             selectedId = null
@@ -119,7 +140,9 @@ class KeymapState {
     }
 
     fun beginEdit() {
-        snapshot = keys
+        if (edit || saving) return
+        snapshot = profile()
+        saveError = null
         edit = true
         selectedId = null
         pick = null
@@ -127,17 +150,33 @@ class KeymapState {
     }
 
     fun cancelEdit() {
-        snapshot?.let { keys = it }
+        if (saving) return
+        snapshot?.let(::applyProfile)
+        snapshot = null
+        saveError = null
         edit = false
         selectedId = null
         pick = null
     }
 
-    fun saveEdit() {
-        snapshot = keys
-        edit = false
-        selectedId = null
-        pick = null
+    suspend fun saveEdit(): Boolean {
+        if (!edit || saving) return false
+        val target = storage
+        if (target == null) { saveError = "尚未接入键位存储"; return false }
+        val written = profile()
+        saving = true
+        saveError = null
+        try {
+            target.save(profileId, written)
+            snapshot = written
+            if (profile() == written) { edit = false; selectedId = null; pick = null }
+            return true
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            saveError = error.message ?: "键位保存失败"
+            return false
+        } finally { saving = false }
     }
 
     fun clearKeys() {
@@ -212,4 +251,5 @@ class KeymapState {
 }
 
 @Composable
-fun rememberKeymapState(): KeymapState = remember { KeymapState() }
+fun rememberKeymapState(initial: KeymapProfile = KeymapProfile(), storage: KeymapStorage? = null, profileId: String = "default"): KeymapState =
+    remember(storage, profileId) { KeymapState(initial, storage, profileId) }

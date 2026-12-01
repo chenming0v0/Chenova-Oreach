@@ -15,6 +15,7 @@ import kotlinx.coroutines.swing.Swing
 internal interface SharedMediaSurface {
     suspend fun ready(): ULong
     fun bind(target: MediaTarget, active: () -> Boolean)
+    fun geometry(width: Int, height: Int) { }
     suspend fun input(enabled: Boolean)
     fun fullscreen(enabled: Boolean)
     fun show()
@@ -62,6 +63,7 @@ private class WindowsSharedSurface(
     }
     private val full = DesktopMediaFullscreen(window)
     private var enabled = false
+    private var remoteSize: Pair<Int, Int>? = null
     private var target: MediaTarget? = null
     private var active: () -> Boolean = { false }
 
@@ -75,12 +77,18 @@ private class WindowsSharedSurface(
         check(EventQueue.isDispatchThread() && this.target == null)
         this.target = target; this.active = active
     }
+    override fun geometry(width: Int, height: Int) {
+        check(EventQueue.isDispatchThread())
+        require(width in 1..32767 && height in 1..32767)
+        remoteSize = width to height
+    }
     override suspend fun input(enabled: Boolean) {
         check(EventQueue.isDispatchThread())
         if (enabled == this.enabled) return
         if (enabled) {
             val target = requireNotNull(target)
-            lifecycle.activateInput(DesktopInputMapper(canvas, target.mediaId, target.generation, 1280, 720,
+            val size = requireNotNull(remoteSize) { "远端尺寸尚未提供，暂不可控制画面" }
+            lifecycle.activateInput(DesktopInputMapper(canvas, target.mediaId, target.generation, size.first, size.second,
                 send, onFailure, { this.enabled && active() }))
             this.enabled = true
         } else {

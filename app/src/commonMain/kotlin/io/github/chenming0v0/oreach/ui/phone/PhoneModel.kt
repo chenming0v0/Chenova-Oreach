@@ -8,9 +8,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.random.Random
+import io.github.chenming0v0.oreach.domain.*
+import io.github.chenming0v0.oreach.ui.integration.*
 
 enum class PhoneTab(val label: String, val icon: String) {
     Devices("我的设备", "devices"),
@@ -48,6 +48,8 @@ data class PhoneDevice(
     val did: String,
     val seen: String? = null,
     val natHard: Boolean = false,
+    val profileId: String? = null,
+    val platform: String = "unknown",
 )
 
 data class PhoneServer(
@@ -72,6 +74,8 @@ data class PhoneLine(
     val ok: Boolean,
     val offline: Boolean = false,
     val server: PhoneServer? = null,
+    val latencyLabel: String = "待测速",
+    val targetDeviceId: String? = null,
 )
 
 data class PhoneIdentity(
@@ -117,6 +121,8 @@ data class PhoneSession(
     val pathName: String,
     val lineId: String?,
     val relay: Boolean,
+    val mode: DeviceMode = DeviceMode.Control,
+    val sessionId: String? = null,
 )
 
 data class ToastMessage(val id: Int, val text: String)
@@ -126,19 +132,29 @@ class PhoneBackController {
     var handler: (() -> Boolean)? = null
 }
 
-class HostState {
-    var allow by mutableStateOf(true)
-    var id by mutableStateOf("590 276 318")
-    var code by mutableStateOf("k7m2q9")
+class HostState(private val profile: () -> ControlProfile? = { null }, private val now: () -> Long = { 0 },
+    private val listen: (Boolean) -> Unit = {}) {
+    var allow: Boolean
+        get() = profile()?.listeningAt(now() / 1000) == true
+        set(value) { listen(value) }
+    val id: String get() = profile()?.deviceId.orEmpty()
+    val code: String get() = ""
     var show by mutableStateOf(false)
 }
 
 sealed class PhoneModal {
+    var closing by mutableStateOf(false)
+    var pending by mutableStateOf(false)
+    var error by mutableStateOf<String?>(null)
+    class Approvals : PhoneModal()
+    class LoginServer(val profileId: String) : PhoneModal() {
+        var account by mutableStateOf("")
+        var password by mutableStateOf("")
+    }
     class LoginPick : PhoneModal()
     class LoginOfficial : PhoneModal() {
-        var account by mutableStateOf("chenming0v0")
-        var password by mutableStateOf("mofo-jp-2026")
-        var error by mutableStateOf<String?>(null)
+        var account by mutableStateOf("")
+        var password by mutableStateOf("")
     }
 
     class OfficialDetail : PhoneModal()
@@ -146,17 +162,19 @@ sealed class PhoneModal {
         var waiting by mutableStateOf(false)
         var keyMode by mutableStateOf(false)
         var key by mutableStateOf("")
-        var error by mutableStateOf<String?>(null)
     }
 
     class TsDetail : PhoneModal()
     class AddServer : PhoneModal() {
+        var existingProfileId: String? = null
+        var savedProfileId by mutableStateOf<String?>(null)
+        var certificate by mutableStateOf("")
+        var username by mutableStateOf("")
         var step by mutableStateOf(1)
         var url by mutableStateOf("")
         var fp by mutableStateOf("")
         var name by mutableStateOf("")
         var pwd by mutableStateOf("")
-        var error by mutableStateOf<String?>(null)
     }
 
     class ServerDetail(val id: String) : PhoneModal()
@@ -178,6 +196,7 @@ sealed class PhoneModal {
         val lineId: String?,
         val natHard: Boolean,
     ) : PhoneModal() {
+        var cancelling by mutableStateOf(false)
         var stage by mutableStateOf(0)
         var fail by mutableStateOf(false)
         var done by mutableStateOf(false)
@@ -185,12 +204,12 @@ sealed class PhoneModal {
     }
 
     class Assist(val partnerId: String) : PhoneModal() {
-        var stage by mutableStateOf("lookup")
+        var stage by mutableStateOf("source")
+        var profileId by mutableStateOf<String?>(null)
         var code by mutableStateOf("")
         var url by mutableStateOf("")
         var key by mutableStateOf("")
         var pick by mutableStateOf<String?>(null)
-        var error by mutableStateOf<String?>(null)
     }
 
     class Recent : PhoneModal()
@@ -204,467 +223,289 @@ sealed class PhoneModal {
     }
 }
 
-class PhoneUiState(private val scope: CoroutineScope) {
+/** 默认空态；preview必须显式提供UiSnapshot(preview = true)。 */
+class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = null, preview: UiSnapshot? = null) {
+    var snapshot by mutableStateOf(preview?.also { require(it.preview) } ?: UiSnapshot())
+        private set
     var tab by mutableStateOf(PhoneTab.Devices)
         private set
     var detailId by mutableStateOf<String?>(null)
         private set
     var session by mutableStateOf<PhoneSession?>(null)
         private set
-    var dark by mutableStateOf(true)
-    var autostart by mutableStateOf(false)
-
-    var officialLoggedIn by mutableStateOf(true)
-    var officialAccount by mutableStateOf("chenming0v0")
-    var tsLoggedIn by mutableStateOf(true)
-    var tsName by mutableStateOf("chenming@github")
-    var tsTailnet by mutableStateOf("tail3f8c2.ts.net")
-    var tsMachine by mutableStateOf("chengming-pc")
-    val servers = mutableStateListOf<PhoneServer>().apply {
-        addAll(
-            listOf(
-                PhoneServer(
-                    id = "nas", name = "chen-nas", url = "https://203.0.113.24:8443",
-                    fp = "A1F39C2E7B40D81566EA03CF92B74E1D5C08F2A9B61E7734C9D02F8B4A16E35C",
-                    loggedIn = true, online = true, relay = true, fed = true, base = 36,
-                ),
-                PhoneServer(
-                    id = "gz", name = "gz-vps", url = "https://gz.chenming.dev",
-                    fp = "5E21B0C7D9A4136F8E02CC4791BD5A3E60F7182D9C4B0EA35F6D21C8B7E9A044",
-                    loggedIn = true, online = true, relay = true, fed = false, base = 47,
-                ),
-                PhoneServer(
-                    id = "la", name = "la-relay", url = "https://198.51.100.7:8443",
-                    fp = "0C9D4E7A21B58F36D1E0A9C47B2F6E8135D0C2A97F4B6E1D38A5C0F92E7B4D16",
-                    loggedIn = true, online = false, relay = true, fed = false, base = null,
-                ),
-            ),
-        )
-    }
-
-    var display by mutableStateOf("auto")
-    var routeMode by mutableStateOf("auto")
-    var routeId by mutableStateOf<String?>(null)
+    var systemDark by mutableStateOf(true)
+    var dark: Boolean
+        get() = when (snapshot.theme) { ThemeMode.Dark -> true; ThemeMode.Light -> false; ThemeMode.System -> systemDark }
+        set(value) { perform(UiAction.SetTheme(if (value) ThemeMode.Dark else ThemeMode.Light)) }
+    var autostart: Boolean
+        get() = false
+        set(value) { unavailable("开机自启") }
+    // 兼容旧页面字段；认证状态只从store读取，旧赋值不能伪造登录。
+    var officialLoggedIn: Boolean
+        get() = snapshot.orderedIdentities().any { it.source == IdentitySource.Official }
+        set(value) { if (!value) logoutOfficial() else unavailable("请使用账号登录动作") }
+    var officialAccount: String
+        get() = snapshot.orderedIdentities().firstOrNull { it.source == IdentitySource.Official }?.username.orEmpty()
+        set(value) { }
+    var tsLoggedIn: Boolean
+        get() = snapshot.tailscale.loggedIn
+        set(value) { if (!value) logoutTailscale() else unavailable("请使用 Tailscale 授权动作") }
+    val tsName get() = snapshot.tailscale.displayName
+    val tsTailnet get() = snapshot.tailscale.backendState
+    val tsMachine get() = snapshot.account.localDevice?.name.orEmpty()
+    /** 服务器列表只读投影；配置变更统一交给 SaveProfile。 */
+    val servers: List<PhoneServer> get() = snapshot.phoneServers()
+    var display: String
+        get() = snapshot.account.pinnedIdentityId ?: "auto"
+        set(value) { perform(UiAction.PinIdentity(value.takeUnless { it == "auto" })) }
+    var routeMode: String
+        get() = if (snapshot.connection.routes.selectedId == null) "auto" else "manual"
+        set(value) { if (value == "auto") perform(UiAction.SelectRoute(null)) }
+    var routeId: String?
+        get() = snapshot.connection.routes.selectedId
+        set(value) { perform(UiAction.SelectRoute(value)) }
     var filter by mutableStateOf("all")
     val collapsed = mutableStateMapOf<String, Boolean>()
-
     var partnerId by mutableStateOf("")
-    val host = HostState()
-    val recent = mutableStateListOf<RecentEntry>().apply {
-        addAll(
-            listOf(
-                RecentEntry("CHENGMING", deviceId = "d1", path = "东京 01", whenText = "今天 09:12"),
-                RecentEntry("小李的台式机", partnerId = "715 203 846", path = "官方转交 · li-home 中转", whenText = "昨天 21:40"),
-                RecentEntry("老爸的电脑", partnerId = "482 913 557", path = "东京 02", whenText = "11 月 26 日"),
-            ),
-        )
+    val host = HostState({ snapshot.hostProfile() }, { snapshot.nowMillis }) { enabled ->
+        snapshot.hostProfile()?.let { perform(UiAction.Listen(it.profileId, enabled)) }
+            ?: unavailable("请先登录并注册本机")
     }
-    val favorites = mutableStateListOf<FavoriteEntry>().apply {
-        addAll(listOf(FavoriteEntry("老爸的电脑", "482 913 557"), FavoriteEntry("工作室主机", "306 559 120")))
+    val recent get() = snapshot.library.devices.filter { it.lastConnectedAt != null }.map {
+        RecentEntry(it.name, deviceId = it.trustKey, path = snapshot.sourceKey(it.profileId), whenText = "最近连接")
     }
-
+    val favorites: List<FavoriteEntry> get() = snapshot.library.devices.filter { it.favorite }.map { FavoriteEntry(it.name, it.trustKey) }
     val modals: SnapshotStateList<PhoneModal> = mutableStateListOf()
     var toastMessage by mutableStateOf<ToastMessage?>(null)
         private set
     private var toastId = 0
-    var measuring by mutableStateOf(false)
+    private val passwordHiders = mutableSetOf<() -> Unit>()
+    internal fun registerPasswordHider(hide: () -> Unit) { passwordHiders.add(hide) }
+    internal fun unregisterPasswordHider(hide: () -> Unit) { passwordHiders.remove(hide) }
+    private fun invalidatePasswords() { passwordHiders.toList().forEach { it() }; passwordEpoch++ }
+    var passwordEpoch by mutableStateOf(0)
         private set
-
-    val latencies = mutableStateMapOf<String, Int>()
+    var assistProfileId by mutableStateOf<String?>(null)
+    var assistTarget by mutableStateOf<SavedDevice?>(null)
+        private set
+    var actionError by mutableStateOf<String?>(null)
+        private set
+    val measuring get() = snapshot.account.busy || snapshot.connection.routesBusy || snapshot.tailscale.busy
+    val latencies get() = lines().mapNotNull { line -> line.base?.let { line.id to it } }.toMap()
     val histories = mutableStateMapOf<String, List<Int>>()
-    private var serverSeq = 1
+    val officialLines get() = lines().filter { it.src == SourceKind.Official }
+    val tsLines get() = lines().filter { it.src == SourceKind.Tailscale }
+    val devices get() = snapshot.phoneDevices()
+    val partners = emptyList<PhonePartner>()
+    val filters = listOf(Triple("all", "全部设备", "devices"), Triple("official", "官方账号", "official"),
+        Triple("server", "自有服务器", "server"), Triple("ts", "Tailscale", "ts"))
 
-    val officialLines = listOf(
-        PhoneLine("off-tyo1", "东京 01", "日本 · 打洞判定", 31, SourceKind.Official, "official", true),
-        PhoneLine("off-tyo2", "东京 02", "日本 · 打洞判定", 44, SourceKind.Official, "official", true),
-        PhoneLine("off-osa1", "大阪 01", "日本 · 打洞判定", 58, SourceKind.Official, "official", true),
-    )
-
-    val tsLines = listOf(
-        PhoneLine("ts-direct", "直连优先", "WireGuard 点对点，打不通时走最近 DERP", 41, SourceKind.Tailscale, "ts", true),
-        PhoneLine("ts-tok", "DERP 东京", "Tailscale 中转", 62, SourceKind.Tailscale, "ts", true),
-        PhoneLine("ts-hkg", "DERP 香港", "Tailscale 中转", 79, SourceKind.Tailscale, "ts", true),
-        PhoneLine("ts-sin", "DERP 新加坡", "Tailscale 中转", 136, SourceKind.Tailscale, "ts", true),
-    )
-
-    val devices = listOf(
-        PhoneDevice("d1", "CHENGMING", DeviceOs.Windows, true, shot = true, via = listOf("official", "ts", "server:nas"), did = "214 556 803"),
-        PhoneDevice("d2", "Redmi K60", DeviceOs.Android, true, via = listOf("ts", "official"), did = "100.88.14.6"),
-        PhoneDevice("d3", "办公室电脑", DeviceOs.Windows, true, natHard = true, via = listOf("official", "server:nas"), did = "388 102 947"),
-        PhoneDevice("d4", "DESKTOP-BD20AD8", DeviceOs.Windows, false, via = listOf("official"), did = "507 331 218", seen = "3 天前在线"),
-        PhoneDevice("d5", "辰林手表", DeviceOs.Android, false, noShare = true, via = listOf("ts"), did = "100.71.3.22", seen = "昨天在线"),
-        PhoneDevice("d6", "联想小新 Pad Pro 12.7", DeviceOs.Android, false, via = listOf("official", "ts"), did = "615 240 093", seen = "5 天前在线"),
-    )
-
-    val partners = listOf(
-        PhonePartner("482 913 557", "对方在官方", PartnerHome.Official, "老爸的电脑"),
-        PhonePartner("715 203 846", "对方自建·开转交", PartnerHome.Fed, "小李的台式机", natHard = true, server = "li-home",
-            fp = "3D7A0C91E4B2586F1A9C03DE7B8245F6C0E19A3B7D5F2C8E4A6B1D09F3C7E258"),
-        PhonePartner("306 559 120", "对方自建·没开", PartnerHome.Private, "工作室主机", server = "zhang-vps"),
-    )
-
-    val sampleCred = Triple("https://home.chenming.dev:8443", "9B3C0E71A4D25F8862CE19B0D7A3F5146E8D0B29C7A1F35E4D6B8022C1E9F7A3", "home-relay")
-
-    val filters = listOf(
-        Triple("all", "全部设备", "devices"),
-        Triple("official", "官方账号", "official"),
-        Triple("server", "自有服务器", "server"),
-        Triple("ts", "Tailscale", "ts"),
-    )
-
-    init {
-        lines().forEach { line ->
-            if (line.base != null) {
-                latencies[line.id] = line.base
-                histories[line.id] = List(14) { index -> (line.base + ((index * 7) % 9) - 4).coerceAtLeast(3) }
+    fun perform(action: UiAction, onResult: (UiResult) -> Unit = {}) {
+        if (action.clearsPhonePassword()) invalidatePasswords()
+        actionError = null
+        scope.launch {
+            val result = actions?.dispatch(action) ?: UiResult.Unavailable("当前页面未连接运行时")
+            actions?.state?.value?.let(::applySnapshot)
+            if (result is UiResult.Unavailable) { actionError = result.reason; toast(result.reason) }
+            onResult(result)
+        }
+    }
+    fun submit(modal: PhoneModal, action: UiAction, completed: () -> Unit = {}) {
+        if (modal.pending || modal.closing) return
+        modal.pending = true
+        modal.error = null
+        perform(action) { result ->
+            modal.pending = false
+            if (modal !in modals || modal.closing) return@perform
+            when (result) {
+                is UiResult.Unavailable -> modal.error = result.reason
+                is UiResult.Completed -> completed()
+                is UiResult.Accepted -> Unit
             }
         }
     }
-
-    fun selectTab(next: PhoneTab) {
-        tab = next
-        detailId = null
+    fun applySnapshot(value: UiSnapshot) {
+        snapshot = value
+        modals.filterIsInstance<PhoneModal.ConnectRoute>().forEach { picker ->
+            if (picker.pick == null && !value.connection.routesBusy) picker.pick = defaultPick(picker.deviceId)
+        }
+        val connect = modals.lastOrNull() as? PhoneModal.Connect
+        connect?.let {
+            it.stage = value.connectionStage(); it.fail = it.fail || value.connectionFailure(); it.done = value.streaming
+            it.relay = value.connection.activePath?.contains("relay", ignoreCase = true) == true
+            if (it.cancelling) {
+                val failure = value.connection.notice?.message ?: value.media.notice?.message
+                if (failure != null && !value.connection.busy && !value.media.stopBusy) {
+                    it.pending = false; it.cancelling = false; it.fail = true; it.error = failure
+                } else if (value.connection.phase == LinkPhase.Idle && !value.connection.busy && !value.media.retainsResources) {
+                    it.pending = false; closeAll()
+                }
+            }
+        }
+        val auth = value.media.authorization
+        if (value.liveClient && auth != null) {
+            val target = value.projectDevices().firstOrNull { it.device.id == auth.peerDeviceId &&
+                it.device.profileId == (if (auth.source == MediaAuthorizationSource.Tailscale) TAILSCALE_IDENTITY else auth.profileId) }
+            session = PhoneSession(target?.device?.name ?: auth.peerDeviceId, target?.key,
+                value.connection.activeRouteName ?: value.connection.activePath.orEmpty(), auth.routeId,
+                value.connection.activePath?.contains("relay", true) == true,
+                if (value.mode == UiSessionMode.View) DeviceMode.View else DeviceMode.Control, auth.sessionId)
+            if (connect != null && !connect.closing && !connect.cancelling && value.streaming) closeAll()
+        } else if (!value.media.retainsResources) session = null
     }
-
-    fun openDevice(id: String) {
-        detailId = id
-    }
-
-    fun closeDetail() {
-        detailId = null
-    }
-
+    fun selectTab(next: PhoneTab) { invalidatePasswords(); tab = next; detailId = null }
+    fun openDevice(id: String) { detailId = id; resolveDevice(id)?.let { if (!snapshot.media.retainsResources) perform(UiAction.Discover(it)) } }
+    fun closeDetail() { detailId = null }
     fun push(modal: PhoneModal) {
+        invalidatePasswords()
         modals.add(modal)
+        if (modal is PhoneModal.ConnectRoute) {
+            modal.pick = null
+            resolveDevice(modal.deviceId)?.let { device ->
+                val sameDiscovery = snapshot.connection.routesBusy && snapshot.connection.selectedDevice?.trustKey == device.trustKey
+                if (!snapshot.media.retainsResources && !sameDiscovery) submit(modal, UiAction.Discover(device))
+            }
+        }
     }
-
     fun pop() {
-        if (modals.isNotEmpty()) modals.removeAt(modals.lastIndex)
+        val modal = top() ?: return
+        if (modal.closing) return
+        if (modal is PhoneModal.Scan) { finishDismiss(modal); return }
+        if (modal is PhoneModal.Connect) {
+            if (modal.pending) return
+            modal.cancelling = true; modal.pending = true; modal.error = null
+            perform(UiAction.Stop) { result ->
+                if (result is UiResult.Unavailable) {
+                    modal.pending = false; modal.cancelling = false; modal.error = result.reason
+                }
+            }
+            return
+        }
+        if (modal is PhoneModal.LoginTs && modal.waiting && !tsLoggedIn) {
+            if (modal.pending) return
+            submit(modal, UiAction.LogoutTailscale) {
+                if (!tsLoggedIn) { clearPhoneSecrets(modal); modal.closing = true }
+                else modal.error = "Tailnet 授权尚未取消，请重试退出"
+            }
+            return
+        }
+        if (modal is PhoneModal.Approvals) {
+            perform(UiAction.CancelApproval); perform(UiAction.CancelTailnetApproval)
+        }
+        clearPhoneSecrets(modal)
+        invalidatePasswords()
+        modal.closing = true
     }
-
+    fun finishDismiss(modal: PhoneModal) { clearPhoneSecrets(modal); modals.remove(modal) }
     fun closeAll() {
-        modals.clear()
+        val modal = top()
+        modals.filter { it !== modal }.toList().forEach(::finishDismiss)
+        if (modal != null) { clearPhoneSecrets(modal); modal.closing = true }
+        invalidatePasswords()
     }
-
+    fun finishLogin(modal: PhoneModal) {
+        if (top() !== modal) return
+        modals.filterIsInstance<PhoneModal.LoginPick>().toList().forEach(::finishDismiss)
+        clearPhoneSecrets(modal)
+        modal.closing = true
+    }
     fun top(): PhoneModal? = modals.lastOrNull()
-
-    fun toast(text: String) {
-        toastMessage = ToastMessage(++toastId, text)
-    }
-
-    fun dismissToast(id: Int) {
-        if (toastMessage?.id == id) toastMessage = null
-    }
-
-    fun lines(): List<PhoneLine> {
-        val result = mutableListOf<PhoneLine>()
-        officialLines.forEach { line ->
-            result += line.copy(ok = officialLoggedIn)
-        }
-        servers.forEach { server ->
-            result += PhoneLine(
-                id = "srv-${server.id}",
-                name = server.name,
-                sub = hostOf(server.url) + if (server.relay) " · 打洞 + 中继" else " · 打洞",
-                base = server.base,
-                src = SourceKind.Server,
-                srcKey = "server:${server.id}",
-                ok = server.loggedIn && server.online,
-                offline = !server.online,
-                server = server,
-            )
-        }
-        tsLines.forEach { line -> result += line.copy(ok = tsLoggedIn) }
-        return result
-    }
-
+    fun toast(text: String) { toastMessage = ToastMessage(++toastId, text) }
+    fun dismissToast(id: Int) { if (toastMessage?.id == id) toastMessage = null }
+    private fun unavailable(feature: String) { toast("$feature 当前尚未接入") }
+    fun lines(): List<PhoneLine> = snapshot.phoneLines()
     fun line(id: String): PhoneLine? = lines().firstOrNull { it.id == id }
-
-    fun autoLine(): PhoneLine? = lines().filter { it.ok && it.base != null }.minByOrNull { it.base ?: Int.MAX_VALUE }
-
-    fun isAuto(): Boolean {
-        if (routeMode != "manual") return true
-        val current = line(routeId ?: return true) ?: return true
-        return !current.ok
-    }
-
-    fun currentLine(): PhoneLine? = if (isAuto()) autoLine() else line(routeId ?: "")
-
-    fun identities(): List<PhoneIdentity> {
-        val result = mutableListOf<PhoneIdentity>()
-        if (officialLoggedIn) result += PhoneIdentity("official", SourceKind.Official, "官方服务器", officialAccount)
-        servers.filter { it.loggedIn }.forEach { server ->
-            result += PhoneIdentity("server:${server.id}", SourceKind.Server, "自有服务器", server.name, hostOf(server.url))
-        }
-        if (tsLoggedIn) result += PhoneIdentity("ts", SourceKind.Tailscale, "Tailscale", tsName, tsTailnet)
-        return result
-    }
-
-    fun shownIdentity(): PhoneIdentity? {
-        val all = identities()
-        if (display != "auto" && all.any { it.key == display }) return all.first { it.key == display }
-        return all.firstOrNull()
-    }
-
-    fun srcOk(key: String): Boolean = when {
-        key == "official" -> officialLoggedIn
-        key == "ts" -> tsLoggedIn
-        else -> servers.any { "server:${it.id}" == key && it.loggedIn }
-    }
-
-    fun visibleDevices(): List<PhoneDevice> = devices.filter { device -> device.via.any { srcOk(it) } }
-
-    fun matchFilter(device: PhoneDevice): Boolean {
-        if (filter == "all") return true
-        return device.via.any { key ->
-            srcOk(key) && (key == filter || (filter == "server" && key.startsWith("server:")))
-        }
-    }
-
-    fun accountName(key: String): String = when {
-        key == "official" -> officialAccount
-        key == "ts" -> tsName
-        else -> servers.firstOrNull { "server:${it.id}" == key }?.name ?: ""
-    }
-
-    fun hostOf(url: String): String = url.replace(Regex("^https?://"), "").replace(Regex("/.*$"), "")
-
-    fun latOf(line: PhoneLine?): Int? {
-        if (line == null || !line.ok || line.base == null) return null
-        return latencies[line.id] ?: line.base
-    }
-
-    fun level(ms: Int?): String = when {
-        ms == null -> "off"
-        ms <= 60 -> "good"
-        ms <= 120 -> "fair"
-        else -> "poor"
-    }
-
-    fun levelText(level: String): String = when (level) {
-        "good" -> "流畅"
-        "fair" -> "一般"
-        "poor" -> "较差"
-        else -> "超时"
-    }
-
-    fun lineMeta(line: PhoneLine): String = when (line.src) {
-        SourceKind.Official -> line.sub.split(" · ")[0] + " · 打洞直连 · 端到端加密"
-        SourceKind.Server -> (if (line.server?.relay == true) "打洞优先，失败走中继" else "仅打洞") + " · 端到端加密"
-        else -> (if (line.id == "ts-direct") "WireGuard 点对点" else "DERP 中转") + " · 端到端加密"
-    }
-
-    fun sampleLatency() {
-        lines().forEach { line ->
-            val base = line.base ?: return@forEach
-            val value = (base * (0.86 + Random.nextDouble() * 0.28)).toInt().coerceAtLeast(3)
-            latencies[line.id] = value
-            val history = (histories[line.id] ?: emptyList()) + value
-            histories[line.id] = history.takeLast(24)
-        }
-    }
-
-    fun remeasure() {
-        if (measuring) return
-        measuring = true
-        scope.launch {
-            delay(1300)
-            sampleLatency()
-            measuring = false
-            toast("测速完成")
-        }
-    }
-
-    fun updateServer(id: String, change: (PhoneServer) -> PhoneServer) {
-        val index = servers.indexOfFirst { it.id == id }
-        if (index >= 0) servers[index] = change(servers[index])
-    }
-
-    fun logoutOfficial() {
-        officialLoggedIn = false
-    }
-
-    fun logoutTailscale() {
-        tsLoggedIn = false
-    }
-
-    fun logoutAll() {
-        officialLoggedIn = false
-        tsLoggedIn = false
-        servers.indices.forEach { index -> servers[index] = servers[index].copy(loggedIn = false) }
-    }
-
-    fun hostHome(): String? {
-        if (officialLoggedIn) return "官方服务器"
-        return servers.firstOrNull { it.loggedIn }?.name
-    }
-
-    fun addRecent(entry: RecentEntry) {
-        val keep = recent.filterNot {
-            if (entry.deviceId != null) it.deviceId == entry.deviceId else it.partnerId == entry.partnerId
-        }
-        recent.clear()
-        recent.addAll(listOf(entry) + keep.take(7))
-    }
-
-    fun findPartner(id: String): PhonePartner {
-        val norm = normalizeId(id)
-        return partners.firstOrNull { normalizeId(it.id) == norm }
-            ?: PhonePartner(formatId(id), "未知", PartnerHome.Official, "")
-    }
-
-    fun normalizeId(id: String): String = id.replace(Regex("\\s"), "")
-
-    fun formatId(id: String): String = normalizeId(id).replace(Regex("(\\d{3})(?=\\d)"), "$1 ")
-
-    fun fpGroups(fp: String): List<String> =
-        fp.replace(Regex("[^0-9A-Fa-f]"), "").uppercase().chunked(4).filter { it.isNotEmpty() }
-
+    fun autoLine(): PhoneLine? = snapshot.connection.routes.copy(selectedId = null).effective(snapshot.connection.routeTarget, snapshot.nowMillis)?.let { line(it.id) }?.takeIf { it.ok }
+    fun isAuto(): Boolean = snapshot.connection.routes.selectedId == null
+    fun currentLine(): PhoneLine? = snapshot.connection.routes.effective(snapshot.connection.routeTarget, snapshot.nowMillis)?.let { line(it.id) }
+    fun identities(): List<PhoneIdentity> = snapshot.phoneIdentities()
+    fun shownIdentity(): PhoneIdentity? = identities().firstOrNull { it.key == snapshot.account.displayIdentity?.id }
+    fun srcOk(key: String): Boolean = when { key == "official" -> officialLoggedIn; key == "ts" -> tsLoggedIn
+        else -> servers.any { "server:${it.id}" == key && it.loggedIn } }
+    fun visibleDevices(): List<PhoneDevice> = devices
+    fun matchFilter(device: PhoneDevice): Boolean = filter == "all" || device.via.any { it == filter || filter == "server" && it.startsWith("server:") }
+    fun accountName(key: String): String = snapshot.orderedIdentities().firstOrNull { snapshot.sourceKey(it.id) == key }?.username.orEmpty()
+    fun hostOf(url: String): String = url.removePrefix("https://").removePrefix("http://").substringBefore("/")
+    fun latOf(line: PhoneLine?): Int? = line?.base
+    fun level(ms: Int?): String = when { ms == null -> "off"; ms <= 60 -> "good"; ms <= 120 -> "fair"; else -> "poor" }
+    fun levelText(level: String): String = when (level) { "good" -> "流畅"; "fair" -> "一般"; "poor" -> "较差"; else -> "待测速" }
+    fun lineMeta(line: PhoneLine): String = "${line.sub} · ${line.latencyLabel}"
+    fun sampleLatency() { /* 兼容旧定时调用；实际测量必须由动作发起。 */ }
+    fun remeasure() { snapshot.account.profiles.forEach { perform(UiAction.MeasureServer(it.id)) } }
+    fun updateServer(id: String, change: (PhoneServer) -> PhoneServer) { unavailable("请使用服务器配置或登录动作") }
+    fun logoutOfficial() { snapshot.account.profiles.firstOrNull { it.source == IdentitySource.Official }?.let { perform(UiAction.Logout(it.id)) } }
+    fun logoutTailscale() { perform(UiAction.LogoutTailscale) }
+    fun logoutAll() { perform(UiAction.LogoutAll) }
+    fun hostHome(): String? = snapshot.hostProfile()?.let { profile -> snapshot.account.profiles.firstOrNull { it.id == profile.profileId }?.name }
+    fun addRecent(entry: RecentEntry) { /* 仅由运行时在真实首帧后记录最近连接。 */ }
+    fun findPartner(id: String): PhonePartner = PhonePartner(id, "待查询真实线路", PartnerHome.Official, id)
+    fun normalizeId(id: String): String = id.trim()
+    fun formatId(id: String): String = id.trim()
+    fun fpGroups(fp: String): List<String> = fp.filter { it.isDigit() || it.uppercaseChar() in 'A'..'F' }.uppercase().chunked(4)
     fun addServer(name: String, url: String, fp: String, login: Boolean): PhoneServer {
-        val server = PhoneServer(
-            id = "u${serverSeq++}", name = name, url = url, fp = fpGroups(fp).joinToString(""),
-            loggedIn = login, online = true, relay = true, fed = false, base = 22 + Random.nextInt(30),
-        )
-        servers += server
-        return server
+        unavailable("请使用 SaveProfile 后按真实 profile 登录")
+        return PhoneServer("", name, url, fp, false, false, false, false, null)
     }
-
-    fun removeServer(id: String) {
-        servers.removeAll { it.id == id }
-    }
-
-    fun routeForLine(line: PhoneLine): ConnectPath = when (line.src) {
-        SourceKind.Official -> ConnectPath(
-            line.name, "官方服务器", line.src,
-            listOf("官方服务器寻址", "打洞判定", "握手与端到端加密", ""), false, "",
-        )
-        SourceKind.Server -> ConnectPath(
-            line.name, "自有服务器", line.src,
-            listOf("服务器寻址", "打洞（打不通自动走中继）", "握手与端到端加密", ""), true, "打洞失败，已改走中继",
-        )
-        else -> ConnectPath(
-            line.name, "Tailscale", line.src,
-            listOf("Tailnet 寻址", "建立 WireGuard 隧道", "握手与端到端加密", ""), false, "",
-        )
-    }
-
-    fun startConnect(
-        targetName: String,
-        deviceId: String?,
-        partnerId: String? = null,
-        mode: DeviceMode,
-        line: PhoneLine? = null,
-        path: ConnectPath? = null,
-        natHard: Boolean = false,
-    ) {
-        val connectPath = path ?: line?.let { routeForLine(it) } ?: return
-        val modal = PhoneModal.Connect(targetName, deviceId, partnerId, mode, connectPath, line?.id, natHard)
+    fun removeServer(id: String) { perform(UiAction.RemoveProfile(id)) }
+    fun routeForLine(line: PhoneLine): ConnectPath = ConnectPath(line.name, line.src.label, line.src,
+        listOf("查询真实线路", "等待伙伴批准", "媒体授权与画面准备", "首帧已呈现"), false, "")
+    fun startConnect(targetName: String, deviceId: String?, partnerId: String? = null, mode: DeviceMode,
+        line: PhoneLine? = null, path: ConnectPath? = null, natHard: Boolean = false) {
+        if (mode !in listOf(DeviceMode.Control, DeviceMode.View)) { unavailable(mode.label); return }
+        val device = deviceId?.let(::resolveDevice)
+        if (device == null || line == null || !snapshot.phoneCanConnect(device, line.id)) { unavailable("请查询并确认目标的真实线路"); return }
+        val modal = PhoneModal.Connect(targetName, deviceId, partnerId, mode, routeForLine(line), line.id, false)
         push(modal)
-        scope.launch {
-            while (true) {
-                delay(800)
-                if (modals.lastOrNull() !== modal) return@launch
-                if (modal.stage == 1 && natHard) {
-                    if (!connectPath.relayable) {
-                        modal.fail = true
-                        return@launch
-                    }
-                    modal.relay = true
-                }
-                modal.stage += 1
-                if (modal.stage >= 3) {
-                    modal.done = true
-                    addRecent(
-                        RecentEntry(
-                            name = targetName,
-                            deviceId = deviceId,
-                            partnerId = partnerId,
-                            path = if (modal.relay) "${connectPath.name} 中转" else connectPath.name,
-                            whenText = "刚刚",
-                        ),
-                    )
-                    if (mode == DeviceMode.Control || mode == DeviceMode.View) {
-                        delay(700)
-                        if (modals.lastOrNull() !== modal) return@launch
-                        closeAll()
-                        session = PhoneSession(targetName, deviceId, connectPath.name, line?.id, modal.relay)
-                    }
-                    return@launch
-                }
+        perform(UiAction.Connect(device, line.id, if (mode == DeviceMode.View) UiSessionMode.View else UiSessionMode.Control, true)) {
+            if (it is UiResult.Unavailable) { modal.fail = true; modal.error = it.reason }
+        }
+    }
+    fun enterSession(modal: PhoneModal.Connect) { if (snapshot.liveClient) applySnapshot(snapshot) }
+    fun closeSession() { perform(UiAction.Stop) }
+    fun failSwitch(deviceId: String?, mode: DeviceMode) {
+        val target = deviceId?.let(::resolveDevice) ?: return
+        val modal = top() ?: return
+        if (modal.pending) return
+        modal.pending = true
+        perform(UiAction.PrepareReconnect(target, mode.uiMode())) { result ->
+            modal.pending = false
+            if (modal !in modals || modal.closing) return@perform
+            if (result is UiResult.Unavailable) modal.error = result.reason
+            else {
+                closeAll()
+                modals.add(PhoneModal.ConnectRoute(target.trustKey, mode, null))
             }
         }
     }
 
-    fun enterSession(modal: PhoneModal.Connect) {
-        closeAll()
-        session = PhoneSession(modal.targetName, modal.deviceId, modal.path.name, modal.lineId, modal.relay)
+    fun resolveDevice(key: String): SavedDevice? = snapshot.savedDevice(key) ?: assistTarget?.takeIf { it.trustKey == key }
+    fun defaultPick(deviceId: String): String? = resolveDevice(deviceId)?.let { target ->
+        snapshot.phoneRoutesFor(target).let { routes ->
+            routes.firstOrNull { it.id == snapshot.connection.routes.selectedId && it.usableAt(snapshot.nowMillis) }
+                ?: routes.firstOrNull { it.id == snapshot.connection.routes.effective(target.id, snapshot.nowMillis)?.id }
+        }?.id
     }
-
-    fun closeSession() {
-        session = null
+    fun reachableLines(device: PhoneDevice): List<PhoneLine> = resolveDevice(device.id)?.let { target ->
+        val ids = snapshot.phoneRoutesFor(target).filter { it.usableAt(snapshot.nowMillis) }.map { it.id }
+        lines().filter { it.ok && it.id in ids }
+    }.orEmpty()
+    fun boundKeys(device: PhoneDevice): List<String> = device.via
+    fun startAssistLookup(id: String): PhoneModal.Assist = PhoneModal.Assist(id.trim()).also {
+        it.profileId = assistProfileId ?: snapshot.orderedIdentities().firstOrNull { identity -> identity.source != IdentitySource.Tailscale }?.id
+        push(it)
     }
-
-    fun failSwitch(deviceId: String?, mode: DeviceMode) {
-        closeAll()
-        if (deviceId != null) push(PhoneModal.ConnectRoute(deviceId, mode, defaultPick(deviceId)))
-        else push(PhoneModal.RoutePick())
+    fun discoverAssist(modal: PhoneModal.Assist) {
+        val target = snapshot.phoneAssistTarget(modal.partnerId, modal.profileId)
+        if (target == null) { modal.error = "请选择已登录的来源账号并填写设备 ID"; return }
+        assistTarget = target
+        assistProfileId = target.profileId
+        val picker = PhoneModal.ConnectRoute(target.trustKey, DeviceMode.Control, null)
+        push(picker)
     }
-
-    fun defaultPick(deviceId: String): String? {
-        val device = devices.firstOrNull { it.id == deviceId } ?: return null
-        val current = if (isAuto()) null else currentLine()
-        if (current != null && device.via.contains(current.srcKey)) return current.id
-        return reachableLines(device).minByOrNull { it.base ?: Int.MAX_VALUE }?.id
-    }
-
-    fun reachableLines(device: PhoneDevice): List<PhoneLine> =
-        lines().filter { it.ok && device.via.contains(it.srcKey) }
-
-    fun boundKeys(device: PhoneDevice): List<String> {
-        val order: (String) -> Int = { key -> when {
-            key == "official" -> 0
-            key == "ts" -> 2
-            else -> 1
-        } }
-        return device.via.sortedBy(order)
-    }
-
-    fun startAssistLookup(id: String): PhoneModal.Assist {
-        val modal = PhoneModal.Assist(id)
-        push(modal)
-        scope.launch {
-            delay(700)
-            if (modals.lastOrNull() === modal) modal.stage = "ready"
-        }
-        return modal
-    }
-
     fun startTailscaleWait(modal: PhoneModal.LoginTs) {
         modal.waiting = true
-        scope.launch {
-            delay(1800)
-            if (modals.lastOrNull() === modal) {
-                tsLoggedIn = true
-                pop()
-                if (top() is PhoneModal.LoginPick) pop()
-                toast("已接入 Tailnet · $tsTailnet")
-            }
-        }
+        submit(modal, UiAction.LoginTailscale)
     }
-
-    fun refreshHostCode() {
-        val alphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
-        host.code = (1..6).map { alphabet.random() }.joinToString("")
-        host.show = true
-        toast("验证码已刷新")
-    }
-
-    fun openScan(kind: String = "server") {
-        val modal = PhoneModal.Scan().apply { this.kind = kind }
-        push(modal)
-        scope.launch {
-            delay(1600)
-            if (modals.lastOrNull() === modal) modal.found = true
-        }
-    }
+    fun refreshHostCode() { unavailable("验证码刷新；当前使用明确批准的协助会话") }
+    fun openScan(kind: String = "server") { push(PhoneModal.Scan().apply { this.kind = kind }) }
 }

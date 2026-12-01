@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,7 +27,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.chenming0v0.oreach.ui.theme.OreachTheme
+import io.github.chenming0v0.oreach.ui.integration.*
+import io.github.chenming0v0.oreach.domain.*
+import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
+import io.github.chenming0v0.oreach.ui.theme.*
 
 @Composable
 fun PhoneDevicesPage(state: PhoneUiState) {
@@ -38,7 +42,7 @@ fun PhoneDevicesPage(state: PhoneUiState) {
     ) {
         LargeTitle("可控设备") {
             if (all.isNotEmpty()) {
-                PillButton(filterLabel, "devices", onClick = { state.push(PhoneModal.FilterPick()) })
+                Box(Modifier.guide(GuideTargetIds.HOME_FILTER)) { PillButton(filterLabel, "devices", onClick = { state.push(PhoneModal.FilterPick()) }) }
             }
         }
         if (all.isEmpty()) {
@@ -58,8 +62,23 @@ fun PhoneDevicesPage(state: PhoneUiState) {
                     textAlign = TextAlign.Center,
                 )
             } else {
-                DeviceSection(state, "online", "在线设备", list.filter { it.online })
-                DeviceSection(state, "offline", "离线设备", list.filter { !it.online })
+                DeviceSection(state, "online", "在线设备", list.filter { it.online }, list.firstOrNull { it.online && state.collapsed["online"] != true }?.id
+                    ?: list.firstOrNull { !it.online && state.collapsed["offline"] != true }?.id)
+                DeviceSection(state, "offline", "离线设备", list.filter { !it.online }, list.firstOrNull { it.online && state.collapsed["online"] != true }?.id
+                    ?: list.firstOrNull { !it.online && state.collapsed["offline"] != true }?.id)
+            }
+        }
+        ErrorText(state.snapshot.account.notice?.message ?: state.actionError)
+        if (state.identities().isNotEmpty()) {
+            PhoneButton("刷新设备", Modifier.fillMaxWidth().padding(top = 14.dp), primary = false, enabled = !state.snapshot.account.busy) {
+                state.perform(UiAction.RefreshAccounts)
+            }
+            state.snapshot.account.profiles.forEach { profile ->
+                if (state.snapshot.account.servers[profile.id]?.nextCursor != null) {
+                    PhoneButton("加载更多 · ${profile.name}", Modifier.fillMaxWidth().padding(top = 8.dp), primary = false, enabled = !state.snapshot.account.busy) {
+                        state.perform(UiAction.MoreDevices(profile.id))
+                    }
+                }
             }
         }
     }
@@ -69,7 +88,7 @@ fun PhoneDevicesPage(state: PhoneUiState) {
 private fun EmptyDeviceHero(state: PhoneUiState) {
     val c = OreachTheme.colors
     Box(Modifier.fillMaxWidth().height(470.dp).clip(RoundedCornerShape(26.dp))) {
-        PortraitThumb(Modifier.fillMaxSize())
+        PortraitThumb(Modifier.fillMaxSize(), positionY = PrototypeCrop.empty)
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x66060B1F), Color(0xCC060B1F)))))
         Column(
             Modifier.align(Alignment.BottomCenter).padding(14.dp).fillMaxWidth()
@@ -89,7 +108,7 @@ private fun EmptyDeviceHero(state: PhoneUiState) {
             Spacer(Modifier.height(14.dp))
             PhoneButton(
                 "去登录",
-                Modifier.fillMaxWidth().height(46.dp),
+                Modifier.fillMaxWidth().height(46.dp).guide(GuideTargetIds.WELCOME_LOGIN),
                 primary = false,
                 background = Color.White,
                 textColor = Color(0xFF0D1D55),
@@ -100,7 +119,7 @@ private fun EmptyDeviceHero(state: PhoneUiState) {
 }
 
 @Composable
-private fun DeviceSection(state: PhoneUiState, key: String, title: String, items: List<PhoneDevice>) {
+private fun DeviceSection(state: PhoneUiState, key: String, title: String, items: List<PhoneDevice>, guideId: String?) {
     if (items.isEmpty()) return
     val c = OreachTheme.colors
     val collapsed = state.collapsed[key] == true
@@ -124,18 +143,18 @@ private fun DeviceSection(state: PhoneUiState, key: String, title: String, items
     }
     if (collapsed) return
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        items.forEach { device ->
-            DeviceCard(state, device)
+        items.forEachIndexed { index, device ->
+            key(device.id) { DeviceCard(state, device, index, device.id == guideId) }
         }
     }
 }
 
 @Composable
-private fun DeviceCard(state: PhoneUiState, device: PhoneDevice) {
+private fun DeviceCard(state: PhoneUiState, device: PhoneDevice, index: Int, guided: Boolean) {
     val c = OreachTheme.colors
     val controlled = state.session?.deviceId == device.id
     Pressable(
-        Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(20.dp)).background(c.surface),
+        (if (guided) Modifier.guide(GuideTargetIds.HOME_DEVICE_CARD) else Modifier).prototypeEnter(index, PrototypeEnter.ListItem, device.id).fillMaxWidth().height(96.dp).clip(RoundedCornerShape(20.dp)).background(c.surface),
         scale = 0.965f,
         onClick = { state.openDevice(device.id) },
     ) {
@@ -153,7 +172,7 @@ private fun DeviceCard(state: PhoneUiState, device: PhoneDevice) {
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         Box(Modifier.size(7.dp).clip(RoundedCornerShape(4.dp)).background(if (controlled) c.primary else Color(0xFF3EE07F)))
-                        PText(if (controlled) "被控中" else "在线", PhoneType.micro, Color.White, maxLines = 1)
+                        PText(if (controlled) "连接中" else "在线", PhoneType.micro, Color.White, maxLines = 1)
                     }
                 }
             }
@@ -166,13 +185,15 @@ private fun DeviceCard(state: PhoneUiState, device: PhoneDevice) {
                         device.name, PhoneType.cardTitle, if (device.online) c.onSurface else c.onSurface2,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val badgeColor = if (device.os == DeviceOs.Windows && device.online) c.primary else c.off
+                    Row(if (guided) Modifier.guide(GuideTargetIds.HOME_DEVICE_META) else Modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val badgeColor = if (device.platform == "windows" && device.online) c.primary else c.off
                         Box(
                             Modifier.size(22.dp).clip(RoundedCornerShape(6.dp)).background(badgeColor),
                             contentAlignment = Alignment.Center,
                         ) {
-                            if (device.os == DeviceOs.Windows) {
+                            if (device.platform == "unknown") {
+                                PhoneIcon("devices", 14.dp, Color.White)
+                            } else if (device.platform == "windows") {
                                 PhoneIcon("win", 14.dp, Color.White, 1.8f)
                             } else {
                                 AndroidMark(14.dp, Color.White, badgeColor)

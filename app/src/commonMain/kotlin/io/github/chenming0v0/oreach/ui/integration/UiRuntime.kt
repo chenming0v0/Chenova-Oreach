@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package io.github.chenming0v0.oreach.ui.integration
+
+import io.github.chenming0v0.oreach.EnginePort
+import io.github.chenming0v0.oreach.SecretStore
+import io.github.chenming0v0.oreach.domain.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlin.time.Clock
+
+/** 每个根入口只装配一次；生命周期任务与动作任务分别拥有可取消的scope。 */
+class UiRuntime(
+    private val engine: EnginePort,
+    internal val secrets: SecretStore,
+    parentScope: CoroutineScope,
+    officialServer: ServerProfile? = null,
+    localDevice: LocalDevice? = null,
+    private val mediaPlatform: MediaPlatformPort? = null,
+    internal val window: UiWindowActions = UiWindowActions.Unavailable,
+    internal val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+) : UiActions {
+    private val owner = SupervisorJob()
+    internal val scope = CoroutineScope(parentScope.coroutineContext + owner)
+    val media = MediaStore(engine, scope, mediaPlatform)
+    val connections = ConnectionStore(engine, scope, secrets, nowMillis = clock, media = media)
+    val accounts = AccountStore(engine, secrets, scope, nowMillis = clock, officialServer = officialServer, localDevice = localDevice)
+    val tunnels = TailscaleStore(engine, scope, clock)
+    val approvals = ControlSessionStore(engine, connections, scope, clock)
+    val tailnetApprovals = TailnetApprovalStore(engine, connections, scope, clock)
+    val library = DeviceLibrary(secrets, scope)
+    private val preferences = ThemePreferences(secrets)
+    internal val accountGate = Mutex()
+    internal val tunnelGate = Mutex()
+    internal val connectionGate = Mutex()
+    private val preferenceGate = Mutex()
+    internal var sessionMode = UiSessionMode.Control
+    private var theme = ThemeMode.Dark
+    private var preferenceError: String? = null
+    private var observers: Job? = null
+    private var disposed = false
+    private val mutable = MutableStateFlow(UiSnapshot(nowMillis = clock()))
+    override val state = mutable.asStateFlow()
+    internal val inputs = UiInputSender(engine, { state.value }, media::stop)
+
+    internal fun publish() {
+        val actual = media.state.value
+        val visible = if (sessionMode == UiSessionMode.View) actual.copy(viewOnly = true, platform = actual.platform.copy(inputEnabled = false)) else actual
+        mutable.value = UiSnapshot(accounts.state.value, connections.state.value, tunnels.state.value,
+            approvals.state.value, tailnetApprovals.state.value, visible, library.state.value, theme, sessionMode, clock(), preferenceError)
+    }
+
+    fun start() {
+        if (observers != null || disposed) return
+        observers = scope.launch {
+            launch { connections.observe() }
+            launch { media.observe() }
+            launch {
+                accountOperation { accounts.load() }
+                connections.state.first { it.info != null || it.notice != null }
+                if (connections.state.value.info?.capabilities?.get("backend_api") == true) accountOperation { accounts.refreshAccounts() }
+                if (tunnels.state.value.initialized || tunnels.state.value.notice != null) accounts.updateTailscale(tunnels.state.value.identity)
+            }
+            launch {
+                val ready = connections.state.first { it.info != null || it.notice != null }
+                if (ready.info?.capabilities?.get("tailscale") == true) tunnelOperation { tunnels.initialize() }
+            }
+            launch { library.load().join() }
+            launch {
+                preferenceGate.withLock {
+                    try { theme = withContext(Dispatchers.Default) { preferences.load() } }
+                    catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { preferenceError = "无法读取外观偏好，当前使用深色。" }
+                    publish()
+                }
+            }
+            launch { accounts.state.collect { account ->
+                connections.updateRoutes(account, tunnels.state.value)
+                approvals.updateAccount(account)
+                media.updateAccount(account)
+                publish()
+            } }
+            launch { tunnels.state.collect { tunnel ->
+                if (accounts.state.value.loaded && (tunnel.initialized || tunnel.notice != null)) accounts.updateTailscale(tunnel.identity)
+                tailnetApprovals.updateTailscale(tunnel)
+                connections.updateRoutes(accounts.state.value, tunnel)
+                publish()
+            } }
+            launch {
+                var recorded: String? = null
+                connections.state.collect { value ->
+                    val key = value.sessionId ?: value.activeRouteId
+                    if (key != null && key != recorded && value.phase in listOf(LinkPhase.Connected, LinkPhase.TransportReady)) {
+                        recorded = key
+                        val device = value.authenticatedPeer?.device ?: value.peerDeviceId?.let { peer ->
+                            SavedDevice(peer, tunnels.state.value.peers.firstOrNull { it.id == peer }?.name ?: peer, TAILSCALE_IDENTITY)
+                        }
+                        device?.let { library.connected(it, clock()) }
+                    }
+                    publish()
+                }
+            }
+            launch { approvals.state.collect { publish() } }
+            launch { tailnetApprovals.state.collect { publish() } }
+            launch { library.state.collect { publish() } }
+            launch {
+                var recorded: String? = null
+                media.state.collect { value ->
+                    val auth = value.authorization
+                    if (value.phase == MediaPhase.Streaming && value.firstFrame && auth != null && recorded != auth.sessionId) {
+                        recorded = auth.sessionId
+                        val device = connections.state.value.authenticatedPeer?.device ?: auth.tailnet?.let {
+                            SavedDevice(auth.peerDeviceId, it.peerName, TAILSCALE_IDENTITY)
+                        }
+                        device?.let { library.connected(it, clock()) }
+                    }
+                    publish()
+                }
+            }
+            launch { while (isActive) { delay(60_000); if (connections.state.value.info?.capabilities?.get("backend_api") == true) accountOperation { accounts.refreshAccounts() } } }
+            launch { while (isActive) { delay(5_000); accountOperation { accounts.expireIdentities() }; publish() } }
+            launch { while (isActive) { delay(4_000); accountOperation { accounts.refreshControls() } } }
+            launch { while (isActive) { delay(5_000); if (tunnels.state.value.initialized) tunnelOperation { tunnels.refresh() } } }
+            launch { while (isActive) { if (tunnels.state.value.loggedIn) tailnetApprovals.refresh(); delay(2_000) } }
+        }
+    }
+
+    internal suspend fun accountOperation(block: () -> Unit): UiResult = accountGate.withLock {
+        accounts.state.first { !it.busy }
+        block()
+        val result = accounts.state.first { !it.busy }
+        publish()
+        result.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Completed(result.message ?: "账号状态已更新")
+    }
+
+    internal suspend fun withProfile(id: String, block: () -> Unit): UiResult = accountGate.withLock {
+        accounts.state.first { !it.busy }
+        val profile = accounts.state.value.profiles.firstOrNull { it.id == id }
+            ?: return@withLock UiResult.Unavailable("服务器配置不存在")
+        accounts.select(profile)
+        val selected = accounts.state.first { !it.busy }
+        selected.notice?.let { return@withLock UiResult.Unavailable(it.message) }
+        block()
+        val result = accounts.state.first { !it.busy }
+        publish()
+        result.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Completed(result.message ?: "账号状态已更新")
+    }
+
+    internal suspend fun tunnelOperation(block: () -> Unit): UiResult = tunnelGate.withLock {
+        tunnels.state.first { !it.busy }
+        block()
+        val result = tunnels.state.first { !it.busy }
+        publish()
+        result.notice?.let { UiResult.Unavailable(it.message) }
+            ?: if (result.loginUrl != null) UiResult.Accepted("请在浏览器完成 Tailscale 授权") else UiResult.Completed("Tailscale 状态已更新")
+    }
+
+    internal suspend fun saveTheme(mode: ThemeMode): UiResult = preferenceGate.withLock {
+        theme = mode
+        try {
+            withContext(Dispatchers.Default) { preferences.save(mode) }
+            preferenceError = null
+            UiResult.Completed("外观偏好已保存")
+        } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { preferenceError = "当前外观已应用，但保存偏好失败。"; UiResult.Unavailable(preferenceError!!) }
+        finally { publish() }
+    }
+
+    override suspend fun dispatch(action: UiAction): UiResult {
+        if (disposed) return UiResult.Unavailable("界面已关闭")
+        return try { execute(action).also { publish() } }
+        catch (cancelled: CancellationException) { throw cancelled } catch (error: Exception) { UiResult.Unavailable(noticeFor(error).message) }
+    }
+
+    /** 先停观察，取消所有旧操作；平台所有者负责异步interrupt/stop/join及失败重试。 */
+    fun dispose() {
+        if (disposed) return
+        disposed = true
+        observers?.cancel()
+        // onUiDetached捕获当前所有者；包含尚未出现媒体授权的挂起connect。
+        if (mediaPlatform != null) {
+            media.detach()
+            scope.cancel()
+        } else {
+            // 旧预览/无媒体平台仍须取消诊断或挂起连接；先向引擎发取消再结束store任务。
+            observers?.cancel()
+            scope.launch {
+                try {
+                    connections.disconnect()
+                    withTimeout(20_000) { connections.state.first { !it.busy && it.phase != LinkPhase.Stopping } }
+                } finally { scope.cancel() }
+            }
+        }
+    }
+}

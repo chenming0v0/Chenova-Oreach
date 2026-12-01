@@ -15,6 +15,9 @@ enum class RemoteSource(val label: String, val short: String) {
     TAILSCALE("Tailscale", "TS"),
 }
 
+enum class RemoteLatencyTarget(val label: String) { SERVER("到服务器"), DEVICE("到设备") }
+enum class RemoteMeasurementState { WAITING, READY, FAILED, EXPIRED }
+
 data class RemoteLine(
     val id: String,
     val name: String,
@@ -24,7 +27,16 @@ data class RemoteLine(
     val ok: Boolean = true,
     val offline: Boolean = false,
     val relayable: Boolean = false,
-)
+    val latencyTarget: RemoteLatencyTarget = RemoteLatencyTarget.SERVER,
+    val measurementState: RemoteMeasurementState = if (latencyMs == null) RemoteMeasurementState.WAITING else RemoteMeasurementState.READY,
+) {
+    val measurementText: String get() = when (measurementState) {
+        RemoteMeasurementState.WAITING -> "${latencyTarget.label}：待测速"
+        RemoteMeasurementState.FAILED -> "${latencyTarget.label}：不可达"
+        RemoteMeasurementState.EXPIRED -> "${latencyTarget.label}：已过期"
+        RemoteMeasurementState.READY -> latencyMs?.let { "${latencyTarget.label} $it ms" } ?: "${latencyTarget.label}：待测速"
+    }
+}
 
 data class RemotePath(
     val name: String,
@@ -46,47 +58,20 @@ data class RemoteSessionInfo(
     val lines: List<RemoteLine> = emptyList(),
     val lineId: String? = null,
     val relay: Boolean = false,
-    val latencyMs: Int = 32,
-    val fps: Int = 60,
-    val quality: String = "超清",
+    val latencyMs: Int? = null,
+    val fps: Int? = null,
+    val quality: String? = null,
     val qualityMode: RemoteQualityMode = RemoteQualityMode.PRESET,
-    val bitrateMbps: Int = 20,
+    val bitrateMbps: Int? = null,
     val viewMode: String = "自适应",
-    val resolution: String = "1080P",
+    val resolution: String? = null,
     val hardNat: Boolean = false,
 ) {
-    val currentLatency: Int
-        get() = lines.firstOrNull { it.id == lineId }?.latencyMs ?: latencyMs
+    val currentLatency: Int?
+        get() = latencyMs
 
     val qualityLabel: String
-        get() = if (qualityMode == RemoteQualityMode.CUSTOM) "$bitrateMbps Mbps" else quality
-
-    companion object {
-        /**
-         * 与原型示例数据一致的默认会话，方便桌面端 / 手机端直接预览。
-         * 正式连接后由宿主替换成真实信息。
-         */
-        fun sample(): RemoteSessionInfo = RemoteSessionInfo(
-            name = "CHENGMING",
-            deviceId = "d1",
-            path = RemotePath("东京 01", "日本 · 打洞判定", RemoteSource.OFFICIAL),
-            lines = listOf(
-                RemoteLine("off-tyo1", "东京 01", "日本 · 打洞判定", 31, RemoteSource.OFFICIAL),
-                RemoteLine("off-tyo2", "东京 02", "日本 · 打洞判定", 44, RemoteSource.OFFICIAL),
-                RemoteLine("srv-nas", "chen-nas", "203.0.113.24:8443 · 打洞 + 中继", 36, RemoteSource.SERVER, relayable = true),
-                RemoteLine("ts-direct", "直连优先", "WireGuard 点对点，打不通时走最近 DERP", 41, RemoteSource.TAILSCALE, relayable = true),
-            ),
-            lineId = "off-tyo1",
-            relay = false,
-            latencyMs = 31,
-            fps = 60,
-            quality = "超清",
-            qualityMode = RemoteQualityMode.PRESET,
-            bitrateMbps = 20,
-            viewMode = "自适应",
-            resolution = "1080P",
-        )
-    }
+        get() = if (qualityMode == RemoteQualityMode.CUSTOM) bitrateMbps?.let { "$it Mbps" } ?: "未提供配置" else quality ?: "未提供配置"
 }
 
 enum class RemotePanelPage(val title: String) {
@@ -126,182 +111,106 @@ enum class RemotePref(val label: String) {
 
 @Stable
 class RemoteSessionState(
-    info: RemoteSessionInfo = RemoteSessionInfo.sample(),
+    info: RemoteSessionInfo,
+    actions: RemoteSessionActions,
+    runtime: RemoteRuntimeState = RemoteRuntimeState(),
+    statistics: RemoteStatistics = RemoteStatistics(),
 ) {
     var info by mutableStateOf(info)
-    var elapsedSeconds by mutableStateOf(0L)
-
+        private set
+    var actions by mutableStateOf(actions)
+        private set
+    var runtime by mutableStateOf(runtime)
+        private set
+    var statistics by mutableStateOf(statistics)
+        private set
+    var stopRequested by mutableStateOf(false)
+        private set
+    private var watchRequested by mutableStateOf(false)
+    var notice by mutableStateOf<String?>(null)
+        private set
+    val watchOnly get() = runtime.watchOnly || watchRequested
+    val canControl get() = runtime.active && !watchOnly && !runtime.stopping && !runtime.ended && runtime.error == null && !stopRequested
+    val fullscreen get() = runtime.fullscreen
+    val minimized get() = runtime.minimized
+    val elapsedSeconds get() = runtime.elapsedSeconds
+    val volume get() = (runtime.volumePercent ?: 0).toFloat()
+    val soundOn get() = (runtime.volumePercent ?: 0) > 0
     var panelOpen by mutableStateOf(false)
     var page by mutableStateOf(RemotePanelPage.MAIN)
     var lineReturnPage by mutableStateOf(RemotePanelPage.MAIN)
-
     var keyboardTab by mutableStateOf<RemoteKeyboardTab?>(null)
     var keyboardPage by mutableStateOf(0)
     var comboMode by mutableStateOf(false)
     var modifiers by mutableStateOf<List<String>>(emptyList())
-
-    var touchMode by mutableStateOf(TouchMode.TOUCH)
+    var touchMode by mutableStateOf(TouchMode.POINTER)
     var showMouseButtons by mutableStateOf(true)
     var tabletMode by mutableStateOf(false)
     var virtualMouse by mutableStateOf(true)
-    var soundOn by mutableStateOf(true)
-    var watchOnly by mutableStateOf(false)
-    var fullscreen by mutableStateOf(false)
-    var notchAdaptive by mutableStateOf(false)
-    var micOn by mutableStateOf(false)
     var micInQuickBar by mutableStateOf(false)
     var pipInQuickBar by mutableStateOf(true)
-    var autoPip by mutableStateOf(false)
     var hideBar by mutableStateOf(HideBarMode.KEYMAP)
     var rightButtonMode by mutableStateOf(false)
-    var taskView by mutableStateOf(false)
-    var operationGuideStep by mutableStateOf(0)
-    var echo by mutableStateOf("")
-    var echoSeq by mutableStateOf(0)
-    var volume by mutableStateOf(80f)
-    var minimized by mutableStateOf(false)
-    var prefs by mutableStateOf(
-        mapOf(
-            RemotePref.LOCK_AFTER to false,
-            RemotePref.MUTE to false,
-            RemotePref.PRIVACY to false,
-        ),
-    )
+    var qualityEditor by mutableStateOf(info.qualityMode)
+    val micOn = false
+    val autoPip = false
+    val notchAdaptive = false
+    val prefs = emptyMap<RemotePref, Boolean>()
 
-    fun openPanel(target: RemotePanelPage = RemotePanelPage.MAIN) {
-        panelOpen = true
-        page = target
-        keyboardTab = null
+    /** 同一会话内回填；换会话须创建新的state，防止旧统计和按键跨目标沿用。 */
+    fun update(info: RemoteSessionInfo, runtime: RemoteRuntimeState, statistics: RemoteStatistics, actions: RemoteSessionActions = this.actions) {
+        this.info = info
+        this.runtime = runtime
+        this.statistics = statistics
+        this.actions = actions
+        if (runtime.watchOnly || runtime.error != null) watchRequested = false
+        if (runtime.ended || runtime.error != null) stopRequested = false
     }
 
-    fun closePanel() {
-        panelOpen = false
-    }
-
+    fun openPanel(target: RemotePanelPage = RemotePanelPage.MAIN) { panelOpen = true; page = target; keyboardTab = null }
+    fun closePanel() { panelOpen = false }
     fun navigate(target: RemotePanelPage) {
         if (target == RemotePanelPage.LINE && page != RemotePanelPage.LINE) lineReturnPage = page
         page = target
     }
-
     fun backFromPage(): RemotePanelPage = when (page) {
         RemotePanelPage.LINE -> lineReturnPage
         RemotePanelPage.PIP, RemotePanelPage.HIDE_BAR -> RemotePanelPage.MORE
-        RemotePanelPage.MAIN -> RemotePanelPage.MAIN
         else -> RemotePanelPage.MAIN
     }
-
-    fun toggleSound() {
-        soundOn = !soundOn
-    }
-
+    fun unavailable(label: String) { notice = "$label：当前平台不可用" }
+    fun clearNotice() { notice = null }
+    fun requestStop() { if (!stopRequested) { stopRequested = true; actions.stop() } }
+    fun requestMinimize() { actions.minimize?.invoke() ?: unavailable("最小化") }
+    fun requestRestore() { actions.restore?.invoke() ?: unavailable("恢复") }
+    fun requestPip() { actions.enterPip?.invoke() ?: unavailable("小窗") }
+    fun toggleSound() { setVolume(if (soundOn) 0 else 100) }
+    fun setVolume(percent: Int) { actions.setVolume?.invoke(percent.coerceIn(0, 100)) ?: unavailable("音量") }
     fun toggleWatch() {
-        watchOnly = !watchOnly
+        val callback = actions.setInputEnabled ?: return unavailable("输入开关")
+        val enable = watchOnly
+        if (!enable) watchRequested = true
+        callback(enable)
     }
-
-    fun toggleMic() {
-        micOn = !micOn
-    }
-
-    fun toggleFullscreen() {
-        fullscreen = !fullscreen
-        if (fullscreen) panelOpen = false
-    }
-
-    fun togglePref(pref: RemotePref) {
-        prefs = prefs + (pref to !(prefs[pref] ?: false))
-    }
-
-    fun showEcho(text: String) {
-        echo = text
-        echoSeq++
-    }
-
-    /**
-     * 切换线路。返回提示文案；返回 null 表示这次切换被拒绝。
-     * 与原型一致：打洞困难且走官方线路会失败，因为官方不中转。
-     */
+    fun toggleMic() = unavailable("麦克风")
+    fun toggleFullscreen() { actions.setFullscreen?.invoke(!fullscreen) ?: unavailable("全屏") }
+    fun togglePref(pref: RemotePref) = unavailable(pref.label)
     fun switchLine(line: RemoteLine): String? {
-        val current = info
-        if (current.hardNat && line.source == RemoteSource.OFFICIAL) {
-            return "${line.name} 打洞失败，官方线路不提供中转，保持 ${current.path.name}"
-        }
-        val relay = current.hardNat && line.source == RemoteSource.SERVER
-        val path = when (line.source) {
-            RemoteSource.OFFICIAL -> RemotePath(line.name, "官方 · 打洞直连", line.source)
-            RemoteSource.SERVER -> RemotePath(line.name, line.sub, line.source, relayable = true)
-            RemoteSource.TAILSCALE -> RemotePath(line.name, line.sub, line.source, relayable = true)
-        }
-        info = current.copy(
-            lineId = line.id,
-            path = path,
-            relay = relay || current.relay && line.source != RemoteSource.OFFICIAL,
-            latencyMs = line.latencyMs ?: current.latencyMs,
-        )
-        return "已切换到 ${line.name}${if (info.relay) "（中转）" else ""}，画面没有中断"
+        if (!line.ok || line.offline) return "该线路当前不可用"
+        val callback = actions.selectNextLine ?: return "当前平台不支持设置下次连接线路"
+        callback(line.id)
+        return null
     }
-
-    fun setRelay(relay: Boolean) {
-        info = info.copy(relay = relay)
-    }
-
-    fun setQuality(quality: String) {
-        info = info.copy(quality = quality, qualityMode = RemoteQualityMode.PRESET)
-    }
-
-    fun setQualityMode(mode: RemoteQualityMode) {
-        info = info.copy(qualityMode = mode)
-    }
-
-    fun setFps(fps: Int) {
-        info = info.copy(fps = fps)
-    }
-
-    fun setBitrate(mbps: Int) {
-        info = info.copy(bitrateMbps = mbps.coerceIn(2, 500), qualityMode = RemoteQualityMode.CUSTOM)
-    }
-
-    fun setViewMode(mode: String) {
-        info = info.copy(viewMode = mode)
-    }
-
-    val toolbarHidden: Boolean
-        get() = hideBar == HideBarMode.ALL
-
-    val estimatedTrafficMb: Int
-        get() {
-            val mbps = if (info.qualityMode == RemoteQualityMode.CUSTOM) {
-                info.bitrateMbps
-            } else {
-                when (info.quality) {
-                    "自动" -> 10
-                    "高清" -> 8
-                    "超清" -> 14
-                    "原画" -> 30
-                    else -> 14
-                }
-            }
-            val fpsFactor = when (info.fps) {
-                30 -> 0.75f
-                60 -> 1f
-                90 -> 1.2f
-                144 -> 1.45f
-                else -> 1f
-            }
-            return ((mbps * 60f / 8f) * fpsFactor).toInt()
-        }
-
-    val estimatedTrafficText: String
-        get() = if (estimatedTrafficMb < 1000) {
-            "$estimatedTrafficMb MB"
-        } else {
-            val tenths = estimatedTrafficMb / 100
-            "${tenths / 10}.${tenths % 10} GB"
-        }
+    fun setQuality(value: String) { actions.setQuality?.invoke(value) ?: unavailable("画质") }
+    fun setQualityMode(mode: RemoteQualityMode) { qualityEditor = mode }
+    fun setFps(value: Int) { actions.setFps?.invoke(value) ?: unavailable("帧率") }
+    fun setBitrate(value: Int) { actions.setBitrate?.invoke(value.coerceIn(2, 500)) ?: unavailable("码率") }
+    fun setViewMode(value: String) { actions.setViewMode?.invoke(value) ?: unavailable("画面缩放") }
 }
 
 @Composable
-fun rememberRemoteSessionState(info: RemoteSessionInfo = RemoteSessionInfo.sample()): RemoteSessionState =
-    remember { RemoteSessionState(info) }
+fun rememberRemoteSessionState(sessionKey: Any, info: RemoteSessionInfo, actions: RemoteSessionActions): RemoteSessionState =
+    remember(sessionKey) { RemoteSessionState(info, actions) }
 
 enum class ControlSection(val title: String, val icon: String) {
     ROUTE("线路", "route"),

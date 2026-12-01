@@ -31,14 +31,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
-import io.github.chenming0v0.oreach.ui.theme.OreachTheme
-
-private fun heroBase(src: String): List<Color> = when (src) {
-    "server" -> listOf(Color(0xFF052520), Color(0xFF0B4A3C), Color(0xFF1A6FD6))
-    "ts" -> listOf(Color(0xFF140C36), Color(0xFF3A2B8C), Color(0xFF4A5BF0))
-    "none" -> listOf(Color(0xFF15171D), Color(0xFF23262E), Color(0xFF2D3343))
-    else -> listOf(Color(0xFF0B1236), Color(0xFF2A2B6B), Color(0xFF5A37D8))
-}
+import io.github.chenming0v0.oreach.ui.theme.*
+import io.github.chenming0v0.oreach.ui.integration.*
 
 @Composable
 fun ServersPage(model: DesktopModel) {
@@ -47,6 +41,7 @@ fun ServersPage(model: DesktopModel) {
         DPageTitle("服务器") {
             Row(
                 Modifier
+                    .guide(GuideTargetIds.SERVERS_ADD)
                     .height(40.dp)
                     .clip(RoundedCornerShape(20.dp))
                     .background(c.surface)
@@ -61,13 +56,13 @@ fun ServersPage(model: DesktopModel) {
         }
         RouteHero(model)
         DSmallTitle("登录")
-        Column(Modifier.fillMaxWidth().guide(GuideTargetIds.SERVERS_LOGIN).clip(RoundedCornerShape(18.dp)).background(c.surface)) {
+        Column(Modifier.fillMaxWidth().prototypeEnter(1).guide(GuideTargetIds.SERVERS_LOGIN).clip(RoundedCornerShape(18.dp)).background(c.surface)) {
             LoginRow(model, "official")
             Box(Modifier.fillMaxWidth().height(1.dp).padding(start = 62.dp).background(c.divider))
             LoginRow(model, "ts")
         }
         DSmallTitle("我的服务器" + if (model.servers.isNotEmpty()) " ${model.servers.size}" else "")
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.surface)) {
+        Column(Modifier.fillMaxWidth().prototypeEnter(2).clip(RoundedCornerShape(18.dp)).background(c.surface)) {
             model.servers.forEachIndexed { index, s ->
                 if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).padding(start = 62.dp).background(c.divider))
                 ServerRow(model, s)
@@ -83,28 +78,16 @@ private fun RouteHero(model: DesktopModel) {
     val c = OreachTheme.colors
     val line = model.currentLine()
     val src = line?.src ?: "none"
-    val colors = heroBase(src)
     Box(
         Modifier
             .fillMaxWidth()
+            .prototypeEnter(0)
             .height(220.dp)
             .clip(RoundedCornerShape(26.dp))
             .guide(GuideTargetIds.SERVERS_DEFAULT)
             .clickable { model.openModal(if (model.identities().isEmpty()) LoginPickModal() else RouteModal()) },
     ) {
-        Canvas(Modifier.fillMaxSize()) {
-            drawRect(Brush.linearGradient(listOf(colors[0], colors[1], colors[2]), start = Offset.Zero, end = Offset(size.width, size.height)))
-            drawCircle(colors[2].copy(alpha = 0.35f), size.minDimension * 0.55f, Offset(size.width * 0.82f, size.height * 0.24f))
-            drawCircle(colors[1].copy(alpha = 0.5f), size.minDimension * 0.42f, Offset(size.width * 0.18f, size.height * 0.88f))
-            val p = Path().apply {
-                moveTo(0f, size.height * 0.58f)
-                cubicTo(size.width * 0.3f, size.height * 0.36f, size.width * 0.6f, size.height * 0.4f, size.width, size.height * 0.3f)
-                lineTo(size.width, size.height)
-                lineTo(0f, size.height)
-                close()
-            }
-            drawPath(p, Brush.verticalGradient(listOf(colors[2].copy(alpha = 0.18f), Color.Transparent)))
-        }
+        PrototypeRouteBackground(src, Modifier.fillMaxSize())
         Row(
             Modifier.align(Alignment.TopStart).fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 17.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -115,7 +98,7 @@ private fun RouteHero(model: DesktopModel) {
             if (line != null) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     Box(Modifier.size(6.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xFF5EF29B)))
-                    DTxt("实时", color = Color(0x99FFFFFF), size = 11.5.sp)
+                    DTxt(line.latencyLabel, color = Color(0x99FFFFFF), size = 11.5.sp)
                 }
             }
         }
@@ -124,7 +107,7 @@ private fun RouteHero(model: DesktopModel) {
                 Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp)) {
                     DTxt("暂无可用线路", color = Color.White, size = 20.sp, weight = FontWeight.SemiBold)
                     DTxt(
-                        "登录官方账号、添加自己的服务器或登录 Tailscale 后即可选择",
+                        if (model.identities().isEmpty()) "登录官方账号、添加自己的服务器或登录 Tailscale" else "选择设备后查询真实候选线路",
                         modifier = Modifier.padding(top = 6.dp),
                         color = Color(0xCCFFFFFF), size = 14.sp,
                     )
@@ -134,7 +117,7 @@ private fun RouteHero(model: DesktopModel) {
                     }
                 }
             } else {
-                DSparkline(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(58.dp), seed = line.base ?: 0)
+
                 Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         DTxt(line.name, modifier = Modifier.weight(1f), color = Color.White, size = 23.sp, weight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -170,7 +153,7 @@ private fun HeroLatency(model: DesktopModel, line: DesktopLine) {
         Box(Modifier.padding(bottom = 6.dp)) { DBars(level, color) }
         DTxt("${ms ?: "--"}", color = Color.White, size = 32.sp, weight = FontWeight.SemiBold, maxLines = 1)
         DTxt("ms", modifier = Modifier.padding(bottom = 5.dp), color = Color(0xBFFFFFFF), size = 13.sp)
-        DTxt(model.levelText(level), modifier = Modifier.padding(start = 2.dp, bottom = 5.dp), color = color, size = 13.sp, weight = FontWeight.Medium)
+        DTxt(line.latencyLabel, modifier = Modifier.padding(start = 2.dp, bottom = 5.dp), color = color, size = 13.sp, weight = FontWeight.Medium)
     }
 }
 
@@ -235,10 +218,10 @@ private fun LoginRow(model: DesktopModel, kind: String) {
 @Composable
 private fun ServerRow(model: DesktopModel, s: DesktopServer) {
     val c = OreachTheme.colors
-    val line = model.line("srv-" + s.id)
+    val sample = model.snapshot.account.servers[s.id]?.latency
     val state = when {
         !s.loggedIn -> "未登录"
-        !s.online -> "离线"
+        !s.online -> "状态待确认"
         s.relay -> "中继可用"
         else -> "仅打洞"
     }
@@ -257,8 +240,8 @@ private fun ServerRow(model: DesktopModel, s: DesktopServer) {
                 DTxt(s.name, size = 16.sp, weight = FontWeight.Medium, maxLines = 1)
                 DTxt("${model.hostOf(s.url)} · $state", modifier = Modifier.padding(top = 3.dp), color = c.onSurface2, size = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (s.loggedIn && line != null) {
-                DLatency(model, line)
+            if (s.loggedIn) {
+                DTxt(sample?.let { "HTTPS · ${it.label(model.snapshot.nowMillis)}" } ?: "HTTPS · 待测速", color = c.onSurface2, size = 12.sp)
             } else {
                 Box(
                     Modifier.clip(RoundedCornerShape(15.dp)).background(c.primary.copy(alpha = 0.15f)).padding(horizontal = 13.dp, vertical = 6.dp),
@@ -286,7 +269,7 @@ private fun AddServerRow(model: DesktopModel) {
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 DTxt("添加服务器", size = 16.sp, weight = FontWeight.Medium, maxLines = 1)
-                DTxt("粘贴 TUI 输出的地址和证书指纹，或扫码", modifier = Modifier.padding(top = 3.dp), color = c.onSurface2, size = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                DTxt("粘贴服务器地址和证书指纹", modifier = Modifier.padding(top = 3.dp), color = c.onSurface2, size = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             DIcon("chev-r", 18.dp, c.onSurface3, 1.8f)
         }

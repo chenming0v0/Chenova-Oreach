@@ -41,13 +41,26 @@ import io.github.chenming0v0.oreach.ui.guide.GuideHost
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 import kotlinx.coroutines.delay
+import io.github.chenming0v0.oreach.ui.integration.*
+import io.github.chenming0v0.oreach.ui.theme.*
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.runtime.*
 
 @Composable
-fun DesktopApp(model: DesktopModel) {
+fun DesktopApp(model: DesktopModel, titleDragArea: @Composable (@Composable () -> Unit) -> Unit = { it() },
+    sessionContent: (@Composable () -> Unit)? = null, guideContent: (@Composable () -> Unit)? = null) {
     val c = OreachTheme.colors
     val palette = desktopPalette()
     val signed = model.identities().isNotEmpty()
     val tailscaleOnly = model.tsLoggedIn && !model.officialLoggedIn && model.servers.none { it.loggedIn }
+    DisposableEffect(model) { onDispose { model.guideScenes.close() } }
     LaunchedEffect(Unit) {
         while (true) {
             delay(1000)
@@ -59,10 +72,26 @@ fun DesktopApp(model: DesktopModel) {
         delay(2200)
         if (model.toastSeq == seq) model.toastMessage = null
     }
+    val focus = remember { FocusRequester() }
+    var viewport by remember { mutableStateOf(IntSize.Zero) }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(model.view) { model.popover = null }
     CompositionLocalProvider(LocalGuideTargets provides model.guideTargets) {
-        Box(Modifier.fillMaxSize().background(palette.sideBg)) {
+        Box(Modifier.fillMaxSize().onGloballyPositioned { model.surfaceOrigin = it.positionInRoot() }.background(palette.sideBg).focusRequester(focus)
+            .onPreviewKeyEvent { event ->
+                if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
+                    when {
+                        model.modals.isNotEmpty() -> { model.closeModal(); true }
+                        model.popover != null -> { model.popover = null; true }
+                        else -> false
+                    }
+                } else false
+            }.focusable().onSizeChanged {
+                if (viewport != IntSize.Zero && viewport != it) model.popover = null
+                viewport = it
+            }) {
             Column(Modifier.fillMaxSize()) {
-                DesktopTitleBar(model)
+                DesktopTitleBar(model, titleDragArea)
                 Row(Modifier.fillMaxWidth().weight(1f)) {
                     DesktopSidebar(model)
                     Box(
@@ -76,7 +105,7 @@ fun DesktopApp(model: DesktopModel) {
                             is DesktopView.Device -> {
                                 val d = model.device(v.id)
                                 if (d == null || !model.visibleDevices().contains(d)) {
-                                    model.view = DesktopView.All
+                                    LaunchedEffect(v.id) { model.view = DesktopView.All }
                                     AllDevicesPage(model)
                                 } else DevicePage(model, d)
                             }
@@ -90,28 +119,34 @@ fun DesktopApp(model: DesktopModel) {
                 }
             }
             if (model.sessionOpen && model.session != null) {
-                RemoteWindow(model)
+                sessionContent?.invoke()
             }
             DesktopPopoverHost(model)
             DesktopModalHost(model)
             model.toastMessage?.let { message -> DToast(message) }
-            GuideHost(
+            if (guideContent != null) guideContent() else GuideHost(
                 registry = model.guideRegistry,
                 screen = model.guideScreen,
                 targets = model.guideTargets,
                 isPhone = false,
                 signed = signed,
                 tailscaleOnly = tailscaleOnly,
+                enabled = model.guideScenes.available,
                 controller = model.guideController,
                 onScene = { model.guideScenes.apply(it) },
-                onReplayFallback = { model.showToast("引导已重置，下次打开对应界面时会再出现") },
+                onReplayFallback = {
+                    model.guideScenes.close()
+                    model.closeAllModals()
+                    model.popover = null
+                    model.view = DesktopView.All
+                },
             )
         }
     }
 }
 
 @Composable
-private fun DesktopTitleBar(model: DesktopModel) {
+private fun DesktopTitleBar(model: DesktopModel, dragArea: @Composable (@Composable () -> Unit) -> Unit) {
     val c = OreachTheme.colors
     val id = model.shownIdentity()
     val ring = when (id?.kind) {
@@ -128,14 +163,16 @@ private fun DesktopTitleBar(model: DesktopModel) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(
-            Modifier
-                .size(18.dp)
-                .clip(RoundedCornerShape(5.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFF3482FF), Color(0xFF8B6CFF)))),
-        )
-        DTxt("辰夕易达", size = 13.5.sp, weight = FontWeight.SemiBold)
-        Spacer(Modifier.weight(1f))
+        Box(Modifier.weight(1f)) {
+            dragArea {
+                Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.size(18.dp).clip(RoundedCornerShape(5.dp))
+                        .background(Brush.linearGradient(listOf(Color(0xFF3482FF), Color(0xFF8B6CFF)))))
+                    DTxt("辰夕易达", size = 13.5.sp, weight = FontWeight.SemiBold)
+                }
+            }
+        }
         Row(
             Modifier.padding(end = 0.dp).guide(GuideTargetIds.SHELL_ACTIONS),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -144,11 +181,12 @@ private fun DesktopTitleBar(model: DesktopModel) {
             TitleAction("screens", "手机作副屏", model, DesktopPopoverKind.Screen)
             Box {
                 TitleAction("bell", "通知", model, DesktopPopoverKind.Notice)
-                Box(Modifier.align(Alignment.TopEnd).offset(x = (-9).dp, y = 7.dp).size(7.dp).clip(CircleShape).background(c.poor))
+                if (model.pendingCount() > 0) Box(Modifier.align(Alignment.TopEnd).offset(x = (-9).dp, y = 7.dp).size(7.dp).clip(CircleShape).background(c.poor))
             }
             Box(
                 Modifier
                     .size(38.dp, 34.dp)
+                    .desktopAnchor(model, DesktopPopoverKind.Account)
                     .clip(RoundedCornerShape(10.dp))
                     .clickable { togglePopover(model, DesktopPopoverKind.Account) },
                 contentAlignment = Alignment.Center,
@@ -160,7 +198,9 @@ private fun DesktopTitleBar(model: DesktopModel) {
         Box(Modifier.padding(start = 6.dp, end = 2.dp).width(1.dp).height(18.dp).background(c.divider))
         Row {
             listOf("min" to 14.dp, "max" to 13.dp, "close" to 14.dp).forEach { (icon, s) ->
-                Box(Modifier.size(46.dp, 38.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(46.dp, 38.dp).clickable { model.perform(UiAction.Window(when (icon) {
+                    "min" -> UiWindowAction.Minimize; "max" -> UiWindowAction.ToggleMaximize; else -> UiWindowAction.Close
+                })) }, contentAlignment = Alignment.Center) {
                     DIcon(icon, s, c.onSurface, 1.6f)
                 }
             }
@@ -171,7 +211,7 @@ private fun DesktopTitleBar(model: DesktopModel) {
 @Composable
 private fun TitleAction(icon: String, title: String, model: DesktopModel, kind: DesktopPopoverKind) {
     DHoverBox(
-        Modifier.size(38.dp, 34.dp),
+        Modifier.size(38.dp, 34.dp).desktopAnchor(model, kind),
         shape = RoundedCornerShape(10.dp),
         onClick = { togglePopover(model, kind) },
     ) {
@@ -212,7 +252,7 @@ private fun DesktopSidebar(model: DesktopModel) {
                         guideId = GuideTargetIds.SHELL_SERVERS,
                         end = {
                             if (cur != null) DLatency(model, cur, 12.sp)
-                            else DTxt("未登录", color = c.onSurface2, size = 12.5.sp, maxLines = 1)
+                            else DTxt(if (model.identities().isEmpty()) "未登录" else "待选设备", color = c.onSurface2, size = 12.5.sp, maxLines = 1)
                         },
                     )
                     Box(Modifier.align(Alignment.CenterStart).padding(start = 0.dp)) {}
@@ -277,9 +317,7 @@ private fun SideDevice(model: DesktopModel, d: DesktopDevice) {
         shape = RoundedCornerShape(10.dp),
         selected = selected,
         onClick = {
-            model.closeAllModals()
-            model.popover = null
-            model.view = DesktopView.Device(d.id)
+            model.openDevice(d.id)
         },
     ) {
         if (selected) {
@@ -302,7 +340,7 @@ private fun SideDevice(model: DesktopModel, d: DesktopDevice) {
                     .background(if (d.os == "win" && d.online) Color(0xFF3482FF) else c.off),
                 contentAlignment = Alignment.Center,
             ) {
-                DIcon(if (d.os == "win") "win" else "android", 12.dp, Color.White, 1.8f)
+                DIcon(when (d.os) { "win" -> "win"; "android" -> "android"; else -> "devices" }, 12.dp, Color.White, 1.8f)
             }
             Spacer(Modifier.width(8.dp))
             DTxt(
@@ -320,7 +358,7 @@ private fun SideDevice(model: DesktopModel, d: DesktopDevice) {
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     DIcon("cast", 11.dp, c.primary, 2f)
-                    DTxt("1", color = c.primary, size = 10.5.sp)
+                    DTxt("${model.controllers(d).size}", color = c.primary, size = 10.5.sp)
                 }
             }
         }

@@ -15,6 +15,7 @@ kotlin {
         namespace = "io.github.chenming0v0.oreach.shared"
         compileSdk { version = release(37) { minorApiLevel = 0 } }
         minSdk = 24
+        androidResources.enable = true
         buildToolsVersion = "37.0.0"
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
     }
@@ -26,6 +27,7 @@ kotlin {
             api(compose.runtime)
             implementation(compose.foundation)
             implementation(compose.ui)
+            implementation(compose.components.resources)
             implementation(libs.miuix.ui)
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.serialization.json)
@@ -43,6 +45,11 @@ kotlin {
             implementation(libs.kotlinx.coroutines.swing)
         }
     }
+}
+
+// 固定公共素材包名，Android、Desktop 与 Wasm 预览使用相同资源访问器。
+compose.resources {
+    packageOfResClass = "io.github.chenming0v0.oreach.resources"
 }
 
 // 保持 KMP 桌面 Java 编译任务与 Kotlin 的字节码目标一致。

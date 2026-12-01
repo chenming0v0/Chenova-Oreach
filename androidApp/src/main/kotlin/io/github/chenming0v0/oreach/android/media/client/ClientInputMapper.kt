@@ -18,9 +18,12 @@ class ClientInputMapper(private val sendBatch: (String) -> Unit) {
     )
     var capabilities = Capabilities(false, false, false, false, false, false, false)
     var touchMode = TouchMode.DIRECT
-        set(value) { releaseAll(); field = value }
+        set(value) { if (field != value) { releaseAll(); field = value } }
     var textMode = false
-        set(value) { releaseAll(); field = value }
+        set(value) { if (field != value) { releaseAll(); field = value } }
+    var rightButtonMode = false
+        set(value) { if (field != value) { releaseAll(); field = value } }
+    private val touchButton get() = if (rightButtonMode) "right" else "left"
     private var mediaId = 0L
     private var generation = 0L
     private var connected = false
@@ -88,7 +91,7 @@ class ClientInputMapper(private val sendBatch: (String) -> Unit) {
         if (e.actionMasked == MotionEvent.ACTION_CANCEL) { releaseAll(); return true }
         val index = e.actionIndex
         val id = e.getPointerId(index)
-        if (touchMode == TouchMode.DIRECT && capabilities.touch) {
+        if (touchMode == TouchMode.DIRECT && capabilities.touch && !rightButtonMode) {
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                     if (!content.contains(e.getX(index), e.getY(index))) return false
@@ -106,7 +109,7 @@ class ClientInputMapper(private val sendBatch: (String) -> Unit) {
             MotionEvent.ACTION_DOWN -> {
                 if (!content.contains(e.x, e.y)) return false
                 primary = id; lastX = e.x; lastY = e.y; downX = e.x; downY = e.y; downTime = e.eventTime
-                if (touchMode == TouchMode.DIRECT) { held = true; dragging = true; emit(listOf(absolute(e.x, e.y), button("left", true))) }
+                if (touchMode == TouchMode.DIRECT) { held = true; dragging = true; emit(listOf(absolute(e.x, e.y), button(touchButton, true))) }
             }
             MotionEvent.ACTION_MOVE -> {
                 val p = e.findPointerIndex(primary); if (p < 0) return false
@@ -115,7 +118,7 @@ class ClientInputMapper(private val sendBatch: (String) -> Unit) {
                 else {
                     val batch = mutableListOf<JSONObject>()
                     if (!dragging && e.eventTime - downTime >= 350 && kotlin.math.abs(lastX - downX) + kotlin.math.abs(lastY - downY) < 12) {
-                        dragging = true; held = true; batch.add(button("left", true))
+                        dragging = true; held = true; batch.add(button(touchButton, true))
                     }
                     val dx = ((x - lastX) * remoteWidth / content.width()).roundToInt().coerceIn(-32768, 32767)
                     val dy = ((y - lastY) * remoteHeight / content.height()).roundToInt().coerceIn(-32768, 32767)
@@ -124,9 +127,9 @@ class ClientInputMapper(private val sendBatch: (String) -> Unit) {
                 lastX = x; lastY = y
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> if (id == primary) {
-                if (dragging) emit(listOf(button("left", false)))
+                if (dragging) emit(listOf(button(touchButton, false)))
                 else if (e.eventTime - downTime < 350 && kotlin.math.abs(e.getX(index) - downX) + kotlin.math.abs(e.getY(index) - downY) < 12) {
-                    held = true; emit(listOf(button("left", true), button("left", false)))
+                    held = true; emit(listOf(button(touchButton, true), button(touchButton, false)))
                 }
                 primary = -1; dragging = false
             }

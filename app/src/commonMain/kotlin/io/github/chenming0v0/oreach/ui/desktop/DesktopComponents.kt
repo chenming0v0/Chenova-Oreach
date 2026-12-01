@@ -5,7 +5,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -32,23 +31,21 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -73,6 +70,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.chenming0v0.oreach.ui.theme.PrototypeArtwork
+import io.github.chenming0v0.oreach.ui.theme.PrototypeAvatar
+import io.github.chenming0v0.oreach.ui.theme.PrototypeCrop
+import io.github.chenming0v0.oreach.ui.theme.prototypePress
+import io.github.chenming0v0.oreach.ui.theme.PrototypeSwitch
 import io.github.chenming0v0.oreach.ui.theme.OreachMotion
 import io.github.chenming0v0.oreach.ui.theme.OreachRadius
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
@@ -178,13 +180,14 @@ fun DPrimaryButton(
     height: Dp = 50.dp,
     onClick: () -> Unit,
 ) {
+    val source = remember { MutableInteractionSource() }
     val c = OreachTheme.colors
     Box(
-        modifier
+        modifier.prototypePress(source, enabled, OreachMotion.buttonScale)
             .height(height)
             .clip(RoundedCornerShape(OreachRadius.button))
             .background(if (enabled) c.primary else c.primaryDisabled)
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(source, null, enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         DTxt(text, color = if (enabled) c.onPrimary else Color(0xB8FFFFFF), size = 16.sp, weight = FontWeight.Medium)
@@ -199,13 +202,14 @@ fun DSecondaryButton(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
+    val source = remember { MutableInteractionSource() }
     val c = OreachTheme.colors
     Box(
-        modifier
+        modifier.prototypePress(source, enabled, OreachMotion.buttonScale)
             .height(height)
             .clip(RoundedCornerShape(OreachRadius.button))
             .background(c.surface3)
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(source, null, enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         DTxt(text, color = if (enabled) c.onSurface else c.onSurface3, size = 16.sp, weight = FontWeight.Medium)
@@ -218,13 +222,14 @@ fun DSmallButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val source = remember { MutableInteractionSource() }
     val c = OreachTheme.colors
     Box(
-        modifier
+        modifier.prototypePress(source, true, OreachMotion.pressScale)
             .height(36.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(c.surface2)
-            .clickable(onClick = onClick)
+            .clickable(source, null, onClick = onClick)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -240,10 +245,18 @@ fun DIconButton(
     iconSize: Dp = 20.dp,
     tint: Color = OreachTheme.colors.onSurface,
 ) {
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    val pressed by source.collectIsPressedAsState()
     val c = OreachTheme.colors
-    DHoverBox(Modifier.size(size), shape = RoundedCornerShape(10.dp), onClick = onClick) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { DIcon(icon, iconSize, tint) }
-    }
+    val palette = desktopPalette()
+    val bg by animateColorAsState(if (pressed) c.surfacePressed else if (hovered) palette.hover else Color.Transparent, tween(200), label = "icon-background")
+    Box(
+        Modifier.size(size).prototypePress(source, enabled = onClick != null, scale = OreachMotion.iconScale)
+            .clip(RoundedCornerShape(10.dp)).background(bg).hoverable(source, onClick != null)
+            .then(if (onClick != null) Modifier.clickable(source, null, onClick = onClick) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) { DIcon(icon, iconSize, tint) }
 }
 
 @Composable
@@ -298,25 +311,7 @@ fun DLatency(model: DesktopModel, line: DesktopLine, size: TextUnit = 13.5.sp, m
 
 @Composable
 fun DSwitch(on: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
-    val c = OreachTheme.colors
-    val bg by animateColorAsState(if (on) c.primary else c.surface3, tween(200), label = "switch")
-    val knob by animateFloatAsState(targetValue = if (on) 20f else 0f, animationSpec = tween(250), label = "knob")
-    Box(
-        modifier
-            .size(50.dp, 30.dp)
-            .clip(CircleShape)
-            .background(bg)
-            .clickable { onChange(!on) },
-    ) {
-        Box(
-            Modifier
-                .padding(4.dp)
-                .offset(x = knob.dp)
-                .size(22.dp)
-                .clip(CircleShape)
-                .background(Color.White),
-        )
-    }
+    PrototypeSwitch(on, onChange, modifier)
 }
 
 @Composable
@@ -452,64 +447,15 @@ fun DFingerprint(fp: String, modifier: Modifier = Modifier) {
 
 @Composable
 fun DCatAvatar(size: Dp, ring: Color? = null, empty: Boolean = false) {
-    val c = OreachTheme.colors
-    Box(
-        Modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(
-                if (empty) Brush.linearGradient(listOf(c.surface3, c.surface3))
-                else Brush.linearGradient(listOf(Color(0xFFEEF2FF), Color(0xFFF6ECFF)))
-            )
-            .then(if (ring != null) Modifier.border(2.5.dp, ring, CircleShape) else Modifier),
-    ) {
-        if (empty) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { DIcon("me", size * 0.46f, c.onSurface2, 1.6f) }
-        } else {
-            Canvas(Modifier.fillMaxSize()) {
-                val w = this.size.width
-                val h = this.size.height
-                // 猫耳
-                val ear = Path().apply {
-                    moveTo(w * 0.18f, h * 0.34f)
-                    lineTo(w * 0.28f, h * 0.06f)
-                    lineTo(w * 0.42f, h * 0.25f)
-                    close()
-                }
-                drawPath(ear, Color(0xFFBFC5D3))
-                val ear2 = Path().apply {
-                    moveTo(w * 0.58f, h * 0.25f)
-                    lineTo(w * 0.72f, h * 0.06f)
-                    lineTo(w * 0.82f, h * 0.34f)
-                    close()
-                }
-                drawPath(ear2, Color(0xFFBFC5D3))
-                drawCircle(Color(0xFFF7F8FC), w * 0.34f, Offset(w * 0.5f, h * 0.55f))
-                // 刘海
-                val hair = Path().apply {
-                    moveTo(w * 0.18f, h * 0.5f)
-                    quadraticTo(w * 0.28f, h * 0.2f, w * 0.5f, h * 0.22f)
-                    quadraticTo(w * 0.72f, h * 0.2f, w * 0.82f, h * 0.5f)
-                    quadraticTo(w * 0.7f, h * 0.38f, w * 0.62f, h * 0.36f)
-                    quadraticTo(w * 0.55f, h * 0.46f, w * 0.46f, h * 0.46f)
-                    quadraticTo(w * 0.36f, h * 0.46f, w * 0.3f, h * 0.38f)
-                    quadraticTo(w * 0.22f, h * 0.4f, w * 0.18f, h * 0.5f)
-                    close()
-                }
-                drawPath(hair, Color(0xFFC5CAD7))
-                drawCircle(Color(0xFF1A1A1A), w * 0.035f, Offset(w * 0.37f, h * 0.58f))
-                drawCircle(Color(0xFF1A1A1A), w * 0.035f, Offset(w * 0.63f, h * 0.58f))
-                drawCircle(Color(0xFFFFB7B7).copy(alpha = 0.55f), w * 0.06f, Offset(w * 0.3f, h * 0.68f))
-                drawCircle(Color(0xFFFFB7B7).copy(alpha = 0.55f), w * 0.06f, Offset(w * 0.7f, h * 0.68f))
-                // 星星发饰
-                drawCircle(Color(0xFF8ED8FF), w * 0.085f, Offset(w * 0.75f, h * 0.45f))
-            }
-        }
-    }
+    PrototypeAvatar(size, ring, empty)
 }
 
 @Composable
-fun DArt(modifier: Modifier = Modifier, portrait: Boolean = false, shot: Boolean = false, dim: Boolean = false) {
+fun DArt(modifier: Modifier = Modifier, portrait: Boolean = false, shot: Boolean = false, dim: Boolean = false, positionY: Float = PrototypeCrop.desktopDetail) {
+    if (!shot) {
+        PrototypeArtwork(portrait, modifier, positionY, dim)
+        return
+    }
     Canvas(modifier) {
         val w = size.width
         val h = size.height
@@ -525,29 +471,6 @@ fun DArt(modifier: Modifier = Modifier, portrait: Boolean = false, shot: Boolean
             repeat(4) { i ->
                 drawRoundRect(Color(0xBFFFFFFF), Offset(w / 2f - 20f + i * 12f, h * 0.925f), Size(6f, 6f), CornerRadius(2f))
             }
-        } else {
-            drawRect(Brush.verticalGradient(listOf(Color(0xFF071026), Color(0xFF0A1230), Color(0xFF050B1F))))
-            drawCircle(Color(0x14FFFFFF), w * 0.26f, Offset(w * 0.72f, h * 0.26f))
-            drawCircle(Color(0xFFF4F3EE), w * 0.145f, Offset(w * 0.72f, h * 0.26f))
-            drawCircle(Color(0xFF0A1230), w * 0.155f, Offset(w * 0.685f, h * 0.24f))
-            val back = Path().apply {
-                moveTo(0f, h * (if (portrait) 0.42f else 0.55f))
-                cubicTo(w * 0.18f, h * 0.36f, w * 0.36f, h * 0.34f, w * 0.55f, h * 0.44f)
-                cubicTo(w * 0.7f, h * 0.51f, w * 0.85f, h * 0.56f, w, h * 0.52f)
-                lineTo(w, h)
-                lineTo(0f, h)
-                close()
-            }
-            drawPath(back, Brush.linearGradient(listOf(Color(0xFF1B2A7A), Color(0xFF0E1A52)), start = Offset(0f, h * 0.4f), end = Offset(w, h)))
-            val front = Path().apply {
-                moveTo(0f, h * (if (portrait) 0.66f else 0.7f))
-                cubicTo(w * 0.22f, h * (if (portrait) 0.58f else 0.6f), w * 0.55f, h * 0.56f, w, h * 0.62f)
-                lineTo(w, h)
-                lineTo(0f, h)
-                close()
-            }
-            drawPath(front, Brush.linearGradient(listOf(Color(0xFF4A7BF0), Color(0xFF1E49C8)), start = Offset(0f, h * 0.55f), end = Offset(w, h)))
-            drawLine(Color(0x334A7BF0), Offset(0f, h * 0.86f), Offset(w, h * 0.8f), strokeWidth = 1.5f)
         }
         if (dim) drawRect(Color(0x66000000))
     }

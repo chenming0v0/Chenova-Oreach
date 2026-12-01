@@ -17,7 +17,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.github.chenming0v0.oreach.ui.theme.OreachTheme
+import io.github.chenming0v0.oreach.ui.integration.*
+import io.github.chenming0v0.oreach.domain.*
+import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
+import io.github.chenming0v0.oreach.ui.theme.*
 
 @Composable
 fun PhoneMinePage(state: PhoneUiState, onGuide: (() -> Unit)? = null, onScan: (() -> Unit)? = null) {
@@ -28,7 +31,7 @@ fun PhoneMinePage(state: PhoneUiState, onGuide: (() -> Unit)? = null, onScan: ((
     ) {
         Box(Modifier.fillMaxWidth().padding(top = 26.dp, bottom = 28.dp)) {
             Pressable(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().guide(GuideTargetIds.ME_HEAD).prototypeEnter(0),
                 scale = 1f,
                 onClick = {
                     state.push(if (shown != null) PhoneModal.Account() else PhoneModal.LoginPick())
@@ -68,14 +71,15 @@ fun PhoneMinePage(state: PhoneUiState, onGuide: (() -> Unit)? = null, onScan: ((
                     }
                 }
             }
-            Box(Modifier.align(Alignment.TopEnd).padding(top = 4.dp)) {
+            Box(Modifier.align(Alignment.TopEnd).padding(top = 4.dp).guide(GuideTargetIds.ME_SCAN)) {
                 PhoneIconButton("scan", size = 40.dp, iconSize = 26.dp, tint = c.onSurface) {
                     onScan?.invoke() ?: state.openScan()
                 }
             }
         }
 
-        PhoneCard {
+        if (state.top() == null) PhonePasswordRow(state)
+        PhoneCard(Modifier.prototypeEnter(1)) {
             val items = listOf(
                 Triple("file", "已接收文件", "stub"),
                 Triple("mail", "消息中心", "stub"),
@@ -90,9 +94,10 @@ fun PhoneMinePage(state: PhoneUiState, onGuide: (() -> Unit)? = null, onScan: ((
                     title = item.second,
                     icon = item.first,
                     iconTint = c.onSurface,
+                    modifier = if (item.third == "guide") Modifier.guide(GuideTargetIds.ME_GUIDE) else Modifier,
                     onClick = {
                         when (item.third) {
-                            "guide" -> onGuide?.invoke() ?: state.toast("新手引导已重置")
+                            "guide" -> onGuide?.invoke() ?: state.toast("当前页面未提供引导入口")
                             "licenses" -> state.push(PhoneModal.Licenses())
                             "settings" -> state.push(PhoneModal.Settings())
                             else -> state.toast("「${item.second}」在原型里没有展开")

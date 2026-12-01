@@ -1,0 +1,566 @@
+/* 动效：弹簧曲线、通用关键帧，以及页面切换、弹窗进出、开关、分段指示条、按压回弹、悬停、延迟数字、扫光等细节。
+   「动态背景」关掉时（data-motion="off"）停掉循环的装饰动画；系统要求减少动态时由 tokens.css 统一压到极短。 */
+
+:root {
+  --ease-out: cubic-bezier(.22, 1, .36, 1);
+  --ease-io: cubic-bezier(.65, 0, .35, 1);
+  --ease-spring: cubic-bezier(.34, 1.3, .64, 1);
+  --ease-bounce: cubic-bezier(.34, 1.56, .64, 1);
+}
+
+/* 支持 linear() 时换成真正的阻尼弹簧：spring 回弹约 8%，bounce 约 16%（只给小元素用） */
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --ease-spring: linear(0, .062, .207, .388, .571, .734, .866, .964, 1.029, 1.066, 1.082, 1.082, 1.073, 1.059, 1.044, 1.029, 1.016, 1.007, 1, .996, .994, .993, .993, .994, .996, .997, 1);
+    --ease-bounce: linear(0, .094, .312, .568, .803, .984, 1.099, 1.154, 1.161, 1.137, 1.098, 1.057, 1.021, .995, .98, .974, .975, .98, .986, .993, .998, 1.002, 1.004, 1.004, 1.004, 1.003, 1);
+  }
+}
+
+/* —— 通用关键帧 —— */
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(16px) scale(.985); }
+}
+
+@keyframes slide-in {
+  from { opacity: 0; transform: translateX(-22px); }
+}
+
+@keyframes push-in {
+  from { opacity: 0; transform: translateX(48px); }
+}
+
+@keyframes pop-back {
+  from { opacity: 0; transform: translateX(-40px); }
+}
+
+@keyframes pop {
+  from { opacity: 0; transform: scale(.4); }
+}
+
+@keyframes grow-x {
+  from { transform: scaleX(0); }
+}
+
+@keyframes grow-y {
+  from { transform: scaleY(0); }
+}
+
+@keyframes spot-in {
+  from { opacity: 0; transform: scale(2.4); }
+}
+
+@keyframes ring {
+  0% { opacity: 1; transform: scale(.9); }
+  100% { opacity: 0; transform: scale(1.4); }
+}
+
+@keyframes breathe {
+  50% { opacity: .55; }
+}
+
+@keyframes sheet-up {
+  from { opacity: 0; transform: translateY(46px); }
+}
+
+@keyframes zoom-in {
+  from { opacity: 0; transform: scale(.94); }
+}
+
+@keyframes draw {
+  from { stroke-dashoffset: 26; }
+}
+
+@keyframes num-tick {
+  from { opacity: .2; transform: translateY(42%); }
+}
+
+@keyframes sweep {
+  0%, 72% { transform: translateX(-120%) skewX(-18deg); }
+  100% { transform: translateX(260%) skewX(-18deg); }
+}
+
+@keyframes ken-burns {
+  from { transform: scale(1.04) translate(0, 0); }
+  to { transform: scale(1.14) translate(-2%, -3%); }
+}
+
+@keyframes glow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(62, 224, 127, .55); }
+  60% { box-shadow: 0 0 0 5px rgba(62, 224, 127, 0); }
+}
+
+@keyframes leave {
+  to { opacity: 0; transform: translateY(18px) scale(.97); }
+}
+
+@keyframes leave-fade {
+  to { opacity: 0; }
+}
+
+/* —— 页面切换：子元素依次升起；手机设备页推入 / 返回左右滑 —— */
+.page-inner.enter > * {
+  animation: rise-in .62s var(--ease-spring) backwards;
+  animation-delay: calc(var(--i, 0) * 36ms);
+}
+
+.page-inner.push > * {
+  animation: push-in .6s var(--ease-spring) backwards;
+  animation-delay: calc(var(--i, 0) * 28ms);
+}
+
+.page-inner.back > * {
+  animation: pop-back .6s var(--ease-spring) backwards;
+  animation-delay: calc(var(--i, 0) * 28ms);
+}
+
+.page-inner.enter .dev-list > *,
+.page-inner.enter .dk-list > *,
+.page-inner.enter .card > .row {
+  animation: rise-in .6s var(--ease-spring) backwards;
+}
+
+.page-inner.enter .dev-list > :nth-child(2),
+.page-inner.enter .dk-list > :nth-child(2),
+.page-inner.enter .card > .row:nth-child(2) { animation-delay: 60ms; }
+
+.page-inner.enter .dev-list > :nth-child(3),
+.page-inner.enter .dk-list > :nth-child(3),
+.page-inner.enter .card > .row:nth-child(3) { animation-delay: 110ms; }
+
+.page-inner.enter .dev-list > :nth-child(4),
+.page-inner.enter .dk-list > :nth-child(4),
+.page-inner.enter .card > .row:nth-child(4) { animation-delay: 160ms; }
+
+.page-inner.enter .dev-list > :nth-child(n + 5),
+.page-inner.enter .dk-list > :nth-child(n + 5),
+.page-inner.enter .card > .row:nth-child(n + 5) { animation-delay: 200ms; }
+
+/* —— 弹窗：手机底部弹簧升起，桌面居中放大；关闭时下沉淡出 —— */
+.dialog {
+  animation: sheet-up .62s var(--ease-spring);
+}
+
+.desktop .dialog {
+  animation: zoom-in .5s var(--ease-spring);
+}
+
+.overlay {
+  animation: fade .3s var(--ease-out);
+}
+
+.overlay.leaving {
+  animation: leave-fade .24s var(--ease-out) forwards;
+  pointer-events: none;
+}
+
+.overlay.leaving .dialog {
+  animation: leave .24s var(--ease-io) forwards;
+}
+
+.dialog:not(.still) .opt,
+.dialog:not(.still) .method,
+.dialog:not(.still) .dlg-row,
+.dialog:not(.still) .stage {
+  animation: rise-in .55s var(--ease-spring) backwards;
+}
+
+.dialog:not(.still) :is(.opt, .method, .dlg-row, .stage):nth-child(2) { animation-delay: 30ms; }
+.dialog:not(.still) :is(.opt, .method, .dlg-row, .stage):nth-child(3) { animation-delay: 60ms; }
+.dialog:not(.still) :is(.opt, .method, .dlg-row, .stage):nth-child(4) { animation-delay: 90ms; }
+.dialog:not(.still) :is(.opt, .method, .dlg-row, .stage):nth-child(5) { animation-delay: 120ms; }
+.dialog:not(.still) :is(.opt, .method, .dlg-row, .stage):nth-child(n + 6) { animation-delay: 150ms; }
+
+/* 选中打勾：画出来 */
+.opt.sel .ck svg path,
+.ps-opt.sel .ps-ck svg path,
+.ps-choice.on svg path {
+  stroke-dasharray: 26;
+  animation: draw .5s .05s var(--ease-out) backwards;
+}
+
+.popover {
+  transform-origin: top right;
+  animation: zoom-in .38s var(--ease-spring);
+}
+
+.toast {
+  animation: toast-in .55s var(--ease-spring);
+}
+
+.toast.out {
+  animation: leave-fade .3s var(--ease-out) forwards;
+}
+
+/* —— 按压回弹：按下快、松手带弹簧 —— */
+.sink,
+.btn,
+.pill-btn,
+.icon-btn,
+.mini-btn,
+.dd-act,
+.ps-tile,
+.ps-rail-item,
+.sc-tile,
+.pc-k,
+.ime-k,
+.ps-mbtn,
+.ps-fab,
+.ctl-btn,
+.dk-tool,
+.tb-btn {
+  transition: transform .55s var(--ease-spring), background .2s, color .2s, opacity .2s;
+}
+
+.sink:active,
+.pill-btn:active,
+.mini-btn:active,
+.dd-act:active,
+.ps-tile:active,
+.ps-rail-item:active,
+.sc-tile:active,
+.pc-k:active,
+.ime-k:active,
+.ps-mbtn:active,
+.ps-fab:active,
+.ctl-btn:active,
+.tb-btn:active {
+  transform: scale(.93);
+  transition-duration: .12s;
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(.96);
+  transition-duration: .12s;
+}
+
+.icon-btn:active {
+  transform: scale(.86);
+  transition-duration: .12s;
+}
+
+/* —— 开关：滑块弹过去，按住时拉长 —— */
+.switch {
+  transition: background .35s var(--ease-out);
+}
+
+.switch::after {
+  transition: transform .55s var(--ease-spring), width .3s var(--ease-spring), left .3s var(--ease-spring);
+}
+
+.switch:active::after {
+  width: 28px;
+}
+
+.switch.on:active::after {
+  left: -2px;
+}
+
+/* —— 分段控件 / 标签页：选中底色和下划线由 motion.js 的滑块带过去 —— */
+.has-glide {
+  position: relative;
+  isolation: isolate;
+}
+
+.glide {
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+.glide.pill {
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .18);
+}
+
+.dialog .glide.pill,
+.ps-seg .glide.pill,
+.kb-seg .glide.pill,
+.dk-seg .glide.pill {
+  background: var(--primary);
+  box-shadow: 0 4px 12px rgba(52, 130, 255, .35);
+}
+
+.ps-seg .glide.pill {
+  border-radius: 11px;
+}
+
+.kb-seg .glide.pill {
+  border-radius: 7px;
+}
+
+.glide.line {
+  height: 2.5px;
+  border-radius: 2px;
+  background: var(--primary);
+}
+
+.has-glide > button.on {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.has-glide > button.on::after {
+  display: none;
+}
+
+/* —— 导航（只在切到新页时弹一下，普通重绘不重放） —— */
+.nav-item svg {
+  transition: transform .5s var(--ease-bounce);
+}
+
+.nav-item.bump svg {
+  animation: pop-icon .6s var(--ease-bounce);
+}
+
+@keyframes pop-icon {
+  0% { transform: scale(.7) translateY(3px); }
+  100% { transform: none; }
+}
+
+.side-item {
+  transition: background .25s var(--ease-out), color .2s;
+}
+
+.side-item.on.bump::before {
+  animation: grow-y .5s var(--ease-spring);
+}
+
+.side-item svg,
+.side-item .os-sq {
+  transition: transform .45s var(--ease-spring);
+}
+
+.side-item:hover .si-ic svg,
+.side-item:hover .os-sq {
+  transform: scale(1.12);
+}
+
+/* —— 桌面悬停 —— */
+.dk-row {
+  transition: background .25s var(--ease-out), transform .45s var(--ease-spring), box-shadow .3s;
+}
+
+.dk-row:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .18);
+}
+
+.dk-tool svg {
+  transition: transform .45s var(--ease-bounce);
+}
+
+.dk-tool:hover:not(:disabled) svg {
+  transform: translateY(-2px) scale(1.1);
+}
+
+.tb-btn:hover svg {
+  transform: rotate(-8deg) scale(1.08);
+  transition: transform .45s var(--ease-bounce);
+}
+
+.dk-screen img,
+.dk-screen .shot {
+  transition: transform .9s var(--ease-out);
+}
+
+.dk-screen:hover img,
+.dk-screen:hover .shot {
+  transform: scale(1.035);
+}
+
+.dk-hover {
+  transition: opacity .35s var(--ease-out);
+}
+
+.dev-card .dev-thumb img {
+  transition: transform .8s var(--ease-out);
+}
+
+.dev-card:active .dev-thumb img {
+  transform: scale(1.06);
+}
+
+/* —— 线路卡：延迟数字跳动、玻璃扫光 —— */
+.rc-lat b {
+  display: inline-block;
+  animation: num-tick .6s var(--ease-spring);
+}
+
+.lat .ms {
+  display: inline-block;
+  animation: num-tick .5s var(--ease-spring);
+}
+
+.glass::after {
+  content: "";
+  position: absolute;
+  top: -20%;
+  bottom: -20%;
+  left: 0;
+  width: 34%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .16), transparent);
+  pointer-events: none;
+  animation: sweep 7s var(--ease-io) infinite;
+}
+
+.rc-live i {
+  animation: glow 2.2s var(--ease-out) infinite;
+}
+
+/* —— 在线 / 被控中：呼吸光点 —— */
+.online-badge i,
+.si-dot.on,
+.dd-pill.on i,
+.ps-pip-bar i {
+  animation: glow 2.4s var(--ease-out) infinite;
+}
+
+.online-badge.ctl i {
+  animation-name: glow-blue;
+}
+
+@keyframes glow-blue {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(52, 130, 255, .6); }
+  60% { box-shadow: 0 0 0 5px rgba(52, 130, 255, 0); }
+}
+
+.ctl-ic {
+  position: relative;
+}
+
+.ctl-ic::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  border: 1.5px solid var(--primary);
+  animation: ring 2s var(--ease-out) infinite;
+}
+
+/* 换页进来时才播（同一页里重绘不重放） */
+.page-inner:is(.enter, .push, .back) .ctl-cover {
+  animation: fade .45s var(--ease-out);
+}
+
+.page-inner:is(.enter, .push, .back) .ctl-cover svg {
+  animation: pop .7s .1s var(--ease-bounce) backwards;
+}
+
+/* —— 空状态大图慢慢推近 —— */
+.empty-hero img {
+  animation: ken-burns 26s var(--ease-io) infinite alternate;
+}
+
+.page-inner.enter .empty-glass {
+  animation: rise-in .8s .15s var(--ease-spring) backwards;
+}
+
+/* —— 远控窗口与手机远控 —— */
+.session.intro {
+  animation: zoom-in .55s var(--ease-spring);
+}
+
+.ps-pip {
+  animation: pop .6s var(--ease-bounce);
+  transition: transform .5s var(--ease-spring);
+}
+
+.ps-pip:hover {
+  transform: translateY(-3px) scale(1.03);
+}
+
+.ps-panel.enter {
+  animation: panel-in .6s var(--ease-spring);
+}
+
+@keyframes panel-in {
+  from { opacity: 0; transform: translateX(44px); }
+}
+
+.ps-pbody.push > * {
+  animation: push-in .5s var(--ease-spring) backwards;
+}
+
+.ps-pbody.back > * {
+  animation: pop-back .5s var(--ease-spring) backwards;
+}
+
+.ps-pbody.push > :nth-child(2),
+.ps-pbody.back > :nth-child(2) { animation-delay: 25ms; }
+
+.ps-pbody.push > :nth-child(3),
+.ps-pbody.back > :nth-child(3) { animation-delay: 50ms; }
+
+.ps-pbody.push > :nth-child(n + 4),
+.ps-pbody.back > :nth-child(n + 4) { animation-delay: 75ms; }
+
+.ps-panel.enter .ps-tile {
+  animation: pop .6s var(--ease-bounce) backwards;
+}
+
+.ps-panel.enter .ps-tile:nth-child(2) { animation-delay: 30ms; }
+.ps-panel.enter .ps-tile:nth-child(3) { animation-delay: 60ms; }
+.ps-panel.enter .ps-tile:nth-child(4) { animation-delay: 90ms; }
+.ps-panel.enter .ps-tile:nth-child(n + 5) { animation-delay: 120ms; }
+
+.ps-kb.enter {
+  animation: sheet-up .6s var(--ease-spring);
+}
+
+.ps-kb-body.swap > * {
+  animation: rise-in .45s var(--ease-spring) backwards;
+}
+
+.ps-echo {
+  animation: echo-in .5s var(--ease-bounce);
+}
+
+@keyframes echo-in {
+  from { opacity: 0; transform: translate(-50%, -10px) scale(.8); }
+}
+
+.ps-rail-item svg {
+  transition: transform .5s var(--ease-bounce);
+}
+
+.ps-rail-item.on svg {
+  transform: scale(1.12);
+}
+
+.ps-tasks {
+  animation: fade .3s var(--ease-out);
+}
+
+.ps-task {
+  animation: rise-in .55s var(--ease-spring) backwards;
+}
+
+.ps-task:nth-child(2) { animation-delay: 50ms; }
+.ps-task:nth-child(3) { animation-delay: 100ms; }
+
+.ps-stage.intro .ps-mouse {
+  animation: rise-in .6s .15s var(--ease-spring) backwards;
+}
+
+.ps-stage.intro .ps-desk {
+  animation: zoom-in .6s var(--ease-spring);
+}
+
+.ps-stage.intro .ps-stats {
+  animation: slide-in .6s .2s var(--ease-spring) backwards;
+}
+
+/* —— 关掉「动态背景」：循环的装饰动画全停 —— */
+[data-motion="off"] .glass::after,
+[data-motion="off"] .empty-hero img,
+[data-motion="off"] .online-badge i,
+[data-motion="off"] .si-dot.on,
+[data-motion="off"] .dd-pill.on i,
+[data-motion="off"] .rc-live i,
+[data-motion="off"] .ctl-ic::after,
+[data-motion="off"] .ps-pip-bar i {
+  animation: none;
+}

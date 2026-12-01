@@ -12,9 +12,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,16 +29,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,7 +52,7 @@ fun RemoteOperationPanel(
     keymap: KeymapState,
     onNavigate: (RemotePanelPage) -> Unit,
     onBack: () -> Unit,
-    onEcho: (String) -> Unit,
+    input: RemoteInputController,
     onToast: (String) -> Unit,
     onMinimize: () -> Unit,
     onExit: () -> Unit,
@@ -72,6 +67,7 @@ fun RemoteOperationPanel(
             .background(RemotePalette.panel)
             .border(1.dp, Color.White.copy(alpha = 0.07f)),
     ) {
+        state.notice?.let { BasicText(it, Modifier.padding(8.dp), style = TextStyle(fontSize = 12.sp, color = RemotePalette.orange)) }
         if (state.page != RemotePanelPage.MAIN) {
             Box(Modifier.fillMaxWidth().height(46.dp)) {
                 SinkBox(
@@ -95,6 +91,9 @@ fun RemoteOperationPanel(
             KeymapSettingsPage(
                 state = keymap,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
+                onDone = { state.navigate(RemotePanelPage.MAIN) },
+                surfaceOptionsAvailable = state.actions.pinchZoomAvailable,
+                hapticsAvailable = state.actions.haptic != null,
             )
             return@Column
         }
@@ -110,7 +109,7 @@ fun RemoteOperationPanel(
                     state = state,
                     keymap = keymap,
                     onNavigate = onNavigate,
-                    onEcho = onEcho,
+                    input = input,
                     onToast = onToast,
                     onMinimize = onMinimize,
                     onExit = onExit,
@@ -129,7 +128,7 @@ fun RemoteOperationPanel(
                 RemotePanelPage.HIDE_BAR -> HideBarPage(state = state)
                 RemotePanelPage.SYS -> SystemPage(
                     state = state,
-                    onEcho = onEcho,
+                    input = input,
                     onConfirmPower = onConfirmPower,
                 )
                 RemotePanelPage.KEYMAP_SETTINGS -> Unit
@@ -143,7 +142,7 @@ private fun MainPage(
     state: RemoteSessionState,
     keymap: KeymapState,
     onNavigate: (RemotePanelPage) -> Unit,
-    onEcho: (String) -> Unit,
+    input: RemoteInputController,
     onToast: (String) -> Unit,
     onMinimize: () -> Unit,
     onExit: () -> Unit,
@@ -156,16 +155,16 @@ private fun MainPage(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         QuickTile("exit", "退出远控") { onExit() }
-        QuickTile("rotate", "旋转屏幕") { onToast("远控画面保持横屏") }
-        QuickTile("volume", "声音", state.soundOn) { state.toggleSound() }
-        QuickTile("eye", "仅观看", state.watchOnly) { state.toggleWatch() }
+        QuickTile("rotate", "旋转屏幕", enabled = false) {}
+        QuickTile("volume", "声音", state.soundOn, enabled = state.actions.setVolume != null) { state.toggleSound() }
+        QuickTile("eye", "仅观看", state.watchOnly, enabled = state.actions.setInputEnabled != null) { input.releaseAll(); state.toggleWatch() }
         if (state.micInQuickBar) {
-            QuickTile("mic", "麦克风", state.micOn) { state.toggleMic() }
+            QuickTile("mic", "麦克风", state.micOn, enabled = false) { state.toggleMic() }
         }
         if (state.pipInQuickBar) {
-            QuickTile("pip", "小窗模式") { onMinimize() }
+            QuickTile("pip", "小窗模式", enabled = state.actions.enterPip != null) { input.releaseAll(); state.requestPip() }
         }
-        QuickTile("expand", "全屏窗口", state.fullscreen) { state.toggleFullscreen() }
+        QuickTile("expand", "全屏窗口", state.fullscreen, enabled = state.actions.setFullscreen != null) { state.toggleFullscreen() }
     }
 
     Spacer(Modifier.height(12.dp))
@@ -191,13 +190,13 @@ private fun MainPage(
                     overflow = TextOverflow.Ellipsis,
                 )
                 BasicText(
-                    "${path.label} · ${if (state.info.relay) "中转" else "打洞直连"}",
+                    path.label,
                     style = TextStyle(fontSize = 11.5.sp, lineHeight = 17.sp, color = Color.White.copy(alpha = 0.55f)),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            LatencyInline(state.info.currentLatency)
+            LatencyInline(state.statistics.roundTripMs)
             Glyph("chev-r", 16.dp, Color.White.copy(alpha = 0.4f), 2f)
         }
     }
@@ -217,6 +216,7 @@ private fun MainPage(
                 OreachSegmented(
                     options = listOf(SegmentOption("屏幕触控"), SegmentOption("鼠标指针")),
                     selectedIndex = if (state.touchMode == TouchMode.TOUCH) 0 else 1,
+                    enabled = state.actions.touchModeAvailable,
                     onSelect = {
                         state.touchMode = if (it == 0) TouchMode.TOUCH else TouchMode.POINTER
                     },
@@ -234,6 +234,7 @@ private fun MainPage(
                 ToggleRow(
                     label = "平板触控模式",
                     desc = "支持多点触控，玩触屏版游戏时建议开启",
+                    enabled = state.actions.tabletModeAvailable,
                     checked = state.tabletMode,
                     onChange = { state.tabletMode = it },
                 )
@@ -267,6 +268,7 @@ private fun QuickTile(
     icon: String,
     label: String,
     on: Boolean = false,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -281,27 +283,28 @@ private fun QuickTile(
             .size(64.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(bg)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Glyph(icon, 24.dp, Color.White, 1.8f)
         Spacer(Modifier.height(5.dp))
-        BasicText(label, style = TextStyle(fontSize = 11.sp, color = Color.White))
+        BasicText(if (enabled) label else "$label · 不可用", style = TextStyle(fontSize = 10.sp, color = if (enabled) Color.White else Color.Gray))
     }
 }
 
 @Composable
 private fun LinePage(state: RemoteSessionState, onToast: (String) -> Unit) {
     val path = state.info.path
+    if (state.actions.selectNextLine == null) CapabilityHint("线路设置")
     BasicText(
-        "现在经 ${path.name}（${if (state.info.relay) "中转" else "打洞直连"}），换线路时画面不中断。",
+        "现在经 ${path.name}（${path.label}），选择仅用于下次连接；当前线路保持不变。",
         modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 10.dp),
         style = TextStyle(fontSize = 12.sp, lineHeight = 19.sp, color = Color.White.copy(alpha = 0.55f)),
     )
     if (state.info.lines.isEmpty()) {
         BasicText(
-            "这次经 ${path.name}（${path.label}）连接，线路由服务器决定。",
+            "这次经 ${path.name}（${path.label}）连接，暂无可选线路。",
             modifier = Modifier.padding(6.dp),
             style = TextStyle(fontSize = 12.sp, lineHeight = 19.sp, color = Color.White.copy(alpha = 0.55f)),
         )
@@ -318,6 +321,7 @@ private fun LinePage(state: RemoteSessionState, onToast: (String) -> Unit) {
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
+                            enabled = line.ok && !line.offline && state.actions.selectNextLine != null,
                         ) {
                             val message = state.switchLine(line)
                             if (message != null) onToast(message)
@@ -343,7 +347,7 @@ private fun LinePage(state: RemoteSessionState, onToast: (String) -> Unit) {
                             )
                         }
                     }
-                    line.latencyMs?.let { LatencyInline(it) }
+                    BasicText(line.measurementText, style = TextStyle(fontSize = 10.sp, color = RemotePalette.white55))
                     if (state.info.lineId == line.id) {
                         Glyph("check", 18.dp, RemotePalette.blue, 2.4f)
                     }
@@ -355,24 +359,28 @@ private fun LinePage(state: RemoteSessionState, onToast: (String) -> Unit) {
 
 @Composable
 private fun DisplayPage(state: RemoteSessionState) {
-    RemoteSectionTitle("帧率与画面")
+    RemoteSectionTitle("帧率与画面 · 配置值")
+    if (state.actions.setFps == null) CapabilityHint("帧率")
+    if (state.actions.setQuality == null) CapabilityHint("画质")
+    if (state.actions.setBitrate == null) CapabilityHint("码率")
     OreachSegmented(
         options = listOf(SegmentOption("30 帧"), SegmentOption("60 帧"), SegmentOption("90 帧"), SegmentOption("144 帧")),
-        selectedIndex = listOf(30, 60, 90, 144).indexOf(state.info.fps).coerceAtLeast(0),
+        selectedIndex = state.info.fps?.let { listOf(30, 60, 90, 144).indexOf(it) } ?: -1,
+        enabled = state.actions.setFps != null,
         onSelect = { state.setFps(listOf(30, 60, 90, 144)[it]) },
         modifier = Modifier.fillMaxWidth(),
     )
     Spacer(Modifier.height(10.dp))
     OreachSegmented(
         options = listOf(SegmentOption("预设画质"), SegmentOption("自定义码率")),
-        selectedIndex = if (state.info.qualityMode == RemoteQualityMode.PRESET) 0 else 1,
+        selectedIndex = if (state.qualityEditor == RemoteQualityMode.PRESET) 0 else 1,
         onSelect = {
             state.setQualityMode(if (it == 0) RemoteQualityMode.PRESET else RemoteQualityMode.CUSTOM)
         },
         modifier = Modifier.fillMaxWidth(),
     )
     Spacer(Modifier.height(10.dp))
-    if (state.info.qualityMode == RemoteQualityMode.PRESET) {
+    if (state.qualityEditor == RemoteQualityMode.PRESET) {
         OreachSegmented(
             options = listOf(
                 SegmentOption("自动"),
@@ -380,7 +388,8 @@ private fun DisplayPage(state: RemoteSessionState) {
                 SegmentOption("超清", "14M"),
                 SegmentOption("原画", "30M"),
             ),
-            selectedIndex = listOf("自动", "高清", "超清", "原画").indexOf(state.info.quality).coerceAtLeast(0),
+            selectedIndex = state.info.quality?.let { listOf("自动", "高清", "超清", "原画").indexOf(it) } ?: -1,
+            enabled = state.actions.setQuality != null,
             onSelect = { state.setQuality(listOf("自动", "高清", "超清", "原画")[it]) },
             modifier = Modifier.fillMaxWidth(),
             tall = true,
@@ -391,21 +400,22 @@ private fun DisplayPage(state: RemoteSessionState) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     BasicText("码率", modifier = Modifier.weight(1f), style = TextStyle(fontSize = 14.sp, color = Color.White))
                     BasicText(
-                        "${state.info.bitrateMbps} Mbps",
+                        state.info.bitrateMbps?.let { "$it Mbps（配置）" } ?: "配置未提供",
                         style = TextStyle(fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.55f)),
                     )
                 }
                 OreachSlider(
-                    value = remoteBitratePosition(state.info.bitrateMbps.toFloat()),
+                    value = remoteBitratePosition((state.info.bitrateMbps ?: 2).toFloat()),
                     onValueChange = { state.setBitrate(remoteBitrateFromPosition(it)) },
                     modifier = Modifier.fillMaxWidth(),
                     valueRange = 0f..100f,
+                    enabled = state.actions.setBitrate != null,
                 )
             }
         }
     }
     BasicText(
-        "用流量时预计每分钟约 ${state.estimatedTrafficText}",
+        "配置不代表实时吞吐；实际码率见画面统计。",
         modifier = Modifier.padding(start = 6.dp, top = 10.dp),
         style = TextStyle(fontSize = 12.sp, color = Color.White.copy(alpha = 0.55f)),
     )
@@ -424,12 +434,12 @@ private fun DisplayPage(state: RemoteSessionState) {
                         .border(5.dp, RemotePalette.blue, CircleShape),
                 )
                 Spacer(Modifier.width(12.dp))
-                BasicText("显示屏 1（主屏）", style = TextStyle(fontSize = 14.sp, color = Color.White))
+                BasicText("显示屏信息未提供", style = TextStyle(fontSize = 14.sp, color = Color.White))
             }
             OreachDivider()
-            RemoteValueRow(null, "分辨率", "跟随被控端（1920×1080）")
+            RemoteValueRow(null, "分辨率", state.statistics.resolution ?: "待采集", enabled = false)
             OreachDivider()
-            RemoteValueRow(null, "缩放", "100%（推荐）")
+            RemoteValueRow(null, "缩放", "当前不可用", enabled = false)
         }
     }
     Spacer(Modifier.height(10.dp))
@@ -437,9 +447,9 @@ private fun DisplayPage(state: RemoteSessionState) {
         ToggleRow(
             icon = "pip",
             label = "自适应防遮挡",
-            desc = "开启后画面会避开摄像头挖孔等遮挡区域",
+            desc = "当前平台不可用",
             checked = state.notchAdaptive,
-            onChange = { state.notchAdaptive = it },
+            onChange = {}, enabled = false,
         )
     }
 }
@@ -448,11 +458,11 @@ private fun DisplayPage(state: RemoteSessionState) {
 private fun PeripheralPage(state: RemoteSessionState) {
     PanelCard {
         Column {
-            RemoteValueRow("gamepad", "手柄", "未连接")
+            RemoteValueRow("gamepad", "手柄", "状态未提供")
             OreachDivider()
-            RemoteValueRow("keyboard", "键盘", "未连接")
+            RemoteValueRow("keyboard", "键盘", "状态未提供")
             OreachDivider()
-            RemoteValueRow("mouse", "鼠标", "未连接")
+            RemoteValueRow("mouse", "鼠标", "状态未提供")
         }
     }
     Spacer(Modifier.height(10.dp))
@@ -460,9 +470,9 @@ private fun PeripheralPage(state: RemoteSessionState) {
         Column {
             ToggleRow(
                 icon = "mic",
-                label = "麦克风",
+                label = "麦克风 · 当前不可用",
                 checked = state.micOn,
-                onChange = { state.micOn = it },
+                onChange = {}, enabled = false,
             )
             OreachDivider()
             ToggleRow(
@@ -486,17 +496,13 @@ private fun MorePage(
         RemoteValueRow(
             "globe",
             "网络状态",
-            "${state.info.currentLatency} ms",
+            state.statistics.roundTripMs?.let { "$it ms RTT" } ?: "待测速",
             onClick = { onNavigate(RemotePanelPage.LINE) },
         )
     }
     Spacer(Modifier.height(10.dp))
-    val relayable = state.info.path.relayable
-    val why = when {
-        relayable -> "打洞不稳时改由服务器中转，只对这次远控生效"
-        state.info.path.source == RemoteSource.OFFICIAL -> "官方线路不提供中转，换到自有服务器线路才行"
-        else -> "Tailscale 走 DERP 就是中转，在「线路」里选 DERP 即可"
-    }
+    val relayable = false
+    val why = "当前不支持会话内改走中转，请在下次连接前选择线路"
     PanelCard {
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).padding(horizontal = 14.dp, vertical = 8.dp),
@@ -510,12 +516,7 @@ private fun MorePage(
             }
             OreachSwitch(
                 checked = state.info.relay,
-                onCheckedChange = {
-                    if (relayable) {
-                        state.setRelay(it)
-                        onToast(if (it) "已改由 ${state.info.path.name} 中转" else "已改回打洞直连")
-                    }
-                },
+                onCheckedChange = {},
                 enabled = relayable,
             )
         }
@@ -532,7 +533,7 @@ private fun MorePage(
                 onClick = { onNavigate(RemotePanelPage.HIDE_BAR) },
             )
             OreachDivider()
-            RemoteValueRow("sliders", "高级选项", onClick = { onToast("高级选项") })
+            RemoteValueRow("sliders", "高级选项", onClick = { onToast("高级选项暂未开放") })
             OreachDivider()
             RemoteValueRow("hand", "操控指南", onClick = onStartOperationGuide)
         }
@@ -543,14 +544,16 @@ private fun MorePage(
 private fun PipPage(state: RemoteSessionState, onMinimize: () -> Unit) {
     PanelCard {
         Column {
-            RemoteValueRow("pip", "进入小窗模式", onClick = onMinimize)
+            RemoteValueRow("pip", "进入小窗模式", if (state.actions.enterPip == null) "当前不可用" else null, onClick = state::requestPip, enabled = state.actions.enterPip != null)
+            OreachDivider()
+            RemoteValueRow("min", "最小化到后台", if (state.actions.minimize == null) "当前不可用" else null, onClick = onMinimize, enabled = state.actions.minimize != null)
             OreachDivider()
             ToggleRow(
                 icon = "desk",
                 label = "后台运行自动进入小窗",
-                desc = "切到别的应用时，远控画面自动缩成小窗",
+                desc = "当前平台不可用",
                 checked = state.autoPip,
-                onChange = { state.autoPip = it },
+                onChange = {}, enabled = false,
             )
             OreachDivider()
             ToggleRow(
@@ -584,27 +587,28 @@ private fun HideBarPage(state: RemoteSessionState) {
 @Composable
 private fun SystemPage(
     state: RemoteSessionState,
-    onEcho: (String) -> Unit,
+    input: RemoteInputController,
     onConfirmPower: (Boolean) -> Unit,
 ) {
     PanelCard {
         Column {
-            RemoteValueRow("lock", "锁定桌面", onClick = { onEcho("Win + L") })
+            RemoteValueRow("lock", "锁定桌面", onClick = { input.chord("Win+L") }, enabled = input.enabled)
             OreachDivider()
-            RemoteValueRow("restart", "重启电脑", onClick = { onConfirmPower(true) })
+            RemoteValueRow("restart", "重启电脑", onClick = { onConfirmPower(true) }, enabled = state.canControl && state.actions.power != null)
             OreachDivider()
-            RemoteValueRow("power", "关机", onClick = { onConfirmPower(false) })
+            RemoteValueRow("power", "关机", onClick = { onConfirmPower(false) }, enabled = state.canControl && state.actions.power != null)
         }
     }
     Spacer(Modifier.height(10.dp))
     PanelCard {
-        RemoteValueRow("chart", "任务管理器", onClick = { onEcho("Ctrl + Shift + Esc") })
+        RemoteValueRow("chart", "任务管理器", onClick = { input.chord("Ctrl+Shift+Esc") }, enabled = input.enabled)
     }
 }
 
 @Composable
-private fun LatencyInline(ms: Int) {
+private fun LatencyInline(ms: Int?) {
     val level = when {
+        ms == null -> 0
         ms <= 60 -> 3
         ms <= 120 -> 2
         else -> 1
@@ -624,7 +628,7 @@ private fun LatencyInline(ms: Int) {
             )
         }
         Spacer(Modifier.width(3.dp))
-        BasicText("$ms ms", style = TextStyle(fontSize = 12.sp, color = Color.White.copy(alpha = 0.86f)))
+        BasicText(ms?.let { "$it ms" } ?: "待测速", style = TextStyle(fontSize = 12.sp, color = Color.White.copy(alpha = 0.86f)))
     }
 }
 
@@ -632,516 +636,6 @@ fun sourceColor(source: RemoteSource): Color = when (source) {
     RemoteSource.OFFICIAL -> RemotePalette.blue
     RemoteSource.SERVER -> Color(0xFF1FB57A)
     RemoteSource.TAILSCALE -> RemotePalette.purple
-}
-
-/* —— 键盘面板：输入法 / 快捷键 / 电脑键盘 —— */
-
-private val imeRows = listOf(
-    "qwertyuiop" to "1234567890",
-    "asdfghjkl" to "~!@#%^&*?",
-    "zxcvbnm" to "()-_:;/",
-)
-
-private val shortcutItems = listOf(
-    "Alt+Space" to "窗口菜单",
-    "Ctrl+Alt+A" to "截图",
-    "Ctrl+Shift+Esc" to "任务管理器",
-    "Caps Lock" to "大小写锁定",
-    "Ctrl+C" to "复制",
-    "Ctrl+V" to "粘贴",
-    "Ctrl+X" to "剪切",
-    "Ctrl+A" to "全选",
-    "Ctrl+Z" to "撤销",
-    "Ctrl+S" to "保存",
-    "Win" to "开始",
-    "Win+D" to "显示桌面",
-    "Win+Tab" to "切换窗口",
-    "Win+L" to "锁定屏幕",
-)
-
-private data class PcKey(val label: String, val key: String = label, val weight: Float = 1f)
-
-private val pcFirstPage = listOf(
-    listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0").map { PcKey(it) },
-    listOf("Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P").map { PcKey(it) },
-    listOf("A", "S", "D", "F", "G", "H", "J", "K", "L").map { PcKey(it) } + PcKey("⌫", "Backspace"),
-    listOf("Z", "X", "C", "V", "B", "N", "M").map { PcKey(it) } +
-        PcKey("Space", "Space", 1.5f) + PcKey("Enter", "Enter", 1.5f),
-)
-
-private val pcSecondPage = listOf(
-    listOf(
-        PcKey("- _", "-"), PcKey("= +", "="), PcKey("[ {", "["), PcKey("] }", "]"),
-        PcKey("\\ |", "\\"), PcKey("; :", ";"), PcKey("' \"", "'"), PcKey(", <", ","),
-        PcKey(". >", "."), PcKey("/ ?", "/"),
-    ),
-    listOf("F1", "F2", "F3", "F4", "PrtSc", "ScrLk", "Pause", "Esc", "Tab").map { PcKey(it) } +
-        PcKey("` ~", "`"),
-    listOf("F5", "F6", "F7", "F8", "Ins", "Home", "PgUp").map { PcKey(it) } +
-        PcKey("Caps", "CapsLock") + PcKey("▲", "↑") + PcKey(""),
-    listOf("F9", "F10", "F11", "F12", "Del", "End", "PgDn").map { PcKey(it) } +
-        PcKey("◀", "←") + PcKey("▼", "↓") + PcKey("▶", "→"),
-)
-
-@Composable
-fun RemoteKeyboardPanel(
-    state: RemoteSessionState,
-    onEcho: (String) -> Unit,
-    onClose: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(RemotePalette.keyboard)
-            .border(1.dp, Color.White.copy(alpha = 0.08f)),
-    ) {
-        Box(
-            modifier = Modifier.fillMaxWidth().height(40.dp).background(RemotePalette.keyboardHead),
-        ) {
-            Row(
-                modifier = Modifier.align(Alignment.Center),
-                horizontalArrangement = Arrangement.spacedBy(60.dp),
-            ) {
-                RemoteKeyboardTab.entries.forEach { tab ->
-                    val on = state.keyboardTab == tab
-                    Box(
-                        modifier = Modifier
-                            .height(40.dp)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) { state.keyboardTab = tab },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        BasicText(
-                            tab.label,
-                            style = TextStyle(
-                                fontSize = 14.5.sp,
-                                fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (on) RemotePalette.blue else Color.White.copy(alpha = 0.75f),
-                            ),
-                        )
-                        if (on) {
-                            Box(
-                                Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .fillMaxWidth()
-                                    .height(2.5.dp)
-                                    .background(RemotePalette.blue, RoundedCornerShape(2.dp)),
-                            )
-                        }
-                    }
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 34.dp)
-                    .size(26.dp)
-                    .background(Color(0xFFE9E9EC), CircleShape)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onClose,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Glyph("close", 14.dp, Color(0xFF161618), 2.8f)
-            }
-        }
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(start = 34.dp, end = 34.dp, top = 8.dp, bottom = 10.dp),
-        ) {
-            when (state.keyboardTab) {
-                RemoteKeyboardTab.IME -> ImeKeyboard(onEcho = onEcho, onClose = onClose)
-                RemoteKeyboardTab.SHORTCUTS -> ShortcutKeyboard(onEcho = onEcho)
-                RemoteKeyboardTab.PC -> PcKeyboard(state = state, onEcho = onEcho)
-                null -> Unit
-            }
-        }
-    }
-}
-
-@Composable
-private fun ImeKeyboard(onEcho: (String) -> Unit, onClose: () -> Unit) {
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().height(24.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            BasicText("手机输入法", style = TextStyle(fontSize = 12.sp, color = Color.White.copy(alpha = 0.6f)))
-            Spacer(Modifier.width(18.dp))
-            Glyph("keyboard", 18.dp, Color.White.copy(alpha = 0.78f), 1.7f)
-            Spacer(Modifier.width(18.dp))
-            Glyph("mic", 18.dp, Color.White.copy(alpha = 0.78f), 1.7f)
-            Spacer(Modifier.weight(1f))
-            BasicText(
-                "收起",
-                modifier = Modifier.clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                ) { onClose() },
-                style = TextStyle(fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.85f)),
-            )
-        }
-        ImeRow(chars = imeRows[0].first, hints = imeRows[0].second, onEcho = onEcho)
-        ImeRow(chars = imeRows[1].first, hints = imeRows[1].second, onEcho = onEcho, inset = true)
-        Row(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            ImeFunctionKey("⇧", "Shift", 1.4f, onEcho)
-            imeRows[2].first.forEachIndexed { index, char ->
-                ImeKey(
-                    label = char.toString(),
-                    hint = imeRows[2].second[index].toString(),
-                    modifier = Modifier.weight(1f),
-                    onClick = { onEcho("输入 $char") },
-                )
-            }
-            ImeFunctionKey("", "Backspace", 1.4f, onEcho, icon = "backspace")
-        }
-        Row(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            ImeFunctionKey("符", "符号", 1.4f, onEcho)
-            ImeFunctionKey("123", "数字", 1.4f, onEcho)
-            ImeKey(label = "，", modifier = Modifier.weight(1f), onClick = { onEcho("输入 ，") })
-            ImeKey(label = "空格", modifier = Modifier.weight(3.4f), onClick = { onEcho("输入 空格") })
-            ImeKey(label = "。", modifier = Modifier.weight(1f), onClick = { onEcho("输入 。") })
-            ImeFunctionKey("中/英", "中/英", 1.7f, onEcho)
-            ImeFunctionKey("回车", "回车", 1.7f, onEcho, primary = true)
-        }
-    }
-}
-
-@Composable
-private fun ColumnScope.ImeRow(chars: String, hints: String, onEcho: (String) -> Unit, inset: Boolean = false) {
-    Row(
-        modifier = Modifier
-            .weight(1f)
-            .fillMaxWidth()
-            .padding(horizontal = if (inset) 20.dp else 0.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        chars.forEachIndexed { index, char ->
-            ImeKey(
-                label = char.toString(),
-                hint = hints.getOrNull(index)?.toString(),
-                modifier = Modifier.weight(1f),
-                onClick = { onEcho("输入 $char") },
-            )
-        }
-    }
-}
-
-@Composable
-private fun ImeKey(
-    label: String,
-    modifier: Modifier = Modifier,
-    hint: String? = null,
-    onClick: () -> Unit,
-) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val bg by animateColorAsState(
-        if (pressed) Color(0xFF45454C) else Color(0xFF3A3A3F),
-        spring(stiffness = 1000f),
-        label = "ime-key",
-    )
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .clip(RoundedCornerShape(9.dp))
-            .background(bg)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        hint?.let {
-            BasicText(
-                it,
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 1.dp),
-                style = TextStyle(fontSize = 9.sp, color = Color.White.copy(alpha = 0.5f)),
-            )
-        }
-        BasicText(label, style = TextStyle(fontSize = if (label.length > 1) 13.sp else 16.sp, color = Color.White))
-    }
-}
-
-@Composable
-private fun RowScope.ImeFunctionKey(
-    label: String,
-    send: String,
-    weight: Float,
-    onEcho: (String) -> Unit,
-    icon: String? = null,
-    primary: Boolean = false,
-) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val bg by animateColorAsState(
-        if (pressed) Color(0xFF45454C) else if (primary) RemotePalette.blue else Color(0xFF2A2A2E),
-        spring(stiffness = 1000f),
-        label = "ime-fn",
-    )
-    Box(
-        modifier = Modifier
-            .weight(weight)
-            .fillMaxSize()
-            .clip(RoundedCornerShape(9.dp))
-            .background(bg)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-            ) { onEcho("输入 $send") },
-        contentAlignment = Alignment.Center,
-    ) {
-        if (icon != null) {
-            Glyph(icon, 18.dp, Color.White, 1.7f)
-        } else {
-            BasicText(label, style = TextStyle(fontSize = 13.sp, color = Color.White))
-        }
-    }
-}
-
-@Composable
-private fun ShortcutKeyboard(onEcho: (String) -> Unit) {
-    val cells = buildList {
-        add(ShortcutCell("编辑", "编辑快捷键", true, null))
-        shortcutItems.forEach { (key, desc) -> add(ShortcutCell(key, desc, false, key)) }
-    }
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        cells.chunked(5).forEach { row ->
-            Row(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                row.forEach { cell ->
-                    ShortcutTile(
-                        cell = cell,
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            cell.key?.let { onEcho(it.replace("+", " + ")) }
-                        },
-                    )
-                }
-            }
-        }
-    }
-}
-
-private data class ShortcutCell(val label: String, val desc: String, val edit: Boolean, val key: String?)
-
-@Composable
-private fun ShortcutTile(
-    cell: ShortcutCell,
-    modifier: Modifier,
-    onClick: () -> Unit,
-) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val bg by animateColorAsState(
-        if (pressed) Color(0xFF45454C) else Color(0xFF2C2C30),
-        spring(stiffness = 1000f),
-        label = "shortcut",
-    )
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .clip(RoundedCornerShape(12.dp))
-            .then(
-                if (cell.edit) {
-                    Modifier.drawBehind {
-                        drawRoundRect(
-                            color = RemotePalette.blue.copy(alpha = 0.55f),
-                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(12.dp.toPx()),
-                            style = Stroke(
-                                width = 1.5.dp.toPx(),
-                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())),
-                            ),
-                        )
-                    }
-                } else {
-                    Modifier.background(bg)
-                },
-            )
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        if (cell.edit) {
-            Glyph("pencil", 18.dp, RemotePalette.blue, 1.8f)
-            Spacer(Modifier.height(3.dp))
-            BasicText(cell.label, style = TextStyle(fontSize = 11.5.sp, color = RemotePalette.blue))
-        } else {
-            BasicText(
-                cell.label,
-                style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(3.dp))
-            BasicText(
-                cell.desc,
-                style = TextStyle(fontSize = 11.5.sp, color = Color.White.copy(alpha = 0.6f)),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
-private fun PcKeyboard(state: RemoteSessionState, onEcho: (String) -> Unit) {
-    val modifiers = listOf("Ctrl", "Shift", "Alt", "Win")
-    val rows = if (state.keyboardPage == 0) pcFirstPage else pcSecondPage
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            PcComboKey(
-                combo = state.comboMode,
-                modifier = Modifier.weight(1.7f),
-                onClick = {
-                    state.comboMode = !state.comboMode
-                    if (!state.comboMode) state.modifiers = emptyList()
-                },
-            )
-            modifiers.forEach { modifier ->
-                val on = modifier in state.modifiers
-                PcKeycap(
-                    label = if (modifier == "Win") null else modifier,
-                    icon = if (modifier == "Win") "win" else null,
-                    modifier = Modifier.weight(2f),
-                    highlighted = on,
-                    onClick = {
-                        state.modifiers = if (on) {
-                            state.modifiers.filterNot { it == modifier }
-                        } else {
-                            modifiers.filter { it == modifier || it in state.modifiers }
-                        }
-                    },
-                )
-            }
-        }
-        rows.forEach { row ->
-            Row(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                row.forEach { key ->
-                    if (key.label.isEmpty()) {
-                        Spacer(Modifier.weight(key.weight))
-                    } else {
-                        PcKeycap(
-                            label = key.label,
-                            modifier = Modifier.weight(key.weight),
-                            onClick = {
-                                val keys = state.modifiers + key.key
-                                onEcho(keys.joinToString(" + "))
-                                if (!state.comboMode) state.modifiers = emptyList()
-                            },
-                        )
-                    }
-                }
-            }
-        }
-        Row(
-            modifier = Modifier.height(8.dp).fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            repeat(2) { index ->
-                Box(
-                    Modifier
-                        .padding(horizontal = 4.dp)
-                        .width(if (state.keyboardPage == index) 26.dp else 18.dp)
-                        .height(4.dp)
-                        .background(
-                            if (state.keyboardPage == index) Color.White else Color.White.copy(alpha = 0.3f),
-                            RoundedCornerShape(2.dp),
-                        )
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) { state.keyboardPage = index },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun PcComboKey(
-    combo: Boolean,
-    modifier: Modifier,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxSize()
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            ),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(18.dp)
-                .then(
-                    if (combo) {
-                        Modifier.background(RemotePalette.blue, RoundedCornerShape(5.dp))
-                    } else {
-                        Modifier.border(1.6.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(5.dp))
-                    },
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (combo) Glyph("check", 13.dp, Color.White, 3f)
-        }
-        BasicText("组合键模式", style = TextStyle(fontSize = 13.sp, color = Color.White))
-    }
-}
-
-@Composable
-private fun PcKeycap(
-    label: String?,
-    modifier: Modifier,
-    highlighted: Boolean = false,
-    icon: String? = null,
-    onClick: () -> Unit,
-) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val bg by animateColorAsState(
-        if (highlighted) RemotePalette.blue else if (pressed) Color(0xFF45454C) else Color(0xFF2C2C30),
-        spring(stiffness = 1000f),
-        label = "pc-key",
-    )
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .clip(RoundedCornerShape(8.dp))
-            .background(bg)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (icon != null) {
-            Glyph(icon, 17.dp, Color.White, 1.8f)
-        } else {
-            BasicText(label.orEmpty(), style = TextStyle(fontSize = 13.5.sp, color = Color.White))
-        }
-    }
 }
 
 /** 自定义码率 2–500 Mbps 的对数刻度：0–100 的位置 ↔ 码率。 */
@@ -1159,4 +653,9 @@ fun remoteBitrateFromPosition(position: Float): Int {
 fun remoteBitratePosition(bitrate: Float): Float {
     val b = bitrate.coerceIn(2f, 500f)
     return (100.0 * kotlin.math.ln(b / 2f) / kotlin.math.ln(250f)).toFloat().coerceIn(0f, 100f)
+}
+
+@Composable
+internal fun CapabilityHint(label: String) {
+    BasicText("$label：当前平台不可用", Modifier.padding(6.dp), style = TextStyle(fontSize = 12.sp, color = RemotePalette.white55))
 }

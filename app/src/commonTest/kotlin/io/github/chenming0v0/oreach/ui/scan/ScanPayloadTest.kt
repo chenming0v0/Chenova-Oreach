@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package io.github.chenming0v0.oreach.ui.scan
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFails
+
+class ScanPayloadTest {
+    private val fingerprint = "abcdef01".repeat(8)
+
+    @Test fun readsActualOnexusCredentialsOutput() {
+        val result = parseScanServerCode("服务器 URL: https://HOST.example:443/\r\n证书 DER SHA-256: $fingerprint\r\n")
+        assertEquals("https://host.example", result.url)
+        assertEquals(fingerprint, result.fingerprint)
+        assertEquals("host.example", result.name)
+    }
+
+    @Test fun publicJsonKeepsNameAndNormalizesCertificateFingerprint() {
+        val result = parseScanServerCode("""{"url":"https://relay.example:8443","fingerprint":"${fingerprint.uppercase().chunked(2).joinToString(":")}","name":"家里的服务器"}""")
+        assertEquals("家里的服务器", result.name)
+        assertEquals(fingerprint, result.fingerprint)
+    }
+
+    @Test fun rejectsUnknownOrIncompleteCodesWithoutAuthorization() {
+        listOf("", "not a code", "[]", "{}", """{"kind":"desktop","name":"PC"}""",
+            """{"url":"https://relay.example"}""",
+            """{"url":"https://relay.example","fingerprint":"1234"}""").forEach { value ->
+            assertFails { parseScanServerCode(value) }
+        }
+    }
+
+    @Test fun rejectsHttpPathAndCredentialsInUrl() {
+        listOf("http://relay.example", "https://relay.example/login", "https://user:secret@relay.example", "https://relay.example:65536").forEach { url ->
+            assertFails { parseScanServerCode("""{"url":"$url","fingerprint":"$fingerprint"}""") }
+        }
+    }
+}

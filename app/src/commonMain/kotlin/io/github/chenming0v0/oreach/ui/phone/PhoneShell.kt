@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -40,8 +42,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.chenming0v0.oreach.EnginePort
+import io.github.chenming0v0.oreach.SecretStore
+import io.github.chenming0v0.oreach.domain.LocalDevice
+import io.github.chenming0v0.oreach.domain.ServerProfile
+import io.github.chenming0v0.oreach.ui.integration.*
+import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
+import io.github.chenming0v0.oreach.ui.guide.GuideTargets
+import io.github.chenming0v0.oreach.ui.guide.SecretGuideSeenStore
+import io.github.chenming0v0.oreach.ui.guide.rememberGuideRegistry
+import io.github.chenming0v0.oreach.ui.scan.LocalScanCamera
+import io.github.chenming0v0.oreach.ui.scan.ScanCameraContent
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import io.github.chenming0v0.oreach.domain.MediaPlatformPort
-import io.github.chenming0v0.oreach.domain.MediaStore
 import io.github.chenming0v0.oreach.domain.MediaUiState
 import io.github.chenming0v0.oreach.ui.MediaContent
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
@@ -50,28 +63,40 @@ import kotlinx.coroutines.delay
 @Composable
 fun PhoneApp(
     engine: EnginePort,
+    secrets: SecretStore,
+    officialServer: ServerProfile? = null,
+    localDevice: LocalDevice? = null,
     mediaPlatform: MediaPlatformPort? = null,
     mediaContent: MediaContent? = null,
     onGuide: (() -> Unit)? = null,
     onScan: (() -> Unit)? = null,
     back: PhoneBackController? = null,
+    mounts: UiMounts = UiMounts(),
+    scanner: ScanCameraContent? = null,
 ) {
+    val runtime = rememberUiRuntime(engine, secrets, officialServer, localDevice, mediaPlatform)
     val scope = rememberCoroutineScope()
-    val state = remember { PhoneUiState(scope) }
-    val media = remember(engine, mediaPlatform) { MediaStore(engine, scope, mediaPlatform) }
-    val mediaState by media.state.collectAsState()
-
-    LaunchedEffect(media) { media.observe() }
-    DisposableEffect(media) { onDispose { media.detach() } }
-    LaunchedEffect(state) {
-        while (true) {
-            delay(4000)
-            if (!state.measuring) state.sampleLatency()
-        }
-    }
-
+    val state = remember(runtime) { PhoneUiState(scope, runtime) }
+    val snapshot by runtime.state.collectAsState()
+    val systemDark = isSystemInDarkTheme()
+    var guideReplay by remember(runtime) { mutableStateOf(0) }
+    val guideStore = remember(secrets) { SecretGuideSeenStore(secrets) }
+    val guideRegistry = rememberGuideRegistry(guideStore)
+    val guideTargets = remember(runtime) { GuideTargets() }
+    SideEffect { state.systemDark = systemDark; state.applySnapshot(snapshot) }
     OreachTheme(dark = state.dark) {
-        PhoneShell(state, mediaState, mediaContent, onGuide, onScan, back)
+        CompositionLocalProvider(LocalPhoneGuideTargets provides guideTargets, LocalScanCamera provides scanner) {
+        PhoneShell(state, snapshot.media, mediaContent,
+            onGuide = onGuide ?: { guideReplay++ }, onScan = onScan, back = back,
+            sessionContent = { mounts.phoneSession(UiSessionMount(snapshot, runtime, mediaContent, state::closeSession)) },
+            guideContent = {
+                if (mounts.phoneGuide != null) mounts.phoneGuide.invoke(UiGuideMount(snapshot,
+                    state.detailId?.let { "device:$it" } ?: state.tab.name, guideReplay) { screen ->
+                    PhoneTab.entries.firstOrNull { it.name == screen }?.let(state::selectTab)
+                        ?: screen.removePrefix("device:").takeIf { screen.startsWith("device:") }?.let(state::openDevice)
+                }) else PhoneGuideHost(state, guideRegistry, guideTargets, guideReplay)
+            })
+        }
     }
 }
 
@@ -83,8 +108,11 @@ fun PhoneShell(
     onGuide: (() -> Unit)? = null,
     onScan: (() -> Unit)? = null,
     back: PhoneBackController? = null,
+    sessionContent: (@Composable () -> Unit)? = null,
+    guideContent: (@Composable () -> Unit)? = null,
 ) {
     val c = OreachTheme.colors
+    DisposableEffect(back) { onDispose { back?.handler = null } }
     SideEffect {
         back?.handler = {
             when {
@@ -97,7 +125,7 @@ fun PhoneShell(
     }
     Box(Modifier.fillMaxSize().background(c.bg)) {
         if (state.session != null) {
-            PhoneSessionScreen(state, mediaState, mediaContent)
+            if (sessionContent != null) sessionContent() else PhoneSessionScreen(state, mediaState, mediaContent)
         } else {
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -136,6 +164,7 @@ fun PhoneShell(
         if (top != null) {
             if (top is PhoneModal.Scan) PhoneScanPage(state, top) else PhoneModalHost(state)
         }
+        guideContent?.invoke()
 
         val toast = state.toastMessage
         if (toast != null) {
@@ -165,7 +194,14 @@ private fun PhoneNavigation(state: PhoneUiState) {
     ) {
         PhoneTab.entries.forEach { tab ->
             val active = state.tab == tab && state.detailId == null
-            Pressable(Modifier.weight(1f), scale = 0.93f, onClick = { state.selectTab(tab) }) {
+            val guideId = when (tab) {
+                PhoneTab.Assist -> GuideTargetIds.NAV_ASSIST
+                PhoneTab.Servers -> GuideTargetIds.NAV_SERVERS
+                PhoneTab.Mine -> GuideTargetIds.NAV_ME
+                PhoneTab.Devices -> null
+            }
+            val target = if (guideId == null) Modifier else Modifier.guide(guideId)
+            Pressable(Modifier.weight(1f).then(target), scale = 0.93f, onClick = { state.selectTab(tab) }) {
                 Column(
                     Modifier.fillMaxSize(),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -194,8 +230,7 @@ private fun PhoneSessionScreen(state: PhoneUiState, mediaState: MediaUiState?, m
         if (live != null && mediaContent != null) {
             mediaContent(live, Modifier.fillMaxSize())
         } else {
-            DesktopThumb(Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.18f)))
+            PText(mediaState?.phase?.label ?: "等待实际媒体授权", PhoneType.bodyTight, Color.White)
         }
         Box(
             Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.78f), Color.Transparent)))
@@ -228,7 +263,7 @@ private fun PhoneSessionScreen(state: PhoneUiState, mediaState: MediaUiState?, m
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            SignalBars("good", Color(0xFF5EF29B))
+            SignalBars(if (mediaState?.firstFrame == true) "good" else "off", Color(0xFF5EF29B))
             PText("端到端加密", PhoneType.caption, Color.White.copy(alpha = 0.75f))
             Box(Modifier.width(1.dp).height(12.dp).background(Color.White.copy(alpha = 0.2f)))
             PText(if (session.relay) "中继" else "P2P", PhoneType.caption, Color.White.copy(alpha = 0.75f))

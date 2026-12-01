@@ -22,6 +22,8 @@ data class MediaUiState(
     val codec: String = "",
     val snapshot: String = "",
     val failure: String? = null,
+    val remoteWidth: Int? = null,
+    val remoteHeight: Int? = null,
     val input: ClientInputMapper.Capabilities = ClientInputMapper.Capabilities(false, false, false, false, false, false, false),
 ) {
     val active get() = phase !in setOf("idle", "closed", "failed", "permission_denied")

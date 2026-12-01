@@ -4,9 +4,11 @@ package io.github.chenming0v0.oreach.ui.desktop
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import io.github.chenming0v0.oreach.ui.guide.GuideScene
-import io.github.chenming0v0.oreach.ui.guide.GuideSeenStore
 import io.github.chenming0v0.oreach.ui.guide.GuideTargets
 import io.github.chenming0v0.oreach.ui.guide.guideTarget
 
@@ -22,21 +24,13 @@ fun Modifier.guide(id: String): Modifier {
     return guideTarget(targets, id)
 }
 
-/** 引导已读记录：原型存在 localStorage，这里跟随桌面端 UI 层的数据生命周期，进程内保留。 */
-internal object DesktopGuideSeen : GuideSeenStore {
-    private var keys: Set<String> = emptySet()
-
-    override fun read(): Set<String> = keys
-
-    override fun write(keys: Set<String>) {
-        this.keys = keys
-    }
-}
-
 /** 讲到弹窗、菜单里的内容时替用户打开，离开这一步再收起。 */
 class DesktopGuideScenes(private val model: DesktopModel) {
-    private var opened: DesktopModal? = null
-    private var popoverOpened = false
+    private var opened by mutableStateOf<DesktopModal?>(null)
+    private var openedPopover by mutableStateOf<DesktopPopover?>(null)
+    val ownsTop: Boolean get() = opened != null && model.modals.lastOrNull() === opened
+    val ownsPopover: Boolean get() = openedPopover != null && model.popover === openedPopover
+    val available: Boolean get() = (model.modals.isEmpty() || ownsTop) && (model.popover == null || ownsPopover)
 
     fun apply(scene: GuideScene?) {
         close()
@@ -51,23 +45,22 @@ class DesktopGuideScenes(private val model: DesktopModel) {
             GuideScene.ROUTE -> push(RouteModal())
             GuideScene.ACCOUNT -> push(AccountModal())
             GuideScene.CONTROL_CENTER -> {
-                model.popover = DesktopPopover(DesktopPopoverKind.ControlCenter)
-                popoverOpened = true
+                openedPopover = DesktopPopover(DesktopPopoverKind.ControlCenter)
+                model.popover = openedPopover
             }
         }
     }
 
     private fun push(modal: DesktopModal) {
+        // 引导仅展示场景，不通过 openModal 触发线路查询。
         model.modals += modal
         opened = modal
     }
 
-    private fun close() {
-        opened?.let { model.modals.remove(it) }
+    fun close() {
+        opened?.let { model.dismiss(it); model.finishModal(it) }
         opened = null
-        if (popoverOpened) {
-            model.popover = null
-            popoverOpened = false
-        }
+        if (ownsPopover) model.popover = null
+        openedPopover = null
     }
 }

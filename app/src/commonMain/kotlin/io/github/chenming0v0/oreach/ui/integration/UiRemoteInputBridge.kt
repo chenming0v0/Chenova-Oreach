@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package io.github.chenming0v0.oreach.ui.integration
+
+import io.github.chenming0v0.oreach.domain.MediaTarget
+import io.github.chenming0v0.oreach.ui.session.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import kotlin.math.roundToInt
+
+internal fun remoteUiInput(event: RemoteInputEvent, capabilities: UiRemoteInputCapabilities, size: UiRemoteSize?): UiInput? = when (event) {
+    is RemoteInputEvent.Button -> when (val button = event.button) {
+        is RemoteButton.Keyboard -> if (capabilities.keyboard || !event.down) UiInput.Key(button.key.name, event.down) else null
+        is RemoteButton.Mouse -> if (capabilities.mouseButtons || !event.down) UiInput.MouseButton(button.button.name.lowercase(), event.down) else null
+    }
+    is RemoteInputEvent.Text -> if (capabilities.text) UiInput.Text(event.text) else null
+    is RemoteInputEvent.Scroll -> if (capabilities.scroll) UiInput.Scroll(event.horizontal, event.vertical) else null
+    is RemoteInputEvent.RelativePointer -> if (capabilities.relativePointer && size != null && event.dx.isFinite() && event.dy.isFinite())
+        UiInput.RelativePointer((event.dx * size.width).roundToInt(), (event.dy * size.height).roundToInt()) else null
+}
+
+/** 单消费者保证down/up和关闭输入的先后；scope由运行时持有，卸载后仍可排空释放。 */
+internal class UiRemoteInputBridge(
+    private val actions: UiActions,
+    private val sessionId: String,
+    private val generation: ULong,
+    private val target: MediaTarget?,
+    scope: CoroutineScope,
+    private val configuration: () -> UiRemotePresentation,
+    private val onFailure: (String) -> Unit,
+) {
+    private val queue = Channel<UiAction>(128)
+    private var closed = false
+    private fun matches(): Boolean {
+        val media = actions.state.value.media
+        return media.authorization?.sessionId == sessionId && media.authorization?.generation == generation &&
+            (target == null || media.target == target)
+    }
+    private val worker = scope.launch {
+        try {
+            for (action in queue) {
+                if (!matches()) continue
+                if (action is UiAction.SetInputEnabled && !action.enabled || action == UiAction.Stop) release()
+                if (!matches()) continue
+                val result = actions.dispatch(action)
+                if (result is UiResult.Unavailable && matches()) onFailure(result.reason)
+            }
+        } finally { withContext(NonCancellable) { release() } }
+    }
+    private suspend fun release() {
+        if (target != null && matches()) actions.dispatch(UiAction.SendInput(UiInput.ReleaseAll, target))
+    }
+    /** 实例内固定lambda；重组不替换接收端，旧实例始终绑定旧目标。 */
+    val input: (RemoteInputEvent) -> Unit = { event ->
+        if (!closed && matches() && target != null) {
+            val config = configuration()
+            val converted = remoteUiInput(event, config.input, config.size)
+            if (converted == null) onFailure("对端没有开放此输入能力")
+            else submit(UiAction.SendInput(converted, target))
+        }
+    }
+    fun submit(action: UiAction) {
+        if (closed || !matches()) return
+        if (!queue.trySend(action).isSuccess) {
+            closed = true; queue.close()
+            onFailure("输入队列拥塞，正在停止会话以释放按键")
+            // 不在新会话上补发旧停止；队列中的事件先由当前worker排空。
+            worker.invokeOnCompletion { if (matches()) scopeStop() }
+        }
+    }
+    private val stopScope = scope
+    private fun scopeStop() { stopScope.launch { if (matches()) actions.dispatch(UiAction.Stop) } }
+    fun close() { if (!closed) { closed = true; queue.close() } }
+    suspend fun join() = worker.join()
+}

@@ -1,0 +1,190 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+package io.github.chenming0v0.oreach.ui.phonebusiness
+
+import io.github.chenming0v0.oreach.domain.*
+import io.github.chenming0v0.oreach.ui.integration.*
+import io.github.chenming0v0.oreach.ui.phone.*
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlin.test.*
+
+class PhoneBusinessContractTest {
+    private val target = SavedDevice("same-device", "设备甲", "profile-a")
+    private val route = ConnectionRoute("opaque/route:?a=1", "实际线路", RouteSource.SelfHosted, "direct-quic", true, "可用",
+        target.profileId, target.id, expiresAt = 1_030_000, grant = SessionPurpose.RemoteControl.wire)
+    private fun ready() = UiSnapshot(nowMillis = 1_000_000,
+        library = DeviceLibraryState(listOf(target)),
+        connection = ConnectionState(info = EngineInfo("test", "ornova/0.2", "local", "key", mapOf("direct_udp" to true)),
+            phase = LinkPhase.Idle, selectedDevice = target, routeTarget = target.id, routes = RouteSelection(listOf(route))))
+
+    @Test fun acceptedLoginAndFailedLoginKeepFormAndNeverAnnounceSuccess() = runTest {
+        val actions = Actions(ready())
+        val state = PhoneUiState(this, actions)
+        val form = PhoneModal.LoginOfficial().apply { account = "alice"; password = "private-input" }
+        state.push(form)
+        var completed = 0
+        actions.reply = { UiResult.Accepted() }
+        state.submit(form, UiAction.Login("profile-a", form.account, form.password)) { completed++ }
+        runCurrent()
+        assertEquals(0, completed); assertSame(form, state.top()); assertFalse(form.closing)
+        assertNull(state.toastMessage)
+        actions.reply = { UiResult.Unavailable("密码无效") }
+        state.submit(form, UiAction.Login("profile-a", form.account, form.password)) { state.pop() }
+        runCurrent()
+        assertEquals("密码无效", form.error); assertFalse(form.closing)
+        assertEquals("private-input", form.password); assertFalse(form.pending)
+        assertEquals("密码无效", state.toastMessage?.text)
+    }
+
+    @Test fun lateCompletionCannotDismissANewModalAndExitClearsPassword() = runTest {
+        val gate = CompletableDeferred<UiResult>()
+        val actions = Actions(ready()).apply { reply = { gate.await() } }
+        val state = PhoneUiState(this, actions)
+        val old = PhoneModal.LoginServer("profile-a").apply { password = "private-input" }
+        state.push(old)
+        state.submit(old, UiAction.Login(old.profileId, "alice", old.password)) { state.pop() }
+        runCurrent(); assertTrue(old.pending)
+        state.pop(); assertEquals("", old.password); assertTrue(old.closing)
+        val next = PhoneModal.Settings(); state.push(next)
+        gate.complete(UiResult.Completed("已完成")); runCurrent()
+        assertSame(next, state.top()); assertFalse(next.closing)
+        state.finishDismiss(old); assertSame(next, state.top())
+    }
+
+    @Test fun sourceAndTargetIsolationBusyAndExpiryAllGateConnecting() {
+        val s = ready()
+        assertTrue(s.phoneCanConnect(target, route.id))
+        assertFalse(s.phoneCanConnect(target.copy(profileId = "profile-b"), route.id))
+        assertFalse(s.phoneCanConnect(target.copy(id = "other"), route.id))
+        assertFalse(s.copy(connection = s.connection.copy(routesBusy = true)).phoneCanConnect(target, route.id))
+        assertFalse(s.copy(nowMillis = 1_040_000).phoneCanConnect(target, route.id))
+        assertFalse(s.phoneCanConnect(target, "srv-profile-a"))
+    }
+
+    @Test fun selectedExpiredRouteIsNotSilentlyReplacedOnSnapshotUpdate() = runTest {
+        val s = ready()
+        val state = PhoneUiState(this)
+        val picker = PhoneModal.ConnectRoute(target.trustKey, DeviceMode.View, route.id)
+        state.modals.add(picker)
+        val replacement = route.copy(id = "new-ticket", expiresAt = 1_080_000)
+        state.applySnapshot(s.copy(nowMillis = 1_040_000, connection = s.connection.copy(routes = RouteSelection(listOf(replacement)))))
+        assertEquals(route.id, picker.pick)
+        assertFalse(state.snapshot.phoneCanConnect(target, picker.pick))
+    }
+
+    @Test fun viewConnectPassesTheOpaqueRouteAndSavedDeviceWithoutRewriting() = runTest {
+        val actions = Actions(ready())
+        val state = PhoneUiState(this, actions); state.applySnapshot(actions.state.value)
+        state.startConnect(target.name, target.trustKey, mode = DeviceMode.View, line = state.line(route.id))
+        runCurrent()
+        val connect = assertIs<UiAction.Connect>(actions.calls.single())
+        assertEquals(target, connect.device); assertEquals(route.id, connect.routeId)
+        assertEquals(UiSessionMode.View, connect.mode); assertTrue(connect.userConfirmed)
+        assertFalse(assertIs<PhoneModal.Connect>(state.top()).done)
+        state.pop(); runCurrent(); assertSame(UiAction.Stop, actions.calls.last())
+    }
+
+    @Test fun assistDiscoversExplicitSourceAndNeverSendsTheUiKeyAsDeviceId() = runTest {
+        val actions = Actions(ready().copy(account = AccountState(now = 1000, identities = listOf(
+            LoginIdentity("profile-a", IdentitySource.SelfHosted, "甲", "alice", "account", 10, 2000)))))
+        val state = PhoneUiState(this, actions); state.applySnapshot(actions.state.value)
+        val form = state.startAssistLookup(target.id)
+        state.discoverAssist(form); runCurrent()
+        val discover = assertIs<UiAction.Discover>(actions.calls.single())
+        assertEquals(target.id, discover.device.id)
+        assertEquals("profile-a", discover.device.profileId)
+        assertEquals(target.trustKey, assertIs<PhoneModal.ConnectRoute>(state.top()).deviceId)
+    }
+
+    @Test fun explicitReconnectWaitsForPreparationThenRequiresNewConfirmation() = runTest {
+        val gate = CompletableDeferred<UiResult>()
+        val actions = Actions(ready()).apply { reply = { gate.await() } }
+        val state = PhoneUiState(this, actions); state.applySnapshot(actions.state.value)
+        val old = PhoneModal.RoutePick(); state.push(old)
+        state.failSwitch(target.trustKey, DeviceMode.View); runCurrent()
+        assertSame(old, state.top()); assertTrue(old.pending)
+        assertIs<UiAction.PrepareReconnect>(actions.calls.single())
+        gate.complete(UiResult.Accepted("查询中")); runCurrent()
+        val picker = assertIs<PhoneModal.ConnectRoute>(state.top())
+        assertEquals(DeviceMode.View, picker.mode); assertNull(picker.pick)
+        assertTrue(actions.calls.none { it is UiAction.Connect })
+    }
+
+    @Test fun firstFrameClosesThePickerStackWithoutStoppingTheSession() = runTest {
+        val actions = Actions(ready())
+        val state = PhoneUiState(this, actions); state.applySnapshot(actions.state.value)
+        state.modals.add(PhoneModal.ConnectRoute(target.trustKey, DeviceMode.View, route.id))
+        state.startConnect(target.name, target.trustKey, mode = DeviceMode.View, line = state.line(route.id)); runCurrent()
+        val connect = assertIs<PhoneModal.Connect>(state.top())
+        val auth = MediaAuthorization(route.id, "profile-a", "session", target.id, "key", MediaRole.Client, 1u, 2000)
+        state.applySnapshot(ready().copy(mode = UiSessionMode.View, media = MediaUiState(authorization = auth, phase = MediaPhase.Streaming, firstFrame = true)))
+        assertTrue(connect.closing); assertEquals(1, state.modals.size)
+        state.finishDismiss(connect); assertTrue(state.modals.isEmpty())
+        assertTrue(actions.calls.none { it == UiAction.Stop })
+        assertEquals(DeviceMode.View, state.session?.mode)
+    }
+
+    @Test fun cancelWaitsForResourceReleaseAndStopFailureRemainsVisible() = runTest {
+        val actions = Actions(ready())
+        val state = PhoneUiState(this, actions); state.applySnapshot(actions.state.value)
+        state.startConnect(target.name, target.trustKey, mode = DeviceMode.Control, line = state.line(route.id)); runCurrent()
+        val modal = assertIs<PhoneModal.Connect>(state.top())
+        actions.state.value = ready().copy(connection = ready().connection.copy(phase = LinkPhase.Stopping, busy = true))
+        state.pop(); runCurrent()
+        assertTrue(modal.cancelling); assertTrue(modal.pending); assertFalse(modal.closing)
+        state.applySnapshot(ready().copy(connection = ready().connection.copy(phase = LinkPhase.Failed, notice = Notice("stop_failure", "停止失败"))))
+        assertFalse(modal.cancelling); assertFalse(modal.pending); assertFalse(modal.closing)
+        assertEquals("停止失败", modal.error)
+        actions.state.value = ready()
+        state.pop(); runCurrent()
+        assertTrue(modal.closing)
+    }
+
+    @Test fun clipboardImportOnlyPrefillsAndHostCopyUsesActualRegistration() {
+        val form = PhoneModal.AddServer()
+        assertFalse(importPhoneServer(form, "arbitrary-secret"))
+        assertEquals("", form.url)
+        val fp = "ab".repeat(32)
+        assertTrue(importPhoneServer(form, "服务器 URL: https://real.example\n证书 DER SHA-256: $fp"))
+        assertEquals("https://real.example", form.url); assertEquals(fp, form.fp)
+        assertEquals(1, form.step); assertNull(form.savedProfileId)
+        assertNull(UiSnapshot().phoneHostCopy())
+        val identity = LoginIdentity("p", IdentitySource.Official, "官方", "alice", "a", 10, 2000)
+        val host = ControlProfile("p", IdentitySource.Official, "https://real.example", "i", "a", "actual-host", true, 2000, 1100, 1100, 1100, emptyList())
+        val value = UiSnapshot(account = AccountState(now = 1000, identities = listOf(identity), controls = mapOf("p" to host)), nowMillis = 1_000_000)
+        assertEquals("actual-host", value.phoneHostCopy())
+    }
+
+    @Test fun identityActionsAndNavigationInvalidatePagePasswordReads() = runTest {
+        val actions = Actions(ready())
+        val state = PhoneUiState(this, actions)
+        var hidden = 0
+        val hide: () -> Unit = { hidden++ }
+        state.registerPasswordHider(hide)
+        val before = state.passwordEpoch
+        state.perform(UiAction.PinIdentity("profile-a"))
+        assertEquals(1, hidden)
+        runCurrent()
+        assertTrue(state.passwordEpoch > before)
+        val pinned = state.passwordEpoch
+        state.selectTab(PhoneTab.Servers); assertTrue(state.passwordEpoch > pinned)
+        assertTrue(UiAction.SaveProfile("甲", "https://a.example").clearsPhonePassword())
+        assertTrue(UiAction.LogoutAll.clearsPhonePassword())
+        assertFalse(UiAction.SelectRoute(route.id).clearsPhonePassword())
+        state.unregisterPasswordHider(hide)
+        val key = PhoneModal.LoginTs().apply { this.key = "private-key" }
+        state.push(key); state.pop(); assertEquals("", key.key)
+        state.finishDismiss(key)
+        val scan = PhoneModal.Scan(); state.push(scan); state.pop(); assertTrue(state.modals.isEmpty())
+    }
+
+    private class Actions(snapshot: UiSnapshot) : UiActions {
+        override val state = MutableStateFlow(snapshot)
+        val calls = mutableListOf<UiAction>()
+        var reply: suspend (UiAction) -> UiResult = { UiResult.Accepted() }
+        override suspend fun dispatch(action: UiAction): UiResult { calls += action; return reply(action) }
+    }
+}

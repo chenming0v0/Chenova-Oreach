@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.desktop
 
+import androidx.compose.foundation.window.WindowDraggableArea
+import androidx.compose.ui.window.WindowPlacement
+import io.github.chenming0v0.oreach.ui.integration.*
+import io.github.chenming0v0.oreach.domain.LocalDevice
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
@@ -67,8 +71,8 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
         if (showMedia) MediaWindow(media, engine.mediaConfigurationError) {
             scope.launch { platform.useManual(false); showMedia = false }
         }
-        Window(
-            onCloseRequest = {
+        val windowState = rememberWindowState(width = 1200.dp, height = 760.dp)
+        val closeWindow: () -> Unit = {
                 if (!closing) scope.launch {
                     closing = true
                     try {
@@ -81,15 +85,38 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
                         closeError = "关闭尚未完成，请重试：${DesktopDiagnostics.message(error)}"
                     } finally { closing = false }
                 }
-            },
+        }
+        val currentClose = androidx.compose.runtime.rememberUpdatedState(closeWindow)
+        val windowActions = remember(windowState) { UiWindowActions { action ->
+            when (action) {
+                UiWindowAction.Minimize -> { windowState.isMinimized = true; UiResult.Completed("窗口已最小化") }
+                UiWindowAction.ToggleMaximize -> {
+                    windowState.placement = if (windowState.placement == WindowPlacement.Maximized) WindowPlacement.Floating else WindowPlacement.Maximized
+                    UiResult.Completed("窗口状态已更新")
+                }
+                UiWindowAction.Close -> { currentClose.value(); UiResult.Accepted("正在关闭连接与窗口") }
+            }
+        } }
+        Window(
+            onCloseRequest = closeWindow,
+            undecorated = true,
             title = "辰夕易达 · $DISPLAY_VERSION",
-            state = rememberWindowState(width = 1200.dp, height = 760.dp),
+            state = windowState,
         ) {
             Box(Modifier.fillMaxSize().drawWithContent {
                 drawContent()
                 firstDraw.complete(Unit)
             }) {
-                DesktopRoot()
+                val remotePlatform = rememberWindowsRemotePlatform(platform, windowState)
+                androidx.compose.runtime.CompositionLocalProvider(LocalUiRemotePlatform provides remotePlatform) {
+                    DesktopRoot(engine, secrets, officialServer = engine.officialServer,
+                        localDevice = LocalDevice((System.getenv("COMPUTERNAME") ?: "Windows").take(64), "windows"),
+                        mediaPlatform = platform, mediaContent = { state, modifier -> WindowsMediaContent(platform, state, modifier) },
+                        windowActions = windowActions, titleDragArea = { content -> WindowDraggableArea { content() } })
+                }
+                closeError?.let { message ->
+                    MiuixTheme { Text(message, Modifier.padding(16.dp)) }
+                }
             }
             if (args.mode == LaunchMode.UI_SMOKE_TEST) {
                 LaunchedEffect(Unit) {

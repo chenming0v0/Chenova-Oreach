@@ -5,7 +5,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -33,7 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -176,10 +174,12 @@ fun OreachSegmented(
     mini: Boolean = false,
     tall: Boolean = false,
     onTrack: Color = OreachTheme.colors.primary,
+    enabled: Boolean = true,
 ) {
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(if (mini) 11.dp else 14.dp))
+            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
             .background(Color.Black.copy(alpha = 0.3f))
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -197,7 +197,8 @@ fun OreachSegmented(
                     .height(if (mini) 28.dp else if (tall) 44.dp else 34.dp)
                     .clip(RoundedCornerShape(if (mini) 9.dp else 11.dp))
                     .background(color)
-                    .pointerInput(index) {
+                    .pointerInput(index, enabled) {
+                        if (!enabled) return@pointerInput
                         awaitEachGesture {
                             awaitFirstDown().consume()
                             var pressed = true
