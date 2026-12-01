@@ -11,6 +11,23 @@ public final class NativeBridge implements DecoderEvents {
     private final long owner;
     private final MoonlightDecoder video;
     private final AudioOutput audio;
+    /** Surface批准生命周期由平台持有，旧sink回收后才允许再次认领音频。 */
+    public interface StreamAudioBinding {
+        void reattach();
+        int volume();
+        void rememberVolume(int percent);
+    }
+    private static final java.util.IdentityHashMap<Surface, StreamAudioBinding> streamAudio = new java.util.IdentityHashMap<>();
+    private final StreamAudioBinding audioBinding;
+    public static void bindStreamAudio(Surface surface, StreamAudioBinding binding) {
+        synchronized (streamAudio) {
+            if (streamAudio.containsKey(surface)) throw new IllegalStateException("Surface音频批准已登记");
+            streamAudio.put(surface, binding);
+        }
+    }
+    public static void unbindStreamAudio(Surface surface) {
+        synchronized (streamAudio) { streamAudio.remove(surface); }
+    }
     private volatile StreamOutputObservation observation;
     private String forcedCodec = "";
     private boolean muted;
@@ -19,6 +36,8 @@ public final class NativeBridge implements DecoderEvents {
     private final Object statisticsLock = new Object();
     public NativeBridge(long owner, Surface surface) {
         this.owner = owner; video = new MoonlightDecoder(surface, this); audio = new AudioOutput(this);
+        synchronized (streamAudio) { audioBinding = streamAudio.get(surface); }
+        if (audioBinding != null) audioBinding.reattach();
         SessionAudioOutput.attach(surface, audio);
     }
     public static void initialize() { /* 类初始化完成后 JNI 缓存已登记。 */ }
@@ -39,15 +58,23 @@ public final class NativeBridge implements DecoderEvents {
     public void videoDetach() { video.detachSurface(); }
     public int videoCleanup() { return video.cleanup(); }
     public int audioSetup(int rate, int channels, int mask, int samples) { return audioResult(audio.setup(rate, channels, mask, samples)); }
-    public int audioStart() { return audioResult(audio.start()); }
+    public int audioStart() {
+        int result = audio.start();
+        if (result == 0 && audioBinding != null) audio.setVolume(audioBinding.volume());
+        return audioResult(result);
+    }
     public int audioSubmit(ByteBuffer data, int frames) {
         synchronized (statisticsLock) { audioPackets++; audioDecoded += frames; }
         return audioResult(audio.submit(data, frames));
     }
     private int videoResult(int rc) { if (rc < 0) failed(rc, "decode", video.lastError()); return rc; }
     private int audioResult(int rc) { if (rc < 0) failed(rc, "audio", audio.lastError()); return rc; }
-    public void audioStop() { audio.stop(); }
-    public int audioCleanup() { return audio.cleanup(); }
+    public void audioStop() {
+        int percent = audio.volumePercent();
+        if (percent >= 0 && audioBinding != null) audioBinding.rememberVolume(percent);
+        audio.stop();
+    }
+    public int audioCleanup() { audioStop(); return audio.cleanup(); }
     public String lastError(boolean isAudio) { return isAudio ? audio.lastError() : video.lastError(); }
     public String decoderName() { return video.decoderName(); }
     @Override public void observing(StreamOutputObservation observation) { this.observation = observation; }

@@ -2,6 +2,7 @@
 mod native;
 mod registry;
 mod sink;
+mod stream_observation;
 pub use native::AndroidMediaLibrary;
 pub use registry::{AcquireSurface, ReleasePin, SurfaceRegistry};
 pub use sink::{AndroidSinkFactory, AndroidSinkOptions};
