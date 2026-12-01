@@ -24,9 +24,12 @@ static std::string quote(const std::string& s) {
     std::string out="\"";for(unsigned char c:s) {if(c=='"'||c=='\\')out+='\\';if(c>=32)out+=char(c);}return out+'"';
 }
 static void save() {
+    POINT cursor{};GetCursorPos(&cursor);
     std::ofstream f(evidence,std::ios::binary|std::ios::trunc);
     f<<"{\"kind\":\"os_input_observation\",\"nonce\":"<<quote(utf8(nonce))<<",\"ticks\":"<<ticks<<",\"button_clicks\":"<<clicks
-      <<",\"text\":"<<quote(utf8(text()))<<",\"keys_down\":"<<keys.size()<<",\"buttons_down\":"<<mouse_buttons.size()<<"}\n";
+      <<",\"text\":"<<quote(utf8(text()))<<",\"keys_down\":"<<keys.size()<<",\"buttons_down\":"<<mouse_buttons.size()
+      <<",\"editor_focused\":"<<(GetFocus()==editor ? "true" : "false")
+      <<",\"cursor_x\":"<<cursor.x<<",\"cursor_y\":"<<cursor.y<<"}\n";
 }
 static LRESULT CALLBACK proc(HWND window,UINT message,WPARAM w,LPARAM l) {
     switch(message) {

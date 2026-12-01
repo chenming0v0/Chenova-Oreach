@@ -23,6 +23,17 @@ def wait_until(test, timeout=10):
     raise TimeoutError('真实媒体或 OS 输入证据超时')
 
 
+def screen_input_point(x, y, desktop_width, desktop_height, stream_width, stream_height):
+    """把桌面控件中心映射到含留黑区域的视频坐标，供 Sunshine 逆变换。"""
+    scale = min(stream_width / desktop_width, stream_height / desktop_height)
+    offset_x = (stream_width - desktop_width * scale) / 2
+    offset_y = (stream_height - desktop_height * scale) / 2
+    return {'kind': 'mouse_absolute',
+            'x': (offset_x + x * scale) / stream_width,
+            'y': (offset_y + y * scale) / stream_height,
+            'reference_width': stream_width, 'reference_height': stream_height}
+
+
 def main():
     p = argparse.ArgumentParser()
     for name in ('protocol', 'sinks', 'sunshine', 'input-window', 'tesseract', 'tessdata', 'output'):
@@ -70,10 +81,12 @@ def main():
     def click(hwnd):
         rect = W.RECT()
         assert user.GetWindowRect(hwnd, C.byref(rect))
-        client.input([{'kind': 'mouse_absolute', 'x': ((rect.left + rect.right) / 2) / (width - 1),
-                       'y': ((rect.top + rect.bottom) / 2) / (height - 1),
-                       'reference_width': width, 'reference_height': height},
-                      {'kind': 'mouse_button', 'button': 'left', 'action': 'down'},
+        point = screen_input_point((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2,
+                                   width, height, config['options']['width'], config['options']['height'])
+        evidence.setdefault('input_points', []).append({
+            'stage': evidence['stage'], 'rect': [rect.left, rect.top, rect.right, rect.bottom],
+            'event': point})
+        client.input([point, {'kind': 'mouse_button', 'button': 'left', 'action': 'down'},
                       {'kind': 'mouse_button', 'button': 'left', 'action': 'up'}])
 
     try:
@@ -106,8 +119,13 @@ def main():
             client.call('start', client.handle)
             wait_until(lambda: (sinks.poll(), sinks.first)[1])
             user.SetForegroundWindow(hwnd)
+            evidence['stage'] = f'round-{round_number}-button'
             click(user.GetDlgItem(hwnd, 1))
+            wait_until(lambda: (r := read_observed()) and r['button_clicks'] >= round_number and r['buttons_down'] == 0)
+            evidence['stage'] = f'round-{round_number}-editor-focus'
             click(user.GetDlgItem(hwnd, 2))
+            wait_until(lambda: (r := read_observed()) and r['editor_focused'] and r['buttons_down'] == 0)
+            evidence['stage'] = f'round-{round_number}-text'
             expected = 'round' + str(round_number) + '-' + uuid.uuid4().hex[:10]
             # 真实 OS 文本框全选后输入随机串。
             client.input([{'kind': 'key', 'virtual_key': 0x11, 'action': 'down', 'modifiers': 2, 'extended': False, 'non_normalized': False},
@@ -153,6 +171,7 @@ def main():
                         run_attempt=os.environ.get('GITHUB_RUN_ATTEMPT'),
                         lock_sha256=hashlib.sha256((root / 'third_party/media/upstreams.lock.json').read_bytes()).hexdigest())
     except Exception as error:
+        evidence['last_os_observation'] = read_observed()
         evidence.update(status='failed', error=str(error), source_sha=os.environ.get('GITHUB_SHA'),
                         run_id=os.environ.get('GITHUB_RUN_ID'), run_attempt=os.environ.get('GITHUB_RUN_ATTEMPT'))
         raise
