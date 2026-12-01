@@ -34,6 +34,10 @@ python3 -B scripts/media/check_android_apks.py \
     --app androidApp/build/outputs/apk/debug/androidApp-debug.apk \
     --tests androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk \
     --ndk "$ANDROID_NDK_HOME" --output build/media-app-logs/apk-audit
+"$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print androidApp/build/outputs/apk/debug/androidApp-debug.apk \
+    > build/media-app-logs/AndroidManifest.xml
+python3 -B scripts/media/check_moonlight_apk.py --debug \
+    --manifest build/media-app-logs/AndroidManifest.xml --output build/media-app-logs/moonlight-apk.json
 for apk in androidApp/build/outputs/apk/debug/androidApp-debug.apk androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk; do
     "$ANDROID_HOME/build-tools/37.0.0/zipalign" -c -P 16 -v 4 "$apk"
 done > build/media-app-logs/zipalign.log

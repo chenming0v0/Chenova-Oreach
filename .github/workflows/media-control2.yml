@@ -708,8 +708,32 @@ jobs:
         with:
           name: media-kotlin-${{ github.run_id }}-${{ github.run_attempt }}
           path: build/media-kotlin-evidence/
-  android-dependencies:
+  moonlight-source-check:
     needs: branch-policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install fixed source parsers
+        run: |
+          python -m pip install --only-binary=:all: tree-sitter==0.27.0 tree-sitter-java==0.23.5 tree-sitter-kotlin==1.1.0 tree-sitter-cpp==0.23.4 tree-sitter-rust==0.24.2
+      - name: Verify original Moonlight sources and production JNI wiring
+        run: |
+          mkdir -p build/moonlight-source-check
+          python -B tests/media/android-client/check_sources.py
+          python -B tests/media/android-client/check_moonlight.py --output build/moonlight-source-check/android.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: moonlight-source-check-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/moonlight-source-check/
+  android-dependencies:
+    needs: [branch-policy, moonlight-source-check]
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     strategy:
