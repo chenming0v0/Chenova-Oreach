@@ -29,6 +29,7 @@ public final class CodecDecoder {
     private byte[] config = new byte[0];
     private long lastCodecPts = -1;
     private int recoveries;
+    private static final long INPUT_WAIT_NANOS = 100_000_000L;
     private MediaCodecInfo selected;
     private List<MediaCodecInfo> candidates = new ArrayList<>();
     private int width, height, fps, colorspace;
@@ -132,7 +133,18 @@ public final class CodecDecoder {
         }
     }
     private boolean queue(byte[] bytes, long pts, int flags) {
+        MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         int index = codec.dequeueInputBuffer(0);
+        long deadline = System.nanoTime() + INPUT_WAIT_NANOS;
+        while (index < 0 && running.get()) {
+            // 输入缓冲的归还取决于输出是否排空；drain 线程阻塞在同一把锁上，这里自行推进。
+            if (System.nanoTime() >= deadline) return false;
+            drainOnce(info);
+            try { Thread.sleep(1); } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt(); return false;
+            }
+            index = codec.dequeueInputBuffer(0);
+        }
         if (index < 0) return false;
         ByteBuffer input = codec.getInputBuffer(index);
         if (input == null || input.capacity() < bytes.length) {
@@ -165,6 +177,15 @@ public final class CodecDecoder {
         }
         return -12;
     }
+    private void drainOnce(MediaCodec.BufferInfo info) {
+        int index = codec.dequeueOutputBuffer(info, 0);
+        if (index < 0) return;
+        Stamp stamp = pending.get(info.presentationTimeUs);
+        boolean picture = stamp != null && (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0;
+        if (picture) events.decoded(stamp.frame, stamp.pts);
+        // 此处只完成提交；实际呈现只能由 onRendered 上报。
+        codec.releaseOutputBuffer(index, picture && running.get() && surface.isValid());
+    }
     private void lostSurface() {
         running.set(false);
         if (!surfaceReported) { surfaceReported = true; events.surfaceLost(); }
@@ -176,14 +197,7 @@ public final class CodecDecoder {
                 if (!running.get()) break;
                 if (!surface.isValid()) { lostSurface(); break; }
                 try {
-                    int index = codec.dequeueOutputBuffer(info, 0);
-                    if (index >= 0) {
-                        Stamp stamp = pending.get(info.presentationTimeUs);
-                        boolean picture = stamp != null && (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0;
-                        if (picture) events.decoded(stamp.frame, stamp.pts);
-                        codec.releaseOutputBuffer(index, picture && running.get() && surface.isValid());
-                        // 此处只完成提交；实际呈现只能由 onRendered 上报。
-                    }
+                    drainOnce(info);
                 } catch (MediaCodec.CodecException e) {
                     if (recoverCodec(e) < 0) { running.set(false); events.failed(-12, "decode", lastError); }
                 } catch (RuntimeException e) {
