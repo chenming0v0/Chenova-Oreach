@@ -11,6 +11,7 @@ public final class NativeBridge implements DecoderEvents {
     private final long owner;
     private final MoonlightDecoder video;
     private final AudioOutput audio;
+    private volatile StreamOutputObservation observation;
     private String forcedCodec = "";
     private boolean muted;
     private long received, decoded, presented, audioPackets, audioDecoded, audioPlayed, lastPts, lastTime, drops;
@@ -49,6 +50,13 @@ public final class NativeBridge implements DecoderEvents {
     public int audioCleanup() { return audio.cleanup(); }
     public String lastError(boolean isAudio) { return isAudio ? audio.lastError() : video.lastError(); }
     public String decoderName() { return video.decoderName(); }
+    @Override public void observing(StreamOutputObservation observation) { this.observation = observation; }
+    public String streamObservation(long mediaId, long wireMediaId, long generation) {
+        StreamOutputObservation current = observation;
+        StreamOutputObservation.Snapshot snapshot = current == null
+                ? StreamOutputObservation.Snapshot.pending(1) : current.snapshot();
+        return snapshot.json(owner, mediaId, wireMediaId, generation);
+    }
     private void emit(int kind, int status, long frame, long pts, long timeUs, long value, String payload) {
         nativeEvent(owner, kind, status, frame, pts, timeUs, value, payload);
     }

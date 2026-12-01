@@ -112,3 +112,32 @@ extern "C" __attribute__((visibility("default"))) int32_t oreach_media_android_s
         owner.reset(); return result(error, 0, OREACH_MEDIA_STAGE_STOP);
     });
 }
+
+extern "C" __attribute__((visibility("default"))) int32_t oreach_android_sinks_observation_v2(
+    uint64_t handle, oreach_media_buffer_v1* output, oreach_media_error_v1* error) {
+    return guarded(error, OREACH_MEDIA_STAGE_REQUEST, [&] {
+        if (!valid(output) || (output->capacity && !output->data))
+            return result(error, OREACH_MEDIA_INVALID_INPUT, OREACH_MEDIA_STAGE_REQUEST);
+        output->written = 0;
+        // lookup 的共享引用使并发 destroy 返回 Busy；成功销毁后的句柄不可再次读取。
+        auto owner = lookup(handle);
+        if (!owner) return result(error, OREACH_MEDIA_STALE_HANDLE, OREACH_MEDIA_STAGE_REQUEST);
+        Env env(owner->vm);
+        if (!env.env) return result(error, OREACH_MEDIA_NATIVE_FAILURE, OREACH_MEDIA_STAGE_REQUEST);
+        auto value = static_cast<jstring>(env->CallObjectMethod(owner->bridge, methods.stream_observation,
+                static_cast<jlong>(owner->context.media_id), static_cast<jlong>(owner->context.wire_media_id),
+                static_cast<jlong>(owner->context.generation)));
+        std::string failure = exception(env.env);
+        if (!failure.empty() || !value) {
+            if (value) env->DeleteLocalRef(value);
+            return result(error, OREACH_MEDIA_NATIVE_FAILURE, OREACH_MEDIA_STAGE_REQUEST, failure);
+        }
+        std::string json = java_string(env.env, value); env->DeleteLocalRef(value);
+        if (json.empty() || json.front() != '{')
+            return result(error, OREACH_MEDIA_NATIVE_FAILURE, OREACH_MEDIA_STAGE_REQUEST, "观察快照读取失败");
+        output->written = json.size();
+        if (output->capacity < json.size()) return result(error, OREACH_MEDIA_BUFFER_TOO_SMALL, OREACH_MEDIA_STAGE_REQUEST);
+        if (!json.empty()) std::memcpy(output->data, json.data(), json.size());
+        return result(error, OREACH_MEDIA_OK, OREACH_MEDIA_STAGE_REQUEST);
+    });
+}

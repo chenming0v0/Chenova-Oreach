@@ -17,16 +17,27 @@ final class MoonlightRenderer extends MediaCodecDecoderRenderer {
     private final Surface surface;
     private final Handler callbacks;
     private final int colorspace;
+    private final Object recoveryMonitor;
     private final Object stampsLock = new Object();
+    private final StreamOutputObservation output = new StreamOutputObservation(this);
     private final Map<Long, Stamp> stamps = new LinkedHashMap<>();
-    private final Map<Long, Long> earlyRenders = new LinkedHashMap<>();
+    private final Map<Long, Rendered> earlyRenders = new LinkedHashMap<>();
     private boolean submitting;
     private MediaCodec observedCodec;
     private int observedRecoveries = -1;
+    private long decoderSerial;
     private volatile boolean accepting = true;
     private static final class Stamp {
         final long frame, pts;
         Stamp(long frame, long pts) { this.frame = frame; this.pts = pts; }
+    }
+    private static final class Rendered {
+        final MediaCodec codec;
+        final int recoveries;
+        final long ns;
+        Rendered(MediaCodec codec, int recoveries, long ns) {
+            this.codec = codec; this.recoveries = recoveries; this.ns = ns;
+        }
     }
 
     MoonlightRenderer(DecoderPlatform platform, PreferenceConfiguration prefs, CrashListener crash,
@@ -37,6 +48,8 @@ final class MoonlightRenderer extends MediaCodecDecoderRenderer {
         this.events = events;
         this.callbacks = callbacks;
         this.colorspace = colorspace;
+        recoveryMonitor = MoonlightAccess.recoveryMonitor(this);
+        events.observing(output);
     }
     @Override public int getPreferredColorSpace() { return colorspace; }
 
@@ -46,13 +59,20 @@ final class MoonlightRenderer extends MediaCodecDecoderRenderer {
         return result;
     }
 
+    private long serialFor(MediaCodec codec, int recoveries) {
+        if (decoderSerial == 0) return 1;
+        if (codec == observedCodec && recoveries == observedRecoveries) return decoderSerial;
+        return decoderSerial + Math.max(1L, (long) recoveries - observedRecoveries);
+    }
     private void observeCodec() {
-        // 与上游 reset/restart 使用同一监视器，避免在中间状态安装监听器。
-        synchronized (MoonlightAccess.recoveryMonitor(this)) {
+        // 与上游 reset/restart 使用同一监视器，锁序始终为 recoveryMonitor → stampsLock。
+        synchronized (recoveryMonitor) {
             MediaCodec codec = MoonlightAccess.codec(this);
             int recoveries = MoonlightAccess.recoveries(this);
             synchronized (stampsLock) {
-                if (codec == observedCodec && recoveries == observedRecoveries) return;
+                if (!accepting || codec == null || (codec == observedCodec && recoveries == observedRecoveries)) return;
+                decoderSerial = serialFor(codec, recoveries);
+                output.clearLocked();
                 stamps.clear();
                 earlyRenders.clear();
                 observedCodec = codec;
@@ -64,40 +84,90 @@ final class MoonlightRenderer extends MediaCodecDecoderRenderer {
 
     int submitPicture(byte[] bytes, long frame, long pts, int frameType, long receiveUs, long enqueueUs) {
         observeCodec();
-        long before = MoonlightAccess.timestamp(this);
-        synchronized (stampsLock) { submitting = true; }
+        MediaCodec submittedCodec;
+        int submittedRecoveries;
+        long before;
+        synchronized (recoveryMonitor) {
+            synchronized (stampsLock) {
+                submittedCodec = observedCodec;
+                submittedRecoveries = observedRecoveries;
+                before = MoonlightAccess.timestamp(this);
+                submitting = true;
+            }
+        }
         int result;
         try {
-            // 上游可能等待输出线程执行恢复；调用期间不得持有回调锁。
+            // 上游可能等待输出线程执行恢复；调用期间不得持有恢复监视器或回调锁。
             result = super.submitDecodeUnit(bytes, bytes.length, MoonBridge.BUFFER_TYPE_PICDATA,
                     (int) frame, frameType, (char) 0, receiveUs, enqueueUs);
         } finally {
-            synchronized (stampsLock) {
-                submitting = false;
-                long timestamp = MoonlightAccess.timestamp(this);
-                if (timestamp != before && accepting) {
-                    Stamp stamp = new Stamp(frame, pts);
-                    Long rendered = earlyRenders.remove(timestamp);
-                    if (rendered != null) report(stamp, rendered);
-                    else {
-                        // 未呈现票据有界回收，不触发解码重置或伪造完成事件。
-                        if (stamps.size() >= 512) stamps.remove(stamps.keySet().iterator().next());
-                        stamps.put(timestamp, stamp);
+            Stamp completed = null;
+            Rendered rendered = null;
+            synchronized (recoveryMonitor) {
+                synchronized (stampsLock) {
+                    submitting = false;
+                    long timestamp = MoonlightAccess.timestamp(this);
+                    if (timestamp != before && current(submittedCodec, submittedRecoveries)) {
+                        Stamp stamp = new Stamp(frame, pts);
+                        rendered = earlyRenders.remove(timestamp);
+                        if (rendered != null) completed = stamp;
+                        else {
+                            // 未呈现票据有界回收，不触发解码重置或伪造完成事件。
+                            if (stamps.size() >= 512) stamps.remove(stamps.keySet().iterator().next());
+                            stamps.put(timestamp, stamp);
+                        }
                     }
+                    earlyRenders.clear();
                 }
-                earlyRenders.clear();
             }
+            if (completed != null) observeAndReport(completed, rendered);
         }
         observeCodec();
         return result;
     }
 
+    // 调用者持有 recoveryMonitor → stampsLock；同对象 restart 也必须核恢复计数。
+    private boolean current(MediaCodec source, int recoveries) {
+        return accepting && source == observedCodec && recoveries == observedRecoveries && surface.isValid()
+                && source == MoonlightAccess.codec(this) && recoveries == MoonlightAccess.recoveries(this);
+    }
     private void onRendered(MediaCodec source, long timestamp, long ns) {
-        synchronized (stampsLock) {
-            if (!accepting || source != observedCodec || !surface.isValid()) return;
-            Stamp stamp = stamps.remove(timestamp);
-            if (stamp != null) report(stamp, ns);
-            else if (submitting && earlyRenders.size() < 512) earlyRenders.put(timestamp, ns);
+        Stamp stamp;
+        Rendered rendered;
+        synchronized (recoveryMonitor) {
+            synchronized (stampsLock) {
+                if (!accepting || source != observedCodec || !current(source, observedRecoveries)) return;
+                stamp = stamps.remove(timestamp);
+                if (stamp == null) {
+                    if (submitting && earlyRenders.size() < 512)
+                        earlyRenders.put(timestamp, new Rendered(source, observedRecoveries, ns));
+                    return;
+                }
+                // 已有首份证明时直接沿原事件路径报告，不再查询格式或分配观察对象。
+                if (!output.beginQueryLocked()) { report(stamp, ns); return; }
+                rendered = new Rendered(source, observedRecoveries, ns);
+            }
+        }
+        queryAndReport(stamp, rendered);
+    }
+    private void observeAndReport(Stamp stamp, Rendered rendered) {
+        synchronized (recoveryMonitor) {
+            synchronized (stampsLock) {
+                if (!current(rendered.codec, rendered.recoveries)) return;
+                if (!output.beginQueryLocked()) { report(stamp, rendered.ns); return; }
+            }
+        }
+        queryAndReport(stamp, rendered);
+    }
+    private void queryAndReport(Stamp stamp, Rendered rendered) {
+        StreamOutputObservation.Format format = StreamOutputObservation.readFormat(rendered.codec);
+        synchronized (recoveryMonitor) {
+            synchronized (stampsLock) {
+                if (!current(rendered.codec, rendered.recoveries)) return;
+                boolean invalid = output.finishQueryLocked(format, stamp.frame, stamp.pts, rendered.ns);
+                report(stamp, rendered.ns);
+                if (invalid) events.failed(-12, "decode", "MediaCodec 实际输出尺寸或 crop 无效");
+            }
         }
     }
     private void report(Stamp stamp, long ns) {
@@ -107,6 +177,19 @@ final class MoonlightRenderer extends MediaCodecDecoderRenderer {
         events.presented(stamp.frame, stamp.pts, ns);
     }
 
-    void silence() { accepting = false; }
-    void awaitCallbacks() { synchronized (stampsLock) { stamps.clear(); } }
+    StreamOutputObservation.Snapshot observationSnapshot() {
+        synchronized (recoveryMonitor) {
+            MediaCodec codec = MoonlightAccess.codec(this);
+            int recoveries = MoonlightAccess.recoveries(this);
+            synchronized (stampsLock) {
+                // 读取不能推进观察状态；尚未接收的新代次立即返回空证明。
+                return output.snapshotLocked(serialFor(codec, recoveries), current(codec, recoveries));
+            }
+        }
+    }
+    void silence() {
+        accepting = false;
+        synchronized (stampsLock) { output.clearLocked(); }
+    }
+    void awaitCallbacks() { synchronized (stampsLock) { stamps.clear(); earlyRenders.clear(); } }
 }

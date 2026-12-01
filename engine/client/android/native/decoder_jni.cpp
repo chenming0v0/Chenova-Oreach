@@ -136,6 +136,7 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
     methods.audio_stop = env->GetMethodID(bridge, "audioStop", "()V");
     methods.audio_cleanup = env->GetMethodID(bridge, "audioCleanup", "()I");
     methods.last_error = env->GetMethodID(bridge, "lastError", "(Z)Ljava/lang/String;");
+    methods.stream_observation = env->GetMethodID(bridge, "streamObservation", "(JJJ)Ljava/lang/String;");
     JNINativeMethod natives[] = {
         {const_cast<char*>("nativeEvent"), const_cast<char*>("(JIIJJJJLjava/lang/String;)V"), reinterpret_cast<void*>(event)},
         {const_cast<char*>("detachSurface"), const_cast<char*>("(Landroid/view/Surface;)V"), reinterpret_cast<void*>(detach)}
