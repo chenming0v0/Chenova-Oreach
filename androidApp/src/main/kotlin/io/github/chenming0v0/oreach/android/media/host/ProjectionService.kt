@@ -125,9 +125,9 @@ internal class ProjectionTrace(context: Context) {
             .put("sequence", events.length() + 1).put("monotonic_ns", android.os.SystemClock.elapsedRealtimeNanos())
         events.put(entry)
         // 文件失败保留logcat证据；诊断写入不能改变媒体生命周期。
-        if (file != null) {
+        file?.let { traceFile ->
             android.util.Log.i("OreachCaptureTrace", entry.toString())
-            runCatching { file.parentFile?.mkdirs(); file.appendText(entry.toString() + "\n") }
+            runCatching { traceFile.parentFile?.mkdirs(); traceFile.appendText(entry.toString() + "\n") }
                 .onFailure { android.util.Log.e("OreachCaptureTrace", "捕获trace写入失败", it) }
         }
     }
