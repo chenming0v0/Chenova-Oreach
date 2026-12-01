@@ -34,7 +34,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.github.chenming0v0.oreach.ui.theme.OreachTheme
+import io.github.chenming0v0.oreach.ui.integration.*
+import io.github.chenming0v0.oreach.domain.*
+import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
+import io.github.chenming0v0.oreach.ui.theme.*
 
 @Composable
 fun PhoneDevicePage(state: PhoneUiState, device: PhoneDevice) {
@@ -62,7 +65,7 @@ fun PhoneDevicePage(state: PhoneUiState, device: PhoneDevice) {
                 device.name, PhoneType.pageName, modifier = Modifier.weight(1f),
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            PhoneIconButton("more", size = 34.dp, iconSize = 22.dp) { state.push(PhoneModal.DeviceInfo(device.id)) }
+            Box(Modifier.guide(GuideTargetIds.DEVICE_MORE)) { PhoneIconButton("more", size = 34.dp, iconSize = 22.dp) { state.push(PhoneModal.DeviceInfo(device.id)) } }
         }
 
         if (device.os == DeviceOs.Windows) WindowsDetail(state, device) else AndroidDetail(state, device)
@@ -79,9 +82,9 @@ private fun WindowsDetail(state: PhoneUiState, device: PhoneDevice) {
             else -> state.push(PhoneModal.ConnectRoute(device.id, DeviceMode.Control, state.defaultPick(device.id)))
         }
     }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.surface)) {
+    Column(Modifier.fillMaxWidth().prototypeEnter(0, PrototypeEnter.Push, device.id).clip(RoundedCornerShape(22.dp)).background(c.surface)) {
         DeviceScreen(state, device, Modifier.fillMaxWidth().aspectRatio(16f / 10f), onConnect = connect)
-        Row(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().guide(GuideTargetIds.DEVICE_TOOLS)) {
             val actions = listOf(
                 Triple(DeviceMode.Files, "folder", "文件传输"),
                 Triple(DeviceMode.View, "play", "观看模式"),
@@ -96,6 +99,7 @@ private fun WindowsDetail(state: PhoneUiState, device: PhoneDevice) {
                     modifier = Modifier.weight(1f),
                 ) {
                     if (!device.online) state.toast("设备离线，暂时连不上")
+                    else if (action.first != DeviceMode.View) state.perform(UiAction.Unsupported(action.first.label))
                     else state.push(PhoneModal.ConnectRoute(device.id, action.first, state.defaultPick(device.id)))
                 }
             }
@@ -161,9 +165,9 @@ private fun AndroidDetail(state: PhoneUiState, device: PhoneDevice) {
             else -> state.push(PhoneModal.ConnectRoute(device.id, DeviceMode.Control, state.defaultPick(device.id)))
         }
     }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.surface)) {
+    Column(Modifier.fillMaxWidth().prototypeEnter(0, PrototypeEnter.Push, device.id).clip(RoundedCornerShape(22.dp)).background(c.surface)) {
         DeviceScreen(state, device, Modifier.fillMaxWidth().height(470.dp), onConnect = connect)
-        Pressable(Modifier.fillMaxWidth(), scale = 0.98f, onClick = { state.push(PhoneModal.DeviceInfo(device.id)) }) {
+        Pressable(Modifier.fillMaxWidth().guide(GuideTargetIds.DEVICE_TOOLS), scale = 0.98f, onClick = { state.push(PhoneModal.DeviceInfo(device.id)) }) {
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 14.dp),
                 horizontalArrangement = Arrangement.Center,
@@ -185,8 +189,8 @@ private fun DeviceScreen(
     onConnect: () -> Unit,
 ) {
     val c = OreachTheme.colors
-    Box(modifier.clip(RoundedCornerShape(0.dp)).clickable { onConnect() }) {
-        DeviceThumb(device, Modifier.fillMaxSize())
+    Box(modifier.guide(GuideTargetIds.DEVICE_CONNECT).clip(RoundedCornerShape(0.dp)).clickable { onConnect() }) {
+        DeviceThumb(device, Modifier.fillMaxSize(), positionY = PrototypeCrop.phoneDetail)
         if (!device.online) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.30f)))
         }

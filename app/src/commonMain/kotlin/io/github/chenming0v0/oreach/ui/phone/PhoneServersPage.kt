@@ -29,7 +29,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.chenming0v0.oreach.ui.theme.OreachTheme
+import io.github.chenming0v0.oreach.ui.integration.*
+import io.github.chenming0v0.oreach.domain.*
+import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
+import io.github.chenming0v0.oreach.ui.theme.*
 
 @Composable
 fun PhoneServersPage(state: PhoneUiState) {
@@ -40,9 +43,11 @@ fun PhoneServersPage(state: PhoneUiState) {
             PillButton("添加", "plus", onClick = { state.push(PhoneModal.AddServer()) })
         }
         val line = state.currentLine()
-        if (line == null) EmptyRouteHero(state) else RouteHero(state, line)
+        Box(Modifier.guide(GuideTargetIds.SERVERS_DEFAULT).prototypeEnter(0)) {
+            if (line == null) EmptyRouteHero(state) else RouteHero(state, line)
+        }
         SmallTitle("登录")
-        PhoneCard {
+        PhoneCard(Modifier.guide(GuideTargetIds.SERVERS_LOGIN).prototypeEnter(1)) {
             LoginRow(state, SourceKind.Official)
             RowDivider()
             LoginRow(state, SourceKind.Tailscale)
@@ -56,6 +61,7 @@ fun PhoneServersPage(state: PhoneUiState) {
             if (state.servers.isNotEmpty()) RowDivider()
             PhoneRow(
                 title = "添加服务器",
+                modifier = Modifier.guide(GuideTargetIds.SERVERS_ADD),
                 sub = "粘贴 TUI 输出的地址和证书指纹，或扫码",
                 onClick = { state.push(PhoneModal.AddServer()) },
                 iconContent = {
@@ -65,6 +71,7 @@ fun PhoneServersPage(state: PhoneUiState) {
                 },
             ) { ChevronRight() }
         }
+        ErrorText(state.snapshot.account.notice?.message ?: state.actionError)
     }
 }
 
@@ -96,7 +103,7 @@ private fun EmptyRouteHero(state: PhoneUiState) {
                     PText("暂无可用线路", PhoneType.dialogTitle.copy(fontSize = 20.sp), Color.White)
                     Spacer(Modifier.height(6.dp))
                     PText(
-                        "登录官方账号、添加自己的服务器或登录 Tailscale 后即可选择",
+                        if (signed) "先在设备页选择目标，再查询真实候选线路" else "登录官方账号、自建服务器或 Tailscale 后选择目标",
                         PhoneType.small, Color.White.copy(alpha = 0.8f),
                     )
                 }
@@ -136,7 +143,7 @@ private fun RouteHero(state: PhoneUiState, line: PhoneLine) {
                     Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFF5EF29B)))
                 }
                 Spacer(Modifier.width(5.dp))
-                PText("实时", PhoneType.micro, Color.White.copy(alpha = 0.6f))
+                PText(if (line.ok) "候选有效" else "需刷新", PhoneType.micro, Color.White.copy(alpha = 0.6f))
             }
             Box(
                 Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
@@ -210,7 +217,7 @@ private fun LoginRow(state: PhoneUiState, kind: SourceKind) {
     val sub = if (kind == SourceKind.Official) {
         if (on) "${state.officialAccount} · 公益后端，永不收费" else "未登录 · 使用官方账号登录"
     } else {
-        if (on) "${state.tsName} · ${state.tsTailnet}" else "未登录 · 登录后数秒接入 Tailnet"
+        if (on) "${state.tsName} · ${state.tsTailnet}" else "未登录 · 授权后接入 Tailnet"
     }
     PhoneRow(
         title = title,
@@ -241,31 +248,22 @@ private fun LoginRow(state: PhoneUiState, kind: SourceKind) {
 private fun ServerRow(state: PhoneUiState, id: String) {
     val c = OreachTheme.colors
     val server = state.servers.firstOrNull { it.id == id } ?: return
-    val line = state.line("srv-${server.id}")
+    val latency = state.snapshot.phoneServerLatency(server.id)
     val stateText = when {
         !server.loggedIn -> "未登录"
         !server.online -> "离线"
         server.relay -> "中继可用"
-        else -> "仅打洞"
+        else -> "已登录"
     }
     PhoneRow(
         title = server.name,
-        sub = "${state.hostOf(server.url)} · $stateText",
+        sub = "${state.hostOf(server.url)} · $stateText · $latency",
         iconContent = { SourceSquare(SourceKind.Server, 30.dp, server.loggedIn && server.online) },
         onClick = { state.push(PhoneModal.ServerDetail(server.id)) },
     ) {
-        if (server.loggedIn && line != null) {
-            PhoneLatency(
-                ms = state.latOf(line),
-                level = if (line.offline) "off" else state.level(state.latOf(line)),
-                offline = line.offline,
-                measuring = state.measuring,
-            )
-        } else if (!server.loggedIn) {
+        if (!server.loggedIn) {
             Box(Modifier.padding(end = 2.dp)) {
-                PhoneMiniButton("登录") {
-                    state.push(PhoneModal.ServerDetail(server.id))
-                }
+                PhoneMiniButton("登录") { state.push(PhoneModal.LoginServer(server.id)) }
             }
         }
         ChevronRight()
