@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -45,6 +46,10 @@ import io.github.chenming0v0.oreach.SecretStore
 import io.github.chenming0v0.oreach.domain.LocalDevice
 import io.github.chenming0v0.oreach.domain.ServerProfile
 import io.github.chenming0v0.oreach.ui.integration.*
+import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
+import io.github.chenming0v0.oreach.ui.guide.GuideTargets
+import io.github.chenming0v0.oreach.ui.guide.SecretGuideSeenStore
+import io.github.chenming0v0.oreach.ui.guide.rememberGuideRegistry
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.chenming0v0.oreach.domain.MediaPlatformPort
@@ -72,16 +77,23 @@ fun PhoneApp(
     val snapshot by runtime.state.collectAsState()
     val systemDark = isSystemInDarkTheme()
     var guideReplay by remember(runtime) { mutableStateOf(0) }
+    val guideStore = remember(secrets) { SecretGuideSeenStore(secrets) }
+    val guideRegistry = rememberGuideRegistry(guideStore)
+    val guideTargets = remember(runtime) { GuideTargets() }
     SideEffect { state.systemDark = systemDark; state.applySnapshot(snapshot) }
     OreachTheme(dark = state.dark) {
+        CompositionLocalProvider(LocalPhoneGuideTargets provides guideTargets) {
         PhoneShell(state, snapshot.media, mediaContent,
             onGuide = onGuide ?: { guideReplay++ }, onScan = onScan, back = back,
             sessionContent = { mounts.phoneSession(UiSessionMount(snapshot, runtime, mediaContent, state::closeSession)) },
-            guideContent = { mounts.phoneGuide?.invoke(UiGuideMount(snapshot,
-                state.detailId?.let { "device:$it" } ?: state.tab.name, guideReplay) { screen ->
-                PhoneTab.entries.firstOrNull { it.name == screen }?.let(state::selectTab)
-                    ?: screen.removePrefix("device:").takeIf { screen.startsWith("device:") }?.let(state::openDevice)
-            }) })
+            guideContent = {
+                if (mounts.phoneGuide != null) mounts.phoneGuide.invoke(UiGuideMount(snapshot,
+                    state.detailId?.let { "device:$it" } ?: state.tab.name, guideReplay) { screen ->
+                    PhoneTab.entries.firstOrNull { it.name == screen }?.let(state::selectTab)
+                        ?: screen.removePrefix("device:").takeIf { screen.startsWith("device:") }?.let(state::openDevice)
+                }) else PhoneGuideHost(state, guideRegistry, guideTargets, guideReplay)
+            })
+        }
     }
 }
 
@@ -145,11 +157,11 @@ fun PhoneShell(
             }
         }
 
-        guideContent?.invoke()
         val top = state.top()
         if (top != null) {
             if (top is PhoneModal.Scan) PhoneScanPage(state, top) else PhoneModalHost(state)
         }
+        guideContent?.invoke()
 
         val toast = state.toastMessage
         if (toast != null) {
@@ -179,7 +191,14 @@ private fun PhoneNavigation(state: PhoneUiState) {
     ) {
         PhoneTab.entries.forEach { tab ->
             val active = state.tab == tab && state.detailId == null
-            Pressable(Modifier.weight(1f), scale = 0.93f, onClick = { state.selectTab(tab) }) {
+            val guideId = when (tab) {
+                PhoneTab.Assist -> GuideTargetIds.NAV_ASSIST
+                PhoneTab.Servers -> GuideTargetIds.NAV_SERVERS
+                PhoneTab.Mine -> GuideTargetIds.NAV_ME
+                PhoneTab.Devices -> null
+            }
+            val target = if (guideId == null) Modifier else Modifier.guide(guideId)
+            Pressable(Modifier.weight(1f).then(target), scale = 0.93f, onClick = { state.selectTab(tab) }) {
                 Column(
                     Modifier.fillMaxSize(),
                     horizontalAlignment = Alignment.CenterHorizontally,
