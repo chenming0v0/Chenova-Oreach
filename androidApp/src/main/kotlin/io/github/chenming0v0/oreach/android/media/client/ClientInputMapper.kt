@@ -3,6 +3,7 @@ package io.github.chenming0v0.oreach.android.media.client
 
 import android.graphics.RectF
 import android.os.Build
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.annotation.RequiresApi
@@ -157,13 +158,21 @@ class ClientInputMapper(private val sendBatch: (String) -> Unit) {
     /** Pointer Capture 下系统鼠标坐标使用相对轴；不再按屏幕绝对位置映射。 */
     @RequiresApi(Build.VERSION_CODES.O)
     fun capturedPointer(e: MotionEvent): Boolean {
-        if (!ready || !pointerCaptured || !capabilities.relativeMouse ||
-            !e.isFromSource(android.view.InputDevice.SOURCE_MOUSE)) return false
+        if (!ready || !pointerCaptured || !capabilities.relativeMouse) return false
+        val mouse = e.source == InputDevice.SOURCE_MOUSE_RELATIVE && e.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE
+        val touchpad = e.source == InputDevice.SOURCE_TOUCHPAD
+        if (!mouse && !touchpad) return false
         if (e.actionMasked == MotionEvent.ACTION_CANCEL) { pointerCaptureChanged(false); return true }
         val batch = mutableListOf<JSONObject>()
         if (e.actionMasked == MotionEvent.ACTION_MOVE) {
-            val dx = e.getAxisValue(MotionEvent.AXIS_RELATIVE_X).roundToInt().coerceIn(-32768, 32767)
-            val dy = e.getAxisValue(MotionEvent.AXIS_RELATIVE_Y).roundToInt().coerceIn(-32768, 32767)
+            // 系统捕获鼠标的 X/Y 已是位移；触摸板使用专门相对轴，历史批次同样不能丢。
+            fun delta(axis: Int): Int {
+                var value = e.getAxisValue(axis)
+                for (sample in 0 until e.historySize) value += e.getHistoricalAxisValue(axis, sample)
+                return value.roundToInt().coerceIn(-32768, 32767)
+            }
+            val dx = delta(if (mouse) MotionEvent.AXIS_X else MotionEvent.AXIS_RELATIVE_X)
+            val dy = delta(if (mouse) MotionEvent.AXIS_Y else MotionEvent.AXIS_RELATIVE_Y)
             if (dx != 0 || dy != 0) batch.add(event("mouse_relative").put("dx", dx).put("dy", dy))
         }
         if (capabilities.mouseButtons) {

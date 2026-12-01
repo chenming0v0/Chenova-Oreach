@@ -26,12 +26,10 @@ class ClientInputMapperTest {
         mapper.pointerCaptureChanged(true)
         val properties = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_MOUSE }
         val coordinates = MotionEvent.PointerCoords().apply {
-            x = 500f; y = 300f
-            setAxisValue(MotionEvent.AXIS_RELATIVE_X, 13f)
-            setAxisValue(MotionEvent.AXIS_RELATIVE_Y, -8f)
+            x = 13f; y = -8f
         }
         val captured = MotionEvent.obtain(0, 10, MotionEvent.ACTION_MOVE, 1, arrayOf(properties), arrayOf(coordinates),
-            0, 0, 1f, 1f, 1, 0, InputDevice.SOURCE_MOUSE, 0)
+            0, 0, 1f, 1f, 1, 0, InputDevice.SOURCE_MOUSE_RELATIVE, 0)
         try {
             assertTrue(mapper.capturedPointer(captured))
             val relative = batches.last().getJSONArray("events").getJSONObject(0)
@@ -42,8 +40,36 @@ class ClientInputMapperTest {
         mapper.pointerCaptureChanged(false)
         assertEquals("release_all", batches.last().getJSONArray("events").getJSONObject(0).getString("kind"))
         val afterLoss = MotionEvent.obtain(0, 20, MotionEvent.ACTION_MOVE, 1, arrayOf(properties), arrayOf(coordinates),
-            0, 0, 1f, 1f, 1, 0, InputDevice.SOURCE_MOUSE, 0)
+            0, 0, 1f, 1f, 1, 0, InputDevice.SOURCE_MOUSE_RELATIVE, 0)
         try { assertFalse(mapper.capturedPointer(afterLoss)) } finally { afterLoss.recycle() }
+    }
+
+    @Test fun capturedTouchpadUsesRelativeAxesAndPreservesBatchedMotion() {
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+        val batches = mutableListOf<JSONObject>()
+        val mapper = ClientInputMapper { batches.add(JSONObject(it)) }
+        mapper.capabilities = ClientInputMapper.Capabilities(true, true, true, true, true, true, false)
+        mapper.geometry(RectF(0f, 0f, 1000f, 600f), 1920, 1080)
+        mapper.session(21, 4, true); mapper.focus(true); mapper.pointerCaptureChanged(true)
+        val properties = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_FINGER }
+        fun coordinates(dx: Float, dy: Float) = MotionEvent.PointerCoords().apply {
+            x = 500f; y = 300f
+            setAxisValue(MotionEvent.AXIS_RELATIVE_X, dx)
+            setAxisValue(MotionEvent.AXIS_RELATIVE_Y, dy)
+        }
+        val event = MotionEvent.obtain(0, 10, MotionEvent.ACTION_MOVE, 1, arrayOf(properties), arrayOf(coordinates(2f, -3f)),
+            0, 0, 1f, 1f, 1, 0, InputDevice.SOURCE_TOUCHPAD, 0)
+        try {
+            event.addBatch(20, arrayOf(coordinates(5f, 1f)), 0)
+            assertEquals(1, event.historySize)
+            assertTrue(mapper.capturedPointer(event))
+            val relative = batches.single().getJSONArray("events").getJSONObject(0)
+            assertEquals("mouse_relative", relative.getString("kind"))
+            assertEquals(7, relative.getInt("dx")); assertEquals(-2, relative.getInt("dy"))
+            event.source = InputDevice.SOURCE_MOUSE
+            assertFalse(mapper.capturedPointer(event))
+            assertEquals(1, batches.size)
+        } finally { event.recycle() }
     }
 
     @Test fun letterboxMouseFallbackFocusAndIme() {

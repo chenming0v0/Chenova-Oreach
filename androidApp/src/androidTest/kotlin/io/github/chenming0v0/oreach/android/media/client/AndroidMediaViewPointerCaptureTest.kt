@@ -178,7 +178,10 @@ class AndroidMediaViewPointerCaptureTest {
                 send(view, pointerEvent(10, 12, MotionEvent.ACTION_CANCEL, pointers = listOf(TouchPointer(0, x, cy))))
                 assertEquals("release_all", lastEvent(fixture).getString("kind"))
                 send(view, pointerEvent(20, 21, MotionEvent.ACTION_DOWN, pointers = listOf(TouchPointer(0, x, cy))))
-                assertEquals("mouse_button", lastEvent(fixture).getString("kind"))
+                val downEvents = fixture.batches.last().getJSONArray("events")
+                assertEquals("mouse_absolute", downEvents.getJSONObject(0).getString("kind"))
+                assertEquals("mouse_button", downEvents.getJSONObject(1).getString("kind"))
+                assertEquals("down", downEvents.getJSONObject(1).getString("action"))
                 val beforeFocusLoss = fixture.batches.size
                 view.onWindowFocusChanged(false)
                 assertEquals("release_all", lastEvent(fixture).getString("kind"))
@@ -245,7 +248,7 @@ class AndroidMediaViewPointerCaptureTest {
                 val properties = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_MOUSE }
                 val coordinates = MotionEvent.PointerCoords().apply { x = 20f; y = 20f }
                 val cancel = MotionEvent.obtain(0, 15, MotionEvent.ACTION_CANCEL, 1, arrayOf(properties), arrayOf(coordinates),
-                    0, 0, 1f, 1f, 1, 0, InputDevice.SOURCE_MOUSE, 0)
+                    0, 0, 1f, 1f, 1, 0, InputDevice.SOURCE_MOUSE_RELATIVE, 0)
                 try { assertTrue(fixture.view.onCapturedPointerEvent(cancel)) } finally { cancel.recycle() }
                 assertFalse(fixture.driver.captured)
                 assertEquals(false, fixture.states.last())

@@ -91,7 +91,7 @@ class AndroidMediaView internal constructor(
         if (captureRequested == enabled) return
         captureRequested = enabled
         captureAttempted = false
-        if (enabled) reconcilePointerCapture() else releasePointerCapture()
+        if (enabled) reconcilePointerCapture() else releaseCapturedInput()
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
@@ -128,7 +128,7 @@ class AndroidMediaView internal constructor(
         resetPointerGesture()
         input.focus(false)
         captureAttempted = false
-        releasePointerCapture()
+        releaseCapturedInput()
         onMediaSurfaceDestroyed()
     }
 
@@ -202,7 +202,7 @@ class AndroidMediaView internal constructor(
 
     private fun cancelInputAndCapture() {
         input.releaseAll()
-        releasePointerCapture()
+        releaseCapturedInput()
     }
 
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
@@ -244,7 +244,7 @@ class AndroidMediaView internal constructor(
         }
     }
 
-    private fun releasePointerCapture() {
+    private fun releaseCapturedInput() {
         if (!captureDriver.supported()) {
             input.pointerCaptureChanged(false)
             captureState(this, null)
@@ -271,7 +271,7 @@ class AndroidMediaView internal constructor(
         resetPointerGesture()
         input.focus(false)
         captureFocusEligible = false
-        releasePointerCapture()
+        releaseCapturedInput()
         captureState(this, null)
         captureAttempted = false
         super.onDetachedFromWindow()
@@ -296,7 +296,7 @@ class AndroidMediaView internal constructor(
         } else {
             resetPointerGesture()
             captureFocusEligible = false
-            releasePointerCapture()
+            releaseCapturedInput()
         }
     }
 
