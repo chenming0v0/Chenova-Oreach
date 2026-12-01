@@ -2,14 +2,19 @@
 #include "moonlight_bridge.h"
 #include <h264_stream.h>
 #include <algorithm>
+#include <cerrno>
+#include <new>
 #include <utility>
+extern "C" {
+#include <libavutil/error.h>
+}
 namespace oreach::windows {
 static std::atomic<MoonlightBridge*> current{nullptr};
 // 同步 ABI 提交一直持有该对象，直到解码线程报告完成。
 static thread_local PendingFrame* submitting=nullptr;
 PendingFrame::PendingFrame(const oreach_media_video_frame_v1& f,uint32_t codec)
     : bytes(f.bytes.data,f.bytes.data+f.bytes.len),
-      record{f.frame_index,f.pts_us,f.enqueue_monotonic_us?f.enqueue_monotonic_us:clock_us(),f.colorspace,false} {
+      record{f.frame_index,f.pts_us,f.enqueue_monotonic_us?f.enqueue_monotonic_us:clock_us(),f.colorspace} {
     unit.frameNumber=int(uint32_t(f.frame_index));
     unit.frameType=(f.flags&OREACH_MEDIA_FRAME_KEY)?FRAME_TYPE_IDR:FRAME_TYPE_PFRAME;
     unit.fullLength=int(bytes.size());
@@ -75,39 +80,65 @@ void MoonlightBridge::resetDecoder() {
     // 调用者已销毁并 join 上游解码器及 pacer，未消费的帧可安全完成。
     std::lock_guard lock(mutex_);
     if(pending_) {pending_->result=DR_NEED_IDR;pending_->complete=true;pending_.reset();++counters_.dropped;}
-    counters_.dropped+=decoding_.size();decoding_.clear();interrupt_=false;wake_.notify_all();
+    live_=false;interrupt_=false;wake_.notify_all();
 }
 void MoonlightBridge::requestIdr() { events_.emit(OREACH_MEDIA_EVENT_IDR_REQUESTED); }
 void MoonlightBridge::sent(AVCodecContext* context) {
-    if(!submitting)return;
-    std::lock_guard lock(mutex_);decoding_.push_back(submitting->record);
+    std::lock_guard lock(mutex_);
     decoder_name_=std::string("moonlight-")+context->codec->name+(context->hw_device_ctx?"-hardware":"-software");
 }
 static void release_record(void* owner,uint8_t* data) {
-    auto record=reinterpret_cast<FrameRecord*>(data);
-    static_cast<MoonlightBridge*>(owner)->released(record);delete record;
+    auto tag=reinterpret_cast<FrameTag*>(data);
+    static_cast<MoonlightBridge*>(owner)->released(tag);delete tag;
+}
+int MoonlightBridge::send(AVCodecContext* context,const AVPacket* packet) {
+    // 保留 FFmpeg 要求的包尾零填充，上游数据缓冲区已有预留空间。
+    if(submitting)std::memset(const_cast<AVPacket*>(packet)->data+packet->size,0,AV_INPUT_BUFFER_PADDING_SIZE);
+    if(!submitting)return avcodec_send_packet(context,packet);
+    auto tag=new(std::nothrow) FrameTag(submitting->record);
+    if(!tag)return AVERROR(ENOMEM);
+    AVBufferRef* tagged=av_buffer_create(reinterpret_cast<uint8_t*>(tag),sizeof(*tag),release_record,this,0);
+    if(!tagged){delete tag;return AVERROR(ENOMEM);}
+    auto mutable_packet=const_cast<AVPacket*>(packet);
+    AVBufferRef* previous=mutable_packet->opaque_ref;
+    mutable_packet->opaque_ref=tagged;
+    int rc=avcodec_send_packet(context,packet);
+    mutable_packet->opaque_ref=previous;
+    if(rc==0) {
+        tag->accepted.store(true,std::memory_order_release);
+        live_=true;
+        sent(context);
+    }
+    av_buffer_unref(&tagged);
+    return rc;
 }
 void MoonlightBridge::decoded(AVFrame* frame) {
-    FrameRecord record;
-    {std::lock_guard lock(mutex_);if(decoding_.empty())return;record=decoding_.front();decoding_.pop_front();}
-    auto tag=new FrameRecord(record);
-    av_buffer_unref(&frame->opaque_ref);
-    frame->opaque_ref=av_buffer_create(reinterpret_cast<uint8_t*>(tag),sizeof(*tag),release_record,this,0);
-    if(!frame->opaque_ref){delete tag;failure("Frame metadata allocation failed");return;}
+    if(!frame || !frame->opaque_ref || frame->opaque_ref->size<sizeof(FrameTag)) {
+        if(live_)failure("FFmpeg frame lost packet identity");
+        return;
+    }
+    auto tag=reinterpret_cast<FrameTag*>(frame->opaque_ref->data);
+    if(!tag->accepted.load(std::memory_order_acquire)) {
+        failure("FFmpeg returned an unaccepted packet identity");return;
+    }
+    const auto& record=tag->record;
     // 冻结 ABI 的时基与 steady_clock 一致，帧号/PTS 保留完整 64 位。
-    counters_.age=clock_us()>=record.queued?clock_us()-record.queued:0;
+    auto now=clock_us();counters_.age=now>=record.queued?now-record.queued:0;
     ++counters_.decoded;events_.emit(OREACH_MEDIA_EVENT_FRAME_DECODED,record.index,record.pts);
 }
 void MoonlightBridge::presented(AVFrame* frame) {
-    if(!frame || !frame->opaque_ref)return;
-    auto& record=*reinterpret_cast<FrameRecord*>(frame->opaque_ref->data);
-    if(record.presented)return;record.presented=true;
+    if(!frame || !frame->opaque_ref || frame->opaque_ref->size<sizeof(FrameTag))return;
+    auto tag=reinterpret_cast<FrameTag*>(frame->opaque_ref->data);
+    if(!tag->accepted.load(std::memory_order_acquire) || tag->presented.exchange(true,std::memory_order_acq_rel))return;
+    const auto& record=tag->record;
     ++counters_.presented;
     {std::lock_guard lock(mutex_);last_pts_=record.pts;last_presented_=clock_us();}
     events_.emit(OREACH_MEDIA_EVENT_FRAME_PRESENTED,record.index,record.pts);
     if(counters_.presented==1 || counters_.presented%30==0)stats();
 }
-void MoonlightBridge::released(FrameRecord* record) { if(!record->presented)++counters_.dropped; }
+void MoonlightBridge::released(FrameTag* tag) {
+    if(tag->accepted.load(std::memory_order_acquire) && !tag->presented.load(std::memory_order_acquire))++counters_.dropped;
+}
 void MoonlightBridge::readback(const std::wstring& path) {
     std::lock_guard lock(mutex_);require(!stopped_,-8,11,"No active Moonlight renderer");
     require(screenshot_.empty(),-4,11,"Readback already pending");screenshot_=path;
@@ -126,12 +157,13 @@ void MoonlightBridge::stats() {
      <<(counters_.audio_played?"\"sdl_device_callback\"":"\"none\"")<<"}";
     events_.emit(OREACH_MEDIA_EVENT_STATISTICS,0,0,0,s.str());
 }
+int observed_open_codec(AVCodecContext* context,const AVCodec* codec,AVDictionary** options) {
+    if(context)context->flags|=AV_CODEC_FLAG_COPY_OPAQUE;
+    return avcodec_open2(context,codec,options);
+}
 int observed_send_packet(AVCodecContext* context,const AVPacket* packet) {
-    // reserve 可能复用前一包的尾部；FFmpeg 要求包尾 padding 始终为零。
-    if(submitting)std::memset(packet->data+packet->size,0,AV_INPUT_BUFFER_PADDING_SIZE);
-    int rc=avcodec_send_packet(context,packet);
-    if(rc==0)if(auto bridge=MoonlightBridge::active())bridge->sent(context);
-    return rc;
+    if(auto bridge=MoonlightBridge::active())return bridge->send(context,packet);
+    return avcodec_send_packet(context,packet);
 }
 int observed_receive_frame(AVCodecContext* context,AVFrame* frame) {
     int rc=avcodec_receive_frame(context,frame);

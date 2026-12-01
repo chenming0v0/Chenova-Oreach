@@ -3,8 +3,8 @@
 #include "common.h"
 #include <Limelight.h>
 #include <windows.h>
+#include <atomic>
 #include <condition_variable>
-#include <deque>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -15,7 +15,11 @@ namespace oreach::windows {
 struct FrameRecord {
     uint64_t index=0, pts=0, queued=0;
     uint32_t colorspace=0;
-    bool presented=false;
+};
+struct FrameTag {
+    FrameRecord record;
+    std::atomic<bool> accepted{false},presented{false};
+    explicit FrameTag(const FrameRecord& value) : record(value) {}
 };
 struct PendingFrame {
     std::vector<uint8_t> bytes;
@@ -31,7 +35,7 @@ class MoonlightBridge {
     std::mutex mutex_;
     std::condition_variable wake_;
     std::shared_ptr<PendingFrame> pending_;
-    std::deque<FrameRecord> decoding_;
+    std::atomic<bool> live_{false};
     bool stopped_=false, interrupt_=false;
     std::atomic<bool> hdr_{false};
     std::wstring screenshot_;
@@ -44,6 +48,7 @@ public:
     int submit(const oreach_media_video_frame_v1& frame,uint32_t codec);
     bool take(VIDEO_FRAME_HANDLE* handle,PDECODE_UNIT* unit,bool wait);
     void complete(PendingFrame* frame,int result);
+    int send(AVCodecContext* context,const AVPacket* packet);
     void wake();
     void stop();
     void resetDecoder();
@@ -52,12 +57,13 @@ public:
     void sent(AVCodecContext* context);
     void decoded(AVFrame* frame);
     void presented(AVFrame* frame);
-    void released(FrameRecord* record);
+    void released(FrameTag* tag);
     void readback(const std::wstring& path);
     std::wstring takeReadback();
     void failure(const char* detail);
     void stats();
 };
+int observed_open_codec(AVCodecContext* context,const AVCodec* codec,AVDictionary** options);
 int observed_send_packet(AVCodecContext* context,const AVPacket* packet);
 int observed_receive_frame(AVCodecContext* context,AVFrame* frame);
 }

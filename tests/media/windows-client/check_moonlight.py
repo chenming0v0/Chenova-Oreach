@@ -117,11 +117,17 @@ def verify(root, archive=None):
     for signature in signatures:
         assert re.search(signature, bridge), signature
     # send 成功只是已消费输入，receive 成功才计解码；所有呈现通过 renderer 实际提交点。
-    need(read("native/upstream_ffmpeg.cpp"), ["#define avcodec_send_packet oreach::windows::observed_send_packet",
+    need(read("native/upstream_ffmpeg.cpp"), ["#define avcodec_open2 oreach::windows::observed_open_codec",
+                                            "#define avcodec_send_packet oreach::windows::observed_send_packet",
                                             "#define avcodec_receive_frame oreach::windows::observed_receive_frame"])
-    need(bridge, ["int rc=avcodec_receive_frame(context,frame)", "if(rc==0)", "bridge->decoded(frame)", "std::memset(packet->data+packet->size,0,AV_INPUT_BUFFER_PADDING_SIZE)",
-                  "frame->opaque_ref=av_buffer_create", "OREACH_MEDIA_EVENT_FRAME_DECODED", "record.index,record.pts",
+    need(bridge, ["context->flags|=AV_CODEC_FLAG_COPY_OPAQUE", "mutable_packet->opaque_ref=tagged",
+                  "mutable_packet->opaque_ref=previous", "frame->opaque_ref->size<sizeof(FrameTag)",
+                  "if(live_)failure(\"FFmpeg frame lost packet identity\")", "live_=true", "live_=false",
+                  "tag->presented.exchange(true", "tag->accepted.store(true", "int rc=avcodec_receive_frame(context,frame)",
+                  "if(rc==0)", "bridge->decoded(frame)", "std::memset(const_cast<AVPacket*>(packet)->data+packet->size,0,AV_INPUT_BUFFER_PADDING_SIZE)",
+                  "OREACH_MEDIA_EVENT_FRAME_DECODED", "record.index,record.pts",
                   "OREACH_MEDIA_EVENT_FRAME_PRESENTED", "OREACH_MEDIA_EVENT_STATISTICS", "counters_.audio_played"])
+    assert "decoding_.front()" not in bridge and "decoding_.push_back" not in bridge
     need(observer, ["SDL_RenderReadPixels", "SDL_RenderPresent(renderer)", "bridge->presented(frame)",
                     "chain->GetBuffer(0", "context->CopyResource", "device->GetRenderTargetData",
                     "if(result!=S_OK || !visible())return", "IsIconic", "std::exchange(render_frame,nullptr)"])
