@@ -15,6 +15,7 @@ mod ports;
 #[cfg(windows)]
 mod process;
 mod stream_modes;
+mod stream_change;
 #[cfg(windows)]
 mod worker;
 
