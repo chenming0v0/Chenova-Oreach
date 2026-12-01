@@ -11,9 +11,13 @@ class RegistrationDraft {
     var password by mutableStateOf("")
     var inviteCode by mutableStateOf("")
 
-    fun takeAction(profileId: String): UiAction.RegisterAccount = UiAction.RegisterAccount(
-        profileId, username.trim(), password, inviteCode,
-    ).also { clearSecrets() }
+    fun takeAction(profileId: String): UiAction.RegisterAccount {
+        val normalizedUsername = username.trim()
+        username = normalizedUsername
+        return UiAction.RegisterAccount(
+            profileId, normalizedUsername, password, inviteCode,
+        ).also { clearSecrets() }
+    }
 
     fun clearSecrets() {
         password = ""

@@ -21,10 +21,26 @@ class RegistrationDraftTest {
         assertEquals("alice", draft.username)
         assertEquals("", draft.password)
         assertEquals("", draft.inviteCode)
+    }
+
+    @Test
+    fun retryAfterFailureKeepsNormalizedUsernameAndClearsNewSecrets() {
+        val draft = RegistrationDraft().apply {
+            username = " alice "
+            password = "first-password-12"
+            inviteCode = "first-invite-code"
+        }
+        draft.takeAction("profile-a")
+        assertEquals("alice", draft.username)
+        assertEquals("", draft.password)
+        assertEquals("", draft.inviteCode)
 
         draft.password = "retry-password-12"
         draft.inviteCode = "retry-invite-code"
-        draft.clearSecrets()
+        val retry = assertIs<UiAction.RegisterAccount>(draft.takeAction("profile-a"))
+        assertEquals("alice", retry.username)
+        assertEquals("retry-password-12", retry.password)
+        assertEquals("retry-invite-code", retry.inviteCode)
         assertEquals("alice", draft.username)
         assertEquals("", draft.password)
         assertEquals("", draft.inviteCode)
