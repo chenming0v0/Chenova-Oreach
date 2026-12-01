@@ -178,6 +178,33 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'JVM 许可收集失败' }
           python -B scripts/release_media/seal_windows.py
           if ($LASTEXITCODE) { throw '完整媒体资源封存失败' }
+      - name: Run formal Windows platform tests
+        id: platform_tests
+        run: |
+          New-Item -ItemType Directory -Path dist/checks/windows-platform-tests -Force | Out-Null
+          ./gradlew.bat --no-daemon --stacktrace --no-build-cache --rerun-tasks :desktopApp:test 2>&1 | Tee-Object -FilePath dist/checks/windows-platform-tests/gradle.log
+          if ($LASTEXITCODE -ne 0) { throw '正式 Windows 平台测试失败，禁止打包发布' }
+      - name: Require complete formal platform JUnit results
+        id: platform_test_gate
+        if: ${{ always() && steps.checkout.outcome == 'success' && steps.python.outcome == 'success' }}
+        env:
+          PLATFORM_TEST_OUTCOME: ${{ steps.platform_tests.outcome }}
+          PRODUCER_RUN: ${{ inputs.producer_run }}
+          PRODUCER_ATTEMPT: ${{ inputs.producer_attempt }}
+        run: |
+          python -B scripts/release_media/windows_platform_tests.py --producer-run "$env:PRODUCER_RUN" --producer-attempt "$env:PRODUCER_ATTEMPT"
+          if ($LASTEXITCODE -ne 0) { throw '正式平台 JUnit 完整性或来源门禁失败' }
+      - name: Upload formal Windows platform test evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Windows-Control2-platform-tests-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            dist/checks/windows-platform-tests/
+            desktopApp/build/test-results/test/*.xml
+            desktopApp/build/reports/tests/test/
+          if-no-files-found: error
+          retention-days: 90
       - name: Package EXE and self-contained application image
         id: package
         run: |
