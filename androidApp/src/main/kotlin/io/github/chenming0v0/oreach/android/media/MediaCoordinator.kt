@@ -4,6 +4,7 @@ package io.github.chenming0v0.oreach.android.media
 import io.github.chenming0v0.oreach.domain.MediaAuthorization
 import io.github.chenming0v0.oreach.domain.MediaRole
 import io.github.chenming0v0.oreach.domain.MediaTarget
+import io.github.chenming0v0.oreach.domain.StreamStartAttempt
 import android.view.Surface
 import io.github.chenming0v0.oreach.android.NativeEnginePort
 import io.github.chenming0v0.oreach.android.media.client.ClientSurfaceSession
@@ -30,6 +31,8 @@ class MediaCoordinator(
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutable = MutableStateFlow(MediaUiState())
     val state = mutable.asStateFlow()
+    internal val streamConfiguration = AndroidStreamConfiguration()
+    @Volatile private var streamAttempt: StreamStartAttempt? = null
     val objects = PlatformObjects(native)
     private val gate = Mutex()
     private val stopGate = Mutex()
@@ -86,10 +89,12 @@ class MediaCoordinator(
         }
     }
     /** shared传入的描述仍须由Rust核对同Engine的活引用，不能直接成为授权。 */
-    suspend fun begin(auth: MediaAuthorization, isCancelled: () -> Boolean = { false }): String = withContext(Dispatchers.IO) {
+    suspend fun begin(auth: MediaAuthorization, attempt: StreamStartAttempt? = null, isCancelled: () -> Boolean = { false }): String = withContext(Dispatchers.IO) {
         val result = gate.withLock {
             check(lease == null && capture == null) { "busy: 请先停止并回收上次会话" }
             check(!isCancelled()) { "cancelled: 本次批准已撤销" }
+            check((auth.role == MediaRole.Client) == (attempt != null)) { "缺少本次启动配置" }
+            streamAttempt = attempt
             val ticket = epoch.get()
             sessionSerial = sessionsCreated.incrementAndGet()
             cancelled = false; audio = false; allowInput = false; captureNotice = null; inputNotice = null; inputEnabled = true
@@ -103,8 +108,8 @@ class MediaCoordinator(
                 check(ticket == epoch.get() && !isCancelled()) { "cancelled: 媒体启动已取消" }
                 authorization = bindings.takeRoute(auth)
                 if (ticket != epoch.get() || isCancelled()) { bindings.cancel(requireNotNull(authorization)); error("cancelled: 媒体启动已取消") }
-                polling = scope.launch { poll(ticket) }
-            } catch (failure: Exception) { fail(failure); stop(); throw failure }
+                polling = scope.launch { poll(ticket, attempt) }
+            } catch (failure: Exception) { fail(failure, attempt); stop(); throw failure }
             accepted
         }
         result.await()
@@ -127,7 +132,7 @@ class MediaCoordinator(
         inputEnabled = enabled
     }
 
-    private suspend fun poll(ticket: Long) {
+    private suspend fun poll(ticket: Long, attempt: StreamStartAttempt?) {
         try {
             while (ticket == epoch.get()) {
                 val id = authorization ?: return
@@ -148,10 +153,12 @@ class MediaCoordinator(
                     }
                     else -> if (state.value.mediaId == 0L) mutable.update { it.copy(phase = view.phase.name.lowercase(), detail = "等待对端确认和认证") }
                 }
-                if (state.value.mediaId != 0L) refreshSnapshot()
+                if (state.value.mediaId != 0L) refreshSnapshot(attempt)
                 delay(250)
             }
-        } catch (failure: CancellationException) { throw failure } catch (failure: Exception) { fail(failure); stop() }
+        } catch (failure: CancellationException) { throw failure } catch (failure: Exception) {
+            if (ticket == epoch.get()) { fail(failure, attempt); stop() }
+        }
     }
     private suspend fun startIfReady() = gate.withLock {
         if (cancelled || state.value.mediaId != 0L) return@withLock
@@ -163,6 +170,7 @@ class MediaCoordinator(
             val offer = JSONObject(bindings.offer())
             check(offer.getString("session_id") == state.value.authorization?.sessionId &&
                 offer.getString("generation").toULong() == state.value.authorization?.generation) { "可信画面offer上下文不匹配" }
+            streamConfiguration.validate(requireNotNull(streamAttempt), offer)
             val display = offer.optJSONObject("display")
             val width = display?.optInt("width")?.takeIf { it in 1..32767 }
             val height = display?.optInt("height")?.takeIf { it in 1..32767 }
@@ -171,17 +179,20 @@ class MediaCoordinator(
             audio = (0 until modes.length()).any { modes.getString(it) == "stereo" }
         }
         val raw = bindings.startMedia(id,
-            if (host) hostOptions(state.value.captureId, audio, allowInput) else streamOptions(audio), if (host) null else surface)
+            if (host) hostOptions(state.value.captureId, audio, allowInput) else streamOptions(requireNotNull(streamAttempt).preference, audio), if (host) null else surface)
         val operation = JSONObject(raw)
         val notices = listOfNotNull(captureNotice, inputNotice).joinToString(" ")
         val target = MediaTarget(operation.getString("media_id").toULong(), operation.getString("generation").toULong())
-        if (!host) playbackVolume.bind(requireNotNull(state.value.authorization), target)
         mutable.update { it.copy(mediaId = target.mediaId.toLong(), generation = target.generation.toLong(),
             phase = if (host) "preparing_host" else "pairing",
             detail = if (notices.isEmpty()) "正在准备媒体并执行配对。" else "$notices 正在准备媒体并执行配对。") }
         accepted.complete(raw)
+        if (!host) {
+            check(streamConfiguration.owner.submitted(requireNotNull(streamAttempt).key, target)) { "启动配置回执已失效" }
+            playbackVolume.bind(requireNotNull(state.value.authorization), target)
+        }
     }
-    private suspend fun refreshSnapshot() {
+    private suspend fun refreshSnapshot(attempt: StreamStartAttempt?) {
         val state = state.value
         val raw = native.request("media.snapshot", target(state.mediaId, state.generation))
         val value = JSONObject(raw); val stats = value.getJSONObject("statistics")
@@ -190,6 +201,13 @@ class MediaCoordinator(
             audioCaptured = stats.getLong("audio_frames_captured"), audioSource = stats.optString("audio_source", "none"),
             codec = (if (it.host) stats.optString("encoder_name") else stats.optString("decoder_name")),
             detail = value.optJSONObject("error")?.optString("detail") ?: it.detail) }
+        if (attempt != null && this.state.value.authorization == state.authorization) {
+            val failure = value.optJSONObject("error")
+            if (failure != null) streamConfiguration.owner.failed(attempt.key, failure.optString("detail", "媒体运行失败"))
+            else if (value.getString("phase") == "streaming" && stats.getLong("frames_presented") > 0 &&
+                !stats.isNull("last_presented_monotonic_us"))
+                streamConfiguration.owner.streaming(attempt.key, MediaTarget(state.mediaId.toULong(), state.generation.toULong()))
+        }
         if (value.getString("phase") == "closed" && this.state.value.mediaId == state.mediaId) stop()
     }
     fun projectionCallbacks(): ProjectionService.Callbacks {
@@ -265,10 +283,13 @@ class MediaCoordinator(
     override fun surfaceFailure(error: Throwable) { fail(error); stop() }
     fun stop() {
         val serial = sessionSerial
+        val attempt = streamAttempt
         cancelled = true; playbackVolume.clear(); epoch.incrementAndGet()
         accepted.completeExceptionally(CancellationException("媒体启动已取消"))
-        authorization?.let { id -> scope.launch { runCatching { bindings.cancel(id) }.onFailure(::fail) } }
-        scope.launch { runCatching { cleanup(serial) }.onFailure(::fail) }
+        authorization?.let { id -> scope.launch {
+            runCatching { bindings.cancel(id) }.onFailure { if (serial == sessionSerial) fail(it, attempt) }
+        } }
+        scope.launch { runCatching { cleanup(serial) }.onFailure { if (serial == sessionSerial) fail(it, attempt) } }
     }
     suspend fun stopAndAwait() {
         val serial = sessionSerial
@@ -303,7 +324,7 @@ class MediaCoordinator(
                     surface = 0
                 }
             }
-            authorization = null; capture = null
+            authorization = null; capture = null; streamAttempt = null
             if (foreground) { sessions().releaseMedia(); foreground = false }
             lease?.close(); lease = null
             mutable.update { it.copy(phase = "closed", authorization = null, mediaId = 0, generation = 0, captureId = 0, invitation = "",
@@ -313,5 +334,10 @@ class MediaCoordinator(
     internal fun authorizationForVerification(): ULong? = authorization
     internal fun captureForVerification(): HostCaptureBridge? = capture
     internal fun accessibilityForVerification() = io.github.chenming0v0.oreach.android.media.host.RemoteAccessibilityService.current
-    private fun fail(error: Throwable) { accepted.completeExceptionally(error); mutable.update { it.copy(failure = error.message?.take(512) ?: "媒体操作失败", phase = if (it.active) it.phase else "failed") } }
+    private fun fail(error: Throwable) = fail(error, streamAttempt)
+    private fun fail(error: Throwable, attempt: StreamStartAttempt?) {
+        attempt?.let { streamConfiguration.owner.failed(it.key, error.message?.take(512) ?: "媒体操作失败") }
+        accepted.completeExceptionally(error)
+        mutable.update { it.copy(failure = error.message?.take(512) ?: "媒体操作失败", phase = if (it.active) it.phase else "failed") }
+    }
 }

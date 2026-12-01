@@ -73,12 +73,12 @@ harness必须遵循：
 - 通过UIAutomator点击真实系统录屏授权框；测试拒绝与同意。不能伪造结果Intent或绕过MediaProjection。
 - 测试Activity绘制随机nonce、持续递增frame number、可点击按钮和普通EditText；动态内容来自真实界面。另一端使用正式common-c/MediaCodec呈现，读取真实呈现画面至少31秒。
 - 客户端通过GameStream输入改变host按钮与文本；host应用观察日志记录修改前后和nonce。禁止由host侧adb tap/setText代替网络输入。
-- 录像同时覆盖系统授权、客户端呈现和输入反馈；截图/录像提取的nonce、帧号关联同一运行。client固定协商720p30、H264、Rec.709 limited（encoderCscMode=2）、stereo；其他参数明确拒绝。固定H264文件、测试生成码流仅能用作封装/协议局部验证。
+- 录像同时覆盖系统授权、客户端呈现和输入反馈；截图/录像提取的nonce、帧号关联同一运行。默认client协商720p30/8000kbps、H264、Rec.709 limited（encoderCscMode=2），音频按真实能力；352增量用例验证非默认网络预算及设备支持的精确帧率。固定H264文件、测试生成码流仅能用作封装/协议局部验证。
 - 停止后验证CaptureId失效、旧generation输入被拒绝、前台服务退出、端口释放，重新授权第二次可启动。
 
 矩阵历史覆盖目标：API24（横屏16:9输入）、API29（同上，播放音频）、API32/33（任意默认显示比例letterbox输入）；API34+使用默认显示配置，只有系统回报正尺寸 `onCapturedContentResize`、捕获与显示尺寸匹配且用户启用了无障碍服务时才允许真实输入。无法映射时继续观看并关闭输入。双端 hosted job 当前使用 API34 x86_64 AVD；这不代表 API24/29/32/33 或 arm64 已运行。
 
-必跑异常：拒绝录屏、授权后立即停止、API34重复消费、旋转后需要新授权、无障碍关闭、断线、再次启动、受保护内容黑屏/不可采集结果。API29+系统音频用允许捕获的播放源，另测拒绝RECORD_AUDIO与不允许捕获的源应用；muted状态必须显示audio_source=none且capture计数为0。
+必跑异常：拒绝录屏、授权后立即停止、API34重复消费、旋转后同VD与坐标映射、无障碍关闭、断线、再次启动、受保护内容黑屏/不可采集结果。API29+系统音频用允许捕获的播放源，另测拒绝RECORD_AUDIO与不允许捕获的源应用；muted状态必须显示audio_source=none且capture计数为0。
 
 ## 5. 证据索引
 
@@ -100,3 +100,31 @@ harness必须遵循：
 hosted workflow 先以录音权限拒绝状态验证30秒真实画面和GameStream输入，再允许系统播放捕获并通过真实 AudioTrack 播放头门槛；然后分别执行旋转像素点击、框架 Projection stop/owner 回收、录屏拒绝、权限等待取消和API34重复token拒绝。每个场景保存双端 instrumentation、完整 logcat、设备信息、screenrecord、应用私有 evidence/fixture tar、run/SHA/API/ABI/build fingerprint/APK SHA、退出码和 SHA-256。失败场景仍执行清理并收集能取得的证据。
 
 GitHub-hosted runner 同时运行两台 AVD 的资源和配额稳定性尚无实测。workflow 要求 KVM，AVD启动最长等待六分钟，整体job限时150分钟；启动或资源失败会保留失败状态并阻断 gate。当前工作流不会启动Onexus控制面服务，必须提供已经运行且可从runner和两个AVD访问的外部HTTPS地址。x86_64 AVD 结果不覆盖 arm64 真机行为或正式发布环境。
+
+
+## 352：首次协商增量验收接线
+
+本机仅可运行`python -B tests/media/android-host/test_stream_config.py`及上面的静态脚本。新用例没有本机Android运行结果。父集成负责workflow/dispatch和以下明确名单的接线，并检查JUnit实际执行、0 skip；既有13轮host-pair、音量、PiP、30秒重连、系统撤销和重复consent全部保留。
+
+| 类型 | 完整类/方法 | 必要参数与断言 |
+| --- | --- | --- |
+| 独立instrumentation | `io.github.chenming0v0.oreach.android.media.AndroidStreamConfigurationTest`，7项 | 默认v1、冻结14000与next隔离、不可拼接包络、精确decoder、旧key/offer拒绝、预算/预设拒绝、真实本机decoder声明；不需要host配对 |
+| 独立instrumentation | `io.github.chenming0v0.oreach.android.media.host.StreamConfigurationHostTest`，2项 | 实际设备声明/同一codec/高档限速通路/低源刷新率拒绝和码率无clamp；无需Projection |
+| 几何回归 | `io.github.chenming0v0.oreach.android.media.host.DisplayInputGeometryTest`，4项 | 横竖/四边/中心/黑边、API24–31同宽高比、API34未知/部分区域、不同video尺寸与revision |
+| 双端host | `io.github.chenming0v0.oreach.android.media.host.StreamConfigurationHostSystemTest#realInitialConfigurationKeepsCaptureAndDisplay` | `streamFps=30 streamBitrateKbps=14000`，与下行配对；CaptureId/Projection/VD/displayId保持、create次数=1、revision=2、归一后码率、首IDR、真实30秒点击/文本像素；高档能力设备另跑实际支持的60/90/120/144 |
+| 双端client | `io.github.chenming0v0.oreach.android.media.StreamConfigurationClientSystemTest#realConfiguredClient` | 同上；复用原MediaClientUserPathTest全过程；播放中saveNextStart/changeCurrent保持同注册Surface与持续呈现 |
+| 正式Phone双端 | host同上并加`formal=true`；client改`StreamConfigurationClientSystemTest#realFormalConfiguredClient` | 使用既有正式Phone网络编排/fixture文件/停止命令；保留正式输入和30秒像素门槛 |
+| 系统撤销host | `StreamConfigurationHostSystemTest#frameworkStopDuringInitialConfiguration` | `revokeStage=input_paused`在普通AVD；非默认模式设备分别为`detached/before_codec/codec_started/before_attach/attached`，阶段未执行即失败 |
+| 系统撤销client | `StreamConfigurationClientSystemTest#realConfiguredPeerForRevocation` | `expectNoMedia=true streamFps=<本轮实际支持值>`，复用MediaPeerFaultPathTest，真实首帧为0且confirmed为空 |
+
+所有类名前缀以表中完整包名为准。独立三类合计13项；系统类须按方法单独运行，不能将需要两台设备及参数的类直接加入无配对的独立名单。双端继承现有`mediaPeerKey/mediaTarget/attempt/bindAddress/advertiseIp/audio`和真实账号配置，不能以本地生成流替代。host测试直接构造现有ProductionHostDeviceHarness，原HostSystemTests仍使用`hostHarness=io.github.chenming0v0.oreach.android.media.app.ProductionHostDeviceHarness`。
+
+编排建议：先运行默认8000的完整旧矩阵，再运行新批准连接14000（先audio=false，再audio=true），然后依据本轮设备mode_evidence选择非默认fps。低刷新/无高档AVD执行声明拒绝与14000正例，不强改设备声明。正式Phone按既有formal编排转交`fixture.json/client-observation.json/peer-command.json/peer-observation.json`；新增类只改变启动偏好与观测。多轮来源仍绑定同SHA/APK/run/attempt。
+
+ProductionHostDeviceHarness在准备与真实返回帧完成后新增`stream-configuration-prepared.json`和`stream-configuration-streaming.json`，含原attempt/CaptureId、Projection/VD身份、displayId、VD创建计数、源刷新率、bootstrap/current encoder实例、revision、configured、首IDR PTS/单调时钟、可用的输出format字段。新客户端wrapper还核对冻结的submittedPreference与持续呈现/同Surface，confirmed保持null。编码目标是RTSP扣除FEC/音频/开销后的数值，不把14000预算直接当encoder码率。
+
+重配阶段observer在系统撤销测试启动consent前安装，只调用框架MediaProjection.stop；回收结束再次configure必须拒绝。detach/新codec/attach阶段要求真实非默认模式，因此低档AVD上不dispatch这些阶段，不能使用assumption skip补绿。仍须复跑Surface丢失、deny/cancel、system PiP同Surface、音频muted/stereo/会话音量、拖动旋转后实际点击反馈及30秒stop→新批准重连。
+
+固定实现只创建一次MediaProjection与一次VD；新增观察直接计数VD创建并记录Projection身份。getMediaProjection调用的系统级计数需要父集成在云端trace中采集（ProjectionService不在352写集），不能将源码单调用点冒充运行次数。最终APK/R8须解析configureStream私有JNI`(IIII)Ljava/lang/String;`，readVideo metadata为long[3]，C ABI仍10项。
+
+真实120/144吞吐按350第10节的真机双轮/固定12秒窗口执行，记录源新帧、编码PTS、传输、解码、呈现与显示合成trace；ConfigureAccepted和首IDR不等于持续吞吐。S1远端动态切换/确认消息及高刷新真机资源由父集成后续提供。

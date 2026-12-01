@@ -73,6 +73,7 @@ void Host::start(const Json &j,const oreach_media_platform_binding_v1 &binding) 
   context={1,sizeof(context),c.at("media_id").get<uint64_t>(),c.at("wire_media_id").get<uint64_t>(),c.at("generation").get<uint64_t>()};
   require(context.media_id && context.wire_media_id && context.generation && !c.at("session_id").get<std::string>().empty(),-2,1,"Invalid media context");
   require(binding.kind==OREACH_MEDIA_PLATFORM_ANDROID_CAPTURE && !binding.reserved && binding.java_vm && binding.java_global_ref && !binding.native_object,-2,15,"Invalid capture binding");
+  {std::lock_guard lock(stream_mutex);pending_stream={};accepted_stream={};stream_configuring=false;stream_accepted=false;}
   request=j; state_dir=j.at("private_state_dir").get<std::string>();
   require(state_dir.is_absolute() && !state_dir.empty(),-2,4,"Private state directory must be absolute");
   const auto &o=j.at("options"); keys(o,{"display_id","capture_id","audio","allow_input"});
@@ -141,6 +142,7 @@ void Host::join() {
   input_guard.reset();
   if(bridge) bridge_void("stopAndJoin");
   if(prepared) { rtsp_stream::android_reset_server(); apps.reset(); }
+  {std::lock_guard lock(stream_mutex);pending_stream={};accepted_stream={};stream_configuring=false;stream_accepted=false;}
   bridge=nullptr; vm=nullptr; ready=false;
   {std::lock_guard lock(mutex); prepared=false; attempt.reset(); used_attempts.clear(); mail::man.reset();}
   log.reset(); runtime_owned=false; stopped=true; clear_active(handle);

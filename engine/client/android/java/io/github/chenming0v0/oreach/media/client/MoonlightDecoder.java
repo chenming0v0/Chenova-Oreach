@@ -62,12 +62,15 @@ final class MoonlightDecoder {
                     } finally { preferred.clear(); preferred.addAll(saved); }
                 }
                 MediaCodecInfo selected = MoonlightAccess.avc(renderer);
-                if (selected == null || !selected.getCapabilitiesForType("video/avc").getVideoCapabilities()
-                        .areSizeAndRateSupported(width, height, fps)) return fail("Moonlight decoder 不支持请求的尺寸/fps");
+                if (!MoonlightCapabilities.supports(selected, width, height, fps)) return fail("Moonlight decoder 不支持请求的尺寸/fps");
                 decoderName = selected.getName();
                 renderer.setRenderTarget(DecoderPlatform.holder(surface, width, height));
                 int result = renderer.setup(MoonBridge.VIDEO_FORMAT_H264, width, height, fps);
                 if (result != 0) return fail("Moonlight setup=" + result + " decoder=" + decoderName);
+                MediaCodecInfo actual = MoonlightAccess.codec(renderer).getCodecInfo();
+                if (!MoonlightCapabilities.supports(actual, width, height, fps))
+                    return fail("实际配置的 decoder 不支持请求的尺寸/fps");
+                decoderName = actual.getName();
                 if (stopping) { renderer.prepareForStop(); return fail("decoder setup 已取消"); }
                 return 0;
             } catch (RuntimeException e) { return fail(e.toString()); }

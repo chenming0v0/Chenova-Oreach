@@ -19,7 +19,7 @@ import java.util.concurrent.TimeUnit
 
 /** 当前会话的有限输入队列；绝对/相对鼠标通过触摸手势执行。 */
 class AccessibilityInputBridge(private val authorized: () -> Boolean, private val failure: (String) -> Unit) {
-    private data class Event(val media: Long, val epoch: Long, val kind: Int, val x: Double, val y: Double, val action: Int, val text: ByteArray)
+    private data class Event(val media: Long, val epoch: Long, val mapping: Long, val kind: Int, val x: Double, val y: Double, val action: Int, val text: ByteArray)
     private val main = Handler(Looper.getMainLooper())
     private val lock = Any()
     private val queue = ArrayDeque<Event>()
@@ -28,11 +28,11 @@ class AccessibilityInputBridge(private val authorized: () -> Boolean, private va
     private var mappingEnabled = false
     private var media = 0L
     private var epoch = 0L
-    private var captureWidth = 0
-    private var captureHeight = 0
+    private var geometry: CaptureGeometry? = null
+    private var pendingActivation = false
     private var width = 0
     private var height = 0
-    private var mappingRevision = 0L
+    @Volatile private var mappingRevision = 0L
     private var x = 0f
     private var y = 0f
     private var pressed = false
@@ -45,52 +45,36 @@ class AccessibilityInputBridge(private val authorized: () -> Boolean, private va
     private var down24 = 0L
     private var invalidPointer = false
 
-    fun activate(
-        mediaId: Long,
-        generation: Long,
-        capturedWidth: Int,
-        capturedHeight: Int,
-        displayWidth: Int,
-        displayHeight: Int,
-        mappable: Boolean,
-    ): Boolean = synchronized(lock) {
-        check(!active && !closed)
-        media = mediaId; epoch = generation
-        captureWidth = capturedWidth; captureHeight = capturedHeight
-        width = displayWidth; height = displayHeight; mappingEnabled = mappable
-        x = width / 2f; y = height / 2f
-        active = mappable && RemoteAccessibilityService.current != null
-        if (active) instances.add(this)
-        active
-    }
-    fun updateGeometry(
-        mediaId: Long,
-        generation: Long,
-        capturedWidth: Int,
-        capturedHeight: Int,
-        displayWidth: Int,
-        displayHeight: Int,
-        mappable: Boolean,
-    ): Boolean {
-        val service = RemoteAccessibilityService.current
-        var changed = false
-        val available = synchronized(lock) {
-            if (closed || mediaId != media || generation != epoch) return false
-            changed = this.captureWidth != capturedWidth || this.captureHeight != capturedHeight ||
-                width != displayWidth || height != displayHeight || mappingEnabled != mappable
-            if (changed) {
-                queue.clear()
-                mappingRevision++
-                active = false
-            }
-            this.captureWidth = capturedWidth; this.captureHeight = capturedHeight
-            width = displayWidth; height = displayHeight; mappingEnabled = mappable
-            x = width / 2f; y = height / 2f
-            (mappable && service != null).also { active = it }
+    internal fun activate(mediaId: Long, generation: Long, value: CaptureGeometry, mappable: Boolean): Boolean {
+        check(Looper.myLooper() == Looper.getMainLooper())
+        synchronized(lock) {
+            check(geometry == null && !closed)
+            media = mediaId; epoch = generation
         }
-        if (available) instances.add(this) else instances.remove(this)
-        if (changed || !available) main.post { finishStroke(service) }
-        return available
+        return updateGeometry(mediaId, generation, value, mappable)
+    }
+    internal fun updateGeometry(mediaId: Long, generation: Long, value: CaptureGeometry, mappable: Boolean): Boolean {
+        check(Looper.myLooper() == Looper.getMainLooper())
+        val service = RemoteAccessibilityService.current
+        synchronized(lock) {
+            if (closed || mediaId != media || generation != epoch) return false
+            if (geometry == value && mappingEnabled == mappable && active) return true
+            active = false; queue.clear(); mappingRevision++
+            geometry = value
+            width = value.displayWidth; height = value.displayHeight; mappingEnabled = mappable
+            x = width / 2f; y = height / 2f; invalidPointer = false
+            pendingActivation = mappable && service != null
+        }
+        instances.remove(this)
+        // 旧手势回调完成并抬起后，才允许新几何事件进入队列。
+        finishStroke(service)
+        return mappable && service != null
+    }
+    internal fun pauseAndJoin() {
+        check(Looper.myLooper() != Looper.getMainLooper())
+        synchronized(lock) { active = false; pendingActivation = false; queue.clear(); mappingRevision++ }
+        instances.remove(this)
+        awaitRelease()
     }
     fun capabilities(available: Boolean): JSONObject = JSONObject().apply {
         for (key in listOf("relative_mouse", "absolute_mouse", "mouse_buttons", "scroll", "text", "tap", "drag", "global_back", "global_home")) put(key, available)
@@ -102,7 +86,7 @@ class AccessibilityInputBridge(private val authorized: () -> Boolean, private va
             if (!active || !authorized() || mediaId != media || generation != epoch || RemoteAccessibilityService.current == null) return false
             if (!nx.isFinite() || !ny.isFinite() || text.size > 1024 || kind !in 1..6) return false
             if (queue.size >= 64) { release(); failure("输入队列已满，本次输入已释放"); return false }
-            queue.addLast(Event(mediaId, generation, kind, nx, ny, action, text.copyOf()))
+            queue.addLast(Event(mediaId, generation, mappingRevision, kind, nx, ny, action, text.copyOf()))
         }
         main.post { pump() }
         return true
@@ -112,7 +96,7 @@ class AccessibilityInputBridge(private val authorized: () -> Boolean, private va
         while (true) {
             val event = synchronized(lock) { if (!active || queue.isEmpty()) null else queue.removeFirst() } ?: return
             if (!authorized()) { release(); return }
-            if (event.media != media || event.epoch != epoch) continue
+            if (event.media != media || event.epoch != epoch || event.mapping != mappingRevision || !synchronized(lock) { active }) continue
             val service = RemoteAccessibilityService.current ?: run { lost(); return }
             when (event.kind) {
                 1 -> if (map(event.x, event.y)) { if (pressed) move(service, false) }
@@ -132,7 +116,7 @@ class AccessibilityInputBridge(private val authorized: () -> Boolean, private va
         }
     }
     private fun map(nx: Double, ny: Double): Boolean {
-        val point = DisplayInputGeometry.mapVideoPoint(nx, ny, width, height)
+        val point = geometry?.let { DisplayInputGeometry.mapVideoPoint(nx, ny, it) }
         if (point == null) {
             invalidPointer = true
             failure("输入位置不在已捕获的显示内容内")
@@ -151,7 +135,8 @@ class AccessibilityInputBridge(private val authorized: () -> Boolean, private va
         } else {
             path24 = Path().apply { moveTo(x, y) }; down24 = android.os.SystemClock.uptimeMillis()
             val saved = epoch
-            main.postDelayed({ if (epoch == saved && pressed && path24 != null) up(service) }, 1500)
+            val mapping = mappingRevision
+            main.postDelayed({ if (epoch == saved && mappingRevision == mapping && pressed && path24 != null) up(service) }, 1500)
         }
     }
     private fun move(service: RemoteAccessibilityService, finish: Boolean) {
@@ -184,7 +169,7 @@ class AccessibilityInputBridge(private val authorized: () -> Boolean, private va
             }
             override fun onCancelled(gestureDescription: GestureDescription?) {
                 busy = false; pressed = false; stroke = null; path24 = null
-                if (synchronized(lock) { active }) { failure("系统取消了远程手势"); pump() }
+                if (synchronized(lock) { active } && epoch == saved && mappingRevision == savedMapping) { failure("系统取消了远程手势"); pump() }
                 else completeStop()
             }
         }, main)
@@ -221,17 +206,26 @@ class AccessibilityInputBridge(private val authorized: () -> Boolean, private va
         if (!busy && !synchronized(lock) { active }) {
             stoppedWaiters.forEach { it.countDown() }
             stoppedWaiters.clear()
+            synchronized(lock) {
+                if (pendingActivation && !closed && authorized() && RemoteAccessibilityService.current != null) {
+                    active = true; instances.add(this)
+                }
+                pendingActivation = false
+            }
         }
     }
     fun releaseAndJoin() {
         check(Looper.myLooper() != Looper.getMainLooper())
         release()
+        awaitRelease()
+    }
+    private fun awaitRelease() {
         val finished = CountDownLatch(1)
         check(main.post { stoppedWaiters.add(finished); finishStroke(RemoteAccessibilityService.current) })
         check(finished.await(5, TimeUnit.SECONDS)) { "系统未完成输入收尾，不能报告停止完成" }
     }
     fun release() {
-        synchronized(lock) { closed = true; active = false; queue.clear(); mappingRevision++ }
+        synchronized(lock) { closed = true; active = false; pendingActivation = false; queue.clear(); mappingRevision++ }
         instances.remove(this)
         main.post { finishStroke(RemoteAccessibilityService.current) }
     }

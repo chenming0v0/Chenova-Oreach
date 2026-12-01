@@ -16,14 +16,26 @@ void input_event(int kind,double x,double y,int action,std::string_view text){
 void release_input(){if(auto h=active_host();h&&h->bridge){try{h->bridge_void("releaseInput");}catch(...){h->report(-25,13,"Unable to release Android input");}}}
 }
 namespace platf {
-struct input_raw_t {float x=640,y=360;};
+struct input_raw_t {float x=0,y=0,max_x=0,max_y=0;uint64_t revision=0;};
+static bool geometry(input_raw_t &value) {
+  auto h=oreach::android_host::active_host();if(!h||h->interrupted)return false;
+  std::lock_guard lock(h->stream_mutex);
+  if(!h->stream_accepted||h->stream_configuring)return false;
+  const auto &config=h->accepted_stream;
+  if(config.width<=1||config.height<=1)return false;
+  if(value.revision!=config.revision) {
+    value.max_x=static_cast<float>(config.width-1);value.max_y=static_cast<float>(config.height-1);
+    value.x=value.max_x/2;value.y=value.max_y/2;value.revision=config.revision;
+  }
+  return true;
+}
 struct ClientInput final:client_input_t {~ClientInput() override {oreach::android_host::release_input();}};
 input_t input(){return input_t{new input_raw_t};}
 void freeInput(input_raw_t *p){oreach::android_host::release_input();delete p;}
 std::unique_ptr<client_input_t> allocate_client_input_context(input_t &){return std::make_unique<ClientInput>();}
-void move_mouse(input_t &p,int dx,int dy){if(p){p->x=std::clamp(p->x+dx,0.f,1279.f);p->y=std::clamp(p->y+dy,0.f,719.f);oreach::android_host::input_event(1,p->x/1279.,p->y/719.);}}
+void move_mouse(input_t &p,int dx,int dy){if(p&&geometry(*p)){p->x=std::clamp(p->x+dx,0.f,p->max_x);p->y=std::clamp(p->y+dy,0.f,p->max_y);oreach::android_host::input_event(1,p->x/p->max_x,p->y/p->max_y);}}
 void move_mouse(input_t &p,const touch_port_t &,int dx,int dy){move_mouse(p,dx,dy);}
-void abs_mouse(input_t &p,const touch_port_t &,float x,float y){if(p){p->x=x;p->y=y;oreach::android_host::input_event(1,x/1279.,y/719.);}}
+void abs_mouse(input_t &p,const touch_port_t &,float x,float y){if(p&&geometry(*p)){p->x=std::clamp(x,0.f,p->max_x);p->y=std::clamp(y,0.f,p->max_y);oreach::android_host::input_event(1,p->x/p->max_x,p->y/p->max_y);}}
 void button_mouse(input_t &,int button,bool release){if(button==1)oreach::android_host::input_event(2,0,0,release?0:1);else if(auto h=oreach::android_host::active_host())h->report(-3,13,"Only left-button touch emulation is supported");}
 void scroll(input_t &,int distance){oreach::android_host::input_event(3,0,distance/120.);}
 void hscroll(input_t &,int distance){oreach::android_host::input_event(3,distance/120.,0);}

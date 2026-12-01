@@ -18,7 +18,7 @@ import kotlinx.coroutines.sync.withLock
 
 /** 独立于Compose任务的应用级所有者；interrupt不取得start/release的等待锁。 */
 class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: MediaCoordinator, private val bindings: MediaBindings) : MediaPlatformPort {
-    private class Owner(val auth: MediaAuthorization) {
+    private class Owner(val auth: MediaAuthorization, val attempt: StreamStartAttempt?) {
         val cancelled = AtomicBoolean()
         lateinit var starting: Deferred<String>
     }
@@ -31,6 +31,7 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
     @Volatile private var window: java.lang.ref.WeakReference<Window>? = null
     private val mutable = MutableStateFlow(MediaPlatformState(clientReason = "正在加载Android媒体组件", hostReason = "正在加载Android媒体组件"))
     override val state = mutable.asStateFlow()
+    override val streamConfigurationPort: StreamConfigurationPort = coordinator.streamConfiguration.owner
     private var requestedInputEnabled = true
     @Volatile private var pipInput: Pair<PipSession, Boolean>? = null
     private val verifiedPip = MutableStateFlow<PipSession?>(null)
@@ -69,13 +70,20 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
             check(configured) { "unsupported: Android媒体组件不可用" }
             check(owner == null) { "busy: 上次媒体资源尚未回收" }
             check(interrupted != authorization) { "cancelled: 本次批准已被取消" }
-            Owner(authorization).also { value ->
+            val attempt = if (authorization.role == MediaRole.Client) coordinator.streamConfiguration.owner.begin(authorization) else null
+            Owner(authorization, attempt).also { value ->
                 owner = value; revision++
                 requestedInputEnabled = true; pipInput = null; verifiedPip.value = null
                 mutable.update { it.copy(clientAvailable = false, hostAvailable = false,
                     clientReason = "当前媒体会话仍持有资源", hostReason = "当前媒体会话仍持有资源",
                     volumeAvailable = false, volume = 100) }
-                value.starting = coordinator.scope.async { coordinator.begin(authorization) { value.cancelled.get() } }
+                value.starting = coordinator.scope.async {
+                    try { coordinator.begin(authorization, attempt) { value.cancelled.get() } }
+                    catch (failure: Exception) {
+                        attempt?.let { coordinator.streamConfiguration.owner.failed(it.key, failure.message ?: "媒体启动失败") }
+                        throw failure
+                    }
+                }
             }
         }
         return held.starting.await()
@@ -105,6 +113,7 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
         coordinator.stopAndAwait()
         withContext(Dispatchers.Main.immediate) { window?.get()?.let { applyFullscreen(it, false) } }
         synchronized(monitor) { if (owner === held) {
+            held.attempt?.let { coordinator.streamConfiguration.owner.closed(it.key) }
             owner = null; revision++
             pipInput = null; verifiedPip.value = null
             mutable.update { it.copy(clientAvailable = configured, hostAvailable = configured, clientReason = "", hostReason = "",

@@ -34,9 +34,8 @@ internal fun target(id: Long, generation: Long) = JSONObject().put("schema_versi
 internal fun hostOptions(capture: Long, audio: Boolean, input: Boolean) = JSONObject()
     .put("display_id", "android-default").put("capture_id", capture)
     .put("audio", if (audio) "stereo" else "muted").put("allow_input", input).toString()
-internal fun streamOptions(audio: Boolean) = JSONObject().put("width", 1280).put("height", 720).put("fps", 30)
-    .put("bitrate_kbps", 8000).put("codec", "h264").put("bit_depth", 8).put("hdr", false)
-    .put("audio", if (audio) "stereo" else "muted").put("packet_size", 1024).toString()
+internal fun streamOptions(preference: io.github.chenming0v0.oreach.domain.StreamPreference, audio: Boolean) =
+    io.github.chenming0v0.oreach.domain.StreamConfigurationPolicy.options(preference, audio)
 internal fun inputCapabilities(offer: JSONObject): ClientInputMapper.Capabilities {
     val input = offer.getJSONObject("input")
     return ClientInputMapper.Capabilities(input.getBoolean("absolute_mouse"), input.getBoolean("relative_mouse"),

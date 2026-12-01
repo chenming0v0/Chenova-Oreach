@@ -15,7 +15,7 @@
 3. registry 用 `oreach_media_register_capture_v1` 登记 bridge 的 JavaVM/GlobalRef，kind=`OREACH_MEDIA_PLATFORM_ANDROID_CAPTURE`。registration 的 retain/release 由 registry owner 实现；bridge 本身不 DeleteGlobalRef。
 4. 将 CaptureId 填入 `HostOptions`，调用 `HostBackend.prepare`。Rust acquire pin 后调用 native prepare；prepare 实际 configure/start 编码器、建立一次 VirtualDisplay，并绑定 GameStream 的三个 TCP 和三个 UDP 端口，才返回 `HostPrepared`。
 5. 01 配对先 `arm_pairing`，待返回 armed 才允许 client 发 getservercert；随后提交同 attempt/PIN。pending 关联来自固定上游 `get_pending_pairings()`，保留密码验证结果事件。
-6. 用户停止、系统 onStop、旋转、断连、租约撤销进入统一 stop；先使 CaptureId 失效，再后台 interrupt/stop/join，最后释放 pin。pin 引用保证旧回调完成前 Java 对象仍活着。UI 仅在 join 成功后显示 Closed。
+6. 用户停止、系统 onStop、断连、租约撤销进入统一 stop；先使 CaptureId 失效，再后台 interrupt/stop/join，最后释放 pin。pin 引用保证旧回调完成前 Java 对象仍活着。UI 仅在 join 成功后显示 Closed。
 
 `ProjectionService.Callbacks` 必须实现四个方法：
 
@@ -110,22 +110,41 @@ R8 保持 JNI 使用的类与方法名：
 | `isAuthorized` | `()Z` |
 | `readVideo` | `(Ljava/nio/ByteBuffer;[J)I` |
 | `requestSyncFrame` | `()V` |
-| `setBitrate` | `(I)V` |
+| `configureStream` | `(IIII)Ljava/lang/String;` |
 | `readAudio` | `(Ljava/nio/ByteBuffer;I)I` |
 | `input` | `(JJIDDI[B)Z` |
 | `releaseInput`、`interrupt`、`stopAndJoin` | `()V` |
 
-`HostNativeEvents.signal` 是 static native `(JIILjava/lang/String;)V`。每次原生调用按 JavaVM attach 当前线程，不缓存 JNIEnv。readVideo 使用 4MiB direct buffer、long[2]=PTS微秒/IDR标志；readAudio 使用 stereo PCM16 direct buffer，frames为每声道帧数。bytes 在 MediaCodec releaseOutputBuffer 前复制。prepare 与 stopAndJoin 禁止主线程；VirtualDisplay 与手势操作调度到主线程。事件回调只投递，不同步等待管理器。
+`HostNativeEvents.signal` 是 static native `(JIILjava/lang/String;)V`。每次原生调用按 JavaVM attach 当前线程，不缓存 JNIEnv。readVideo 使用 4MiB direct buffer、long[3]=PTS微秒/IDR标志/配置revision；readAudio 使用 stereo PCM16 direct buffer，frames为每声道帧数。bytes 在 MediaCodec releaseOutputBuffer 前复制。prepare 与 stopAndJoin 禁止主线程；VirtualDisplay 与手势操作调度到主线程。事件回调只投递，不同步等待管理器。
 
 ## 当前能力与用户界面
 
-- 一进程一活动host、一条流；1280×720/30、H264 Baseline、8bit SDR、BT709 limited（client colorspace=Rec.709、range=limited，即encoderCscMode=2）、Surface encoder。HEVC/AV1/HDR/4:4:4/参考帧失效/多路流不发布。
+- 一进程一活动host、一条流；默认1280×720/30/8000kbps，有限候选为同分辨率30/60/90/120/144，按最终成功编码器精确设备声明及源刷新率发布连续包络；H264 Baseline、8bit SDR、BT709 limited（client colorspace=Rec.709、range=limited，即encoderCscMode=2）、Surface encoder。HEVC/AV1/HDR/4:4:4/参考帧失效/多路流不发布。
 - 开始前真实枚举、configure/start MediaCodec。输出支持 Annex B、avcC 指定长度封装和独立SPS/PPS，按IDR的PPS/SPS id匹配；不猜未知视频封装。
 - 系统播放音频仅API29+，48k stereo，Opus 5/10/20ms；源应用不允许捕获会得到静音。muted使用零PCM协议保活，statistics.audio_source=`none`、audio_frames_captured=0。
 - 无障碍提供相对/绝对鼠标→单指触摸、左键tap/drag、滚动、ESC返回、LWIN主页、普通编辑节点文本替换。raw keyboard、密码字段、手柄、笔、原生多点触摸不支持；上游pen/touch共享位保持0。
-- API32–33全屏捕获去除letterbox后映射到物理显示。API24–31只在显示与720p同宽高比时发布输入。API34+虽然请求default-display授权，但公开API无法证明系统没有覆盖为单应用共享，本轮所有输入能力为false。UI显示“当前共享模式仅支持观看，无法确认全屏输入坐标”。
-- 尺寸/旋转变化停止当前会话并提示 `media_host_consent_required`，重新经可见Activity授权；不重用旧Intent、不创建第二个VirtualDisplay。
+- API32+按协商video与系统capture尺寸去除letterbox，再映射默认显示。API24–31仅允许相同宽高比。API34+等待实际onCapturedContentResize正尺寸且capture/display完全吻合，原点无法确认或部分区域保持仅观看。输入事件带独立mappingRevision，几何更新先完成旧手势抬起再开放新队列。
+- 来源尺寸/旋转更新capture几何，用当前协商video尺寸resize同一个VD；不自动改变协议格式。停止后的新连接重新申请consent。首次协商的encoder-only重配保留CaptureId/Projection/VD，并且不会创建第二个VirtualDisplay。
 - 触摸抬起回调最长等待5秒；系统未确认收尾则stop返回失败，registry pin继续保留，不能展示Closed。
 - `frames_presented` 等客户端字段保持0，不把编码/发送计数冒充呈现。编码器名与实际音频采集计数通过statistics事件提供。
 
 系统API依据：[MediaProjection](https://developer.android.com/media/grow/media-projection)、[MediaCodec](https://developer.android.com/reference/android/media/MediaCodec)、[AudioPlaybackCapture](https://developer.android.com/media/platform/av-capture)、[GestureDescription.StrokeDescription](https://developer.android.com/reference/android/accessibilityservice/GestureDescription.StrokeDescription)。
+
+
+## 首次协商配置与证据（352）
+
+客户端 `AndroidMediaPort.start` 在首次异步等待前调用公共 `StreamConfigurationOwner.begin`；Coordinator 在可信offer和上游默认decoder精确模式交集通过后，使用公共policy序列化冻结偏好。网络预算为2000–20000kbps，默认8000；下次偏好和本次提交相互独立。OperationAccepted只进入Submitted，实际呈现进入StreamingUnconfirmed，v1没有远端参数回执时confirmed为空。`changeCurrent`返回Unsupported，保留当前Surface及会话。
+
+`EncoderSelection`共用H264 Surface/Baseline、尺寸/率、对齐、码率范围检查；快速capabilities不创建codec。prepare在媒体管理线程启动默认720p30，唯一创建VD，并以最终成功实例的MediaCodecInfo公布能力。其他帧率为DeviceDeclared，只有实际configure/start成功的当前tuple为ConfigureAccepted，首IDR由已安装实例的读取另外观察。高于30需要API29公开Surface帧率限制和当前源刷新率；不同模式有空洞时包络停止扩展。高帧率吞吐仍需云端真机测量。
+
+现有launch/resume补丁及AndroidApps::execute两次调用prepare_display，只验证并幂等保存待选tuple。RTSP补丁在FEC/音频/包开销归一码率后、session alloc前调用accept_stream；它核对活授权、无活动流、待选tuple、H264/8-bit SDR/BT709 limited/音频，然后调用私有JNI `configureStream(IIII)Ljava/lang/String;`。这份JSON保存config_revision、实际成功的encoder实现、width/height/fps、encoder_bitrate_kbps及configured；没有扩展冻结HostPrepared、MediaStatistics或C ABI。
+
+同模式首次启动调用setParameters更新目标码率，失败直接抛出；模式变化在一个串行owner中暂停输入并等待手势抬起、主线程同VD.detach、join旧drain/清AU/释放旧Surface与codec、创建新的同名codec并configure/start、主线程同VD.resize/setSurface、重查授权、推进revision与几何、请求新IDR。`setBitrate(Int)`保留为本机方法（bps），无静默clamp，也不构成远端修改接口。native capture不再次改写码率，long[3]中的revision必须等于RTSP接受值。
+
+系统stop和租约撤销立即失效live；迟到主线程attach在前后核验授权，停止时不会重新附着。部分失败统一revoke，native先join session再bridge.stopAndJoin，最后释放VD/音频/codec/Projection。重配不调用全局interrupt/stopAndJoin来“重启”授权，也不重置consumed/stopped/live。
+
+API29+设置`KEY_MAX_FPS_TO_ENCODER`为float，`KEY_FRAME_RATE`仍是预期PTS/码控提示；保留`KEY_REPEAT_PREVIOUS_FRAME_AFTER`用于静态画面保活。重复画面不是源新帧证据；不设置capture-rate，不伪造PTS。输出format中缺少frame-rate/bitrate时观察值为null。
+
+`capabilityObservation()`为本机云端验收记录提供源刷新率、Projection/VD对象身份、displayId、唯一VD创建计数、bootstrap/current编码器实例、模式声明、配置revision、当前codec输出format可用字段及首IDR时钟。它不发送远端回执。内部configurationObserverForVerification仅用于instrumentation在明确阶段调用真实Projection.stop，不修改授权结果或媒体参数；生产默认null。
+
+新增文件通过现有java/kotlin sourceSets进入APK；私有configureStream是HostCaptureBridge公开方法，由现有`{ public *; }`规则保留。父集成仍须在云端以最终R8 APK解析该签名，并核对arm64-v8a/x86_64、vendor/patch/hash和10个ABI导出。

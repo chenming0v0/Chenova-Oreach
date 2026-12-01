@@ -47,6 +47,10 @@ struct PairAttempt {
   int error = 0;
   ~PairAttempt();
 };
+struct StreamConfiguration {
+  int width=0, height=0, fps=0, encoder_bitrate_kbps=0;
+  uint64_t revision=0;
+};
 /** @brief 单个 C ABI 句柄；control 只串行控制入口，取消独立于该锁。 */
 struct Host {
   explicit Host(uint64_t id, oreach_media_events_v1 e);
@@ -54,7 +58,9 @@ struct Host {
   uint64_t handle;
   oreach_media_events_v1 events;
   oreach_media_context_v1 context{1, sizeof(oreach_media_context_v1), 0, 0, 0};
-  std::mutex control, mutex;
+  std::mutex control, mutex, stream_mutex;
+  StreamConfiguration pending_stream, accepted_stream;
+  bool stream_configuring=false, stream_accepted=false;
   std::condition_variable wake;
   std::atomic_bool interrupted{false}, ready{false}, prepared{false};
   bool pool_started = false, broadcast_started = false, stopped = false;

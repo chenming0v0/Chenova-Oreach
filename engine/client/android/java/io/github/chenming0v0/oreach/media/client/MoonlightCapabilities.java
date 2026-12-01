@@ -9,20 +9,43 @@ import java.util.Locale;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-final class MoonlightCapabilities {
+public final class MoonlightCapabilities {
+    private static final int[] FRAME_RATES = {30, 60, 90, 120, 144};
     static MediaCodecInfo selected() {
         MediaCodecInfo info = MediaCodecHelper.findProbableSafeDecoder("video/avc", MediaCodecInfo.CodecProfileLevel.AVCProfileHigh);
         return info != null ? info : MediaCodecHelper.findFirstDecoder("video/avc");
     }
+    static boolean supports(MediaCodecInfo info, int width, int height, int fps) {
+        if (info == null || info.isEncoder()) return false;
+        try {
+            MediaCodecInfo.VideoCapabilities caps = info.getCapabilitiesForType("video/avc").getVideoCapabilities();
+            return caps != null && width % caps.getWidthAlignment() == 0 && height % caps.getHeightAlignment() == 0 &&
+                    caps.areSizeAndRateSupported(width, height, fps);
+        } catch (RuntimeException error) { return false; }
+    }
     static void validateForced(String name, int width, int height, int fps) {
         if (name.isEmpty()) return;
         for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
-            if (!info.isEncoder() && info.getName().equals(name)) {
-                if (info.getCapabilitiesForType("video/avc").getVideoCapabilities().areSizeAndRateSupported(width, height, fps)) return;
-                break;
-            }
+            if (info.getName().equals(name) && supports(info, width, height, fps)) return;
         }
         throw new IllegalArgumentException("指定的 H.264 decoder 不支持请求: " + name);
+    }
+    /** 应用内部精确查询；不向冻结 v1 capability 增加字段。 */
+    public static synchronized String modeEvidence() throws Exception {
+        DecoderEnvironment.initialize();
+        MediaCodecInfo info = selected();
+        JSONArray modes = new JSONArray();
+        boolean envelopeOpen = true;
+        for (int fps : FRAME_RATES) {
+            boolean declared = supports(info, 1280, 720, fps);
+            envelopeOpen &= declared;
+            boolean supported = declared && envelopeOpen;
+            modes.put(new JSONObject().put("width", 1280).put("height", 720).put("fps", fps)
+                    .put("implementation", info == null ? "" : info.getName()).put("supported", supported)
+                    .put("device_declared", declared)
+                    .put("reason", supported ? JSONObject.NULL : declared ? "v1 包络因较低候选不支持而收紧" : "上游选中的 H264 decoder 不支持该精确模式"));
+        }
+        return modes.toString();
     }
     private static boolean hardware(MediaCodecInfo info) {
         if (Build.VERSION.SDK_INT >= 29) return info.isHardwareAccelerated() && !info.isSoftwareOnly();
@@ -36,15 +59,14 @@ final class MoonlightCapabilities {
         // 公布上游默认选中的实现，能力查询与 setup 使用同一选择算法。
         MediaCodecInfo info = selected();
         if (info != null) {
-            MediaCodecInfo.VideoCapabilities caps = info.getCapabilitiesForType("video/avc").getVideoCapabilities();
-            int width = 0, height = 0, fps = 0;
-            for (int[] mode : new int[][]{{1280, 720, 30}, {1920, 1080, 60}, {3840, 2160, 60}}) {
-                if (caps.areSizeAndRateSupported(mode[0], mode[1], mode[2])) {
-                    width = mode[0]; height = mode[1]; fps = mode[2];
-                }
+            int fps = 0;
+            // v1 包络只发布同一实现连续支持的产品候选；遇到空洞即收紧。
+            for (int candidate : FRAME_RATES) {
+                if (!supports(info, 1280, 720, candidate)) break;
+                fps = candidate;
             }
-            if (width != 0) codecs.put(new JSONObject().put("codec", "h264").put("max_width", width)
-                    .put("max_height", height).put("max_fps", fps).put("bit_depths", new JSONArray().put(8))
+            if (fps != 0) codecs.put(new JSONObject().put("codec", "h264").put("max_width", 1280)
+                    .put("max_height", 720).put("max_fps", fps).put("bit_depths", new JSONArray().put(8))
                     .put("hdr", false).put("hardware", hardware(info)).put("implementation", info.getName()));
         }
         JSONObject input = new JSONObject();

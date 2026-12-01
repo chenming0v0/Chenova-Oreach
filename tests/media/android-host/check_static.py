@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import sys
 import tomllib
+import unittest
 import xml.etree.ElementTree as ET
 
 
@@ -26,6 +27,11 @@ def main():
              for p in folder.rglob('*') if p.is_file() and '__pycache__' not in p.parts]
     files += [root/'androidApp/src/main/res/xml/oreach_remote_accessibility.xml',
               root/'androidApp/src/main/res/values/media_host_strings.xml']
+    media = kotlin.parent
+    files += [media/name for name in ['AndroidStreamConfiguration.kt', 'AndroidMediaPort.kt', 'MediaCoordinator.kt', 'MediaState.kt']]
+    files += [root/'engine/client/android/java/io/github/chenming0v0/oreach/media/client'/name
+              for name in ['MoonlightCapabilities.java', 'MoonlightDecoder.java']]
+    files += [instrument.parent/'AndroidStreamConfigurationTest.kt']
     for path in files:
         data = path.read_bytes()
         assert b'\r' not in data and not data.startswith(b'\xef\xbb\xbf'), f'LF/UTF8: {path}'
@@ -44,7 +50,7 @@ def main():
     assert len(public) == 10 and public == set(re.findall(pattern, export)) == set(re.findall(pattern, implementation))
     # 使用调用方已有的精确参数签名；这里只核对文本绑定的一致性。
     required = {'eventsType':'()Ljava/lang/Class;', 'prepare':'(JJJZZ)Ljava/lang/String;', 'isAuthorized':'()Z',
-                'readVideo':'(Ljava/nio/ByteBuffer;[J)I', 'requestSyncFrame':'()V', 'setBitrate':'(I)V',
+                'readVideo':'(Ljava/nio/ByteBuffer;[J)I', 'requestSyncFrame':'()V', 'configureStream':'(IIII)Ljava/lang/String;',
                 'readAudio':'(Ljava/nio/ByteBuffer;I)I', 'input':'(JJIDDI[B)Z'}
     native = '\n'.join(p.read_text() for p in (host/'native').glob('*.cpp'))
     bridge = (kotlin/'HostCaptureBridge.kt').read_text()
@@ -52,6 +58,10 @@ def main():
         assert f'"{name}","{descriptor}"' in native, name
         assert re.search(r'\bfun\s+'+name+r'\s*\(', bridge), name
     for name in ['releaseInput','interrupt','stopAndJoin']: assert f'fun {name}(' in bridge
+    stream_spec = importlib.util.spec_from_file_location('stream_config_contract', Path(__file__).with_name('test_stream_config.py'))
+    stream_module = importlib.util.module_from_spec(stream_spec); stream_spec.loader.exec_module(stream_module)
+    result = unittest.TextTestRunner(verbosity=1).run(unittest.defaultTestLoader.loadTestsFromModule(stream_module))
+    assert result.wasSuccessful(), 'stream configuration static contract'
     manifest = (host/'native/source-manifest.cmake').read_text()
     assert all(name in manifest for name in 'nvhttp httpcommon rtsp stream crypto input network config file_handler logging globals stat_trackers'.split())
     for name in ['main.cpp','video.cpp','audio.cpp','process.cpp','display_device.cpp','system_tray.cpp','confighttp.cpp']:

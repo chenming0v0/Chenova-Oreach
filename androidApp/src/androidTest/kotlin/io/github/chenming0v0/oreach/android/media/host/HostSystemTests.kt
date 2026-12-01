@@ -44,6 +44,8 @@ data class HostConsentObservation(
     val resizeCallbacks: Int = 0,
     val inputDetail: String = "",
     val appDetail: String = "",
+    val virtualDisplayCreations: Int = 0,
+    val virtualDisplayId: Int = -1,
 )
 data class HostStreamObservation(
     val captureSource: String,
@@ -79,6 +81,8 @@ class HostSystemTests {
         val first = if (!audioRequested && Build.VERSION.SDK_INT >= 29) harness.consentWithAudioDenied() else harness.consent(true)
         assertTrue(first.ready); assertTrue(first.captureId > 0)
         assertEquals(Build.VERSION.SDK_INT, first.sdk)
+        assertEquals(1, first.virtualDisplayCreations)
+        assertTrue(first.virtualDisplayId >= 0)
         assertTrue("测试需在云端启用无障碍服务；${first.inputDetail}", first.inputAvailable)
         assertTrue(first.inputMappable)
         assertEquals(first.displayWidth, first.captureWidth)

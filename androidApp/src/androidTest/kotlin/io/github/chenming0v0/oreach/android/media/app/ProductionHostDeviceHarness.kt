@@ -21,6 +21,7 @@ class ProductionHostDeviceHarness(private val formal: Boolean = false) : HostDev
     private var attempt = ""
     private var previous = io.github.chenming0v0.oreach.android.media.MediaUiState()
     private var restoreNaturalOrientation = false
+    private var observedCapture: HostCaptureBridge? = null
     private fun approvedPermissionWait() {
         val peer = ui.args.getString("mediaPeerKey") ?: error("缺少另一端真实身份 mediaPeerKey")
         attempt = UUID.randomUUID().toString()
@@ -65,6 +66,7 @@ class ProductionHostDeviceHarness(private val formal: Boolean = false) : HostDev
         if (formal) formalRound = JSONObject().put("attempt", attempt).put("context", FormalMediaEvidence.context(ui))
             .put("capture_id", previous.captureId)
         val bridge = requireNotNull(ui.app.media.captureForVerification())
+        observedCapture = bridge
         if (android.os.Build.VERSION.SDK_INT >= 34) {
             ui.await("MediaProjection 系统确认捕获区域尺寸", 10_000) {
                 val current = JSONObject(bridge.capabilityObservation())
@@ -73,6 +75,7 @@ class ProductionHostDeviceHarness(private val formal: Boolean = false) : HostDev
             }
         }
         val observed = JSONObject(bridge.capabilityObservation())
+        saveStreamConfiguration("prepared", observed)
         if (formal) formalRound.put("consent", observed)
         return HostConsentObservation(
             permissionDenied = false,
@@ -90,6 +93,8 @@ class ProductionHostDeviceHarness(private val formal: Boolean = false) : HostDev
             resizeCallbacks = observed.getInt("resize_callbacks"),
             inputDetail = observed.getString("input_detail"),
             appDetail = previous.detail,
+            virtualDisplayCreations = observed.getInt("virtual_display_creations"),
+            virtualDisplayId = observed.getInt("virtual_display_id"),
         )
     }
     override fun streamFor(nonce: String, durationMs: Long): HostStreamObservation {
@@ -121,6 +126,7 @@ class ProductionHostDeviceHarness(private val formal: Boolean = false) : HostDev
         File(ui.evidence, "host-observation.json").writeText(host.toString())
         if (formal) formalRound.put("stream", result).put("host_observation", host)
         val capture = ui.app.media.state.value
+        saveStreamConfiguration("streaming", JSONObject(requireNotNull(ui.app.media.captureForVerification()).capabilityObservation()))
         if (ui.args.getString("audio") == "true") {
             check(capture.audioCaptured >= 48_000 && capture.audioSource != "none") { "真实系统音频采集未增长" }
         } else check(capture.audioCaptured == 0L && capture.audioSource == "none") { "静音模式不应报告系统采集" }
@@ -135,7 +141,7 @@ class ProductionHostDeviceHarness(private val formal: Boolean = false) : HostDev
         val old = previous
         val auth = ui.app.media.state.value.authorization
         val oldId = ui.app.media.authorizationForVerification()
-        val bridge = ui.app.media.captureForVerification()
+        val bridge = ui.app.media.captureForVerification() ?: observedCapture
         if (formal) {
             val response = command("formal_stop")
             check(response.getBoolean("ui_stop") && response.getBoolean("surface_removed") && response.getBoolean("root_exited"))
@@ -347,6 +353,15 @@ class ProductionHostDeviceHarness(private val formal: Boolean = false) : HostDev
         check(formalRounds.getJSONObject(0).getJSONObject("context").getString("session_id") !=
             formalRounds.getJSONObject(1).getJSONObject("context").getString("session_id"))
         File(ui.evidence, "formal-host-rounds.json").writeText(JSONObject().put("rounds", formalRounds).toString(2))
+    }
+    internal fun rememberCaptureForVerification(bridge: HostCaptureBridge) { previous = ui.app.media.state.value; observedCapture = bridge }
+    internal fun captureBridge() = requireNotNull(ui.app.media.captureForVerification())
+    internal fun streamConfigurationObservation(): JSONObject = JSONObject(captureBridge().capabilityObservation()).also {
+        it.put("capture_id", ui.app.media.state.value.captureId)
+    }
+    private fun saveStreamConfiguration(stage: String, observed: JSONObject) {
+        observed.put("capture_id", ui.app.media.state.value.captureId).put("attempt", attempt).put("stage", stage)
+        File(ui.evidence, "stream-configuration-$stage.json").writeText(observed.toString(2))
     }
     override fun close() {
         if (formal && attempt.isNotBlank() && !formalRound.has("stop")) {
