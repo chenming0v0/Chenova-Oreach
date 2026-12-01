@@ -20,13 +20,16 @@ pub struct AndroidSinkFactory {
     pub registry: Arc<SurfaceRegistry>,
     pub options: AndroidSinkOptions,
 }
-struct State {
-    handle: u64,
+pub(crate) struct State {
+    pub(crate) handle: u64,
     pin: Option<PlatformPin>,
+}
+impl State {
+    pub(crate) fn closed(&self) -> bool { self.handle == 0 && self.pin.is_none() }
 }
 struct AndroidSinks {
     library: Arc<AndroidMediaLibrary>,
-    state: Mutex<State>,
+    state: Arc<Mutex<State>>,
     video: n::VideoSink,
     audio: n::AudioSink,
 }
@@ -81,6 +84,8 @@ impl NativeSinkFactory for AndroidSinkFactory {
                 "Android sink 当前支持 H.264 SDR/8-bit",
             ));
         }
+        let mut observations = self.library.observations.lock().unwrap();
+        observations.before_create(context)?;
         let pin = self.registry.acquire(surface)?;
         let context = n::Context {
             abi_version: 1,
@@ -109,13 +114,15 @@ impl NativeSinkFactory for AndroidSinkFactory {
         })?;
         let owner = AndroidSinks {
             library: self.library.clone(),
-            state: Mutex::new(State {
+            state: Arc::new(Mutex::new(State {
                 handle,
                 pin: Some(pin),
-            }),
+            })),
             video,
             audio,
         };
+        observations.bind(handle, owner.state.clone());
+        drop(observations);
         if let Err(e) = checked(|e| unsafe {
             (self.library.options)(
                 handle,
@@ -160,7 +167,7 @@ impl Drop for AndroidSinks {
     fn drop(&mut self) {
         if self.close().is_err() {
             // 未 join 的回调仍借用 Surface；误用 Drop 时不能提前释放 pin/卸载代码。
-            if let Ok(state) = self.state.get_mut() {
+            if let Ok(mut state) = self.state.lock() {
                 if let Some(pin) = state.pin.take() {
                     std::mem::forget(pin);
                 }

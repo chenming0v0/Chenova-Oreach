@@ -87,6 +87,7 @@ type Create = unsafe extern "C" fn(
     *mut n::AudioSink,
     *mut n::Error,
 ) -> i32;
+pub(crate) type Observation = unsafe extern "C" fn(u64, *mut n::Buffer, *mut n::Error) -> i32;
 type Destroy = unsafe extern "C" fn(u64, *mut n::Error) -> i32;
 type Options = unsafe extern "C" fn(u64, u32, *const n::Bytes, *mut n::Error) -> i32;
 pub struct AndroidMediaLibrary {
@@ -94,6 +95,8 @@ pub struct AndroidMediaLibrary {
     pub(crate) create: Create,
     pub(crate) destroy: Destroy,
     pub(crate) options: Options,
+    pub(crate) observation: Option<Observation>,
+    pub(crate) observations: std::sync::Mutex<crate::stream_observation::ObservationRegistry>,
     capabilities: Capabilities,
 }
 impl AndroidMediaLibrary {
@@ -128,6 +131,8 @@ impl AndroidMediaLibrary {
             destroy: symbol(&library, b"oreach_media_android_sinks_destroy_v1\0")?,
             options: symbol(&library, b"oreach_media_android_sinks_options_v1\0")?,
             capabilities: symbol(&library, b"oreach_media_android_sinks_capabilities_v1\0")?,
+            observation: library.get::<Observation>(b"oreach_android_sinks_observation_v2\0").ok().map(|s| *s),
+            observations: std::sync::Mutex::new(crate::stream_observation::ObservationRegistry::default()),
             _library: library,
         }))
     }
