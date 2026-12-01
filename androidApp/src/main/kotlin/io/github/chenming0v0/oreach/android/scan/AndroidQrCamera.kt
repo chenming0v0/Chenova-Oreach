@@ -4,6 +4,7 @@ package io.github.chenming0v0.oreach.android.scan
 import android.Manifest
 import android.content.pm.PackageManager
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -14,9 +15,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import com.google.zxing.BarcodeFormat
-import com.journeyapps.barcodescanner.BarcodeView
-import com.journeyapps.barcodescanner.DefaultDecoderFactory
 import io.github.chenming0v0.oreach.ui.scan.LocalScanTools
 
 /** 相机与选图结果共用当前页面回调；结果仍由共享层预览确认。 */
@@ -58,13 +56,7 @@ fun AndroidQrCamera(activity: ComponentActivity, modifier: Modifier, onResult: (
         } }, modifier = modifier)
         return
     }
-    val camera = remember(activity) {
-        BarcodeView(activity).apply {
-            decoderFactory = DefaultDecoderFactory(listOf(BarcodeFormat.QR_CODE))
-            setUseTextureView(true)
-            marginFraction = 0.05
-        }
-    }
+    val camera = remember(activity) { FrameLayout(activity) }
     AndroidView(factory = { camera }, modifier = modifier)
     DisposableEffect(camera, activity, session) {
         val controller = AndroidScanCamera(camera, ::hasPermission,

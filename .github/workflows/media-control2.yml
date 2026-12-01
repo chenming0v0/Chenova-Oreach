@@ -862,6 +862,8 @@ jobs:
           cargo +1.100.1 install cargo-ndk --version 4.1.2 --locked
       - name: Build actual engine and generate Kotlin bindings
         run: bash scripts/media/android_app.sh
+      - name: Bind scan APKs to this source and run attempt
+        run: python3 -B tests/media/android-client/cloud_scan.py bind-apks
       - name: Enable cloud KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -896,6 +898,72 @@ jobs:
             androidApp/build/reports/androidTests/
             androidApp/build/outputs/apk/debug/androidApp-debug.apk
             androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk
+  android-scan:
+    if: always() && !cancelled()
+    needs: [android-client]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      SCAN_EVIDENCE: ${{ runner.temp }}/scan-evidence
+    steps:
+      - name: Prepare failure-safe scan evidence
+        run: |
+          mkdir -p "$SCAN_EVIDENCE"
+          python3 -B - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          info = {key: os.environ[value] for key, value in {
+              'repository': 'GITHUB_REPOSITORY', 'source_sha': 'GITHUB_SHA',
+              'run_id': 'GITHUB_RUN_ID', 'run_attempt': 'GITHUB_RUN_ATTEMPT'}.items()}
+          (Path(os.environ['SCAN_EVIDENCE']) / 'collection-state.json').write_text(
+              json.dumps(dict(schema_version=1, status='pending', **info), indent=2) + '\n', encoding='utf-8')
+          PY
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify scan result rejection gates
+        run: python3 -B tests/media/android-client/test_scan_evidence.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@v4
+        with:
+          name: media-android-client-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/incoming/android-client
+      - name: Enable isolated scan KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -e /dev/kvm
+      - name: Run source-counted scan cases with real Picker and emulated camera
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_2
+          avd-name: oreach-scan-api34
+          force-avd-creation: true
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated -camera-front none
+          script: python3 -B tests/media/android-client/cloud_scan.py run --incoming build/incoming/android-client --output "$SCAN_EVIDENCE" --serial emulator-5554
+      - name: Seal scan result including startup and collection failures
+        if: always()
+        env:
+          SCAN_JOB_STATUS: ${{ job.status }}
+        run: python3 -B tests/media/android-client/cloud_scan.py seal --output "$SCAN_EVIDENCE" --job-status "$SCAN_JOB_STATUS"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: media-android-scan-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/scan-evidence/
+          if-no-files-found: error
   android-host-pair:
     if: always() && !cancelled()
     needs: [android-client]

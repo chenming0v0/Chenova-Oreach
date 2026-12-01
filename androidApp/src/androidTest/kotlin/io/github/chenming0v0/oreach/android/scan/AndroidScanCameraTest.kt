@@ -11,7 +11,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.journeyapps.barcodescanner.BarcodeView
 import io.github.chenming0v0.oreach.android.MainActivity
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
@@ -28,7 +27,8 @@ class AndroidScanCameraTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val scenario: ActivityScenario<MainActivity>
-        lateinit var view: BarcodeView
+        lateinit var container: FrameLayout
+        val view get() = requireNotNull(controller.view)
         lateinit var controller: AndroidScanCamera
         var allowed = initialPermission
         var torch = false
@@ -38,15 +38,15 @@ class AndroidScanCameraTest {
             instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.CAMERA)
             scenario = ActivityScenario.launch(MainActivity::class.java)
             scenario.onActivity { activity ->
-                view = BarcodeView(activity).apply {
-                    setUseTextureView(true)
-                    if (cameraId != null) cameraSettings.requestedCameraId = cameraId
-                }
-                activity.addContentView(view, FrameLayout.LayoutParams(400, 400))
-                controller = AndroidScanCamera(view,
+                container = FrameLayout(activity)
+                activity.addContentView(container, FrameLayout.LayoutParams(400, 400))
+                controller = AndroidScanCamera(container,
                     { allowed && context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED },
                     { activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) },
-                    { permissionLost = true }, {}, { errors += it }, { torch = it })
+                    { permissionLost = true }, {}, { errors += it }, { torch = it },
+                    { ScanBarcodeView(activity).apply {
+                        if (cameraId != null) cameraSettings.requestedCameraId = cameraId
+                    } })
                 controller.resume()
             }
         }
@@ -72,14 +72,15 @@ class AndroidScanCameraTest {
             return runBlocking { withTimeout(5_000) { result.await() } }.also { instrumentation.waitForIdleSync() }
         }
         override fun close() {
-            main { controller.dispose(); (view.parent as? ViewGroup)?.removeView(view) }
+            main { controller.dispose(); (container.parent as? ViewGroup)?.removeView(container) }
             scenario.close()
         }
     }
 
     @Test fun actualDriverReadbackAndPauseReleaseAgreeWithToolState() = Harness().use { h ->
         h.await { h.view.isPreviewActive }
-        val supported = Camera.Parameters.FLASH_MODE_TORCH in h.flash().first
+        val modes = h.flash().first
+        val supported = Camera.Parameters.FLASH_MODE_TORCH in modes && Camera.Parameters.FLASH_MODE_OFF in modes
         val requireTorch = InstrumentationRegistry.getArguments().getString("scanRequireTorch") == "true"
         if (requireTorch) assertTrue("此验收要求配备真实闪光灯的云端设备", supported)
         h.main { h.controller.toggleTorch() }
@@ -96,17 +97,26 @@ class AndroidScanCameraTest {
             assertFalse(h.torch)
         }
         var old: com.journeyapps.barcodescanner.camera.CameraInstance? = null
-        h.main { old = h.view.cameraInstance; h.controller.pause(); assertFalse(h.torch); assertNull(h.view.cameraInstance) }
+        h.main { old = h.view.cameraInstance; h.controller.pause(); assertFalse(h.torch); assertNull(h.controller.view) }
         h.await { requireNotNull(old).isCameraClosed }
         h.main { h.controller.resume() }
         h.await { h.view.isPreviewActive }
+        assertFalse(h.flash().second in listOf(Camera.Parameters.FLASH_MODE_TORCH, Camera.Parameters.FLASH_MODE_ON))
+        val beforeRotation = h.view
+        h.main {
+            // 复现库内部旋转的同步 pause/resume，旧 View 必须保持关闭。
+            beforeRotation.pause()
+            beforeRotation.resume()
+            assertNull(beforeRotation.cameraInstance)
+        }
+        h.await { h.controller.view != null && h.view !== beforeRotation && h.view.isPreviewActive }
         assertFalse(h.flash().second in listOf(Camera.Parameters.FLASH_MODE_TORCH, Camera.Parameters.FLASH_MODE_ON))
     }
 
     @Test fun deniedPermissionNeverOpensCameraAndRevocationClosesIt() {
         Harness(initialPermission = false).use { h -> h.main {
             assertTrue(h.permissionLost)
-            assertNull(h.view.cameraInstance)
+            assertNull(h.controller.view)
             assertFalse(h.torch)
         } }
         Harness().use { h ->
@@ -116,7 +126,7 @@ class AndroidScanCameraTest {
                 h.allowed = false
                 h.controller.toggleTorch()
                 assertTrue(h.permissionLost)
-                assertNull(h.view.cameraInstance)
+                assertNull(h.controller.view)
                 assertFalse(h.torch)
             }
         }
@@ -124,6 +134,6 @@ class AndroidScanCameraTest {
 
     @Test fun unavailableCameraReportsFailureAndNeverEnablesTorch() = Harness(cameraId = Int.MAX_VALUE).use { h ->
         h.await { h.errors.isNotEmpty() }
-        h.main { assertFalse(h.torch); assertNull(h.view.cameraInstance) }
+        h.main { assertFalse(h.torch); assertNull(h.controller.view) }
     }
 }

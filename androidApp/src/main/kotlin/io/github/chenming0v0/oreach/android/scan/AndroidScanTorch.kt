@@ -13,6 +13,7 @@ internal class AndroidScanTorch(
     private val usable: () -> Boolean,
     private val onState: (Boolean) -> Unit,
     private val onError: (String) -> Unit,
+    private val onTimeout: () -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
     private var generation = 0
@@ -56,11 +57,8 @@ internal class AndroidScanTorch(
         pending = true
         val expired = Runnable {
             if (request == generation && camera.cameraInstance === instance && usable()) {
-                // 无法验证时释放相机，避免留下状态不明的灯。
-                clear()
-                camera.stopDecoding()
-                camera.pause()
-                onError("无法确认手电筒状态，相机已停止，请返回后重试")
+                // 交由 owner 结束本次运行，避免超时停机被旋转恢复逻辑重新打开。
+                onTimeout()
             }
         }
         timeout = expired
