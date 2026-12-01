@@ -63,8 +63,10 @@ fun PhoneDevicesPage(state: PhoneUiState) {
         }
         ErrorText(state.snapshot.account.notice?.message ?: state.actionError)
         if (state.identities().isNotEmpty()) {
-            PhoneButton("刷新设备", Modifier.fillMaxWidth().padding(top = 14.dp), primary = false, enabled = !state.snapshot.account.busy) {
-                state.perform(UiAction.RefreshAccounts)
+            if (all.isNotEmpty()) {
+                PhoneButton("刷新设备", Modifier.fillMaxWidth().padding(top = 14.dp), primary = false, enabled = !state.snapshot.account.busy) {
+                    state.perform(UiAction.RefreshAccounts)
+                }
             }
             state.snapshot.account.profiles.forEach { profile ->
                 if (state.snapshot.account.servers[profile.id]?.nextCursor != null) {
@@ -79,7 +81,7 @@ fun PhoneDevicesPage(state: PhoneUiState) {
 
 @Composable
 private fun EmptyDeviceHero(state: PhoneUiState) {
-    val c = OreachTheme.colors
+    val signedIn = state.identities().isNotEmpty()
     Box(Modifier.fillMaxWidth().height(470.dp).clip(RoundedCornerShape(26.dp))) {
         PortraitThumb(Modifier.fillMaxSize(), positionY = PrototypeCrop.empty)
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x66060B1F), Color(0xCC060B1F)))))
@@ -94,19 +96,23 @@ private fun EmptyDeviceHero(state: PhoneUiState) {
             PText("还没有可控设备", PhoneType.dialogTitle.copy(fontSize = 20.sp), Color.White, maxLines = 1)
             Spacer(Modifier.height(8.dp))
             PText(
-                "登录后，你名下的设备会出现在这里。",
+                if (signedIn) "设备列表暂时为空，可刷新或检查其他设备的登录状态。" else "登录后，你名下的设备会出现在这里。",
                 PhoneType.small,
                 Color.White.copy(alpha = 0.8f),
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(14.dp))
             PhoneButton(
-                "去登录",
+                if (signedIn) "刷新设备" else "去登录",
                 Modifier.fillMaxWidth().height(46.dp).guide(GuideTargetIds.WELCOME_LOGIN),
                 primary = false,
+                enabled = !signedIn || !state.snapshot.account.busy,
                 background = Color.White,
                 textColor = Color(0xFF0D1D55),
-                onClick = { state.push(PhoneModal.LoginPick()) },
+                onClick = {
+                    if (signedIn) state.perform(UiAction.RefreshAccounts)
+                    else state.push(PhoneModal.LoginPick())
+                },
             )
         }
     }
