@@ -1022,8 +1022,16 @@ jobs:
             fi
           }
           trap cleanup EXIT
+          # 创建工具与模拟器共用明确目录，避免各自默认配置位置不一致。
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/oreach-host-pair-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           printf 'no\n' | avdmanager create avd --force --name "$host_avd" --package 'system-images;android-34;google_apis;x86_64' --device pixel_2 > "$root/avd-host-create.txt" 2>&1
           printf 'no\n' | avdmanager create avd --force --name "$client_avd" --package 'system-images;android-34;google_apis;x86_64' --device pixel_2 > "$root/avd-client-create.txt" 2>&1
+          test -s "$ANDROID_AVD_HOME/$host_avd.ini"
+          test -s "$ANDROID_AVD_HOME/$client_avd.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds > "$root/avd-list.txt"
+          grep -Fxq "$host_avd" "$root/avd-list.txt"
+          grep -Fxq "$client_avd" "$root/avd-list.txt"
           "$ANDROID_HOME/emulator/emulator" -avd "$host_avd" -port 5554 -no-window -gpu swiftshader_indirect -no-boot-anim -no-snapshot -wipe-data > "$root/emulator-host.log" 2>&1 &
           host_pid=$!
           "$ANDROID_HOME/emulator/emulator" -avd "$client_avd" -port 5556 -no-window -gpu swiftshader_indirect -no-boot-anim -no-snapshot -wipe-data > "$root/emulator-client.log" 2>&1 &
