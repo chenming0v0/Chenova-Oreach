@@ -1163,6 +1163,7 @@ jobs:
           run_case deniedConsentNeverBecomesReady false
           run_case cancelPermissionWaitRejectsOldSession false
           run_case consumedApi34ConsentCannotCreateAnotherDisplay false
+          run_case formalPhoneAppCaptureInputAndRestart false --enable-host-accessibility
           if (( failed )); then suite_result=failed; else suite_result=passed; fi
           suite_complete=true
           python3 -B - "$root" "$suite_result" <<'PY'
@@ -1181,8 +1182,13 @@ jobs:
               ('deniedConsentNeverBecomesReady', False),
               ('cancelPermissionWaitRejectsOldSession', False),
               ('consumedApi34ConsentCannotCreateAnotherDisplay', False),
+              ('formalPhoneAppCaptureInputAndRestart', False),
           ]
           rows = [line.split('\t') for line in (root / 'scenario-exit-codes.tsv').read_text(encoding='utf-8').splitlines()[1:]]
+          if len(rows) != len(expected) or {(row[0], row[1]) for row in rows if len(row) == 3} != {
+              (case, str(audio).lower()) for case, audio in expected
+          }:
+              errors.append('scenario list must match all eight cases exactly')
           results = []
           for case, audio in expected:
               case_root = root / case / f'audio-{str(audio).lower()}'

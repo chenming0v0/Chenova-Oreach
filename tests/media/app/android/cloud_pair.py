@@ -16,11 +16,13 @@ import traceback
 import xml.etree.ElementTree as ET
 
 from onexus_artifact_audit import redact_tree, secret_leak_count
+from formal_evidence import CASE as FORMAL_CASE, source_manifest, validate_archives
 
 APP = 'io.github.chenming0v0.oreach.control2.debug'
 PREFIX = 'io.github.chenming0v0.oreach.android.media.'
 RUNNER = f'{APP}.test/androidx.test.runner.AndroidJUnitRunner'
 HOST_CASES = (
+    FORMAL_CASE,
     'realThirtySecondCaptureAndInputThenRestart',
     'realThirtySecondViewOnly',
     'deniedConsentNeverBecomesReady',
@@ -211,11 +213,16 @@ def main():
     shared_params = {"controlUrl": args.control_url, "controlPin": args.control_pin, "controlUser": args.control_user, "controlPassword": password, "advertiseIp": args.advertise_ip}
     args.output.mkdir(parents=True, exist_ok=True)
     processes, instrumentation, streams, recordings, redirects, clients = [], [], [], [], [], []
+    client_attempts = []
+    formal_validation = None
     collection_codes = {}
     collection_errors = []
     run_error = None
     traceback_path = args.output / 'cloud-pair-traceback.txt'
     try:
+        if args.case == FORMAL_CASE:
+            manifest = source_manifest(Path(__file__).resolve().parents[4], os.environ['GITHUB_SHA'], args.app_apk, args.test_apk)
+            (args.output / 'formal-source.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
         for role, serial in [('host', args.host), ('client', args.client)]:
             adb(serial, 'install', '-r', str(args.app_apk))
             adb(serial, 'install', '-r', str(args.test_apk))
@@ -245,9 +252,10 @@ def main():
         previous = old.get('attempt') if old else None
         params = dict(shared_params, hostHarness=PREFIX + 'app.ProductionHostDeviceHarness', mediaPeerKey=client_identity['public_key'],
                       bindAddress=f'0.0.0.0:{args.host_port}', audio=str(args.audio).lower())
-        host, output = test(args.host, 'host.HostSystemTests#' + args.case, params, args.output / 'host-instrumentation.txt')
+        host_case = 'app.FormalMediaHostTest#' + FORMAL_CASE if args.case == FORMAL_CASE else 'host.HostSystemTests#' + args.case
+        host, output = test(args.host, host_case, params, args.output / 'host-instrumentation.txt')
         processes.append(host); instrumentation.append(('host-system', host)); streams.append(output)
-        deadline = time.monotonic() + 240
+        deadline = time.monotonic() + (420 if args.case == FORMAL_CASE else 240)
         while host.poll() is None:
             if time.monotonic() >= deadline:
                 raise TimeoutError('双设备媒体验收超时')
@@ -256,7 +264,8 @@ def main():
                 previous = request['attempt']
                 if clients:
                     clients[-1][0].wait(timeout=15)
-                peer_case = 'app.MediaPeerFaultPathTest#realPeer'
+                client_attempts.append(previous)
+                peer_case = 'app.FormalMediaClientTest#realPhoneAppClient' if args.case == FORMAL_CASE else 'app.MediaPeerFaultPathTest#realPeer'
                 if not clients and args.case in ('realThirtySecondCaptureAndInputThenRestart', 'realThirtySecondViewOnly'):
                     peer_case = 'app.MediaClientUserPathTest#realClientUserPath'
                 path = args.output / f'client-{len(clients)}-instrumentation.txt'
@@ -266,13 +275,20 @@ def main():
                     expectNoMedia=str(args.case in ('deniedConsentNeverBecomesReady', 'cancelPermissionWaitRejectsOldSession')).lower()), path)
                 processes.append(peer); instrumentation.append((f'client-{len(clients)}', peer)); streams.append(output); clients.append((peer, path))
             if previous:
-                for source, destination, names in [(args.host, args.client, ['fixture.json', 'peer-command.json']),
-                                                   (args.client, args.host, ['client-observation.json', 'peer-observation.json'])]:
+                host_documents = ['fixture.json', 'peer-command.json']
+                client_documents = ['client-observation.json', 'peer-observation.json']
+                if args.case == FORMAL_CASE:
+                    host_documents.append('formal-probe-response.json')
+                    client_documents.append('formal-probe-request.json')
+                for source, destination, names in [(args.host, args.client, host_documents),
+                                                   (args.client, args.host, client_documents)]:
                     for name in names:
                         document = read(source, name)
                         if document and document.get('attempt') == previous:
                             write(destination, name, document)
             time.sleep(0.2)
+        if args.case == FORMAL_CASE and len(clients) != 2:
+            raise RuntimeError('正式根场景必须完成恰好两次客户端连接')
         host_path = args.output / 'host-instrumentation.txt'
         if not passed(host_path):
             raise RuntimeError('HostDeviceHarness 失败；原始 instrumentation 已保留')
@@ -411,6 +427,15 @@ def main():
         for path in client_paths:
             if not passed(path):
                 collection_errors.append(f'client instrumentation did not pass: {path.name}')
+        if args.case == FORMAL_CASE:
+            try:
+                if len(client_paths) != 2 or not (args.output / 'formal-source.json').is_file():
+                    raise ValueError('正式场景缺少精确两份客户端 instrumentation 或来源记录')
+                formal_validation = validate_archives(args.output / 'host-files.tar', args.output / 'client-files.tar', client_attempts)
+            except (OSError, ValueError, KeyError, TypeError, IndexError, tarfile.TarError) as exc:
+                formal_validation = {'root': 'PhoneApp', 'status': 'failed', 'error': str(exc)}
+                collection_errors.append('formal evidence validation: ' + str(exc))
+            (args.output / 'formal-validation.json').write_text(json.dumps(formal_validation, indent=2) + '\n', encoding='utf-8')
         secrets = [password, args.control_pin, args.control_user, args.control_url]
         redaction = _redact_tree(args.output, secrets)
         if redaction['modified_binary_files']:
@@ -421,6 +446,8 @@ def main():
             'schema_version': 1,
             'status': 'passed' if run_error is None and not collection_errors else 'failed',
             'case': args.case,
+            'formal_validation': formal_validation,
+            'client_attempts': client_attempts,
             'audio_requested': args.audio,
             'api_requirement': '34+',
             'host_serial': args.host,

@@ -127,3 +127,23 @@ git diff --check -- androidApp engine/ffi/src/lib.rs engine/ffi/src/platform \
 ```
 
 解析包：tree_sitter及其Kotlin/Java/C++/Rust grammar。checker检查新增未跟踪文件、XML/Python AST、UTF-8/LF、冻结ABI、七个Android导出、唯一transport领取和isAuthorized直接校验。语法检查不进行Rust/Kotlin类型检查、链接或应用运行。完整变更、精确接口及静态证据见 `control2/reports/75-android-trusted-media-route.md`。
+
+## 正式 PhoneApp 双轮云端验收（263）
+
+`android-host-pair` 保留原七轮，追加第八轮 `formalPhoneAppCaptureInputAndRestart`（静音、启用 host 无障碍）。runner 精确选择 `FormalMediaHostTest` 与两次 `FormalMediaClientTest`，旧入口默认仍挂 `OreachApp`。新场景通过 debug extra `uiRoot=PhoneApp` 挂载真实 `PhoneApp → UiPhoneRemoteMount → PhoneRemoteScreen → AndroidMediaContent`，复用生产平台、授权、Surface 和输入桥。
+
+双方沿真实登录、注册、协助页、来源选择、选线、连接、核对并批准、确认批准及系统录屏授权操作。每轮要求实际首帧、至少30秒递增 nonce 像素、至少60个呈现帧和按钮/文字回环；文本经正式“键盘 → 输入法 → 发送”。客户端保持原生按下后点击“操作”，由 host 实读 `AccessibilityInputBridge.pressed` 从 true 变 false；客户端同时核对 mapper 禁用、相同 View/Surface/registry/授权及面板打开后继续呈现。客户端点击“退出远控”，核验 Surface 和授权回收、正式根退出；host 验证旧 capture/generation 拒绝、端口释放和前台服务退出，然后完整重连第二轮。
+
+后续命令只在真实 GitHub-hosted `android-host-pair` job 内执行，复用该 job 创建的 HTTPS Onexus、临时账号、同次 APK 和双 AVD：
+
+```bash
+python3 -B tests/media/app/android/cloud_pair.py \
+  --host "$ANDROID_HOST_SERIAL" --client "$ANDROID_CLIENT_SERIAL" \
+  --app-apk "$app_apk" --test-apk "$test_apk" \
+  --case formalPhoneAppCaptureInputAndRestart --enable-host-accessibility \
+  --output "$root/formalPhoneAppCaptureInputAndRestart/audio-false"
+```
+
+`formal-source.json` 记录当前 GitHub SHA、两个 APK 和正式链路/测试源码哈希。每轮独立保留 `formal-client-<attempt>.json`、`formal-host-<attempt>.json`、两端实际按下/释放探针、PixelCopy PNG；host 的 `formal-host-rounds.json` 必须与 runner 实际启动的两个 attempt 相符。`formal_evidence.py` 从 tar 读取并核验 UI 步骤、真实操作返回、route/profile/peer/代次、像素时长和回环、面板释放与停止。缺少任一关键证据、少/多跑客户端或复用旧轮次都判失败，结果写 `formal-validation.json` 并纳入 `run-status.json`。云端失败仍保存 UI 路径、现场 XML/截图、原始 instrumentation 与脱敏归档。
+
+本机只允许静态与文件归档夹具；新场景的 Android 编译、UI 语义定位、真实媒体与双轮回收结果，以后续云端产物为准。

@@ -15,7 +15,7 @@ import io.github.chenming0v0.oreach.android.OreachApplication
 import org.json.JSONObject
 import java.io.File
 
-internal class CloudMediaUi : AutoCloseable {
+internal class CloudMediaUi(val formal: Boolean = false) : AutoCloseable {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val context = instrumentation.targetContext
     val app get() = context.applicationContext as OreachApplication
@@ -25,13 +25,16 @@ internal class CloudMediaUi : AutoCloseable {
     val evidence = File(context.filesDir, "media-evidence/app").apply { mkdirs() }
     var scenario: ActivityScenario<CloudMediaRouteActivity>? = null
     val registration = CloudRegistrationDiagnostics(evidence)
+    val formalUi by lazy { FormalPhoneUi(this) }
     fun open() {
         registration.begin()
         try {
             scenario?.close()
+            if (formal) formalUi.reset()
             prepareProfile()
             registration.stage(CloudRegistrationDiagnostics.Stage.activity_launch_requested)
             scenario = ActivityScenario.launch(Intent(context, CloudMediaRouteActivity::class.java)
+                .putExtra("uiRoot", if (formal) "PhoneApp" else "OreachApp")
                 .putExtra("bindAddress", args.getString("bindAddress") ?: error("缺少云端绑定地址"))
                 .putExtra("advertiseAddress", args.getString("advertiseIp") ?: error("缺少云端通告地址")))
             registration.stage(CloudRegistrationDiagnostics.Stage.activity_resumed)
@@ -54,7 +57,7 @@ internal class CloudMediaUi : AutoCloseable {
             }
             throw failure
         }
-        tapText("远程协助")
+        if (formal) formalUi.openAssist() else tapText("远程协助")
         allowRuntimePermissions()
     }
     fun tapText(label: String) {
@@ -84,7 +87,8 @@ internal class CloudMediaUi : AutoCloseable {
     fun fill(tag: String, text: String) { find(tag).text = text }
     fun connect(host: Boolean, peer: String, target: String? = null, ready: (() -> Unit)? = null) {
         await("真实Android平台入口", 15_000) { app.mediaPort.state.value.clientAvailable && app.mediaPort.state.value.hostAvailable }
-        if (host) {
+        if (formal) formalUi.connect(host, peer, target, ready)
+        else if (host) {
             tapText("开启两分钟协助窗口")
             ready?.invoke()
             await("真实控制面待批准请求") {
@@ -115,6 +119,7 @@ internal class CloudMediaUi : AutoCloseable {
             val auth = app.media.state.value.authorization
             if (auth == null) false else {
                 check(auth.peerPublicKey == peer && auth.profileId == "media75") { "已批准伙伴身份不匹配" }
+                check(auth.generation > 0uL && auth.sessionId.isNotBlank()) { "批准缺少会话或代次" }
                 check((auth.role == io.github.chenming0v0.oreach.domain.MediaRole.Host) == host) { "媒体角色不匹配" }
                 true
             }
@@ -198,6 +203,7 @@ internal class CloudMediaUi : AutoCloseable {
         val state = app.media.state.value
         File(evidence, "state.json").writeText(JSONObject().put("phase", state.phase).put("failure", state.failure)
             .put("snapshot", state.snapshot).put("capture_id", state.captureId).toString())
+        if (formal) formalUi.save("formal-path.json")
         device.takeScreenshot(File(evidence, "last-screen.png"))
         device.dumpWindowHierarchy(File(evidence, "last-window.xml"))
     }

@@ -13,8 +13,10 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
-class ProductionHostDeviceHarness : HostDeviceHarness {
-    private val ui = CloudMediaUi()
+class ProductionHostDeviceHarness(private val formal: Boolean = false) : HostDeviceHarness {
+    private val ui = CloudMediaUi(formal)
+    private val formalRounds = JSONArray()
+    private var formalRound = JSONObject()
     private var fixture: ActivityScenario<CloudMediaFixtureActivity>? = null
     private var attempt = ""
     private var previous = io.github.chenming0v0.oreach.android.media.MediaUiState()
@@ -22,6 +24,7 @@ class ProductionHostDeviceHarness : HostDeviceHarness {
     private fun approvedPermissionWait() {
         val peer = ui.args.getString("mediaPeerKey") ?: error("缺少另一端真实身份 mediaPeerKey")
         attempt = UUID.randomUUID().toString()
+        if (formal) formalRound = JSONObject().put("attempt", attempt)
         ui.open()
         ui.connect(true, peer, ready = {
             val identity = runBlocking { JSONObject(ui.app.native.request("info", "{}")) }
@@ -59,6 +62,8 @@ class ProductionHostDeviceHarness : HostDeviceHarness {
             state.captureId > 0 && state.snapshot.isNotEmpty() && !JSONObject(state.snapshot).isNull("route")
         }
         previous = ui.app.media.state.value
+        if (formal) formalRound = JSONObject().put("attempt", attempt).put("context", FormalMediaEvidence.context(ui))
+            .put("capture_id", previous.captureId)
         val bridge = requireNotNull(ui.app.media.captureForVerification())
         if (android.os.Build.VERSION.SDK_INT >= 34) {
             ui.await("MediaProjection 系统确认捕获区域尺寸", 10_000) {
@@ -68,6 +73,7 @@ class ProductionHostDeviceHarness : HostDeviceHarness {
             }
         }
         val observed = JSONObject(bridge.capabilityObservation())
+        if (formal) formalRound.put("consent", observed)
         return HostConsentObservation(
             permissionDenied = false,
             ready = true,
@@ -100,7 +106,8 @@ class ProductionHostDeviceHarness : HostDeviceHarness {
         ui.await("真实动态窗口布局", 5000) { source.exists() && JSONObject(source.readText()).optString("nonce") == nonce }
         source.writeText(JSONObject(source.readText()).put("attempt", attempt).toString())
         var observed: JSONObject? = null
-        ui.await("真实客户端返回画面", durationMs + 30_000) {
+        ui.await("真实客户端返回画面", durationMs + if (formal) 90_000 else 30_000) {
+            if (formal) FormalMediaEvidence.pollHost(ui, attempt)
             observed = runCatching { JSONObject(File(ui.directory, "client-observation.json").readText()) }.getOrNull()
             observed?.optString("attempt") == attempt && observed?.optString("nonce") == nonce
         }
@@ -112,6 +119,7 @@ class ProductionHostDeviceHarness : HostDeviceHarness {
         val text = "media-$nonce"
         File(ui.evidence, "client-observation.json").writeText(result.toString())
         File(ui.evidence, "host-observation.json").writeText(host.toString())
+        if (formal) formalRound.put("stream", result).put("host_observation", host)
         val capture = ui.app.media.state.value
         if (ui.args.getString("audio") == "true") {
             check(capture.audioCaptured >= 48_000 && capture.audioSource != "none") { "真实系统音频采集未增长" }
@@ -128,7 +136,13 @@ class ProductionHostDeviceHarness : HostDeviceHarness {
         val auth = ui.app.media.state.value.authorization
         val oldId = ui.app.media.authorizationForVerification()
         val bridge = ui.app.media.captureForVerification()
-        runBlocking { ui.app.media.state.value.authorization?.let { auth ->
+        if (formal) {
+            val response = command("formal_stop")
+            check(response.getBoolean("ui_stop") && response.getBoolean("surface_removed") && response.getBoolean("root_exited"))
+            ui.await("正式客户端停止后的 host 回收", 30_000) {
+                ui.app.media.state.value.phase == "closed" && ui.app.media.state.value.authorization == null
+            }
+        } else runBlocking { ui.app.media.state.value.authorization?.let { auth ->
             ui.app.mediaPort.interrupt(auth); ui.app.sessions.request("disconnect", "{}"); ui.app.mediaPort.release(auth)
         } }
         if (auth != null) check(runCatching { ui.app.mediaBindings.takeRoute(auth) }.isFailure) { "旧session仍可领取route" }
@@ -157,6 +171,13 @@ class ProductionHostDeviceHarness : HostDeviceHarness {
         if (restoreNaturalOrientation) { ui.device.setOrientationNatural(); restoreNaturalOrientation = false }
         File(ui.evidence, "stop.json").writeText(JSONObject().put("old_capture_rejected", registryRejected)
             .put("old_generation_input_rejected", staleInput).put("ports_released", true).toString())
+        if (formal) {
+            val stop = JSONObject().put("old_capture_rejected", registryRejected).put("old_generation_input_rejected", staleInput)
+                .put("ports_released", true).put("service_stopped", true).put("closed", ui.app.media.state.value.phase == "closed")
+            formalRound.put("stop", stop).put("ui", ui.formalUi.snapshot())
+            File(ui.evidence, "formal-host-$attempt.json").writeText(formalRound.toString(2))
+            formalRounds.put(formalRound)
+        }
         fixture?.close(); fixture = null
         return HostStopObservation(ui.app.media.state.value.phase == "closed", registryRejected, staleInput)
     }
@@ -314,13 +335,24 @@ class ProductionHostDeviceHarness : HostDeviceHarness {
         File(ui.directory, "peer-command.json").writeText(JSONObject().put("attempt", attempt).put("id", id)
             .put("command", kind).put("details", details).toString())
         var result: JSONObject? = null
-        ui.await("真实客户端 $kind", 15_000) {
+        ui.await("真实客户端 $kind", if (formal) 45_000 else 15_000) {
             result = runCatching { JSONObject(File(ui.directory, "peer-observation.json").readText()) }.getOrNull()
             result?.optString("attempt") == attempt && result?.optString("id") == id
         }
         return requireNotNull(result)
     }
+    internal fun saveFormalRounds() {
+        check(formal && formalRounds.length() == 2)
+        check(formalRounds.getJSONObject(0).getString("attempt") != formalRounds.getJSONObject(1).getString("attempt"))
+        check(formalRounds.getJSONObject(0).getJSONObject("context").getString("session_id") !=
+            formalRounds.getJSONObject(1).getJSONObject("context").getString("session_id"))
+        File(ui.evidence, "formal-host-rounds.json").writeText(JSONObject().put("rounds", formalRounds).toString(2))
+    }
     override fun close() {
+        if (formal && attempt.isNotBlank() && !formalRound.has("stop")) {
+            formalRound.put("attempt", attempt).put("ui", ui.formalUi.snapshot())
+            File(ui.evidence, "formal-host-$attempt.json").writeText(formalRound.toString(2))
+        }
         try { runBlocking { ui.app.media.state.value.authorization?.let { auth ->
             ui.app.mediaPort.interrupt(auth); ui.app.sessions.request("disconnect", "{}"); ui.app.mediaPort.release(auth)
         } } } finally { fixture?.close(); ui.close() }
