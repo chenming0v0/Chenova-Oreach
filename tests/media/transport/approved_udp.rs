@@ -55,9 +55,7 @@ fn packets(channel: &str) -> Vec<Vec<u8>> {
     // READY 经同一 UDP socket 往返，先确认对端可读和两侧源地址映射。
     let mut packets = vec![format!("oreach-approved-udp-v1:{channel}:ready").into_bytes()];
     // 保持实际载荷长度，尤其零长度包不能用额外序号或结束标记替代。
-    packets.extend(LENGTHS.map(|len| {
-        (0..len).map(|n| (n % 256) as u8).collect::<Vec<u8>>()
-    }));
+    packets.extend(LENGTHS.map(|len| (0..len).map(|n| (n % 256) as u8).collect::<Vec<u8>>()));
     packets
 }
 fn packet_index(packets: &[Vec<u8>], bytes: &[u8], channel: &str) -> usize {
@@ -65,7 +63,10 @@ fn packet_index(packets: &[Vec<u8>], bytes: &[u8], channel: &str) -> usize {
         .iter()
         .position(|packet| packet.as_slice() == bytes)
         .unwrap_or_else(|| {
-            panic!("UDP内容错误: channel={channel} received_len={}", bytes.len())
+            panic!(
+                "UDP内容错误: channel={channel} received_len={}",
+                bytes.len()
+            )
         })
 }
 fn timed_out(error: &std::io::Error) -> bool {
@@ -124,13 +125,15 @@ fn serve(
             Ok(()) => {
                 assert_eq!(
                     next, STAGES,
-                    "UDP服务端缺少完整覆盖: channel={}", trace.channel
+                    "UDP服务端缺少完整覆盖: channel={}",
+                    trace.channel
                 );
                 return;
             }
             Err(mpsc::TryRecvError::Disconnected) => {
                 panic!(
-                    "UDP客户端未完成全部回包: channel={} next={next}", trace.channel
+                    "UDP客户端未完成全部回包: channel={} next={next}",
+                    trace.channel
                 );
             }
             Err(mpsc::TryRecvError::Empty) => {}
@@ -138,7 +141,8 @@ fn serve(
         let remaining = deadline.saturating_duration_since(Instant::now());
         assert!(
             !remaining.is_zero(),
-            "UDP服务端超时: channel={} next={next}", trace.channel
+            "UDP服务端超时: channel={} next={next}",
+            trace.channel
         );
         socket
             .set_read_timeout(Some(remaining.min(Duration::from_millis(100))))
@@ -147,7 +151,8 @@ fn serve(
             Ok(value) => value,
             Err(error) if timed_out(&error) => continue,
             Err(error) => panic!(
-                "UDP服务端接收失败: channel={} next={next} error={error}", trace.channel
+                "UDP服务端接收失败: channel={} next={next} error={error}",
+                trace.channel
             ),
         };
         assert_ne!(from.port(), local.port(), "UDP代理必须使用临时源端口");
@@ -158,7 +163,8 @@ fn serve(
         let index = packet_index(&packets, &buffer[..n], trace.channel);
         assert!(
             index <= next,
-            "UDP请求越过未完成阶段: channel={} next={next} received={index}", trace.channel
+            "UDP请求越过未完成阶段: channel={} next={next} received={index}",
+            trace.channel
         );
         // 已收到的请求可以再次 echo；重复包不推进长度覆盖或截止时间。
         if index == next {
@@ -172,7 +178,8 @@ fn serve(
         let remaining = deadline.saturating_duration_since(Instant::now());
         assert!(
             !remaining.is_zero(),
-            "UDP服务端回包超时: channel={} stage={index}", trace.channel
+            "UDP服务端回包超时: channel={} stage={index}",
+            trace.channel
         );
         socket.set_write_timeout(Some(remaining)).unwrap();
         assert_eq!(socket.send_to(&buffer[..n], from).unwrap(), n);
@@ -215,7 +222,8 @@ fn exchange(port: u16, trace: Arc<ChannelEvidence>, deadline: Instant) {
                 let received = packet_index(&packets, &buffer[..n], trace.channel);
                 assert!(
                     received <= index,
-                    "UDP回包越过当前阶段: channel={} stage={index} received={received}", trace.channel
+                    "UDP回包越过当前阶段: channel={} stage={index} received={received}",
+                    trace.channel
                 );
                 trace.sides[0].lock().unwrap().received[received] += 1;
                 if received == index {
