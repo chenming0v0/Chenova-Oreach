@@ -139,7 +139,7 @@ class DesktopSystemSettingsTest {
         model.systemSettings.refreshAll()
         model.perform(UiAction.SetTheme(ThemeMode.Light))
         runCurrent()
-        assertEquals(listOf(UiAction.SetTheme(ThemeMode.Light)), calls)
+        assertEquals(listOf<UiAction>(UiAction.SetTheme(ThemeMode.Light)), calls)
         assertTrue(model.prefs.autostart)
         assertTrue(model.systemSettings.preventSleep.busy)
         pending.complete(DesktopSettingValue(enabled = false, error = "防休眠恢复失败"))
