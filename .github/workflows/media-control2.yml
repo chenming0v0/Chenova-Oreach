@@ -604,7 +604,7 @@ jobs:
           if not (root / 'renderer' / 'SHA256SUMS').is_file():
               errors.append('renderer SHA256SUMS evidence is missing')
           for round_number in (1, 2):
-              smoke = read_json(root / 'renderer' / f'smoke-{round_number}.json')
+              smoke = read_json(root / 'renderer' / 'renderer' / f'smoke-{round_number}.json')
               if not smoke:
                   errors.append(f'stereo renderer round {round_number} evidence is missing')
               elif smoke.get('muted') is not False or smoke.get('audio_frames_played', 0) < 48000:
