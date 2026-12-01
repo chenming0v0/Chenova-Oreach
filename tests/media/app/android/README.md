@@ -73,7 +73,7 @@ MEDIA_TEST_JNI="$RUNNER_TEMP/media-test-jni" \
 
 ## 正式控制面双设备harness
 
-`media-control2.yml` 的 `android-host-pair` 在 GitHub-hosted Ubuntu 24.04 上创建 API34、x86_64 Google APIs 双AVD，复用同次 `android-client` 上传的正式 debug app/androidTest APK。job 固定 checkout 公开 Onexus `chenming0v0/Chenova-Onexus` SHA `97058ed969eab0efbcc10774d03eb8497d57fac6`，用 Rust 1.100.1 与该 SHA 自带的 Cargo.lock 构建真实 `onexus-server`。
+`media-control2.yml` 的 `android-host-pair` 在 GitHub-hosted Ubuntu 24.04 上创建 API34、x86_64 Google APIs 双AVD，复用同次 `android-client` 上传的正式 debug app/androidTest APK。job 固定 checkout 公开 Onexus `chenming0v0/Chenova-Onexus` SHA `9c4bc8d992998c99af17c0fcadffca99b9d02c54`，用 Rust 1.100.1 与该 SHA 自带的 Cargo.lock 构建真实 `onexus-server`。
 
 每次 job 在独立 `$RUNNER_TEMP` 私有目录生成短期 P-256 TLS 证书，SAN 含 `10.0.2.2` 与 `127.0.0.1`。Onexus 只绑定当前 runner 的 `0.0.0.0:8443`，开启临时注册并关闭 TURN；runner 通过信任该临时证书且验证 loopback IP 的标准库 TLS context 请求 `GET /v0/health` 和真实 `POST /v0/auth/register`。两台 AVD 访问 `https://10.0.2.2:8443`，正式 Oreach verifier 对叶证书 DER SHA-256 精确 pin 后继续检查 IP SAN、有效期与 TLS 签名。
 

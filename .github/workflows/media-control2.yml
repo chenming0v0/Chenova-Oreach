@@ -911,7 +911,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: chenming0v0/Chenova-Onexus
-          ref: 97058ed969eab0efbcc10774d03eb8497d57fac6
+          ref: 9c4bc8d992998c99af17c0fcadffca99b9d02c54
           path: onexus-source
           persist-credentials: false
       - uses: actions/setup-python@v5
@@ -1128,7 +1128,7 @@ jobs:
             local case_name="$1"
             local audio="$2"
             shift 2
-            local case_root="$root/$case_name"
+            local case_root="$root/$case_name/audio-$audio"
             mkdir -p "$case_root"
             local -a audio_args=()
             if [[ "$audio" == true ]]; then audio_args+=(--audio); fi
@@ -1185,7 +1185,8 @@ jobs:
           rows = [line.split('\t') for line in (root / 'scenario-exit-codes.tsv').read_text(encoding='utf-8').splitlines()[1:]]
           results = []
           for case, audio in expected:
-              status_path = root / case / 'run-status.json'
+              case_root = root / case / f'audio-{str(audio).lower()}'
+              status_path = case_root / 'run-status.json'
               matching = [row for row in rows if len(row) == 3 and row[0] == case and row[1] == str(audio).lower()]
               if len(matching) != 1 or matching[0][2] != '0':
                   errors.append(f'{case} audio={str(audio).lower()} runner did not exit zero')
@@ -1196,11 +1197,13 @@ jobs:
                   errors.append(f'{case} audio={str(audio).lower()} run-status missing or invalid: {type(exc).__name__}')
               if not isinstance(status, dict) or status.get('status') != 'passed':
                   errors.append(f'{case} audio={str(audio).lower()} system/evidence status did not pass')
-              sums = root / case / 'SHA256SUMS'
+              if isinstance(status, dict) and (status.get('case') != case or status.get('audio_requested') is not audio):
+                  errors.append(f'{case} audio={str(audio).lower()} run-status belongs to a different scenario')
+              sums = case_root / 'SHA256SUMS'
               try:
                   for line in sums.read_text(encoding='utf-8').splitlines():
                       digest, name = line.split('  ', 1)
-                      path = root / case / name
+                      path = case_root / name
                       if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
                           errors.append(f'{case} evidence hash mismatch: {name}')
               except Exception as exc:

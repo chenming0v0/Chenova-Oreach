@@ -20,7 +20,7 @@ class EphemeralOnexusFixtures(unittest.TestCase):
     def test_pin_lock_matches_workflow_exact_checkout(self):
         contract = backend.read_pin_lock()
         self.assertEqual(contract['repo'], 'chenming0v0/Chenova-Onexus')
-        self.assertEqual(contract['revision'], '97058ed969eab0efbcc10774d03eb8497d57fac6')
+        self.assertEqual(contract['revision'], '9c4bc8d992998c99af17c0fcadffca99b9d02c54')
         self.assertEqual(contract['package'], 'onexus-server')
         self.assertEqual(contract['toolchain'], '1.100.1')
         workflow = (ROOT / '.github/workflows/media-control2.yml').read_text(encoding='utf-8')
