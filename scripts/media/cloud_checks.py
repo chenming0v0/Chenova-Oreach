@@ -43,7 +43,7 @@ def main():
         # ffmpeg 仅用于生成夹具，其 Windows 构建按 ANSI 解析 argv，非 ASCII 路径会被当成非法文件名。
         fixture = Path('fixture.h264')
         check('fixture', [runtime / 'ffmpeg.exe', '-hide_banner', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30',
-              '-t', '30', '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-g', '1',
+              '-t', '30', '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-g', '60', '-bf', '0',
               '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-f', 'h264', fixture])
         check('renderer', [runtime / 'renderer_smoke.exe', fixture, output / 'renderer', 'software', 'audio' if a.audio else 'muted'])
         check('renderer-evidence', [sys.executable, '-B', REPO / 'tests/media/windows-client/verify_evidence.py', '--smoke', output / 'renderer'])

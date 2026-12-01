@@ -727,6 +727,8 @@ jobs:
           mkdir -p build/moonlight-source-check
           python -B tests/media/android-client/check_sources.py
           python -B tests/media/android-client/check_moonlight.py --output build/moonlight-source-check/android.json
+          python -B tests/media/windows-client/check_static.py
+          python -B tests/media/windows-client/check_moonlight.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

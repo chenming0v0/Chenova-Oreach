@@ -2,16 +2,23 @@
 """不编译：检查源码编码、配置、跨平台包名及 Python 语法。"""
 import ast
 from pathlib import Path
+import sys
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[2]
 ENGINE = ROOT / "engine"
+sys.path.insert(0, str(ROOT / "scripts/media"))
+from vendor_sources import verify_vendor_sources
 
 
 def main():
     files = [p for p in ENGINE.rglob("*") if p.is_file() and not any(v in {"target", "__pycache__"} for v in p.relative_to(ENGINE).parts)]
     files += [ROOT / "rust-toolchain.toml", ROOT / ".github/workflows/engine-control2.yml"]
+    # 上游源码和二进制 shader 以精确来源摘要验证，自有文件继续检查文本规范。
+    vendor = verify_vendor_sources(ROOT)["files"]
     for path in files:
+        if path.relative_to(ROOT).as_posix() in vendor:
+            continue
         data = path.read_bytes()
         assert b"\r" not in data, f"CRLF: {path}"
         text = data.decode("utf-8")
