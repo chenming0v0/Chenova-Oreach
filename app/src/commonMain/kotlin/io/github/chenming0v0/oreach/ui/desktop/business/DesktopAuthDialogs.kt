@@ -19,7 +19,7 @@ internal fun LoginPickContent(model: DesktopModel) {
     val c = OreachTheme.colors
     DialogTitle("登录")
     DialogDesc("三种方式任选，也可以都登录。", 10.dp)
-    MethodRow("srv", c.srcOfficial, "官方账号", "永不收费，只做打洞", GuideTargetIds.LOGIN_OFFICIAL) { model.openModal(LoginOfficialModal()) }
+    MethodRow("srv", c.srcOfficial, "官方账号", "公益 HTTPS 控制面，不提供中继", GuideTargetIds.LOGIN_OFFICIAL) { model.openModal(LoginOfficialModal()) }
     MethodRow("srv", c.srcServer, "自己的服务器", "使用自己的账号和服务器", GuideTargetIds.LOGIN_SERVER) { model.openModal(AddServerModal()) }
     MethodRow("srv", c.srcTs, "Tailscale", "不用装客户端，不占系统 VPN", GuideTargetIds.LOGIN_TS) { model.openModal(LoginTsModal()) }
     BtnRow { DSecondaryButton("稍后再说", Modifier.weight(1f)) { model.closeModal() } }
@@ -28,8 +28,8 @@ internal fun LoginPickContent(model: DesktopModel) {
 @Composable
 internal fun LoginOfficialContent(model: DesktopModel, m: LoginOfficialModal) {
     DialogTitle("登录官方服务器")
-    DialogDesc("永不收费的公益后端，只做打洞，不提供中转。", 10.dp)
-    DialogField("账号", m.account, { m.account = it }, "用户名或邮箱")
+    DialogDesc("公益 HTTPS 控制面，不承载媒体与中继。", 10.dp)
+    DialogField("账号", m.account, { m.account = it }, "用户名")
     DialogField("密码", m.password, { m.password = it }, "密码", password = true)
     BtnRow {
         DSecondaryButton("取消", Modifier.weight(1f)) { model.closeModal() }
@@ -56,7 +56,7 @@ internal fun OfficialDetailContent(model: DesktopModel, m: OfficialDetailModal) 
     DialogRow("账号", model.officialAccount)
     DialogRow("地址", profile?.url ?: "未配置")
     DialogRow("线路", model.lines().filter { it.serverId == profile?.id }.joinToString(" / ") { it.name }.ifEmpty { "选择设备后查询" })
-    DialogRow("提供", "账号、信令、打洞判定")
+    DialogRow("提供", "账号、设备、信令与候选交换")
     profile?.let { ServerStatus(model, it.id) }
     BtnRow {
         DSecondaryButton("退出登录", Modifier.weight(1f), enabled = !m.busy && profile != null) {

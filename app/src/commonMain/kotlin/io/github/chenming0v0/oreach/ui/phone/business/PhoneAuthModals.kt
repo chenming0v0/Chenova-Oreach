@@ -32,7 +32,7 @@ internal fun LoginOfficialModal(state: PhoneUiState, modal: PhoneModal.LoginOffi
         DialogTitle("登录官方服务器")
         DialogDesc("公益 HTTPS 控制面，不承载媒体与中继。")
         DialogBody {
-            FieldBlock("账号") { PhoneTextField(modal.account, { if (!modal.pending) modal.account = it }, "用户名或邮箱") }
+            FieldBlock("账号") { PhoneTextField(modal.account, { if (!modal.pending) modal.account = it }, "用户名") }
             FieldBlock("密码") { PhoneTextField(modal.password, { if (!modal.pending) modal.password = it }, "密码", password = true) }
             ModalStatus(state, modal, "正在验证账号…")
             if (profile == null) ErrorText("当前构建未配置官方服务器")
