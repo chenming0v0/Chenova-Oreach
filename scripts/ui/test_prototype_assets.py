@@ -146,8 +146,16 @@ class ResourceAndApi(unittest.TestCase):
         for path in [UI/'phone/PhoneComponents.kt', UI/'desktop/DesktopComponents.kt', *sorted((UI/'theme').glob('*.kt'))]:
             content = path.read_text(encoding='utf-8')
             if '.blur(' in content:
-                self.assertEqual('PrototypeRouteBackground.kt', path.name)
-                self.assertIn('if (glass) Modifier.blur(26.dp)', content)
+                if path.name == 'PrototypeRouteBackground.kt':
+                    self.assertIn('if (glass) Modifier.blur(26.dp)', content)
+                else:
+                    self.assertEqual('PrototypeEmptyGlassBackground.kt', path.name)
+                    self.assertEqual({'prototypeEmptyGlassMatrix', 'PrototypeEmptyGlassBackground'},
+                                     set(re.findall(r'\bfun (\w+)\(', content)))
+                    self.assertIn('modifier = Modifier.fillMaxSize().blur(22.dp)', content)
+                    self.assertIn('Image(painterResource(Res.drawable.prototype_landscape)', content)
+                    self.assertNotIn('content:', content)
+                    self.assertNotRegex(content, r'\b(?:BasicText|Text|Column|Button|PhoneButton|DPrimaryButton)\s*\(')
 
     def test_owned_kotlin_and_generated_files_keep_lf(self):
         files = [UI/'phone/PhoneComponents.kt',UI/'desktop/DesktopComponents.kt',UI/'desktop/DesktopIcons.kt',UI/'session/Glyphs.kt', *sorted((UI/'theme').glob('*.kt'))]

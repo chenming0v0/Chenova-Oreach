@@ -6,24 +6,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
@@ -60,27 +52,6 @@ fun PrototypeArtwork(
             alignment = BiasAlignment(0f, positionY * 2f - 1f),
         )
         if (dim) Box(Modifier.matchParentSize().background(Color(0x66000000)))
-    }
-}
-
-internal fun prototypeEmptyGlassMatrix(): ColorMatrix = ColorMatrix().apply { setToSaturation(1.6f) }
-
-/** 按整张空态图的坐标裁取玻璃背景；滤镜仅作用于背景，不模糊文字与按钮。 */
-@Composable
-fun PrototypeEmptyGlassBackground(imageWidth: Dp, imageHeight: Dp, left: Dp, top: Dp, modifier: Modifier = Modifier) {
-    val filter = remember { ColorFilter.colorMatrix(prototypeEmptyGlassMatrix()) }
-    Box(modifier.clip(RectangleShape)) {
-        Box(Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).requiredSize(imageWidth, imageHeight).offset(-left, -top)) {
-            Image(painterResource(Res.drawable.prototype_landscape), contentDescription = null,
-                modifier = Modifier.fillMaxSize().blur(22.dp), contentScale = ContentScale.Crop,
-                alignment = BiasAlignment(0f, PrototypeCrop.empty * 2f - 1f), colorFilter = filter)
-        }
-        Box(Modifier.matchParentSize().drawBehind {
-            val half = (size.width + size.height) / 4f
-            val delta = Offset(half, half)
-            drawRect(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.06f)),
-                start = center - delta, end = center + delta))
-        })
     }
 }
 
