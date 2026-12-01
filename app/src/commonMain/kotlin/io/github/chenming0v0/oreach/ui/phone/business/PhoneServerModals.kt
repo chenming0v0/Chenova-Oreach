@@ -38,6 +38,9 @@ internal fun AddServerModal(state: PhoneUiState, modal: PhoneModal.AddServer) {
                 else -> {
                     FieldBlock("账号") { PhoneTextField(modal.username, { if (!modal.pending) modal.username = it }, "服务器账号，与实例名称分开") }
                     FieldBlock("密码") { PhoneTextField(modal.pwd, { if (!modal.pending) modal.pwd = it }, "账号密码", password = true) }
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
+                        DialogLink("注册账号") { modal.savedProfileId?.let { state.push(PhoneModal.RegisterAccount(it)) } }
+                    }
                 }
             }
             ModalStatus(state, modal)
@@ -110,6 +113,10 @@ internal fun ServerDetailModal(state: PhoneUiState, modal: PhoneModal.ServerDeta
             PhoneButton(if (server?.loggedIn == true) "退出登录" else "登录", Modifier.weight(1f), enabled = !modal.pending) {
                 if (server?.loggedIn == true) state.submit(modal, UiAction.Logout(profile.id))
                 else state.push(PhoneModal.LoginServer(profile.id))
+            }
+            if (server?.loggedIn != true) PhoneButton("注册", Modifier.weight(1f), primary = false, enabled = !modal.pending) {
+                state.push(PhoneModal.LoginServer(profile.id))
+                state.push(PhoneModal.RegisterAccount(profile.id))
             }
             PhoneButton("删除服务器", Modifier.weight(1f), primary = false, enabled = !modal.pending) {
                 state.submit(modal, UiAction.RemoveProfile(profile.id)) {

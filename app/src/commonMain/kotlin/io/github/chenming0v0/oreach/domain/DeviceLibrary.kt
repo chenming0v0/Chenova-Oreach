@@ -52,6 +52,23 @@ class DeviceLibrary(private val secrets: SecretStore, private val scope: Corouti
         replace(previous.copy(lastConnectedAt = at))
     }
 
+    fun rename(profileId: String, deviceId: String, displayName: String) = update {
+        mutable.value.devices.map { device ->
+            if (device.profileId == profileId && device.id == deviceId) device.copy(name = displayName) else device
+        }
+    }
+
+    fun removeRecent(device: SavedDevice) = update {
+        val existing = mutable.value.devices.firstOrNull { it.trustKey == device.trustKey } ?: return@update mutable.value.devices
+        if (existing.favorite) mutable.value.devices.map {
+            if (it.trustKey == existing.trustKey) it.copy(lastConnectedAt = null) else it
+        } else mutable.value.devices.filterNot { it.trustKey == existing.trustKey }
+    }
+
+    fun clearRecent() = update {
+        mutable.value.devices.filter { it.favorite }.map { it.copy(lastConnectedAt = null) }
+    }
+
     private fun replace(device: SavedDevice): List<SavedDevice> = (mutable.value.devices.filterNot { it.trustKey == device.trustKey } + device)
         .sortedByDescending { it.lastConnectedAt ?: 0 }.let { items -> items.filter { it.favorite } + items.filterNot { it.favorite }.take(30) }
 

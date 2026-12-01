@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.time.Clock
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -99,6 +100,7 @@ class AccountStore(
         mutable.value = mutable.value.copy(
             profiles = profiles, selectedId = profile.id,
             identities = mutable.value.identities.map { if (it.id == profile.id) it.copy(sourceName = profile.name) else it },
+            registrationModes = if (changedEndpointOrTrust) mutable.value.registrationModes - profile.id else mutable.value.registrationModes,
             passwordDisplayRevision = mutable.value.passwordDisplayRevision + (if (changedEndpointOrTrust) 1L else 0L),
             message = if (changedEndpointOrTrust) "服务器地址或证书信任配置已更新，请重新登录。" else "服务器配置已保存。",
         )
@@ -167,6 +169,7 @@ class AccountStore(
                 pausedProfileIds = current.pausedProfileIds - profile.id,
                 controls = current.controls - profile.id,
                 servers = current.servers - profile.id,
+                registrationModes = current.registrationModes - profile.id,
                 passwordDisplayRevision = current.passwordDisplayRevision + 1,
                 notice = cleanupFailure?.copy(remoteCode = remoteFailure?.code) ?: remoteFailure,
                 message = message,
@@ -199,6 +202,47 @@ class AccountStore(
         resumeRegistration(profile)
         refreshServer(profile)
         mutable.value = mutable.value.copy(message = if (profile.id in mutable.value.controls) "账号已验证，当前设备已注册。" else "账号已验证；当前设备尚未注册，请查看服务器提示。")
+    }
+
+    fun refreshRegistrationMode(profileId: String) = act {
+        val profile = mutable.value.profiles.firstOrNull { it.id == profileId } ?: throw InputFailure("invalid_input")
+        val mode = registrationMode(profile)
+        mutable.value = mutable.value.copy(registrationModes = mutable.value.registrationModes + (profileId to mode),
+            message = "服务器注册策略已读取。")
+    }
+
+    /** 注册只创建账号；不会保存密码、登录令牌或触发设备注册。 */
+    fun registerAccount(profileId: String, username: String, password: String, inviteCode: String) = act {
+        val profile = mutable.value.profiles.firstOrNull { it.id == profileId } ?: throw InputFailure("invalid_input")
+        val name = username.trim()
+        if (!Regex("[a-z0-9_]{3,32}").matches(name) || password.isEmpty()) throw InputFailure("invalid_input")
+        val mode = registrationMode(profile)
+        mutable.value = mutable.value.copy(registrationModes = mutable.value.registrationModes + (profileId to mode))
+        when (mode) {
+            RegistrationMode.Closed -> throw InputFailure("registration_closed")
+            RegistrationMode.Unavailable -> throw InputFailure("registration_unavailable")
+            RegistrationMode.Invite -> if (inviteCode.isBlank()) throw InputFailure("invite_invalid")
+            RegistrationMode.Open -> Unit
+        }
+        val response = backend.request(profile, "POST", "/v0/auth/register", body = buildJsonObject {
+            put("username", name); put("password", password)
+            if (mode == RegistrationMode.Invite) put("invite_code", inviteCode)
+        })
+        if (response.requiredText("username") != name || response.requiredText("account_id").isBlank() || response.integer("created_at") == null)
+            throw InputFailure("invalid_response")
+        mutable.value = mutable.value.copy(message = "账号已创建，请使用登录表单登录。")
+    }
+
+    private suspend fun registrationMode(profile: ServerProfile): RegistrationMode {
+        val response = backend.request(profile, "GET", "/v0/capabilities")
+        val features = response["features"] as? JsonObject ?: throw InputFailure("invalid_response")
+        if (!features.flag("accounts")) return RegistrationMode.Unavailable
+        return when (response.requiredText("registration_mode")) {
+            "open" -> RegistrationMode.Open
+            "invite" -> RegistrationMode.Invite
+            "closed" -> RegistrationMode.Closed
+            else -> throw InputFailure("invalid_response")
+        }
     }
 
     fun verifyAccount() = act {
@@ -250,6 +294,29 @@ class AccountStore(
         mutable.value = mutable.value.copy(servers = mutable.value.servers + (profileId to snapshot.copy(
             devices = (snapshot.devices + next.devices).distinctBy { it.id }, nextCursor = next.nextCursor,
         )))
+    }
+
+    fun renameDevice(profileId: String, deviceId: String, displayName: String, userConfirmed: Boolean) = act {
+        if (!userConfirmed) throw InputFailure("permission_denied")
+        val name = displayName.trim()
+        if (name.isEmpty() || name.count { it !in '\uDC00'..'\uDFFF' } > 64 || name.encodeToByteArray().size > 128)
+            throw InputFailure("invalid_input")
+        val profile = mutable.value.profiles.firstOrNull { it.id == profileId } ?: throw InputFailure("invalid_input")
+        if (profile.source == IdentitySource.Tailscale) throw InputFailure("unsupported")
+        val now = nowMillis() / 1000
+        val identity = mutable.value.identities.firstOrNull { it.id == profileId && it.source == profile.source && it.validAt(now) }
+            ?: throw InputFailure("unauthorized")
+        val token = stored { repository.token(profile) } ?: throw InputFailure("unauthorized")
+        if (stored { repository.expiry(profile) }?.let { it <= now } == true || !identity.validAt(now)) throw InputFailure("unauthorized")
+        val server = mutable.value.servers[profileId] ?: throw InputFailure("invalid_state")
+        if (server.devices.none { it.profileId == profileId && it.id == deviceId }) throw InputFailure("not_found")
+        val response = backend.request(profile, "PATCH", "/v0/devices/${queryValue(deviceId)}",
+            body = buildJsonObject { put("display_name", name) }, token = token)
+        val updated = readDevices(profileId, buildJsonObject { put("items", JsonArray(listOf(response))) }).single()
+        if (updated.id != deviceId || updated.name != name) throw InputFailure("invalid_response")
+        val devices = server.devices.map { if (it.profileId == profileId && it.id == deviceId) updated else it }
+        mutable.value = mutable.value.copy(servers = mutable.value.servers + (profileId to server.copy(devices = devices)),
+            message = "设备已在此账号重命名。")
     }
 
     fun expireIdentities() = act(clearFeedback = false) { reconcile() }

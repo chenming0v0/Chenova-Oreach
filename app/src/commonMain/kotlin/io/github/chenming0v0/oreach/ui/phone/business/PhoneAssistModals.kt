@@ -55,13 +55,16 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
                         modifier = Modifier.prototypeEnter(index, PrototypeEnter.DialogItem),
                         onClick = { state.push(PhoneModal.ConnectRoute(device.trustKey, DeviceMode.Control, null)) }) {
                         if (favorites) PhoneIconButton("trash") { state.submit(modal, UiAction.ToggleFavorite(device)) }
-                        else ChevronRight()
+                        else PhoneIconButton("close") { state.submit(modal, UiAction.RemoveRecent(device)) }
                     }
                 }
             }
             ModalStatus(state, modal)
         }
         DialogButtons {
+            if (!favorites && entries.isNotEmpty()) PhoneButton("清除最近", Modifier.weight(1f), primary = false, enabled = !modal.pending) {
+                state.submit(modal, UiAction.ClearRecent)
+            }
             if (favorites && candidate != null && entries.none { it.trustKey == candidate.trustKey }) {
                 PhoneButton("收藏当前设备", Modifier.weight(1f), primary = false, enabled = !modal.pending) { state.submit(modal, UiAction.ToggleFavorite(candidate)) }
             }

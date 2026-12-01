@@ -27,6 +27,7 @@ internal fun LoginPickContent(model: DesktopModel) {
 
 @Composable
 internal fun LoginOfficialContent(model: DesktopModel, m: LoginOfficialModal) {
+    val profile = model.snapshot.account.profiles.firstOrNull { it.source == IdentitySource.Official }
     DialogTitle("登录官方服务器")
     DialogDesc("公益 HTTPS 控制面，不承载媒体与中继。", 10.dp)
     DialogField("账号", m.account, { m.account = it }, "用户名")
@@ -34,7 +35,6 @@ internal fun LoginOfficialContent(model: DesktopModel, m: LoginOfficialModal) {
     BtnRow {
         DSecondaryButton("取消", Modifier.weight(1f)) { model.closeModal() }
         DPrimaryButton(if (m.busy) "登录中…" else "登录", Modifier.weight(1f), enabled = !m.busy) {
-            val profile = model.snapshot.account.profiles.firstOrNull { it.source == IdentitySource.Official }
             when {
                 m.account.isBlank() || m.password.isBlank() -> m.error = "请填写账号和密码"
                 profile == null -> m.error = "当前构建未配置官方服务器"
@@ -42,9 +42,48 @@ internal fun LoginOfficialContent(model: DesktopModel, m: LoginOfficialModal) {
             }
         }
     }
-    Box(Modifier.fillMaxWidth().padding(top = 14.dp), contentAlignment = Alignment.Center) {
+    if (profile != null) Box(Modifier.fillMaxWidth().padding(top = 14.dp), contentAlignment = Alignment.Center) {
         DTxt("注册账号", color = OreachTheme.colors.primary, size = 14.sp,
-            modifier = Modifier.clickable { model.submit(m, UiAction.Unsupported("账号注册")) })
+            modifier = Modifier.clickable { model.openModal(RegistrationAccountModal(profile.id)) })
+    }
+}
+
+@Composable
+internal fun RegistrationAccountContent(model: DesktopModel, m: RegistrationAccountModal) {
+    val profile = model.snapshot.account.profiles.firstOrNull { it.id == m.profileId }
+    val mode = model.snapshot.account.registrationModes[m.profileId]
+    LaunchedEffect(m) {
+        if (!m.modeRequested) {
+            m.modeRequested = true
+            model.submit(m, UiAction.RefreshRegistrationMode(m.profileId))
+        }
+    }
+    DialogTitle("注册账号")
+    DialogDesc(profile?.let { "${it.name} · ${it.url}" } ?: "服务器配置已移除")
+    when (mode) {
+        RegistrationMode.Open -> DialogDesc("开放注册", 4.dp)
+        RegistrationMode.Invite -> DialogDesc("需要有效邀请码", 4.dp)
+        RegistrationMode.Closed -> DialogDesc("此服务器已关闭注册，请联系管理员。", 4.dp)
+        RegistrationMode.Unavailable -> DialogDesc("此服务器未启用账号服务。", 4.dp)
+        null -> if (!m.busy) DialogDesc("正在读取服务器注册策略。", 4.dp)
+    }
+    if (mode == RegistrationMode.Open || mode == RegistrationMode.Invite) {
+        DialogField("用户名", m.draft.username, { if (!m.busy) m.draft.username = it }, "3–32位小写字母、数字或下划线")
+        DialogField("密码", m.draft.password, { if (!m.busy) m.draft.password = it }, "12–128位", password = true)
+        if (mode == RegistrationMode.Invite) DialogField("邀请码", m.draft.inviteCode,
+            { if (!m.busy) m.draft.inviteCode = it }, "请输入邀请码", password = true)
+    }
+    BtnRow {
+        DSecondaryButton("取消", Modifier.weight(1f)) { model.closeModal() }
+        if (mode == null && !m.busy) DSecondaryButton("重新读取", Modifier.weight(1f)) {
+            model.submit(m, UiAction.RefreshRegistrationMode(m.profileId))
+        }
+        if (mode == RegistrationMode.Open || mode == RegistrationMode.Invite) DPrimaryButton("创建账号", Modifier.weight(1f),
+            enabled = !m.busy && profile != null) {
+            if (m.draft.username.isBlank() || m.draft.password.isEmpty() ||
+                (mode == RegistrationMode.Invite && m.draft.inviteCode.isBlank())) m.error = "请填写用户名、密码和所需邀请码"
+            else model.submit(m, m.draft.takeAction(m.profileId)) { model.completeRegistration(m) }
+        }
     }
 }
 

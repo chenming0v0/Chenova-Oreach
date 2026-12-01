@@ -143,8 +143,33 @@ internal fun DeviceInfoModal(state: PhoneUiState, modal: PhoneModal.DeviceInfo) 
             ModalStatus(state, modal)
         }
         DialogButtons {
-            PhoneButton("重命名", Modifier.weight(1f), primary = false) { state.perform(UiAction.Unsupported("重命名")) }
+            if (saved?.profileId != null && saved.profileId != TAILSCALE_IDENTITY) PhoneButton("重命名", Modifier.weight(1f), primary = false) {
+                state.push(PhoneModal.RenameDevice(saved.profileId, saved.id, saved.name))
+            }
             PhoneButton("完成", Modifier.weight(1f), onClick = state::pop)
+        }
+    }
+}
+
+@Composable
+internal fun RenameDeviceModal(state: PhoneUiState, modal: PhoneModal.RenameDevice) {
+    val profile = modal.profileId?.let { id -> state.snapshot.account.profiles.firstOrNull { it.id == id } }
+    BusinessDialog(onDismiss = state::pop) {
+        DialogTitle("重命名设备")
+        DialogDesc(profile?.let { "${it.name} · 服务端设备名称" } ?: "账号来源不可用")
+        DialogBody {
+            FieldBlock("设备名称") { PhoneTextField(modal.name, { if (!modal.pending) modal.name = it }, "最多64个字符") }
+            ModalStatus(state, modal)
+        }
+        DialogButtons {
+            PhoneButton("取消", Modifier.weight(1f), primary = false, onClick = state::pop)
+            PhoneButton("保存", Modifier.weight(1f), enabled = !modal.pending && profile != null) {
+                val profileId = modal.profileId
+                if (profileId == null || modal.name.isBlank()) modal.error = "请输入设备名称并确认账号来源"
+                else state.submit(modal, UiAction.RenameDevice(profileId, modal.deviceId, modal.name, userConfirmed = true)) {
+                    state.pop(); state.toast("设备名称已更新")
+                }
+            }
         }
     }
 }

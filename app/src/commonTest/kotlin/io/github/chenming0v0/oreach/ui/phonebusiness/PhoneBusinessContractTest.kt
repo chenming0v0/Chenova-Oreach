@@ -158,6 +158,26 @@ class PhoneBusinessContractTest {
         assertEquals("actual-host", value.phoneHostCopy())
     }
 
+    @Test fun registrationPasswordsAndInvitesClearOnSubmitAndLeave() = runTest {
+        val state = PhoneUiState(this)
+        val form = PhoneModal.RegisterAccount("profile-a")
+        form.draft.username = "alice"
+        form.draft.password = "private-password-12"
+        form.draft.inviteCode = "private-invite-code"
+        state.push(form)
+        val action = form.draft.takeAction(form.profileId)
+        assertIs<UiAction.RegisterAccount>(action)
+        assertEquals("alice", form.draft.username)
+        assertEquals("", form.draft.password)
+        assertEquals("", form.draft.inviteCode)
+        form.draft.password = "retry-password-12"
+        form.draft.inviteCode = "retry-invite-code"
+        state.pop()
+        assertTrue(form.closing)
+        assertEquals("", form.draft.password)
+        assertEquals("", form.draft.inviteCode)
+    }
+
     @Test fun identityActionsAndNavigationInvalidatePagePasswordReads() = runTest {
         val actions = Actions(ready())
         val state = PhoneUiState(this, actions)

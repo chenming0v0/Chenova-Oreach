@@ -51,6 +51,19 @@ class DesktopBusinessTest {
         assertFalse(form.visible)
     }
 
+    @Test fun registrationPasswordsAndInvitesClearWhenDialogCloses() = runTest {
+        val model = DesktopModel(this)
+        val form = RegistrationAccountModal("profile-a")
+        model.openModal(form)
+        form.draft.username = "alice"
+        form.draft.password = "private-password-12"
+        form.draft.inviteCode = "private-invite-code"
+        model.closeModal()
+        assertEquals("alice", form.draft.username)
+        assertEquals("", form.draft.password)
+        assertEquals("", form.draft.inviteCode)
+    }
+
     @Test fun lateLoginCompletionDoesNotDismissANewDialog() = runTest {
         val reply = CompletableDeferred<UiResult>()
         val actions = Actions(ready()) { reply.await() }

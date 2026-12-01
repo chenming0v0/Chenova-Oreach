@@ -24,6 +24,11 @@ sealed interface UiAction {
     data class SelectProfile(val profileId: String) : UiAction
     data class PinIdentity(val identityId: String?) : UiAction
     data object RefreshAccounts : UiAction
+    data class RefreshRegistrationMode(val profileId: String) : UiAction
+    data class RegisterAccount(val profileId: String, val username: String, val password: String, val inviteCode: String) : UiAction
+    data class RenameDevice(val profileId: String, val deviceId: String, val displayName: String, val userConfirmed: Boolean) : UiAction
+    data object ClearRecent : UiAction
+    data class RemoveRecent(val device: SavedDevice) : UiAction
     data class MoreDevices(val profileId: String) : UiAction
     data class RevokeDevice(val target: UiDeviceRevocation, val userConfirmed: Boolean) : UiAction
     data object InitializeTailscale : UiAction

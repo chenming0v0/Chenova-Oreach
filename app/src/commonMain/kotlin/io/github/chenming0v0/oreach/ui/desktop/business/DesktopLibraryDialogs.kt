@@ -75,13 +75,18 @@ internal fun RecentContent(model: DesktopModel) {
     if (model.recent.isEmpty()) DialogDesc("还没有连接记录")
     model.recent.forEach { recent ->
         val key = recent.deviceId ?: return@forEach
-        Row(Modifier.fillMaxWidth().clickable { model.openDevice(key) }.padding(horizontal = 24.dp, vertical = 12.dp)) {
-            Column(Modifier.weight(1f)) {
+        val device = model.savedDevice(key)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).clickable { model.openDevice(key) }) {
                 DTxt(recent.name, size = 16.sp)
                 DTxt(recent.path, color = OreachTheme.colors.onSurface2, size = 13.sp)
             }
             DTxt(recent.whenText, color = OreachTheme.colors.onSurface2, size = 13.sp)
+            if (device != null) DIconButton("close", onClick = { model.perform(UiAction.RemoveRecent(device)) }, iconSize = 18.dp)
         }
     }
-    BtnRow { DSecondaryButton("关闭", Modifier.weight(1f)) { model.closeModal() } }
+    BtnRow {
+        if (model.recent.isNotEmpty()) DSecondaryButton("清除最近", Modifier.weight(1f)) { model.perform(UiAction.ClearRecent) }
+        DSecondaryButton("关闭", Modifier.weight(1f)) { model.closeModal() }
+    }
 }

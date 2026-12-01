@@ -96,6 +96,12 @@ internal fun AddServerContent(model: DesktopModel, m: AddServerModal) {
                     }
                 }
             }
+            m.savedProfileId?.let { profileId ->
+                Box(Modifier.fillMaxWidth().padding(top = 10.dp), contentAlignment = Alignment.Center) {
+                    DTxt("没有账号？注册", color = OreachTheme.colors.primary, size = 13.sp,
+                        modifier = Modifier.clickable { model.openModal(RegistrationAccountModal(profileId)) })
+                }
+            }
         }
     }
 }
@@ -129,6 +135,10 @@ internal fun ServerDetailContent(model: DesktopModel, m: ServerDetailModal) {
             if (m.username.isBlank() || m.password.isBlank()) m.error = "请填写账号和密码"
             else model.submit(m, UiAction.Login(s.id, m.username.trim(), m.password)) { m.password = "" }
         } }
+        Box(Modifier.fillMaxWidth().padding(top = 10.dp), contentAlignment = Alignment.Center) {
+            DTxt("没有账号？注册", color = OreachTheme.colors.primary, size = 13.sp,
+                modifier = Modifier.clickable { model.openModal(RegistrationAccountModal(s.id)) })
+        }
     } else {
         BtnRow {
             DSecondaryButton("测服务器延迟", Modifier.weight(1f), enabled = !m.busy) { model.submit(m, UiAction.MeasureServer(s.id)) }

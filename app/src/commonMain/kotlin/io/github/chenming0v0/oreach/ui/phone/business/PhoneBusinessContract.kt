@@ -25,7 +25,7 @@ internal fun UiSnapshot.phoneAssistTarget(id: String, profileId: String?): Saved
 }
 
 internal fun UiAction.clearsPhonePassword(): Boolean = when (this) {
-    is UiAction.Login, is UiAction.Logout, UiAction.LogoutAll, is UiAction.SaveProfile,
+    is UiAction.Login, is UiAction.RegisterAccount, is UiAction.Logout, UiAction.LogoutAll, is UiAction.SaveProfile,
     is UiAction.RemoveProfile, is UiAction.PinIdentity, is UiAction.SelectProfile,
     UiAction.LoginTailscale, is UiAction.LoginTailscaleKey, UiAction.LogoutTailscale -> true
     else -> false
@@ -35,6 +35,7 @@ internal fun clearPhoneSecrets(modal: PhoneModal) {
     when (modal) {
         is PhoneModal.LoginOfficial -> modal.password = ""
         is PhoneModal.LoginServer -> modal.password = ""
+        is PhoneModal.RegisterAccount -> modal.draft.clearSecrets()
         is PhoneModal.LoginTs -> modal.key = ""
         is PhoneModal.AddServer -> modal.pwd = ""
         is PhoneModal.Assist -> { modal.key = ""; modal.code = "" }

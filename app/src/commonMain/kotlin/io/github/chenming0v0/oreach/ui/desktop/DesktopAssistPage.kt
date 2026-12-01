@@ -134,7 +134,7 @@ fun AssistPage(model: DesktopModel) {
                     DTxt("最近连接", color = c.onSurface2, size = 13.5.sp, weight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
                     if (recentChips.isNotEmpty()) {
-                        Row(Modifier.clickable { model.unsupported("清除最近连接") }, verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.clickable { model.perform(UiAction.ClearRecent) }, verticalAlignment = Alignment.CenterVertically) {
                             DIcon("trash", 15.dp, c.primary, 1.8f)
                             Spacer(Modifier.width(4.dp))
                             DTxt("清除记录", color = c.primary, size = 13.5.sp)
@@ -178,7 +178,7 @@ private fun RecentChip(model: DesktopModel, id: String) {
             modifier = Modifier.clickable { model.openModal(ConnectRouteModal(id, "control", null, device)) }.padding(end = 2.dp),
             size = 14.sp, maxLines = 1,
         )
-        Box(Modifier.size(32.dp).clickable { model.unsupported("删除最近连接记录") }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(32.dp).clickable { model.perform(UiAction.RemoveRecent(device)) }, contentAlignment = Alignment.Center) {
             DIcon("close", 13.dp, c.onSurface2, 2f)
         }
     }

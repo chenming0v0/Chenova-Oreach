@@ -56,6 +56,7 @@ fun DesktopModalHost(model: DesktopModel) {
                 when (m) {
                     is LoginPickModal -> LoginPickContent(model)
                     is LoginOfficialModal -> LoginOfficialContent(model, m)
+                    is RegistrationAccountModal -> RegistrationAccountContent(model, m)
                     is OfficialDetailModal -> OfficialDetailContent(model, m)
                     is LoginTsModal -> LoginTsContent(model, m)
                     is TsDetailModal -> TsDetailContent(model, m)

@@ -68,7 +68,9 @@ internal fun DeviceInfoContent(model: DesktopModel, m: DeviceInfoModal) {
         PopoverItem("trash", "删除设备", danger = true) { model.removeDevice(d.id) }
     }
     BtnRow {
-        DSecondaryButton("重命名", Modifier.weight(1f)) { model.openModal(RenameModal(d.id, d.name)) }
+        if (d.profileId != null && d.profileId != TAILSCALE_IDENTITY) DSecondaryButton("重命名", Modifier.weight(1f)) {
+            model.openModal(RenameModal(d.profileId, d.did, d.name))
+        }
         DPrimaryButton("完成", Modifier.weight(1f)) { model.closeModal() }
     }
 }
@@ -76,14 +78,16 @@ internal fun DeviceInfoContent(model: DesktopModel, m: DeviceInfoModal) {
 @Composable
 internal fun RenameContent(model: DesktopModel, m: RenameModal) {
     DialogTitle("重命名")
-    DialogDesc("只改这台设备在你这里的显示名称")
-    DialogField("名称", m.value, { m.value = it }, "设备名称")
+    DialogDesc("更新此账号下的服务端设备名称")
+    DialogField("名称", m.value, { if (!m.busy) m.value = it }, "设备名称")
     BtnRow {
         DSecondaryButton("取消", Modifier.weight(1f)) { model.closeModal() }
-        DPrimaryButton("保存", Modifier.weight(1f)) {
-            if (m.value.isBlank()) model.showToast("名称不能为空")
-            else {
-                model.submit(m, UiAction.Unsupported("设备重命名"))
+        DPrimaryButton("保存", Modifier.weight(1f), enabled = !m.busy && m.profileId != null) {
+            val profileId = m.profileId
+            if (profileId == null || m.value.isBlank()) m.error = "名称不能为空，且需要有效账号来源"
+            else model.submit(m, UiAction.RenameDevice(profileId, m.deviceId, m.value, userConfirmed = true)) {
+                model.dismiss(m)
+                model.showToast("设备名称已更新")
             }
         }
     }

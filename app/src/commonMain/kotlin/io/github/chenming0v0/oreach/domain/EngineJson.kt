@@ -29,6 +29,7 @@ internal fun noticeFor(error: Throwable): Notice = noticeForCode(
         "route_expired", "route_unavailable", "source_mismatch", "official_not_configured", "device_configuration",
         "state_conflict", "session_expired", "device_offline", "authorization_denied", "network_not_initialized", "invalid_state", "cancelled",
         "identity_changed", "invitation_expired", "invalid_input", "invalid_response",
+        "registration_closed", "registration_unavailable", "username_taken", "invite_invalid",
         "timeout", "unavailable", "unsupported", "permission_denied", "invalid_credentials",
         "certificate", "fingerprint", "unauthorized", "rate_limited", "io",
     ).firstOrNull { Regex("(?i)(?:^|[^a-z_])$it(?:$|[^a-z_])").containsMatchIn(error.message.orEmpty()) }
@@ -45,6 +46,10 @@ internal fun noticeForCode(code: String): Notice = Notice(code, when (code) {
     "identity_changed" -> "对端身份与邀请不一致，请向对端重新核对邀请。"
     "invitation_expired" -> "邀请已过期，请让对端重新创建。"
     "invalid_input" -> "输入格式不正确，请检查地址、邀请或账号信息。"
+    "registration_closed" -> "此服务器已关闭注册，请联系管理员或选择其他服务器。"
+    "registration_unavailable" -> "此服务器未启用账号服务，暂时无法注册。"
+    "username_taken" -> "这个用户名已被使用，请更换后重试。"
+    "invite_invalid" -> "邀请码无效或已使用，请核对后重试。"
     "invalid_response" -> "引擎返回的数据不符合接口契约，请更新匹配的引擎。"
     "timeout" -> "请求超时，请检查双方网络、防火墙和邀请有效期后重试。"
     "unsupported" -> "当前引擎尚未实现这项能力。"

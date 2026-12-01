@@ -259,7 +259,9 @@ private fun DeviceMenu(model: DesktopModel, deviceId: String?) {
         }
     }
     PopoverItem("info", "设备详情") { model.openModal(DeviceInfoModal(d.id)) }
-    PopoverItem("pencil", "重命名") { model.openModal(RenameModal(d.id, d.name)) }
+    PopoverItem("pencil", "重命名", enabled = d.profileId != null && d.profileId != TAILSCALE_IDENTITY) {
+        model.openModal(RenameModal(d.profileId, d.did, d.name))
+    }
     PopoverItem("trash", "删除设备", danger = true, enabled = model.snapshot.deviceRevocationTarget(d.id) != null) {
         model.removeDevice(d.id)
     }

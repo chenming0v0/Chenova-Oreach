@@ -151,6 +151,10 @@ sealed class PhoneModal {
         var account by mutableStateOf("")
         var password by mutableStateOf("")
     }
+    class RegisterAccount(val profileId: String) : PhoneModal() {
+        val draft = RegistrationDraft()
+        var modeRequested by mutableStateOf(false)
+    }
     class LoginPick : PhoneModal()
     class LoginOfficial : PhoneModal() {
         var account by mutableStateOf("")
@@ -186,6 +190,9 @@ sealed class PhoneModal {
         var pick by mutableStateOf(initialPick)
     }
     class DeviceInfo(val deviceId: String) : PhoneModal()
+    class RenameDevice(val profileId: String?, val deviceId: String, name: String) : PhoneModal() {
+        var name by mutableStateOf(name)
+    }
     class RevokeDevice(val target: UiDeviceRevocation) : PhoneModal()
 
     class Connect(
@@ -403,6 +410,19 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
         modals.filter { it !== modal }.toList().forEach(::finishDismiss)
         if (modal != null) { clearPhoneSecrets(modal); modal.closing = true }
         invalidatePasswords()
+    }
+    fun finishRegistration(modal: PhoneModal.RegisterAccount) {
+        if (top() !== modal) return
+        when (val parent = modals.getOrNull(modals.lastIndex - 1)) {
+            is PhoneModal.LoginOfficial -> { parent.account = modal.draft.username.trim(); parent.password = "" }
+            is PhoneModal.LoginServer -> { parent.account = modal.draft.username.trim(); parent.password = "" }
+            is PhoneModal.AddServer -> { parent.username = modal.draft.username.trim(); parent.pwd = "" }
+            else -> Unit
+        }
+        clearPhoneSecrets(modal)
+        invalidatePasswords()
+        modal.closing = true
+        toast("账号已创建，请登录")
     }
     fun finishLogin(modal: PhoneModal) {
         if (top() !== modal) return

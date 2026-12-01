@@ -151,6 +151,10 @@ class LoginOfficialModal(
     var password by mutableStateOf(password)
     var err by mutableStateOf(err)
 }
+class RegistrationAccountModal(val profileId: String) : DesktopModal() {
+    val draft = RegistrationDraft()
+    var modeRequested by mutableStateOf(false)
+}
 class OfficialDetailModal : DesktopModal()
 class LoginTsModal(
     waiting: Boolean = false,
@@ -217,7 +221,7 @@ class ConnectModal(
 }
 class DeviceInfoModal(val deviceId: String) : DesktopModal()
 class RevokeDeviceModal(val target: UiDeviceRevocation) : DesktopModal()
-class RenameModal(val deviceId: String, value: String) : DesktopModal() {
+class RenameModal(val profileId: String?, val deviceId: String, value: String) : DesktopModal() {
     var value by mutableStateOf(value)
 }
 class ToolsModal(val deviceId: String) : DesktopModal()
@@ -430,7 +434,9 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     fun srcOk(key: String): Boolean = when { key == "official" -> officialLoggedIn; key == "ts" -> tsLoggedIn
         else -> servers.any { "server:${it.id}" == key && it.loggedIn } }
     fun visibleDevices(): List<DesktopDevice> = devices.filter { it.id !in hiddenDevices }
-    fun renameDevice(id: String, name: String) { unsupported("设备重命名") }
+    fun renameDevice(profileId: String, id: String, name: String) {
+        perform(UiAction.RenameDevice(profileId, id, name, userConfirmed = true))
+    }
     fun removeDevice(id: String) { requestDeviceRevocation(id) }
     fun hideDevice(id: String) { hiddenDevices += id; popover = null; view = DesktopView.All; showToast("已从当前列表隐藏设备") }
     fun savedDevice(id: String?): SavedDevice? = id?.let { snapshot.savedDevice(it) }
@@ -483,6 +489,7 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
         m.onHide?.invoke(); m.onHide = null
         when (m) {
             is LoginOfficialModal -> m.password = ""
+            is RegistrationAccountModal -> m.draft.clearSecrets()
             is LoginTsModal -> { m.key = ""; if (stop && m.waiting) perform(UiAction.LogoutTailscale) }
             is AddServerModal -> m.pwd = ""
             is ServerDetailModal -> m.password = ""
@@ -495,6 +502,17 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     fun closeModal() { modals.lastOrNull()?.let { dismiss(it, stop = true) } }
     fun finishModal(m: DesktopModal) { if (!m.visible) modals.remove(m); modals.removeAll { !it.visible } }
     fun closeAllModals() { modals.toList().forEach { dismiss(it, stop = true) } }
+    fun completeRegistration(m: RegistrationAccountModal) {
+        if (!m.visible) return
+        val parent = modals.getOrNull(modals.indexOf(m) - 1)
+        when (parent) {
+            is LoginOfficialModal -> { parent.account = m.draft.username.trim(); parent.password = "" }
+            is ServerDetailModal -> { parent.username = m.draft.username.trim(); parent.password = "" }
+            is AddServerModal -> { parent.username = m.draft.username.trim(); parent.pwd = "" }
+        }
+        dismiss(m)
+        showToast("账号已创建，请登录")
+    }
     fun completeLogin(m: DesktopModal) {
         dismiss(m)
         modals.filterIsInstance<LoginPickModal>().forEach { dismiss(it) }

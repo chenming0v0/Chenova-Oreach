@@ -3,6 +3,8 @@ package io.github.chenming0v0.oreach.domain
 
 import kotlin.time.Clock
 
+enum class RegistrationMode { Open, Invite, Closed, Unavailable }
+
 data class AccountState(
     val localDevice: LocalDevice? = null,
     val pausedProfileIds: Set<String> = emptySet(),
@@ -13,6 +15,7 @@ data class AccountState(
     val pinnedIdentityId: String? = null,
     val storedProfileIds: Set<String> = emptySet(),
     val servers: Map<String, ServerSnapshot> = emptyMap(),
+    val registrationModes: Map<String, RegistrationMode> = emptyMap(),
     val now: Long = Clock.System.now().epochSeconds,
     val loaded: Boolean = false,
     val busy: Boolean = false,

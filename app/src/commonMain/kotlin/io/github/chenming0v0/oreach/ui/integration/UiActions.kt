@@ -28,6 +28,25 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
     is UiAction.SelectProfile -> withProfile(action.profileId) { }
     is UiAction.PinIdentity -> accountOperation { accounts.pinIdentity(action.identityId) }
     UiAction.RefreshAccounts -> accountOperation { accounts.refreshAccounts() }
+    is UiAction.RefreshRegistrationMode -> withProfile(action.profileId) { accounts.refreshRegistrationMode(action.profileId) }
+    is UiAction.RegisterAccount -> withProfile(action.profileId) {
+        accounts.registerAccount(action.profileId, action.username, action.password, action.inviteCode)
+    }
+    is UiAction.RenameDevice -> {
+        val result = withProfile(action.profileId) {
+            accounts.renameDevice(action.profileId, action.deviceId, action.displayName, action.userConfirmed)
+        }
+        if (result !is UiResult.Completed) result else {
+            val device = accounts.state.value.servers[action.profileId]?.devices?.firstOrNull {
+                it.profileId == action.profileId && it.id == action.deviceId
+            }
+            if (device == null) UiResult.Unavailable("服务器已更新，但设备列表暂时无法刷新") else {
+                library.rename(action.profileId, action.deviceId, device.name).join()
+                library.state.value.notice?.let { UiResult.Unavailable("服务器名称已更新；本地收藏或最近记录同步失败：${it.message}") }
+                    ?: UiResult.Completed("设备名称已更新")
+            }
+        }
+    }
     is UiAction.MoreDevices -> accountOperation { accounts.loadMoreDevices(action.profileId) }
     is UiAction.RevokeDevice -> revokeDevice(action)
     UiAction.InitializeTailscale -> tunnelOperation { tunnels.initialize() }
@@ -123,6 +142,8 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
     is UiAction.SendInput -> inputs.send(action)
     is UiAction.SetTheme -> saveTheme(action.mode)
     is UiAction.ToggleFavorite -> { library.toggleFavorite(action.device).join(); library.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Completed("收藏已更新") }
+    UiAction.ClearRecent -> { library.clearRecent().join(); library.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Completed("最近连接记录已清除") }
+    is UiAction.RemoveRecent -> { library.removeRecent(action.device).join(); library.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Completed("已从最近连接移除") }
     is UiAction.Window -> window.perform(action.action)
     is UiAction.Unsupported -> UiResult.Unavailable("${action.feature}当前尚未接入")
 }

@@ -47,8 +47,8 @@ internal fun LoginOfficialModal(state: PhoneUiState, modal: PhoneModal.LoginOffi
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().padding(top = 14.dp), contentAlignment = Alignment.Center) {
-            DialogLink("注册账号") { state.perform(UiAction.Unsupported("注册账号")) }
+        if (profile != null) Box(Modifier.fillMaxWidth().padding(top = 14.dp), contentAlignment = Alignment.Center) {
+            DialogLink("注册账号") { state.push(PhoneModal.RegisterAccount(profile.id)) }
         }
     }
 }
@@ -73,6 +73,55 @@ internal fun LoginServerModal(state: PhoneUiState, modal: PhoneModal.LoginServer
                     if (state.snapshot.orderedIdentities().any { it.id == modal.profileId }) state.finishLogin(modal)
                     else modal.error = "账号尚未登录，请检查服务器状态"
                 }
+            }
+        }
+        if (profile != null) Box(Modifier.fillMaxWidth().padding(top = 12.dp), contentAlignment = Alignment.Center) {
+            DialogLink("注册账号") { state.push(PhoneModal.RegisterAccount(profile.id)) }
+        }
+    }
+}
+
+@Composable
+internal fun RegisterAccountModal(state: PhoneUiState, modal: PhoneModal.RegisterAccount) {
+    val profile = state.snapshot.account.profiles.firstOrNull { it.id == modal.profileId }
+    val mode = state.snapshot.account.registrationModes[modal.profileId]
+    LaunchedEffect(modal) {
+        if (!modal.modeRequested) {
+            modal.modeRequested = true
+            state.submit(modal, UiAction.RefreshRegistrationMode(modal.profileId))
+        }
+    }
+    DisposableEffect(modal) { onDispose { modal.draft.clearSecrets() } }
+    BusinessDialog(onDismiss = state::pop) {
+        DialogTitle("注册账号")
+        DialogDesc(profile?.let { "${it.name} · ${it.url}" } ?: "服务器配置已移除")
+        DialogBody {
+            when (mode) {
+                RegistrationMode.Open -> DialogRow("注册方式", "开放注册")
+                RegistrationMode.Invite -> DialogRow("注册方式", "需要有效邀请码")
+                RegistrationMode.Closed -> ErrorText("此服务器已关闭注册，请联系管理员。")
+                RegistrationMode.Unavailable -> ErrorText("此服务器未启用账号服务。")
+                null -> if (!modal.pending) DialogDesc("正在读取服务器注册策略。")
+            }
+            if (mode == RegistrationMode.Open || mode == RegistrationMode.Invite) {
+                FieldBlock("用户名") { PhoneTextField(modal.draft.username, { if (!modal.pending) modal.draft.username = it }, "3–32位小写字母、数字或下划线") }
+                FieldBlock("密码") { PhoneTextField(modal.draft.password, { if (!modal.pending) modal.draft.password = it }, "12–128位", password = true) }
+                if (mode == RegistrationMode.Invite) FieldBlock("邀请码") {
+                    PhoneTextField(modal.draft.inviteCode, { if (!modal.pending) modal.draft.inviteCode = it }, "请输入邀请码", password = true)
+                }
+            }
+            ModalStatus(state, modal, "正在读取注册策略…")
+        }
+        DialogButtons {
+            PhoneButton("取消", Modifier.weight(1f), primary = false, onClick = state::pop)
+            if (mode == null && !modal.pending) PhoneButton("重新读取", Modifier.weight(1f), primary = false) {
+                state.submit(modal, UiAction.RefreshRegistrationMode(modal.profileId))
+            }
+            if (mode == RegistrationMode.Open || mode == RegistrationMode.Invite) PhoneButton("创建账号", Modifier.weight(1f),
+                enabled = !modal.pending && profile != null) {
+                if (modal.draft.username.isBlank() || modal.draft.password.isEmpty() ||
+                    (mode == RegistrationMode.Invite && modal.draft.inviteCode.isBlank())) modal.error = "请填写用户名、密码和所需邀请码"
+                else state.submit(modal, modal.draft.takeAction(modal.profileId)) { state.finishRegistration(modal) }
             }
         }
     }
