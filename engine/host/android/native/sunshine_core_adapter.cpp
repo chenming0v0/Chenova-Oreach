@@ -55,7 +55,7 @@ void Host::stop_request(const char *reason) {
   interrupt(); if(!stop_notified.exchange(true)) { Json payload=reason; emit(OREACH_MEDIA_EVENT_STOP_REQUESTED,0,&payload); }
 }
 void Host::interrupt() {
-  { std::lock_guard lock(mutex); interrupted=true; ready=false; }
+  { std::scoped_lock lock(mutex,stream_mutex); interrupted=true; ready=false; }
   wake.notify_all();
   cancel_pairing(*this,nullptr);
   // mail 与 context 在准备早期即建立，且直到所有回调结束前保留。
@@ -75,6 +75,7 @@ void Host::start(const Json &j,const oreach_media_platform_binding_v1 &binding) 
   require(binding.kind==OREACH_MEDIA_PLATFORM_ANDROID_CAPTURE && !binding.reserved && binding.java_vm && binding.java_global_ref && !binding.native_object,-2,15,"Invalid capture binding");
   {std::lock_guard lock(stream_mutex);pending_stream={};accepted_stream={};stream_configuring=false;stream_accepted=false;prepare_display_calls=0;}
   request=j; state_dir=j.at("private_state_dir").get<std::string>();
+  initialize_stream(*this);
   require(state_dir.is_absolute() && !state_dir.empty(),-2,4,"Private state directory must be absolute");
   const auto &o=j.at("options"); keys(o,{"display_id","capture_id","audio","allow_input"});
   require(o.at("capture_id").is_number_unsigned() && o.at("capture_id").get<uint64_t>()>0,-10,3,"CaptureId is required");
@@ -143,6 +144,7 @@ void Host::join() {
   if(bridge) bridge_void("stopAndJoin");
   if(prepared) { rtsp_stream::android_reset_server(); apps.reset(); }
   {std::lock_guard lock(stream_mutex);pending_stream={};accepted_stream={};stream_configuring=false;stream_accepted=false;prepare_display_calls=0;}
+  {std::lock_guard lock(stream_mutex);stream=StreamLedger{};}
   bridge=nullptr; vm=nullptr; ready=false;
   {std::lock_guard lock(mutex); prepared=false; attempt.reset(); used_attempts.clear(); mail::man.reset();}
   log.reset(); runtime_owned=false; stopped=true; clear_active(handle);

@@ -38,7 +38,8 @@ bool prepare_display(const rtsp_stream::launch_session_t &s) {
   auto h=active_host();if(!h||!h->ready||!h->authorized()||rtsp_stream::session_count()!=0)return false;
   if(s.enable_hdr||(s.surround_info&0xffff)!=2||!s.surround_params.empty()||!supported_mode(*h,s.width,s.height,s.fps))return false;
   std::lock_guard lock(h->stream_mutex);
-  if(h->interrupted||h->stream_configuring||h->stream_accepted)return false;
+  if(h->interrupted||h->stream_configuring||!stream_can_configure(*h))return false;
+  if(!stream_launch(*h,s))return false;
   // launch/resume 和 AndroidApps::execute 共用此幂等验证，不创建任何媒体资源。
   if(h->pending_stream.width!=0&&!same_mode(h->pending_stream,s.width,s.height,s.fps))return false;
   h->pending_stream={s.width,s.height,s.fps,0,0};
@@ -50,16 +51,26 @@ bool accept_stream(const video::config_t &v,const audio::config_t &a) {
   if(v.videoFormat!=video::format_h264||v.encoderCscMode!=2||v.enableIntraRefresh!=0||v.dynamicRange!=0||v.chromaSamplingType!=0||
      a.channels!=2||a.flags[audio::config_t::CUSTOM_SURROUND_PARAMS]||(a.packetDuration!=5&&a.packetDuration!=10&&a.packetDuration!=20)||
      v.bitrate<=0||v.bitrate>20000||!supported_mode(*h,v.width,v.height,v.framerate))return false;
+  std::string permit;
   {
     std::lock_guard lock(h->stream_mutex);
-    if(h->interrupted||h->stream_configuring||h->stream_accepted||!same_mode(h->pending_stream,v.width,v.height,v.framerate))return false;
+    if(h->interrupted||h->stream_configuring||!stream_can_configure(*h)||!same_mode(h->pending_stream,v.width,v.height,v.framerate))return false;
+    permit=stream_configuration_permit(*h);
     h->stream_configuring=true;
   }
   try {
     // 既有补丁在 FEC/音频/包开销归一后调用，返回之前没有 session alloc/start。
     Env env(h->vm);
-    auto result=static_cast<jstring>(env->CallObjectMethod(h->bridge,h->method(env.get(),"configureStream","(IIII)Ljava/lang/String;"),
-      v.width,v.height,v.framerate,v.bitrate));
+    jstring result=nullptr;
+    if(permit.empty()) {
+      result=static_cast<jstring>(env->CallObjectMethod(h->bridge,h->method(env.get(),"configureStream","(IIII)Ljava/lang/String;"),
+        v.width,v.height,v.framerate,v.bitrate));
+    } else {
+      auto id=env->NewStringUTF(permit.c_str());require(id,-25,9,"No stream permit string");
+      result=static_cast<jstring>(env->CallObjectMethod(h->bridge,h->method(env.get(),"configurePreparedStream","(Ljava/lang/String;IIII)Ljava/lang/String;"),
+        id,v.width,v.height,v.framerate,v.bitrate));
+      env->DeleteLocalRef(id);
+    }
     env.check();require(result,-11,9,"Capture stream configuration failed");
     auto text=env->GetStringUTFChars(result,nullptr);require(text,-27,9,"No capture stream configuration");
     std::string data(text);env->ReleaseStringUTFChars(result,text);env->DeleteLocalRef(result);
@@ -71,12 +82,14 @@ bool accept_stream(const video::config_t &v,const audio::config_t &a) {
     std::lock_guard lock(h->stream_mutex);
     require(!h->interrupted,-22,9,"Capture stopped before stream allocation");
     h->accepted_stream={v.width,v.height,v.framerate,v.bitrate,actual.at("config_revision").get<uint64_t>()};
-    h->stream_accepted=true;h->stream_configuring=false;
+    h->stream_accepted=true;h->stream_configuring=false;h->stream.configured=true;
     // 记录RTSP归一后的真实参数；客户端预算由同轮客户端证据另行保存。
     Json trace={{"event","rtsp_accepted"},{"capture_trace_id",actual.at("capture_trace_id")},
       {"media_id",h->context.media_id},{"generation",h->context.generation},
       {"width",v.width},{"height",v.height},{"fps",v.framerate},{"encoder_bitrate_kbps",v.bitrate},
-      {"config_revision",h->accepted_stream.revision},{"prepare_display_calls",h->prepare_display_calls}};
+      {"config_revision",h->accepted_stream.revision},{"prepare_display_calls",h->prepare_display_calls},
+      {"rtsp_budget_kbps",h->stream.rtsp_budget},{"stream_revision",permit.empty()?Json(1):h->stream.transaction.at("to_stream_revision")},
+      {"permit_id",permit.empty()?Json():Json(permit)}};
     __android_log_print(ANDROID_LOG_INFO,"OreachStreamTrace","%s",trace.dump().c_str());
     return true;
   }catch(const Failure &e){h->report(e.code,e.stage,e.what());}

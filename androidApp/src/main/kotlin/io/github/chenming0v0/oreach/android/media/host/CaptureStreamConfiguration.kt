@@ -28,6 +28,32 @@ internal class CaptureStreamConfiguration(
     @Volatile var accepted = false
         private set
     private var handle = 0L
+    private data class Permit(val id: String, val revision: Long)
+    private var prepared: Permit? = null
+    private val consumedPermits = mutableSetOf<String>()
+
+    /** 仅由已经完成旧原生session join的私有入口登记。 */
+    @Synchronized fun armReconfigure(permitId: String, fromConfigRevision: Long): Boolean {
+        background(); checkAuthorized()
+        val current = installed ?: return false
+        if (!accepted || reconfiguring || current.revision != fromConfigRevision ||
+            permitId.length != 32 || permitId.any { it !in '0'..'9' && it !in 'a'..'f' } ||
+            permitId in consumedPermits) return false
+        val permit = Permit(permitId, fromConfigRevision)
+        if (prepared != null) return prepared == permit
+        prepared = permit
+        return true
+    }
+
+    @Synchronized fun configurePrepared(permitId: String, width: Int, height: Int, fps: Int,
+        encoderBitrateKbps: Int, sourceRefreshRate: Float): String {
+        background(); checkAuthorized()
+        val permit = requireNotNull(prepared) { "缺少已回收旧流的重配许可" }
+        check(permit.id == permitId && installed?.revision == permit.revision && accepted)
+        prepared = null
+        check(consumedPermits.add(permitId)) { "重配许可已消费" }
+        return configureInstalled(width, height, fps, encoderBitrateKbps, sourceRefreshRate)
+    }
 
     private fun checkAuthorized() = check(authorized()) { "capture_revoked: 录屏批准已停止" }
     private fun background() = check(Looper.myLooper() != Looper.getMainLooper()) { "编码配置必须在媒体管理线程执行" }
@@ -46,6 +72,10 @@ internal class CaptureStreamConfiguration(
 
     @Synchronized fun configure(width: Int, height: Int, fps: Int, encoderBitrateKbps: Int, sourceRefreshRate: Float): String {
         background(); checkAuthorized(); check(!accepted) { "本次 capture 已接受首条流配置" }
+        return configureInstalled(width, height, fps, encoderBitrateKbps, sourceRefreshRate)
+    }
+
+    private fun configureInstalled(width: Int, height: Int, fps: Int, encoderBitrateKbps: Int, sourceRefreshRate: Float): String {
         val old = requireNotNull(installed) { "capture_unavailable: 默认编码器尚未准备" }
         val reason = EncoderSelection.modeReason(old.encoder.codecInfo(), width, height, fps, sourceRefreshRate)
         check(reason == null) { reason.orEmpty() }
@@ -97,13 +127,16 @@ internal class CaptureStreamConfiguration(
 
     fun observation(): JSONObject {
         val current = installed ?: return JSONObject().put("configured", false)
-        return current.encoder.observation().put("config_revision", current.revision).put("stream_accepted", accepted)
+        val value = current.encoder.observation().put("config_revision", current.revision).put("stream_accepted", accepted)
+        // 观察不能将重配中的新接受值贴到旧revision，也不能阻塞主线程等待配置锁。
+        if (installed !== current || reconfiguring || !authorized()) value.put("configured", false)
+        return value
     }
     fun read(destination: ByteBuffer, metadata: LongArray): Int {
         val current = installed ?: return -1
         if (!accepted || reconfiguring || !authorized() || metadata.size < 3) return -1
         val count = current.encoder.read(destination, metadata)
-        if (installed !== current || !authorized()) return -1
+        if (installed !== current || reconfiguring || !authorized()) return -1
         metadata[2] = current.revision
         return count
     }

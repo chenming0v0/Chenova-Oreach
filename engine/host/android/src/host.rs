@@ -93,16 +93,30 @@ struct Active {
     watch: Arc<(Mutex<bool>, Condvar)>,
     watcher: Option<std::thread::JoinHandle<()>>,
 }
-struct Inner {
+pub(crate) struct Inner {
     token: u64,
     state_dir: PathBuf,
     handle: AtomicU64,
-    control: Mutex<()>,
+    pub(crate) control: Mutex<()>,
+    pub(crate) streams: Mutex<crate::stream_change::StreamChanges>,
     active: Mutex<Option<Active>>,
     pending: Mutex<Option<(MediaContext, Arc<AtomicBool>)>>,
     callbacks: Box<CallbackState>,
 }
 impl Inner {
+    pub(crate) fn stream_handle(&self, context: &MediaContext) -> MediaResult<u64> {
+        let active = self.active.lock().unwrap();
+        let state = active.as_ref().ok_or_else(|| native::error(MediaErrorCode::InvalidState, MediaStage::Negotiation, "host未准备"))?;
+        if &state.context != context {
+            return Err(native::error(MediaErrorCode::StaleGeneration, MediaStage::Negotiation, "旧host上下文"));
+        }
+        state.context.validate_for(&state.lease)?;
+        let pending = self.pending.lock().unwrap();
+        if pending.as_ref().is_some_and(|(_, flag)| flag.load(Ordering::Acquire)) {
+            return Err(native::error(MediaErrorCode::Cancelled, MediaStage::Negotiation, "host已停止"));
+        }
+        Ok(self.handle.load(Ordering::Acquire))
+    }
     fn cancel_context(&self, context: &MediaContext) -> bool {
         let pending = self.pending.lock().unwrap();
         if let Some((current, cancelled)) = pending.as_ref() {
@@ -142,6 +156,7 @@ impl Inner {
         }
         native::invoke(|e| unsafe { abi::oreach_media_android_host_destroy_v1(handle, e) })?;
         self.handle.store(0, Ordering::Release);
+        *self.streams.lock().unwrap() = crate::stream_change::StreamChanges::default();
         self.callbacks.current.lock().unwrap().take();
         self.active.lock().unwrap().take(); // stop/join 完成后才释放 registry pin。
         self.pending.lock().unwrap().take();
@@ -167,10 +182,20 @@ impl Drop for Inner {
     }
 }
 
+#[derive(Clone)]
 pub struct AndroidHostBackend {
-    inner: Arc<Inner>,
+    pub(crate) inner: Arc<Inner>,
 }
 impl AndroidHostBackend {
+    /// 保留原平台调用入口，避免两个公开trait的prepare同名导致调用歧义。
+    pub fn prepare(
+        &self,
+        request: HostPrepare,
+        operation: OperationContext,
+    ) -> MediaFuture<'_, HostPrepared> {
+        HostBackend::prepare(self, request, operation)
+    }
+
     /// token 必须来自本 Engine 的本地 getter；state_dir 使用应用 filesDir 的私有子目录。
     pub fn new(platform_token: PlatformToken, private_state_dir: PathBuf) -> MediaResult<Self> {
         if !private_state_dir.is_absolute() {
@@ -186,6 +211,7 @@ impl AndroidHostBackend {
                 state_dir: private_state_dir,
                 handle: AtomicU64::new(0),
                 control: Mutex::new(()),
+                streams: Mutex::new(crate::stream_change::StreamChanges::default()),
                 active: Mutex::new(None),
                 pending: Mutex::new(None),
                 callbacks: Box::new(CallbackState {
