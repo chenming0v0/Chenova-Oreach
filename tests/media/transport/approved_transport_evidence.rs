@@ -12,7 +12,17 @@ pub fn join_channels(workers: Vec<JoinHandle<()>>) -> Vec<Value> {
     workers
         .into_iter()
         .zip(channels)
-        .map(|(worker, channel)| json!({"channel": channel, "passed": worker.join().is_ok()}))
+        .map(|(worker, channel)| match worker.join() {
+            Ok(()) => json!({"channel": channel, "passed": true}),
+            Err(error) => {
+                let detail = error
+                    .downcast_ref::<String>()
+                    .map(String::as_str)
+                    .or_else(|| error.downcast_ref::<&str>().copied())
+                    .unwrap_or("工作线程返回了非字符串panic");
+                json!({"channel": channel, "passed": false, "error": detail})
+            }
+        })
         .collect()
 }
 

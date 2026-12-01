@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // 单独登记为oreach-core测试目标；保留原tailnet_routes五项门禁。
 mod approved_transport_evidence;
+mod approved_udp;
 #[path = "../../../engine/core/tests/support/tailnet_media.rs"]
 mod consent;
 mod support;
@@ -64,8 +65,7 @@ fn tailnet_approved_lease_six_channels_fin_and_revocation() {
         op,
     ))
     .unwrap();
-    let servers = endpoints.echo(true, vec![0, 1, 512, 1024, 1320, 1400]);
-    let clients = six_clients(base, true, vec![0, 1, 512, 1024, 1320, 1400]);
+    let (servers, clients, udp) = approved_udp::six_channels(endpoints);
     let clients = approved_transport_evidence::join_channels(clients);
     let servers = approved_transport_evidence::join_channels(servers);
     println!(
@@ -73,7 +73,8 @@ fn tailnet_approved_lease_six_channels_fin_and_revocation() {
         serde_json::json!({
             "clients": clients,
             "servers": servers,
-            "lengths": [0, 1, 512, 1024, 1320, 1400],
+            "lengths": approved_udp::LENGTHS,
+            "udp": udp.snapshot(),
             "host": approved_transport_evidence::route_evidence(&host, &hr, &host_events),
             "client": approved_transport_evidence::route_evidence(&client, &cr, &client_events),
         })

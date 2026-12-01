@@ -379,7 +379,7 @@ impl Endpoints {
         workers
     }
 }
-pub fn six_clients(base: u16, tcp_fin: bool, lengths: Vec<usize>) -> Vec<thread::JoinHandle<()>> {
+pub fn tcp_clients(base: u16, tcp_fin: bool) -> Vec<thread::JoinHandle<()>> {
     let p = ports(base);
     let mut workers = Vec::new();
     for &port in &p[..3] {
@@ -411,6 +411,11 @@ pub fn six_clients(base: u16, tcp_fin: bool, lengths: Vec<usize>) -> Vec<thread:
             }
         }));
     }
+    workers
+}
+pub fn six_clients(base: u16, tcp_fin: bool, lengths: Vec<usize>) -> Vec<thread::JoinHandle<()>> {
+    let p = ports(base);
+    let mut workers = tcp_clients(base, tcp_fin);
     for &port in &p[3..] {
         let lengths = lengths.clone();
         workers.push(thread::spawn(move || {

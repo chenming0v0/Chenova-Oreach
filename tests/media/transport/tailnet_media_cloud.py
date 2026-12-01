@@ -128,6 +128,7 @@ def main() -> None:
                          'engine/core/tests/support/tailnet_media.rs',
                          'tests/media/transport/tailnet_media_consent.rs',
                          'tests/media/transport/approved_transport_evidence.rs',
+                         'tests/media/transport/approved_udp.rs',
                          'tests/media/transport/support.rs',
                          'engine/media-transport/src/udp_proxy.rs',
                          'engine/media-transport/src/limits.rs']
