@@ -19,3 +19,7 @@ tokio = { version = "=1.54.1", features = ["rt", "time", "sync", "macros"] }
 [[test]]
 name = "native_loading"
 path = "../../tests/media/protocol/native_loading.rs"
+
+[[test]]
+name = "stream_restart"
+path = "../../tests/media/protocol/cached_restart.rs"
