@@ -32,7 +32,9 @@ class StreamConfigurationContractTest(unittest.TestCase):
 
     def test_start_uses_validated_frozen_preference_and_real_acceptance(self):
         text = source(APP + 'MediaCoordinator.kt')
-        ordered(self, text, 'JSONObject(bindings.offer())', 'streamConfiguration.validate', 'bindings.startMedia', 'streamOptions(requireNotNull(streamAttempt).preference, audio)')
+        ordered(self, text, 'JSONObject(bindings.offer())', 'streamConfiguration.validate',
+                'streamOptions(requireNotNull(streamAttempt).preference, audio)',
+                'currentStreamConfiguration.submitted', 'bindings.startMedia')
         ordered(self, text, 'val operation = JSONObject(raw)', 'mediaId = target.mediaId', 'accepted.complete(raw)', 'owner.submitted')
         self.assertIn('stats.getLong("frames_presented") > 0', text)
         self.assertIn('!stats.isNull("last_presented_monotonic_us")', text)
@@ -84,7 +86,8 @@ class StreamConfigurationContractTest(unittest.TestCase):
         text = source(HOST + 'native/apps_android.cpp')
         prepare = text.split('bool prepare_display(', 1)[1].split('bool accept_stream(', 1)[0]
         self.assertIn('same_mode(h->pending_stream', prepare)
-        self.assertIn('h->stream_accepted', prepare)
+        self.assertIn('stream_can_configure(*h)', prepare)
+        self.assertIn('!h.stream_accepted ||', source(HOST + 'native/stream_change.cpp'))
         self.assertNotIn('CallObjectMethod', prepare)
         self.assertNotIn('configureStream', prepare)
         self.assertIn('prepare_display(*session)', text)
