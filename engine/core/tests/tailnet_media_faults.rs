@@ -88,6 +88,55 @@ fn tailnet_missing_confirmation_and_unacknowledged_lease_expire() {
     assert!(owner.binding().is_err());
 }
 #[test]
+#[ignore = "仅云端真实tsnet EOF，区分待批准失效与已接受连接断开"]
+fn tailnet_pending_and_accepted_eof_keep_distinct_terminal_states() {
+    let pair = Pair::new();
+    for (id, accepted, expected, revision, error) in [
+        (
+            "79000000000000000000000000000004",
+            false,
+            "expired",
+            2,
+            "authorization_expired",
+        ),
+        (
+            "79000000000000000000000000000005",
+            true,
+            "closed",
+            3,
+            "transport_closed",
+        ),
+    ] {
+        let socket = connect(&pair);
+        socket.send(request_message(id));
+        assert_eq!(socket.receive()["kind"], "pending");
+        let pending = pair.pending(id);
+        if accepted {
+            pair.accept(&pending);
+            assert_eq!(socket.receive()["kind"], "accept");
+        }
+        // 真实半关闭触发Reader::exact的EOF；保持读方向以接收host拒绝帧。
+        socket.socket.shutdown_write(2000, None).unwrap();
+        let terminal = wait(Duration::from_secs(5), || {
+            let view = Pair::state(&pair.host, id);
+            (view["status"] == "media_terminated").then_some(view)
+        });
+        assert_eq!(terminal["state"], expected);
+        assert_eq!(terminal["error"], error);
+        assert_eq!(terminal["revision"], revision);
+        assert!(pair
+            .host
+            .take_tailnet_media(pending["route_id"].as_str().unwrap())
+            .is_err());
+        let after = Pair::state(&pair.host, id);
+        assert_eq!(after["state"], expected);
+        assert_eq!(after["error"], error);
+        assert_eq!(after["revision"], revision);
+        println!("tailnet_eof_terminal_evidence={after}");
+    }
+}
+
+#[test]
 #[ignore = "仅云端实际源身份、重复会话与非法offer"]
 fn tailnet_wire_replay_spoofing_and_wrong_offer_are_rejected() {
     let pair = Pair::new();

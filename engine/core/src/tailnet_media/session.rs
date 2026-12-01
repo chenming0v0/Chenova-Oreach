@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+mod terminal;
 use super::{identity::Identity, protocol::*, wire::Channel};
 use crate::{Error, Result};
 use oreach_media_api::*;
@@ -85,8 +86,8 @@ impl Session {
         self.state.lock().unwrap().phase
     }
     pub(crate) fn check(&self) -> Result<()> {
+        let mut state = self.state.lock().unwrap();
         let now = Instant::now();
-        let state = self.state.lock().unwrap();
         // 拒绝帧由批准线程唯一发送；查询或身份复核不能抢先关闭连接。
         if state.phase == Phase::Rejected {
             return Err(Error::new("authorization_denied", "本机拒绝媒体申请"));
@@ -97,26 +98,23 @@ impl Session {
             && (state.phase != Phase::Active
                 || (now.duration_since(state.acknowledged_at) < Duration::from_secs(LIVE_SECONDS)
                     && now.duration_since(state.identity_checked) < Duration::from_secs(3)));
-        drop(state);
         if !valid {
-            self.terminate(Phase::Expired);
+            state.terminate(Phase::Expired, None);
+            drop(state);
+            self.channel.cancel();
             return Err(Error::new("unauthorized", "Tailnet媒体批准已失效"));
         }
         if self.channel.stopped() {
-            // pending会话没有可保留的媒体通道，对端先判过期关闭控制连接时按过期收敛。
-            let phase = if self.phase() == Phase::Pending {
-                Phase::Expired
-            } else {
-                Phase::Closed
-            };
-            self.terminate(phase);
-            let code = if phase == Phase::Expired {
-                "authorization_expired"
-            } else {
-                "transport_closed"
-            };
-            return Err(Error::new(code, "Tailnet控制连接已关闭"));
+            state.fail(&Error::new("transport_closed", "Tailnet控制连接已关闭"));
+            let error = Error::new(
+                state.error.as_deref().unwrap_or("transport_closed"),
+                "Tailnet控制连接已关闭",
+            );
+            drop(state);
+            self.channel.cancel();
+            return Err(error);
         }
+        drop(state);
         if let Err(error) = self.identity.check_generation() {
             self.fail(&error);
             return Err(error);
@@ -165,31 +163,12 @@ impl Session {
         Ok(())
     }
     pub(crate) fn terminate(&self, phase: Phase) {
-        {
-            let mut state = self.state.lock().unwrap();
-            if !state.phase.terminal() {
-                state.phase = phase;
-                state.revision += 1;
-                state.error.get_or_insert_with(|| {
-                    match phase {
-                        Phase::Rejected => "authorization_denied",
-                        Phase::Cancelled => "cancelled",
-                        Phase::Expired => "authorization_expired",
-                        _ => "transport_closed",
-                    }
-                    .into()
-                });
-            }
-        }
+        self.state.lock().unwrap().terminate(phase, None);
         self.channel.cancel();
     }
     pub(crate) fn fail(&self, error: &Error) {
-        self.state
-            .lock()
-            .unwrap()
-            .error
-            .get_or_insert_with(|| error.code.clone());
-        self.terminate(Phase::Closed);
+        self.state.lock().unwrap().fail(error);
+        self.channel.cancel();
     }
     pub(crate) fn refresh_identity(&self) -> Result<()> {
         self.check()?;

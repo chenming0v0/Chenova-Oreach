@@ -238,7 +238,12 @@ impl Pair {
             let host_state = Self::state(host, id);
             let client_state = Self::state(client, id);
             let elapsed_ms = started.elapsed().as_millis();
-            if host_state["state"] == "expired" {
+            if host_state["state"] == "expired" && client_state["state"] == "expired" {
+                for state in [&host_state, &client_state] {
+                    assert_eq!(state["status"], "media_terminated");
+                    assert_eq!(state["error"], "authorization_expired");
+                    assert_eq!(state["revision"], 2);
+                }
                 println!(
                     "tailnet_pending_expiry_evidence={}",
                     json!({"host":{"state":host_state["state"],"status":host_state["status"],

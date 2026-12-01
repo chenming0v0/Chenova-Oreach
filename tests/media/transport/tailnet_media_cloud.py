@@ -23,6 +23,7 @@ REQUIRED = {
     'tailnet_media_control': {'tailnet_real_offer_pairing_bytes_and_generation_isolation'},
     'tailnet_media_faults': {
         'tailnet_missing_confirmation_and_unacknowledged_lease_expire',
+        'tailnet_pending_and_accepted_eof_keep_distinct_terminal_states',
         'tailnet_wire_replay_spoofing_and_wrong_offer_are_rejected',
         'tailnet_netmap_peer_removal_revokes_without_waiting_for_heartbeat',
         'tailnet_one_sided_peer_removal_keeps_remote_lease_bounded',
@@ -32,6 +33,27 @@ REQUIRED = {
         'tailnet_approved_failure_releases_ports_and_old_lease_stays_revoked',
     },
 }
+TERMINAL_TESTS = {
+    'tailnet_media::session::terminal::tests::' + name
+    for name in [
+        'pending_eof_before_expiry_is_expired',
+        'pending_expiry_before_eof_keeps_reason_and_revision',
+        'pending_native_close_and_cancel_errors_expire',
+        'accepted_and_active_connection_failures_stay_closed',
+        'explicit_terminal_states_survive_late_wire_failure',
+        'pending_identity_and_protocol_failures_keep_their_reason',
+    ]
+}
+
+
+def verify_tests(target: str, output: str, required: set[str], *, filtered: bool = False) -> None:
+    for name in required:
+        if f'test {name} ... ok' not in output:
+            raise RuntimeError(f'缺少实际通过测试 {name}')
+    if f'{len(required)} passed; 0 failed; 0 ignored;' not in output:
+        raise RuntimeError(f'{target}测试数量或门禁不符')
+    if not filtered and '0 filtered out' not in output:
+        raise RuntimeError(f'{target}不允许过滤集成测试')
 
 
 def main() -> None:
@@ -99,9 +121,17 @@ def main() -> None:
             name: hashlib.sha256((source / name).read_bytes()).hexdigest()
             for name in ['engine/Cargo.toml', 'engine/Cargo.lock', 'engine/core/Cargo.toml',
                          'engine/native/tsnet/go.mod', 'engine/native/tsnet/go.sum',
-                         'engine/media-api/schema/media-v1.schema.json', 'engine/media-api/src/native.rs']
+                         'engine/media-api/schema/media-v1.schema.json', 'engine/media-api/src/native.rs',
+                         'engine/core/src/tailnet_media/session.rs',
+                         'engine/core/src/tailnet_media/session/terminal.rs',
+                         'engine/core/tests/tailnet_media_faults.rs',
+                         'engine/core/tests/support/tailnet_media.rs']
             if (source / name).is_file()
         }
+        terminal_output = execute('tailnet-terminal-regressions', cargo + [
+            '--lib', 'tailnet_media::session::terminal::tests::', '--', '--show-output', '--test-threads=1'
+        ], source)
+        verify_tests('tailnet-terminal-regressions', terminal_output, TERMINAL_TESTS, filtered=True)
         execute('compile', cargo + [item for target in REQUIRED for item in ['--test', target]] + ['--no-run'], source)
         execute('native-build', ['go', 'build', '-trimpath', '-buildvcs=false', '-buildmode=c-shared', '-o', str(work / 'liboreach_tsnet.so'), '.'], native)
         env['OREACH_TSNET_TEST_LIBRARY'] = str(work / 'liboreach_tsnet.so')
@@ -116,11 +146,7 @@ def main() -> None:
         env['OREACH_TSNET_TEST_CONTROL'] = json.loads(ready.read_text())['url']
         for target, required in REQUIRED.items():
             output = execute(target, cargo + ['--test', target, '--', '--include-ignored', '--show-output', '--test-threads=1'], source, 360)
-            for name in required:
-                if f'test {name} ... ok' not in output:
-                    raise RuntimeError(f'缺少实际通过测试 {name}')
-            if f'{len(required)} passed; 0 failed; 0 ignored;' not in output or '0 filtered out' not in output:
-                raise RuntimeError(f'{target}测试数量或门禁不符')
+            verify_tests(target, output, required)
         execute('go-mod-verify', ['go', 'mod', 'verify'], native)
         result['status'] = 'tailnet_consent_control_transport_passed'
     except Exception as error:
