@@ -8,6 +8,7 @@ import io.github.chenming0v0.oreach.SecretStore
 import io.github.chenming0v0.oreach.domain.*
 import io.github.chenming0v0.oreach.ui.MediaContent
 import io.github.chenming0v0.oreach.ui.integration.*
+import io.github.chenming0v0.oreach.ui.guide.SecretGuideSeenStore
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 
 @Composable
@@ -17,7 +18,7 @@ fun DesktopRoot(engine: EnginePort, secrets: SecretStore, officialServer: Server
     titleDragArea: @Composable (@Composable () -> Unit) -> Unit = { it() }, mounts: UiMounts = UiMounts()) {
     val runtime = rememberUiRuntime(engine, secrets, officialServer, localDevice, mediaPlatform, windowActions)
     val scope = rememberCoroutineScope()
-    val model = remember(runtime) { DesktopModel(scope, runtime) }
+    val model = remember(runtime, secrets) { DesktopModel(scope, runtime, guideSeenStore = SecretGuideSeenStore(secrets)) }
     val snapshot by runtime.state.collectAsState()
     val systemDark = isSystemInDarkTheme()
     SideEffect { model.systemDark = systemDark; model.applySnapshot(snapshot) }

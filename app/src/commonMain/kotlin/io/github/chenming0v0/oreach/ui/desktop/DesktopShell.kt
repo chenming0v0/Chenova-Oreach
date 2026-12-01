@@ -60,6 +60,7 @@ fun DesktopApp(model: DesktopModel, titleDragArea: @Composable (@Composable () -
     val palette = desktopPalette()
     val signed = model.identities().isNotEmpty()
     val tailscaleOnly = model.tsLoggedIn && !model.officialLoggedIn && model.servers.none { it.loggedIn }
+    DisposableEffect(model) { onDispose { model.guideScenes.close() } }
     LaunchedEffect(Unit) {
         while (true) {
             delay(1000)
@@ -130,9 +131,15 @@ fun DesktopApp(model: DesktopModel, titleDragArea: @Composable (@Composable () -
                 isPhone = false,
                 signed = signed,
                 tailscaleOnly = tailscaleOnly,
+                enabled = model.guideScenes.available,
                 controller = model.guideController,
                 onScene = { model.guideScenes.apply(it) },
-                onReplayFallback = { model.showToast("引导已重置，下次打开对应界面时会再出现") },
+                onReplayFallback = {
+                    model.guideScenes.close()
+                    model.closeAllModals()
+                    model.popover = null
+                    model.view = DesktopView.All
+                },
             )
         }
     }

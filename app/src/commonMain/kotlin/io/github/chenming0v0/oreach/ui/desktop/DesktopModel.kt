@@ -8,6 +8,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.chenming0v0.oreach.ui.guide.GuideController
 import io.github.chenming0v0.oreach.ui.guide.GuideRegistry
+import io.github.chenming0v0.oreach.ui.guide.GuideSeenStore
+import io.github.chenming0v0.oreach.ui.guide.InMemoryGuideSeenStore
 import io.github.chenming0v0.oreach.ui.guide.GuideScreen
 import io.github.chenming0v0.oreach.ui.guide.GuideTargets
 import kotlin.math.ln
@@ -271,7 +273,8 @@ sealed class DesktopView {
     data object Settings : DesktopView()
 }
 
-class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiActions? = null, preview: UiSnapshot? = null) {
+class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiActions? = null, preview: UiSnapshot? = null,
+    guideSeenStore: GuideSeenStore = InMemoryGuideSeenStore()) {
     var snapshot by mutableStateOf(preview?.also { require(it.preview) } ?: UiSnapshot())
         private set
     var systemDark by mutableStateOf(true)
@@ -333,7 +336,7 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     var sessionOpen by mutableStateOf(false)
     var ctlOpen by mutableStateOf(false)
     val guideTargets = GuideTargets()
-    val guideRegistry = GuideRegistry(DesktopGuideSeen)
+    val guideRegistry = GuideRegistry(guideSeenStore)
     val guideController = GuideController()
     val guideScenes = DesktopGuideScenes(this)
     val guideScreen: GuideScreen

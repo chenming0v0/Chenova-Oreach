@@ -45,7 +45,7 @@ internal class PhoneGuideScenes(private val state: PhoneUiState) {
     }
 
     fun close() {
-        opened?.let { state.modals.remove(it) }
+        opened?.let(state::finishDismiss)
         opened = null
     }
 }
