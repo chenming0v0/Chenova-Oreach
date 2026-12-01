@@ -22,7 +22,8 @@ data class MediaUiState(
     val stopBusy: Boolean = false, val wireMediaId: ULong? = null, val notice: Notice? = null, val platform: MediaPlatformState = MediaPlatformState(),
 ) {
     val retainsResources: Boolean get() = authorization != null
-    val canControl: Boolean get() = !viewOnly && phase == MediaPhase.Streaming && firstFrame && !stopping && notice == null && authorization?.role == MediaRole.Client
+    val canPresent: Boolean get() = phase == MediaPhase.Streaming && firstFrame && !stopping && notice == null && authorization?.role == MediaRole.Client
+    val canControl: Boolean get() = !viewOnly && canPresent
 }
 
 internal fun JsonObject.mediaNumber(key: String, nonzero: Boolean = false): ULong {

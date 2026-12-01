@@ -68,12 +68,13 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
     LaunchedEffect(Unit) { while (isActive) { elapsed = clock.elapsedNow().inWholeSeconds; delay(1_000) } }
     val snapshot = mount.snapshot
     val permitted = snapshot.mode == UiSessionMode.Control && snapshot.media.canControl
+    val canPresent = snapshot.media.canPresent
     val actions = RemoteSessionActions(
         stop = { bridge.submit(UiAction.Stop) },
         input = bridge.input.takeIf { snapshot.media.target != null && presentation.input.any && snapshot.media.platform.inputAvailable },
-        setVolume = if (permitted && snapshot.media.platform.volumeAvailable) ({ bridge.submit(UiAction.SetVolume(it)) }) else null,
+        setVolume = if (canPresent && snapshot.media.platform.volumeAvailable) ({ bridge.submit(UiAction.SetVolume(it)) }) else null,
         setInputEnabled = if (permitted && snapshot.media.platform.inputAvailable) ({ bridge.submit(UiAction.SetInputEnabled(it)) }) else null,
-        setFullscreen = if (permitted && snapshot.media.platform.fullscreenAvailable) ({ bridge.submit(UiAction.SetFullscreen(it)) }) else null,
+        setFullscreen = if (canPresent && snapshot.media.platform.fullscreenAvailable) ({ bridge.submit(UiAction.SetFullscreen(it)) }) else null,
         selectNextLine = { bridge.submit(UiAction.SelectRoute(it)) },
         minimize = presentation.minimize, restore = presentation.restore, maximize = presentation.maximize,
         touchModeAvailable = presentation.touchModeAvailable, rightButtonAvailable = presentation.rightButtonAvailable,

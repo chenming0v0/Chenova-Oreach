@@ -111,7 +111,18 @@ class MainActivity : ComponentActivity() {
         noticeRow.visibility = View.VISIBLE
     }
 
+    override fun onResume() {
+        super.onResume()
+        applicationState.mediaPort.attachWindow(this)
+    }
+
+    override fun onPause() {
+        applicationState.mediaPort.detachWindow(this)
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        applicationState.mediaPort.detachWindow(this)
         captureControls.close()
         // 共享运行时的DisposableEffect把媒体与挂起连接回收交给Application所有者。
         permissions.close()

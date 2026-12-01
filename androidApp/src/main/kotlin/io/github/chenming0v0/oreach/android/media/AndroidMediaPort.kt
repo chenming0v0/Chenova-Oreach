@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.android.media
 
+import android.view.Window
+import androidx.activity.ComponentActivity
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import io.github.chenming0v0.oreach.android.NativeEnginePort
 import io.github.chenming0v0.oreach.domain.*
 import java.util.concurrent.atomic.AtomicBoolean
@@ -23,6 +27,7 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
     private var interrupted: MediaAuthorization? = null
     @Volatile private var configured = false
     private val releaseGate = kotlinx.coroutines.sync.Mutex()
+    @Volatile private var window: java.lang.ref.WeakReference<Window>? = null
     private val mutable = MutableStateFlow(MediaPlatformState(clientReason = "正在加载Android媒体组件", hostReason = "正在加载Android媒体组件"))
     override val state = mutable.asStateFlow()
     init {
@@ -70,9 +75,11 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
             if (synchronized(monitor) { owner !== held }) return@withLock
             withTimeout(20_000) { held.starting.join() }
             coordinator.stopAndAwait()
+            withContext(Dispatchers.Main.immediate) { window?.get()?.let { applyFullscreen(it, false) } }
             synchronized(monitor) { if (owner === held) {
                 owner = null; revision++
-                mutable.update { it.copy(clientAvailable = configured, hostAvailable = configured, clientReason = "", hostReason = "") }
+                mutable.update { it.copy(clientAvailable = configured, hostAvailable = configured, clientReason = "", hostReason = "",
+                    fullscreen = false) }
             } }
         }
     }
@@ -89,6 +96,25 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
             }.onFailure { failure -> mutable.update { it.copy(permissionHint = "回收未完成，请重试停止：${failure.message}") } }
         }
     }
+    fun attachWindow(activity: ComponentActivity) {
+        val attached = activity.window
+        window = java.lang.ref.WeakReference(attached)
+        mutable.update { it.copy(fullscreenAvailable = true) }
+        applyFullscreen(attached, mutable.value.fullscreen)
+    }
+    fun detachWindow(activity: ComponentActivity) {
+        val attached = window?.get()
+        if (attached !== activity.window) return
+        window = null
+        applyFullscreen(activity.window, false)
+        mutable.update { it.copy(fullscreenAvailable = false, fullscreen = false) }
+    }
+    private fun applyFullscreen(target: Window, enabled: Boolean) {
+        val controller = WindowInsetsControllerCompat(target, target.decorView)
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (enabled) controller.hide(WindowInsetsCompat.Type.systemBars())
+        else controller.show(WindowInsetsCompat.Type.systemBars())
+    }
     private fun checkTarget(target: MediaTarget) {
         val current = coordinator.state.value
         check(current.mediaId.toULong() == target.mediaId && current.generation.toULong() == target.generation && current.phase == "streaming") { "stale_generation: 媒体目标已变化" }
@@ -98,5 +124,10 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
         mutable.update { it.copy(inputEnabled = enabled) }
     }
     override suspend fun setVolume(target: MediaTarget, percent: Int) { error("unsupported: 当前播放链路没有运行时音量接口") }
-    override suspend fun setFullscreen(target: MediaTarget, enabled: Boolean) { error("unsupported: 当前使用共享页面画面区域") }
+    override suspend fun setFullscreen(target: MediaTarget, enabled: Boolean) = withContext(Dispatchers.Main.immediate) {
+        checkTarget(target)
+        val attached = window?.get() ?: error("unsupported: Activity窗口当前不可用")
+        applyFullscreen(attached, enabled)
+        mutable.update { it.copy(fullscreen = enabled) }
+    }
 }

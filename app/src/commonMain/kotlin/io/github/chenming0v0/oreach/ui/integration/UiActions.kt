@@ -135,9 +135,9 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
         !media.state.value.canControl || !media.state.value.platform.inputAvailable -> UiResult.Unavailable("当前会话输入不可用")
         else -> { media.setInputEnabled(action.enabled); UiResult.Accepted() }
     }
-    is UiAction.SetVolume -> if (sessionMode == UiSessionMode.View || !media.state.value.canControl || !media.state.value.platform.volumeAvailable || action.percent !in 0..100)
+    is UiAction.SetVolume -> if (!media.state.value.canPresent || !media.state.value.platform.volumeAvailable || action.percent !in 0..100)
         UiResult.Unavailable("当前平台不支持此音量操作") else { media.setVolume(action.percent); UiResult.Accepted() }
-    is UiAction.SetFullscreen -> if (sessionMode == UiSessionMode.View || !media.state.value.canControl || !media.state.value.platform.fullscreenAvailable)
+    is UiAction.SetFullscreen -> if (!media.state.value.canPresent || !media.state.value.platform.fullscreenAvailable)
         UiResult.Unavailable("当前平台不支持全屏切换") else { media.setFullscreen(action.enabled); UiResult.Accepted() }
     is UiAction.SendInput -> inputs.send(action)
     is UiAction.SetTheme -> saveTheme(action.mode)

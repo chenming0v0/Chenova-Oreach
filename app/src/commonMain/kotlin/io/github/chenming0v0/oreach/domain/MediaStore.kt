@@ -157,7 +157,7 @@ class MediaStore(private val engine: EnginePort, private val scope: CoroutineSco
         after = next
     }
 
-    fun setVolume(percent: Int) = control { platform, target ->
+    fun setVolume(percent: Int) = control(presentation = true) { platform, target ->
         if (!mutable.value.platform.volumeAvailable || percent !in 0..100) throw InputFailure("unsupported")
         platform.setVolume(target, percent)
     }
@@ -165,16 +165,18 @@ class MediaStore(private val engine: EnginePort, private val scope: CoroutineSco
         if (!mutable.value.platform.inputAvailable) throw InputFailure("unsupported")
         platform.setInputEnabled(target, enabled)
     }
-    fun setFullscreen(enabled: Boolean) = control { platform, target ->
+    fun setFullscreen(enabled: Boolean) = control(presentation = true) { platform, target ->
         if (!mutable.value.platform.fullscreenAvailable) throw InputFailure("unsupported")
         platform.setFullscreen(target, enabled)
     }
-    private fun control(action: suspend (MediaPlatformPort, MediaTarget) -> Unit) {
+    private fun control(presentation: Boolean = false, action: suspend (MediaPlatformPort, MediaTarget) -> Unit) {
         val platform = port ?: return
         val target = mutable.value.target ?: return
-        if (!mutable.value.canControl) return
+        val permitted = if (presentation) mutable.value.canPresent else mutable.value.canControl
+        if (!permitted) return
         scope.launch { controls.withLock {
-            if (!mutable.value.canControl || mutable.value.target != target) return@withLock
+            val stillPermitted = if (presentation) mutable.value.canPresent else mutable.value.canControl
+            if (!stillPermitted || mutable.value.target != target) return@withLock
             try { action(platform, target) } catch (cancelled: CancellationException) { throw cancelled } catch (error: Exception) { fail(error); stop() }
         } }
     }
