@@ -5,7 +5,7 @@ use crate::{
     ports::PortBindings,
     quic::Quic,
     runtime::{background, lock, Jobs, Stop, POLL},
-    stream_epoch::StreamRouteEpoch,
+    stream_epoch::{RouteStreamConfig, StreamRouteEpoch},
     tailnet::TailnetBinding,
 };
 use oreach_media_api::*;
@@ -14,7 +14,7 @@ use std::{
     num::NonZeroU64,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
-        Arc, Mutex,
+        Arc, Mutex, Weak,
     },
 };
 
@@ -42,6 +42,8 @@ pub struct GameStreamProxy {
     registry: Arc<Registry>,
     lease: Arc<SessionLease>,
     mtu: MtuPlan,
+    requirements: DatagramRequirements,
+    stream: RouteStreamConfig,
 }
 impl GameStreamProxy {
     /// 管理器已分离可信媒体控制流；消费剩余唯一入站流和DATAGRAM读者。
@@ -52,16 +54,29 @@ impl GameStreamProxy {
         accept: ornova::MediaAcceptor,
         packets: ornova::MediaDatagrams,
     ) -> MediaResult<Self> {
+        Self::new_quic_readers_with_stream_control(session, lease, requirements, accept, packets, RouteStreamConfig::default())
+    }
+    /// 仅在批准时已协商 profile 后装配；切换期间保持同一配置和读者。
+    pub fn new_quic_readers_with_stream_control(
+        session: ornova::MediaSession,
+        lease: Arc<SessionLease>,
+        requirements: DatagramRequirements,
+        accept: ornova::MediaAcceptor,
+        packets: ornova::MediaDatagrams,
+        stream: RouteStreamConfig,
+    ) -> MediaResult<Self> {
         lease.validate()?;
-        let mtu = requirements.negotiate_quic(&session, &lease)?;
+        let mtu = requirements.negotiate_quic(&session, &lease, stream.profile)?;
         let registry = Arc::new(Registry::default());
         let quic = Quic::from_owned_session(session);
-        quic.start(accept, packets, Arc::downgrade(&registry))?;
+        quic.start(accept, packets, Arc::downgrade(&registry), stream.profile)?;
         Ok(Self {
             transport: Arc::new(Transport::Quic(quic)),
             registry,
             lease,
             mtu,
+            requirements,
+            stream,
         })
     }
 
@@ -71,16 +86,27 @@ impl GameStreamProxy {
         lease: Arc<SessionLease>,
         requirements: DatagramRequirements,
     ) -> MediaResult<Self> {
+        Self::new_quic_with_stream_control(session, lease, requirements, RouteStreamConfig::default())
+    }
+    /// 仅在批准时已协商 profile 后装配；切换期间保持同一配置和读者。
+    pub fn new_quic_with_stream_control(
+        session: ornova::MediaSession,
+        lease: Arc<SessionLease>,
+        requirements: DatagramRequirements,
+        stream: RouteStreamConfig,
+    ) -> MediaResult<Self> {
         lease.validate()?;
-        let mtu = requirements.negotiate_quic(&session, &lease)?;
+        let mtu = requirements.negotiate_quic(&session, &lease, stream.profile)?;
         let registry = Arc::new(Registry::default());
         let (quic, accept, packets) = Quic::new(session)?;
-        quic.start(accept, packets, Arc::downgrade(&registry))?;
+        quic.start(accept, packets, Arc::downgrade(&registry), stream.profile)?;
         Ok(Self {
             transport: Arc::new(Transport::Quic(quic)),
             registry,
             lease,
             mtu,
+            requirements,
+            stream,
         })
     }
     /// Binding由可信管理器从授权peer、真实Node和已确认的端口构造。
@@ -88,6 +114,15 @@ impl GameStreamProxy {
         binding: TailnetBinding,
         lease: Arc<SessionLease>,
         requirements: DatagramRequirements,
+    ) -> MediaResult<Self> {
+        Self::new_tailnet_with_stream_control(binding, lease, requirements, RouteStreamConfig::default())
+    }
+    /// 仅在批准时已协商 profile 后装配；切换期间保持同一配置和读者。
+    pub fn new_tailnet_with_stream_control(
+        binding: TailnetBinding,
+        lease: Arc<SessionLease>,
+        requirements: DatagramRequirements,
+        stream: RouteStreamConfig,
     ) -> MediaResult<Self> {
         lease.validate()?;
         if binding.peer_id != lease.descriptor().peer_device_id {
@@ -98,16 +133,22 @@ impl GameStreamProxy {
         }
         binding.validate()?;
         // 沿用同一封套；MTU是管理器经真实路径确认的UDP载荷上限。
-        let mtu = requirements.negotiate(binding.max_datagram_size)?;
+        let mtu = requirements.negotiate_for(binding.max_datagram_size, stream.profile)?;
         Ok(Self {
             transport: Arc::new(Transport::Tailnet(binding)),
             registry: Arc::new(Registry::default()),
             lease,
             mtu,
+            requirements,
+            stream,
         })
     }
     pub fn mtu_plan(&self) -> MtuPlan {
         self.mtu
+    }
+    /// prepare 阶段调用；按当前真实路径拒绝不足的固定 packet_size，保持旧流。
+    pub fn check_stream_mtu(&self, route: &RouteLease) -> MediaResult<MtuPlan> {
+        self.owned(route)?.check_current_mtu()
     }
     pub fn statistics(&self, route: &RouteLease) -> MediaResult<RouteStatistics> {
         let state = self.owned(route)?;
@@ -117,12 +158,14 @@ impl GameStreamProxy {
         };
         Ok(state.counters.snapshot(state.descriptor.kind, upstream))
     }
-    fn owned(&self, route: &RouteLease) -> MediaResult<Arc<RouteState>> {
+    pub(crate) fn owned(&self, route: &RouteLease) -> MediaResult<Arc<RouteState>> {
         let state = self
             .registry
             .find(route.descriptor().context.wire_media_id)
             .ok_or_else(|| error(MediaErrorCode::StaleHandle, "路由不属于此适配器"))?;
-        if &state.descriptor != route.descriptor() {
+        if &state.descriptor != route.descriptor()
+            || lock(&state.identity).as_ptr() != route as *const RouteLease
+        {
             return Err(error(MediaErrorCode::StaleHandle, "路由描述符不匹配"));
         }
         Ok(state)
@@ -160,6 +203,8 @@ impl GameStreamRoute for GameStreamProxy {
         let transport = self.transport.clone();
         let bound = self.lease.clone();
         let mtu = self.mtu;
+        let requirements = self.requirements;
+        let stream = self.stream.clone();
         background(move || {
             bound.validate()?;
             lease.validate()?;
@@ -201,6 +246,11 @@ impl GameStreamRoute for GameStreamProxy {
                 operation,
                 transport,
                 mtu,
+                requirements,
+                stream,
+                registry: Arc::downgrade(&registry),
+                identity: Mutex::new(Weak::new()),
+                quiescent: Mutex::new(None),
                 stop: Arc::new(Stop::default()),
                 jobs: Jobs::default(),
                 close_gate: Mutex::new(()),
@@ -235,6 +285,7 @@ impl GameStreamRoute for GameStreamProxy {
                 state.check()?;
                 let resource = Arc::new(Resource(state.clone()));
                 let route = Arc::new(RouteLease::new(state.descriptor.clone(), resource)?);
+                *lock(&state.identity) = Arc::downgrade(&route);
                 route.validate()?;
                 Ok(route)
             });
@@ -269,17 +320,23 @@ pub(crate) struct RouteState {
     pub operation: OperationContext,
     pub transport: Arc<Transport>,
     pub mtu: MtuPlan,
+    requirements: DatagramRequirements,
+    pub stream: RouteStreamConfig,
+    registry: Weak<Registry>,
+    identity: Mutex<Weak<RouteLease>>,
+    pub quiescent: Mutex<Option<StreamRevision>>,
     pub stop: Arc<Stop>,
     pub jobs: Jobs,
-    close_gate: Mutex<()>,
+    pub close_gate: Mutex<()>,
     pub counters: Counters,
-    bindings: Mutex<Option<PortBindings>>,
-    epoch: Mutex<Option<Arc<StreamRouteEpoch>>>,
+    pub bindings: Mutex<Option<PortBindings>>,
+    pub epoch: Mutex<Option<Arc<StreamRouteEpoch>>>,
     failure: Mutex<Option<MediaError>>,
 }
 impl RouteState {
     pub fn check(&self) -> MediaResult<()> {
         if self.stop.is_set()
+            || self.registry.upgrade().is_none_or(|registry| registry.closed.load(Ordering::Acquire))
             || self.operation.cancellation.is_cancelled()
             || self.lease.is_cancelled()
             || self.bound.is_cancelled()
@@ -303,16 +360,32 @@ impl RouteState {
             }
         }
     }
+    pub fn check_current_mtu(&self) -> MediaResult<MtuPlan> {
+        self.check()?;
+        let max = match &*self.transport {
+            Transport::Quic(quic) => quic.session.max_datagram_size().map_err(crate::error::ornova_error)?,
+            Transport::Tailnet(binding) => {
+                binding.validate()?;
+                binding.max_datagram_size
+            }
+        };
+        self.requirements.negotiate_for(max, self.stream.profile)
+    }
+    pub fn epoch_for(&self, profile: StreamControlProfile, revision: StreamRevision) -> Option<Arc<StreamRouteEpoch>> {
+        if profile != self.stream.profile { return None; }
+        self.active_epoch().filter(|epoch| epoch.key.revision == revision && epoch.check(self).is_ok())
+    }
     pub fn check_payload(&self, channel: MediaChannel, len: usize) -> bool {
         self.check_datagram_limit(channel, len, self.mtu.max_datagram_size)
     }
     fn check_datagram_limit(&self, channel: MediaChannel, len: usize, max: usize) -> bool {
-        if len > max.saturating_sub(10) {
+        let envelope = crate::limits::envelope_bytes(self.stream.profile);
+        if len > max.saturating_sub(envelope) {
             self.counters.oversize[index(channel)].fetch_add(1, Ordering::Relaxed);
             self.fail(error(
                 MediaErrorCode::MtuUnsupported,
                 format!(
-                    "channel={} captured_udp={len} envelope=10 max_datagram={}",
+                    "channel={} captured_udp={len} envelope={envelope} max_datagram={}",
                     channel.wire_id(),
                     max
                 ),
@@ -364,6 +437,7 @@ impl RouteState {
     fn join(&self) -> MediaResult<()> {
         self.stop.cancel();
         let _gate = lock(&self.close_gate);
+        *lock(&self.quiescent) = None;
         let epoch = lock(&self.epoch).take();
         let result = epoch.as_ref().map_or(Ok(()), |epoch| epoch.join());
         let monitor = self.jobs.join();

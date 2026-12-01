@@ -49,7 +49,7 @@ pub(crate) fn listen_local(
                         let connection = current.clone();
                         let result = current.jobs.spawn(&current.stop, move || {
                             let _permit = permit;
-                            report(&worker, &connection, connect(&worker, &connection, channel, local));
+                            report(&worker, &connection, channel, connect(&worker, &connection, channel, local));
                         });
                         if let Err(err) = result {
                             if !current.stop.is_set() {
@@ -69,23 +69,32 @@ pub(crate) fn listen_local(
     }
     Ok(())
 }
-fn report(state: &RouteState, epoch: &StreamRouteEpoch, result: MediaResult<()>) {
-    if let Err(err) = result {
-        if !state.stop.is_set() && !epoch.stop.is_set() {
-            if err.code == Code::Unsupported {
-                state.fail(err);
-            } else {
-                state
-                    .operation
-                    .events
-                    .emit(&state.descriptor.context, BackendEvent::Error(err));
-            }
+fn report(state: &RouteState, epoch: &StreamRouteEpoch, channel: MediaChannel, result: MediaResult<()>) {
+    let Err(err) = result else { return };
+    if state.stop.is_set() || epoch.stop.is_set() { return; }
+    if state.stream.profile == oreach_media_api::StreamControlProfile::StreamV2 {
+        let session_closed = match &*state.transport {
+            Transport::Quic(quic) => quic.session.is_closed(),
+            Transport::Tailnet(_) => state.check().is_err(),
+        };
+        if !session_closed && matches!(err.code, Code::Cancelled | Code::TransportClosed) {
+            // 对端先回收旧连接时，本端尚可能处于 drain；交给 manager 的代次窗口判断。
+            state.stream.events.as_ref().expect("v2构造提供代次事件接收者")
+                .connection_closed(&epoch.key, channel, err);
+        } else {
+            state.fail(err);
         }
+    } else if err.code == Code::Unsupported {
+        state.fail(err);
+    } else {
+        state.operation.events.emit(&state.descriptor.context, BackendEvent::Error(err));
     }
 }
 fn connect(state: &Arc<RouteState>, epoch: &Arc<StreamRouteEpoch>, channel: MediaChannel, local: TcpStream) -> MediaResult<()> {
     epoch.check(state)?;
-    let header = control::tcp_header(&state.descriptor.context, channel)?;
+    let header = control::tcp_header_for(
+        &epoch.key.context, channel, state.stream.profile, epoch.key.revision,
+    )?;
     match &*state.transport {
         Transport::Quic(q) => {
             let mut stream = q
@@ -134,7 +143,7 @@ pub(crate) fn accept_quic(
             current.check(&worker)?;
             bridge_quic(&worker, &current, local, stream, pending)
         })();
-        report(&worker, &current, result);
+        report(&worker, &current, channel, result);
     }) {
         if !epoch.stop.is_set() {
             state.fail(err);
@@ -161,9 +170,11 @@ pub(crate) fn accept_tailnet(
             let Transport::Tailnet(binding) = &*worker.transport else {
                 unreachable!()
             };
-            let (header, pending) = tailnet::header(&socket, binding)?;
-            header.validate_for(&worker.descriptor.context)?;
-            if header.channel != channel {
+            let (header, pending) = tailnet::header(&socket, binding, worker.stream.profile)?;
+            // 旧头只结束这条旧连接，不能连接本地 host 或触发新 epoch 的会话错误。
+            if header.revision != current.key.revision { return Ok(()); }
+            header.header.validate_for(&worker.descriptor.context)?;
+            if header.header.channel != channel {
                 return Err(error(
                     Code::InvalidInput,
                     "TCP头通道与Tailnet监听端口不一致",
@@ -179,7 +190,7 @@ pub(crate) fn accept_tailnet(
             bridge_tailnet(&worker, &current, local, socket.clone(), binding.clone(), pending)
         })();
         let _ = socket.close();
-        report(&worker, &current, result);
+        report(&worker, &current, channel, result);
     }) {
         if !epoch.stop.is_set() {
             state.fail(err);
@@ -292,7 +303,7 @@ fn bridge(
                         Ok(0) => return tx.finish(),
                         Ok(n) => tx.write(&buffer[..n])?,
                         Err(err) if would_block(&err) => {}
-                        Err(err) => return Err(io_error(err)),
+                        Err(err) => return Err(connection_io_error(err)),
                     }
                 }
                 Err(error(Code::Cancelled, "TCP复制已取消"))
@@ -324,7 +335,10 @@ fn bridge(
         let uploaded = upload
             .join()
             .unwrap_or_else(|_| Err(error(Code::Internal, "TCP复制线程异常")));
-        // 一方向FIN成功不取消另一方向，等待另一端自己的FIN。
+        // 一方向FIN成功不取消另一方向；取消另一线程不能覆盖真正的复制错误。
+        if download.as_ref().is_err_and(|err| !matches!(err.code, Code::Cancelled | Code::TransportClosed)) {
+            return download;
+        }
         uploaded.and(download)
     })
 }
@@ -349,8 +363,17 @@ fn write_local(
             Ok(0) => return Err(error(Code::TransportClosed, "本地TCP已关闭")),
             Ok(n) => offset += n,
             Err(err) if would_block(&err) => {}
-            Err(err) => return Err(io_error(err)),
+            Err(err) => return Err(connection_io_error(err)),
         }
     }
     Ok(())
+}
+
+fn connection_io_error(err: std::io::Error) -> oreach_media_api::MediaError {
+    use std::io::ErrorKind;
+    match err.kind() {
+        ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted | ErrorKind::BrokenPipe
+        | ErrorKind::NotConnected => error(Code::TransportClosed, "本地TCP连接已结束"),
+        _ => io_error(err),
+    }
 }

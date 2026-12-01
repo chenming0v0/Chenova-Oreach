@@ -5,6 +5,7 @@ use crate::{
 };
 use oreach_media_api::{
     MediaChannel, MediaErrorCode as Code, MediaResult, RouteKind, SessionLease,
+    StreamControlProfile, STREAM_DATAGRAM_HEADER_BYTES,
 };
 use std::{
     collections::VecDeque,
@@ -35,6 +36,7 @@ impl DatagramRequirements {
         self,
         session: &ornova::MediaSession,
         lease: &SessionLease,
+        profile: StreamControlProfile,
     ) -> MediaResult<MtuPlan> {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
@@ -42,7 +44,7 @@ impl DatagramRequirements {
             let size = session
                 .max_datagram_size()
                 .map_err(crate::error::ornova_error)?;
-            match self.negotiate(size) {
+            match self.negotiate_for(size, profile) {
                 Ok(plan) => return Ok(plan),
                 Err(err) if err.code == Code::MtuUnsupported && Instant::now() < deadline => {
                     std::thread::sleep(Duration::from_millis(20));
@@ -52,7 +54,11 @@ impl DatagramRequirements {
         }
     }
     pub fn negotiate(self, max_datagram_size: usize) -> MediaResult<MtuPlan> {
-        let payload = max_datagram_size.saturating_sub(10);
+        self.negotiate_for(max_datagram_size, StreamControlProfile::Legacy)
+    }
+    pub fn negotiate_for(self, max_datagram_size: usize, profile: StreamControlProfile) -> MediaResult<MtuPlan> {
+        let envelope = envelope_bytes(profile);
+        let payload = max_datagram_size.saturating_sub(envelope);
         if !(256..=1024).contains(&self.requested_video_packet_size)
             || !self.requested_video_packet_size.is_multiple_of(16)
         {
@@ -68,12 +74,18 @@ impl DatagramRequirements {
             if len > payload {
                 return Err(error(
                     Code::MtuUnsupported,
-                    format!("{channel} UDP上界={len}，封套=10，DATAGRAM上限={max_datagram_size}"),
+                    format!("{channel} UDP上界={len}，封套={envelope}，DATAGRAM上限={max_datagram_size}"),
                 ));
             }
         }
         let video = (payload.saturating_sub(self.video_overhead) / 16 * 16)
             .min(self.requested_video_packet_size as usize);
+        if profile == StreamControlProfile::StreamV2 && video < self.requested_video_packet_size as usize {
+            return Err(error(Code::MtuUnsupported, format!(
+                "固定 video packet_size={} overhead={} envelope={envelope} max_datagram={max_datagram_size}",
+                self.requested_video_packet_size, self.video_overhead,
+            )));
+        }
         if video < 256 {
             return Err(error(
                 Code::MtuUnsupported,
@@ -85,6 +97,12 @@ impl DatagramRequirements {
             max_udp_payload: payload,
             video_packet_size: video as u32,
         })
+    }
+}
+pub(crate) const fn envelope_bytes(profile: StreamControlProfile) -> usize {
+    match profile {
+        StreamControlProfile::Legacy => 10,
+        StreamControlProfile::StreamV2 => STREAM_DATAGRAM_HEADER_BYTES,
     }
 }
 #[derive(Clone, Debug)]

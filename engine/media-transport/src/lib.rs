@@ -15,6 +15,7 @@ mod udp_proxy;
 pub use limits::{DatagramRequirements, MtuPlan, RouteStatistics};
 pub use ports::{default_endpoint, DEFAULT_BASE_PORT};
 pub use route::GameStreamProxy;
+pub use stream_epoch::{RouteEpochEvents, RouteStreamConfig};
 pub use tailnet::TailnetBinding;
 
 #[cfg(test)]

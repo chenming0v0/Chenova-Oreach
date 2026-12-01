@@ -82,6 +82,50 @@ impl PortBindings {
         })
     }
 }
+impl PortBindings {
+    /// 仅在旧 epoch 已 join 时执行；WouldBlock 才表示接收缓冲真正排空。
+    pub fn drain_local(&self, state: &crate::route::RouteState) -> MediaResult<()> {
+        use crate::{error::error, runtime::IO_BUDGET};
+        use oreach_media_api::MediaErrorCode;
+        let deadline = std::time::Instant::now() + IO_BUDGET;
+        let check = || {
+            state.check()?;
+            if std::time::Instant::now() >= deadline {
+                return Err(error(MediaErrorCode::Timeout, "旧本地路由数据未能排空"));
+            }
+            Ok(())
+        };
+        for (_, socket) in &self.udp {
+            socket.set_nonblocking(true).map_err(io_error)?;
+            let drained = (|| {
+                let mut buffer = [0u8; 65536];
+                loop {
+                    check()?;
+                    match socket.recv_from(&mut buffer) {
+                        Ok(_) => {}
+                        Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => return Ok(()),
+                        Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+                        Err(err) => return Err(io_error(err)),
+                    }
+                }
+            })();
+            let restored = socket.set_nonblocking(false).map_err(io_error);
+            drained.and(restored)?;
+        }
+        for (_, listener) in &self.tcp {
+            loop {
+                check()?;
+                match listener.accept() {
+                    Ok((socket, _)) => { let _ = socket.shutdown(std::net::Shutdown::Both); }
+                    Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => break,
+                    Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+                    Err(err) => return Err(io_error(err)),
+                }
+            }
+        }
+        Ok(())
+    }
+}
 impl Drop for PortBindings {
     fn drop(&mut self) {
         if let Some(network) = &self.tailnet {

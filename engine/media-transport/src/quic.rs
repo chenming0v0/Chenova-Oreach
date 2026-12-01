@@ -6,7 +6,7 @@ use crate::{
     runtime::{lock, Jobs, Stop, POLL},
     tcp_proxy,
 };
-use oreach_media_api::{MediaErrorCode as Code, MediaResult, MediaRole};
+use oreach_media_api::{MediaErrorCode as Code, MediaResult, MediaRole, StreamControlProfile};
 use ornova::{MediaAcceptor, MediaDatagrams, MediaSession};
 use std::sync::{Arc, Mutex, Weak};
 
@@ -45,6 +45,7 @@ impl Quic {
         mut accept: MediaAcceptor,
         mut packets: MediaDatagrams,
         registry: Weak<Registry>,
+        profile: StreamControlProfile,
     ) -> MediaResult<()> {
         let stop = self.stop.clone();
         let routes = registry.clone();
@@ -52,12 +53,10 @@ impl Quic {
             while !stop.is_set() {
                 match packets.read_datagram(POLL) {
                     Ok(bytes) => {
-                        if let Ok((id, channel, payload)) = control::decode_datagram(&bytes) {
-                            if let Some(route) = routes.upgrade().and_then(|r| r.find(id)) {
-                                if route.check().is_ok() {
-                                    if let Some(epoch) = route.active_epoch() {
-                                        route.incoming(&epoch, channel, payload);
-                                    }
+                        if let Ok(packet) = control::decode_packet(&bytes) {
+                            if let Some(route) = routes.upgrade().and_then(|r| r.find(packet.id)) {
+                                if let Some(epoch) = route.epoch_for(packet.profile, packet.revision) {
+                                    route.incoming(&epoch, packet.channel, packet.payload);
                                 }
                             }
                         }
@@ -83,7 +82,7 @@ impl Quic {
                         let worker_stop = stop.clone();
                         let result = headers.spawn(&stop, move || {
                             let _hook = hook;
-                            let parsed = control::read_header(|| {
+                            let parsed = control::read_header_for(profile, || {
                                 if worker_stop.is_set() {
                                     return Err(crate::error::error(
                                         Code::Cancelled,
@@ -94,17 +93,17 @@ impl Quic {
                             });
                             if let Ok((header, pending)) = parsed {
                                 if let Some(route) =
-                                    routes.upgrade().and_then(|r| r.find(header.media_id))
+                                    routes.upgrade().and_then(|r| r.find(header.header.media_id))
                                 {
                                     if route.role == MediaRole::Host
-                                        && header.validate_for(&route.descriptor.context).is_ok()
+                                        && header.header.validate_for(&route.descriptor.context).is_ok()
                                         && route.check().is_ok()
                                     {
-                                        if let Some(epoch) = route.active_epoch() {
+                                        if let Some(epoch) = route.epoch_for(profile, header.revision) {
                                             tcp_proxy::accept_quic(
                                                 route,
                                                 epoch,
-                                                header.channel,
+                                                header.header.channel,
                                                 stream,
                                                 pending,
                                             );

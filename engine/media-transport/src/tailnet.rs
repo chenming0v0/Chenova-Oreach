@@ -23,7 +23,7 @@ pub struct TailnetBinding {
     pub peer_id: String,
     pub peer_ip: IpAddr,
     pub local_ip: IpAddr,
-    /// 已由媒体协商确认的完整UDP载荷上限（含10字节媒体封套）。
+    /// 已由媒体协商确认的完整UDP载荷上限（含已协商profile的10/18字节媒体封套）。
     pub max_datagram_size: usize,
 }
 impl TailnetBinding {
@@ -166,8 +166,9 @@ pub(crate) fn read(socket: &Socket, binding: &TailnetBinding) -> MediaResult<Opt
 pub(crate) fn header(
     socket: &Socket,
     binding: &TailnetBinding,
-) -> MediaResult<(oreach_media_api::TcpRouteHeader, Vec<u8>)> {
-    control::read_header(|| read(socket, binding))
+    profile: oreach_media_api::StreamControlProfile,
+) -> MediaResult<(control::StreamTcpHeader, Vec<u8>)> {
+    control::read_header_for(profile, || read(socket, binding))
 }
 pub(crate) fn write_all(socket: &Socket, bytes: &[u8]) -> MediaResult<()> {
     let start = std::time::Instant::now();

@@ -51,6 +51,7 @@ fn start_channel(
         while current.check(&route).is_ok() {
             match incoming_socket.recv_from(&mut buffer) {
                 Ok((len, from)) => {
+                    if current.check(&route).is_err() { break; }
                     if route.role == MediaRole::Client {
                         let own_endpoint = UDP
                             .iter()
@@ -131,13 +132,16 @@ fn start_channel(
                         if !binding.allows(&read.from) {
                             continue;
                         }
-                        let Ok((id, received_channel, bytes)) =
-                            control::decode_datagram(&buffer[..read.count])
+                        let Ok(packet) =
+                            control::decode_packet(&buffer[..read.count])
                         else {
                             continue;
                         };
-                        if id != route.descriptor.context.wire_media_id
-                            || received_channel != channel
+                        if packet.id != route.descriptor.context.wire_media_id
+                            || packet.channel != channel
+                            || packet.profile != route.stream.profile
+                            || packet.revision != current.key.revision
+                            || current.check(&route).is_err()
                         {
                             continue;
                         }
@@ -147,7 +151,7 @@ fn start_channel(
                         }
                         *peer = Some(read.from);
                         drop(peer);
-                        route.incoming(&current, channel, bytes);
+                        route.incoming(&current, channel, packet.payload);
                     }
                     Err(err) => {
                         let err = tunnel_error(err);
@@ -168,7 +172,11 @@ fn start_channel(
         while let Some(packet) = queue.pop(&current.stop, &route.counters) {
             if current.check(&route).is_err() { break; }
             if !queue.still_fresh(&packet, &route.counters) { continue; }
-            let bytes = control::encode_datagram(route.descriptor.context.wire_media_id, channel, &packet.bytes);
+            // 队列归 current 独占；使用创建时的 key，绝不查询最新 epoch 改标旧包。
+            let bytes = control::encode_packet(
+                current.key.context.wire_media_id, channel, route.stream.profile,
+                current.key.revision, &packet.bytes,
+            );
             let result = match &*route.transport {
                 Transport::Quic(quic) => quic.session.send_datagram(&bytes).map_err(ornova_error),
                 Transport::Tailnet(_) => {
@@ -192,8 +200,8 @@ fn start_channel(
                         Transport::Quic(quic) => quic.session.max_datagram_size().ok(),
                         Transport::Tailnet(binding) => Some(binding.max_datagram_size),
                     }.map(|n| n.to_string()).unwrap_or_else(|| "unavailable".into());
-                    route.fail(error(Code::MtuUnsupported, format!("channel={} captured_udp={} envelope=10 max_datagram={} planned_max_datagram={}，实际路径拒绝发送",
-                        channel.wire_id(), packet.bytes.len(), current, route.mtu.max_datagram_size))); break;
+                    route.fail(error(Code::MtuUnsupported, format!("channel={} captured_udp={} envelope={} max_datagram={} planned_max_datagram={}，实际路径拒绝发送",
+                        channel.wire_id(), packet.bytes.len(), crate::limits::envelope_bytes(route.stream.profile), current, route.mtu.max_datagram_size))); break;
                 }
                 Err(err) => { route.fail(err); break; }
             }
