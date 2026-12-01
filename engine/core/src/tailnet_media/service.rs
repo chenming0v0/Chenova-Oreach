@@ -41,6 +41,7 @@ impl Entry {
 }
 struct ListenerOwner {
     listener: oreach_tunnel::Listener,
+    stream_listener: Option<oreach_tunnel::Listener>,
     runtime: Arc<Runtime>,
     generation: u64,
     stopped: Arc<AtomicBool>,
@@ -82,6 +83,9 @@ impl Service {
                 "duplicate_request",
                 "此会话申请已使用，请重新申请",
             ));
+        }
+        if entries.values().any(|old| !old.channel.stopped()) {
+            return Err(Error::new("busy", "已有Tailnet媒体审批或活动会话"));
         }
         // 保留终态墓碑，禁止旧session重入；到达上限明确重启服务。
         if entries.len() >= 4096 {
@@ -145,6 +149,7 @@ impl Service {
             }
             owner.stopped.store(true, Ordering::Release);
             let _ = owner.listener.close();
+            if let Some(value) = &owner.stream_listener { let _ = value.close(); }
         }
         let state = runtime.snapshot()?;
         if !state.logged_in {
@@ -160,12 +165,19 @@ impl Service {
             .node
             .listen_tcp(Some(ip), port, 250)
             .map_err(super::wire::error)?;
+        let stream_listener = if port == DEFAULT_PORT {
+            match runtime.node.listen_tcp(Some(ip), super::bootstrap::STREAM_PORT, 250) {
+                Ok(value) => Some(value),
+                Err(error) => { let _ = listener.close(); return Err(super::wire::error(error)); }
+            }
+        } else { None };
         let address = listener.local_address.clone();
         let stopped = Arc::new(AtomicBool::new(false));
         let service = self.clone();
         let accept = listener.clone();
         let stop = stopped.clone();
         let node = runtime.clone();
+        let stream_manager = manager.clone();
         if let Err(e) = self.spawn(move || {
             while !stop.load(Ordering::Acquire)
                 && !service.closed.load(Ordering::Acquire)
@@ -198,6 +210,7 @@ impl Service {
                                     generation,
                                     work,
                                     peer_manager,
+                                    oreach_media_api::StreamControlProfile::Legacy,
                                 )
                             })
                             .is_err()
@@ -213,10 +226,48 @@ impl Service {
             let _ = accept.close();
         }) {
             let _ = listener.close();
+            if let Some(value) = &stream_listener { let _ = value.close(); }
             return Err(e);
+        }
+        if let Some(accept) = stream_listener.clone() {
+            let service = self.clone();
+            let node = runtime.clone();
+            let stop = stopped.clone();
+            if let Err(error) = self.spawn(move || {
+                while !stop.load(Ordering::Acquire) && !service.stopping.load(Ordering::Acquire)
+                    && !service.closed.load(Ordering::Acquire) && node.check().is_ok()
+                    && node.generation.load(Ordering::Acquire) == generation {
+                    match accept.accept(100, None) {
+                        Ok(socket) => {
+                            let channel = match service.channel(&node) {
+                                Ok(value) => value,
+                                Err(_) => { let _ = socket.close(); continue; }
+                            };
+                            if channel.install(socket).is_err() { channel.cancel(); continue; }
+                            let work = channel.clone();
+                            let peer_service = service.clone();
+                            let peer_node = node.clone();
+                            let peer_manager = stream_manager.clone();
+                            if service.spawn(move || super::handshake::host(peer_service, peer_node,
+                                generation, work, peer_manager, oreach_media_api::StreamControlProfile::StreamV2)).is_err() {
+                                channel.cancel();
+                            }
+                        }
+                        Err(e) if e.code == "timeout" => {},
+                        Err(_) => break,
+                    }
+                }
+                let _ = accept.close();
+            }) {
+                stopped.store(true, Ordering::Release);
+                let _ = listener.close();
+                if let Some(value) = &stream_listener { let _ = value.close(); }
+                return Err(error);
+            }
         }
         *slot = Some(ListenerOwner {
             listener,
+            stream_listener,
             runtime,
             generation,
             stopped,
@@ -309,6 +360,7 @@ impl Service {
         if let Some(owner) = self.listener.lock().unwrap().as_ref() {
             owner.stopped.store(true, Ordering::Release);
             let _ = owner.listener.close();
+            if let Some(value) = &owner.stream_listener { let _ = value.close(); }
         }
         self.cancel_all();
         let deadline = Instant::now() + Duration::from_secs(2);

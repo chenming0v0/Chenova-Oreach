@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-pub(crate) fn run(run: Arc<Running>, spec: StartSpec, events: mpsc::Receiver<BackendEvent>) {
+pub(crate) fn run(run: Arc<Running>, spec: StartSpec, events: mpsc::Receiver<super::stream_events::CallbackEnvelope>) {
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -40,7 +40,7 @@ pub(crate) fn run(run: Arc<Running>, spec: StartSpec, events: mpsc::Receiver<Bac
     };
     runtime.block_on(drive(run, spec, events));
 }
-async fn drive(run: Arc<Running>, spec: StartSpec, events: mpsc::Receiver<BackendEvent>) {
+async fn drive(run: Arc<Running>, spec: StartSpec, events: mpsc::Receiver<super::stream_events::CallbackEnvelope>) {
     let start_id = run.state.lock().unwrap().snapshot.operation.operation_id;
     let initial_phase = run.state.lock().unwrap().snapshot.phase;
     run.publish(MediaEventKind::PhaseChanged {
@@ -52,13 +52,17 @@ async fn drive(run: Arc<Running>, spec: StartSpec, events: mpsc::Receiver<Backen
     }));
     let mut pairing: Vec<tokio::task::JoinHandle<MediaResult<()>>> = Vec::new();
     let mut stop_seen = 0;
+    let mut replay_job: Option<tokio::task::JoinHandle<MediaResult<()>>> = None;
+    let mut stream_job: Option<(Option<usize>, tokio::task::JoinHandle<MediaResult<()>>)> = None;
     loop {
         let terminal = run.terminal.lock().unwrap().take();
         if let Some(event) = terminal {
-            run.backend_event(event);
+            run.callback(event);
         }
+        let terminal = run.stream_terminal.lock().unwrap().take();
+        if let Some(event) = terminal { run.callback(event); }
         while let Ok(event) = events.try_recv() {
-            run.backend_event(event);
+            run.callback(event);
         }
         if run.overflow.swap(false, Ordering::AcqRel) {
             run.error(failure(
@@ -158,23 +162,54 @@ async fn drive(run: Arc<Running>, spec: StartSpec, events: mpsc::Receiver<Backen
                 i += 1;
             }
         }
+        loop {
+            let message = run.auth.stream_incoming.lock().unwrap().try_recv();
+            let Ok(message) = message else { break; };
+            super::stream_host::incoming(&run, message);
+        }
+        super::stream_job::watchdog(&run);
+        if stream_job.as_ref().is_some_and(|(_, j)| j.is_finished()) {
+            let (index, job) = stream_job.take().unwrap();
+            let result = job.await.unwrap_or_else(|_| Err(failure(MediaErrorCode::Internal,
+                MediaStage::Request, "流交易后台任务异常")));
+            if let Some(index) = index { super::stream_job::finish(&run, index, result); }
+            else if let Err(error) = result {
+                run.error(error);
+                let _ = run.request_stop(StopReason::TransportLost);
+            }
+        }
+        if stream_job.is_none() && starting.is_none() {
+            let active = run.state.lock().unwrap().stream.active;
+            if let Some(index) = active {
+                if run.signal.is_cancelled() {
+                    super::stream_job::finish(&run, index, Err(failure(MediaErrorCode::Cancelled,
+                        MediaStage::Stop, "流交易尚未启动即停止")));
+                } else {
+                    let work = run.clone();
+                    stream_job = Some((Some(index), tokio::spawn(async move {
+                        if work.role == MediaRole::Client { super::stream_client::run(work, index).await }
+                        else { super::stream_host::run(work, index).await }
+                    })));
+                }
+            }
+        }
+        // 幂等回复只做有界 wire I/O，不占据正在等待平台 join 的交易任务。
+        if replay_job.as_ref().is_some_and(|j| j.is_finished()) {
+            if !matches!(replay_job.take().unwrap().await, Ok(Ok(()))) && !run.signal.is_cancelled() {
+                let _ = run.request_stop(StopReason::TransportLost);
+            }
+        }
+        if replay_job.is_none() && !run.signal.is_cancelled() {
+            let replay = run.state.lock().unwrap().stream.replay.pop_front();
+            if let Some(replay) = replay {
+                let work = run.clone();
+                replay_job = Some(tokio::spawn(async move { super::stream_job::send(&work, replay).await }));
+            }
+        }
         let epoch = run.stop_epoch.load(Ordering::Acquire);
-        if epoch > stop_seen {
+        // 所有长任务保持被追踪；停止先锁存，后台真正返回后才运行原完整清理。
+        if epoch > stop_seen && starting.is_none() && pairing.is_empty() && stream_job.is_none() && replay_job.is_none() {
             stop_seen = epoch;
-            if let Some(starting) = starting.take() {
-                let _ = starting.await;
-                run.complete(
-                    start_id,
-                    Err(failure(
-                        MediaErrorCode::Cancelled,
-                        MediaStage::Request,
-                        "媒体启动已取消",
-                    )),
-                );
-            }
-            for job in pairing.drain(..) {
-                let _ = job.await;
-            }
             let (op, reason) = run.state.lock().unwrap().stop.unwrap();
             let result = stop(&run, reason).await;
             run.complete(op, result.clone());
@@ -203,6 +238,7 @@ async fn drive(run: Arc<Running>, spec: StartSpec, events: mpsc::Receiver<Backen
                             )),
                         );
                     }
+                    run.state.lock().unwrap().stream.closed();
                     run.phase(MediaPhase::Closed);
                     run.publish(MediaEventKind::Closed { reason });
                     run.finish_slot();
@@ -310,6 +346,9 @@ async fn start(run: Arc<Running>, spec: StartSpec, id: OperationId) -> MediaResu
         ));
     }
     if let Some(r) = client {
+        super::stream_features::announce(&run, &route).await?;
+        super::stream_client::arm_ticket(&run).await?;
+        let client_op = run.stream_operation();
         let id = run
             .adapters
             .client
@@ -324,7 +363,7 @@ async fn start(run: Arc<Running>, spec: StartSpec, id: OperationId) -> MediaResu
                     options: r.options,
                     surface_id: r.surface_id,
                 },
-                op,
+                client_op,
             )
             .await?;
         if id != run.context.media_id {
@@ -339,12 +378,13 @@ async fn start(run: Arc<Running>, spec: StartSpec, id: OperationId) -> MediaResu
             .host_hooks
             .as_ref()
             .ok_or_else(missing)?
-            .bind_route)(&run.context, route)?;
+            .bind_route)(&run.context, route.clone())?;
         let wire = run.auth.wire.clone();
         let remote_offer = offer.clone();
         tokio::task::spawn_blocking(move || wire.send_offer(&remote_offer))
             .await
             .map_err(|_| missing())??;
+        super::stream_features::announce(&run, &route).await?;
         run.publish(MediaEventKind::HostReady { offer });
     }
     Ok(())
@@ -398,6 +438,7 @@ async fn stop(run: &Arc<Running>, reason: StopReason) -> MediaResult<()> {
         }
         run.state.lock().unwrap().backend_stopped = true;
     }
+    if run.role == MediaRole::Client { super::stream_client::retire_ticket(run).await?; }
     if run.role == MediaRole::Client && !route_closed {
         if let Some(route) = route {
             run.adapters

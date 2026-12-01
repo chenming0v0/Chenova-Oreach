@@ -19,8 +19,13 @@ pub(crate) enum ControlMessage {
     Pair(PairingMessage),
     Offer(MediaOffer),
     Heartbeat(crate::tailnet_media::protocol::Heartbeat),
+    #[serde(skip)]
+    Features(super::stream_wire::Features),
+    #[serde(skip)]
+    Stream(super::stream_wire::Envelope),
 }
 pub(crate) struct ControlWire {
+    pub profile: StreamControlProfile,
     tailnet: Option<crate::tailnet_media::control::Control>,
     send: Mutex<Option<MediaSendStream>>,
     receive: Mutex<Source>,
@@ -88,6 +93,7 @@ impl Reader {
 impl ControlWire {
     pub(crate) fn tailnet(control: crate::tailnet_media::control::Control) -> Self {
         Self {
+            profile: control.session.profile,
             tailnet: Some(control),
             send: Mutex::new(None),
             receive: Mutex::new(Source {
@@ -113,11 +119,12 @@ impl ControlWire {
             })?
             .heartbeat(heartbeat)
     }
-    pub fn outgoing(stream: MediaStream) -> Self {
+    pub fn outgoing(stream: MediaStream, profile: StreamControlProfile) -> Self {
         let cancel = stream.cancel_handle();
         let (send, receive) = stream.split();
         Self {
             tailnet: None,
+            profile,
             send: Mutex::new(Some(send)),
             receive: Mutex::new(Source {
                 reader: Some(Reader::new(receive)),
@@ -127,8 +134,9 @@ impl ControlWire {
             cancel: Mutex::new(Some(cancel)),
         }
     }
-    pub fn incoming(incoming: MediaAcceptor, route: MediaRouteAcceptor) -> Self {
+    pub fn incoming(incoming: MediaAcceptor, route: MediaRouteAcceptor, profile: StreamControlProfile) -> Self {
         Self {
+            profile,
             tailnet: None,
             send: Mutex::new(None),
             receive: Mutex::new(Source {
@@ -145,7 +153,7 @@ impl ControlWire {
     pub fn send_offer(&self, offer: &MediaOffer) -> MediaResult<()> {
         self.send_json(offer)
     }
-    fn send_json(&self, message: &impl serde::Serialize) -> MediaResult<()> {
+    pub(crate) fn send_json(&self, message: &impl serde::Serialize) -> MediaResult<()> {
         if let Some(tailnet) = &self.tailnet {
             return tailnet.send(message);
         }
@@ -188,13 +196,7 @@ impl ControlWire {
     /// 独占读取；保留不完整头/body，允许超时后继续；每条消息遵守冻结帧格式。
     pub fn receive(&self) -> MediaResult<ControlMessage> {
         if let Some(tailnet) = &self.tailnet {
-            return serde_json::from_slice(&tailnet.receive()?).map_err(|_| {
-                failure(
-                    MediaErrorCode::InvalidInput,
-                    MediaStage::Pairing,
-                    "Tailnet控制消息无效",
-                )
-            });
+            return super::stream_wire::decode(&tailnet.receive()?, self.profile);
         }
         if self.cancelled.load(Ordering::Acquire) {
             return Err(failure(
@@ -245,13 +247,7 @@ impl ControlWire {
         }
         let body = reader.exact(size, deadline)?;
         reader.pending_size = None;
-        serde_json::from_slice(&body).map_err(|_| {
-            failure(
-                MediaErrorCode::InvalidInput,
-                MediaStage::Pairing,
-                "配对消息字段无效",
-            )
-        })
+        super::stream_wire::decode(&body, self.profile)
     }
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::Release);

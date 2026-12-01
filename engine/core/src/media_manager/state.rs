@@ -19,6 +19,7 @@ pub struct MediaManager {
 pub(crate) struct Inner {
     pub adapters: Mutex<MediaAdapters>,
     pub platform: Arc<dyn PlatformAccess>,
+    pub stream_adapters: Mutex<StreamAdaptersV2>,
     pub auth: Mutex<Option<Arc<Auth>>>,
     pub sessions: Mutex<HashMap<MediaSessionId, Arc<Running>>>,
     pub active: Mutex<Option<MediaSessionId>>,
@@ -29,6 +30,8 @@ pub(crate) struct Inner {
 pub(crate) struct Auth {
     pub retired: AtomicBool,
     pub role: MediaRole,
+    pub features: Mutex<super::stream_features::FeatureState>,
+    pub stream_incoming: Mutex<mpsc::Receiver<super::stream_wire::Envelope>>,
     pub kind: RouteKind,
     pub remote_offer: Mutex<Option<MediaOffer>>,
     pub incoming: Mutex<mpsc::Receiver<MediaResult<PairingMessage>>>,
@@ -47,17 +50,20 @@ pub(crate) struct Running {
     pub role: MediaRole,
     pub auth: Arc<Auth>,
     pub adapters: MediaAdapters,
+    pub stream_adapters: StreamAdaptersV2,
     pub state: Mutex<RunState>,
     pub signal: Arc<Signal>,
     pub stop_epoch: AtomicU64,
-    pub callback_tx: mpsc::SyncSender<BackendEvent>,
+    pub callback_tx: mpsc::SyncSender<super::stream_events::CallbackEnvelope>,
     pub overflow: AtomicBool,
-    pub terminal: Mutex<Option<BackendEvent>>,
+    pub terminal: Mutex<Option<super::stream_events::CallbackEnvelope>>,
+    pub stream_terminal: Mutex<Option<super::stream_events::CallbackEnvelope>>,
     pub worker: Mutex<Option<JoinHandle<()>>>,
     pub io_gate: Mutex<()>,
 }
 pub(crate) struct RunState {
     pub snapshot: MediaSnapshot,
+    pub stream: super::stream_state::StreamState,
     pub operations: HashMap<OperationId, OperationSnapshot>,
     pub route: Option<Arc<RouteLease>>,
     pub hold: Option<Box<dyn PlatformHold>>,
@@ -73,6 +79,7 @@ impl MediaManager {
         Self {
             inner: Arc::new(Inner {
                 adapters: Mutex::new(MediaAdapters::default()),
+                stream_adapters: Mutex::new(StreamAdaptersV2::default()),
                 platform,
                 auth: Mutex::new(None),
                 sessions: Mutex::new(HashMap::new()),
@@ -120,6 +127,20 @@ impl MediaManager {
             ChannelPorts::from_base(base)?;
         }
         *self.inner.adapters.lock().unwrap() = adapters;
+        Ok(())
+    }
+    /// 与原 host/client/route/factory 使用同一 Arc；旧构造默认不启用扩展。
+    pub fn configure_stream_v2(&self, adapters: StreamAdaptersV2) -> MediaResult<()> {
+        self.finish_retirement()?;
+        let active = self.inner.active.lock().unwrap();
+        if active.is_some() || self.inner.closed.load(Ordering::Acquire) {
+            return Err(failure(MediaErrorCode::Busy, MediaStage::Request, "媒体活动中不能替换流适配器"));
+        }
+        if self.inner.auth.lock().unwrap().as_ref().is_some_and(|a|
+            a.lease.validate().is_err() && !a.retired.load(Ordering::Acquire)) {
+            return Err(failure(MediaErrorCode::Busy, MediaStage::Stop, "旧媒体授权尚未完成回收"));
+        }
+        *self.inner.stream_adapters.lock().unwrap() = adapters;
         Ok(())
     }
     /// 返回02唯一的入站流/DATAGRAM读者；可信控制读者从授权开始持有到停止join。
@@ -188,8 +209,11 @@ impl MediaManager {
             adapters.close_transport = None;
         }
         let (messages, incoming) = mpsc::sync_channel(8);
+        let (stream_messages, stream_incoming) = mpsc::sync_channel(16);
         let approved = Arc::new(Auth {
             retired: AtomicBool::new(false),
+            features: Mutex::new(super::stream_features::FeatureState::default()),
+            stream_incoming: Mutex::new(stream_incoming),
             lease,
             guard,
             wire,
@@ -202,7 +226,7 @@ impl MediaManager {
         let reading = approved.clone();
         let join = std::thread::Builder::new()
             .name("oreach-media-control".into())
-            .spawn(move || super::control_reader::read(reading, messages))
+            .spawn(move || super::control_reader::read(reading, messages, stream_messages))
             .map_err(|_| {
                 approved.guard.cancel();
                 failure(
@@ -390,21 +414,8 @@ impl MediaManager {
 
 impl BackendEvents for Running {
     fn emit(&self, context: &MediaContext, event: BackendEvent) {
-        if context != &self.context || self.signal.is_cancelled() {
-            return;
-        }
-        if matches!(
-            event,
-            BackendEvent::Error(_) | BackendEvent::StopRequested(_)
-        ) {
-            let mut terminal = self.terminal.lock().unwrap();
-            if terminal.is_none() {
-                *terminal = Some(event);
-            }
-            return;
-        }
-        if self.callback_tx.try_send(event).is_err() {
-            self.overflow.store(true, Ordering::Release);
+        if context == &self.context && !self.signal.is_cancelled() {
+            self.enqueue(super::stream_events::CallbackEnvelope::Session(event));
         }
     }
 }

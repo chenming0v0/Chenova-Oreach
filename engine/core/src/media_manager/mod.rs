@@ -11,6 +11,15 @@ mod requests;
 mod retirement;
 mod state;
 mod worker;
+mod stream_wire;
+mod stream_features;
+mod stream_state;
+mod stream_events;
+mod stream_change;
+mod stream_job;
+mod stream_client;
+mod stream_host;
+mod stream_receipts;
 
 pub use authorization::{ApprovedMedia, ManualMediaInvitation, MediaRouteAcceptor, RouteTransport};
 pub use dependencies::{HostHooks, MediaAdapters, PlatformAccess, PlatformHold};

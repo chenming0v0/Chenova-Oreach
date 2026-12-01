@@ -28,6 +28,14 @@ pub struct RouteTransport {
     pub datagrams: MediaDatagrams,
     pub lease: Arc<SessionLease>,
 }
+impl RouteTransport {
+    pub fn media_control_profile(&self) -> StreamControlProfile {
+        match self.session.media_control_profile() {
+            ornova::MediaControlProfile::Legacy => StreamControlProfile::Legacy,
+            ornova::MediaControlProfile::StreamV2 => StreamControlProfile::StreamV2,
+        }
+    }
+}
 pub(crate) struct Authorization {
     descriptor: LeaseDescriptor,
     media: Option<MediaSession>,
@@ -142,6 +150,10 @@ impl ApprovedMedia {
             peer_device_id: direct.peer_device_id(),
             generation: Generation(std::num::NonZeroU64::new(1).unwrap()),
         };
+        let profile = match direct.media_control_profile() {
+            ornova::MediaControlProfile::Legacy => StreamControlProfile::Legacy,
+            ornova::MediaControlProfile::StreamV2 => StreamControlProfile::StreamV2,
+        };
         let media = direct.into_media().map_err(transport_error)?;
         let result = (|| {
             let incoming = media.take_acceptor().map_err(transport_error)?;
@@ -152,9 +164,9 @@ impl ApprovedMedia {
             let wire = if !initiator {
                 let stream = media.open_bi(timeout).map_err(transport_error)?;
                 route_incoming.install(incoming);
-                ControlWire::outgoing(stream)
+                ControlWire::outgoing(stream, profile)
             } else {
-                ControlWire::incoming(incoming, route_incoming.clone())
+                ControlWire::incoming(incoming, route_incoming.clone(), profile)
             };
             let guard = Arc::new(Authorization {
                 descriptor: descriptor.clone(),
@@ -222,12 +234,13 @@ impl ManualMediaInvitation {
             ));
         }
         Ok(Self {
-            listener: DirectListener::bind_with_grant(
+            listener: DirectListener::bind_with_grant_profile(
                 identity,
                 bind,
                 advertise,
                 Some(expected_peer),
                 Grant::MediaSession,
+                ornova::MediaControlProfile::StreamV2,
             )
             .map_err(transport_error)?,
             expected_peer,
@@ -258,13 +271,14 @@ impl ManualMediaInvitation {
                 "尚未明确批准媒体连接",
             ));
         }
-        let direct = DirectSession::connect_with_grant_cancellable(
+        let direct = DirectSession::connect_with_grant_profile_cancellable(
             identity,
             invite,
             timeout,
             Some(expected_peer),
             cancel,
             Grant::MediaSession,
+            ornova::MediaControlProfile::StreamV2,
         )
         .map_err(transport_error)?;
         ApprovedMedia::from_authenticated(direct, expected_peer, true, true, timeout)

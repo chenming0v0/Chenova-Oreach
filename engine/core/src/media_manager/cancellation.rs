@@ -29,3 +29,16 @@ impl Signal {
         }
     }
 }
+
+/// 每流/每笔交易独立取消，始终继承会话停止，不复位旧 flag。
+pub(crate) struct StreamSignal {
+    own: Signal,
+    session: std::sync::Arc<Signal>,
+}
+impl StreamSignal {
+    pub fn new(session: std::sync::Arc<Signal>) -> Self { Self { own: Signal::default(), session } }
+}
+impl Cancellation for StreamSignal {
+    fn cancel(&self) { self.own.cancel(); }
+    fn is_cancelled(&self) -> bool { self.own.is_cancelled() || self.session.is_cancelled() }
+}

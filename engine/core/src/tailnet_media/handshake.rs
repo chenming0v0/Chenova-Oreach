@@ -7,7 +7,7 @@ use super::{
     wire::{Channel, Reader},
 };
 use crate::{media::MediaManager, tunnel::Runtime, Error, Result};
-use oreach_media_api::{Generation, MediaRole, SchemaVersion};
+use oreach_media_api::{Generation, MediaRole, SchemaVersion, StreamControlProfile};
 use serde_json::json;
 use std::{
     sync::{Arc, Mutex},
@@ -36,10 +36,14 @@ pub(crate) fn host(
     generation: u64,
     channel: Arc<Channel>,
     manager: MediaManager,
+    profile: StreamControlProfile,
 ) {
     let mut installed: Option<Arc<Session>> = None;
     let result = (|| -> Result<(Arc<Session>, Reader)> {
         let mut reader = Reader::new(channel.clone());
+        if profile == StreamControlProfile::StreamV2 {
+            super::bootstrap::host(&channel, &mut reader, runtime.clone(), generation)?;
+        }
         let message: Message = reader.receive(Duration::from_secs(5))?;
         let Message::Request {
             schema_version: _,
@@ -77,6 +81,7 @@ pub(crate) fn host(
             channel.clone(),
             MediaRole::Host,
             random_id()?,
+            profile,
         );
         let entry = Arc::new(Entry {
             channel: channel.clone(),
@@ -174,25 +179,28 @@ pub(crate) fn client(
             .find(|ip| ip.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_ipv4()))
             .or(target.addresses.first())
             .ok_or_else(Error::unavailable)?;
-        let socket = runtime
-            .node
-            .dial(
-                "tcp",
-                &peer,
-                Some(ip),
-                port,
-                5000,
-                Some(entry.channel.token()),
-            )
-            .map_err(super::wire::error)?;
+        // 只有默认媒体端口探测独立 v2 listener；连接失败之前没有发送应用字节。
+        let v2 = if port == DEFAULT_PORT {
+            runtime.node.dial("tcp", &peer, Some(ip), super::bootstrap::STREAM_PORT,
+                2000, Some(entry.channel.token())).ok()
+        } else { None };
+        let (socket, profile) = if let Some(socket) = v2 {
+            (socket, StreamControlProfile::StreamV2)
+        } else {
+            (runtime.node.dial("tcp", &peer, Some(ip), port, 5000,
+                Some(entry.channel.token())).map_err(super::wire::error)?, StreamControlProfile::Legacy)
+        };
         entry.channel.install(socket)?;
+        let mut reader = Reader::new(entry.channel.clone());
+        if profile == StreamControlProfile::StreamV2 {
+            super::bootstrap::client(&entry.channel, &mut reader, runtime.clone(), generation, &peer)?;
+        }
         entry.channel.send(&Message::Request {
             schema_version: SchemaVersion,
             session_id: id.clone(),
             client_epoch: epoch(&runtime, generation),
             requested_grant: "media_session".into(),
         })?;
-        let mut reader = Reader::new(entry.channel.clone());
         let context = match reader.receive(Duration::from_secs(5))? {
             Message::Pending { context } => context,
             Message::Reject { code } => return Err(Error::new(&code, "对端拒绝媒体申请")),
@@ -222,6 +230,7 @@ pub(crate) fn client(
             entry.channel.clone(),
             MediaRole::Client,
             route_id,
+            profile,
         );
         *entry.session.lock().unwrap() = Some(session.clone());
         let mut refresh = Instant::now();

@@ -145,7 +145,7 @@ impl Running {
                 pts_us,
                 monotonic_us,
             } if self.role == MediaRole::Client => {
-                let first = {
+                let (first, first_in_stream) = {
                     let mut s = self.state.lock().unwrap();
                     if matches!(s.snapshot.phase, MediaPhase::Stopping | MediaPhase::Closed) {
                         return;
@@ -153,15 +153,28 @@ impl Running {
                     if s.last_presented.is_some_and(|last| frame_index <= last) {
                         return;
                     }
-                    let first = s.last_presented.is_none();
+                    let first_in_stream = s.last_presented.is_none();
+                    let first = !s.stream.ever_presented;
+                    s.stream.ever_presented = true;
                     s.last_presented = Some(frame_index);
                     s.snapshot.statistics.frames_presented += 1;
                     s.snapshot.statistics.last_presented_pts_us = Some(pts_us);
                     s.snapshot.statistics.last_presented_monotonic_us = Some(monotonic_us);
-                    first
+                    let frames = s.snapshot.statistics.frames_presented;
+                    let (origin_frames, origin_us) = *s.stream.fps_origin.get_or_insert((frames, monotonic_us));
+                    if let Some(window_us) = StreamRevision::new(monotonic_us.saturating_sub(origin_us)) {
+                        let revision = s.stream.key.revision;
+                        if let Some(index) = s.stream.active {
+                            s.stream.records[index].status.observed.measured = Some(MeasuredStreamV2 {
+                                stream_revision: revision, frames: frames - origin_frames, window_us,
+                                presented_fps: (frames - origin_frames) as f64 * 1_000_000.0 / window_us.get() as f64,
+                            });
+                        }
+                    }
+                    (first, first_in_stream)
                 };
+                if first_in_stream { self.phase(MediaPhase::Streaming); }
                 if first {
-                    self.phase(MediaPhase::Streaming);
                     self.publish(MediaEventKind::FirstFramePresented {
                         frame_index,
                         pts_us,
@@ -184,7 +197,7 @@ impl Running {
                     .snapshot
                     .statistics
                     .audio_frames_played
-                    .max(cumulative_frames);
+                    .max(s.stream.offset.audio_frames_played.saturating_add(cumulative_frames));
             }
             BackendEvent::ApplicationSelected(app) => {
                 self.state.lock().unwrap().snapshot.selected_app = Some(app.clone());
@@ -192,6 +205,7 @@ impl Running {
             }
             BackendEvent::Statistics(mut statistics) => {
                 let mut s = self.state.lock().unwrap();
+                super::stream_events::project(&mut statistics, &s.stream.offset);
                 // 呈现统计只由真实FramePresented累计，普通统计不能制造首帧。
                 statistics.frames_presented = s.snapshot.statistics.frames_presented;
                 statistics.last_presented_pts_us = s.snapshot.statistics.last_presented_pts_us;

@@ -75,20 +75,26 @@ impl MediaManager {
             error: None,
         };
         let (tx, rx) = mpsc::sync_channel(256);
+        let signal = Arc::new(Signal::default());
+        let stream = super::stream_state::StreamState::new(context.clone(), &spec, signal.clone());
+        auth.features.lock().unwrap().context = Some(context.clone());
         let run = Arc::new(Running {
             owner: Arc::downgrade(&self.inner),
             context: context.clone(),
             role,
             auth,
             adapters: self.inner.adapters.lock().unwrap().clone(),
-            signal: Arc::new(Signal::default()),
+            stream_adapters: self.inner.stream_adapters.lock().unwrap().clone(),
+            signal,
             stop_epoch: AtomicU64::new(0),
             callback_tx: tx,
             overflow: AtomicBool::new(false),
             terminal: Mutex::new(None),
+            stream_terminal: Mutex::new(None),
             worker: Mutex::new(None),
             io_gate: Mutex::new(()),
             state: Mutex::new(RunState {
+                stream,
                 snapshot: MediaSnapshot {
                     schema_version: SchemaVersion,
                     context: context.clone(),
@@ -196,6 +202,8 @@ impl Running {
             state.snapshot.operation = op;
             state.stop = Some((id, reason));
             state.snapshot.phase = MediaPhase::Stopping;
+            state.stream.stop();
+            self.stop_epoch.fetch_add(1, Ordering::Release);
             id
         };
         // 回调只入队，此入口由请求/管理线程调用；interrupt不等待start持有的锁。
@@ -249,7 +257,6 @@ impl Running {
                 host.interrupt(&self.context);
             }
         }
-        self.stop_epoch.fetch_add(1, Ordering::Release);
         Ok(OperationAccepted {
             schema_version: SchemaVersion,
             operation_id: id,

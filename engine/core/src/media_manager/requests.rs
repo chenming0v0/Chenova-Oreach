@@ -18,7 +18,7 @@ impl MediaManager {
         if self.inner.closed.load(Ordering::Acquire)
             && !matches!(
                 operation,
-                "media.snapshot" | "media.events" | "media.stop" | "media.cancel"
+                "media.snapshot" | "media.events" | "media.stop" | "media.cancel" | "media.stream.status" | "media.stream.change"
             )
         {
             return Err(failure(
@@ -28,6 +28,16 @@ impl MediaManager {
             ));
         }
         match operation {
+            "media.stream.change" => {
+                let request: StreamChangeRequestV2 = parse(payload)?;
+                request.validate()?;
+                json(self.request_stream_change(request)?)
+            }
+            "media.stream.status" => {
+                let request: StreamStatusRequestV2 = parse(payload)?;
+                request.validate()?;
+                json(self.stream_status(request)?)
+            }
             "media.capabilities" => {
                 let _: VersionRequest = parse(payload)?;
                 json(self.capabilities())
@@ -128,7 +138,8 @@ impl MediaManager {
                 run.auth.lease.validate()?;
                 {
                     let s = run.state.lock().unwrap();
-                    if run.role != MediaRole::Client
+                    if (s.stream.input_paused && !r.events.iter().all(|e| matches!(e, InputEvent::ReleaseAll {})))
+                        || run.role != MediaRole::Client
                         || !matches!(
                             s.snapshot.phase,
                             MediaPhase::Streaming | MediaPhase::WaitingForFrame

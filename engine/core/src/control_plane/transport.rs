@@ -423,6 +423,11 @@ fn establish(
         snapshot,
         json!({"status":"connecting","route_id":s.route_id,"control_session_id":id,"profile_id":p.source.profile_id}),
     );
+    let profile = if s.grant == SessionGrant::MediaSession {
+        ornova::MediaControlProfile::StreamV2
+    } else {
+        ornova::MediaControlProfile::Legacy
+    };
     let mut lifetime = None;
     let session = if let Some(prepared) = relay.take() {
         p.registry.claim(material.approved.context_id)?;
@@ -438,7 +443,7 @@ fn establish(
                 .ok_or_else(|| Error::invalid("缺少对端中继候选"))?;
             prepared
                 .allocation
-                .accept(identity.clone(), invitation, peer, address, budget)
+                .accept_with_profile(identity.clone(), invitation, peer, address, budget, profile)
         } else {
             let address = material
                 .approved
@@ -446,26 +451,28 @@ fn establish(
                 .first()
                 .ok_or_else(|| Error::invalid("缺少对端中继候选"))?
                 .address();
-            prepared.allocation.connect(
+            prepared.allocation.connect_with_profile(
                 identity.clone(),
                 invitation,
                 address,
                 material.approved.session_id,
                 s.expected_key,
                 budget,
+                profile,
             )
         };
         let session = result.map_err(oreach_mini_backend::failure)?;
         lifetime = Some(prepared.lifetime);
         session
     } else if target {
-        let mut listener = p.registry.listener(
+        let mut listener = p.registry.listener_with_profile(
             identity.clone(),
             socket.take().ok_or_else(Error::unavailable)?,
             &material.approved,
             material.initiator_key,
             &material.initiator_transport,
             material.initiator_candidates,
+            profile,
         )?;
         let native_cancel = listener.cancel_handle();
         *p.transport.lock().map_err(|_| Error::io())? =
@@ -490,13 +497,14 @@ fn establish(
         }
     } else {
         p.registry.claim(material.approved.context_id)?;
-        coordination::connect(
+        coordination::connect_with_profile(
             identity.clone(),
             socket.take().ok_or_else(Error::unavailable)?,
             &material.approved,
             s.expected_key,
             budget,
             transport_cancel.clone(),
+            profile,
         )?
     };
     if session.grant() != s.grant.transport() || session.grant() != material.approved.grant {

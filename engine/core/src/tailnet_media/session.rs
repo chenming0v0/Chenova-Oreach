@@ -48,6 +48,7 @@ pub(crate) struct Session {
     pub identity: Identity,
     pub channel: Arc<Channel>,
     pub role: MediaRole,
+    pub profile: StreamControlProfile,
     pub route_id: String,
     state: Mutex<State>,
 }
@@ -58,6 +59,7 @@ impl Session {
         channel: Arc<Channel>,
         role: MediaRole,
         route_id: String,
+        profile: StreamControlProfile,
     ) -> Arc<Self> {
         let now = Instant::now();
         Arc::new(Self {
@@ -65,6 +67,7 @@ impl Session {
             identity,
             channel,
             role,
+            profile,
             route_id,
             state: Mutex::new(State {
                 phase: Phase::Pending,

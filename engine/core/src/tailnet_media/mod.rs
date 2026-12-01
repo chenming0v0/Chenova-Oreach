@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Tailnet媒体批准；身份来自原生netmap及实际连接源，JSON不能构造授权。
+mod bootstrap;
 pub(crate) mod control;
 mod handshake;
 mod identity;
@@ -10,6 +11,7 @@ pub(crate) mod wire;
 use crate::{Error, Result};
 use oreach_media_api::{Cancellation, MediaRole, SessionLease};
 pub use protocol::DEFAULT_PORT;
+pub use bootstrap::STREAM_PORT;
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -24,6 +26,7 @@ impl TailnetMediaOwner {
     pub fn lease(&self) -> Arc<SessionLease> {
         self.lease.clone()
     }
+    pub fn media_control_profile(&self) -> oreach_media_api::StreamControlProfile { self.session.profile }
     pub fn role(&self) -> MediaRole {
         self.session.role
     }
