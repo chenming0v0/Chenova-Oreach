@@ -65,17 +65,20 @@ internal class CloudMediaUi(val formal: Boolean = false) : AutoCloseable {
     fun tapText(label: String, timeoutMs: Long = 10_000, scroll: Boolean = true, evidenceName: String? = null) {
         val deadline = SystemClock.elapsedRealtime() + timeoutMs
         try {
-            if (scroll) CloudUiScroll.find(device, context.packageName, By.text(label), timeoutMs)
-            var target: androidx.test.uiautomator.UiObject2? = null
-            await("可点击共享UI $label", (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0)) {
-                target = CloudUiScroll.clickable(device.findObject(By.text(label)))
-                target != null
-            }
+            val target = CloudUiScroll.find(device, context.packageName, By.text(label),
+                (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0),
+                requireClickable = true, allowScroll = scroll, attempt = registration.attemptNumber,
+                hostListen = label == "开启两分钟协助窗口")
+                ?: error("等待 可点击共享UI $label 超时")
             evidenceName?.let { saveWindow("$it-before") }
-            // 保存层级会经过重组，再取一次节点，不能点击已经失效的旧引用。
-            target = CloudUiScroll.clickable(device.findObject(By.text(label)))
-            check(target != null) { "共享UI点击前已不可用：$label" }
-            requireNotNull(target).click()
+            CloudUiScroll.withoutIdleWait {
+                // 无截图时消费刚找到的节点；保存层级后重新定位，仍核验全部祖先。
+                check(SystemClock.elapsedRealtime() <= deadline) { "共享UI点击前定位预算耗尽：$label" }
+                val fresh = if (evidenceName == null) target else device.findObject(By.text(label))
+                val clickable = CloudUiScroll.clickable(fresh, deadline)
+                check(clickable != null && SystemClock.elapsedRealtime() <= deadline) { "共享UI点击前已不可用或预算耗尽：$label" }
+                clickable.click()
+            }
             evidenceName?.let { saveWindow("$it-after") }
         } catch (failure: Exception) {
             saveActionFailure(failure)
