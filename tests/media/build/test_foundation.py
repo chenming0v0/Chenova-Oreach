@@ -24,6 +24,7 @@ from provenance import require_cloud_windows
 from windows_dependencies import validate_source_archive
 from source_lock import load_lock
 from test_windows_licenses import check_file_fixtures
+from test_fetch_sources import SourceDownloadTests
 
 
 class FoundationTests(unittest.TestCase):

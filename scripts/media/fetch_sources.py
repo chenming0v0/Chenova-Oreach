@@ -3,14 +3,83 @@
 import argparse
 import hashlib
 import configparser
+import http.client
 import json
+import os
 from pathlib import Path
 import shutil
+import socket
+import ssl
+import sys
 import tempfile
+import time
+import urllib.error
 import urllib.parse
-from archive_io import download, extract_tar, inventory, verify_inventory, sha256
+import urllib.request
+from archive_io import HTTPSRedirect, https_url, extract_tar, inventory, verify_inventory, sha256
 from patches import apply_patch
 from source_lock import DEFAULT_LOCK, REPO, dump, load_lock
+
+DOWNLOAD_ATTEMPTS = 5
+
+
+def _retryable_download_error(error):
+    if isinstance(error, urllib.error.HTTPError):
+        return error.code in (429, 500, 502, 503, 504)
+    reason = error.reason if isinstance(error, urllib.error.URLError) else error
+    return (isinstance(reason, (TimeoutError, ConnectionError, http.client.IncompleteRead, ssl.SSLEOFError))
+            or isinstance(reason, socket.gaierror) and reason.errno == socket.EAI_AGAIN)
+
+
+def download_source(url, destination, expected, component, max_bytes=4 * 1024**3):
+    """固定来源仅重试瞬时传输失败；完整校验后原子发布缓存。"""
+    https_url(url)
+    destination = Path(destination)
+    if destination.exists():
+        actual = sha256(destination)
+        if actual != expected:
+            raise ValueError(f'缓存哈希不匹配：component={component}')
+        return actual
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    opener = urllib.request.build_opener(HTTPSRedirect())
+    for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
+        context = f'component={component} attempt={attempt}/{DOWNLOAD_ATTEMPTS}'
+        fd, tmp = tempfile.mkstemp(prefix='.download-', dir=destination.parent)
+        try:
+            with os.fdopen(fd, 'wb') as out:
+                request = urllib.request.Request(url, headers={'User-Agent': 'Oreach-media-source/1'})
+                with opener.open(request, timeout=180) as response:
+                    length = response.getheader('Content-Length')
+                    length = int(length) if length is not None else None
+                    total = 0
+                    while chunk := response.read(1024**2):
+                        total += len(chunk)
+                        if total > max_bytes:
+                            raise ValueError(f'下载超过限制：{context}')
+                        out.write(chunk)
+                    # 定长响应的 read(size) 遇到提前 EOF 不一定抛异常。
+                    if length is not None and total < length:
+                        raise http.client.IncompleteRead(b'', length - total)
+            actual = sha256(tmp)
+            if actual != expected:
+                raise ValueError(f'SHA256 不匹配：{context}')
+            os.replace(tmp, destination)
+            print(f'来源下载已校验：{context}', file=sys.stderr)
+            return actual
+        except (OSError, http.client.HTTPException) as error:
+            retry = _retryable_download_error(error) and attempt < DOWNLOAD_ATTEMPTS
+            if isinstance(error, urllib.error.HTTPError):
+                reason = f'HTTP {error.code}'
+                error.close()
+            else:
+                reason = type(error.reason if isinstance(error, urllib.error.URLError) else error).__name__
+            message = f'来源下载失败：{context} reason={reason}'
+            if not retry:
+                raise RuntimeError(message) from None
+            print(f'{message}，{2 ** attempt} 秒后重试', file=sys.stderr)
+        finally:
+            Path(tmp).unlink(missing_ok=True)
+        time.sleep(2 ** attempt)
 
 
 def verify_tree(lock, output):
@@ -40,7 +109,7 @@ def fetch(lock_path, output, cache=None):
             if p.get('source_kind') == 'git-files':
                 for f in p['files']:
                     cached = cache / p['id'] / f['path']
-                    download(f['url'], cached, f['sha256'])
+                    download_source(f['url'], cached, f['sha256'], f'{p["id"]}/{f["path"]}')
                     content = cached.read_bytes()
                     blob = hashlib.sha1(b'blob ' + str(len(content)).encode() + b'\0' + content).hexdigest()
                     if blob != f['git_blob_sha1']:
@@ -49,7 +118,7 @@ def fetch(lock_path, output, cache=None):
                     shutil.copy2(cached, target)
             else:
                 archive = cache / (p['id'] + '.tar.gz')
-                download(p['archive_url'], archive, p['archive_sha256'])
+                download_source(p['archive_url'], archive, p['archive_sha256'], p['id'])
                 extract_tar(archive, dest, exclude=lock.get('distribution_excludes', {}).get(p['id'], []))
             gitmodules = dest / '.gitmodules'
             if gitmodules.is_file():
