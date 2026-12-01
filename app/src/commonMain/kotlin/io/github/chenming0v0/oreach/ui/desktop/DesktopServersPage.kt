@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.ui.desktop
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,16 +17,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
@@ -38,7 +42,12 @@ import io.github.chenming0v0.oreach.ui.integration.*
 fun ServersPage(model: DesktopModel) {
     val c = OreachTheme.colors
     DPageColumn {
-        DPageTitle("服务器") {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 22.dp, bottom = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            ServerListText("服务器", size = 30.sp, lineHeight = 41.sp, weight = FontWeight.Bold)
             Row(
                 Modifier
                     .guide(GuideTargetIds.SERVERS_ADD)
@@ -55,20 +64,17 @@ fun ServersPage(model: DesktopModel) {
             }
         }
         RouteHero(model)
-        DSmallTitle("登录")
+        ServerSectionTitle("登录")
         Column(Modifier.fillMaxWidth().prototypeEnter(1).guide(GuideTargetIds.SERVERS_LOGIN).clip(RoundedCornerShape(18.dp)).background(c.surface)) {
             LoginRow(model, "official")
-            Box(Modifier.fillMaxWidth().height(1.dp).padding(start = 62.dp).background(c.divider))
-            LoginRow(model, "ts")
+            LoginRow(model, "ts", divider = true)
         }
-        DSmallTitle("我的服务器" + if (model.servers.isNotEmpty()) " ${model.servers.size}" else "")
+        ServerSectionTitle("我的服务器" + if (model.servers.isNotEmpty()) " ${model.servers.size}" else "")
         Column(Modifier.fillMaxWidth().prototypeEnter(2).clip(RoundedCornerShape(18.dp)).background(c.surface)) {
             model.servers.forEachIndexed { index, s ->
-                if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).padding(start = 62.dp).background(c.divider))
-                ServerRow(model, s)
+                ServerRow(model, s, divider = index > 0)
             }
-            if (model.servers.isNotEmpty()) Box(Modifier.fillMaxWidth().height(1.dp).padding(start = 62.dp).background(c.divider))
-            AddServerRow(model)
+            AddServerRow(model, divider = model.servers.isNotEmpty())
         }
     }
 }
@@ -175,7 +181,7 @@ private fun HeroSwitch(label: String) {
 }
 
 @Composable
-private fun LoginRow(model: DesktopModel, kind: String) {
+private fun LoginRow(model: DesktopModel, kind: String, divider: Boolean = false) {
     val c = OreachTheme.colors
     val official = kind == "official"
     val on = if (official) model.officialLoggedIn else model.tsLoggedIn
@@ -188,7 +194,7 @@ private fun LoginRow(model: DesktopModel, kind: String) {
         else -> "未登录 · 登录后数秒接入 Tailnet"
     }
     DSurfaceRow(
-        Modifier.fillMaxWidth().heightIn(min = 66.dp),
+        Modifier.fillMaxWidth().heightIn(min = 66.dp).serverRowDivider(divider, c.divider),
         base = Color.Transparent,
         onClick = { model.openModal(if (on) (if (official) OfficialDetailModal() else TsDetailModal()) else (if (official) LoginOfficialModal() else LoginTsModal())) },
     ) {
@@ -199,24 +205,24 @@ private fun LoginRow(model: DesktopModel, kind: String) {
             ) { DIcon("srv", 16.dp, Color.White, 2f) }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                DTxt(title, size = 16.sp, weight = FontWeight.Medium, maxLines = 1)
-                DTxt(sub, modifier = Modifier.padding(top = 3.dp), color = c.onSurface2, size = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                ServerListText(title, size = 16.sp, lineHeight = if (official) 22.sp else 20.sp, weight = FontWeight.Medium)
+                ServerListText(sub, size = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 3.dp), color = c.onSurface2)
             }
-            if (on) {
-                DTag("已登录", srcColor)
-                Spacer(Modifier.width(6.dp))
-                DIcon("chev-r", 18.dp, c.onSurface3, 1.8f)
-            } else {
-                Box(
-                    Modifier.clip(RoundedCornerShape(15.dp)).background(c.primary.copy(alpha = 0.15f)).padding(horizontal = 13.dp, vertical = 6.dp),
-                ) { DTxt("登录", color = c.primary, size = 13.5.sp, weight = FontWeight.Medium) }
+            Spacer(Modifier.width(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (on) {
+                    DTag("已登录", srcColor)
+                    DIcon("chev-r", 18.dp, c.onSurface3, 1.8f)
+                } else {
+                    ServerLoginLabel()
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ServerRow(model: DesktopModel, s: DesktopServer) {
+private fun ServerRow(model: DesktopModel, s: DesktopServer, divider: Boolean) {
     val c = OreachTheme.colors
     val sample = model.snapshot.account.servers[s.id]?.latency
     val state = when {
@@ -226,7 +232,7 @@ private fun ServerRow(model: DesktopModel, s: DesktopServer) {
         else -> "仅打洞"
     }
     DSurfaceRow(
-        Modifier.fillMaxWidth().heightIn(min = 66.dp),
+        Modifier.fillMaxWidth().heightIn(min = 66.dp).serverRowDivider(divider, c.divider),
         base = Color.Transparent,
         onClick = { model.openModal(ServerDetailModal(s.id)) },
     ) {
@@ -237,27 +243,28 @@ private fun ServerRow(model: DesktopModel, s: DesktopServer) {
             ) { DIcon("srv", 16.dp, Color.White, 2f) }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                DTxt(s.name, size = 16.sp, weight = FontWeight.Medium, maxLines = 1)
-                DTxt("${model.hostOf(s.url)} · $state", modifier = Modifier.padding(top = 3.dp), color = c.onSurface2, size = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                ServerListText(s.name, size = 16.sp, lineHeight = 22.sp, weight = FontWeight.Medium)
+                ServerListText("${model.hostOf(s.url)} · $state", size = 13.sp, lineHeight = 17.sp,
+                    modifier = Modifier.padding(top = 3.dp), color = c.onSurface2)
             }
-            if (s.loggedIn) {
-                DTxt(sample?.let { "HTTPS · ${it.label(model.snapshot.nowMillis)}" } ?: "HTTPS · 待测速", color = c.onSurface2, size = 12.sp)
-            } else {
-                Box(
-                    Modifier.clip(RoundedCornerShape(15.dp)).background(c.primary.copy(alpha = 0.15f)).padding(horizontal = 13.dp, vertical = 6.dp),
-                ) { DTxt("登录", color = c.primary, size = 13.5.sp, weight = FontWeight.Medium) }
+            Spacer(Modifier.width(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (s.loggedIn) {
+                    DTxt(sample?.let { "HTTPS · ${it.label(model.snapshot.nowMillis)}" } ?: "HTTPS · 待测速", color = c.onSurface2, size = 12.sp)
+                } else {
+                    ServerLoginLabel()
+                }
+                DIcon("chev-r", 18.dp, c.onSurface3, 1.8f)
             }
-            Spacer(Modifier.width(8.dp))
-            DIcon("chev-r", 18.dp, c.onSurface3, 1.8f)
         }
     }
 }
 
 @Composable
-private fun AddServerRow(model: DesktopModel) {
+private fun AddServerRow(model: DesktopModel, divider: Boolean) {
     val c = OreachTheme.colors
     DSurfaceRow(
-        Modifier.fillMaxWidth().heightIn(min = 66.dp),
+        Modifier.fillMaxWidth().heightIn(min = 66.dp).serverRowDivider(divider, c.divider),
         base = Color.Transparent,
         onClick = { model.openModal(AddServerModal()) },
     ) {
@@ -268,10 +275,54 @@ private fun AddServerRow(model: DesktopModel) {
             ) { DIcon("plus", 18.dp, c.onSurface, 2f) }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                DTxt("添加服务器", size = 16.sp, weight = FontWeight.Medium, maxLines = 1)
-                DTxt("粘贴服务器地址和证书指纹", modifier = Modifier.padding(top = 3.dp), color = c.onSurface2, size = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                ServerListText("添加服务器", size = 16.sp, lineHeight = 22.sp, weight = FontWeight.Medium)
+                ServerListText("粘贴服务器地址和证书指纹", size = 13.sp, lineHeight = 17.sp,
+                    modifier = Modifier.padding(top = 3.dp), color = c.onSurface2)
             }
+            Spacer(Modifier.width(14.dp))
             DIcon("chev-r", 18.dp, c.onSurface3, 1.8f)
         }
     }
+}
+
+// 分隔线覆盖下一行顶部，不参与测量，也不被行的按压背景遮住。
+private fun Modifier.serverRowDivider(visible: Boolean, color: Color): Modifier = drawWithContent {
+    drawContent()
+    if (visible) drawRect(color, Offset(62.dp.toPx(), 0f), Size(size.width - 62.dp.toPx(), 1.dp.toPx()))
+}
+
+@Composable
+private fun ServerSectionTitle(text: String) {
+    ServerListText(text, size = 13.5.sp, lineHeight = 18.sp, weight = FontWeight.Medium,
+        color = OreachTheme.colors.onSurface2,
+        modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 20.dp, bottom = 9.dp))
+}
+
+@Composable
+private fun ServerLoginLabel() {
+    val c = OreachTheme.colors
+    Box(
+        Modifier.height(30.dp).clip(RoundedCornerShape(15.dp))
+            .background(c.primary.copy(alpha = 0.15f)).padding(horizontal = 13.dp),
+        contentAlignment = Alignment.Center,
+    ) { ServerListText("登录", size = 13.5.sp, lineHeight = 18.sp, color = c.primary, weight = FontWeight.Medium) }
+}
+
+// 原型 normal 行框按云端原图取值；保留首尾留白，避免字体默认行高继续累计。
+@Composable
+private fun ServerListText(
+    text: String,
+    size: TextUnit,
+    lineHeight: TextUnit,
+    modifier: Modifier = Modifier,
+    color: Color = OreachTheme.colors.onSurface,
+    weight: FontWeight = FontWeight.Normal,
+) {
+    BasicText(
+        text, modifier,
+        style = TextStyle(color = color, fontSize = size, fontWeight = weight, fontFamily = FontFamily.SansSerif,
+            lineHeight = lineHeight, lineHeightStyle = LineHeightStyle(
+                LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None, LineHeightStyle.Mode.Fixed)),
+        maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false,
+    )
 }
