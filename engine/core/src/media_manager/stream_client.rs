@@ -168,7 +168,11 @@ async fn abort(run: &Arc<Running>, index: usize, permit: Option<StreamRequestId>
             Some(Body::Rejected { .. }) => return Ok(()),
             _ => {},
         }
-        if Instant::now() >= deadline { return Ok(()); }
+        if Instant::now() >= deadline {
+            // 未取得旧流可用确认时，交完整停止链等待真实回收。
+            run.state.lock().unwrap().stream.records[index].drained = true;
+            return Err(failure(MediaErrorCode::Timeout, MediaStage::Negotiation, "准备撤销未确认旧流仍可用"));
+        }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }

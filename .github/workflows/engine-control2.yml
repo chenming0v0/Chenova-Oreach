@@ -161,6 +161,8 @@ jobs:
             --test coordination
             --test media_manager_lifecycle
             --test media_manager_pairing
+            --test media_stream_change
+            --test media_stream_wire
             --test probe_timeout
             --test routes
             --test tailnet_media_consent
@@ -248,6 +250,8 @@ jobs:
             --test coordination
             --test media_manager_lifecycle
             --test media_manager_pairing
+            --test media_stream_change
+            --test media_stream_wire
             --test probe_timeout
             --test routes
             --test tailnet_media_consent

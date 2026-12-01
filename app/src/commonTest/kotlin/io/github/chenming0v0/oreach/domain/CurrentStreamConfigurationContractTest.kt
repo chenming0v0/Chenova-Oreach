@@ -5,6 +5,17 @@ import kotlinx.serialization.json.*
 import kotlin.test.*
 
 class CurrentStreamConfigurationContractTest {
+    @Test fun stoppingSnapshotWithoutChangeRetainsCleanupUntilClosed() {
+        val failed = CurrentStreamStatus.parse(CurrentStreamContractFixtures.failed)
+        val stopping = failed.copy(outcome = CurrentStreamOutcome.Stopped, requestId = null,
+            fromStreamRevision = null, toStreamRevision = null, requested = null,
+            missingEvidence = emptyList(), error = null)
+        assertIs<CurrentStreamChangeResult.Stopped>(stopping.result())
+        assertFails { stopping.copy(cleanupPending = false).result() }
+        assertIs<CurrentStreamChangeResult.Stopped>(stopping.copy(phase = CurrentStreamPhase.Closed, cleanupPending = false).result())
+        assertFails { stopping.copy(currentStreamUsable = true).result() }
+    }
+
     @Test fun completeDesignExamplesKeepPendingAppliedAndBusinessFailuresDistinct() {
         val pending = CurrentStreamStatus.parse(CurrentStreamContractFixtures.pending)
         assertIs<CurrentStreamChangeResult.Pending>(pending.result())

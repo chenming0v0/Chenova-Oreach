@@ -76,7 +76,8 @@ data class CurrentStreamStatus(
             CurrentStreamOutcome.Unsupported, CurrentStreamOutcome.Rejected, CurrentStreamOutcome.Failed -> {
                 require(error != null && remainingMs == null)
             }
-            CurrentStreamOutcome.Stopped -> require(phase == CurrentStreamPhase.Closed && !currentStreamUsable && !cleanupPending && remainingMs == null)
+            CurrentStreamOutcome.Stopped -> require(!currentStreamUsable && remainingMs == null &&
+                ((phase == CurrentStreamPhase.Stopping && cleanupPending) || (phase == CurrentStreamPhase.Closed && !cleanupPending)))
         }
     }
 

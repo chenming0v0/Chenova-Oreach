@@ -104,10 +104,16 @@ pub(crate) fn idle(run: &Running, state: &RunState, mut capability: StreamCapabi
     if state.stop.is_some() {
         capability.can_change_current = false;
         capability.reason = Some(StreamErrorCodeV2::SessionStopping);
+    } else if state.stream.active.is_some() {
+        capability.can_change_current = false;
+        capability.reason = Some(StreamErrorCodeV2::ChangeInProgress);
+    } else if !matches!(state.snapshot.phase, MediaPhase::Streaming | MediaPhase::HostActive) {
+        capability.can_change_current = false;
+        capability.reason = Some(StreamErrorCodeV2::InvalidState);
     }
     StreamStatusV2 { schema_version: StreamSchemaVersion, session_id: run.context.session_id.clone(),
         target: MediaTarget { schema_version: SchemaVersion, media_id: run.context.media_id, generation: run.context.generation },
-        request_id: None, outcome: StreamOutcomeV2::Idle,
+        request_id: None, outcome: if state.stop.is_some() { StreamOutcomeV2::Stopped } else { StreamOutcomeV2::Idle },
         phase: if state.snapshot.phase == MediaPhase::Closed { StreamPhaseV2::Closed }
             else if state.stop.is_some() { StreamPhaseV2::Stopping } else { StreamPhaseV2::Stable },
         stream_revision: state.stream.key.revision, applied_revision: None, from_stream_revision: None,
@@ -122,7 +128,7 @@ pub(crate) fn rejection(run: &Running, state: &RunState, request: &StreamChangeR
     capability.reason = Some(code);
     let mut status = idle(run, state, capability);
     status.request_id = Some(request.request_id.clone());
-    status.from_stream_revision = Some(state.stream.key.revision);
+    status.from_stream_revision = Some(request.expected_stream_revision);
     status.requested = Some(request.options.clone());
     status.outcome = if matches!(code, StreamErrorCodeV2::PeerStreamChangeUnsupported | StreamErrorCodeV2::AdapterUnsupported | StreamErrorCodeV2::UnsupportedOptionChange) {
         StreamOutcomeV2::Unsupported

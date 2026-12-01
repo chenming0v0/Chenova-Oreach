@@ -230,3 +230,28 @@ fn object_safe_extensions(
     _: &dyn ClientStreamObservation,
 ) {
 }
+
+#[test]
+fn stopped_without_change_preserves_pending_cleanup_and_closed_identity() {
+    let mut status = applied();
+    status.outcome = StreamOutcomeV2::Stopped;
+    status.phase = StreamPhaseV2::Stopping;
+    status.applied_revision = None;
+    status.request_id = None;
+    status.requested = None;
+    status.from_stream_revision = None;
+    status.to_stream_revision = None;
+    status.current_stream_usable = false;
+    status.cleanup_pending = true;
+    status.remaining_ms = None;
+    status.observed = StreamObservationsV2::empty();
+    status.capability.can_change_current = false;
+    status.capability.reason = Some(StreamErrorCodeV2::SessionStopping);
+    status.validate().unwrap();
+    status.cleanup_pending = false;
+    assert!(status.validate().is_err());
+    status.phase = StreamPhaseV2::Closed;
+    status.validate().unwrap();
+    status.current_stream_usable = true;
+    assert!(status.validate().is_err());
+}

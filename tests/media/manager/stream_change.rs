@@ -57,7 +57,11 @@ fn prepare_rejection_syntax_identity_busy_and_stale_are_non_destructive() {
     assert_eq!(f.client.request("media.stream.change", "{}").unwrap_err().code, MediaErrorCode::InvalidInput);
     let mut foreign = f.request(1, 1, 14000); foreign.session_id = "another_session".into();
     assert_eq!(f.client.request("media.stream.change", &serde_json::to_string(&foreign).unwrap()).unwrap_err().code, MediaErrorCode::StaleGeneration);
-    assert_eq!(f.change(&f.request(2, 8, 14000)).error.unwrap().code, StreamErrorCodeV2::StaleRevision);
+    let stale = f.change(&f.request(2, 8, 14000));
+    assert_eq!(stale.error.as_ref().unwrap().code, StreamErrorCodeV2::StaleRevision);
+    assert_eq!(stale.from_stream_revision, Some(nz(8)));
+    assert_eq!(stale.stream_revision, nz(1));
+    stale.validate().unwrap();
     let mut unsupported = f.request(3, 1, 14000); unsupported.options.packet_size = 1000;
     assert_eq!(f.change(&unsupported).outcome, StreamOutcomeV2::Unsupported);
     assert!(!f.probe.trace.lock().unwrap().contains(&"prepare"));
@@ -270,4 +274,36 @@ fn route_epoch_errors_ignore_retiring_key_but_stop_current_stream() {
     events(&key, MediaChannel::Rtsp, err(MediaErrorCode::TransportClosed));
     wait(|| snapshot(&f.client, &f.accepted).phase == MediaPhase::Closed);
     f.client.shutdown().unwrap(); f.host.shutdown().unwrap();
+}
+
+#[test]
+fn ordinary_stop_without_change_returns_a_valid_stopped_snapshot() {
+    let f = Fixture::new();
+    f.stop();
+    let status = f.status(None);
+    assert_eq!(status.outcome, StreamOutcomeV2::Stopped);
+    assert_eq!(status.phase, StreamPhaseV2::Closed);
+    assert!(status.request_id.is_none());
+    assert!(!status.current_stream_usable && !status.cleanup_pending);
+    assert!(!status.capability.can_change_current);
+    status.validate().unwrap();
+}
+
+#[test]
+fn unconfirmed_prepare_abort_stops_instead_of_reopening_input() {
+    let f = Fixture::new();
+    f.probe.block.store(1, Ordering::SeqCst);
+    f.probe.hold_abort.store(true, Ordering::SeqCst);
+    f.change(&f.request(1, 1, 14000));
+    wait(|| f.probe.reached.load(Ordering::SeqCst) == 1);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while snapshot(&f.client, &f.accepted).phase != MediaPhase::Closed && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let status = f.status(None);
+    f.probe.release.store(true, Ordering::SeqCst);
+    f.client.shutdown().unwrap(); f.host.shutdown().unwrap();
+    assert!(!status.current_stream_usable);
+    assert_eq!(status.phase, StreamPhaseV2::Closed);
+    assert_eq!(status.outcome, StreamOutcomeV2::Failed);
 }

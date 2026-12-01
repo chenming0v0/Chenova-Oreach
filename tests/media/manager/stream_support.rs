@@ -13,6 +13,7 @@ pub struct Probe {
     pub reached: AtomicUsize,
     pub release: AtomicBool,
     pub hold_join: AtomicBool,
+    pub hold_abort: AtomicBool,
     pub host_events: Mutex<Option<(MediaContext, Arc<dyn BackendEvents>)>>,
     pub reject: AtomicBool,
     pub fail_restart: AtomicBool,
@@ -210,7 +211,13 @@ impl HostStreamControl for Host {
         Ok(self.probe.host_receipt.lock().unwrap().clone().map(|host| HostStreamObservation { permit: permit.clone(), host }))
     }
     fn abort_prepare(&self, _: StreamPermit) -> MediaFuture<'_, bool> {
-        Box::pin(async move { self.probe.log("abort_prepare"); Ok(true) })
+        Box::pin(async move {
+            self.probe.log("abort_prepare");
+            while self.probe.hold_abort.load(Ordering::SeqCst) && !self.probe.release.load(Ordering::SeqCst) {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+            Ok(true)
+        })
     }
     fn finish(&self, _: StreamPermit) -> MediaFuture<'_, ()> {
         Box::pin(async move {
