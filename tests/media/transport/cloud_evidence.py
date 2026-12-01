@@ -14,6 +14,31 @@ RUST = '1.100.1'
 GO = '1.27.1'
 PYTHON = '3.12.8'
 
+STREAM_TESTS = {
+    'unit': {
+        'tests::mtu_headers_and_queue_budgets_follow_frozen_contract',
+        'stream_epoch_codec::v1_and_v2_envelopes_keep_exact_layout_and_revision',
+        'stream_epoch_codec::strict_stream_header_preserves_fragment_tail_and_legacy_rejection',
+        'stream_epoch_codec::queued_payload_keeps_enqueue_revision_and_cancel_cannot_reopen_it',
+    },
+    'budget': {'v2_fixed_packet_mtu_uses_eighteen_bytes_without_shrinking'},
+    'quic': {
+        'quic_same_lease_two_switches_new_sources_fixed_ports_and_single_reader',
+        'quic_proofs_are_bound_current_and_cannot_revive_close',
+        'quic_close_and_revocation_win_activation_races',
+        'quic_strict_headers_and_wrong_epoch_never_connect_host',
+        'quic_legacy_default_keeps_wire_v1_and_rejects_stream_control',
+        'quic_connection_events_keep_original_key_and_session_failure_is_terminal',
+        'quic_owned_readers_constructor_reuses_dispatcher_after_switch',
+        'quic_real_host_io_failure_remains_session_terminal',
+    },
+    'tailnet': {
+        'stream_epoch_tailnet::tailnet_same_lease_two_switches_keep_ports_and_mtu18',
+        'stream_epoch_tailnet::tailnet_stale_packet_cannot_capture_new_peer_port',
+        'stream_epoch_tailnet::tailnet_mtu18_rejects_oversize_and_close_is_final',
+    },
+}
+
 
 def sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -64,15 +89,19 @@ def check_lock(seed: Path, resolved: Path, approved: Path) -> None:
         raise ValueError(f'解析产生主引擎锁未固定依赖来源: {sorted(unapproved)}')
 
 
-def test_summary(log: Path, required: set[str]) -> dict:
+def test_summary(log: Path, required: set[str], *, filtered: int = 0) -> dict:
+    """逐项、汇总和过滤数必须一致；显式分组只允许过滤其他已登记组。"""
     text = log.read_text(encoding='utf-8')
-    summary = re.search(r'test result: ok\. (\d+) passed; 0 failed; (\d+) ignored;.*? (\d+) filtered out', text)
-    passed = set(re.findall(r'^test ([\w:]+) \.\.\. ok$', text, re.M))
-    if not summary or int(summary[1]) == 0 or int(summary[2]) or int(summary[3]):
-        raise ValueError(f'{log.name}没有完整非空通过记录')
-    if not required <= passed:
-        raise ValueError(f'{log.name}缺少必测用例: {sorted(required - passed)}')
-    return {'passed': int(summary[1]), 'ignored': 0, 'filtered': 0, 'tests': sorted(passed)}
+    summaries = re.findall(r'^test result: (.+)$', text, re.M)
+    summary = re.fullmatch(
+        r'ok\. (\d+) passed; 0 failed; 0 ignored; 0 measured; (\d+) filtered out;.*',
+        summaries[0]) if len(summaries) == 1 else None
+    passed = re.findall(r'^test ([\w:]+) \.\.\. ok$', text, re.M)
+    if (not required or not summary or int(summary[1]) != len(required)
+            or int(summary[2]) != filtered or len(passed) != len(required)
+            or set(passed) != required):
+        raise ValueError(f'{log.name}逐项测试/数量/零失败忽略/过滤数不匹配')
+    return {'passed': len(passed), 'ignored': 0, 'filtered': filtered, 'tests': sorted(passed)}
 
 
 def checksums(evidence: Path) -> None:

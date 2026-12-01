@@ -116,7 +116,11 @@ ornova = { path = "ornova" }
                                     '-p', 'media-route-cloud-tests', '--no-run'])
         execute('unit', cargo + ['test', '--locked', '-p', 'oreach-media-transport', '--lib',
                                  '--', '--test-threads=1'])
-        results['unit'] = proof.test_summary(evidence / 'unit.log', {'tests::mtu_headers_and_queue_budgets_follow_frozen_contract'})
+        results['unit'] = proof.test_summary(evidence / 'unit.log', proof.STREAM_TESTS['unit'])
+        execute('stream-budget', cargo + ['test', '--locked', '-p', 'media-route-cloud-tests',
+            '--test', 'stream_epoch', 'v2_fixed_packet_', '--', '--test-threads=1'])
+        results['stream_budget'] = proof.test_summary(
+            evidence / 'stream-budget.log', proof.STREAM_TESTS['budget'], filtered=11)
         if args.route == 'quic':
             execute('quic', cargo + ['test', '--locked', '-p', 'media-route-cloud-tests', '--test',
                                      'quic_routes', '--', '--include-ignored', '--show-output', '--test-threads=1'])
@@ -134,6 +138,10 @@ ornova = { path = "ornova" }
                         'mtu::pmtu_wait_is_revocable_and_does_not_take_readers',
                         'mtu::pmtu_unavailable_returns_bounded_error_with_actual_limit'}
             results['quic'] = proof.test_summary(evidence / 'quic.log', required)
+            execute('stream-quic', cargo + ['test', '--locked', '-p', 'media-route-cloud-tests',
+                '--test', 'stream_epoch', 'quic_', '--', '--include-ignored', '--show-output', '--test-threads=1'])
+            results['stream_quic'] = proof.test_summary(
+                evidence / 'stream-quic.log', proof.STREAM_TESTS['quic'], filtered=4)
             execute('pmtu', cargo + ['test', '--locked', '-p', 'ornova', '--test', 'media_mtu',
                                     '--', '--show-output', '--test-threads=1'])
             results['pmtu'] = proof.test_summary(evidence / 'pmtu.log', {
@@ -174,6 +182,12 @@ ornova = { path = "ornova" }
                 'tailnet_socket::tailnet_conflict_rolls_back_and_revocation_releases_ports',
                 'tailnet_limits::tailnet_mtu_and_operation_cancel_release_six_ports'}
             results['tailnet'] = proof.test_summary(evidence / 'tailnet.log', required)
+            # 新目标仍在同一真实 testcontrol 和动态库环境内；各测试自行创建并登录双 Node。
+            execute('stream-tailnet', cargo + ['test', '--locked', '-p', 'media-route-cloud-tests',
+                '--test', 'stream_epoch', 'stream_epoch_tailnet::', '--',
+                '--include-ignored', '--show-output', '--test-threads=1'])
+            results['stream_tailnet'] = proof.test_summary(
+                evidence / 'stream-tailnet.log', proof.STREAM_TESTS['tailnet'], filtered=9)
             results['tailnet_fin_gate'] = 'passed'
             execute('go-mod-verify', ['go', 'mod', 'verify'], native)
             if control_process:

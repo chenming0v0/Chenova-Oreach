@@ -80,6 +80,7 @@ jobs:
         run: |
           python -B Chenova-Oreach/engine/native/tsnet/ci/static_check.py
           python -B Chenova-Oreach/tests/media/transport/static_check.py
+          python -B Chenova-Oreach/tests/media/transport/test_cloud_evidence.py
       - name: Run complete real transport suite
         env:
           ROUTE: ${{ matrix.route }}
