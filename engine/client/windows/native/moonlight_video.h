@@ -10,6 +10,7 @@ class Video {
     WindowInput input_;
     std::mutex control_;
     oreach_media_video_format_v1 format_{};
+    StreamObservation observation_;
     std::unique_ptr<MoonlightBridge> bridge_;
     std::thread thread_;
     std::atomic<bool> stopping_{true},started_{false};
@@ -26,5 +27,6 @@ public:
     void cleanup();
     bool clean();
     void readback(const std::wstring& path);
+    StreamObservationSnapshot observation() const { return observation_.snapshot(); }
 };
 }

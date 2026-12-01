@@ -13,7 +13,7 @@ void Video::setup(const oreach_media_video_format_v1& f) {
     std::lock_guard lock(control_);require(!configured_,-8,10,"Video already configured");
     require(valid(&f) && f.reserved==0 && f.width>0 && f.width<=INT_MAX && f.height>0 && f.height<=INT_MAX && f.fps>0 && f.fps<=INT_MAX && f.colorspace<=2,-2,10,"Invalid video format");
     require(f.codec==OREACH_MEDIA_CODEC_H264 && f.bit_depth==8 && f.hdr==0,-3,10,"Only H264 SDR 8-bit is advertised");
-    format_=f;bridge_=std::make_unique<MoonlightBridge>(events_,counters_);
+    format_=f;bridge_=std::make_unique<MoonlightBridge>(events_,counters_,&observation_);
     configured_=true;stopping_=false;started_=false;
     std::promise<void> ready;auto future=ready.get_future();
     thread_=std::thread(&Video::run,this,std::move(ready));future.get();
@@ -63,6 +63,7 @@ void Video::run(std::promise<void> ready) noexcept {
             last_width=width;last_height=height;last_display=display;
             if(reset && !stopping_) {
                 // 仅响应上游恢复/窗口变化请求；先 join，再释放待完成输入和重建。
+                bridge_->suspendObservation();
                 decoder.reset();bridge_->resetDecoder();observerWindow(hwnd_);
                 decoder=create();bridge_->requestIdr();
             }

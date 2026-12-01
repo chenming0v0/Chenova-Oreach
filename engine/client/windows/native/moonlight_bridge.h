@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include "common.h"
+#include "stream_observation.h"
 #include <Limelight.h>
 #include <windows.h>
 #include <atomic>
@@ -8,6 +9,7 @@
 #include <memory>
 #include <mutex>
 #include <vector>
+#include <utility>
 extern "C" {
 #include <libavcodec/avcodec.h>
 }
@@ -19,7 +21,8 @@ struct FrameRecord {
 struct FrameTag {
     FrameRecord record;
     std::atomic<bool> accepted{false},presented{false};
-    explicit FrameTag(const FrameRecord& value) : record(value) {}
+    FrameObservation observation;
+    FrameTag(const FrameRecord& value,FrameObservation identity) : record(value),observation(std::move(identity)) {}
 };
 struct PendingFrame {
     std::vector<uint8_t> bytes;
@@ -32,6 +35,8 @@ struct PendingFrame {
 };
 class MoonlightBridge {
     Events events_; Counters& counters_;
+    StreamObservation local_observation_;
+    StreamObservation& observation_;
     std::mutex mutex_;
     std::condition_variable wake_;
     std::shared_ptr<PendingFrame> pending_;
@@ -42,7 +47,7 @@ class MoonlightBridge {
     std::string decoder_name_="moonlight-ffmpeg";
     uint64_t last_pts_=0,last_presented_=0;
 public:
-    MoonlightBridge(Events events,Counters& counters);
+    MoonlightBridge(Events events,Counters& counters,StreamObservation* observation=nullptr);
     ~MoonlightBridge();
     static MoonlightBridge* active();
     int submit(const oreach_media_video_frame_v1& frame,uint32_t codec);
@@ -54,6 +59,7 @@ public:
     void wake();
     void stop();
     void resetDecoder();
+    void suspendObservation() { observation_.stop(); }
     void requestIdr();
     bool hdr() const { return hdr_; }
     void sent(AVCodecContext* context);

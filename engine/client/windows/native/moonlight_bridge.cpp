@@ -43,9 +43,11 @@ PendingFrame::PendingFrame(const oreach_media_video_frame_v1& f,uint32_t codec)
     for(size_t i=1;i<entries.size();++i)entries[i-1].next=&entries[i];
     unit.bufferList=entries.data();
 }
-MoonlightBridge::MoonlightBridge(Events events,Counters& counters) : events_(events),counters_(counters) {
+MoonlightBridge::MoonlightBridge(Events events,Counters& counters,StreamObservation* observation)
+    : events_(events),counters_(counters),observation_(observation?*observation:local_observation_) {
     MoonlightBridge* expected=nullptr;
     require(current.compare_exchange_strong(expected,this),-4,10,"Moonlight bridge already active");
+    observation_.begin();
 }
 MoonlightBridge::~MoonlightBridge() { stop();current=nullptr; }
 MoonlightBridge* MoonlightBridge::active() { return current.load(); }
@@ -84,13 +86,13 @@ void MoonlightBridge::complete(PendingFrame* frame,int result) {
 }
 void MoonlightBridge::wake() { std::lock_guard lock(mutex_);interrupt_=true;wake_.notify_all(); }
 void MoonlightBridge::stop() {
-    std::lock_guard lock(mutex_);stopped_=true;interrupt_=true;wake_.notify_all();
+    std::lock_guard lock(mutex_);stopped_=true;observation_.stop();interrupt_=true;wake_.notify_all();
 }
 void MoonlightBridge::resetDecoder() {
     // 调用者已销毁并 join 上游解码器及 pacer，未消费的帧可安全完成。
     std::lock_guard lock(mutex_);
     if(pending_) {pending_->result=DR_NEED_IDR;pending_->complete=true;pending_.reset();++counters_.dropped;}
-    live_=false;interrupt_=false;wake_.notify_all();
+    live_=false;observation_.reset(!stopped_);interrupt_=false;wake_.notify_all();
 }
 void MoonlightBridge::requestIdr() { events_.emit(OREACH_MEDIA_EVENT_IDR_REQUESTED); }
 void MoonlightBridge::sent(AVCodecContext* context) {
@@ -105,7 +107,7 @@ int MoonlightBridge::send(AVCodecContext* context,const AVPacket* packet) {
     // 保留 FFmpeg 要求的包尾零填充，上游数据缓冲区已有预留空间。
     if(submitting)std::memset(const_cast<AVPacket*>(packet)->data+packet->size,0,AV_INPUT_BUFFER_PADDING_SIZE);
     if(!submitting)return avcodec_send_packet(context,packet);
-    auto tag=new(std::nothrow) FrameTag(submitting->record);
+    auto tag=new(std::nothrow) FrameTag(submitting->record,observation_.identity());
     if(!tag)return AVERROR(ENOMEM);
     AVBufferRef* tagged=av_buffer_create(reinterpret_cast<uint8_t*>(tag),sizeof(*tag),release_record,this,0);
     if(!tagged){delete tag;return AVERROR(ENOMEM);}
@@ -132,6 +134,12 @@ void MoonlightBridge::decoded(AVFrame* frame) {
         failure("FFmpeg returned an unaccepted packet identity");return;
     }
     const auto& record=tag->record;
+    bool dimensions_valid;
+    {
+        std::lock_guard lock(mutex_);
+        dimensions_valid=observation_.decoded(tag->observation,*frame,record.index,record.pts,decoder_name_);
+    }
+    if(!dimensions_valid)events_.failure(-12,"decoder_unavailable","decode","Invalid decoded output dimensions or crop");
     // 冻结 ABI 的时基与 steady_clock 一致，帧号/PTS 保留完整 64 位。
     auto now=clock_us();counters_.age=now>=record.queued?now-record.queued:0;
     ++counters_.decoded;events_.emit(OREACH_MEDIA_EVENT_FRAME_DECODED,record.index,record.pts);
@@ -142,7 +150,8 @@ void MoonlightBridge::presented(AVFrame* frame) {
     if(!tag->accepted.load(std::memory_order_acquire) || tag->presented.exchange(true,std::memory_order_acq_rel))return;
     const auto& record=tag->record;
     ++counters_.presented;
-    {std::lock_guard lock(mutex_);last_pts_=record.pts;last_presented_=clock_us();}
+    {std::lock_guard lock(mutex_);last_pts_=record.pts;last_presented_=clock_us();
+        observation_.presented(tag->observation,last_presented_);}
     events_.emit(OREACH_MEDIA_EVENT_FRAME_PRESENTED,record.index,record.pts);
     if(counters_.presented==1 || counters_.presented%30==0)stats();
 }

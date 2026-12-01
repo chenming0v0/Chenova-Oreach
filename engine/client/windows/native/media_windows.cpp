@@ -95,6 +95,18 @@ EXPORT oreach_windows_sinks_readback_v1(uint64_t handle, const oreach_media_byte
     });
 }
 
+EXPORT oreach_windows_sinks_observation_v2(uint64_t owner, oreach_media_buffer_v1* output_json, oreach_media_error_v1* error) {
+    return boundary(error, [&] {
+        StreamObservationSnapshot snapshot;
+        oreach_media_context_v1 context{};
+        {
+            std::lock_guard lock(owners_mutex);
+            auto& o = lookup(owner); context = o.context; snapshot = o.video.observation();
+        }
+        output(output_json, observation_json(owner, context, snapshot));
+    });
+}
+
 EXPORT oreach_media_windows_sinks_capabilities_v1(oreach_media_buffer_v1* output_json, oreach_media_error_v1* error) {
     return boundary(error, [&] {
         std::lock_guard lock(owners_mutex);
