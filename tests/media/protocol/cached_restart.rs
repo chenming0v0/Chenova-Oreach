@@ -39,6 +39,34 @@ fn initial_pair_then_two_cached_restarts_keep_approval_route_surface_and_identit
         let handles: Vec<_> = state["trace"].as_array().unwrap().iter().filter(|entry| entry["call"] == "create").map(|entry| entry["handle"].as_u64().unwrap()).collect();
         assert_eq!(handles, [1, 2, 3]);
         h.fixture.joined(3);
+        drop(calls);
+        // 完整停止并撤销旧批准后，同一客户端仍可通过原 start 接受普通新批准。
+        h.lease_signal.cancel();
+        h.route_signal.cancel();
+        let mut fresh = h.request(8000);
+        fresh.context.session_id = "fresh-approval".into();
+        fresh.context.media_id = MediaSessionId(nz(10));
+        fresh.context.wire_media_id = WireMediaId(nz(8));
+        fresh.context.generation = Generation(nz(3));
+        fresh.lease = Arc::new(SessionLease::from_authenticated(LeaseDescriptor {
+            id: fresh.context.session_id.clone(), peer_device_id: "test-peer".into(),
+            generation: fresh.context.generation,
+        }, Arc::new(Signal::default())).unwrap());
+        let mut route = h.route.descriptor().clone();
+        route.route_id = RouteId(nz(2));
+        route.context = fresh.context.clone();
+        fresh.route = Arc::new(RouteLease::new(route, Arc::new(Signal::default())).unwrap());
+        fresh.offer.session_id = fresh.context.session_id.clone();
+        fresh.offer.media_id = fresh.context.wire_media_id;
+        fresh.offer.generation = fresh.context.generation;
+        let context = fresh.context.clone();
+        h.fixture.command(json!({"busy": false}));
+        h.client.start(fresh, operation(4).context).await.unwrap();
+        h.client.stop(context, StopReason::User).await.unwrap();
+        assert_eq!(h.control.0.load(Ordering::Acquire), 2);
+        assert_eq!(h.fixture.count("pair"), 2);
+        assert_eq!(h.fixture.count("revalidate"), 2);
+        h.fixture.joined(4);
     });
 }
 

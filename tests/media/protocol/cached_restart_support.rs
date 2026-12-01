@@ -3,7 +3,7 @@ use oreach_media_api::{native as n, *};
 use oreach_media_client::{MoonlightClient, NativeLibrary, NativeSinkFactory, NativeSinkOwner};
 use serde_json::{json, Value};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     mem::size_of,
     num::NonZeroU64,
     path::PathBuf,
@@ -136,13 +136,17 @@ impl PairingSecretStore for Store {
     }
 }
 #[derive(Default)]
-pub struct Control(pub AtomicUsize);
+pub struct Control(pub AtomicUsize, Mutex<HashSet<String>>);
 impl PairingControl for Control {
     fn send(&self, _: Arc<SessionLease>, message: PairingMessage) -> MediaFuture<'_, ()> {
         Box::pin(async move {
-            if matches!(message.payload, PairingPayload::Prepare { .. })
-                && self.0.fetch_add(1, Ordering::AcqRel) != 0
-            { return Err(error(MediaErrorCode::Busy)); }
+            if matches!(message.payload, PairingPayload::Prepare { .. }) {
+                // 同批准只能准备一次；普通新批准拥有独立的配对 attempt。
+                if !self.1.lock().unwrap().insert(message.session_id) {
+                    return Err(error(MediaErrorCode::Busy));
+                }
+                self.0.fetch_add(1, Ordering::AcqRel);
+            }
             Ok(())
         })
     }
