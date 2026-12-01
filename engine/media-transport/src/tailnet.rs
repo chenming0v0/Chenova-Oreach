@@ -4,7 +4,8 @@ use crate::{
     error::{error, tunnel_error},
     ports::{address, TCP, UDP},
     route::RouteState,
-    runtime::{IO_BUDGET, POLL},
+    runtime::{Stop, IO_BUDGET, POLL},
+    stream_epoch::StreamRouteEpoch,
     tcp_proxy,
 };
 use oreach_media_api::{MediaChannel, MediaErrorCode as Code, MediaResult, MediaRole};
@@ -50,11 +51,16 @@ impl TailnetBinding {
         }
         Ok(())
     }
-    pub(crate) fn dial(&self, channel: MediaChannel, state: &RouteState) -> MediaResult<Socket> {
+    pub(crate) fn dial(
+        &self,
+        channel: MediaChannel,
+        state: &RouteState,
+        stop: &Arc<Stop>,
+    ) -> MediaResult<Socket> {
         state.check()?;
         let cancel = self.runtime.cancellation().map_err(tunnel_error)?;
         let interrupter = cancel.clone();
-        let _hook = state.stop.hook(move || {
+        let _hook = stop.hook(move || {
             let _ = interrupter.cancel();
         });
         self.node
@@ -95,7 +101,7 @@ pub(crate) fn prepare(state: Arc<RouteState>, binding: &TailnetBinding) -> Media
                 )
                 .map_err(tunnel_error)?
         } else {
-            binding.dial(channel, &state)?
+            binding.dial(channel, &state, &state.stop)?
         };
         result.udp.push((channel, socket));
     }
@@ -119,19 +125,16 @@ pub(crate) fn prepare(state: Arc<RouteState>, binding: &TailnetBinding) -> Media
 }
 pub(crate) fn listen_host(
     state: Arc<RouteState>,
+    epoch: Arc<StreamRouteEpoch>,
     listeners: Vec<(MediaChannel, Listener)>,
 ) -> MediaResult<()> {
     for (channel, listener) in listeners {
         let route = state.clone();
-        let closer = listener.clone();
-        let hook = state.stop.hook(move || {
-            let _ = closer.close();
-        });
-        state.jobs.spawn(&state.stop, move || {
-            let _hook = hook;
-            while route.check().is_ok() {
+        let current = epoch.clone();
+        epoch.jobs.spawn(&epoch.stop, move || {
+            while current.check(&route).is_ok() {
                 match listener.accept(POLL.as_millis() as u32, None) {
-                    Ok(socket) => tcp_proxy::accept_tailnet(route.clone(), channel, socket),
+                    Ok(socket) => tcp_proxy::accept_tailnet(route.clone(), current.clone(), channel, socket),
                     Err(err) => {
                         let err = tunnel_error(err);
                         if err.code != Code::Timeout {

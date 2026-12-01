@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::{
     error::error,
-    limits::{index, Counters, DatagramRequirements, MtuPlan, PacketQueue, RouteStatistics},
-    ports::{Reservation, UDP},
+    limits::{index, Counters, DatagramRequirements, MtuPlan, RouteStatistics},
+    ports::PortBindings,
     quic::Quic,
     runtime::{background, lock, Jobs, Stop, POLL},
-    tailnet::{self, TailnetBinding},
-    tcp_proxy, udp_proxy,
+    stream_epoch::StreamRouteEpoch,
+    tailnet::TailnetBinding,
 };
 use oreach_media_api::*;
 use std::{
     collections::HashMap,
     num::NonZeroU64,
     sync::{
-        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex,
     },
 };
@@ -205,9 +205,8 @@ impl GameStreamRoute for GameStreamProxy {
                 jobs: Jobs::default(),
                 close_gate: Mutex::new(()),
                 counters: Counters::default(),
-                active_tcp: AtomicUsize::new(0),
-                incoming: UDP.map(PacketQueue::new),
-                outgoing: UDP.map(PacketQueue::new),
+                bindings: Mutex::new(None),
+                epoch: Mutex::new(None),
                 failure: Mutex::new(None),
             });
             {
@@ -274,9 +273,8 @@ pub(crate) struct RouteState {
     pub jobs: Jobs,
     close_gate: Mutex<()>,
     pub counters: Counters,
-    pub active_tcp: AtomicUsize,
-    pub incoming: [PacketQueue; 3],
-    pub outgoing: [PacketQueue; 3],
+    bindings: Mutex<Option<PortBindings>>,
+    epoch: Mutex<Option<Arc<StreamRouteEpoch>>>,
     failure: Mutex<Option<MediaError>>,
 }
 impl RouteState {
@@ -324,20 +322,22 @@ impl RouteState {
             true
         }
     }
-    pub fn incoming(&self, channel: MediaChannel, bytes: &[u8]) {
+    pub fn incoming(&self, epoch: &StreamRouteEpoch, channel: MediaChannel, bytes: &[u8]) {
         // QUIC两方向独立探测PMTU；本端发送计划不能裁掉已成功收到的对端大包。
         let max = match &*self.transport {
             Transport::Quic(_) => ornova::transport::MEDIA_DATAGRAM_CAP,
             Transport::Tailnet(binding) => binding.max_datagram_size,
         };
-        if !self.stop.is_set() && self.check_datagram_limit(channel, bytes.len(), max) {
-            self.incoming[index(channel)].push(bytes.to_vec(), &self.counters);
+        if epoch.check(self).is_ok() && self.check_datagram_limit(channel, bytes.len(), max) {
+            epoch.incoming[index(channel)].push(bytes.to_vec(), &self.counters);
         }
+    }
+    pub fn active_epoch(&self) -> Option<Arc<StreamRouteEpoch>> {
+        lock(&self.epoch).as_ref().filter(|epoch| !epoch.stop.is_set()).cloned()
     }
     fn start(self: &Arc<Self>) -> MediaResult<()> {
         let _starting = lock(&self.close_gate);
         self.check()?;
-        // 检查租约撤销与operation取消，唤醒全部socket/队列；不依赖媒体线程返回。
         let state = self.clone();
         self.jobs.spawn(&self.stop, move || {
             while !state.stop.is_set() {
@@ -348,39 +348,28 @@ impl RouteState {
                 }
                 state.stop.wait(POLL);
             }
-            for queue in state.incoming.iter().chain(state.outgoing.iter()) {
-                queue.clear();
-            }
         })?;
-        let reservation = if self.role == MediaRole::Client {
-            self.check()?;
-            Some(Reservation::bind(&self.descriptor.endpoint)?)
-        } else {
-            None
-        };
-        let (tcp, udp) = reservation.map(|r| (r.tcp, r.udp)).unwrap_or_default();
-        match &*self.transport {
-            Transport::Quic(_) => {
-                tcp_proxy::listen_local(self.clone(), tcp)?;
-                udp_proxy::start(self.clone(), udp, None)?;
-            }
-            Transport::Tailnet(binding) => {
-                let network = tailnet::prepare(self.clone(), binding)?;
-                tcp_proxy::listen_local(self.clone(), tcp)?;
-                tailnet::listen_host(self.clone(), network.tcp)?;
-                udp_proxy::start(self.clone(), udp, Some(network.udp))?;
-            }
-        }
-        Ok(())
+        let bindings = PortBindings::bind(self)?;
+        let epoch = StreamRouteEpoch::new(self, &bindings, StreamKey {
+            context: self.descriptor.context.clone(),
+            request_id: None,
+            revision: NonZeroU64::new(1).expect("初始流代次"),
+        })?;
+        *lock(&self.epoch) = Some(epoch.clone());
+        // 即使工作线程启动中途失败，close 仍拥有固定端口和部分启动的 epoch。
+        *lock(&self.bindings) = Some(bindings);
+        let bindings = lock(&self.bindings);
+        epoch.start(self.clone(), bindings.as_ref().expect("固定端口已登记"))
     }
     fn join(&self) -> MediaResult<()> {
-        let _gate = lock(&self.close_gate);
         self.stop.cancel();
-        let result = self.jobs.join();
-        for queue in self.incoming.iter().chain(self.outgoing.iter()) {
-            queue.clear();
-        }
-        result
+        let _gate = lock(&self.close_gate);
+        let epoch = lock(&self.epoch).take();
+        let result = epoch.as_ref().map_or(Ok(()), |epoch| epoch.join());
+        let monitor = self.jobs.join();
+        drop(epoch);
+        lock(&self.bindings).take();
+        result.and(monitor)
     }
 }
 struct Resource(Arc<RouteState>);

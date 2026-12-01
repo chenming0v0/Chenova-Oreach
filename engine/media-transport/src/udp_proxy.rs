@@ -5,7 +5,8 @@ use crate::{
     limits::index,
     ports::{address, UDP},
     route::{RouteState, Transport},
-    runtime::{lock, Hook, POLL},
+    runtime::{lock, POLL},
+    stream_epoch::StreamRouteEpoch,
 };
 use oreach_media_api::{MediaChannel, MediaErrorCode as Code, MediaResult, MediaRole};
 use std::{
@@ -16,58 +17,38 @@ use std::{
 struct Network {
     socket: oreach_tunnel::Socket,
     peer: Mutex<Option<String>>,
-    _close: Hook,
 }
 pub(crate) fn start(
     state: Arc<RouteState>,
-    mut local: Vec<(MediaChannel, UdpSocket)>,
+    epoch: Arc<StreamRouteEpoch>,
+    local: Vec<(MediaChannel, Arc<UdpSocket>)>,
     network: Option<Vec<(MediaChannel, oreach_tunnel::Socket)>>,
 ) -> MediaResult<()> {
-    if state.role == MediaRole::Host {
-        for channel in UDP {
-            state.check()?;
-            let socket = UdpSocket::bind(SocketAddr::new(state.descriptor.endpoint.address, 0))
-                .map_err(io_error)?;
-            socket
-                .connect(address(&state.descriptor.endpoint, channel))
-                .map_err(io_error)?;
-            socket.set_read_timeout(Some(POLL)).map_err(io_error)?;
-            socket.set_write_timeout(Some(POLL)).map_err(io_error)?;
-            local.push((channel, socket));
-        }
-    }
     let mut network = network.unwrap_or_default();
     for (channel, socket) in local {
         let net = network.iter().position(|(c, _)| *c == channel).map(|i| {
             let (_, socket) = network.swap_remove(i);
-            let closer = socket.clone();
-            let hook = state.stop.hook(move || {
-                let _ = closer.close();
-            });
-            Arc::new(Network {
-                socket,
-                peer: Mutex::new(None),
-                _close: hook,
-            })
+            Arc::new(Network { socket, peer: Mutex::new(None) })
         });
-        start_channel(state.clone(), channel, socket, net)?;
+        start_channel(state.clone(), epoch.clone(), channel, socket, net)?;
     }
     Ok(())
 }
 fn start_channel(
     state: Arc<RouteState>,
+    epoch: Arc<StreamRouteEpoch>,
     channel: MediaChannel,
-    socket: UdpSocket,
+    socket: Arc<UdpSocket>,
     network: Option<Arc<Network>>,
 ) -> MediaResult<()> {
-    let socket = Arc::new(socket);
     let mapping = Arc::new(Mutex::new(None::<SocketAddr>));
     let route = state.clone();
     let incoming_socket = socket.clone();
     let source = mapping.clone();
-    state.jobs.spawn(&state.stop, move || {
+    let current = epoch.clone();
+    epoch.jobs.spawn(&epoch.stop, move || {
         let mut buffer = vec![0u8; 65536];
-        while route.check().is_ok() {
+        while current.check(&route).is_ok() {
             match incoming_socket.recv_from(&mut buffer) {
                 Ok((len, from)) => {
                     if route.role == MediaRole::Client {
@@ -78,14 +59,14 @@ fn start_channel(
                             continue;
                         }
                         let mut learned = lock(&source);
-                        // 首个合法源在当前媒体会话内固定；其他来源不能抢占回包映射。
+                        // 首个合法源在当前 epoch 内固定；join 后才允许下一轮重学。
                         if learned.is_some_and(|old| old != from) {
                             continue;
                         }
                         *learned = Some(from);
                     }
                     if route.check_payload(channel, len) {
-                        route.outgoing[index(channel)]
+                        current.outgoing[index(channel)]
                             .push(buffer[..len].to_vec(), &route.counters);
                     }
                 }
@@ -99,10 +80,11 @@ fn start_channel(
         *lock(&source) = None;
     })?;
     let route = state.clone();
-    state.jobs.spawn(&state.stop, move || {
-        let queue = &route.incoming[index(channel)];
-        while let Some(packet) = queue.pop(&route.stop, &route.counters) {
-            if route.check().is_err() {
+    let current = epoch.clone();
+    epoch.jobs.spawn(&epoch.stop, move || {
+        let queue = &current.incoming[index(channel)];
+        while let Some(packet) = queue.pop(&current.stop, &route.counters) {
+            if current.check(&route).is_err() {
                 break;
             }
             if !queue.still_fresh(&packet, &route.counters) {
@@ -137,12 +119,13 @@ fn start_channel(
     })?;
     if let Some(net) = network.clone() {
         let route = state.clone();
-        state.jobs.spawn(&state.stop, move || {
+        let current = epoch.clone();
+        epoch.jobs.spawn(&epoch.stop, move || {
             let Transport::Tailnet(binding) = &*route.transport else {
                 unreachable!()
             };
             let mut buffer = vec![0u8; 65536];
-            while route.check().is_ok() {
+            while current.check(&route).is_ok() {
                 match net.socket.read(&mut buffer, POLL.as_millis() as u32, None) {
                     Ok(read) => {
                         if !binding.allows(&read.from) {
@@ -164,7 +147,7 @@ fn start_channel(
                         }
                         *peer = Some(read.from);
                         drop(peer);
-                        route.incoming(channel, bytes);
+                        route.incoming(&current, channel, bytes);
                     }
                     Err(err) => {
                         let err = tunnel_error(err);
@@ -179,10 +162,11 @@ fn start_channel(
         })?;
     }
     let route = state.clone();
-    state.jobs.spawn(&state.stop, move || {
-        let queue = &route.outgoing[index(channel)];
-        while let Some(packet) = queue.pop(&route.stop, &route.counters) {
-            if route.check().is_err() { break; }
+    let current = epoch.clone();
+    epoch.jobs.spawn(&epoch.stop, move || {
+        let queue = &current.outgoing[index(channel)];
+        while let Some(packet) = queue.pop(&current.stop, &route.counters) {
+            if current.check(&route).is_err() { break; }
             if !queue.still_fresh(&packet, &route.counters) { continue; }
             let bytes = control::encode_datagram(route.descriptor.context.wire_media_id, channel, &packet.bytes);
             let result = match &*route.transport {

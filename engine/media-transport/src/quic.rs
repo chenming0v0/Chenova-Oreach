@@ -55,7 +55,9 @@ impl Quic {
                         if let Ok((id, channel, payload)) = control::decode_datagram(&bytes) {
                             if let Some(route) = routes.upgrade().and_then(|r| r.find(id)) {
                                 if route.check().is_ok() {
-                                    route.incoming(channel, payload);
+                                    if let Some(epoch) = route.active_epoch() {
+                                        route.incoming(&epoch, channel, payload);
+                                    }
                                 }
                             }
                         }
@@ -98,12 +100,15 @@ impl Quic {
                                         && header.validate_for(&route.descriptor.context).is_ok()
                                         && route.check().is_ok()
                                     {
-                                        tcp_proxy::accept_quic(
-                                            route,
-                                            header.channel,
-                                            stream,
-                                            pending,
-                                        );
+                                        if let Some(epoch) = route.active_epoch() {
+                                            tcp_proxy::accept_quic(
+                                                route,
+                                                epoch,
+                                                header.channel,
+                                                stream,
+                                                pending,
+                                            );
+                                        }
                                     }
                                 }
                             }

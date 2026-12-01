@@ -54,3 +54,43 @@ impl Reservation {
         Ok(result)
     }
 }
+
+/// 固定端口归 route 所有；epoch 借用句柄，停止转发不会释放监听端口。
+pub(crate) struct PortBindings {
+    pub tcp: Vec<(Channel, std::sync::Arc<TcpListener>)>,
+    pub udp: Vec<(Channel, std::sync::Arc<UdpSocket>)>,
+    pub tailnet: Option<crate::tailnet::Prepared>,
+}
+impl PortBindings {
+    pub fn bind(state: &std::sync::Arc<crate::route::RouteState>) -> MediaResult<Self> {
+        let reservation = if state.role == oreach_media_api::MediaRole::Client {
+            Some(Reservation::bind(&state.descriptor.endpoint)?)
+        } else {
+            None
+        };
+        let (tcp, udp) = reservation.map(|r| (r.tcp, r.udp)).unwrap_or_default();
+        let tailnet = match &*state.transport {
+            crate::route::Transport::Tailnet(binding) => {
+                Some(crate::tailnet::prepare(state.clone(), binding)?)
+            }
+            _ => None,
+        };
+        Ok(Self {
+            tcp: tcp.into_iter().map(|(c, s)| (c, std::sync::Arc::new(s))).collect(),
+            udp: udp.into_iter().map(|(c, s)| (c, std::sync::Arc::new(s))).collect(),
+            tailnet,
+        })
+    }
+}
+impl Drop for PortBindings {
+    fn drop(&mut self) {
+        if let Some(network) = &self.tailnet {
+            for (_, listener) in &network.tcp {
+                let _ = listener.close();
+            }
+            for (_, socket) in &network.udp {
+                let _ = socket.close();
+            }
+        }
+    }
+}

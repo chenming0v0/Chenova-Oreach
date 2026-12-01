@@ -5,6 +5,7 @@ use crate::{
     ports::address,
     route::{RouteState, Transport},
     runtime::{Stop, IO_BUDGET, POLL},
+    stream_epoch::StreamRouteEpoch,
     tailnet::{self, TailnetBinding},
 };
 use oreach_media_api::{BackendEvent, MediaChannel, MediaErrorCode as Code, MediaResult};
@@ -16,13 +17,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-struct Slot(Arc<RouteState>);
+struct Slot(Arc<StreamRouteEpoch>);
 impl Drop for Slot {
     fn drop(&mut self) {
         self.0.active_tcp.fetch_sub(1, Ordering::AcqRel);
     }
 }
-fn slot(state: &Arc<RouteState>) -> MediaResult<Slot> {
+fn slot(state: &Arc<StreamRouteEpoch>) -> MediaResult<Slot> {
     state
         .active_tcp
         .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
@@ -33,26 +34,31 @@ fn slot(state: &Arc<RouteState>) -> MediaResult<Slot> {
 }
 pub(crate) fn listen_local(
     state: Arc<RouteState>,
-    listeners: Vec<(MediaChannel, TcpListener)>,
+    epoch: Arc<StreamRouteEpoch>,
+    listeners: Vec<(MediaChannel, Arc<TcpListener>)>,
 ) -> MediaResult<()> {
     for (channel, listener) in listeners {
         let route = state.clone();
-        state.jobs.spawn(&state.stop, move || {
-            while route.check().is_ok() {
+        let current = epoch.clone();
+        epoch.jobs.spawn(&epoch.stop, move || {
+            while current.check(&route).is_ok() {
                 match listener.accept() {
                     Ok((local, source)) if source.ip().is_loopback() => {
-                        let Ok(permit) = slot(&route) else { continue };
+                        let Ok(permit) = slot(&current) else { continue };
                         let worker = route.clone();
-                        let result = route.jobs.spawn(&route.stop, move || {
+                        let connection = current.clone();
+                        let result = current.jobs.spawn(&current.stop, move || {
                             let _permit = permit;
-                            report(&worker, connect(&worker, channel, local));
+                            report(&worker, &connection, connect(&worker, &connection, channel, local));
                         });
                         if let Err(err) = result {
-                            route.fail(err);
+                            if !current.stop.is_set() {
+                                route.fail(err);
+                            }
                         }
                     }
                     Ok(_) => {}
-                    Err(err) if would_block(&err) => route.stop.wait(POLL),
+                    Err(err) if would_block(&err) => current.stop.wait(POLL),
                     Err(err) => {
                         route.fail(io_error(err));
                         break;
@@ -63,9 +69,9 @@ pub(crate) fn listen_local(
     }
     Ok(())
 }
-fn report(state: &RouteState, result: MediaResult<()>) {
+fn report(state: &RouteState, epoch: &StreamRouteEpoch, result: MediaResult<()>) {
     if let Err(err) = result {
-        if !state.stop.is_set() {
+        if !state.stop.is_set() && !epoch.stop.is_set() {
             if err.code == Code::Unsupported {
                 state.fail(err);
             } else {
@@ -77,8 +83,8 @@ fn report(state: &RouteState, result: MediaResult<()>) {
         }
     }
 }
-fn connect(state: &Arc<RouteState>, channel: MediaChannel, local: TcpStream) -> MediaResult<()> {
-    state.check()?;
+fn connect(state: &Arc<RouteState>, epoch: &Arc<StreamRouteEpoch>, channel: MediaChannel, local: TcpStream) -> MediaResult<()> {
+    epoch.check(state)?;
     let header = control::tcp_header(&state.descriptor.context, channel)?;
     match &*state.transport {
         Transport::Quic(q) => {
@@ -87,62 +93,68 @@ fn connect(state: &Arc<RouteState>, channel: MediaChannel, local: TcpStream) -> 
                 .open_bi(Duration::from_millis(250))
                 .map_err(ornova_error)?;
             let cancel = stream.cancel_handle();
-            let _hook = state.stop.hook(move || cancel.cancel());
-            state.check()?;
+            let _hook = epoch.stop.hook(move || cancel.cancel());
+            epoch.check(state)?;
             stream.write(&header).map_err(ornova_error)?;
-            bridge_quic(state, local, stream, Vec::new())
+            bridge_quic(state, epoch, local, stream, Vec::new())
         }
         Transport::Tailnet(binding) => {
-            let socket = binding.dial(channel, state)?;
+            let socket = binding.dial(channel, state, &epoch.stop)?;
             let closer = socket.clone();
-            let _hook = state.stop.hook(move || {
+            let _hook = epoch.stop.hook(move || {
                 let _ = closer.close();
             });
             tailnet::write_all(&socket, &header)?;
-            bridge_tailnet(state, local, socket, binding.clone(), Vec::new())
+            bridge_tailnet(state, epoch, local, socket, binding.clone(), Vec::new())
         }
     }
 }
 pub(crate) fn accept_quic(
     state: Arc<RouteState>,
+    epoch: Arc<StreamRouteEpoch>,
     channel: MediaChannel,
     stream: MediaStream,
     pending: Vec<u8>,
 ) {
-    let Ok(permit) = slot(&state) else { return };
+    let Ok(permit) = slot(&epoch) else { return };
     let worker = state.clone();
     let cancel = stream.cancel_handle();
-    let hook = state.stop.hook(move || cancel.cancel());
-    if let Err(err) = state.jobs.spawn(&state.stop, move || {
+    let hook = epoch.stop.hook(move || cancel.cancel());
+    let current = epoch.clone();
+    if let Err(err) = epoch.jobs.spawn(&epoch.stop, move || {
         let _permit = permit;
         let _hook = hook;
         let result = (|| {
-            worker.check()?;
+            current.check(&worker)?;
             let local = TcpStream::connect_timeout(
                 &address(&worker.descriptor.endpoint, channel),
                 Duration::from_millis(250),
             )
             .map_err(io_error)?;
-            worker.check()?;
-            bridge_quic(&worker, local, stream, pending)
+            current.check(&worker)?;
+            bridge_quic(&worker, &current, local, stream, pending)
         })();
-        report(&worker, result);
+        report(&worker, &current, result);
     }) {
-        state.fail(err);
+        if !epoch.stop.is_set() {
+            state.fail(err);
+        }
     }
 }
 pub(crate) fn accept_tailnet(
     state: Arc<RouteState>,
+    epoch: Arc<StreamRouteEpoch>,
     channel: MediaChannel,
     socket: oreach_tunnel::Socket,
 ) {
-    let Ok(permit) = slot(&state) else { return };
+    let Ok(permit) = slot(&epoch) else { return };
     let worker = state.clone();
     let closer = socket.clone();
-    let hook = state.stop.hook(move || {
+    let hook = epoch.stop.hook(move || {
         let _ = closer.close();
     });
-    if let Err(err) = state.jobs.spawn(&state.stop, move || {
+    let current = epoch.clone();
+    if let Err(err) = epoch.jobs.spawn(&epoch.stop, move || {
         let _permit = permit;
         let _hook = hook;
         let result = (|| {
@@ -157,19 +169,21 @@ pub(crate) fn accept_tailnet(
                     "TCP头通道与Tailnet监听端口不一致",
                 ));
             }
-            worker.check()?;
+            current.check(&worker)?;
             let local = TcpStream::connect_timeout(
                 &address(&worker.descriptor.endpoint, channel),
                 Duration::from_millis(250),
             )
             .map_err(io_error)?;
-            worker.check()?;
-            bridge_tailnet(&worker, local, socket.clone(), binding.clone(), pending)
+            current.check(&worker)?;
+            bridge_tailnet(&worker, &current, local, socket.clone(), binding.clone(), pending)
         })();
         let _ = socket.close();
-        report(&worker, result);
+        report(&worker, &current, result);
     }) {
-        state.fail(err);
+        if !epoch.stop.is_set() {
+            state.fail(err);
+        }
     }
 }
 enum SendHalf {
@@ -204,6 +218,7 @@ impl RecvHalf {
 }
 fn bridge_quic(
     state: &Arc<RouteState>,
+    epoch: &Arc<StreamRouteEpoch>,
     local: TcpStream,
     stream: MediaStream,
     pending: Vec<u8>,
@@ -214,6 +229,7 @@ fn bridge_quic(
     let (tx, rx) = stream.split();
     bridge(
         state,
+        epoch,
         local,
         SendHalf::Quic(tx),
         RecvHalf::Quic(rx),
@@ -223,6 +239,7 @@ fn bridge_quic(
 }
 fn bridge_tailnet(
     state: &Arc<RouteState>,
+    epoch: &Arc<StreamRouteEpoch>,
     local: TcpStream,
     socket: oreach_tunnel::Socket,
     binding: TailnetBinding,
@@ -235,6 +252,7 @@ fn bridge_tailnet(
     });
     let result = bridge(
         state,
+        epoch,
         local,
         SendHalf::Tailnet(socket.clone()),
         RecvHalf::Tailnet(socket.clone(), binding),
@@ -246,6 +264,7 @@ fn bridge_tailnet(
 }
 fn bridge(
     state: &Arc<RouteState>,
+    epoch: &Arc<StreamRouteEpoch>,
     mut local: TcpStream,
     mut tx: SendHalf,
     mut rx: RecvHalf,
@@ -260,7 +279,7 @@ fn bridge(
         let _ = closer.shutdown(Shutdown::Both);
     });
     let cancel = abort.clone();
-    let _route_hook = state.stop.hook(move || cancel.cancel());
+    let _route_hook = epoch.stop.hook(move || cancel.cancel());
     let mut writer = local.try_clone().map_err(io_error)?;
     let upload_abort = abort.clone();
     std::thread::scope(|scope| {
@@ -268,7 +287,7 @@ fn bridge(
             let result = (|| {
                 let mut buffer = [0u8; 16384];
                 while !upload_abort.is_set() {
-                    state.check()?;
+                    epoch.check(state)?;
                     match local.read(&mut buffer) {
                         Ok(0) => return tx.finish(),
                         Ok(n) => tx.write(&buffer[..n])?,
@@ -284,11 +303,11 @@ fn bridge(
             result
         });
         let download = (|| {
-            write_local(state, &abort, &mut writer, &pending)?;
+            write_local(state, epoch, &abort, &mut writer, &pending)?;
             while !abort.is_set() {
-                state.check()?;
+                epoch.check(state)?;
                 match rx.read() {
-                    Ok(Some(bytes)) => write_local(state, &abort, &mut writer, &bytes)?,
+                    Ok(Some(bytes)) => write_local(state, epoch, &abort, &mut writer, &bytes)?,
                     Ok(None) => {
                         writer.shutdown(Shutdown::Write).map_err(io_error)?;
                         return Ok(());
@@ -311,6 +330,7 @@ fn bridge(
 }
 fn write_local(
     state: &RouteState,
+    epoch: &StreamRouteEpoch,
     abort: &Stop,
     socket: &mut TcpStream,
     bytes: &[u8],
@@ -318,7 +338,7 @@ fn write_local(
     let mut offset = 0;
     let start = Instant::now();
     while offset < bytes.len() {
-        state.check()?;
+        epoch.check(state)?;
         if abort.is_set() {
             return Err(error(Code::Cancelled, "TCP写入已取消"));
         }

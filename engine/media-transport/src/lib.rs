@@ -7,6 +7,7 @@ mod ports;
 mod quic;
 mod route;
 mod runtime;
+mod stream_epoch;
 mod tailnet;
 mod tcp_proxy;
 mod udp_proxy;
