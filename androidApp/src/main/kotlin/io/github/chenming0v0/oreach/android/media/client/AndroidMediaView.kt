@@ -31,6 +31,7 @@ class AndroidMediaView(
     }
     fun videoGeometry(width: Int, height: Int) {
         require(width in 1..32767 && height in 1..32767)
+        if (remoteWidth == width && remoteHeight == height) return
         remoteWidth = width; remoteHeight = height; geometryChanged = true; requestLayout()
     }
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {

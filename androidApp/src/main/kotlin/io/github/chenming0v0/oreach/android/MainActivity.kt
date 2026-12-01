@@ -64,20 +64,25 @@ class MainActivity : ComponentActivity() {
         val phoneBack = PhoneBackController()
         val shared = ComposeView(this).apply {
             setContent {
-                PhoneApp(
-                    engine = platformEngine,
-                    secrets = applicationState.secrets,
-                    officialServer = applicationState.platform.officialServer,
-                    localDevice = io.github.chenming0v0.oreach.domain.LocalDevice(android.os.Build.MODEL.take(64), "android"),
-                    mediaPlatform = applicationState.mediaPort,
-                    mediaContent = { state, modifier ->
-                        io.github.chenming0v0.oreach.android.media.AndroidMediaContent(applicationState.mediaPort, state, modifier)
-                    },
-                    back = phoneBack,
-                    scanner = { modifier, onResult, onError ->
-                        io.github.chenming0v0.oreach.android.scan.AndroidQrCamera(this@MainActivity, modifier, onResult, onError)
-                    },
-                )
+                val remotePlatform = io.github.chenming0v0.oreach.android.media.rememberAndroidRemotePlatform(applicationState.mediaPort)
+                androidx.compose.runtime.CompositionLocalProvider(
+                    io.github.chenming0v0.oreach.ui.integration.LocalUiRemotePlatform provides remotePlatform,
+                ) {
+                    PhoneApp(
+                        engine = platformEngine,
+                        secrets = applicationState.secrets,
+                        officialServer = applicationState.platform.officialServer,
+                        localDevice = io.github.chenming0v0.oreach.domain.LocalDevice(android.os.Build.MODEL.take(64), "android"),
+                        mediaPlatform = applicationState.mediaPort,
+                        mediaContent = { state, modifier ->
+                            io.github.chenming0v0.oreach.android.media.AndroidMediaContent(applicationState.mediaPort, state, modifier)
+                        },
+                        back = phoneBack,
+                        scanner = { modifier, onResult, onError ->
+                            io.github.chenming0v0.oreach.android.scan.AndroidQrCamera(this@MainActivity, modifier, onResult, onError)
+                        },
+                    )
+                }
             }
         }
         root.addView(shared, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))

@@ -49,16 +49,16 @@ internal class UiInputSender(
             }
             UiResult.Completed("输入已被媒体队列接收")
         } catch (cancelled: CancellationException) {
-            stopAfterFailure()
+            if (snapshot().media.target == target) stopAfterFailure()
             throw cancelled
         } catch (_: Exception) {
             // 部分接收也必须释放；后续停机流程会继续释放原生所有者。
             if (snapshot().media.target == target) {
                 try { request(target, listOf(event("release_all"))) }
-                catch (cancelled: CancellationException) { stopAfterFailure(); throw cancelled } catch (_: Exception) { }
+                catch (cancelled: CancellationException) { if (snapshot().media.target == target) stopAfterFailure(); throw cancelled } catch (_: Exception) { }
             }
             keys.clear(); buttons.clear()
-            stopAfterFailure()
+            if (snapshot().media.target == target) stopAfterFailure()
             UiResult.Unavailable("输入未被完整接收，正在停止会话以释放按键")
         }
     }

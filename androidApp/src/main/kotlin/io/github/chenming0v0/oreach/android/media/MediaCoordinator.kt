@@ -155,7 +155,12 @@ class MediaCoordinator(
         if (host && capture == null || !host && surface == 0L) return@withLock
         if (!host) {
             val offer = JSONObject(bindings.offer())
-            mutable.update { it.copy(input = inputCapabilities(offer)) }
+            check(offer.getString("session_id") == state.value.authorization?.sessionId &&
+                offer.getString("generation").toULong() == state.value.authorization?.generation) { "可信画面offer上下文不匹配" }
+            val display = offer.optJSONObject("display")
+            val width = display?.optInt("width")?.takeIf { it in 1..32767 }
+            val height = display?.optInt("height")?.takeIf { it in 1..32767 }
+            mutable.update { it.copy(input = inputCapabilities(offer), remoteWidth = width, remoteHeight = height) }
             val modes = offer.getJSONObject("audio").getJSONArray("modes")
             audio = (0 until modes.length()).any { modes.getString(it) == "stereo" }
         }

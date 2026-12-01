@@ -31,10 +31,10 @@ fun rememberUiRuntime(engine: EnginePort, secrets: SecretStore, officialServer: 
 data class UiSessionMount(val snapshot: UiSnapshot, val actions: UiActions, val mediaContent: MediaContent?, val onStop: () -> Unit)
 data class UiGuideMount(val snapshot: UiSnapshot, val screen: String, val replay: Int, val navigate: (String) -> Unit)
 
-/** D/E通过同一根入口注入；未接时只呈现真实媒体状态，不绘制样例画面。 */
+/** 正式会话默认挂载完整远控根；预览仍可显式覆盖同一兼容槽。 */
 class UiMounts(
-    val phoneSession: @Composable (UiSessionMount) -> Unit = { UiSessionSurface(it) },
-    val desktopSession: @Composable (UiSessionMount) -> Unit = { UiSessionSurface(it) },
+    val phoneSession: @Composable (UiSessionMount) -> Unit = { UiPhoneRemoteMount(it) },
+    val desktopSession: @Composable (UiSessionMount) -> Unit = { UiDesktopRemoteMount(it) },
     val phoneGuide: (@Composable (UiGuideMount) -> Unit)? = null,
     val desktopGuide: (@Composable (UiGuideMount) -> Unit)? = null,
 )

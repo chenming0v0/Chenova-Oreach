@@ -12,9 +12,14 @@ import top.yukonga.miuix.kmp.basic.Text
 
 /** 画面所有者在start收到authorization后准备，不等待target，也不随导航销毁。 */
 @Composable
-internal fun WindowsMediaContent(port: WindowsMediaPlatformPort, state: MediaUiState, modifier: Modifier) {
+internal fun WindowsMediaContent(port: WindowsMediaPlatformPort, state: MediaUiState, modifier: Modifier) =
+    WindowsMediaContent(port, state, modifier, null)
+
+@Composable
+internal fun WindowsMediaContent(port: WindowsMediaPlatformPort, state: MediaUiState, modifier: Modifier,
+    options: io.github.chenming0v0.oreach.ui.session.RemoteSurfaceOptions?) {
     val scope = rememberCoroutineScope()
-    LaunchedEffect(port, state) { port.present(state) }
+    LaunchedEffect(port, state, options) { port.present(state, options) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(state.phase.label)
         Text("远程画面使用独立窗口；切换页面仍保留连接。")

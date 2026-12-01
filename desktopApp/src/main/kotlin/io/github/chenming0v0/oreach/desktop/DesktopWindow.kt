@@ -107,10 +107,13 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
                 drawContent()
                 firstDraw.complete(Unit)
             }) {
-                DesktopRoot(engine, secrets, officialServer = engine.officialServer,
-                    localDevice = LocalDevice((System.getenv("COMPUTERNAME") ?: "Windows").take(64), "windows"),
-                    mediaPlatform = platform, mediaContent = { state, modifier -> WindowsMediaContent(platform, state, modifier) },
-                    windowActions = windowActions, titleDragArea = { content -> WindowDraggableArea { content() } })
+                val remotePlatform = rememberWindowsRemotePlatform(platform, windowState)
+                androidx.compose.runtime.CompositionLocalProvider(LocalUiRemotePlatform provides remotePlatform) {
+                    DesktopRoot(engine, secrets, officialServer = engine.officialServer,
+                        localDevice = LocalDevice((System.getenv("COMPUTERNAME") ?: "Windows").take(64), "windows"),
+                        mediaPlatform = platform, mediaContent = { state, modifier -> WindowsMediaContent(platform, state, modifier) },
+                        windowActions = windowActions, titleDragArea = { content -> WindowDraggableArea { content() } })
+                }
                 closeError?.let { message ->
                     MiuixTheme { Text(message, Modifier.padding(16.dp)) }
                 }

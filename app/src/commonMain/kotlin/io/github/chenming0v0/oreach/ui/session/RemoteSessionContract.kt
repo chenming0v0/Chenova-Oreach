@@ -45,6 +45,10 @@ data class RemoteSessionActions(
     val power: ((Boolean) -> Unit)? = null,
     val haptic: (() -> Unit)? = null,
     val surfaceOptionsAvailable: Boolean = false,
+    val touchModeAvailable: Boolean = surfaceOptionsAvailable,
+    val tabletModeAvailable: Boolean = surfaceOptionsAvailable,
+    val rightButtonAvailable: Boolean = surfaceOptionsAvailable,
+    val pinchZoomAvailable: Boolean = surfaceOptionsAvailable,
 )
 
 /** 原生内容必须遵守输入闸门；原生触摸和鼠标只由一个适配器发送。
@@ -56,6 +60,8 @@ data class RemoteSurfaceOptions(
     val tabletMode: Boolean,
     val rightButtonMode: Boolean,
     val pinchZoom: Boolean,
+    /** 独立画面使用自身焦点；宿主弹层/观看/停止仍共同关闭此闸门。 */
+    val independentPointerEnabled: Boolean = nativePointerEnabled,
 )
 
 fun remoteStatisticsLines(info: RemoteSessionInfo, runtime: RemoteRuntimeState, stats: RemoteStatistics): List<String> = listOf(

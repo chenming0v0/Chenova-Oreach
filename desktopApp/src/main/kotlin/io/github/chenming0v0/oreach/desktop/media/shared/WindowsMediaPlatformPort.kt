@@ -5,6 +5,8 @@ import io.github.chenming0v0.oreach.desktop.media.app.jsonObject
 import io.github.chenming0v0.oreach.desktop.media.app.text
 import io.github.chenming0v0.oreach.desktop.media.app.verifyInputAccepted
 import io.github.chenming0v0.oreach.domain.*
+import io.github.chenming0v0.oreach.ui.integration.*
+import io.github.chenming0v0.oreach.ui.session.RemoteSurfaceOptions
 import io.github.chenming0v0.oreach.ffi.MediaAuthorizationPhase
 import io.github.chenming0v0.oreach.ffi.PlatformMediaRole
 import kotlinx.coroutines.*
@@ -39,6 +41,9 @@ internal class WindowsMediaPlatformPort(
 ) : MediaPlatformPort {
     private val mutable = MutableStateFlow(MediaPlatformState(volume = 0))
     override val state = mutable.asStateFlow()
+    private val remoteMutable = MutableStateFlow<RemoteDisplay?>(null)
+    internal val remoteDisplay = remoteMutable.asStateFlow()
+    internal data class RemoteDisplay(val authorization: MediaAuthorization, val size: UiRemoteSize?, val input: UiRemoteInputCapabilities)
     private var capabilities: JsonObject? = null
     private var owner: Owner? = null
     private var attached = true
@@ -55,6 +60,7 @@ internal class WindowsMediaPlatformPort(
         val interrupted = CompletableDeferred<Unit>()
         var stopping = false
         var canControl = false
+        var pointerEnabled = true
         var audioEnabled = false
         var virtualDisplay = false
     }
@@ -135,6 +141,19 @@ internal class WindowsMediaPlatformPort(
         checkRunning(current)
         val offer = if (auth.role == MediaRole.Client) backend.offer() else null
         val inputAvailable = offer?.let { inputSupported(it, auth) } ?: false
+        if (offer != null) {
+            val parsed = jsonObject(offer)
+            val display = parsed["display"] as? JsonObject
+            val width = display?.get("width")?.jsonPrimitive?.intOrNull
+            val height = display?.get("height")?.jsonPrimitive?.intOrNull
+            val size = if (width != null && height != null && width in 1..32767 && height in 1..32767) UiRemoteSize(width, height) else null
+            val input = parsed.getValue("input").jsonObject
+            remoteMutable.value = RemoteDisplay(auth, size, UiRemoteInputCapabilities(
+                input["raw_keyboard"] == JsonPrimitive(true), input["mouse_buttons"] == JsonPrimitive(true),
+                input["text"] == JsonPrimitive(true), input["scroll"] == JsonPrimitive(true),
+                size != null && input["relative_mouse"] == JsonPrimitive(true)))
+            size?.let { current.surface?.geometry(it.width, it.height) }
+        }
         checkRunning(current)
         val options = if (auth.role == MediaRole.Client) {
             val clientAudio = requireNotNull(capabilities).getValue("client").jsonObject.getValue("audio").jsonObject
@@ -194,6 +213,7 @@ internal class WindowsMediaPlatformPort(
             controls.withLock {
                 if (current.surface != null) current.surface!!.close() else stopNative(current)
                 if (owner === current) owner = null
+                remoteMutable.value = null
                 mutable.value = MediaPlatformState(volume = 0)
                 availability()
             }
@@ -218,10 +238,21 @@ internal class WindowsMediaPlatformPort(
         if (owner === current) onUiDetached(current.authorization)
     }
     /** 供共享挂载点传入同manager的状态；普通连接或等待首帧都不能打开输入。 */
-    suspend fun present(value: MediaUiState) = withContext(dispatcher) {
+    suspend fun present(value: MediaUiState, options: RemoteSurfaceOptions? = null) = withContext(dispatcher + NonCancellable) {
         val current = owner ?: return@withContext
-        if (current.authorization == value.authorization && current.target == value.target) {
-            current.canControl = value.canControl && !current.stopping
+        if (current.authorization != value.authorization || current.target != value.target) return@withContext
+        controls.withLock {
+            if (owner !== current) return@withLock
+            val canControl = value.canControl && !current.stopping
+            val pointerEnabled = options?.independentPointerEnabled ?: true
+            val enabled = canControl && pointerEnabled && mutable.value.inputEnabled && value.platform.inputEnabled && remoteMutable.value?.size != null
+            try {
+                // 先排空已接收的事件及释放，再关闭发送校验，避免正常禁输入触发回收。
+                if (!enabled) current.surface?.input(false)
+                current.canControl = canControl
+                current.pointerEnabled = pointerEnabled
+                if (enabled) current.surface?.input(true)
+            } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { failAndRetire(current) }
         }
     }
     suspend fun showSurface() = withContext(dispatcher) { owner?.surface?.show() }
@@ -241,7 +272,7 @@ internal class WindowsMediaPlatformPort(
         controls.withLock {
             val current = controllable(target)
             check(state.value.inputAvailable) { "unsupported: 对端未开放键鼠控制。" }
-            requireNotNull(current.surface).input(enabled)
+            requireNotNull(current.surface).input(enabled && current.pointerEnabled && remoteMutable.value?.size != null)
             check(owner === current && !current.stopping) { "cancelled: 媒体正在停止。" }
             mutable.value = mutable.value.copy(inputEnabled = enabled)
         }

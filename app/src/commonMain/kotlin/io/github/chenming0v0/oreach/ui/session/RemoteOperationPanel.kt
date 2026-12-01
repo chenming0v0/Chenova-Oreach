@@ -92,7 +92,7 @@ fun RemoteOperationPanel(
                 state = keymap,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 onDone = { state.navigate(RemotePanelPage.MAIN) },
-                surfaceOptionsAvailable = state.actions.surfaceOptionsAvailable,
+                surfaceOptionsAvailable = state.actions.pinchZoomAvailable,
                 hapticsAvailable = state.actions.haptic != null,
             )
             return@Column
@@ -216,7 +216,7 @@ private fun MainPage(
                 OreachSegmented(
                     options = listOf(SegmentOption("屏幕触控"), SegmentOption("鼠标指针")),
                     selectedIndex = if (state.touchMode == TouchMode.TOUCH) 0 else 1,
-                    enabled = state.actions.surfaceOptionsAvailable,
+                    enabled = state.actions.touchModeAvailable,
                     onSelect = {
                         state.touchMode = if (it == 0) TouchMode.TOUCH else TouchMode.POINTER
                     },
@@ -234,7 +234,7 @@ private fun MainPage(
                 ToggleRow(
                     label = "平板触控模式",
                     desc = "支持多点触控，玩触屏版游戏时建议开启",
-                    enabled = state.actions.surfaceOptionsAvailable,
+                    enabled = state.actions.tabletModeAvailable,
                     checked = state.tabletMode,
                     onChange = { state.tabletMode = it },
                 )

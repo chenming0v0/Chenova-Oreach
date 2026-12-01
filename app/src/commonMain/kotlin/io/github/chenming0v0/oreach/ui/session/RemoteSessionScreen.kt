@@ -69,7 +69,7 @@ fun PhoneRemoteScreen(
     LaunchedEffect(state.canControl, state.minimized, focused) {
         if (!state.canControl || state.minimized || !focused) { state.rightButtonMode = false; state.modifiers = emptyList() }
     }
-    LaunchedEffect(guideSeen) {
+    LaunchedEffect(guideSeen, state.watchOnly) {
         if (!guideSeen && !state.watchOnly) {
             guideStep = 1
         }
@@ -310,7 +310,7 @@ private fun PhoneStage(
                 withBackground = false,
             )
             ZoneStrip(
-                onSecondaryRightMode = { state.rightButtonMode = it && state.canControl },
+                onSecondaryRightMode = { state.rightButtonMode = it && state.canControl && state.actions.rightButtonAvailable },
                 onUnavailable = { state.unavailable("快捷操作键") },
             )
         }
