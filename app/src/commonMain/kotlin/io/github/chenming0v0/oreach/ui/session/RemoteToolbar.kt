@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.ui.session
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,15 +22,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -40,9 +34,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
-import io.github.chenming0v0.oreach.ui.guide.GuideTargets
-import io.github.chenming0v0.oreach.ui.guide.guideTarget
 
 fun formatRemoteDuration(totalSeconds: Long): String {
     val t = totalSeconds.coerceAtLeast(0)
@@ -171,14 +162,15 @@ fun RemoteSignalBars(level: Int, modifier: Modifier = Modifier, height: Int = 10
     }
 }
 
-private fun latencyLevel(ms: Int): Int = when {
+private fun latencyLevel(ms: Int?): Int = when {
+    ms == null -> 0
     ms <= 60 -> 3
     ms <= 120 -> 2
     else -> 1
 }
 
 @Composable
-fun RemoteSignalTimer(elapsedSeconds: Long, latencyMs: Int, modifier: Modifier = Modifier) {
+fun RemoteSignalTimer(elapsedSeconds: Long, latencyMs: Int?, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
@@ -205,23 +197,7 @@ fun RemotePerformanceStats(
     compact: Boolean = false,
     withBackground: Boolean = true,
 ) {
-    val info = state.info
-    val actualMbps = if (info.qualityMode == RemoteQualityMode.CUSTOM) {
-        info.bitrateMbps * 0.45f
-    } else {
-        6.4f
-    }
-    val text = buildString {
-        append(formatRemoteDuration(state.elapsedSeconds)).append('\n')
-        append(if (info.relay) "UDP 中转" else "UDP 打洞直连").append('\n')
-        append(info.path.name).append('\n')
-        append(info.fps).append(" fps").append('\n')
-        append(formatOneDecimal(actualMbps)).append(" Mbps").append('\n')
-        append(info.currentLatency).append(" ms").append('\n')
-        append("0.0% loss").append('\n')
-        append(info.resolution)
-        if (compact) append("\nWi-Fi")
-    }
+    val text = remoteStatisticsLines(state.info, state.runtime, state.statistics).joinToString("\n")
     BasicText(
         text,
         modifier = modifier
@@ -242,117 +218,6 @@ fun RemotePerformanceStats(
             color = if (compact) Color.White.copy(alpha = 0.8f) else Color(0xFFE5E7EB),
         ),
     )
-}
-
-/** 桌面端远控窗口的标题栏。 */
-@Composable
-fun DesktopRemoteTitleBar(
-    state: RemoteSessionState,
-    controlCenterOpen: Boolean,
-    onToggleControlCenter: () -> Unit,
-    onExit: () -> Unit,
-    onMinimize: () -> Unit,
-    modifier: Modifier = Modifier,
-    guideTargets: GuideTargets? = null,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(42.dp)
-            .background(Color(0xFF17191E))
-            .padding(start = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        SourceSquare(RemotePalette.blue, size = 22.dp, iconSize = 13.dp)
-        Row(
-            modifier = Modifier
-                .height(34.dp)
-                .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
-                .background(Color(0xFF101114))
-                .padding(start = 12.dp, end = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Glyph("shield", 15.dp, Color.White, 1.8f)
-            BasicText(
-                state.info.name,
-                style = TextStyle(fontSize = 13.sp, color = Color.White),
-            )
-            OreachIconButton(
-                icon = "close",
-                onClick = onExit,
-                size = 24.dp,
-                tint = Color.White.copy(alpha = 0.55f),
-                stroke = 2f,
-            )
-        }
-        OreachIconButton(
-            icon = "plus",
-            onClick = {},
-            size = 24.dp,
-            tint = Color.White.copy(alpha = 0.55f),
-            stroke = 2f,
-        )
-        Spacer(Modifier.width(2.dp))
-        Box(
-            Modifier.then(
-                if (guideTargets != null) {
-                    Modifier.guideTarget(guideTargets, GuideTargetIds.SESSION_NET)
-                } else {
-                    Modifier
-                },
-            ),
-        ) {
-            RemoteSignalTimer(state.elapsedSeconds, state.info.currentLatency)
-        }
-        Spacer(Modifier.weight(1f))
-        OreachIconButton(icon = "mic", onClick = {}, size = 30.dp, tint = Color.White.copy(alpha = 0.8f), stroke = 1.7f)
-        SinkBox(
-            onClick = onToggleControlCenter,
-            modifier = Modifier
-                .height(30.dp)
-                .then(
-                    if (guideTargets != null) {
-                        Modifier.guideTarget(guideTargets, GuideTargetIds.SESSION_CC)
-                    } else {
-                        Modifier
-                    },
-                ),
-            shape = RoundedCornerShape(9.dp),
-            color = if (controlCenterOpen) Color(0xFF343434) else Color(0xFF242424),
-        ) {
-            Row(
-                Modifier.padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Glyph("sliders", 17.dp, Color.White, 1.7f)
-                BasicText("控制中心", style = TextStyle(fontSize = 13.sp, color = Color.White))
-            }
-        }
-        Row {
-            WindowControl("min", onMinimize)
-            WindowControl("max", {})
-            WindowControl("close", onExit)
-        }
-    }
-}
-
-@Composable
-private fun WindowControl(icon: String, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .size(44.dp, 42.dp)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Glyph(icon, if (icon == "max") 13.dp else 14.dp, Color.White.copy(alpha = 0.85f), 1.6f)
-    }
 }
 
 data class ControllerInfo(
@@ -466,7 +331,7 @@ fun RemotePipCard(
         pressedScale = 0.97f,
     ) {
         Box(Modifier.fillMaxSize()) {
-            RemoteDesktopThumbnail(Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize().background(RemotePalette.rail), contentAlignment = Alignment.Center) { Glyph("cast", 28.dp, Color.White) }
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -515,39 +380,5 @@ fun RemoteCover(onRestore: () -> Unit, modifier: Modifier = Modifier) {
                 BasicText("回到远控", style = TextStyle(fontSize = 14.sp, color = Color.White))
             }
         }
-    }
-}
-
-/** 小窗与桌面窗口共用的缩略桌面，不依赖图片资源。 */
-@Composable
-fun RemoteDesktopThumbnail(modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        drawRect(
-            brush = Brush.linearGradient(
-                colors = listOf(RemotePalette.wallA, RemotePalette.wallB),
-                start = Offset.Zero,
-                end = Offset(size.width, size.height),
-            ),
-        )
-        drawCircle(
-            color = Color(0x333482FF),
-            radius = size.minDimension * 0.55f,
-            center = Offset(size.width * 0.78f, size.height * 0.18f),
-        )
-        drawRect(
-            color = Color(0x22FFFFFF),
-            topLeft = Offset(size.width * 0.08f, size.height * 0.62f),
-            size = Size(size.width * 0.38f, size.height * 0.06f),
-        )
-        drawRect(
-            color = Color(0x14FFFFFF),
-            topLeft = Offset(size.width * 0.08f, size.height * 0.72f),
-            size = Size(size.width * 0.52f, size.height * 0.05f),
-        )
-        drawRect(
-            color = Color(0xB314161E),
-            topLeft = Offset(0f, size.height * 0.9f),
-            size = Size(size.width, size.height * 0.1f),
-        )
     }
 }

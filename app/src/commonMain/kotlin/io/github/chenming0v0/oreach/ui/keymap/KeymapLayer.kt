@@ -6,6 +6,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -19,8 +20,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -43,6 +44,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.chenming0v0.oreach.ui.session.*
 import io.github.chenming0v0.oreach.ui.session.Glyph
 import io.github.chenming0v0.oreach.ui.session.RemotePalette
 import kotlin.math.max
@@ -51,124 +53,119 @@ import kotlin.math.roundToInt
 @Composable
 fun KeymapLayer(
     state: KeymapState,
-    onEcho: (String) -> Unit,
+    input: RemoteInputController,
+    onFunction: (KeymapFunction) -> Unit,
     modifier: Modifier = Modifier,
+    pointerCaptured: Boolean? = null,
+    onHaptic: (() -> Unit)? = null,
 ) {
+    if (!state.on && !state.edit) return
+    val hidden = !state.edit && state.v3d.autoHide && pointerCaptured == false
     BoxWithConstraints(modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val widthPx = with(density) { maxWidth.toPx() }
         val heightPx = with(density) { maxHeight.toPx() }
-        var appeared by remember { mutableStateOf(false) }
-        var pressedId by remember { mutableStateOf<Int?>(null) }
-        var dragId by remember { mutableStateOf<Int?>(null) }
-        var dragOffset by remember { mutableStateOf(Offset.Zero) }
-        LaunchedEffect(Unit) { appeared = true }
-        val intro by animateFloatAsState(
-            if (appeared) 1f else 0.3f,
-            spring(dampingRatio = 0.55f, stiffness = 260f),
-            label = "keymap-intro",
-        )
-
-        fun keySizePx(key: KeymapKey): Pair<Float, Float> =
-            with(density) { keyWidth(key).toPx() to keyHeight(key).toPx() }
-
-        fun hitTest(position: Offset): KeymapKey? = state.keys.lastOrNull { key ->
-            val (kw, kh) = keySizePx(key)
-            val cx = key.x / 100f * widthPx
-            val cy = key.y / 100f * heightPx
-            position.x >= cx - kw / 2f && position.x <= cx + kw / 2f &&
-                position.y >= cy - kh / 2f && position.y <= cy + kh / 2f
+        if (state.edit) Box(Modifier.fillMaxSize().clickable { state.select(null) })
+        if (!state.edit && state.v3d.on && pointerCaptured == true && input.enabled) {
+            KeymapViewControl(state, input, widthPx, heightPx)
         }
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .pointerInput(state.edit, state.keys, state.selectedId, widthPx, heightPx) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val key = hitTest(down.position)
-                        if (key == null) {
-                            pressedId = null
-                            return@awaitEachGesture
-                        }
-                        pressedId = key.id
-                        val (kw, kh) = keySizePx(key)
-                        val cx = key.x / 100f * widthPx
-                        val deleteHit = state.edit && state.selectedId == key.id &&
-                            down.position.x > cx + kw / 2f - 26.dp.toPx() &&
-                            down.position.y < key.y / 100f * heightPx - kh / 2f + 26.dp.toPx()
-                        var total = Offset.Zero
-                        var moved = false
-                        dragId = null
-                        dragOffset = Offset.Zero
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) break
-                            val delta = change.position - change.previousPosition
-                            total += delta
-                            if (state.edit && total.getDistance() > 4.dp.toPx()) {
-                                moved = true
-                                dragId = key.id
-                                dragOffset += delta
-                                change.consume()
+        if (!hidden) state.keys.forEach { mapped -> key(mapped.id) {
+            val factor = 1f + state.scale / 200f
+            val w = keyWidth(mapped) * factor
+            val h = keyHeight(mapped) * factor
+            val wPx = with(density) { w.toPx() }
+            val hPx = with(density) { h.toPx() }
+            var pressed by remember { mutableStateOf(false) }
+            var drag by remember { mutableStateOf(Offset.Zero) }
+            Box(
+                Modifier.offset { IntOffset((mapped.x / 100f * widthPx - wPx / 2f).roundToInt(), (mapped.y / 100f * heightPx - hPx / 2f).roundToInt()) }
+                    .size(w, h)
+                    .pointerInput(input, mapped, state.edit, input.enabled, state.scale, widthPx, heightPx) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown()
+                            down.consume()
+                            val owner = Any()
+                            var total = Offset.Zero
+                            var released = false
+                            pressed = true
+                            fun update(position: Offset) {
+                                input.press(owner, keymapButtons(mapped, (position.x - size.width / 2f) / (size.width / 2f),
+                                    (position.y - size.height / 2f) / (size.height / 2f)))
+                            }
+                            try {
+                                if (!state.edit && input.enabled) {
+                                    update(down.position)
+                                    if (state.vibrate) onHaptic?.invoke()
+                                    if (mapped.type == KeymapKeyType.WHEEL) input.scroll(vertical = if (down.position.y < size.height / 2) 120 else -120)
+                                }
+                                while (true) {
+                                    val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                    change.consume()
+                                    if (!change.pressed) { released = true; break }
+                                    total += change.position - change.previousPosition
+                                    if (state.edit) drag = total
+                                    else if (change.position.x !in 0f..size.width.toFloat() || change.position.y !in 0f..size.height.toFloat()) break
+                                    else if (mapped.type == KeymapKeyType.JOY) update(change.position)
+                                }
+                            } finally { input.release(owner); pressed = false; drag = Offset.Zero }
+                            if (state.edit && released) {
+                                if (total.getDistance() > 4.dp.toPx()) {
+                                    state.moveKey(mapped.id, mapped.x + total.x / widthPx * 100, mapped.y + total.y / heightPx * 100)
+                                    state.select(mapped.id)
+                                } else state.toggleSelection(mapped.id)
+                            } else if (released && input.enabled && mapped.type == KeymapKeyType.FN) {
+                                when (mapped.icon) {
+                                    "keyboard" -> onFunction(KeymapFunction.KEYBOARD)
+                                    "eye-off" -> onFunction(KeymapFunction.HIDE_KEYS)
+                                    "desk" -> input.chord("Win+D")
+                                    "image" -> input.chord("Ctrl+Alt+A")
+                                }
                             }
                         }
-                        pressedId = null
-                        if (moved) {
-                            val current = state.keys.firstOrNull { it.id == key.id }
-                            if (current != null) {
-                                state.moveKey(
-                                    key.id,
-                                    current.x + dragOffset.x / widthPx * 100f,
-                                    current.y + dragOffset.y / heightPx * 100f,
-                                )
-                                state.select(key.id)
-                            }
-                        } else if (deleteHit) {
-                            state.deleteKey(key.id)
-                        } else if (state.edit) {
-                            state.toggleSelection(key.id)
-                        } else {
-                            onEcho(
-                                if (key.type == KeymapKeyType.JOY) {
-                                    if (key.label == "WASD") "方向轮盘 W A S D" else "方向轮盘 ↑ ↓ ← →"
-                                } else {
-                                    keymapKeyLabel(key)
-                                },
-                            )
-                        }
-                        dragId = null
-                        dragOffset = Offset.Zero
-                    }
-                },
-        ) {
-            state.keys.forEach { key ->
-                val w = keyWidth(key)
-                val h = keyHeight(key)
-                val wPx = with(density) { w.toPx() }
-                val hPx = with(density) { h.toPx() }
-                Box(
-                    modifier = Modifier
-                        .offset {
-                            IntOffset(
-                                (key.x / 100f * widthPx - wPx / 2f).roundToInt(),
-                                (key.y / 100f * heightPx - hPx / 2f).roundToInt(),
-                            )
-                        }
-                        .size(w, h),
-                ) {
-                    KeymapKeyView(
-                        key = key,
-                        state = state,
-                        pressed = pressedId == key.id,
-                        dragOffset = if (dragId == key.id) dragOffset else Offset.Zero,
-                        intro = intro,
-                    )
-                }
+                    },
+            ) {
+                KeymapKeyView(mapped, state, pressed, drag, 1f)
+                if (state.edit && state.selectedId == mapped.id) Box(
+                    Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-6).dp).size(24.dp)
+                        .background(RemotePalette.red, CircleShape).clickable { state.deleteKey(mapped.id) },
+                    contentAlignment = Alignment.Center,
+                ) { Glyph("close", 11.dp, Color.White, 3f) }
             }
-        }
+        } }
     }
+}
+
+/** 3D模式由原生鼠标捕获状态启用；覆盖层拥有指针，底层必须关闭原生指针发送。 */
+@Composable
+private fun KeymapViewControl(state: KeymapState, input: RemoteInputController, width: Float, height: Float) {
+    Box(Modifier.fillMaxSize().pointerInput(input, state.v3d, state.sensitivity, input.enabled, width, height) {
+        awaitEachGesture {
+            val down = awaitFirstDown()
+            if (state.v3d.area == "right" && down.position.x < size.width / 2) return@awaitEachGesture
+            down.consume()
+            val owner = Any()
+            var distance = 0f
+            var released = false
+            val button = when (state.v3d.mode) {
+                "left" -> RemoteMouseButton.LEFT; "right" -> RemoteMouseButton.RIGHT; "mid" -> RemoteMouseButton.MIDDLE; else -> null
+            }
+            try {
+                if (!state.v3d.noTap) button?.let { input.press(owner, listOf(RemoteButton.Mouse(it))) }
+                while (true) {
+                    val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                    change.consume()
+                    if (!change.pressed) { released = true; break }
+                    val delta = change.position - change.previousPosition
+                    distance += delta.getDistance()
+                    if (state.v3d.noTap && distance > 4.dp.toPx()) button?.let { input.press(owner, listOf(RemoteButton.Mouse(it))) }
+                    val sensitivity = state.sensitivity / 50f
+                    input.move(delta.x / width * state.v3d.x / 40f * sensitivity, delta.y / height * state.v3d.y / 30f * sensitivity)
+                }
+            } finally { input.release(owner) }
+            if (released && button == null && !state.v3d.noTap && distance < 4.dp.toPx())
+                input.tap(listOf(RemoteButton.Mouse(RemoteMouseButton.LEFT)))
+        }
+    })
 }
 
 private fun keyWidth(key: KeymapKey): Dp = when (key.type) {
@@ -198,7 +195,7 @@ private fun KeymapKeyView(
         label = "km-press",
     )
     val selected = state.edit && state.selectedId == key.id
-    val baseScale = 1f + state.scale / 200f
+    val baseScale = 1f
     val wide = key.type == KeymapKeyType.KEY && key.label.length >= 5
     val shape = when {
         wide -> RoundedCornerShape(20.dp)
@@ -248,18 +245,7 @@ private fun KeymapKeyView(
             KeymapKeyType.JOY -> JoypadGlyph(label = key.label, pressed = pressed)
             KeymapKeyType.FN -> Glyph(key.icon ?: "apps", 18.dp, Color.White, 1.8f)
         }
-        if (selected) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = 6.dp, y = (-6).dp)
-                    .size(20.dp)
-                    .background(RemotePalette.red, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Glyph("close", 11.dp, Color.White, 3f)
-            }
-        }
+
     }
 }
 
