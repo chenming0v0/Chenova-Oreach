@@ -85,6 +85,8 @@ jobs:
           python engine/media-api/tools/generate_models.py --check
           python engine/media-api/tools/generate_abi.py --check
           python engine/media-api/tools/check_contract.py
+          python engine/media-api/tools/generate_stream_models.py --check
+          python engine/media-api/tools/check_stream_contract.py
           mkdir -p build/media-abi
           cc -std=c11 -Wall -Werror -Iengine/native/include -c engine/media-api/tests/abi_smoke.c -o build/media-abi/c.o
           c++ -std=c++17 -Wall -Werror -Iengine/native/include -c engine/media-api/tests/abi_smoke.cpp -o build/media-abi/cpp.o
