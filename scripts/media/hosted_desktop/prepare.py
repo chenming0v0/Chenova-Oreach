@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 from datetime import datetime, timezone
 
 from desktop import desktop_snapshot, hosted_windows
+from ocr import extract_ocr
 
 HERE = Path(__file__).resolve().parent
 
@@ -104,7 +105,7 @@ def run(args):
         if audio_result.get('status') != 'passed':
             raise RuntimeError('真实音频端点、签名或默认设备检查未通过')
 
-        result['stage'] = 'fixed-ocr-download-and-install'
+        result['stage'] = 'fixed-ocr-download-and-extract'
         result_path.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
         lock_path = HERE / 'ocr-sources.json'
         lock = json.loads(lock_path.read_text(encoding='utf-8'))
@@ -150,18 +151,7 @@ def run(args):
         (output / 'THIRD-PARTY-NOTICES.md').write_text(notices, encoding='utf-8')
 
         install_dir = tools / 'tesseract-5.5.0'
-        if install_dir.exists():
-            raise RuntimeError('固定 OCR 安装目录已存在，拒绝复用未知旧安装')
-        completed = subprocess.run([str(installer), '/S', '/D=' + str(install_dir)],
-                                   check=False, timeout=180, capture_output=True, text=True)
-        (output / 'tesseract-installer.stdout.log').write_text(completed.stdout, encoding='utf-8')
-        (output / 'tesseract-installer.stderr.log').write_text(completed.stderr, encoding='utf-8')
-        if completed.returncode:
-            raise RuntimeError(f'固定 OCR 安装器失败，exit={completed.returncode}')
-        executables = [path for path in install_dir.rglob('tesseract.exe') if path.is_file()]
-        if len(executables) != 1:
-            raise RuntimeError(f'固定 OCR 安装后没有唯一 tesseract.exe：{len(executables)}')
-        executable = executables[0].resolve()
+        executable = extract_ocr(installer, install_dir, output)
         tessdata = executable.parent / 'tessdata'
         tessdata.mkdir(parents=True, exist_ok=True)
         shutil.copy2(model, tessdata / 'eng.traineddata')
