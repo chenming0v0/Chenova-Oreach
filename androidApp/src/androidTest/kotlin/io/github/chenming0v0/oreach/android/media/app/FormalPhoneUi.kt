@@ -16,7 +16,15 @@ internal class FormalPhoneUi(private val ui: CloudMediaUi) {
     private var steps = JSONArray()
     fun reset() { steps = JSONArray() }
     private fun clickable(node: UiObject2): UiObject2? = CloudUiScroll.clickable(node)
-    private fun clicked(node: UiObject2) = requireNotNull(clickable(node)) { "正式 UI 节点不可点击：${node.text}" }.click()
+    private fun clicked(node: UiObject2) {
+        try {
+            requireNotNull(clickable(node)) { "正式 UI 节点不可点击：${node.text}" }.click()
+        } catch (failure: Exception) {
+            // 与普通路径共用现场保存，避免把上一场景的XML误认作本轮失败。
+            ui.saveActionFailure(failure)
+            throw failure
+        }
+    }
     private fun option(label: String, step: String) {
         // Compose 合并语义可能把名称、账号和延迟放在同一个文本节点；仍只点击真实可用行。
         ui.await("正式选项 $label", 15_000) {

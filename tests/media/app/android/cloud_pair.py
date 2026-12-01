@@ -71,6 +71,14 @@ def passed(path):
     return 'OK (1 test)' in text and not any(v in text for v in ('FAILURES!!!', 'INSTRUMENTATION_FAILED', 'Process crashed', 'shortMsg='))
 
 
+def validate_host_result(host_path, *, formal, client_count):
+    """先保留host原始失败，再检查成功host应完成的正式双轮合同。"""
+    if not passed(host_path):
+        raise RuntimeError('HostDeviceHarness 失败；原始 instrumentation 已保留')
+    if formal and client_count != 2:
+        raise RuntimeError('正式根场景必须完成恰好两次客户端连接')
+
+
 def _bounds(node):
     match = re.fullmatch(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', node.attrib.get('bounds', ''))
     if not match:
@@ -333,11 +341,8 @@ def main():
                         if document and document.get('attempt') == previous:
                             write(destination, name, document)
             time.sleep(0.2)
-        if args.case == FORMAL_CASE and len(clients) != 2:
-            raise RuntimeError('正式根场景必须完成恰好两次客户端连接')
         host_path = args.output / 'host-instrumentation.txt'
-        if not passed(host_path):
-            raise RuntimeError('HostDeviceHarness 失败；原始 instrumentation 已保留')
+        validate_host_result(host_path, formal=args.case == FORMAL_CASE, client_count=len(clients))
         for proc, path in clients:
             proc.wait(timeout=20)
             if not passed(path):

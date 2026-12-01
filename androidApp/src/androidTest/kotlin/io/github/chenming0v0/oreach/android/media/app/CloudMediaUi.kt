@@ -28,14 +28,14 @@ internal class CloudMediaUi(val formal: Boolean = false) : AutoCloseable {
     val formalUi by lazy { FormalPhoneUi(this) }
     fun open() {
         if (registration.attemptNumber == 0) File(evidence, "registration-requests.jsonl").delete()
-        registration.begin()
+        val diagnosticAttempt = registration.begin()
         try {
             scenario?.close()
             if (formal) formalUi.reset()
             prepareProfile()
             registration.stage(CloudRegistrationDiagnostics.Stage.activity_launch_requested)
             scenario = ActivityScenario.launch(Intent(context, CloudMediaRouteActivity::class.java)
-                .putExtra("diagnosticAttempt", registration.attemptNumber + 1)
+                .putExtra("diagnosticAttempt", diagnosticAttempt)
                 .putExtra("uiRoot", if (formal) "PhoneApp" else "OreachApp")
                 .putExtra("bindAddress", args.getString("bindAddress") ?: error("缺少云端绑定地址"))
                 .putExtra("advertiseAddress", args.getString("advertiseIp") ?: error("缺少云端通告地址")))
@@ -78,10 +78,13 @@ internal class CloudMediaUi(val formal: Boolean = false) : AutoCloseable {
             requireNotNull(target).click()
             evidenceName?.let { saveWindow("$it-after") }
         } catch (failure: Exception) {
-            try { saveWindow("ui-action-failure") } catch (_: Exception) {
-                failure.addSuppressed(IllegalStateException("保存UI操作现场失败"))
-            }
+            saveActionFailure(failure)
             throw failure
+        }
+    }
+    internal fun saveActionFailure(failure: Exception) {
+        try { saveWindow("ui-action-failure") } catch (_: Exception) {
+            failure.addSuppressed(IllegalStateException("保存UI操作现场失败"))
         }
     }
     private fun saveWindow(name: String) {

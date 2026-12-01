@@ -26,7 +26,7 @@ internal class CloudRegistrationDiagnostics(private val directory: File) {
     private var polls = 0
     private var errors = 0
 
-    fun begin() {
+    fun begin(): Int {
         startedAt = SystemClock.elapsedRealtime()
         polls = 0
         errors = 0
@@ -34,6 +34,7 @@ internal class CloudRegistrationDiagnostics(private val directory: File) {
             .put("started_at_epoch_ms", System.currentTimeMillis()).put("stages", JSONArray())
         attempts.put(current)
         stage(Stage.open_started)
+        return attemptNumber
     }
 
     fun stage(value: Stage) {
