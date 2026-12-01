@@ -257,7 +257,7 @@
 +    }
 +    auto session = make_encode_session(disp, encoder, config, width, height, std::move(device));
 +    if (!session || !oreach::configured_stream(round, revision, config, observe_encode_session(*session),
-+        disp->output_name, disp->oreach_adapter, encoder.codec_from_config(config).name, encoder.name)) {
++        disp->output_name, disp->oreach_adapter, encoder.codec_from_config(config).name, std::string(encoder.name))) {
 +      return nullptr;
 +    }
 +    failure.disable();

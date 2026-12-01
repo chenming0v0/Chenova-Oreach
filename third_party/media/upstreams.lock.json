@@ -39,7 +39,7 @@
         },
         {
           "path": "engine/host/windows/upstream/0001-oreach-controlled-host.patch",
-          "sha256": "92a42f21b6e83b5b552e68c6c1fe3f3c95ed2bc1e5b7a1d5305a3f94ba39c6ea",
+          "sha256": "e18dac03616342a55b98ee6ba817469ce625b0649fa065d8698f2044dc50c518",
           "application": "controlled-host",
           "reason": "Task52 controlled process, pairing, private state, display and UTF-8 integration"
         }
@@ -2565,7 +2565,7 @@
     },
     {
       "path": "engine/host/windows/upstream/patch-hashes.json",
-      "sha256": "521004996cf661ae3a9ecaaf0bebfd41a93d49b782e26868ab9be4862e0a979c"
+      "sha256": "0d2c039897bdf10d8bad001176787c143e090d34a22a604f6508d27e7d6e8688"
     },
     {
       "path": "engine/host/windows/upstream/stage.py",
@@ -2573,7 +2573,7 @@
     },
     {
       "path": "engine/host/windows/upstream/0001-oreach-controlled-host.patch",
-      "sha256": "92a42f21b6e83b5b552e68c6c1fe3f3c95ed2bc1e5b7a1d5305a3f94ba39c6ea"
+      "sha256": "e18dac03616342a55b98ee6ba817469ce625b0649fa065d8698f2044dc50c518"
     },
     {
       "path": "tests/media/protocol/prepare_sources.py",
