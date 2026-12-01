@@ -40,7 +40,8 @@ def main():
         check('protocol-python-abi', [sys.executable, '-B', REPO / 'tests/media/protocol/abi_harness.py',
               '--library', runtime / 'oreach_media_client.dll', '--output', output / 'protocol-abi.json'])
         check('windows-c-abi', [runtime / 'abi_loader.exe', runtime / 'oreach_windows_media.dll'])
-        fixture = runtime / 'fixture.h264'
+        # ffmpeg 仅用于生成夹具，其 Windows 构建按 ANSI 解析 argv，非 ASCII 路径会被当成非法文件名。
+        fixture = Path('fixture.h264')
         check('fixture', [runtime / 'ffmpeg.exe', '-hide_banner', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30',
               '-t', '30', '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-g', '1',
               '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-f', 'h264', fixture])
