@@ -55,7 +55,7 @@ impl HostPaths {
                 "Sunshine 构建标记损坏",
             )
         })?;
-        if value["revision"] != SUNSHINE_REVISION || value["integration"] != 1 {
+        if value["revision"] != SUNSHINE_REVISION || value["integration"] != 2 {
             return Err(fail(
                 MediaErrorCode::Unsupported,
                 MediaStage::HostPrepare,

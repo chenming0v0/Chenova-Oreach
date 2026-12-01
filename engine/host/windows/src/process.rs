@@ -71,6 +71,9 @@ impl SunshineProcess {
                         Err(_) => break,
                     }
                 }
+                if stdout {
+                    observation.lock().unwrap().modes.retire("stdout_closed");
+                }
                 wake.notify();
             })
             .map_err(|e| {
@@ -85,6 +88,7 @@ impl SunshineProcess {
     }
     pub fn alive(&self) -> MediaResult<()> {
         if let Some(code) = self.child.exit_code()? {
+            self.observation.lock().unwrap().modes.retire("process_exited");
             let diag = self
                 .observation
                 .lock()
@@ -158,6 +162,7 @@ impl SunshineProcess {
             .map_err(|e| io(MediaStage::Pairing, "向受控 Sunshine 提交 PIN 失败", e))
     }
     pub fn stop(&mut self) -> MediaResult<()> {
+        self.observation.lock().unwrap().modes.retire("stopping");
         // 关闭 stdin 解除 getline；窗口消息由本任务补丁转成上游 SIGINT 停止路径。
         self.stdin.take();
         self.child.request_close();

@@ -11,6 +11,7 @@ import socket
 import subprocess
 import threading
 import time
+from stream_probe_evidence import check_snapshot
 
 
 class Harness:
@@ -124,20 +125,28 @@ def main():
             pids = [p.pid for p in psutil.Process(harness.process.pid).children(recursive=True)]
             if not pids:
                 raise RuntimeError('Ready 没有真实 Sunshine 子进程')
-            report['cases'].append({'name': 'unicode_ready', 'status': 'passed', 'prepared': first})
+            probe = check_snapshot(harness.command('snapshot')['result'])
+            report['cases'].append({'name': 'unicode_ready', 'status': 'passed', 'prepared': first, 'probe': probe})
             harness.command('stop')
             report['cases'].append({'name': 'stop_cleanup', 'status': 'passed', **wait_cleanup(pids, args.base)})
             second = harness.prepare()
             if second['offer']['server_certificate_sha256'] != first['offer']['server_certificate_sha256']:
                 raise RuntimeError('第二次 prepare 丢失持久身份')
-            report['cases'].append({'name': 'second_prepare_identity', 'status': 'passed'})
+            second_probe = check_snapshot(harness.command('snapshot')['result'])
+            if second_probe['round'] != 1:
+                raise RuntimeError('新进程复用了旧探测轮次')
+            report['cases'].append({'name': 'second_prepare_identity', 'status': 'passed', 'probe': second_probe})
             harness.command('bind_local')
             harness.command('arm', attempt_id='cancel-before-prompt', request={'client_unique_id': 'test-client', 'client_name': 'cloud', 'pin': '7149'})
             pids = [p.pid for p in psutil.Process(harness.process.pid).children(recursive=True)]
             harness.command('cancel_pairing', attempt_id='cancel-before-prompt')
             harness.command('wait_ready')
             wait_cleanup(pids, args.base)
-            report['cases'].append({'name': 'armed_cancel_restart', 'status': 'passed'})
+            restarted = harness.command('snapshot')['result']
+            check_snapshot(restarted)
+            if restarted['diagnostics']['pid'] in pids or restarted['diagnostics']['stream_modes']['stream'] is not None:
+                raise RuntimeError('配对取消后复用了进程或流配置证据')
+            report['cases'].append({'name': 'armed_cancel_restart', 'status': 'passed', 'snapshot': restarted})
             harness.command('stop')
             occupied = socket.socket()
             occupied.bind(('127.0.0.1', args.base))

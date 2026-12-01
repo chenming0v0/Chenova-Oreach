@@ -139,7 +139,15 @@ impl WindowsHost {
     }
     /// 配对取消重启后由管理器读取新 Ready，再建立新 route；旧 route 不复用。
     pub fn prepared(&self) -> Option<HostPrepared> {
-        self.shared.control.lock().unwrap().ready.clone()
+        let control = self.shared.control.lock().unwrap();
+        if control.stop || control.restart {
+            return None;
+        }
+        let seen = control.observation.as_ref()?.lock().unwrap();
+        let encoder = seen.ready_encoder().ok()??;
+        let mut ready = control.ready.clone()?;
+        ready.offer.codecs = vec![codec(&encoder)];
+        Some(ready)
     }
     /// 本机诊断不包含 PIN、客户端证书或完整日志；供云端生命周期证据采集。
     pub fn diagnostics(&self) -> serde_json::Value {
@@ -149,6 +157,7 @@ impl WindowsHost {
             "prompt_count":seen.as_ref().map(|v| v.prompts).unwrap_or(0),
             "encoder":seen.as_ref().and_then(|v| v.encoder.as_ref().map(|e| e.implementation())),
             "encoder_hardware":seen.as_ref().and_then(|v| v.encoder.as_ref().and_then(|e| e.hardware())),
+            "stream_modes":seen.as_ref().map(|v| v.modes.diagnostics()),
             "diagnostics":seen.as_ref().map(|v| v.diagnostics.iter().cloned().collect::<Vec<_>>()).unwrap_or_default()})
     }
     fn dispatch<T: Send + 'static>(
@@ -754,20 +763,15 @@ impl Worker {
             }
         };
         let session = self.session.as_ref().unwrap();
-        let capture_result = if session
-            .process
-            .observation
-            .lock()
-            .unwrap()
-            .runtime_capture_failed
-        {
-            Err(fail(
-                MediaErrorCode::CaptureUnavailable,
-                MediaStage::HostPrepare,
-                "运行期桌面采集或编码失败",
-            ))
-        } else {
-            Ok(())
+        // launch 的新轮次期间暂不发布能力；失败或有界超时沿原清理路径停止。
+        let capture_result = {
+            let seen = session.process.observation.lock().unwrap();
+            // 断开仍交给下面原有 PeerClosed 分支，不改变停止原因。
+            if seen.disconnected > session.disconnected {
+                Ok(())
+            } else {
+                seen.ready_encoder().map(|_| ())
+            }
         };
         let health = self
             .check(&session.request.lease, Some(&session.operation), false)

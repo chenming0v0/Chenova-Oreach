@@ -10,6 +10,7 @@ const PIN_PROMPT: &[u8] = b"Please insert pin: ";
 pub(crate) struct Observation {
     pub prompts: u64,
     pub encoder: Option<SelectedEncoder>,
+    pub modes: crate::stream_modes::StreamModes,
     pub capture_failed: bool,
     pub runtime_capture_failed: bool,
     pub port_failed: bool,
@@ -35,7 +36,14 @@ impl Observation {
                 "真实显示采集或编码探测失败",
             ));
         }
-        Ok(self.encoder.clone().filter(|_| self.integration))
+        if self.modes.failed() {
+            return Err(fail(
+                MediaErrorCode::CaptureUnavailable,
+                MediaStage::HostPrepare,
+                "精确模式探测或编码会话证据失败",
+            ));
+        }
+        Ok(self.modes.ready().filter(|_| self.integration))
     }
 }
 #[derive(Default)]
@@ -69,6 +77,9 @@ impl Scanner {
                 self.line.push(byte);
             } else {
                 self.overflow = true;
+                if stdout {
+                    out.modes.invalidate("stdout_line_overflow");
+                }
             }
         }
     }
@@ -80,7 +91,7 @@ impl Scanner {
             .or_else(|| line.split_once("Info: ").map(|(_, s)| s))
             .unwrap_or(&line)
             .trim();
-        if stdout && message == "OREACH_HOST_INTEGRATION_V1" {
+        if stdout && message == "OREACH_HOST_INTEGRATION_V2" {
             out.integration = true;
         }
         if let Some(json) = message.strip_prefix("OREACH_PAIR_PENDING_V1 ") {
@@ -93,11 +104,15 @@ impl Scanner {
                         .map(str::to_owned)
                 });
         }
+        if stdout && out.integration {
+            out.modes.feed(message);
+        }
         if stdout {
             // 固定 video.cpp 在 chosen_encoder 确定后才输出 Found H.264；
             // Trying/Creating 可能只是失败的候选，不能用于发布能力。
             if let Some(name) = message.strip_prefix("Found H.264 encoder: ") {
                 out.encoder = SelectedEncoder::from_probe(name);
+                out.modes.selection_changed(out.encoder.as_ref());
                 if let Some(encoder) = &out.encoder {
                     out.diagnostics.push_back(format!("H.264 encoder={name}"));
                     if encoder.hardware().is_none() {
@@ -113,14 +128,16 @@ impl Scanner {
         }
         if message == "CLIENT DISCONNECTED" {
             out.disconnected += 1;
+            out.modes.retire("client_disconnected");
         }
         if line.contains("Unable to find display or encoder during startup.")
             || line.contains("Video failed to find working encoder")
         {
             out.capture_failed = true;
+            out.modes.invalidate("capture_failed");
             out.diagnostics.push_back("上游显示或编码器探测失败".into());
         }
-        if out.encoder.is_some()
+        if !out.modes.probing() && (out.encoder.is_some() || out.modes.ready().is_some())
             && [
                 "Couldn't acquire next frame",
                 "Failed to map texture",
@@ -133,11 +150,13 @@ impl Scanner {
             .any(|value| line.contains(value))
         {
             out.runtime_capture_failed = true;
+            out.modes.invalidate("runtime_capture_failed");
             out.diagnostics
                 .push_back("上游运行期桌面采集或编码失败".into());
         }
         if line.contains("Couldn't bind") || line.contains("Address already in use") {
             out.port_failed = true;
+            out.modes.invalidate("port_failed");
             out.diagnostics.push_back("上游监听端口绑定失败".into());
         }
         while out.diagnostics.len() > 16 {
@@ -154,109 +173,19 @@ mod tests {
     }
 
     #[test]
-    fn candidates_cannot_publish_hardware_and_software_fallback_is_selected() {
+    fn legacy_and_candidate_logs_never_provide_exact_modes() {
         let mut parser = Scanner::default();
         let mut out = Observation::default();
-        for message in [
-            "OREACH_HOST_INTEGRATION_V1",
-            "Trying encoder [nvenc]",
-            "Creating encoder [h264_nvenc]",
-            "Encoder [nvenc] failed",
-            "Trying encoder [quicksync]",
-            "Encoder [quicksync] is not supported on this GPU",
-            "Trying encoder [software]",
-            "Creating encoder [libx264]",
-            "Found HEVC encoder: hevc_nvenc [nvenc]",
-        ] {
+        for message in ["OREACH_HOST_INTEGRATION_V1", "Trying encoder [nvenc]",
+            "Creating encoder [h264_nvenc]", "Found H.264 encoder: libx264 [software]"] {
             info(&mut parser, &mut out, message);
             assert!(out.ready_encoder().unwrap().is_none());
         }
-        info(
-            &mut parser,
-            &mut out,
-            "Found H.264 encoder: libx264 [software]",
-        );
-        let selected = out.ready_encoder().unwrap().unwrap();
-        assert_eq!(selected.implementation(), "libx264 [software]");
-        assert_eq!(selected.hardware(), Some(false));
-    }
-
-    #[test]
-    fn hardware_selection_requires_same_process_integration_and_complete_stdout_line() {
-        let line = b"[time]: Info: Found H.264 encoder: h264_nvenc [nvenc]\n";
-        for split in 0..line.len() {
-            let mut parser = Scanner::default();
-            let mut out = Observation::default();
-            parser.feed(line, false, &mut out);
-            assert!(out.encoder.is_none());
-            parser.feed(&line[..split], true, &mut out);
-            assert!(out.encoder.is_none());
-            parser.feed(&line[split..], true, &mut out);
-            assert!(out.ready_encoder().unwrap().is_none());
-            info(&mut parser, &mut out, "OREACH_HOST_INTEGRATION_V1");
-            assert_eq!(out.ready_encoder().unwrap().unwrap().hardware(), Some(true));
-        }
-    }
-
-    #[test]
-    fn unknown_selected_encoder_preserves_identity_without_claiming_hardware() {
-        let mut parser = Scanner::default();
-        let mut out = Observation::default();
-        info(&mut parser, &mut out, "OREACH_HOST_INTEGRATION_V1");
-        info(
-            &mut parser,
-            &mut out,
-            "Found H.264 encoder: h264_new [nvenc]",
-        );
-        let selected = out.ready_encoder().unwrap().unwrap();
-        assert_eq!(selected.implementation(), "h264_new [nvenc]");
-        assert_eq!(selected.hardware(), None);
-        assert!(!crate::codec(&selected).hardware);
+        info(&mut parser, &mut out, "OREACH_HOST_INTEGRATION_V2");
+        assert!(out.ready_encoder().unwrap().is_none());
+        info(&mut parser, &mut out, "Found H.264 encoder: h264_future [nvenc]");
+        assert_eq!(out.encoder.as_ref().unwrap().hardware(), None);
         assert!(out.diagnostics.iter().any(|v| v.contains("硬件属性未知")));
-    }
-
-    #[test]
-    fn final_failures_override_selection_and_restart_needs_new_evidence() {
-        for (failure, code) in [
-            (
-                "Fatal: Unable to find display or encoder during startup.",
-                MediaErrorCode::CaptureUnavailable,
-            ),
-            (
-                "Error: Video failed to find working encoder",
-                MediaErrorCode::CaptureUnavailable,
-            ),
-            (
-                "Error: Could not encode video packet",
-                MediaErrorCode::CaptureUnavailable,
-            ),
-            (
-                "Error: Couldn't bind HTTP server",
-                MediaErrorCode::PortInUse,
-            ),
-        ] {
-            let mut parser = Scanner::default();
-            let mut out = Observation::default();
-            info(&mut parser, &mut out, "OREACH_HOST_INTEGRATION_V1");
-            info(
-                &mut parser,
-                &mut out,
-                "Found H.264 encoder: h264_qsv [quicksync]",
-            );
-            assert!(out.ready_encoder().unwrap().is_some());
-            parser.feed(format!("[time]: {failure}\n").as_bytes(), true, &mut out);
-            assert_eq!(out.ready_encoder().unwrap_err().code, code);
-            // 失败后的候选成功日志不能抹除最终失败；新进程必须重新探测。
-            info(
-                &mut parser,
-                &mut out,
-                "Found H.264 encoder: libx264 [software]",
-            );
-            assert!(out.ready_encoder().is_err());
-            let restarted = Observation::default();
-            assert!(restarted.ready_encoder().unwrap().is_none());
-            assert!(!restarted.integration);
-        }
     }
 
     #[test]

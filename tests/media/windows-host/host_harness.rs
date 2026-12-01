@@ -257,6 +257,18 @@ mod app {
                     guard.cancel();
                     Ok(json!({"revoked":true}))
                 }
+                "validate_options" => {
+                    let ready = host.prepared().ok_or_else(|| error(MediaErrorCode::InvalidState, "尚未 ready"))?;
+                    let request = ClientStartRequest {
+                        schema_version: SchemaVersion,
+                        session_id: context.session_id.clone(),
+                        generation: context.generation,
+                        offer: ready.offer,
+                        surface_id: SurfaceId(nz(1)),
+                        options: serde_json::from_value(value["options"].take())?,
+                    };
+                    request.validate_for(&lease).map(|_| json!({"supported":true}))
+                }
                 "snapshot" => {
                     Ok(json!({"prepared":host.prepared(), "diagnostics":host.diagnostics()}))
                 }

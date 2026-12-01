@@ -1,9 +1,186 @@
+--- a/cmake/compile_definitions/windows.cmake
++++ b/cmake/compile_definitions/windows.cmake
+@@ -63 +63 @@
+-    COMPILE_DEFINITIONS "PROJECT_ICON_PATH=${SUNSHINE_ICON_PATH};PROJECT_NAME=${PROJECT_NAME};PROJECT_VENDOR=${SUNSHINE_PUBLISHER_NAME};PROJECT_VERSION=${PROJECT_VERSION};PROJECT_VERSION_MAJOR=${PROJECT_VERSION_MAJOR};PROJECT_VERSION_MINOR=${PROJECT_VERSION_MINOR};PROJECT_VERSION_PATCH=${PROJECT_VERSION_PATCH};RC_VERSION_BUILD=${RC_VERSION_BUILD};RC_VERSION_REVISION=${RC_VERSION_REVISION}"  # cmake-lint: disable=C0301
++    COMPILE_DEFINITIONS "PROJECT_MANIFEST_PATH=${CMAKE_SOURCE_DIR}/src/platform/windows/oreach.manifest;PROJECT_ICON_PATH=${SUNSHINE_ICON_PATH};PROJECT_NAME=${PROJECT_NAME};PROJECT_VENDOR=${SUNSHINE_PUBLISHER_NAME};PROJECT_VERSION=${PROJECT_VERSION};PROJECT_VERSION_MAJOR=${PROJECT_VERSION_MAJOR};PROJECT_VERSION_MINOR=${PROJECT_VERSION_MINOR};PROJECT_VERSION_PATCH=${PROJECT_VERSION_PATCH};RC_VERSION_BUILD=${RC_VERSION_BUILD};RC_VERSION_REVISION=${RC_VERSION_REVISION}"  # cmake-lint: disable=C0301
+--- a/src/display_device.cpp
++++ b/src/display_device.cpp
+@@ -932,0 +933,6 @@
++#ifdef _WIN32
++    // Oreach 只传 EnumDisplayDevicesW 返回的活动 GDI 输出；DXGI 原生使用该名称。
++    if (output_name.starts_with(R"(\\.\DISPLAY)")) {
++      return output_name;
++    }
++#endif
+--- a/src/httpcommon.cpp
++++ b/src/httpcommon.cpp
+@@ -70,2 +70,6 @@
+-      BOOST_LOG(info) << "Open the Web UI to set your new username and password and getting started";
+-    } else if (reload_user_creds(config::sunshine.credentials_file)) {
++      // Oreach 不显示 WebUI 初始化页；复用上游随机数与凭据格式，口令不出进程。
++      if (save_user_creds(config::sunshine.credentials_file, "oreach-local", crypto::rand_alphabet(48), false)) {
++        return -1;
++      }
++    }
++    if (reload_user_creds(config::sunshine.credentials_file)) {
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -107,0 +108,2 @@
++      // Oreach 的本机停止入口进入上游 SIGINT 清理，释放输入及媒体工作线程。
++      lifetime::exit_sunshine(0, true);
+@@ -262,0 +265,3 @@
++
++  // Oreach 校验补丁接缝，防止未补丁二进制被误认为受控 host。
++  BOOST_LOG(info) << "OREACH_HOST_INTEGRATION_V2";
+--- a/src/nvenc/nvenc_base.cpp
++++ b/src/nvenc/nvenc_base.cpp
+@@ -678,0 +679,4 @@
++    // 只有 SDK 与输入/输出资源都已创建，才保存最终参数。
++    oreach_observed = {static_cast<int>(init_params.encodeWidth), static_cast<int>(init_params.encodeHeight),
++                       static_cast<int>(init_params.frameRateNum), static_cast<int>(init_params.frameRateDen),
++                       enc_config.rcParams.averageBitRate};
+@@ -712,0 +717 @@
++    oreach_observed = {};
+--- a/src/nvenc/nvenc_encoder.h
++++ b/src/nvenc/nvenc_encoder.h
+@@ -10,0 +11 @@
++#include "../oreach_encode_observation.h"
+@@ -29,0 +31 @@
++    oreach::encode_observation_t oreach_observed;  // 成功初始化后保存实际 SDK 参数。
+--- a/src/nvhttp.cpp
++++ b/src/nvhttp.cpp
+@@ -1058,0 +1059,2 @@
++    // 本机父进程按客户端标识关联 attempt，PIN 仍只由原始无换行提示触发。
++    std::cout << "OREACH_PAIR_PENDING_V1 " << nlohmann::json {{"client_unique_id", unique_id}}.dump() << std::endl;
+--- a/src/oreach_encode_observation.h
++++ b/src/oreach_encode_observation.h
+@@ -0,0 +1,14 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++#pragma once
++#include <cstdint>
++
++namespace oreach {
++  // 仅保存成功创建的编码会话参数，码率单位为 bit/s。
++  struct encode_observation_t {
++    int width = 0;
++    int height = 0;
++    int fps_num = 0;
++    int fps_den = 0;
++    std::int64_t bitrate_bps = 0;
++  };
++}
+--- a/src/oreach_stream_modes.h
++++ b/src/oreach_stream_modes.h
+@@ -0,0 +1,96 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++#pragma once
++#include <array>
++#include <mutex>
++#include <nlohmann/json.hpp>
++#include "logging.h"
++#include "oreach_encode_observation.h"
++#include "video.h"
++
++namespace oreach {
++  inline constexpr std::array<int, 5> rates {30, 60, 90, 120, 144};
++  inline std::mutex probe_mutex;
++  inline std::mutex evidence_mutex;
++  struct mode_table_t {
++    std::uint64_t round = 0;
++    std::string output, adapter, encoder, backend;
++    std::array<bool, 5> accepted {};
++    bool complete = false;
++  };
++  inline mode_table_t modes;
++  inline std::uint64_t next_revision = 0;
++
++  inline void probe_event(nlohmann::json event) {
++    BOOST_LOG(info) << "OREACH_STREAM_PROBE_V1 " << event.dump();
++  }
++  inline void stream_event(nlohmann::json event) {
++    BOOST_LOG(info) << "OREACH_STREAM_CONFIG_V1 " << event.dump();
++  }
++  inline std::uint64_t begin_probe(const std::string &output) {
++    std::lock_guard lock {evidence_mutex};
++    const auto round = modes.round + 1;
++    modes = {};
++    modes.round = round;
++    modes.output = output;
++    probe_event({{"event", "begin"}, {"round", round}, {"output", output}, {"count", rates.size()}});
++    return round;
++  }
++  inline void end_probe(mode_table_t table, bool complete, int count) {
++    std::lock_guard lock {evidence_mutex};
++    if (table.round != modes.round) {
++      return;
++    }
++    table.complete = complete && count == rates.size() && table.accepted[0];
++    modes = table;
++    probe_event({{"event", "end"}, {"round", table.round}, {"output", table.output},
++                 {"adapter", table.adapter}, {"encoder", table.encoder}, {"backend", table.backend},
++                 {"count", count}, {"complete", complete}, {"baseline", table.accepted[0]}});
++  }
++  inline bool supports_locked(const video::config_t &config) {
++    if (!modes.complete || config.width != 1280 || config.height != 720 ||
++        config.videoFormat != 0 || config.dynamicRange != 0 || config.chromaSamplingType != 0 ||
++        (config.framerateX100 != 0 && config.framerateX100 != config.framerate * 100)) {
++      return false;
++    }
++    for (std::size_t i = 0; i < rates.size(); ++i) {
++      if (config.framerate == rates[i]) {
++        return modes.accepted[i];
++      }
++    }
++    return false;
++  }
++  inline bool supports(const video::config_t &config) {
++    std::lock_guard lock {evidence_mutex};
++    return supports_locked(config);
++  }
++  inline std::pair<std::uint64_t, std::uint64_t> begin_stream() {
++    std::lock_guard lock {evidence_mutex};
++    const auto revision = ++next_revision;
++    stream_event({{"event", "begin"}, {"round", modes.round}, {"revision", revision}});
++    return {modes.round, revision};
++  }
++  inline void failed_stream(std::uint64_t round, std::uint64_t revision) {
++    std::lock_guard lock {evidence_mutex};
++    modes.complete = false;
++    stream_event({{"event", "failed"}, {"round", round}, {"revision", revision}});
++  }
++  inline bool configured_stream(std::uint64_t round, std::uint64_t revision,
++                                const video::config_t &config, const encode_observation_t &actual,
++                                const std::string &output, const std::string &adapter,
++                                const std::string &encoder, const std::string &backend) {
++    std::lock_guard lock {evidence_mutex};
++    if (round != modes.round || !supports_locked(config) || modes.output != output ||
++        modes.adapter != adapter || modes.encoder != encoder || modes.backend != backend ||
++        actual.width != config.width || actual.height != config.height || actual.fps_den <= 0 ||
++        actual.fps_num != config.framerate * actual.fps_den || actual.bitrate_bps <= 0) {
++      return false;
++    }
++    stream_event({{"event", "configured"}, {"round", round}, {"revision", revision},
++                  {"output", output}, {"adapter", adapter}, {"encoder", encoder}, {"backend", backend},
++                  {"width", actual.width}, {"height", actual.height}, {"fps", config.framerate},
++                  {"fps_num", actual.fps_num}, {"fps_den", actual.fps_den},
++                  {"bitrate_bps", actual.bitrate_bps}, {"bit_depth", 8}, {"hdr", false},
++                  {"stage", "session_created"}});
++    return true;
++  }
++}
+--- a/src/platform/common.h
++++ b/src/platform/common.h
+@@ -849,0 +850 @@
++    std::string oreach_adapter;  // 受控探测使用实际 DXGI adapter LUID 关联输出。
+--- a/src/platform/windows/display_base.cpp
++++ b/src/platform/windows/display_base.cpp
+@@ -528,0 +529,3 @@
++            // 从实际选中的 DXGI 输出取身份，不能用请求显示名称冒充。
++            this->output_name = utf_utils::to_utf8(desc.DeviceName);
++            oreach_adapter = std::to_string(adapter_desc.AdapterLuid.HighPart) + ":" + std::to_string(adapter_desc.AdapterLuid.LowPart);
 --- a/src/platform/windows/misc.cpp
 +++ b/src/platform/windows/misc.cpp
-@@ -166,6 +166,17 @@
-   decltype(WlanSetInterface) *fn_WlanSetInterface = nullptr;  ///< Fn wlan set interface.
- 
-   std::filesystem::path appdata() {
+@@ -168,0 +169,11 @@
 +    // Oreach 在创建子进程时提供私有目录，静态初始化也必须使用同一路径。
 +    const auto required = GetEnvironmentVariableW(L"OREACH_PRIVATE_STATE_DIR", nullptr, 0);
 +    if (required > 1) {
@@ -15,99 +192,6 @@
 +        }
 +      }
 +    }
-     std::array<WCHAR, MAX_PATH> sunshine_path;
-     GetModuleFileNameW(nullptr, sunshine_path.data(), sunshine_path.size());
-     return std::filesystem::path {sunshine_path.data()}.remove_filename() / L"config"sv;
---- a/src/main.cpp
-+++ b/src/main.cpp
-@@ -105,6 +105,8 @@
- LRESULT CALLBACK SessionMonitorWindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
-   switch (uMsg) {
-     case WM_CLOSE:
-+      // Oreach 的本机停止入口进入上游 SIGINT 清理，释放输入及媒体工作线程。
-+      lifetime::exit_sunshine(0, true);
-       DestroyWindow(hwnd);
-       return 0;
-     case WM_DESTROY:
-@@ -260,6 +262,9 @@
-   // if anything is logged prior to this point, it will appear in stdout, but not in the log viewer in the UI
-   // the version should be printed to the log before anything else
-   BOOST_LOG(info) << PROJECT_NAME << " version: " << PROJECT_VERSION << " commit: " << PROJECT_VERSION_COMMIT;
-+
-+  // Oreach 校验补丁接缝，防止未补丁二进制被误认为受控 host。
-+  BOOST_LOG(info) << "OREACH_HOST_INTEGRATION_V1";
- 
-   // Log publisher metadata
-   log_publisher_data();
---- a/src/httpcommon.cpp
-+++ b/src/httpcommon.cpp
-@@ -67,8 +67,12 @@
-       return -1;
-     }
-     if (!user_creds_exist(config::sunshine.credentials_file)) {
--      BOOST_LOG(info) << "Open the Web UI to set your new username and password and getting started";
--    } else if (reload_user_creds(config::sunshine.credentials_file)) {
-+      // Oreach 不显示 WebUI 初始化页；复用上游随机数与凭据格式，口令不出进程。
-+      if (save_user_creds(config::sunshine.credentials_file, "oreach-local", crypto::rand_alphabet(48), false)) {
-+        return -1;
-+      }
-+    }
-+    if (reload_user_creds(config::sunshine.credentials_file)) {
-       return -1;
-     }
-     return 0;
---- a/src/display_device.cpp
-+++ b/src/display_device.cpp
-@@ -930,6 +930,12 @@
-   }
- 
-   std::string map_output_name(const std::string &output_name) {
-+#ifdef _WIN32
-+    // Oreach 只传 EnumDisplayDevicesW 返回的活动 GDI 输出；DXGI 原生使用该名称。
-+    if (output_name.starts_with(R"(\\.\DISPLAY)")) {
-+      return output_name;
-+    }
-+#endif
-     std::lock_guard lock {DD_DATA.mutex};
-     if (!DD_DATA.sm_instance) {
-       // Fallback to giving back the output name if the platform is not supported.
---- a/src/platform/windows/windows.rc
-+++ b/src/platform/windows/windows.rc
-@@ -4,8 +4,12 @@
-  */
- #include "winver.h"
- 
-+
- #define STRINGIFY(x) #x
- #define TOSTRING(x) STRINGIFY(x)
-+
-+// UTF-8 ACP 保证上游窄路径接口接收中文及空格路径。
-+1 24 TOSTRING(PROJECT_MANIFEST_PATH)
- 
- VS_VERSION_INFO VERSIONINFO
- FILEVERSION     PROJECT_VERSION_MAJOR,PROJECT_VERSION_MINOR,RC_VERSION_BUILD,RC_VERSION_REVISION
---- a/cmake/compile_definitions/windows.cmake
-+++ b/cmake/compile_definitions/windows.cmake
-@@ -60,7 +60,7 @@
- # Set minimal properties for RC compilation - only what's needed for the resource file
- # Otherwise compilation can fail due to "line too long" errors
- set_target_properties(sunshine_rc_object PROPERTIES
--    COMPILE_DEFINITIONS "PROJECT_ICON_PATH=${SUNSHINE_ICON_PATH};PROJECT_NAME=${PROJECT_NAME};PROJECT_VENDOR=${SUNSHINE_PUBLISHER_NAME};PROJECT_VERSION=${PROJECT_VERSION};PROJECT_VERSION_MAJOR=${PROJECT_VERSION_MAJOR};PROJECT_VERSION_MINOR=${PROJECT_VERSION_MINOR};PROJECT_VERSION_PATCH=${PROJECT_VERSION_PATCH};RC_VERSION_BUILD=${RC_VERSION_BUILD};RC_VERSION_REVISION=${RC_VERSION_REVISION}"  # cmake-lint: disable=C0301
-+    COMPILE_DEFINITIONS "PROJECT_MANIFEST_PATH=${CMAKE_SOURCE_DIR}/src/platform/windows/oreach.manifest;PROJECT_ICON_PATH=${SUNSHINE_ICON_PATH};PROJECT_NAME=${PROJECT_NAME};PROJECT_VENDOR=${SUNSHINE_PUBLISHER_NAME};PROJECT_VERSION=${PROJECT_VERSION};PROJECT_VERSION_MAJOR=${PROJECT_VERSION_MAJOR};PROJECT_VERSION_MINOR=${PROJECT_VERSION_MINOR};PROJECT_VERSION_PATCH=${PROJECT_VERSION_PATCH};RC_VERSION_BUILD=${RC_VERSION_BUILD};RC_VERSION_REVISION=${RC_VERSION_REVISION}"  # cmake-lint: disable=C0301
-     INCLUDE_DIRECTORIES ""
- )
- 
---- a/src/nvhttp.cpp
-+++ b/src/nvhttp.cpp
-@@ -1056,6 +1056,8 @@
-     }
- 
-     std::string pin;
-+    // 本机父进程按客户端标识关联 attempt，PIN 仍只由原始无换行提示触发。
-+    std::cout << "OREACH_PAIR_PENDING_V1 " << nlohmann::json {{"client_unique_id", unique_id}}.dump() << std::endl;
-     std::cout << "Please insert pin: "sv;
-     std::getline(std::cin, pin);
- 
 --- a/src/platform/windows/oreach.manifest
 +++ b/src/platform/windows/oreach.manifest
 @@ -0,0 +1,11 @@
@@ -122,3 +206,185 @@
 +    <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>
 +  </windowsSettings></application>
 +</assembly>
+--- a/src/platform/windows/windows.rc
++++ b/src/platform/windows/windows.rc
+@@ -6,0 +7 @@
++
+@@ -8,0 +10,3 @@
++
++// UTF-8 ACP 保证上游窄路径接口接收中文及空格路径。
++1 24 TOSTRING(PROJECT_MANIFEST_PATH)
+--- a/src/rtsp.cpp
++++ b/src/rtsp.cpp
+@@ -35,0 +36 @@
++#include "oreach_stream_modes.h"
+@@ -1287,0 +1289,6 @@
++    // launch 可能更换后端；旧 offer 不能绕过本轮精确模式结果。
++    std::unique_lock probe_lock {oreach::probe_mutex, std::try_to_lock};
++    if (!probe_lock.owns_lock() || !video::oreach_stream_mode_supported(config.monitor)) {
++      respond(sock, session, &option, 400, "OREACH STREAM MODE UNSUPPORTED", req->sequenceNumber, {});
++      return;
++    }
+--- a/src/video.cpp
++++ b/src/video.cpp
+@@ -39,0 +40,2 @@
++#include "oreach_stream_modes.h"
++#include "rtsp.h"
+@@ -621,0 +624,4 @@
++    }
++
++    oreach::encode_observation_t observed_config() const {
++      return device->nvenc->oreach_observed;
+@@ -2693,0 +2700,28 @@
++  // 两条 Windows 编码路径均从成功会话取值；不从 launch/setup 请求生成确认。
++  oreach::encode_observation_t observe_encode_session(encode_session_t &session) {
++    if (auto av = dynamic_cast<avcodec_encode_session_t *>(&session)) {
++      const auto &ctx = av->avcodec_ctx;
++      return {ctx->width, ctx->height, ctx->framerate.num, ctx->framerate.den, ctx->bit_rate};
++    }
++    if (auto nv = dynamic_cast<nvenc_encode_session_t *>(&session)) {
++      return nv->observed_config();
++    }
++    return {};
++  }
++
++  std::unique_ptr<encode_session_t> make_stream_encode_session(platf::display_t *disp, const encoder_t &encoder,
++      const config_t &config, int width, int height, std::unique_ptr<platf::encode_device_t> device) {
++    const auto [round, revision] = oreach::begin_stream();
++    auto failure = util::fail_guard([&]() { oreach::failed_stream(round, revision); });
++    if (!oreach::supports(config)) {
++      return nullptr;
++    }
++    auto session = make_encode_session(disp, encoder, config, width, height, std::move(device));
++    if (!session || !oreach::configured_stream(round, revision, config, observe_encode_session(*session),
++        disp->output_name, disp->oreach_adapter, encoder.codec_from_config(config).name, encoder.name)) {
++      return nullptr;
++    }
++    failure.disable();
++    return session;
++  }
++
+@@ -2718 +2752 @@
+-    auto session = make_encode_session(disp.get(), encoder, config, disp->width, disp->height, std::move(encode_device));
++    auto session = make_stream_encode_session(disp.get(), encoder, config, disp->width, disp->height, std::move(encode_device));
+@@ -2958 +2992 @@
+-    auto session = make_encode_session(disp, encoder, ctx.config, img.width, img.height, std::move(encode_device));
++    auto session = make_stream_encode_session(disp, encoder, ctx.config, img.width, img.height, std::move(encode_device));
+@@ -3321 +3355,3 @@
+-  int validate_config(std::shared_ptr<platf::display_t> disp, const encoder_t &encoder, const config_t &config) {
++  int validate_config(std::shared_ptr<platf::display_t> disp, const encoder_t &encoder, const config_t &config,
++                      oreach::encode_observation_t *observed = nullptr, const char **stage = nullptr) {
++    if (stage) *stage = "device";
+@@ -3326,0 +3363 @@
++    if (stage) *stage = "configure";
+@@ -3330,0 +3368,2 @@
++    if (observed) *observed = observe_encode_session(*session);
++    if (stage) *stage = "convert";
+@@ -3342 +3381,6 @@
+-    auto packets = mail::man->queue<packet_t>(mail::video_packets);
++    // 精确探测使用独立 mailbox，测试帧不能污染生产发送队列。
++    auto probe_mail = observed ? std::make_shared<safe::mail_raw_t>() : mail::man;
++    auto packets = probe_mail->queue<packet_t>(mail::video_packets);
++    const auto deadline = std::chrono::steady_clock::now() + 2s;
++    int attempts = 0;
++    if (stage) *stage = "idr";
+@@ -3343,0 +3388,4 @@
++      if (observed && (++attempts > 8 || std::chrono::steady_clock::now() >= deadline)) {
++        if (stage) *stage = "deadline";
++        return -1;
++      }
+@@ -3661,0 +3710,66 @@
++  // 只验证原算法最终选定的 H.264 后端，不修改其能力标志或回退优先级。
++  int probe_stream_modes(std::uint64_t round, const std::string &output) {
++    oreach::mode_table_t table;
++    table.round = round;
++    table.output = output;
++    config_t config {};
++    config.width = 1280;
++    config.height = 720;
++    config.bitrate = 8000;
++    config.slicesPerFrame = 1;
++    config.numRefFrames = 1;
++    config.encoderCscMode = 1;
++    const auto encoder = encoder_for_config(config);
++    if (!encoder) {
++      oreach::end_probe(table, false, 0);
++      return -1;
++    }
++    table.encoder = encoder->h264.name;
++    table.backend = encoder->name;
++    const auto deadline = std::chrono::steady_clock::now() + 15s;
++    bool identity_stable = true;
++    for (std::size_t i = 0; i < oreach::rates.size(); ++i) {
++      config.framerate = oreach::rates[i];
++      std::shared_ptr<platf::display_t> disp;
++      oreach::encode_observation_t actual;
++      const char *stage = "deadline";
++      bool accepted = false;
++      if (std::chrono::steady_clock::now() < deadline) {
++        stage = "display";
++        reset_display(disp, encoder->platform_formats->dev_type, output, config);
++        if (disp && (disp->output_name != output ||
++            (!table.adapter.empty() && disp->oreach_adapter != table.adapter))) {
++          identity_stable = false;
++        }
++        if (disp && disp->output_name == output && !disp->oreach_adapter.empty()) {
++          if (table.adapter.empty()) table.adapter = disp->oreach_adapter;
++          stage = "identity";
++          if (disp->oreach_adapter == table.adapter) {
++            accepted = validate_config(disp, *encoder, config, &actual, &stage) >= 0;
++            if (accepted && (actual.width != config.width || actual.height != config.height ||
++                actual.fps_den <= 0 || actual.fps_num != config.framerate * actual.fps_den || actual.bitrate_bps <= 0)) {
++              accepted = false;
++              stage = "configuration";
++            }
++          }
++        }
++      }
++      if (std::chrono::steady_clock::now() >= deadline) {
++        accepted = false;
++        stage = "deadline";
++      }
++      table.accepted[i] = accepted;
++      oreach::probe_event({{"event", "tuple"}, {"round", round}, {"output", output},
++          {"adapter", disp ? disp->oreach_adapter : ""}, {"encoder", table.encoder}, {"backend", table.backend},
++          {"width", config.width}, {"height", config.height}, {"fps", config.framerate},
++          {"bit_depth", 8}, {"hdr", false}, {"accepted", accepted}, {"stage", stage},
++          {"bitrate_bps", actual.bitrate_bps}});
++    }
++    oreach::end_probe(table, identity_stable, oreach::rates.size());
++    return identity_stable && table.accepted[0] ? 0 : -1;
++  }
++
++  bool oreach_stream_mode_supported(const config_t &config) {
++    return oreach::supports(config);
++  }
++
+@@ -3662,0 +3777,11 @@
++    // 原入口仅允许空闲期探测；互斥锁避免两个 launch 同时污染选择与测试帧。
++    std::unique_lock probe_lock {oreach::probe_mutex, std::try_to_lock};
++    if (!probe_lock.owns_lock() || rtsp_stream::session_count() != 0) return -1;
++    const auto output = display_device::map_output_name(config::video.output_name);
++    const auto round = oreach::begin_probe(output);
++    auto probe_failure = util::fail_guard([&]() {
++      oreach::mode_table_t failed;
++      failed.round = round;
++      failed.output = output;
++      oreach::end_probe(failed, false, 0);
++    });
+@@ -3673 +3798,3 @@
+-      return 0;
++      const auto result = probe_stream_modes(round, output);
++      probe_failure.disable();
++      return result;
+@@ -3929 +4056,3 @@
+-    return 0;
++    const auto result = probe_stream_modes(round, output);
++    probe_failure.disable();
++    return result;
+--- a/src/video.h
++++ b/src/video.h
+@@ -892,0 +893,3 @@
++  // 受控 Windows host 在 RTSP 分配 session 前核对本轮精确模式。
++  bool oreach_stream_mode_supported(const config_t &config);
++

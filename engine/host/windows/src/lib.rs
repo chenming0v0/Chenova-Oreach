@@ -14,6 +14,7 @@ mod pairing;
 mod ports;
 #[cfg(windows)]
 mod process;
+mod stream_modes;
 #[cfg(windows)]
 mod worker;
 
@@ -47,7 +48,7 @@ pub(crate) fn codec(encoder: &encoder::SelectedEncoder) -> CodecCapability {
         codec: VideoCodec::H264,
         max_width: 1280,
         max_height: 720,
-        max_fps: 30,
+        max_fps: encoder.max_fps(),
         bit_depths: vec![8],
         hdr: false,
         // 冻结接口只有 bool；未知后端不宣称硬编，诊断中保留 None。

@@ -5,6 +5,7 @@
 pub(crate) struct SelectedEncoder {
     implementation: String,
     hardware: Option<bool>,
+    max_fps: u32,
 }
 impl SelectedEncoder {
     pub fn from_probe(name: &str) -> Option<Self> {
@@ -31,7 +32,15 @@ impl SelectedEncoder {
         Some(Self {
             implementation: name.into(),
             hardware,
+            max_fps: 30,
         })
+    }
+    pub fn with_max_fps(mut self, max_fps: u32) -> Self {
+        self.max_fps = max_fps;
+        self
+    }
+    pub fn max_fps(&self) -> u32 {
+        self.max_fps
     }
     pub fn implementation(&self) -> &str {
         &self.implementation

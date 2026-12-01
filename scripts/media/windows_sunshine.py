@@ -104,6 +104,10 @@ def build(lock_path, work, output, profile, expanded_lock=None):
         source = working_sources / 'sunshine'
         from integrated_sources import verify_host, HOST
         verify_host(source)
+        info.update({'controlled_host_integration': 2,
+                     'controlled_host_patch_sha256': sha256(HOST / '0001-oreach-controlled-host.patch'),
+                     'controlled_host_files_sha256': sha256(HOST / 'patch-hashes.json')})
+        dump(logs / 'BUILD-INFO.json', info)
         execute([sys.executable, '-B', HOST / 'apply_patch.py', '--source', source, '--check'],
                 logs / 'controlled-host-patch.log')
         npm_records = collect_npm(source, deps / 'npm', working_sources, lock_path)

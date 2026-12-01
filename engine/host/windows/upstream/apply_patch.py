@@ -17,8 +17,8 @@ def main():
     states = []
     for name, expected in hashes.items():
         file = args.source / name
-        text = file.read_text(encoding='utf-8') if file.exists() else ''
-        actual = hashlib.sha256(text.encode()).hexdigest()
+        raw = file.read_bytes() if file.exists() else b''
+        actual = hashlib.sha256(raw).hexdigest()
         states.append('before' if actual == expected['before'] else 'after' if actual == expected['after'] else 'mismatch')
     if 'mismatch' in states or len(set(states)) != 1:
         raise SystemExit('固定上游文件不匹配或仅部分打过补丁；拒绝模糊应用')
@@ -29,6 +29,9 @@ def main():
     subprocess.run(command + ['--dry-run'], cwd=args.source, check=True)
     if not args.check:
         subprocess.run(command, cwd=args.source, check=True)
+        for name, expected in hashes.items():
+            if hashlib.sha256((args.source / name).read_bytes()).hexdigest() != expected['after']:
+                raise SystemExit('补丁应用后的精确文件 hash 不匹配：' + name)
     print('Controlled-host patch checked' if args.check else 'Controlled-host patch applied')
 
 
