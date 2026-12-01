@@ -532,7 +532,8 @@ fun DPageColumn(content: @Composable ColumnScope.() -> Unit) {
 fun DPageTitle(title: String, modifier: Modifier = Modifier, desktopStyle: Boolean = false,
     bottom: Dp = if (desktopStyle) 18.dp else 16.dp, right: @Composable RowScope.() -> Unit = {}) {
     Row(
-        modifier.fillMaxWidth().padding(horizontal = if (desktopStyle) 0.dp else 4.dp, top = if (desktopStyle) 26.dp else 22.dp, bottom = bottom),
+        modifier.fillMaxWidth().padding(start = if (desktopStyle) 0.dp else 4.dp, end = if (desktopStyle) 0.dp else 4.dp,
+            top = if (desktopStyle) 26.dp else 22.dp, bottom = bottom),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
