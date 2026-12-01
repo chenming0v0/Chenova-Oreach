@@ -408,6 +408,17 @@ jobs:
           set -euo pipefail
           export OREACH_MSYS2_BASH="$(cygpath -am /usr/bin/bash.exe)"
           python -B tests/media/build/test_msys_signatures.py --output build/media-signature-regression
+      - name: Check Moonlight configuration source, delivery and failure gates
+        shell: pwsh
+        run: |
+          python -B tests/media/windows-client/test_mode_probe.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tests/media/windows-host/test_stream_config.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tests/media/windows-client/mode_probe/test_cloud.py --work "$env:RUNNER_TEMP/moonlight-config-mocks"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tests/media/windows-client/mode_probe/test_delivery.py --work "$env:RUNNER_TEMP/moonlight-config-mocks"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build fixed native clients and full source bundle
         id: native-build
         shell: msys2 {0}
@@ -427,7 +438,7 @@ jobs:
           path: build/media-release-clients-complete.zip
           compression-level: 0
           if-no-files-found: error
-      - name: C ABI, protocol ABI and two real renderer rounds
+      - name: Same-source ABI, Moonlight configuration lifecycle and two real renderer rounds
         shell: msys2 {0}
         run: python -B scripts/media/cloud_checks.py --bundle build/media-release-clients --output build/media-hosted-evidence
       - name: Install fixed MSVC Rust toolchain

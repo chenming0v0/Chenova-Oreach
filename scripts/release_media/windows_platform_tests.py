@@ -37,6 +37,11 @@ STREAM_METHODS = {
     'sampleCandidateHolesAndLaterSuccessCannotEnableHighModes',
     'failedAutoProbeReplacesOldSuccessAndHighRejectionNeverStartsNative',
     'nativeProbeFailureExplainsWhyCurrentCapabilitiesWereInvalidated',
+    'realConfigEnvelopeAllowsOnlyItsContinuousPrefixAndKeepsHostEvidence',
+    'realConfigSourceRejectsMalformedAndMultipleEnvelopes',
+    'realConfigHighStartUsesRequestedFpsWithoutConfirmingThroughput',
+    'realConfigCannotBypassHostLimitOrARefreshedFailure',
+    'realConfigTruncationAndUnknownVersionsCannotFillMissingModes',
 }
 CLOUD_CASE = ('io.github.chenming0v0.oreach.desktop.media.app.NativeMediaWindowCloudTest',
               'realWindowApprovalCancellationPresentationAndReconnect')

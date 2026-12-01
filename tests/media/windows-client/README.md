@@ -6,7 +6,7 @@
 
 `oreach_windows_media.dll` 实现冻结的三个入口：
 
-- `oreach_media_windows_sinks_capabilities_v1`：返回 `RoleCapabilities` JSON。使用 Moonlight 自带样本与 test-only decoder/renderer 自检，探测交互桌面、输出资源、Opus和音频设备；长度查询与重试复用5秒快照，活跃流不重入 SDL 探测。
+- `oreach_media_windows_sinks_capabilities_v1`：返回 `RoleCapabilities` JSON。在独占bridge/SDL环境使用正式AUTO decoder、renderer和Pacer逐档配置720p30/60/90/120/144，确认真实pull等待及完整回收后发布连续前缀；初始化仍使用固定720p60样本。长度查询与重试复用5秒快照，输出变化使快照失效，活跃流只读缓存。
 - `oreach_media_windows_sinks_create_v1(binding, context, events, ...)`：只接受本进程 HWND binding，返回单调 owner 号与按值回调表。video capabilities=0，audio capabilities=`ARBITRARY_DURATION`。同进程最多一个 owner。
 - `oreach_media_windows_sinks_destroy_v1`：要求 video/audio cleanup 已完成；活跃返回 busy，重复销毁返回 stale_handle。SDL foreign window 包装不销毁壳 HWND。
 
@@ -15,9 +15,9 @@
 - `oreach_windows_sinks_options_v1(owner, hardware, muted, native_input, input_callback, userdata, error)`：create 后、setup 前设置。hardware=0 为默认软件；hardware=1 使用上游 AUTO 选择，按 D3D11VA、DXVA2、软件回退。native_input=1 时 callback 接收冻结 `InputBatchRequest` JSON，装配必须转给 `ClientBackend::input`，保持 lease/generation 验证。Compose 模式为0，避免和 AWT 双发。
 - `oreach_windows_sinks_readback_v1(owner, utf8_absolute_path, error)`：排入下一次真实呈现读回。SDL从当前 backbuffer 读回，D3D从 swapchain backbuffer 复制 staging texture。文件在对应 present 前保存，呈现成立仍以 FRAME_PRESENTED 为准；若没有后续帧，关闭会取消待读回请求。
 
-所有跨 DLL 数据由调用方分配，无 STL 对象、异常或分配器责任跨 ABI。视频 submit 复制完整 AU 并等待 Moonlight pull 解码器的 LiCompleteVideoFrame；其 DR_NEED_IDR 原样转换返回，异步请求走 IDR_REQUESTED。解码输出经 opaque_ref 保留完整 frame_index/PTS，pacer 排队与丢帧由上游管理。停止先唤醒并 join 上游线程，随后完成待处理输入。只有 SDL_RenderPresent 正常完成且窗口可见或 D3D Present==S_OK 才上报 FRAME_PRESENTED；occluded 不上报。能力中的未知尺寸/FPS 上限使用 int 表达范围，实际初始化验证能力。
+所有跨 DLL 数据由调用方分配，无 STL 对象、异常或分配器责任跨 ABI。视频 submit 复制完整 AU 并等待 Moonlight pull 解码器的 LiCompleteVideoFrame；其 DR_NEED_IDR 原样转换返回，异步请求走 IDR_REQUESTED。解码输出经 opaque_ref 保留完整 frame_index/PTS，pacer 排队与丢帧由上游管理。停止先唤醒并 join 上游线程，随后完成待处理输入。只有 SDL_RenderPresent 正常完成且窗口可见或 D3D Present==S_OK 才上报 FRAME_PRESENTED；occluded 不上报。能力来源 `moonlight-ffmpeg-h264-auto-config-v2` 发布有限连续配置包络，旧sample-v1仅允许默认30；正式启动仍重新initialize。
 
-Opus保留协商采样率、1–8声道、streams、coupled_streams与mapping。PCM缓冲50ms、压缩包队列12包，设备回调实际消费才增长 AUDIO_PLAYED，静音不打开音频设备。正式能力目前只公布已实现的软件 H.264、muted/stereo；5.1/7.1及硬件需各自云端验收后再扩展能力公布。
+Opus保留协商采样率、1–8声道、streams、coupled_streams与mapping。PCM缓冲50ms、压缩包队列12包，设备回调实际消费才增长 AUDIO_PLAYED，静音不打开音频设备。正式能力公布 H.264/8-bit/SDR、muted/stereo；hardware依据AUTO实际选择记录，5.1/7.1仍需各自验收。配置接受不声明持续吞吐。
 
 ## Rust 与任务51接线
 
@@ -63,7 +63,7 @@ python -B tests/media/windows-client/run_cloud.py \
   --runtime-bin C:/msys64/ucrt64/bin --ffmpeg C:/cloud/media-prefix/bin/ffmpeg.exe
 ```
 
-默认软件/静音适用于 windows-2022 子回归，真实可播放音频的交互 runner 加 `--audio`；硬件独立实验加 `--hardware`。脚本拒绝 hei1491、本机及非 GitHub 环境；构建 `renderer_smoke`、`input_roundtrip`、`abi_loader`，递归检查 PE imports，复制运行依赖到 `中文 空格媒体验证/` 后隔离原 PATH运行。FFmpeg CLI生成30秒720p30、GOP=60、无 B 帧的测试码流，parser 提取真实关键帧标志，断言同时包含 IDR/P 帧；两轮真实窗口呈现/读回、resize、首帧≤10秒、≥60个已呈现帧、音频消费/静音与正常回收均断言。合成码流子回归不当作 Sunshine capture 验收。
+默认软件/静音适用于 windows-2022 子回归，真实可播放音频的交互 runner 加 `--audio`；硬件独立实验加 `--hardware`。脚本拒绝 hei1491、本机及非 GitHub 环境；构建 `renderer_smoke`、`input_roundtrip`、`abi_loader`、`mode_probe_validation`，递归检查 PE imports，复制运行依赖到 `中文 空格媒体验证/` 后隔离原 PATH运行。FFmpeg CLI生成30秒720p30、GOP=60、无 B 帧的测试码流，parser 提取真实关键帧标志，断言同时包含 IDR/P 帧；两轮真实窗口呈现/读回、resize、首帧≤10秒、≥60个已呈现帧、音频消费/静音与正常回收均断言。合成码流子回归不当作 Sunshine capture 验收。
 
 独立 CMake 也可由07统一父目标消费：
 
@@ -114,6 +114,12 @@ python -B tests/media/windows-client/run_live_cloud.py \
 公开live产物仅为 `live-evidence.json`、两份 `live-auto-*.jsonl`、两份 `live-*.bmp`、`desktop-layout.json`、`host-observation.json`。`cloud_interactive` 显式复制此白名单并校验公开副本；`private-host/` 含测试身份，不能公开归档。完整live开始前显式执行 `python -B tests/media/windows-client/test_live_auto.py`；该入口仅使用Python文件/内存和mock DLL/窗口，覆盖实际options调用、回调路径及旧software/错轮/重复帧/伪decoder/缺终态/hash篡改等反例。
 
 主代理正式路由验收将证据整理成 `verify_evidence.py --roundtrip evidence.json` 要求的字段（脚本直接列出所有必填项），含30秒、首帧、真实播放/采集、nonce、OS输入、回传画面、第二连接与清理证据。源SHA/lock hash和所有截图/日志hash必须记录。此入口校验文件和证据，不自行构造认证路由或替换主代理的端到端编排。
+
+## Moonlight 配置验证与正式云端接线
+
+`windows-native` producer将 `mode_probe_validation.exe` 纳入必需暂存、PE依赖检查和完整ZIP。`cloud_checks.py` 核producer的source/run/attempt/lock与native文件hash，运行生产DLL的abi_loader并要求 `--require-config --require-software`，再运行独立配置生命周期场景。两种证明都必须通过，随后继续既有renderer/reorder/恢复门槛。
+
+成功和失败的 `mode-probe.json` / `mode-probe.log` 均进入现有hosted产物；180秒超时明确失败，C++即时刷新诊断。完整命令与证据字段见 [mode_probe/README.md](mode_probe/README.md)。平台JUnit门禁保留原21项并追加5项配置测试，配置类共26项、完整desktop80项；缺失或跳过必需用例会失败。
 
 ## 本机静态校验
 

@@ -113,7 +113,11 @@ def verify_sources(root):
             'oreach-invalid-probe-driver', 'mask < 32', 'probe_count() == 3', 'L"hei1491"')
     require((tests / 'mode_probe/run_cloud.py').read_text(encoding='utf-8'),
             "os.environ.get('COMPUTERNAME', '').lower() == 'hei1491'", 'timeout=180',
-            'check=True', 'verify_diagnostic', "'binary_sha256'", "'log_sha256'")
+            'check=True', 'verify_bundle', 'verify_runtime', 'verify_log', "'binary_sha256'", "'log_sha256'",
+            "status='failed'", 'subprocess.TimeoutExpired')
+    require((tests / 'mode_probe/evidence.py').read_text(encoding='utf-8'),
+            'verify_diagnostic', 'IDENTITY_FIELDS', 'producer_build_info_sha256', 'producer_file_manifest_sha256',
+            'windows_media_sources_sha256', 'verify_summary', 'runtime_sha256')
     return {'candidates': tuples, 'implementation': IMPLEMENTATION, 'max_candidate_fps': 144,
             'fps_configure_seam': True, 'compiled': False, 'media_executed': False}
 

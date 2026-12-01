@@ -6,7 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-from archive_io import inventory, zip_tree
+from archive_io import inventory, sha256, zip_tree
 from fetch_sources import fetch, verify_tree
 from native_dependencies import Dependencies
 from package_sources import package
@@ -14,6 +14,14 @@ from provenance import build_info, checksum_directory, collect_licenses, depende
 from source_lock import DEFAULT_LOCK, REPO, dump, load_lock
 from windows_dependencies import native, prepare
 from windows_sunshine import execute
+
+
+def stage_validation_binaries(builddir, runtime):
+    runtime.mkdir(parents=True)
+    expected = ['oreach_media_client.dll', 'oreach_windows_media.dll', 'oreach_protocol_client.exe',
+                'abi_loader.exe', 'renderer_smoke.exe', 'input_roundtrip.exe', 'mode_probe_validation.exe']
+    for name in expected:
+        shutil.copy2(builddir / 'bin' / name, runtime / name)
 
 
 def build(work, output, lock_path, expanded_lock=None):
@@ -26,6 +34,10 @@ def build(work, output, lock_path, expanded_lock=None):
     info.update(status='running', tests='pending', dependency_lock_mode='locked' if expanded_lock else 'bootstrap-review-required')
     dump(logs / 'BUILD-INFO.json', info)
     try:
+        info['checked_out_sha'] = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=REPO, text=True).strip()
+        if info['checked_out_sha'] != info['source_sha']:
+            raise ValueError('Windows native producer checkout 与 source SHA 不一致')
+        info['windows_media_sources_sha256'] = sha256(REPO / 'engine/client/windows/sources.json')
         sources = work / 'source-snapshot'
         fetch(lock_path, sources); verify_tree(lock, sources)
         deps = work / 'dependencies'
@@ -44,11 +56,8 @@ def build(work, output, lock_path, expanded_lock=None):
         dump(logs / 'configure-command.json', [str(x) for x in config])
         execute(config, logs / 'configure.log', env=env)
         execute(['cmake', '--build', builddir, '--parallel', '2'], logs / 'build.log', env=env)
-        runtime = output / 'native'; runtime.mkdir(parents=True)
-        expected = ['oreach_media_client.dll', 'oreach_windows_media.dll', 'oreach_protocol_client.exe',
-                    'abi_loader.exe', 'renderer_smoke.exe', 'input_roundtrip.exe']
-        for name in expected:
-            shutil.copy2(builddir / 'bin' / name, runtime / name)
+        runtime = output / 'native'
+        stage_validation_binaries(builddir, runtime)
         # 固定源码编出的媒体库及fixture工具，随后递归补齐真实工具链imports。
         for binary in (prefix / 'bin').iterdir():
             if binary.suffix.lower() in ('.dll', '.exe'):

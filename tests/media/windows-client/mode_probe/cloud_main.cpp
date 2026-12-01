@@ -192,6 +192,9 @@ int wmain() {
         wchar_t host[64]{}; DWORD size = 64; GetComputerNameW(host, &size);
         check(_wcsicmp(host, L"hei1491") != 0 && std::getenv("GITHUB_ACTIONS") &&
               std::string(std::getenv("GITHUB_ACTIONS")) == "true", "Cloud-only validation");
+        // 超时终止前逐条落盘，保留初始化、失败及最后一次真实清理诊断。
+        std::cout << std::unitbuf;
+        std::cerr << std::unitbuf;
         SDL_LogSetOutputFunction(log, nullptr);
         bridge_lifecycle(); renderer_failure(); projection_cases(); capabilities_lifecycle();
         std::cout << "OREACH_MODE_PROBE_LIFECYCLE {\"version\":1,\"bridge_wait_wake_stop\":true,"
