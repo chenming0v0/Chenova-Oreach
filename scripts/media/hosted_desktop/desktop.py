@@ -23,6 +23,7 @@ def desktop_snapshot():
     if not hosted_windows():
         raise RuntimeError('桌面验收只允许 GitHub-hosted Windows x64 runner')
     user = C.WinDLL('user32', use_last_error=True)
+    gdi = C.WinDLL('gdi32', use_last_error=True)
     kernel = C.WinDLL('kernel32', use_last_error=True)
     user.SetProcessDPIAware()
     user.OpenInputDesktop.argtypes = [W.DWORD, W.BOOL, W.DWORD]
@@ -46,14 +47,14 @@ def desktop_snapshot():
     user.GetDC.argtypes = [W.HWND]
     user.GetDC.restype = W.HDC
     user.ReleaseDC.argtypes = [W.HWND, W.HDC]
-    user.GetPixel.argtypes = [W.HDC, C.c_int, C.c_int]
-    user.GetPixel.restype = C.c_uint
+    gdi.GetPixel.argtypes = [W.HDC, C.c_int, C.c_int]
+    gdi.GetPixel.restype = C.c_uint
     dc = user.GetDC(None)
     if not dc:
         raise OSError(C.get_last_error(), '无法打开桌面像素上下文')
     try:
         point = ((bounds.left + bounds.right) // 2, (bounds.top + bounds.bottom) // 2)
-        pixel = user.GetPixel(dc, *point)
+        pixel = gdi.GetPixel(dc, *point)
         if pixel == 0xFFFFFFFF:
             raise OSError(C.get_last_error(), 'GetPixel 无法读取当前桌面')
     finally:
@@ -132,16 +133,17 @@ def window_root_at(x, y):
 
 def read_desktop_pixel(x, y):
     user = C.WinDLL('user32', use_last_error=True)
+    gdi = C.WinDLL('gdi32', use_last_error=True)
     user.GetDC.argtypes = [W.HWND]
     user.GetDC.restype = W.HDC
     user.ReleaseDC.argtypes = [W.HWND, W.HDC]
-    user.GetPixel.argtypes = [W.HDC, C.c_int, C.c_int]
-    user.GetPixel.restype = C.c_uint
+    gdi.GetPixel.argtypes = [W.HDC, C.c_int, C.c_int]
+    gdi.GetPixel.restype = C.c_uint
     dc = user.GetDC(None)
     if not dc:
         raise OSError(C.get_last_error(), '无法打开桌面像素上下文')
     try:
-        pixel = user.GetPixel(dc, x, y)
+        pixel = gdi.GetPixel(dc, x, y)
         if pixel == 0xFFFFFFFF:
             raise OSError(C.get_last_error(), '真实测试窗口像素读取失败')
         return int(pixel)
