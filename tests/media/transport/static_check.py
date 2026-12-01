@@ -21,8 +21,8 @@ for folder in [here, repo / 'engine/media-transport']:
         if path.suffix == '.toml' or path.name == 'Cargo.lock':
             tomllib.loads(text)
 workflow = (repo / '.github/workflows/media-transport-control2.yml').read_text(encoding='utf-8')
-assert 'branches: [dev2, main2]' in workflow and 'branches: [main2]' in workflow
-assert 'test "$HEAD" = dev2' in workflow and 'test "$HEAD_REPO" = "$REPO"' in workflow
+assert 'branches: [dev, main]' in workflow and 'branches: [main]' in workflow
+assert 'test "$HEAD" = dev' in workflow and 'test "$HEAD_REPO" = "$REPO"' in workflow
 assert 'needs: branch-policy' in workflow and 'contents: read' in workflow
 assert 'contents: write' not in workflow and 'self-hosted' not in workflow
 evidence_source = ast.parse((here / 'cloud_evidence.py').read_text(encoding='utf-8'))

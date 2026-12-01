@@ -2,9 +2,9 @@
 name: Control2 six-channel media transport
 on:
   push:
-    branches: [dev2, main2]
+    branches: [dev, main]
   pull_request:
-    branches: [main2]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require dev2/main2 and same-repository dev2 to main2 PR
+      - name: Require dev/main and same-repository dev to main PR
         env:
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
@@ -39,9 +39,9 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           if [ "$EVENT" = pull_request ]; then
-            test "$BASE" = main2 && test "$HEAD" = dev2 && test "$HEAD_REPO" = "$REPO"
+            test "$BASE" = main && test "$HEAD" = dev && test "$HEAD_REPO" = "$REPO"
           else
-            test "$REF" = refs/heads/dev2 || test "$REF" = refs/heads/main2
+            test "$REF" = refs/heads/dev || test "$REF" = refs/heads/main
           fi
   transport:
     needs: branch-policy

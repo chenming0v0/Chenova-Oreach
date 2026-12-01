@@ -20,7 +20,7 @@ on:
         type: string
         default: ''
   push:
-    branches: [dev2, main2]
+    branches: [dev, main]
     paths:
       - third_party/media/**
       - scripts/media/**
@@ -33,7 +33,7 @@ on:
       - tests/media/build/**
       - .github/workflows/media-source-control2.yml
   pull_request:
-    branches: [main2]
+    branches: [main]
     paths:
       - third_party/media/**
       - scripts/media/**
@@ -67,9 +67,9 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           if [[ "$EVENT" == pull_request ]]; then
-            [[ "$HEAD" == dev2 && "$HEAD_REPOSITORY" == "$REPOSITORY" ]]
+            [[ "$HEAD" == dev && "$HEAD_REPOSITORY" == "$REPOSITORY" ]]
           else
-            [[ "$REF" == dev2 || "$REF" == main2 ]]
+            [[ "$REF" == dev || "$REF" == main ]]
           fi
       - uses: actions/checkout@v4
         with:

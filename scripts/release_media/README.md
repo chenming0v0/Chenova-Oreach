@@ -4,20 +4,20 @@
 
 ## 云端调度
 
-所有命令从Chenova-Oreach仓库执行。先由主集成方提交当前dev2源码及审核后的两份expanded lock；本轮没有Git写入。每个run必须绑定同一完整source SHA，分支推进后旧SHA的producer、候选或证据都不能复用。main2以同样步骤从main2自己的SHA重新生成。
+所有命令从Chenova-Oreach仓库执行。先由主集成方提交当前dev源码及审核后的两份expanded lock；本轮没有Git写入。每个run必须绑定同一完整source SHA，分支推进后旧SHA的producer、候选或证据都不能复用。main以同样步骤从main自己的SHA重新生成。
 
 ```bash
 # 路径由主集成方填入已审核并提交的实际锁文件路径，不接受bootstrap快照发布。
-gh workflow run media-control2.yml --repo chenming0v0/Chenova-Oreach --ref dev2 \
+gh workflow run media-control2.yml --repo chenming0v0/Chenova-Oreach --ref dev \
   -f clients_expanded_lock="$CLIENTS_LOCK" -f sunshine_expanded_lock="$SUNSHINE_LOCK" \
   -f interactive=true
 
 # 明确指定上一步run及attempt；不搜索最近成功包。
-gh workflow run release-media-control2.yml --repo chenming0v0/Chenova-Oreach --ref dev2 \
+gh workflow run release-media-control2.yml --repo chenming0v0/Chenova-Oreach --ref dev \
   -f mode=build -f producer_run="$PRODUCER_RUN" -f producer_attempt="$PRODUCER_ATTEMPT"
 
 # 主集成方增加下文release-acceptance接缝并完成实际云端验收后，晋级同一批字节。
-gh workflow run release-media-control2.yml --repo chenming0v0/Chenova-Oreach --ref dev2 \
+gh workflow run release-media-control2.yml --repo chenming0v0/Chenova-Oreach --ref dev \
   -f mode=promote -f candidate_run="$CANDIDATE_RUN" -f candidate_attempt="$CANDIDATE_ATTEMPT" \
   -f evidence_run="$EVIDENCE_RUN" -f evidence_attempt="$EVIDENCE_ATTEMPT"
 ```
@@ -28,7 +28,7 @@ gh workflow run release-media-control2.yml --repo chenming0v0/Chenova-Oreach --r
 
 ## 输入与最终布局
 
-`producer.py`通过GitHub API核对仓库、工作流路径、dev2/main2、完整SHA、run/attempt、完成状态和实际job结果；通过确切artifact ID下载，并验证GitHub提供的SHA256摘要。消费当前producer已有名字与ZIP，无需修改media workflow的构建接口：
+`producer.py`通过GitHub API核对仓库、工作流路径、dev/main、完整SHA、run/attempt、完成状态和实际job结果；通过确切artifact ID下载，并验证GitHub提供的SHA256摘要。消费当前producer已有名字与ZIP，无需修改media workflow的构建接口：
 
 - `media-native-clients-RUN-ATTEMPT/media-release-clients-complete.zip`
 - `media-windows-sunshine-RUN-ATTEMPT/media-release-windows-complete.zip`

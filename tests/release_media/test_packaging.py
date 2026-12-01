@@ -119,11 +119,11 @@ class PackagingTests(unittest.TestCase):
     def test_producer_rest_identity(self):
         run = dict(id=123,run_attempt=2,head_sha='a'*40,status='completed',
                    repository={'full_name':self.expected['repository']},
-                   head_repository={'full_name':self.expected['repository']},head_branch='dev2',
+                   head_repository={'full_name':self.expected['repository']},head_branch='dev',
                    path='.github/workflows/media-control2.yml',event='workflow_dispatch')
         with patch('producer.identity', return_value=self.expected):
             validate_run(run,123,2,'media-control2.yml')
-            for key,value in [('head_sha','c'*40),('run_attempt',1),('head_branch','main'),
+            for key,value in [('head_sha','c'*40),('run_attempt',1),('head_branch','poor-main'),
                               ('status','in_progress'),('path','.github/workflows/other.yml')]:
                 bad=copy.deepcopy(run);bad[key]=value
                 with self.assertRaises(ValueError):validate_run(bad,123,2,'media-control2.yml')

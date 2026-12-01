@@ -47,7 +47,7 @@ workflow = workspace / ".github/workflows/tunnel-control2.yml"
 if workflow.exists():
     text = workflow.read_text()
     assert "contents: read" in text and "contents: write" not in text
-    assert 'test "$HEAD" = dev2' in text and 'test "$HEAD_REPO" = "$REPO"' in text
+    assert 'test "$HEAD" = dev' in text and 'test "$HEAD_REPO" = "$REPO"' in text
     assert "-tags=ts_omit_logtail" in text
     assert "--features native-tests" in text
     for action in re.findall(r"uses: (\S+)", text):

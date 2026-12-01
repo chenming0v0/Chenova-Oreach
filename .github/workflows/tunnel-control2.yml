@@ -1,9 +1,9 @@
 name: Control2 embedded Tailscale tunnel
 on:
   push:
-    branches: [dev2, main2]
+    branches: [dev, main]
   pull_request:
-    branches: [main2]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -35,9 +35,9 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           if [ "$EVENT" = pull_request ]; then
-            test "$BASE" = main2 && test "$HEAD" = dev2 && test "$HEAD_REPO" = "$REPO"
+            test "$BASE" = main && test "$HEAD" = dev && test "$HEAD_REPO" = "$REPO"
           else
-            test "$REF" = refs/heads/dev2 || test "$REF" = refs/heads/main2
+            test "$REF" = refs/heads/dev || test "$REF" = refs/heads/main
           fi
   linux-tests:
     needs: branch-policy

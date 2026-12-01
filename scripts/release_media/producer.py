@@ -32,7 +32,7 @@ def validate_run(run, run_id, attempt, workflow):
             or run['head_sha'] != expected['source_sha'] or run['status'] != 'completed'
             or run['repository']['full_name'] != expected['repository']
             or run.get('head_repository', {}).get('full_name') != expected['repository']
-            or run['head_branch'] not in ('dev2', 'main2')
+            or run['head_branch'] not in ('dev', 'main')
             or run['path'].split('@')[0] != '.github/workflows/' + workflow
             or run['event'] not in ('push', 'workflow_dispatch')):
         raise ValueError('producer仓库/SHA/分支/workflow/attempt/完成状态不符')

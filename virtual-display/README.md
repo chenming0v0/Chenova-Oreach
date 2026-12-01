@@ -53,7 +53,7 @@ python virtual-display/ci/inputs.py --output "$env:RUNNER_TEMP/vdd77"
 主代理提交修复后执行：
 
 ```text
-gh workflow run virtual-display-control2.yml --repo chenming0v0/Chenova-Oreach --ref dev2 -f device_test=true
+gh workflow run virtual-display-control2.yml --repo chenming0v0/Chenova-Oreach --ref dev -f device_test=true
 ```
 
 设备用例：暂存官方驱动 → helper 实际绑定 → 原有屏幕不变且多一个独立 source → 两屏不同随机色块窗口 → DXGI Desktop Duplication 匹配像素并存 BMP → 支持模式切换/无效模式拒绝 → EOF移除恢复 → 再创建/强制终止/recover → 删除本次 OEM INF。所有操作保存完整输出、设备身份、拓扑 JSON、签名详情、Code Integrity/UMDF 事件和 setupapi 日志；acceptance 读取同 run/attempt/SHA 的实际证据与 BMP/hash，缺证据失败。默认不请求设备时 `acceptance` 明确失败/待验，helper 的构建状态仍可独立查看。

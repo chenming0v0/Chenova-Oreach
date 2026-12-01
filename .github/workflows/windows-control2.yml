@@ -38,7 +38,7 @@ jobs:
   branch-policy:
     runs-on: ubuntu-latest
     steps:
-      - name: Require same-repository dev2 pull requests
+      - name: Require same-repository dev pull requests
         env:
           REF: ${{ github.ref_name }}
           EVENT: ${{ github.event_name }}
@@ -47,10 +47,10 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         shell: bash
         run: |
-          [[ "$REF" == dev2 || "$REF" == main2 ]] || exit 1
+          [[ "$REF" == dev || "$REF" == main ]] || exit 1
           if [[ "$EVENT" == "pull_request" ]]; then
-            [[ "$HEAD" == "dev2" && "$HEAD_REPOSITORY" == "$REPOSITORY" ]] || {
-              echo 'Only same-repository dev2 -> main2 pull requests are accepted.' >&2
+            [[ "$HEAD" == "dev" && "$HEAD_REPOSITORY" == "$REPOSITORY" ]] || {
+              echo 'Only same-repository dev -> main pull requests are accepted.' >&2
               exit 1
             }
           fi

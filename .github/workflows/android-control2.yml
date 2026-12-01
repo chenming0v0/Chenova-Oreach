@@ -40,9 +40,9 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           if [[ "$EVENT" == pull_request ]]; then
-            [[ "$HEAD" == dev2 && "$BASE" == main2 && "$HEAD_REPO" == "$REPO" ]]
+            [[ "$HEAD" == dev && "$BASE" == main && "$HEAD_REPO" == "$REPO" ]]
           else
-            [[ "$REF" == dev2 || "$REF" == main2 ]]
+            [[ "$REF" == dev || "$REF" == main ]]
           fi
   build:
     name: build (${{ matrix.variant }}, ${{ matrix.abi }})

@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 
 function Assert-HostedAudioEnvironment {
     if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
-        $env:RUNNER_OS -ne 'Windows' -or $env:GITHUB_REF -notin @('refs/heads/dev2', 'refs/heads/main2') -or
+        $env:RUNNER_OS -ne 'Windows' -or $env:GITHUB_REF -notin @('refs/heads/dev', 'refs/heads/main') -or
         $env:GITHUB_REPOSITORY -ne 'chenming0v0/Chenova-Oreach' -or
         $env:COMPUTERNAME.ToLowerInvariant() -eq 'hei1491') {
         throw 'Only authorized control2 GitHub-hosted Windows execution is allowed.'

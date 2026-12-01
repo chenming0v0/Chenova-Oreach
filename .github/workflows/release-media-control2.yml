@@ -2,7 +2,7 @@
 name: Complete Media Release Control2
 on:
   push:
-    branches: [dev2, main2]
+    branches: [dev, main]
     paths:
       - .github/workflows/release-media-control2.yml
       - scripts/release_media/**
@@ -53,7 +53,7 @@ jobs:
           CANDIDATE: ${{ inputs.candidate_run }}
           EVIDENCE: ${{ inputs.evidence_run }}
         run: |
-          [[ "$REF" == dev2 || "$REF" == main2 ]]
+          [[ "$REF" == dev || "$REF" == main ]]
           if [[ "$MODE" == build ]]; then
             [[ "$PRODUCER" =~ ^[1-9][0-9]*$ ]]
           elif [[ "$MODE" == promote ]]; then
