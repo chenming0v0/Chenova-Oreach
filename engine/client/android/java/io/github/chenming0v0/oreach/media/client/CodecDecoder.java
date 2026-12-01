@@ -102,11 +102,8 @@ public final class CodecDecoder {
                 if (pending.size() >= 120) return requestRecovery();
                 if (sendConfig) {
                     if (config.length == 0) return 1;
-                    // 部分C2软件解码器忽略独立CODEC_CONFIG输入；参数集与首个图像放在同一访问单元。
-                    byte[] combined = new byte[config.length + au.picture.length];
-                    System.arraycopy(config, 0, combined, 0, config.length);
-                    System.arraycopy(au.picture, 0, combined, config.length, au.picture.length);
-                    if (!queue(combined, codecPts, MediaCodec.BUFFER_FLAG_KEY_FRAME)) return requestRecovery();
+                    // 部分C2软件解码器忽略独立CODEC_CONFIG输入；首帧按原始AUD/SPS/PPS/切片顺序提交。
+                    if (!queue(au.raw, codecPts, MediaCodec.BUFFER_FLAG_KEY_FRAME)) return requestRecovery();
                     sendConfig = false;
                 } else if (!queue(au.picture, codecPts, au.idr ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0)) return requestRecovery();
                 pending.put(codecPts, new Stamp(frame, pts)); lastCodecPts = codecPts; waitingIdr = false;

@@ -9,9 +9,10 @@ import java.util.Arrays;
 final class AvcAccessUnit {
     final byte[] config;
     final byte[] picture;
+    final byte[] raw;
     final boolean idr;
-    private AvcAccessUnit(byte[] config, byte[] picture, boolean idr) {
-        this.config = config; this.picture = picture; this.idr = idr;
+    private AvcAccessUnit(byte[] config, byte[] picture, byte[] raw, boolean idr) {
+        this.config = config; this.picture = picture; this.raw = raw; this.idr = idr;
     }
     private static int prefix(byte[] b, int p) {
         if (p + 2 < b.length && b[p] == 0 && b[p + 1] == 0) {
@@ -41,7 +42,7 @@ final class AvcAccessUnit {
             start = end;
         }
         if (!vcl && csd.size() == 0) throw new IllegalArgumentException("access unit 缺少图像或参数集");
-        return new AvcAccessUnit(csd.toByteArray(), vcl ? frame.toByteArray() : new byte[0], idr);
+        return new AvcAccessUnit(csd.toByteArray(), vcl ? frame.toByteArray() : new byte[0], data, idr);
     }
 
     // 只重写 VUI 的缓冲限制；高 profile、缩放矩阵、HRD 及色彩信息按原位保留。
