@@ -7,6 +7,7 @@ import android.media.MediaCodecInfo;
 import android.media.MediaFormat;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.util.Log;
 import android.view.Surface;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -28,8 +29,9 @@ public final class CodecDecoder {
     private boolean started, waitingIdr = true, sendConfig = true, surfaceReported;
     private byte[] config = new byte[0];
     private long lastCodecPts = -1;
-    private int recoveries;
+    private int recoveries, outputs;
     private static final long INPUT_WAIT_NANOS = 100_000_000L;
+    private static final String TAG = "OreachCodec";
     private MediaCodecInfo selected;
     private List<MediaCodecInfo> candidates = new ArrayList<>();
     private int width, height, fps, colorspace;
@@ -83,6 +85,8 @@ public final class CodecDecoder {
                     trial.configure(format, surface, null, 0);
                     trial.setOnFrameRenderedListener((source, pts, ns) -> onRendered(source, pts, ns), new Handler(callbacks.getLooper()));
                     trial.start();
+                    Log.i(TAG, "configure " + candidate.getName() + " " + width + "x" + height + " fast=" + fast
+                            + " csd=" + (au.sps == null ? 0 : au.sps.length) + "/" + (au.pps == null ? 0 : au.pps.length));
                     codec = trial; selected = candidate; decoderName = candidate.getName();
                     fastConfiguration = fast; lastError = ""; startDrain();
                     return 0;
@@ -121,10 +125,10 @@ public final class CodecDecoder {
                 if (pending.size() >= 120) return requestRecovery();
                 if (sendConfig) {
                     if (config.length == 0) return 1;
-                    // SPS/PPS已写入MediaFormat csd；首帧只提交图像，避免参数集重复导致解码器重置。
-                    if (!queue(au.picture, codecPts, MediaCodec.BUFFER_FLAG_KEY_FRAME)) return requestRecovery();
+                    // 模拟器软件解码器不消费csd-0/csd-1，参数集必须随关键帧in-band提交。
+                    if (!queue(au.raw, codecPts, MediaCodec.BUFFER_FLAG_KEY_FRAME)) return requestRecovery();
                     sendConfig = false;
-                } else if (!queue(au.picture, codecPts, au.idr ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0)) return requestRecovery();
+                } else if (!queue(au.raw, codecPts, au.idr ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0)) return requestRecovery();
                 pending.put(codecPts, new Stamp(frame, pts)); lastCodecPts = codecPts; waitingIdr = false;
                 return 0;
             } catch (IllegalArgumentException e) { return requestRecovery(); }
@@ -182,6 +186,9 @@ public final class CodecDecoder {
         if (index < 0) return;
         Stamp stamp = pending.get(info.presentationTimeUs);
         boolean picture = stamp != null && (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0;
+        if (outputs < 3) Log.i(TAG, "output#" + outputs + " pts=" + info.presentationTimeUs
+                + " flags=" + info.flags + " matched=" + (stamp != null));
+        outputs++;
         if (picture) events.decoded(stamp.frame, stamp.pts);
         // 此处只完成提交；实际呈现只能由 onRendered 上报。
         codec.releaseOutputBuffer(index, picture && running.get() && surface.isValid());
