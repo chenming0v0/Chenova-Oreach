@@ -45,6 +45,7 @@ class Observer(ThreadingHTTPServer):
         with self.lock:
             device = self.tokens.get(token)
         if method == "POST" and path.startswith("/v0/sessions/") and path.endswith("/accept"):
+            require(value["session_id"] == path.split("/")[3], "accept_session_mismatch")
             require(value["state"] == "accepted" and value["requested_grant"] == "media_session", "accept_contract")
             require(request["expected_grant"] == "media_session", "explicit_host_media_approval")
             require(device == value["target"]["device_id"], "approval_not_target_device")
@@ -55,7 +56,9 @@ class Observer(ThreadingHTTPServer):
         if method == "POST" and path == "/v0/sessions":
             require(request["requested_grant"] == "media_session" and value["state"] == "pending", "explicit_client_media_request")
             require(device == value["initiator"]["device_id"], "request_not_initiator_device")
-            self.record("created", session_sha256=digest(value["session_id"]), device_sha256=digest(device))
+            require(request["target_device_id"] == value["target"]["device_id"], "request_target_mismatch")
+            self.record("created", session_sha256=digest(value["session_id"]), device_sha256=digest(device),
+                        devices=[digest(value[p]["device_id"]) for p in ("initiator", "target")])
         if method == "POST" and path.endswith("/punch_grants"):
             sid = path.split("/")[3]
             with self.lock:
@@ -82,10 +85,13 @@ class Observer(ThreadingHTTPServer):
             return delivered
         if method == "PUT" and path.endswith("/candidates"):
             require(device is not None, "candidate_device_unknown")
+            require(value["session_id"] == path.split("/")[3]
+                    and value["candidate_generation"] == request["candidate_generation"], "candidate_receipt_mismatch")
             self.record("candidates", session_sha256=digest(path.split("/")[3]),
-                        device_sha256=digest(device), candidates=request["candidates"])
+                        device_sha256=digest(device), candidate_generation=request["candidate_generation"],
+                        candidates=request["candidates"])
         if method == "POST" and path.endswith("/close"):
-            require(value["state"] == "closed", "close_contract")
+            require(value["state"] == "closed" and value["session_id"] == path.split("/")[3], "close_contract")
             self.record("closed", session_sha256=digest(value["session_id"]))
         if method == "DELETE" and path.startswith("/v0/devices/"):
             self.record("device_revoked", device_sha256=digest(path.split("/")[3]))

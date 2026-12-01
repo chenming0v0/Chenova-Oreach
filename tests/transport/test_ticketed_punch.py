@@ -29,6 +29,9 @@ def fixture():
     marks = [{"stage": stage, "session_sha256": sid, "time": time} for stage, sid, time in zip(
         checks.STAGES, (ids[0], ids[1], ids[1], ids[2], ids[2], ids[3], ids[3], checks.digest("")),
         (2, 10, 12, 16, 18, 26, 28, 30))]
+    events.extend({"kind": "registered", "device_sha256": device, "time": .1} for device in devices)
+    events.extend({"kind": "created", "session_sha256": sid, "device_sha256": devices[0],
+                   "devices": devices, "time": time} for sid, time in zip(ids, (.5, 2.5, 12.5, 18.5)))
     packets = []
     for index, base in ((1, 3), (3, 19)):
         events.append({"kind": "accepted", "session_sha256": ids[index], "devices": devices, "time": base})
@@ -46,7 +49,8 @@ def fixture():
                  "delivered_session_sha256": ids[index], "endpoints": [remote], "time": base + 1,
                  "expires_at": base + 30},
                 {"kind": "candidates", "session_sha256": ids[index], "device_sha256": devices[peer],
-                 "candidates": [{"kind": "host", "address": local[0], "port": local[1]}], "time": base + 4},
+                 "candidate_generation": 1,
+                 "candidates": [{"kind": "host", "transport": "udp", "address": local[0], "port": local[1]}], "time": base + 4},
             ])
             packets.extend([
                 {"kind": "stun_request", "ticket_sha256": ticket, "transaction": transaction,
@@ -61,10 +65,14 @@ def fixture():
                         and e["device_sha256"] == devices[peer])
         events.extend([
             {**original, "session_sha256": ids[2], "time": 14, "replayed": True,
-             "ticket_sha256": checks.digest(f"unit-replay-fresh-{peer}")},
+             "ticket_sha256": checks.digest(f"unit-replay-fresh-{peer}"),
+             "response_sha256": checks.digest(f"unit-replay-response-{peer}")},
             {"kind": "candidates", "session_sha256": ids[2], "device_sha256": devices[peer],
-             "candidates": [{"kind": "host", "address": "127.0.0.1", "port": 20100 + peer}], "time": 15},
+             "candidate_generation": 1,
+             "candidates": [{"kind": "host", "transport": "udp", "address": "127.0.0.1", "port": 20100 + peer}], "time": 15},
         ])
+        packets.append({"kind": "quic", "source": ["127.0.0.1", 20100 + peer],
+                        "destination": ["127.0.0.1", 20101 - peer], "time": 15.5})
     events.extend({"kind": "closed", "session_sha256": sid, "time": time} for sid, time in ((ids[1], 11), (ids[2], 17)))
     events.append({"kind": "device_revoked", "device_sha256": devices[1], "time": 27})
     return events, packets, marks
@@ -102,6 +110,50 @@ class EvidenceTests(unittest.TestCase):
                 change(*evidence)
                 with self.assertRaises(checks.CheckError):
                     checks.verify(*evidence)
+
+    def test_four_sessions_share_the_registered_pair_and_order(self):
+        def first(events, kind):
+            return next(e for e in events if e["kind"] == kind)
+        changes = [
+            lambda e, p, m: first(e, "device_revoked").update(device_sha256=checks.digest("unrelated")),
+            lambda e, p, m: e.__setitem__(slice(None), [v for v in e if v["kind"] != "created"]),
+            lambda e, p, m: first(e, "created").update(devices=[checks.digest("client"), checks.digest("other")]),
+            lambda e, p, m: first(e, "registered").update(device_sha256=checks.digest("other")),
+            lambda e, p, m: e.append({**first(e, "created"), "session_sha256": checks.digest("extra")}),
+            lambda e, p, m: next(v for v in e if v["kind"] == "closed" and v["session_sha256"] == m[1]["session_sha256"]).update(time=9),
+            lambda e, p, m: first(e, "grant").update(delivered_response_sha256="changed"),
+            lambda e, p, m: first(e, "grant").update(delivered_session_sha256="other"),
+            lambda e, p, m: first(e, "candidates").update(candidate_generation=2),
+            lambda e, p, m: m[0].update(time=11),
+            lambda e, p, m: m[-1].update(session_sha256="still-active"),
+            lambda e, p, m: p.append({**p[0], "ticket_sha256": checks.digest("unattributed")}),
+        ]
+        for index, change in enumerate(changes):
+            with self.subTest(index=index):
+                evidence = fixture()
+                change(*evidence)
+                with self.assertRaises(checks.CheckError):
+                    checks.verify(*evidence)
+
+    def test_replay_lifecycle_covers_late_packets_and_fallback_socket(self):
+        for mutation in ("before_approval", "early_candidates", "late_candidates", "fresh_after_close", "wrong_socket"):
+            with self.subTest(mutation=mutation):
+                e, p, m = fixture()
+                replay = next(v for v in e if v.get("replayed"))
+                candidate = next(v for v in e if v["kind"] == "candidates"
+                                 and v["session_sha256"] == replay["session_sha256"])
+                if mutation == "before_approval":
+                    replay["time"] = 12.5
+                elif mutation == "early_candidates":
+                    candidate["time"] = 13.5
+                elif mutation == "late_candidates":
+                    candidate["time"] = 17
+                elif mutation == "fresh_after_close":
+                    p.append({**p[0], "ticket_sha256": replay["ticket_sha256"], "time": 18.5})
+                else:
+                    candidate["candidates"][0]["port"] = 29999
+                with self.assertRaises(checks.CheckError):
+                    checks.verify(e, p, m)
 
     def test_foreign_response_must_be_real_live_and_unused(self):
         for field, bad in (("replayed", False), ("delivered_response_sha256", "invented"),
@@ -239,6 +291,61 @@ class OrchestrationTests(unittest.TestCase):
         self.assertEqual(connection.request.call_args.args[3]["Host"], "127.0.0.1:40000")
         connection.close.assert_called_once()
 
+    def test_tls_verification_failure_is_redacted_and_fails_evidence(self):
+        handler = object.__new__(proxy.Request)
+        handler.command, handler.path = "GET", "/v0/capabilities"
+        handler.headers, handler.rfile, handler.wfile = {"Authorization": "Bearer private-unit-token"}, BytesIO(), BytesIO()
+        observer = object.__new__(proxy.Observer)
+        observer.lock, observer.events = threading.Lock(), []
+        observer.origin, observer.upstream_port, observer.context = "https://127.0.0.1:40000", 40001, Mock()
+        handler.server = observer
+        connection = Mock()
+        connection.request.side_effect = proxy.ssl.SSLCertVerificationError("private-unit-token")
+        with patch.object(proxy.http.client, "HTTPSConnection", return_value=connection):
+            handler.do_request()
+        self.assertTrue(handler.close_connection)
+        self.assertEqual(handler.wfile.getvalue(), b"")
+        self.assertEqual(observer.events[0]["error_type"], "SSLCertVerificationError")
+        self.assertNotIn("private-unit-token", json.dumps(observer.events))
+        connection.close.assert_called_once()
+        events, packets, marks = fixture()
+        events.extend(observer.events)
+        with self.assertRaisesRegex(checks.CheckError, "https_observer_failed"):
+            checks.verify(events, packets, marks)
+
+    def test_observer_binds_creation_approval_and_candidate_receipt(self):
+        observer = object.__new__(proxy.Observer)
+        observer.lock, observer.events, observer.sessions = threading.Lock(), [], {}
+        observer.tokens = {"Bearer client": "client", "Bearer host": "host"}
+        value = {"session_id": "session", "state": "pending", "requested_grant": "media_session",
+                 "initiator": {"device_id": "client"}, "target": {"device_id": "host"}}
+        body = {"target_device_id": "host", "requested_grant": "media_session"}
+        raw = json.dumps(value).encode()
+        self.assertEqual(observer.observe("POST", "/v0/sessions", "Bearer client", json.dumps(body).encode(), 201, raw), raw)
+        self.assertEqual(observer.events[-1]["devices"], [checks.digest("client"), checks.digest("host")])
+        with self.assertRaisesRegex(checks.CheckError, "request_target_mismatch"):
+            observer.observe("POST", "/v0/sessions", "Bearer client",
+                             json.dumps({**body, "target_device_id": "other"}).encode(), 201, raw)
+        accepted = json.dumps({**value, "state": "accepted"}).encode()
+        approval = b'{"expected_grant":"media_session","expected_revision":1}'
+        observer.observe("POST", "/v0/sessions/session/accept", "Bearer host", approval, 200, accepted)
+        with self.assertRaisesRegex(checks.CheckError, "accept_session_mismatch"):
+            observer.observe("POST", "/v0/sessions/other/accept", "Bearer host", approval, 200, accepted)
+        candidates = {"candidate_generation": 1, "candidates": [
+            {"kind": "host", "transport": "udp", "address": "127.0.0.1", "port": 20001, "expires_at": 150}]}
+        receipt = {"session_id": "session", "candidate_generation": 1, "session_revision": 3}
+        observer.observe("PUT", "/v0/sessions/session/candidates", "Bearer client",
+                         json.dumps(candidates).encode(), 200, json.dumps(receipt).encode())
+        self.assertEqual(observer.events[-1]["candidate_generation"], 1)
+        for bad in ({**receipt, "session_id": "other"}, {**receipt, "candidate_generation": 2}):
+            with self.assertRaisesRegex(checks.CheckError, "candidate_receipt_mismatch"):
+                observer.observe("PUT", "/v0/sessions/session/candidates", "Bearer client",
+                                 json.dumps(candidates).encode(), 200, json.dumps(bad).encode())
+        with self.assertRaisesRegex(checks.CheckError, "close_contract"):
+            observer.observe("POST", "/v0/sessions/other/close", "Bearer client", b'{}', 200,
+                             json.dumps({**value, "state": "closed"}).encode())
+        self.assertNotIn("Bearer", json.dumps(observer.events))
+
     def test_observer_replays_only_original_response(self):
         with tempfile.TemporaryDirectory() as directory:
             observer = object.__new__(proxy.Observer)
@@ -307,6 +414,10 @@ class MainLifecycleTests(unittest.TestCase):
             runtime.close.assert_called_once()
             self.assertNotIn("stale", result)
             self.assertEqual(result["status"], "failed" if fault else "passed")
+            self.assertEqual(result["schema_version"], 2)
+            self.assertFalse(result["production_feature_enabled"])
+            self.assertEqual(result["test_runtime_capabilities"]["punch"], fault != "gate")
+            self.assertNotIn("production_capabilities", result)
             if fault == "gate":
                 self.assertEqual(result["check"], "production_punch_gate_disabled")
             return result

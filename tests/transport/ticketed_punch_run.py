@@ -157,7 +157,7 @@ def main():
     args = parser.parse_args()
     args.output = args.output.resolve()
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    report = {"schema_version": 1, "scope": "oreach_ticketed_client_loopback", "status": "running",
+    report = {"schema_version": 2, "scope": "oreach_ticketed_client_loopback", "status": "running",
               "run_id": os.environ["GITHUB_RUN_ID"], "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
               "event_sha": os.environ["GITHUB_SHA"], "source_sha": os.environ.get("OREACH_SOURCE_SHA"),
               "runner_environment": os.environ["RUNNER_ENVIRONMENT"], "repository": os.environ["GITHUB_REPOSITORY"],
@@ -190,9 +190,9 @@ def main():
                     observer, api = start_cf(runtime, secret, [public], cert, key, policy, stack)
                     initial = api.call("GET", "/v0/capabilities")
                     require(initial["implementation"] == "cf_edge", "cf_issuer_required")
-                    report["production_feature_enabled"] = initial["features"]["punch"]
-                    report["production_capabilities"] = {"punch": initial["features"]["punch"],
-                                                         "relay": initial["features"]["relay"]}
+                    # 能力响应来自临时 Worker；不能据此宣称生产部署已启用。
+                    report["test_runtime_capabilities"] = {"punch": initial["features"]["punch"],
+                                                          "relay": initial["features"]["relay"]}
                     report["phase"] = "actual_client_scenarios"
                     save()
                     capture, path, errors = start_capture(runtime, stack)

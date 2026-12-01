@@ -29,15 +29,19 @@ Rust `ticketed_punch_clients_approve_quic_cancel_revoke_and_replay` 是 ignored 
 
 整体校验要求：
 
-- 未批准的取消会话不产生票据、候选或授权 transport；双方都必须明确选择/批准 `media_session`。
+- 两次设备注册、四次会话创建、三次批准必须属于同一对设备；创建、批准、候选、授权、关闭和撤销的时间及 session ID 必须一致。未批准的取消会话不产生票据、候选或授权 transport，旧 route 无法领取 transport，已关闭会话不能重新批准；双方都必须明确选择/批准 `media_session`。
 - 正向会话和撤销场景中，两台设备分别发出真实 `punch_grants` 请求。由固定 Onexus 原校验函数核对真实响应及 payload 的 sid/dev/peer/probe/期限/端点绑定；没有共享票据。
 - HTTP 原票 hash 必须等于被动 PCAP 中实际 STUN USERNAME 的 hash；严格检查 transaction、FINGERPRINT、XOR-MAPPED-ADDRESS、UDP 来源和目的端点、时间顺序。
 - STUN 来源端口必须等于该设备上传的 host 候选，后续双向 QUIC 必须继续使用这两个端口。loopback 真实映射等于 host，因此按生产逻辑不重复发布 srflx。
-- 关闭和撤销后，旧租约和认证引用失效，双方 transport 取消，发送数据报和新建流失败，旧媒体 transport 不能再次领取。
-- 跨会话场景只重放同设备另一真实会话签出的、仍有效的完整原始响应。必须实际观察到双方重放，原响应 hash 完全相同，新会话不发送其中的错误票据。生产实现按 session/device 字段拒绝该响应并保留合法 host 直连，因此该场景验证的是“错误 PunchGrant 不被使用”。
+- TLS 认证引用的 session、grant、route、对端设备 ID/公钥与本次实际 Engine 相符，媒体租约也绑定同一 session；双向数据报载荷包含 session ID 和方向。关闭和撤销后，旧租约与双方保留的认证引用失效，双方 transport 取消，发送数据报和新建流失败，旧媒体 transport 不能再次领取。撤销 HTTP 证据必须命中这对设备中的目标设备。
+- 跨会话场景只重放同设备另一真实会话签出的、仍有效的完整原始响应。必须在本会话批准后、候选发布前实际观察到双方重放，原响应 hash 完全相同，新会话不发送其中的错误票据。整个捕获期的携票请求均须归属于两次正向会话；重放场景被截留的新票、未知票以及关闭后迟发的新票都会失败。生产实现按 session/device 字段拒绝该响应并保留合法 host 直连，该直连的双向 QUIC 也必须使用本会话发布的两个 host socket。
 - tcpdump 完整退出且报告零 kernel 丢包；源码 pin、锁文件、构建完成消息、实际测试计数及所有必要证据均通过。普通 host 直连成功无法满足缺失的签票/STUN 条件。
 
 artifact `engine-ticketed-client-<run_id>-<run_attempt>` 只上传去敏 JSON：来源 SHA/文件与二进制 hash、阶段、HTTP 摘要、packet 摘要和 Rust checkpoint。真实 ticket、bearer、密码、准入秘密、原始 HTTP 响应、PCAP 和进程日志只在隔离临时目录/内存，结束时回收。进程组失败和超时也执行回收；外层有 420 秒截止与 40 秒清理预算。
+
+报告使用 `schema_version=2`；`test_runtime_capabilities` 记录隔离 Worker 的实际响应，`production_feature_enabled` 保持 false，避免把临时测试开关误记为线上已启用。
+
+336 的真实 Onexus 能力配置完成后，由主任务统一更新 `ticketed_punch_checks.py::ONEXUS_SHA`、本 job 的 Onexus checkout ref 和本文固定来源说明，并在 `ticketed_punch_run.py::start_cf` 生成的临时 `config["vars"]` 中接入该版本正式提供的 opt-in 字段。默认部署/线上仍关闭；代理和 Engine 不增加能力伪造或手工签票路径。
 
 即使后续完整入口通过，结论也仅为 GitHub-hosted loopback 上的真实协议链。公网 NAT、跨网络硬件、媒体画面和生产 capability 必须另取真实证据；本入口不更改生产功能开关。
 

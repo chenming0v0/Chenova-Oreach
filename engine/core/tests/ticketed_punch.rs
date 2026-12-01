@@ -22,6 +22,17 @@ fn checkpoint(stage: &str, id: &str) {
     .unwrap();
 }
 
+fn session_datagram(sender: &RouteTransport, receiver: &mut RouteTransport, payload: &[u8]) {
+    sender.session.send_datagram(payload).unwrap();
+    assert_eq!(
+        receiver
+            .datagrams
+            .read_datagram(Duration::from_secs(2))
+            .unwrap(),
+        payload
+    );
+}
+
 fn establish(pair: &Pair, label: &str, key: u8) -> (Value, RouteTransport, RouteTransport) {
     let route = pair.route("media_session");
     assert_eq!(
@@ -47,10 +58,7 @@ fn establish(pair: &Pair, label: &str, key: u8) -> (Value, RouteTransport, Route
         .code,
         "permission_denied"
     );
-    cp(
-        &pair.host,
-        pair.approval(&pending, Some("media_session"), key),
-    );
+    cp(&pair.host, pair.approval(&pending, Some("media_session"), key));
     let client = joining.join().unwrap().unwrap();
     wait_for(Duration::from_secs(10), || {
         call(&pair.host, "status", json!({})).unwrap()["status"] == "media_authorized"
@@ -72,19 +80,29 @@ fn establish(pair: &Pair, label: &str, key: u8) -> (Value, RouteTransport, Route
         .take_media_transport(host["route_id"].as_str().unwrap())
         .unwrap();
     // 该引用由生产 established::serve 从真实 DirectSession 的 TLS 身份构建。
-    for (engine, peer) in [(&pair.client, &pair.host), (&pair.host, &pair.client)] {
+    for (engine, peer, state) in [
+        (&pair.client, &pair.host, &client),
+        (&pair.host, &pair.client, &host),
+    ] {
         let reference = engine.authenticated_session().unwrap();
+        let peer = call(peer, "info", json!({})).unwrap();
         reference.validate().unwrap();
         assert_eq!(reference.session_id(), id);
         assert_eq!(reference.grant(), "media_session");
+        assert_eq!(reference.route_id(), state["route_id"].as_str().unwrap());
+        assert_eq!(reference.peer_device_id(), peer["device_id"].as_str().unwrap());
         assert_eq!(
             URL_SAFE_NO_PAD.encode(reference.peer_public_key()),
-            call(peer, "info", json!({})).unwrap()["public_key"]
-                .as_str()
-                .unwrap()
+            peer["public_key"].as_str().unwrap()
         );
     }
-    datagrams(&mut ct, &mut ht);
+    for transport in [&ct, &ht] {
+        transport.lease.validate().unwrap();
+        assert_eq!(transport.lease.descriptor().id, id);
+    }
+    // 载荷绑定本次会话和方向，旧会话的排队数据不能满足新会话断言。
+    session_datagram(&ct, &mut ht, format!("{id}:client-host").as_bytes());
+    session_datagram(&ht, &mut ct, format!("{id}:host-client").as_bytes());
     checkpoint(label, id);
     (client, ct, ht)
 }
@@ -104,13 +122,18 @@ fn assert_closed(pair: &Pair, ct: &RouteTransport, ht: &RouteTransport) {
 
 fn close(pair: &Pair, state: &Value, ct: &RouteTransport, ht: &RouteTransport, label: &str) {
     let id = state["session_id"].as_str().unwrap();
-    let reference = pair.client.authenticated_session().unwrap();
+    let references = [
+        pair.client.authenticated_session().unwrap(),
+        pair.host.authenticated_session().unwrap(),
+    ];
     cp(
         &pair.client,
         json!({"op":"close","profile_id":"media65","session_id":id,"reason":"user_cancelled"}),
     );
     assert_closed(pair, ct, ht);
-    assert!(reference.validate().is_err());
+    for reference in references {
+        assert!(reference.validate().is_err());
+    }
     assert!(pair
         .client
         .take_media_transport(state["route_id"].as_str().unwrap())
@@ -126,7 +149,8 @@ fn close(pair: &Pair, state: &Value, ct: &RouteTransport, ht: &RouteTransport, l
 fn ticketed_punch_clients_approve_quic_cancel_revoke_and_replay() {
     let pair = Pair::new("ticketed329");
     // 未批准时取消，不能产生签票、候选或已认证 transport。
-    let joining = pair.connect(&pair.route("media_session"), "media_session");
+    let route = pair.route("media_session");
+    let joining = pair.connect(&route, "media_session");
     let pending = pair.pending();
     cp(
         &pair.client,
@@ -138,6 +162,13 @@ fn ticketed_punch_clients_approve_quic_cancel_revoke_and_replay() {
     ));
     assert!(pair.client.authenticated_session().is_err());
     assert!(pair.host.authenticated_session().is_err());
+    assert!(pair.client.take_media_transport(&route).is_err());
+    assert!(call(
+        &pair.host,
+        "control_plane",
+        pair.approval(&pending, Some("media_session"), 90)
+    )
+    .is_err());
     checkpoint("pending_cancelled", pending["session_id"].as_str().unwrap());
     call(&pair.client, "disconnect", json!({})).unwrap();
 
@@ -158,13 +189,18 @@ fn ticketed_punch_clients_approve_quic_cancel_revoke_and_replay() {
     drop((ct, ht));
 
     let (third, ct, ht) = establish(&pair, "revoke_authorized", 93);
-    let reference = pair.client.authenticated_session().unwrap();
+    let references = [
+        pair.client.authenticated_session().unwrap(),
+        pair.host.authenticated_session().unwrap(),
+    ];
     cp(
         &pair.client,
         json!({"op":"revoke","profile_id":"media65","device_id":pair.target}),
     );
     assert_closed(&pair, &ct, &ht);
-    assert!(reference.validate().is_err());
+    for reference in references {
+        assert!(reference.validate().is_err());
+    }
     checkpoint("device_revoked", third["session_id"].as_str().unwrap());
     drop((ct, ht));
     pair.shutdown();
