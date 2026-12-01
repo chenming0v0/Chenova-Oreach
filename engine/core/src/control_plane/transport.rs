@@ -157,6 +157,79 @@ fn pause(cancel: &AtomicBool, p: &Profile, duration: Duration) -> Result<()> {
     }
     Ok(())
 }
+
+fn request_punch_grant(
+    p: &Profile,
+    session_id: &str,
+    session: &Value,
+    clock: ServerClock,
+    cancel: &AtomicBool,
+    transport_cancel: &CancelHandle,
+) -> Result<Option<super::candidates::PunchGrant>> {
+    if cancel.load(Ordering::Acquire) || transport_cancel.is_cancelled() {
+        return Err(Error::new("cancelled", "连接已取消"));
+    }
+    let expected_device_id = text(&p.device, "device_id")?;
+    let probe_public_key = match super::candidates::new_probe_public_key() {
+        Ok(key) => key,
+        Err(_) => {
+            p.check()?;
+            return Ok(None);
+        }
+    };
+    let path = format!("/v0/sessions/{session_id}/punch_grants");
+    let response = match p.api_cancel(
+        "POST",
+        &path,
+        Some(json!({"probe_public_key":probe_public_key})),
+        None,
+        cancel,
+    ) {
+        Ok(value) => value,
+        Err(error) => {
+            if cancel.load(Ordering::Acquire)
+                || transport_cancel.is_cancelled()
+                || error.code == "cancelled"
+            {
+                return Err(Error::new("cancelled", "连接已取消"));
+            }
+            if matches!(
+                error.code.as_str(),
+                "session_expired"
+                    | "state_conflict"
+                    | "authorization_denied"
+                    | "permission_denied"
+                    | "unauthorized"
+                    | "forbidden"
+                    | "identity_changed"
+                    | "not_found"
+            ) {
+                return Err(error);
+            }
+            p.check()?;
+            return Ok(None);
+        }
+    };
+    let mut response = response;
+    match super::candidates::PunchGrant::from_response(
+        &mut response,
+        session,
+        session_id,
+        expected_device_id,
+        clock.lower(),
+        clock.upper(),
+    ) {
+        Ok(grant) => Ok(Some(grant)),
+        Err(_) => {
+            if cancel.load(Ordering::Acquire) || transport_cancel.is_cancelled() {
+                return Err(Error::new("cancelled", "连接已取消"));
+            }
+            p.check()?;
+            Ok(None)
+        }
+    }
+}
+
 fn establish(
     identity: &Identity,
     s: &Selection,
@@ -262,14 +335,41 @@ fn establish(
         vec![super::relay::candidate(prepared, &value, clock)?]
     } else {
         let (udp, addr) = material::socket(&s.bind_addr, s.advertise_addr.as_deref())?;
-        let gathered = super::candidates::gather(
+        let session_expiry = accepted_expiry.min(number(&value, "expires_at")?);
+        let mut gathered = super::candidates::gather(
             p,
             &udp,
             addr,
-            accepted_expiry.min(number(&value, "expires_at")?),
+            session_expiry,
             clock.lower(),
             cancel,
         )?;
+        if super::candidates::punch_enabled(s.grant, s.relay, &capabilities) {
+            if let Some(grant) =
+                request_punch_grant(p, &id, &value, clock, cancel, transport_cancel)?
+            {
+                let result = super::candidates::append_ticketed_candidate(
+                    &mut gathered,
+                    &udp,
+                    addr,
+                    &grant,
+                    session_expiry,
+                    clock,
+                    cancel,
+                    transport_cancel,
+                );
+                drop(grant);
+                if let Err(error) = result {
+                    if error.code == "cancelled"
+                        || cancel.load(Ordering::Acquire)
+                        || transport_cancel.is_cancelled()
+                    {
+                        return Err(error);
+                    }
+                    p.check()?;
+                }
+            }
+        }
         socket = Some(udp);
         gathered
     };

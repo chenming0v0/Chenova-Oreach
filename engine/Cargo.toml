@@ -15,7 +15,7 @@ license = "AGPL-3.0-only"
 repository = "https://github.com/chenming0v0/Chenova-Oreach"
 
 [workspace.dependencies]
-ornova = { git = "https://github.com/chenming0v0/Chenova-Ornova", rev = "b48125bf327183d352675bf034823ddd6eb9312f" }
+ornova = { git = "https://github.com/chenming0v0/Chenova-Ornova", rev = "1c2c613f3a61eea277e22368598407875ee8a011" }
 async-trait = "=0.1.92"
 uniffi = "=0.33.0"
 serde = { version = "=1.0.229", features = ["derive"] }
