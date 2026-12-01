@@ -10,12 +10,15 @@ from pathlib import Path
 import socket
 import ssl
 import subprocess
+import sys
 import tempfile
 import threading
 import time
 import urllib.error
 import urllib.request
 
+# relay 验收通过文件路径加载本模块，仍从本文件所在目录解析配套证据工具。
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from control_plane_e2e_evidence import inspect_test_log
 
 
