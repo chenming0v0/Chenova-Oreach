@@ -24,15 +24,33 @@ internal class CloudMediaUi : AutoCloseable {
     val directory = File(context.filesDir, "media-fixture").apply { mkdirs() }
     val evidence = File(context.filesDir, "media-evidence/app").apply { mkdirs() }
     var scenario: ActivityScenario<CloudMediaRouteActivity>? = null
+    val registration = CloudRegistrationDiagnostics(evidence)
     fun open() {
-        scenario?.close()
-        prepareProfile()
-        scenario = ActivityScenario.launch(Intent(context, CloudMediaRouteActivity::class.java)
-            .putExtra("bindAddress", args.getString("bindAddress") ?: error("缺少云端绑定地址"))
-            .putExtra("advertiseAddress", args.getString("advertiseIp") ?: error("缺少云端通告地址")))
-        await("真实注册", 30_000) { runCatching {
-            runBlocking { JSONObject(app.native.request("control_plane", """{"op":"status","profile_id":"media75"}""")) }.getBoolean("registered")
-        }.getOrDefault(false) }
+        registration.begin()
+        try {
+            scenario?.close()
+            prepareProfile()
+            registration.stage(CloudRegistrationDiagnostics.Stage.activity_launch_requested)
+            scenario = ActivityScenario.launch(Intent(context, CloudMediaRouteActivity::class.java)
+                .putExtra("bindAddress", args.getString("bindAddress") ?: error("缺少云端绑定地址"))
+                .putExtra("advertiseAddress", args.getString("advertiseIp") ?: error("缺少云端通告地址")))
+            registration.stage(CloudRegistrationDiagnostics.Stage.activity_resumed)
+            registration.stage(CloudRegistrationDiagnostics.Stage.registration_wait_started)
+            await("真实注册", 30_000) {
+                try {
+                    val status = runBlocking { JSONObject(app.native.request("control_plane", """{"op":"status","profile_id":"media75"}""")) }
+                    status.getBoolean("registered").also { registration.response(status, it) }
+                } catch (failure: Exception) {
+                    if (failure is kotlinx.coroutines.CancellationException) throw failure
+                    registration.pollError(failure)
+                    false
+                }
+            }
+            registration.registered()
+        } catch (failure: Throwable) {
+            registration.failed(failure)
+            throw failure
+        }
         tapText("远程协助")
         allowRuntimePermissions()
     }
@@ -167,7 +185,11 @@ internal class CloudMediaUi : AutoCloseable {
             app.media.state.value.failure?.let { error("$label: $it") }
             SystemClock.sleep(100)
         }
-        saveState(); error("等待 $label 超时")
+        val failure = IllegalStateException("等待 $label 超时")
+        try { saveState() } catch (_: Exception) {
+            failure.addSuppressed(IllegalStateException("保存超时状态失败"))
+        }
+        throw failure
     }
     fun saveState() {
         val state = app.media.state.value
