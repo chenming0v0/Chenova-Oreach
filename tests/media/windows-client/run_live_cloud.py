@@ -12,6 +12,8 @@ import subprocess
 import sys
 import time
 import uuid
+from live_auto_evidence import (ARTIFACT_NAMES, SCHEMA, provenance, round_summary,
+                                verify_auto_evidence, verify_round)
 
 
 def wait_until(test, timeout=10):
@@ -91,17 +93,23 @@ def main():
     layout_path.write_text(json.dumps({'desktop': desktop, 'layout': layout}, indent=2) + '\n', encoding='utf-8')
     host = Sunshine(a.sunshine.resolve(), output / 'private-host', a.base)
     store = {'gamestream/v1/local/client_unique_id': b'a183fae159bd0123'}
+    identity = dict(source_sha=os.environ['GITHUB_SHA'], run_id=os.environ['GITHUB_RUN_ID'],
+                    run_attempt=os.environ['GITHUB_RUN_ATTEMPT'])
+    source = provenance(root, {'oreach_media_client.dll': a.protocol, 'oreach_windows_media.dll': a.sinks,
+                               'sunshine.exe': a.sunshine, 'input_roundtrip.exe': a.input_window}, identity)
     evidence = {'kind': 'windows_native_loopback', 'route': 'loopback', 'status': 'running',
+                'auto_schema': SCHEMA, 'provenance': source, **identity, 'lock_sha256': source['lock_sha256'],
                 'audio_output_driver': os.environ.get('SDL_AUDIODRIVER'),
                 'bmp_save_legacy_format': os.environ['SDL_BMP_SAVE_LEGACY_FORMAT'],
                 'desktop': desktop, 'window_layout': layout, 'rounds': []}
-    client = sinks = target = None
+    client = sinks = target = hwnd = None
     user.FindWindowW.argtypes = [W.LPCWSTR, W.LPCWSTR]
     user.FindWindowW.restype = W.HWND
     user.GetDlgItem.argtypes = [W.HWND, C.c_int]
     user.GetDlgItem.restype = W.HWND
     user.GetWindowRect.argtypes = [W.HWND, C.POINTER(W.RECT)]
     user.SetForegroundWindow.argtypes = [W.HWND]
+    user.IsWindow.argtypes = [W.HWND]
 
     def read_observed():
         try:
@@ -138,17 +146,21 @@ def main():
         config = configuration(a.base, host.fingerprint())
         for round_number in (1, 2):
             client = Client(a.protocol.resolve(), store)
-            sinks = LiveSinks(a.sinks.resolve(), client, output,
-                              window_rect=layout['renderer_window'])
+            sinks = LiveSinks(a.sinks.resolve(), client, output, round_number=round_number,
+                              config=config, provenance=source, window_rect=layout['renderer_window'])
             client.configure(config)
+            sinks.collector.mark('configured', context=dict(config['context']), options=dict(config['options']))
+            attempt = 'windows-live-first' if round_number == 1 else 'windows-live-restore'
             if round_number == 1:
-                pair(client, host, attempt='windows-live-first')
+                pair(client, host, attempt=attempt)
             else:
-                client.pair('0000', 'windows-live-restore')
+                client.pair('0000', attempt)
+            sinks.collector.mark('paired', attempt=attempt)
             client.launch()
-            sinks.started = time.monotonic()
-            client.call('start', client.handle)
+            sinks.start_client()
             wait_until(lambda: (sinks.poll(), sinks.first)[1])
+            # 初始0音量保持到首帧；显式恢复后继续验收真实 WASAPI 消费。
+            sinks.set_volume(100)
             user.SetForegroundWindow(hwnd)
             evidence['stage'] = f'round-{round_number}-button'
             click(user.GetDlgItem(hwnd, 1))
@@ -184,18 +196,18 @@ def main():
             normalized = ''.join(ocr.split()).lower()
             assert nonce.lower() in normalized and expected.lower() in normalized, '真实呈现读回未识别到 nonce 与输入文本'
             client.input([{'kind': 'key', 'virtual_key': 0x10, 'action': 'down', 'modifiers': 1, 'extended': False, 'non_normalized': False}])
-            wait_until(lambda: (r := read_observed()) and r['keys_down'] > 0)
-            client.close()
-            wait_until(lambda: (r := read_observed()) and r['keys_down'] == 0 and r['buttons_down'] == 0)
-            if len(set(sinks.presented)) < 60 or (sinks.first - sinks.started) > 10 or sinks.played <= 0:
-                raise AssertionError('真实呈现、首帧时限或 SDL 音频消费门槛失败')
-            evidence['rounds'].append({'round': round_number, 'duration_seconds': time.monotonic() - sinks.started,
-                'presented_frames': len(sinks.presented), 'first_frame_ms': (sinks.first - sinks.started) * 1000,
-                'audio_frames_played': sinks.played, 'decoder_name': sinks.statistics.get('decoder_name'),
-                'input_expected': expected, 'input_observed': read_observed(), 'render_readback_ocr': ocr,
-                'screenshot': picture.name,
-                'desktop_render_pixel': {'x': render_point[0], 'y': render_point[1], 'colorref': render_pixel}})
+            held = wait_until(lambda: (r := read_observed()) and r['keys_down'] > 0 and r)
+            sinks.collector.mark('input_held', observation=held)
+            sinks.close_client()
+            released = wait_until(lambda: (r := read_observed()) and r['keys_down'] == 0 and r['buttons_down'] == 0 and r)
+            sinks.collector.mark('input_released', observation=released)
             sinks.close()
+            record = {'round': round_number, **round_summary(sinks.collector, sinks.trace.name),
+                'input_expected': expected, 'input_observed': released, 'render_readback_ocr': ocr,
+                'screenshot': picture.name,
+                'desktop_render_pixel': {'x': render_point[0], 'y': render_point[1], 'colorref': render_pixel}}
+            evidence['rounds'].append(record)
+            verify_round(sinks.collector.records, record, source)
             client = sinks = None
         evidence.update(status='passed', cleanup_completed=True, second_connection_succeeded=True,
                         nonce=nonce, source_sha=os.environ.get('GITHUB_SHA'),
@@ -211,7 +223,10 @@ def main():
         cleanup_errors = []
         if client:
             try:
-                client.close()
+                if sinks:
+                    sinks.close_client()
+                else:
+                    client.close()
             except Exception as error:
                 cleanup_errors.append('client: ' + str(error))
         if sinks:
@@ -219,6 +234,8 @@ def main():
                 sinks.close()
             except Exception as error:
                 cleanup_errors.append('renderer: ' + str(error))
+            finally:
+                sinks.save_evidence()
         try:
             host.stop()
         except Exception as error:
@@ -232,13 +249,30 @@ def main():
                 target.kill()
                 target.wait(timeout=5)
                 cleanup_errors.append('OS input window required forced process termination')
+        evidence['process_cleanup'] = {
+            'sunshine_pid': host.process.pid if host.process else None,
+            'sunshine_exited': bool(host.process and host.process.poll() is not None),
+            'sunshine_reader_joined': bool(host.reader and not host.reader.is_alive()),
+            'input_pid': target.pid if target else None,
+            'input_process_exited': bool(target and target.poll() is not None),
+            'input_window_alive': bool(hwnd and user.IsWindow(hwnd)),
+        }
         if cleanup_errors:
             evidence['cleanup_errors'] = cleanup_errors
             evidence['status'] = 'failed'
-        evidence['artifacts'] = {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
-                                 for path in output.glob('*.bmp')}
+        evidence['artifacts'] = {name: hashlib.sha256((output / name).read_bytes()).hexdigest()
+                                 for name in ARTIFACT_NAMES if (output / name).is_file()}
+        validation_error = None
+        if evidence['status'] == 'passed':
+            try:
+                verify_auto_evidence(evidence, output, source)
+            except Exception as error:
+                validation_error = error
+                evidence.update(status='failed', error=str(error))
         (output / 'live-evidence.json').write_text(
-            json.dumps(evidence, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+            json.dumps(evidence, ensure_ascii=False, indent=2) + '\n', encoding='utf-8', newline='\n')
+        if validation_error:
+            raise validation_error
 
 
 if __name__ == '__main__':

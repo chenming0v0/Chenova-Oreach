@@ -21,8 +21,13 @@ def require_json(path):
     return json.loads(path.read_text(encoding='utf-8-sig'))
 
 
-def verify_live_evidence(path, output):
+def verify_live_evidence(path, output, runtime_files):
+    sys.path.insert(0, str(REPO / 'tests/media/windows-client'))
+    from live_auto_evidence import provenance, verify_auto_evidence
     evidence = require_json(path)
+    identity = {key: os.environ[env] for key, env in
+                (('source_sha', 'GITHUB_SHA'), ('run_id', 'GITHUB_RUN_ID'), ('run_attempt', 'GITHUB_RUN_ATTEMPT'))}
+    verify_auto_evidence(evidence, output, provenance(REPO, runtime_files, identity))
     if (evidence.get('status') != 'passed' or evidence.get('route') != 'loopback'
             or evidence.get('audio_output_driver') != 'wasapi'):
         raise ValueError('真实原生 loopback、WASAPI 播放或路由标记不符')
@@ -43,6 +48,9 @@ def verify_live_evidence(path, output):
                 or record.get('audio_frames_played', 0) <= 0 or not expected_text
                 or expected_text not in str(observed.get('text', '')).lower()
                 or observed.get('keys_down') != 0 or observed.get('buttons_down') != 0
+                or observed.get('button_clicks', 0) < expected_number or not observed.get('editor_focused')
+                or not evidence.get('nonce') or observed.get('nonce') != evidence['nonce']
+                or evidence['nonce'].lower() not in ocr
                 or expected_text not in ocr or not screenshot.is_file() or screenshot.stat().st_size <= 1000):
             raise ValueError(f'第 {expected_number} 次连接缺少 30 秒画面/音频/OS 输入/OCR/释放原始证据')
     if not evidence.get('second_connection_succeeded') or not evidence.get('cleanup_completed'):
@@ -167,6 +175,8 @@ def main():
                 protocol = require_json(dest / 'protocol-os.json')
                 if protocol.get('status') != 'passed' or any(str(protocol.get(k)) != v for k, v in identity):
                     raise ValueError('真实OS协议输入证据失败或source/run/attempt不匹配')
+        execute([sys.executable, '-B', REPO / 'tests/media/windows-client/test_live_auto.py'],
+                output / 'live-auto-regression.log')
         frequency = tone(output / 'source-tone.wav')
         winsound.PlaySound(str(output / 'source-tone.wav'),
                            winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_LOOP)
@@ -192,6 +202,7 @@ def main():
             raise ValueError('固定 Opus 运行库必须唯一')
         records = install_probe(opus[0], output, frequency)
         import run_live_cloud
+        from live_auto_evidence import PUBLIC_NAMES
         live = private / 'live'
         sys.argv = ['run_live_cloud.py', '--protocol', str(runtime / 'oreach_media_client.dll'),
                     '--sinks', str(runtime / 'oreach_windows_media.dll'),
@@ -201,11 +212,15 @@ def main():
         try:
             run_live_cloud.main()
         finally:
-            for pattern in ['*.bmp', 'live-evidence.json', 'desktop-layout.json',
-                            'host-observation.json']:
-                for path in live.glob(pattern):
-                    shutil.copy2(path, output / path.name)
-        live_evidence = verify_live_evidence(live / 'live-evidence.json', live)
+            for name in PUBLIC_NAMES:
+                path = live / name
+                if path.is_file():
+                    shutil.copy2(path, output / name)
+        live_evidence = verify_live_evidence(output / 'live-evidence.json', output,
+            {'oreach_media_client.dll': runtime / 'oreach_media_client.dll',
+             'oreach_windows_media.dll': runtime / 'oreach_windows_media.dll',
+             'sunshine.exe': args.sunshine / 'resources/media/sunshine/sunshine.exe',
+             'input_roundtrip.exe': runtime / 'input_roundtrip.exe'})
         if len(records) != 2 or len(live_evidence['rounds']) != 2:
             raise ValueError('两轮连接必须都生成真实 SDL 音频消费证据')
         info.update(status='passed', media_e2e='windows-native-loopback-passed',

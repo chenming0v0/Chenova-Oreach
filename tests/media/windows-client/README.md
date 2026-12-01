@@ -101,7 +101,17 @@ python -B tests/media/windows-client/run_live_cloud.py \
   --tesseract C:/cloud/tools/tesseract.exe --tessdata C:/cloud/tools/tessdata --output build/windows-live-evidence
 ```
 
-脚本执行真实配对、applist、launch、30秒播放、真实输入点击与随机字符串、呈现目标 OCR 识别 nonce/text、按住 Shift 后断开释放、第二次连接。`input_roundtrip`只从 Win32 OS 消息更新 button/text与按下集合；无直接注入结果接口。证据 `live-evidence.json` / `live-*.bmp`。`private-host/` 含测试身份，不能公开归档。
+脚本执行两轮真实配对、applist、launch、每轮至少30秒播放、至少60个真实呈现、10秒内首帧、真实输入点击与随机字符串、呈现目标 OCR 识别 nonce/text、按住 Shift 后断开释放、第二次连接及窗口/进程回收。`input_roundtrip`只从 Win32 OS 消息更新 button/text与按下集合；无直接注入结果接口。
+
+完整 live 按正式装配实际调用 `options(hardware=1, muted=0, native_input=0)`，即 Moonlight `VDS_AUTO`，随后按 media_id/generation 设置初始音量0。首帧后显式恢复100音量，再验证 WASAPI实际播放。原生 smoke/reorder 的 forced-software 基线独立保留。
+
+`live-auto-1.jsonl`、`live-auto-2.jsonl` 保存真实options/volume调用参数和返回值、每轮context/session/PID/client与sink句柄/HWND，以及sink回调5/6/7/8/9/11的原始数据。回调复制、序号与 `observed_monotonic_ns` 在同一锁下生成，index/PTS保留64位整数；`monotonic_us` 原样保存，decoded/statistics的原生值可为0，不能当作独立解码耗时。两轮沿既有协议夹具使用相同media_id=9/wire_id=7/generation=2，使用不同create句柄及轮次身份区分生命周期。
+
+`live-evidence.json` 关联两轮trace、截图、锁/源码/实际二进制hash及source/run/attempt。最后事件8必须位于client.close期间、全部视频回调之后；终态decoded/presented必须等于原始事件计数，并核对received=presented+dropped。音频终态仅要求实际SDL消费，不假定视频最终统计与并发音频最后通知完全同步。随后还须验证sink destroy成功、HWND线程退出、窗口消失以及100ms内无迟到回调；外层验证Sunshine及输入进程退出。
+
+实际decoder名称来自生产MoonlightBridge成功提交包时读取的AVCodecContext.codec/hw_device_ctx，按同轮事件8关联原始帧。普通hosted预期记录 `moonlight-h264-software` 软件回退；若实际出现hardware后缀则如实保存，仍标记 `gpu_validation=not-established`，名称不含adapter身份，不能据此验收硬解性能或120FPS。若decode事件与最终统计不符，保留原始trace并失败，不放宽门槛。
+
+公开live产物仅为 `live-evidence.json`、两份 `live-auto-*.jsonl`、两份 `live-*.bmp`、`desktop-layout.json`、`host-observation.json`。`cloud_interactive` 显式复制此白名单并校验公开副本；`private-host/` 含测试身份，不能公开归档。完整live开始前显式执行 `python -B tests/media/windows-client/test_live_auto.py`；该入口仅使用Python文件/内存和mock DLL/窗口，覆盖实际options调用、回调路径及旧software/错轮/重复帧/伪decoder/缺终态/hash篡改等反例。
 
 主代理正式路由验收将证据整理成 `verify_evidence.py --roundtrip evidence.json` 要求的字段（脚本直接列出所有必填项），含30秒、首帧、真实播放/采集、nonce、OS输入、回传画面、第二连接与清理证据。源SHA/lock hash和所有截图/日志hash必须记录。此入口校验文件和证据，不自行构造认证路由或替换主代理的端到端编排。
 

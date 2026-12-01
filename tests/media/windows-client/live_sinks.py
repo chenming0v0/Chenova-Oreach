@@ -2,10 +2,12 @@
 """云端 ctypes 消费真实 Windows sink；公共布局来自任务51测试工具。"""
 import ctypes as C
 from ctypes import wintypes as W
-import json
+import os
 import queue
+import uuid
 import threading
 import time
+from live_auto_evidence import Collector, context_value, fingerprint
 from native_client import Bytes, Context, Error, Events, VideoSink, AudioSink, U32, U64, I32, PTR, EVENT, struct, data
 
 Binding = struct('Binding', [('kind', U32), ('reserved', U32), ('native_object', PTR), ('java_vm', PTR), ('java_global_ref', PTR)])
@@ -62,74 +64,150 @@ class NativeWindow:
         self.thread.join(10)
         if self.thread.is_alive():
             raise RuntimeError('呈现 HWND 线程未回收')
+        user.IsWindow.argtypes = [W.HWND]
+        alive = bool(user.IsWindow(self.hwnd))
+        if alive:
+            raise RuntimeError('呈现 HWND 仍然存活')
+        return {'thread_joined': True, 'hwnd_alive': alive}
 
 
 class LiveSinks:
-    def __init__(self, library, client, output, muted=False, window_rect=None):
+    def __init__(self, library, client, output, *, round_number, config, provenance, window_rect=None):
         self.library = C.CDLL(str(library))
         self.client, self.output = client, output
         self.window = NativeWindow(window_rect)
-        self.presented = []
-        self.played, self.errors, self.idr_pending = 0, [], False
-        self.started = time.monotonic()
-        self.first = None
-        self.statistics = {}
+        self.window_closed = False
+        self.trace = output / f'live-auto-{round_number}.jsonl'
+        context = Context(**{key: config['context'][key] for key in ('media_id', 'wire_media_id', 'generation')})
+        self.binding = dict(round=round_number, binding_id=uuid.uuid4().hex, context=context_value(context),
+                            session_id=config['context']['session_id'], process_id=os.getpid(),
+                            client_handle=int(client.handle), hwnd=int(self.window.hwnd),
+                            provenance_sha256=fingerprint(provenance))
+        self.collector = Collector(self.binding)
+        self.started = None
         @EVENT
         def on_event(_, pointer):
             try:
-                e = pointer.contents
-                if e.kind == 6:
-                    if self.first is None:
-                        self.first = time.monotonic()
-                    self.presented.append((e.frame_index, e.pts_us))
-                elif e.kind == 7:
-                    self.played = e.value
-                elif e.kind == 11:
-                    self.idr_pending = True
-                elif e.kind == 8:
-                    self.statistics = json.loads(C.string_at(e.payload.data, e.payload.len))
-                elif e.kind == 9:
-                    self.errors.append(C.string_at(e.payload.data, e.payload.len).decode())
+                self.collector.event(pointer.contents)
             except Exception as failure:
-                self.errors.append(str(failure))
+                with self.collector.lock:
+                    self.collector.errors.append(str(failure))
+                    self.collector.mark('callback_failed', error=str(failure))
         self.callback = on_event
         self.events = Events(on_event=on_event)
         binding = Binding(kind=1, native_object=self.window.hwnd)
-        context = Context(media_id=9, wire_media_id=7, generation=2)
         self.video, self.audio = VideoSink(), AudioSink()
         self.handle = U64()
         create = self.library.oreach_media_windows_sinks_create_v1
         create.argtypes = [C.POINTER(Binding), C.POINTER(Context), C.POINTER(Events), C.POINTER(U64), C.POINTER(VideoSink), C.POINTER(AudioSink), C.POINTER(Error)]
         create.restype = I32
-        self._check(create(C.byref(binding), C.byref(context), C.byref(self.events), C.byref(self.handle), C.byref(self.video), C.byref(self.audio), None))
         options = self.library.oreach_windows_sinks_options_v1
         options.argtypes = [U64, U32, U32, U32, PTR, PTR, C.POINTER(Error)]
         options.restype = I32
-        self._check(options(self.handle, 0, int(muted), 0, None, None, None))
         self.library.oreach_media_windows_sinks_destroy_v1.argtypes = [U64, C.POINTER(Error)]
         self.library.oreach_media_windows_sinks_destroy_v1.restype = I32
+        self.library.oreach_windows_sinks_set_volume_v1.argtypes = [U64, U64, U32, C.POINTER(Error)]
+        self.library.oreach_windows_sinks_set_volume_v1.restype = I32
         self.library.oreach_windows_sinks_readback_v1.argtypes = [U64, C.POINTER(Bytes), C.POINTER(Error)]
         self.library.oreach_windows_sinks_readback_v1.restype = I32
-        client.video, client.audio = self.video, self.audio
+        try:
+            rc = create(C.byref(binding), C.byref(context), C.byref(self.events), C.byref(self.handle), C.byref(self.video), C.byref(self.audio), None)
+            self.binding['sink_handle'] = self.handle.value
+            self.collector.mark('created', binding=dict(self.binding), rc=int(rc))
+            self._check(rc)
+            # hardware=1 映射上游 VDS_AUTO，初始音量随后与正式装配一致置0。
+            arguments = dict(sink_handle=self.handle.value, hardware=1, muted=int(config['options']['audio'] == 'muted'),
+                             native_input=0, input_callback=None, userdata=None)
+            self._call('options', arguments, lambda: options(*arguments.values(), None))
+            self.set_volume(0)
+            client.video, client.audio = self.video, self.audio
+        except Exception as error:
+            self.collector.mark('create_failed', error=str(error))
+            try:
+                # cloud_audio 子类此时尚未完成初始化，直接回收本层资源。
+                self._close_native()
+            finally:
+                self.save_evidence()
+            raise
 
     @staticmethod
     def _check(rc):
         if rc:
             raise RuntimeError(f'Windows sink ABI failed: {rc}')
 
+    def _call(self, kind, arguments, call):
+        # 先保存调用起点，避免恢复音量后并发音频回调早于调用记录。
+        row = self.collector.mark(kind, arguments=arguments)
+        rc = call()
+        with self.collector.lock:
+            row.update(rc=int(rc), returned_monotonic_ns=time.monotonic_ns())
+        self._check(rc)
+
+    def set_volume(self, percent):
+        context = self.binding['context']
+        arguments = dict(media_id=context['media_id'], generation=context['generation'], percent=percent)
+        self._call('volume', arguments,
+                   lambda: self.library.oreach_windows_sinks_set_volume_v1(*arguments.values(), None))
+
+    @property
+    def first(self):
+        with self.collector.lock:
+            return None if self.collector.first_ns is None else self.collector.first_ns / 1e9
+
+    @property
+    def played(self):
+        with self.collector.lock:
+            return self.collector.played
+
+    def start_client(self):
+        row = self.collector.mark('client_start', client_handle=int(self.client.handle))
+        self.started = row['observed_monotonic_ns'] / 1e9
+        self._check(self.client.call('start', self.client.handle))
+        self.collector.mark('client_started', rc=0)
+
+    def close_client(self):
+        if not self.client.handle:
+            return
+        self.collector.mark('client_close', client_handle=int(self.client.handle))
+        try:
+            self.client.close()
+        except Exception as error:
+            self.collector.mark('client_close_failed', error=str(error))
+            raise
+        self.collector.mark('client_closed', client_handle_after=int(self.client.handle))
+
     def poll(self):
-        if self.errors:
-            raise RuntimeError(self.errors)
-        if self.idr_pending:
-            self.idr_pending = False
+        with self.collector.lock:
+            if self.collector.errors:
+                raise RuntimeError(self.collector.errors)
+            pending = self.collector.idr_pending
+            self.collector.idr_pending = False
+        if pending:
             self.client.call('request_idr', self.client.handle)
 
     def readback(self, path):
         raw, b = data(str(path.resolve()).encode('utf-8'))
         self._check(self.library.oreach_windows_sinks_readback_v1(self.handle, C.byref(b), None))
 
+    def save_evidence(self):
+        self.collector.save(self.trace)
+
     def close(self):
+        self._close_native()
+
+    def _close_native(self):
         # client.close 完成 stop/cleanup 后调用；失败保留窗口。
-        self._check(self.library.oreach_media_windows_sinks_destroy_v1(self.handle, None))
-        self.handle.value = 0
-        self.window.close()
+        try:
+            if self.handle.value:
+                handle = self.handle.value
+                rc = self.library.oreach_media_windows_sinks_destroy_v1(self.handle, None)
+                self.collector.mark('destroyed', sink_handle=handle, rc=int(rc))
+                self._check(rc)
+                self.handle.value = 0
+            if not self.window_closed:
+                self.collector.mark('window_closed', **self.window.close())
+                self.window_closed = True
+                time.sleep(.1)
+                self.collector.mark('quiescent')
+        finally:
+            self.save_evidence()
