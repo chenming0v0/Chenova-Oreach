@@ -60,6 +60,7 @@ struct Pending {
 pub(crate) struct StreamModes {
     latest_round: u64,
     retired: bool,
+    awaiting_probe: bool,
     pending: Option<Pending>,
     table: Option<ModeTable>,
     failure: Option<&'static str>,
@@ -101,6 +102,26 @@ impl StreamModes {
             self.invalidate("selected_backend_changed");
         }
     }
+    pub fn supports_options(&self, options: &oreach_media_api::StreamOptions) -> bool {
+        !self.retired && !self.failed() && options.width == 1280 && options.height == 720 &&
+            options.codec == oreach_media_api::VideoCodec::H264 && options.bit_depth == 8 && !options.hdr &&
+            (2000..=20000).contains(&options.bitrate_kbps) &&
+            self.table.as_ref().is_some_and(|t| RATES.iter().position(|r| *r == options.fps).is_some_and(|i| t.tuples[i].accepted))
+    }
+    pub fn matches_receipt(&self, receipt: &oreach_media_api::HostStreamReceiptV2) -> bool {
+        !self.retired && !self.failed() && self.stream.as_ref().is_some_and(|v|
+            receipt.probe_round == Some(self.latest_round) && v["revision"].as_u64() == Some(receipt.config_revision.get()) &&
+            v["encoder"] == receipt.encoder && v["backend"] == receipt.backend &&
+            v["width"].as_u64() == receipt.actual.width.map(u64::from) &&
+            v["height"].as_u64() == receipt.actual.height.map(u64::from) &&
+            v["fps_num"].as_u64() == receipt.actual.fps_num.map(u64::from) &&
+            v["fps_den"].as_u64() == receipt.actual.fps_den.map(u64::from) &&
+            v["bitrate_bps"].as_u64() == receipt.actual.encoder_bitrate_bps)
+    }
+    pub fn expected_disconnect(&mut self) {
+        self.clear_stream();
+        self.awaiting_probe = true;
+    }
     pub fn clear_stream(&mut self) {
         self.stream_pending = None;
         self.stream = None;
@@ -125,6 +146,8 @@ impl StreamModes {
             self.invalidate("malformed_evidence");
             return;
         };
+        // 断开到新launch探测之间，迟到的旧配置不能永久污染进程collector；真实失败仍处理。
+        if stream && self.awaiting_probe && value["event"] != "failed" { return; }
         let Some(round) = value["round"].as_u64().filter(|v| *v > 0) else {
             self.invalidate("invalid_round");
             return;
@@ -154,6 +177,7 @@ impl StreamModes {
                     return false;
                 }
                 self.latest_round = round;
+                self.awaiting_probe = false;
                 self.table = None;
                 self.clear_stream();
                 self.failure = None;

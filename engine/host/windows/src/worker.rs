@@ -18,8 +18,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-type Reply<T> = oneshot::Sender<MediaResult<T>>;
-enum Command {
+pub(super) type Reply<T> = oneshot::Sender<MediaResult<T>>;
+pub(super) enum Command {
+    Stream(crate::stream_change::Action),
     Prepare(HostPrepare, OperationContext, Reply<HostPrepared>),
     Arm(
         Arc<SessionLease>,
@@ -34,25 +35,26 @@ enum Command {
     Shutdown,
 }
 #[derive(Default)]
-struct Control {
-    context: Option<MediaContext>,
-    stop: bool,
-    restart: bool,
+pub(super) struct Control {
+    pub(super) context: Option<MediaContext>,
+    pub(super) stop: bool,
+    pub(super) restart: bool,
     ready: Option<HostPrepared>,
     attempt: Option<AttemptKey>,
-    route: Option<Arc<RouteLease>>,
+    pub(super) route: Option<Arc<RouteLease>>,
     pid: Option<u32>,
-    observation: Option<Arc<Mutex<crate::observation::Observation>>>,
+    pub(super) observation: Option<Arc<Mutex<crate::observation::Observation>>>,
+    pub(super) stream_ready: bool,
 }
-struct Shared {
-    control: Mutex<Control>,
-    wake: Arc<Wake>,
+pub(super) struct Shared {
+    pub(super) control: Mutex<Control>,
+    pub(super) wake: Arc<Wake>,
 }
-struct Session {
-    request: HostPrepare,
-    operation: OperationContext,
+pub(super) struct Session {
+    pub(super) request: HostPrepare,
+    pub(super) operation: OperationContext,
     config: PrivateConfig,
-    process: SunshineProcess,
+    pub(super) process: SunshineProcess,
     pairing: Pairing,
     active: u64,
     disconnected: u64,
@@ -64,7 +66,7 @@ struct Session {
 /// routes.close 在专用线程 block_on，路由实现应在其运行时内安排任务并返回可等待 future。
 pub struct WindowsHost {
     paths: HostPaths,
-    shared: Arc<Shared>,
+    pub(super) shared: Arc<Shared>,
     commands: mpsc::Sender<Command>,
     worker: Mutex<Option<JoinHandle<()>>>,
 }
@@ -95,6 +97,9 @@ impl WindowsHost {
             commands,
             worker: Mutex::new(Some(worker)),
         })
+    }
+    pub fn prepare(&self, request: HostPrepare, operation: OperationContext) -> MediaFuture<'_, HostPrepared> {
+        <Self as HostBackend>::prepare(self, request, operation)
     }
     /// 必须在发布 offer/允许 getservercert 前绑定当前 host route；取消会先关闭并 join 此路由。
     pub fn bind_route(&self, context: &MediaContext, route: Arc<RouteLease>) -> MediaResult<()> {
@@ -158,9 +163,10 @@ impl WindowsHost {
             "encoder":seen.as_ref().and_then(|v| v.encoder.as_ref().map(|e| e.implementation())),
             "encoder_hardware":seen.as_ref().and_then(|v| v.encoder.as_ref().and_then(|e| e.hardware())),
             "stream_modes":seen.as_ref().map(|v| v.modes.diagnostics()),
+            "stream_change":seen.as_ref().map(|v| v.stream.diagnostics()),
             "diagnostics":seen.as_ref().map(|v| v.diagnostics.iter().cloned().collect::<Vec<_>>()).unwrap_or_default()})
     }
-    fn dispatch<T: Send + 'static>(
+    pub(super) fn dispatch<T: Send + 'static>(
         &self,
         command: impl FnOnce(Reply<T>) -> Command,
     ) -> MediaFuture<'_, T> {
@@ -329,14 +335,14 @@ impl Drop for WindowsHost {
     }
 }
 
-struct Worker {
+pub(super) struct Worker {
     paths: HostPaths,
     routes: Arc<dyn GameStreamRoute>,
-    shared: Arc<Shared>,
-    session: Option<Session>,
+    pub(super) shared: Arc<Shared>,
+    pub(super) session: Option<Session>,
 }
 impl Worker {
-    fn check(
+    pub(super) fn check(
         &self,
         lease: &SessionLease,
         operation: Option<&OperationContext>,
@@ -355,6 +361,7 @@ impl Worker {
     fn run(&mut self, receive: mpsc::Receiver<Command>) {
         loop {
             match receive.try_recv() {
+                Ok(Command::Stream(action)) => self.stream_command(action),
                 Ok(Command::Prepare(request, operation, reply)) => {
                     let result = self.prepare(request, operation);
                     if result.is_err() {
@@ -466,6 +473,7 @@ impl Worker {
             self.check(&session.request.lease, Some(&session.operation), false)
         })?;
         native::normal_desktop()?;
+        self.initialize_stream()?;
         let context = session.request.context.clone();
         let prepared = HostPrepared {
             schema_version: SchemaVersion,
@@ -501,7 +509,7 @@ impl Worker {
         control.ready = Some(prepared.clone());
         Ok(prepared)
     }
-    fn authorize(&self, lease: &SessionLease) -> MediaResult<()> {
+    pub(super) fn authorize(&self, lease: &SessionLease) -> MediaResult<()> {
         let session = self.session.as_ref().ok_or_else(|| {
             fail(
                 MediaErrorCode::InvalidState,
@@ -708,6 +716,7 @@ impl Worker {
         Ok(())
     }
     fn restart(&mut self) -> MediaResult<()> {
+        self.shared.control.lock().unwrap().stream_ready = false;
         self.shared.control.lock().unwrap().ready = None;
         let route_result = self.close_route();
         let session = self.session.as_mut().unwrap();
@@ -734,7 +743,7 @@ impl Worker {
         control.attempt = None;
         Ok(())
     }
-    fn emit(&self, event: BackendEvent) {
+    pub(super) fn emit(&self, event: BackendEvent) {
         if let Some(session) = &self.session {
             session
                 .operation
