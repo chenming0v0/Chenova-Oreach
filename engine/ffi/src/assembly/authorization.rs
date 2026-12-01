@@ -113,6 +113,7 @@ impl WindowsAssembly {
             return Err(error(Code::Busy, "请先停止并回收上一次连接"));
         }
         self.manager.configure(self.base.clone())?;
+        self.manager.configure_stream_v2(self.streams.clone())?;
         if let Some(tailnet) = control.as_ref().and_then(|c| c.tailnet.as_ref()) {
             self.secrets.bind_tailnet(tailnet.namespace());
         } else {
@@ -321,6 +322,7 @@ impl WindowsAssembly {
                 Err(e) => return Err(e.into()),
             }
         }
+        self.manager.configure_stream_v2(self.streams.clone())?;
         // configure失败前创建的代理也保留在slot中，完整join后才释放。
         let proxy = self.routes.0.lock().unwrap().clone();
         if let Some(proxy) = proxy {

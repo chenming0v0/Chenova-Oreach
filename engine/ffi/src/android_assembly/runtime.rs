@@ -28,6 +28,7 @@ pub(crate) struct AndroidAssembly {
     pub(super) manager: MediaManager,
     pub(super) platform: Arc<PlatformRegistry>,
     pub(super) base: MediaAdapters,
+    pub(super) streams: StreamAdaptersV2,
     pub(super) host: Arc<Host>,
     pub(super) tailnet_host: Mutex<Option<Arc<Host>>>,
     pub(super) data: PathBuf,
@@ -54,7 +55,7 @@ impl AndroidAssembly {
             ));
         }
         // 保留ClassLoader的APK!/lib路径，dlopen重用已加载的同一DSO。
-        let factory = unsafe {
+        let factory = Arc::new(unsafe {
             AndroidSinkFactory {
                 library: AndroidMediaLibrary::load(&native.join("liboreach_android_media.so"))?,
                 registry: SurfaceRegistry::new(
@@ -64,13 +65,13 @@ impl AndroidAssembly {
                 )?,
                 options: AndroidSinkOptions::default(),
             }
-        };
+        });
         let secrets = Secrets::new(secrets);
         let client = Arc::new(MoonlightClient::new(
             unsafe { NativeLibrary::load(&native.join("liboreach_media_client.so"))? },
             manager.pairing_control(),
             secrets.clone(),
-            Arc::new(factory),
+            factory.clone(),
         ));
         let jobs = Arc::new(Mutex::new(None));
         let host = Arc::new(Host::new(
@@ -84,7 +85,7 @@ impl AndroidAssembly {
         let completion = host.clone();
         let base = MediaAdapters {
             host: Some(host.clone()),
-            client: Some(client),
+            client: Some(client.clone()),
             host_base_port: Some(47989),
             host_hooks: Some(Arc::new(HostHooks {
                 bind_route: Arc::new(move |context, route| binding.bind_route(context, route)),
@@ -95,11 +96,19 @@ impl AndroidAssembly {
             })),
             ..MediaAdapters::default()
         };
+        let streams = StreamAdaptersV2 {
+            host: Some(host.clone()),
+            client: Some(client),
+            observation: Some(factory),
+            ..StreamAdaptersV2::default()
+        };
         manager.configure(base.clone())?;
+        manager.configure_stream_v2(streams.clone())?;
         Ok(Arc::new(Self {
             manager,
             platform,
             base,
+            streams,
             host,
             tailnet_host: Mutex::new(None),
             data,
@@ -146,6 +155,7 @@ impl AndroidAssembly {
         }
         let binding = Binding::read(engine, expected)?;
         self.manager.configure(self.base.clone())?;
+        self.manager.configure_stream_v2(self.streams.clone())?;
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let id = NEXT
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
