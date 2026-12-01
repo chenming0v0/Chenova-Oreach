@@ -134,6 +134,7 @@ pub struct NativeLibrary {
     create: Create,
     configure: Configure,
     pair: JsonCall,
+    revalidate_pairing: Option<Simple>,
     launch: JsonCall,
     list: List,
     pub(crate) start: Simple,
@@ -174,6 +175,10 @@ impl NativeLibrary {
             create: symbol(&library, b"oreach_media_client_create_v1\0")?,
             configure: symbol(&library, b"oreach_media_client_configure_v1\0")?,
             pair: symbol(&library, b"oreach_media_client_pair_v1\0")?,
+            revalidate_pairing: library
+                .get::<Simple>(b"oreach_media_client_revalidate_pairing_v2\0")
+                .ok()
+                .map(|symbol| *symbol),
             launch: symbol(&library, b"oreach_media_client_launch_v1\0")?,
             list: symbol(&library, b"oreach_media_client_list_apps_v1\0")?,
             start: symbol(&library, b"oreach_media_client_start_v1\0")?,
@@ -184,6 +189,9 @@ impl NativeLibrary {
             idr: symbol(&library, b"oreach_media_client_request_idr_v1\0")?,
             _library: library,
         }))
+    }
+    pub(crate) fn supports_restart(&self) -> bool {
+        self.revalidate_pairing.is_some()
     }
     pub(crate) fn create(self: &Arc<Self>, callbacks: Arc<Callbacks>) -> MediaResult<NativeClient> {
         let events = callbacks.event_table();
@@ -260,6 +268,16 @@ impl NativeClient {
     }
     pub fn pair(&self, r: &NativePairRequest) -> MediaResult<()> {
         self.json(r, self.library.pair)
+    }
+    pub fn revalidate_pairing(&self) -> MediaResult<()> {
+        let revalidate = self.library.revalidate_pairing.ok_or_else(|| {
+            failure(
+                MediaErrorCode::Unsupported,
+                MediaStage::Pairing,
+                "原生库缺少已有配对核验接口",
+            )
+        })?;
+        checked(|e| unsafe { revalidate(self.handle, e) })
     }
     pub fn launch(&self, r: &NativeLaunchRequest) -> MediaResult<()> {
         self.json(r, self.library.launch)

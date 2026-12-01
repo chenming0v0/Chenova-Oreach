@@ -2,6 +2,7 @@
 mod ffi;
 mod pairing;
 mod session;
+mod stream_restart;
 
 pub use ffi::{NativeLibrary, NativeSinkFactory, NativeSinkOwner};
 pub use session::MoonlightClient;

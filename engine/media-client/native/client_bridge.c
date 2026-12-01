@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "bridge.h"
+#include "client_stream_control.h"
 namespace om {
 static std::mutex registry_mutex;
 static std::map<uint64_t,std::shared_ptr<Client>> registry;
@@ -12,9 +13,28 @@ static void state(Client& c,bool condition) { require(c.configured && active.loa
 static void upstream(Client& c,int rc,int stage,const char* detail) {
     if(rc) { cancelled(c,stage); throw Failure(c.transport_error?c.transport_error.load():stage==6?-16:-25,stage,detail,rc); }
 }
-static void ensure_server(Client& c) {
+// 缓存重启只读取原身份；缺项时禁止进入 init_identity 的生成/写入路径。
+static void cached_secret(Client& c,const std::string& key,Secret& value) {
+    require(read_secret(c,key,value)==0&&!value.data.empty(),-16,6,"已有配对缓存缺失或为空");
+}
+static void cached_identity(Client& c) {
+    Secret local,peer;
+    cached_secret(c,"gamestream/v1/local/client_unique_id",local);
+    cached_secret(c,c.secret_namespace+"client_unique_id",peer);
+    require(std::string(local.data.begin(),local.data.end())==c.unique_id&&peer.data==local.data,-19,6,"缓存配对客户端身份已改变");
+    cached_secret(c,c.secret_namespace+"client_certificate_pem",c.certificate);
+    cached_secret(c,c.secret_namespace+"client_private_key_pem",c.private_key);
+    cached_secret(c,c.secret_namespace+"server_certificate_der",c.server_der);
+    unsigned char hash[32]; unsigned length=0;
+    require(EVP_Digest(c.server_der.data.data(),c.server_der.data.size(),hash,&length,EVP_sha256(),nullptr)==1&&length==32,-25,6,"缓存证书指纹计算失败");
+    static const char hex[]="0123456789abcdef"; std::string fingerprint;
+    for(auto byte:hash) { fingerprint+=hex[byte>>4]; fingerprint+=hex[byte&15]; }
+    require(fingerprint==c.fingerprint,-19,6,"缓存证书与可信offer不一致");
+}
+static void ensure_server(Client& c,bool cached=false) {
     if(c.initialized) return;
-    init_identity(c); init_http();
+    if(cached) cached_identity(c); else init_identity(c);
+    init_http();
     int rc=gs_init(&c.server,const_cast<char*>(c.url_address.c_str()),c.config["endpoint"]["base_port"].get<uint16_t>(),nullptr,0,true);
     upstream(c,rc,6,"读取GameStream serverinfo失败");
     require(c.server.serverInfo.serverInfoAppVersion && c.server.serverMajorVersion==7,-3,9,"当前客户端只接受GameStream 7协议");
@@ -61,6 +81,16 @@ OM_EXPORT int32_t OREACH_MEDIA_CALL oreach_media_client_pair_v1(uint64_t id,cons
         int code=rc?(c->transport_error?c->transport_error.load():OREACH_MEDIA_PAIRING_FAILED):0;
         om::emit(*c,OREACH_MEDIA_EVENT_PAIRING_VERIFIED,&attempt,code);
         om::upstream(*c,rc,6,"上游配对验证失败"); om::cancelled(*c,6); c->paired=true;
+    });
+}
+OM_EXPORT int32_t OREACH_MEDIA_CALL oreach_media_client_revalidate_pairing_v2(uint64_t id,oreach_media_error_v1* error) {
+    return om::boundary(error,[&]{
+        auto c=om::lookup(id); std::lock_guard<std::mutex> lock(c->control);
+        om::state(*c,!c->initialized&&!c->launched);
+        om::OperationDeadline deadline(*c); om::ensure_server(*c,true);
+        om::cancelled(*c,6);
+        // 固定DER使既有上游只请求HTTPS serverinfo；失败不会降级到HTTP或PIN。
+        om::require(!c->server_der.data.empty()&&c->server.paired&&c->paired,-16,6,"HTTPS serverinfo未确认已有配对");
     });
 }
 OM_EXPORT int32_t OREACH_MEDIA_CALL oreach_media_client_list_apps_v1(uint64_t id,oreach_media_buffer_v1* output,oreach_media_error_v1* error) {

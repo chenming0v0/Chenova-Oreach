@@ -2,6 +2,7 @@
 use crate::{
     ffi::{self, Callbacks, NativeClient, NativeLibrary, NativeSinkFactory, NativeSinkOwner},
     pairing,
+    stream_restart::RestartState,
 };
 use oreach_media_api::*;
 use std::sync::{
@@ -54,7 +55,10 @@ impl Session {
     fn validate(&self) -> MediaResult<()> {
         self.context.validate_for(&self.lease)?;
         self.route.validate()?;
-        if self.cancel.is_cancelled() || self.callbacks.terminal.load(Ordering::Acquire) {
+        if self.lease.is_cancelled()
+            || self.cancel.is_cancelled()
+            || self.callbacks.terminal.load(Ordering::Acquire)
+        {
             return Err(ffi::failure(
                 MediaErrorCode::Cancelled,
                 MediaStage::Negotiation,
@@ -84,12 +88,17 @@ impl Session {
         }
     }
 }
+#[derive(Default)]
+struct Slot {
+    active: Option<Arc<Session>>,
+    restart: Option<RestartState>,
+}
 struct Inner {
     library: Arc<NativeLibrary>,
     control: Arc<dyn PairingControl>,
     store: Arc<dyn PairingSecretStore>,
     factory: Arc<dyn NativeSinkFactory>,
-    slot: Mutex<Option<Arc<Session>>>,
+    slot: Mutex<Slot>,
 }
 #[derive(Clone)]
 pub struct MoonlightClient {
@@ -108,7 +117,7 @@ impl MoonlightClient {
                 control,
                 store,
                 factory,
-                slot: Mutex::new(None),
+                slot: Mutex::new(Slot::default()),
             }),
         }
     }
@@ -130,7 +139,9 @@ async fn blocking<T: Send + 'static>(
                 "原生会话尚未创建",
             )
         })?;
-        f(native)
+        let value = f(native)?;
+        s.validate()?;
+        Ok(value)
     })
     .await
     .map_err(|_| poison())?
@@ -162,8 +173,8 @@ async fn cleanup(inner: Arc<Inner>, s: Arc<Session>) -> MediaResult<()> {
     .map_err(|_| poison())??;
     s.closed.store(true, Ordering::Release);
     let mut slot = inner.slot.lock().map_err(|_| poison())?;
-    if slot.as_ref().is_some_and(|old| Arc::ptr_eq(old, &s)) {
-        slot.take();
+    if slot.active.as_ref().is_some_and(|old| Arc::ptr_eq(old, &s)) {
+        slot.active.take();
     }
     Ok(())
 }
@@ -172,6 +183,7 @@ async fn run(
     s: Arc<Session>,
     r: ClientStart,
     op: OperationContext,
+    restart: Option<RestartState>,
 ) -> MediaResult<MediaSessionId> {
     s.validate()?;
     let caps = inner.factory.capabilities();
@@ -224,7 +236,9 @@ async fn run(
             "peer设备ID不能形成安全存储命名空间",
         ));
     }
-    let identity = {
+    let identity = if let Some(state) = &restart {
+        state.identity.clone()
+    } else {
         let store = inner.store.clone();
         tokio::task::spawn_blocking(move || pairing::unique_id(store.as_ref()))
             .await
@@ -249,6 +263,7 @@ async fn run(
             .library
             .create(create_session.callbacks.clone())?;
         *create_session.native.lock().map_err(|_| poison())? = Some(client);
+        create_session.validate()?;
         let owner = create_inner.factory.create(
             surface,
             &create_session.context,
@@ -266,46 +281,56 @@ async fn run(
     })
     .await
     .map_err(|_| poison())??;
-    let request = pairing::request(&s.context, identity)?;
-    let pairing_result:MediaResult<()> = async {
-        tokio::select! {
-            result=tokio::time::timeout(std::time::Duration::from_secs(30),pairing::arm(inner.control.as_ref(),s.lease.clone(),&s.context,&request,s.cancel.clone()))=>result.map_err(|_|ffi::failure(MediaErrorCode::Timeout,MediaStage::Pairing,"等待pair.armed超时"))??,
-            _=s.cancel.wait()=>return Err(ffi::failure(MediaErrorCode::PairingCancelled,MediaStage::Pairing,"配对已取消")),
-        }
-        s.validate()?;let pair_request=request.clone();blocking(s.clone(),move|client|client.pair(&pair_request)).await
-    }.await;
-    let payload = if s.cancel.is_cancelled() {
-        PairingPayload::Cancel {
-            reason: StopReason::Cancelled,
-        }
+    s.validate()?;
+    if restart.is_some() {
+        blocking(s.clone(), |client| client.revalidate_pairing()).await?;
     } else {
-        PairingPayload::Completed {
-            success: pairing_result.is_ok(),
-            error: pairing_result.as_ref().err().cloned(),
-        }
-    };
-    let sent = tokio::time::timeout(
-        std::time::Duration::from_secs(5),
-        inner.control.send(
-            s.lease.clone(),
-            pairing::message(&s.context, &request.attempt, payload),
-        ),
-    )
-    .await
-    .map_err(|_| {
-        ffi::failure(
-            MediaErrorCode::Timeout,
-            MediaStage::Pairing,
-            "配对结果发送超时",
+        let request = pairing::request(&s.context, identity.clone())?;
+        let pairing_result:MediaResult<()> = async {
+            tokio::select! {
+                result=tokio::time::timeout(std::time::Duration::from_secs(30),pairing::arm(inner.control.as_ref(),s.lease.clone(),&s.context,&request,s.cancel.clone()))=>result.map_err(|_|ffi::failure(MediaErrorCode::Timeout,MediaStage::Pairing,"等待pair.armed超时"))??,
+                _=s.cancel.wait()=>return Err(ffi::failure(MediaErrorCode::PairingCancelled,MediaStage::Pairing,"配对已取消")),
+            }
+            s.validate()?;let pair_request=request.clone();blocking(s.clone(),move|client|client.pair(&pair_request)).await
+        }.await;
+        let payload = if s.cancel.is_cancelled() {
+            PairingPayload::Cancel {
+                reason: StopReason::Cancelled,
+            }
+        } else {
+            PairingPayload::Completed {
+                success: pairing_result.is_ok(),
+                error: pairing_result.as_ref().err().cloned(),
+            }
+        };
+        let sent = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            inner.control.send(
+                s.lease.clone(),
+                pairing::message(&s.context, &request.attempt, payload),
+            ),
         )
-    })?;
-    if pairing_result.is_err() {
-        s.interrupt();
+        .await
+        .map_err(|_| {
+            ffi::failure(
+                MediaErrorCode::Timeout,
+                MediaStage::Pairing,
+                "配对结果发送超时",
+            )
+        })?;
+        if pairing_result.is_err() {
+            s.interrupt();
+        }
+        pairing_result?;
+        sent?;
     }
-    pairing_result?;
-    sent?;
     let apps = blocking(s.clone(), |client| client.list()).await?;
     let app = pairing::select(&r.offer.app, apps)?;
+    if let Some(state) = &restart {
+        state.validate_app(&app)?;
+    }
+    let selected = app.clone();
+    let launch_session = s.clone();
     op.events
         .emit(&s.context, BackendEvent::ApplicationSelected(app.clone()));
     blocking(s.clone(), move |client| {
@@ -316,6 +341,7 @@ async fn run(
         };
         match client.launch(&launch) {
             Err(error) if error.code == MediaErrorCode::Busy => {
+                launch_session.validate()?;
                 client.launch(&NativeLaunchRequest {
                     resume: true,
                     ..launch
@@ -329,18 +355,22 @@ async fn run(
         ffi::checked(|e| unsafe { (client.library.start)(client.handle, e) })
     })
     .await?;
+    // 只有真实 native.start 成功且租约仍有效，才保留下一次重启关联。
+    let mut slot = inner.slot.lock().map_err(|_| poison())?;
+    s.validate()?;
+    let state = restart.unwrap_or_else(|| RestartState::initial(&r, &op, identity, selected));
+    slot.restart = Some(state);
     Ok(s.context.media_id)
 }
-impl ClientBackend for MoonlightClient {
-    fn capabilities(&self) -> RoleCapabilities {
-        let mut c = self.inner.factory.capabilities();
-        c.max_sessions = 1;
-        c
+impl MoonlightClient {
+    pub(crate) fn restart_supported(&self) -> bool {
+        self.inner.library.supports_restart()
     }
-    fn start(
+    pub(crate) fn start_session(
         &self,
         request: ClientStart,
         operation: OperationContext,
+        key: Option<StreamKey>,
     ) -> MediaFuture<'_, MediaSessionId> {
         let inner = self.inner.clone();
         Box::pin(async move {
@@ -376,17 +406,35 @@ impl ClientBackend for MoonlightClient {
                 closed: AtomicBool::new(false),
                 stop_gate: tokio::sync::Mutex::new(()),
             });
-            {
+            let restart = {
                 let mut slot = inner.slot.lock().map_err(|_| poison())?;
-                if slot.is_some() {
+                if slot.active.is_some() {
                     return Err(ffi::failure(
                         MediaErrorCode::Busy,
                         MediaStage::Negotiation,
                         "已有Moonlight会话",
                     ));
                 }
-                *slot = Some(s.clone());
-            }
+                s.validate()?;
+                let restart = if let Some(key) = key {
+                    let state = slot.restart.as_ref().ok_or_else(|| {
+                        ffi::failure(
+                            MediaErrorCode::InvalidState,
+                            MediaStage::Negotiation,
+                            "没有可供重启的已成功会话",
+                        )
+                    })?;
+                    state.validate(&request, &key, &operation)?;
+                    let mut state = slot.restart.take().ok_or_else(poison)?;
+                    state.advance(key, &operation);
+                    Some(state)
+                } else {
+                    slot.restart = None;
+                    None
+                };
+                slot.active = Some(s.clone());
+                restart
+            };
             let monitor = s.clone();
             let monitor_inner = inner.clone();
             tokio::spawn(async move {
@@ -416,12 +464,11 @@ impl ClientBackend for MoonlightClient {
                 let _finish = Finish(s.clone());
                 let work_inner = inner.clone();
                 let work_session = s.clone();
-                let result =
-                    tokio::spawn(
-                        async move { run(work_inner, work_session, request, operation).await },
-                    )
-                    .await
-                    .unwrap_or_else(|_| Err(poison()));
+                let result = tokio::spawn(async move {
+                    run(work_inner, work_session, request, operation, restart).await
+                })
+                .await
+                .unwrap_or_else(|_| Err(poison()));
                 if let Err(error) = &result {
                     s.callbacks
                         .events
@@ -438,6 +485,21 @@ impl ClientBackend for MoonlightClient {
             .map_err(|_| poison())?
         })
     }
+}
+
+impl ClientBackend for MoonlightClient {
+    fn capabilities(&self) -> RoleCapabilities {
+        let mut c = self.inner.factory.capabilities();
+        c.max_sessions = 1;
+        c
+    }
+    fn start(
+        &self,
+        request: ClientStart,
+        operation: OperationContext,
+    ) -> MediaFuture<'_, MediaSessionId> {
+        self.start_session(request, operation, None)
+    }
     fn input(&self, request: &InputBatchRequest) -> MediaResult<InputAccepted> {
         request.validate()?;
         let s = self
@@ -445,6 +507,7 @@ impl ClientBackend for MoonlightClient {
             .slot
             .lock()
             .map_err(|_| poison())?
+            .active
             .clone()
             .ok_or_else(|| {
                 ffi::failure(
@@ -472,7 +535,7 @@ impl ClientBackend for MoonlightClient {
     }
     fn interrupt(&self, context: &MediaContext) {
         if let Ok(slot) = self.inner.slot.lock() {
-            if let Some(s) = slot.as_ref().filter(|s| s.context == *context) {
+            if let Some(s) = slot.active.as_ref().filter(|s| s.context == *context) {
                 s.interrupt();
             }
         }
@@ -480,7 +543,7 @@ impl ClientBackend for MoonlightClient {
     fn stop(&self, context: MediaContext, _reason: StopReason) -> MediaFuture<'_, ()> {
         let inner = self.inner.clone();
         Box::pin(async move {
-            let s = inner.slot.lock().map_err(|_| poison())?.clone();
+            let s = inner.slot.lock().map_err(|_| poison())?.active.clone();
             let Some(s) = s else { return Ok(()) };
             if s.context != context {
                 return Err(ffi::failure(
