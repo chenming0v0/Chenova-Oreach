@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::{encoder::SelectedEncoder, error::fail};
 use oreach_media_api::*;
-use std::collections::VecDeque;
+use std::{collections::VecDeque, fs::File, io::Write};
 
 const PIN_PROMPT: &[u8] = b"Please insert pin: ";
 
@@ -17,11 +17,15 @@ pub(crate) struct Observation {
     pub active: u64,
     pub disconnected: u64,
     pub integration: bool,
+    pub integration3: bool,
+    pub stream: crate::stream_change::StreamState,
+    pub stream_log: Option<File>,
     pub pending_client: Option<String>,
     pub diagnostics: VecDeque<String>,
 }
 impl Observation {
     pub fn ready_encoder(&self) -> MediaResult<Option<SelectedEncoder>> {
+        self.stream.health()?;
         if self.port_failed {
             return Err(fail(
                 MediaErrorCode::PortInUse,
@@ -91,6 +95,31 @@ impl Scanner {
             .or_else(|| line.split_once("Info: ").map(|(_, s)| s))
             .unwrap_or(&line)
             .trim();
+        if stdout && message == "OREACH_HOST_INTEGRATION_V3" {
+            out.integration3 = true;
+            out.integration = true;
+        }
+        if stdout && out.integration3 {
+            if let Some(body) = message.strip_prefix("OREACH_STREAM_SESSION_V2 ") {
+                use crate::stream_change::Effect;
+                if let Some(log) = &mut out.stream_log {
+                    if writeln!(log, "{message}").and_then(|_| log.flush()).is_err() {
+                        out.stream.retire();
+                        out.modes.retire("stream_observation_io");
+                        out.runtime_capture_failed = true;
+                        return;
+                    }
+                }
+                match out.stream.feed(body) {
+                    Effect::None => (),
+                    Effect::Clear => out.modes.clear_stream(),
+                    Effect::Quiescent => out.modes.expected_disconnect(),
+                    Effect::Disconnect => { out.disconnected += 1; out.modes.retire("unexpected_stream_disconnect"); }
+                    Effect::Failed => { out.runtime_capture_failed = true; out.modes.retire("stream_identity_failed"); }
+                }
+                return;
+            }
+        }
         if stdout && message == "OREACH_HOST_INTEGRATION_V2" {
             out.integration = true;
         }

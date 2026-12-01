@@ -3,6 +3,8 @@
 @@ -63 +63 @@
 -    COMPILE_DEFINITIONS "PROJECT_ICON_PATH=${SUNSHINE_ICON_PATH};PROJECT_NAME=${PROJECT_NAME};PROJECT_VENDOR=${SUNSHINE_PUBLISHER_NAME};PROJECT_VERSION=${PROJECT_VERSION};PROJECT_VERSION_MAJOR=${PROJECT_VERSION_MAJOR};PROJECT_VERSION_MINOR=${PROJECT_VERSION_MINOR};PROJECT_VERSION_PATCH=${PROJECT_VERSION_PATCH};RC_VERSION_BUILD=${RC_VERSION_BUILD};RC_VERSION_REVISION=${RC_VERSION_REVISION}"  # cmake-lint: disable=C0301
 +    COMPILE_DEFINITIONS "PROJECT_MANIFEST_PATH=${CMAKE_SOURCE_DIR}/src/platform/windows/oreach.manifest;PROJECT_ICON_PATH=${SUNSHINE_ICON_PATH};PROJECT_NAME=${PROJECT_NAME};PROJECT_VENDOR=${SUNSHINE_PUBLISHER_NAME};PROJECT_VERSION=${PROJECT_VERSION};PROJECT_VERSION_MAJOR=${PROJECT_VERSION_MAJOR};PROJECT_VERSION_MINOR=${PROJECT_VERSION_MINOR};PROJECT_VERSION_PATCH=${PROJECT_VERSION_PATCH};RC_VERSION_BUILD=${RC_VERSION_BUILD};RC_VERSION_REVISION=${RC_VERSION_REVISION}"  # cmake-lint: disable=C0301
+@@ -67,0 +68 @@
++        "${CMAKE_SOURCE_DIR}/src/oreach_stream_change.cpp"
 --- a/src/display_device.cpp
 +++ b/src/display_device.cpp
 @@ -932,0 +933,6 @@
@@ -31,7 +33,7 @@
 @@ -262,0 +265,3 @@
 +
 +  // Oreach 校验补丁接缝，防止未补丁二进制被误认为受控 host。
-+  BOOST_LOG(info) << "OREACH_HOST_INTEGRATION_V2";
++  BOOST_LOG(info) << "OREACH_HOST_INTEGRATION_V3";
 --- a/src/nvenc/nvenc_base.cpp
 +++ b/src/nvenc/nvenc_base.cpp
 @@ -678,0 +679,4 @@
@@ -49,10 +51,31 @@
 +    oreach::encode_observation_t oreach_observed;  // 成功初始化后保存实际 SDK 参数。
 --- a/src/nvhttp.cpp
 +++ b/src/nvhttp.cpp
-@@ -1058,0 +1059,2 @@
+@@ -8,0 +9 @@
++#include "oreach_stream_change.h"
+@@ -1058,0 +1060,2 @@
 +    // 本机父进程按客户端标识关联 attempt，PIN 仍只由原始无换行提示触发。
 +    std::cout << "OREACH_PAIR_PENDING_V1 " << nlohmann::json {{"client_unique_id", unique_id}}.dump() << std::endl;
---- a/src/oreach_encode_observation.h
+@@ -1426,0 +1430,6 @@
++    if (!oreach::stream_change::bind_launch(*launch_session)) {
++      tree.put("root.<xmlattr>.status_code", 403);
++      tree.put("root.gamesession", 0);
++      return;
++    }
++    auto launch_guard = util::fail_guard([&] { oreach::stream_change::abandon_launch(launch_session->id); });
+@@ -1484,0 +1494 @@
++    launch_guard.disable();
+@@ -1541,0 +1552,7 @@
++    launch_session->appid = current_appid;
++    if (!oreach::stream_change::bind_launch(*launch_session)) {
++      tree.put("root.<xmlattr>.status_code", 403);
++      tree.put("root.resume", 0);
++      return;
++    }
++    auto launch_guard = util::fail_guard([&] { oreach::stream_change::abandon_launch(launch_session->id); });
+@@ -1585,0 +1603 @@
++    launch_guard.disable();
+--- /dev/null
 +++ b/src/oreach_encode_observation.h
 @@ -0,0 +1,14 @@
 +// SPDX-License-Identifier: AGPL-3.0-only
@@ -69,7 +92,337 @@
 +    std::int64_t bitrate_bps = 0;
 +  };
 +}
---- a/src/oreach_stream_modes.h
+--- /dev/null
++++ b/src/oreach_stream_change.cpp
+@@ -0,0 +1,298 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++#include "oreach_stream_change.h"
++#include "oreach_stream_modes.h"
++#include "rtsp.h"
++#include "stream.h"
++#include <windows.h>
++#include <algorithm>
++#include <atomic>
++#include <cstdlib>
++#include <string_view>
++#include <chrono>
++#include <filesystem>
++#include <fstream>
++#include <mutex>
++#include <optional>
++#include <stdexcept>
++
++namespace oreach::stream_change {
++  using json = nlohmann::json;
++  using clock = std::chrono::steady_clock;
++  namespace {
++    struct identity_t {
++      std::uint32_t launch_id;
++      std::string cert, unique_id;
++      int appid;
++      bool host_audio;
++    };
++    struct session_t {
++      identity_t identity;
++      std::uint64_t serial, revision;
++      json permit, options, observation = nullptr;
++      int audio_channels, audio_mask;
++      bool disconnected = false, joined = false, failed = false;
++    };
++    struct transaction_t {
++      json request;
++      clock::time_point deadline;
++      bool draining = false, armed = false, finished = false, aborted = false;
++      std::optional<std::uint32_t> launch_id;
++    };
++    std::mutex mutex;
++    HANDLE pipe = INVALID_HANDLE_VALUE;
++    std::string instance;
++    json context = nullptr;
++    std::optional<session_t> current;
++    std::optional<identity_t> launch;
++    std::optional<transaction_t> transaction;
++    std::uint64_t next_serial = 0, sequence = 0, revision = 1;
++    bool fatal = false;
++    std::atomic<bool> managed_flag {false};
++
++    bool fields(const json &v, std::initializer_list<const char *> names) {
++      return v.is_object() && v.size() == names.size() &&
++        std::all_of(names.begin(), names.end(), [&](auto name) { return v.contains(name); });
++    }
++    bool hex(const json &v) {
++      if (!v.is_string()) return false;
++      const auto s = v.get<std::string>();
++      return s.size() == 32 && std::all_of(s.begin(), s.end(), [](char c) {
++        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
++      });
++    }
++    bool positive(const json &v) { return v.is_number_unsigned() && v.get<std::uint64_t>() > 0; }
++    bool matches_context(const json &v) {
++      return !context.is_null() && v.at("session_id") == context.at("session_id") &&
++        v.at("generation") == context.at("generation") && v.at("wire_media_id") == context.at("wire_media_id");
++    }
++    bool matches_transaction(const json &v) {
++      if (!transaction) return false;
++      const auto &r = transaction->request;
++      for (auto name : {"session_id", "generation", "wire_media_id", "request_id", "permit_id",
++                        "from_stream_revision", "to_stream_revision", "old_session_serial"}) {
++        if (v.at(name) != r.at(name)) return false;
++      }
++      return true;
++    }
++    bool in_time() { return transaction && clock::now() < transaction->deadline; }
++    void event(const char *kind, const session_t &s, json receipt = nullptr) {
++      json permit = s.permit;
++      if (transaction && transaction->request.at("old_session_serial") == s.serial &&
++          (std::string_view(kind) == "disconnected" || std::string_view(kind) == "joined")) {
++        permit = transaction->request.at("permit_id");
++      }
++      BOOST_LOG(info) << "OREACH_STREAM_SESSION_V2 " << json {
++        {"event", kind}, {"process_instance", instance}, {"sequence", ++sequence},
++        {"session_serial", s.serial}, {"stream_revision", s.revision},
++        {"permit_id", permit}, {"observation", receipt}}.dump();
++    }
++    bool options_valid(const json &o) {
++      if (!fields(o, {"width", "height", "fps", "bitrate_kbps", "codec", "bit_depth", "hdr", "audio", "packet_size"})) return false;
++      if (o.at("width") != 1280 || o.at("height") != 720 || o.at("codec") != "h264" ||
++          o.at("bit_depth") != 8 || o.at("hdr") != false || !positive(o.at("fps")) ||
++          !positive(o.at("bitrate_kbps")) || !positive(o.at("packet_size"))) return false;
++      const auto budget = o.at("bitrate_kbps").get<std::uint64_t>();
++      const auto fps = o.at("fps").get<std::uint64_t>();
++      if (budget < 2000 || budget > 20000 || std::find(rates.begin(), rates.end(), fps) == rates.end()) return false;
++      if (!current || o.at("packet_size") != current->options.at("packet_size")) return false;
++      // 静音不改变GameStream双声道格式；公共manager另核不可变audio选项。
++      if (o.at("audio") != "stereo" && o.at("audio") != "muted") return false;
++      video::config_t candidate {};
++      candidate.width = 1280; candidate.height = 720; candidate.framerate = static_cast<int>(fps);
++      return oreach::supports(candidate);
++    }
++    json reply(const json &r, const char *status, json error = nullptr) {
++      return {{"schema", "oreach.host-stream.local"}, {"version", 2}, {"kind", r.at("kind")},
++        {"request_id", r.value("request_id", json(nullptr))}, {"permit_id", r.value("permit_id", json(nullptr))},
++        {"session_serial", current ? current->serial : 0}, {"status", status}, {"error", error},
++        {"observation", current && !current->joined && !current->disconnected && !current->failed ? current->observation : json(nullptr)}};
++    }
++    json rejected(const json &r) {
++      return reply(r, "failed", {{"code", "invalid_state"}, {"stage", "commit"},
++        {"detail", "本地流命令身份、阶段或期限不匹配"}, {"retryable", false}});
++    }
++    // 此函数不持session_slots锁；调用drain前释放ledger锁，join后再复核。
++    json command(const json &r, const std::function<bool(std::uint64_t)> &drain) {
++      std::unique_lock lock {mutex};
++      if (!r.is_object() || r.value("schema", "") != "oreach.host-stream.local" || r.value("version", 0) != 2 || !r.contains("kind"))
++        throw std::runtime_error("invalid local stream command");
++      const auto kind = r.at("kind").get<std::string>();
++      if (kind == "initialize") {
++        if (!fields(r, {"schema", "version", "kind", "session_id", "generation", "wire_media_id", "stream_revision"}) ||
++            !r.at("session_id").is_string() || r.at("session_id").get<std::string>().empty() ||
++            !positive(r.at("generation")) || !positive(r.at("wire_media_id")) || r.at("stream_revision") != 1 ||
++            (!context.is_null() && context != r)) return rejected(r);
++        context = r;
++        return reply(r, "pending");
++      }
++      const bool arm = kind == "arm";
++      bool shape = arm ? fields(r, {"schema", "version", "kind", "session_id", "generation", "wire_media_id", "request_id",
++        "from_stream_revision", "to_stream_revision", "permit_id", "old_session_serial", "options"}) :
++        fields(r, {"schema", "version", "kind", "session_id", "generation", "wire_media_id", "request_id",
++        "from_stream_revision", "to_stream_revision", "permit_id", "old_session_serial"});
++      if (!shape || !matches_context(r) || !hex(r.at("request_id")) || !hex(r.at("permit_id")) ||
++          !positive(r.at("from_stream_revision")) || !positive(r.at("to_stream_revision")) ||
++          !positive(r.at("old_session_serial"))) return rejected(r);
++      if (arm) {
++        if (matches_transaction(r)) return transaction->request == r && in_time() && !transaction->aborted ? reply(r, "prepared") : rejected(r);
++        if ((transaction && !transaction->finished && !transaction->aborted) || !current || current->joined || current->disconnected || current->failed ||
++            launch || current->observation.is_null() || r.at("old_session_serial") != current->serial ||
++            r.at("from_stream_revision") != revision || r.at("to_stream_revision").get<std::uint64_t>() <= revision || !options_valid(r.at("options"))) return rejected(r);
++        transaction = transaction_t {r, clock::now() + std::chrono::seconds(20)};
++        return reply(r, "prepared");
++      }
++      if (!matches_transaction(r)) return rejected(r);
++      if (kind == "abort") {
++        if (transaction->aborted) return reply(r, "aborted");
++        if (transaction->draining || !current || current->serial != r.at("old_session_serial") || current->disconnected || current->joined || current->failed) return rejected(r);
++        transaction->aborted = true;
++        return reply(r, "aborted");
++      }
++      if (kind == "finish" && transaction->finished) return reply(r, "finished");
++      if (!in_time() || transaction->aborted || fatal) return rejected(r);
++      if (kind == "drain_arm") {
++        if (transaction->armed) return reply(r, "joined_and_armed");
++        if (!current || current->serial != r.at("old_session_serial")) return rejected(r);
++        transaction->draining = true;
++        transaction->deadline = clock::now() + std::chrono::seconds(40);
++        const auto serial = current->serial;
++        const bool already_joined = current->joined;
++        lock.unlock();
++        const bool drained = already_joined || drain(serial);
++        lock.lock();
++        if (!drained || !matches_transaction(r) || !in_time() || !current || current->serial != serial || !current->joined || fatal) return rejected(r);
++        transaction->armed = true;
++        return reply(r, "joined_and_armed");
++      }
++      if (kind == "query") return reply(r, transaction->armed ? "joined_and_armed" : "prepared");
++      if (kind == "finish") {
++        if (!transaction->armed || !current || current->joined || current->disconnected || current->failed ||
++            current->serial <= r.at("old_session_serial").get<std::uint64_t>() || current->permit != r.at("permit_id") || current->observation.is_null()) return rejected(r);
++        revision = r.at("to_stream_revision").get<std::uint64_t>();
++        transaction->finished = true;
++        return reply(r, "finished");
++      }
++      return rejected(r);
++    }
++  }
++
++  bool managed() { return managed_flag.load(); }
++  bool open_control() {
++    try {
++      const auto directory = _wgetenv(L"OREACH_PRIVATE_STATE_DIR");
++      // 原直连云端入口没有父进程接线文件，保持integration2普通生命周期。
++      if (!directory) return true;
++      const auto path = std::filesystem::path(directory) / "oreach-stream-control.json";
++      if (!std::filesystem::exists(path)) return true;
++      managed_flag.store(true);
++      std::ifstream input(path);
++      const auto settings = json::parse(input);
++      const auto name = settings.at("pipe").get<std::string>();
++      if (!hex(settings.at("process_instance")) || name != "\\\\.\\pipe\\oreach-stream-" + settings.at("process_instance").get<std::string>()) return false;
++      const std::wstring wide_name(name.begin(), name.end());
++      pipe = CreateFileW(wide_name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
++      if (pipe == INVALID_HANDLE_VALUE) return false;
++      ULONG pid = 0;
++      DWORD mode = PIPE_READMODE_MESSAGE | PIPE_NOWAIT;
++      if (!GetNamedPipeServerProcessId(pipe, &pid) || pid != settings.at("parent_pid").get<ULONG>() ||
++          !SetNamedPipeHandleState(pipe, &mode, nullptr, nullptr)) { close_control(); return false; }
++      instance = settings.at("process_instance").get<std::string>();
++      return true;
++    } catch (...) { close_control(); return false; }
++  }
++  bool poll_control(const std::function<bool(std::uint64_t)> &drain) {
++    if (!managed()) return true;
++    if (pipe == INVALID_HANDLE_VALUE) return false;
++    DWORD available = 0;
++    if (!PeekNamedPipe(pipe, nullptr, 0, nullptr, &available, nullptr)) return false;
++    if (!available) return true;
++    char bytes[16384]; DWORD count = 0;
++    if (!ReadFile(pipe, bytes, sizeof(bytes), &count, nullptr) || !count) return false;
++    try {
++      auto result = command(json::parse(bytes, bytes + count), drain).dump();
++      DWORD written = 0;
++      return WriteFile(pipe, result.data(), static_cast<DWORD>(result.size()), &written, nullptr) && written == result.size();
++    } catch (...) { return false; }
++  }
++  void close_control() {
++    if (pipe != INVALID_HANDLE_VALUE) CloseHandle(pipe);
++    pipe = INVALID_HANDLE_VALUE;
++  }
++  bool bind_launch(const rtsp_stream::launch_session_t &value) {
++    if (!managed()) return true;
++    std::lock_guard lock {mutex};
++    if (context.is_null() || fatal || launch || value.client_cert.empty() || value.unique_id.empty()) return false;
++    if (next_serial != 0) {
++      if (!transaction || !in_time() || !transaction->armed || transaction->aborted || transaction->finished || transaction->launch_id ||
++          !current || !current->joined || current->identity.cert != value.client_cert || current->identity.unique_id != value.unique_id ||
++          current->identity.appid != value.appid || current->identity.host_audio != value.host_audio) return false;
++      const auto &o = transaction->request.at("options");
++      if (o.at("width") != value.width || o.at("height") != value.height || o.at("fps") != value.fps || value.enable_hdr) return false;
++      transaction->launch_id = value.id;
++    }
++    launch = identity_t {value.id, value.client_cert, value.unique_id, value.appid, value.host_audio};
++    return true;
++  }
++  void abandon_launch(std::uint32_t id) {
++    std::lock_guard lock {mutex};
++    if (launch && launch->launch_id == id) {
++      launch.reset();
++      // 已drain后的失败不重新发permit；父端超时/失败执行完整Stop。
++      if (next_serial) fatal = true;
++    }
++  }
++  std::uint64_t allocated(const stream::config_t &config, const rtsp_stream::launch_session_t &value) {
++    std::lock_guard lock {mutex};
++    if (fatal || !launch || launch->launch_id != value.id || launch->cert != value.client_cert || launch->unique_id != value.unique_id) return 0;
++    json permit = nullptr;
++    std::uint64_t stream_revision = 1;
++    if (next_serial) {
++      if (!transaction || !in_time() || !transaction->armed || transaction->launch_id != value.id || !current || !current->joined) return 0;
++      const auto &o = transaction->request.at("options");
++      if (o.at("width") != config.monitor.width || o.at("height") != config.monitor.height || o.at("fps") != config.monitor.framerate ||
++          o.at("bitrate_kbps") != config.oreach_rtsp_budget_kbps || o.at("packet_size") != config.packetsize ||
++          config.monitor.videoFormat != 0 || config.monitor.dynamicRange != 0 || config.audio.channels != current->audio_channels || config.audio.mask != current->audio_mask) return 0;
++      permit = transaction->request.at("permit_id");
++      stream_revision = transaction->request.at("to_stream_revision").get<std::uint64_t>();
++    }
++    json options = {{"width", config.monitor.width}, {"height", config.monitor.height}, {"fps", config.monitor.framerate},
++      {"bitrate_kbps", config.oreach_rtsp_budget_kbps}, {"packet_size", config.packetsize}, {"encoder_bitrate_kbps", config.monitor.bitrate}};
++    current = session_t {*launch, ++next_serial, stream_revision, permit, options, nullptr, config.audio.channels, config.audio.mask};
++    launch.reset();
++    event("allocated", *current);
++    return current->serial;
++  }
++  void disconnected(std::uint64_t serial) {
++    if (!managed()) { BOOST_LOG(info) << "CLIENT DISCONNECTED"; return; }
++    std::lock_guard lock {mutex};
++    if (!current || current->serial != serial || current->disconnected) return;
++    current->disconnected = true;
++    event("disconnected", *current);
++  }
++  void joined(std::uint64_t serial) {
++    std::lock_guard lock {mutex};
++    if (!current || current->serial != serial || current->joined) return;
++    current->joined = true;
++    event("joined", *current);
++  }
++  void failed(std::uint64_t serial) {
++    std::lock_guard lock {mutex};
++    if (!current || current->serial != serial || current->failed) return;
++    current->failed = true; fatal = true;
++    event("failed", *current);
++  }
++  void configured(std::uint64_t serial, std::uint64_t round, std::uint64_t config_revision,
++                  const video::config_t &config, const encode_observation_t &actual,
++                  const std::string &encoder, const std::string &backend) {
++    std::lock_guard lock {mutex};
++    if (!current || current->serial != serial || current->joined || current->disconnected || current->failed) return;
++    const auto optional = [](auto v) -> json { return v > 0 ? json(v) : json(nullptr); };
++    current->observation = {{"source", "sunshine_encoder_session"}, {"process_instance", instance}, {"session_serial", serial},
++      {"config_revision", config_revision}, {"probe_round", round}, {"encoder", encoder}, {"backend", backend},
++      {"rtsp_budget_kbps", current->options.at("bitrate_kbps")}, {"rtsp_encoder_bitrate_kbps", current->options.at("encoder_bitrate_kbps")},
++      {"accepted", {{"width", config.width}, {"height", config.height}, {"fps", config.framerate}, {"encoder_bitrate_bps", std::uint64_t(config.bitrate) * 1000}}},
++      {"actual", {{"width", optional(actual.width)}, {"height", optional(actual.height)}, {"fps_num", optional(actual.fps_num)},
++        {"fps_den", optional(actual.fps_den)}, {"encoder_bitrate_bps", optional(actual.bitrate_bps)}}}, {"first_idr_pts_us", nullptr}};
++    event("configured", *current, current->observation);
++  }
++}
+--- /dev/null
++++ b/src/oreach_stream_change.h
+@@ -0,0 +1,26 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++#pragma once
++#include <cstdint>
++#include <functional>
++#include <string>
++#include "oreach_encode_observation.h"
++
++namespace rtsp_stream { struct launch_session_t; }
++namespace stream { struct config_t; }
++namespace video { struct config_t; }
++namespace oreach::stream_change {
++  // 控制消息只由RTSP owner消费；输入reset和join沿用原session生命周期。
++  bool open_control();
++  bool managed();
++  bool poll_control(const std::function<bool(std::uint64_t)> &drain);
++  void close_control();
++  bool bind_launch(const rtsp_stream::launch_session_t &launch);
++  void abandon_launch(std::uint32_t launch_id);
++  std::uint64_t allocated(const stream::config_t &config, const rtsp_stream::launch_session_t &launch);
++  void disconnected(std::uint64_t serial);
++  void joined(std::uint64_t serial);
++  void failed(std::uint64_t serial);
++  void configured(std::uint64_t serial, std::uint64_t round, std::uint64_t revision,
++                  const video::config_t &config, const encode_observation_t &actual,
++                  const std::string &encoder, const std::string &backend);
++}
+--- /dev/null
 +++ b/src/oreach_stream_modes.h
 @@ -0,0 +1,96 @@
 +// SPDX-License-Identifier: AGPL-3.0-only
@@ -192,7 +545,7 @@
 +        }
 +      }
 +    }
---- a/src/platform/windows/oreach.manifest
+--- /dev/null
 +++ b/src/platform/windows/oreach.manifest
 @@ -0,0 +1,11 @@
 +<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -216,26 +569,111 @@
 +1 24 TOSTRING(PROJECT_MANIFEST_PATH)
 --- a/src/rtsp.cpp
 +++ b/src/rtsp.cpp
-@@ -35,0 +36 @@
+@@ -13,0 +14 @@
++#include "oreach_stream_change.h"
+@@ -35,0 +37 @@
 +#include "oreach_stream_modes.h"
-@@ -1287,0 +1289,6 @@
+@@ -629,0 +632 @@
++          const auto serial = stream::session::oreach_serial(slot);
+@@ -630,0 +634 @@
++          oreach::stream_change::joined(serial);
+@@ -648,0 +653 @@
++          const auto serial = stream::session::oreach_serial(slot);
+@@ -649,0 +655 @@
++          oreach::stream_change::joined(serial);
+@@ -677,0 +684,14 @@
++    bool drain_stream(std::uint64_t serial) {
++      auto lg = _session_slots.lock();
++      for (auto i = _session_slots->begin(); i != _session_slots->end(); ++i) {
++        auto &slot = *(*i);
++        if (stream::session::oreach_serial(slot) != serial) continue;
++        stream::session::stop(slot);
++        stream::session::join(slot);
++        _session_slots->erase(i);
++        oreach::stream_change::joined(serial);
++        return true;
++      }
++      return false;
++    }
++
+@@ -679,7 +699,4 @@
+-      // If we have a session, we will return to the server loop every
+-      // 500ms to allow session cleanup to happen.
+-      if (session_count() > 0) {
+-        io_context.run_one_for(500ms);
+-      } else {
+-        io_context.run_one();
+-      }
++      // 同一RTSP owner有界消费私有命令；没有流时也持续处理initialize/commit。
++      if (oreach::stream_change::managed()) io_context.run_one_for(25ms);
++      else if (session_count() > 0) io_context.run_one_for(500ms);
++      else io_context.run_one();
+@@ -1218,0 +1236,2 @@
++    config.oreach_rtsp_budget_kbps = static_cast<int>(configuredBitrateKbps);
++
+@@ -1287,0 +1307,6 @@
 +    // launch 可能更换后端；旧 offer 不能绕过本轮精确模式结果。
 +    std::unique_lock probe_lock {oreach::probe_mutex, std::try_to_lock};
 +    if (!probe_lock.owns_lock() || !video::oreach_stream_mode_supported(config.monitor)) {
 +      respond(sock, session, &option, 400, "OREACH STREAM MODE UNSUPPORTED", req->sequenceNumber, {});
 +      return;
 +    }
+@@ -1288,0 +1314,4 @@
++    if (!stream_session) {
++      respond(sock, session, &option, 403, "OREACH STREAM PERMIT REQUIRED", req->sequenceNumber, {});
++      return;
++    }
+@@ -1293,0 +1323 @@
++      oreach::stream_change::failed(stream::session::oreach_serial(*stream_session));
+@@ -1339,0 +1370,6 @@
++    if (!oreach::stream_change::open_control()) {
++      shutdown_event->raise(true);
++      server.stop();
++      return;
++    }
++    auto control_guard = util::fail_guard([] { oreach::stream_change::close_control(); });
+@@ -1344,0 +1381,4 @@
++        if (!oreach::stream_change::poll_control([](auto serial) { return server.drain_stream(serial); })) {
++          shutdown_event->raise(true);
++          break;
++        }
+--- a/src/stream.cpp
++++ b/src/stream.cpp
+@@ -6,0 +7 @@
++#include "oreach_stream_change.h"
+@@ -562,0 +564 @@
++    std::uint64_t oreach_stream_serial = 0;  // 进程内单调身份，不传送指针。
+@@ -789 +791 @@
+-          BOOST_LOG(info) << "CLIENT DISCONNECTED"sv;
++          oreach::stream_change::disconnected(session->oreach_stream_serial);
+@@ -2265,0 +2268,2 @@
++    std::uint64_t oreach_serial(const session_t &session) { return session.oreach_stream_serial; }
++
+@@ -2390,0 +2395,2 @@
++      const auto serial = oreach::stream_change::allocated(config, launch_session);
++      if (!serial && oreach::stream_change::managed()) return nullptr;
+@@ -2391,0 +2398 @@
++      session->oreach_stream_serial = serial;
+--- a/src/stream.h
++++ b/src/stream.h
+@@ -31,0 +32 @@
++    int oreach_rtsp_budget_kbps = 0;  // 归一前的实际RTSP网络预算。
+@@ -89,0 +91 @@
++    std::uint64_t oreach_serial(const session_t &session);
 --- a/src/video.cpp
 +++ b/src/video.cpp
-@@ -39,0 +40,2 @@
+@@ -5,0 +6 @@
++#include "oreach_stream_change.h"
+@@ -39,0 +41,3 @@
 +#include "oreach_stream_modes.h"
 +#include "rtsp.h"
-@@ -621,0 +624,4 @@
++#include "stream.h"
+@@ -621,0 +626,4 @@
 +    }
 +
 +    oreach::encode_observation_t observed_config() const {
 +      return device->nvenc->oreach_observed;
-@@ -2693,0 +2700,28 @@
+@@ -2693,0 +2702,34 @@
 +  // 两条 Windows 编码路径均从成功会话取值；不从 launch/setup 请求生成确认。
 +  oreach::encode_observation_t observe_encode_session(encode_session_t &session) {
 +    if (auto av = dynamic_cast<avcodec_encode_session_t *>(&session)) {
@@ -249,9 +687,13 @@
 +  }
 +
 +  std::unique_ptr<encode_session_t> make_stream_encode_session(platf::display_t *disp, const encoder_t &encoder,
-+      const config_t &config, int width, int height, std::unique_ptr<platf::encode_device_t> device) {
++      const config_t &config, int width, int height, std::unique_ptr<platf::encode_device_t> device, stream::session_t *channel_data) {
 +    const auto [round, revision] = oreach::begin_stream();
-+    auto failure = util::fail_guard([&]() { oreach::failed_stream(round, revision); });
++    const auto serial = stream::session::oreach_serial(*channel_data);
++    auto failure = util::fail_guard([&]() {
++      oreach::failed_stream(round, revision);
++      oreach::stream_change::failed(serial);
++    });
 +    if (!oreach::supports(config)) {
 +      return nullptr;
 +    }
@@ -260,27 +702,29 @@
 +        disp->output_name, disp->oreach_adapter, encoder.codec_from_config(config).name, std::string(encoder.name))) {
 +      return nullptr;
 +    }
++    oreach::stream_change::configured(serial, round, revision, config, observe_encode_session(*session),
++      encoder.codec_from_config(config).name, std::string(encoder.name));
 +    failure.disable();
 +    return session;
 +  }
 +
-@@ -2718 +2752 @@
+@@ -2718 +2760 @@
 -    auto session = make_encode_session(disp.get(), encoder, config, disp->width, disp->height, std::move(encode_device));
-+    auto session = make_stream_encode_session(disp.get(), encoder, config, disp->width, disp->height, std::move(encode_device));
-@@ -2958 +2992 @@
++    auto session = make_stream_encode_session(disp.get(), encoder, config, disp->width, disp->height, std::move(encode_device), channel_data);
+@@ -2958 +3000 @@
 -    auto session = make_encode_session(disp, encoder, ctx.config, img.width, img.height, std::move(encode_device));
-+    auto session = make_stream_encode_session(disp, encoder, ctx.config, img.width, img.height, std::move(encode_device));
-@@ -3321 +3355,3 @@
++    auto session = make_stream_encode_session(disp, encoder, ctx.config, img.width, img.height, std::move(encode_device), ctx.channel_data);
+@@ -3321 +3363,3 @@
 -  int validate_config(std::shared_ptr<platf::display_t> disp, const encoder_t &encoder, const config_t &config) {
 +  int validate_config(std::shared_ptr<platf::display_t> disp, const encoder_t &encoder, const config_t &config,
 +                      oreach::encode_observation_t *observed = nullptr, const char **stage = nullptr) {
 +    if (stage) *stage = "device";
-@@ -3326,0 +3363 @@
+@@ -3326,0 +3371 @@
 +    if (stage) *stage = "configure";
-@@ -3330,0 +3368,2 @@
+@@ -3330,0 +3376,2 @@
 +    if (observed) *observed = observe_encode_session(*session);
 +    if (stage) *stage = "convert";
-@@ -3342 +3381,6 @@
+@@ -3342 +3389,6 @@
 -    auto packets = mail::man->queue<packet_t>(mail::video_packets);
 +    // 精确探测使用独立 mailbox，测试帧不能污染生产发送队列。
 +    auto probe_mail = observed ? std::make_shared<safe::mail_raw_t>() : mail::man;
@@ -288,12 +732,12 @@
 +    const auto deadline = std::chrono::steady_clock::now() + 2s;
 +    int attempts = 0;
 +    if (stage) *stage = "idr";
-@@ -3343,0 +3388,4 @@
+@@ -3343,0 +3396,4 @@
 +      if (observed && (++attempts > 8 || std::chrono::steady_clock::now() >= deadline)) {
 +        if (stage) *stage = "deadline";
 +        return -1;
 +      }
-@@ -3661,0 +3710,66 @@
+@@ -3661,0 +3718,66 @@
 +  // 只验证原算法最终选定的 H.264 后端，不修改其能力标志或回退优先级。
 +  int probe_stream_modes(std::uint64_t round, const std::string &output) {
 +    oreach::mode_table_t table;
@@ -360,7 +804,7 @@
 +    return oreach::supports(config);
 +  }
 +
-@@ -3662,0 +3777,11 @@
+@@ -3662,0 +3785,11 @@
 +    // 原入口仅允许空闲期探测；互斥锁避免两个 launch 同时污染选择与测试帧。
 +    std::unique_lock probe_lock {oreach::probe_mutex, std::try_to_lock};
 +    if (!probe_lock.owns_lock() || rtsp_stream::session_count() != 0) return -1;
@@ -372,12 +816,12 @@
 +      failed.output = output;
 +      oreach::end_probe(failed, false, 0);
 +    });
-@@ -3673 +3798,3 @@
+@@ -3673 +3806,3 @@
 -      return 0;
 +      const auto result = probe_stream_modes(round, output);
 +      probe_failure.disable();
 +      return result;
-@@ -3929 +4056,3 @@
+@@ -3929 +4064,3 @@
 -    return 0;
 +    const auto result = probe_stream_modes(round, output);
 +    probe_failure.disable();
