@@ -44,7 +44,7 @@ env:
   PYTHONDONTWRITEBYTECODE: '1'
 concurrency:
   group: media-native-control2-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   branch-policy:
     runs-on: ubuntu-24.04
