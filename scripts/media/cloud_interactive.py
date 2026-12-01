@@ -137,9 +137,14 @@ def main():
         info['host_tools'] = {path.name: sha256(path) for path in host_tools}
         for script, extra, result in [
             ('run_lifecycle.py', [], 'host-lifecycle'),
+            ('run_exact_modes.py', ['--library', runtime / 'oreach_media_client.dll'], 'host-exact-modes'),
             ('run_protocol_os.py', ['--library', runtime / 'oreach_media_client.dll',
                                     '--window', args.os_window.resolve()], 'host-protocol-os')]:
             try:
+                if script == 'run_exact_modes.py':
+                    for check in ('test_exact_probe.py', 'test_encoder_selection.py'):
+                        execute([sys.executable, '-B', REPO / 'tests/media/windows-host' / check],
+                                output / (check.removesuffix('.py') + '.log'))
                 if script == 'run_protocol_os.py':
                     execute([sys.executable, '-B', REPO / 'tests/media/windows-host/test_protocol_input.py'],
                             output / 'host-protocol-input-regression.log')
@@ -150,10 +155,14 @@ def main():
                 dest = output / result
                 dest.mkdir()
                 for name in ['lifecycle.json', 'protocol-os.json', 'os-events.json', 'received.h264',
-                             'host-observation.json', 'window-current.json']:
+                             'host-observation.json', 'window-current.json', 'exact-modes.json']:
                     source = private / result / name
                     if source.is_file():
                         shutil.copy2(source, dest / name)
+            if script == 'run_exact_modes.py':
+                sys.path.insert(0, str(REPO / 'tests/media/windows-host'))
+                from stream_probe_evidence import check_exact_report
+                check_exact_report(require_json(dest / 'exact-modes.json'), dict(identity))
             if script == 'run_protocol_os.py':
                 protocol = require_json(dest / 'protocol-os.json')
                 if protocol.get('status') != 'passed' or any(str(protocol.get(k)) != v for k, v in identity):

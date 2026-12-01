@@ -4,7 +4,7 @@ import copy
 import json
 from pathlib import Path
 import unittest
-from stream_probe_evidence import ProbeReplay, RATES, envelope, check_snapshot, check_stream
+from stream_probe_evidence import ProbeReplay, RATES, envelope, check_snapshot, check_stream, check_exact_report
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -128,6 +128,39 @@ class ExactProbeTests(unittest.TestCase):
         changed['diagnostics']['stream_modes']['table']['tuples'][2].update(accepted=False, stage='configure')
         with self.assertRaisesRegex(ValueError, 'hole'):
             check_snapshot(changed)
+
+    def test_full_cloud_report_requires_all_cases_source_and_actual_values(self):
+        identity = dict(source_sha='unit-source', run_id='1', run_attempt='1')
+        report = dict(identity, scope='configure_and_idr_not_throughput', status='passed', skips=0, cases=[])
+        for fps, budget in [(30, b) for b in (8000, 2000, 14000, 20000)] + [(f, 8000) for f in RATES[1:]]:
+            rows = events(2)
+            table = dict(round=2, output=rows[0]['output'], adapter='0:123', implementation='libx264 [software]',
+                         hardware=False, level='configure_and_idr', max_fps=144, tuples=rows[1:-1])
+            cap = dict(codec='h264', max_width=1280, max_height=720, max_fps=144, bit_depths=[8], hdr=False,
+                       hardware=False, implementation=table['implementation'])
+            target = budget * 80 // 100
+            target -= min(192, target // 5)
+            target -= min(500, target // 10)
+            actual = dict(rows[1], event='configured', revision=1, fps=fps, fps_num=fps, fps_den=1,
+                          stage='session_created', bitrate_bps=target * 1000)
+            del actual['accepted']
+            observed = dict(prepared=dict(offer=dict(codecs=[cap])), diagnostics=dict(pid=123,
+                            stream_modes=dict(round=2, pending=False, failure=None, table=table, stream=actual)))
+            report['cases'].append(dict(fps=fps, budget_kbps=budget, status='passed',
+                result='session_configured_and_access_unit', pid=123, probe=dict(round=1, max_fps=144),
+                actual=actual, observed=observed))
+        self.assertEqual(len(check_exact_report(report, identity)), 8)
+        for change in ('missing', 'source', 'skip', 'failed', 'fake_actual', 'false_rejection'):
+            bad = copy.deepcopy(report)
+            if change == 'missing': bad['cases'].pop()
+            elif change == 'source': bad['source_sha'] = 'old'
+            elif change == 'skip': bad['skips'] = 1
+            elif change == 'failed': bad['cases'][0]['status'] = 'failed'
+            elif change == 'fake_actual': bad['cases'][0]['actual']['bitrate_bps'] = 8000000
+            elif change == 'false_rejection':
+                bad['cases'][0].update(result='explicitly_rejected', error=dict(code='unsupported'))
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                check_exact_report(bad, identity)
 
     def test_production_sources_wire_current_evidence_and_patch_origin(self):
         src = ROOT / 'engine/host/windows/src'

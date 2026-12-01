@@ -171,3 +171,23 @@ def check_stream(snapshot, fps, budget_kbps, minimum_round):
     target -= min(500, target // 10)
     require(stream['bitrate_bps'] in (target * 1000, target * 1000 - 1), 'actual encoder bitrate mismatch')
     return stream
+
+
+def check_exact_report(report, identity):
+    """八个真实场景及同来源均必需；配置拒绝不计为该模式成功运行。"""
+    require(report.get('status') == 'passed' and report.get('scope') == 'configure_and_idr_not_throughput'
+            and report.get('skips') == 0 and not report.get('cleanup_error'), 'exact run incomplete')
+    require(all(str(report.get(k)) == str(v) for k, v in identity.items()), 'exact source mismatch')
+    expected = [(30, budget) for budget in (8000, 2000, 14000, 20000)] + [(fps, 8000) for fps in RATES[1:]]
+    cases = report.get('cases', [])
+    require([(c.get('fps'), c.get('budget_kbps')) for c in cases] == expected, 'exact cases incomplete')
+    for case in cases:
+        require(case.get('status') == 'passed', 'exact case failed')
+        if case.get('result') == 'explicitly_rejected':
+            require(case['fps'] > case['probe']['max_fps'] and case['error']['code'] == 'unsupported', 'invalid rejection')
+        else:
+            require(case.get('result') == 'session_configured_and_access_unit', 'missing encoded access unit')
+            require(case.get('pid') == case['observed']['diagnostics']['pid'], 'exact process changed')
+            actual = check_stream(case['observed'], case['fps'], case['budget_kbps'], case['probe']['round'])
+            require(case.get('actual') == actual, 'exact adopted values differ')
+    return cases

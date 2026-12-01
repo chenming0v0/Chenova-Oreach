@@ -450,6 +450,7 @@ jobs:
       - name: Build actual Windows host harness
         shell: pwsh
         run: |
+          cargo +1.100.1 test --manifest-path engine/Cargo.toml --locked --target x86_64-pc-windows-msvc -p oreach-host-windows --lib
           cargo +1.100.1 test --manifest-path engine/Cargo.toml --locked --target x86_64-pc-windows-msvc -p oreach-host-windows --test host_lifecycle
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo +1.100.1 build --manifest-path engine/Cargo.toml --locked --target x86_64-pc-windows-msvc -p oreach-host-windows --example windows-host-harness

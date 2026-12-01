@@ -1,6 +1,6 @@
 # 随包 Windows Sunshine host
 
-`WindowsHost` 实现冻结 `oreach_media_api::HostBackend`，构造注入本机 `HostPaths` 与 `Arc<dyn GameStreamRoute>`。H.264 最大1280×720/30fps，8-bit SDR，固定 Sunshine 自动选择可用硬件编码器并保留软件回退；静音或经 WASAPI loopback 初始化确认的 Stereo。音视频、加密和输入协议均由固定 Sunshine 实现。
+`WindowsHost` 实现冻结 `oreach_media_api::HostBackend`，构造注入本机 `HostPaths` 与 `Arc<dyn GameStreamRoute>`。H.264 固定1280×720、8-bit SDR，默认30fps；30/60/90/120/144逐档以实际配置与IDR探测生成保守能力，固定 Sunshine 自动选择可用硬件编码器并保留软件回退；静音或经 WASAPI loopback 初始化确认的 Stereo。音视频、加密和输入协议均由固定 Sunshine 实现。
 
 ## 管理器装配
 
@@ -35,7 +35,7 @@ Windows `display_id` 直接使用 `enumerate_displays()` 返回的 GDI 输出名
 随包路径：
 
 - `resources/media/sunshine/sunshine.exe`
-- 同目录 `oreach-host-build.json`，固定 revision、integration=1 和 exe hash
+- 同目录 `oreach-host-build.json`，固定 revision、integration=2 和 exe hash
 - `assets/`：实际构建 WebUI、shaders、Desktop封面及上游公共/Windows资源
 - 实际 PE 审计所需 DLL。特别补齐上游通过 LoadLibrary 使用的 `zlib1.dll`；不能只扫描静态 import table。本地 stage 复制构建根 DLL，构建 owner 仍需补齐并审计依赖。
 - `LICENSE.Sunshine`，发行总许可清单需同时包含 GPLv3、libvirtualhid MIT/HIDMaestro MIT 及实际媒体依赖许可；完整源码资产包含本补丁和所有锁定源。
@@ -48,7 +48,7 @@ CMake 不负责全局 CI、安装器或发行清单。Windows 10 1903+ manifest 
 
 prepare 校验活动显示、普通输入桌面、资源/构建标记与实际编码探测；内核 IP Helper 核对 HTTP/HTTPS/RTSP/WebUI 监听所属 PID，加真实 serverinfo 和证书指纹后返回。Sunshine 三路 UDP 在 launch 时才出现，HostActive 时再核对。启动前端口 preflight 仅用于尽早报告，最终 bind/Ready 仍是权威结果。
 
-没有活动显示返回 capture_unavailable；最终 `Found H.264 encoder` 记录固定上游的实际选择，据此发布 implementation 与硬件属性；候选探测日志不构成 Ready。未知实现保留名称，以 false 发布冻结硬件字段并在诊断中标记未知。已运行时检测显示拔除、锁屏/安全桌面、lease 撤销或进程异常，关闭路由并停 host。普通进程不支持对更高完整性管理员窗口注入；UI 明示该范围，OS证据验证普通窗口实际事件。
+没有活动显示返回 capture_unavailable；最终 `Found H.264 encoder` 记录固定上游的实际选择，据此关联 implementation 与硬件属性；完整精确模式轮次成功后才发布能力，候选日志不构成 Ready。未知实现保留名称，以 false 发布冻结硬件字段并在诊断中标记未知。已运行时检测显示拔除、锁屏/安全桌面、lease 撤销或进程异常，关闭路由并停 host。普通进程不支持对更高完整性管理员窗口注入；UI 明示该范围，OS证据验证普通窗口实际事件。
 
 ## 启动配置与自动解码边界
 
@@ -56,6 +56,6 @@ prepare 校验活动显示、普通输入桌面、资源/构建标记与实际�
 
 客户端正式装配使用 Moonlight VDS_AUTO，尝试硬件并保留软件回退；默认音量为 0，native_input=false。AUTO 请求、GPU 名称和能力 hardware 字段均不等于实际选中硬解，须由同 session 的 AVHWDeviceContext/adapter 和帧证明。OperationAccepted 与首帧分别表示已提交和开始呈现，不能充当远端编码参数回执。
 
-当前 host 继续发布 720p30，PrivateConfig 的 1280×720 上限保持。固定 Sunshine validate_encoder 的 1080p60 自检不是 120/144 模式表；客户端 INT_MAX 也不是高帧率性能证据。Windows 客户端先保留默认 720p30 合同，高模式等待精确 decoder 证据；host 高模式依赖 S2 的受控 tuple probe 与实际 session 配置确认。当前会话修改返回 Unsupported，同批准动态切换依赖 S1 的认证控制交易和 manager 生命周期支持。
+PrivateConfig 的 1280×720 上限保持。受控 integration2 在最终编码器上逐档创建编码会话并验证IDR；v1上限只覆盖从30起连续通过的候选，实际流另记录编码器采用参数。详细合同见 upstream/STREAM-MODES.md。固定 Sunshine 原1080p60自检和客户端 INT_MAX 均不提供高帧率性能证据；Windows 客户端高模式仍需自身精确decoder证据。当前会话修改返回 Unsupported，同批准动态切换依赖 S1 的认证控制交易和 manager 生命周期支持。
 
 云端命令、配置测试必需类、生命周期 runner、真实 OS 窗口和媒体闭环接入方法见 `tests/media/windows-host/README.md`。

@@ -15,6 +15,9 @@ def run(args):
     state = args.output / 'host-state'
     state.mkdir()
     report = dict(scope='configure_and_idr_not_throughput', status='failed', cases=[], skips=0)
+    report.update({key: os.environ.get(env) for key, env in {
+        'source_sha': 'GITHUB_SHA', 'run_id': 'GITHUB_RUN_ID', 'run_attempt': 'GITHUB_RUN_ATTEMPT',
+        'repository': 'GITHUB_REPOSITORY'}.items()})
     host = client = None
     log = (args.output / 'harness-errors.log').open('w', encoding='utf-8')
     try:
