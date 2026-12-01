@@ -51,10 +51,18 @@ impl StreamObservationsV2 {
     /// 这里只验证回执内容；session/permit、真实 join 和最终 ACK 由 manager 验证。
     pub fn missing_for(&self, requested: &StreamOptions) -> Vec<MissingStreamEvidence> {
         let mut missing = Vec::new();
-        if self.host.as_ref().is_none_or(|host| !host.matches_requested(requested)) {
+        if self
+            .host
+            .as_ref()
+            .is_none_or(|host| !host.matches_requested(requested))
+        {
             missing.push(MissingStreamEvidence::HostSessionParameters);
         }
-        if self.decoder.as_ref().is_none_or(|decoder| !decoder.matches_requested(requested)) {
+        if self
+            .decoder
+            .as_ref()
+            .is_none_or(|decoder| !decoder.matches_requested(requested))
+        {
             missing.push(MissingStreamEvidence::DecoderOutputDimensions);
         }
         if !matches!((&self.decoder, &self.first_presented), (Some(decoder), Some(frame))
@@ -129,11 +137,17 @@ impl StreamStatusV2 {
             {
                 return Err(stream_contract_error("空闲状态不能携带切换请求"));
             }
-        } else if self.request_id.is_none() || self.requested.is_none() || self.from_stream_revision.is_none() {
+        } else if self.request_id.is_none()
+            || self.requested.is_none()
+            || self.from_stream_revision.is_none()
+        {
             return Err(stream_contract_error("交易状态缺少原请求身份或参数"));
         }
         if self.outcome == StreamOutcomeV2::Applied {
-            let requested = self.requested.as_ref().ok_or_else(|| stream_contract_error("成功状态缺少请求"))?;
+            let requested = self
+                .requested
+                .as_ref()
+                .ok_or_else(|| stream_contract_error("成功状态缺少请求"))?;
             if self.phase != StreamPhaseV2::Stable
                 || self.applied_revision != Some(self.stream_revision)
                 || self.to_stream_revision != Some(self.stream_revision)
@@ -144,7 +158,9 @@ impl StreamStatusV2 {
                 || !self.missing_evidence.is_empty()
                 || !self.observed.missing_for(requested).is_empty()
             {
-                return Err(stream_contract_error("实际参数、输出尺寸与同帧呈现证据未构成成功状态"));
+                return Err(stream_contract_error(
+                    "实际参数、输出尺寸与同帧呈现证据未构成成功状态",
+                ));
             }
         } else if self.applied_revision.is_some() {
             return Err(stream_contract_error("本轮尚未成功，不能声明已应用代次"));

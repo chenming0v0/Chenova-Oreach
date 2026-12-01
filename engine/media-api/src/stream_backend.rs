@@ -59,7 +59,11 @@ impl RouteQuiescent {
         })
     }
 
-    pub fn consume_for(self, route: &Arc<RouteLease>, key: &StreamKey) -> MediaResult<StreamRevision> {
+    pub fn consume_for(
+        self,
+        route: &Arc<RouteLease>,
+        key: &StreamKey,
+    ) -> MediaResult<StreamRevision> {
         route.validate()?;
         if !Arc::ptr_eq(&self.route, route)
             || route.descriptor().context != key.context

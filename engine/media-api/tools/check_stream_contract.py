@@ -2,6 +2,7 @@
 """只读检查独立v2模型、示例与JSON Schema；不执行任何编译器。"""
 import copy
 import json
+import re
 from pathlib import Path
 
 from generate_stream_models import ROOT, generate
@@ -52,7 +53,7 @@ def main():
     proof = (ROOT / 'src/stream_backend.rs').read_text(encoding='utf-8')
     assert 'Deserialize' not in '\n'.join(line for line in proof.splitlines() if not line.lstrip().startswith('///'))
     assert 'Arc::ptr_eq(&self.route, route)' in proof
-    assert 'pub fn consume_for(self,' in proof
+    assert re.search(r'pub fn consume_for\s*\(\s*self\s*,', proof)
     assert not any(token in proof for token in ('std::thread::spawn', 'tokio::spawn'))
     print(json.dumps({'schema_examples': len(samples), 'schema_rejections': rejected,
                       'legacy_definitions_unchanged': True, 'proofs_not_deserializable': True,

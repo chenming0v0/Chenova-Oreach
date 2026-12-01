@@ -24,7 +24,9 @@ impl<'de> Deserialize<'de> for StreamSchemaVersion {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         match u32::deserialize(deserializer)? {
             STREAM_SCHEMA_VERSION => Ok(Self),
-            _ => Err(serde::de::Error::custom("流切换文档只接受 schema_version=2")),
+            _ => Err(serde::de::Error::custom(
+                "流切换文档只接受 schema_version=2",
+            )),
         }
     }
 }
@@ -41,7 +43,9 @@ impl StreamRequestId {
                 .bytes()
                 .all(|value| value.is_ascii_digit() || (b'a'..=b'f').contains(&value))
         {
-            return Err(stream_contract_error("请求或许可标识必须为 32 位小写十六进制"));
+            return Err(stream_contract_error(
+                "请求或许可标识必须为 32 位小写十六进制",
+            ));
         }
         Ok(Self(value))
     }

@@ -15,7 +15,10 @@ fn roundtrip<T: DeserializeOwned + Serialize + PartialEq + std::fmt::Debug>(valu
 }
 
 fn applied() -> StreamStatusV2 {
-    let sample = samples().into_iter().find(|sample| sample["value"]["outcome"] == "applied").unwrap();
+    let sample = samples()
+        .into_iter()
+        .find(|sample| sample["value"]["outcome"] == "applied")
+        .unwrap();
     serde_json::from_value(sample["value"].clone()).unwrap()
 }
 
@@ -24,8 +27,12 @@ fn independent_v2_examples_match_rust_and_semantic_contract() {
     for sample in samples() {
         let value = sample["value"].clone();
         match sample["type"].as_str().unwrap() {
-            "StreamChangeRequestV2" => roundtrip::<StreamChangeRequestV2>(value).validate().unwrap(),
-            "StreamStatusRequestV2" => roundtrip::<StreamStatusRequestV2>(value).validate().unwrap(),
+            "StreamChangeRequestV2" => roundtrip::<StreamChangeRequestV2>(value)
+                .validate()
+                .unwrap(),
+            "StreamStatusRequestV2" => roundtrip::<StreamStatusRequestV2>(value)
+                .validate()
+                .unwrap(),
             "StreamStatusV2" => roundtrip::<StreamStatusV2>(value).validate().unwrap(),
             other => panic!("未知v2样例：{other}"),
         }
@@ -40,7 +47,11 @@ fn versions_ids_unknown_fields_and_required_nulls_stay_strict() {
     wrong["schema_version"] = json!(1);
     assert!(serde_json::from_value::<StreamChangeRequestV2>(wrong).is_err());
     assert!(serde_json::from_value::<VersionRequest>(json!({"schema_version": 2})).is_err());
-    for bad in ["", "A123456789abcdef0123456789abcdef", "g123456789abcdef0123456789abcdef"] {
+    for bad in [
+        "",
+        "A123456789abcdef0123456789abcdef",
+        "g123456789abcdef0123456789abcdef",
+    ] {
         let mut wrong = request.clone();
         wrong["request_id"] = json!(bad);
         assert!(serde_json::from_value::<StreamChangeRequestV2>(wrong).is_err());
@@ -71,17 +82,41 @@ fn missing_actual_output_or_same_frame_never_becomes_applied() {
         match missing {
             0 => value.observed.host = None,
             1 => value.observed.host.as_mut().unwrap().actual.fps_num = None,
-            2 => value.observed.host.as_mut().unwrap().actual.encoder_bitrate_bps = None,
+            2 => {
+                value
+                    .observed
+                    .host
+                    .as_mut()
+                    .unwrap()
+                    .actual
+                    .encoder_bitrate_bps = None
+            }
             3 => value.observed.decoder = None,
             4 => value.observed.first_presented = None,
-            5 => value.observed.first_presented.as_mut().unwrap().decoder_serial = NonZeroU64::new(2).unwrap(),
+            5 => {
+                value
+                    .observed
+                    .first_presented
+                    .as_mut()
+                    .unwrap()
+                    .decoder_serial = NonZeroU64::new(2).unwrap()
+            }
             _ => value.observed.first_presented.as_mut().unwrap().frame_index += 1,
         }
         assert!(value.validate().is_err());
     }
     let mut value = complete;
-    value.observed.host.as_mut().unwrap().actual.encoder_bitrate_bps = Some(14_000_000);
-    assert!(value.validate().is_err(), "用户网络预算不能冒充归一后的编码目标");
+    value
+        .observed
+        .host
+        .as_mut()
+        .unwrap()
+        .actual
+        .encoder_bitrate_bps = Some(14_000_000);
+    assert!(
+        value.validate().is_err(),
+        "用户网络预算不能冒充归一后的编码目标"
+    );
 }
 
 #[test]
@@ -116,7 +151,8 @@ fn pending_and_late_measured_values_cannot_claim_success() {
 
 #[test]
 fn unsupported_options_do_not_change_the_original_start_contract() {
-    let request: StreamChangeRequestV2 = serde_json::from_value(samples()[0]["value"].clone()).unwrap();
+    let request: StreamChangeRequestV2 =
+        serde_json::from_value(samples()[0]["value"].clone()).unwrap();
     assert!(request.supported_options(&request.options));
     let mut changed = request.clone();
     changed.options.audio = AudioMode::Muted;
@@ -126,7 +162,10 @@ fn unsupported_options_do_not_change_the_original_start_contract() {
     changed.options.height = 1080;
     changed.options.validate().unwrap();
     assert!(!changed.supported_options(&request.options));
-    assert_eq!(StreamControlProfile::default(), StreamControlProfile::Legacy);
+    assert_eq!(
+        StreamControlProfile::default(),
+        StreamControlProfile::Legacy
+    );
     let adapters = StreamAdaptersV2::default();
     assert!(adapters.host.is_none() && adapters.client.is_none());
     assert!(adapters.route.is_none() && adapters.observation.is_none());
@@ -135,10 +174,14 @@ fn unsupported_options_do_not_change_the_original_start_contract() {
 struct RouteAlive;
 impl Cancellation for RouteAlive {
     fn cancel(&self) {}
-    fn is_cancelled(&self) -> bool { false }
+    fn is_cancelled(&self) -> bool {
+        false
+    }
 }
 impl RouteResource for RouteAlive {
-    fn validate(&self, _: &RouteDescriptor) -> MediaResult<()> { Ok(()) }
+    fn validate(&self, _: &RouteDescriptor) -> MediaResult<()> {
+        Ok(())
+    }
 }
 
 fn route() -> Arc<RouteLease> {
@@ -147,8 +190,10 @@ fn route() -> Arc<RouteLease> {
         schema_version: SchemaVersion,
         route_id: RouteId(one),
         context: MediaContext {
-            media_id: MediaSessionId(one), wire_media_id: WireMediaId(one),
-            session_id: "session-original".into(), generation: Generation(one),
+            media_id: MediaSessionId(one),
+            wire_media_id: WireMediaId(one),
+            session_id: "session-original".into(),
+            generation: Generation(one),
         },
         kind: RouteKind::Quic,
         endpoint: LocalGameStreamEndpoint::from_base("127.0.0.1".parse().unwrap(), 47989).unwrap(),
@@ -160,7 +205,8 @@ fn route() -> Arc<RouteLease> {
 #[test]
 fn route_join_proof_binds_resource_identity_and_new_revision() {
     let route = route();
-    let other = Arc::new(RouteLease::new(route.descriptor().clone(), Arc::new(RouteAlive)).unwrap());
+    let other =
+        Arc::new(RouteLease::new(route.descriptor().clone(), Arc::new(RouteAlive)).unwrap());
     let one = NonZeroU64::new(1).unwrap();
     let mut key = StreamKey {
         context: route.descriptor().context.clone(),
@@ -182,4 +228,5 @@ fn object_safe_extensions(
     _: &dyn ClientStreamControl,
     _: &dyn RouteStreamControl,
     _: &dyn ClientStreamObservation,
-) {}
+) {
+}
