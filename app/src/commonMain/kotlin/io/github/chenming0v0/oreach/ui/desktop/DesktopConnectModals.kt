@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,6 +30,7 @@ import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 import io.github.chenming0v0.oreach.ui.integration.*
+import io.github.chenming0v0.oreach.ui.session.PreconnectStreamConfiguration
 
 private fun modeLabel(mode: String): String = when (mode) {
     "files" -> "文件传输"
@@ -49,6 +51,8 @@ fun ConnectRouteContent(model: DesktopModel, m: ConnectRouteModal) {
     val c = OreachTheme.colors
     val d = model.device(m.deviceId) ?: m.target?.let(model::desktopTarget)
     val state = model.snapshot.connection
+    val target = m.target ?: model.savedDevice(m.deviceId)
+    val stream = remember(model, m, target?.trustKey) { model.preconnectStreamConfiguration(target) }
     LaunchedEffect(m) { if (!m.requested) model.discover(m) }
     DialogTitle("${modeLabel(m.mode)} · 选择线路")
     if (d == null) {
@@ -74,11 +78,12 @@ fun ConnectRouteContent(model: DesktopModel, m: ConnectRouteModal) {
     }
     ErrText(state.routeNotice?.message ?: state.notice?.message)
     if (m.pick != null && selected == null) ErrText("所选线路已失效，请刷新后重新选择")
+    PreconnectStreamConfiguration(stream, enabled = !busy)
     BtnRow {
         DSecondaryButton("取消", Modifier.weight(1f)) { model.closeModal() }
         DSecondaryButton("刷新", Modifier.weight(1f), enabled = !busy) { model.discover(m) }
         DPrimaryButton("连接", Modifier.weight(1f).guide(GuideTargetIds.PICK_CONNECT),
-            enabled = selected != null && !busy && state.canStart && !model.snapshot.media.retainsResources) {
+            enabled = selected != null && !busy && !stream.busy && state.canStart && !model.snapshot.media.retainsResources) {
             selected?.let { model.startConnect(ConnectTarget(d.name, d.id), it, m.mode) }
         }
     }
@@ -133,6 +138,8 @@ private fun DeviceLineRow(
 @Composable
 fun ConnectContent(model: DesktopModel, m: ConnectModal) {
     val c = OreachTheme.colors
+    val target = model.savedDevice(m.target.deviceId)
+    val stream = remember(model, m, target?.trustKey) { model.preconnectStreamConfiguration(target, inspectCurrentAttempt = true) }
     val labels = m.path.stages.toMutableList()
     if (labels.size < 4) return
     if (m.relay) labels[1] = m.path.relayText
@@ -176,9 +183,10 @@ fun ConnectContent(model: DesktopModel, m: ConnectModal) {
             Box(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 14.dp).clip(RoundedCornerShape(14.dp)).background(c.poor.copy(alpha = 0.12f)).padding(horizontal = 14.dp, vertical = 12.dp)) {
                 DTxt(m.failure ?: "连接未完成，请刷新线路后重试。", color = c.poor, size = 13.sp)
             }
+            PreconnectStreamConfiguration(stream, failed = true, enabled = !m.busy)
             BtnRow {
                 DSecondaryButton("关闭", Modifier.weight(1f)) { model.closeModal() }
-                DPrimaryButton("切换线路", Modifier.weight(1f)) {
+                DPrimaryButton("切换线路", Modifier.weight(1f), enabled = !m.busy && !stream.busy) {
                     model.reconnect(m)
                 }
             }

@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.dp
 import io.github.chenming0v0.oreach.domain.*
 import io.github.chenming0v0.oreach.ui.integration.*
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
+import io.github.chenming0v0.oreach.ui.session.PreconnectStreamConfiguration
 import io.github.chenming0v0.oreach.ui.theme.*
 
 @Composable
@@ -70,6 +71,7 @@ internal fun RoutePickModal(state: PhoneUiState) {
 @Composable
 internal fun ConnectRouteModal(state: PhoneUiState, modal: PhoneModal.ConnectRoute) {
     val target = state.resolveDevice(modal.deviceId)
+    val stream = remember(state, modal, target?.trustKey) { state.preconnectStreamConfiguration(target) }
     val snapshot = state.snapshot
     val candidates = target?.let { snapshot.phoneRoutesFor(it) }.orEmpty()
     val lines = state.lines().filter { line -> candidates.any { it.id == line.id } }
@@ -96,11 +98,12 @@ internal fun ConnectRouteModal(state: PhoneUiState, modal: PhoneModal.ConnectRou
             if (lines.isEmpty() && !snapshot.connection.routesBusy && !modal.pending) Footnote("暂无可用候选，请检查来源登录、设备许可或重新查询", center = true)
             if (snapshot.media.retainsResources) Footnote("已有会话正在使用，需断开并重新确认候选", center = true)
             ErrorText(modal.error ?: snapshot.connection.routeNotice?.message)
+            PreconnectStreamConfiguration(stream, enabled = !modal.pending)
         }
         DialogButtons {
             PhoneButton("取消", Modifier.weight(1f), primary = false, onClick = state::pop)
             PhoneButton("连接", Modifier.weight(1f).guide(GuideTargetIds.PICK_CONNECT),
-                enabled = !modal.pending && target != null && snapshot.phoneCanConnect(target, modal.pick)) {
+                enabled = !modal.pending && !stream.busy && target != null && snapshot.phoneCanConnect(target, modal.pick)) {
                 val line = lines.firstOrNull { it.id == modal.pick }
                 if (target != null && line != null && state.snapshot.phoneCanConnect(target, line.id)) {
                     state.startConnect(target.name, target.trustKey, mode = modal.mode, line = line)
@@ -177,6 +180,8 @@ internal fun RenameDeviceModal(state: PhoneUiState, modal: PhoneModal.RenameDevi
 @Composable
 internal fun ConnectModal(state: PhoneUiState, modal: PhoneModal.Connect) {
     val snapshot = state.snapshot
+    val target = modal.deviceId?.let(state::resolveDevice)
+    val stream = remember(state, modal, target?.trustKey) { state.preconnectStreamConfiguration(target, inspectCurrentAttempt = true) }
     BusinessDialog(onDismiss = state::pop) {
         DialogTitle(if (modal.cancelling) "正在停止连接" else if (snapshot.streaming) "已连接" else if (modal.fail) "连接失败" else "正在连接")
         DialogDesc("${modal.targetName} · 经 ${modal.path.name}")
@@ -191,11 +196,12 @@ internal fun ConnectModal(state: PhoneUiState, modal: PhoneModal.Connect) {
             }
             DialogRow("实际状态", snapshot.connection.activity ?: snapshot.media.phase.label.takeIf { snapshot.media.authorization != null } ?: snapshot.connection.phase.label)
             ErrorText(modal.error ?: snapshot.connection.notice?.message ?: snapshot.media.notice?.message)
+            if (modal.fail) PreconnectStreamConfiguration(stream, failed = true, enabled = !modal.pending)
             if (modal.pending) WaitingBox(if (modal.cancelling) "正在停止连接并释放媒体资源…" else "正在停止旧会话并重新查询…")
         }
         DialogButtons {
             PhoneButton(if (snapshot.streaming) "断开" else "取消", Modifier.weight(1f), primary = false, onClick = state::pop)
-            if (modal.fail) PhoneButton("重新选线", Modifier.weight(1f), enabled = !modal.pending) { state.failSwitch(modal.deviceId, modal.mode) }
+            if (modal.fail) PhoneButton("重新选线", Modifier.weight(1f), enabled = !modal.pending && !stream.busy) { state.failSwitch(modal.deviceId, modal.mode) }
         }
     }
 }
