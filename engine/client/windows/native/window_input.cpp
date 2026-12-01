@@ -20,7 +20,7 @@ void WindowInput::release() {
     if (pressed) send("{\"kind\":\"release_all\"}");
     keys_.fill(false); buttons_.fill(false);
 }
-void WindowInput::handle(const SDL_Event& e, Renderer& renderer, int vw, int vh) {
+void WindowInput::handle(const SDL_Event& e, WindowSurface& renderer, int vw, int vh) {
     Uint32 id = SDL_GetWindowID(renderer.window());
     if (e.type == SDL_WINDOWEVENT && e.window.windowID == id) {
         if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) focused_ = true;

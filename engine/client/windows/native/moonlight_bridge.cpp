@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "moonlight_bridge.h"
+#include <h264_stream.h>
+#include <algorithm>
+#include <utility>
+namespace oreach::windows {
+static std::atomic<MoonlightBridge*> current{nullptr};
+// 同步 ABI 提交一直持有该对象，直到解码线程报告完成。
+static thread_local PendingFrame* submitting=nullptr;
+PendingFrame::PendingFrame(const oreach_media_video_frame_v1& f,uint32_t codec)
+    : bytes(f.bytes.data,f.bytes.data+f.bytes.len),
+      record{f.frame_index,f.pts_us,f.enqueue_monotonic_us?f.enqueue_monotonic_us:clock_us(),f.colorspace,false} {
+    unit.frameNumber=int(uint32_t(f.frame_index));
+    unit.frameType=(f.flags&OREACH_MEDIA_FRAME_KEY)?FRAME_TYPE_IDR:FRAME_TYPE_PFRAME;
+    unit.fullLength=int(bytes.size());
+    unit.receiveTimeUs=f.receive_monotonic_us?f.receive_monotonic_us:record.queued;
+    unit.enqueueTimeUs=record.queued;unit.presentationTimeUs=f.pts_us;
+    unit.rtpTimestamp=uint32_t((f.pts_us/100)*9+(f.pts_us%100)*9/100);
+    unit.colorspace=uint8_t(f.colorspace);unit.hdrActive=(f.flags&OREACH_MEDIA_FRAME_HDR)!=0;
+    // 复用上游 NAL 边界函数恢复被 ABI 拍平的条目；不修改任何输入字节。
+    size_t offset=0;
+    if(codec!=OREACH_MEDIA_CODEC_AV1 && unit.frameType==FRAME_TYPE_IDR) {
+        while(offset<bytes.size()) {
+            int start=0,end=0;
+            if(find_nal_unit(bytes.data()+offset,int(bytes.size()-offset),&start,&end)<=0)break;
+            int type=codec==OREACH_MEDIA_CODEC_H264?(bytes[offset+start]&31):((bytes[offset+start]>>1)&63);
+            int kind=BUFFER_TYPE_PICDATA;
+            if(codec==OREACH_MEDIA_CODEC_H264) {
+                if(type==7)kind=BUFFER_TYPE_SPS;else if(type==8)kind=BUFFER_TYPE_PPS;
+            } else {
+                if(type==32)kind=BUFFER_TYPE_VPS;else if(type==33)kind=BUFFER_TYPE_SPS;else if(type==34)kind=BUFFER_TYPE_PPS;
+            }
+            entries.push_back({nullptr,reinterpret_cast<char*>(bytes.data()+offset),end,kind});
+            offset+=size_t(end);
+        }
+    }
+    if(offset<bytes.size())entries.push_back({nullptr,reinterpret_cast<char*>(bytes.data()+offset),int(bytes.size()-offset),BUFFER_TYPE_PICDATA});
+    for(size_t i=1;i<entries.size();++i)entries[i-1].next=&entries[i];
+    unit.bufferList=entries.data();
+}
+MoonlightBridge::MoonlightBridge(Events events,Counters& counters) : events_(events),counters_(counters) {
+    MoonlightBridge* expected=nullptr;
+    require(current.compare_exchange_strong(expected,this),-4,10,"Moonlight bridge already active");
+}
+MoonlightBridge::~MoonlightBridge() { stop();current=nullptr; }
+MoonlightBridge* MoonlightBridge::active() { return current.load(); }
+int MoonlightBridge::submit(const oreach_media_video_frame_v1& f,uint32_t codec) {
+    auto frame=std::make_shared<PendingFrame>(f,codec);
+    std::unique_lock lock(mutex_);
+    wake_.wait(lock,[&]{return stopped_ || !pending_;});
+    if(stopped_)return 0;
+    pending_=frame;hdr_=frame->unit.hdrActive;++counters_.received;wake_.notify_all();
+    // stop 不能提前释放正在 submitDecodeUnit 中使用的输入；complete 才结束所有权。
+    wake_.wait(lock,[&]{return frame->complete;});
+    return frame->result==DR_NEED_IDR?OREACH_MEDIA_NEED_IDR:0;
+}
+bool MoonlightBridge::take(VIDEO_FRAME_HANDLE* handle,PDECODE_UNIT* unit,bool wait) {
+    std::unique_lock lock(mutex_);
+    if(wait)wake_.wait(lock,[&]{return stopped_ || interrupt_ || pending_;});
+    if(interrupt_){interrupt_=false;return false;}
+    if(stopped_ || !pending_)return false;
+    submitting=pending_.get();*handle=submitting;*unit=&submitting->unit;return true;
+}
+void MoonlightBridge::complete(PendingFrame* frame,int result) {
+    std::lock_guard lock(mutex_);
+    frame->result=result;frame->complete=true;submitting=nullptr;
+    if(result!=DR_OK)++counters_.dropped;
+    pending_.reset();wake_.notify_all();
+}
+void MoonlightBridge::wake() { std::lock_guard lock(mutex_);interrupt_=true;wake_.notify_all(); }
+void MoonlightBridge::stop() {
+    std::lock_guard lock(mutex_);stopped_=true;interrupt_=true;wake_.notify_all();
+}
+void MoonlightBridge::resetDecoder() {
+    // 调用者已销毁并 join 上游解码器及 pacer，未消费的帧可安全完成。
+    std::lock_guard lock(mutex_);
+    if(pending_) {pending_->result=DR_NEED_IDR;pending_->complete=true;pending_.reset();++counters_.dropped;}
+    counters_.dropped+=decoding_.size();decoding_.clear();interrupt_=false;wake_.notify_all();
+}
+void MoonlightBridge::requestIdr() { events_.emit(OREACH_MEDIA_EVENT_IDR_REQUESTED); }
+void MoonlightBridge::sent(AVCodecContext* context) {
+    if(!submitting)return;
+    std::lock_guard lock(mutex_);decoding_.push_back(submitting->record);
+    decoder_name_=std::string("moonlight-")+context->codec->name+(context->hw_device_ctx?"-hardware":"-software");
+}
+static void release_record(void* owner,uint8_t* data) {
+    auto record=reinterpret_cast<FrameRecord*>(data);
+    static_cast<MoonlightBridge*>(owner)->released(record);delete record;
+}
+void MoonlightBridge::decoded(AVFrame* frame) {
+    FrameRecord record;
+    {std::lock_guard lock(mutex_);if(decoding_.empty())return;record=decoding_.front();decoding_.pop_front();}
+    auto tag=new FrameRecord(record);
+    av_buffer_unref(&frame->opaque_ref);
+    frame->opaque_ref=av_buffer_create(reinterpret_cast<uint8_t*>(tag),sizeof(*tag),release_record,this,0);
+    if(!frame->opaque_ref){delete tag;failure("Frame metadata allocation failed");return;}
+    // 冻结 ABI 的时基与 steady_clock 一致，帧号/PTS 保留完整 64 位。
+    counters_.age=clock_us()>=record.queued?clock_us()-record.queued:0;
+    ++counters_.decoded;events_.emit(OREACH_MEDIA_EVENT_FRAME_DECODED,record.index,record.pts);
+}
+void MoonlightBridge::presented(AVFrame* frame) {
+    if(!frame || !frame->opaque_ref)return;
+    auto& record=*reinterpret_cast<FrameRecord*>(frame->opaque_ref->data);
+    if(record.presented)return;record.presented=true;
+    ++counters_.presented;
+    {std::lock_guard lock(mutex_);last_pts_=record.pts;last_presented_=clock_us();}
+    events_.emit(OREACH_MEDIA_EVENT_FRAME_PRESENTED,record.index,record.pts);
+    if(counters_.presented==1 || counters_.presented%30==0)stats();
+}
+void MoonlightBridge::released(FrameRecord* record) { if(!record->presented)++counters_.dropped; }
+void MoonlightBridge::readback(const std::wstring& path) {
+    std::lock_guard lock(mutex_);require(!stopped_,-8,11,"No active Moonlight renderer");
+    require(screenshot_.empty(),-4,11,"Readback already pending");screenshot_=path;
+}
+std::wstring MoonlightBridge::takeReadback() { std::lock_guard lock(mutex_);return std::exchange(screenshot_,{}); }
+void MoonlightBridge::failure(const char* detail) { events_.failure(-25,"native_failure","present",detail); }
+void MoonlightBridge::stats() {
+    std::lock_guard lock(mutex_);std::ostringstream s;
+    s<<"{\"frames_received\":"<<counters_.received<<",\"frames_decoded\":"<<counters_.decoded
+     <<",\"frames_presented\":"<<counters_.presented<<",\"last_presented_pts_us\":"<<last_pts_
+     <<",\"last_presented_monotonic_us\":"<<last_presented_<<",\"audio_packets_received\":"<<counters_.audio_packets
+     <<",\"audio_frames_decoded\":"<<counters_.audio_decoded<<",\"audio_frames_played\":"<<counters_.audio_played
+     <<",\"audio_frames_captured\":0,\"video_packets_dropped\":"<<counters_.dropped
+     <<",\"oversize_datagrams\":0,\"video_queue_age_us\":"<<counters_.age
+     <<",\"decoder_name\":"<<quote(decoder_name_)<<",\"encoder_name\":null,\"audio_source\":"
+     <<(counters_.audio_played?"\"sdl_device_callback\"":"\"none\"")<<"}";
+    events_.emit(OREACH_MEDIA_EVENT_STATISTICS,0,0,0,s.str());
+}
+int observed_send_packet(AVCodecContext* context,const AVPacket* packet) {
+    // reserve 可能复用前一包的尾部；FFmpeg 要求包尾 padding 始终为零。
+    if(submitting)std::memset(packet->data+packet->size,0,AV_INPUT_BUFFER_PADDING_SIZE);
+    int rc=avcodec_send_packet(context,packet);
+    if(rc==0)if(auto bridge=MoonlightBridge::active())bridge->sent(context);
+    return rc;
+}
+int observed_receive_frame(AVCodecContext* context,AVFrame* frame) {
+    int rc=avcodec_receive_frame(context,frame);
+    if(rc==0)if(auto bridge=MoonlightBridge::active())bridge->decoded(frame);
+    return rc;
+}
+}
+using oreach::windows::MoonlightBridge;
+extern "C" {
+uint64_t LiGetMicroseconds() { return oreach::windows::clock_us(); }
+bool LiWaitForNextVideoFrame(VIDEO_FRAME_HANDLE* h,PDECODE_UNIT* du) { auto b=MoonlightBridge::active();return b && b->take(h,du,true); }
+bool LiPollNextVideoFrame(VIDEO_FRAME_HANDLE* h,PDECODE_UNIT* du) { auto b=MoonlightBridge::active();return b && b->take(h,du,false); }
+void LiCompleteVideoFrame(VIDEO_FRAME_HANDLE h,int result) { MoonlightBridge::active()->complete(static_cast<oreach::windows::PendingFrame*>(h),result); }
+void LiWakeWaitForVideoFrame() { if(auto b=MoonlightBridge::active())b->wake(); }
+void LiRequestIdrFrame() { if(auto b=MoonlightBridge::active())b->requestIdr(); }
+bool LiGetCurrentHostDisplayHdrMode() { auto b=MoonlightBridge::active();return b && b->hdr(); }
+// v1 sink 不提供网络 RTT 与带外 HDR 元数据；上游按不可用处理，保留码流自身元数据。
+bool LiGetEstimatedRttInfo(uint32_t*,uint32_t*) { return false; }
+bool LiGetHdrMetadata(PSS_HDR_METADATA) { return false; }
+}

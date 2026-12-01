@@ -27,6 +27,8 @@ def stage_runtime(stage, roots):
         done.add(path.name.lower())
         pe = subprocess.run([objdump, "-p", str(path)], check=True, capture_output=True, text=True).stdout
         for name in re.findall(r"DLL Name:\s*(\S+)", pe):
+            if re.match(r"qt[56].*\.dll$", name, re.I):
+                raise RuntimeError(f"Windows Moonlight sink 禁止 Qt 运行时依赖: {name}")
             dest = stage / name
             if dest.is_file():
                 if name.lower() not in done:

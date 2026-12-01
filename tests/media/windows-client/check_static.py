@@ -29,7 +29,7 @@ def main():
     parsed={}; warnings=[]
     for folder in folders:
         for path in folder.rglob('*'):
-            if not path.is_file() or path.name=='.gitkeep' or '__pycache__' in path.parts:
+            if not path.is_file() or path.name=='.gitkeep' or '__pycache__' in path.parts or 'vendor' in path.relative_to(folder).parts:
                 continue
             content=path.read_bytes()
             assert not content.startswith(b'\xef\xbb\xbf') and b'\r' not in content, path
@@ -75,7 +75,9 @@ def main():
             else:
                 assert not tree.root_node.has_error,path
             parsed[path.suffix]=parsed.get(path.suffix,0)+1
-    print(json.dumps({'status':'passed','syntax_files':parsed,'kotlin_member_parse_fallback':warnings,
+    from check_moonlight import verify
+    moonlight=verify(root)
+    print(json.dumps({'moonlight':moonlight,'status':'passed','syntax_files':parsed,'kotlin_member_parse_fallback':warnings,
         'exports':sorted(exported),'compiled':False,'media_executed':False},ensure_ascii=False,indent=2))
 
 

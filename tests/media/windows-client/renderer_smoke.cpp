@@ -4,6 +4,7 @@
 #include "test_window.h"
 #include <opus_multistream.h>
 #include <atomic>
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -42,24 +43,26 @@ static void OREACH_MEDIA_CALL event(void* user,const oreach_media_event_v1* e) {
     if(e->kind==OREACH_MEDIA_EVENT_ERROR) { ++s.failures;s.log.write(reinterpret_cast<const char*>(e->payload.data),std::streamsize(e->payload.len));s.log<<'\n'; }
 }
 static void check(int rc) { if(rc!=0 && rc!=OREACH_MEDIA_NEED_IDR)throw std::runtime_error("sink failure "+std::to_string(rc)); }
-static std::vector<std::vector<uint8_t>> access_units(const std::filesystem::path& path) {
+struct EncodedFrame { std::vector<uint8_t> bytes; bool key; };
+static std::vector<EncodedFrame> access_units(const std::filesystem::path& path) {
     std::ifstream input(path,std::ios::binary);require(bool(input),-26,1,"Missing H264 fixture");
     std::vector<uint8_t> data((std::istreambuf_iterator<char>(input)),{});size_t size=data.size();data.resize(size+AV_INPUT_BUFFER_PADDING_SIZE);
     const AVCodec* codec=avcodec_find_decoder(AV_CODEC_ID_H264);AVCodecContext* ctx=avcodec_alloc_context3(codec);
     AVCodecParserContext* parser=av_parser_init(AV_CODEC_ID_H264);require(ctx && parser,-12,10,"H264 fixture parser unavailable");
-    std::vector<std::vector<uint8_t>> frames;size_t offset=0;
+    std::vector<EncodedFrame> frames;size_t offset=0;
     while(offset<size) {
         uint8_t* out=nullptr;int length=0;
         int consumed=av_parser_parse2(parser,ctx,&out,&length,data.data()+offset,int(size-offset),AV_NOPTS_VALUE,AV_NOPTS_VALUE,0);
         require(consumed>=0 && (consumed || length),-25,10,"Fixture parse stalled");offset+=consumed;
-        if(length)frames.emplace_back(out,out+length);
+        if(length)frames.push_back({{out,out+length},parser->key_frame==1});
     }
     uint8_t* out=nullptr;int length=0;av_parser_parse2(parser,ctx,&out,&length,nullptr,0,AV_NOPTS_VALUE,AV_NOPTS_VALUE,0);
-    if(length)frames.emplace_back(out,out+length);
+    if(length)frames.push_back({{out,out+length},parser->key_frame==1});
     av_parser_close(parser);avcodec_free_context(&ctx);return frames;
 }
 static void run(const std::filesystem::path& fixture,const std::filesystem::path& output,int round,bool hardware,bool audio) {
     auto frames=access_units(fixture);require(frames.size()>=900,-2,1,"Fixture must contain 30 seconds at 30fps");
+    require(frames.front().key && std::any_of(frames.begin(),frames.end(),[](const auto& f){return !f.key;}),-2,1,"Fixture must contain IDR and inter frames");
     Evidence evidence;evidence.log.open(output/("events-"+std::to_string(round)+".jsonl"));
     TestWindow window;
     auto context=header<oreach_media_context_v1>();context.media_id=round;context.wire_media_id=round;context.generation=1;
@@ -90,8 +93,8 @@ static void run(const std::filesystem::path& fixture,const std::filesystem::path
             auto b=header<oreach_media_bytes_v1>();b.data=reinterpret_cast<const uint8_t*>(path.data());b.len=path.size();
             check(oreach_windows_sinks_readback_v1(owner,&b,nullptr));
         }
-        auto p=header<oreach_media_video_frame_v1>();p.context=context;p.bytes=header<oreach_media_bytes_v1>();p.bytes.data=frames[i].data();p.bytes.len=frames[i].size();
-        p.frame_index=i+1;p.pts_us=i*1000000/30;p.flags=1;p.colorspace=1;
+        auto p=header<oreach_media_video_frame_v1>();p.context=context;p.bytes=header<oreach_media_bytes_v1>();p.bytes.data=frames[i].bytes.data();p.bytes.len=frames[i].bytes.size();
+        p.frame_index=i+1;p.pts_us=i*1000000/30;p.flags=frames[i].key?OREACH_MEDIA_FRAME_KEY:0;p.colorspace=1;
         check(video.submit(video.userdata,&p,nullptr));
         while(audio_index*20000 <= i*1000000/30) {
             for(size_t k=0;k<960;++k)pcm[k*2]=pcm[k*2+1]=float(std::sin((audio_index*960+k)*2*3.141592653589793*440/48000)*0.05);

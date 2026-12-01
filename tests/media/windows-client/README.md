@@ -1,21 +1,21 @@
 # Windows 媒体客户端接线与云端验证
 
-任务54交付 H.264 SDR 8bit 软件解码、SDL2 HWND 呈现、Opus multistream 播放、窗口输入、Rust sink factory 与 AWT/Compose 托管模块。所有下列编译、应用与媒体执行只允许主代理在 GitHub 云端安排。本次只做源码编辑和静态验证。
+任务226将视频实现替换为固定 Moonlight Qt 的原始 FFmpeg、pacer、D3D11VA/DXVA2/SDL renderer；保留 H.264 SDR 8bit 能力、Opus multistream 播放、窗口输入、Rust sink factory 与 AWT/Compose 托管模块。所有下列编译、应用与媒体执行只允许主代理在 GitHub 云端安排。本次只做源码编辑和静态验证。
 
 ## 原生 C ABI
 
 `oreach_windows_media.dll` 实现冻结的三个入口：
 
-- `oreach_media_windows_sinks_capabilities_v1`：返回 `RoleCapabilities` JSON。实际解码固定 720p AU，探测交互桌面、SDL输出资源、Opus和音频设备；长度查询与重试复用5秒快照，活跃流不重入 SDL 探测。
+- `oreach_media_windows_sinks_capabilities_v1`：返回 `RoleCapabilities` JSON。使用 Moonlight 自带样本与 test-only decoder/renderer 自检，探测交互桌面、输出资源、Opus和音频设备；长度查询与重试复用5秒快照，活跃流不重入 SDL 探测。
 - `oreach_media_windows_sinks_create_v1(binding, context, events, ...)`：只接受本进程 HWND binding，返回单调 owner 号与按值回调表。video capabilities=0，audio capabilities=`ARBITRARY_DURATION`。同进程最多一个 owner。
 - `oreach_media_windows_sinks_destroy_v1`：要求 video/audio cleanup 已完成；活跃返回 busy，重复销毁返回 stale_handle。SDL foreign window 包装不销毁壳 HWND。
 
 本机辅助头 `engine/client/windows/native/windows_control.h` 增加两个私有入口，不改公共头：
 
-- `oreach_windows_sinks_options_v1(owner, hardware, muted, native_input, input_callback, userdata, error)`：create 后、setup 前设置。hardware=0 为默认软件；hardware=1 尝试 D3D11VA，失败转软件。native_input=1 时 callback 接收冻结 `InputBatchRequest` JSON，装配必须转给 `ClientBackend::input`，保持 lease/generation 验证。Compose 模式为0，避免和 AWT 双发。
+- `oreach_windows_sinks_options_v1(owner, hardware, muted, native_input, input_callback, userdata, error)`：create 后、setup 前设置。hardware=0 为默认软件；hardware=1 使用上游 AUTO 选择，按 D3D11VA、DXVA2、软件回退。native_input=1 时 callback 接收冻结 `InputBatchRequest` JSON，装配必须转给 `ClientBackend::input`，保持 lease/generation 验证。Compose 模式为0，避免和 AWT 双发。
 - `oreach_windows_sinks_readback_v1(owner, utf8_absolute_path, error)`：排入下一次真实呈现读回。SDL从当前 backbuffer 读回，D3D从 swapchain backbuffer 复制 staging texture。文件在对应 present 前保存，呈现成立仍以 FRAME_PRESENTED 为准；若没有后续帧，关闭会取消待读回请求。
 
-所有跨 DLL 数据由调用方分配，无 STL 对象、异常或分配器责任跨 ABI。视频 submit 返回前复制完整 AU；FFmpeg 输出携带原 frame_index/PTS；解码队列3 AU、待呈现2帧，压缩队列超过50ms丢弃并 IDR_REQUESTED。只有 SDL_RenderPresent 完成或 D3D Present==S_OK 才上报 FRAME_PRESENTED；occluded 不上报。
+所有跨 DLL 数据由调用方分配，无 STL 对象、异常或分配器责任跨 ABI。视频 submit 复制完整 AU 并等待 Moonlight pull 解码器的 LiCompleteVideoFrame；其 DR_NEED_IDR 原样转换返回，异步请求走 IDR_REQUESTED。解码输出经 opaque_ref 保留完整 frame_index/PTS，pacer 排队与丢帧由上游管理。停止先唤醒并 join 上游线程，随后完成待处理输入。只有 SDL_RenderPresent 正常完成且窗口可见或 D3D Present==S_OK 才上报 FRAME_PRESENTED；occluded 不上报。能力中的未知尺寸/FPS 上限使用 int 表达范围，实际初始化验证能力。
 
 Opus保留协商采样率、1–8声道、streams、coupled_streams与mapping。PCM缓冲50ms、压缩包队列12包，设备回调实际消费才增长 AUDIO_PLAYED，静音不打开音频设备。正式能力目前只公布已实现的软件 H.264、muted/stereo；5.1/7.1及硬件需各自云端验收后再扩展能力公布。
 
@@ -53,7 +53,7 @@ AWT输入与原生 SDL 输入二选一。`native_input=true` 的回调需要是�
 
 ## 云端依赖与独立入口
 
-精确清单：`dependencies.json`。UCRT64 FFmpeg avcodec/avutil/swscale、SDL2、Opus需安装到主代理构建的同一 prefix，含 pkg-config `.pc`；无需 Qt。构建只读46固定锁。D3D11/DXGI/User32使用 Windows SDK。
+精确清单：`dependencies.json`。UCRT64 FFmpeg avcodec/avutil/swscale、SDL2、Opus需安装到主代理构建的同一 prefix，含 pkg-config `.pc`；无需 Qt。构建只读46固定锁。D3D11/DXGI/D3D9/DXVA2/DWM/User32/GDI32/Ole32 使用云端 Windows SDK 或对应 MinGW 头/库。需要支持 ID3D11Device5、ID3D11DeviceContext4、IDXGISwapChain4 的头文件；compat 补齐 MinGW AV1 GUID 名称。上游 h264bitstream 源码已纳入构建。五个原始 shader 在构建时嵌入 DLL，无需 fxc 或额外资源复制。
 
 以下命令仅在真正 GitHub Windows runner：
 
@@ -63,7 +63,7 @@ python -B tests/media/windows-client/run_cloud.py \
   --runtime-bin C:/msys64/ucrt64/bin --ffmpeg C:/cloud/media-prefix/bin/ffmpeg.exe
 ```
 
-默认软件/静音适用于 windows-2022 子回归，真实可播放音频的交互 runner 加 `--audio`；硬件独立实验加 `--hardware`。脚本拒绝 hei1491、本机及非 GitHub 环境；构建 `renderer_smoke`、`input_roundtrip`、`abi_loader`，递归检查 PE imports，复制运行依赖到 `中文 空格媒体验证/` 后隔离原 PATH运行。FFmpeg CLI生成30秒720p30 all-IDR测试码流；两轮真实窗口呈现/读回、resize、首帧≤10秒、≥60个已呈现帧、音频消费/静音与正常回收均断言。合成码流子回归不当作 Sunshine capture 验收。
+默认软件/静音适用于 windows-2022 子回归，真实可播放音频的交互 runner 加 `--audio`；硬件独立实验加 `--hardware`。脚本拒绝 hei1491、本机及非 GitHub 环境；构建 `renderer_smoke`、`input_roundtrip`、`abi_loader`，递归检查 PE imports，复制运行依赖到 `中文 空格媒体验证/` 后隔离原 PATH运行。FFmpeg CLI生成30秒720p30、GOP=60、无 B 帧的测试码流，parser 提取真实关键帧标志，断言同时包含 IDR/P 帧；两轮真实窗口呈现/读回、resize、首帧≤10秒、≥60个已呈现帧、音频消费/静音与正常回收均断言。合成码流子回归不当作 Sunshine capture 验收。
 
 独立 CMake 也可由07统一父目标消费：
 
@@ -112,4 +112,15 @@ python -B tests/media/windows-client/check_static.py
 # 可用 --dependency-path 指向已有 Python tree-sitter wheel 解包目录。
 ```
 
-检查冻结哈希、ABI符号、逐文件LF/BOM/尾空白、Python AST、JSON/TOML；可选检查C/C++/Rust/Kotlin语法。Kotlin tree-sitter 对长类的普通调用有解析歧义，脚本明确记录并逐个出错成员独立复核；不能代替云端 Kotlin/C++/Rust 编译。运行时截图、帧率、音频和输入结果由云端产物填写，本次没有实际媒体执行证据。
+检查冻结哈希、ABI符号、自有文件LF/BOM/尾空白、Python AST、JSON/TOML，以及全部 vendor hash、真实构建入口、compat 签名/唤醒/join、解码与呈现统计接点和 shader 清单；vendor 原字节不做格式整理。可选检查C/C++/Rust/Kotlin语法。Kotlin tree-sitter 对长类的普通调用有解析歧义，脚本明确记录并逐个出错成员独立复核；不能代替云端 Kotlin/C++/Rust 编译。运行时截图、帧率、音频和输入结果由云端产物填写，本次没有实际媒体执行证据。
+
+
+## 任务226云端接入要求
+
+1. 主代理 cherry-pick Windows 分支提交后，使用现有 media-control2 的原生 prefix 构建；工作流路径过滤需覆盖 `engine/client/windows/**`、`tests/media/windows-client/**`。本任务不修改工作流、不推送。
+2. 云端先执行 `python -B tests/media/windows-client/check_static.py`。若提供固定归档，再执行 `check_moonlight.py --archive <moonlight-qt.tar.gz>`。PE import 暂存器会拒绝 Qt5/Qt6 DLL 依赖。通用 `engine/ci/check_static.py` 当前对 engine 下全部文件做 UTF-8/LF 断言；主代理需先为 vendor 原字节及二进制 shader 分流到 hash 校验，再将它用于本提交。
+3. 运行软件/静音与有音频的 smoke；有真实 GPU 的 runner 单独验证 `--hardware`，日志需确认实际选中的 D3D11VA 或 DXVA2。硬件请求回退软件不能算硬解通过。
+4. 使用现有 Sunshine live harness 验证帧数大于零、连续 P 帧、无恢复风暴、窗口 resize、target OCR、音频消费、输入释放、停止期间 pending submit 回收和二次连接。再以 144/165/240 fps 协商验证没有旧 120 fps 限制；实际呈现率由云端机器与显示器决定。
+5. 将 `vendor/`、`sources.json`、`SOURCES.md` 和三份上游许可加入源码/SBOM。FFmpeg、SDL2、Opus继续使用项目固定依赖，不加入 Qt/SDL_ttf 或第二份网络 common-c。
+
+本地静态检查不能确认 UCRT64/MSVC 编译和真实设备结果；这些检查由主代理 Actions 产物给出。

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
-#include "renderer_sdl.h"
+#include "window_surface.h"
 #include "windows_control.h"
 #include <array>
 namespace oreach::windows {
@@ -15,7 +15,7 @@ class WindowInput {
 public:
     explicit WindowInput(Events events) : events_(events) {}
     void configure(bool enabled, oreach_windows_input_v1 callback, void* userdata);
-    void handle(const SDL_Event& event, Renderer& renderer, int video_width, int video_height);
+    void handle(const SDL_Event& event, WindowSurface& renderer, int video_width, int video_height);
     void release();
     void focus(bool focused) { focused_ = focused; }
 };

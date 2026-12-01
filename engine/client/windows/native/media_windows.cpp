@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "audio_opus.h"
-#include "video_pipeline.h"
+#include "moonlight_video.h"
 #include <map>
 #include <memory>
 #include <filesystem>

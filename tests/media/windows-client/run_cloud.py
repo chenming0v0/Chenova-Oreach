@@ -53,7 +53,7 @@ def main():
         raise SystemExit("需要云端 FFmpeg CLI（含 libx264 与 lavfi）生成真实 H264 样本")
     fixture = stage / "fixture.h264"
     run([ffmpeg, "-hide_banner", "-y", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30", "-t", "30",
-         "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-g", "1", "-pix_fmt", "yuv420p",
+         "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-g", "60", "-bf", "0", "-pix_fmt", "yuv420p",
          "-colorspace", "bt709", "-f", "h264", fixture])
     # 隔离原依赖目录，验证重定位后的原生程序能独立加载同目录 DLL。
     os.environ["PATH"] = os.pathsep.join([str(stage), str(Path(os.environ["SystemRoot"]) / "System32"), os.environ["SystemRoot"]])

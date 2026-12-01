@@ -4,15 +4,42 @@
     "revision": "a85f933ed0bcdefd47e70719a3b8d2f98b840897",
     "license": "GPL-3.0-only",
     "source_sha256": {
-      "app/streaming/video/ffmpeg.cpp": "b13c2accf24e789e60ab3374fc304e119e5712ab1f3b1805841cb5579f46c9e9",
+      "LICENSE": "589ed823e9a84c56feb95ac58e7cf384626b9cbf4fda2a907bc36e103de1bad2",
+      "app/SDL_compat.h": "66a3b55201aa51696738f21ba8cf346a4ec69e00a444d7639c39bcf4fd1315de",
+      "app/streaming/bandwidth.h": "fd004accae11b2c7988ea4163abbff22150d5a13596f73dc22a25a2626b720c4",
+      "app/streaming/bandwidth.cpp": "143dd162ce9d1283481cf3ba749cfe0ca132b5850f64c960f256b996d6370c8f",
+      "app/streaming/video/decoder.h": "d3bfb7c201656457f7dd42954834f1b618529e8fde5907963a46221851e17649",
       "app/streaming/video/ffmpeg.h": "62dd778b6e5eaec9ec08972c666416a8c094626f648d4054481a7f41736a4dde",
+      "app/streaming/video/ffmpeg.cpp": "b13c2accf24e789e60ab3374fc304e119e5712ab1f3b1805841cb5579f46c9e9",
       "app/streaming/video/ffmpeg_videosamples.cpp": "d0dbb759a96d8edac1f8492081dd74fbd5d78d5531a59c48708d1e3599cf941e",
-      "app/streaming/video/ffmpeg-renderers/sdlvid.cpp": "af364b5b72e2dea10e1c1b6f444b775fd582b9f1356366e3170af281c40f4136",
+      "app/streaming/video/ffmpeg-renderers/renderer.h": "f516ccd804fec93bbf9c2cf33f8a859f957f4ead7a65e817d79977883ea67520",
+      "app/streaming/video/ffmpeg-renderers/dxutil.h": "93beabb878c6f33691bfb29493ce15799581962053e7e3ba0db90f407aa837e4",
+      "app/streaming/video/ffmpeg-renderers/d3d11va.h": "47145f8b7232921b667492e29b7905250287985784010fd5545c5bf28d5388b2",
       "app/streaming/video/ffmpeg-renderers/d3d11va.cpp": "5242285fc222ce45b36ced5a1db85f4c17a99cd5228ad8f0b817fb90fb91b638",
-      "app/streaming/audio/renderers/sdlaud.cpp": "1592e99f373a5092a9ce7ad3ad1e9ff3947e06557ce4cbca836dbf4a37f59911",
-      "app/streaming/session.cpp": "31e5d031d2ddb03592494763e767745466e035bd9af6e7caa50c6a7a98ae60c0",
-      "LICENSE": "589ed823e9a84c56feb95ac58e7cf384626b9cbf4fda2a907bc36e103de1bad2"
-    }
+      "app/streaming/video/ffmpeg-renderers/dxva2.h": "c64fd45d0cab4a8fa5459914844a725691128c2d5ae01d8519b31bbfea952979",
+      "app/streaming/video/ffmpeg-renderers/dxva2.cpp": "d604af9a4cc8b800de21eaa96d4c7bf036143b288f7101eefc67b74ba8b4480e",
+      "app/streaming/video/ffmpeg-renderers/sdlvid.h": "0bb39367137a308edd81602dedb957e5b6b816eac9a510ea5bb7957e173e6908",
+      "app/streaming/video/ffmpeg-renderers/sdlvid.cpp": "af364b5b72e2dea10e1c1b6f444b775fd582b9f1356366e3170af281c40f4136",
+      "app/streaming/video/ffmpeg-renderers/swframemapper.h": "bfaf7fe1b60e263f1fd1945a8e5f9dc4c018f30c5c1dceecd1f30aa2d18e41f0",
+      "app/streaming/video/ffmpeg-renderers/swframemapper.cpp": "e03508e172ff02a2eeac897887c3eb0d2d08931a565928432f883033228e9f9a",
+      "app/streaming/video/ffmpeg-renderers/genhwaccel.h": "2fdce6468c8e3591ed54bac91dca1da08d9a5cd92c34df1ed64119927b2c4d38",
+      "app/streaming/video/ffmpeg-renderers/genhwaccel.cpp": "aca80b84e1b50ea77822f945e5651fd71bab15616dfb20cca9871c1047c86b77",
+      "app/streaming/video/ffmpeg-renderers/pacer/pacer.h": "e98f1329c86d4ae00af271d0eb7b0bf9c2b07a1a89b10a386608e6419cd04420",
+      "app/streaming/video/ffmpeg-renderers/pacer/pacer.cpp": "f213b377318e15e768d49efcc32ec2f69a399069991a83634ead2ffc536c5a14",
+      "app/streaming/video/ffmpeg-renderers/pacer/dxvsyncsource.h": "f583e237d37c2e48f663d6a1ff41f76e3da917d12c4046548258719501dd8e95",
+      "app/streaming/video/ffmpeg-renderers/pacer/dxvsyncsource.cpp": "88a2d53200f9fc94b1b93bb272ff47c4747a2c26213cd154e3d9c205f944e1ce",
+      "app/shaders/d3d11_ayuv_pixel.fxc": "663f156c47fd7ae5bfd51aec69d8934f7f5f38c2b2c6cc109cf95c6355368225",
+      "app/shaders/d3d11_overlay_pixel.fxc": "6294161841dcd32c56691ef15546591da5f9c400dd1cbdd23935f441013bff5c",
+      "app/shaders/d3d11_vertex.fxc": "a94cad493f0555decb7718d69b3e86c4f13916fff0ac91be97c9aef60f4561cb",
+      "app/shaders/d3d11_y410_pixel.fxc": "2ce178b39403add7f9850c3d6c7cf9fe9c1da682b5fd936204f3f3015133b41f",
+      "app/shaders/d3d11_yuv420_pixel.fxc": "17dc15f5216f7dc1a5e0e93e13c8a74e6eeab61f67c0b5e6b11d315bd05fb8c5",
+      "h264bitstream/LICENSE": "fdc16967e0022d62197de82a6efd65638af8741a34248c72ae99df328ff3bb73",
+      "h264bitstream/bs.h": "632d43941a6bbb2b7cc072beac940a04afb9802ba2b394ad8fe8614cefa4ca1e",
+      "h264bitstream/h264_stream.h": "148937e0dcc3cad96f55185de08b902b159e54cf25192bdc4e33fea04acaeeef",
+      "h264bitstream/h264_stream.c": "240574a1e8a0a0b1f36645f88d285407f053214c22ea6939154a6d024eb5aac6",
+      "h264bitstream/h264_nal.c": "bd7aa11ad48e633e09b7b391ba2969768a97f49e5d42cdcff46667d9fa436426"
+    },
+    "archive_sha256": "71a912104daf4c9a35ec85dfb40f0af215051d9c229f4cb0d3d45fc35a405cc7"
   },
   "frozen_header_sha256": "9c8756f1ac35ad92ec86fe9a4f8ddbd4b61fecc7c774e5ab150ff4ed33e30885",
   "frozen_contract_sha256": "8e2fd9c68c70576ffe6b7ae3fa99f59a6b525702db1432df73e3a2834dc2a3a7",
@@ -23,5 +50,14 @@
     "oreach_windows_sinks_options_v1",
     "oreach_windows_sinks_readback_v1",
     "oreach_windows_sinks_set_volume_v1"
-  ]
+  ],
+  "common_c": {
+    "revision": "b618ef257573b49d779ed8bf47ff1f46deca7154",
+    "repository": "https://github.com/moonlight-stream/moonlight-common-c",
+    "source_sha256": {
+      "src/Limelight.h": "f232450f72a9da48d3c112305f24d31ca7c066e9b6ff991179be5bbeaaa95693",
+      "LICENSE.txt": "91dce0f5e08fded79f0eaecd83d8eef8611ed82dfdac4a0eedcbcdcb5f5eb3c8"
+    },
+    "archive_sha256": "fc32098cbffec8a5c8b01c13a434692ef563d177c647e8ca2dd02de39b833ca4"
+  }
 }

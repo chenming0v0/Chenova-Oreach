@@ -96,5 +96,25 @@
     "serialization-json": "1.13.0",
     "jna": "5.19.1",
     "jna-platform": "5.19.1"
+  },
+  "moonlight_decoder": {
+    "revision": "a85f933ed0bcdefd47e70719a3b8d2f98b840897",
+    "archive_sha256": "71a912104daf4c9a35ec85dfb40f0af215051d9c229f4cb0d3d45fc35a405cc7",
+    "vendored": true,
+    "qt_runtime": false,
+    "shader_runtime_files": false,
+    "additional_system_libraries": [
+      "d3d9",
+      "dxva2",
+      "dwmapi",
+      "gdi32",
+      "ole32"
+    ],
+    "required_windows_interfaces": [
+      "ID3D11Device5",
+      "ID3D11DeviceContext4",
+      "IDXGISwapChain4"
+    ],
+    "source_manifest": "engine/client/windows/sources.json"
   }
 }
