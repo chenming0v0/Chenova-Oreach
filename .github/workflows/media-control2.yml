@@ -1012,6 +1012,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Check readiness and cleanup with pure Python responses
+        run: |
+          python3 -B tests/media/android-host/test_device_readiness_cold_boot.py --work "$RUNNER_TEMP/cold-boot-mocks"
+          python3 -B tests/media/android-host/test_host_pair_cleanup.py --work "$RUNNER_TEMP/avd-cleanup-mocks"
       - uses: actions/download-artifact@v4
         with:
           name: media-android-client-${{ github.run_id }}-${{ github.run_attempt }}
@@ -1125,24 +1129,31 @@ jobs:
           suite_complete=false
           cleanup() {
             rc=$?
-            adb -s "$host_serial" emu kill >/dev/null 2>&1 || true
-            adb -s "$client_serial" emu kill >/dev/null 2>&1 || true
-            if [[ -n "$host_pid" ]]; then kill "$host_pid" >/dev/null 2>&1 || true; fi
-            if [[ -n "$client_pid" ]]; then kill "$client_pid" >/dev/null 2>&1 || true; fi
-            if [[ "$suite_complete" != true ]]; then
-              python3 -B - "$root/collection-state.json" "$rc" <<'PY'
-          import json
-          import sys
-          from pathlib import Path
-          path, code = Path(sys.argv[1]), int(sys.argv[2])
-          try:
-              state = json.loads(path.read_text(encoding='utf-8'))
-          except Exception:
-              state = {'schema_version': 1}
-          state.update(status='failed', exit_code=code, failure_stage='avd_boot_or_host_pair_suite')
-          path.write_text(json.dumps(state, indent=2) + '\n', encoding='utf-8')
-          PY
-            fi
+            trap - EXIT
+            set +e
+            python3 -B scripts/media/android_host_pair_cleanup.py stop --root "$root"
+            cleanup_rc=$?
+            : > "$root/emulator-waits.tsv"
+            for role in host client; do
+              if [[ "$role" == host ]]; then pid="$host_pid"; else pid="$client_pid"; fi
+              if [[ -n "$pid" ]]; then
+                if grep -Fxq "$pid" "$root/emulator-stopped-pids.txt"; then
+                  wait "$pid"
+                  wait_rc=$?
+                  printf '%s\t%s\twaited\t%s\n' "$role" "$pid" "$wait_rc" >> "$root/emulator-waits.tsv"
+                else
+                  printf '%s\t%s\tnot-stopped\t-1\n' "$role" "$pid" >> "$root/emulator-waits.tsv"
+                  cleanup_rc=1
+                fi
+              fi
+            done
+            python3 -B scripts/media/android_host_pair_cleanup.py finalize --root "$root" \
+              --business-exit "$rc" --cleanup-exit "$cleanup_rc" --suite-complete "$suite_complete"
+            final_rc=$?
+            # 业务失败码优先保留；清理失败不能把原成功变为假成功。
+            if (( rc != 0 )); then exit "$rc"; fi
+            if (( cleanup_rc != 0 && final_rc == 0 )); then final_rc=1; fi
+            exit "$final_rc"
           }
           trap cleanup EXIT
           # 创建工具与模拟器共用明确目录，避免各自默认配置位置不一致。
@@ -1156,12 +1167,14 @@ jobs:
           grep -Fxq "$host_avd" "$root/avd-list.txt"
           grep -Fxq "$client_avd" "$root/avd-list.txt"
           adb start-server
-          "$ANDROID_HOME/emulator/emulator" -avd "$host_avd" -port 5554 -no-window -gpu swiftshader_indirect -no-boot-anim -no-snapshot -wipe-data > "$root/emulator-host.log" 2>&1 &
+          python3 -B scripts/media/android_host_pair_cleanup.py launch --root "$root" --role host -- \
+            "$ANDROID_HOME/emulator/emulator" -avd "$host_avd" -port 5554 -no-window -gpu swiftshader_indirect -no-boot-anim -no-snapshot -wipe-data > "$root/emulator-host.log" 2>&1 &
           host_pid=$!
           printf '%s\n' "$host_pid" > "$root/emulator-host.pid"
           python3 -B scripts/media/android_device_readiness.py --serial "$host_serial" --phase boot \
             --label initial-host --timeout 360 --output "$root/readiness/boot-host"
-          "$ANDROID_HOME/emulator/emulator" -avd "$client_avd" -port 5556 -no-window -gpu swiftshader_indirect -no-boot-anim -no-snapshot -wipe-data > "$root/emulator-client.log" 2>&1 &
+          python3 -B scripts/media/android_host_pair_cleanup.py launch --root "$root" --role client -- \
+            "$ANDROID_HOME/emulator/emulator" -avd "$client_avd" -port 5556 -no-window -gpu swiftshader_indirect -no-boot-anim -no-snapshot -wipe-data > "$root/emulator-client.log" 2>&1 &
           client_pid=$!
           printf '%s\n' "$client_pid" > "$root/emulator-client.pid"
           python3 -B scripts/media/android_device_readiness.py --serial "$client_serial" --phase boot \
@@ -1374,7 +1387,12 @@ jobs:
           state.update(status='failed', failure_job=os.environ.get('GITHUB_JOB', 'android-host-pair'))
           path.write_text(json.dumps(state, indent=2) + '\n', encoding='utf-8')
           PY
+      - name: Verify emulator exit and stable evidence before audit
+        id: emulator-cleanup
+        if: always()
+        run: python3 -B scripts/media/android_host_pair_cleanup.py verify --root "$RUNNER_TEMP/android-host-pair-evidence"
       - name: Stop Onexus and remove private temporary state
+        id: onexus-cleanup
         if: always()
         shell: bash
         run: |
@@ -1394,12 +1412,13 @@ jobs:
             printf '%s=\n' "$name" >> "$GITHUB_ENV"
           done
       - name: Seal Android host-pair evidence
-        if: always()
+        id: evidence-seal
+        if: always() && steps.emulator-cleanup.outcome == 'success' && steps.onexus-cleanup.outcome == 'success'
         env:
           RESULT: ${{ job.status }}
         run: python3 scripts/media/seal_artifact.py --root "$RUNNER_TEMP/android-host-pair-evidence" --stage android-host-pair --status "$RESULT"
       - uses: actions/upload-artifact@v4
-        if: always() && steps.artifact-audit.outputs.upload_safe == 'true'
+        if: always() && steps.artifact-audit.outputs.upload_safe == 'true' && steps.evidence-seal.outcome == 'success'
         with:
           name: media-android-host-pair-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/android-host-pair-evidence/

@@ -71,19 +71,12 @@ def focus_package(focus):
     return match[1] if match else ''
 
 
-def diagnose(xml, window, processes, logcat):
-    root = ET.fromstring(xml)
-    if root.tag != 'hierarchy' or not list(root.iter('node')):
-        raise ValueError('UI hierarchy is empty or invalid')
-    nodes = list(root.iter('node'))
-    focus = current_focus(window)
+def diagnose_context(window, processes, logcat):
+    """缺少 UI XML 时仍先拒绝已记录的故障与未知前台窗口。"""
     faults = faults_from_log(logcat)
-    result = {'kind': 'clear', 'reason': '', 'focus': focus,
-              'faults': [vars(fault) for fault in faults],
-              'interactive_packages': sorted({node.get('package', '') for node in nodes
-                  if node.get('enabled') == 'true' and node.get('clickable') == 'true'
-                  and node.get('visible-to-user', 'true') == 'true'})}
-    # 产品故障优先报告，系统故障也不能被 launcher 恢复掩盖。
+    result = {'kind': 'clear', 'reason': '', 'focus': '',
+              'faults': [vars(fault) for fault in faults], 'interactive_packages': []}
+    # 产品故障优先报告，系统故障也不能被冷启动重采样掩盖。
     other = [fault for fault in faults if fault.process != LAUNCHER or fault.kind != 'anr']
     if other:
         if any(fault.process.startswith(PRODUCT) for fault in other):
@@ -93,6 +86,32 @@ def diagnose(xml, window, processes, logcat):
         else:
             reason = 'unhandled_process_failure'
         return dict(result, kind='blocked', reason=reason)
+    focus = result['focus'] = current_focus(window)
+    if focus.startswith('Application Not Responding:'):
+        if focus != f'Application Not Responding: {LAUNCHER}':
+            return dict(result, kind='blocked', reason='unverified_dialog')
+    elif focus and focus_package(focus) not in {LAUNCHER, SETTINGS} and not focus_package(focus).startswith(PRODUCT):
+        return dict(result, kind='blocked', reason='unhandled_foreground_window')
+    return result
+
+
+def diagnose(xml, window, processes, logcat):
+    result = diagnose_context(window, processes, logcat)
+    if result['kind'] == 'blocked':
+        return result
+    focus = result['focus']
+    if xml is None:
+        if focus.startswith('Application Not Responding:'):
+            return dict(result, kind='blocked', reason='unverified_dialog')
+        return dict(result, kind='unavailable', reason='ui_hierarchy_unavailable')
+    root = ET.fromstring(xml)
+    if root.tag != 'hierarchy' or not list(root.iter('node')):
+        raise ValueError('UI hierarchy is empty or invalid')
+    nodes = list(root.iter('node'))
+    faults = faults_from_log(logcat)
+    result['interactive_packages'] = sorted({node.get('package', '') for node in nodes
+        if node.get('enabled') == 'true' and node.get('clickable') == 'true'
+        and node.get('visible-to-user', 'true') == 'true'})
     titles = [node for node in nodes if node.get('resource-id', '').endswith('/alertTitle')]
     errors = [node for node in nodes if '/aerr_' in node.get('resource-id', '')]
     if titles or errors or focus.startswith('Application Not Responding:'):

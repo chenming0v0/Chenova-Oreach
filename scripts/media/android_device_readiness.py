@@ -10,7 +10,7 @@ import time
 import uuid
 import xml.etree.ElementTree as ET
 
-from android_device_readiness_diagnostics import LAUNCHER, SETTINGS, diagnose, focus_package, properties
+from android_device_readiness_diagnostics import LAUNCHER, SETTINGS, diagnose, diagnose_context, focus_package, properties
 from android_device_readiness_io import (
     ROOT, Blocked, Budget, CloudRunner, Evidence, identity_from_env, require_hosted,
 )
@@ -27,6 +27,7 @@ class Readiness:
         self.budget = evidence.budget
         self.remote_id = uuid.uuid4().hex
         self.seen_faults = None
+        self.observed_hierarchy = False
 
     def boot_id(self):
         value = self.e.adb('boot-id', 'shell', 'cat', '/proc/sys/kernel/random/boot_id').stdout.decode().strip()
@@ -78,22 +79,62 @@ class Readiness:
         entry['boot_completed'] = props.get('sys.boot_completed')
         if entry['boot_completed'] != '1':
             raise Blocked('device_no_longer_booted')
-        self.context()
+        before = self.context()
         png = self.e.adb('screenshot', 'exec-out', 'screencap', '-p', suffix='png').stdout
         if not png.startswith(b'\x89PNG\r\n\x1a\n'):
             raise Blocked('invalid_screenshot')
         remote = f'/data/local/tmp/oreach-readiness-{self.remote_id}-{entry["index"]}.xml'
-        self.e.adb('ui-dump', 'shell', 'uiautomator', 'dump', '--compressed', remote)
-        xml = self.e.adb('ui', 'exec-out', 'cat', remote, suffix='xml').stdout
-        # UI dump 期间也可能新发生 ANR，决策使用采集后的窗口与进程日志。
+        dumped = self.e.adb('ui-dump', 'shell', 'uiautomator', 'dump', '--compressed', remote, allow_failure=True)
+        read = self.e.adb('ui', 'exec-out', 'cat', remote, suffix='xml', allow_failure=True)
+        # 保留前后证据，不能让采样期间消失的故障或授权窗口被重试掩盖。
         window, processes, logcat = self.context()
         entry['command_end'] = len(self.e.commands)
+        logcat = before[2] + '\n' + logcat if before[2] != logcat else logcat
+        current = entry['context_after'] = diagnose_context(window, processes, logcat)
+        prior = entry['context_before'] = diagnose_context(before[0], before[1], logcat)
+        for context in (current, prior):
+            if context['kind'] == 'blocked':
+                entry['diagnosis'] = context
+                return entry
+        missing = f'cat: {remote}: No such file or directory'.encode()
+        absent = ((read.stdout.strip(), read.stderr.strip()) in {(missing, b''), (b'', missing)}
+                  and read.returncode in {0, 1})
+        null_root = (dumped.stderr.strip() == b'ERROR: null root node returned by UiTestAutomationBridge.'
+                     and not dumped.stdout.strip() and dumped.returncode in {0, 1})
+        xml = read.stdout
+        if null_root:
+            if read.stderr.strip() and not absent:
+                raise Blocked('tool_failed:ui')
+            # 明确失败的 dump 即使读到合法旧 XML 也不能使用；其他坏 XML 仍抛解析错误。
+            if xml.strip() and not absent:
+                root = ET.fromstring(xml)
+                if root.tag != 'hierarchy' or not list(root.iter('node')):
+                    raise ValueError('UI hierarchy is empty or invalid')
+            entry['ui_unavailable'] = 'null_root'
+            xml = None
+        elif (not dumped.returncode and absent and not dumped.stderr.strip()
+              and dumped.stdout.strip() in {b'', b'UI hierchary dumped to: ' + remote.encode(),
+                                           b'UI hierarchy dumped to: ' + remote.encode()}):
+            entry['ui_unavailable'] = 'current_xml_missing'
+            xml = None
+        if dumped.returncode and not null_root:
+            raise Blocked('tool_failed:ui-dump')
+        if read.returncode and not absent:
+            raise Blocked('tool_failed:ui')
         entry['diagnosis'] = diagnose(xml, window, processes, logcat)
         return entry
 
     def checked(self, stage):
-        entry = self.snapshot(stage)
-        diagnosis = entry['diagnosis']
+        while True:
+            entry = self.snapshot(stage)
+            diagnosis = entry['diagnosis']
+            if diagnosis['kind'] != 'unavailable':
+                self.observed_hierarchy = True
+                break
+            if self.e.result['phase'] != 'boot' or stage != 'preflight' or self.observed_hierarchy:
+                raise Blocked('ui_hierarchy_unavailable')
+            entry['resample'] = 'cold_boot_within_original_deadline'
+            self.budget.pause()
         if diagnosis['kind'] == 'blocked':
             raise Blocked(diagnosis['reason'])
         if diagnosis['kind'] == 'launcher_anr':
