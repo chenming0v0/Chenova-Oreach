@@ -223,8 +223,8 @@ class IntegrationTests(unittest.TestCase):
 
             catalog = json.loads((bundle / 'oreach/licenses/media/catalog.json').read_text(encoding='utf-8'))
             self._assert_catalog_matches_lock(catalog, lock)
-            self.assertEqual(len(catalog['packages']), 35)
-            self.assertEqual(sum(len(package['files']) for package in catalog['packages']), 74)
+            self.assertEqual(len(catalog['packages']), 36)
+            self.assertEqual(sum(len(package['files']) for package in catalog['packages']), 78)
             self.assertEqual(sum(len(package['files']) for package in catalog['packages']
                                  if package['id'].startswith('nv-codec-')), 20)
             catalog_packages = {entry['id']: entry for entry in catalog['packages']}
@@ -410,8 +410,8 @@ class IntegrationTests(unittest.TestCase):
         lock = load_lock()
         catalog = json.loads((REPO / 'licenses/media/catalog.json').read_text(encoding='utf-8'))
         self._assert_catalog_matches_lock(catalog, lock)
-        self.assertEqual(len(lock['packages']), 35)
-        self.assertEqual(sum(len(package['license_files']) for package in lock['packages']), 74)
+        self.assertEqual(len(lock['packages']), 36)
+        self.assertEqual(sum(len(package['license_files']) for package in lock['packages']), 78)
         self.assertEqual(sum(len(package['license_files']) for package in lock['packages']
                              if package['id'].startswith('nv-codec-')), 20)
 

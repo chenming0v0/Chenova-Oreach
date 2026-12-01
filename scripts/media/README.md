@@ -23,7 +23,7 @@ python -B scripts/media/android_dependencies.py --abi arm64-v8a --ndk "$ANDROID_
 
 ## 来源、签名与重放
 
-`third_party/media/upstreams.lock.json` 固定 35 个来源及集成文件 hash。Sunshine 在应用 Windows 补丁前保存 `prepared/sunshine-android-base`，再按任务56固定文件 hash 和 Android 专用补丁生成 `prepared/sunshine-android`。两个准备树和 Windows 来源树均入完整文件账本。Moonlight 保留独立 `prepared/protocol`。
+`third_party/media/upstreams.lock.json` 固定 36 个来源及集成文件 hash。Sunshine 在应用 Windows 补丁前保存 `prepared/sunshine-android-base`，再按任务56固定文件 hash 和 Android 专用补丁生成 `prepared/sunshine-android`。两个准备树和 Windows 来源树均入完整文件账本。Moonlight 保留独立 `prepared/protocol`。
 
 Android 新增 Boost 1.92.0 官方完整 CMake 归档，固定发布 SHA256、superproject commit 和 172 个内含 gitlink revision，许可证为 BSL-1.0。host 复用固定 OpenSSL/curl/Opus/ENet/nlohmann-json；FFmpeg 仅在真实 NDK configure 后安装公共及生成头。依赖使用静态 PIC 构建，Boost 的 CMake 目标携带传递头文件与链接依赖。
 

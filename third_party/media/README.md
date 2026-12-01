@@ -2,7 +2,7 @@
 
 任务 46 交付独立的源码/许可流程，以及随 Oreach 分发的 Windows Sunshine 内部子进程构建入口。
 
-`upstreams.lock.json` 固定 33 个来源，包含 Sunshine `738edb646494753fed1a4e4155389ae8e6e11fba`、客户端 common-c `b618ef257573b49d779ed8bf47ff1f46deca7154`、Sunshine 自用 common-c `b4ee1cea3d19e13c0b37c26585e6b1ee174effcb`、build-deps 与实际 gitlinks。构建不解析浮动分支/tag。未消费的文档、测试及其他平台 gitlink 带排除理由；OpenSSL 的 `.gitmodules` 由上游 export-ignore 排除，锁中仍保留固定树的全部 gitlink。
+`upstreams.lock.json` 固定 36 个来源，包含 Sunshine `738edb646494753fed1a4e4155389ae8e6e11fba`、客户端 common-c `b618ef257573b49d779ed8bf47ff1f46deca7154`、Sunshine 自用 common-c `b4ee1cea3d19e13c0b37c26585e6b1ee174effcb`、build-deps 与实际 gitlinks。构建不解析浮动分支/tag。未消费的文档、测试及其他平台 gitlink 带排除理由；OpenSSL 的 `.gitmodules` 由上游 export-ignore 排除，锁中仍保留固定树的全部 gitlink。
 
 AMF 只使用 build-deps `cmake/ffmpeg/amf.cmake` 指定的 57 个 SDK 头和 LICENSE/README，锁按固定 commit 列出 59 个文件的 Git blob SHA-1、下载 SHA-256 与规范 JSON 清单 SHA-256。历史第三方二进制不进入源码包。
 
