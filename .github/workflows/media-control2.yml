@@ -1506,7 +1506,7 @@ jobs:
           include-hidden-files: true
   windows-media-gate:
     if: always()
-    needs: [windows-wasapi-tone, windows-native, sources-and-sunshine, kotlin, android-dependencies, android-abi, android-client, android-host-pair, interactive-resource, interactive]
+    needs: [windows-wasapi-tone, windows-native, sources-and-sunshine, kotlin, android-dependencies, android-abi, android-client, android-scan, android-host-pair, interactive-resource, interactive]
     runs-on: ubuntu-24.04
     steps:
       - name: Report actual native and interactive results
