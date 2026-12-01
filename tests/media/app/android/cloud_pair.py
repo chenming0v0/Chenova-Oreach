@@ -18,6 +18,9 @@ import xml.etree.ElementTree as ET
 
 from onexus_artifact_audit import redact_tree, secret_leak_count
 from formal_evidence import CASE as FORMAL_CASE, source_manifest, validate_archives
+from volume_evidence import CASES as VOLUME_CASES, source_manifest as volume_source_manifest
+from volume_evidence import validate_archives as validate_volume_archives
+from volume_pair import run_pair as run_volume_pair
 
 APP = 'io.github.chenming0v0.oreach.control2.debug'
 PREFIX = 'io.github.chenming0v0.oreach.android.media.'
@@ -31,6 +34,7 @@ HOST_CASES = (
     'frameworkProjectionStopRevokesAndReleasesOwner',
     'cancelPermissionWaitRejectsOldSession',
     'consumedApi34ConsentCannotCreateAnotherDisplay',
+    *VOLUME_CASES,
 )
 ACCESSIBILITY_COMPONENT = f'{APP}/io.github.chenming0v0.oreach.android.media.host.RemoteAccessibilityService'
 
@@ -262,18 +266,25 @@ def main():
         parser.error('host/client serial 与端口必须分别唯一')
     if not args.control_url.startswith('https://'):
         parser.error('双端控制面必须使用 HTTPS')
-    if args.audio and args.case != 'realThirtySecondCaptureAndInputThenRestart':
+    if args.case in VOLUME_CASES:
+        if (args.audio, args.view_only) != VOLUME_CASES[args.case]:
+            parser.error('音量场景的 --audio/--view-only 必须与 case 一致')
+    elif args.audio and args.case != 'realThirtySecondCaptureAndInputThenRestart':
         parser.error('--audio 只用于真实双端播放捕获用例')
     shared_params = {"controlUrl": args.control_url, "controlPin": args.control_pin, "controlUser": args.control_user, "controlPassword": password, "advertiseIp": args.advertise_ip}
     args.output.mkdir(parents=True, exist_ok=True)
     processes, instrumentation, streams, recordings, redirects, clients = [], [], [], [], [], []
     client_attempts = []
     formal_validation = None
+    volume_source = volume_validation = None
     collection_codes = {}
     collection_errors = []
     run_error = None
     traceback_path = args.output / 'cloud-pair-traceback.txt'
     try:
+        if args.case in VOLUME_CASES:
+            volume_source = volume_source_manifest(Path(__file__).resolve().parents[4], os.environ, args.app_apk, args.test_apk)
+            (args.output / 'volume-source.json').write_text(json.dumps(volume_source, indent=2) + '\n', encoding='utf-8')
         if args.case == FORMAL_CASE:
             manifest = source_manifest(Path(__file__).resolve().parents[4], os.environ['GITHUB_SHA'], args.app_apk, args.test_apk)
             (args.output / 'formal-source.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
@@ -302,51 +313,61 @@ def main():
             for serial, port in [(args.host, args.host_port), (args.client, args.client_port)]:
                 adb(serial, 'emu', 'redir', 'add', f'udp:{port}:{port}', stdout=subprocess.DEVNULL)
                 redirects.append((serial, port))
-        old = read(args.host, 'request-ready.json')
-        previous = old.get('attempt') if old else None
-        params = dict(shared_params, hostHarness=PREFIX + 'app.ProductionHostDeviceHarness', mediaPeerKey=client_identity['public_key'],
-                      bindAddress=f'0.0.0.0:{args.host_port}', audio=str(args.audio).lower())
-        host_case = 'app.FormalMediaHostTest#' + FORMAL_CASE if args.case == FORMAL_CASE else 'host.HostSystemTests#' + args.case
-        host, output = test(args.host, host_case, params, args.output / 'host-instrumentation.txt')
-        processes.append(host); instrumentation.append(('host-system', host)); streams.append(output)
-        deadline = time.monotonic() + (420 if args.case == FORMAL_CASE else 240)
-        while host.poll() is None:
-            if time.monotonic() >= deadline:
-                raise TimeoutError('双设备媒体验收超时')
-            request = read(args.host, 'request-ready.json')
-            if request and request['attempt'] != previous:
-                previous = request['attempt']
-                if clients:
-                    clients[-1][0].wait(timeout=15)
-                client_attempts.append(previous)
-                peer_case = 'app.FormalMediaClientTest#realPhoneAppClient' if args.case == FORMAL_CASE else 'app.MediaPeerFaultPathTest#realPeer'
-                if not clients and args.case in ('realThirtySecondCaptureAndInputThenRestart', 'realThirtySecondViewOnly'):
-                    peer_case = 'app.MediaClientUserPathTest#realClientUserPath'
-                path = args.output / f'client-{len(clients)}-instrumentation.txt'
-                peer, output = test(args.client, peer_case, dict(shared_params, mediaPeerKey=host_identity['public_key'],
-                    mediaTarget=request['device_id'], attempt=previous, audio=str(args.audio).lower(),
-                    bindAddress=f'0.0.0.0:{args.client_port}', viewOnly=str(args.view_only).lower(),
-                    expectNoMedia=str(args.case in ('deniedConsentNeverBecomesReady', 'cancelPermissionWaitRejectsOldSession')).lower()), path)
-                processes.append(peer); instrumentation.append((f'client-{len(clients)}', peer)); streams.append(output); clients.append((peer, path))
-            if previous:
-                host_documents = ['fixture.json', 'peer-command.json']
-                client_documents = ['client-observation.json', 'peer-observation.json']
-                if args.case == FORMAL_CASE:
-                    host_documents.append('formal-probe-response.json')
-                    client_documents.append('formal-probe-request.json')
-                for source, destination, names in [(args.host, args.client, host_documents),
-                                                   (args.client, args.host, client_documents)]:
-                    for name in names:
-                        document = read(source, name)
-                        if document and document.get('attempt') == previous:
-                            write(destination, name, document)
-            time.sleep(0.2)
-        host_path = args.output / 'host-instrumentation.txt'
-        validate_host_result(host_path, formal=args.case == FORMAL_CASE, client_count=len(clients))
-        for proc, path in clients:
-            proc.wait(timeout=20)
-            if not passed(path):
-                raise RuntimeError('真实客户端用例失败；原始 instrumentation 已保留')
+        if args.case in VOLUME_CASES:
+            def launch(serial, method, params, label, path):
+                proc, output = test(serial, method, params, path)
+                processes.append(proc); instrumentation.append((label, proc)); streams.append(output)
+                if label == 'client-0':
+                    clients.append((proc, path))
+                return proc
+            run_volume_pair(args, shared_params, host_identity, client_identity, volume_source,
+                launch=launch, read=read, write=write, passed=passed, attempts=client_attempts)
+        else:
+            old = read(args.host, 'request-ready.json')
+            previous = old.get('attempt') if old else None
+            params = dict(shared_params, hostHarness=PREFIX + 'app.ProductionHostDeviceHarness', mediaPeerKey=client_identity['public_key'],
+                          bindAddress=f'0.0.0.0:{args.host_port}', audio=str(args.audio).lower())
+            host_case = 'app.FormalMediaHostTest#' + FORMAL_CASE if args.case == FORMAL_CASE else 'host.HostSystemTests#' + args.case
+            host, output = test(args.host, host_case, params, args.output / 'host-instrumentation.txt')
+            processes.append(host); instrumentation.append(('host-system', host)); streams.append(output)
+            deadline = time.monotonic() + (420 if args.case == FORMAL_CASE else 240)
+            while host.poll() is None:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError('双设备媒体验收超时')
+                request = read(args.host, 'request-ready.json')
+                if request and request['attempt'] != previous:
+                    previous = request['attempt']
+                    if clients:
+                        clients[-1][0].wait(timeout=15)
+                    client_attempts.append(previous)
+                    peer_case = 'app.FormalMediaClientTest#realPhoneAppClient' if args.case == FORMAL_CASE else 'app.MediaPeerFaultPathTest#realPeer'
+                    if not clients and args.case in ('realThirtySecondCaptureAndInputThenRestart', 'realThirtySecondViewOnly'):
+                        peer_case = 'app.MediaClientUserPathTest#realClientUserPath'
+                    path = args.output / f'client-{len(clients)}-instrumentation.txt'
+                    peer, output = test(args.client, peer_case, dict(shared_params, mediaPeerKey=host_identity['public_key'],
+                        mediaTarget=request['device_id'], attempt=previous, audio=str(args.audio).lower(),
+                        bindAddress=f'0.0.0.0:{args.client_port}', viewOnly=str(args.view_only).lower(),
+                        expectNoMedia=str(args.case in ('deniedConsentNeverBecomesReady', 'cancelPermissionWaitRejectsOldSession')).lower()), path)
+                    processes.append(peer); instrumentation.append((f'client-{len(clients)}', peer)); streams.append(output); clients.append((peer, path))
+                if previous:
+                    host_documents = ['fixture.json', 'peer-command.json']
+                    client_documents = ['client-observation.json', 'peer-observation.json']
+                    if args.case == FORMAL_CASE:
+                        host_documents.append('formal-probe-response.json')
+                        client_documents.append('formal-probe-request.json')
+                    for source, destination, names in [(args.host, args.client, host_documents),
+                                                       (args.client, args.host, client_documents)]:
+                        for name in names:
+                            document = read(source, name)
+                            if document and document.get('attempt') == previous:
+                                write(destination, name, document)
+                time.sleep(0.2)
+            host_path = args.output / 'host-instrumentation.txt'
+            validate_host_result(host_path, formal=args.case == FORMAL_CASE, client_count=len(clients))
+            for proc, path in clients:
+                proc.wait(timeout=20)
+                if not passed(path):
+                    raise RuntimeError('真实客户端用例失败；原始 instrumentation 已保留')
     except Exception as exc:
         run_error = f'{type(exc).__name__}: {exc}'
         traceback_path.write_text(traceback.format_exc(), encoding='utf-8')
@@ -487,6 +508,16 @@ def main():
                 formal_validation = {'root': 'PhoneApp', 'status': 'failed', 'error': str(exc)}
                 collection_errors.append('formal evidence validation: ' + str(exc))
             (args.output / 'formal-validation.json').write_text(json.dumps(formal_validation, indent=2) + '\n', encoding='utf-8')
+        if args.case in VOLUME_CASES:
+            try:
+                if len(client_paths) != 1 or not (args.output / 'volume-source.json').is_file():
+                    raise ValueError('音量场景缺少精确一份客户端 instrumentation 或来源记录')
+                volume_validation = validate_volume_archives(args.output / 'host-files.tar', args.output / 'client-files.tar',
+                    client_attempts, case=args.case, source=volume_source)
+            except (OSError, ValueError, KeyError, TypeError, IndexError, tarfile.TarError) as exc:
+                volume_validation = {'root': 'PhoneApp', 'status': 'failed', 'error': str(exc)}
+                collection_errors.append('volume evidence validation: ' + str(exc))
+            (args.output / 'volume-validation.json').write_text(json.dumps(volume_validation, indent=2) + '\n', encoding='utf-8')
         secrets = [password, args.control_pin, args.control_user, args.control_url]
         redaction = _redact_tree(args.output, secrets)
         if redaction['modified_binary_files']:
@@ -498,6 +529,8 @@ def main():
             'status': 'passed' if run_error is None and not collection_errors else 'failed',
             'case': args.case,
             'formal_validation': formal_validation,
+            'volume_validation': volume_validation,
+            'view_only': args.view_only,
             'client_attempts': client_attempts,
             'audio_requested': args.audio,
             'api_requirement': '34+',

@@ -1164,6 +1164,9 @@ jobs:
           run_case cancelPermissionWaitRejectsOldSession false
           run_case consumedApi34ConsentCannotCreateAnotherDisplay false
           run_case formalPhoneAppCaptureInputAndRestart false --enable-host-accessibility
+          run_case realSessionVolumeControl true --enable-host-accessibility
+          run_case realSessionVolumeViewOnly true --view-only
+          run_case realSessionVolumeNoAudio false --enable-host-accessibility
           if (( failed )); then suite_result=failed; else suite_result=passed; fi
           suite_complete=true
           python3 -B - "$root" "$suite_result" <<'PY'
@@ -1183,12 +1186,15 @@ jobs:
               ('cancelPermissionWaitRejectsOldSession', False),
               ('consumedApi34ConsentCannotCreateAnotherDisplay', False),
               ('formalPhoneAppCaptureInputAndRestart', False),
+              ('realSessionVolumeControl', True),
+              ('realSessionVolumeViewOnly', True),
+              ('realSessionVolumeNoAudio', False),
           ]
           rows = [line.split('\t') for line in (root / 'scenario-exit-codes.tsv').read_text(encoding='utf-8').splitlines()[1:]]
           if len(rows) != len(expected) or {(row[0], row[1]) for row in rows if len(row) == 3} != {
               (case, str(audio).lower()) for case, audio in expected
           }:
-              errors.append('scenario list must match all eight cases exactly')
+              errors.append('scenario list must match all eleven executions exactly')
           results = []
           for case, audio in expected:
               case_root = root / case / f'audio-{str(audio).lower()}'
@@ -1205,6 +1211,15 @@ jobs:
                   errors.append(f'{case} audio={str(audio).lower()} system/evidence status did not pass')
               if isinstance(status, dict) and (status.get('case') != case or status.get('audio_requested') is not audio):
                   errors.append(f'{case} audio={str(audio).lower()} run-status belongs to a different scenario')
+              if case.startswith('realSessionVolume'):
+                  import os
+                  sys.path.insert(0, 'tests/media/app/android')
+                  from volume_evidence import validate_run
+                  try:
+                      validate_run(case_root, status, case=case, environment=os.environ,
+                          app_apk=os.environ['HOST_PAIR_APP_APK'], test_apk=os.environ['HOST_PAIR_TEST_APK'])
+                  except Exception as exc:
+                      errors.append(f'{case} volume validation failed: {type(exc).__name__}: {exc}')
               sums = case_root / 'SHA256SUMS'
               try:
                   for line in sums.read_text(encoding='utf-8').splitlines():
