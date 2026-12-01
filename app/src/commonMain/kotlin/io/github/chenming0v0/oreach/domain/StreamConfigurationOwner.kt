@@ -32,14 +32,15 @@ class StreamConfigurationOwner : StreamConfigurationPort {
             val key = StreamAttemptKey(authorization.sessionId, authorization.generation,
                 (current.attempt?.attemptRevision ?: 0) + 1)
             val next = current.copy(submittedPreference = current.nextPreference, attempt = key,
-                phase = StreamConfigurationPhase.Starting, capability = waitingCapability(), confirmed = null, error = null)
+                phase = StreamConfigurationPhase.Starting, capability = waitingCapability(), confirmed = null, error = null,
+                currentStream = null, currentChange = null, currentStreamRetired = false)
             if (mutable.compareAndSet(current, next)) return StreamStartAttempt(key, requireNotNull(next.submittedPreference))
         }
     }
 
     /** 精确交集在真实 offer 与本机能力到齐之后设置；调用者随后验证冻结偏好。 */
     fun capabilities(key: StreamAttemptKey, value: StreamConfigurationCapability): Boolean = update(key) { current ->
-        if (current.phase != StreamConfigurationPhase.Starting) null else current.copy(capability = value)
+        if (current.phase != StreamConfigurationPhase.Starting) null else current.copy(capability = value.copy(canChangeCurrent = false))
     }
 
     fun submitted(key: StreamAttemptKey, target: MediaTarget): Boolean = update(key) { current ->
@@ -48,19 +49,44 @@ class StreamConfigurationOwner : StreamConfigurationPort {
     }
 
     fun streaming(key: StreamAttemptKey, target: MediaTarget): Boolean = update(key) { current ->
-        if (current.attempt?.target != target || current.phase !in listOf(
+        if (current.currentStreamRetired || current.currentChange != null || current.attempt?.target != target || current.phase !in listOf(
                 StreamConfigurationPhase.Submitted, StreamConfigurationPhase.StreamingUnconfirmed)) null
         else current.copy(phase = StreamConfigurationPhase.StreamingUnconfirmed)
     }
 
     fun failed(key: StreamAttemptKey, reason: String): Boolean = update(key) { current ->
         if (current.phase in listOf(StreamConfigurationPhase.Idle, StreamConfigurationPhase.Closed)) null
-        else current.copy(phase = StreamConfigurationPhase.Failed, error = reason, confirmed = null)
+        else current.copy(phase = StreamConfigurationPhase.Failed, error = reason, confirmed = null, currentStreamRetired = true)
     }
 
     /** 仅在平台完成释放后调用；保留提交值供诊断，下一次 begin 推进独立代次。 */
     fun closed(key: StreamAttemptKey): Boolean = update(key) { current ->
-        current.copy(phase = StreamConfigurationPhase.Closed, confirmed = null)
+        current.copy(phase = StreamConfigurationPhase.Closed, confirmed = null, currentStreamRetired = true)
+    }
+
+    fun attachCurrent(key: StreamAttemptKey, target: MediaTarget, streamRevision: ULong): Boolean = update(key) {
+        CurrentStreamState.attach(it, key, target, streamRevision)
+    }
+
+    /** 平台提交初次启动时使用的完整options；只绑定一次，不从next偏好回读。 */
+    fun bindCurrentOptions(key: StreamAttemptKey, options: CurrentStreamOptions): Boolean = update(key) {
+        CurrentStreamState.bindOptions(it, key, options)
+    }
+
+    fun beginChange(target: MediaTarget, value: StreamPreference, requestId: String): CurrentStreamSubmission? {
+        while (true) {
+            val current = mutable.value
+            val (next, submission) = CurrentStreamState.begin(current, target, value, requestId) ?: return null
+            if (mutable.compareAndSet(current, next)) return submission
+        }
+    }
+
+    fun observeChange(key: CurrentStreamKey, status: CurrentStreamStatus): Boolean = update(key.attempt) {
+        CurrentStreamState.observe(it, key, status)
+    }
+
+    fun retireCurrent(key: StreamAttemptKey) {
+        update(key) { CurrentStreamState.retire(it, key) }
     }
 
     private fun update(key: StreamAttemptKey, transform: (StreamConfigurationState) -> StreamConfigurationState?): Boolean {

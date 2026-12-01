@@ -61,6 +61,9 @@ data class StreamConfigurationState(
     val phase: StreamConfigurationPhase = StreamConfigurationPhase.Idle,
     val capability: StreamConfigurationCapability = StreamConfigurationCapability(),
     val confirmed: ConfirmedStream? = null, val error: String? = null,
+    val currentStream: CurrentStreamAttachment? = null,
+    val currentChange: CurrentStreamChange? = null,
+    val currentStreamRetired: Boolean = false,
 )
 
 sealed interface StreamChangeResult {
@@ -71,6 +74,7 @@ sealed interface StreamChangeResult {
 
 interface StreamConfigurationPort {
     val streamConfiguration: StateFlow<StreamConfigurationState>
+    val inputBarrier: MediaInputBarrier? get() = null
     suspend fun saveNextStart(value: StreamPreference): StreamChangeResult
     suspend fun changeCurrent(target: MediaTarget, value: StreamPreference): StreamChangeResult
 }
