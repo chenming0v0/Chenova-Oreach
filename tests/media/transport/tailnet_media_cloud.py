@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""79独立云端批准测试入口；本机只允许AST解析，不执行。"""
+"""真实云端批准、双 tsnet 流控制入口；本机只允许AST解析，不执行。"""
 from __future__ import annotations
 import argparse
 import hashlib
@@ -12,6 +12,11 @@ import secrets
 import shutil
 import subprocess
 import time
+
+from tailnet_stream_evidence import (
+    SOURCE_PATHS, STAGES, TAILNET_METHOD, WIRE_METHODS,
+    source_manifest, verify_log, verify_wire_source,
+)
 
 REQUIRED = {
     'tailnet_media_consent': {
@@ -47,13 +52,7 @@ TERMINAL_TESTS = {
 
 
 def verify_tests(target: str, output: str, required: set[str], *, filtered: bool = False) -> None:
-    for name in required:
-        if f'test {name} ... ok' not in output:
-            raise RuntimeError(f'缺少实际通过测试 {name}')
-    if f'{len(required)} passed; 0 failed; 0 ignored;' not in output:
-        raise RuntimeError(f'{target}测试数量或门禁不符')
-    if not filtered and '0 filtered out' not in output:
-        raise RuntimeError(f'{target}不允许过滤集成测试')
+    verify_log(target, output, required, None if filtered else 0)
 
 
 def main() -> None:
@@ -90,7 +89,8 @@ def main() -> None:
     env['OREACH_TSNET_PEER_REMOVAL'] = str(work / 'remove-peer.json')
     result = {'status': 'running', 'oreach_sha': sha, 'run_id': env.get('GITHUB_RUN_ID'),
               'run_attempt': env.get('GITHUB_RUN_ATTEMPT'), 'checks': [],
-              'media_presented': False, 'input_feedback_verified': False}
+              'media_presented': False, 'input_feedback_verified': False,
+              'media_adapters': 'controlled_test_fixtures', 'stream_stages': STAGES}
     process = None
     control_log = None
     cargo = ['cargo', '+1.100.1', 'test', '--locked', '--manifest-path', str(source / 'engine/Cargo.toml'), '-p', 'oreach-core']
@@ -117,28 +117,21 @@ def main() -> None:
         if not go_version.startswith('go version go1.27.1 '):
             raise RuntimeError('必须使用固定Go 1.27.1')
         execute('rust-version', ['rustc', '+1.100.1', '--version', '--verbose'], source)
-        result['source_sha256'] = {
-            name: hashlib.sha256((source / name).read_bytes()).hexdigest()
-            for name in ['engine/Cargo.toml', 'engine/Cargo.lock', 'engine/core/Cargo.toml',
-                         'engine/native/tsnet/go.mod', 'engine/native/tsnet/go.sum',
-                         'engine/media-api/schema/media-v1.schema.json', 'engine/media-api/src/native.rs',
-                         'engine/core/src/tailnet_media/session.rs',
-                         'engine/core/src/tailnet_media/session/terminal.rs',
-                         'engine/core/tests/tailnet_media_faults.rs',
-                         'engine/core/tests/support/tailnet_media.rs',
-                         'tests/media/transport/tailnet_media_consent.rs',
-                         'tests/media/transport/approved_transport_evidence.rs',
-                         'tests/media/transport/approved_udp.rs',
-                         'tests/media/transport/support.rs',
-                         'engine/media-transport/src/udp_proxy.rs',
-                         'engine/media-transport/src/limits.rs']
-            if (source / name).is_file()
-        }
+        index_listing = subprocess.check_output(
+            ['git', 'ls-files', '--stage', '--', *SOURCE_PATHS], cwd=source, text=True)
+        result['source_sha256'], result['source_git_blobs'] = source_manifest(source, index_listing)
+        verify_wire_source((source / 'tests/media/manager/stream_wire.rs').read_text(encoding='utf-8'))
         terminal_output = execute('tailnet-terminal-regressions', cargo + [
             '--lib', 'tailnet_media::session::terminal::tests::', '--', '--show-output', '--test-threads=1'
         ], source)
         verify_tests('tailnet-terminal-regressions', terminal_output, TERMINAL_TESTS, filtered=True)
-        execute('compile', cargo + [item for target in REQUIRED for item in ['--test', target]] + ['--no-run'], source)
+        execute('compile', cargo + [item for target in [*REQUIRED, 'media_stream_wire']
+                                   for item in ['--test', target]] + ['--no-run'], source)
+        ordinary_output = execute('stream-wire-ordinary', cargo + [
+            '--test', 'media_stream_wire', '--', '--skip', TAILNET_METHOD,
+            '--show-output', '--test-threads=1',
+        ], source)
+        result['ordinary_wire'] = verify_log('stream-wire-ordinary', ordinary_output, WIRE_METHODS, 1)
         execute('native-build', ['go', 'build', '-trimpath', '-buildvcs=false', '-buildmode=c-shared', '-o', str(work / 'liboreach_tsnet.so'), '.'], native)
         env['OREACH_TSNET_TEST_LIBRARY'] = str(work / 'liboreach_tsnet.so')
         result['native_sha256'] = hashlib.sha256((work / 'liboreach_tsnet.so').read_bytes()).hexdigest()
@@ -153,6 +146,15 @@ def main() -> None:
         for target, required in REQUIRED.items():
             output = execute(target, cargo + ['--test', target, '--', '--include-ignored', '--show-output', '--test-threads=1'], source, 360)
             verify_tests(target, output, required)
+        if process.poll() is not None:
+            raise RuntimeError('双tsnet流控制执行前testcontrol已退出')
+        stream_output = execute('stream-tailnet', cargo + [
+            '--test', 'media_stream_wire', TAILNET_METHOD, '--', '--include-ignored',
+            '--exact', '--show-output', '--test-threads=1',
+        ], source, 360)
+        result['stream_tailnet'] = verify_log('stream-tailnet', stream_output, {TAILNET_METHOD}, 3)
+        if process.poll() is not None:
+            raise RuntimeError('双tsnet流控制执行期间testcontrol已退出')
         execute('go-mod-verify', ['go', 'mod', 'verify'], native)
         result['status'] = 'tailnet_consent_control_transport_passed'
     except Exception as error:
@@ -174,6 +176,11 @@ def main() -> None:
         for name in ['go.mod', 'go.sum']:
             if (native / name).read_bytes() != (source / 'engine/native/tsnet' / name).read_bytes():
                 result.update(status='failed', error=f'{name}被改写')
+        for path in evidence.glob('*.log'):
+            text = path.read_text(encoding='utf-8')
+            redacted = text.replace(env['OREACH_TSNET_TEST_AUTH_KEY'], '[REDACTED]')
+            if redacted != text:
+                path.write_text(redacted, encoding='utf-8')
         (evidence / 'result.json').write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
         hashes = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in evidence.iterdir() if f.is_file()}
         (evidence / 'sha256.json').write_text(json.dumps(hashes, indent=2) + '\n', encoding='utf-8')
