@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package io.github.chenming0v0.oreach.ui.integration
+
+import io.github.chenming0v0.oreach.domain.*
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeout
+
+internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (action) {
+    is UiAction.Login -> withProfile(action.profileId) { accounts.login(action.username, action.password) }
+    is UiAction.Logout -> withProfile(action.profileId) { accounts.logout() }
+    UiAction.LogoutAll -> {
+        var failure: UiResult.Unavailable? = null
+        accounts.state.value.profiles.filter { it.id in accounts.state.value.storedProfileIds }.forEach { profile ->
+            val result = withProfile(profile.id) { accounts.logout() }
+            if (result is UiResult.Unavailable) failure = result
+        }
+        if (tunnels.state.value.loggedIn) {
+            val result = tunnelOperation { tunnels.logout() }
+            if (result is UiResult.Unavailable) failure = result
+        }
+        failure ?: UiResult.Completed("已退出全部登录")
+    }
+    is UiAction.SaveProfile -> accountOperation {
+        accounts.saveProfile(action.name, action.url, action.fingerprint, action.certificate, action.trustConfirmed, action.existingProfileId)
+    }
+    is UiAction.RemoveProfile -> withProfile(action.profileId) { accounts.removeSelected() }
+    is UiAction.SelectProfile -> withProfile(action.profileId) { }
+    is UiAction.PinIdentity -> accountOperation { accounts.pinIdentity(action.identityId) }
+    UiAction.RefreshAccounts -> accountOperation { accounts.refreshAccounts() }
+    is UiAction.MoreDevices -> accountOperation { accounts.loadMoreDevices(action.profileId) }
+    UiAction.InitializeTailscale -> tunnelOperation { tunnels.initialize() }
+    UiAction.LoginTailscale -> {
+        val ready = if (!tunnels.state.value.initialized) tunnelOperation { tunnels.initialize() } else UiResult.Completed("")
+        if (ready is UiResult.Unavailable) ready else tunnelOperation { tunnels.loginInteractive() }
+    }
+    is UiAction.LoginTailscaleKey -> {
+        val ready = if (!tunnels.state.value.initialized) tunnelOperation { tunnels.initialize() } else UiResult.Completed("")
+        if (ready is UiResult.Unavailable) ready else tunnelOperation { tunnels.loginAuthKey(action.key) }
+    }
+    UiAction.LogoutTailscale -> tunnelOperation { tunnels.logout() }
+    is UiAction.Discover -> discover(action.device, action.port)
+    is UiAction.SelectRoute -> {
+        val state = connections.state.value
+        if (action.routeId != null && state.routes.routes.none { it.id == action.routeId && it.usableAt(clock()) })
+            UiResult.Unavailable("线路不可用或已过期，请刷新并重新确认")
+        else {
+            connections.selectRoute(action.routeId)
+            UiResult.Completed(if (media.state.value.retainsResources || state.busy) "线路选择用于下次连接；当前切换需要断开重连" else "线路选择已更新")
+        }
+    }
+    is UiAction.MeasureServer -> accountOperation { accounts.measureServer(action.profileId) }
+    is UiAction.MeasureDevice -> when {
+        action.device.profileId == TAILSCALE_IDENTITY -> tunnelOperation { tunnels.ping(action.device.id) }
+        connections.state.value.phase == LinkPhase.Connected && connections.state.value.authenticatedPeer?.device?.trustKey == action.device.trustKey -> {
+            connections.probe("oreach-rtt")
+            UiResult.Accepted("正在测量到设备的加密 RTT")
+        }
+        else -> UiResult.Unavailable("此设备当前没有可测量的加密会话；可刷新候选线路查看后端测量")
+    }
+    is UiAction.Listen -> accountOperation { accounts.listen(action.profileId, action.enabled) }
+    is UiAction.ListenTailnet -> {
+        if (!tunnels.state.value.loggedIn) UiResult.Unavailable("请先登录 Tailscale")
+        else if (tailnetApprovals.state.value.busy) UiResult.Unavailable("正在处理 Tailscale 审批")
+        else { if (action.enabled) tailnetApprovals.listen(action.port) else tailnetApprovals.stop(); UiResult.Accepted() }
+    }
+    is UiAction.RequestApproval -> { approvals.updateAccount(accounts.state.value); approvals.requestApproval(action.session); approvalResult() }
+    UiAction.ConfirmApproval -> {
+        if (approvals.state.value.confirmation == null) UiResult.Unavailable("没有待确认的批准")
+        else { sessionMode = UiSessionMode.Control; approvals.confirmApproval(); approvalResult() }
+    }
+    UiAction.CancelApproval -> { approvals.cancelApproval(); UiResult.Completed("已取消批准") }
+    is UiAction.Reject -> { approvals.reject(action.session); UiResult.Accepted() }
+    is UiAction.CloseApproval -> { approvals.close(action.session); UiResult.Accepted() }
+    is UiAction.RequestTailnetApproval -> { tailnetApprovals.requestApproval(action.session); tailnetApprovalResult() }
+    UiAction.ConfirmTailnetApproval -> {
+        if (tailnetApprovals.state.value.confirmation == null) UiResult.Unavailable("没有待确认的批准")
+        else { sessionMode = UiSessionMode.Control; tailnetApprovals.confirmApproval(); tailnetApprovalResult() }
+    }
+    UiAction.CancelTailnetApproval -> { tailnetApprovals.cancelApproval(); UiResult.Completed("已取消批准") }
+    is UiAction.RejectTailnet -> { tailnetApprovals.reject(action.session); UiResult.Accepted() }
+    is UiAction.CloseTailnet -> { tailnetApprovals.cancel(action.session); UiResult.Accepted() }
+    is UiAction.Connect -> connectionGate.withLock {
+        val current = connections.state.value
+        val route = current.routes.routes.firstOrNull { it.id == action.routeId }
+        when {
+            !action.userConfirmed -> UiResult.Unavailable("连接需要用户明确确认")
+            !current.canStart || media.state.value.retainsResources -> UiResult.Unavailable("当前连接尚未停止或线路仍在查询")
+            !media.available(MediaRole.Client) -> UiResult.Unavailable(media.state.value.platform.clientReason)
+            current.selectedDevice?.trustKey != action.device.trustKey || current.routeTarget != action.device.id -> UiResult.Unavailable("目标已变化，请重新查询并确认线路")
+            route == null || !route.usableAt(clock()) || route.targetDeviceId != action.device.id -> UiResult.Unavailable("所选线路已失效，请重新确认")
+            route.source != RouteSource.Tailscale && route.profileId != action.device.profileId -> UiResult.Unavailable("线路与目标账号来源不一致")
+            route.source == RouteSource.Tailscale && action.device.profileId != TAILSCALE_IDENTITY -> UiResult.Unavailable("请选择 Tailscale 来源的目标")
+            else -> {
+                sessionMode = action.mode
+                connections.selectRoute(route.id)
+                connections.connectTarget(action.device.id, SessionPurpose.RemoteControl, true, route.id)
+                connections.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Accepted("正在请求伙伴批准远控")
+            }
+        }
+    }
+    UiAction.Stop -> { connections.disconnect(); UiResult.Accepted("正在停止连接并释放媒体资源") }
+    is UiAction.PrepareReconnect -> {
+        connections.disconnect()
+        withTimeout(30_000) {
+            connections.state.first { !it.busy && it.phase != LinkPhase.Stopping }
+            media.state.first { !it.retainsResources || (!it.stopBusy && it.notice != null) }
+        }
+        if (connections.state.value.phase != LinkPhase.Idle || media.state.value.retainsResources) UiResult.Unavailable("旧会话尚未释放，请重试停止")
+        else { sessionMode = action.mode; discover(action.device, "") }
+    }
+    is UiAction.SetInputEnabled -> when {
+        action.enabled && sessionMode == UiSessionMode.View -> UiResult.Unavailable("观看模式不允许发送输入")
+        sessionMode == UiSessionMode.View -> UiResult.Completed("观看模式已关闭输入")
+        !media.state.value.canControl || !media.state.value.platform.inputAvailable -> UiResult.Unavailable("当前会话输入不可用")
+        else -> { media.setInputEnabled(action.enabled); UiResult.Accepted() }
+    }
+    is UiAction.SetVolume -> if (sessionMode == UiSessionMode.View || !media.state.value.canControl || !media.state.value.platform.volumeAvailable || action.percent !in 0..100)
+        UiResult.Unavailable("当前平台不支持此音量操作") else { media.setVolume(action.percent); UiResult.Accepted() }
+    is UiAction.SetFullscreen -> if (sessionMode == UiSessionMode.View || !media.state.value.canControl || !media.state.value.platform.fullscreenAvailable)
+        UiResult.Unavailable("当前平台不支持全屏切换") else { media.setFullscreen(action.enabled); UiResult.Accepted() }
+    is UiAction.SendInput -> UiResult.Unavailable(if (sessionMode == UiSessionMode.View) "观看模式不允许发送输入" else "自定义键盘尚未接入平台输入接口；画面原生输入仍由平台处理")
+    is UiAction.SetTheme -> saveTheme(action.mode)
+    is UiAction.ToggleFavorite -> { library.toggleFavorite(action.device).join(); library.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Completed("收藏已更新") }
+    is UiAction.Window -> window.perform(action.action)
+    is UiAction.Unsupported -> UiResult.Unavailable("${action.feature}当前尚未接入")
+}
+
+private suspend fun UiRuntime.discover(device: SavedDevice, port: String): UiResult = connectionGate.withLock {
+    val current = connections.state.value
+    if (current.busy || current.routesBusy || media.state.value.retainsResources) return@withLock UiResult.Unavailable("请先完成或停止当前连接")
+    connections.updateRoutes(accounts.state.value, tunnels.state.value)
+    connections.selectDevice(device)
+    connections.discoverRoutes(device.id, port = port, purpose = SessionPurpose.RemoteControl)
+    UiResult.Accepted("正在查询目标的真实候选线路")
+}
+
+private fun UiRuntime.approvalResult(): UiResult = approvals.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Accepted()
+private fun UiRuntime.tailnetApprovalResult(): UiResult = tailnetApprovals.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Accepted()

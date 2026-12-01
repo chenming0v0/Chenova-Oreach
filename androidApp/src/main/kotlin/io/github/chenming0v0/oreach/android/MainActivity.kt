@@ -66,6 +66,9 @@ class MainActivity : ComponentActivity() {
             setContent {
                 PhoneApp(
                     engine = platformEngine,
+                    secrets = applicationState.secrets,
+                    officialServer = applicationState.platform.officialServer,
+                    localDevice = io.github.chenming0v0.oreach.domain.LocalDevice(android.os.Build.MODEL.take(64), "android"),
                     mediaPlatform = applicationState.mediaPort,
                     mediaContent = { state, modifier ->
                         io.github.chenming0v0.oreach.android.media.AndroidMediaContent(applicationState.mediaPort, state, modifier)
@@ -102,7 +105,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         captureControls.close()
-        // OreachApp的DisposableEffect把媒体回收交给Application所有者。
+        // 共享运行时的DisposableEffect把媒体与挂起连接回收交给Application所有者。
         permissions.close()
         super.onDestroy()
     }

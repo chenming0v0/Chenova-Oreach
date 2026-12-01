@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,8 +41,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.chenming0v0.oreach.EnginePort
+import io.github.chenming0v0.oreach.SecretStore
+import io.github.chenming0v0.oreach.domain.LocalDevice
+import io.github.chenming0v0.oreach.domain.ServerProfile
+import io.github.chenming0v0.oreach.ui.integration.*
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import io.github.chenming0v0.oreach.domain.MediaPlatformPort
-import io.github.chenming0v0.oreach.domain.MediaStore
 import io.github.chenming0v0.oreach.domain.MediaUiState
 import io.github.chenming0v0.oreach.ui.MediaContent
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
@@ -50,28 +56,32 @@ import kotlinx.coroutines.delay
 @Composable
 fun PhoneApp(
     engine: EnginePort,
+    secrets: SecretStore,
+    officialServer: ServerProfile? = null,
+    localDevice: LocalDevice? = null,
     mediaPlatform: MediaPlatformPort? = null,
     mediaContent: MediaContent? = null,
     onGuide: (() -> Unit)? = null,
     onScan: (() -> Unit)? = null,
     back: PhoneBackController? = null,
+    mounts: UiMounts = UiMounts(),
 ) {
+    val runtime = rememberUiRuntime(engine, secrets, officialServer, localDevice, mediaPlatform)
     val scope = rememberCoroutineScope()
-    val state = remember { PhoneUiState(scope) }
-    val media = remember(engine, mediaPlatform) { MediaStore(engine, scope, mediaPlatform) }
-    val mediaState by media.state.collectAsState()
-
-    LaunchedEffect(media) { media.observe() }
-    DisposableEffect(media) { onDispose { media.detach() } }
-    LaunchedEffect(state) {
-        while (true) {
-            delay(4000)
-            if (!state.measuring) state.sampleLatency()
-        }
-    }
-
+    val state = remember(runtime) { PhoneUiState(scope, runtime) }
+    val snapshot by runtime.state.collectAsState()
+    val systemDark = isSystemInDarkTheme()
+    var guideReplay by remember(runtime) { mutableStateOf(0) }
+    SideEffect { state.systemDark = systemDark; state.applySnapshot(snapshot) }
     OreachTheme(dark = state.dark) {
-        PhoneShell(state, mediaState, mediaContent, onGuide, onScan, back)
+        PhoneShell(state, snapshot.media, mediaContent,
+            onGuide = onGuide ?: { guideReplay++ }, onScan = onScan, back = back,
+            sessionContent = { mounts.phoneSession(UiSessionMount(snapshot, runtime, mediaContent, state::closeSession)) },
+            guideContent = { mounts.phoneGuide?.invoke(UiGuideMount(snapshot,
+                state.detailId?.let { "device:$it" } ?: state.tab.name, guideReplay) { screen ->
+                PhoneTab.entries.firstOrNull { it.name == screen }?.let(state::selectTab)
+                    ?: screen.removePrefix("device:").takeIf { screen.startsWith("device:") }?.let(state::openDevice)
+            }) })
     }
 }
 
@@ -83,8 +93,11 @@ fun PhoneShell(
     onGuide: (() -> Unit)? = null,
     onScan: (() -> Unit)? = null,
     back: PhoneBackController? = null,
+    sessionContent: (@Composable () -> Unit)? = null,
+    guideContent: (@Composable () -> Unit)? = null,
 ) {
     val c = OreachTheme.colors
+    DisposableEffect(back) { onDispose { back?.handler = null } }
     SideEffect {
         back?.handler = {
             when {
@@ -97,7 +110,7 @@ fun PhoneShell(
     }
     Box(Modifier.fillMaxSize().background(c.bg)) {
         if (state.session != null) {
-            PhoneSessionScreen(state, mediaState, mediaContent)
+            if (sessionContent != null) sessionContent() else PhoneSessionScreen(state, mediaState, mediaContent)
         } else {
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -132,6 +145,7 @@ fun PhoneShell(
             }
         }
 
+        guideContent?.invoke()
         val top = state.top()
         if (top != null) {
             if (top is PhoneModal.Scan) PhoneScanPage(state, top) else PhoneModalHost(state)
@@ -194,8 +208,7 @@ private fun PhoneSessionScreen(state: PhoneUiState, mediaState: MediaUiState?, m
         if (live != null && mediaContent != null) {
             mediaContent(live, Modifier.fillMaxSize())
         } else {
-            DesktopThumb(Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.18f)))
+            PText(mediaState?.phase?.label ?: "等待实际媒体授权", PhoneType.bodyTight, Color.White)
         }
         Box(
             Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.78f), Color.Transparent)))
@@ -228,7 +241,7 @@ private fun PhoneSessionScreen(state: PhoneUiState, mediaState: MediaUiState?, m
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            SignalBars("good", Color(0xFF5EF29B))
+            SignalBars(if (mediaState?.firstFrame == true) "good" else "off", Color(0xFF5EF29B))
             PText("端到端加密", PhoneType.caption, Color.White.copy(alpha = 0.75f))
             Box(Modifier.width(1.dp).height(12.dp).background(Color.White.copy(alpha = 0.2f)))
             PText(if (session.relay) "中继" else "P2P", PhoneType.caption, Color.White.copy(alpha = 0.75f))

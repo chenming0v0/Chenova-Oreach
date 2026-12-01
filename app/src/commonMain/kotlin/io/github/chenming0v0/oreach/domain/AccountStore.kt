@@ -223,6 +223,25 @@ class AccountStore(
         reconcile()
     }
 
+    /** HTTPS往返耗时与设备RTT分开记录；失败保留原设备列表。 */
+    fun measureServer(profileId: String) = act {
+        val profile = mutable.value.profiles.firstOrNull { it.id == profileId } ?: throw InputFailure("invalid_input")
+        val started = kotlin.time.TimeSource.Monotonic.markNow()
+        val sample = try {
+            backend.request(profile, "GET", "/v0/capabilities")
+            LatencySample(LatencyTarget.Server, profile.url, nowMillis(), started.elapsedNow().inWholeMicroseconds / 1000.0)
+        } catch (cancelled: CancellationException) { throw cancelled
+        } catch (error: Exception) {
+            val previous = mutable.value.servers[profileId] ?: ServerSnapshot()
+            mutable.value = mutable.value.copy(servers = mutable.value.servers + (profileId to previous.copy(
+                latency = LatencySample(LatencyTarget.Server, profile.url, nowMillis(), reachable = false))))
+            throw error
+        }
+        val previous = mutable.value.servers[profileId] ?: ServerSnapshot()
+        mutable.value = mutable.value.copy(servers = mutable.value.servers + (profileId to previous.copy(latency = sample)),
+            message = "到服务器的 HTTPS 耗时已更新。")
+    }
+
     fun loadMoreDevices(profileId: String) = act {
         if (mutable.value.profiles.none { it.id == profileId }) return@act
         val snapshot = mutable.value.servers[profileId] ?: return@act

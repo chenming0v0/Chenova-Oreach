@@ -1,15 +1,32 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.ui.desktop
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.*
+import io.github.chenming0v0.oreach.EnginePort
+import io.github.chenming0v0.oreach.SecretStore
+import io.github.chenming0v0.oreach.domain.*
+import io.github.chenming0v0.oreach.ui.MediaContent
+import io.github.chenming0v0.oreach.ui.integration.*
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 
-/** 桌面端入口：深色/浅色主题由设置页里的外观选项驱动。 */
 @Composable
-fun DesktopRoot() {
-    val model = remember { DesktopModel() }
+fun DesktopRoot(engine: EnginePort, secrets: SecretStore, officialServer: ServerProfile? = null,
+    localDevice: LocalDevice? = null, mediaPlatform: MediaPlatformPort? = null, mediaContent: MediaContent? = null,
+    windowActions: UiWindowActions = UiWindowActions.Unavailable,
+    titleDragArea: @Composable (@Composable () -> Unit) -> Unit = { it() }, mounts: UiMounts = UiMounts()) {
+    val runtime = rememberUiRuntime(engine, secrets, officialServer, localDevice, mediaPlatform, windowActions)
+    val scope = rememberCoroutineScope()
+    val model = remember(runtime) { DesktopModel(scope, runtime) }
+    val snapshot by runtime.state.collectAsState()
+    val systemDark = isSystemInDarkTheme()
+    SideEffect { model.systemDark = systemDark; model.applySnapshot(snapshot) }
     OreachTheme(dark = model.dark) {
-        DesktopApp(model)
+        DesktopApp(model, titleDragArea,
+            sessionContent = { mounts.desktopSession(UiSessionMount(snapshot, runtime, mediaContent, { model.endSession() })) },
+            guideContent = if (mounts.desktopGuide != null) { { mounts.desktopGuide.invoke(UiGuideMount(snapshot, model.guideScreen.name, model.guideReplay) { screen ->
+                model.view = when (screen) { "Servers" -> DesktopView.Servers; "Assist" -> DesktopView.Assist
+                    "Settings" -> DesktopView.Settings; else -> DesktopView.All }
+            }) } } else null)
     }
 }

@@ -41,9 +41,11 @@ import io.github.chenming0v0.oreach.ui.guide.GuideHost
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 import kotlinx.coroutines.delay
+import io.github.chenming0v0.oreach.ui.integration.*
 
 @Composable
-fun DesktopApp(model: DesktopModel) {
+fun DesktopApp(model: DesktopModel, titleDragArea: @Composable (@Composable () -> Unit) -> Unit = { it() },
+    sessionContent: (@Composable () -> Unit)? = null, guideContent: (@Composable () -> Unit)? = null) {
     val c = OreachTheme.colors
     val palette = desktopPalette()
     val signed = model.identities().isNotEmpty()
@@ -62,7 +64,7 @@ fun DesktopApp(model: DesktopModel) {
     CompositionLocalProvider(LocalGuideTargets provides model.guideTargets) {
         Box(Modifier.fillMaxSize().background(palette.sideBg)) {
             Column(Modifier.fillMaxSize()) {
-                DesktopTitleBar(model)
+                DesktopTitleBar(model, titleDragArea)
                 Row(Modifier.fillMaxWidth().weight(1f)) {
                     DesktopSidebar(model)
                     Box(
@@ -90,12 +92,12 @@ fun DesktopApp(model: DesktopModel) {
                 }
             }
             if (model.sessionOpen && model.session != null) {
-                RemoteWindow(model)
+                sessionContent?.invoke()
             }
             DesktopPopoverHost(model)
             DesktopModalHost(model)
             model.toastMessage?.let { message -> DToast(message) }
-            GuideHost(
+            if (guideContent != null) guideContent() else GuideHost(
                 registry = model.guideRegistry,
                 screen = model.guideScreen,
                 targets = model.guideTargets,
@@ -111,7 +113,7 @@ fun DesktopApp(model: DesktopModel) {
 }
 
 @Composable
-private fun DesktopTitleBar(model: DesktopModel) {
+private fun DesktopTitleBar(model: DesktopModel, dragArea: @Composable (@Composable () -> Unit) -> Unit) {
     val c = OreachTheme.colors
     val id = model.shownIdentity()
     val ring = when (id?.kind) {
@@ -128,14 +130,16 @@ private fun DesktopTitleBar(model: DesktopModel) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(
-            Modifier
-                .size(18.dp)
-                .clip(RoundedCornerShape(5.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFF3482FF), Color(0xFF8B6CFF)))),
-        )
-        DTxt("辰夕易达", size = 13.5.sp, weight = FontWeight.SemiBold)
-        Spacer(Modifier.weight(1f))
+        Box(Modifier.weight(1f)) {
+            dragArea {
+                Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.size(18.dp).clip(RoundedCornerShape(5.dp))
+                        .background(Brush.linearGradient(listOf(Color(0xFF3482FF), Color(0xFF8B6CFF)))))
+                    DTxt("辰夕易达", size = 13.5.sp, weight = FontWeight.SemiBold)
+                }
+            }
+        }
         Row(
             Modifier.padding(end = 0.dp).guide(GuideTargetIds.SHELL_ACTIONS),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -160,7 +164,9 @@ private fun DesktopTitleBar(model: DesktopModel) {
         Box(Modifier.padding(start = 6.dp, end = 2.dp).width(1.dp).height(18.dp).background(c.divider))
         Row {
             listOf("min" to 14.dp, "max" to 13.dp, "close" to 14.dp).forEach { (icon, s) ->
-                Box(Modifier.size(46.dp, 38.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(46.dp, 38.dp).clickable { model.perform(UiAction.Window(when (icon) {
+                    "min" -> UiWindowAction.Minimize; "max" -> UiWindowAction.ToggleMaximize; else -> UiWindowAction.Close
+                })) }, contentAlignment = Alignment.Center) {
                     DIcon(icon, s, c.onSurface, 1.6f)
                 }
             }
@@ -277,9 +283,7 @@ private fun SideDevice(model: DesktopModel, d: DesktopDevice) {
         shape = RoundedCornerShape(10.dp),
         selected = selected,
         onClick = {
-            model.closeAllModals()
-            model.popover = null
-            model.view = DesktopView.Device(d.id)
+            model.openDevice(d.id)
         },
     ) {
         if (selected) {

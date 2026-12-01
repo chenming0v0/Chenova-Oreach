@@ -14,8 +14,12 @@ import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.time.Clock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import io.github.chenming0v0.oreach.domain.*
+import io.github.chenming0v0.oreach.ui.integration.*
 
-/** 桌面端示例数据与交互状态，字段与原型 js/data.js、js/core.js 对齐。 */
+/** 桌面端页面字段；真实数据由共享运行时投影。 */
 data class DesktopServer(
     val id: String,
     val name: String,
@@ -39,6 +43,7 @@ data class DesktopDevice(
     val via: List<String>,
     val did: String,
     val seen: String? = null,
+    val profileId: String? = null,
 )
 
 data class DesktopLine(
@@ -51,6 +56,8 @@ data class DesktopLine(
     val ok: Boolean,
     val offline: Boolean = false,
     val serverId: String? = null,
+    val latencyLabel: String = "待测速",
+    val targetDeviceId: String? = null,
 )
 
 data class DesktopIdentity(
@@ -102,6 +109,8 @@ data class DesktopSession(
     val min: Boolean = false,
     val res: String = "2K",
     val volume: Int = 80,
+    val mode: UiSessionMode = UiSessionMode.Control,
+    val sessionId: String? = null,
 )
 
 data class DesktopPrefs(
@@ -116,53 +125,87 @@ data class DesktopPrefs(
     val fpAlert: Boolean = true,
 )
 
-data class DesktopHost(val allow: Boolean = true, val id: String = "590 276 318", val code: String = "k7m2q9", val show: Boolean = false)
+data class DesktopHost(val allow: Boolean = false, val id: String = "", val code: String = "", val show: Boolean = false)
 
 sealed class DesktopModal
 
 class LoginPickModal : DesktopModal()
 class LoginOfficialModal(
-    var account: String = "chenming0v0",
-    var password: String = "mofo-jp-2026",
-    var err: String? = null,
-) : DesktopModal()
+    account: String = "",
+    password: String = "",
+    err: String? = null,
+) : DesktopModal() {
+    var account by mutableStateOf(account)
+    var password by mutableStateOf(password)
+    var err by mutableStateOf(err)
+}
 class OfficialDetailModal : DesktopModal()
 class LoginTsModal(
-    var waiting: Boolean = false,
-    var keyMode: Boolean = false,
-    var key: String = "",
-    var err: String? = null,
-) : DesktopModal()
+    waiting: Boolean = false,
+    keyMode: Boolean = false,
+    key: String = "",
+    err: String? = null,
+) : DesktopModal() {
+    var waiting by mutableStateOf(waiting)
+    var keyMode by mutableStateOf(keyMode)
+    var key by mutableStateOf(key)
+    var err by mutableStateOf(err)
+}
 class TsDetailModal : DesktopModal()
 class AddServerModal(
-    var step: Int = 1,
-    var url: String = "",
-    var fp: String = "",
-    var name: String = "",
-    var pwd: String = "",
-    var err: String? = null,
-) : DesktopModal()
+    step: Int = 1,
+    url: String = "",
+    fp: String = "",
+    name: String = "",
+    pwd: String = "",
+    err: String? = null,
+) : DesktopModal() {
+    var step by mutableStateOf(step)
+    var url by mutableStateOf(url)
+    var fp by mutableStateOf(fp)
+    var name by mutableStateOf(name)
+    var pwd by mutableStateOf(pwd)
+    var err by mutableStateOf(err)
+}
 class ServerDetailModal(val serverId: String) : DesktopModal()
 class AccountModal : DesktopModal()
-class RouteModal(var measuring: Boolean = false) : DesktopModal()
+class RouteModal(measuring: Boolean = false) : DesktopModal() {
+    var measuring by mutableStateOf(measuring)
+}
 class DisplayModal : DesktopModal()
-class ConnectRouteModal(val deviceId: String, val mode: String, var pick: String?) : DesktopModal()
+class ConnectRouteModal(val deviceId: String, val mode: String, pick: String?) : DesktopModal() {
+    var pick by mutableStateOf(pick)
+}
 class ConnectModal(
     val target: ConnectTarget,
     val lineId: String?,
     val mode: String,
     val path: PathInfo,
-    var stage: Int = 0,
-    var fail: Boolean = false,
-    var done: Boolean = false,
-    var relay: Boolean = false,
-) : DesktopModal()
+    stage: Int = 0,
+    fail: Boolean = false,
+    done: Boolean = false,
+    relay: Boolean = false,
+) : DesktopModal() {
+    var stage by mutableStateOf(stage)
+    var fail by mutableStateOf(fail)
+    var done by mutableStateOf(done)
+    var relay by mutableStateOf(relay)
+}
 class DeviceInfoModal(val deviceId: String) : DesktopModal()
-class RenameModal(val deviceId: String, var value: String) : DesktopModal()
+class RenameModal(val deviceId: String, value: String) : DesktopModal() {
+    var value by mutableStateOf(value)
+}
 class ToolsModal(val deviceId: String) : DesktopModal()
-class AppsModal(val deviceId: String, var selected: Set<String> = emptySet()) : DesktopModal()
+class AppsModal(val deviceId: String, selected: Set<String> = emptySet()) : DesktopModal() {
+    var selected by mutableStateOf(selected)
+}
 class HowAddModal : DesktopModal()
-class FavNewModal(var id: String = "", var code: String = "", var name: String = "", var err: String? = null) : DesktopModal()
+class FavNewModal(id: String = "", code: String = "", name: String = "", err: String? = null) : DesktopModal() {
+    var id by mutableStateOf(id)
+    var code by mutableStateOf(code)
+    var name by mutableStateOf(name)
+    var err by mutableStateOf(err)
+}
 class FavoritesModal : DesktopModal()
 class RecentModal : DesktopModal()
 class LicensesModal : DesktopModal()
@@ -175,13 +218,20 @@ class ConfirmModal(
 ) : DesktopModal()
 class AssistModal(
     val id: String,
-    var stage: String = "lookup",
-    var code: String = "",
-    var url: String = "",
-    var key: String = "",
-    var pick: String? = null,
-    var err: String? = null,
-) : DesktopModal()
+    stage: String = "lookup",
+    code: String = "",
+    url: String = "",
+    key: String = "",
+    pick: String? = null,
+    err: String? = null,
+) : DesktopModal() {
+    var stage by mutableStateOf(stage)
+    var code by mutableStateOf(code)
+    var url by mutableStateOf(url)
+    var key by mutableStateOf(key)
+    var pick by mutableStateOf(pick)
+    var err by mutableStateOf(err)
+}
 
 enum class DesktopPopoverKind { Screen, Notice, Account, Menu, DeviceMenu, ControlCenter }
 
@@ -196,452 +246,183 @@ sealed class DesktopView {
     data object Settings : DesktopView()
 }
 
-class DesktopModel {
-    var dark by mutableStateOf(true)
-
-    var view by mutableStateOf<DesktopView>(DesktopView.Device("d1"))
-
-    var officialLoggedIn by mutableStateOf(true)
-    var officialAccount by mutableStateOf("chenming0v0")
-    var tsLoggedIn by mutableStateOf(true)
-    var tsName by mutableStateOf("chenming@github")
-    var tsTailnet by mutableStateOf("tail3f8c2.ts.net")
-    var tsMachine by mutableStateOf("chengming-pc")
-
-    val servers = mutableStateListOf(
-        DesktopServer("nas", "chen-nas", "https://203.0.113.24:8443",
-            "A1F39C2E7B40D81566EA03CF92B74E1D5C08F2A9B61E7734C9D02F8B4A16E35C", true, true, true, true, 36),
-        DesktopServer("gz", "gz-vps", "https://gz.chenming.dev",
-            "5E21B0C7D9A4136F8E02CC4791BD5A3E60F7182D9C4B0EA35F6D21C8B7E9A044", true, true, true, false, 47),
-        DesktopServer("la", "la-relay", "https://198.51.100.7:8443",
-            "0C9D4E7A21B58F36D1E0A9C47B2F6E8135D0C2A97F4B6E1D38A5C0F92E7B4D16", true, false, true, false, null),
-    )
-
-    var displayKey by mutableStateOf<String?>(null)
-    var routeMode by mutableStateOf("auto")
-    var routeId by mutableStateOf<String?>(null)
-
+class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiActions? = null, preview: UiSnapshot? = null) {
+    var snapshot by mutableStateOf(preview?.also { require(it.preview) } ?: UiSnapshot())
+        private set
+    var systemDark by mutableStateOf(true)
+    var dark: Boolean
+        get() = when (snapshot.theme) { ThemeMode.Dark -> true; ThemeMode.Light -> false; ThemeMode.System -> systemDark }
+        set(value) { perform(UiAction.SetTheme(if (value) ThemeMode.Dark else ThemeMode.Light)) }
+    var view by mutableStateOf<DesktopView>(DesktopView.All)
+    var officialLoggedIn: Boolean
+        get() = snapshot.orderedIdentities().any { it.source == IdentitySource.Official }
+        set(value) { if (!value) snapshot.account.profiles.firstOrNull { it.source == IdentitySource.Official }?.let { perform(UiAction.Logout(it.id)) }
+            else unsupported("请使用账号登录动作") }
+    var officialAccount: String
+        get() = snapshot.orderedIdentities().firstOrNull { it.source == IdentitySource.Official }?.username.orEmpty()
+        set(value) { }
+    var tsLoggedIn: Boolean
+        get() = snapshot.tailscale.loggedIn
+        set(value) { if (!value) perform(UiAction.LogoutTailscale) else unsupported("请使用 Tailscale 授权动作") }
+    val tsName get() = snapshot.tailscale.displayName
+    val tsTailnet get() = snapshot.tailscale.backendState
+    val tsMachine get() = snapshot.account.localDevice?.name.orEmpty()
+    val servers: MutableList<DesktopServer> get() = snapshot.desktopServers().toMutableList()
+    var displayKey: String?
+        get() = snapshot.account.pinnedIdentityId
+        set(value) { perform(UiAction.PinIdentity(value)) }
+    var routeMode: String
+        get() = if (snapshot.connection.routes.selectedId == null) "auto" else "manual"
+        set(value) { if (value == "auto") perform(UiAction.SelectRoute(null)) }
+    var routeId: String?
+        get() = snapshot.connection.routes.selectedId
+        set(value) { perform(UiAction.SelectRoute(value)) }
     val collapsedSide = mutableStateMapOf<String, Boolean>()
     val collapsedGroups = mutableStateMapOf<String, Boolean>()
-
     var bannerVisible by mutableStateOf(true)
     var partnerId by mutableStateOf("")
-    var host by mutableStateOf(DesktopHost())
-    val recent = mutableStateListOf(
-        RecentEntry("CHENGMING", deviceId = "d1", path = "东京 01", whenText = "今天 09:12"),
-        RecentEntry("小李的台式机", partnerId = "715 203 846", path = "官方转交 · li-home 中转", whenText = "昨天 21:40"),
-        RecentEntry("老爸的电脑", partnerId = "482 913 557", path = "东京 02", whenText = "11 月 26 日"),
-    )
-    val favorites = mutableStateListOf(
-        FavoriteEntry("老爸的电脑", "482 913 557"),
-        FavoriteEntry("工作室主机", "306 559 120"),
-    )
-
+    private var hostShown by mutableStateOf(false)
+    var host: DesktopHost
+        get() = snapshot.hostProfile().let { profile -> DesktopHost(
+            allow = profile?.listeningAt(snapshot.nowMillis / 1000) == true, id = profile?.deviceId.orEmpty(), show = hostShown) }
+        set(value) {
+            hostShown = value.show
+            if (value.allow != host.allow) snapshot.hostProfile()?.let { perform(UiAction.Listen(it.profileId, value.allow)) }
+                ?: unsupported("请先登录并注册本机")
+        }
+    val recent: MutableList<RecentEntry> get() = snapshot.library.devices.filter { it.lastConnectedAt != null }.map {
+        RecentEntry(it.name, deviceId = it.trustKey, path = snapshot.sourceKey(it.profileId), whenText = "最近连接")
+    }.toMutableList()
+    val favorites: MutableList<FavoriteEntry> get() = snapshot.library.devices.filter { it.favorite }.map { FavoriteEntry(it.name, it.trustKey) }.toMutableList()
     var settingsTab by mutableStateOf("general")
-    var prefs by mutableStateOf(DesktopPrefs())
-    val apps = mutableStateMapOf<String, List<String>>().apply { put("d1", listOf("VS Code", "Steam")) }
-
+    var prefs: DesktopPrefs
+        get() = DesktopPrefs(autostart = false, nosleep = false, autoMeasure = false, autoRelay = false, lockAfter = false)
+        set(value) { unsupported("此平台设置") }
+    val apps = mutableStateMapOf<String, List<String>>()
     val hiddenDevices = mutableStateListOf<String>()
     val modals = mutableStateListOf<DesktopModal>()
     var popover by mutableStateOf<DesktopPopover?>(null)
-
     var session by mutableStateOf<DesktopSession?>(null)
     var sessionOpen by mutableStateOf(false)
-
-    /** 被控中横幅是否展开，展示逐条远控明细。 */
     var ctlOpen by mutableStateOf(false)
-
     val guideTargets = GuideTargets()
     val guideRegistry = GuideRegistry(DesktopGuideSeen)
     val guideController = GuideController()
     val guideScenes = DesktopGuideScenes(this)
-
-    /** 首次引导当前所在的一屏；远控窗口盖住外壳时切到 session。 */
     val guideScreen: GuideScreen
         get() = if (sessionOpen && session != null) GuideScreen.SESSION else when (view) {
-            is DesktopView.Device -> GuideScreen.DEVICE
-            DesktopView.All -> GuideScreen.ALL_DEVICES
-            DesktopView.Assist -> GuideScreen.ASSIST
-            DesktopView.Favorites -> GuideScreen.FAVORITES
-            DesktopView.Servers -> GuideScreen.SERVERS
-            DesktopView.Settings -> GuideScreen.SETTINGS
+            is DesktopView.Device -> GuideScreen.DEVICE; DesktopView.All -> GuideScreen.ALL_DEVICES
+            DesktopView.Assist -> GuideScreen.ASSIST; DesktopView.Favorites -> GuideScreen.FAVORITES
+            DesktopView.Servers -> GuideScreen.SERVERS; DesktopView.Settings -> GuideScreen.SETTINGS
         }
-
     var toastMessage by mutableStateOf<String?>(null)
     var toastSeq by mutableStateOf(0)
-
     var nowMillis by mutableStateOf(Clock.System.now().toEpochMilliseconds())
+    val devices: MutableList<DesktopDevice> get() = snapshot.desktopDevices().toMutableList()
+    val local get() = DesktopDevice("local", snapshot.account.localDevice?.name ?: "本机", "win",
+        snapshot.connection.info != null, via = emptyList(), did = snapshot.connection.info?.deviceId.orEmpty())
+    val localName get() = local.name
+    val officialLineDefs get() = lines().filter { it.src == "official" }.map { Triple(it.id, it.name, it.base) }
+    val tsLineDefs get() = lines().filter { it.src == "ts" }.map { Triple(it.id, it.name, it.base) }
 
-    val devices = mutableStateListOf(
-        DesktopDevice("d1", "CHENGMING", "win", true, shot = true, via = listOf("official", "ts", "server:nas"), did = "214 556 803"),
-        DesktopDevice("d2", "Redmi K60", "android", true, via = listOf("ts", "official"), did = "100.88.14.6"),
-        DesktopDevice("d3", "办公室电脑", "win", true, natHard = true, via = listOf("official", "server:nas"), did = "388 102 947"),
-        DesktopDevice("d4", "DESKTOP-BD20AD8", "win", false, via = listOf("official"), did = "507 331 218", seen = "3 天前在线"),
-        DesktopDevice("d5", "辰林手表", "android", false, noShare = true, via = listOf("ts"), did = "100.71.3.22", seen = "昨天在线"),
-        DesktopDevice("d6", "联想小新 Pad Pro 12.7", "android", false, via = listOf("official", "ts"), did = "615 240 093", seen = "5 天前在线"),
-    )
-
-    val local = DesktopDevice("local", "CHEN-LAPTOP", "win", true, via = listOf(), did = "")
-
-    val officialLineDefs = listOf(
-        Triple("off-tyo1", "东京 01", 31),
-        Triple("off-tyo2", "东京 02", 44),
-        Triple("off-osa1", "大阪 01", 58),
-    )
-    val tsLineDefs = listOf(
-        Triple("ts-direct", "直连优先", 41),
-        Triple("ts-tok", "DERP 东京", 62),
-        Triple("ts-hkg", "DERP 香港", 79),
-        Triple("ts-sin", "DERP 新加坡", 136),
-    )
-
-    val localName: String get() = local.name
-
+    fun perform(action: UiAction, onResult: (UiResult) -> Unit = {}) {
+        val activeScope = scope
+        if (activeScope == null || actions == null) { val result = UiResult.Unavailable("当前页面未连接运行时"); showToast(result.reason); onResult(result); return }
+        activeScope.launch { val result = actions.dispatch(action); showToast(result.message()); onResult(result) }
+    }
+    fun applySnapshot(value: UiSnapshot) {
+        snapshot = value
+        modals.filterIsInstance<ConnectRouteModal>().forEach { picker ->
+            if (picker.pick == null) picker.pick = device(picker.deviceId)?.let(::defaultPick)
+        }
+        modals.filterIsInstance<ConnectModal>().forEach { tickConnect(it) }
+        val auth = value.media.authorization
+        if (value.liveClient && auth != null) {
+            val target = value.projectDevices().firstOrNull { it.device.id == auth.peerDeviceId &&
+                it.device.profileId == (if (auth.source == MediaAuthorizationSource.Tailscale) TAILSCALE_IDENTITY else auth.profileId) }
+            val old = session?.takeIf { it.sessionId == auth.sessionId }
+            val route = line(auth.routeId)
+            session = DesktopSession(target?.device?.name ?: auth.peerDeviceId, target?.key,
+                route?.let(::pathOf) ?: PathInfo(value.connection.activeRouteName.orEmpty(), "实际会话", "", emptyList(), false, ""),
+                auth.routeId, value.connection.activePath?.contains("relay", true) == true, old?.start ?: value.nowMillis,
+                min = old?.min ?: false, volume = value.media.platform.volume, mode = value.mode, sessionId = auth.sessionId)
+            if (old == null) { sessionOpen = true; modals.removeAll { it is ConnectModal } }
+        } else if (!value.media.retainsResources) { session = null; sessionOpen = false }
+    }
     fun toggleSide(key: String) { collapsedSide[key] = !(collapsedSide[key] ?: false) }
     fun toggleGroup(key: String) { collapsedGroups[key] = !(collapsedGroups[key] ?: false) }
     fun isGroupCollapsed(key: String) = collapsedGroups[key] == true
-
-    fun lines(): List<DesktopLine> {
-        val out = mutableListOf<DesktopLine>()
-        officialLineDefs.forEach { (id, name, base) ->
-            out += DesktopLine(id, name, "日本 · 打洞判定", base, "official", "official", officialLoggedIn)
-        }
-        servers.forEach { s ->
-            out += DesktopLine(
-                "srv-" + s.id, s.name, hostOf(s.url) + (if (s.relay) " · 打洞 + 中继" else " · 打洞"),
-                s.base, "server", "server:" + s.id, s.loggedIn && s.online, !s.online, s.id,
-            )
-        }
-        tsLineDefs.forEach { (id, name, base) ->
-            val sub = if (id == "ts-direct") "WireGuard 点对点，打不通时走最近 DERP" else "Tailscale 中转"
-            out += DesktopLine(id, name, sub, base, "ts", "ts", tsLoggedIn)
-        }
-        return out
-    }
-
+    fun lines(): List<DesktopLine> = snapshot.desktopLines()
     fun line(id: String?): DesktopLine? = lines().firstOrNull { it.id == id }
-
-    fun autoLine(filter: ((DesktopLine) -> Boolean)? = null): DesktopLine? =
-        lines().filter { it.ok && (filter == null || filter(it)) }.sortedBy { it.base ?: Int.MAX_VALUE }.firstOrNull()
-
-    fun isAuto(): Boolean {
-        if (routeMode != "manual") return true
-        return line(routeId)?.ok != true
-    }
-
-    fun currentLine(): DesktopLine? = if (isAuto()) autoLine() else line(routeId)
-
-    fun lineMeta(l: DesktopLine): String = when (l.src) {
-        "official" -> l.sub.substringBefore(" · ") + " · 打洞直连 · 端到端加密"
-        "server" -> (if (serverOf(l.serverId)?.relay == true) "打洞优先，失败走中继" else "仅打洞") + " · 端到端加密"
-        else -> (if (l.id == "ts-direct") "WireGuard 点对点" else "DERP 中转") + " · 端到端加密"
-    }
-
-    fun latOf(l: DesktopLine?): Int? = if (l == null || !l.ok || l.base == null) null else l.base
-    fun level(ms: Int?): String = when {
-        ms == null -> "off"
-        ms <= 60 -> "good"
-        ms <= 120 -> "fair"
-        else -> "poor"
-    }
-    fun levelText(level: String): String = when (level) {
-        "good" -> "流畅"; "fair" -> "一般"; "poor" -> "较差"; else -> "超时"
-    }
-
+    fun autoLine(filter: ((DesktopLine) -> Boolean)? = null): DesktopLine? = lines().firstOrNull { it.ok && (filter == null || filter(it)) }
+    fun isAuto() = snapshot.connection.routes.selectedId == null
+    fun currentLine(): DesktopLine? = snapshot.connection.routes.effective(snapshot.connection.routeTarget, snapshot.nowMillis)?.let { line(it.id) }
+    fun lineMeta(l: DesktopLine): String = "${l.sub} · ${l.latencyLabel}"
+    fun latOf(l: DesktopLine?): Int? = l?.base
+    fun level(ms: Int?): String = when { ms == null -> "off"; ms <= 60 -> "good"; ms <= 120 -> "fair"; else -> "poor" }
+    fun levelText(level: String): String = when (level) { "good" -> "流畅"; "fair" -> "一般"; "poor" -> "较差"; else -> "待测速" }
     fun serverOf(id: String?): DesktopServer? = servers.firstOrNull { it.id == id }
-
-    fun identities(): List<DesktopIdentity> {
-        val list = mutableListOf<DesktopIdentity>()
-        if (officialLoggedIn) list += DesktopIdentity("official", "official", "官方服务器", officialAccount)
-        servers.filter { it.loggedIn }.forEach {
-            list += DesktopIdentity("server:" + it.id, "server", "自有服务器", it.name, hostOf(it.url))
-        }
-        if (tsLoggedIn) list += DesktopIdentity("ts", "ts", "Tailscale", tsName, tsTailnet)
-        return list
-    }
-
-    fun shownIdentity(): DesktopIdentity? {
-        val ids = identities()
-        return (displayKey?.let { key -> ids.firstOrNull { it.key == key } }) ?: ids.firstOrNull()
-    }
-
-    fun srcOk(key: String): Boolean = when {
-        key == "official" -> officialLoggedIn
-        key == "ts" -> tsLoggedIn
-        else -> servers.firstOrNull { "server:" + it.id == key }?.loggedIn == true
-    }
-
-    fun visibleDevices(): List<DesktopDevice> = devices.filter { d -> d.id !in hiddenDevices && d.via.any { srcOk(it) } }
-
-    fun renameDevice(id: String, name: String) {
-        val index = devices.indexOfFirst { it.id == id }
-        if (index >= 0) devices[index] = devices[index].copy(name = name.trim())
-    }
-
-    fun removeDevice(id: String) {
-        hiddenDevices += id
-    }
-
-    fun hideDevice(id: String) {
-        hiddenDevices += id
-        popover = null
-        view = DesktopView.All
-        showToast("已删除设备")
-    }
-
+    fun identities(): List<DesktopIdentity> = snapshot.desktopIdentities()
+    fun shownIdentity(): DesktopIdentity? = identities().firstOrNull { it.key == snapshot.account.displayIdentity?.id }
+    fun srcOk(key: String): Boolean = when { key == "official" -> officialLoggedIn; key == "ts" -> tsLoggedIn
+        else -> servers.any { "server:${it.id}" == key && it.loggedIn } }
+    fun visibleDevices(): List<DesktopDevice> = devices.filter { it.id !in hiddenDevices }
+    fun renameDevice(id: String, name: String) { unsupported("设备重命名") }
+    fun removeDevice(id: String) { unsupported("设备删除") }
+    fun hideDevice(id: String) { hiddenDevices += id; popover = null; view = DesktopView.All; showToast("已从当前列表隐藏设备") }
     fun device(id: String?): DesktopDevice? = devices.firstOrNull { it.id == id }
-
-    fun hostOf(url: String): String =
-        url.removePrefix("https://").removePrefix("http://").substringBefore("/")
-
-    fun fpGroups(fp: String): List<String> =
-        fp.filter { it.isDigit() || it.uppercaseChar() in 'A'..'F' }.uppercase().chunked(4)
-
-    fun boundKeys(d: DesktopDevice): List<String> {
-        fun order(k: String) = when {
-            k == "official" -> 0
-            k == "ts" -> 2
-            else -> 1
-        }
-        return d.via.sortedBy { order(it) }
-    }
-
-    fun accountName(key: String): String = when {
-        key == "official" -> officialAccount
-        key == "ts" -> tsName
-        else -> servers.firstOrNull { "server:" + it.id == key }?.name ?: ""
-    }
-
-    fun keyLabel(key: String): String = when {
-        key == "official" -> "官方服务器"
-        key == "ts" -> "Tailscale"
-        else -> "自有服务器"
-    }
-
-    fun keyLogin(key: String): DesktopModal = when {
-        key == "official" -> LoginOfficialModal()
-        key == "ts" -> LoginTsModal()
-        else -> AddServerModal()
-    }
-
-    fun reachable(d: DesktopDevice): List<DesktopLine> =
-        lines().filter { it.ok && d.via.contains(it.srcKey) }.sortedBy { it.base ?: Int.MAX_VALUE }
-
+    fun hostOf(url: String): String = url.removePrefix("https://").removePrefix("http://").substringBefore("/")
+    fun fpGroups(fp: String): List<String> = fp.filter { it.isDigit() || it.uppercaseChar() in 'A'..'F' }.uppercase().chunked(4)
+    fun boundKeys(d: DesktopDevice): List<String> = d.via
+    fun accountName(key: String): String = snapshot.orderedIdentities().firstOrNull { snapshot.sourceKey(it.id) == key }?.username.orEmpty()
+    fun keyLabel(key: String): String = when (key) { "official" -> "官方服务器"; "ts" -> "Tailscale"; else -> "自有服务器" }
+    fun keyLogin(key: String): DesktopModal = when (key) { "official" -> LoginOfficialModal(); "ts" -> LoginTsModal(); else -> AddServerModal() }
+    fun reachable(d: DesktopDevice): List<DesktopLine> = lines().filter { it.ok && it.targetDeviceId == d.did && d.via.contains(it.srcKey) }
     fun fastest(d: DesktopDevice): DesktopLine? = reachable(d).firstOrNull()
-
-    fun defaultPick(d: DesktopDevice): String? {
-        val cur = if (isAuto()) null else currentLine()
-        if (cur != null && d.via.contains(cur.srcKey)) return cur.id
-        return fastest(d)?.id
-    }
-
-    fun hostHome(): String? = when {
-        officialLoggedIn -> "官方服务器"
-        else -> servers.firstOrNull { it.loggedIn }?.name
-    }
-
-    fun myFedServer(): DesktopServer? = servers.firstOrNull { it.loggedIn && it.online && it.fed }
-
-    fun partnerPlan(p: PartnerInfo): String {
-        return if (p.home == "official") {
-            if (officialLoggedIn) "official" else if (myFedServer() != null) "fed-mine" else "need-official"
-        } else if (p.home == "fed" && officialLoggedIn) "fed-theirs" else "need-key"
-    }
-
-    fun controllers(d: DesktopDevice): List<DesktopSession> {
-        val s = session
-        return if (s != null && s.deviceId == d.id) listOf(s) else emptyList()
-    }
-
-    fun isMineControlled(d: DesktopDevice): Boolean = controllers(d).isNotEmpty()
-
+    fun defaultPick(d: DesktopDevice): String? = reachable(d).firstOrNull { it.id == routeId }?.id ?: fastest(d)?.id
+    fun hostHome(): String? = snapshot.hostProfile()?.let { p -> snapshot.account.profiles.firstOrNull { it.id == p.profileId }?.name }
+    fun myFedServer(): DesktopServer? = null
+    fun partnerPlan(p: PartnerInfo): String = "need-key"
+    fun controllers(d: DesktopDevice): List<DesktopSession> = emptyList()
+    fun isMineControlled(d: DesktopDevice): Boolean = snapshot.account.controls.values.any { p -> p.deviceId == d.did && p.sessions.any { it.state == "accepted" && it.target.deviceId == d.did && it.activeAt(snapshot.nowMillis / 1000) } }
+    fun openDevice(id: String) { closeAllModals(); popover = null; view = DesktopView.Device(id); snapshot.savedDevice(id)?.let { perform(UiAction.Discover(it)) } }
     fun openModal(m: DesktopModal) {
-        popover = null
-        modals += m
+        popover = null; modals += m
+        if (m is ConnectRouteModal) snapshot.savedDevice(m.deviceId)?.let { perform(UiAction.Discover(it)) }
     }
-
-    /** 「重看引导」：清空已读记录，收起弹窗和菜单后立即重播当前界面。 */
-    fun replayGuides() {
-        closeAllModals()
-        popover = null
-        guideController.replay()
-    }
-
-    fun closeModal() { if (modals.isNotEmpty()) modals.removeAt(modals.lastIndex) }
+    var guideReplay by mutableStateOf(0)
+    fun replayGuides() { guideReplay++; closeAllModals(); popover = null; guideController.replay() }
+    fun closeModal() { if (modals.lastOrNull() is ConnectModal) perform(UiAction.Stop); if (modals.isNotEmpty()) modals.removeAt(modals.lastIndex) }
     fun closeAllModals() { modals.clear() }
-
-    fun openPopover(kind: DesktopPopoverKind, deviceId: String? = null) {
-        popover = DesktopPopover(kind, deviceId)
-    }
-
-    fun showToast(msg: String) {
-        toastMessage = msg
-        toastSeq += 1
-    }
-
-    fun fmtId(id: String): String {
-        val raw = id.filter { !it.isWhitespace() }
-        return raw.chunked(3).joinToString(" ")
-    }
-
-    fun pathOf(l: DesktopLine): PathInfo {
-        val stages = when (l.src) {
-            "official" -> listOf("官方服务器寻址", "打洞判定", "握手与端到端加密", "")
-            "server" -> listOf("服务器寻址", "打洞（打不通自动走中继）", "握手与端到端加密", "")
-            else -> listOf("Tailnet 寻址", "建立 WireGuard 隧道", "握手与端到端加密", "")
-        }
-        return PathInfo(l.name, if (l.src == "official") "官方服务器" else if (l.src == "server") "自有服务器" else "Tailscale", l.src, stages, l.src == "server", "打洞失败，已改走中继")
-    }
-
+    fun openPopover(kind: DesktopPopoverKind, deviceId: String? = null) { popover = DesktopPopover(kind, deviceId) }
+    fun showToast(msg: String) { toastMessage = msg; toastSeq++ }
+    private fun unsupported(feature: String) { showToast("$feature 当前尚未接入") }
+    fun fmtId(id: String): String = id
+    fun pathOf(l: DesktopLine): PathInfo = PathInfo(l.name, keyLabel(l.src), l.src,
+        listOf("查询真实线路", "等待伙伴批准", "媒体授权与画面准备", "首帧已呈现"), false, "")
     fun startConnect(target: ConnectTarget, line: DesktopLine?, mode: String, path: PathInfo? = null) {
-        val p = path ?: pathOf(line ?: return)
-        val m = ConnectModal(target, line?.id, mode, p)
-        modals += m
+        if (mode !in listOf("control", "view")) { unsupported("此连接模式"); return }
+        val d = target.deviceId?.let { snapshot.savedDevice(it) }
+        if (d == null || line == null) { unsupported("请查询并确认目标的真实线路"); return }
+        val m = ConnectModal(target, line.id, mode, pathOf(line)); modals += m
+        perform(UiAction.Connect(d, line.id, if (mode == "view") UiSessionMode.View else UiSessionMode.Control, true)) { if (it is UiResult.Unavailable) m.fail = true }
     }
-
-    fun tickConnect(m: ConnectModal) {
-        if (m.stage == 1 && m.target.natHard) {
-            if (!m.path.relayable) {
-                m.fail = true
-                return
-            }
-            m.relay = true
-        }
-        m.stage += 1
-        if (m.stage >= 3) {
-            m.done = true
-            addRecent(
-                RecentEntry(
-                    m.target.name,
-                    deviceId = m.target.deviceId,
-                    partnerId = m.target.partnerId,
-                    path = if (m.relay) m.path.name + " 中转" else m.path.name,
-                    whenText = "刚刚",
-                ),
-            )
-        }
-    }
-
-    fun addRecent(entry: RecentEntry) {
-        recent.removeAll { r ->
-            if (entry.deviceId != null) r.deviceId == entry.deviceId else r.partnerId == entry.partnerId
-        }
-        recent.add(0, entry)
-        while (recent.size > 8) recent.removeAt(recent.lastIndex)
-    }
-
-    fun openSession(m: ConnectModal) {
-        closeAllModals()
-        session = DesktopSession(
-            name = m.target.name,
-            deviceId = m.target.deviceId,
-            path = m.path,
-            lineId = m.lineId,
-            relay = m.relay,
-            start = nowMillis,
-        )
-        sessionOpen = true
-    }
-
-    fun sessionLines(): List<DesktopLine> {
-        val s = session ?: return emptyList()
-        val d = device(s.deviceId) ?: return emptyList()
-        return lines().filter { it.ok && d.via.contains(it.srcKey) }
-    }
-
-    fun sessionLatency(): Int? {
-        val s = session ?: return null
-        return line(s.lineId)?.let { latOf(it) } ?: sessionLines().firstOrNull()?.let { latOf(it) } ?: 48
-    }
-
-    fun switchSessionLine(id: String) {
-        val s = session ?: return
-        val l = line(id) ?: return
-        val d = device(s.deviceId)
-        if (d?.natHard == true && l.src == "official") {
-            showToast("${l.name} 打洞失败，官方线路不提供中转，保持 ${s.path.name}")
-            return
-        }
-        val relay = d?.natHard == true && l.src == "server"
-        session = s.copy(lineId = l.id, path = pathOf(l), relay = relay)
-        showToast("已切换到 ${l.name}${if (relay) "（中转）" else ""}，画面没有中断")
-    }
-
-    fun minimizeSession() {
-        val s = session ?: return
-        session = s.copy(min = true)
-        sessionOpen = false
-        closeAllModals()
-        popover = null
-        if (s.deviceId != null && device(s.deviceId) != null) view = DesktopView.Device(s.deviceId)
-        showToast("远控窗口已最小化，远控仍在进行")
-    }
-
-    fun restoreSession() {
-        val s = session ?: return
-        session = s.copy(min = false)
-        sessionOpen = true
-        popover = null
-    }
-
-    fun endSession(msg: String = "已退出远控") {
-        session = null
-        sessionOpen = false
-        closeAllModals()
-        popover = null
-        showToast(msg)
-    }
-
-    fun logoutAll() {
-        officialLoggedIn = false
-        tsLoggedIn = false
-        servers.indices.forEach { i -> servers[i] = servers[i].copy(loggedIn = false) }
-        displayKey = null
-        closeAllModals()
-        view = DesktopView.All
-        showToast("已退出全部登录")
-    }
-
-    fun removeServer(id: String) {
-        servers.removeAll { it.id == id }
-        if (routeId == "srv-$id") { routeMode = "auto"; routeId = null }
-        closeAllModals()
-        showToast("已删除服务器")
-        val shown = (view as? DesktopView.Device)?.id
-        if (shown != null && visibleDevices().none { it.id == shown }) view = DesktopView.All
-    }
-
-    fun bitrateOf(pos: Float): Int {
-        val m = 2.0 * 250.0.pow(pos / 100.0)
-        val step = when { m < 50 -> 1; m < 200 -> 5; else -> 10 }
-        return (m / step).roundToInt().times(step).coerceIn(2, 500)
-    }
-
-    fun posOfBitrate(br: Int): Float =
-        (100.0 * ln(br / 2.0) / ln(250.0)).toFloat().coerceIn(0f, 100f)
-
-    fun sessionMbps(): String {
-        val s = session ?: return "0.0 Mbps"
-        val v = if (s.qmode == "custom") s.bitrate * (0.37 + 0.19 * 0.5) else 5.2 + 2.6 * 0.5
-        return ((v * 10).toInt() / 10.0).toString() + " Mbps"
-    }
-
-    fun durationText(start: Long): String {
-        val t = ((nowMillis - start).coerceAtLeast(0)) / 1000
-        val h = t / 3600
-        val m = (t / 60) % 60
-        val s = t % 60
-        return listOf(h, m, s).joinToString(":") { it.toString().padStart(2, '0') }
-    }
-
+    fun tickConnect(m: ConnectModal) { m.stage = snapshot.connectionStage(); m.fail = m.fail || snapshot.connectionFailure(); m.done = snapshot.streaming }
+    fun addRecent(entry: RecentEntry) { /* 运行时收到真实首帧后记录。 */ }
+    fun openSession(m: ConnectModal) { if (snapshot.liveClient) applySnapshot(snapshot) }
+    fun sessionLines(): List<DesktopLine> = session?.deviceId?.let(::device)?.let(::reachable) ?: emptyList()
+    fun sessionLatency(): Int? = snapshot.connection.latency?.takeIf { it.target == LatencyTarget.Device && !it.stale(snapshot.nowMillis) && it.reachable }?.milliseconds?.roundToInt()
+    fun switchSessionLine(id: String) { perform(UiAction.SelectRoute(id)) }
+    fun minimizeSession() { session = session?.copy(min = true); sessionOpen = false; popover = null }
+    fun restoreSession() { session = session?.copy(min = false); sessionOpen = snapshot.liveClient; popover = null }
+    fun endSession(msg: String = "已退出远控") { perform(UiAction.Stop) }
+    fun logoutAll() { perform(UiAction.LogoutAll) }
+    fun removeServer(id: String) { perform(UiAction.RemoveProfile(id)) }
+    fun bitrateOf(pos: Float): Int { val m = 2.0 * 250.0.pow(pos / 100.0); val step = when { m < 50 -> 1; m < 200 -> 5; else -> 10 }; return (m / step).roundToInt().times(step).coerceIn(2, 500) }
+    fun posOfBitrate(br: Int): Float = (100.0 * ln(br / 2.0) / ln(250.0)).toFloat().coerceIn(0f, 100f)
+    fun sessionMbps(): String = "待实测"
+    fun durationText(start: Long): String { val t = ((nowMillis - start).coerceAtLeast(0)) / 1000; return listOf(t / 3600, (t / 60) % 60, t % 60).joinToString(":") { it.toString().padStart(2, '0') } }
     fun reloadNow() { nowMillis = Clock.System.now().toEpochMilliseconds() }
 }
 
-data class PartnerInfo(
-    val id: String,
-    val home: String,
-    val name: String,
-    val natHard: Boolean = false,
-    val server: String = "",
-    val fp: String = "",
-)
+data class PartnerInfo(val id: String, val home: String, val name: String, val natHard: Boolean = false, val server: String = "", val fp: String = "")
