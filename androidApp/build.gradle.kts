@@ -69,9 +69,15 @@ android {
         // 这些输入由前置云端步骤生成；SourceSet 接收已解析目录，不传 Provider。
         kotlin.srcDir(layout.buildDirectory.dir("generated/uniffi/kotlin").get().asFile)
         java.srcDir("../engine/client/android/java")
+        java.srcDir("../engine/client/android/compat")
+        java.srcDir("../engine/client/android/vendor/moonlight-android/app/src/main/java")
         java.srcDir("../engine/host/android/java")
         jniLibs.srcDir(layout.buildDirectory.dir("generated/jniLibs").get().asFile)
     }
+    // 解码 Provider 与现有 debug 测试 Activity 共用变体清单，源码由解码模块维护。
+    sourceSets.getByName("debug").manifest.srcFile("../engine/client/android/manifests/debug/AndroidManifest.xml")
+    sourceSets.getByName("release").manifest.srcFile("../engine/client/android/manifests/release/AndroidManifest.xml")
+    buildTypes.getByName("release").proguardFile("../engine/client/android/moonlight-rules.pro")
     sourceSets.getByName("androidTest") {
         assets.srcDir(layout.buildDirectory.dir("generated/androidMediaTestAssets").get().asFile)
         jniLibs.srcDir(layout.buildDirectory.dir("generated/androidMediaTestJni").get().asFile)
@@ -89,6 +95,7 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)
     implementation("org.jetbrains.compose.ui:ui:${libs.versions.compose.get()}")
+    implementation("org.jcodec:jcodec:0.2.5")
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation("net.java.dev.jna:jna:${libs.versions.jna.get()}@aar")

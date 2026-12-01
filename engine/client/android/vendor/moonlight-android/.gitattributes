@@ -1,0 +1,2 @@
+# 上游按字节保留，不归一化行尾；允许原文件已有的行尾空白。
+* -text whitespace=-blank-at-eol

@@ -9,7 +9,7 @@ import org.json.JSONObject;
 public final class NativeBridge implements DecoderEvents {
     static { System.loadLibrary("oreach_android_media"); }
     private final long owner;
-    private final CodecDecoder video;
+    private final MoonlightDecoder video;
     private final AudioOutput audio;
     private String forcedCodec = "";
     private boolean muted;
@@ -17,9 +17,10 @@ public final class NativeBridge implements DecoderEvents {
     private long lastStatisticsNs;
     private final Object statisticsLock = new Object();
     public NativeBridge(long owner, Surface surface) {
-        this.owner = owner; video = new CodecDecoder(surface, this); audio = new AudioOutput(this);
+        this.owner = owner; video = new MoonlightDecoder(surface, this); audio = new AudioOutput(this);
     }
     public static void initialize() { /* 类初始化完成后 JNI 缓存已登记。 */ }
+    public static String capabilities() throws Exception { return MoonlightCapabilities.capabilities(); }
     public static native void detachSurface(Surface surface);
     private static native void nativeEvent(long owner, int kind, int status, long frame, long pts, long timeUs, long value, String payload);
     public void options(String codec, boolean isMuted) { forcedCodec = codec; muted = isMuted; }
@@ -29,6 +30,7 @@ public final class NativeBridge implements DecoderEvents {
         synchronized (statisticsLock) { received++; }
         int rc = video.submit(data, frame, pts);
         synchronized (statisticsLock) { if (rc == 1) drops++; }
+        statistics();
         return videoResult(rc);
     }
     public void videoStop() { video.stop(); }
@@ -67,7 +69,7 @@ public final class NativeBridge implements DecoderEvents {
             if (lastStatisticsNs != 0 && now - lastStatisticsNs < 1_000_000_000L) return;
             lastStatisticsNs = now;
             try {
-                JSONObject s = new JSONObject().put("frames_received", received).put("frames_decoded", decoded)
+                JSONObject s = new JSONObject().put("frames_received", received).put("frames_decoded", Math.max(decoded, video.decodedCount()))
                         .put("frames_presented", presented).put("last_presented_pts_us", presented == 0 ? JSONObject.NULL : lastPts)
                         .put("last_presented_monotonic_us", presented == 0 ? JSONObject.NULL : lastTime)
                         .put("audio_packets_received", audioPackets).put("audio_frames_decoded", audioDecoded)

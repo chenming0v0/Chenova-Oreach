@@ -118,7 +118,7 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
     using namespace oreach::android;
     JNIEnv* env = nullptr; if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) return JNI_ERR;
     jclass bridge = env->FindClass("io/github/chenming0v0/oreach/media/client/NativeBridge");
-    jclass selector = env->FindClass("io/github/chenming0v0/oreach/media/client/CodecSelector");
+    jclass selector = bridge; // 能力查询经保留的 NativeBridge 连接 Moonlight Helper。
     if (!bridge || !selector) { env->ExceptionClear(); return JNI_ERR; }
     methods.bridge = static_cast<jclass>(env->NewGlobalRef(bridge)); methods.selector = static_cast<jclass>(env->NewGlobalRef(selector));
     methods.ctor = env->GetMethodID(bridge, "<init>", "(JLandroid/view/Surface;)V");
@@ -144,5 +144,5 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
         env->ExceptionClear(); if (methods.bridge) env->DeleteGlobalRef(methods.bridge); if (methods.selector) env->DeleteGlobalRef(methods.selector);
         methods = {}; return JNI_ERR;
     }
-    env->DeleteLocalRef(bridge); env->DeleteLocalRef(selector); java_vm = vm; return JNI_VERSION_1_6;
+    env->DeleteLocalRef(bridge); java_vm = vm; return JNI_VERSION_1_6;
 }

@@ -30,7 +30,8 @@ def main():
             if not path.is_file() or path.suffix not in {*parsers, '.py', '.md', '.toml', '.txt', '.sh'}:
                 continue
             data = path.read_bytes()
-            if b'\r' in data or data.startswith(b'\xef\xbb\xbf') or any(line.rstrip() != line for line in data.splitlines()):
+            upstream = 'vendor/moonlight-android' in path.as_posix()
+            if not upstream and (b'\r' in data or data.startswith(b'\xef\xbb\xbf') or any(line.rstrip() != line for line in data.splitlines())):
                 errors.append(f'{path}: CRLF/BOM/trailing whitespace')
             if path.suffix == '.py':
                 ast.parse(data, filename=str(path))
@@ -48,7 +49,7 @@ def main():
     signatures = {}
     names = {'void': 'V', 'int': 'I', 'long': 'J', 'boolean': 'Z', 'String': 'Ljava/lang/String;',
              'Surface': 'Landroid/view/Surface;', 'ByteBuffer': 'Ljava/nio/ByteBuffer;'}
-    for class_name in ['NativeBridge', 'CodecSelector']:
+    for class_name in ['NativeBridge']:
         source = (java / (class_name + '.java')).read_text(encoding='utf-8')
         pattern = r'(?:public|private)\s+(?:static\s+)?(?:native\s+)?(void|int|long|boolean|String)\s+(\w+)\(([^)]*)\)'
         for result, name, params in re.findall(pattern, source):

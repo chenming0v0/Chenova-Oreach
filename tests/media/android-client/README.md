@@ -1,26 +1,20 @@
 # Android MediaCodec/Surface/AudioTrack 云端交接
 
-本目录提供实际生产 sink 的 JNI instrumentation、云端原生构建与样本生成入口。本机只运行 `check_sources.py` 或 `bash -n`，不得执行构建、FFmpeg、adb 或媒体测试。
+本目录提供实际生产 sink 的 JNI instrumentation、云端原生构建与样本生成入口。本机只执行Python源码/文件夹具/归档/hash静态校验，不得执行构建、FFmpeg、adb或媒体测试。
 
 ## 装配前置
 
 1. 构建 owner 在 `engine/Cargo.toml` workspace 登记 `media-api`、`media-client`、`client/android`；消费方添加 `oreach-android-media = { path = "../client/android" }`（根据实际 crate 调整相对路径）。
 2. 应用初始化阶段、调用 Rust factory 之前执行 `NativeBridge.initialize()`。它通过应用 ClassLoader 加载 `liboreach_android_media.so`，JNI_OnLoad 缓存 Java 类和方法、RegisterNatives；无需修改 oreach_engine 的 JNI_OnLoad。
 3. 最终 ffi owner 的统一 registry 实现固定 `register_surface/acquire_surface/unregister_surface/release_platform_pin`。JNI 注册 Surface 的入口仍属于 ffi，不能另建第二个 registry。
-4. Android 构建 owner 在 `androidApp/build.gradle.kts` 添加下列源集。顶层 Cargo/Gradle、MainActivity、Manifest 本任务未改，以下片段需合入它们的 owner 范围。
+4. `androidApp/build.gradle.kts`已经接入解码模块java/compat/vendor源集、真实JCodec 0.2.5依赖、
+   R8规则和debug/release初始化Provider清单。debug清单还保留现有两个云端测试Activity；
+   将来修改`androidApp/src/debug/AndroidManifest.xml`时，同步更新解码模块debug清单，静态检查会检测遗漏。
+   应用主Manifest、MainActivity及既有Surface registry接口不需要额外修改。
 
-```kotlin
-android.sourceSets.getByName("main") {
-    java.srcDir("../engine/client/android/java")
-    // 原项目已有 build/generated/jniLibs 源集。
-}
-android.sourceSets.getByName("androidTest") {
-    assets.srcDir(layout.buildDirectory.dir("generated/androidMediaTestAssets").get().asFile)
-    jniLibs.srcDir(layout.buildDirectory.dir("generated/androidMediaTestJni").get().asFile)
-}
-```
-
-现有 androidTest runner、junit、rules 依赖足够。实际输出仅需要 Surface 和播放设备，不增加录屏或录音权限，也不新增 Activity/service Manifest 条目。应用级会话继续使用既有前台服务；Activity 重建不能关闭整个 Engine。离开媒体页走 `surfaceDestroyed` 的媒体停止路径；应用整体后台策略由既有 SessionController/前台服务决定。
+Provider在主线程初始化真实application Context和Activity适配；renderer选用上游低延迟模式，
+SurfaceHolder只借用现有Surface，不拥有窗口或Surface生命周期。音频与输入能力沿用原有实现。
+源文件来源、逐文件hash、事件统计精确定义见`engine/client/android/SOURCES.md`。
 
 ## Rust 消费示例
 
@@ -127,8 +121,30 @@ Windows fixture 必须是 OS 合成的动态窗口，包含随机 nonce、帧号
 ## 本机允许的静态入口
 
 ```bash
-python tests/media/android-client/check_sources.py --dependency-path <python-wheel-directory>
-bash -n tests/media/android-client/cloud_instrumentation.sh
+python -B tests/media/android-client/check_sources.py --dependency-path <python-wheel-directory>
+python -B tests/media/android-client/check_moonlight.py --dependency-path <python-wheel-directory> \
+  --archive <moonlight-android-b48494cb96bff23d8886c4775cc4f39a1075495d.tar.gz> \
+  --output <scratch>/225-moonlight-static.json
 ```
 
-依赖为 Python 预编译 wheels：tree-sitter、tree-sitter-java/kotlin/cpp/rust。检查包括源文件语法、LF/BOM/空白、17个 JNI 描述符和3个冻结 ABI 入口；它不运行 Java/C++/Rust、FFmpeg 或 Android 媒体。
+依赖为已有Python预编译wheels：tree-sitter、tree-sitter-java/kotlin/cpp/rust。
+`check_sources.py`检查语法、非vendor源文件LF/BOM/空白、17个JNI描述符和3个冻结ABI入口。
+`check_moonlight.py`校验vendor hash及可选归档逐字节一致、生产工厂接线、依赖/资源/Provider源集、
+反射字段/R8规则、真实呈现及needIdr路径；9组Annex-B文件夹具经Python直接解释生产分包源码的语法树，
+只进行字节切片计算，不启动JVM、Android或媒体。上游原有行尾空白按字节保留。
+
+## 任务225云端验收要求
+
+主代理集成本分支提交后由`media-control2`执行：
+
+1. 在云端运行两个静态入口；无需修改协议层或冻结ABI。云端如无原归档可先只核验manifest文件hash，
+   源码归档交付阶段仍须核对原归档SHA256。
+2. 编译x86_64 debug/androidTest与arm64 release（含R8），确认merged manifest包含
+   `DecoderInitializationProvider`且debug的两个CloudMedia Activity仍在。发布源码资产与SBOM收录JCodec及上游许可证。
+3. 既有`AndroidMediaSinkTest`保持原验收阈值：真实呈现≥60帧、PixelCopy图像变化、音频播放、坏AU触发needIdr、
+   IDR恢复、错误codec清理、Surface销毁屏障、第二连接。测试日志应显示Moonlight的Selected AVC decoder/Configuring with format。
+4. 正式Sunshine→Android链路核对`frames_decoded > 0`、`frames_presented > 0`，无旧38次recovery风暴、
+   `getVuiParams/CORRUPTED`失败；保存原始frame/PTS、decoder_name、两张不同截图与logcat。
+5. 事件5只计由真实呈现证实完成的帧；事件8的frames_decoded读取上游输出计数（含已解码丢帧），
+   因此两者不必相等，不能将submit成功作为解码完成。采样延迟指标使用本地入队时钟。
+6. 真机硬件路径及120fps目标需要真实云端设备证据；静态夹具不证明设备解码、性能或R8成功。

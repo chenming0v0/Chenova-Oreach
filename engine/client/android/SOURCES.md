@@ -1,39 +1,70 @@
-# Android 媒体 sink 来源与构建依赖
+# Android Moonlight 解码来源与接线
 
-## 固定参考
+## 固定上游（任务225）
 
-Moonlight Android：`moonlight-stream/moonlight-android`，revision
-`b48494cb96bff23d8886c4775cc4f39a1075495d`。来源归档 SHA-256：
+仓库 https://github.com/moonlight-stream/moonlight-android ，revision
+`b48494cb96bff23d8886c4775cc4f39a1075495d`。归档 SHA-256：
 `92820032a6e59306018a30e5600cf6bde5d4ab8b528f396f4a741876a6d34e3d`。
-上游版权及贡献者归属保留为 Moonlight Android 原作者/贡献者；本目录的 GPL 文件采用 GPL-3.0-only，附原 `LICENSE.txt` 为 `LICENSE.GPL-3.0`。
+归档 URL、逐文件 SHA-256 在 `vendor/moonlight-android/manifest.json`。
 
-| 本目录文件 | 上游参考及本次裁取 |
-|---|---|
-| `java/.../CodecSelector.java` | `app/src/main/java/com/limelight/binding/video/MediaCodecHelper.java`，硬件/软件判断、低延迟能力优先、Qualcomm/Exynos/HiSilicon/MediaTek/Amlogic 配置及标准配置回退。删去 Activity、偏好及旧设备全表。 |
-| `java/.../CodecDecoder.java` | `binding/video/MediaCodecDecoderRenderer.java:640–674,1346–1555`，MediaCodec/Surface、完整参数集提交、真实呈现计时；改为完整 AU 的同步借用复制和独立输出线程，增加 PTS 票据、显式 join、取消/重配置。 |
-| `java/.../AvcAccessUnit.java` | 同文件 SPS/VUI 处理策略；新写有限 SPS 位解析器，无 JCodec 依赖。保持真实 num_ref_frames 与已有 bitstream restriction；只给缺失 restriction 的低延迟 GameStream AVC 补缓冲上界。未引入旧 Intel baseline profile hack。 |
-| `java/.../AudioOutput.java` | `binding/audio/AndroidAudioRenderer.java`，实际最小缓冲、低延迟尝试、AudioTrack pause/flush/release；改成非阻塞写及 40ms 有界 PCM 队列，按播放头统计。 |
-| `native/audio_opus.cpp` | `app/src/main/jni/moonlight-core/callbacks.c:203–278`，Opus multistream 参数和映射；改成每 owner decoder、native PCM DirectByteBuffer 同步复制与显式清理。 |
+`vendor/moonlight-android` 中以下8个上游文件从归档按字节复制，保留全部原始空白和内容：
 
-其他新独立接口、JNI/registry 包装、Rust/Kotlin 和测试文件标 AGPL-3.0-only。
-不编译 Moonlight Android 的 `moonlight-core`、旧 common-c gitlink 或上游 Activity。
-协议唯一实例由 `engine/media-client` 的 b618ef common-c 提供。
+- `LICENSE.txt`
+- `app/src/main/java/com/limelight/LimeLog.java`
+- `app/src/main/java/com/limelight/nvstream/av/video/VideoDecoderRenderer.java`
+- `app/src/main/java/com/limelight/binding/video/MediaCodecDecoderRenderer.java`
+- `app/src/main/java/com/limelight/binding/video/MediaCodecHelper.java`
+- `app/src/main/java/com/limelight/binding/video/VideoStats.java`
+- `app/src/main/java/com/limelight/binding/video/CrashListener.java`
+- `app/src/main/java/com/limelight/binding/video/PerfOverlayListener.java`
 
-## 实际依赖
+版权归 Moonlight Android 原作者及贡献者，GPL-3.0；原许可证同时保留为
+`LICENSE.GPL-3.0`。自研 `CodecDecoder.java`、`AvcAccessUnit.java`、`CodecSelector.java`
+已经删除。实际配置、选码、SPS/JCodec处理、恢复、输入/输出与帧调度执行上述上游源码。
 
-- Android framework API24+：MediaCodec、Surface、AudioTrack、PixelCopy（仅测试）；API26/29/30 字段按版本访问。
-- Opus 1.6.1，revision `22244de5a79bd1d6d623c32e72bf1954b56235be`，BSD-3-Clause。来源由 `third_party/media/upstreams.lock.json` 校验，静态链接进本库；分发须带 Opus COPYING 和相应完整源码。
-- NDK `28.2.13676358`，`libc++_shared.so` 与所有其他 Android native 产物统一此版本；CMake≥3.24、C++17。arm64-v8a/x86_64、API24、16KB ELF 对齐。
-- Rust 1.100.1：`oreach-media-api`、`oreach-media-client`、libloading 0.8.9、serde_json 1.0.154。
-- Kotlin 壳使用应用已有 coroutines-android；Java 使用 Android 自带 org.json，无新增 Maven 解码器。
-- 云端测试生成器用 FFmpeg 的 libx264/libopus；仅测试产物依赖 FFmpeg，不打入 APK。
+## 实施与接线
 
-最终构建 owner 将本目录修改源码、原上游归档、Opus、LICENSE/NOTICE 收入同版本源码资产和 SBOM。
+1. `NativeBridge` 的构造器、JNI 可见方法、事件5/6/8/9/10/11、C sink表和冻结头文件保持兼容。
+   能力查询移到 `NativeBridge.capabilities()`，委托 `MoonlightCapabilities` 调用上游 Helper。
+2. `AnnexBUnits` 同步复制借用的 ByteBuffer，只识别 Annex-B 起始码和 NAL 类型。
+   SPS/PPS各自调用 `submitDecodeUnit`，其余 NAL（含AUD、SEI、多slice）合并成一个PICDATA。
+   参数集、NAL header、payload及转义字节在胶水中不改写；SPS策略由原上游/JCodec执行。
+3. `MoonlightDecoder` 只负责sink生命周期、错误码/needIdr、调用序列及显式forced_codec选项。
+   `MoonlightRenderer` 继承上游解码实现，补充真实 `OnFrameRenderedListener` 和原始frame/PTS票据。
+   输入帧号按上游32位表示传入，同时票据保留sink完整64位frame/PTS。入队/接收时钟取本地uptime，
+   因现有Java提交签名未传递ABI中的网络接收时钟；原始PTS不作为本地延迟计时。
+4. 上游没有公开codec、输出计数和规范化PTS；`MoonlightAccess`集中读取固定revision的私有字段。
+   仅显式诊断选码临时修改Helper既有preferredDecoders列表，构造后还原，并与能力查询串行化。
+   `moonlight-rules.pro`防止R8改名/删除这些字段。更换上游时必须重新检查字段、统计和生命周期。
+5. `DecoderInitializationProvider`在主线程保存真实application Context并构造轻量Activity适配，
+   由解码模块debug/release manifest源集装配。debug清单保留原有两个云端测试Activity。
+   `DecoderPlatform`提供实际Context/WindowManager和借用Surface的SurfaceHolder，不创建窗口，
+   不释放registry的Surface。配置固定低延迟模式；上游Choreographer代码原样保留，balanced模式未启用。
+   `DecoderEnvironment`在临时EGL上下文读取真实GL_RENDERER并恢复调用方原上下文，供Helper设备策略使用。
+6. `compat/`只提供上游实际依赖的配置、常量和应用资源/BuildConfig映射。
+   R.perf_overlay资源来自固定上游，性能浮层关闭；未接入RTT查询会明确抛错，不提供假数据。
+7. stop先无锁通知上游取消，解除阻塞输入；detach在Surface销毁前等待输入适配与上游输出线程退出，
+   并关闭回调。cleanup释放上游codec并join回调线程。setup失败、未start、重复cleanup均有对应路径。
 
-## 平台 API 核对入口
+## 统计语义
 
-- [MediaCodec](https://developer.android.com/reference/android/media/MediaCodec)
-- [MediaCodec.OnFrameRenderedListener](https://developer.android.com/reference/android/media/MediaCodec.OnFrameRenderedListener)
-- [AudioFormat](https://developer.android.com/reference/android/media/AudioFormat)
-- [AudioTrack](https://developer.android.com/reference/android/media/AudioTrack)
-- [PixelCopy](https://developer.android.com/reference/android/view/PixelCopy)
+- `frames_received`：sink收到的AU数。
+- 事件5：真实呈现回调证实该帧已完成解码，携带原始frame/PTS；上游不暴露逐帧dequeue扩展点，
+  因此未呈现的已解码丢帧不会产生事件5。
+- 事件6 / `frames_presented`：真实OnFrameRenderedListener回调；原始PTS与Android renderTimeNanos。
+- 事件8 / `frames_decoded`：上游`numFramesOut`（包括输出循环主动丢弃的已解码帧），
+  与已确认呈现帧数取大值，避免跨线程采样暂时落后。submit成功不增加完成计数。
+- 事件11和submit返回1：上游DR_NEED_IDR或无效Annex-B AU；停止期间不再请求恢复。
+- 事件9：真实setup/submit/上游crash/cleanup错误，不能以空成功回调代替。
+
+## 依赖与云端交付
+
+- Maven `org.jcodec:jcodec:0.2.5`（与固定上游一致，BSD-2-Clause），真实H264Utils/SeqParameterSet/VUIParameters。
+- Android framework API24+，Java17；Gradle源集包含java、compat、vendor三个目录及上述变体manifest。
+- Opus 1.6.1，revision `22244de5a79bd1d6d623c32e72bf1954b56235be`，BSD-3-Clause，仍由既有锁文件管理。
+- 原有`AudioOutput.java`参考上游AndroidAudioRenderer；`native/audio_opus.cpp`参考上游callbacks.c，音频逻辑保持不变。
+- 不构建Moonlight Android的Activity UI、moonlight-core或额外协议实例；`engine/media-client`保持原样。
+
+本机只执行Python源码/文件夹具/归档/hash验证。APK编译、R8、AVD/真机、PixelCopy和实际媒体均由主代理
+在GitHub media-control2验证。静态检查入口见`tests/media/android-client/README.md`。
+最终源码资产和SBOM必须包含上游归档/许可证、vendor manifest、JCodec及Opus许可证。
