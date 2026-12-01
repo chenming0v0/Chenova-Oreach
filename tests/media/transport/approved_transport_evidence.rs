@@ -28,7 +28,13 @@ pub fn route_evidence(proxy: &GameStreamProxy, route: &RouteLease, events: &Even
         }),
         Err(error) => json!({"error_code": error.code}),
     };
-    let error_codes: Vec<_> = events.0.lock().unwrap().iter().map(|error| error.code).collect();
+    let error_codes: Vec<_> = events
+        .0
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|error| error.code)
+        .collect();
     json!({
         "valid": route.validate().is_ok(),
         "statistics": statistics,

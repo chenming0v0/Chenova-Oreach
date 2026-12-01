@@ -68,15 +68,23 @@ fn tailnet_approved_lease_six_channels_fin_and_revocation() {
     let clients = six_clients(base, true, vec![0, 1, 512, 1024, 1320, 1400]);
     let clients = approved_transport_evidence::join_channels(clients);
     let servers = approved_transport_evidence::join_channels(servers);
-    println!("tailnet_approved_transport_evidence={}", serde_json::json!({
-        "clients": clients,
-        "servers": servers,
-        "lengths": [0, 1, 512, 1024, 1320, 1400],
-        "host": approved_transport_evidence::route_evidence(&host, &hr, &host_events),
-        "client": approved_transport_evidence::route_evidence(&client, &cr, &client_events),
-    }));
-    assert!(clients.iter().chain(&servers).all(|value| value["passed"] == true),
-        "已批准六通道回环失败；通道结果、路由错误及队列统计见上述证据");
+    println!(
+        "tailnet_approved_transport_evidence={}",
+        serde_json::json!({
+            "clients": clients,
+            "servers": servers,
+            "lengths": [0, 1, 512, 1024, 1320, 1400],
+            "host": approved_transport_evidence::route_evidence(&host, &hr, &host_events),
+            "client": approved_transport_evidence::route_evidence(&client, &cr, &client_events),
+        })
+    );
+    assert!(
+        clients
+            .iter()
+            .chain(&servers)
+            .all(|value| value["passed"] == true),
+        "已批准六通道回环失败；通道结果、路由错误及队列统计见上述证据"
+    );
     client_owner.cancel();
     assert!(cl.validate().is_err());
     consent::wait(Duration::from_secs(5), || hl.validate().err());
