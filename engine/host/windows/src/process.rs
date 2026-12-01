@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::{
     config::{HostPaths, PrivateConfig},
+    encoder::SelectedEncoder,
     error::{fail, io},
     native::Child,
     observation::{Observation, Scanner},
@@ -107,37 +108,13 @@ impl SunshineProcess {
         &self,
         endpoint: &LocalGameStreamEndpoint,
         check: impl Fn() -> MediaResult<()>,
-    ) -> MediaResult<String> {
+    ) -> MediaResult<SelectedEncoder> {
         let deadline = Instant::now() + Duration::from_secs(30);
         while Instant::now() < deadline {
             check()?;
             self.alive()?;
-            let encoder = {
-                let seen = self.observation.lock().unwrap();
-                if seen.port_failed {
-                    return Err(fail(
-                        MediaErrorCode::PortInUse,
-                        MediaStage::HostPrepare,
-                        "Sunshine 监听端口已占用",
-                    ));
-                }
-                if seen.capture_failed {
-                    return Err(fail(
-                        MediaErrorCode::CaptureUnavailable,
-                        MediaStage::HostPrepare,
-                        "真实显示采集或软件编码探测失败",
-                    ));
-                }
-                seen.encoder.clone().filter(|_| seen.integration)
-            };
-            if let Some(encoder) = encoder {
-                if !encoder.ends_with("[software]") {
-                    return Err(fail(
-                        MediaErrorCode::CaptureUnavailable,
-                        MediaStage::HostPrepare,
-                        "软件编码探测失败，上游回退编码器不属于当前能力",
-                    ));
-                }
+            let encoder = self.observation.lock().unwrap().ready_encoder()?;
+            if encoder.is_some() {
                 let mut owned = true;
                 for port in [
                     endpoint.ports.http,
@@ -150,7 +127,11 @@ impl SunshineProcess {
                 // 上游 UDP 在实际 launch 后才绑定；Ready 检查真实 TCP，HostActive 再检查三路 UDP。
                 if owned && ports::serverinfo(endpoint, &check).is_ok() {
                     check()?;
-                    return Ok(encoder);
+                    self.alive()?;
+                    // serverinfo 等待期间可能收到探测/端口失败，返回前重新核对。
+                    if let Some(encoder) = self.observation.lock().unwrap().ready_encoder()? {
+                        return Ok(encoder);
+                    }
                 }
             }
             self.wake.wait(Duration::from_millis(50));

@@ -147,7 +147,8 @@ impl WindowsHost {
         let seen = control.observation.as_ref().map(|v| v.lock().unwrap());
         serde_json::json!({"pid":control.pid, "restarting":control.restart, "stopping":control.stop,
             "prompt_count":seen.as_ref().map(|v| v.prompts).unwrap_or(0),
-            "encoder":seen.as_ref().and_then(|v| v.encoder.clone()),
+            "encoder":seen.as_ref().and_then(|v| v.encoder.as_ref().map(|e| e.implementation())),
+            "encoder_hardware":seen.as_ref().and_then(|v| v.encoder.as_ref().and_then(|e| e.hardware())),
             "diagnostics":seen.as_ref().map(|v| v.diagnostics.iter().cloned().collect::<Vec<_>>()).unwrap_or_default()})
     }
     fn dispatch<T: Send + 'static>(

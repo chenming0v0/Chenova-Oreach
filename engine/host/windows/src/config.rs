@@ -121,12 +121,13 @@ impl PrivateConfig {
             br#"{"env":{},"apps":[{"name":"Desktop","image-path":"desktop.png"}]}"#,
         )?;
         // 凭据由上游使用随机密码生成；口令从不进入命令行或应用日志。
+        // 省略 encoder 使用上游自动探测；sw_* 仅在实际选中软件回退时生效。
         let config = format!(concat!(
             "sunshine_name = Oreach\nbind_address = 127.0.0.1\naddress_family = ipv4\nport = {}\n",
             "upnp = disabled\norigin_web_ui_allowed = pc\nsystem_tray = disabled\nmin_log_level = info\n",
             "lan_encryption_mode = 2\nwan_encryption_mode = 2\n",
             "file_state = {}\ncert = {}\npkey = {}\ncredentials_file = {}\nfile_apps = {}\nlog_path = {}\n",
-            "capture = ddx\noutput_name = {}\nencoder = software\nhevc_mode = 1\nav1_mode = 1\n",
+            "capture = ddx\noutput_name = {}\nhevc_mode = 1\nav1_mode = 1\n",
             "sw_preset = ultrafast\nsw_tune = zerolatency\nmax_stream_resolution = 1280x720\n",
             "dd_configuration_option = disabled\nstream_audio = {}\ninstall_steam_audio_drivers = disabled\n",
             "mouse = {}\nkeyboard = {}\ncontroller = disabled\nnative_pen_touch = disabled\n",

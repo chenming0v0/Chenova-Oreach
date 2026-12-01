@@ -2,6 +2,34 @@
 
 这些入口只在云端运行编译和 OS 测试。静态 `check_static.py` 可本机执行，不编译。工作根为 `Chenova-Oreach`。需要 Windows 10 1903+ x64 普通交互用户、物理显示或已安装签名 IDD、Rust 1.100.1、CMake 3.25+、MSVC；Sunshine 独立使用 UCRT64 和上游锁定依赖。没有活动输出直接 `capture_unavailable`，不得以合成画面或跳过测试算通过。
 
+## 自动编码器选择合同
+
+正式 host 省略 `encoder` 配置，使用固定 Sunshine `738edb646494753fed1a4e4155389ae8e6e11fba` 的默认选择：Windows 按 NVENC、QuickSync、AMDVCE、MediaFoundation、software 顺序探测。软件回退继续使用 ultrafast/zerolatency。能力协商维持 H.264、1280×720、30 FPS、8-bit SDR。
+
+该版本 `src/video.cpp:3794–3822/3865–3876` 在真实 probe 通过、设置 `chosen_encoder` 和每 codec 后端后输出 `Found H.264 encoder: <codec> [<backend>]`。此事件证明本次 probe 最终选中；`Trying encoder`、`Creating encoder`、GPU 名称和其他 codec 的 Found 不能替代它。上游 `src/config.cpp:779` 的 encoder 默认值为空，不能写未定义的 `encoder = auto`。
+
+`HostPrepared.offer.codecs[].implementation` 保留本次子进程 stdout 中最终选中的完整名称；只有下列已核实组合发布 `hardware=true`：
+
+| implementation | 固定上游依据 |
+| --- | --- |
+| `h264_nvenc [nvenc]` | Windows NVENC/DXGI，video.cpp:824–865 |
+| `h264_qsv [quicksync]` | D3D11VA/QSV，video.cpp:977–1082 |
+| `h264_amf [amdvce]` | D3D11VA/AMF，video.cpp:1112–1217 |
+| `h264_mf [mediafoundation]` | H.264 设置 hw_encoding=1，video.cpp:1228–1287 |
+
+`libx264 [software]` 发布 `hardware=false`。未知组合保留 implementation，冻结 bool 字段保守发布 false；诊断 `encoder_hardware=null` 和“硬件属性未知”标签区分未知与已证实软件（false）。每个新子进程重置探测状态。Ready 仍要求同进程 integration 事件、有效最终 H.264 选择、真实 TCP/PID、serverinfo、进程存活、普通桌面及取消检查；最终探测失败或绑定失败不能被后续 Found/HTTP 成功覆盖。
+
+本机允许执行以下纯 Python 源码/内存检查：
+
+```bash
+python -B tests/media/windows-host/test_encoder_selection.py
+python -B tests/media/windows-host/check_static.py
+```
+
+Python 日志回放是独立合同模型，静态检查绑定实际配置、完整名称映射、Ready 和清理调用链；实际 Rust Scanner 的分包、stdout、integration、最终失败及未知后端测试位于 crate 单测，必须在云端 Windows 执行。
+
+云端验收需分别保存硬件可用与无可用硬件两类环境的 `HostPrepared`、脱敏 snapshot 和最终选择日志，核对实现名称及硬件属性；继续运行原生命周期/取消重启、端口冲突、真实 probe 失败和进程异常场景。普通 hosted 环境按上游探测结果允许软件回退。硬件机器实际编码和端到端播放仍需独立证据；本次合同没有提高帧率上限，120 FPS 尚未完成。
+
 ## 构建与运行
 
 构建 owner 先把 `host/windows` 加入 `engine/Cargo.toml` 的 members。不要添加独立 `[workspace]` 绕开根配置。

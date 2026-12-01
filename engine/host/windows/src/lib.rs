@@ -4,6 +4,7 @@
 mod audio;
 mod config;
 mod display;
+mod encoder;
 mod error;
 #[cfg(windows)]
 mod native;
@@ -41,7 +42,7 @@ pub(crate) fn input_capabilities(enabled: bool) -> InputCapabilities {
 pub(crate) fn audio_capabilities() -> AudioCapabilities {
     audio::probe().unwrap_or_else(|_| audio::muted_capabilities())
 }
-pub(crate) fn codec(implementation: &str) -> CodecCapability {
+pub(crate) fn codec(encoder: &encoder::SelectedEncoder) -> CodecCapability {
     CodecCapability {
         codec: VideoCodec::H264,
         max_width: 1280,
@@ -49,7 +50,8 @@ pub(crate) fn codec(implementation: &str) -> CodecCapability {
         max_fps: 30,
         bit_depths: vec![8],
         hdr: false,
-        hardware: false,
-        implementation: implementation.into(),
+        // 冻结接口只有 bool；未知后端不宣称硬编，诊断中保留 None。
+        hardware: encoder.hardware().unwrap_or(false),
+        implementation: encoder.implementation().into(),
     }
 }
