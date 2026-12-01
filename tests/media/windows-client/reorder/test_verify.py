@@ -1,0 +1,191 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""纯文本/JSON/内存反例；不生成、解码或运行任何本机媒体。"""
+import copy
+import io
+import json
+from pathlib import Path
+import struct
+import sys
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from reorder.verify import (DECODED, PRESENTED, STATISTICS, INDEX_BASE, FPS,
+                            identity_table, sections, check_events, verify_reorder)
+import verify_evidence
+
+
+def metadata():
+    order = [0]
+    for start in range(1, 48, 3):
+        order.extend(range(start + 1, min(start + 3, 48)))
+        order.append(start)
+    packets = [dict(pos=str(i * 10), size="10", flags="K_" if i == 0 else "__") for i in range(48)]
+    frames = [dict(pkt_pos=str(i * 10), pkt_size="10", pict_type="I" if i == 0 else "P" if i % 3 == 1 else "B",
+                   key_frame="1" if i == 0 else "0", width="640", height="360") for i in order]
+    return packets, frames
+
+
+def evidence(name):
+    packets, frames = metadata()
+    units, order = identity_table(packets, frames, 480)
+    submitted = 12 if name == "hidden" else 48
+    decoded = order[:submitted - 1]
+    selected = [] if name == "hidden" else [i for i in decoded if name != "bridge" or units[i]["presentation_order"] % 2 == 0]
+    media_id = {"bridge": 2981, "present": 2982, "hidden": 2983}[name]
+    events = []
+    for n in decoded:
+        for kind in ([DECODED, PRESENTED] if n in selected else [DECODED]):
+            events.append(dict(kind=kind, frame_index=units[n]["frame_index"], pts_us=units[n]["pts_us"],
+                               monotonic_us=100 if kind == PRESENTED else 0, media_id=media_id, generation=1, payload=""))
+    stats = dict(frames_received=submitted, frames_decoded=len(decoded), frames_presented=len(selected),
+                 video_packets_dropped=submitted - len(selected), decoder_name="moonlight-h264-software")
+    events.append(dict(kind=STATISTICS, frame_index=0, pts_us=0, monotonic_us=0, media_id=media_id,
+                       generation=1, payload=json.dumps(stats)))
+    summary = dict(submitted=submitted, decoded=len(decoded), presented=len(selected))
+    if name == "bridge":
+        held = next(i for i in decoded if i not in selected)
+        summary.update(kind="real_ffmpeg_bridge_lifecycle", present_calls=2 * len(selected), held_index=INDEX_BASE + held,
+                       dropped_before_last_unref=submitted - len(selected) - 1, dropped_after_last_unref=submitted - len(selected))
+    else:
+        summary.update(kind="windows_reorder_sink", hidden=name == "hidden", idle_presented=len(selected), cleanup_us=100,
+                       events_after_destroy=len(events), hwnd_preserved=True, stale_handle_rejected=True, cleanup_completed=True)
+    return units, order, events, summary
+
+
+class ReorderEvidenceTests(unittest.TestCase):
+    def test_three_scenarios(self):
+        for name in ("bridge", "present", "hidden"):
+            with self.subTest(name=name):
+                check_events(*evidence(name), name)
+
+    def test_old_fifo_identity_is_rejected(self):
+        units, order, events, summary = evidence("present")
+        cursor = 0
+        for event in events:
+            if event["kind"] in (DECODED, PRESENTED):
+                event.update(frame_index=units[cursor]["frame_index"], pts_us=units[cursor]["pts_us"])
+                if event["kind"] == PRESENTED:
+                    cursor += 1
+        with self.assertRaisesRegex(ValueError, "FIFO"):
+            check_events(units, order, events, summary, "present")
+
+    def test_no_b_frame_or_no_reorder_is_rejected(self):
+        for mutate in ("no_b", "decode_order"):
+            packets, frames = metadata()
+            if mutate == "no_b":
+                for frame in frames:
+                    if frame["pict_type"] == "B":
+                        frame["pict_type"] = "P"
+            else:
+                frames.sort(key=lambda f: int(f["pkt_pos"]))
+            with self.subTest(mutate=mutate), self.assertRaises(ValueError):
+                identity_table(packets, frames, 480)
+
+    def test_untrustworthy_packet_provenance_is_rejected(self):
+        for key, value in (("pkt_pos", "N/A"), ("pkt_pos", "0"), ("pkt_size", "9"), ("width", "800")):
+            packets, frames = metadata()
+            frames[1][key] = value
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                identity_table(packets, frames, 480)
+        packets, frames = metadata()
+        packets[1]["pos"] = "11"
+        with self.assertRaises(ValueError):
+            identity_table(packets, frames, 480)
+
+    def test_64bit_truncation_and_wrong_pts_are_rejected(self):
+        for field, value in (("frame_index", 100), ("pts_us", 0), ("pts_us", 2**33 + 1)):
+            units, order, events, summary = evidence("present")
+            events[0][field] = value
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                check_events(units, order, events, summary, "present")
+
+    def test_duplicate_present_and_unreceived_frame_are_rejected(self):
+        for kind in ("duplicate", "unknown"):
+            units, order, events, summary = evidence("present")
+            if kind == "duplicate":
+                events.insert(2, copy.deepcopy(events[1]))
+            else:
+                events[1]["frame_index"] = units[order[1]]["frame_index"]
+                events[1]["pts_us"] = units[order[1]]["pts_us"]
+            with self.subTest(kind=kind), self.assertRaises(ValueError):
+                check_events(units, order, events, summary, "present")
+
+    def test_missing_and_double_drops_are_rejected(self):
+        for delta in (-1, 1):
+            units, order, events, summary = evidence("hidden")
+            final = json.loads(events[-1]["payload"])
+            final["video_packets_dropped"] += delta
+            events[-1]["payload"] = json.dumps(final)
+            with self.subTest(delta=delta), self.assertRaises(ValueError):
+                check_events(units, order, events, summary, "hidden")
+
+    def test_early_last_reference_and_unexercised_duplicate_are_rejected(self):
+        for field in ("dropped_before_last_unref", "present_calls", "held_index"):
+            units, order, events, summary = evidence("bridge")
+            summary[field] += 1
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                check_events(units, order, events, summary, "bridge")
+
+    def test_cleanup_and_late_callback_are_rejected(self):
+        for field, value in (("cleanup_completed", False), ("cleanup_us", 10000000),
+                             ("events_after_destroy", 0), ("hwnd_preserved", False), ("idle_presented", 0)):
+            units, order, events, summary = evidence("present")
+            summary[field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                check_events(units, order, events, summary, "present")
+
+    def test_error_idr_and_foreign_context_are_rejected(self):
+        for field, value in (("kind", 9), ("kind", 11), ("media_id", 2983), ("generation", 2)):
+            units, order, events, summary = evidence("present")
+            events[0][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                check_events(units, order, events, summary, "present")
+
+    def test_full_reader_in_memory_requires_every_scenario(self):
+        packets, frames = metadata()
+        def text(records, section):
+            return "\n".join(f"[{section}]\n" + "\n".join(f"{k}={v}" for k, v in row.items()) + f"\n[/{section}]" for row in records)
+        files = {"packets.txt": text(packets, "PACKET"), "frames.txt": text(frames, "FRAME")}
+        units, _ = identity_table(packets, frames, 480)
+        files["input.json"] = json.dumps(dict(kind="ffprobe_au_identity", fps=FPS, units=units))
+        for name in ("bridge", "present", "hidden"):
+            _, _, events, summary = evidence(name)
+            files[f"{name}.json"] = json.dumps(summary)
+            files[f"{name}-events.jsonl"] = "\n".join(map(json.dumps, events))
+        # 字节只存在于内存，用于边界读取测试，不是可解码媒体。
+        with patch.object(Path, "read_text", lambda path, **kwargs: files[path.name]), \
+             patch.object(Path, "read_bytes", return_value=(b"\x00\x00\x01" + b"x" * 7) * 48), \
+             patch("sys.stdout", new_callable=io.StringIO):
+            result = verify_reorder(Path("memory"))
+            self.assertEqual(result["hidden"]["dropped"], 12)
+            del files["bridge-events.jsonl"]
+            with self.assertRaises(KeyError):
+                verify_reorder(Path("memory"))
+
+    def test_existing_smoke_entry_requires_reorder_evidence(self):
+        record = dict(kind="local_sink_regression", presented_frames=60, first_frame_ms=100,
+                      hwnd_preserved=True, cleanup_completed=True, muted=True, audio_frames_played=0)
+        def bitmap(n):
+            data = bytearray(54) + bytearray(range(256)) * 4 + bytes([n])
+            data[:2] = b"BM"
+            struct.pack_into("<I", data, 10, 54)
+            struct.pack_into("<ii", data, 18, 16, 16)
+            return bytes(data)
+        with patch.object(verify_evidence, "read", return_value=record), \
+             patch.object(Path, "glob", return_value=[Path(f"memory-{i}.bmp") for i in range(3)]), \
+             patch.object(Path, "read_bytes", lambda path: bitmap(int(path.stem[-1]))), \
+             patch.object(verify_evidence, "verify_reorder", side_effect=ValueError("missing reorder")) as gate:
+            with self.assertRaisesRegex(ValueError, "missing reorder"):
+                verify_evidence.smoke(Path("memory"))
+            gate.assert_called_once_with(Path("memory/reorder"))
+
+    def test_ffprobe_sections_accept_side_data_and_reject_truncation(self):
+        text = "[FRAME]\npkt_pos=0\n[SIDE_DATA]\nside_data_type=SEI\n[/SIDE_DATA]\n[/FRAME]\n"
+        self.assertEqual(sections(text, "FRAME")[0]["pkt_pos"], "0")
+        with self.assertRaises(ValueError):
+            sections(text.removesuffix("[/FRAME]\n"), "FRAME")
+
+
+if __name__ == "__main__":
+    unittest.main()

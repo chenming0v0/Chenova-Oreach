@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import struct
+from reorder.verify import verify_reorder
 
 
 def read(path):
@@ -29,7 +30,8 @@ def smoke(root):
             assert width > 0 and abs(height) > 0 and len(set(data[offset:])) > 16, "读回内容为空或纯色"
             hashes.add(hashlib.sha256(data).hexdigest())
         assert len(hashes) == 3, "不同时间/尺寸的呈现读回未变化"
-    print("两轮本地 sink 云端回归证据完整；真实 capture/network/input 另由 --roundtrip 验证")
+    verify_reorder(root / "reorder")
+    print("两轮 sink 与真实 B 帧云端回归证据完整；真实 capture/network/input 另由 --roundtrip 验证")
 
 
 def roundtrip(path):
@@ -60,5 +62,11 @@ if __name__ == "__main__":
     group = p.add_mutually_exclusive_group(required=True)
     group.add_argument("--smoke", type=Path)
     group.add_argument("--roundtrip", type=Path)
+    group.add_argument("--reorder", type=Path)
     args = p.parse_args()
-    smoke(args.smoke) if args.smoke else roundtrip(args.roundtrip)
+    if args.smoke:
+        smoke(args.smoke)
+    elif args.reorder:
+        verify_reorder(args.reorder)
+    else:
+        roundtrip(args.roundtrip)

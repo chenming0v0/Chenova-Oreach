@@ -21,6 +21,7 @@ def main():
     parser.add_argument("--build", required=True, type=Path)
     parser.add_argument("--prefix", required=True, type=Path)
     parser.add_argument("--ffmpeg", type=Path)
+    parser.add_argument("--ffprobe", type=Path)
     parser.add_argument("--runtime-bin", type=Path, action="append", default=[])
     parser.add_argument("--audio", action="store_true")
     parser.add_argument("--hardware", action="store_true")
@@ -44,17 +45,21 @@ def main():
             shutil.copy2(path, stage / path.name)
     for path in (prefix / "bin").glob("*.dll"):
         shutil.copy2(path, stage / path.name)
+    ffmpeg = args.ffmpeg.resolve() if args.ffmpeg else prefix / "bin/ffmpeg.exe"
+    ffprobe = args.ffprobe.resolve() if args.ffprobe else ffmpeg.with_name("ffprobe.exe")
+    for tool, name in ((ffmpeg, "ffmpeg.exe"), (ffprobe, "ffprobe.exe")):
+        if not tool.is_file():
+            raise SystemExit(f"需要配套固定 FFmpeg/ffprobe 云端夹具工具：{tool}")
+        shutil.copy2(tool, stage / name)
     toolchain_bin = Path(shutil.which("g++") or "").resolve().parent
     stage_runtime(stage, [prefix / "bin", toolchain_bin] + [p.resolve() for p in args.runtime_bin])
     if args.build_only:
         return
-    ffmpeg = args.ffmpeg.resolve() if args.ffmpeg else prefix / "bin/ffmpeg.exe"
-    if not ffmpeg.is_file():
-        raise SystemExit("需要云端 FFmpeg CLI（含 libx264 与 lavfi）生成真实 H264 样本")
     fixture = stage / "fixture.h264"
+    # FFmpeg CLI 的媒体路径参数使用 ASCII；原有两轮内容与门槛保持不变。
     run([ffmpeg, "-hide_banner", "-y", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30", "-t", "30",
          "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-g", "60", "-bf", "0", "-pix_fmt", "yuv420p",
-         "-colorspace", "bt709", "-f", "h264", fixture])
+         "-colorspace", "bt709", "-f", "h264", fixture.name], cwd=stage)
     # 隔离原依赖目录，验证重定位后的原生程序能独立加载同目录 DLL。
     os.environ["PATH"] = os.pathsep.join([str(stage), str(Path(os.environ["SystemRoot"]) / "System32"), os.environ["SystemRoot"]])
     run([stage / "abi_loader.exe", stage / "oreach_windows_media.dll"])
