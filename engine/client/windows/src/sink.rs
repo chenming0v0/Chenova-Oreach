@@ -37,7 +37,7 @@ pub(crate) struct State {
 }
 pub struct WindowsSinks {
     pub(crate) library: Arc<WindowsMediaLibrary>,
-    pub(crate) state: Mutex<State>,
+    pub(crate) state: Arc<Mutex<State>>,
     pub(crate) video: n::VideoSink,
     pub(crate) audio: n::AudioSink,
     pub(crate) context: n::Context,
@@ -47,7 +47,8 @@ unsafe impl Send for WindowsSinks {}
 unsafe impl Sync for WindowsSinks {}
 impl WindowsSinkFactory {
     pub fn set_volume(&self, media_id: u64, generation: u64, percent: u32) -> MediaResult<()> {
-        self.library.set_volume(media_id, generation, percent)
+        self.library.observations.volume(media_id, generation, percent,
+            || self.library.set_volume(media_id, generation, percent))
     }
     /// # Safety
     /// events.userdata 必须存活到 client_stop 和 owner.close 成功；回调不可重入销毁。
@@ -58,6 +59,7 @@ impl WindowsSinkFactory {
         options: &StreamOptions,
         events: n::Events,
     ) -> MediaResult<WindowsSinks> {
+        let mut creation = self.library.observations.begin(context, self.options.initial_audio_volume)?;
         let pin = self.registry.acquire(surface)?;
         let native_context = n::Context {
             abi_version: 1,
@@ -96,15 +98,16 @@ impl WindowsSinkFactory {
         });
         let owner = WindowsSinks {
             library: self.library.clone(),
-            state: Mutex::new(State {
+            state: Arc::new(Mutex::new(State {
                 handle,
                 pin: Some(pin),
                 input,
-            }),
+            })),
             video,
             audio,
             context: native_context,
         };
+        creation.bind(owner.state.clone());
         if let Err(e) = checked(|e| {
             (self.library.options)(
                 handle,
@@ -119,11 +122,8 @@ impl WindowsSinkFactory {
             owner.close()?;
             return Err(e);
         }
-        if let Err(e) = self.library.set_volume(
-            context.media_id.0.get(),
-            context.generation.0.get(),
-            self.options.initial_audio_volume,
-        ) {
+        if let Err(e) = self.library.observations.restore_volume(|volume| self.library.set_volume(
+            context.media_id.0.get(), context.generation.0.get(), volume)) {
             owner.close()?;
             return Err(e);
         }
@@ -202,6 +202,7 @@ unsafe impl NativeSinkOwner for WindowsSinks {
         }
         state.pin = None;
         state.input = None;
+        self.library.observations.closed(&self.state);
         Ok(())
     }
 }
@@ -229,7 +230,7 @@ impl Drop for WindowsSinks {
     fn drop(&mut self) {
         if self.close().is_err() {
             // 活跃回调不能因误用 Drop 而卸载 DLL/释放 pin；保留资源供进程终结回收。
-            if let Ok(state) = self.state.get_mut() {
+            if let Ok(mut state) = self.state.lock() {
                 if let Some(pin) = state.pin.take() {
                     std::mem::forget(pin);
                 }
