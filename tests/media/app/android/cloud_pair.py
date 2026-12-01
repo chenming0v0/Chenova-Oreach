@@ -28,6 +28,9 @@ from pip_network import PipNetwork
 from stream_evidence import CASES as STREAM_CASES, source_manifest as stream_source_manifest
 from stream_evidence import validate_archives as validate_stream_archives, HOST_TESTS as STREAM_HOST_TESTS, CLIENT_TESTS as STREAM_CLIENT_TESTS, check_test
 from stream_pair import run_pair as run_stream_pair
+from stream_change_evidence import CASES as CURRENT_STREAM_CASES, HOST_TESTS as CURRENT_HOST_TESTS, CLIENT_TESTS as CURRENT_CLIENT_TESTS
+from stream_change_evidence import source_manifest as current_source_manifest, validate_archives as validate_current_archives
+from stream_change_pair import run_pair as run_current_pair, validate_options as validate_current_options, STOP_PHASES, REVOKE_STAGES, STREAM_FPS
 
 APP = 'io.github.chenming0v0.oreach.control2.debug'
 PREFIX = 'io.github.chenming0v0.oreach.android.media.'
@@ -44,6 +47,7 @@ HOST_CASES = (
     *VOLUME_CASES,
     *PIP_CASES,
     *STREAM_CASES,
+    *CURRENT_STREAM_CASES,
 )
 ACCESSIBILITY_COMPONENT = f'{APP}/io.github.chenming0v0.oreach.android.media.host.RemoteAccessibilityService'
 
@@ -268,6 +272,9 @@ def main():
     parser.add_argument('--client-port', type=int, default=48752)
     parser.add_argument('--case', choices=HOST_CASES, default='realThirtySecondCaptureAndInputThenRestart')
     parser.add_argument('--audio', action='store_true')
+    parser.add_argument('--stop-phase', choices=STOP_PHASES, default='awaiting_receipts')
+    parser.add_argument('--revoke-stage', choices=REVOKE_STAGES, default='input_paused')
+    parser.add_argument('--stream-fps', type=int, choices=STREAM_FPS, default=30)
     parser.add_argument('--view-only', action='store_true')
     parser.add_argument('--enable-host-accessibility', action='store_true')
     parser.add_argument('--output', type=Path, default=Path('build/media-evidence/app-android'))
@@ -292,6 +299,11 @@ def main():
     elif args.case in PIP_CASES:
         if not args.audio or args.view_only != (PIP_CASES[args.case] == 'watch'):
             parser.error('PiP 两轮都需要真实音频；watch 使用本地仅观看选择')
+    elif args.case in CURRENT_STREAM_CASES:
+        try:
+            validate_current_options(args)
+        except ValueError as failure:
+            parser.error(str(failure))
     elif args.case in STREAM_CASES:
         if args.view_only or (args.case == 'realStreamConfigurationStop' and args.audio):
             parser.error('配置系统停止使用muted；正式双轮要求真实输入')
@@ -305,11 +317,15 @@ def main():
     volume_source = volume_validation = None
     pip_source = pip_validation = pip_network = None
     stream_source = stream_validation = None
+    current_source = current_validation = None
     collection_codes = {}
     collection_errors = []
     run_error = None
     traceback_path = args.output / 'cloud-pair-traceback.txt'
     try:
+        if args.case in CURRENT_STREAM_CASES:
+            current_source = current_source_manifest(Path(__file__).resolve().parents[4], os.environ, args.app_apk, args.test_apk)
+            (args.output / 'current-stream-source.json').write_text(json.dumps(current_source, indent=2) + '\n', encoding='utf-8')
         if args.case in STREAM_CASES:
             stream_source = stream_source_manifest(Path(__file__).resolve().parents[4], os.environ, args.app_apk, args.test_apk)
             (args.output / 'stream-source.json').write_text(json.dumps(stream_source, indent=2) + '\n', encoding='utf-8')
@@ -331,7 +347,7 @@ def main():
             proc, output = test(serial, 'app.MediaClientUserPathTest#identity', {}, args.output / f'{role}-identity-test.txt')
             processes.append(proc); instrumentation.append((f'{role}-identity', proc)); streams.append(output)
             proc.wait(timeout=45); output.close()
-            if args.case in STREAM_CASES:
+            if args.case in (*STREAM_CASES, *CURRENT_STREAM_CASES):
                 check_test(args.output / f'{role}-identity-test.txt', 'app.MediaClientUserPathTest#identity', proc.returncode)
             if not passed(args.output / f'{role}-identity-test.txt'):
                 raise RuntimeError('真实引擎身份读取失败')
@@ -374,14 +390,15 @@ def main():
                 return proc
             run_pip_pair(args, shared_params, host_identity, client_identity, pip_source,
                 launch=launch_pip, read=read, write=write, passed=pip_passed, attempts=client_attempts, network=pip_network)
-        elif args.case in STREAM_CASES:
+        elif args.case in (*STREAM_CASES, *CURRENT_STREAM_CASES):
             def launch_stream(serial, method, params, label, path):
                 proc, output = test(serial, method, params, path)
                 processes.append(proc); instrumentation.append((label, proc)); streams.append(output)
                 if label.startswith('client-'):
                     clients.append((proc, path))
                 return proc
-            run_stream_pair(args, shared_params, host_identity, client_identity, stream_source,
+            runner, source = (run_current_pair, current_source) if args.case in CURRENT_STREAM_CASES else (run_stream_pair, stream_source)
+            runner(args, shared_params, host_identity, client_identity, source,
                 launch=launch_stream, read=read, write=write, attempts=client_attempts)
         else:
             old = read(args.host, 'request-ready.json')
@@ -608,6 +625,23 @@ def main():
                 stream_validation = {'status': 'failed', 'error': str(exc)}
                 collection_errors.append('stream configuration evidence: ' + str(exc))
             (args.output / 'stream-validation.json').write_text(json.dumps(stream_validation, indent=2) + '\n', encoding='utf-8')
+        if args.case in CURRENT_STREAM_CASES:
+            try:
+                if current_source is None or len(client_paths) != 1:
+                    raise ValueError('同批准场景缺少精确一个客户端或源码/APK/JNI记录')
+                for role in ('host', 'client'):
+                    check_test(args.output / f'{role}-identity-test.txt', 'app.MediaClientUserPathTest#identity',
+                        collection_codes.get(f'instrumentation_{role}-identity'))
+                check_test(host_path, CURRENT_HOST_TESTS[args.case], collection_codes.get('instrumentation_host-system'))
+                check_test(client_paths[0], CURRENT_CLIENT_TESTS[args.case], collection_codes.get('instrumentation_client-0'))
+                current_validation = validate_current_archives(args.output / 'host-files.tar', args.output / 'client-files.tar',
+                    client_attempts, case=args.case, source=current_source, audio=args.audio,
+                    native_log=(args.output / 'host-logcat.txt').read_text(errors='replace'),
+                    stop_phase=args.stop_phase, revoke_stage=args.revoke_stage, stream_fps=args.stream_fps)
+            except (OSError, ValueError, KeyError, TypeError, IndexError, StopIteration, tarfile.TarError) as exc:
+                current_validation = {'status': 'failed', 'error': str(exc)}
+                collection_errors.append('current stream evidence: ' + str(exc))
+            (args.output / 'current-stream-validation.json').write_text(json.dumps(current_validation, indent=2) + '\n', encoding='utf-8')
         secrets = [password, args.control_pin, args.control_user, args.control_url]
         redaction = _redact_tree(args.output, secrets)
         if redaction['modified_binary_files']:
@@ -622,6 +656,8 @@ def main():
             'volume_validation': volume_validation,
             'pip_validation': pip_validation,
             'stream_validation': stream_validation,
+            'current_stream_validation': current_validation,
+            'current_stream_options': {'stop_phase': args.stop_phase, 'revoke_stage': args.revoke_stage, 'stream_fps': args.stream_fps},
             'view_only': args.view_only,
             'client_attempts': client_attempts,
             'audio_requested': args.audio,
