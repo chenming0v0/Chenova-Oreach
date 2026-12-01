@@ -1406,6 +1406,7 @@ jobs:
             build/media-interactive-evidence/
           if-no-files-found: error
           retention-days: 30
+          include-hidden-files: true
   windows-media-gate:
     if: always()
     needs: [windows-wasapi-tone, windows-native, sources-and-sunshine, kotlin, android-dependencies, android-abi, android-client, android-host-pair, interactive-resource, interactive]

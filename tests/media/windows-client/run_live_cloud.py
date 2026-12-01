@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import time
@@ -34,6 +35,33 @@ def screen_input_point(x, y, desktop_width, desktop_height, stream_width, stream
             'reference_width': stream_width, 'reference_height': stream_height}
 
 
+def redact_ocr_paths(value, paths):
+    for path, marker in paths:
+        path = str(path)
+        if not path:
+            continue
+        for variant in {path, path.replace('\\', '/'), path.replace('/', '\\')}:
+            value = re.sub(re.escape(variant), marker, value, flags=re.IGNORECASE)
+    return value
+
+
+def run_ocr(command, picture, evidence, round_number, runner_paths=()):
+    result = subprocess.run(command, check=False, capture_output=True, text=True)
+    safe_command = [Path(command[0]).name, picture.name, *command[2:4], '<tessdata>', *command[5:]]
+    paths = [(command[0], '<tesseract>'), (command[1], '<input-image>'),
+             (command[4], '<tessdata>')]
+    paths.extend((path, '<runner-path>') for path in runner_paths)
+    diagnostic = {'round': round_number, 'command': safe_command,
+                  'returncode': result.returncode, 'input_image': picture.name,
+                  'input_image_sha256': hashlib.sha256(picture.read_bytes()).hexdigest(),
+                  'stdout': redact_ocr_paths(result.stdout or '', paths),
+                  'stderr': redact_ocr_paths(result.stderr or '', paths)}
+    evidence.setdefault('ocr_runs', []).append(diagnostic)
+    if result.returncode:
+        raise subprocess.CalledProcessError(result.returncode, safe_command)
+    return result.stdout
+
+
 def main():
     p = argparse.ArgumentParser()
     for name in ('protocol', 'sinks', 'sunshine', 'input-window', 'tesseract', 'tessdata', 'output'):
@@ -42,6 +70,8 @@ def main():
     a = p.parse_args()
     if os.name != 'nt' or os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('COMPUTERNAME', '').lower() == 'hei1491':
         p.error('只允许真正云端 GitHub Windows 交互 runner')
+    # Leptonica 1.85 拒绝 BI_BITFIELDS；legacy BMP 保留原像素并使用 BI_RGB。
+    os.environ['SDL_BMP_SAVE_LEGACY_FORMAT'] = '1'
     root = Path(__file__).resolve().parents[3]
     sys.path.insert(0, str(root / 'scripts/media/hosted_desktop'))
     from desktop import desktop_snapshot, window_layout, place_window, read_desktop_pixel, window_root_at
@@ -63,6 +93,7 @@ def main():
     store = {'gamestream/v1/local/client_unique_id': b'a183fae159bd0123'}
     evidence = {'kind': 'windows_native_loopback', 'route': 'loopback', 'status': 'running',
                 'audio_output_driver': os.environ.get('SDL_AUDIODRIVER'),
+                'bmp_save_legacy_format': os.environ['SDL_BMP_SAVE_LEGACY_FORMAT'],
                 'desktop': desktop, 'window_layout': layout, 'rounds': []}
     client = sinks = target = None
     user.FindWindowW.argtypes = [W.LPCWSTR, W.LPCWSTR]
@@ -146,9 +177,10 @@ def main():
             sinks.readback(picture)
             wait_until(lambda: picture.exists() and picture.stat().st_size > 1000)
             time.sleep(.2)
-            ocr = subprocess.run([str(a.tesseract.resolve()), str(picture), 'stdout',
-                                  '--tessdata-dir', str(a.tessdata.resolve()), '-l', 'eng'],
-                                 check=True, capture_output=True, text=True).stdout
+            ocr_command = [str(a.tesseract.resolve()), str(picture.resolve()), 'stdout',
+                           '--tessdata-dir', str(a.tessdata.resolve()), '-l', 'eng']
+            ocr = run_ocr(ocr_command, picture, evidence, round_number,
+                          (root, output, os.environ.get('RUNNER_TEMP', '')))
             normalized = ''.join(ocr.split()).lower()
             assert nonce.lower() in normalized and expected.lower() in normalized, '真实呈现读回未识别到 nonce 与输入文本'
             client.input([{'kind': 'key', 'virtual_key': 0x10, 'action': 'down', 'modifiers': 1, 'extended': False, 'non_normalized': False}])
