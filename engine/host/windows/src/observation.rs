@@ -230,7 +230,10 @@ mod tests {
                 "Error: Could not encode video packet",
                 MediaErrorCode::CaptureUnavailable,
             ),
-            ("Error: Couldn't bind HTTP server", MediaErrorCode::PortInUse),
+            (
+                "Error: Couldn't bind HTTP server",
+                MediaErrorCode::PortInUse,
+            ),
         ] {
             let mut parser = Scanner::default();
             let mut out = Observation::default();

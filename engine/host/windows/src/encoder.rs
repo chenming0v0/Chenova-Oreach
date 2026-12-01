@@ -73,7 +73,13 @@ mod tests {
 
     #[test]
     fn incomplete_or_non_encoder_text_is_not_evidence() {
-        for name in ["", "h264_nvenc", "h264_nvenc [nvenc", " [nvenc]", "pin=1234"] {
+        for name in [
+            "",
+            "h264_nvenc",
+            "h264_nvenc [nvenc",
+            " [nvenc]",
+            "pin=1234",
+        ] {
             assert!(SelectedEncoder::from_probe(name).is_none());
         }
     }

@@ -58,7 +58,10 @@ fn establish(pair: &Pair, label: &str, key: u8) -> (Value, RouteTransport, Route
         .code,
         "permission_denied"
     );
-    cp(&pair.host, pair.approval(&pending, Some("media_session"), key));
+    cp(
+        &pair.host,
+        pair.approval(&pending, Some("media_session"), key),
+    );
     let client = joining.join().unwrap().unwrap();
     wait_for(Duration::from_secs(10), || {
         call(&pair.host, "status", json!({})).unwrap()["status"] == "media_authorized"
@@ -90,7 +93,10 @@ fn establish(pair: &Pair, label: &str, key: u8) -> (Value, RouteTransport, Route
         assert_eq!(reference.session_id(), id);
         assert_eq!(reference.grant(), "media_session");
         assert_eq!(reference.route_id(), state["route_id"].as_str().unwrap());
-        assert_eq!(reference.peer_device_id(), peer["device_id"].as_str().unwrap());
+        assert_eq!(
+            reference.peer_device_id(),
+            peer["device_id"].as_str().unwrap()
+        );
         assert_eq!(
             URL_SAFE_NO_PAD.encode(reference.peer_public_key()),
             peer["public_key"].as_str().unwrap()
@@ -113,8 +119,14 @@ fn assert_closed(pair: &Pair, ct: &RouteTransport, ht: &RouteTransport) {
         ct.session.cancel_handle().is_cancelled() && ht.session.cancel_handle().is_cancelled()
     });
     for transport in [ct, ht] {
-        assert!(transport.session.send_datagram(b"after-revocation").is_err());
-        assert!(transport.session.open_bi(Duration::from_millis(200)).is_err());
+        assert!(transport
+            .session
+            .send_datagram(b"after-revocation")
+            .is_err());
+        assert!(transport
+            .session
+            .open_bi(Duration::from_millis(200))
+            .is_err());
     }
     assert!(pair.client.authenticated_session().is_err());
     assert!(pair.host.authenticated_session().is_err());
