@@ -7,6 +7,8 @@ import io.github.chenming0v0.oreach.domain.MediaAuthorization
 import io.github.chenming0v0.oreach.domain.MediaAuthorizationSource
 import io.github.chenming0v0.oreach.domain.MediaRole
 import io.github.chenming0v0.oreach.domain.MediaTarget
+import io.github.chenming0v0.oreach.domain.StreamConfigurationPolicy
+import io.github.chenming0v0.oreach.domain.StreamPreference
 import io.github.chenming0v0.oreach.ffi.MediaRouteBinding
 import io.github.chenming0v0.oreach.ffi.PlatformMediaRole
 import kotlinx.serialization.json.*
@@ -65,7 +67,7 @@ internal fun checkedSnapshot(raw: String, auth: MediaAuthorization, target: Medi
     return value
 }
 /** 能力来自同manager的可信offer；对端未授权键鼠时保持禁用。 */
-private fun checkedHostOffer(offer: String, auth: MediaAuthorization): JsonObject = jsonObject(offer).also { value ->
+internal fun checkedHostOffer(offer: String, auth: MediaAuthorization): JsonObject = jsonObject(offer).also { value ->
     check(value["schema_version"] == JsonPrimitive(1) && value.text("session_id") == auth.sessionId &&
         value.number("generation") == auth.generation && value.text("role") == "host") { "可信画面offer上下文不匹配。" }
 }
@@ -78,7 +80,8 @@ internal fun stereoSupported(offer: String, auth: MediaAuthorization): Boolean {
     return audio["system_capture"] == JsonPrimitive(true) &&
         audio.getValue("modes").jsonArray.contains(JsonPrimitive("stereo"))
 }
-internal fun clientOptions(audioEnabled: Boolean) = """{"width":1280,"height":720,"fps":30,"bitrate_kbps":8000,"codec":"h264","bit_depth":8,"hdr":false,"packet_size":1024,"audio":"${if (audioEnabled) "stereo" else "muted"}"}"""
+internal fun clientOptions(preference: StreamPreference, audioEnabled: Boolean) =
+    StreamConfigurationPolicy.options(preference, audioEnabled)
 internal fun hostOptions(capabilities: JsonObject, displayId: String): String {
     val host = capabilities.getValue("host").jsonObject
     check(host["available"] == JsonPrimitive(true)) { "本机屏幕共享不可用。" }

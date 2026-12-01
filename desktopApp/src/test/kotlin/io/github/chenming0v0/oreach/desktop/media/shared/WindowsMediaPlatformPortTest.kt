@@ -2,6 +2,8 @@
 package io.github.chenming0v0.oreach.desktop.media.shared
 
 import io.github.chenming0v0.oreach.domain.*
+import io.github.chenming0v0.oreach.desktop.media.app.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
 import kotlin.test.*
@@ -13,7 +15,8 @@ class WindowsMediaPlatformPortTest {
         assertEquals(f.accepted, f.start())
         assertTrue(f.calls.indexOf("surface-ready") < f.calls.indexOf("start:17:31"))
         assertFalse(f.surface.active())
-        assertFalse(f.port.state.value.volumeAvailable)
+        assertTrue(f.port.state.value.volumeAvailable)
+        assertEquals(0, f.port.state.value.volume)
         assertNull(f.port.state.value.pairingPin)
         f.port.release(f.auth)
         assertTrue(f.calls.indexOf("release:17") < f.calls.indexOf("unregister"))
@@ -142,13 +145,22 @@ class WindowsMediaPlatformPortTest {
         assertFalse(f.port.state.value.volumeAvailable)
         f.port.release(f.auth)
     }
+    @Test fun clientMutesWhenLocalPlaybackIsUnavailable() = runTest {
+        val f = SharedMediaFixture(this)
+        f.backend.playback = false
+        f.start()
+        assertTrue("\"audio\":\"muted\"" in f.backend.startedOptions)
+        assertFalse(f.port.state.value.volumeAvailable)
+        assertEquals(0, f.port.state.value.volume)
+        f.port.release(f.auth)
+    }
     @Test fun hostSelectsVirtualDisplayAndUsesHelperReturnedDisplayId() = runTest {
         val f = SharedMediaFixture(this)
         val port = WindowsMediaPlatformPort(f.backend, SharedSurfaceFactory { _, _, _, _, _ -> error("host must not create a client surface") },
             backgroundScope, StandardTestDispatcher(testScheduler), hostDisplayChooser = { choices -> choices.single { it.virtual } })
         port.load(); port.start(f.auth.copy(role = MediaRole.Host))
         assertTrue("virtual-display:17:1280:720:30" in f.calls)
-        assertTrue(f.backend.startedOptions.contains("\\\\.\\DISPLAY9"))
+        assertEquals(f.backend.virtualDisplayId, jsonObject(f.backend.startedOptions).getValue("display_id").jsonPrimitive.content)
         port.release(f.auth.copy(role = MediaRole.Host))
     }
     @Test fun hostExplicitlySelectsPhysicalDisplayWithoutCreatingHelper() = runTest {

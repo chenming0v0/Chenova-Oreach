@@ -41,6 +41,8 @@ internal class WindowsMediaPlatformPort(
 ) : MediaPlatformPort {
     private val mutable = MutableStateFlow(MediaPlatformState(volume = 0))
     override val state = mutable.asStateFlow()
+    private val streamConfiguration = StreamConfigurationOwner()
+    override val streamConfigurationPort: StreamConfigurationPort get() = streamConfiguration
     private val remoteMutable = MutableStateFlow<RemoteDisplay?>(null)
     internal val remoteDisplay = remoteMutable.asStateFlow()
     internal data class RemoteDisplay(val authorization: MediaAuthorization, val size: UiRemoteSize?, val input: UiRemoteInputCapabilities)
@@ -52,7 +54,7 @@ internal class WindowsMediaPlatformPort(
     private var detachedCleanup: Job? = null
     private val releaseGate = Mutex()
     private val controls = Mutex()
-    private class Owner(val authorization: MediaAuthorization) {
+    private class Owner(val authorization: MediaAuthorization, val stream: WindowsStreamConfiguration?) {
         var id: ULong? = null
         var target: MediaTarget? = null
         var surface: SharedMediaSurface? = null
@@ -85,13 +87,29 @@ internal class WindowsMediaPlatformPort(
         manual = enabled; availability()
     }
 
-    override suspend fun start(authorization: MediaAuthorization): String = withContext(dispatcher) {
-        check(attached && !manual && owner == null && state.value.available(authorization.role)) { "busy: 媒体入口不可用或仍有资源等待回收。" }
-        val current = Owner(authorization)
-        owner = current
-        // 任务属于Application；调用者取消不会丢弃迟到的原生编号。
-        current.starting = applicationScope.async(dispatcher) { startOwned(current) }
-        current.starting.await()
+    override suspend fun start(authorization: MediaAuthorization): String {
+        // 在 dispatcher 切换及所有等待前冻结；之后保存仅影响下一次连接。
+        val stream = if (authorization.role == MediaRole.Client)
+            WindowsStreamConfiguration(streamConfiguration, streamConfiguration.begin(authorization)) else null
+        var handedOff = false
+        try {
+            return withContext(dispatcher) {
+                check(attached && !manual && owner == null && state.value.available(authorization.role)) { "busy: 媒体入口不可用或仍有资源等待回收。" }
+                val current = Owner(authorization, stream)
+                owner = current
+                handedOff = true
+                // 任务属于 Application；调用者取消不会丢弃迟到的原生编号。
+                current.starting = applicationScope.async(dispatcher) {
+                    try { startOwned(current) }
+                    catch (error: Exception) { current.stream?.failed(error); throw error }
+                }
+                current.starting.await()
+            }
+        } catch (error: Exception) {
+            // 交接后的失败由实际启动任务记录；调用者取消不能冒充原生启动失败。
+            if (!handedOff) { stream?.failed(error); stream?.closed() }
+            throw error
+        }
     }
     private suspend fun startOwned(current: Owner): String {
         val auth = current.authorization
@@ -113,7 +131,7 @@ internal class WindowsMediaPlatformPort(
                     check(releasing || (!current.stopping && current.canControl && mutable.value.inputEnabled)) { "输入已关闭。" }
                     verifyInputAccepted(payload, backend.request("media.input", payload))
                 } }, stopNative = { withContext(dispatcher) { stopNative(current) } },
-                onClose = { onUiDetached(auth) }, onFailure = { failAndRetire(current) })
+                onClose = { onUiDetached(auth) }, onFailure = { failAndRetire(current, it) })
         }
         val surfaceId = current.surface?.let { surface ->
             coroutineScope {
@@ -140,6 +158,7 @@ internal class WindowsMediaPlatformPort(
         }
         checkRunning(current)
         val offer = if (auth.role == MediaRole.Client) backend.offer() else null
+        checkRunning(current)
         val inputAvailable = offer?.let { inputSupported(it, auth) } ?: false
         if (offer != null) {
             val parsed = jsonObject(offer)
@@ -156,11 +175,13 @@ internal class WindowsMediaPlatformPort(
         }
         checkRunning(current)
         val options = if (auth.role == MediaRole.Client) {
-            val clientAudio = requireNotNull(capabilities).getValue("client").jsonObject.getValue("audio").jsonObject
+            val local = jsonObject(backend.request("media.capabilities", "{\"schema_version\":1}"))
+            checkRunning(current)
+            val clientAudio = local.getValue("client").jsonObject.getValue("audio").jsonObject
             current.audioEnabled = clientAudio["playback"] == JsonPrimitive(true) &&
                 clientAudio.getValue("modes").jsonArray.contains(JsonPrimitive("stereo")) &&
                 stereoSupported(requireNotNull(offer), auth)
-            clientOptions(current.audioEnabled)
+            requireNotNull(current.stream).options(requireNotNull(offer), auth, local, current.audioEnabled)
         } else {
             val choice = hostDisplayChooser(hostDisplayChoices(requireNotNull(capabilities)))
                 ?: error("cancelled: 已取消显示器选择。")
@@ -174,6 +195,7 @@ internal class WindowsMediaPlatformPort(
             val accepted = backend.start(id, options, surfaceId)
             val target = acceptedTarget(accepted, auth)
             current.target = target
+            if (!current.stopping) current.stream?.submitted(target)
             current.surface?.bind(target) { owner === current && current.canControl && !current.stopping }
             val hostAudio = if (auth.role == MediaRole.Host) jsonObject(options).text("audio") == "stereo" else false
             mutable.value = mutable.value.copy(inputAvailable = inputAvailable, fullscreenAvailable = current.surface != null,
@@ -212,6 +234,7 @@ internal class WindowsMediaPlatformPort(
             withTimeout(20_000) { current.starting.join() }
             controls.withLock {
                 if (current.surface != null) current.surface!!.close() else stopNative(current)
+                current.stream?.closed()
                 if (owner === current) owner = null
                 remoteMutable.value = null
                 mutable.value = MediaPlatformState(volume = 0)
@@ -234,8 +257,11 @@ internal class WindowsMediaPlatformPort(
         }
         current.id?.let { backend.release(it) }
     }
-    private fun failAndRetire(current: Owner) {
-        if (owner === current) onUiDetached(current.authorization)
+    private fun failAndRetire(current: Owner, error: Throwable) {
+        if (owner === current && !current.stopping) {
+            current.stream?.failed("画面呈现：${error.message ?: "呈现失败"}")
+            onUiDetached(current.authorization)
+        }
     }
     /** 供共享挂载点传入同manager的状态；普通连接或等待首帧都不能打开输入。 */
     suspend fun present(value: MediaUiState, options: RemoteSurfaceOptions? = null) = withContext(dispatcher + NonCancellable) {
@@ -243,6 +269,11 @@ internal class WindowsMediaPlatformPort(
         if (current.authorization != value.authorization || current.target != value.target) return@withContext
         controls.withLock {
             if (owner !== current) return@withLock
+            if (!current.stopping) {
+                val notice = value.notice
+                if (notice != null) current.stream?.failed("媒体运行：${notice.message}")
+                else if (value.canPresent) current.stream?.streaming(requireNotNull(value.target))
+            }
             val canControl = value.canControl && !current.stopping
             val pointerEnabled = options?.independentPointerEnabled ?: true
             val enabled = canControl && pointerEnabled && mutable.value.inputEnabled && value.platform.inputEnabled && remoteMutable.value?.size != null
@@ -252,7 +283,7 @@ internal class WindowsMediaPlatformPort(
                 current.canControl = canControl
                 current.pointerEnabled = pointerEnabled
                 if (enabled) current.surface?.input(true)
-            } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { failAndRetire(current) }
+            } catch (cancelled: CancellationException) { throw cancelled } catch (error: Exception) { failAndRetire(current, error) }
         }
     }
     suspend fun showSurface() = withContext(dispatcher) { owner?.surface?.show() }

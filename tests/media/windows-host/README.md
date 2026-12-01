@@ -30,6 +30,30 @@ Python 日志回放是独立合同模型，静态检查绑定实际配置、完�
 
 云端验收需分别保存硬件可用与无可用硬件两类环境的 `HostPrepared`、脱敏 snapshot 和最终选择日志，核对实现名称及硬件属性；继续运行原生命周期/取消重启、端口冲突、真实 probe 失败和进程异常场景。普通 hosted 环境按上游探测结果允许软件回退。硬件机器实际编码和端到端播放仍需独立证据；本次合同没有提高帧率上限，120 FPS 尚未完成。
 
+## Windows 正式客户端启动配置
+
+正式入口在首次异步等待前冻结共享偏好及 revision，拿到本次可信 host offer 后重新读取本机 capabilities，再按同一 codec record 联合校验完整模式。默认仍是 H.264、1280×720@30、8000kbps、8-bit SDR、packet_size=1024；超清预设为 14000kbps，自定义网络预算为 2000–20000kbps，越限拒绝。音频取双方实际交集，初始播放音量保持 0。等待或播放期间保存返回 SavedForNextStart，仅供下一次新批准连接使用。
+
+当前 Windows host offer 保持 720p30。Windows decoder 的 v1 能力中 INT_MAX 表示未知整数上限，已有软件 720p60 自检也不构成 AUTO 逐模式配置证据，因此正式客户端当前只开放默认 720p30。60/90/120/144 候选均给出双方证据与拒绝原因；其他 host 发布更高上限也不能绕过本机证据门槛。能力中的 hardware 与 GPU 名称不证明当前 session 实际硬解。
+
+正式 WindowsSinkOptions.prefer_d3d11va=true 沿已有 WindowsSinks → Video::run 进入 Moonlight VDS_AUTO，尝试硬件并保留上游软件回退；native_input=false、默认静音和原 renderer/pacer/帧身份逻辑保持原合同。AUTO 选择结果需在真实同 session 观察 AVHWDeviceContext 类型、adapter 与解码帧。
+
+OperationAccepted 只进入 Submitted，实际首帧只进入 StreamingUnconfirmed。ConfirmedStream 及编码尺寸、目标 FPS/码率、decoder 实现没有实际回执时保持 null。网络预算与 Sunshine 按 FEC、音频及开销计算的编码目标不同。当前 changeCurrent 返回 Unsupported，保持当前 target、授权、Surface 与播放；同批准动态重启依赖 S1。Windows 高帧率能力发布依赖 S2 的受控精确 tuple probe 和实际 session 回执，120/144 性能还需要 GPU、活动显示及源新帧至呈现的同 session 云端证据。
+
+本机静态检查：
+
+```bash
+python -B tests/media/windows-host/test_stream_config.py
+```
+
+父集成应把 `io.github.chenming0v0.oreach.desktop.media.shared.WindowsStreamConfigurationTest` 加入 Windows 必需 JUnit 名单，并核验 15 项实际执行、失败/跳过为零。正式 `scripts/release_media/windows_platform_tests.py` 已从源码枚举全部测试并拒绝缺项/跳过；局部 `tests/media/app/windows/run_cloud.py --role unit` 的过滤名单还需由父集成补入新类。新增测试源码仅云端执行：
+
+```bash
+./gradlew :desktopApp:test --tests '*WindowsStreamConfigurationTest' --tests '*WindowsMediaPlatformPortTest' --tests '*SharedMediaMappingTest' --tests '*TailnetMediaPlatformPortTest' --tests '*WindowsRemoteSurfaceTest'
+```
+
+Windows 构建仍走正式 `windows-control2.yml` 与同 SHA producer。配置测试覆盖默认/14000kbps、五处启动等待中的保存、新批准重连、能力不可拼接、INT_MAX 拒绝、错误与迟到回调、回收重试及 Unsupported 不停流。云端继续跑默认720p30两轮正式配对、AUTO 实际软件回退、解码/呈现、音量、观看/控制、失焦 ReleaseAll、stop/join 和新批准重连；保留 renderer、B-frame reorder、下述 host 生命周期/端口/PID/取消/证书门槛。普通 hosted 功能通过不计为硬解或 120FPS 性能通过。
+
 ## 构建与运行
 
 构建 owner 先把 `host/windows` 加入 `engine/Cargo.toml` 的 members。不要添加独立 `[workspace]` 绕开根配置。

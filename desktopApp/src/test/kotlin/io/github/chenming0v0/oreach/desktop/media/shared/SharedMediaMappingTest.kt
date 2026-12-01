@@ -5,6 +5,7 @@ import io.github.chenming0v0.oreach.domain.*
 import io.github.chenming0v0.oreach.ffi.PlatformMediaRole
 import io.github.chenming0v0.oreach.desktop.media.app.jsonObject
 import kotlin.test.*
+import kotlinx.serialization.json.*
 
 class SharedMediaMappingTest {
     private val auth = MediaAuthorization("route", "profile", "session", "peer", "key", MediaRole.Client, ULong.MAX_VALUE, 123)
@@ -32,6 +33,23 @@ class SharedMediaMappingTest {
         assertFalse(inputSupported(raw, auth))
         assertTrue(inputSupported(raw.replace("false", "true"), auth))
         assertFailsWith<IllegalStateException> { inputSupported(raw, auth.copy(sessionId = "other")) }
+    }
+    @Test fun clientDefaultPreservesEveryV1FieldAndAudioPolicy() {
+        for (audio in listOf(true, false)) {
+            val original = jsonObject("""{"width":1280,"height":720,"fps":30,"bitrate_kbps":8000,"codec":"h264","bit_depth":8,"hdr":false,"packet_size":1024,"audio":"${if (audio) "stereo" else "muted"}"}""")
+            assertEquals(original, jsonObject(clientOptions(StreamPreference(), audio)))
+        }
+    }
+    @Test fun qualityAndCustomBudgetReachJsonInKbpsWithoutClamping() {
+        val high = StreamPreference(bitrateKbps = 14000, qualityPreset = "超清")
+        assertEquals(JsonPrimitive(14000), jsonObject(clientOptions(high, true))["bitrate_kbps"])
+        val custom = high.copy(bitrateKbps = 12345, qualityPreset = null)
+        assertEquals(JsonPrimitive(12345), jsonObject(clientOptions(custom, false))["bitrate_kbps"])
+        for (invalid in listOf(high.copy(bitrateKbps = 14), high.copy(bitrateKbps = 30000, qualityPreset = "原画"),
+            high.copy(qualityPreset = "高清"))) {
+            assertFailsWith<IllegalArgumentException> { clientOptions(invalid, true) }
+        }
+        assertEquals(JsonPrimitive(8000), jsonObject(clientOptions(StreamPreference(qualityPreset = "自动"), true))["bitrate_kbps"])
     }
     @Test fun hostOptionsUseRealDisplayInventory() {
         val caps = jsonObject("""{"host":{"available":true,"audio":{"system_capture":true,"modes":["muted","stereo"]},"displays":[{"display_id":"DISPLAY-A"}]}}""")

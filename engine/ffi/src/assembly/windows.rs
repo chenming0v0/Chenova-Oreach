@@ -61,7 +61,7 @@ impl WindowsAssembly {
                     ),
                 )?,
                 options: WindowsSinkOptions {
-                    prefer_d3d11va: false,
+                    prefer_d3d11va: true,
                     native_input: false,
                     initial_audio_volume: 0,
                 },

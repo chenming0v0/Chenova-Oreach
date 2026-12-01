@@ -50,4 +50,12 @@ prepare 校验活动显示、普通输入桌面、资源/构建标记与实际�
 
 没有活动显示返回 capture_unavailable；最终 `Found H.264 encoder` 记录固定上游的实际选择，据此发布 implementation 与硬件属性；候选探测日志不构成 Ready。未知实现保留名称，以 false 发布冻结硬件字段并在诊断中标记未知。已运行时检测显示拔除、锁屏/安全桌面、lease 撤销或进程异常，关闭路由并停 host。普通进程不支持对更高完整性管理员窗口注入；UI 明示该范围，OS证据验证普通窗口实际事件。
 
-云端命令、生命周期 runner、真实 OS 窗口和媒体闭环接入方法见 `tests/media/windows-host/README.md`。
+## 启动配置与自动解码边界
+
+正式 Windows 客户端在首次等待前冻结共享偏好，以本次可信 offer 和本机 decoder 能力核验后提交真实 ClientStart。默认为 1280×720@30/8000kbps，超清为 14000kbps；2000–20000kbps 是客户端网络预算策略。Sunshine 根据 FEC、音频和开销计算编码目标，客户端不会把请求预算回填为已确认的编码目标。保存偏好仅对下次连接生效。
+
+客户端正式装配使用 Moonlight VDS_AUTO，尝试硬件并保留软件回退；默认音量为 0，native_input=false。AUTO 请求、GPU 名称和能力 hardware 字段均不等于实际选中硬解，须由同 session 的 AVHWDeviceContext/adapter 和帧证明。OperationAccepted 与首帧分别表示已提交和开始呈现，不能充当远端编码参数回执。
+
+当前 host 继续发布 720p30，PrivateConfig 的 1280×720 上限保持。固定 Sunshine validate_encoder 的 1080p60 自检不是 120/144 模式表；客户端 INT_MAX 也不是高帧率性能证据。Windows 客户端先保留默认 720p30 合同，高模式等待精确 decoder 证据；host 高模式依赖 S2 的受控 tuple probe 与实际 session 配置确认。当前会话修改返回 Unsupported，同批准动态切换依赖 S1 的认证控制交易和 manager 生命周期支持。
+
+云端命令、配置测试必需类、生命周期 runner、真实 OS 窗口和媒体闭环接入方法见 `tests/media/windows-host/README.md`。
