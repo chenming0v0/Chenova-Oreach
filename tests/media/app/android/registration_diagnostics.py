@@ -75,7 +75,16 @@ def summarize_document(document):
             poll = value['last_poll']
             item['last_poll'] = _scalars(poll, numbers=('elapsed_ms',))
             item['last_poll']['result'] = poll.get('result') if poll.get('result') in ('response', 'error') else 'unknown'
-        for key in ('last_error', 'storage_error', 'failure'):
+        if isinstance(value.get('account_ui'), dict):
+            account = value['account_ui']
+            item['account_ui'] = _scalars(account, booleans=(
+                'token_pending_visible', 'backend_unavailable_visible', 'busy_visible',
+                'registered_device_visible', 'verification_action_visible',
+            ), numbers=('elapsed_ms',))
+            codes = account.get('notice_codes')
+            if isinstance(codes, list):
+                item['account_ui']['notice_codes'] = sorted({_code(code) for code in codes})
+        for key in ('last_error', 'storage_error', 'account_ui_error', 'failure'):
             if isinstance(value.get(key), dict):
                 item[key] = _failure(value[key])
         output.append(item)

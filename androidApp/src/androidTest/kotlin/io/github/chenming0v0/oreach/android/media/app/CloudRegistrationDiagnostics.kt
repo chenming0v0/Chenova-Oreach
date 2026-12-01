@@ -91,6 +91,22 @@ internal class CloudRegistrationDiagnostics(private val directory: File) {
         persist()
     }
 
+    fun accountUi(flags: Set<String>, codes: Set<String>) {
+        val value = JSONObject().put("elapsed_ms", elapsed())
+        for (key in listOf("token_pending_visible", "backend_unavailable_visible", "busy_visible",
+                "registered_device_visible", "verification_action_visible")) {
+            value.put(key, key in flags)
+        }
+        value.put("notice_codes", JSONArray(codes.map(::safeCode).distinct().sorted()))
+        current.put("account_ui", value)
+        persist()
+    }
+
+    fun accountUiError(error: Throwable) {
+        current.put("account_ui_error", failure(error))
+        persist()
+    }
+
     private fun elapsed() = SystemClock.elapsedRealtime() - startedAt
 
     private fun persist(force: Boolean = true) {

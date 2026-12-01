@@ -49,6 +49,9 @@ internal class CloudMediaUi : AutoCloseable {
             registration.registered()
         } catch (failure: Throwable) {
             registration.failed(failure)
+            if (failure is IllegalStateException && failure.message == "等待 真实注册 超时") {
+                captureRegistrationAccountUi()
+            }
             throw failure
         }
         tapText("远程协助")
@@ -98,7 +101,7 @@ internal class CloudMediaUi : AutoCloseable {
         } else {
             val field = requireNotNull(device.wait(Until.findObject(By.clazz("android.widget.EditText")), 5000))
             field.text = requireNotNull(target)
-            device.pressBack()
+            hideKeyboardWithoutLeavingActivity()
             tapText("查询 / 刷新远控线路")
             await("真实媒体线路", 15_000) {
                 val button = device.findObject(By.text("请求远程控制"))

@@ -125,7 +125,12 @@ def main() -> None:
                          'engine/core/src/tailnet_media/session.rs',
                          'engine/core/src/tailnet_media/session/terminal.rs',
                          'engine/core/tests/tailnet_media_faults.rs',
-                         'engine/core/tests/support/tailnet_media.rs']
+                         'engine/core/tests/support/tailnet_media.rs',
+                         'tests/media/transport/tailnet_media_consent.rs',
+                         'tests/media/transport/approved_transport_evidence.rs',
+                         'tests/media/transport/support.rs',
+                         'engine/media-transport/src/udp_proxy.rs',
+                         'engine/media-transport/src/limits.rs']
             if (source / name).is_file()
         }
         terminal_output = execute('tailnet-terminal-regressions', cargo + [
