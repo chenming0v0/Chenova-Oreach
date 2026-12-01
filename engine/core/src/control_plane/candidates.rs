@@ -144,7 +144,7 @@ pub(super) fn new_probe_public_key() -> Result<String> {
     rand_core::OsRng
         .try_fill_bytes(&mut *seed)
         .map_err(|_| Error::io())?;
-    let signing_key = SigningKey::from_bytes(&*seed);
+    let signing_key = SigningKey::from_bytes(&seed);
     Ok(URL_SAFE_NO_PAD.encode(signing_key.verifying_key().to_bytes()))
 }
 
