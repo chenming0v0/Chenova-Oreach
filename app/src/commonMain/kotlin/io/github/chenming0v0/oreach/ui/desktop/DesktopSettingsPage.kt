@@ -48,8 +48,10 @@ fun SettingsPage(model: DesktopModel) {
         Column(Modifier.fillMaxWidth().prototypeEnter(sequenceKey = model.settingsTab), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when (model.settingsTab) {
                 "general" -> {
-                    SettingRow("power", "开机自动启动", "当前桌面平台暂未接入", trailing = { DTxt("未接入", color = c.onSurface2, size = 13.5.sp) })
-                    SettingRow("bolt", "防止电脑休眠", "当前桌面平台暂未接入", trailing = { DTxt("未接入", color = c.onSurface2, size = 13.5.sp) })
+                    SystemSettingRow(model.systemSettings, DesktopSystemSetting.AutoStart, "power", "开机自动启动",
+                        "登录 Windows 后自动启动")
+                    SystemSettingRow(model.systemSettings, DesktopSystemSetting.PreventSleep, "bolt", "防止电脑休眠",
+                        "应用运行时阻止空闲休眠，仍可手动休眠")
                     SettingRow("refresh", "自动更新", "空闲时自动更新，不打扰正在进行的远控", toggle = model.prefs.autoupdate, onToggle = { model.prefs = model.prefs.copy(autoupdate = it) })
                     SettingRow("image", "外观", null, trailing = { ThemeSegment(model) })
                     val shown = model.shownIdentity()
@@ -94,6 +96,31 @@ fun SettingsPage(model: DesktopModel) {
 }
 
 @Composable
+private fun SystemSettingRow(settings: DesktopSystemSettingsState, key: DesktopSystemSetting,
+    icon: String, title: String, description: String) {
+    val state = settings[key]
+    val value = state.value
+    val c = OreachTheme.colors
+    val detail = listOfNotNull(value.error, value.unavailableReason, value.detail).joinToString("；")
+    SettingRow(icon, title, detail.ifEmpty { description }, descriptionLines = 4, trailing = {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            when {
+                state.busy -> DTxt("处理中…", color = c.onSurface2, size = 13.5.sp)
+                value.unavailableReason != null -> DTxt("不可用", color = c.onSurface2, size = 13.5.sp)
+                value.enabled == null -> DTxt("未确认", color = c.onSurface2, size = 13.5.sp)
+                else -> {
+                    DTxt(if (value.enabled) "开" else "关", color = c.onSurface2, size = 13.5.sp)
+                    DSwitch(value.enabled, { settings.set(key, it) })
+                }
+            }
+            if (!state.busy && (value.error != null || value.unavailableReason != null || value.enabled == null)) {
+                DSmallButton("刷新") { settings.refresh(key) }
+            }
+        }
+    })
+}
+
+@Composable
 private fun SettingRow(
     icon: String,
     title: String,
@@ -101,6 +128,7 @@ private fun SettingRow(
     toggle: Boolean? = null,
     onToggle: (Boolean) -> Unit = {},
     trailing: @Composable () -> Unit = {},
+    descriptionLines: Int = 2,
 ) {
     val c = OreachTheme.colors
     Row(
@@ -116,7 +144,7 @@ private fun SettingRow(
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             DTxt(title, size = 15.sp, weight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (desc != null) DTxt(desc, modifier = Modifier.padding(top = 4.dp), color = c.onSurface2, size = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (desc != null) DTxt(desc, modifier = Modifier.padding(top = 4.dp), color = c.onSurface2, size = 12.5.sp, maxLines = descriptionLines, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(10.dp))
         if (toggle != null) {

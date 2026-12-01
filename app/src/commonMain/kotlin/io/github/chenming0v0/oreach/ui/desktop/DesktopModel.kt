@@ -279,7 +279,9 @@ sealed class DesktopView {
 }
 
 class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiActions? = null, preview: UiSnapshot? = null,
-    guideSeenStore: GuideSeenStore = InMemoryGuideSeenStore()) {
+    guideSeenStore: GuideSeenStore = InMemoryGuideSeenStore(),
+    systemSettingsPort: DesktopSystemSettingsPort = DesktopSystemSettingsPort.Unavailable) {
+    val systemSettings = DesktopSystemSettingsState(scope, systemSettingsPort)
     var snapshot by mutableStateOf(preview?.also { require(it.preview) } ?: UiSnapshot())
         private set
     var systemDark by mutableStateOf(true)
@@ -329,8 +331,14 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     val favorites: List<FavoriteEntry> get() = snapshot.library.devices.filter { it.favorite }.map { FavoriteEntry(it.name, it.trustKey) }
     var settingsTab by mutableStateOf("general")
     var prefs: DesktopPrefs
-        get() = DesktopPrefs(autostart = false, nosleep = false, autoMeasure = false, autoRelay = false, lockAfter = false)
-        set(value) { unsupported("此平台设置") }
+        get() = DesktopPrefs(autostart = systemSettings.autoStart.value.enabled == true,
+            nosleep = systemSettings.preventSleep.value.enabled == true, autoMeasure = false, autoRelay = false, lockAfter = false)
+        set(value) {
+            val current = prefs
+            if (value.autostart != current.autostart) systemSettings.set(DesktopSystemSetting.AutoStart, value.autostart)
+            if (value.nosleep != current.nosleep) systemSettings.set(DesktopSystemSetting.PreventSleep, value.nosleep)
+            if (value.copy(autostart = current.autostart, nosleep = current.nosleep) != current) unsupported("此平台设置")
+        }
     val apps = mutableStateMapOf<String, List<String>>()
     val hiddenDevices = mutableStateListOf<String>()
     val modals = mutableStateListOf<DesktopModal>()

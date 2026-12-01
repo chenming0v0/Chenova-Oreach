@@ -15,10 +15,16 @@ import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 fun DesktopRoot(engine: EnginePort, secrets: SecretStore, officialServer: ServerProfile? = null,
     localDevice: LocalDevice? = null, mediaPlatform: MediaPlatformPort? = null, mediaContent: MediaContent? = null,
     windowActions: UiWindowActions = UiWindowActions.Unavailable,
-    titleDragArea: @Composable (@Composable () -> Unit) -> Unit = { it() }, mounts: UiMounts = UiMounts()) {
+    titleDragArea: @Composable (@Composable () -> Unit) -> Unit = { it() }, mounts: UiMounts = UiMounts(),
+    systemSettingsPort: DesktopSystemSettingsPort = DesktopSystemSettingsPort.Unavailable) {
     val runtime = rememberUiRuntime(engine, secrets, officialServer, localDevice, mediaPlatform, windowActions)
     val scope = rememberCoroutineScope()
-    val model = remember(runtime, secrets) { DesktopModel(scope, runtime, guideSeenStore = SecretGuideSeenStore(secrets)) }
+    val model = remember(runtime, secrets, systemSettingsPort) { DesktopModel(scope, runtime,
+        guideSeenStore = SecretGuideSeenStore(secrets), systemSettingsPort = systemSettingsPort) }
+    LaunchedEffect(model) { model.systemSettings.refreshAll() }
+    LaunchedEffect(model, model.view, model.settingsTab) {
+        if (model.view == DesktopView.Settings && model.settingsTab == "general") model.systemSettings.refreshAll()
+    }
     val snapshot by runtime.state.collectAsState()
     val systemDark = isSystemInDarkTheme()
     SideEffect { model.systemDark = systemDark; model.applySnapshot(snapshot) }
