@@ -61,6 +61,7 @@ jobs:
           set -o pipefail
           cargo +1.100.1 test --manifest-path engine/Cargo.toml --locked -p oreach-media-api --test stream_v2 -- --test-threads=1 2>&1 | tee build/stream-manager-evidence/contract.log
           cargo +1.100.1 test --manifest-path engine/Cargo.toml --locked -p oreach-core --test media_stream_change --test media_stream_wire -- --skip tailnet_server_first_profile_and_revocation_at_stream_stages --test-threads=1 2>&1 | tee build/stream-manager-evidence/manager.log
+          cargo +1.100.1 test --manifest-path engine/Cargo.toml --locked -p oreach-core --test media_manager_lifecycle --test media_manager_pairing -- --test-threads=1 2>&1 | tee build/stream-manager-evidence/legacy-manager.log
       - name: Bind source and exact executed methods
         if: always()
         run: python -B tests/media/manager/cloud_stream_evidence.py build/stream-manager-evidence

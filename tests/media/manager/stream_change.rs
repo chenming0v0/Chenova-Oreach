@@ -105,7 +105,8 @@ fn prepare_rejection_syntax_identity_busy_and_stale_are_non_destructive() {
     assert_eq!(stale.stream_revision, nz(1));
     stale.validate().unwrap();
     let mut unsupported = f.request(3, 1, 14000);
-    unsupported.options.packet_size = 1000;
+    unsupported.options.packet_size = 1008;
+    unsupported.validate().unwrap();
     assert_eq!(f.change(&unsupported).outcome, StreamOutcomeV2::Unsupported);
     assert!(!f.probe.trace.lock().unwrap().contains(&"prepare"));
     f.probe.block.store(1, Ordering::SeqCst);
