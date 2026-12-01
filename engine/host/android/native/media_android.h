@@ -61,6 +61,7 @@ struct Host {
   std::mutex control, mutex, stream_mutex;
   StreamConfiguration pending_stream, accepted_stream;
   bool stream_configuring=false, stream_accepted=false;
+  unsigned prepare_display_calls=0;
   std::condition_variable wake;
   std::atomic_bool interrupted{false}, ready{false}, prepared{false};
   bool pool_started = false, broadcast_started = false, stopped = false;

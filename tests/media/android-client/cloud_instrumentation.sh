@@ -32,6 +32,8 @@ adb install -r "$MEDIA_TEST_APK" > "$media_evidence/install-test.stdout.txt" 2> 
 install_test_exit_code=$?
 adb logcat -c > "$media_evidence/logcat-clear.stdout.txt" 2> "$media_evidence/logcat-clear.stderr.txt"
 logcat_clear_exit_code=$?
+media_classes=$(python3 -B tests/media/android-client/instrumentation_contract.py classes --output "$media_evidence" 2> "$media_evidence/source-contract.stderr.txt")
+classes_exit_code=$?
 set -e
 
 for name in install-app install-test logcat-clear; do
@@ -50,11 +52,14 @@ elif (( install_test_exit_code != 0 )); then
     final_exit_code=$install_test_exit_code
 elif (( logcat_clear_exit_code != 0 )); then
     final_exit_code=$logcat_clear_exit_code
+elif (( classes_exit_code != 0 )); then
+    instrumentation_result=failed
+    final_exit_code=$classes_exit_code
 else
     instrumentation_started=true
     set +e
     adb shell am instrument -w -r \
-        -e class io.github.chenming0v0.oreach.android.media.client.AndroidMediaSinkTest,io.github.chenming0v0.oreach.android.media.client.ClientInputMapperTest,io.github.chenming0v0.oreach.android.media.client.AndroidMediaViewPointerCaptureTest,io.github.chenming0v0.oreach.android.media.app.CloudRegistrationDiagnosticsTest,io.github.chenming0v0.oreach.android.media.host.CloudUiSearchTest,io.github.chenming0v0.oreach.media.client.AudioOutputVolumeTest,io.github.chenming0v0.oreach.android.media.ClientPlaybackVolumeTest,io.github.chenming0v0.oreach.android.media.client.SessionVolumeNativeSinkTest,io.github.chenming0v0.oreach.android.media.AndroidPipOwnerTest,io.github.chenming0v0.oreach.android.media.AndroidPipAvailabilityTest \
+        -e class "$media_classes" \
         -e mediaCodec "${MEDIA_CODEC:-}" \
         "$media_test_package/androidx.test.runner.AndroidJUnitRunner" \
         > "$media_evidence/instrumentation.stdout.txt" \
@@ -149,6 +154,22 @@ export CONTROL2_MEDIA_PULL_EXIT_CODE="$media_evidence_pull_exit_code"
 export CONTROL2_MEDIA_EVIDENCE_FILE_COUNT="$media_evidence_file_count"
 export CONTROL2_MEDIA_EVIDENCE_STATE="$media_evidence_state"
 export CONTROL2_MEDIA_EVIDENCE_REMOTE_PATH="/sdcard/Android/data/$media_package/files/media-evidence"
+export CONTROL2_COLLECTION_GATE_FAILURES="$collection_gate_failures_csv"
+
+# 按同SHA源码核对每个类/方法的开始和正常结束；0退出或OK摘要不能替代真实用例。
+set +e
+python3 -B tests/media/android-client/instrumentation_contract.py verify --output "$media_evidence" \
+    --app "$MEDIA_APP_APK" --tests "$MEDIA_TEST_APK" --exit-code "$instrumentation_exit_code"
+contract_exit_code=$?
+set -e
+if (( contract_exit_code != 0 )); then
+    final_exit_code=1
+    instrumentation_result=failed
+    collection_gate_failures+=(source_bound_instrumentation_failed)
+fi
+collection_gate_failures_csv=$(IFS=,; printf '%s' "${collection_gate_failures[*]}")
+export CONTROL2_INSTRUMENTATION_RESULT="$instrumentation_result"
+export CONTROL2_FINAL_EXIT_CODE="$final_exit_code"
 export CONTROL2_COLLECTION_GATE_FAILURES="$collection_gate_failures_csv"
 
 # 写入状态、逐文件 SHA-256 manifest 和便于标准工具校验的 SHA256SUMS。

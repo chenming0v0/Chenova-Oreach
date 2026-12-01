@@ -125,6 +125,37 @@ ProductionHostDeviceHarness在准备与真实返回帧完成后新增`stream-con
 
 重配阶段observer在系统撤销测试启动consent前安装，只调用框架MediaProjection.stop；回收结束再次configure必须拒绝。detach/新codec/attach阶段要求真实非默认模式，因此低档AVD上不dispatch这些阶段，不能使用assumption skip补绿。仍须复跑Surface丢失、deny/cancel、system PiP同Surface、音频muted/stereo/会话音量、拖动旋转后实际点击反馈及30秒stop→新批准重连。
 
-固定实现只创建一次MediaProjection与一次VD；新增观察直接计数VD创建并记录Projection身份。getMediaProjection调用的系统级计数需要父集成在云端trace中采集（ProjectionService不在352写集），不能将源码单调用点冒充运行次数。最终APK/R8须解析configureStream私有JNI`(IIII)Ljava/lang/String;`，readVideo metadata为long[3]，C ABI仍10项。
+374已在真实getMediaProjection/createVirtualDisplay调用前后记录独立capture trace，并在debug应用保存逐事件JSONL和logcat；计数由这些事件核验。最终APK/R8须解析configureStream私有JNI`(IIII)Ljava/lang/String;`，readVideo metadata为long[3]，C ABI仍10项。
 
 真实120/144吞吐按350第10节的真机双轮/固定12秒窗口执行，记录源新帧、编码PTS、传输、解码、呈现与显示合成trace；ConfigureAccepted和首IDR不等于持续吞吐。S1远端动态切换/确认消息及高刷新真机资源由父集成后续提供。
+
+
+## 374：已接入工作流的配置验收
+
+`android-client`在构建前保存同SHA源码方法清单，构建后绑定APK与每个JNI库的SHA256；`cloud_instrumentation.sh`从`instrumentation_contract.py`取得类名单，并逐方法检查开始/结束状态、实际总数、runner正常结束与0 skip。当前13类59项，含原10类46项、AndroidStreamConfigurationTest 7项、StreamConfigurationHostTest 2项及DisplayInputGeometryTest 4项。数量从选中的类体动态提取，忽略同文件未选中的系统测试类；原有类新增方法会自动纳入，重复类/方法明确失败。
+
+`android-host-pair`保留原13轮，在其后调用`tests/media/app/android/stream_suite.py run`执行：
+
+| 场景 | 音频 | host准确方法 | client准确方法 | 批准与预算 |
+| --- | --- | --- | --- | --- |
+| `realFormalStreamConfiguration` | muted | `host.StreamConfigurationHostSystemTest#realFormalConfigurationAndRestart` | `StreamConfigurationClientSystemTest#realFormalConfiguredClient` | 完整8000/30秒→正式UI停止→新批准14000/30秒 |
+| `realFormalStreamConfiguration` | stereo | 同上 | 同上 | 同上，真实捕获/播放音频均增长 |
+| `realStreamConfigurationStop` | muted | `host.StreamConfigurationHostSystemTest#frameworkStopDuringInitialConfiguration` | `StreamConfigurationClientSystemTest#realConfiguredPeerForRevocation` | 14000、720p30，`revokeStage=input_paused`、`expectNoMedia=true` |
+
+上述类统一前缀`io.github.chenming0v0.oreach.android.media.`。每轮身份准备也严格检查`app.MediaClientUserPathTest#identity`。三个场景共8次配置系统方法执行（host3/client5），另有6次身份方法；单机59项与系统测试分开计算。`stream_pair.py`只转移当前attempt的fixture/正式输入观察，客户端前轮正常退出并完成源方法检查后才允许下一轮。
+
+配置场景参数包含`sourceSha/runId/runAttempt/appApkSha256/testApkSha256/streamCase`，来源由同run的APK producer manifest核验后传入。host每次发布真实request-ready时提供新attempt和本轮预算，client在正式连接前通过既有平台port保存偏好。保存后的revision与本次submitted匹配；播放中保存next并请求Unsupported当前修改后，原target/Surface仍登记且呈现计数递增，confirmed保持null。
+
+严格结果校验由`stream_evidence.py`执行，随后suite再次从原始文件核验：
+
+- `stream-configuration-<attempt>-prepared/streaming/closed.json`按批准分别保留，含CaptureId、上下文、bootstrap/current encoder、config revision、输出format可用字段、首IDR、真实音频计数和mode_evidence。
+- `capture-system-<trace-id>.jsonl`直接来自系统调用点，要求getMediaProjection与createVirtualDisplay各一次且返回同一Projection/VD身份；bootstrap为revision1，首次配置为revision2。普通码率轮保持同encoder实例，同一trace内停止后不能出现迟到attach/configure成功。
+- `OreachStreamTrace`原始logcat记录RTSP归一后的实际width/height/fps/encoder_bitrate_kbps/revision，以及幂等prepare_display次数。码率必须逐字段等于JNI请求、已配置codec观察和同批准的native记录；不从8000/14000预算推算替代真实值。
+- 正式Phone继续复用原双轮证据检查：实际根/批准/route、30秒返回像素、真实按钮与文本、面板同Surface、输入释放/恢复、完整停止和新批准；muted采集/播放为0，stereo两端实际音频至少48000帧。
+- 系统停止须在input_paused后观察真实Projection.stop与框架onStop，旧CaptureId/输入/重配被拒绝，客户端0呈现并关闭。该场景不要求AVD支持高mode。
+
+构建或前置失败时保留source/run/attempt、producer manifest、APK及JNI哈希；设备路径失败仍走原finally收集logcat、录屏、应用JSON/JSONL、层级XML、原始instrumentation及生成的逐方法JUnit XML。新增源码与APK快照保存在host-pair归档的`stream-configuration/`，各场景runner退出码与复核结果位于其`suite-status.json`。该入口失败使原host-pair步骤失败；Windows、scan和最终汇总块未改。
+
+`test_stream_configuration.py`是CI实际调用的文件/内存反例，不计Android执行。它覆盖方法清单扩展/重复、失败/skip/错方法/缺结果、trace缺失与旧身份、停止后附着、错误归一码率、Surface/首IDR/音频、两轮预算和缺客户端等拒绝条件。实际设备是否通过以同候选SHA的新run原始产物为准。
+
+非默认mode的detach/codec/attach各阶段系统停止，以及120/144持续吞吐，单列`pending_hardware`。设备不支持的模式由实际mode_evidence注明原因，不dispatch成skip，也不计作已通过高帧率测试；真实高刷新硬件验收仍按350的固定窗口执行。

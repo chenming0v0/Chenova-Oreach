@@ -148,3 +148,14 @@ API29+设置`KEY_MAX_FPS_TO_ENCODER`为float，`KEY_FRAME_RATE`仍是预期PTS/�
 `capabilityObservation()`为本机云端验收记录提供源刷新率、Projection/VD对象身份、displayId、唯一VD创建计数、bootstrap/current编码器实例、模式声明、配置revision、当前codec输出format可用字段及首IDR时钟。它不发送远端回执。内部configurationObserverForVerification仅用于instrumentation在明确阶段调用真实Projection.stop，不修改授权结果或媒体参数；生产默认null。
 
 新增文件通过现有java/kotlin sourceSets进入APK；私有configureStream是HostCaptureBridge公开方法，由现有`{ public *; }`规则保留。父集成仍须在云端以最终R8 APK解析该签名，并核对arm64-v8a/x86_64、vendor/patch/hash和10个ABI导出。
+
+
+## 配置云端trace与结果接线（374）
+
+ProjectionService为每次实际授权建立独立ProjectionTrace，仅观察调用，不改变consent/consumed语义。getMediaProjection和createVirtualDisplay调用前及成功返回后分别记录事件、单调时钟和对象身份；debug包同步保存JSONL/logcat。bootstrap、input_paused、重配各阶段、configure返回、Projection.stop/onStop及最终capture_closed沿同一trace记录，记录锁中没有主线程调度或生命周期等待。
+
+私有configureStream返回增加capture_trace_id用于同进程诊断关联；外部v1 DTO和C ABI不变。native accept_stream在同capture接受配置后以OreachStreamTrace记录实际RTSP参数、revision、media_id/generation和prepare_display调用次数。CI要求launch/execute两次幂等prepare，Java采用的编码码率与该真实RTSP记录一致。
+
+唯一readVideo原生消费者仍为video_mediacodec.cpp，分配并读取long[3]；CaptureStreamConfiguration要求三项并填写revision。EncoderBridge.read是同进程内部的PTS/IDR两项生产者，其调用方传入同一个三项数组。既有android_runtime.py→host-abi-smoke路径只加载10项C ABI并测未prepare句柄，不读取视频，保留原样。新instrumentation在真实APK中反射核对configureStream/readVideo/requestSyncFrame类型，正式网络用例再执行JNI；release R8仍由原HostCaptureBridge公开方法keep规则覆盖，云端编译和实际产物验收不能由静态检查代替。
+
+实际接线与精确方法、source/run/APK绑定、三轮增量场景及硬件待验项见tests/media/android-host/README.md的374节。

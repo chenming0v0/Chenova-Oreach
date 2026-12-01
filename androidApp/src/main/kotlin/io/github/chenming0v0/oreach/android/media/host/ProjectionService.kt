@@ -46,6 +46,7 @@ class ProjectionService : Service() {
             return START_NOT_STICKY
         }
         consumed = true
+        val trace = ProjectionTrace(this)
         var acquired: android.media.projection.MediaProjection? = null
         try {
             val notificationManager = getSystemService(NotificationManager::class.java)
@@ -63,9 +64,11 @@ class ProjectionService : Service() {
             val data = intent!!.getParcelableExtra<Intent>("projection") ?: error("授权数据已失效")
             intent.removeExtra("projection")
             val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            trace.record("get_media_projection_call")
             val projection = manager.getMediaProjection(intent.getIntExtra("result", 0), data) ?: error("系统未创建录屏会话")
             acquired = projection
-            val created = HostCaptureBridge(this, projection, callback)
+            trace.record("get_media_projection_return", org.json.JSONObject().put("projection_identity", System.identityHashCode(projection)))
+            val created = HostCaptureBridge(this, projection, callback, trace)
             bridge = created
             created.registerCallback()
             callback.onAuthorized(created)
@@ -108,4 +111,25 @@ class ProjectionService : Service() {
             }
         }
     }
+}
+
+/** 只观察真实系统调用。独立锁内仅保存事件，不调度主线程或改变授权。 */
+internal class ProjectionTrace(context: Context) {
+    val id: String = java.util.UUID.randomUUID().toString()
+    private val events = org.json.JSONArray()
+    private val file = if (io.github.chenming0v0.oreach.android.BuildConfig.DEBUG)
+        java.io.File(context.filesDir, "media-evidence/app/capture-system-$id.jsonl") else null
+
+    @Synchronized fun record(event: String, values: org.json.JSONObject = org.json.JSONObject()) {
+        val entry = org.json.JSONObject(values.toString()).put("trace_id", id).put("event", event)
+            .put("sequence", events.length() + 1).put("monotonic_ns", android.os.SystemClock.elapsedRealtimeNanos())
+        events.put(entry)
+        // 文件失败保留logcat证据；诊断写入不能改变媒体生命周期。
+        if (file != null) {
+            android.util.Log.i("OreachCaptureTrace", entry.toString())
+            runCatching { file.parentFile?.mkdirs(); file.appendText(entry.toString() + "\n") }
+                .onFailure { android.util.Log.e("OreachCaptureTrace", "捕获trace写入失败", it) }
+        }
+    }
+    @Synchronized fun snapshot(): org.json.JSONArray = org.json.JSONArray(events.toString())
 }

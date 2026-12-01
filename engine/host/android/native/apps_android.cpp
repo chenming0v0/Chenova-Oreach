@@ -4,6 +4,7 @@
 #include "rtsp.h"
 #include "video.h"
 #include "audio.h"
+#include <android/log.h>
 namespace oreach::android_host {
 AndroidApps apps;
 int AndroidApps::execute(int id,std::shared_ptr<rtsp_stream::launch_session_t> session) {
@@ -41,6 +42,7 @@ bool prepare_display(const rtsp_stream::launch_session_t &s) {
   // launch/resume 和 AndroidApps::execute 共用此幂等验证，不创建任何媒体资源。
   if(h->pending_stream.width!=0&&!same_mode(h->pending_stream,s.width,s.height,s.fps))return false;
   h->pending_stream={s.width,s.height,s.fps,0,0};
+  ++h->prepare_display_calls;
   return true;
 }
 bool accept_stream(const video::config_t &v,const audio::config_t &a) {
@@ -70,6 +72,12 @@ bool accept_stream(const video::config_t &v,const audio::config_t &a) {
     require(!h->interrupted,-22,9,"Capture stopped before stream allocation");
     h->accepted_stream={v.width,v.height,v.framerate,v.bitrate,actual.at("config_revision").get<uint64_t>()};
     h->stream_accepted=true;h->stream_configuring=false;
+    // 记录RTSP归一后的真实参数；客户端预算由同轮客户端证据另行保存。
+    Json trace={{"event","rtsp_accepted"},{"capture_trace_id",actual.at("capture_trace_id")},
+      {"media_id",h->context.media_id},{"generation",h->context.generation},
+      {"width",v.width},{"height",v.height},{"fps",v.framerate},{"encoder_bitrate_kbps",v.bitrate},
+      {"config_revision",h->accepted_stream.revision},{"prepare_display_calls",h->prepare_display_calls}};
+    __android_log_print(ANDROID_LOG_INFO,"OreachStreamTrace","%s",trace.dump().c_str());
     return true;
   }catch(const Failure &e){h->report(e.code,e.stage,e.what());}
    catch(...){h->report(-11,9,"Capture stream configuration failed");}

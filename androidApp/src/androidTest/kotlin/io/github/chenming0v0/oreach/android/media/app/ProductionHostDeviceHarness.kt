@@ -22,6 +22,10 @@ class ProductionHostDeviceHarness(private val formal: Boolean = false) : HostDev
     private var previous = io.github.chenming0v0.oreach.android.media.MediaUiState()
     private var restoreNaturalOrientation = false
     private var observedCapture: HostCaptureBridge? = null
+    private var configurationBudget: Int? = null
+    private var configurationContext: JSONObject? = null
+    internal fun expectStreamConfiguration(budget: Int) { configurationBudget = budget }
+    internal fun configurationAttempt(): String = attempt
     private fun approvedPermissionWait() {
         val peer = ui.args.getString("mediaPeerKey") ?: error("缺少另一端真实身份 mediaPeerKey")
         attempt = UUID.randomUUID().toString()
@@ -30,7 +34,11 @@ class ProductionHostDeviceHarness(private val formal: Boolean = false) : HostDev
         ui.connect(true, peer, ready = {
             val identity = runBlocking { JSONObject(ui.app.native.request("info", "{}")) }
             File(ui.directory, "request-ready.json").writeText(JSONObject().put("attempt", attempt)
-                .put("device_id", identity.getString("device_id")).toString())
+                .put("device_id", identity.getString("device_id")).apply {
+                    configurationBudget?.let { put("stream_bitrate_kbps", it)
+                        put("binding", io.github.chenming0v0.oreach.android.media.StreamConfigurationEvidence.binding())
+                        put("case", ui.args.getString("streamCase")) }
+                }.toString())
         })
         ui.await("批准后真实录屏入口") { ui.app.media.state.value.phase == "awaiting_permission" }
     }
@@ -63,6 +71,7 @@ class ProductionHostDeviceHarness(private val formal: Boolean = false) : HostDev
             state.captureId > 0 && state.snapshot.isNotEmpty() && !JSONObject(state.snapshot).isNull("route")
         }
         previous = ui.app.media.state.value
+        configurationContext = io.github.chenming0v0.oreach.android.media.StreamConfigurationEvidence.context(ui.app)
         if (formal) formalRound = JSONObject().put("attempt", attempt).put("context", FormalMediaEvidence.context(ui))
             .put("capture_id", previous.captureId)
         val bridge = requireNotNull(ui.app.media.captureForVerification())
@@ -184,6 +193,7 @@ class ProductionHostDeviceHarness(private val formal: Boolean = false) : HostDev
             File(ui.evidence, "formal-host-$attempt.json").writeText(formalRound.toString(2))
             formalRounds.put(formalRound)
         }
+        bridge?.let { saveStreamConfiguration("closed", JSONObject(it.capabilityObservation())) }
         fixture?.close(); fixture = null
         return HostStopObservation(ui.app.media.state.value.phase == "closed", registryRejected, staleInput)
     }
@@ -354,14 +364,33 @@ class ProductionHostDeviceHarness(private val formal: Boolean = false) : HostDev
             formalRounds.getJSONObject(1).getJSONObject("context").getString("session_id"))
         File(ui.evidence, "formal-host-rounds.json").writeText(JSONObject().put("rounds", formalRounds).toString(2))
     }
-    internal fun rememberCaptureForVerification(bridge: HostCaptureBridge) { previous = ui.app.media.state.value; observedCapture = bridge }
+    internal fun rememberCaptureForVerification(bridge: HostCaptureBridge) {
+        previous = ui.app.media.state.value; observedCapture = bridge
+        configurationContext = io.github.chenming0v0.oreach.android.media.StreamConfigurationEvidence.context(ui.app)
+        saveStreamConfiguration("revoke-stage", JSONObject(bridge.capabilityObservation()))
+    }
+    internal fun saveConfigurationRevocation(stage: String, bridge: HostCaptureBridge, stopped: HostStopObservation) {
+        val value = JSONObject(bridge.capabilityObservation()).put("stage", stage).put("capture_id", previous.captureId)
+            .put("context", configurationContext).put("closed", stopped.closed)
+            .put("old_capture_rejected", stopped.oldCaptureRejected).put("old_input_rejected", stopped.oldGenerationInputRejected)
+            .put("reconfigure_rejected", runCatching { bridge.configureStream(1280, 720, 30, 8000) }.isFailure)
+            .put("status", "passed")
+        io.github.chenming0v0.oreach.android.media.StreamConfigurationEvidence.save("host-stop", attempt, value)
+    }
     internal fun captureBridge() = requireNotNull(ui.app.media.captureForVerification())
     internal fun streamConfigurationObservation(): JSONObject = JSONObject(captureBridge().capabilityObservation()).also {
         it.put("capture_id", ui.app.media.state.value.captureId)
     }
     private fun saveStreamConfiguration(stage: String, observed: JSONObject) {
-        observed.put("capture_id", ui.app.media.state.value.captureId).put("attempt", attempt).put("stage", stage)
+        observed.put("capture_id", previous.captureId).put("attempt", attempt).put("stage", stage)
+            .put("context", configurationContext)
+        ui.app.media.state.value.snapshot.takeIf { it.isNotEmpty() }?.let {
+            observed.put("statistics", JSONObject(it).getJSONObject("statistics"))
+        }
+        if (configurationBudget != null) observed.put("requested_budget_kbps", configurationBudget)
+            .put("binding", io.github.chenming0v0.oreach.android.media.StreamConfigurationEvidence.binding())
         File(ui.evidence, "stream-configuration-$stage.json").writeText(observed.toString(2))
+        File(ui.evidence, "stream-configuration-$attempt-$stage.json").writeText(observed.toString(2))
     }
     override fun close() {
         if (formal && attempt.isNotBlank() && !formalRound.has("stop")) {

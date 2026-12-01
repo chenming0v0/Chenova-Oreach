@@ -862,8 +862,14 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
           rustup toolchain install 1.100.1 --profile minimal --target x86_64-linux-android
           cargo +1.100.1 install cargo-ndk --version 4.1.2 --locked
+      - name: Verify configuration source and evidence rejection gates
+        run: python3 -B tests/media/app/android/test_stream_configuration.py
+      - name: Record source-counted media configuration tests before build
+        run: python3 -B tests/media/android-client/instrumentation_contract.py source --output build/media-evidence/android-client
       - name: Build actual engine and generate Kotlin bindings
         run: bash scripts/media/android_app.sh
+      - name: Bind media configuration source to actual APK and JNI bytes
+        run: python3 -B tests/media/android-client/instrumentation_contract.py bind --output build/media-evidence/android-client --app androidApp/build/outputs/apk/debug/androidApp-debug.apk --tests androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk
       - name: Bind scan APKs to this source and run attempt
         run: python3 -B tests/media/android-client/cloud_scan.py bind-apks
       - name: Enable cloud KVM
@@ -1046,6 +1052,8 @@ jobs:
           }
           (root / 'host-pair-build-info.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
           PY
+      - name: Preserve and verify configuration APK producer and source manifest
+        run: python3 -B tests/media/app/android/stream_suite.py bind --output "$RUNNER_TEMP/android-host-pair-evidence/stream-configuration" --app-apk "$HOST_PAIR_APP_APK" --test-apk "$HOST_PAIR_TEST_APK" --producer build/incoming/android-client/build/media-evidence/android-client/media-apks.json
       - name: Verify pinned Onexus source package and lock before build
         shell: bash
         run: |
@@ -1241,6 +1249,10 @@ jobs:
           run_case realSessionVolumeNoAudio false --enable-host-accessibility
           run_case realSystemPipControl true --enable-host-accessibility
           run_case realSystemPipWatch true --view-only --enable-host-accessibility
+          # 原13轮完成后运行同SHA的正式配置双轮muted/stereo和可达阶段系统停止。
+          if ! python3 -B tests/media/app/android/stream_suite.py run \
+              --host "$host_serial" --client "$client_serial" --app-apk "$app_apk" --test-apk "$test_apk" \
+              --output "$root/stream-configuration"; then failed=1; fi
           if (( failed )); then suite_result=failed; else suite_result=passed; fi
           suite_complete=true
           python3 -B - "$root" "$suite_result" <<'PY'

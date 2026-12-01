@@ -48,16 +48,19 @@ class ReadinessWiringTests(unittest.TestCase):
 
     def test_readiness_failure_enters_existing_collection_path_before_install(self):
         main = next(n for n in TREE.body if isinstance(n, ast.FunctionDef) and n.name == 'main')
-        owner = next(n for n in main.body if isinstance(n, ast.Try) and n.body and
-                     isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Call) and
-                     isinstance(n.body[0].value.func, ast.Name) and n.body[0].value.func.id == 'ensure_devices_ready')
+        def is_readiness(n):
+            return (isinstance(n, ast.Expr) and isinstance(n.value, ast.Call) and
+                    isinstance(n.value.func, ast.Name) and n.value.func.id == 'ensure_devices_ready')
+        owner = next(n for n in main.body if isinstance(n, ast.Try) and any(is_readiness(item) for item in n.body))
+        readiness = [item for item in owner.body if is_readiness(item)]
+        self.assertEqual(len(readiness), 1)
         self.assertTrue(owner.handlers)
         self.assertTrue(owner.finalbody)
         installs = [n for n in ast.walk(owner) if isinstance(n, ast.Call) and
                     isinstance(n.func, ast.Name) and n.func.id == 'adb' and
                     any(isinstance(a, ast.Constant) and a.value == 'install' for a in n.args)]
         self.assertTrue(installs)
-        self.assertTrue(all(n.lineno > owner.body[0].lineno for n in installs))
+        self.assertTrue(all(n.lineno > readiness[0].lineno for n in installs))
 
 
 if __name__ == '__main__':

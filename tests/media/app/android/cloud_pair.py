@@ -25,6 +25,9 @@ from pip_evidence import CASES as PIP_CASES, source_manifest as pip_source_manif
 from pip_evidence import validate_archives as validate_pip_archives, junit_passed as pip_passed
 from pip_pair import run_pair as run_pip_pair
 from pip_network import PipNetwork
+from stream_evidence import CASES as STREAM_CASES, source_manifest as stream_source_manifest
+from stream_evidence import validate_archives as validate_stream_archives, HOST_TESTS as STREAM_HOST_TESTS, CLIENT_TESTS as STREAM_CLIENT_TESTS, check_test
+from stream_pair import run_pair as run_stream_pair
 
 APP = 'io.github.chenming0v0.oreach.control2.debug'
 PREFIX = 'io.github.chenming0v0.oreach.android.media.'
@@ -40,6 +43,7 @@ HOST_CASES = (
     'consumedApi34ConsentCannotCreateAnotherDisplay',
     *VOLUME_CASES,
     *PIP_CASES,
+    *STREAM_CASES,
 )
 ACCESSIBILITY_COMPONENT = f'{APP}/io.github.chenming0v0.oreach.android.media.host.RemoteAccessibilityService'
 
@@ -288,6 +292,9 @@ def main():
     elif args.case in PIP_CASES:
         if not args.audio or args.view_only != (PIP_CASES[args.case] == 'watch'):
             parser.error('PiP 两轮都需要真实音频；watch 使用本地仅观看选择')
+    elif args.case in STREAM_CASES:
+        if args.view_only or (args.case == 'realStreamConfigurationStop' and args.audio):
+            parser.error('配置系统停止使用muted；正式双轮要求真实输入')
     elif args.audio and args.case != 'realThirtySecondCaptureAndInputThenRestart':
         parser.error('--audio 只用于真实双端播放捕获用例')
     shared_params = {"controlUrl": args.control_url, "controlPin": args.control_pin, "controlUser": args.control_user, "controlPassword": password, "advertiseIp": args.advertise_ip}
@@ -297,11 +304,15 @@ def main():
     formal_validation = None
     volume_source = volume_validation = None
     pip_source = pip_validation = pip_network = None
+    stream_source = stream_validation = None
     collection_codes = {}
     collection_errors = []
     run_error = None
     traceback_path = args.output / 'cloud-pair-traceback.txt'
     try:
+        if args.case in STREAM_CASES:
+            stream_source = stream_source_manifest(Path(__file__).resolve().parents[4], os.environ, args.app_apk, args.test_apk)
+            (args.output / 'stream-source.json').write_text(json.dumps(stream_source, indent=2) + '\n', encoding='utf-8')
         ensure_devices_ready(args)
         if args.case in VOLUME_CASES:
             volume_source = volume_source_manifest(Path(__file__).resolve().parents[4], os.environ, args.app_apk, args.test_apk)
@@ -320,6 +331,8 @@ def main():
             proc, output = test(serial, 'app.MediaClientUserPathTest#identity', {}, args.output / f'{role}-identity-test.txt')
             processes.append(proc); instrumentation.append((f'{role}-identity', proc)); streams.append(output)
             proc.wait(timeout=45); output.close()
+            if args.case in STREAM_CASES:
+                check_test(args.output / f'{role}-identity-test.txt', 'app.MediaClientUserPathTest#identity', proc.returncode)
             if not passed(args.output / f'{role}-identity-test.txt'):
                 raise RuntimeError('真实引擎身份读取失败')
         if args.case in PIP_CASES:
@@ -361,6 +374,15 @@ def main():
                 return proc
             run_pip_pair(args, shared_params, host_identity, client_identity, pip_source,
                 launch=launch_pip, read=read, write=write, passed=pip_passed, attempts=client_attempts, network=pip_network)
+        elif args.case in STREAM_CASES:
+            def launch_stream(serial, method, params, label, path):
+                proc, output = test(serial, method, params, path)
+                processes.append(proc); instrumentation.append((label, proc)); streams.append(output)
+                if label.startswith('client-'):
+                    clients.append((proc, path))
+                return proc
+            run_stream_pair(args, shared_params, host_identity, client_identity, stream_source,
+                launch=launch_stream, read=read, write=write, attempts=client_attempts)
         else:
             old = read(args.host, 'request-ready.json')
             previous = old.get('attempt') if old else None
@@ -572,6 +594,20 @@ def main():
                 pip_validation = {'activity': 'MainActivity', 'status': 'failed', 'error': str(exc)}
                 collection_errors.append('PiP evidence validation: ' + str(exc))
             (args.output / 'pip-validation.json').write_text(json.dumps(pip_validation, indent=2) + '\n', encoding='utf-8')
+        if args.case in STREAM_CASES:
+            try:
+                if stream_source is None:
+                    raise ValueError('配置场景缺少源码/APK/JNI记录')
+                check_test(host_path, STREAM_HOST_TESTS[args.case], collection_codes.get('instrumentation_host-system'))
+                for index, path in enumerate(client_paths):
+                    check_test(path, STREAM_CLIENT_TESTS[args.case], collection_codes.get(f'instrumentation_client-{index}'))
+                stream_validation = validate_stream_archives(args.output / 'host-files.tar', args.output / 'client-files.tar',
+                    client_attempts, case=args.case, source=stream_source, audio=args.audio,
+                    native_log=(args.output / 'host-logcat.txt').read_text(errors='replace'))
+            except (OSError, ValueError, KeyError, TypeError, IndexError, tarfile.TarError) as exc:
+                stream_validation = {'status': 'failed', 'error': str(exc)}
+                collection_errors.append('stream configuration evidence: ' + str(exc))
+            (args.output / 'stream-validation.json').write_text(json.dumps(stream_validation, indent=2) + '\n', encoding='utf-8')
         secrets = [password, args.control_pin, args.control_user, args.control_url]
         redaction = _redact_tree(args.output, secrets)
         if redaction['modified_binary_files']:
@@ -585,6 +621,7 @@ def main():
             'formal_validation': formal_validation,
             'volume_validation': volume_validation,
             'pip_validation': pip_validation,
+            'stream_validation': stream_validation,
             'view_only': args.view_only,
             'client_attempts': client_attempts,
             'audio_requested': args.audio,

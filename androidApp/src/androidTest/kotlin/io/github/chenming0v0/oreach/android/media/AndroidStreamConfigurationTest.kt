@@ -101,21 +101,32 @@ class AndroidStreamConfigurationTest {
 
 /** 云端双端入口：复用原真实像素/点击/30秒门槛，只设置下次启动偏好。 */
 class StreamConfigurationClientSystemTest {
-    @Test fun realConfiguredPeerForRevocation() = runBlocking {
+    @Test fun realConfiguredPeerForRevocation(): Unit = runBlocking {
         val args = InstrumentationRegistry.getArguments()
         check(args.getString("expectNoMedia") == "true")
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as OreachApplication
         val port = app.mediaPort.streamConfigurationPort
         check(port.saveNextStart(port.streamConfiguration.value.nextPreference.copy(
             fps = (args.getString("streamFps") ?: "30").toInt(), bitrateKbps = 14000, qualityPreset = null)) is StreamChangeResult.SavedForNextStart)
-        MediaPeerFaultPathTest().realPeer()
-        check(app.media.state.value.presented == 0L)
-        check(port.streamConfiguration.value.confirmed == null)
+        val attempt = requireNotNull(args.getString("attempt"))
+        val evidence = JSONObject().put("status", "running")
+        try {
+            MediaPeerFaultPathTest().realPeer()
+            check(app.media.state.value.presented == 0L)
+            val configured = port.streamConfiguration.value
+            check(configured.confirmed == null)
+            check(configured.attempt != null && configured.submittedPreference?.bitrateKbps == 14000)
+            check(app.media.state.value.phase == "closed")
+            evidence.put("session_id", configured.attempt!!.sessionId)
+                .put("authorization_generation", configured.attempt!!.authorizationGeneration.toString())
+                .put("presented", app.media.state.value.presented).put("phase", app.media.state.value.phase)
+                .put("confirmed", JSONObject.NULL).put("status", "passed")
+        } finally { StreamConfigurationEvidence.save("client-stop", attempt, evidence) }
     }
     @Test fun realConfiguredClient() = runConfigured { MediaClientUserPathTest().realClientUserPath() }
     @Test fun realFormalConfiguredClient() = runConfigured { FormalMediaClientTest().realPhoneAppClient() }
 
-    private fun runConfigured(body: () -> Unit) = runBlocking {
+    private fun runConfigured(body: () -> Unit): Unit = runBlocking {
         val args = InstrumentationRegistry.getArguments()
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as OreachApplication
         val port = app.mediaPort.streamConfigurationPort
@@ -123,6 +134,9 @@ class StreamConfigurationClientSystemTest {
             fps = (args.getString("streamFps") ?: "30").toInt(),
             bitrateKbps = (args.getString("streamBitrateKbps") ?: "14000").toInt(), qualityPreset = null)
         check(port.saveNextStart(selected) is StreamChangeResult.SavedForNextStart)
+        val saved = port.streamConfiguration.value.nextPreference
+        val attempt = requireNotNull(args.getString("attempt"))
+        val evidence = JSONObject().put("status", "running").put("requested", StreamConfigurationEvidence.preference(saved))
         val observation = async(Dispatchers.IO) {
             withTimeout(90_000) {
                 while (port.streamConfiguration.value.phase != StreamConfigurationPhase.StreamingUnconfirmed) delay(50)
@@ -134,13 +148,23 @@ class StreamConfigurationClientSystemTest {
             val surface = surfaceField.getLong(app.media)
             val frames = app.media.state.value.presented
             check(surface > 0)
+            evidence.put("context", StreamConfigurationEvidence.context(app)).put("surface_before", surface)
+                .put("presented_before", frames).put("submitted_before", StreamConfigurationEvidence.preference(requireNotNull(before.submittedPreference)))
+                .put("confirmed", JSONObject.NULL)
+            StreamConfigurationEvidence.save("client", attempt, evidence)
             check(port.saveNextStart(before.nextPreference.copy(bitrateKbps = 8000, qualityPreset = "高清")) is StreamChangeResult.SavedForNextStart)
             check(port.changeCurrent(requireNotNull(before.attempt?.target), selected) is StreamChangeResult.Unsupported)
             delay(1000)
             check(surfaceField.getLong(app.media) == surface && app.media.objects.contains(surface))
             check(app.media.state.value.presented > frames)
             check(port.streamConfiguration.value.submittedPreference == before.submittedPreference)
+            evidence.put("surface_after", surfaceField.getLong(app.media)).put("surface_registered", app.media.objects.contains(surface))
+                .put("presented_after", app.media.state.value.presented).put("unsupported", true)
+                .put("context_after", StreamConfigurationEvidence.context(app))
+                .put("submitted_after", StreamConfigurationEvidence.preference(requireNotNull(port.streamConfiguration.value.submittedPreference)))
+                .put("next", StreamConfigurationEvidence.preference(port.streamConfiguration.value.nextPreference))
         }
-        try { body(); observation.await() } finally { observation.cancelAndJoin() }
+        try { body(); observation.await(); evidence.put("status", "passed") }
+        finally { observation.cancelAndJoin(); StreamConfigurationEvidence.save("client", attempt, evidence) }
     }
 }

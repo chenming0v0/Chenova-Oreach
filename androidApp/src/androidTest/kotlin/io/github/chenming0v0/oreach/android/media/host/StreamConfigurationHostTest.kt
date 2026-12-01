@@ -13,6 +13,16 @@ import java.util.concurrent.atomic.AtomicReference
 
 class StreamConfigurationHostTest {
     @Test fun encoderPolicyRejectsOutOfRangeWithoutClamping() {
+        for (type in listOf(StreamConfigurationHostSystemTest::class.java,
+            io.github.chenming0v0.oreach.android.media.StreamConfigurationClientSystemTest::class.java)) {
+            for (method in type.declaredMethods.filter { it.getAnnotation(Test::class.java) != null })
+                assertEquals("JUnit系统入口必须返回void：${method.name}", Void.TYPE, method.returnType)
+        }
+        val bridge = HostCaptureBridge::class.java
+        assertEquals(String::class.java, bridge.getMethod("configureStream", Int::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType).returnType)
+        assertEquals(Int::class.javaPrimitiveType, bridge.getMethod("readVideo", java.nio.ByteBuffer::class.java, LongArray::class.java).returnType)
+        assertEquals(Void.TYPE, bridge.getMethod("requestSyncFrame").returnType)
         assertEquals(14000000, EncoderSelection.bitrateBps(14000))
         assertEquals(1200000, EncoderSelection.bitrateBps(1200))
         for (value in listOf(-1, 0, 20001, Int.MAX_VALUE))
@@ -79,10 +89,40 @@ class StreamConfigurationHostSystemTest {
         } finally { harness.close() }
     }
 
+    @Test fun realFormalConfigurationAndRestart() {
+        val harness = ProductionHostDeviceHarness(formal = true)
+        var previousCapture = 0L
+        try {
+            for (budget in listOf(8000, 14000)) {
+                harness.expectStreamConfiguration(budget)
+                val consent = harness.consent(true)
+                assertTrue(consent.ready && consent.inputAvailable && consent.inputMappable)
+                assertTrue(consent.captureId > 0 && consent.captureId != previousCapture)
+                previousCapture = consent.captureId
+                val result = harness.streamFor(UUID.randomUUID().toString(), 31_000)
+                assertTrue(result.renderedDurationMs >= 30000 && result.buttonChangedViaGameStream && result.textChangedViaGameStream)
+                val observation = harness.streamConfigurationObservation()
+                val stream = observation.getJSONObject("stream")
+                assertEquals(2L, stream.getLong("config_revision"))
+                assertEquals(1280, stream.getInt("width")); assertEquals(720, stream.getInt("height")); assertEquals(30, stream.getInt("fps"))
+                assertTrue(stream.getBoolean("configured") && stream.getBoolean("stream_accepted"))
+                assertTrue(stream.getInt("encoder_bitrate_kbps") in 1 until budget)
+                assertFalse(stream.isNull("first_idr_pts_us")); assertFalse(stream.isNull("first_idr_monotonic_ns"))
+                assertEquals(observation.getLong("bootstrap_encoder_instance"), stream.getLong("encoder_instance"))
+                assertEquals(observation.getInt("initial_virtual_display_identity"), observation.getInt("virtual_display_identity"))
+                assertEquals(observation.getInt("initial_virtual_display_id"), observation.getInt("virtual_display_id"))
+                val stopped = harness.stop()
+                assertTrue(stopped.closed && stopped.oldCaptureRejected && stopped.oldGenerationInputRejected)
+            }
+            harness.saveFormalRounds()
+        } finally { harness.close() }
+    }
+
     @Test fun frameworkStopDuringInitialConfiguration() {
         val stage = requireNotNull(InstrumentationRegistry.getArguments().getString("revokeStage"))
         check(stage in listOf("input_paused", "detached", "before_codec", "codec_started", "before_attach", "attached"))
         val harness = ProductionHostDeviceHarness()
+        harness.expectStreamConfiguration(14000)
         val reached = AtomicReference<HostCaptureBridge?>()
         HostCaptureBridge.configurationObserverForVerification = { bridge, current ->
             if (current == stage) {
@@ -106,6 +146,7 @@ class StreamConfigurationHostSystemTest {
             assertNotNull(runCatching { bridge.configureStream(1280, 720, 30, 8000) }.exceptionOrNull())
             val stopped = harness.stop()
             assertTrue(stopped.closed); assertTrue(stopped.oldCaptureRejected); assertTrue(stopped.oldGenerationInputRejected)
+            harness.saveConfigurationRevocation(stage, bridge, stopped)
         } finally {
             HostCaptureBridge.configurationObserverForVerification = null
             harness.close()

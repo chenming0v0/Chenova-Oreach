@@ -24,6 +24,7 @@ class HostCaptureBridge internal constructor(
     private val service: ProjectionService,
     private val projection: MediaProjection,
     private val callbacks: ProjectionService.Callbacks,
+    private val trace: ProjectionTrace,
 ) : DisplayManager.DisplayListener {
     private val main = Handler(Looper.getMainLooper())
     private val live = AtomicBoolean(true)
@@ -71,10 +72,11 @@ class HostCaptureBridge internal constructor(
         } },
         publishGeometry = { onMain { check(isAuthorized()); updateInputMapping() } },
         revoke = { revoke("failed") },
-        observeStage = { configurationObserverForVerification?.invoke(this, it) })
+        observeStage = ::configurationStage)
     private val callback = object : MediaProjection.Callback() {
         override fun onStop() {
             projectionStopped.set(true)
+            trace.record("projection_on_stop")
             revoke("capture_revoked")
         }
         override fun onCapturedContentResize(width: Int, height: Int) {
@@ -106,16 +108,20 @@ class HostCaptureBridge internal constructor(
         val initial = stream.bootstrap(handle)
         val codec = initial.encoder
         bootstrapEncoderInstance = codec.instanceId()
+        trace.record("bootstrap", stream.observation())
         val surface = requireNotNull(codec.inputSurface())
         check(isAuthorized()) { "录屏授权已撤销" }
         onMain {
             check(isAuthorized())
+            trace.record("create_virtual_display_call")
             display = projection.createVirtualDisplay("Oreach Android Screen", initial.width, initial.height,
                 densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, main)
             check(display != null)
             virtualDisplayCreations++
             initialDisplayIdentity = System.identityHashCode(display)
             initialDisplayId = requireNotNull(display).display.displayId
+            trace.record("create_virtual_display_return", JSONObject().put("virtual_display_identity", initialDisplayIdentity)
+                .put("virtual_display_id", initialDisplayId))
         }
         if (systemAudio) {
             val capture = PlaybackCapture()
@@ -153,7 +159,10 @@ class HostCaptureBridge internal constructor(
         }.toString()
     }
     private fun stopProjection() {
-        if (projectionStopped.compareAndSet(false, true)) projection.stop()
+        if (projectionStopped.compareAndSet(false, true)) {
+            trace.record("projection_stop_call")
+            projection.stop()
+        }
     }
     /** 云端 instrumentation 调用真实 Android stop API，验证框架 onStop 回调和owner回收。 */
     internal fun stopProjectionForVerification() {
@@ -172,6 +181,7 @@ class HostCaptureBridge internal constructor(
         put("audio_requested", audioRequested); put("audio_capture", audio != null)
         put("source_refresh_rate", sourceRefreshRate)
         put("projection_identity", System.identityHashCode(projection))
+        put("capture_trace_id", trace.id); put("system_trace", trace.snapshot())
         put("virtual_display_creations", virtualDisplayCreations)
         put("virtual_display_identity", display?.let { System.identityHashCode(it) } ?: JSONObject.NULL)
         put("virtual_display_id", display?.display?.displayId ?: JSONObject.NULL)
@@ -184,8 +194,18 @@ class HostCaptureBridge internal constructor(
             put("mode_evidence", EncoderSelection.modes(current.encoder.codecInfo(), sourceRefreshRate, current.fps))
         }
     }.toString()
-    @Synchronized fun configureStream(width: Int, height: Int, fps: Int, encoderBitrateKbps: Int): String =
-        stream.configure(width, height, fps, encoderBitrateKbps, sourceRefreshRate)
+    @Synchronized fun configureStream(width: Int, height: Int, fps: Int, encoderBitrateKbps: Int): String {
+        trace.record("configure_request", JSONObject().put("width", width).put("height", height).put("fps", fps)
+            .put("encoder_bitrate_kbps", encoderBitrateKbps).put("media_id", media).put("generation", generation))
+        val result = JSONObject(stream.configure(width, height, fps, encoderBitrateKbps, sourceRefreshRate))
+            .put("capture_trace_id", trace.id)
+        trace.record("configure_return", result)
+        return result.toString()
+    }
+    private fun configurationStage(stage: String) {
+        trace.record(stage, stream.observation())
+        configurationObserverForVerification?.invoke(this, stage)
+    }
     fun readVideo(destination: ByteBuffer, metadata: LongArray): Int = stream.read(destination, metadata)
     fun requestSyncFrame() = stream.requestSyncFrame()
     fun setBitrate(value: Int) = stream.setBitrate(value)
@@ -225,6 +245,7 @@ class HostCaptureBridge internal constructor(
         }
         handle = 0
         stopped.set(true)
+        trace.record("capture_closed")
         if (revoked.compareAndSet(false, true)) callbacks.onRevoked(this, "user")
     }
     private fun <T> onMain(block: () -> T): T {
