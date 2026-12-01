@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,6 +38,8 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.State
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -44,7 +47,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -237,6 +246,15 @@ fun Pressable(
     }
 }
 
+/** 合并文字、角色与禁用状态；平台缓存的无障碍回调也必须读取最新门控与动作。 */
+internal fun Modifier.phoneButtonSemantics(enabled: State<Boolean>, action: State<() -> Unit>): Modifier = semantics(mergeDescendants = true) {
+    role = Role.Button
+    if (!enabled.value) disabled()
+    onClick {
+        if (enabled.value) { action.value(); true } else false
+    }
+}
+
 @Composable
 fun PhoneButton(
     text: String,
@@ -248,6 +266,8 @@ fun PhoneButton(
     textColor: Color? = null,
     onClick: () -> Unit,
 ) {
+    val currentEnabled = rememberUpdatedState(enabled)
+    val currentAction = rememberUpdatedState(onClick)
     val c = OreachTheme.colors
     val bg = when {
         background != null -> background
@@ -260,7 +280,7 @@ fun PhoneButton(
         primary -> c.onPrimary
         else -> c.onSurface
     }
-    Pressable(modifier = modifier.height(50.dp), enabled = enabled, scale = 0.96f, onClick = onClick) {
+    Pressable(modifier = modifier.height(50.dp).phoneButtonSemantics(currentEnabled, currentAction), enabled = enabled, scale = 0.96f, onClick = onClick) {
         Row(
             Modifier.fillMaxSize().clip(buttonShape()).background(bg),
             horizontalArrangement = Arrangement.Center,
@@ -279,7 +299,7 @@ fun PhoneButton(
 fun PhoneMiniButton(text: String, onClick: () -> Unit) {
     val c = OreachTheme.colors
     Pressable(Modifier.height(30.dp).clip(RoundedCornerShape(15.dp)).background(c.primaryWeak), onClick = onClick) {
-        Box(Modifier.padding(horizontal = 13.dp).fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxHeight().padding(horizontal = 13.dp), contentAlignment = Alignment.Center) {
             PText(text, PhoneType.buttonSmall, c.primary, maxLines = 1)
         }
     }
@@ -328,6 +348,7 @@ fun PhoneRow(
     iconContent: (@Composable () -> Unit)? = null,
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
+    divider: Boolean = false,
     end: @Composable RowScope.() -> Unit = {},
 ) {
     val c = OreachTheme.colors
@@ -335,6 +356,9 @@ fun PhoneRow(
         Row(
             modifier.fillMaxWidth().heightIn(min = 66.dp)
                 .background(if (pressed) c.surfacePressed else Color.Transparent)
+                .drawBehind {
+                    if (divider) drawRect(c.divider, Offset(62.dp.toPx(), 0f), Size(size.width - 62.dp.toPx(), 1.dp.toPx()))
+                }
                 .padding(start = 18.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -349,7 +373,7 @@ fun PhoneRow(
                 PText(title, PhoneType.rowTitle, if (enabled) c.onSurface else c.onSurface3, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (sub != null) {
                     Spacer(Modifier.height(3.dp))
-                    PText(sub, PhoneType.small, c.onSurface2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    PText(sub, PhoneType.small.copy(fontSize = 13.sp, lineHeight = 18.sp), c.onSurface2, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             end()
@@ -362,12 +386,14 @@ fun PhoneRow(
     }
 }
 
+internal fun phonePageHorizontalPadding(width: Dp): Dp = maxOf(16.dp, (width - 760.dp) / 2f)
+
 @Composable
 fun PhonePageColumn(content: @Composable ColumnScope.() -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(horizontal = if (maxWidth > maxHeight) 42.dp else 16.dp)
+                .padding(horizontal = phonePageHorizontalPadding(maxWidth))
                 .padding(bottom = 28.dp),
             content = content,
         )

@@ -14,8 +14,38 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.*
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsModifier
+import androidx.compose.ui.semantics.SemanticsProperties
 
 class DesktopBusinessTest {
+    @Test fun buttonSemanticsMergeTextAndBlockDisabledAccessibilityActivation() {
+        var clicks = 0
+        val enabled = mutableStateOf(false)
+        val action = mutableStateOf<() -> Unit>({ clicks++ })
+        val modifier = Modifier.desktopButtonSemantics(enabled, action)
+        val element = modifier.foldIn(emptyList<SemanticsModifier>()) { found, item ->
+            if (item is SemanticsModifier) found + item else found
+        }.single()
+        val cachedClick = element.semanticsConfiguration[SemanticsActions.OnClick].action!!
+        for (next in listOf(false, true, false)) {
+            enabled.value = next
+            val config = element.semanticsConfiguration
+            assertTrue(config.isMergingSemanticsOfDescendants)
+            assertEquals(Role.Button, config[SemanticsProperties.Role])
+            assertEquals(!next, config.contains(SemanticsProperties.Disabled))
+            assertEquals(next, cachedClick())
+        }
+        assertEquals(1, clicks)
+        action.value = { clicks += 10 }
+        enabled.value = true
+        assertTrue(cachedClick())
+        assertEquals(11, clicks)
+    }
+
     private val target = SavedDevice("same-device", "伙伴", "a")
     private val route = ConnectionRoute("opaque:ticket/01?actual", "真实候选", RouteSource.SelfHosted,
         "direct-quic", true, "可用", "a", target.id, expiresAt = 1_030_000, grant = SessionPurpose.RemoteControl.wire)

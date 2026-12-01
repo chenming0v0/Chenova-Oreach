@@ -6,12 +6,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,9 +23,7 @@ import io.github.chenming0v0.oreach.ui.theme.*
 fun PhoneMinePage(state: PhoneUiState, onGuide: (() -> Unit)? = null, onScan: (() -> Unit)? = null) {
     val c = OreachTheme.colors
     val shown = state.shownIdentity()
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 28.dp),
-    ) {
+    PhonePageColumn {
         Box(Modifier.fillMaxWidth().padding(top = 26.dp, bottom = 28.dp)) {
             Pressable(
                 Modifier.fillMaxWidth().guide(GuideTargetIds.ME_HEAD).prototypeEnter(0),
@@ -72,7 +67,7 @@ fun PhoneMinePage(state: PhoneUiState, onGuide: (() -> Unit)? = null, onScan: ((
                 }
             }
             Box(Modifier.align(Alignment.TopEnd).padding(top = 4.dp).guide(GuideTargetIds.ME_SCAN)) {
-                PhoneIconButton("scan", size = 40.dp, iconSize = 26.dp, tint = c.onSurface) {
+                PhoneIconButton("scan", size = 34.dp, iconSize = 26.dp, tint = c.onSurface2) {
                     onScan?.invoke() ?: state.openScan()
                 }
             }
@@ -89,9 +84,9 @@ fun PhoneMinePage(state: PhoneUiState, onGuide: (() -> Unit)? = null, onScan: ((
                 Triple("gear", "设置", "settings"),
             )
             items.forEachIndexed { index, item ->
-                if (index > 0) RowDivider()
                 PhoneRow(
                     title = item.second,
+                    divider = index > 0,
                     icon = item.first,
                     iconTint = c.onSurface,
                     modifier = if (item.third == "guide") Modifier.guide(GuideTargetIds.ME_GUIDE) else Modifier,

@@ -41,6 +41,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.State
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -48,6 +50,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -172,6 +179,15 @@ fun DSurfaceRow(
     )
 }
 
+/** 合并文字、角色与禁用状态；平台缓存的无障碍回调也必须读取最新门控与动作。 */
+internal fun Modifier.desktopButtonSemantics(enabled: State<Boolean>, action: State<() -> Unit>): Modifier = semantics(mergeDescendants = true) {
+    role = Role.Button
+    if (!enabled.value) disabled()
+    onClick {
+        if (enabled.value) { action.value(); true } else false
+    }
+}
+
 @Composable
 fun DPrimaryButton(
     text: String,
@@ -180,10 +196,12 @@ fun DPrimaryButton(
     height: Dp = 50.dp,
     onClick: () -> Unit,
 ) {
+    val currentEnabled = rememberUpdatedState(enabled)
+    val currentAction = rememberUpdatedState(onClick)
     val source = remember { MutableInteractionSource() }
     val c = OreachTheme.colors
     Box(
-        modifier.prototypePress(source, enabled, OreachMotion.buttonScale)
+        modifier.desktopButtonSemantics(currentEnabled, currentAction).prototypePress(source, enabled, OreachMotion.buttonScale)
             .height(height)
             .clip(RoundedCornerShape(OreachRadius.button))
             .background(if (enabled) c.primary else c.primaryDisabled)
@@ -202,10 +220,12 @@ fun DSecondaryButton(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
+    val currentEnabled = rememberUpdatedState(enabled)
+    val currentAction = rememberUpdatedState(onClick)
     val source = remember { MutableInteractionSource() }
     val c = OreachTheme.colors
     Box(
-        modifier.prototypePress(source, enabled, OreachMotion.buttonScale)
+        modifier.desktopButtonSemantics(currentEnabled, currentAction).prototypePress(source, enabled, OreachMotion.buttonScale)
             .height(height)
             .clip(RoundedCornerShape(OreachRadius.button))
             .background(c.surface3)
@@ -338,6 +358,7 @@ fun DTextField(
     password: Boolean = false,
     mono: Boolean = false,
     singleLine: Boolean = true,
+    background: Color = OreachTheme.colors.surface3,
 ) {
     val c = OreachTheme.colors
     val source = remember { MutableInteractionSource() }
@@ -349,7 +370,7 @@ fun DTextField(
             .fillMaxWidth()
             .height(if (singleLine) 50.dp else 110.dp)
             .clip(RoundedCornerShape(OreachRadius.input))
-            .background(c.surface3)
+            .background(background)
             .border(1.5.dp, if (focused) c.primary else Color.Transparent, RoundedCornerShape(OreachRadius.input)),
         textStyle = TextStyle(
             color = c.onSurface,
@@ -508,13 +529,14 @@ fun DPageColumn(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-fun DPageTitle(title: String, modifier: Modifier = Modifier, right: @Composable RowScope.() -> Unit = {}) {
+fun DPageTitle(title: String, modifier: Modifier = Modifier, desktopStyle: Boolean = false,
+    bottom: Dp = if (desktopStyle) 18.dp else 16.dp, right: @Composable RowScope.() -> Unit = {}) {
     Row(
-        modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 22.dp, bottom = 16.dp),
+        modifier.fillMaxWidth().padding(horizontal = if (desktopStyle) 0.dp else 4.dp, top = if (desktopStyle) 26.dp else 22.dp, bottom = bottom),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        DTxt(title, size = 30.sp, weight = FontWeight.Bold)
+        DTxt(title, size = if (desktopStyle) 28.sp else 30.sp, weight = FontWeight.Bold, lineHeight = if (desktopStyle) 38.sp else 43.5.sp)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), content = right)
     }
 }

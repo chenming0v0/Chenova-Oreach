@@ -45,18 +45,16 @@ fun PhoneServersPage(state: PhoneUiState) {
         SmallTitle("登录")
         PhoneCard(Modifier.guide(GuideTargetIds.SERVERS_LOGIN).prototypeEnter(1)) {
             LoginRow(state, SourceKind.Official)
-            RowDivider()
-            LoginRow(state, SourceKind.Tailscale)
+            LoginRow(state, SourceKind.Tailscale, divider = true)
         }
         SmallTitle("我的服务器${if (state.servers.isNotEmpty()) " ${state.servers.size}" else ""}")
         PhoneCard {
             state.servers.forEachIndexed { index, server ->
-                if (index > 0) RowDivider()
-                ServerRow(state, server.id)
+                ServerRow(state, server.id, divider = index > 0)
             }
-            if (state.servers.isNotEmpty()) RowDivider()
             PhoneRow(
                 title = "添加服务器",
+                divider = state.servers.isNotEmpty(),
                 modifier = Modifier.guide(GuideTargetIds.SERVERS_ADD),
                 sub = "粘贴 TUI 输出的地址和证书指纹，或扫码",
                 onClick = { state.push(PhoneModal.AddServer()) },
@@ -206,7 +204,7 @@ private fun GlassPill(text: String, chevron: Boolean) {
 }
 
 @Composable
-private fun LoginRow(state: PhoneUiState, kind: SourceKind) {
+private fun LoginRow(state: PhoneUiState, kind: SourceKind, divider: Boolean = false) {
     val c = OreachTheme.colors
     val on = if (kind == SourceKind.Official) state.officialLoggedIn else state.tsLoggedIn
     val title = if (kind == SourceKind.Official) "官方服务器" else "Tailscale"
@@ -218,6 +216,7 @@ private fun LoginRow(state: PhoneUiState, kind: SourceKind) {
     PhoneRow(
         title = title,
         sub = sub,
+        divider = divider,
         iconContent = { SourceSquare(kind, 30.dp, on) },
         onClick = {
             if (kind == SourceKind.Official) {
@@ -227,11 +226,11 @@ private fun LoginRow(state: PhoneUiState, kind: SourceKind) {
             }
         },
     ) {
-        if (on) {
-            PhoneTag("已登录", sourceColor(kind, c))
-            ChevronRight()
-        } else {
-            Box(Modifier.padding(end = 2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (on) {
+                PhoneTag("已登录", sourceColor(kind, c))
+                ChevronRight()
+            } else {
                 PhoneMiniButton("登录") {
                     state.push(if (kind == SourceKind.Official) PhoneModal.LoginOfficial() else PhoneModal.LoginTs())
                 }
@@ -241,7 +240,7 @@ private fun LoginRow(state: PhoneUiState, kind: SourceKind) {
 }
 
 @Composable
-private fun ServerRow(state: PhoneUiState, id: String) {
+private fun ServerRow(state: PhoneUiState, id: String, divider: Boolean = false) {
     val c = OreachTheme.colors
     val server = state.servers.firstOrNull { it.id == id } ?: return
     val latency = state.snapshot.phoneServerLatency(server.id)
@@ -253,15 +252,14 @@ private fun ServerRow(state: PhoneUiState, id: String) {
     }
     PhoneRow(
         title = server.name,
+        divider = divider,
         sub = "${state.hostOf(server.url)} · $stateText · $latency",
         iconContent = { SourceSquare(SourceKind.Server, 30.dp, server.loggedIn && server.online) },
         onClick = { state.push(PhoneModal.ServerDetail(server.id)) },
     ) {
-        if (!server.loggedIn) {
-            Box(Modifier.padding(end = 2.dp)) {
-                PhoneMiniButton("登录") { state.push(PhoneModal.LoginServer(server.id)) }
-            }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (!server.loggedIn) PhoneMiniButton("登录") { state.push(PhoneModal.LoginServer(server.id)) }
+            ChevronRight()
         }
-        ChevronRight()
     }
 }

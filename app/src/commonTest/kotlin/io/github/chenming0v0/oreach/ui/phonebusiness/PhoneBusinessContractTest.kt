@@ -5,13 +5,52 @@ package io.github.chenming0v0.oreach.ui.phonebusiness
 import io.github.chenming0v0.oreach.domain.*
 import io.github.chenming0v0.oreach.ui.integration.*
 import io.github.chenming0v0.oreach.ui.phone.*
+import io.github.chenming0v0.oreach.ui.desktop.desktopCanConnect
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.*
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsModifier
+import androidx.compose.ui.semantics.SemanticsProperties
 
 class PhoneBusinessContractTest {
+    @Test fun phonePageKeepsNormalInsetsAndCentersWideContent() {
+        assertEquals(16.dp, phonePageHorizontalPadding(390.dp))
+        assertEquals(42.dp, phonePageHorizontalPadding(844.dp))
+        assertEquals(16.dp, phonePageHorizontalPadding(600.dp))
+        assertEquals(100.dp, phonePageHorizontalPadding(960.dp))
+    }
+
+    @Test fun buttonSemanticsMergeTextAndBlockDisabledAccessibilityActivation() {
+        var clicks = 0
+        val enabled = mutableStateOf(false)
+        val action = mutableStateOf<() -> Unit>({ clicks++ })
+        val modifier = Modifier.phoneButtonSemantics(enabled, action)
+        val element = modifier.foldIn(emptyList<SemanticsModifier>()) { found, item ->
+            if (item is SemanticsModifier) found + item else found
+        }.single()
+        val cachedClick = element.semanticsConfiguration[SemanticsActions.OnClick].action!!
+        for (next in listOf(false, true, false)) {
+            enabled.value = next
+            val config = element.semanticsConfiguration
+            assertTrue(config.isMergingSemanticsOfDescendants)
+            assertEquals(Role.Button, config[SemanticsProperties.Role])
+            assertEquals(!next, config.contains(SemanticsProperties.Disabled))
+            assertEquals(next, cachedClick())
+        }
+        assertEquals(1, clicks)
+        action.value = { clicks += 10 }
+        enabled.value = true
+        assertTrue(cachedClick())
+        assertEquals(11, clicks)
+    }
+
     private val target = SavedDevice("same-device", "设备甲", "profile-a")
     private val route = ConnectionRoute("opaque/route:?a=1", "实际线路", RouteSource.SelfHosted, "direct-quic", true, "可用",
         target.profileId, target.id, expiresAt = 1_030_000, grant = SessionPurpose.RemoteControl.wire)
@@ -62,6 +101,41 @@ class PhoneBusinessContractTest {
         assertFalse(s.copy(connection = s.connection.copy(routesBusy = true)).phoneCanConnect(target, route.id))
         assertFalse(s.copy(nowMillis = 1_040_000).phoneCanConnect(target, route.id))
         assertFalse(s.phoneCanConnect(target, "srv-profile-a"))
+    }
+
+    @Test fun bothRootsAcceptTailnetWithoutDirectUdpAndRejectInvalidOrCrossSourceCandidates() {
+        val peer = SavedDevice("same-device", "Tailnet伙伴", TAILSCALE_IDENTITY)
+        val candidate = route.copy(id = "tailnet-ticket", source = RouteSource.Tailscale, profileId = null, targetDeviceId = peer.id)
+        val initial = ready().let { it.copy(connection = it.connection.copy(
+            info = it.connection.info!!.copy(capabilities = mapOf("direct_udp" to false, "tailscale" to true)),
+            selectedDevice = peer, routes = RouteSelection(listOf(candidate)))) }
+        fun check(snapshot: UiSnapshot, expected: Boolean, device: SavedDevice = peer, id: String? = candidate.id) {
+            assertEquals(expected, snapshot.phoneCanConnect(device, id))
+            assertEquals(expected, snapshot.desktopCanConnect(device, id))
+        }
+        check(initial, true)
+        check(initial, false, id = null)
+        check(initial, false, id = "replaced-route")
+        check(initial, false, device = peer.copy(profileId = "onexus"))
+        check(initial, false, device = peer.copy(id = "another-device"))
+        check(initial.copy(nowMillis = candidate.expiresAt!!), false)
+        check(initial.copy(connection = initial.connection.copy(routesBusy = true)), false)
+        check(initial.copy(media = MediaUiState(phase = MediaPhase.WaitingForFrame,
+            authorization = MediaAuthorization("old", "a", "session", "peer", "key", MediaRole.Client, 1u, 2000))), false)
+        listOf(candidate.copy(available = false), candidate.copy(expiresAt = null),
+            candidate.copy(targetDeviceId = "another-device"), candidate.copy(profileId = "onexus"),
+            candidate.copy(grant = SessionPurpose.Diagnostic.wire), candidate.copy(source = RouteSource.Direct),
+            candidate.copy(source = RouteSource.SelfHosted, profileId = TAILSCALE_IDENTITY)).forEach { invalid ->
+            check(initial.copy(connection = initial.connection.copy(routes = RouteSelection(listOf(invalid)))), false)
+        }
+        for (source in listOf(RouteSource.Official, RouteSource.SelfHosted)) {
+            val accountRoute = route.copy(source = source, available = false)
+            val onexus = initial.copy(connection = initial.connection.copy(selectedDevice = target,
+                routes = RouteSelection(listOf(accountRoute, candidate))))
+            check(onexus, false, target, accountRoute.id)
+            check(onexus, false, target, candidate.id)
+            check(onexus.copy(connection = onexus.connection.copy(routes = RouteSelection(listOf(accountRoute.copy(available = true))))), true, target, accountRoute.id)
+        }
     }
 
     @Test fun selectedExpiredRouteIsNotSilentlyReplacedOnSnapshotUpdate() = runTest {
