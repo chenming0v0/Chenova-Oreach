@@ -54,7 +54,7 @@ else
     instrumentation_started=true
     set +e
     adb shell am instrument -w -r \
-        -e class io.github.chenming0v0.oreach.android.media.client.AndroidMediaSinkTest,io.github.chenming0v0.oreach.android.media.client.ClientInputMapperTest \
+        -e class io.github.chenming0v0.oreach.android.media.client.AndroidMediaSinkTest,io.github.chenming0v0.oreach.android.media.client.ClientInputMapperTest,io.github.chenming0v0.oreach.android.media.client.AndroidMediaViewPointerCaptureTest \
         -e mediaCodec "${MEDIA_CODEC:-}" \
         "$media_test_package/androidx.test.runner.AndroidJUnitRunner" \
         > "$media_evidence/instrumentation.stdout.txt" \
