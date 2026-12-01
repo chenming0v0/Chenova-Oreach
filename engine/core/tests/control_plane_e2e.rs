@@ -80,6 +80,20 @@ fn accept(host: &Engine, p: &Value, key: &str) {
     assert_eq!(v["state"], "accepted");
     assert!(v.get("admission").is_none());
 }
+fn wait_connected(e: &Engine, id: &str) {
+    // 批准仅启动主机worker；客户端返回不代表主机已发布本端认证状态。
+    let end = Instant::now() + Duration::from_secs(8);
+    loop {
+        let state = call(e, "status", json!({})).unwrap();
+        if state["status"] == "connected" {
+            assert_eq!(state["session_id"], id, "主机连接必须属于本次批准");
+            return;
+        }
+        assert_eq!(state["status"], "connecting", "主机连接提前终止");
+        assert!(Instant::now() < end, "等待主机发布已认证会话超时");
+        thread::sleep(Duration::from_millis(50));
+    }
+}
 #[test]
 #[ignore = "由control_plane_e2e.py在GitHub临时真实HTTPS后端上执行"]
 fn real_https_two_engines_register_approve_mtls_probe_revoke_and_isolate() {
@@ -156,9 +170,30 @@ fn real_https_two_engines_register_approve_mtls_probe_revoke_and_isolate() {
     assert_eq!(connected["route_id"], selected);
     assert_eq!(connected["peer_device_id"], target);
     assert_eq!(connected["protocol"], "ornova/0.2");
-    for e in [&*host, &*client] {
-        let probe = call(e, "probe", json!({"message":"真实HTTPS → mTLS → probe"})).unwrap();
+    assert_eq!(connected["session_id"], pending["session_id"]);
+    wait_connected(&host, pending["session_id"].as_str().unwrap());
+    for (role, e, peer) in [("host", &*host, &c), ("client", &*client, &h)] {
+        let state = call(e, "status", json!({})).unwrap();
+        assert_eq!(state["status"], "connected");
+        assert_eq!(state["session_id"], pending["session_id"]);
+        assert_eq!(state["control_session_id"], pending["session_id"]);
+        assert_eq!(state["peer_device_id"], peer["device"]["device_id"]);
+        assert_eq!(
+            state["peer_public_key"],
+            peer["device"]["identity_key"]["public_key"]
+        );
+        assert_eq!(state["grant"], "diagnostic_echo");
+        let authenticated = e.authenticated_session().unwrap();
+        assert_eq!(
+            authenticated.session_id(),
+            pending["session_id"].as_str().unwrap()
+        );
+        assert_eq!(authenticated.route_id(), state["route_id"].as_str().unwrap());
+        let probe = call(e, "probe", json!({"message":"真实HTTPS → mTLS → probe"}))
+            .unwrap_or_else(|error| panic!("{role} probe失败: {}", error.code));
         assert_eq!(probe["measurement_state"], "success");
+        assert_eq!(probe["session_id"], pending["session_id"]);
+        assert_eq!(probe["peer_device_id"], peer["device"]["device_id"]);
         assert!(probe["rtt_ms"].as_f64().unwrap() >= 0.0);
     }
     let reference = client.authenticated_session().unwrap();

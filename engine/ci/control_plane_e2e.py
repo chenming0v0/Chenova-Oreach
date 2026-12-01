@@ -16,6 +16,8 @@ import time
 import urllib.error
 import urllib.request
 
+from control_plane_e2e_evidence import inspect_test_log
+
 
 SCENARIOS = [
     ("control_plane_e2e", "real_https_two_engines_register_approve_mtls_probe_revoke_and_isolate"),
@@ -192,10 +194,22 @@ def run_scenario(args, target, name, deadline):
             env["OREACH_TEST_PIN" + suffix] = hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert.read_text())).hexdigest()
         command = ["cargo", "test", "--locked", "-p", "oreach-core", "--test", target,
                    name, "--", "--exact", "--ignored", "--nocapture", "--test-threads=1"]
-        with (output / "control-plane-test.log").open("w", encoding="utf-8") as log:
-            subprocess.run(command, cwd=args.engine, env=env, stdout=log, stderr=subprocess.STDOUT,
-                           check=True, timeout=max(1, min(360, deadline - time.monotonic())))
-    return {"name": name, "result": "passed", "seconds": time.monotonic() - started}
+        test_log = output / "control-plane-test.log"
+        exit_code = None
+        try:
+            with test_log.open("w", encoding="utf-8") as log:
+                completed = subprocess.run(command, cwd=args.engine, env=env, stdout=log,
+                                           stderr=subprocess.STDOUT, check=False,
+                                           timeout=max(1, min(360, deadline - time.monotonic())))
+                exit_code = completed.returncode
+        finally:
+            evidence = inspect_test_log(test_log, target, name, exit_code)
+            (output / "test-result.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
+        completed.check_returncode()
+        if evidence["check"] != "passed":
+            raise RuntimeError(evidence["check"])
+    return {"name": name, "result": "passed", "seconds": time.monotonic() - started,
+            "test_evidence": evidence}
 
 
 def main():
@@ -216,6 +230,7 @@ def main():
               "engine_instances_per_scenario": 2, "backend_sha": args.backend_sha,
               "backend_binary_sha256": hashlib.sha256(args.onexus_bin.read_bytes()).hexdigest(),
               "run_id": os.environ["GITHUB_RUN_ID"], "sha": os.environ["GITHUB_SHA"],
+              "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
               "media_presented": False, "input_feedback_verified": False,
               "media_backend": "controlled offer/route fixture; real HTTPS, mTLS, streams and datagrams"}
     result_file = args.output / "control-plane-results.json"
