@@ -64,6 +64,8 @@ fn server(name: &str, status: &str, body: &str, extra: &str, expired: bool) -> S
                 _ => return,
             }
         };
+        // Windows 上 accept 出的 socket 继承 listener 的非阻塞标志，Linux 会清掉。
+        socket.set_nonblocking(false).unwrap();
         socket
             .set_read_timeout(Some(Duration::from_secs(3)))
             .unwrap();
