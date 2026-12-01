@@ -188,7 +188,10 @@ fn real_https_two_engines_register_approve_mtls_probe_revoke_and_isolate() {
             authenticated.session_id(),
             pending["session_id"].as_str().unwrap()
         );
-        assert_eq!(authenticated.route_id(), state["route_id"].as_str().unwrap());
+        assert_eq!(
+            authenticated.route_id(),
+            state["route_id"].as_str().unwrap()
+        );
         let probe = call(e, "probe", json!({"message":"真实HTTPS → mTLS → probe"}))
             .unwrap_or_else(|error| panic!("{role} probe失败: {}", error.code));
         assert_eq!(probe["measurement_state"], "success");
