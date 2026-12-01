@@ -31,6 +31,7 @@ pub(crate) struct WindowsAssembly {
     pub(super) manager: MediaManager,
     paths: Paths,
     pub(super) base: MediaAdapters,
+    pub(super) streams: StreamAdaptersV2,
     pub(super) routes: Arc<RouteSlot>,
     pub(super) job: Mutex<Option<Arc<Job>>>,
     pub(super) closing: std::sync::atomic::AtomicBool,
@@ -82,8 +83,8 @@ impl WindowsAssembly {
         let binding = host.clone();
         let completion = host.clone();
         let base = MediaAdapters {
-            host: Some(host),
-            client: Some(client),
+            host: Some(host.clone()),
+            client: Some(client.clone()),
             host_hooks: Some(Arc::new(HostHooks {
                 bind_route: Arc::new(move |context, route| binding.bind_route(context, route)),
                 pairing_completed: Arc::new(move |lease, message| {
@@ -94,11 +95,19 @@ impl WindowsAssembly {
             host_base_port: Some(47989),
             ..MediaAdapters::default()
         };
+        let streams = StreamAdaptersV2 {
+            host: Some(host),
+            client: Some(client),
+            observation: Some(factory.clone()),
+            ..StreamAdaptersV2::default()
+        };
         manager.configure(base.clone())?;
+        manager.configure_stream_v2(streams.clone())?;
         Ok(Arc::new(Self {
             manager,
             paths,
             base,
+            streams,
             routes,
             job: Mutex::new(None),
             closing: Default::default(),
@@ -363,13 +372,14 @@ impl WindowsAssembly {
     pub(super) fn install(&self, transport: RouteTransport, job: &Job) -> Result<u32, EngineError> {
         transport.lease.validate()?;
 
-        // 上游最大音频实测1320、ENet默认900；此处保守容纳1400配置，运行期继续拒绝超限包。
+        // 固定上游完整音频上界1320（含CBC/RTP/FEC）、双向ENet上界900；外层封套另计。
         let requirements = DatagramRequirements {
             video_overhead: 64,
-            max_audio_payload: 1400,
-            max_control_payload: 1400,
+            max_audio_payload: 1320,
+            max_control_payload: 900,
             requested_video_packet_size: 1024,
         };
+        let profile = transport.media_control_profile();
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             job.check()?;
@@ -377,7 +387,7 @@ impl WindowsAssembly {
                 .session
                 .max_datagram_size()
                 .map_err(|_| error(MediaErrorCode::TransportClosed, "媒体传输已经关闭"))?;
-            match requirements.negotiate(size) {
+            match requirements.negotiate_for(size, profile) {
                 Ok(_) => break,
                 Err(e) if Instant::now() >= deadline => return Err(e.into()),
                 Err(_) => std::thread::sleep(Duration::from_millis(20)),
@@ -386,12 +396,14 @@ impl WindowsAssembly {
         // client的唯一acceptor由真实offer控制读者交还；禁止调用会抢读者的new_quic。
         let incoming = transport.incoming.take(Duration::from_secs(60), job)?;
         job.check()?;
-        let proxy = Arc::new(GameStreamProxy::new_quic_readers(
+        let stream = crate::media_stream::route_config(&self.manager, profile);
+        let proxy = Arc::new(GameStreamProxy::new_quic_readers_with_stream_control(
             transport.session,
             transport.lease,
             requirements,
             incoming,
             transport.datagrams,
+            stream,
         )?);
         self.install_proxy(proxy, RouteKind::Quic, job)
     }
@@ -403,15 +415,17 @@ impl WindowsAssembly {
             .and_then(|c| c.tailnet.as_ref())
             .ok_or_else(|| error(MediaErrorCode::Unauthorized, "缺少Tailnet owner"))?
             .owner()?;
-        let proxy = Arc::new(GameStreamProxy::new_tailnet(
+        let stream = crate::media_stream::route_config(&self.manager, owner.media_control_profile());
+        let proxy = Arc::new(GameStreamProxy::new_tailnet_with_stream_control(
             owner.binding()?,
             owner.lease(),
             DatagramRequirements {
                 video_overhead: 64,
-                max_audio_payload: 1400,
-                max_control_payload: 1400,
+                max_audio_payload: 1320,
+                max_control_payload: 900,
                 requested_video_packet_size: 1024,
             },
+            stream,
         )?);
         self.install_proxy(proxy, RouteKind::Tailnet, job)
     }
@@ -424,6 +438,7 @@ impl WindowsAssembly {
         let packet = proxy.mtu_plan().video_packet_size;
         *self.routes.0.lock().unwrap() = Some(proxy.clone());
         let mut adapters = self.base.clone();
+        let mut streams = self.streams.clone();
         if let Some(tailnet) = job.control.as_ref().and_then(|c| c.tailnet.as_ref()) {
             let host = Arc::new(WindowsHost::new(
                 HostPaths::new(&self.paths.root, &self.paths.data.join(tailnet.namespace()))?,
@@ -431,7 +446,8 @@ impl WindowsAssembly {
             )?);
             let binding = host.clone();
             let completion = host.clone();
-            adapters.host = Some(host);
+            adapters.host = Some(host.clone());
+            streams.host = Some(host);
             adapters.host_hooks = Some(Arc::new(HostHooks {
                 bind_route: Arc::new(move |context, route| binding.bind_route(context, route)),
                 pairing_completed: Arc::new(move |lease, message| {
@@ -442,11 +458,13 @@ impl WindowsAssembly {
         }
         adapters.route = Some(proxy.clone());
         adapters.route_kinds = vec![kind];
+        let closing = proxy.clone();
         adapters.close_transport = Some(Arc::new(move || {
-            let proxy = proxy.clone();
+            let proxy = closing.clone();
             Box::pin(async move { proxy.shutdown().await })
         }));
         self.manager.configure(adapters)?;
+        crate::media_stream::install(&self.manager, proxy, streams)?;
         job.check()?;
         Ok(packet)
     }

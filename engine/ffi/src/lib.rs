@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 pub mod android_assembly;
 pub mod assembly;
+#[cfg(any(windows, target_os = "android"))]
+mod media_stream;
 pub mod platform;
 mod trusted;
 use oreach_core::media::{ApprovedMedia, MediaAdapters, MediaManager, RouteTransport};

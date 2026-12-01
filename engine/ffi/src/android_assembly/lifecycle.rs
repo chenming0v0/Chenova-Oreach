@@ -209,6 +209,7 @@ impl AndroidAssembly {
                 Err(e) => return Err(e.into()),
             }
         }
+        self.manager.configure_stream_v2(self.streams.clone())?;
         let proxy = self.proxy.lock().unwrap().clone();
         if let Some(proxy) = proxy {
             let runtime = tokio::runtime::Builder::new_current_thread()

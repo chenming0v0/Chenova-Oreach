@@ -171,7 +171,7 @@ impl HostBackend for Host {
                 state: self.state.clone(),
                 downstream: operation.events,
             });
-            let ready = self.native.prepare(request, operation).await?;
+            let ready = HostBackend::prepare(&self.native, request, operation).await?;
             self.state.lock().unwrap().prepared = Some(ready.clone());
             Ok(ready)
         })
@@ -216,6 +216,63 @@ impl HostBackend for Host {
             *self.state.lock().unwrap() = State::default();
             self.probed.lock().unwrap().take();
             Ok(())
+        })
+    }
+}
+
+impl Host {
+    fn stream_job(&self, key: &StreamKey) -> MediaResult<Arc<Job>> {
+        let job = self.job()?;
+        key.context.validate_for(&job.lease)?;
+        if job.context.lock().unwrap().as_ref() != Some(&key.context) {
+            return Err(failure(MediaErrorCode::StaleGeneration, "流切换不属于当前Android host"));
+        }
+        Ok(job)
+    }
+}
+impl HostStreamControl for Host {
+    fn supported(&self) -> bool {
+        HostStreamControl::supported(&self.native)
+    }
+    fn prepare(&self, lease: Arc<SessionLease>, request: StreamPrepare,
+        operation: OperationContext) -> MediaFuture<'_, StreamPermit> {
+        Box::pin(async move {
+            let job = self.stream_job(&request.key)?;
+            if !Arc::ptr_eq(&job.lease, &lease) {
+                return Err(failure(MediaErrorCode::Unauthorized, "流切换不属于同一lease"));
+            }
+            let result = HostStreamControl::prepare(&self.native, lease, request, operation).await?;
+            job.check_media()?;
+            Ok(result)
+        })
+    }
+    fn drain_and_arm(&self, permit: StreamPermit, operation: OperationContext) -> MediaFuture<'_, HostQuiescent> {
+        Box::pin(async move {
+            let job = self.stream_job(&permit.key)?;
+            let result = HostStreamControl::drain_and_arm(&self.native, permit, operation).await?;
+            job.check_media()?;
+            Ok(result)
+        })
+    }
+    fn observe(&self, permit: &StreamPermit) -> MediaResult<Option<HostStreamObservation>> {
+        let job = self.stream_job(&permit.key)?;
+        let result = HostStreamControl::observe(&self.native, permit)?;
+        job.check_media()?;
+        Ok(result)
+    }
+    fn abort_prepare(&self, permit: StreamPermit) -> MediaFuture<'_, bool> {
+        Box::pin(async move {
+            let job = self.stream_job(&permit.key)?;
+            let result = HostStreamControl::abort_prepare(&self.native, permit).await?;
+            job.check_media()?;
+            Ok(result)
+        })
+    }
+    fn finish(&self, permit: StreamPermit) -> MediaFuture<'_, ()> {
+        Box::pin(async move {
+            let job = self.stream_job(&permit.key)?;
+            HostStreamControl::finish(&self.native, permit).await?;
+            job.check_media()
         })
     }
 }
