@@ -22,7 +22,7 @@ mod stream_host;
 mod stream_receipts;
 
 pub use authorization::{ApprovedMedia, ManualMediaInvitation, MediaRouteAcceptor, RouteTransport};
-pub use dependencies::{HostHooks, MediaAdapters, PlatformAccess, PlatformHold};
+pub use dependencies::{HostHooks, MediaAdapters, PlatformAccess, PlatformHold, StreamRouteValidation, StreamRouteEvent};
 use oreach_media_api::*;
 pub use state::MediaManager;
 

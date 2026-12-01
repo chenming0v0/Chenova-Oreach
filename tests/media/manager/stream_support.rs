@@ -17,6 +17,7 @@ pub struct Probe {
     pub reject: AtomicBool,
     pub fail_restart: AtomicBool,
     pub missing: AtomicUsize,
+    pub mtu_failure: AtomicUsize,
     pub reads: AtomicUsize,
     pub decoder_serial: AtomicUsize,
     pub starts: AtomicUsize,
@@ -42,6 +43,7 @@ pub struct Streams {
     pub callbacks: Mutex<Vec<(MediaContext, Arc<dyn BackendEvents>)>>,
     pub lease: Mutex<Option<Arc<SessionLease>>>,
     pub stops: AtomicUsize,
+    pub operations: Mutex<Vec<OperationId>>,
 }
 impl Streams {
     pub fn emit_old(&self, event: BackendEvent) {
@@ -50,6 +52,10 @@ impl Streams {
     }
     fn started(&self, request: ClientStart, operation: OperationContext) -> MediaResult<MediaSessionId> {
         request.validate()?;
+        let mut operations = self.operations.lock().unwrap();
+        assert!(!operations.contains(&operation.operation_id));
+        operations.push(operation.operation_id);
+        drop(operations);
         *self.lease.lock().unwrap() = Some(request.lease.clone());
         self.callbacks.lock().unwrap().push((request.context.clone(), operation.events.clone()));
         *self.probe.bound.lock().unwrap() = self.probe.ticket.lock().unwrap().clone();
@@ -231,7 +237,7 @@ impl Fixture {
         let transports = (host.authorize(host_approved).unwrap(), client.authorize(client_approved).unwrap());
         assert_eq!(transports.0.media_control_profile(), StreamControlProfile::StreamV2);
         let probe = Arc::new(Probe::default());
-        let streams = Arc::new(Streams { probe: probe.clone(), ordinary: Client::default(), callbacks: Mutex::new(vec![]), lease: Mutex::new(None), stops: AtomicUsize::new(0) });
+        let streams = Arc::new(Streams { probe: probe.clone(), ordinary: Client::default(), callbacks: Mutex::new(vec![]), lease: Mutex::new(None), stops: AtomicUsize::new(0), operations: Mutex::new(vec![]) });
         let backend = Arc::new(Host { probe: probe.clone(), stopped: AtomicUsize::new(0) });
         let client_route = Arc::new(EpochRoute { base: Route::default(), probe: probe.clone(), host: false, opens: AtomicUsize::new(0), epoch: AtomicUsize::new(0) });
         let host_route = Arc::new(EpochRoute { base: Route::default(), probe: probe.clone(), host: true, opens: AtomicUsize::new(0), epoch: AtomicUsize::new(0) });
@@ -240,6 +246,16 @@ impl Fixture {
         host.configure_stream_v2(StreamAdaptersV2 { host: Some(backend), route: Some(host_route.clone()), ..Default::default() }).unwrap();
         client.configure(MediaAdapters { client: Some(streams.clone()), route: Some(client_route.clone()), route_kinds: vec![RouteKind::Quic], ..Default::default() }).unwrap();
         client.configure_stream_v2(StreamAdaptersV2 { client: Some(streams.clone()), route: Some(client_route.clone()), observation: Some(Arc::new(Observer(probe.clone()))), ..Default::default() }).unwrap();
+        let host_path = probe.clone();
+        host.configure_stream_route_validation(Arc::new(move |r| {
+            if host_path.mtu_failure.load(Ordering::SeqCst) == 2 { return Err(err(MediaErrorCode::MtuUnsupported)); }
+            r.validate()
+        })).unwrap();
+        let client_path = probe.clone();
+        client.configure_stream_route_validation(Arc::new(move |r| {
+            if client_path.mtu_failure.load(Ordering::SeqCst) == 1 { return Err(err(MediaErrorCode::MtuUnsupported)); }
+            r.validate()
+        })).unwrap();
         let host_accepted = serde_json::from_str(&host.request("media.host.prepare", &serde_json::to_string(&HostPrepareRequest {
             schema_version: SchemaVersion, session_id: descriptor.id.clone(), generation: descriptor.generation,
             options: HostOptions { display_id: "test".into(), capture_id: Some(CaptureId(nz(9))), audio: AudioMode::Muted, allow_input: true },

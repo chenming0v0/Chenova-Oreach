@@ -64,7 +64,7 @@ impl MediaManager {
             changed.validate_for(&run.auth.lease).is_err()
         }) { Some(StreamErrorCodeV2::ModeNotSupported) }
         else if state.route.as_ref().is_none_or(|r| r.validate().is_err()
-            || r.descriptor().max_datagram_size.is_none_or(|n| n < request.options.packet_size + STREAM_DATAGRAM_HEADER_BYTES)) {
+            || r.descriptor().max_datagram_size.is_none_or(|n| n < request.options.packet_size + STREAM_DATAGRAM_HEADER_BYTES as u32)) {
             Some(StreamErrorCodeV2::ModeNotSupported)
         } else if state.hold.as_ref().is_none_or(|h| h.validate().is_err()) { Some(StreamErrorCodeV2::SurfaceLost) }
         else { None };
@@ -94,7 +94,7 @@ impl MediaManager {
 }
 pub(crate) fn record(run: &Running, request: StreamChangeRequestV2, status: StreamStatusV2, key: StreamKey) -> Record {
     let now = Instant::now();
-    Record { request, status, key, epoch: run.stop_epoch.load(Ordering::Acquire),
+    Record { request, status, key, operation_id: OperationId(super::next_id()), epoch: run.stop_epoch.load(Ordering::Acquire),
         deadline: now + Duration::from_millis(STREAM_CHANGE_TOTAL_TIMEOUT_MS),
         phase_deadline: now + Duration::from_secs(5), signal: Arc::new(StreamSignal::new(run.signal.clone())),
         permit: None, permit_deadline: None, drained: false, old_client_joined: false, old_host_joined: false,

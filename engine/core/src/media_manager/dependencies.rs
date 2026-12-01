@@ -11,6 +11,9 @@ pub trait PlatformAccess: Send + Sync {
     fn capture(&self, id: CaptureId) -> MediaResult<Box<dyn PlatformHold>>;
 }
 pub type BindRoute = dyn Fn(&MediaContext, Arc<RouteLease>) -> MediaResult<()> + Send + Sync;
+/// 由装配层转发到同一个 proxy 的实际路径预算查询；只在后台准备阶段调用。
+pub type StreamRouteValidation = dyn Fn(&RouteLease) -> MediaResult<()> + Send + Sync;
+pub type StreamRouteEvent = dyn Fn(&StreamKey, MediaChannel, MediaError) + Send + Sync;
 pub type RequestIdr = dyn Fn(&MediaContext) -> MediaResult<()> + Send + Sync;
 /// WindowsHost的bind_route/pairing_completed通过本机适配闭包接入。
 pub struct HostHooks {

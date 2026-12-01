@@ -27,7 +27,8 @@ impl Auth {
 impl Running {
     pub fn local_features(&self, route: &RouteLease) -> Features {
         let a = &self.stream_adapters;
-        let route_ready = a.route.as_ref().is_some_and(|r| r.supported(route));
+        let route_ready = self.stream_route_validation.is_some()
+            && a.route.as_ref().is_some_and(|r| r.supported(route));
         let host = self.role == MediaRole::Host && a.host.as_ref().is_some_and(|h| h.supported());
         let client = self.role == MediaRole::Client && a.client.as_ref().is_some_and(|c| c.supported());
         let observer = a.observation.as_ref().is_some_and(|o| o.supported());

@@ -111,10 +111,14 @@ pub(crate) async fn run(run: Arc<Running>, index: usize) -> MediaResult<()> {
     };
     if !super::stream_change::supported_host_options(&prepare.options)
         || run.state.lock().unwrap().route.as_ref().is_none_or(|r|
-            r.descriptor().max_datagram_size.is_none_or(|n| n < prepare.options.packet_size + STREAM_DATAGRAM_HEADER_BYTES)) {
+            r.descriptor().max_datagram_size.is_none_or(|n| n < prepare.options.packet_size + STREAM_DATAGRAM_HEADER_BYTES as u32)) {
         reply(&run, index, Body::Rejected { code: StreamErrorCodeV2::ModeNotSupported,
             detail: "流模式或路径数据报容量不支持请求".into() }).await?;
         return Err(missing());
+    }
+    if let Err(error) = validate_route(&run, index).await {
+        reply(&run, index, Body::Rejected { code: map_error(error.code), detail: error.detail.clone() }).await?;
+        return Err(error);
     }
     let permit = match owned(&run, index, host.prepare(run.auth.lease.clone(), prepare.clone(), operation(&run, index))).await {
         Ok(permit) => permit,

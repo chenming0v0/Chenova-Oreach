@@ -33,10 +33,11 @@ impl Peer {
         let session = join.join().unwrap(); let stream = session.open_bi(Duration::from_secs(2)).unwrap();
         let manager = MediaManager::new(Platform::new()); let transport = manager.authorize(approved).unwrap();
         let probe = Arc::new(Probe::default());
-        let client = Arc::new(Streams { probe: probe.clone(), ordinary: Client::default(), callbacks: Mutex::new(vec![]), lease: Mutex::new(None), stops: AtomicUsize::new(0) });
+        let client = Arc::new(Streams { probe: probe.clone(), ordinary: Client::default(), callbacks: Mutex::new(vec![]), lease: Mutex::new(None), stops: AtomicUsize::new(0), operations: Mutex::new(vec![]) });
         let route = Arc::new(EpochRoute { base: Route::default(), probe: probe.clone(), host: false, opens: AtomicUsize::new(0), epoch: AtomicUsize::new(0) });
         manager.configure(MediaAdapters { client: Some(client.clone()), route: Some(route.clone()), route_kinds: vec![RouteKind::Quic], ..Default::default() }).unwrap();
         if adapters { manager.configure_stream_v2(StreamAdaptersV2 { client: Some(client), route: Some(route), observation: Some(Arc::new(Observer(probe.clone()))), ..Default::default() }).unwrap(); }
+        manager.configure_stream_route_validation(Arc::new(|r| r.validate())).unwrap();
         let context = MediaContext { media_id: MediaSessionId(nz(700)), wire_media_id: WireMediaId(nz(77)), session_id: descriptor.id.clone(), generation: descriptor.generation };
         let mut peer = Self { manager, accepted: OperationAccepted { schema_version: SchemaVersion, operation_id: OperationId(nz(1)), media_id: MediaSessionId(nz(1)), generation: descriptor.generation }, descriptor, context, stream, session, transport, probe, input: vec![] };
         peer.send(serde_json::to_value(offer(&peer.context, 47989)).unwrap());
@@ -151,7 +152,7 @@ fn tailnet_server_first_profile_and_revocation_at_stream_stages() {
         let probe = Arc::new(Probe::default()); probe.block.store(stage, Ordering::SeqCst);
         if stage == 7 { probe.missing.store(7, Ordering::SeqCst); }
         let backend = Arc::new(Host { probe: probe.clone(), stopped: AtomicUsize::new(0) });
-        let streams = Arc::new(Streams { probe: probe.clone(), ordinary: Client::default(), callbacks: Mutex::new(vec![]), lease: Mutex::new(None), stops: AtomicUsize::new(0) });
+        let streams = Arc::new(Streams { probe: probe.clone(), ordinary: Client::default(), callbacks: Mutex::new(vec![]), lease: Mutex::new(None), stops: AtomicUsize::new(0), operations: Mutex::new(vec![]) });
         let route = |host| Arc::new(EpochRoute { base: Route::default(), probe: probe.clone(), host, opens: AtomicUsize::new(0), epoch: AtomicUsize::new(0) });
         let hr = route(true); let cr = route(false);
         host.configure(MediaAdapters { host: Some(backend.clone()), route: Some(hr.clone()), host_base_port: Some(47989), route_kinds: vec![RouteKind::Tailnet],
@@ -159,6 +160,8 @@ fn tailnet_server_first_profile_and_revocation_at_stream_stages() {
         host.configure_stream_v2(StreamAdaptersV2 { host: Some(backend), route: Some(hr), ..Default::default() }).unwrap();
         client.configure(MediaAdapters { client: Some(streams.clone()), route: Some(cr.clone()), route_kinds: vec![RouteKind::Tailnet], ..Default::default() }).unwrap();
         client.configure_stream_v2(StreamAdaptersV2 { client: Some(streams), route: Some(cr), observation: Some(Arc::new(Observer(probe.clone()))), ..Default::default() }).unwrap();
+        host.configure_stream_route_validation(Arc::new(|r| r.validate())).unwrap();
+        client.configure_stream_route_validation(Arc::new(|r| r.validate())).unwrap();
         let ha: OperationAccepted = serde_json::from_str(&host.request("media.host.prepare", &serde_json::to_string(&HostPrepareRequest {
             schema_version: SchemaVersion, session_id: descriptor.id.clone(), generation: descriptor.generation,
             options: HostOptions { display_id: "test".into(), capture_id: Some(CaptureId(nz(9))), audio: AudioMode::Muted, allow_input: true },

@@ -28,7 +28,7 @@ pub(crate) fn phase(run: &Running, index: usize, phase: StreamPhaseV2, seconds: 
 }
 pub(crate) fn operation(run: &Arc<Running>, index: usize) -> OperationContext {
     let state = run.state.lock().unwrap();
-    OperationContext { operation_id: state.snapshot.operation.operation_id,
+    OperationContext { operation_id: state.stream.records[index].operation_id,
         cancellation: state.stream.records[index].signal.clone(), events: run.clone() }
 }
 pub(crate) fn envelope(run: &Running, index: usize, body: Body) -> Envelope {
@@ -176,9 +176,18 @@ pub(crate) fn map_error(code: MediaErrorCode) -> StreamErrorCodeV2 {
         MediaErrorCode::Timeout => StreamErrorCodeV2::Timeout,
         MediaErrorCode::Cancelled => StreamErrorCodeV2::Cancelled,
         MediaErrorCode::Unauthorized => StreamErrorCodeV2::Unauthorized,
+        MediaErrorCode::MtuUnsupported | MediaErrorCode::Unsupported => StreamErrorCodeV2::ModeNotSupported,
         MediaErrorCode::PairingFailed => StreamErrorCodeV2::PairingFailed,
         MediaErrorCode::CertificateChanged => StreamErrorCodeV2::CertificateChanged,
         MediaErrorCode::TransportClosed => StreamErrorCodeV2::TransportClosed,
         _ => StreamErrorCodeV2::NativeFailure,
     }
+}
+
+pub(crate) async fn validate_route(run: &Arc<Running>, index: usize) -> MediaResult<()> {
+    check(run, index)?;
+    let route = run.state.lock().unwrap().route.clone().ok_or_else(missing)?;
+    let validation = run.stream_route_validation.clone().ok_or_else(missing)?;
+    tokio::task::spawn_blocking(move || validation(&route)).await.map_err(|_| missing())??;
+    check(run, index)
 }

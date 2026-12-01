@@ -60,7 +60,7 @@ impl Running {
     }
     pub fn stream_operation(self: &Arc<Self>) -> OperationContext {
         let state = self.state.lock().unwrap();
-        OperationContext { operation_id: state.snapshot.operation.operation_id,
+        OperationContext { operation_id: state.stream.operation_id,
             cancellation: state.stream.signal.clone(),
             events: RevisionEvents::new(self, state.stream.key.clone(), state.stream.signal.clone()) }
     }
@@ -74,4 +74,29 @@ pub(crate) fn project(statistics: &mut MediaStatistics, offset: &MediaStatistics
     statistics.audio_frames_captured = statistics.audio_frames_captured.saturating_add(offset.audio_frames_captured);
     statistics.video_packets_dropped = statistics.video_packets_dropped.saturating_add(offset.video_packets_dropped);
     statistics.oversize_datagrams = statistics.oversize_datagrams.saturating_add(offset.oversize_datagrams);
+}
+
+impl super::state::MediaManager {
+    /// 装配层将 RouteEpochEvents 转发至此；闭包仅持弱管理器引用，回调只投递。
+    pub fn stream_route_events(&self) -> Arc<super::StreamRouteEvent> {
+        let owner = Arc::downgrade(&self.inner);
+        Arc::new(move |key: &StreamKey, _channel: MediaChannel, error: MediaError| {
+            let Some(owner) = owner.upgrade() else { return; };
+            let run = owner.sessions.lock().unwrap().get(&key.context.media_id).cloned();
+            let Some(run) = run else { return; };
+            {
+                let state = run.state.lock().unwrap();
+                if run.context != key.context || state.stop.is_some() || state.stream.key != *key { return; }
+                let expected = state.stream.active.is_some_and(|index| {
+                    let record = &state.stream.records[index];
+                    key.revision == record.request.expected_stream_revision && (record.drained
+                        || (run.role == MediaRole::Host && record.permit.is_some()
+                            && record.status.phase == StreamPhaseV2::PeerPrepared
+                            && std::time::Instant::now() < record.phase_deadline))
+                });
+                if expected { return; }
+            }
+            run.enqueue(CallbackEnvelope::Stream { key: key.clone(), event: BackendEvent::Error(error) });
+        })
+    }
 }

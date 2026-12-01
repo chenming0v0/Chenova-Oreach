@@ -236,3 +236,38 @@ fn unexpected_host_disconnect_remains_a_session_stop() {
     assert_ne!(f.status(None).outcome, StreamOutcomeV2::Applied);
     f.client.shutdown().unwrap(); f.host.shutdown().unwrap();
 }
+
+#[test]
+fn changed_path_mtu_rejects_before_drain_on_either_endpoint() {
+    for endpoint in [1, 2] {
+        let f = Fixture::new(); f.probe.mtu_failure.store(endpoint, Ordering::SeqCst);
+        f.change(&f.request(1, 1, 14000));
+        wait(|| f.status(None).phase == StreamPhaseV2::Stable);
+        assert_eq!(f.status(None).outcome, StreamOutcomeV2::Rejected);
+        assert_eq!(f.status(None).error.unwrap().code, StreamErrorCodeV2::ModeNotSupported);
+        assert!(f.status(None).current_stream_usable);
+        assert_eq!(f.streams.stops.load(Ordering::SeqCst), 0);
+        assert_eq!(f.probe.starts.load(Ordering::SeqCst), 1);
+        if endpoint == 1 { assert!(!f.probe.trace.lock().unwrap().contains(&"prepare")); }
+        f.stop();
+    }
+}
+#[test]
+fn route_epoch_errors_ignore_retiring_key_but_stop_current_stream() {
+    let f = Fixture::new(); f.probe.block.store(2, Ordering::SeqCst);
+    let first_key = StreamKey { context: snapshot(&f.client, &f.accepted).context,
+        request_id: None, revision: nz(1) };
+    let events = f.client.stream_route_events();
+    f.change(&f.request(1, 1, 14000)); wait(|| f.probe.reached.load(Ordering::SeqCst) == 2);
+    events(&first_key, MediaChannel::Rtsp, err(MediaErrorCode::TransportClosed));
+    assert_eq!(snapshot(&f.client, &f.accepted).phase, MediaPhase::Streaming);
+    f.probe.release.store(true, Ordering::SeqCst);
+    wait(|| f.status(None).outcome == StreamOutcomeV2::Applied);
+    events(&first_key, MediaChannel::Rtsp, err(MediaErrorCode::TransportClosed));
+    std::thread::sleep(Duration::from_millis(30));
+    assert_eq!(snapshot(&f.client, &f.accepted).phase, MediaPhase::Streaming);
+    let key = StreamKey { context: first_key.context, request_id: Some(StreamRequestId::new(format!("{:032x}",1)).unwrap()), revision: nz(2) };
+    events(&key, MediaChannel::Rtsp, err(MediaErrorCode::TransportClosed));
+    wait(|| snapshot(&f.client, &f.accepted).phase == MediaPhase::Closed);
+    f.client.shutdown().unwrap(); f.host.shutdown().unwrap();
+}

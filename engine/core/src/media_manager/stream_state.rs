@@ -8,6 +8,7 @@ pub(crate) struct Record {
     pub status: StreamStatusV2,
     pub key: StreamKey,
     pub epoch: u64,
+    pub operation_id: OperationId,
     pub deadline: Instant,
     pub phase_deadline: Instant,
     pub signal: Arc<StreamSignal>,
@@ -24,6 +25,7 @@ pub(crate) struct Record {
 pub(crate) struct StreamState {
     pub key: StreamKey,
     pub next_revision: u64,
+    pub operation_id: OperationId,
     pub options: Option<StreamOptions>,
     pub client: Option<ClientStartRequest>,
     pub signal: Arc<StreamSignal>,
@@ -40,11 +42,11 @@ pub(crate) struct StreamState {
     pub last_sink: Option<StreamRevision>,
 }
 impl StreamState {
-    pub fn new(context: MediaContext, spec: &StartSpec, session: Arc<Signal>) -> Self {
+    pub fn new(context: MediaContext, spec: &StartSpec, session: Arc<Signal>, operation_id: OperationId) -> Self {
         let client = match spec { StartSpec::Client(r) => Some((**r).clone()), _ => None };
         Self {
             key: StreamKey { context, request_id: None, revision: StreamRevision::new(1).unwrap() },
-            next_revision: 2, options: client.as_ref().map(|r| r.options.clone()), client,
+            next_revision: 2, operation_id, options: client.as_ref().map(|r| r.options.clone()), client,
             signal: Arc::new(StreamSignal::new(session)), ticket: None, records: vec![], active: None, replay: VecDeque::new(),
             input_paused: false, retiring: false, ever_presented: false,
             offset: super::events::empty_statistics(), fps_origin: None, last_host: None, last_sink: None,

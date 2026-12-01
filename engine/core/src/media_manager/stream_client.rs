@@ -19,6 +19,14 @@ pub(crate) async fn run(run: Arc<Running>, index: usize) -> MediaResult<()> {
 }
 async fn change(run: &Arc<Running>, index: usize) -> MediaResult<()> {
     check(run, index)?;
+    if let Err(error) = validate_route(run, index).await {
+        let mut state = run.state.lock().unwrap();
+        let record = &mut state.stream.records[index];
+        record.status.outcome = StreamOutcomeV2::Rejected;
+        record.status.error = Some(StreamErrorV2 { code: map_error(error.code), stage: StreamErrorStageV2::Validate,
+            detail: error.detail.clone(), retryable: false });
+        return Err(error);
+    }
     let options = run.state.lock().unwrap().stream.records[index].request.options.clone();
     send(run, envelope(run, index, Body::Prepare { options })).await?;
     let permit = loop {
@@ -109,6 +117,7 @@ async fn change(run: &Arc<Running>, index: usize) -> MediaResult<()> {
         state.stream.fps_origin = None;
         state.stream.key = permit.key.clone();
         state.stream.records[index].status.stream_revision = permit.key.revision;
+        state.stream.operation_id = state.stream.records[index].operation_id;
         state.stream.signal = Arc::new(StreamSignal::new(run.signal.clone()));
         state.stream.retiring = false;
         state.backend_stopped = false;

@@ -20,6 +20,7 @@ pub(crate) struct Inner {
     pub adapters: Mutex<MediaAdapters>,
     pub platform: Arc<dyn PlatformAccess>,
     pub stream_adapters: Mutex<StreamAdaptersV2>,
+    pub stream_route_validation: Mutex<Option<Arc<StreamRouteValidation>>>,
     pub auth: Mutex<Option<Arc<Auth>>>,
     pub sessions: Mutex<HashMap<MediaSessionId, Arc<Running>>>,
     pub active: Mutex<Option<MediaSessionId>>,
@@ -51,6 +52,7 @@ pub(crate) struct Running {
     pub auth: Arc<Auth>,
     pub adapters: MediaAdapters,
     pub stream_adapters: StreamAdaptersV2,
+    pub stream_route_validation: Option<Arc<StreamRouteValidation>>,
     pub state: Mutex<RunState>,
     pub signal: Arc<Signal>,
     pub stop_epoch: AtomicU64,
@@ -80,6 +82,7 @@ impl MediaManager {
             inner: Arc::new(Inner {
                 adapters: Mutex::new(MediaAdapters::default()),
                 stream_adapters: Mutex::new(StreamAdaptersV2::default()),
+                stream_route_validation: Mutex::new(None),
                 platform,
                 auth: Mutex::new(None),
                 sessions: Mutex::new(HashMap::new()),
@@ -141,6 +144,15 @@ impl MediaManager {
             return Err(failure(MediaErrorCode::Busy, MediaStage::Stop, "旧媒体授权尚未完成回收"));
         }
         *self.inner.stream_adapters.lock().unwrap() = adapters;
+        Ok(())
+    }
+    pub fn configure_stream_route_validation(&self, validation: Arc<StreamRouteValidation>) -> MediaResult<()> {
+        self.finish_retirement()?;
+        let active = self.inner.active.lock().unwrap();
+        if active.is_some() || self.inner.closed.load(Ordering::Acquire) {
+            return Err(failure(MediaErrorCode::Busy, MediaStage::Request, "媒体活动中不能替换路径检查"));
+        }
+        *self.inner.stream_route_validation.lock().unwrap() = Some(validation);
         Ok(())
     }
     /// 返回02唯一的入站流/DATAGRAM读者；可信控制读者从授权开始持有到停止join。
@@ -207,6 +219,7 @@ impl MediaManager {
             let mut adapters = self.inner.adapters.lock().unwrap();
             adapters.route = None;
             adapters.close_transport = None;
+            self.inner.stream_route_validation.lock().unwrap().take();
         }
         let (messages, incoming) = mpsc::sync_channel(8);
         let (stream_messages, stream_incoming) = mpsc::sync_channel(16);
