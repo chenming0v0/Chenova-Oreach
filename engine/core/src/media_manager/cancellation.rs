@@ -36,9 +36,18 @@ pub(crate) struct StreamSignal {
     session: std::sync::Arc<Signal>,
 }
 impl StreamSignal {
-    pub fn new(session: std::sync::Arc<Signal>) -> Self { Self { own: Signal::default(), session } }
+    pub fn new(session: std::sync::Arc<Signal>) -> Self {
+        Self {
+            own: Signal::default(),
+            session,
+        }
+    }
 }
 impl Cancellation for StreamSignal {
-    fn cancel(&self) { self.own.cancel(); }
-    fn is_cancelled(&self) -> bool { self.own.is_cancelled() || self.session.is_cancelled() }
+    fn cancel(&self) {
+        self.own.cancel();
+    }
+    fn is_cancelled(&self) -> bool {
+        self.own.is_cancelled() || self.session.is_cancelled()
+    }
 }

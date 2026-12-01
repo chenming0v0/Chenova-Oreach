@@ -10,19 +10,21 @@ mod pairing;
 mod requests;
 mod retirement;
 mod state;
-mod worker;
-mod stream_wire;
-mod stream_features;
-mod stream_state;
-mod stream_events;
 mod stream_change;
-mod stream_job;
 mod stream_client;
+mod stream_events;
+mod stream_features;
 mod stream_host;
+mod stream_job;
 mod stream_receipts;
+mod stream_state;
+mod stream_wire;
+mod worker;
 
 pub use authorization::{ApprovedMedia, ManualMediaInvitation, MediaRouteAcceptor, RouteTransport};
-pub use dependencies::{HostHooks, MediaAdapters, PlatformAccess, PlatformHold, StreamRouteValidation, StreamRouteEvent};
+pub use dependencies::{
+    HostHooks, MediaAdapters, PlatformAccess, PlatformHold, StreamRouteEvent, StreamRouteValidation,
+};
 use oreach_media_api::*;
 pub use state::MediaManager;
 

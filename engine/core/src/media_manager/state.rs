@@ -137,20 +137,41 @@ impl MediaManager {
         self.finish_retirement()?;
         let active = self.inner.active.lock().unwrap();
         if active.is_some() || self.inner.closed.load(Ordering::Acquire) {
-            return Err(failure(MediaErrorCode::Busy, MediaStage::Request, "媒体活动中不能替换流适配器"));
+            return Err(failure(
+                MediaErrorCode::Busy,
+                MediaStage::Request,
+                "媒体活动中不能替换流适配器",
+            ));
         }
-        if self.inner.auth.lock().unwrap().as_ref().is_some_and(|a|
-            a.lease.validate().is_err() && !a.retired.load(Ordering::Acquire)) {
-            return Err(failure(MediaErrorCode::Busy, MediaStage::Stop, "旧媒体授权尚未完成回收"));
+        if self
+            .inner
+            .auth
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|a| a.lease.validate().is_err() && !a.retired.load(Ordering::Acquire))
+        {
+            return Err(failure(
+                MediaErrorCode::Busy,
+                MediaStage::Stop,
+                "旧媒体授权尚未完成回收",
+            ));
         }
         *self.inner.stream_adapters.lock().unwrap() = adapters;
         Ok(())
     }
-    pub fn configure_stream_route_validation(&self, validation: Arc<StreamRouteValidation>) -> MediaResult<()> {
+    pub fn configure_stream_route_validation(
+        &self,
+        validation: Arc<StreamRouteValidation>,
+    ) -> MediaResult<()> {
         self.finish_retirement()?;
         let active = self.inner.active.lock().unwrap();
         if active.is_some() || self.inner.closed.load(Ordering::Acquire) {
-            return Err(failure(MediaErrorCode::Busy, MediaStage::Request, "媒体活动中不能替换路径检查"));
+            return Err(failure(
+                MediaErrorCode::Busy,
+                MediaStage::Request,
+                "媒体活动中不能替换路径检查",
+            ));
         }
         *self.inner.stream_route_validation.lock().unwrap() = Some(validation);
         Ok(())
