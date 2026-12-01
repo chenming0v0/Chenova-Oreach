@@ -5,8 +5,7 @@ import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
-import androidx.test.uiautomator.UiScrollable
-import androidx.test.uiautomator.UiSelector
+import io.github.chenming0v0.oreach.android.media.host.CloudUiScroll
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import android.content.Intent
@@ -38,11 +37,11 @@ internal class CloudMediaUi : AutoCloseable {
         allowRuntimePermissions()
     }
     fun tapText(label: String) {
-        if (!device.hasObject(By.text(label))) {
-            val scroll = UiScrollable(UiSelector().scrollable(true))
-            if (scroll.exists()) scroll.scrollTextIntoView(label)
+        val element = requireNotNull(CloudUiScroll.find(device, context.packageName, By.text(label))
+            ?: device.wait(Until.findObject(By.text(label)), 10_000)) {
+            saveState()
+            "找不到共享UI $label；已保存层级和截图"
         }
-        val element = requireNotNull(device.wait(Until.findObject(By.text(label)), 10_000)) { "找不到共享UI $label" }
         check(element.isEnabled) { "共享UI尚不可用：$label" }
         element.click()
     }
@@ -54,11 +53,11 @@ internal class CloudMediaUi : AutoCloseable {
         }
     }
     private fun find(tag: String): androidx.test.uiautomator.UiObject2 {
-        if (!device.hasObject(By.desc(tag))) {
-            val scroll = UiScrollable(UiSelector().scrollable(true))
-            if (scroll.exists()) scroll.scrollIntoView(UiSelector().description(tag))
+        return requireNotNull(CloudUiScroll.find(device, context.packageName, By.desc(tag))
+            ?: device.wait(Until.findObject(By.desc(tag)), 5000)) {
+            saveState()
+            "找不到 UI $tag；已保存层级和截图"
         }
-        return requireNotNull(device.wait(Until.findObject(By.desc(tag)), 5000)) { "找不到 UI $tag" }
     }
     fun tap(tag: String) { find(tag).click() }
     fun fill(tag: String, text: String) { find(tag).text = text }
