@@ -76,7 +76,12 @@ impl MediaManager {
         };
         let (tx, rx) = mpsc::sync_channel(256);
         let signal = Arc::new(Signal::default());
-        let stream = super::stream_state::StreamState::new(context.clone(), &spec, signal.clone(), operation_id);
+        let stream = super::stream_state::StreamState::new(
+            context.clone(),
+            &spec,
+            signal.clone(),
+            operation_id,
+        );
         auth.features.lock().unwrap().context = Some(context.clone());
         let run = Arc::new(Running {
             owner: Arc::downgrade(&self.inner),

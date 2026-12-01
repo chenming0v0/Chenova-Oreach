@@ -181,19 +181,48 @@ pub(crate) fn client(
             .ok_or_else(Error::unavailable)?;
         // 只有默认媒体端口探测独立 v2 listener；连接失败之前没有发送应用字节。
         let v2 = if port == DEFAULT_PORT {
-            runtime.node.dial("tcp", &peer, Some(ip), super::bootstrap::STREAM_PORT,
-                2000, Some(entry.channel.token())).ok()
-        } else { None };
+            runtime
+                .node
+                .dial(
+                    "tcp",
+                    &peer,
+                    Some(ip),
+                    super::bootstrap::STREAM_PORT,
+                    2000,
+                    Some(entry.channel.token()),
+                )
+                .ok()
+        } else {
+            None
+        };
         let (socket, profile) = if let Some(socket) = v2 {
             (socket, StreamControlProfile::StreamV2)
         } else {
-            (runtime.node.dial("tcp", &peer, Some(ip), port, 5000,
-                Some(entry.channel.token())).map_err(super::wire::error)?, StreamControlProfile::Legacy)
+            (
+                runtime
+                    .node
+                    .dial(
+                        "tcp",
+                        &peer,
+                        Some(ip),
+                        port,
+                        5000,
+                        Some(entry.channel.token()),
+                    )
+                    .map_err(super::wire::error)?,
+                StreamControlProfile::Legacy,
+            )
         };
         entry.channel.install(socket)?;
         let mut reader = Reader::new(entry.channel.clone());
         if profile == StreamControlProfile::StreamV2 {
-            super::bootstrap::client(&entry.channel, &mut reader, runtime.clone(), generation, &peer)?;
+            super::bootstrap::client(
+                &entry.channel,
+                &mut reader,
+                runtime.clone(),
+                generation,
+                &peer,
+            )?;
         }
         entry.channel.send(&Message::Request {
             schema_version: SchemaVersion,

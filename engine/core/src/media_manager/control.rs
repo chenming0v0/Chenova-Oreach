@@ -134,7 +134,11 @@ impl ControlWire {
             cancel: Mutex::new(Some(cancel)),
         }
     }
-    pub fn incoming(incoming: MediaAcceptor, route: MediaRouteAcceptor, profile: StreamControlProfile) -> Self {
+    pub fn incoming(
+        incoming: MediaAcceptor,
+        route: MediaRouteAcceptor,
+        profile: StreamControlProfile,
+    ) -> Self {
         Self {
             profile,
             tailnet: None,

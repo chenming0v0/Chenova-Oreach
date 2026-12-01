@@ -9,9 +9,9 @@ pub(crate) mod service;
 pub(crate) mod session;
 pub(crate) mod wire;
 use crate::{Error, Result};
+pub use bootstrap::STREAM_PORT;
 use oreach_media_api::{Cancellation, MediaRole, SessionLease};
 pub use protocol::DEFAULT_PORT;
-pub use bootstrap::STREAM_PORT;
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -26,7 +26,9 @@ impl TailnetMediaOwner {
     pub fn lease(&self) -> Arc<SessionLease> {
         self.lease.clone()
     }
-    pub fn media_control_profile(&self) -> oreach_media_api::StreamControlProfile { self.session.profile }
+    pub fn media_control_profile(&self) -> oreach_media_api::StreamControlProfile {
+        self.session.profile
+    }
     pub fn role(&self) -> MediaRole {
         self.session.role
     }

@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use super::{cancellation::{Signal, StreamSignal}, state::StartSpec, stream_wire::Envelope};
+use super::{
+    cancellation::{Signal, StreamSignal},
+    state::StartSpec,
+    stream_wire::Envelope,
+};
 use oreach_media_api::*;
-use std::{collections::VecDeque, sync::Arc, time::{Duration, Instant}};
+use std::{
+    collections::VecDeque,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 pub(crate) struct Record {
     pub request: StreamChangeRequestV2,
@@ -42,22 +50,49 @@ pub(crate) struct StreamState {
     pub last_sink: Option<StreamRevision>,
 }
 impl StreamState {
-    pub fn new(context: MediaContext, spec: &StartSpec, session: Arc<Signal>, operation_id: OperationId) -> Self {
-        let client = match spec { StartSpec::Client(r) => Some((**r).clone()), _ => None };
+    pub fn new(
+        context: MediaContext,
+        spec: &StartSpec,
+        session: Arc<Signal>,
+        operation_id: OperationId,
+    ) -> Self {
+        let client = match spec {
+            StartSpec::Client(r) => Some((**r).clone()),
+            _ => None,
+        };
         Self {
-            key: StreamKey { context, request_id: None, revision: StreamRevision::new(1).unwrap() },
-            next_revision: 2, operation_id, options: client.as_ref().map(|r| r.options.clone()), client,
-            signal: Arc::new(StreamSignal::new(session)), ticket: None, records: vec![], active: None, replay: VecDeque::new(),
-            input_paused: false, retiring: false, ever_presented: false,
-            offset: super::events::empty_statistics(), fps_origin: None, last_host: None, last_sink: None,
+            key: StreamKey {
+                context,
+                request_id: None,
+                revision: StreamRevision::new(1).unwrap(),
+            },
+            next_revision: 2,
+            operation_id,
+            options: client.as_ref().map(|r| r.options.clone()),
+            client,
+            signal: Arc::new(StreamSignal::new(session)),
+            ticket: None,
+            records: vec![],
+            active: None,
+            replay: VecDeque::new(),
+            input_paused: false,
+            retiring: false,
+            ever_presented: false,
+            offset: super::events::empty_statistics(),
+            fps_origin: None,
+            last_host: None,
+            last_sink: None,
         }
     }
     pub fn stage(&mut self, index: usize, phase: StreamPhaseV2, seconds: u64) {
         let record = &mut self.records[index];
         record.status.phase = phase;
-        record.phase_deadline = (Instant::now() + Duration::from_secs(seconds)).min(record.deadline);
+        record.phase_deadline =
+            (Instant::now() + Duration::from_secs(seconds)).min(record.deadline);
         if matches!(phase, StreamPhaseV2::PeerPrepared | StreamPhaseV2::Draining) {
-            if let Some(permit) = record.permit_deadline { record.phase_deadline = record.phase_deadline.min(permit); }
+            if let Some(permit) = record.permit_deadline {
+                record.phase_deadline = record.phase_deadline.min(permit);
+            }
         }
     }
     pub fn stop(&mut self) {
@@ -68,8 +103,12 @@ impl StreamState {
             record.signal.cancel();
             if record.status.outcome == StreamOutcomeV2::Pending {
                 record.status.outcome = StreamOutcomeV2::Stopped;
-                record.status.error = Some(StreamErrorV2 { code: StreamErrorCodeV2::Cancelled,
-                    stage: StreamErrorStageV2::Stop, detail: "会话已请求停止".into(), retryable: false });
+                record.status.error = Some(StreamErrorV2 {
+                    code: StreamErrorCodeV2::Cancelled,
+                    stage: StreamErrorStageV2::Stop,
+                    detail: "会话已请求停止".into(),
+                    retryable: false,
+                });
             }
             record.status.phase = StreamPhaseV2::Stopping;
             record.status.current_stream_usable = false;

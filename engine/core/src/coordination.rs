@@ -79,21 +79,34 @@ impl ContextRegistry {
         initiator_transport: &DeviceTransportIdentity,
         initiator_candidates: Vec<SocketAddr>,
     ) -> Result<DirectListener> {
-        self.listener_with_profile(identity, socket, approved, initiator_key,
-            initiator_transport, initiator_candidates, ornova::MediaControlProfile::Legacy)
+        self.listener_with_profile(
+            identity,
+            socket,
+            approved,
+            initiator_key,
+            initiator_transport,
+            initiator_candidates,
+            ornova::MediaControlProfile::Legacy,
+        )
     }
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn listener_with_profile(
-        &self, identity: Identity, socket: UdpSocket, approved: &ApprovedContext,
-        initiator_key: [u8; 32], initiator_transport: &DeviceTransportIdentity,
-        initiator_candidates: Vec<SocketAddr>, profile: ornova::MediaControlProfile,
+        &self,
+        identity: Identity,
+        socket: UdpSocket,
+        approved: &ApprovedContext,
+        initiator_key: [u8; 32],
+        initiator_transport: &DeviceTransportIdentity,
+        initiator_candidates: Vec<SocketAddr>,
+        profile: ornova::MediaControlProfile,
     ) -> Result<DirectListener> {
         let invite = approved.invitation()?;
         let peer = initiator_transport
             .peer_trust(initiator_key)
             .map_err(oreach_mini_backend::failure)?;
-        let mut listener = DirectListener::from_socket_trusted_profile(identity, socket, invite, peer, profile)
-            .map_err(oreach_mini_backend::failure)?;
+        let mut listener =
+            DirectListener::from_socket_trusted_profile(identity, socket, invite, peer, profile)
+                .map_err(oreach_mini_backend::failure)?;
         listener
             .set_punch_candidates(initiator_candidates)
             .map_err(oreach_mini_backend::failure)?;
@@ -109,12 +122,23 @@ pub fn connect(
     timeout: Duration,
     cancel: CancelHandle,
 ) -> Result<DirectSession> {
-    connect_with_profile(identity, socket, approved, expected_peer, timeout, cancel,
-        ornova::MediaControlProfile::Legacy)
+    connect_with_profile(
+        identity,
+        socket,
+        approved,
+        expected_peer,
+        timeout,
+        cancel,
+        ornova::MediaControlProfile::Legacy,
+    )
 }
 pub(crate) fn connect_with_profile(
-    identity: Identity, socket: UdpSocket, approved: &ApprovedContext,
-    expected_peer: [u8; 32], timeout: Duration, cancel: CancelHandle,
+    identity: Identity,
+    socket: UdpSocket,
+    approved: &ApprovedContext,
+    expected_peer: [u8; 32],
+    timeout: Duration,
+    cancel: CancelHandle,
     profile: ornova::MediaControlProfile,
 ) -> Result<DirectSession> {
     let invite = approved.invitation()?;
