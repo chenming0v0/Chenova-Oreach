@@ -140,6 +140,9 @@ def main():
             ('run_protocol_os.py', ['--library', runtime / 'oreach_media_client.dll',
                                     '--window', args.os_window.resolve()], 'host-protocol-os')]:
             try:
+                if script == 'run_protocol_os.py':
+                    execute([sys.executable, '-B', REPO / 'tests/media/windows-host/test_protocol_input.py'],
+                            output / 'host-protocol-input-regression.log')
                 execute([sys.executable, '-B', REPO / 'tests/media/windows-host' / script,
                          '--harness', args.harness.resolve(), '--install', args.sunshine.resolve(),
                          '--output', private / result, *extra], output / (result + '.log'))
@@ -151,6 +154,10 @@ def main():
                     source = private / result / name
                     if source.is_file():
                         shutil.copy2(source, dest / name)
+            if script == 'run_protocol_os.py':
+                protocol = require_json(dest / 'protocol-os.json')
+                if protocol.get('status') != 'passed' or any(str(protocol.get(k)) != v for k, v in identity):
+                    raise ValueError('真实OS协议输入证据失败或source/run/attempt不匹配')
         frequency = tone(output / 'source-tone.wav')
         winsound.PlaySound(str(output / 'source-tone.wav'),
                            winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_LOOP)

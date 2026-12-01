@@ -15,7 +15,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'protocol'))
 from native_client import Client, NativeError, U32, data, configuration
 from run_lifecycle import Harness, wait_cleanup
-from verify_os_evidence import verify
+from protocol_input import run_input_checks, window_snapshot
 
 CLIENT_ID = 'a183fae159bd0123'
 
@@ -53,26 +53,21 @@ def input_events(client, events):
         raise AssertionError('输入批次未完整接受')
 
 
-def window_snapshot(path, predicate=lambda _: True, timeout=10):
-    end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        try:
-            value = json.loads(path.read_text(encoding='utf-8'))
-            if predicate(value):
-                return value
-        except (FileNotFoundError, PermissionError, json.JSONDecodeError):
-            pass
-        time.sleep(.05)
-    raise TimeoutError('真实 OS 窗口未产生预期证据')
-
-
 def run(args):
     import psutil
     output = args.output
     output.mkdir(parents=True, exist_ok=False)
     state = output / '私有 host 状态'
     state.mkdir()
-    report = dict(scope='host_protocol_and_os_input', presented_frames=0, status='failed', checks={})
+    report = dict(scope='host_protocol_and_os_input', presented_frames=0, status='failed', checks={},
+                  source_sha=os.environ.get('GITHUB_SHA'), run_id=os.environ.get('GITHUB_RUN_ID'),
+                  run_attempt=os.environ.get('GITHUB_RUN_ATTEMPT'), repository=os.environ.get('GITHUB_REPOSITORY'))
+    folder = Path(__file__).resolve().parent
+    report['input_source_sha256'] = {name: hashlib.sha256((folder / name).read_bytes()).hexdigest()
+                                    for name in ('run_protocol_os.py', 'protocol_input.py', 'os_window.cpp',
+                                                 'verify_os_evidence.py', 'test_protocol_input.py')}
+    report['input_binary_sha256'] = {name: hashlib.sha256(getattr(args, name).read_bytes()).hexdigest()
+                                    for name in ('harness', 'window', 'library')}
     host = client = window = None
     log = (output / 'harness-errors.log').open('w', encoding='utf-8')
     try:
@@ -139,7 +134,8 @@ def run(args):
         client.close(); client = None
         window_file = output / 'window-current.json'
         window = subprocess.Popen([str(args.window), str(window_file)])
-        before = window_snapshot(window_file, lambda v: v['frame'] >= 3)
+        before = window_snapshot(window_file, lambda v: v['frame'] >= 3 and v['hwnd'] != 0,
+                                 evidence=report, target={'pid': window.pid})
         display = ready['offer']['display']
         client = Client(args.library, store, output / 'received.h264')
         client.configure(config)
@@ -150,25 +146,8 @@ def run(args):
         if not client.frame_ready.wait(10):
             raise AssertionError('未收到真实 H.264 访问单元')
         report['first_access_unit_ms'] = (time.monotonic() - started) * 1000
-        def point(rect):
-            x, y = (rect['left'] + rect['right']) / 2, (rect['top'] + rect['bottom']) / 2
-            nx, ny = (x - display['x']) / (display['width'] - 1), (y - display['y']) / (display['height'] - 1)
-            if not (0 <= nx <= 1 and 0 <= ny <= 1):
-                raise AssertionError('测试窗口不在选定显示器，请由 runner 将其移入')
-            return dict(kind='mouse_absolute', x=nx, y=ny, reference_width=display['width'], reference_height=display['height'])
-        def click(rect):
-            input_events(client, [point(rect), dict(kind='mouse_button', button='left', action='down'), dict(kind='mouse_button', button='left', action='up')])
-            time.sleep(.2)
-        input_events(client, [dict(kind='mouse_relative', dx=6, dy=3)])
-        click(before['button_screen_rect'])
-        click(before['text_screen_rect'])
-        expected = '云端输入-' + before['nonce'][:8]
-        input_events(client, [dict(kind='wheel', horizontal=120, vertical=120),
-                              dict(kind='key', virtual_key=0x10, action='down', modifiers=1, extended=False, non_normalized=False),
-                              dict(kind='key', virtual_key=0x10, action='up', modifiers=0, extended=False, non_normalized=False),
-                              dict(kind='utf8_text', text=expected), dict(kind='release_all')])
-        after = window_snapshot(window_file, lambda v: expected in v['text'] and v['key_up'] > before['key_up'])
-        report['checks']['os_input'] = verify(before, after, expected)
+        report['checks']['os_input'] = run_input_checks(
+            lambda events: input_events(client, events), window_file, before, display, config['options'], report)
         deadline = started + args.seconds
         while time.monotonic() < deadline:
             time.sleep(.1)

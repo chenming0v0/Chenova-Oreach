@@ -20,7 +20,12 @@ std::wstring nonce;
 std::wstring text;
 std::uint64_t frame = 0, clicks = 0, moves = 0, downs = 0, ups = 0, chars = 0;
 int vertical_wheel = 0, horizontal_wheel = 0, last_x = 0, last_y = 0;
-bool focus_text = false;
+bool focus_text = false, button_down = false, shift_pressed = false;
+std::uint64_t char_units = 0;
+struct KeyMessage { UINT message; WPARAM code; LPARAM flags; };
+std::array<KeyMessage, 128> key_messages {};
+std::size_t message_count = 0;
+bool trace_truncated = false;
 HWND window = nullptr;
 RECT button_rect {40, 160, 300, 220};
 RECT text_rect {40, 250, 900, 320};
@@ -49,6 +54,10 @@ void rectangle(std::ostream &output, const RECT &rect) {
   output << "{\"left\":" << top.x << ",\"top\":" << top.y
          << ",\"right\":" << bottom.x << ",\"bottom\":" << bottom.y << '}';
 }
+void record_key_message(UINT message, WPARAM code, LPARAM flags) {
+  if (message_count < key_messages.size()) key_messages[message_count++] = {message, code, flags};
+  else trace_truncated = true;
+}
 // 证据快照由消息循环写入；没有从客户端请求填充 observed 的入口。
 void snapshot() {
   const auto temporary = evidence_path.wstring() + L".next";
@@ -58,14 +67,29 @@ void snapshot() {
          << ",\"nonce\":" << json_string(nonce) << ",\"frame\":" << frame
          << ",\"clicks\":" << clicks << ",\"mouse_moves\":" << moves
          << ",\"key_down\":" << downs << ",\"key_up\":" << ups
-         << ",\"char_events\":" << chars << ",\"text\":" << json_string(text)
+         << ",\"char_events\":" << chars << ",\"char_units\":" << char_units
+         << ",\"text\":" << json_string(text)
+         << std::boolalpha
+         << ",\"focused\":" << (GetFocus() == window && GetForegroundWindow() == window)
+         << ",\"editor_focused\":" << (focus_text && GetFocus() == window && GetForegroundWindow() == window)
+         << ",\"foreground_hwnd\":" << reinterpret_cast<std::uintptr_t>(GetForegroundWindow())
+         << ",\"buttons_down\":" << static_cast<int>(button_down)
+         << ",\"shift_pressed\":" << shift_pressed
          << ",\"wheel_vertical\":" << vertical_wheel << ",\"wheel_horizontal\":" << horizontal_wheel
          << ",\"last_mouse_x\":" << last_x << ",\"last_mouse_y\":" << last_y
          << ",\"button_screen_rect\":";
   rectangle(output, button_rect);
   output << ",\"text_screen_rect\":";
   rectangle(output, text_rect);
-  output << "}\n";
+  output << ",\"trace_truncated\":" << trace_truncated << ",\"keyboard_messages\":[";
+  for (std::size_t i = 0; i < message_count; ++i) {
+    const auto &entry = key_messages[i];
+    if (i) output << ',';
+    output << "{\"message\":" << entry.message << ",\"wparam\":" << entry.code
+           << ",\"lparam\":" << static_cast<std::uint32_t>(entry.flags)
+           << ",\"repeat\":" << LOWORD(entry.flags) << '}';
+  }
+  output << "]}\n";
   output.close();
   MoveFileExW(temporary.c_str(), evidence_path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
 }
@@ -111,21 +135,32 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
     case WM_PAINT: paint(hwnd); return 0;
     case WM_MOUSEMOVE: ++moves; last_x = GET_X_LPARAM(lp); last_y = GET_Y_LPARAM(lp); return 0;
     case WM_LBUTTONDOWN: {
+      button_down = true;
       POINT point {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
       focus_text = PtInRect(&text_rect, point);
       SetFocus(hwnd);
       if (PtInRect(&button_rect, point)) ++clicks;
       snapshot(); InvalidateRect(hwnd, nullptr, FALSE); return 0;
     }
+    case WM_LBUTTONUP: button_down = false; snapshot(); return 0;
     case WM_MOUSEWHEEL: vertical_wheel += GET_WHEEL_DELTA_WPARAM(wp); snapshot(); return 0;
     case WM_MOUSEHWHEEL: horizontal_wheel += GET_WHEEL_DELTA_WPARAM(wp); snapshot(); return 0;
-    case WM_KEYDOWN: ++downs; snapshot(); return 0;
-    case WM_KEYUP: ++ups; snapshot(); return 0;
+    case WM_KEYDOWN:
+    case WM_KEYUP:
+      record_key_message(message, wp, lp);
+      if (message == WM_KEYDOWN) ++downs; else ++ups;
+      if (wp == VK_SHIFT || wp == VK_LSHIFT || wp == VK_RSHIFT) shift_pressed = message == WM_KEYDOWN;
+      snapshot(); return 0;
     case WM_CHAR:
+      record_key_message(message, wp, lp);
       ++chars;
+      char_units += LOWORD(lp);
+      // Windows 可合并连续相同字符；低16位记录本条消息应处理的次数。
       if (focus_text) {
-        if (wp == VK_BACK && !text.empty()) text.pop_back();
-        else if (wp >= 32 && text.size() < 2048) text.push_back(static_cast<wchar_t>(wp));
+        for (unsigned repeat = 0; repeat < LOWORD(lp); ++repeat) {
+          if (wp == VK_BACK && !text.empty()) text.pop_back();
+          else if (wp >= 32 && text.size() < 2048) text.push_back(static_cast<wchar_t>(wp));
+        }
       }
       snapshot(); InvalidateRect(hwnd, nullptr, FALSE); return 0;
     case WM_CLOSE: DestroyWindow(hwnd); return 0;
