@@ -77,7 +77,7 @@ fun PhoneApp(
     val runtime = rememberUiRuntime(engine, secrets, officialServer, localDevice, mediaPlatform)
     val scope = rememberCoroutineScope()
     val state = remember(runtime) { PhoneUiState(scope, runtime) }
-    val snapshot by runtime.state.collectAsState()
+    val snapshot = runtime.state.collectAsState().value
     val systemDark = isSystemInDarkTheme()
     var guideReplay by remember(runtime) { mutableStateOf(0) }
     val guideStore = remember(secrets) { SecretGuideSeenStore(secrets) }

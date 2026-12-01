@@ -25,7 +25,7 @@ fun DesktopRoot(engine: EnginePort, secrets: SecretStore, officialServer: Server
     LaunchedEffect(model, model.view, model.settingsTab) {
         if (model.view == DesktopView.Settings && model.settingsTab == "general") model.systemSettings.refreshAll()
     }
-    val snapshot by runtime.state.collectAsState()
+    val snapshot = runtime.state.collectAsState().value
     val systemDark = isSystemInDarkTheme()
     SideEffect { model.systemDark = systemDark; model.applySnapshot(snapshot) }
     OreachTheme(dark = model.dark) {
