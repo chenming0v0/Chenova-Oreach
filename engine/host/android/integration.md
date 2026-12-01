@@ -80,7 +80,7 @@ R8 保持 JNI 使用的类与方法名：
 -keep class io.github.chenming0v0.oreach.media.host.HostNativeEvents { *; }
 ```
 
-先 `System.loadLibrary("oreach_android_host")`，再加载引用它的主 JNI 库。native prepare 使用 bridge.eventsType() 从正确 ClassLoader 获取事件类并 RegisterNatives；无额外 `JNI_OnLoad` 或 Java_ 导出。主库不得打包第二份同 SONAME host。host/client 的 ENet/OpenSSL/Boost 等依赖使用各自 static PIC 归档，host 内部默认 hidden、version script 限定10个ABI、`-Bsymbolic --exclude-libs,ALL`。云端必须检查 DT_NEEDED 与动态导出，避免共享未隔离版本的 crypto/enet。
+先 `System.loadLibrary("oreach_android_host")`，再加载引用它的主 JNI 库。native prepare 使用 bridge.eventsType() 从正确 ClassLoader 获取事件类并 RegisterNatives；无额外 `JNI_OnLoad` 或 Java_ 导出。主库不得打包第二份同 SONAME host。host/client 的 ENet/OpenSSL/Boost 等依赖使用各自 static PIC 归档，host 内部默认 hidden、version script 保留10个v1 ABI并独立追加下述私有v2导出、`-Bsymbolic --exclude-libs,ALL`。云端必须检查 DT_NEEDED 与动态导出，避免共享未隔离版本的 crypto/enet。
 
 ## 固定 C ABI
 
@@ -193,12 +193,13 @@ Kotlin新增公开私有JNI方法：`armStreamChange(String,Long):Boolean`为`(L
 
 为保留同Surface的播放音量，NativeBridge新增纯Java StreamAudioBinding接缝；旧AudioOutput停止前记录当前音量，下一sink构造时由同coordinator重新登记SessionAudioOutput并绑定原批准/target，新audioStart在首个PCM提交前恢复音量。观察JSON与JNI现有18签名不变。主线程停止先退休公共owner，旧音频重绑和迟到status不能恢复停止的Surface。PiP在同target交易Pending期间继续核真实lease/offer并保留既有窗口。
 
-平台端AndroidCurrentStreamConfiguration只委托同一个公共controller；初次完整options来自实际startMedia参数，streaming后用严格v2 status绑定可信stream revision。公共C0默认Unsupported保留，实际controller、所有共享输入入口、M1/route/client runtime由父集成接线。coordinator原独立输入队列已接同controller.inputBarrier，token在入队时捕获、发送前复核。
+平台端AndroidCurrentStreamConfiguration只委托同一个公共controller；初次完整options来自实际startMedia参数，streaming后用严格v2 status绑定可信stream revision。公共controller默认关闭，父集成完成全部生产输入入口和FFI/M1/route/client runtime装配后再启用。coordinator原独立输入队列已接同controller.inputBarrier，token在入队时捕获、发送前复核。
 
-### 父集成必须应用的装配增量
+### 限定集成与父运行装配（429）
 
-1. `native/export.map`原10项global后增加`oreach_android_host_stream_command_v2;`，并将此私有附加符号登记到release/native_contract和host导出校验。当前此名单按任务归父集成；未增加前Rust会保持Unsupported。冻结v1 header/生成表不变。
-2. FFI的Host wrapper委托同native AndroidHostBackend的HostStreamControl；runtime和Tailnet装配均使用对应原Host owner。将实际AndroidSinkFactory包装为共享Arc，同时交MoonlightClient与ClientStreamObservation，不能另造factory；其原构造字段未改变。route/client扩展由411/412 runtime装配。
-3. android-client/check_sources.py的names增加`StreamAudioBinding: Lio/github/chenming0v0/oreach/media/client/NativeBridge$StreamAudioBinding;`；这是纯Java方法参数，未增加JNI。旧host test_stream_config.py的两个文本锚点改为stream_can_configure和先保存options再startMedia，语义检查保留。
-4. 必需单机instrumentation原15类66项后追加CurrentStreamConfigurationTest（4项）、host.StreamChangeHostTest（3项）；6个新S1系统方法经stream_change_pair单独编排。原13+3场景保留。严格缺实际输出失败的原始JSONL仍必须归档。
-5. 共享来源锁及catalog根据本次补丁/stage/hash delta由父集成串行更新；本任务未改公共锁。最终双ABI/R8/JNI、Kotlin/Java/Rust/C++类型及真实媒体检查均在同一候选SHA的真正云端执行。
+1. `native/export.map`已在原10项global后追加`oreach_android_host_stream_command_v2;`，host导出检查和release/native_contract独立核对该私有附加符号；冻结v1 header/生成表保持。
+2. 父FFI仍须让Host wrapper委托同native AndroidHostBackend的HostStreamControl，runtime和Tailnet使用对应的实际Host owner；实际AndroidSinkFactory以同一Arc交MoonlightClient及ClientStreamObservation，初流创建前也需预约ticket。route/client扩展由父按已合入的公共接口装配。
+3. android-client/check_sources.py已增加纯Java参数`StreamAudioBinding`映射，原18项JNI不变；host test_stream_config.py两处断言已迁移到真实许可和启动调用顺序。
+4. instrumentation_contract准确登记17类73方法（原15类66项加2类7项）；两类6个S1系统方法单独执行。cloud_pair已接精确选择器、来源清单、真实双端启动和原finally归档，stream_suite二次核验逐方法记录与原始JSONL/tar。原13+3轮保留，默认新增30FPS同批准双切muted/stereo、input_paused系统撤销、awaiting_receipts阶段Stop共4轮。
+5. `--stop-phase`可选择其他交易阶段；suite支持重复参数。实际未到达指定阶段即失败。当前manager同步验证后首先公开preparing，validating不会作为可轮询阶段出现。`--revoke-stage`的其他配置阶段与`--stream-fps`须使用设备真实能力，缺硬件保留待验。正例不以accepted、IDR或旧output补足actual/ACK。
+6. 共享来源锁已按原path更新stage、upstream-hashes、0002补丁和export.map四条摘要，catalog绑定最终锁；其他记录保留。双ABI/R8/JNI、Kotlin/Java/Rust/C++类型及真实媒体仍需同候选的真正云端结果。

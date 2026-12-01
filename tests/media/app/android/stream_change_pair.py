@@ -2,14 +2,40 @@
 """同批准S1双端入口；由父cloud_pair提供安装、身份、设备与finally归档。"""
 import os
 import time
-from stream_change_evidence import HOST_TESTS, CLIENT_TESTS
+from stream_change_evidence import HOST_TESTS, CLIENT_TESTS, POSITIVE, PROJECTION_STOP, PHASE_STOP
 from stream_evidence import check_test, require
 from volume_evidence import binding, BINDING_ARGS
 
 
-def run_pair(args, shared, host_identity, client_identity, source, *, launch, read, write, attempts):
+STOP_PHASES = ('validating', 'preparing', 'peer_prepared', 'draining', 'committing', 'starting', 'awaiting_receipts', 'finalizing')
+REVOKE_STAGES = ('input_paused', 'detached', 'before_codec', 'codec_started', 'before_attach', 'attached')
+STREAM_FPS = (30, 60, 90, 120, 144)
+
+
+def validate_options(args):
+    require(args.case in HOST_TESTS and not args.view_only, 'S1场景必须使用真实输入')
+    require(args.stream_fps in STREAM_FPS and args.stop_phase in STOP_PHASES and args.revoke_stage in REVOKE_STAGES,
+            'S1阶段或帧率参数无效')
+    require(args.case == POSITIVE or not args.audio, 'S1停止场景必须使用muted')
+    require(args.case != POSITIVE or args.stream_fps == 30, 'S1双切正例固定30FPS')
+    require(args.case != PROJECTION_STOP or args.revoke_stage == 'input_paused' or args.stream_fps != 30,
+            'detach/codec/attach阶段必须请求设备真实支持的不同模式')
+
+
+def require_hosted():
     if os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted':
         raise RuntimeError('S1媒体只能在真正GitHub hosted云端执行')
+
+
+def run_pair(args, shared, host_identity, client_identity, source, *, launch, read, write, attempts):
+    require_hosted()
+    validate_options(args)
+    return drive_pair(args, shared, host_identity, client_identity, source,
+        launch=launch, read=read, write=write, attempts=attempts)
+
+
+def drive_pair(args, shared, host_identity, client_identity, source, *, launch, read, write, attempts):
+    """仅调度注入的IO；生产入口先核hosted，文件回归使用独立mock IO。"""
     expected = binding(source)
     common = dict(shared, **{argument: expected[key] for key, argument in BINDING_ARGS.items()},
                   streamCase=args.case, audio=str(args.audio).lower(),
