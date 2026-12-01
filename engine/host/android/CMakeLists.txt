@@ -48,7 +48,7 @@ foreach(archive IN ITEMS "${OREACH_SUNSHINE_ENET_LIBRARY}" "${OPUS_LIBRARY}")
     endif()
 endforeach()
 include(native/source-manifest.cmake)
-add_library(oreach_android_host SHARED ${OREACH_SUNSHINE_CORE_SOURCES} ${OREACH_ANDROID_HOST_SOURCES})
+add_library(oreach_android_host SHARED ${OREACH_SUNSHINE_CORE_SOURCES} ${OREACH_ANDROID_HOST_SOURCES} native/stream_change.cpp)
 target_include_directories(oreach_android_host PRIVATE native "${CMAKE_CURRENT_SOURCE_DIR}/../../native/include"
     "${OREACH_SUNSHINE_PATCHED}" "${OREACH_SUNSHINE_PATCHED}/src"
     "${OREACH_SUNSHINE_PATCHED}/third-party" "${CMAKE_CURRENT_BINARY_DIR}/include"

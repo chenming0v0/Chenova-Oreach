@@ -1,7 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-only
 --- a/src/stream.cpp
 +++ b/src/stream.cpp
-@@ -37,6 +37,8 @@
+@@ -24,6 +24,7 @@
+ #include "config.h"
+ #ifdef OREACH_ANDROID_HOST
+ #include "android_hooks.h"
++#include "stream_change.h"
+ #else
+ #include "display_device.h"
+ #endif
+@@ -37,6 +38,8 @@
  #else
  #include "process.h"
  #endif
@@ -10,3 +18,250 @@
  #include "stream.h"
  #include "sync.h"
  #ifdef OREACH_ANDROID_HOST
+@@ -813,6 +816,9 @@
+           break;
+         case ENET_EVENT_TYPE_DISCONNECT:
+           BOOST_LOG(info) << "CLIENT DISCONNECTED"sv;
++#ifdef OREACH_ANDROID_HOST
++          oreach::android_host::stream_disconnected(session);
++#endif
+           // No more clients to send video data to ^_^
+           if (session->state == session::state_e::RUNNING) {
+             session::stop(*session);
+@@ -2314,6 +2320,9 @@
+         return;
+       }
+ 
++#ifdef OREACH_ANDROID_HOST
++      oreach::android_host::stream_stopping(&session);
++#endif
+       session.shutdown_event->raise(true);
+     }
+ 
+@@ -2366,9 +2375,15 @@
+           OREACH_HOST_REVERT();
+         }
+ 
++#ifndef OREACH_ANDROID_HOST
+         platf::streaming_will_stop();
+-      }
+-
++#endif
++      }
++
++#ifdef OREACH_ANDROID_HOST
++      // 已完成video/audio/control join和同步input reset，尚待RTSP移除slot。
++      oreach::android_host::stream_joined(&session);
++#endif
+       BOOST_LOG(debug) << "Session ended"sv;
+     }
+ 
+@@ -2376,6 +2391,10 @@
+      * @brief Start the audio, video, and control workers for a streaming session.
+      */
+     int start(session_t &session, const std::string &addr_string) {
++#ifdef OREACH_ANDROID_HOST
++      oreach::android_host::StreamStartGuard start_guard(&session);
++      if (!start_guard) return -1;
++#endif
+       session.input = input::alloc(session.mail, session.input_session_id);
+ 
+       session.broadcast_ref = broadcast.ref();
+@@ -2490,6 +2509,9 @@
+       session->state.store(state_e::STOPPED, std::memory_order_relaxed);
+ 
+       session->mail = std::move(mail);
++#ifdef OREACH_ANDROID_HOST
++      oreach::android_host::stream_allocated(session.get(), launch_session);
++#endif
+ 
+       return session;
+     }
+--- a/src/rtsp.cpp
++++ b/src/rtsp.cpp
+@@ -35,6 +35,7 @@
+ #include "video.h"
+ #ifdef OREACH_ANDROID_HOST
+ #include "android_hooks.h"
++#include "stream_change.h"
+ #endif
+ 
+ namespace asio = boost::asio;
+@@ -629,8 +630,13 @@
+         if (all || stream::session::state(slot) == stream::session::state_e::STOPPING) {
+           stream::session::stop(slot);
+           stream::session::join(slot);
+-
++#ifdef OREACH_ANDROID_HOST
++          auto serial = oreach::android_host::stream_serial(&slot);
++#endif
+           i = _session_slots->erase(i);
++#ifdef OREACH_ANDROID_HOST
++          oreach::android_host::stream_slot_removed(serial);
++#endif
+         } else {
+           i++;
+         }
+@@ -647,9 +653,18 @@
+       for (auto i = _session_slots->begin(); i != _session_slots->end();) {
+         auto &slot = *(*i);
+         if (stream::session::client_cert(slot) == cert) {
++#ifdef OREACH_ANDROID_HOST
++          oreach::android_host::stream_failed(&slot);
++#endif
+           stream::session::stop(slot);
+           stream::session::join(slot);
++#ifdef OREACH_ANDROID_HOST
++          auto serial = oreach::android_host::stream_serial(&slot);
++#endif
+           i = _session_slots->erase(i);
++#ifdef OREACH_ANDROID_HOST
++          oreach::android_host::stream_slot_removed(serial);
++#endif
+         } else {
+           i++;
+         }
+@@ -678,14 +693,37 @@
+     /**
+      * @brief Runs an iteration of the RTSP server loop
+      */
++#ifdef OREACH_ANDROID_HOST
++    void drain_stream(uint64_t serial) {
++      // 只在RTSP owner执行stop/join；不从持有Host状态锁的命令线程重入slots锁。
++      boost::asio::post(io_context, [this, serial] {
++        auto lg = _session_slots.lock();
++        for (auto i = _session_slots->begin(); i != _session_slots->end(); ++i) {
++          auto &slot = *(*i);
++          if (oreach::android_host::stream_serial(&slot) != serial) continue;
++          oreach::android_host::ControlledStreamStop expected(&slot);
++          stream::session::stop(slot);
++          stream::session::join(slot);
++          _session_slots->erase(i);
++          oreach::android_host::stream_slot_removed(serial);
++          return;
++        }
++      });
++    }
++#endif
+     void iterate() {
+       // If we have a session, we will return to the server loop every
+       // 500ms to allow session cleanup to happen.
++#ifdef OREACH_ANDROID_HOST
++      io_context.run_one_for(250ms);
++      oreach::android_host::stream_watchdog();
++#else
+       if (session_count() > 0) {
+         io_context.run_one_for(500ms);
+       } else {
+         io_context.run_one();
+       }
++#endif
+     }
+ 
+     /**
+@@ -736,7 +774,14 @@
+     return server.session_count();
+   }
+ 
++#ifdef OREACH_ANDROID_HOST
++  void android_drain_stream(uint64_t serial) { server.drain_stream(serial); }
++#endif
+   void terminate_sessions() {
++#ifdef OREACH_ANDROID_HOST
++    // 应用取消和完整Stop不属于预期旧流结束。
++    oreach::android_host::stream_failed(nullptr);
++#endif
+     server.clear(true);
+     input::terminate_gamepads();
+   }
+@@ -1234,6 +1279,9 @@
+     // by using FEC percentage and audio quality settings. If the calculated bitrate ends up
+     // too low, we'll allow it to exceed the limits rather than reducing the encoding bitrate
+     // down to nearly nothing.
++#ifdef OREACH_ANDROID_HOST
++    const auto android_requested_budget_kbps = configuredBitrateKbps;
++#endif
+     if (configuredBitrateKbps) {
+       BOOST_LOG(debug) << "Client configured bitrate is "sv << configuredBitrateKbps << " Kbps"sv;
+ 
+@@ -1257,7 +1305,7 @@
+     }
+ 
+ #ifdef OREACH_ANDROID_HOST
+-    if (rtsp_server->session_count() != 0 || !oreach::android_host::accept_stream(config.monitor, config.audio)) {
++    if (rtsp_server->session_count() != 0 || !oreach::android_host::accept_stream_v2(config.monitor, config.audio, session, android_requested_budget_kbps, config.packetsize)) {
+       respond(sock, session, nullptr, 400, "Unsupported Android stream configuration", req->sequenceNumber, {});
+       return;
+     }
+@@ -1305,12 +1353,25 @@
+       return;
+     }
+ 
++#ifdef OREACH_ANDROID_HOST
++    std::shared_ptr<stream::session_t> stream_session;
++    try { stream_session = stream::session::alloc(config, session); }
++    catch (...) {
++      oreach::android_host::stream_failed(nullptr);
++      respond(sock, session, &option, 503, "Capture stopped before allocation", req->sequenceNumber, {});
++      return;
++    }
++#else
+     auto stream_session = stream::session::alloc(config, session);
++#endif
+     rtsp_server->insert(stream_session);
+ 
+     if (stream::session::start(*stream_session, sock.remote_endpoint().address().to_string())) {
+       BOOST_LOG(error) << "Failed to start a streaming session"sv;
+ 
++#ifdef OREACH_ANDROID_HOST
++      oreach::android_host::stream_failed(stream_session.get());
++#endif
+       rtsp_server->remove(stream_session);
+       respond(sock, session, &option, 500, "Internal Server Error", req->sequenceNumber, {});
+       return;
+@@ -1368,6 +1429,9 @@
+         server.iterate();
+ 
+         if (broadcast_shutdown_event->peek()) {
++#ifdef OREACH_ANDROID_HOST
++          oreach::android_host::stream_failed(nullptr);
++#endif
+           server.clear();
+         } else {
+           // cleanup all stopped sessions
+--- a/src/input.cpp
++++ b/src/input.cpp
+@@ -36,6 +36,8 @@
+ #include "platform/common.h"
+ #ifdef OREACH_ANDROID_HOST
+ #include "android_hooks.h"
++#include "stream_change.h"
++#include <future>
+ #else
+ #include "platform/virtualhid_input.h"
+ #endif
+@@ -2414,7 +2416,24 @@
+     task_pool.cancel(input->mouse_left_button_timeout);
+ 
+     // Ensure input is synchronous, by using the task_pool
++#ifdef OREACH_ANDROID_HOST
++    {
++      std::lock_guard queue_lock {input->input_queue_lock};
++      input->input_queue.clear();
++    }
++    auto completed = std::make_shared<std::promise<void>>();
++    auto joined = completed->get_future();
++    task_pool.push([input, completed] {
++      try {
++        reset_input_state(input);
++        oreach::android_host::stream_release_input();
++        completed->set_value();
++      } catch (...) { oreach::android_host::stream_failed(nullptr); completed->set_value(); }
++    });
++    joined.get();
++#else
+     task_pool.push(reset_input_state, input);
++#endif
+   }
+ 
+   void terminate_gamepads() {

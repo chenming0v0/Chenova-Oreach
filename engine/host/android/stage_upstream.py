@@ -21,6 +21,9 @@ def stage(source: Path, output: Path, patches: Path) -> None:
     if (source / 'third-party').is_dir():
         shutil.copytree(source / 'third-party', output / 'third-party', dirs_exist_ok=True)
     shutil.copy2(source / 'LICENSE', output / 'LICENSE')
+    for name, digest in manifest.get('patch_sha256', {}).items():
+        if hashlib.sha256((patches / name).read_bytes()).hexdigest() != digest:
+            raise ValueError(f'controlled Android patch mismatch: {name}')
     for patch in (patches / 'series').read_text().splitlines():
         if not patch or patch.startswith('#'):
             continue
@@ -55,6 +58,9 @@ def stage(source: Path, output: Path, patches: Path) -> None:
                     raise ValueError('hunk length mismatch')
             result.extend(original[consumed:])
             target.write_text(''.join(result), encoding='utf-8', newline='\n')
+    for name, digest in manifest.get('patched_lf_sha256', {}).items():
+        if hashlib.sha256((output / name).read_text(encoding='utf-8').encode()).hexdigest() != digest:
+            raise ValueError(f'patched Android source mismatch: {name}')
     (output / '.oreach-android-patched').write_text(manifest['revision'] + '\n')
 
 

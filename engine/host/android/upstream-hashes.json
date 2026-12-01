@@ -20,5 +20,14 @@
     "src/video.h": "ff845b9a6116946cab7bf93b47f8a7e3bd7d2476ef71aabc1c51d2cabc07954d",
     "src/audio.h": "a5eb59df66732a3615e1270186cc8b6ace83d55368a35cc54c1d10a8824b9f5d",
     "src/input.h": "634c307b5da532bb125b6cb636bf1c719cda0bca0320799f008ed125afee811e"
+  },
+  "patched_lf_sha256": {
+    "src/stream.cpp": "1fb927ec81fe82ca0cbaa404ccd5c44726fafd99c4738d4b2eaaab6319118955",
+    "src/rtsp.cpp": "92e8e17239ac69fc7391f227add1676839f50a42696ba25fc49916b1447ff7ed",
+    "src/input.cpp": "bb1e123aacf8a83df6e912584815624d4574f463be4dd078306b00f4beeb4fc6"
+  },
+  "patch_sha256": {
+    "0001-android-platform-lifecycle.patch": "4ee6b29fe4c7df6b9cd7d976ba04398aff0aad918e08344af865ee2e6f5cbc1c",
+    "0002-stream-rtsp-dependency.patch": "4c5a03d716d33311ffcf04b18be274529d7b555bcf01137b534376f0f39ff511"
   }
 }
