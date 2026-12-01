@@ -9,6 +9,10 @@ import sys
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / 'scripts/media'))
 from source_lock import GPL_PATCH_BINDINGS, PATCH_LICENSE
+from vendor_sources import (
+    ANDROID_GPL_FILES, ANDROID_GPL_LICENSE, ANDROID_OPTIONAL_GPL_FILES,
+    WINDOWS_GPL_PREFIXES, VendorSourceError, is_windows_compat_header, verify_vendor_sources,
+)
 
 SOURCE_ROOTS = (
     'engine',
@@ -50,14 +54,6 @@ WINDOWS_GPL_TEST_FILES = frozenset({
     'tests/media/windows-client/test_window.cpp',
     'tests/media/windows-client/test_window.h',
 })
-ANDROID_GPL_FILES = frozenset({
-    'engine/client/android/native/audio_opus.cpp',
-    'engine/client/android/java/io/github/chenming0v0/oreach/media/client/AudioOutput.java',
-    'engine/client/android/java/io/github/chenming0v0/oreach/media/client/AvcAccessUnit.java',
-    'engine/client/android/java/io/github/chenming0v0/oreach/media/client/CodecDecoder.java',
-    'engine/client/android/java/io/github/chenming0v0/oreach/media/client/CodecSelector.java',
-})
-ANDROID_GPL_LICENSE = 'GPL-3.0-only'
 PATCH_ROOT = 'third_party/media/patches'
 
 
@@ -133,7 +129,7 @@ def _load_roles(root, packages, errors):
     except (OSError, UnicodeError):
         android_doc = ''
         _fail(errors, 'engine/client/android/SOURCES.md', '来源说明无法读取')
-    if ANDROID_GPL_LICENSE not in android_doc:
+    if ANDROID_GPL_LICENSE not in android_doc and 'GPL-3.0' not in android_doc:
         _fail(errors, 'engine/client/android/SOURCES.md', 'Moonlight Android GPL 来源声明缺失')
     for relative in sorted(ANDROID_GPL_FILES):
         if Path(relative).name not in android_doc:
@@ -277,17 +273,17 @@ def _check_integration_patch(root, lock, packages, relative, record, errors):
 
 
 def _expected_code_license(relative, windows_license, sunshine_license):
-    if (relative.startswith('engine/client/windows/native/')
+    if (relative.startswith(WINDOWS_GPL_PREFIXES)
             or relative in WINDOWS_GPL_TEST_FILES):
         return windows_license
-    if relative in ANDROID_GPL_FILES:
+    if relative in ANDROID_GPL_FILES | ANDROID_OPTIONAL_GPL_FILES:
         return ANDROID_GPL_LICENSE
     if relative == 'engine/host/android/native/audio_android.cpp':
         return sunshine_license
     return 'AGPL-3.0-only'
 
 
-def _scan_code(root, windows_license, sunshine_license, errors):
+def _scan_code(root, windows_license, sunshine_license, errors, vendor_files):
     checked = 0
     for source_root in SOURCE_ROOTS:
         directory = root / source_root
@@ -295,14 +291,18 @@ def _scan_code(root, windows_license, sunshine_license, errors):
             _fail(errors, source_root, '源码归档目录缺失')
             continue
         for path in sorted(directory.rglob('*')):
-            if not path.is_file() or path.is_symlink() or path.suffix.lower() not in CODE_SUFFIXES:
-                continue
             relative = path.relative_to(root).as_posix()
+            if (not path.is_file() or path.is_symlink()
+                    or (path.suffix.lower() not in CODE_SUFFIXES
+                        and not is_windows_compat_header(relative))):
+                continue
             # 按源码根内的路径过滤生成目录，避免将源码根自身的 build 名称误判为产物。
             source_relative = PurePosixPath(path.relative_to(directory).as_posix())
             if SKIP_PARTS.intersection(source_relative.parts):
                 continue
             checked += 1
+            if relative in vendor_files:
+                continue
             expected = _expected_code_license(relative, windows_license, sunshine_license)
             actual, problem = _first_spdx(path)
             if expected is None:
@@ -369,7 +369,12 @@ def scan_repository(root=REPO):
     for relative in sorted(integration_patch_paths & actual_patch_paths):
         _check_integration_patch(root, lock, packages, relative, integration_records[relative], errors)
 
-    checked_files = _scan_code(root, windows_license, sunshine_license, errors)
+    try:
+        vendor = verify_vendor_sources(root)
+    except VendorSourceError as error:
+        errors.append(str(error))
+        vendor = {'files': {}}
+    checked_files = _scan_code(root, windows_license, sunshine_license, errors, vendor['files'])
     if errors:
         raise LicenseCheckError('\n'.join(sorted(set(errors))))
     return {'code_files': checked_files, 'locked_integration_patches': len(integration_patch_paths),

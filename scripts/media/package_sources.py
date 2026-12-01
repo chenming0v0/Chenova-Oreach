@@ -11,6 +11,7 @@ from archive_io import inventory, safe_path, sha256, zip_tree
 from fetch_sources import fetch, verify_tree
 from provenance import build_info, checksum_directory, collect_licenses, dependency_packages, spdx
 from source_lock import DEFAULT_LOCK, GPL_PATCH_BINDINGS, REPO, dump, load_lock
+from vendor_sources import assemble_vendor_sources
 
 
 def _records_by_id(records, description):
@@ -197,9 +198,11 @@ def package(lock_path, sources, output, cache=None, zstd=False, dependency_bundl
                 dump(npm_manifest, npm)
         collect_licenses(lock, sources / 'sources', bundle / 'licenses')
         verify_patch_license_archive(bundle, lock)
+        vendor_packages = assemble_vendor_sources(bundle)
         info = build_info(lock, 'source-license')
         dump(bundle / 'BUILD-INFO.json', info)
-        dump(bundle / 'media-sbom.spdx.json', spdx(lock, info, dependency_packages(dependency_bundle) if dependency_bundle else ()))
+        extra_packages = dependency_packages(dependency_bundle) if dependency_bundle else []
+        dump(bundle / 'media-sbom.spdx.json', spdx(lock, info, extra_packages + vendor_packages))
         dump(bundle / 'file-manifest.json', inventory(bundle))
         output.mkdir()
         shutil.copy2(bundle / 'BUILD-INFO.json', output / 'BUILD-INFO.json')

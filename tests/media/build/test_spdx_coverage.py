@@ -20,6 +20,8 @@ from check_spdx_coverage import (
     scan_repository,
 )
 
+from vendor_source_fixture import VendorChecks
+
 FIXTURE_PATCH = 'third_party/media/patches/vendor/0001-vendor.patch'
 FIXTURE_GPL_PATCH = 'third_party/media/patches/sunshine-android/0001-android-platform-lifecycle.patch'
 FIXTURE_PACKAGE_PATCH = 'scripts/media/patches/vendor-policy.patch'
@@ -164,7 +166,17 @@ def _workflow_job(text, name):
     return '\n'.join(lines[start:end])
 
 
-class SpdxCoverageTests(unittest.TestCase):
+class SpdxCoverageTests(VendorChecks, unittest.TestCase):
+    scan_error = LicenseCheckError
+
+    def scan(self):
+        return scan_repository(self.root)
+
+    def write(self, relative, text):
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='utf-8', newline='\n')
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix='oreach-spdx-fixture-')
         self.root = Path(self.temporary.name)
@@ -269,6 +281,55 @@ class SpdxCoverageTests(unittest.TestCase):
         lock_path.write_text(json.dumps(self.lock, indent=2) + '\n', encoding='utf-8', newline='\n')
         with self.assertRaisesRegex(LicenseCheckError, '0001-vendor.patch: SPDX 与来源许可不匹配'):
             scan_repository(self.root)
+
+    def test_package_entrypoint_keeps_vendor_resources_and_sbom(self):
+        import zipfile
+        from unittest import mock
+        import package_sources
+        from vendor_source_fixture import CATALOG, VENDOR_SOURCE, write_vendor_fixture
+
+        with tempfile.TemporaryDirectory(prefix='oreach-package-fixture-') as temporary:
+            base = Path(temporary)
+            root, sources, output = base / 'repo', base / 'sources', base / 'output'
+            root.mkdir()
+            write_vendor_fixture(root)
+            for relative, text in {
+                    'engine/client/android/compat/com/limelight/BuildConfig.java': '// SPDX-License-Identifier: AGPL-3.0-only\n',
+                    'androidApp/src/main/res/values/moonlight_decoder.xml': '<resources/>\n',
+                    'engine/client/android/SOURCES.md': 'org.jcodec:jcodec:0.2.5\n',
+                    'third_party/media/README.md': 'fixture', 'NOTICE.media.md': 'fixture',
+                    '.github/workflows/media-source-control2.yml': 'fixture', 'LICENSE': 'fixture',
+            }.items():
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text, encoding='utf-8', newline='\n')
+            (root / 'licenses/media').mkdir(parents=True)
+            (root / 'tests/media/build').mkdir(parents=True)
+            (sources / 'sources').mkdir(parents=True)
+            (sources / 'source-ledger.json').write_text('{}', encoding='utf-8')
+            lock_path = base / 'upstreams.lock.json'
+            lock_path.write_text('{}', encoding='utf-8')
+            info = {'source_sha': 'a' * 40, 'created_utc': '2026-12-01T00:00:00Z'}
+            with (mock.patch.object(package_sources, 'REPO', root),
+                  mock.patch.object(package_sources, 'load_lock', return_value={'packages': []}),
+                  mock.patch.object(package_sources, 'fetch'),
+                  mock.patch.object(package_sources, 'verify_tree'),
+                  mock.patch.object(package_sources, 'collect_licenses'),
+                  mock.patch.object(package_sources, 'verify_patch_license_archive'),
+                  mock.patch.object(package_sources, 'build_info', return_value=info)):
+                package_sources.package(lock_path, sources, output)
+            with zipfile.ZipFile(output / 'media-sources.zip') as archive:
+                for relative in (VENDOR_SOURCE, CATALOG,
+                                 'engine/client/android/compat/com/limelight/BuildConfig.java',
+                                 'androidApp/src/main/res/values/moonlight_decoder.xml',
+                                 'engine/client/android/SOURCES.md'):
+                    self.assertEqual(archive.read('oreach/' + relative), (root / relative).read_bytes())
+                ledger = json.loads(archive.read('vendor-sources.json'))
+                sbom = json.loads(archive.read('media-sbom.spdx.json'))
+                self.assertEqual(sbom['packages'][0]['versionInfo'], ledger['components'][0]['revision'])
+                self.assertEqual(sbom['packages'][0]['licenseDeclared'], 'GPL-3.0-only')
+                self.assertIn('SPDXRef-vendor-moonlight-android',
+                              [relationship['relatedSpdxElement'] for relationship in sbom['relationships']])
 
     def test_hosted_license_and_final_gate_wiring_remain_connected(self):
         source_workflow = (REPO / '.github/workflows/media-source-control2.yml').read_text(encoding='utf-8')

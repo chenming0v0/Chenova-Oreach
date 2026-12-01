@@ -1,0 +1,212 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""两个 SPDX 扫描器共用的原始上游文件夹具和失败场景。"""
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import tempfile
+
+from vendor_sources import ANDROID_MANIFEST, CATALOG, assemble_vendor_sources
+
+VENDOR_ROOT = 'engine/client/android/vendor/moonlight-android'
+VENDOR_SOURCE = VENDOR_ROOT + '/app/src/main/java/com/limelight/LimeLog.java'
+VENDOR_LICENSE = VENDOR_ROOT + '/LICENSE.txt'
+WINDOWS_COMPAT = 'engine/client/windows/compat/QString'
+ANDROID_COMPAT = 'engine/client/android/compat/com/limelight/BuildConfig.java'
+MOONBRIDGE = 'engine/client/android/compat/com/limelight/nvstream/jni/MoonBridge.java'
+
+
+def write_vendor_fixture(root):
+    """保留无 SPDX 的版权头；fixture 摘要只用于临时目录，不替换真实清单。"""
+    files = {
+        'app/src/main/java/com/limelight/LimeLog.java':
+            b'/* Copyright (C) Moonlight contributors. See LICENSE.txt. */\npackage com.limelight;\n',
+        'LICENSE.txt': b'GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007\nfixture license\n',
+    }
+    hashes = {}
+    created = set()
+    for relative, data in files.items():
+        path = root / VENDOR_ROOT / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        created.add(path.relative_to(root).as_posix())
+        hashes[relative] = hashlib.sha256(data).hexdigest()
+    component = {
+        'id': 'moonlight-android',
+        'repository': 'https://github.com/moonlight-stream/moonlight-android',
+        'revision': 'b48494cb96bff23d8886c4775cc4f39a1075495d',
+        'archive_url': 'https://codeload.github.com/moonlight-stream/moonlight-android/tar.gz/b48494cb96bff23d8886c4775cc4f39a1075495d',
+        'archive_sha256': '92820032a6e59306018a30e5600cf6bde5d4ab8b528f396f4a741876a6d34e3d',
+        'vendor_root': VENDOR_ROOT, 'source_prefix': '', 'license': 'GPL-3.0-only',
+        'license_files': ['LICENSE.txt'], 'files': hashes,
+    }
+    metadata = {key: component[key] for key in ('repository', 'revision', 'archive_url', 'archive_sha256')}
+    metadata['files'] = [{'path': path, 'sha256': digest} for path, digest in hashes.items()]
+    for relative, data in ((CATALOG, {'schema': 1, 'components': [component]}), (ANDROID_MANIFEST, metadata)):
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8', newline='\n')
+        created.add(relative)
+    return created
+
+
+def write_windows_vendor_fixture(root):
+    components = []
+    created = set()
+    for identifier, repository, prefix, source_name, license_expression in (
+            ('moonlight-qt', 'moonlight-qt', '', 'app/streaming/video/ffmpeg.cpp', 'GPL-3.0-only'),
+            ('moonlight-qt-h264bitstream', 'moonlight-qt', 'h264bitstream', 'h264_stream.c', 'LGPL-2.1-or-later'),
+            ('moonlight-common-c', 'moonlight-common-c', '', 'src/Limelight.h', 'GPL-3.0-only')):
+        vendor_root = 'engine/client/windows/vendor/' + repository + ('/' + prefix if prefix else '')
+        files = {source_name: b'/* Original upstream copyright header. */\n',
+                 'LICENSE': b'Original fixture license body\n'}
+        hashes = {}
+        for relative, data in files.items():
+            path = root / vendor_root / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            hashes[relative] = hashlib.sha256(data).hexdigest()
+            created.add(path.relative_to(root).as_posix())
+        components.append({
+            'id': identifier, 'repository': 'https://github.com/moonlight-stream/' + repository,
+            'revision': 'c' * 40,
+            'archive_url': 'https://codeload.github.com/moonlight-stream/' + repository + '/tar.gz/' + 'c' * 40,
+            'archive_sha256': 'd' * 64, 'vendor_root': vendor_root, 'source_prefix': prefix,
+            'license': license_expression, 'license_files': ['LICENSE'], 'files': hashes,
+        })
+    catalog_path = root / CATALOG
+    catalog = json.loads(catalog_path.read_text(encoding='utf-8'))
+    catalog['components'].extend(components)
+    catalog_path.write_text(json.dumps(catalog), encoding='utf-8', newline='\n')
+    qt, embedded, common = components
+    metadata = {'upstream': {key: qt[key] for key in ('repository', 'revision', 'license', 'archive_sha256')},
+                'common_c': {key: common[key] for key in ('repository', 'revision')}}
+    metadata['upstream']['source_sha256'] = dict(qt['files'])
+    metadata['upstream']['source_sha256'].update({'h264bitstream/' + name: digest for name, digest in embedded['files'].items()})
+    metadata['common_c']['source_sha256'] = common['files']
+    path = root / 'engine/client/windows/sources.json'
+    path.write_text(json.dumps(metadata), encoding='utf-8', newline='\n')
+    created.add(path.relative_to(root).as_posix())
+    return created
+
+
+class VendorChecks:
+    """由现有测试类提供 scan、write、scan_error 和临时 root。"""
+    def add_vendor(self):
+        paths = write_vendor_fixture(self.root)
+        if hasattr(self, 'tracked'):
+            self.tracked.update(paths)
+
+    def test_original_vendor_header_is_accepted(self):
+        self.add_vendor()
+        self.assertNotIn(b'SPDX', (self.root / VENDOR_SOURCE).read_bytes())
+        self.scan()
+
+    def test_changed_vendor_bytes_fail(self):
+        self.add_vendor()
+        path = self.root / VENDOR_SOURCE
+        path.write_bytes(path.read_bytes() + b'// changed\n')
+        with self.assertRaisesRegex(self.scan_error, 'vendor 字节 SHA-256'):
+            self.scan()
+
+    def test_unlisted_vendor_with_valid_spdx_still_fails(self):
+        self.add_vendor()
+        self.write(VENDOR_ROOT + '/Unexpected.java', '// SPDX-License-Identifier: AGPL-3.0-only\n')
+        with self.assertRaisesRegex(self.scan_error, '未登记 vendor'):
+            self.scan()
+
+    def test_unlisted_vendor_resource_fails(self):
+        self.add_vendor()
+        self.write(VENDOR_ROOT + '/unexpected.fxc', 'shader bytes')
+        with self.assertRaisesRegex(self.scan_error, '未登记 vendor'):
+            self.scan()
+
+    def test_missing_vendor_license_fails(self):
+        self.add_vendor()
+        (self.root / VENDOR_LICENSE).unlink()
+        with self.assertRaisesRegex(self.scan_error, 'LICENSE 缺失'):
+            self.scan()
+
+    def test_changed_vendor_license_fails(self):
+        self.add_vendor()
+        (self.root / VENDOR_LICENSE).write_bytes(b'replaced license')
+        with self.assertRaisesRegex(self.scan_error, 'vendor 字节 SHA-256'):
+            self.scan()
+
+    def test_removed_vendor_tree_with_live_adapter_fails(self):
+        self.add_vendor()
+        self.write(MOONBRIDGE, '// SPDX-License-Identifier: GPL-3.0-only\n')
+        directory = self.root / 'engine/client/android/vendor'
+        directory.rename(self.root / 'removed-vendor-fixture')
+        with self.assertRaisesRegex(self.scan_error, 'vendor 来源目录无效'):
+            self.scan()
+
+    def test_vendor_revision_mismatch_fails(self):
+        self.add_vendor()
+        path = self.root / ANDROID_MANIFEST
+        metadata = json.loads(path.read_text(encoding='utf-8'))
+        metadata['revision'] = 'a' * 40
+        path.write_text(json.dumps(metadata), encoding='utf-8', newline='\n')
+        with self.assertRaisesRegex(self.scan_error, 'revision 与固定来源不一致'):
+            self.scan()
+
+    def test_vendor_does_not_exempt_unmarked_own_glue(self):
+        self.add_vendor()
+        self.write(ANDROID_COMPAT, 'package com.limelight;\n')
+        with self.assertRaisesRegex(self.scan_error, 'BuildConfig.java.*SPDX'):
+            self.scan()
+
+    def test_new_compat_roles_and_extensionless_headers(self):
+        self.add_vendor()
+        self.write(ANDROID_COMPAT, '// SPDX-License-Identifier: AGPL-3.0-only\n')
+        self.write(MOONBRIDGE, '// SPDX-License-Identifier: GPL-3.0-only\n')
+        self.write(WINDOWS_COMPAT, '// SPDX-License-Identifier: GPL-3.0-only\n')
+        self.scan()
+        self.write(WINDOWS_COMPAT, '// SPDX-License-Identifier: AGPL-3.0-only\n')
+        with self.assertRaisesRegex(self.scan_error, 'QString.*SPDX'):
+            self.scan()
+
+    def test_deleted_old_android_decoders_are_not_required(self):
+        self.add_vendor()
+        for name in ('AvcAccessUnit.java', 'CodecDecoder.java', 'CodecSelector.java'):
+            relative = 'engine/client/android/java/io/github/chenming0v0/oreach/media/client/' + name
+            (self.root / relative).unlink(missing_ok=True)
+            if hasattr(self, 'tracked'):
+                self.tracked.discard(relative)
+        self.scan()
+
+    def test_windows_vendor_and_embedded_license_are_verified(self):
+        self.add_vendor()
+        paths = write_windows_vendor_fixture(self.root)
+        if hasattr(self, 'tracked'):
+            self.tracked.update(paths)
+        self.scan()
+        metadata_path = self.root / 'engine/client/windows/sources.json'
+        original = metadata_path.read_bytes()
+        for field in ('upstream', 'common_c'):
+            with self.subTest(field=field):
+                metadata = json.loads(original)
+                metadata[field]['revision'] = 'f' * 40
+                metadata_path.write_text(json.dumps(metadata), encoding='utf-8', newline='\n')
+                with self.assertRaisesRegex(self.scan_error, 'revision 与固定来源不一致'):
+                    self.scan()
+                metadata_path.write_bytes(original)
+        (self.root / 'engine/client/windows/vendor/moonlight-qt/h264bitstream/LICENSE').unlink()
+        with self.assertRaisesRegex(self.scan_error, 'LICENSE 缺失'):
+            self.scan()
+
+    def test_vendor_archive_assembly_preserves_bytes_and_source_entities(self):
+        self.add_vendor()
+        with tempfile.TemporaryDirectory(prefix='oreach-vendor-archive-') as temp:
+            bundle = Path(temp)
+            shutil.copytree(self.root, bundle / 'oreach')
+            packages = assemble_vendor_sources(bundle)
+            ledger = json.loads((bundle / 'vendor-sources.json').read_text(encoding='utf-8'))
+            component = ledger['components'][0]
+            self.assertEqual(packages[0]['versionInfo'], component['revision'])
+            self.assertEqual(packages[0]['checksums'][0]['checksumValue'], component['archive_sha256'])
+            self.assertEqual(packages[0]['licenseDeclared'], 'GPL-3.0-only')
+            self.assertEqual((bundle / 'oreach' / VENDOR_SOURCE).read_bytes(), (self.root / VENDOR_SOURCE).read_bytes())
+            (bundle / 'oreach' / VENDOR_LICENSE).unlink()
+            with self.assertRaisesRegex(ValueError, 'LICENSE 缺失'):
+                assemble_vendor_sources(bundle)
