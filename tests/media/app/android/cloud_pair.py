@@ -238,6 +238,17 @@ def _redact_tree(root, values):
     return redact_tree(root, values)
 
 
+def ensure_devices_ready(args):
+    # 每轮业务开始前检查系统交互；失败沿原有收集和终态路径报告。
+    helper = Path(__file__).resolve().parents[4] / 'scripts/media/android_device_readiness.py'
+    for role, serial in [('host', args.host), ('client', args.client)]:
+        subprocess.run([
+            sys.executable, '-B', str(helper), '--serial', serial, '--phase', 'pre-case',
+            '--label', f'{args.case}/audio-{str(args.audio).lower()}/{role}', '--timeout', '90',
+            '--output', str(args.output / 'readiness' / role),
+        ], check=True)
+
+
 def main():
     cloud()
     parser = argparse.ArgumentParser()
@@ -291,6 +302,7 @@ def main():
     run_error = None
     traceback_path = args.output / 'cloud-pair-traceback.txt'
     try:
+        ensure_devices_ready(args)
         if args.case in VOLUME_CASES:
             volume_source = volume_source_manifest(Path(__file__).resolve().parents[4], os.environ, args.app_apk, args.test_apk)
             (args.output / 'volume-source.json').write_text(json.dumps(volume_source, indent=2) + '\n', encoding='utf-8')

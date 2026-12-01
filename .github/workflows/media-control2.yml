@@ -726,6 +726,8 @@ jobs:
         run: |
           python -B -m unittest discover -s tests/media/app/android -p 'test_pip_*.py'
           python -B -m unittest discover -s tests/media/app/android -p 'test_volume_*.py'
+          python -B tests/media/android-host/test_device_readiness.py --work "$RUNNER_TEMP/readiness-mocks"
+          python -B -m unittest discover -s tests/media/app/android -p 'test_readiness_wiring.py'
       - name: Verify original Moonlight sources and production JNI wiring
         run: |
           mkdir -p build/moonlight-source-check
@@ -1062,24 +1064,18 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -list-avds > "$root/avd-list.txt"
           grep -Fxq "$host_avd" "$root/avd-list.txt"
           grep -Fxq "$client_avd" "$root/avd-list.txt"
+          adb start-server
           "$ANDROID_HOME/emulator/emulator" -avd "$host_avd" -port 5554 -no-window -gpu swiftshader_indirect -no-boot-anim -no-snapshot -wipe-data > "$root/emulator-host.log" 2>&1 &
           host_pid=$!
+          printf '%s\n' "$host_pid" > "$root/emulator-host.pid"
+          python3 -B scripts/media/android_device_readiness.py --serial "$host_serial" --phase boot \
+            --label initial-host --timeout 360 --output "$root/readiness/boot-host"
           "$ANDROID_HOME/emulator/emulator" -avd "$client_avd" -port 5556 -no-window -gpu swiftshader_indirect -no-boot-anim -no-snapshot -wipe-data > "$root/emulator-client.log" 2>&1 &
           client_pid=$!
-          printf '%s\n' "$host_pid" > "$root/emulator-host.pid"
           printf '%s\n' "$client_pid" > "$root/emulator-client.pid"
-          adb start-server
+          python3 -B scripts/media/android_device_readiness.py --serial "$client_serial" --phase boot \
+            --label initial-client --timeout 360 --output "$root/readiness/boot-client"
           for serial in "$host_serial" "$client_serial"; do
-            timeout 360 adb -s "$serial" wait-for-device
-            deadline=$((SECONDS + 360))
-            until [[ "$(adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]]; do
-              if (( SECONDS >= deadline )); then
-                echo "Android emulator boot timed out: $serial" >&2
-                exit 1
-              fi
-              sleep 4
-            done
-            adb -s "$serial" shell input keyevent 82
             adb -s "$serial" shell settings put global animator_duration_scale 0
             adb -s "$serial" shell settings put global transition_animation_scale 0
             adb -s "$serial" shell settings put global window_animation_scale 0
