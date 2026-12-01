@@ -33,6 +33,7 @@ internal fun JsonObject.tsEdit(vararg fields: Pair<String, JsonElement>) = JsonO
 internal class TailnetTestEngine : EnginePort {
     val calls = mutableListOf<Pair<String, JsonObject>>()
     val sessions = linkedMapOf<String, JsonObject>()
+    var info = CONTROL_INFO
     var nextRoute = TS_ROUTE
     var nextSession = TS_SESSION
     var connectReply: JsonObject? = null
@@ -47,7 +48,7 @@ internal class TailnetTestEngine : EnginePort {
     override suspend fun request(operation: String, payload: String): String {
         val request = parseObject(payload); calls += operation to request
         return when (operation) {
-            "info" -> CONTROL_INFO
+            "info" -> info
             "status" -> """{"status":"idle"}"""
             "routes" -> """{"target_device_id":"node-peer","generated_at":1000000,"routes":[{"route_id":"$nextRoute","target_device_id":"node-peer","source":"tailscale","name":"真实Tailnet电脑","path":"derp","available":true,"expires_at":1030000,"grant":"media_session","latency":{"target":"device","target_id":"node-peer","measurement_state":"unmeasured"}}]}"""
             "connect" -> {

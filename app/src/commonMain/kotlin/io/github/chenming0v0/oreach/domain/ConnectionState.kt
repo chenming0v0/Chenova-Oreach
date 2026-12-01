@@ -52,8 +52,24 @@ data class ConnectionState(
     val mediaAuthorization: MediaAuthorization? = null,
     val tailnetSession: TailnetMediaSession? = null,
 ) {
-    val canStart: Boolean get() = info?.capabilities?.get("direct_udp") == true &&
+    // Tailnet 使用独立传输，不依赖 Ornova 的 UDP 直连能力。
+    val canStart: Boolean get() = info?.capabilities?.let { it["direct_udp"] == true || it["tailscale"] == true } == true &&
         !busy && !routesBusy && phase == LinkPhase.Idle && deviceChoices.isEmpty()
+
+    /** 双端按钮使用同一候选门控；实际请求仍须经过运行时的明确确认和平台校验。 */
+    fun canConnectRoute(device: SavedDevice, routeId: String?, nowMillis: Long): Boolean {
+        if (!canStart || selectedDevice?.trustKey != device.trustKey || routeTarget != device.id) return false
+        return routes.routes.any { route ->
+            route.id == routeId && route.targetDeviceId == device.id && route.expiresAt != null &&
+                route.usableAt(nowMillis) && route.grant == SessionPurpose.RemoteControl.wire &&
+                when (route.source) {
+                    RouteSource.Tailscale -> device.profileId == TAILSCALE_IDENTITY && route.profileId == null
+                    RouteSource.Official, RouteSource.SelfHosted -> device.profileId != null &&
+                        device.profileId != TAILSCALE_IDENTITY && route.profileId == device.profileId
+                    RouteSource.Direct -> false
+                }
+        }
+    }
     val canStop: Boolean get() = phase != LinkPhase.Stopping &&
         (busy || (phase != LinkPhase.Idle && phase != LinkPhase.Unknown))
 }

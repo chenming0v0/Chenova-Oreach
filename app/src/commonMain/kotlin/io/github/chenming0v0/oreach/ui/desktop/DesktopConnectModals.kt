@@ -32,6 +32,9 @@ import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 import io.github.chenming0v0.oreach.ui.integration.*
 import io.github.chenming0v0.oreach.ui.session.PreconnectStreamConfiguration
 
+internal fun UiSnapshot.desktopCanConnect(device: io.github.chenming0v0.oreach.domain.SavedDevice, routeId: String?): Boolean =
+    !media.retainsResources && connection.canConnectRoute(device, routeId, nowMillis)
+
 private fun modeLabel(mode: String): String = when (mode) {
     "files" -> "文件传输"
     "view" -> "观看模式"
@@ -83,8 +86,10 @@ fun ConnectRouteContent(model: DesktopModel, m: ConnectRouteModal) {
         DSecondaryButton("取消", Modifier.weight(1f)) { model.closeModal() }
         DSecondaryButton("刷新", Modifier.weight(1f), enabled = !busy) { model.discover(m) }
         DPrimaryButton("连接", Modifier.weight(1f).guide(GuideTargetIds.PICK_CONNECT),
-            enabled = selected != null && !busy && !stream.busy && state.canStart && !model.snapshot.media.retainsResources) {
-            selected?.let { model.startConnect(ConnectTarget(d.name, d.id), it, m.mode) }
+            enabled = selected != null && !busy && !stream.busy && target != null && model.snapshot.desktopCanConnect(target, m.pick)) {
+            if (target != null && model.snapshot.desktopCanConnect(target, m.pick)) {
+                selected?.let { model.startConnect(ConnectTarget(d.name, d.id), it, m.mode) }
+            }
         }
     }
 }

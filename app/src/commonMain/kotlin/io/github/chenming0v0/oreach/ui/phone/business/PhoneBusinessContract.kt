@@ -16,7 +16,7 @@ internal fun UiSnapshot.phoneRoutesFor(device: SavedDevice): List<ConnectionRout
 }
 
 internal fun UiSnapshot.phoneCanConnect(device: SavedDevice, routeId: String?): Boolean =
-    connection.canStart && !media.retainsResources && phoneRoutesFor(device).any { it.id == routeId && it.usableAt(nowMillis) }
+    !media.retainsResources && connection.canConnectRoute(device, routeId, nowMillis)
 
 internal fun UiSnapshot.phoneAssistTarget(id: String, profileId: String?): SavedDevice? {
     val identity = orderedIdentities().firstOrNull { it.id == profileId && it.source != IdentitySource.Tailscale } ?: return null

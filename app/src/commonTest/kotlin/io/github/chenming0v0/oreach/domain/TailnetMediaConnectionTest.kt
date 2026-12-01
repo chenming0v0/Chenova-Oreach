@@ -10,6 +10,43 @@ import kotlin.test.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TailnetMediaConnectionTest {
+    @Test fun tailnetWithoutDirectUdpStillRequiresConsentAndStartsOnlyAfterApproval() = runTest {
+        val h = tailnetHarness()
+        h.engine.info = parseObject(CONTROL_INFO).tsEdit("capabilities" to parseObject(
+            """{"direct_udp":false,"tailscale":true,"route_selection":true,"device_connect":true}"""
+        )).toString()
+        h.links.reload(); runCurrent()
+        assertFalse(h.links.state.value.info!!.capabilities.getValue("direct_udp"))
+        assertTrue(h.links.state.value.canStart)
+        h.links.connectTarget(TS_PEER, SessionPurpose.RemoteControl, false, TS_ROUTE); runCurrent()
+        assertFalse(h.engine.calls.any { it.first == "connect" })
+        h.connect(); runCurrent()
+        val request = h.engine.calls.single { it.first == "connect" }.second
+        assertEquals(TS_ROUTE, request.text("route_id"))
+        assertEquals(TS_PEER, request.text("target_device_id"))
+        assertTrue(request.flag("user_confirmed"))
+        assertEquals(SessionPurpose.RemoteControl.wire, request.text("requested_grant"))
+        assertTrue(h.port.starts.isEmpty())
+        h.engine.sessions[TS_SESSION] = tsView("active", revision = 2u)
+        h.links.reload(); runCurrent()
+        assertEquals(1, h.port.starts.size)
+        h.links.disconnect(); runCurrent()
+        assertFalse(h.media.state.value.retainsResources)
+    }
+
+    @Test fun transportReadinessKeepsTheOriginalIdleBusyAndDeviceChoiceGates() {
+        val info = EngineInfo("test", "ornova/0.2", "local", "key", mapOf("direct_udp" to false, "tailscale" to true))
+        val ready = ConnectionState(info = info, phase = LinkPhase.Idle)
+        assertTrue(ready.canStart)
+        assertTrue(ready.copy(info = info.copy(capabilities = mapOf("direct_udp" to true))).canStart)
+        assertFalse(ready.copy(info = info.copy(capabilities = emptyMap())).canStart)
+        assertFalse(ready.copy(info = null).canStart)
+        assertFalse(ready.copy(busy = true).canStart)
+        assertFalse(ready.copy(routesBusy = true).canStart)
+        assertFalse(ready.copy(deviceChoices = listOf(SavedDevice("peer", "伙伴"))).canStart)
+        LinkPhase.entries.filter { it != LinkPhase.Idle }.forEach { assertFalse(ready.copy(phase = it).canStart) }
+    }
+
     @Test fun realRoutesRequireExplicitConsentAndNeverSendQuicIdentity() = runTest {
         val h = tailnetHarness()
         val routeRequest = h.engine.calls.single { it.first == "routes" }.second
