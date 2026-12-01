@@ -190,31 +190,7 @@ pub(super) fn gather(
     Ok(values)
 }
 
-pub(super) fn append_ticketed_candidate(
-    values: &mut Vec<Value>,
-    socket: &UdpSocket,
-    host: SocketAddr,
-    grant: &PunchGrant,
-    session_expiry: u64,
-    clock: ServerClock,
-    cancel: &AtomicBool,
-    transport_cancel: &ornova::CancelHandle,
-) -> Result<()> {
-    if let Some(candidate) = ticketed_candidate(
-        socket,
-        host,
-        grant,
-        session_expiry,
-        clock,
-        cancel,
-        transport_cancel,
-    )? {
-        values.push(candidate);
-    }
-    Ok(())
-}
-
-fn ticketed_candidate(
+pub(super) fn ticketed_candidate(
     socket: &UdpSocket,
     host: SocketAddr,
     grant: &PunchGrant,

@@ -342,8 +342,7 @@ fn establish(
             if let Some(grant) =
                 request_punch_grant(p, &id, &value, clock, cancel, transport_cancel)?
             {
-                let result = super::candidates::append_ticketed_candidate(
-                    &mut gathered,
+                let result = super::candidates::ticketed_candidate(
                     &udp,
                     addr,
                     &grant,
@@ -353,14 +352,17 @@ fn establish(
                     transport_cancel,
                 );
                 drop(grant);
-                if let Err(error) = result {
-                    if error.code == "cancelled"
-                        || cancel.load(Ordering::Acquire)
-                        || transport_cancel.is_cancelled()
-                    {
-                        return Err(error);
+                match result {
+                    Ok(candidate) => gathered.extend(candidate),
+                    Err(error) => {
+                        if error.code == "cancelled"
+                            || cancel.load(Ordering::Acquire)
+                            || transport_cancel.is_cancelled()
+                        {
+                            return Err(error);
+                        }
+                        p.check()?;
                     }
-                    p.check()?;
                 }
             }
         }

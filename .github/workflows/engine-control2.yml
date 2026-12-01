@@ -168,6 +168,8 @@ jobs:
           )
           cargo +1.100.1 test --locked -p oreach-core --lib "${core_test_targets[@]}" 2>&1 | tee -a "$RUNNER_TEMP/engine-tests.log"
           cargo +1.100.1 test --locked -p oreach-media-client -p oreach-windows-media --lib 2>&1 | tee -a "$RUNNER_TEMP/engine-tests.log"
+      - name: Clippy
+        run: cargo +1.100.1 clippy --locked --workspace --all-targets -- -D warnings
       - name: Real HTTPS registration and approved peer connection
         run: python -B ci/control_plane_e2e.py --onexus-bin ../build/onexus-control-plane/target/release/onexus-server --backend-sha 76209326b6fea38a13630ea4af0454fd004111ef --output "$RUNNER_TEMP/control-plane49-evidence"
       - name: Preserve control-plane integration evidence
@@ -179,8 +181,6 @@ jobs:
             ${{ runner.temp }}/control-plane49-evidence/
             ${{ runner.temp }}/relay-control-plane-evidence/
           if-no-files-found: warn
-      - name: Clippy
-        run: cargo +1.100.1 clippy --locked --workspace --all-targets -- -D warnings
       - name: Build library and bindgen
         run: cargo +1.100.1 build --locked --release -p oreach-ffi -p oreach-bindgen
       - name: Generate desktop Android and Python bindings

@@ -190,8 +190,7 @@ fn ticketed_probe_tries_next_endpoint_on_same_socket_and_caps_candidate_expiry()
         "expires_at":1050
     })];
     let clock = ServerClock::new(Instant::now(), 1000);
-    append_ticketed_candidate(
-        &mut values,
+    let candidate = ticketed_candidate(
         &socket,
         client_address,
         &grant,
@@ -201,6 +200,7 @@ fn ticketed_probe_tries_next_endpoint_on_same_socket_and_caps_candidate_expiry()
         &ornova::CancelHandle::new(),
     )
     .unwrap();
+    values.extend(candidate);
     fixture.join().unwrap();
     assert_eq!(values.len(), 2);
     assert_eq!(values[1]["kind"], "srflx");
@@ -226,14 +226,7 @@ fn cancelled_ticketed_probe_restores_existing_socket_timeout() {
     let cancel = ornova::CancelHandle::new();
     let signal = cancel.clone();
     let probe = thread::spawn(move || {
-        let mut values = vec![json!({
-            "kind":"host",
-            "address":"127.0.0.1",
-            "port":host.port(),
-            "expires_at":1050
-        })];
-        let result = append_ticketed_candidate(
-            &mut values,
+        let result = ticketed_candidate(
             &socket,
             host,
             &grant,
@@ -270,8 +263,7 @@ fn failed_ticketed_probe_keeps_existing_candidates_and_restores_timeout() {
         "expires_at":1050
     })];
     let old_values = values.clone();
-    append_ticketed_candidate(
-        &mut values,
+    let candidate = ticketed_candidate(
         &socket,
         host,
         &grant,
@@ -281,6 +273,7 @@ fn failed_ticketed_probe_keeps_existing_candidates_and_restores_timeout() {
         &ornova::CancelHandle::new(),
     )
     .unwrap();
+    values.extend(candidate);
     assert_eq!(values, old_values);
     assert_eq!(socket.read_timeout().unwrap(), Some(original_timeout));
 }
