@@ -53,6 +53,12 @@ WINDOWS_GPL_TEST_FILES = frozenset({
     'tests/media/windows-client/renderer_smoke.cpp',
     'tests/media/windows-client/test_window.cpp',
     'tests/media/windows-client/test_window.h',
+    'tests/media/windows-client/reorder/bridge_regression.cpp',
+    'tests/media/windows-client/reorder/cloud_main.cpp',
+    'tests/media/windows-client/reorder/event_log.h',
+    'tests/media/windows-client/reorder/fixture.cpp',
+    'tests/media/windows-client/reorder/fixture.h',
+    'tests/media/windows-client/reorder/sink_regression.cpp',
 })
 PATCH_ROOT = 'third_party/media/patches'
 

@@ -227,6 +227,15 @@ class SpdxCoverageTests(VendorChecks, unittest.TestCase):
         with self.assertRaisesRegex(LicenseCheckError, 'renderer.cpp: SPDX 与来源许可不匹配'):
             scan_repository(self.root)
 
+    def test_reorder_gpl_role_is_checked_without_changing_python_role(self):
+        relative = 'tests/media/windows-client/reorder/bridge_regression.cpp'
+        _write_source(self.root, relative, 'GPL-3.0-only')
+        _write_source(self.root, 'tests/media/windows-client/reorder/verify.py', 'AGPL-3.0-only')
+        scan_repository(self.root)
+        _write_source(self.root, relative, 'AGPL-3.0-only')
+        with self.assertRaisesRegex(LicenseCheckError, 'bridge_regression.cpp: SPDX 与来源许可不匹配'):
+            scan_repository(self.root)
+
     def test_agpl_glue_mislabeled_gpl_fails(self):
         _write_source(self.root, 'engine/core/src/glue.rs', 'GPL-3.0-only')
         with self.assertRaisesRegex(LicenseCheckError, 'glue.rs: SPDX 与来源许可不匹配'):
