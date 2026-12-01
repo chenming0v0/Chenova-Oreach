@@ -12,8 +12,9 @@ import subprocess
 import sys
 import time
 import uuid
-from live_auto_evidence import (ARTIFACT_NAMES, SCHEMA, provenance, round_summary,
+from live_auto_evidence import (ARTIFACT_NAMES, SCHEMA, STREAM, provenance, round_summary,
                                 verify_auto_evidence, verify_round)
+from live_geometry import (capture_geometry, readable_layout, verify_readback, visible_client)
 
 
 def wait_until(test, timeout=10):
@@ -72,13 +73,17 @@ def main():
     a = p.parse_args()
     if os.name != 'nt' or os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('COMPUTERNAME', '').lower() == 'hei1491':
         p.error('只允许真正云端 GitHub Windows 交互 runner')
+    run(a)
+
+
+def run(a):
     # Leptonica 1.85 拒绝 BI_BITFIELDS；legacy BMP 保留原像素并使用 BI_RGB。
     os.environ['SDL_BMP_SAVE_LEGACY_FORMAT'] = '1'
     root = Path(__file__).resolve().parents[3]
     sys.path.insert(0, str(root / 'scripts/media/hosted_desktop'))
-    from desktop import desktop_snapshot, window_layout, place_window, read_desktop_pixel, window_root_at
+    from desktop import desktop_snapshot, place_window, read_desktop_pixel, window_root_at
     desktop = desktop_snapshot()
-    layout = window_layout(desktop)
+    layout = readable_layout(desktop, STREAM)
     width, height = desktop['screen_pixels']['width'], desktop['screen_pixels']['height']
     user = C.WinDLL('user32', use_last_error=True)
     user.SetProcessDPIAware()
@@ -129,19 +134,16 @@ def main():
                       {'kind': 'mouse_button', 'button': 'left', 'action': 'up'}])
 
     try:
-        target = subprocess.Popen([str(a.input_window.resolve()), str(observations)])
+        target = subprocess.Popen([str(a.input_window.resolve()), str(observations), str(layout['font_em_pixels'])])
         observed = wait_until(read_observed)
         nonce = observed['nonce']
         hwnd = wait_until(lambda: user.FindWindowW('OreachInputRoundtrip', None))
         target_rect = place_window(hwnd, layout['target_window'])
         user.SetForegroundWindow(hwnd)
-        target_point = (layout['target_window']['left'] + 120, layout['target_window']['top'] + 170)
-        target_pixel = read_desktop_pixel(*target_point)
-        if window_root_at(*target_point) != int(hwnd):
-            raise RuntimeError('OS 输入窗口被遮挡，无法证明真实桌面画面可见')
+        target_state = visible_client(user, hwnd, desktop, window_root_at, read_desktop_pixel)
         evidence['window_layout']['target_actual_rect'] = target_rect
-        evidence['window_layout']['target_pixel_probe'] = {
-            'x': target_point[0], 'y': target_point[1], 'colorref': target_pixel}
+        evidence['window_layout']['target_actual_client'] = target_state['client']
+        evidence['window_layout']['target_pixel_probe'] = target_state['pixel']
         host.start()
         config = configuration(a.base, host.fingerprint())
         for round_number in (1, 2):
@@ -180,15 +182,17 @@ def main():
             while time.monotonic() - sinks.started < 30:
                 sinks.poll()
                 time.sleep(.05)
-            render_point = (layout['renderer_window']['left'] + layout['renderer_window']['width'] // 2,
-                            layout['renderer_window']['top'] + layout['renderer_window']['height'] // 2)
-            render_pixel = read_desktop_pixel(*render_point)
-            if window_root_at(*render_point) != int(sinks.window.hwnd):
-                raise RuntimeError('SDL renderer 未在真实桌面上可见')
+            current = read_observed()
+            assert current and current['nonce'] == nonce and current['text'] == expected
+            geometry = capture_geometry(user, hwnd, sinks.window.hwnd, current, desktop,
+                                        config['options'], window_root_at, read_desktop_pixel)
+            evidence.setdefault('readability', []).append(dict(round=round_number, **geometry))
             picture = output / f'live-{round_number}.bmp'
             sinks.readback(picture)
             wait_until(lambda: picture.exists() and picture.stat().st_size > 1000)
             time.sleep(.2)
+            geometry['bitmap'] = verify_readback(picture, geometry)
+            evidence['readability'][-1]['bitmap'] = geometry['bitmap']
             ocr_command = [str(a.tesseract.resolve()), str(picture.resolve()), 'stdout',
                            '--tessdata-dir', str(a.tessdata.resolve()), '-l', 'eng']
             ocr = run_ocr(ocr_command, picture, evidence, round_number,
@@ -205,7 +209,7 @@ def main():
             record = {'round': round_number, **round_summary(sinks.collector, sinks.trace.name),
                 'input_expected': expected, 'input_observed': released, 'render_readback_ocr': ocr,
                 'screenshot': picture.name,
-                'desktop_render_pixel': {'x': render_point[0], 'y': render_point[1], 'colorref': render_pixel}}
+                'desktop_render_pixel': geometry['renderer']['pixel']}
             evidence['rounds'].append(record)
             verify_round(sinks.collector.records, record, source)
             client = sinks = None

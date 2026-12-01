@@ -455,5 +455,11 @@ class AutoTest(unittest.TestCase):
         self.assertIn("verify_live_evidence(output / 'live-evidence.json', output", source)
 
 
+def load_tests(loader, tests, pattern):
+    # 既有 cloud_interactive 前置入口同时执行可读性模型，无需扩展媒体运行权限。
+    tests.addTests(loader.loadTestsFromName('test_live_readability'))
+    return tests
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

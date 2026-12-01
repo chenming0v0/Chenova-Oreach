@@ -45,7 +45,9 @@ class NativeWindow:
             return user.DefWindowProcW(hwnd, message, wparam, lparam)
         cls = Class(proc=proc, instance=kernel.GetModuleHandleW(None), name='OreachLiveRenderer')
         user.RegisterClassW(C.byref(cls))
-        hwnd = user.CreateWindowExW(0, cls.name, 'Oreach live renderer', 0x10CF0000,
+        # 仅完整 live 显式要求无装饰客户区；其他调用保留既有外框尺寸语义。
+        style = 0x90000000 if self.rect.get('borderless') else 0x10CF0000
+        hwnd = user.CreateWindowExW(0, cls.name, 'Oreach live renderer', style,
                                     self.rect['left'], self.rect['top'], self.rect['width'],
                                     self.rect['height'], None, None, cls.instance, None)
         if not hwnd:
