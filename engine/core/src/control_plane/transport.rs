@@ -441,9 +441,14 @@ fn establish(
                 .initiator_candidates
                 .first()
                 .ok_or_else(|| Error::invalid("缺少对端中继候选"))?;
-            prepared
-                .allocation
-                .accept_with_profile(identity.clone(), invitation, peer, address, budget, profile)
+            prepared.allocation.accept_with_profile(
+                identity.clone(),
+                invitation,
+                peer,
+                address,
+                budget,
+                profile,
+            )
         } else {
             let address = material
                 .approved

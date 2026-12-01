@@ -18,7 +18,12 @@ impl MediaManager {
         if self.inner.closed.load(Ordering::Acquire)
             && !matches!(
                 operation,
-                "media.snapshot" | "media.events" | "media.stop" | "media.cancel" | "media.stream.status" | "media.stream.change"
+                "media.snapshot"
+                    | "media.events"
+                    | "media.stop"
+                    | "media.cancel"
+                    | "media.stream.status"
+                    | "media.stream.change"
             )
         {
             return Err(failure(
@@ -138,7 +143,11 @@ impl MediaManager {
                 run.auth.lease.validate()?;
                 {
                     let s = run.state.lock().unwrap();
-                    if (s.stream.input_paused && !r.events.iter().all(|e| matches!(e, InputEvent::ReleaseAll {})))
+                    if (s.stream.input_paused
+                        && !r
+                            .events
+                            .iter()
+                            .all(|e| matches!(e, InputEvent::ReleaseAll {})))
                         || run.role != MediaRole::Client
                         || !matches!(
                             s.snapshot.phase,

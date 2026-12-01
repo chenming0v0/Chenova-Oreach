@@ -1,7 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use super::{cancellation::StreamSignal, failure, state::Running, stream_job::*, stream_wire::{Body, ResultStatus}};
+use super::{
+    cancellation::StreamSignal,
+    failure,
+    state::Running,
+    stream_job::*,
+    stream_wire::{Body, ResultStatus},
+};
 use oreach_media_api::*;
-use std::{sync::Arc, time::{Duration, Instant}};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 pub(crate) async fn run(run: Arc<Running>, index: usize) -> MediaResult<()> {
     let result = change(&run, index).await;
@@ -9,7 +18,11 @@ pub(crate) async fn run(run: Arc<Running>, index: usize) -> MediaResult<()> {
         let (drained, rejected, permit) = {
             let state = run.state.lock().unwrap();
             let r = &state.stream.records[index];
-            (r.drained, r.status.outcome == StreamOutcomeV2::Rejected, r.permit.clone())
+            (
+                r.drained,
+                r.status.outcome == StreamOutcomeV2::Rejected,
+                r.permit.clone(),
+            )
         };
         if !drained && !rejected && !run.signal.is_cancelled() {
             abort(&run, index, permit.map(|p| p.permit_id)).await?;
@@ -23,62 +36,111 @@ async fn change(run: &Arc<Running>, index: usize) -> MediaResult<()> {
         let mut state = run.state.lock().unwrap();
         let record = &mut state.stream.records[index];
         record.status.outcome = StreamOutcomeV2::Rejected;
-        record.status.error = Some(StreamErrorV2 { code: map_error(error.code), stage: StreamErrorStageV2::Validate,
-            detail: error.detail.clone(), retryable: false });
+        record.status.error = Some(StreamErrorV2 {
+            code: map_error(error.code),
+            stage: StreamErrorStageV2::Validate,
+            detail: error.detail.clone(),
+            retryable: false,
+        });
         return Err(error);
     }
-    let options = run.state.lock().unwrap().stream.records[index].request.options.clone();
+    let options = run.state.lock().unwrap().stream.records[index]
+        .request
+        .options
+        .clone();
     send(run, envelope(run, index, Body::Prepare { options })).await?;
     let permit = loop {
         match next(run, index).await?.body {
-            Body::Ready { permit_id, old_session_serial, prepare_ttl_ms }
-                if prepare_ttl_ms > 0 && prepare_ttl_ms <= STREAM_PREPARE_PERMIT_MS => {
+            Body::Ready {
+                permit_id,
+                old_session_serial,
+                prepare_ttl_ms,
+            } if prepare_ttl_ms > 0 && prepare_ttl_ms <= STREAM_PREPARE_PERMIT_MS => {
                 let key = {
                     let mut state = run.state.lock().unwrap();
-                    state.stream.records[index].permit_deadline = Some(Instant::now() + Duration::from_millis(prepare_ttl_ms));
+                    state.stream.records[index].permit_deadline =
+                        Some(Instant::now() + Duration::from_millis(prepare_ttl_ms));
                     state.stream.records[index].key.clone()
                 };
-                break StreamPermit { key, permit_id, old_session_serial };
+                break StreamPermit {
+                    key,
+                    permit_id,
+                    old_session_serial,
+                };
             }
             Body::Rejected { code, detail } => {
                 let mut state = run.state.lock().unwrap();
                 let r = &mut state.stream.records[index];
                 r.status.outcome = StreamOutcomeV2::Rejected;
-                r.status.error = Some(StreamErrorV2 { code, stage: StreamErrorStageV2::Prepare, detail, retryable: false });
-                return Err(failure(MediaErrorCode::Unsupported, MediaStage::Negotiation, "host拒绝准备流切换"));
+                r.status.error = Some(StreamErrorV2 {
+                    code,
+                    stage: StreamErrorStageV2::Prepare,
+                    detail,
+                    retryable: false,
+                });
+                return Err(failure(
+                    MediaErrorCode::Unsupported,
+                    MediaStage::Negotiation,
+                    "host拒绝准备流切换",
+                ));
             }
-            _ => {},
+            _ => {}
         }
     };
     run.state.lock().unwrap().stream.records[index].permit = Some(permit.clone());
     phase(run, index, StreamPhaseV2::PeerPrepared, 10)?;
     let old_ticket = run.state.lock().unwrap().stream.ticket.clone();
     if let Some(ticket) = old_ticket {
-        let source = run.stream_adapters.observation.clone().ok_or_else(missing)?;
-        let value = tokio::task::spawn_blocking(move || source.read(&ticket)).await.map_err(|_| missing())??;
-        if let Some(value) = value { run.state.lock().unwrap().stream.last_sink = Some(value.decoder.sink_instance); }
+        let source = run
+            .stream_adapters
+            .observation
+            .clone()
+            .ok_or_else(missing)?;
+        let value = tokio::task::spawn_blocking(move || source.read(&ticket))
+            .await
+            .map_err(|_| missing())??;
+        if let Some(value) = value {
+            run.state.lock().unwrap().stream.last_sink = Some(value.decoder.sink_instance);
+        }
     }
     {
         let _gate = run.io_gate.lock().unwrap();
         check(run, index)?;
         {
             let mut state = run.state.lock().unwrap();
-            if state.stop.is_some() { return Err(failure(MediaErrorCode::Cancelled, MediaStage::Stop, "会话已停止")); }
+            if state.stop.is_some() {
+                return Err(failure(
+                    MediaErrorCode::Cancelled,
+                    MediaStage::Stop,
+                    "会话已停止",
+                ));
+            }
             state.stream.input_paused = true;
             state.stream.retiring = true;
             state.stream.records[index].drained = true;
             state.stream.records[index].status.current_stream_usable = false;
         }
-        run.adapters.client.as_ref().ok_or_else(missing)?.input(&InputBatchRequest {
-            schema_version: SchemaVersion, media_id: run.context.media_id, generation: run.context.generation,
-            events: vec![InputEvent::ReleaseAll {}],
-        })?;
+        run.adapters
+            .client
+            .as_ref()
+            .ok_or_else(missing)?
+            .input(&InputBatchRequest {
+                schema_version: SchemaVersion,
+                media_id: run.context.media_id,
+                generation: run.context.generation,
+                events: vec![InputEvent::ReleaseAll {}],
+            })?;
     }
     phase(run, index, StreamPhaseV2::Draining, 10)?;
     run.state.lock().unwrap().stream.signal.cancel();
     let client = run.adapters.client.as_ref().ok_or_else(missing)?;
     client.interrupt(&run.context);
-    owned(run, index, client.stop(run.context.clone(), StopReason::User)).await?;
+    owned(
+        run,
+        index,
+        client.stop(run.context.clone(), StopReason::User),
+    )
+    .await?;
     {
         let mut state = run.state.lock().unwrap();
         state.backend_stopped = true;
@@ -86,29 +148,70 @@ async fn change(run: &Arc<Running>, index: usize) -> MediaResult<()> {
     }
     check(run, index)?;
     retire_ticket(run).await?;
-    let route = run.state.lock().unwrap().route.clone().ok_or_else(missing)?;
+    let route = run
+        .state
+        .lock()
+        .unwrap()
+        .route
+        .clone()
+        .ok_or_else(missing)?;
     let route_control = run.stream_adapters.route.as_ref().ok_or_else(missing)?;
-    let from = run.state.lock().unwrap().stream.records[index].request.expected_stream_revision;
+    let from = run.state.lock().unwrap().stream.records[index]
+        .request
+        .expected_stream_revision;
     let proof = owned(run, index, route_control.quiesce(route.clone(), from)).await?;
     check(run, index)?;
     phase(run, index, StreamPhaseV2::Committing, 10)?;
-    send(run, envelope(run, index, Body::Commit { permit_id: permit.permit_id.clone(), old_client_joined: true })).await?;
+    send(
+        run,
+        envelope(
+            run,
+            index,
+            Body::Commit {
+                permit_id: permit.permit_id.clone(),
+                old_client_joined: true,
+            },
+        ),
+    )
+    .await?;
     loop {
         match next(run, index).await?.body {
-            Body::Committed { permit_id, old_host_joined: true, route_revision }
-                if permit_id == permit.permit_id && route_revision == permit.key.revision => break,
-            Body::Rejected { .. } | Body::Aborted { .. } => return Err(failure(MediaErrorCode::InvalidState, MediaStage::Negotiation, "host提交失败")),
-            message @ Body::Receipt { .. } => { super::stream_receipts::host_receipt(run, index, message)?; },
-            _ => {},
+            Body::Committed {
+                permit_id,
+                old_host_joined: true,
+                route_revision,
+            } if permit_id == permit.permit_id && route_revision == permit.key.revision => break,
+            Body::Rejected { .. } | Body::Aborted { .. } => {
+                return Err(failure(
+                    MediaErrorCode::InvalidState,
+                    MediaStage::Negotiation,
+                    "host提交失败",
+                ))
+            }
+            message @ Body::Receipt { .. } => {
+                super::stream_receipts::host_receipt(run, index, message)?;
+            }
+            _ => {}
         }
     }
     run.state.lock().unwrap().stream.records[index].old_host_joined = true;
-    owned(run, index, route_control.activate(route.clone(), proof, permit.key.clone())).await?;
+    owned(
+        run,
+        index,
+        route_control.activate(route.clone(), proof, permit.key.clone()),
+    )
+    .await?;
     check(run, index)?;
     phase(run, index, StreamPhaseV2::Starting, 15)?;
     let request = {
         let mut state = run.state.lock().unwrap();
-        if state.stop.is_some() { return Err(failure(MediaErrorCode::Cancelled, MediaStage::Stop, "会话已停止")); }
+        if state.stop.is_some() {
+            return Err(failure(
+                MediaErrorCode::Cancelled,
+                MediaStage::Stop,
+                "会话已停止",
+            ));
+        }
         let initial = state.stream.client.clone().ok_or_else(missing)?;
         let options = state.stream.records[index].request.options.clone();
         state.stream.offset = state.snapshot.statistics.clone();
@@ -121,27 +224,64 @@ async fn change(run: &Arc<Running>, index: usize) -> MediaResult<()> {
         state.stream.signal = Arc::new(StreamSignal::new(run.signal.clone()));
         state.stream.retiring = false;
         state.backend_stopped = false;
-        ClientStart { context: run.context.clone(), lease: run.auth.lease.clone(), route,
-            offer: initial.offer, options, surface_id: initial.surface_id }
+        ClientStart {
+            context: run.context.clone(),
+            lease: run.auth.lease.clone(),
+            route,
+            offer: initial.offer,
+            options,
+            surface_id: initial.surface_id,
+        }
     };
     arm_ticket(run).await?;
     check(run, index)?;
     let op = run.stream_operation();
-    let id = owned(run, index, run.stream_adapters.client.as_ref().ok_or_else(missing)?
-        .restart(request, permit.key.clone(), op)).await?;
-    if id != run.context.media_id { return Err(failure(MediaErrorCode::StaleHandle, MediaStage::Negotiation, "新客户端返回错误媒体标识")); }
+    let id = owned(
+        run,
+        index,
+        run.stream_adapters
+            .client
+            .as_ref()
+            .ok_or_else(missing)?
+            .restart(request, permit.key.clone(), op),
+    )
+    .await?;
+    if id != run.context.media_id {
+        return Err(failure(
+            MediaErrorCode::StaleHandle,
+            MediaStage::Negotiation,
+            "新客户端返回错误媒体标识",
+        ));
+    }
     check(run, index)?;
     run.state.lock().unwrap().stream.records[index].started = true;
     phase(run, index, StreamPhaseV2::AwaitingReceipts, 10)?;
     super::stream_receipts::collect(run, index).await?;
     phase(run, index, StreamPhaseV2::Finalizing, 5)?;
-    send(run, envelope(run, index, Body::Result { permit_id: permit.permit_id.clone(), status: ResultStatus::Applied,
-        missing_evidence: vec![], error: None })).await?;
+    send(
+        run,
+        envelope(
+            run,
+            index,
+            Body::Result {
+                permit_id: permit.permit_id.clone(),
+                status: ResultStatus::Applied,
+                missing_evidence: vec![],
+                error: None,
+            },
+        ),
+    )
+    .await?;
     loop {
         match next(run, index).await?.body {
-            Body::ResultAck { permit_id, status: ResultStatus::Applied } if permit_id == permit.permit_id => break,
-            message @ Body::Receipt { .. } => { super::stream_receipts::host_receipt(run, index, message)?; },
-            _ => {},
+            Body::ResultAck {
+                permit_id,
+                status: ResultStatus::Applied,
+            } if permit_id == permit.permit_id => break,
+            message @ Body::Receipt { .. } => {
+                super::stream_receipts::host_receipt(run, index, message)?;
+            }
+            _ => {}
         }
     }
     check(run, index)?;
@@ -150,44 +290,93 @@ async fn change(run: &Arc<Running>, index: usize) -> MediaResult<()> {
     run.state.lock().unwrap().stream.records[index].acknowledged = true;
     Ok(())
 }
-async fn abort(run: &Arc<Running>, index: usize, permit: Option<StreamRequestId>) -> MediaResult<()> {
-    send(run, envelope(run, index, Body::Abort { permit_id: permit.clone(), reason: StreamErrorCodeV2::Cancelled })).await?;
+async fn abort(
+    run: &Arc<Running>,
+    index: usize,
+    permit: Option<StreamRequestId>,
+) -> MediaResult<()> {
+    send(
+        run,
+        envelope(
+            run,
+            index,
+            Body::Abort {
+                permit_id: permit.clone(),
+                reason: StreamErrorCodeV2::Cancelled,
+            },
+        ),
+    )
+    .await?;
     let deadline = Instant::now() + Duration::from_millis(STREAM_PREPARE_PERMIT_MS);
     loop {
         run.auth.lease.validate()?;
-        if run.signal.is_cancelled() { return Err(failure(MediaErrorCode::Cancelled, MediaStage::Stop, "会话已停止")); }
-        let message = run.state.lock().unwrap().stream.records[index].inbox.pop_front();
+        if run.signal.is_cancelled() {
+            return Err(failure(
+                MediaErrorCode::Cancelled,
+                MediaStage::Stop,
+                "会话已停止",
+            ));
+        }
+        let message = run.state.lock().unwrap().stream.records[index]
+            .inbox
+            .pop_front();
         match message.map(|m| m.body) {
-            Some(Body::Aborted { permit_id, old_stream_usable }) if permit.is_none() || permit_id == permit => {
+            Some(Body::Aborted {
+                permit_id,
+                old_stream_usable,
+            }) if permit.is_none() || permit_id == permit => {
                 if !old_stream_usable {
                     run.state.lock().unwrap().stream.records[index].drained = true;
-                    return Err(failure(MediaErrorCode::TransportClosed, MediaStage::Negotiation, "旧host流已结束"));
+                    return Err(failure(
+                        MediaErrorCode::TransportClosed,
+                        MediaStage::Negotiation,
+                        "旧host流已结束",
+                    ));
                 }
                 return Ok(());
             }
             Some(Body::Rejected { .. }) => return Ok(()),
-            _ => {},
+            _ => {}
         }
         if Instant::now() >= deadline {
             // 未取得旧流可用确认时，交完整停止链等待真实回收。
             run.state.lock().unwrap().stream.records[index].drained = true;
-            return Err(failure(MediaErrorCode::Timeout, MediaStage::Negotiation, "准备撤销未确认旧流仍可用"));
+            return Err(failure(
+                MediaErrorCode::Timeout,
+                MediaStage::Negotiation,
+                "准备撤销未确认旧流仍可用",
+            ));
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }
 pub(crate) async fn arm_ticket(run: &Arc<Running>) -> MediaResult<()> {
-    let Some(observer) = run.stream_adapters.observation.clone().filter(|o| o.supported()) else { return Ok(()); };
+    let Some(observer) = run
+        .stream_adapters
+        .observation
+        .clone()
+        .filter(|o| o.supported())
+    else {
+        return Ok(());
+    };
     let key = run.state.lock().unwrap().stream.key.clone();
-    let ticket = tokio::task::spawn_blocking(move || observer.arm(key)).await.map_err(|_| missing())??;
+    let ticket = tokio::task::spawn_blocking(move || observer.arm(key))
+        .await
+        .map_err(|_| missing())??;
     run.state.lock().unwrap().stream.ticket = Some(ticket);
     Ok(())
 }
 pub(crate) async fn retire_ticket(run: &Arc<Running>) -> MediaResult<()> {
     let ticket = run.state.lock().unwrap().stream.ticket.clone();
     if let Some(ticket) = ticket {
-        let observer = run.stream_adapters.observation.clone().ok_or_else(missing)?;
-        tokio::task::spawn_blocking(move || observer.retire(ticket)).await.map_err(|_| missing())??;
+        let observer = run
+            .stream_adapters
+            .observation
+            .clone()
+            .ok_or_else(missing)?;
+        tokio::task::spawn_blocking(move || observer.retire(ticket))
+            .await
+            .map_err(|_| missing())??;
         run.state.lock().unwrap().stream.ticket = None;
     }
     Ok(())

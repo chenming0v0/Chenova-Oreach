@@ -161,19 +161,28 @@ impl Running {
                     s.snapshot.statistics.last_presented_pts_us = Some(pts_us);
                     s.snapshot.statistics.last_presented_monotonic_us = Some(monotonic_us);
                     let frames = s.snapshot.statistics.frames_presented;
-                    let (origin_frames, origin_us) = *s.stream.fps_origin.get_or_insert((frames, monotonic_us));
-                    if let Some(window_us) = StreamRevision::new(monotonic_us.saturating_sub(origin_us)) {
+                    let (origin_frames, origin_us) =
+                        *s.stream.fps_origin.get_or_insert((frames, monotonic_us));
+                    if let Some(window_us) =
+                        StreamRevision::new(monotonic_us.saturating_sub(origin_us))
+                    {
                         let revision = s.stream.key.revision;
                         if let Some(index) = s.stream.active {
-                            s.stream.records[index].status.observed.measured = Some(MeasuredStreamV2 {
-                                stream_revision: revision, frames: frames - origin_frames, window_us,
-                                presented_fps: (frames - origin_frames) as f64 * 1_000_000.0 / window_us.get() as f64,
-                            });
+                            s.stream.records[index].status.observed.measured =
+                                Some(MeasuredStreamV2 {
+                                    stream_revision: revision,
+                                    frames: frames - origin_frames,
+                                    window_us,
+                                    presented_fps: (frames - origin_frames) as f64 * 1_000_000.0
+                                        / window_us.get() as f64,
+                                });
                         }
                     }
                     (first, first_in_stream)
                 };
-                if first_in_stream { self.phase(MediaPhase::Streaming); }
+                if first_in_stream {
+                    self.phase(MediaPhase::Streaming);
+                }
                 if first {
                     self.publish(MediaEventKind::FirstFramePresented {
                         frame_index,
@@ -193,11 +202,13 @@ impl Running {
                 cumulative_frames, ..
             } => {
                 let mut s = self.state.lock().unwrap();
-                s.snapshot.statistics.audio_frames_played = s
-                    .snapshot
-                    .statistics
-                    .audio_frames_played
-                    .max(s.stream.offset.audio_frames_played.saturating_add(cumulative_frames));
+                s.snapshot.statistics.audio_frames_played =
+                    s.snapshot.statistics.audio_frames_played.max(
+                        s.stream
+                            .offset
+                            .audio_frames_played
+                            .saturating_add(cumulative_frames),
+                    );
             }
             BackendEvent::ApplicationSelected(app) => {
                 self.state.lock().unwrap().snapshot.selected_app = Some(app.clone());

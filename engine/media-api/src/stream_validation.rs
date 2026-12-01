@@ -129,7 +129,9 @@ impl StreamStatusV2 {
                 return Err(stream_contract_error("新流代次必须大于原流代次"));
             }
         }
-        if self.outcome == StreamOutcomeV2::Idle || (self.outcome == StreamOutcomeV2::Stopped && self.request_id.is_none()) {
+        if self.outcome == StreamOutcomeV2::Idle
+            || (self.outcome == StreamOutcomeV2::Stopped && self.request_id.is_none())
+        {
             if self.request_id.is_some()
                 || self.from_stream_revision.is_some()
                 || self.to_stream_revision.is_some()
@@ -143,15 +145,24 @@ impl StreamStatusV2 {
         {
             return Err(stream_contract_error("交易状态缺少原请求身份或参数"));
         }
-        if self.outcome == StreamOutcomeV2::Stopped && (self.current_stream_usable
-            || self.remaining_ms.is_some()
-            || !matches!((self.phase, self.cleanup_pending),
-                (StreamPhaseV2::Stopping, true) | (StreamPhaseV2::Closed, false))) {
+        if self.outcome == StreamOutcomeV2::Stopped
+            && (self.current_stream_usable
+                || self.remaining_ms.is_some()
+                || !matches!(
+                    (self.phase, self.cleanup_pending),
+                    (StreamPhaseV2::Stopping, true) | (StreamPhaseV2::Closed, false)
+                ))
+        {
             return Err(stream_contract_error("停止状态必须保留真实回收阶段"));
         }
-        if self.capability.can_change_current && (self.phase != StreamPhaseV2::Stable
-            || !self.current_stream_usable || self.cleanup_pending) {
-            return Err(stream_contract_error("只有当前可用的稳定流可以声明切换能力"));
+        if self.capability.can_change_current
+            && (self.phase != StreamPhaseV2::Stable
+                || !self.current_stream_usable
+                || self.cleanup_pending)
+        {
+            return Err(stream_contract_error(
+                "只有当前可用的稳定流可以声明切换能力",
+            ));
         }
         if self.outcome == StreamOutcomeV2::Applied {
             let requested = self
