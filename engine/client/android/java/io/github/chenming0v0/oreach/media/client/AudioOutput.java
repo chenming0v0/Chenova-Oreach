@@ -24,6 +24,26 @@ public final class AudioOutput {
     private int channels, rate, queuedSamples;
     private long writtenSamples, wraps, previousHead, reported;
     private volatile String lastError = "";
+    private int volumePercent = 100;
+    private VolumeListener volumeListener;
+    interface VolumeListener {
+        void changed();
+        void released();
+    }
+    synchronized void observeVolume(VolumeListener listener) { volumeListener = listener; }
+    private void volumeChanged() { if (volumeListener != null) volumeListener.changed(); }
+    public synchronized int volumePercent() {
+        return track != null && running.get() && track.getState() == AudioTrack.STATE_INITIALIZED ? volumePercent : -1;
+    }
+    public synchronized int setVolume(int percent) {
+        if (percent < 0 || percent > 100) throw new IllegalArgumentException("音量必须在 0..100 之间");
+        if (track == null || !running.get()) throw new IllegalStateException("unsupported: 当前音频未播放");
+        int result = track.setVolume(percent / 100f);
+        if (result != AudioTrack.SUCCESS) throw new IllegalStateException("audio_unavailable: AudioTrack.setVolume=" + result);
+        volumePercent = percent;
+        volumeChanged();
+        return volumePercent;
+    }
     public AudioOutput(DecoderEvents events) { this.events = events; }
     public String lastError() { return lastError; }
 
@@ -69,19 +89,25 @@ public final class AudioOutput {
         return new JSONObject().put("playback", available).put("system_capture", false)
                 .put("modes", modes).put("sample_rates", available ? new JSONArray().put(48000) : new JSONArray());
     }
-    public int setup(int sampleRate, int channelCount, int channelMask, int samplesPerFrame) {
+    public synchronized int setup(int sampleRate, int channelCount, int channelMask, int samplesPerFrame) {
         if (track != null) { lastError = "AudioTrack 已 setup"; return -13; }
         channels = channelCount; rate = sampleRate;
         for (boolean fast : new boolean[]{true, false}) try {
-            track = create(rate, androidMask(channels, channelMask), samplesPerFrame, fast); return 0;
+            AudioTrack created = create(rate, androidMask(channels, channelMask), samplesPerFrame, fast);
+            try {
+                int result = created.setVolume(1f);
+                if (result != AudioTrack.SUCCESS) throw new IllegalStateException("AudioTrack.setVolume=" + result);
+            } catch (RuntimeException failure) { created.release(); throw failure; }
+            track = created; volumePercent = 100; return 0;
         } catch (RuntimeException e) { lastError = e.toString(); }
         return -13;
     }
-    public int start() {
+    public synchronized int start() {
         if (track == null || running.get()) { lastError = "AudioTrack start 状态无效"; return -13; }
         try {
-            track.play(); running.set(true); worker = new Thread(this::writeLoop, "Oreach-audio-output"); worker.start(); return 0;
-        } catch (RuntimeException e) { lastError = e.toString(); return -13; }
+            track.play(); running.set(true); worker = new Thread(this::writeLoop, "Oreach-audio-output"); worker.start();
+            volumeChanged(); return 0;
+        } catch (RuntimeException e) { running.set(false); volumeChanged(); lastError = e.toString(); return -13; }
     }
     /** 同步复制 native PCM；有界队列只持有 Java 自有数组。 */
     public int submit(ByteBuffer borrowed, int frames) {
@@ -124,10 +150,14 @@ public final class AudioOutput {
                 synchronized (lock) { if (running.get() && queue.isEmpty()) lock.wait(5); }
             }
         } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
-        catch (RuntimeException e) { lastError = e.toString(); running.set(false); events.failed(-13, "audio", lastError); }
+        catch (RuntimeException e) {
+            lastError = e.toString();
+            synchronized (this) { running.set(false); volumeChanged(); }
+            events.failed(-13, "audio", lastError);
+        }
     }
-    public void stop() {
-        running.set(false);
+    public synchronized void stop() {
+        running.set(false); volumeChanged();
         synchronized (lock) { lock.notifyAll(); }
         if (worker != null) worker.interrupt();
     }
@@ -135,7 +165,18 @@ public final class AudioOutput {
         stop();
         try {
             if (worker != null) worker.join();
-            if (track != null) { try { track.pause(); track.flush(); } finally { track.release(); track = null; } }
+            synchronized (this) {
+                try {
+                    if (track != null) {
+                        try { track.pause(); track.flush(); }
+                        finally { try { track.release(); } finally { track = null; } }
+                    }
+                } finally {
+                    volumePercent = 100;
+                    VolumeListener listener = volumeListener; volumeListener = null;
+                    if (listener != null) listener.released();
+                }
+            }
             synchronized (lock) { queue.clear(); queuedSamples = 0; }
             return 0;
         } catch (InterruptedException e) { Thread.currentThread().interrupt(); lastError = "AudioTrack join 被中断，可重试 cleanup"; return -13; }

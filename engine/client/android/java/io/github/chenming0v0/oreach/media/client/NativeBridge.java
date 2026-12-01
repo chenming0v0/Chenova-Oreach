@@ -18,6 +18,7 @@ public final class NativeBridge implements DecoderEvents {
     private final Object statisticsLock = new Object();
     public NativeBridge(long owner, Surface surface) {
         this.owner = owner; video = new MoonlightDecoder(surface, this); audio = new AudioOutput(this);
+        SessionAudioOutput.attach(surface, audio);
     }
     public static void initialize() { /* 类初始化完成后 JNI 缓存已登记。 */ }
     public static String capabilities() throws Exception { return MoonlightCapabilities.capabilities(); }

@@ -12,6 +12,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.withLock
 
@@ -38,11 +39,16 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
             } catch (failure: Exception) { mutable.update { it.copy(clientReason = failure.message.orEmpty(), hostReason = failure.message.orEmpty()) } }
         }
         coordinator.scope.launch {
-            coordinator.state.collect { value ->
-                val input = value.input
-                mutable.update { it.copy(permissionHint = value.failure ?: value.detail.takeIf { value.active },
-                    inputAvailable = !value.host && (input.absoluteMouse || input.relativeMouse || input.text || input.touch),
-                    inputEnabled = coordinator.inputEnabled && value.phase == "streaming") }
+            combine(coordinator.state, coordinator.playbackVolume.changes) { _, _ -> Unit }.collect {
+                synchronized(monitor) {
+                    val value = coordinator.state.value
+                    val input = value.input
+                    val volume = currentVolume()
+                    mutable.update { it.copy(permissionHint = value.failure ?: value.detail.takeIf { value.active },
+                        inputAvailable = !value.host && (input.absoluteMouse || input.relativeMouse || input.text || input.touch),
+                        inputEnabled = coordinator.inputEnabled && value.phase == "streaming",
+                        volumeAvailable = volume != null, volume = volume ?: 100) }
+                }
             }
         }
     }
@@ -54,7 +60,8 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
             Owner(authorization).also { value ->
                 owner = value; revision++
                 mutable.update { it.copy(clientAvailable = false, hostAvailable = false,
-                    clientReason = "当前媒体会话仍持有资源", hostReason = "当前媒体会话仍持有资源") }
+                    clientReason = "当前媒体会话仍持有资源", hostReason = "当前媒体会话仍持有资源",
+                    volumeAvailable = false, volume = 100) }
                 value.starting = coordinator.scope.async { coordinator.begin(authorization) { value.cancelled.get() } }
             }
         }
@@ -64,7 +71,10 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
         val held = synchronized(monitor) {
             if (owner != null && owner?.auth != authorization) return
             interrupted = authorization
-            owner?.also { it.cancelled.set(true) }
+            owner?.also {
+                it.cancelled.set(true)
+                mutable.update { state -> state.copy(volumeAvailable = false, volume = 100) }
+            }
         }
         if (held != null) coordinator.stop()
     }
@@ -79,7 +89,7 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
             synchronized(monitor) { if (owner === held) {
                 owner = null; revision++
                 mutable.update { it.copy(clientAvailable = configured, hostAvailable = configured, clientReason = "", hostReason = "",
-                    fullscreen = false) }
+                    fullscreen = false, volumeAvailable = false, volume = 100) }
             } }
         }
     }
@@ -123,7 +133,17 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
         checkTarget(target); coordinator.enableInput(enabled)
         mutable.update { it.copy(inputEnabled = enabled) }
     }
-    override suspend fun setVolume(target: MediaTarget, percent: Int) { error("unsupported: 当前播放链路没有运行时音量接口") }
+    private fun currentVolume(): Int? = owner?.takeUnless { it.cancelled.get() }?.let { held ->
+        runCatching { coordinator.playbackVolume.percent(held.auth) }.getOrNull()
+    }
+    override suspend fun setVolume(target: MediaTarget, percent: Int) = withContext(Dispatchers.IO) {
+        synchronized(monitor) {
+            val held = owner?.takeUnless { it.cancelled.get() } ?: error("cancelled: 本次批准已停止")
+            val applied = coordinator.playbackVolume.setVolume(held.auth, target, percent)
+            check(currentVolume() == applied) { "cancelled: 调整音量时音频已停止" }
+            mutable.update { it.copy(volumeAvailable = true, volume = applied) }
+        }
+    }
     override suspend fun setFullscreen(target: MediaTarget, enabled: Boolean) = withContext(Dispatchers.Main.immediate) {
         checkTarget(target)
         val attached = window?.get() ?: error("unsupported: Activity窗口当前不可用")

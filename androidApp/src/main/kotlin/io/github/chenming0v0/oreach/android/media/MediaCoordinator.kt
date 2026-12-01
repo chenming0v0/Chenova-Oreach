@@ -3,6 +3,7 @@ package io.github.chenming0v0.oreach.android.media
 
 import io.github.chenming0v0.oreach.domain.MediaAuthorization
 import io.github.chenming0v0.oreach.domain.MediaRole
+import io.github.chenming0v0.oreach.domain.MediaTarget
 import android.view.Surface
 import io.github.chenming0v0.oreach.android.NativeEnginePort
 import io.github.chenming0v0.oreach.android.media.client.ClientSurfaceSession
@@ -52,6 +53,11 @@ class MediaCoordinator(
     private var captureNotice: String? = null
     private var inputNotice: String? = null
     private var polling: Job? = null
+    internal val playbackVolume = ClientPlaybackVolume({ state.value }) { target ->
+        val id = authorization
+        val auth = state.value.authorization
+        !cancelled && id != null && auth != null && bindings.clientPlaybackAuthorized(id, auth, target)
+    }
 
     init { scope.launch {
         for (batch in inputQueue) {
@@ -168,7 +174,9 @@ class MediaCoordinator(
             if (host) hostOptions(state.value.captureId, audio, allowInput) else streamOptions(audio), if (host) null else surface)
         val operation = JSONObject(raw)
         val notices = listOfNotNull(captureNotice, inputNotice).joinToString(" ")
-        mutable.update { it.copy(mediaId = operation.getString("media_id").toULong().toLong(), generation = operation.getString("generation").toULong().toLong(),
+        val target = MediaTarget(operation.getString("media_id").toULong(), operation.getString("generation").toULong())
+        if (!host) playbackVolume.bind(requireNotNull(state.value.authorization), target)
+        mutable.update { it.copy(mediaId = target.mediaId.toLong(), generation = target.generation.toLong(),
             phase = if (host) "preparing_host" else "pairing",
             detail = if (notices.isEmpty()) "正在准备媒体并执行配对。" else "$notices 正在准备媒体并执行配对。") }
         accepted.complete(raw)
@@ -242,23 +250,29 @@ class MediaCoordinator(
     internal fun registerSurfaceFor(auth: MediaAuthorization, value: Surface): Long = synchronized(surfaceMonitor) {
         check(!cancelled && state.value.authorization == auth) { "cancelled: 媒体授权已停止" }
         check(surface == 0L) { "busy: 上一画面尚未完成注销" }
-        objects.surface(value).also { surface = it }
+        objects.surface(value).also { id ->
+            try { playbackVolume.register(auth, id, value); surface = id }
+            catch (failure: Exception) { objects.remove(id); throw failure }
+        }
     }
-    override fun unregisterSurface(id: Long) = objects.remove(id)
+    override fun unregisterSurface(id: Long): Boolean {
+        playbackVolume.clear(id)
+        return objects.remove(id)
+    }
     override fun interruptForSurfaceLoss(id: Long) { if (surface == id) stop() }
     override suspend fun stopAndAwaitClosed(id: Long) { if (objects.contains(id)) stopAndAwait() }
     override suspend fun connectSurface(id: Long) { if (surface == id) startIfReady() }
     override fun surfaceFailure(error: Throwable) { fail(error); stop() }
     fun stop() {
         val serial = sessionSerial
-        cancelled = true; epoch.incrementAndGet()
+        cancelled = true; playbackVolume.clear(); epoch.incrementAndGet()
         accepted.completeExceptionally(CancellationException("媒体启动已取消"))
         authorization?.let { id -> scope.launch { runCatching { bindings.cancel(id) }.onFailure(::fail) } }
         scope.launch { runCatching { cleanup(serial) }.onFailure(::fail) }
     }
     suspend fun stopAndAwait() {
         val serial = sessionSerial
-        cancelled = true; epoch.incrementAndGet()
+        cancelled = true; playbackVolume.clear(); epoch.incrementAndGet()
         accepted.completeExceptionally(CancellationException("媒体启动已取消"))
         authorization?.let { bindings.cancel(it) }
         cleanup(serial)
@@ -282,6 +296,8 @@ class MediaCoordinator(
             capture?.stopAndJoin()
             if (before.captureId != 0L) check(objects.remove(before.captureId)) { "busy: 采集引用仍在回收" }
             synchronized(surfaceMonitor) {
+                // 覆盖 stop 与 registerSurfaceFor 并发时，停止信号之后才完成的登记。
+                playbackVolume.clear()
                 if (surface != 0L) {
                     check(objects.remove(surface)) { "busy: 画面引用仍在回收" }
                     surface = 0
