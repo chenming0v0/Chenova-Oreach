@@ -15,7 +15,7 @@ import threading
 import time
 import urllib.request
 
-EXPECTED_BACKEND_SHA = "73a0e13439569ed65efd371d10c16b5e0ade6f0a"
+EXPECTED_BACKEND_SHA = "17ec39650a2b4e9499587eeff05f82fc661219b8"
 RELAY_PUBLIC_IP = "11.87.0.1"
 CASES = [
     "relay_approved_media_1400_rolls_past_candidate_window_then_revokes",

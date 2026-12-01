@@ -92,7 +92,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: chenming0v0/Chenova-Onexus
-          ref: 73a0e13439569ed65efd371d10c16b5e0ade6f0a
+          ref: 17ec39650a2b4e9499587eeff05f82fc661219b8
           path: build/onexus-control-plane
           persist-credentials: false
       - name: Verify pinned relay backend contract
@@ -140,7 +140,7 @@ jobs:
                     RUSTUP_TOOLCHAIN=1.100.1 \
                     python -B core/tests/relay/run_cloud.py \
                       --onexus-bin "$4" \
-                      --backend-sha 73a0e13439569ed65efd371d10c16b5e0ade6f0a \
+                      --backend-sha 17ec39650a2b4e9499587eeff05f82fc661219b8 \
                       --output "$5"
             ' bash "$runner_uid" "$runner_gid" "$host_netns" \
               ../build/onexus-control-plane/target/release/onexus-server \
@@ -169,7 +169,7 @@ jobs:
           cargo +1.100.1 test --locked -p oreach-core --lib "${core_test_targets[@]}" 2>&1 | tee -a "$RUNNER_TEMP/engine-tests.log"
           cargo +1.100.1 test --locked -p oreach-media-client -p oreach-windows-media --lib 2>&1 | tee -a "$RUNNER_TEMP/engine-tests.log"
       - name: Real HTTPS registration and approved peer connection
-        run: python -B ci/control_plane_e2e.py --onexus-bin ../build/onexus-control-plane/target/release/onexus-server --backend-sha 73a0e13439569ed65efd371d10c16b5e0ade6f0a --output "$RUNNER_TEMP/control-plane49-evidence"
+        run: python -B ci/control_plane_e2e.py --onexus-bin ../build/onexus-control-plane/target/release/onexus-server --backend-sha 17ec39650a2b4e9499587eeff05f82fc661219b8 --output "$RUNNER_TEMP/control-plane49-evidence"
       - name: Preserve control-plane integration evidence
         if: always()
         uses: actions/upload-artifact@v4
