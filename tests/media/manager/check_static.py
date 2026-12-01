@@ -27,7 +27,7 @@ for path in FILES:
         json.loads(text)
 
 sources = '\n'.join(p.read_text() for p in FILES if p.suffix == '.rs')
-for operation in ('capabilities', 'host.prepare', 'client.start', 'pair', 'input', 'snapshot', 'events', 'cancel', 'stop'):
+for operation in ('capabilities', 'host.prepare', 'client.start', 'pair', 'input', 'snapshot', 'events', 'cancel', 'stop', 'stream.change', 'stream.status'):
     assert '"media.' + operation + '"' in sources, operation
 for symbol in ('register_surface', 'unregister_surface', 'acquire_surface', 'register_capture', 'unregister_capture', 'acquire_capture', 'release_platform_pin'):
     assert sources.count('pub unsafe extern "C" fn oreach_media_' + symbol + '_v1') == 1, symbol
@@ -42,7 +42,7 @@ core = tomllib.loads((ROOT / 'engine/core/Cargo.toml').read_text())
 ffi = tomllib.loads((ROOT / 'engine/ffi/Cargo.toml').read_text())
 assert core['dependencies']['oreach-media-api']['path'] == '../media-api'
 assert {'sync', 'macros'} <= set(core['dependencies']['tokio']['features'])
-assert {'media_manager_lifecycle', 'media_manager_pairing'} <= {t['name'] for t in core['test']}
+assert {'media_manager_lifecycle', 'media_manager_pairing', 'media_stream_change', 'media_stream_wire'} <= {t['name'] for t in core['test']}
 assert ffi['target']['cfg(target_os = "android")']['dependencies']['jni'] == '=0.21.1'
 entry = (ROOT / 'engine/core/src/lib.rs').read_text()
 assert 'media_manager: Mutex<Option<media::MediaManager>>' in entry

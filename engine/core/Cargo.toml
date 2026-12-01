@@ -36,6 +36,14 @@ name = "media_manager_pairing"
 path = "../../tests/media/manager/pairing.rs"
 
 [[test]]
+name = "media_stream_change"
+path = "../../tests/media/manager/stream_change.rs"
+
+[[test]]
+name = "media_stream_wire"
+path = "../../tests/media/manager/stream_wire.rs"
+
+[[test]]
 name = "tailnet_media_transport"
 path = "../../tests/media/transport/tailnet_media_consent.rs"
 
