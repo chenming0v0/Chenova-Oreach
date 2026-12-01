@@ -29,7 +29,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install exact Rust toolchain
-        run: rustup toolchain install 1.100.1 --profile minimal
+        run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt
       - name: Resolve workspace members and preserve fixed transport
         working-directory: engine
         run: |
@@ -39,11 +39,14 @@ jobs:
           cargo +1.100.1 metadata --locked --format-version 1 > ../build/lock-review/metadata.json
           cp Cargo.lock ../build/lock-review/Cargo.lock
           git diff -- Cargo.lock > ../build/lock-review/Cargo.lock.diff
+          cargo +1.100.1 fmt --all
+          git diff -- '*.rs' > ../build/lock-review/rustfmt.diff
           python - <<'PY'
           import hashlib, json, os, pathlib
           root = pathlib.Path('../build/lock-review')
           record = {key: os.environ[key] for key in ['GITHUB_SHA', 'GITHUB_REF', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT']}
           record['lock_sha256'] = hashlib.sha256((root / 'Cargo.lock').read_bytes()).hexdigest()
+          record['rustfmt_diff_sha256'] = hashlib.sha256((root / 'rustfmt.diff').read_bytes()).hexdigest()
           record['purpose'] = 'review-only; release builds still require committed --locked dependencies'
           (root / 'BUILD-INFO.json').write_text(json.dumps(record, indent=2) + '\n')
           PY
