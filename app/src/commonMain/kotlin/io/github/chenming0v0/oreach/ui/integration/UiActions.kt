@@ -29,6 +29,7 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
     is UiAction.PinIdentity -> accountOperation { accounts.pinIdentity(action.identityId) }
     UiAction.RefreshAccounts -> accountOperation { accounts.refreshAccounts() }
     is UiAction.MoreDevices -> accountOperation { accounts.loadMoreDevices(action.profileId) }
+    is UiAction.RevokeDevice -> revokeDevice(action)
     UiAction.InitializeTailscale -> tunnelOperation { tunnels.initialize() }
     UiAction.LoginTailscale -> {
         val ready = if (!tunnels.state.value.initialized) tunnelOperation { tunnels.initialize() } else UiResult.Completed("")
@@ -124,6 +125,18 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
     is UiAction.ToggleFavorite -> { library.toggleFavorite(action.device).join(); library.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Completed("收藏已更新") }
     is UiAction.Window -> window.perform(action.action)
     is UiAction.Unsupported -> UiResult.Unavailable("${action.feature}当前尚未接入")
+}
+
+private suspend fun UiRuntime.revokeDevice(action: UiAction.RevokeDevice): UiResult = accountGate.withLock {
+    if (!action.userConfirmed) return@withLock UiResult.Unavailable("撤销设备需要明确确认")
+    val before = accounts.state.first { !it.busy }
+    val target = action.target
+    if (before.deviceRevocationTarget(target.key, clock() / 1000) != target)
+        return@withLock UiResult.Unavailable(DEVICE_REVOCATION_CHANGED)
+    accounts.revokeDevice(target.profile.id, target.deviceId)
+    val after = accounts.state.first { !it.busy }
+    publish()
+    target.result(after)
 }
 
 private suspend fun UiRuntime.discover(device: SavedDevice, port: String): UiResult = connectionGate.withLock {

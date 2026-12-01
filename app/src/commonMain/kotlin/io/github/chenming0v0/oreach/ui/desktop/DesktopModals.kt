@@ -67,6 +67,7 @@ fun DesktopModalHost(model: DesktopModel) {
                     is ConnectRouteModal -> ConnectRouteContent(model, m)
                     is ConnectModal -> ConnectContent(model, m)
                     is DeviceInfoModal -> DeviceInfoContent(model, m)
+                    is RevokeDeviceModal -> RevokeDeviceContent(model, m)
                     is RenameModal -> RenameContent(model, m)
                     is ToolsModal -> ToolsContent(model, m)
                     is AppsModal -> AppsContent(model, m)

@@ -39,6 +39,7 @@ private fun PhoneModalContent(state: PhoneUiState, modal: PhoneModal) {
         is PhoneModal.RoutePick -> RoutePickModal(state)
         is PhoneModal.ConnectRoute -> ConnectRouteModal(state, modal)
         is PhoneModal.DeviceInfo -> DeviceInfoModal(state, modal)
+        is PhoneModal.RevokeDevice -> RevokeDeviceModal(state, modal)
         is PhoneModal.Connect -> ConnectModal(state, modal)
         is PhoneModal.Assist -> AssistModal(state, modal)
         is PhoneModal.Recent -> RecentModal(state)

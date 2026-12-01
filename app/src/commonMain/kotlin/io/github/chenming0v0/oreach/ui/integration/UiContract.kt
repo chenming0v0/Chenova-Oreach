@@ -25,6 +25,7 @@ sealed interface UiAction {
     data class PinIdentity(val identityId: String?) : UiAction
     data object RefreshAccounts : UiAction
     data class MoreDevices(val profileId: String) : UiAction
+    data class RevokeDevice(val target: UiDeviceRevocation, val userConfirmed: Boolean) : UiAction
     data object InitializeTailscale : UiAction
     data object LoginTailscale : UiAction
     data class LoginTailscaleKey(val key: String) : UiAction

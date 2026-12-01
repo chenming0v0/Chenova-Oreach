@@ -186,6 +186,7 @@ sealed class PhoneModal {
         var pick by mutableStateOf(initialPick)
     }
     class DeviceInfo(val deviceId: String) : PhoneModal()
+    class RevokeDevice(val target: UiDeviceRevocation) : PhoneModal()
 
     class Connect(
         val targetName: String,

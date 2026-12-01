@@ -64,6 +64,9 @@ internal fun DeviceInfoContent(model: DesktopModel, m: DeviceInfoModal) {
             DTxt(if (model.srcOk(key)) model.accountName(key) else "未登录", color = if (model.srcOk(key)) c.onSurface else c.onSurface2, size = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
+    if (model.snapshot.deviceRevocationTarget(d.id) != null) {
+        PopoverItem("trash", "删除设备", danger = true) { model.removeDevice(d.id) }
+    }
     BtnRow {
         DSecondaryButton("重命名", Modifier.weight(1f)) { model.openModal(RenameModal(d.id, d.name)) }
         DPrimaryButton("完成", Modifier.weight(1f)) { model.closeModal() }

@@ -134,6 +134,11 @@ internal fun DeviceInfoModal(state: PhoneUiState, modal: PhoneModal.DeviceInfo) 
                 PhoneRow("收藏设备", onClick = { state.submit(modal, UiAction.ToggleFavorite(saved)) }) {
                     PText(if (state.snapshot.library.devices.any { it.trustKey == saved.trustKey && it.favorite }) "已收藏" else "收藏", PhoneType.label)
                 }
+                if (state.snapshot.deviceRevocationTarget(modal.deviceId) != null) {
+                    PhoneRow("删除设备", onClick = { state.requestDeviceRevocation(modal.deviceId) }) {
+                        PhoneIcon("trash", 18.dp, OreachTheme.colors.poor)
+                    }
+                }
             }
             ModalStatus(state, modal)
         }

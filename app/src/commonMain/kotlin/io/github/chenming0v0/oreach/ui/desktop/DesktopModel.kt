@@ -216,6 +216,7 @@ class ConnectModal(
     var failure by mutableStateOf<String?>(null)
 }
 class DeviceInfoModal(val deviceId: String) : DesktopModal()
+class RevokeDeviceModal(val target: UiDeviceRevocation) : DesktopModal()
 class RenameModal(val deviceId: String, value: String) : DesktopModal() {
     var value by mutableStateOf(value)
 }
@@ -430,7 +431,7 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
         else -> servers.any { "server:${it.id}" == key && it.loggedIn } }
     fun visibleDevices(): List<DesktopDevice> = devices.filter { it.id !in hiddenDevices }
     fun renameDevice(id: String, name: String) { unsupported("设备重命名") }
-    fun removeDevice(id: String) { unsupported("设备删除") }
+    fun removeDevice(id: String) { requestDeviceRevocation(id) }
     fun hideDevice(id: String) { hiddenDevices += id; popover = null; view = DesktopView.All; showToast("已从当前列表隐藏设备") }
     fun savedDevice(id: String?): SavedDevice? = id?.let { snapshot.savedDevice(it) }
         ?: snapshot.connection.selectedDevice?.takeIf { it.trustKey == id }
