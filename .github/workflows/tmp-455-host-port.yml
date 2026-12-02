@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# 任务 455 临时分支验证：复用既有 run 的原生产物，只重跑交互段。不合入 dev。
+name: TMP 455 Windows host port
+on:
+  push:
+    branches: [codex/windows-host-port]
+permissions:
+  contents: read
+  actions: read
+env:
+  PYTHONUTF8: '1'
+  PYTHONIOENCODING: utf-8
+  PYTHONDONTWRITEBYTECODE: '1'
+  PRODUCER_RUN: '46783657259'
+  PRODUCER_ATTEMPT: '1'
+  PRODUCER_SHA: 6568d4576dcd0588eb5ab0c1f0552f7ea13c6ec3
+concurrency:
+  group: tmp-455-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  diag:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        round: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: media-native-clients-${{ env.PRODUCER_RUN }}-${{ env.PRODUCER_ATTEMPT }}
+          path: build/incoming/clients
+          run-id: ${{ env.PRODUCER_RUN }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: media-windows-sunshine-${{ env.PRODUCER_RUN }}-${{ env.PRODUCER_ATTEMPT }}
+          path: build/incoming/sunshine
+          run-id: ${{ env.PRODUCER_RUN }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: media-host-tools-${{ env.PRODUCER_RUN }}-${{ env.PRODUCER_ATTEMPT }}
+          path: build/host-tools
+          run-id: ${{ env.PRODUCER_RUN }}
+          github-token: ${{ github.token }}
+      - name: Stage producer bundles
+        shell: pwsh
+        run: |
+          $env:GITHUB_SHA = $env:PRODUCER_SHA; $env:GITHUB_RUN_ID = $env:PRODUCER_RUN; $env:GITHUB_RUN_ATTEMPT = $env:PRODUCER_ATTEMPT
+          python -B scripts/media/prepare_interactive.py --incoming build/incoming --output build/interactive-input
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Prepare hosted desktop
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $env:GITHUB_SHA = $env:PRODUCER_SHA; $env:GITHUB_RUN_ID = $env:PRODUCER_RUN; $env:GITHUB_RUN_ATTEMPT = $env:PRODUCER_ATTEMPT
+          python -B scripts/media/hosted_desktop/prepare.py --output build/media-interactive-preparation --tools-root (Join-Path $env:RUNNER_TEMP 'oreach-hosted-tools')
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Run lifecycle, port diagnosis, exact modes and cached restart
+        shell: pwsh
+        run: |
+          $env:GITHUB_SHA = $env:PRODUCER_SHA; $env:GITHUB_RUN_ID = $env:PRODUCER_RUN; $env:GITHUB_RUN_ATTEMPT = $env:PRODUCER_ATTEMPT
+          python -m pip install --disable-pip-version-check psutil==7.0.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B .github/tmp-455/run_all.py --harness build/host-tools/windows-host-harness.exe --inputs build/interactive-input --output build/tmp-455
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tmp-455-diag-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.round }}
+          path: build/tmp-455/
+          if-no-files-found: warn
+          retention-days: 7
