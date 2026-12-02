@@ -108,6 +108,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Verify packet source and capture evidence rejection
+        run: |
+          python -B tests/media/protocol/mtu/test_evidence.py
+          python -B tests/media/protocol/mtu/test_source_evidence.py
       - name: Measure actual fixed Opus and ENet packet limits
         env:
           CMAKE_POLICY_VERSION_MINIMUM: '3.5'
