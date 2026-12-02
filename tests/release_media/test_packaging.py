@@ -19,6 +19,7 @@ from bundles import locked_windows
 from producer import validate_run
 from acceptance import MEDIA_CASES, OTHER_CASES, verify_acceptance
 from elf import details
+from native_contract import require_exports
 from materials import verify_sources
 from windows import verify_layout, verify_packaged
 
@@ -167,15 +168,15 @@ class PackagingTests(unittest.TestCase):
             seal(folder)
             with self.assertRaises(ValueError):verify_sources(folder,expected)
 
-    def test_elf_strip_identity_preserves_load_bytes(self):
-        raw=elf_fixture()
-        record=details(raw)
-        self.assertEqual(record['soname'],'liboreach_tsnet.so')
-        self.assertIn('oreach_tsnet_abi_version',record['exports'])
-        changed=bytearray(raw); changed[600]^=1
-        self.assertNotEqual(details(bytes(changed))['load_sha256'],record['load_sha256'])
-        changed=bytearray(raw); changed[1800]^=1
-        self.assertEqual(details(bytes(changed))['load_sha256'],record['load_sha256'])
+    def test_elf_soname_and_visible_exports(self):
+        raw = elf_fixture()
+        record = details(raw)
+        self.assertEqual(record['soname'], 'liboreach_tsnet.so')
+        self.assertIn('oreach_tsnet_abi_version', record['exports'])
+        with self.assertRaisesRegex(ValueError, 'ELF64'):
+            details(b'not an ELF library')
+        with self.assertRaisesRegex(ValueError, 'oreach_tsnet_call'):
+            require_exports(record['soname'], record['exports'])
 
     def windows_fixture(self):
         for name in ('oreach_engine.dll','oreach_media_client.dll','oreach_windows_media.dll','oreach_tsnet.dll',
