@@ -45,6 +45,12 @@ jobs:
           python ci/check_static.py
           python -B ../tests/media/manager/check_static.py
           cargo +1.100.1 fmt --all -- --check
+      - name: List every workspace Clippy diagnostic without gating
+        if: always()
+        continue-on-error: true
+        run: |
+          mkdir -p build/engine-stream-fixtures-evidence
+          cargo +1.100.1 clippy --locked --workspace --all-targets --keep-going 2>&1 | tee build/engine-stream-fixtures-evidence/clippy-all.log
       - name: Run the ordinary Engine Linux test commands
         run: |
           set -o pipefail
