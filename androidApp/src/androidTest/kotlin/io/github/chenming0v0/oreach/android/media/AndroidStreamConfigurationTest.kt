@@ -139,7 +139,9 @@ class StreamConfigurationClientSystemTest {
         val evidence = JSONObject().put("status", "running").put("requested", StreamConfigurationEvidence.preference(saved))
         val observation = async(Dispatchers.IO) {
             withTimeout(90_000) {
-                while (port.streamConfiguration.value.phase != StreamConfigurationPhase.StreamingUnconfirmed) delay(50)
+                while (port.streamConfiguration.value.let {
+                    it.phase != StreamConfigurationPhase.StreamingUnconfirmed || it.currentStream?.options == null
+                }) delay(50)
             }
             val before = port.streamConfiguration.value
             check(before.submittedPreference?.fps == selected.fps && before.submittedPreference?.bitrateKbps == selected.bitrateKbps)
@@ -153,11 +155,25 @@ class StreamConfigurationClientSystemTest {
                 .put("confirmed", JSONObject.NULL)
             StreamConfigurationEvidence.save("client", attempt, evidence)
             check(port.saveNextStart(before.nextPreference.copy(bitrateKbps = 8000, qualityPreset = "高清")) is StreamChangeResult.SavedForNextStart)
-            check(port.changeCurrent(requireNotNull(before.attempt?.target), selected) is StreamChangeResult.Unsupported)
+            // S1 启用后，合法 selected 可切换；S0 明确验证目录外配置被拒且保留当前流。
+            val rejected = saved.copy(fps = 240, qualityPreset = null)
+            check(rejected.mode !in StreamConfigurationPolicy.modes)
+            val rejection = port.changeCurrent(requireNotNull(before.attempt?.target), rejected)
+            check(rejection is StreamChangeResult.Unsupported)
+            check(rejection.reason == StreamConfigurationPolicy.validate(rejected))
+            evidence.put("negative_scenario", "unsupported_configuration_keeps_stream")
+                .put("rejected_preference", StreamConfigurationEvidence.preference(rejected).put("quality_preset", JSONObject.NULL))
+                .put("unsupported_reason", rejection.reason)
+                .put("attempt_revision_before", before.attempt!!.attemptRevision)
+                .put("stream_revision_before", before.currentStream!!.streamRevision.toString())
             delay(1000)
             check(surfaceField.getLong(app.media) == surface && app.media.objects.contains(surface))
             check(app.media.state.value.presented > frames)
-            check(port.streamConfiguration.value.submittedPreference == before.submittedPreference)
+            val after = port.streamConfiguration.value
+            check(after.submittedPreference == before.submittedPreference && after.attempt == before.attempt)
+            check(after.currentStream == before.currentStream && after.currentChange == before.currentChange && !after.currentStreamRetired)
+            evidence.put("attempt_revision_after", after.attempt!!.attemptRevision)
+                .put("stream_revision_after", after.currentStream!!.streamRevision.toString())
             evidence.put("surface_after", surfaceField.getLong(app.media)).put("surface_registered", app.media.objects.contains(surface))
                 .put("presented_after", app.media.state.value.presented).put("unsupported", true)
                 .put("context_after", StreamConfigurationEvidence.context(app))

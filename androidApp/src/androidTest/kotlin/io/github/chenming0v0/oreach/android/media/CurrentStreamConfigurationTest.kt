@@ -175,7 +175,8 @@ class CurrentStreamClientSystemTest {
                             if (case == "positive") {
                                 check(applied) { "流切换未在截止内完成严格Applied" }
                                 val result = changing.await()
-                                check(result is StreamChangeResult.Current) { "公共controller未确认交易终态：$result" }
+                                check(result is StreamChangeResult.Current && result.result is CurrentStreamChangeResult.Applied &&
+                                    result.result.status.strictApplied()) { "公共controller未确认严格Applied：$result" }
                             } else check(stopped) { "未观察到要求的实际停止阶段" }
                             applied
                         } finally { changing.cancelAndJoin() }

@@ -15,6 +15,9 @@ from instrumentation_contract import apk_record, check_test, source_contract
 FORMAL_CASE = 'realFormalStreamConfiguration'
 STOP_CASE = 'realStreamConfigurationStop'
 CASES = (FORMAL_CASE, STOP_CASE)
+# 固定产品目录；不能使用证据自报的候选集合来证明不支持。
+CANDIDATE_MODES = frozenset((1280, 720, fps) for fps in (30, 60, 90, 120, 144))
+UNSUPPORTED_MODE_REASON = '当前仅支持 720p 的候选帧率'
 HOST_TESTS = {
     FORMAL_CASE: 'host.StreamConfigurationHostSystemTest#realFormalConfigurationAndRestart',
     STOP_CASE: 'host.StreamConfigurationHostSystemTest#frameworkStopDuringInitialConfiguration',
@@ -92,6 +95,22 @@ def native_trace(log, identity):
     return result[0]
 
 
+def unsupported_configuration(document):
+    require(document['negative_scenario'] == 'unsupported_configuration_keeps_stream', 'wrong S0 negative scenario')
+    rejected = document['rejected_preference']
+    require(set(rejected) == {'revision', 'width', 'height', 'fps', 'bitrate_kbps', 'quality_preset'} and
+            all(type(rejected[k]) is int for k in ('revision', 'width', 'height', 'fps', 'bitrate_kbps')),
+            'incomplete rejected preference')
+    mode = (rejected['width'], rejected['height'], rejected['fps'])
+    require(mode not in CANDIDATE_MODES and mode == (1280, 720, 240), 'rejected mode is not the fixed out-of-catalog request')
+    require(rejected == dict(document['requested'], fps=240, quality_preset=None), 'rejected preference differs from actual request')
+    require(document['unsupported'] is True and document['unsupported_reason'] == UNSUPPORTED_MODE_REASON,
+            'Unsupported is not a finite-catalog rejection')
+    require(document['attempt_revision_before'] == document['attempt_revision_after'] > 0 and
+            int(document['stream_revision_before']) == int(document['stream_revision_after']) == 1,
+            'Unsupported changed the submitted attempt or current stream revision')
+
+
 def positive_round(host, client, attempt, budget, audio, expected_binding, native_log):
     before = host.json(f'stream-configuration-{attempt}-prepared.json')
     current = host.json(f'stream-configuration-{attempt}-streaming.json')
@@ -137,6 +156,7 @@ def positive_round(host, client, attempt, budget, audio, expected_binding, nativ
     require(c['requested'] == c['submitted_before'] == c['submitted_after'] and
             (c['requested']['width'], c['requested']['height'], c['requested']['fps'], c['requested']['bitrate_kbps']) ==
             (1280, 720, 30, budget), 'frozen client preference mismatch')
+    unsupported_configuration(c)
     require(c['next']['bitrate_kbps'] == 8000 and c['next']['revision'] > c['requested']['revision'], 'next preference was not isolated')
     formal = client.json(f'formal-client-{attempt}.json')
     require(formal['context']['session_id'] == cctx['session_id'] and formal['surface_id'] == c['surface_before'], 'configuration not on formal Phone surface')

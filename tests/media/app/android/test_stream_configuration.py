@@ -208,7 +208,12 @@ class PositiveEvidenceTests(unittest.TestCase):
                       unsupported=True, surface_before=8, surface_after=8, surface_registered=True,
                       presented_before=10, presented_after=30, requested=deepcopy(preference),
                       submitted_before=deepcopy(preference), submitted_after=deepcopy(preference),
-                      next=dict(preference, revision=2, bitrate_kbps=8000))
+                      next=dict(preference, revision=2, bitrate_kbps=8000),
+                      negative_scenario='unsupported_configuration_keeps_stream',
+                      rejected_preference=dict(preference, fps=240, quality_preset=None),
+                      unsupported_reason=evidence.UNSUPPORTED_MODE_REASON,
+                      attempt_revision_before=1, attempt_revision_after=1,
+                      stream_revision_before='1', stream_revision_after='1')
         client['context_after'] = deepcopy(client['context'])
         formal = dict(context={'session_id': 'mock-session'}, surface_id=8,
                       stream={'statistics': {'audio_frames_played': 48000 if audio else 0}})
@@ -232,6 +237,44 @@ class PositiveEvidenceTests(unittest.TestCase):
     def test_consistent_mock_contract_accepts_both_audio_modes(self):
         for audio in (False, True):
             self.assertEqual(self.validate(self.fixture(audio), audio)['requested_budget_kbps'], 14000)
+
+    def test_finite_catalog_matches_policy_and_rejects_every_legal_candidate(self):
+        policy = (ROOT / 'app/src/commonMain/kotlin/io/github/chenming0v0/oreach/domain/StreamConfigurationPolicy.kt').read_text(encoding='utf-8')
+        self.assertIn('val framesPerSecond = listOf(30, 60, 90, 120, 144)', policy)
+        self.assertIn('value.mode !in modes -> "' + evidence.UNSUPPORTED_MODE_REASON + '"', policy)
+        for width, height, fps in evidence.CANDIDATE_MODES:
+            fixture = self.fixture()
+            fixture[3]['stream-configuration-client-mock-approval.json']['rejected_preference'].update(width=width, height=height, fps=fps)
+            with self.subTest(fps=fps), self.assertRaisesRegex(ValueError, 'out-of-catalog'):
+                self.validate(fixture)
+
+    def test_disabled_platform_missing_status_and_legacy_reasons_cannot_pass_s0(self):
+        for reason in ('', '当前平台尚未开放当前流切换，可保存用于下次连接', '当前流尚未取得可切换的会话信息', 'peer_unsupported'):
+            fixture = self.fixture()
+            fixture[3]['stream-configuration-client-mock-approval.json']['unsupported_reason'] = reason
+            with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, 'finite-catalog'):
+                self.validate(fixture)
+
+    def test_complete_rejected_preference_is_required(self):
+        for field in ('revision', 'width', 'height', 'fps', 'bitrate_kbps', 'quality_preset'):
+            fixture = self.fixture()
+            del fixture[3]['stream-configuration-client-mock-approval.json']['rejected_preference'][field]
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'incomplete'):
+                self.validate(fixture)
+        fixture = self.fixture()
+        fixture[3]['stream-configuration-client-mock-approval.json']['rejected_preference']['bitrate_kbps'] = 30000
+        with self.assertRaisesRegex(ValueError, 'actual request'):
+            self.validate(fixture)
+
+    def test_rejection_cannot_change_target_attempt_revision_or_submitted_preference(self):
+        for field in ('context_after', 'submitted_after', 'attempt_revision_after', 'stream_revision_after'):
+            fixture = self.fixture()
+            client = fixture[3]['stream-configuration-client-mock-approval.json']
+            if field == 'context_after': client[field]['media_id'] = 999
+            elif field == 'submitted_after': client[field]['bitrate_kbps'] = 8000
+            else: client[field] = 2
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                self.validate(fixture)
 
     def test_codec_must_equal_rtsp_not_just_be_less_than_budget(self):
         fixture = self.fixture()
