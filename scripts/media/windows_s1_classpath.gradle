@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// 只编译一次正式桌面及测试入口，随后两个独立 JVM 共用封存后的完整 classpath。
+gradle.projectsEvaluated {
+    def p = gradle.rootProject.project(':desktopApp')
+    p.tasks.register('windowsS1Classpath') {
+        dependsOn p.tasks.named('testClasses')
+        doLast {
+            def output = new File(System.getenv('OREACH_S1_CLASSPATH'))
+            output.parentFile.mkdirs()
+            output.setText(groovy.json.JsonOutput.toJson(p.sourceSets.test.runtimeClasspath.files.collect {
+                it.absolutePath
+            }) + '\n', 'UTF-8')
+        }
+    }
+}
