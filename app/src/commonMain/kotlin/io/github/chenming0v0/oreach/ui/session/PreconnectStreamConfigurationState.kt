@@ -56,14 +56,15 @@ internal class PreconnectStreamConfigurationState(
     }
 
     fun fpsChoices() = StreamConfigurationPolicy.framesPerSecond.map { fps ->
-        PreconnectStreamChoice(fps, reason(preference.copy(fps = fps)))
+        PreconnectStreamChoice(fps, reason(preference.withFps(fps)))
     }
-    fun qualityChoices() = StreamConfigurationPolicy.qualityPresets.map { (name, bitrate) ->
+    fun qualityChoices() = StreamConfigurationPolicy.qualityNames.mapNotNull { name ->
+        val bitrate = StreamConfigurationPolicy.bitrateKbps(name, preference.mode) ?: return@mapNotNull null
         PreconnectStreamChoice(name, reason(preference.copy(bitrateKbps = bitrate, qualityPreset = name)))
     }
-    fun saveFps(fps: Int) = save(preference.copy(fps = fps))
+    fun saveFps(fps: Int) = save(preference.withFps(fps))
     fun saveQuality(name: String) {
-        val bitrate = StreamConfigurationPolicy.qualityPresets[name] ?: return
+        val bitrate = StreamConfigurationPolicy.bitrateKbps(name, preference.mode) ?: return
         save(preference.copy(bitrateKbps = bitrate, qualityPreset = name))
     }
     fun saveBitrate(mbps: Int) {

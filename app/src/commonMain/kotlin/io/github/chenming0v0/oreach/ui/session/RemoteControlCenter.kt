@@ -28,6 +28,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.chenming0v0.oreach.domain.StreamConfigurationPolicy
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
 import io.github.chenming0v0.oreach.ui.guide.GuideTargets
 import io.github.chenming0v0.oreach.ui.guide.guideTarget
@@ -291,7 +292,7 @@ private fun QualitySubmenu(state: RemoteSessionState) {
         )
     }
     PopSeparator()
-    listOf(144, 90, 60, 30).forEach { fps ->
+    StreamConfigurationPolicy.framesPerSecond.asReversed().forEach { fps ->
         PopCheckRow(
             label = "$fps 帧",
             checked = state.info.fps == fps,
