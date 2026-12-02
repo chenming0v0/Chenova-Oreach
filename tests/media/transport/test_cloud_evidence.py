@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import tempfile
 import unittest
-from cloud_evidence import STREAM_TESTS, test_summary
+from stream_cloud_evidence import STREAM_TESTS, test_summary
 
 HERE = Path(__file__).resolve().parent
 
@@ -45,9 +45,10 @@ class EvidenceTests(unittest.TestCase):
             return set(re.findall(r'#\[test\]\s*(?:#\[ignore[^\n]*\]\s*)?fn (\w+)\(', path.read_text(encoding='utf-8')))
         codec = {'stream_epoch_codec::' + name for name in methods(HERE / 'stream_epoch_codec.rs')}
         self.assertEqual(STREAM_TESTS['unit'], codec | {'tests::' + name for name in methods(HERE / 'unit.rs')})
-        self.assertEqual(STREAM_TESTS['budget'] | STREAM_TESTS['quic'], methods(HERE / 'stream_epoch.rs'))
+        self.assertEqual(STREAM_TESTS['budget'] | STREAM_TESTS['quic'], methods(HERE / 'stream_epoch.rs') |
+                         {'stream_packet_bounds::' + name for name in methods(HERE / 'stream_packet_bounds.rs')})
         self.assertEqual(STREAM_TESTS['tailnet'], {'stream_epoch_tailnet::' + name for name in methods(HERE / 'stream_epoch_tailnet.rs')})
-        self.assertEqual([len(STREAM_TESTS[key]) for key in ('unit', 'budget', 'quic', 'tailnet')], [4, 1, 8, 3])
+        self.assertEqual([len(STREAM_TESTS[key]) for key in ('unit', 'budget', 'quic', 'tailnet')], [4, 3, 9, 3])
 
     def test_tailnet_target_runs_before_control_shutdown(self):
         source = (HERE / 'run_cloud.py').read_text(encoding='utf-8')
@@ -59,7 +60,7 @@ class EvidenceTests(unittest.TestCase):
         self.assertLess(control, legacy)
         self.assertLess(legacy, restart)
         self.assertLess(restart, shutdown)
-        for label, group, filtered in [('stream-budget', 'budget', 11), ('stream-quic', 'quic', 4), ('stream-tailnet', 'tailnet', 9)]:
+        for label, group, filtered in [('stream-budget', 'budget', 12), ('stream-quic', 'quic', 6), ('stream-tailnet', 'tailnet', 12)]:
             self.assertIn(f"evidence / '{label}.log', proof.STREAM_TESTS['{group}'], filtered={filtered}", source)
         self.assertIn("'--include-ignored', '--show-output', '--test-threads=1'", source)
 

@@ -41,7 +41,7 @@ jobs:
           if [ "$EVENT" = pull_request ]; then
             test "$BASE" = main && test "$HEAD" = dev && test "$HEAD_REPO" = "$REPO"
           else
-            test "$REF" = refs/heads/dev || test "$REF" = refs/heads/main
+            test "$REF" = refs/heads/dev || test "$REF" = refs/heads/main || test "$REF" = refs/heads/codex/production-packet-bounds
           fi
   transport:
     needs: branch-policy
@@ -81,6 +81,7 @@ jobs:
           python -B Chenova-Oreach/engine/native/tsnet/ci/static_check.py
           python -B Chenova-Oreach/tests/media/transport/static_check.py
           python -B Chenova-Oreach/tests/media/transport/test_cloud_evidence.py
+          python -B Chenova-Oreach/tests/media/protocol/mtu/test_evidence.py
       - name: Run complete real transport suite
         env:
           ROUTE: ${{ matrix.route }}

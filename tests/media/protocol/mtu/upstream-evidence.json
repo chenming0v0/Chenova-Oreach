@@ -1,6 +1,26 @@
 {
-  "schema": 1,
-  "kind": "fixed-upstream-source-evidence",
+  "schema": 2,
+  "kind": "fixed-production-packet-source-proof",
+  "proof_base": "015d5da97f6bdb0c42f24469bb0988bd9ba5e8f5",
+  "reaudited_base": "0fbcc7ce305cd87f85e3701953aa58b274c89536",
+  "bounds": {
+    "video_host_to_client": 1040,
+    "video_client_to_host": 20,
+    "audio_host_to_client_data": 1308,
+    "audio_host_to_client_fec": 1320,
+    "audio_client_to_host": 20,
+    "control_both_directions": 900
+  },
+  "requirements": {
+    "video_overhead": 64,
+    "max_audio_payload": 1320,
+    "max_control_payload": 900,
+    "requested_video_packet_size": 1024
+  },
+  "requirements_files": {
+    "engine/ffi/src/assembly/windows.rs": 2,
+    "engine/ffi/src/android_assembly/route.rs": 1
+  },
   "packages": [
     {
       "id": "sunshine",
@@ -8,10 +28,64 @@
       "revision": "738edb646494753fed1a4e4155389ae8e6e11fba",
       "archive_url": "https://codeload.github.com/SunshineStream/Sunshine/tar.gz/738edb646494753fed1a4e4155389ae8e6e11fba",
       "archive_sha256": "c87d9ef6bf52c0948b510beed3db379d2dad7f3fcea1a4218b4b40079dfd66bb",
+      "gitlinks": [
+        {
+          "path": "packaging/linux/flatpak/deps/flatpak-builder-tools",
+          "revision": "9d86d336a39b9af38b86f114b6ce5820fe260f91",
+          "repository": "https://github.com/flatpak/flatpak-builder-tools.git",
+          "excluded_reason": "Not used by the Windows Sunshine configuration (docs/tests/platform-specific support disabled)"
+        },
+        {
+          "path": "third-party/dockle",
+          "revision": "13ef435901c2db762dc859a66272fe3460385c20",
+          "repository": "https://github.com/LizardByte/dockle.git",
+          "excluded_reason": "Not used by the Windows Sunshine configuration (docs/tests/platform-specific support disabled)"
+        },
+        {
+          "path": "third-party/lizardbyte-common",
+          "revision": "f9d91e1d29b7473f58e43acde4579da4e56c4abe",
+          "repository": "https://github.com/LizardByte/lizardbyte-common.git",
+          "package": "lizardbyte-common-f9d91e1d29"
+        }
+      ],
+      "patch_series": [
+        {
+          "path": "scripts/media/patches/sunshine-internal-portable.patch",
+          "sha256": "43c927f19e8eda912af6d15e794f69d0d04f8a3dab3ba5f6ea0204bece73b0d1",
+          "reason": "Internal portable child-process bundle does not use or download WiX"
+        },
+        {
+          "path": "engine/host/windows/upstream/0001-oreach-controlled-host.patch",
+          "sha256": "ec90a93fd0c9b9631e30dbf4deae8d6da785f097cb1dcb5e2b1c93ef06697582",
+          "application": "controlled-host",
+          "reason": "Task52 controlled process, pairing, private state, display and UTF-8 integration"
+        }
+      ],
       "files": {
+        "cmake/compile_definitions/windows.cmake": "901d0279b8665a5fbe1db7181147cb1b4b41071cf539755363a58ba894b81237",
+        "cmake/dependencies/common.cmake": "4d03f918716e0b65cacf38d0f5e76f8e7d5056d207e0b2b8bb07799eb66a9630",
+        "cmake/dependencies/ffmpeg.cmake": "c2b36c067e0fd2099175b0f7651227e93d20b45c067a56ee742f0f45c6ada917",
         "src/audio.cpp": "703edfbca8755d904cefe12d10b95cead3936653a5728b439120c275e4bb4f96",
+        "src/crypto.cpp": "d3d24693f9603320550398f89c5a2cc9cfee4ed408f1c55edd5802cdc57880ed",
+        "src/display_device.cpp": "de05966aee30ce06ce578d05d2d1d1768230e90f2fae4ce8745c3a2c7ab97d4d",
+        "src/httpcommon.cpp": "3248c7633bcff8c5982b77dfb802bafec7d116dac912dd96a2c889f5cb655bd9",
+        "src/input.cpp": "9ff11ec612ca5c6b0db8651f4ae70bed0f6d6dc4f0ad22a2e88a2af8a85f665c",
+        "src/logging.cpp": "c3f43246b366bfadc01d4f855f4ca1ae19fb5a0de6d7134251b384f973a742ca",
+        "src/main.cpp": "ea9293a16864571b6535bb04383790ccf15ba07edd93366ae57683d177c1fbcb",
+        "src/network.cpp": "0e74fb97e52386db1d3f32b1cb0b9986053a773e87d8247cd7a2e64441794145",
+        "src/nvenc/nvenc_base.cpp": "03e2d36d12ad2946517408511aba12114382b6672f078165dfb89bf873f07534",
+        "src/nvenc/nvenc_encoder.h": "77c1e92ac4f60772e074b3f80fabd65cabf6dc4b04e3b49ef2413b472ce2b2a3",
+        "src/nvhttp.cpp": "2314a216e7a16fa4cb9a0bc319aa2cffad72ebca349b38fb1022d86fd1898321",
+        "src/platform/common.h": "41c316a197fe32c28f63a34bbc8f8ddb14b6e39f81eef961bd3d252130d10192",
+        "src/platform/windows/display_base.cpp": "1f47e5d33959030d260b1e58120278869b9749a14138e8fd82ff906ddeaf3a99",
+        "src/platform/windows/misc.cpp": "8266cb823fb2683ff8e99432541a882b66f1cc5c2bdd918c0f71f0b5cc2adbe7",
+        "src/platform/windows/windows.rc": "27afaa6de4f9a57649f9a55854ea5631821ebbe12c3cf4c082149398c4808e3c",
+        "src/rtsp.cpp": "1c1096a9d10c45a95aeed21b7f0c4f9c5db747a2d8b148f0a02a5c9eaa1d32b7",
         "src/stream.cpp": "271d98e8c0492b17c91b6a0ae5a854d115cd0073bb7146e33657e88ab0e2d7ee",
-        "src/crypto.cpp": "d3d24693f9603320550398f89c5a2cc9cfee4ed408f1c55edd5802cdc57880ed"
+        "src/stream.h": "8b0090386ada644f9546d427c58e22cd8f256c161cd4232e9b06b79f933ecca0",
+        "src/thread_pool.h": "39187d349ab2be30d530040f2de4d74e9658ba665291b0166322c98bad39e33b",
+        "src/video.cpp": "a96e7192c670d938bccd01b66d540774cf9002eab08c7b4d9d436f607776db3c",
+        "src/video.h": "ff845b9a6116946cab7bf93b47f8a7e3bd7d2476ef71aabc1c51d2cabc07954d"
       }
     },
     {
@@ -20,10 +94,33 @@
       "revision": "b618ef257573b49d779ed8bf47ff1f46deca7154",
       "archive_url": "https://codeload.github.com/moonlight-stream/moonlight-common-c/tar.gz/b618ef257573b49d779ed8bf47ff1f46deca7154",
       "archive_sha256": "fc32098cbffec8a5c8b01c13a434692ef563d177c647e8ca2dd02de39b833ca4",
+      "gitlinks": [
+        {
+          "path": "enet",
+          "revision": "98dbb897ac4a7208038e0782cddedf89dcf0723a",
+          "repository": "https://github.com/cgutman/enet.git",
+          "package": "enet-98dbb897ac"
+        },
+        {
+          "path": "nanors",
+          "revision": "a9b1636f9c98dbfdd0daeaf6982ccd24d1c30f29",
+          "repository": "https://github.com/sleepybishop/nanors.git",
+          "package": "nanors-a9b1636f9c"
+        }
+      ],
+      "patch_series": [],
       "files": {
-        "src/SdpGenerator.c": "ab5d5e218cfe38bee2d988bfb59444a549c38dd30cdb0eef9283254dad333f60",
+        "src/AudioStream.c": "c93358fa7ac38b41e64bb883606501f7f6a4d46eae0295d88825cc9e0855a23c",
+        "src/Connection.c": "30c6ce4665331947923d2c28c692f8605532952a239987df1f961d632cebfb47",
+        "src/ControlStream.c": "c06a924eb914e2e7b69cd016be3cb261efa6f48d6b51c1046fe85e339a1e503a",
+        "src/Limelight-internal.h": "d11067927f72d6b6bbdd30e4a87b08f2bbfc7e8909f9a34d28582b6dab02b167",
+        "src/PlatformSockets.c": "0e45019c01b546ed133559755aa8b79afb1692ca7846536d22dde346e9f8129c",
+        "src/PlatformSockets.h": "cd94c9d8faaf66334a3655fc4db362bd2e4705a05cd037cb5db90f95dc1a36b3",
         "src/RtpAudioQueue.h": "6a911f0f8123ecbd490789e42711eff4997fc06ccc2762fd32625d9b0ee56287",
-        "src/Video.h": "3a71fa2dc671bb41caa96a25c12f7201fd5224727b173ee77de69592a39521db"
+        "src/RtspConnection.c": "40f32865759baf7092aab901b5e01f4f6f94e5fb320bee04e0b7798d01cab4e9",
+        "src/SdpGenerator.c": "ab5d5e218cfe38bee2d988bfb59444a549c38dd30cdb0eef9283254dad333f60",
+        "src/Video.h": "3a71fa2dc671bb41caa96a25c12f7201fd5224727b173ee77de69592a39521db",
+        "src/VideoStream.c": "3540b905e2fd1e1b6726aeccb85292859c92586d0fe8f2cb2c779f810116f20a"
       }
     },
     {
@@ -32,10 +129,12 @@
       "revision": "98dbb897ac4a7208038e0782cddedf89dcf0723a",
       "archive_url": "https://codeload.github.com/cgutman/enet/tar.gz/98dbb897ac4a7208038e0782cddedf89dcf0723a",
       "archive_sha256": "3ae998c53eeaf5a4ff50076174764afa493f3517eb6aab7b1f2f0e29d8c58477",
+      "gitlinks": [],
+      "patch_series": [],
       "files": {
+        "host.c": "23eba7152caebba1e7ab1fd6197792c7f6e40810ef02d61c8fbe736bd3f8b62c",
         "include/enet/enet.h": "eea62219d5abb6d6b6ef996fe1f413a0bc86ad7bb0125e4f83d3615fdc46e6cd",
         "include/enet/protocol.h": "e135dfbd0fd2cf60d9b5f92cc3ed7ce4f6fa2e46e5281915380437dc3c255159",
-        "host.c": "23eba7152caebba1e7ab1fd6197792c7f6e40810ef02d61c8fbe736bd3f8b62c",
         "peer.c": "a967be4d6b03e8059838587f6f0e13fe092109121f51bec4ed039721ddc1a157",
         "protocol.c": "08072968184824810e0aebf3120b8811bc3fc6334f49dfa18967ac473e14b82f"
       }
@@ -46,9 +145,442 @@
       "revision": "22244de5a79bd1d6d623c32e72bf1954b56235be",
       "archive_url": "https://codeload.github.com/xiph/opus/tar.gz/22244de5a79bd1d6d623c32e72bf1954b56235be",
       "archive_sha256": "3267aa969b2b26542417f57819a5bc25d5079355300307dd2dddc7c704aed418",
+      "gitlinks": [],
+      "patch_series": [],
       "files": {
+        "celt/celt.h": "1c2b136abe5af480d3a579742ebf099ea345622645c1852c151ca2817c92eb53",
         "src/opus_multistream_encoder.c": "77349f4db763eb733e3e96328de1120023f7b1bc0bcb2e8b041b90213dd5e2da"
       }
+    },
+    {
+      "id": "sunshine-common-c",
+      "repository": "https://github.com/moonlight-stream/moonlight-common-c",
+      "revision": "b4ee1cea3d19e13c0b37c26585e6b1ee174effcb",
+      "archive_url": "https://codeload.github.com/moonlight-stream/moonlight-common-c/tar.gz/b4ee1cea3d19e13c0b37c26585e6b1ee174effcb",
+      "archive_sha256": "93103b6a7453b0e1ee1af1baf09ff59d34859b62f96469bdebf12e6d3c84b285",
+      "gitlinks": [
+        {
+          "path": "enet",
+          "revision": "98dbb897ac4a7208038e0782cddedf89dcf0723a",
+          "repository": "https://github.com/cgutman/enet.git",
+          "package": "enet-98dbb897ac"
+        },
+        {
+          "path": "nanors",
+          "revision": "a9b1636f9c98dbfdd0daeaf6982ccd24d1c30f29",
+          "repository": "https://github.com/sleepybishop/nanors.git",
+          "package": "nanors-a9b1636f9c"
+        }
+      ],
+      "patch_series": [],
+      "files": {
+        "src/RtpAudioQueue.h": "6a911f0f8123ecbd490789e42711eff4997fc06ccc2762fd32625d9b0ee56287",
+        "src/Video.h": "3a71fa2dc671bb41caa96a25c12f7201fd5224727b173ee77de69592a39521db"
+      }
+    },
+    {
+      "id": "build-deps",
+      "repository": "https://github.com/LizardByte/build-deps",
+      "revision": "d0ac5ef4b7673a8d8d2b03981ab5226cbf25810c",
+      "archive_url": "https://codeload.github.com/LizardByte/build-deps/tar.gz/d0ac5ef4b7673a8d8d2b03981ab5226cbf25810c",
+      "archive_sha256": "54f1a3e1103f7da364d1ded146b402748de70c30187ba653b2e7f7c7540cb304",
+      "gitlinks": [
+        {
+          "path": "third-party/FFmpeg/AMF",
+          "revision": "57ee0cfb0e1a08d9041f77435653794c1b012be0",
+          "repository": "https://github.com/GPUOpen-LibrariesAndSDKs/AMF.git",
+          "package": "amf-57ee0cfb0e"
+        },
+        {
+          "path": "third-party/FFmpeg/FFmpeg",
+          "revision": "946fcce07b6dcd0331c8cc609192aeff5e1924f8",
+          "repository": "https://github.com/FFmpeg/FFmpeg.git",
+          "package": "ffmpeg-946fcce07b"
+        },
+        {
+          "path": "third-party/FFmpeg/SVT-AV1",
+          "revision": "9292ec8e32bce26f781f277ec8739b53426c4300",
+          "repository": "https://github.com/LizardByte-infrastructure/SVT-AV1.git",
+          "package": "svt-av1-9292ec8e32"
+        },
+        {
+          "path": "third-party/FFmpeg/Vulkan-Headers",
+          "revision": "c46850864f4661461b0f6cb9922c058ffea4915e",
+          "repository": "https://github.com/KhronosGroup/Vulkan-Headers.git",
+          "package": "vulkan-headers-c46850864f"
+        },
+        {
+          "path": "third-party/FFmpeg/Vulkan-Loader",
+          "revision": "f866657ff687a36d767cd7783bab800e31ebafaa",
+          "repository": "https://github.com/KhronosGroup/Vulkan-Loader.git",
+          "package": "vulkan-loader-f866657ff6"
+        },
+        {
+          "path": "third-party/FFmpeg/x264",
+          "revision": "b35605ace3ddf7c1a5d67a2eb553f034aef41d55",
+          "repository": "https://github.com/LizardByte-infrastructure/x264.git",
+          "package": "x264-b35605ace3"
+        },
+        {
+          "path": "third-party/FFmpeg/x265_git",
+          "revision": "1d117bed4747758b51bd2c124d738527e30392cb",
+          "repository": "https://github.com/LizardByte-infrastructure/x265_git.git",
+          "package": "x265_git-1d117bed47"
+        }
+      ],
+      "patch_series": [],
+      "files": {
+        "cmake/ffmpeg/opus.cmake": "e91c84890006406c889e98a5d13641adf96983987d51fe627f817e7deb454918",
+        "package-lock.cmake": "e321dacca53ac08c1c9c3fa54e135c2306a6becc729046dd8e8661e7b29482c3"
+      }
+    }
+  ],
+  "repository_files": {
+    "engine/host/android/native/apps_android.cpp": "6501cab115011dfcc46c8cd07e71237cd9ef0b2a096b2ce60382307e90135123",
+    "engine/host/android/native/audio_android.cpp": "368bcc4179f60b4ab876dbb44a6e85a316e0bd4a49d10b5107bf335fbd0a7b69",
+    "engine/host/android/native/platform_android.cpp": "f387204243af2e8dec2e31036be61570719e708c40e3b4ea948f4e90e6c17031",
+    "engine/host/android/native/source-manifest.cmake": "ca894311281bbd6f6535c630a06544ff98504bdb165400155909002d23a875ed",
+    "engine/host/android/native/sunshine_core_adapter.cpp": "fb4e0022b72e19a96b23406531754962fb388215c4831557c7e5a109dd47e057",
+    "engine/host/android/upstream-hashes.json": "3caf9cff77e1d2934f12a6ba41656a69d6157df39674054fcc9f308e029b0fe1",
+    "engine/host/windows/upstream/0001-oreach-controlled-host.patch": "ec90a93fd0c9b9631e30dbf4deae8d6da785f097cb1dcb5e2b1c93ef06697582",
+    "engine/host/windows/upstream/patch-hashes.json": "42ebcbe701e569cc3c83d06f908424e2ef53e0f81e919545610997c5ddd9ca45",
+    "engine/media-client/CMakeLists.txt": "5037a738ac16ad07ce5cb74833f88ab32f14f28a2b3188bdc710c6de56cd5ba6",
+    "engine/media-client/native/callbacks.c": "9d097ff5678102898aa4824ec8cef28f0732dbb925587c3bf768ddf7bbaadd44",
+    "engine/media-client/native/portability.c": "d667edc5e8b0b2d8f7fbc47a3c230f4c51b7f89e0aed1ee24ad5584fc32bcc8c",
+    "scripts/media/android_host.py": "32c1a721260ce10bd7426914c902f12380a979b0756b4a489cd1287950078b67",
+    "scripts/media/android_host_dependencies.py": "e3d934c33c1ed465cdac4074f558002d72da2737c8fd99d182b16fc06e82a5f9",
+    "scripts/media/fetch_sources.py": "029f132c077510695b804441150287fc80974786a76d406e83c2c40b5bf751d7",
+    "scripts/media/integrated_sources.py": "00a6107be7925583383a858c30a549e90aae034486f1048fe7ec07515d54f34b",
+    "scripts/media/native_dependencies.py": "c302b129d71f749e8b9126e9cfc6fc66be247c33b9a717dd09d7bde06ceef5c6",
+    "scripts/media/windows_sunshine.py": "e394402d55d53dc3eb7b4567ba12563200e380ff4db845a01ace51e0be885913",
+    "third_party/media/patches/moonlight/0002-common-c-lifetime-route.patch": "6b666e10e7bca04220608cd4417ed7a25d7546f19b1ff04829ce9482cb08a1a1",
+    "third_party/media/patches/moonlight/series": "9969b429adceb7e21c4cef35a3d0cb62c302fa0e2c8321c19bdcc5a11bf64ffb",
+    "third_party/media/patches/sunshine-android/0001-android-platform-lifecycle.patch": "4ee6b29fe4c7df6b9cd7d976ba04398aff0aad918e08344af865ee2e6f5cbc1c",
+    "third_party/media/patches/sunshine-android/0002-stream-rtsp-dependency.patch": "4c5a03d716d33311ffcf04b18be274529d7b555bcf01137b534376f0f39ff511",
+    "third_party/media/patches/sunshine-android/series": "8861f30b7dc4de73df0dcdaefe3151731841d96c6d5b541d9254092eb7fe4e5a"
+  },
+  "windows_ffmpeg": {
+    "url": "https://github.com/LizardByte/build-deps/releases/download/v2026.1017.131201/Windows-AMD64-ffmpeg.tar.gz",
+    "sha256": "5e644e2446ceb6c243eefb88788eadcad454a73f30410f1107c036bf2ad86916",
+    "source_package": "build-deps"
+  },
+  "patched_sources": [
+    {
+      "name": "windows",
+      "package": "sunshine",
+      "prefix": "",
+      "patches": [
+        "engine/host/windows/upstream/0001-oreach-controlled-host.patch"
+      ],
+      "changes": [
+        {
+          "path": "cmake/compile_definitions/windows.cmake",
+          "before": "901d0279b8665a5fbe1db7181147cb1b4b41071cf539755363a58ba894b81237",
+          "after": "74f251dfb0375f1b63a987efd130e09d9a986c76c2f38dbbcb754aacbbb34ea0"
+        },
+        {
+          "path": "src/display_device.cpp",
+          "before": "de05966aee30ce06ce578d05d2d1d1768230e90f2fae4ce8745c3a2c7ab97d4d",
+          "after": "e3e515bfac72d438b7159a3dc628cca4ff60b1b540a4842876e1b265e8c43879"
+        },
+        {
+          "path": "src/httpcommon.cpp",
+          "before": "3248c7633bcff8c5982b77dfb802bafec7d116dac912dd96a2c889f5cb655bd9",
+          "after": "4eb3a647956b0a636d23443e6eba30f316d9c6bf46fd3bb194e441c19115bf7d"
+        },
+        {
+          "path": "src/main.cpp",
+          "before": "ea9293a16864571b6535bb04383790ccf15ba07edd93366ae57683d177c1fbcb",
+          "after": "992c5939772c905971bbf53559e6696db9477ab76e806b6da203aa6d65af4e90"
+        },
+        {
+          "path": "src/nvenc/nvenc_base.cpp",
+          "before": "03e2d36d12ad2946517408511aba12114382b6672f078165dfb89bf873f07534",
+          "after": "3a29d81c91e5b2b3e460c1d27f9a959de95b7b71c9252ec30efc5eb443cfbb3d"
+        },
+        {
+          "path": "src/nvenc/nvenc_encoder.h",
+          "before": "77c1e92ac4f60772e074b3f80fabd65cabf6dc4b04e3b49ef2413b472ce2b2a3",
+          "after": "f5da025d2cbd37e33b54d56a66254c9f83aeb00f3ca608f56d854950acc373d7"
+        },
+        {
+          "path": "src/nvhttp.cpp",
+          "before": "2314a216e7a16fa4cb9a0bc319aa2cffad72ebca349b38fb1022d86fd1898321",
+          "after": "0a58bb0ed9f36e97f7c1455d71572d4f1a6be098994f6ac0f6bd3bf14ea464b5"
+        },
+        {
+          "path": "src/oreach_encode_observation.h",
+          "before": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after": "f1c0c3b4def7a58d850c891e54552a8152e8fb816fb128cbb9bd67f06f97ab6b"
+        },
+        {
+          "path": "src/oreach_stream_change.cpp",
+          "before": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after": "82e862f1af117588be0b8f900ee9263d2c2e5ec40f2f31157e8a7b11d2bafe03"
+        },
+        {
+          "path": "src/oreach_stream_change.h",
+          "before": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after": "df6f7486e2fb9f88cd349c131ded19bc9aafc025c2bec3338d0cba3db317b0c5"
+        },
+        {
+          "path": "src/oreach_stream_modes.h",
+          "before": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after": "72f3edbf66b20cf410d6df629e8c7798e7df468d8f9c68f353971eb341959e5e"
+        },
+        {
+          "path": "src/platform/common.h",
+          "before": "41c316a197fe32c28f63a34bbc8f8ddb14b6e39f81eef961bd3d252130d10192",
+          "after": "d0563f0b4df2fee4b00aa4d72f0ed8409cc66b8cf94136e9be8e041ff0f340b1"
+        },
+        {
+          "path": "src/platform/windows/display_base.cpp",
+          "before": "1f47e5d33959030d260b1e58120278869b9749a14138e8fd82ff906ddeaf3a99",
+          "after": "d0f5a7643a133bd729814e38ceeb23021f23abec584eab2de31944f8b0c0263c"
+        },
+        {
+          "path": "src/platform/windows/misc.cpp",
+          "before": "8266cb823fb2683ff8e99432541a882b66f1cc5c2bdd918c0f71f0b5cc2adbe7",
+          "after": "472ee06f9362bebb141f4c9a2c9e10fe1a2aaae5e36ec7eead73b2686aaa211c"
+        },
+        {
+          "path": "src/platform/windows/oreach.manifest",
+          "before": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after": "ffe1aab4057f65f9fc31cd8b45d25aa49f4e1ca7ccc329e5441279811f706f48"
+        },
+        {
+          "path": "src/platform/windows/windows.rc",
+          "before": "27afaa6de4f9a57649f9a55854ea5631821ebbe12c3cf4c082149398c4808e3c",
+          "after": "646294379cf7ef7dde244535d1bb50c41783abb935255cfba056dabc80e09a78"
+        },
+        {
+          "path": "src/rtsp.cpp",
+          "before": "1c1096a9d10c45a95aeed21b7f0c4f9c5db747a2d8b148f0a02a5c9eaa1d32b7",
+          "after": "85dab3ab98aaa1e6c5fb8d9a3202c025770cefe5370da3116eaee5fb65e1f4f2"
+        },
+        {
+          "path": "src/stream.cpp",
+          "before": "271d98e8c0492b17c91b6a0ae5a854d115cd0073bb7146e33657e88ab0e2d7ee",
+          "after": "0913fb517f00a8edac9d0ec17f959372274c8acecec60a74f4f39d0995f31760"
+        },
+        {
+          "path": "src/stream.h",
+          "before": "8b0090386ada644f9546d427c58e22cd8f256c161cd4232e9b06b79f933ecca0",
+          "after": "3b20bc5d5318314c79d52d57c30a9b3f498f5c5361f6f62377054b9fab17b741"
+        },
+        {
+          "path": "src/video.cpp",
+          "before": "a96e7192c670d938bccd01b66d540774cf9002eab08c7b4d9d436f607776db3c",
+          "after": "282f1870afaf409b1d198312341c1455c6434c282d806d3db5b3138d786b42eb"
+        },
+        {
+          "path": "src/video.h",
+          "before": "ff845b9a6116946cab7bf93b47f8a7e3bd7d2476ef71aabc1c51d2cabc07954d",
+          "after": "73697d2d6c59ce711949012567c954a5c5de304204099bcef727a69592025303"
+        }
+      ],
+      "files": {
+        "cmake/compile_definitions/windows.cmake": "74f251dfb0375f1b63a987efd130e09d9a986c76c2f38dbbcb754aacbbb34ea0",
+        "cmake/dependencies/common.cmake": "4d03f918716e0b65cacf38d0f5e76f8e7d5056d207e0b2b8bb07799eb66a9630",
+        "cmake/dependencies/ffmpeg.cmake": "c2b36c067e0fd2099175b0f7651227e93d20b45c067a56ee742f0f45c6ada917",
+        "src/audio.cpp": "703edfbca8755d904cefe12d10b95cead3936653a5728b439120c275e4bb4f96",
+        "src/crypto.cpp": "d3d24693f9603320550398f89c5a2cc9cfee4ed408f1c55edd5802cdc57880ed",
+        "src/display_device.cpp": "e3e515bfac72d438b7159a3dc628cca4ff60b1b540a4842876e1b265e8c43879",
+        "src/httpcommon.cpp": "4eb3a647956b0a636d23443e6eba30f316d9c6bf46fd3bb194e441c19115bf7d",
+        "src/main.cpp": "992c5939772c905971bbf53559e6696db9477ab76e806b6da203aa6d65af4e90",
+        "src/network.cpp": "0e74fb97e52386db1d3f32b1cb0b9986053a773e87d8247cd7a2e64441794145",
+        "src/nvenc/nvenc_base.cpp": "3a29d81c91e5b2b3e460c1d27f9a959de95b7b71c9252ec30efc5eb443cfbb3d",
+        "src/nvenc/nvenc_encoder.h": "f5da025d2cbd37e33b54d56a66254c9f83aeb00f3ca608f56d854950acc373d7",
+        "src/nvhttp.cpp": "0a58bb0ed9f36e97f7c1455d71572d4f1a6be098994f6ac0f6bd3bf14ea464b5",
+        "src/oreach_encode_observation.h": "f1c0c3b4def7a58d850c891e54552a8152e8fb816fb128cbb9bd67f06f97ab6b",
+        "src/oreach_stream_change.cpp": "82e862f1af117588be0b8f900ee9263d2c2e5ec40f2f31157e8a7b11d2bafe03",
+        "src/oreach_stream_change.h": "df6f7486e2fb9f88cd349c131ded19bc9aafc025c2bec3338d0cba3db317b0c5",
+        "src/oreach_stream_modes.h": "72f3edbf66b20cf410d6df629e8c7798e7df468d8f9c68f353971eb341959e5e",
+        "src/platform/common.h": "d0563f0b4df2fee4b00aa4d72f0ed8409cc66b8cf94136e9be8e041ff0f340b1",
+        "src/platform/windows/display_base.cpp": "d0f5a7643a133bd729814e38ceeb23021f23abec584eab2de31944f8b0c0263c",
+        "src/platform/windows/misc.cpp": "472ee06f9362bebb141f4c9a2c9e10fe1a2aaae5e36ec7eead73b2686aaa211c",
+        "src/platform/windows/oreach.manifest": "ffe1aab4057f65f9fc31cd8b45d25aa49f4e1ca7ccc329e5441279811f706f48",
+        "src/platform/windows/windows.rc": "646294379cf7ef7dde244535d1bb50c41783abb935255cfba056dabc80e09a78",
+        "src/rtsp.cpp": "85dab3ab98aaa1e6c5fb8d9a3202c025770cefe5370da3116eaee5fb65e1f4f2",
+        "src/stream.cpp": "0913fb517f00a8edac9d0ec17f959372274c8acecec60a74f4f39d0995f31760",
+        "src/stream.h": "3b20bc5d5318314c79d52d57c30a9b3f498f5c5361f6f62377054b9fab17b741",
+        "src/video.cpp": "282f1870afaf409b1d198312341c1455c6434c282d806d3db5b3138d786b42eb",
+        "src/video.h": "73697d2d6c59ce711949012567c954a5c5de304204099bcef727a69592025303"
+      },
+      "blocks": [
+        {
+          "path": "src/stream.cpp",
+          "first": "  void audioBroadcastThread(",
+          "last": "    shutdown_event->raise(true);",
+          "sha256": "a9a67c9534589582c85906c6aeea53b3c5a714ffe2213ba7ebc5ae59bbba1807"
+        },
+        {
+          "path": "src/stream.cpp",
+          "first": "      auto blocksize = session->config.packetsize",
+          "last": "              frame_send_batch_latency_logger.second_point_now_and_log();",
+          "sha256": "c38bdbd3fc9d1088afc5d53d904c47ca988c7a3b407553fe2f43fcc40ce3d652"
+        }
+      ]
+    },
+    {
+      "name": "android",
+      "package": "sunshine",
+      "prefix": "",
+      "patches": [
+        "third_party/media/patches/sunshine-android/0001-android-platform-lifecycle.patch",
+        "third_party/media/patches/sunshine-android/0002-stream-rtsp-dependency.patch"
+      ],
+      "changes": [
+        {
+          "path": "src/nvhttp.cpp",
+          "before": "2314a216e7a16fa4cb9a0bc319aa2cffad72ebca349b38fb1022d86fd1898321",
+          "after": "006a9a2769b6f443b600fcfcaaca576663f4c2ba6090be37c32c62e7e5ff5a3c"
+        },
+        {
+          "path": "src/stream.cpp",
+          "before": "271d98e8c0492b17c91b6a0ae5a854d115cd0073bb7146e33657e88ab0e2d7ee",
+          "after": "746e70f2d443c2f82eaa6f0e663bd41d500e286173e823010b5bdbb149321630"
+        },
+        {
+          "path": "src/httpcommon.cpp",
+          "before": "3248c7633bcff8c5982b77dfb802bafec7d116dac912dd96a2c889f5cb655bd9",
+          "after": "b4105007eecb406bee7b6960f6a7c7e6386334c822b9ae75454f9696f5974c8a"
+        },
+        {
+          "path": "src/input.cpp",
+          "before": "9ff11ec612ca5c6b0db8651f4ae70bed0f6d6dc4f0ad22a2e88a2af8a85f665c",
+          "after": "f07b609efb3bc9536e28ffaf5eb7ebc5a9695f55a52ebc33a57e6090cdf5c7f0"
+        },
+        {
+          "path": "src/rtsp.cpp",
+          "before": "1c1096a9d10c45a95aeed21b7f0c4f9c5db747a2d8b148f0a02a5c9eaa1d32b7",
+          "after": "864a8ff380127ce33a39c6f85437fdc0c57b52ac98ea3a25ba7eeb94352ab4fc"
+        },
+        {
+          "path": "src/thread_pool.h",
+          "before": "39187d349ab2be30d530040f2de4d74e9658ba665291b0166322c98bad39e33b",
+          "after": "5976a08e54fa39975233f571a9adf88be3a68d2573752742a8c7cf649d3df434"
+        },
+        {
+          "path": "src/logging.cpp",
+          "before": "c3f43246b366bfadc01d4f855f4ca1ae19fb5a0de6d7134251b384f973a742ca",
+          "after": "25ecbe007aded7cbe395b12fbee164bca44238503e1c49e68282335691e71828"
+        },
+        {
+          "path": "src/stream.cpp",
+          "before": "746e70f2d443c2f82eaa6f0e663bd41d500e286173e823010b5bdbb149321630",
+          "after": "1fb927ec81fe82ca0cbaa404ccd5c44726fafd99c4738d4b2eaaab6319118955"
+        },
+        {
+          "path": "src/rtsp.cpp",
+          "before": "864a8ff380127ce33a39c6f85437fdc0c57b52ac98ea3a25ba7eeb94352ab4fc",
+          "after": "92e8e17239ac69fc7391f227add1676839f50a42696ba25fc49916b1447ff7ed"
+        },
+        {
+          "path": "src/input.cpp",
+          "before": "f07b609efb3bc9536e28ffaf5eb7ebc5a9695f55a52ebc33a57e6090cdf5c7f0",
+          "after": "bb1e123aacf8a83df6e912584815624d4574f463be4dd078306b00f4beeb4fc6"
+        }
+      ],
+      "files": {
+        "cmake/compile_definitions/windows.cmake": "901d0279b8665a5fbe1db7181147cb1b4b41071cf539755363a58ba894b81237",
+        "cmake/dependencies/common.cmake": "4d03f918716e0b65cacf38d0f5e76f8e7d5056d207e0b2b8bb07799eb66a9630",
+        "cmake/dependencies/ffmpeg.cmake": "c2b36c067e0fd2099175b0f7651227e93d20b45c067a56ee742f0f45c6ada917",
+        "src/audio.cpp": "703edfbca8755d904cefe12d10b95cead3936653a5728b439120c275e4bb4f96",
+        "src/crypto.cpp": "d3d24693f9603320550398f89c5a2cc9cfee4ed408f1c55edd5802cdc57880ed",
+        "src/display_device.cpp": "de05966aee30ce06ce578d05d2d1d1768230e90f2fae4ce8745c3a2c7ab97d4d",
+        "src/httpcommon.cpp": "b4105007eecb406bee7b6960f6a7c7e6386334c822b9ae75454f9696f5974c8a",
+        "src/input.cpp": "bb1e123aacf8a83df6e912584815624d4574f463be4dd078306b00f4beeb4fc6",
+        "src/logging.cpp": "25ecbe007aded7cbe395b12fbee164bca44238503e1c49e68282335691e71828",
+        "src/main.cpp": "ea9293a16864571b6535bb04383790ccf15ba07edd93366ae57683d177c1fbcb",
+        "src/network.cpp": "0e74fb97e52386db1d3f32b1cb0b9986053a773e87d8247cd7a2e64441794145",
+        "src/nvenc/nvenc_base.cpp": "03e2d36d12ad2946517408511aba12114382b6672f078165dfb89bf873f07534",
+        "src/nvenc/nvenc_encoder.h": "77c1e92ac4f60772e074b3f80fabd65cabf6dc4b04e3b49ef2413b472ce2b2a3",
+        "src/nvhttp.cpp": "006a9a2769b6f443b600fcfcaaca576663f4c2ba6090be37c32c62e7e5ff5a3c",
+        "src/platform/common.h": "41c316a197fe32c28f63a34bbc8f8ddb14b6e39f81eef961bd3d252130d10192",
+        "src/platform/windows/display_base.cpp": "1f47e5d33959030d260b1e58120278869b9749a14138e8fd82ff906ddeaf3a99",
+        "src/platform/windows/misc.cpp": "8266cb823fb2683ff8e99432541a882b66f1cc5c2bdd918c0f71f0b5cc2adbe7",
+        "src/platform/windows/windows.rc": "27afaa6de4f9a57649f9a55854ea5631821ebbe12c3cf4c082149398c4808e3c",
+        "src/rtsp.cpp": "92e8e17239ac69fc7391f227add1676839f50a42696ba25fc49916b1447ff7ed",
+        "src/stream.cpp": "1fb927ec81fe82ca0cbaa404ccd5c44726fafd99c4738d4b2eaaab6319118955",
+        "src/stream.h": "8b0090386ada644f9546d427c58e22cd8f256c161cd4232e9b06b79f933ecca0",
+        "src/thread_pool.h": "5976a08e54fa39975233f571a9adf88be3a68d2573752742a8c7cf649d3df434",
+        "src/video.cpp": "a96e7192c670d938bccd01b66d540774cf9002eab08c7b4d9d436f607776db3c",
+        "src/video.h": "ff845b9a6116946cab7bf93b47f8a7e3bd7d2476ef71aabc1c51d2cabc07954d"
+      },
+      "blocks": [
+        {
+          "path": "src/stream.cpp",
+          "first": "  void audioBroadcastThread(",
+          "last": "    shutdown_event->raise(true);",
+          "sha256": "a9a67c9534589582c85906c6aeea53b3c5a714ffe2213ba7ebc5ae59bbba1807"
+        },
+        {
+          "path": "src/stream.cpp",
+          "first": "      auto blocksize = session->config.packetsize",
+          "last": "              frame_send_batch_latency_logger.second_point_now_and_log();",
+          "sha256": "c38bdbd3fc9d1088afc5d53d904c47ca988c7a3b407553fe2f43fcc40ce3d652"
+        }
+      ]
+    },
+    {
+      "name": "shared_client",
+      "package": "moonlight-common-c",
+      "prefix": "moonlight-common-c/",
+      "patches": [
+        "third_party/media/patches/moonlight/0002-common-c-lifetime-route.patch"
+      ],
+      "changes": [
+        {
+          "path": "moonlight-common-c/src/Connection.c",
+          "before": "30c6ce4665331947923d2c28c692f8605532952a239987df1f961d632cebfb47",
+          "after": "3449c02cb61068d992c7f0e7578d2cf3b9c2777870dfd3cc906a55add68ee3a2"
+        },
+        {
+          "path": "moonlight-common-c/src/PlatformSockets.c",
+          "before": "0e45019c01b546ed133559755aa8b79afb1692ca7846536d22dde346e9f8129c",
+          "after": "28b6149de29ded292668281976e10b7f741f7501a697c6cc192660786c139110"
+        },
+        {
+          "path": "moonlight-common-c/src/PlatformSockets.h",
+          "before": "cd94c9d8faaf66334a3655fc4db362bd2e4705a05cd037cb5db90f95dc1a36b3",
+          "after": "60260d984881f78d3afe76fd736af84eaee0ea11c024bf91d6cb5c36964a583d"
+        },
+        {
+          "path": "moonlight-common-c/src/VideoStream.c",
+          "before": "3540b905e2fd1e1b6726aeccb85292859c92586d0fe8f2cb2c779f810116f20a",
+          "after": "bf273acfbe1278b236631dcce26da7fd5237c1d1ad2772d37c9bd8ea5b517a2f"
+        },
+        {
+          "path": "moonlight-common-c/src/AudioStream.c",
+          "before": "c93358fa7ac38b41e64bb883606501f7f6a4d46eae0295d88825cc9e0855a23c",
+          "after": "eb5f1e4a4fbabfc12b12a8de3c6bfc9bd06586c81a93c4d9a4e010fc88663fe9"
+        },
+        {
+          "path": "moonlight-common-c/src/ControlStream.c",
+          "before": "c06a924eb914e2e7b69cd016be3cb261efa6f48d6b51c1046fe85e339a1e503a",
+          "after": "08dda6488d733408bce7a7337cf4338fc5bb0833399ffe61ada52cb72560cf9e"
+        },
+        {
+          "path": "moonlight-common-c/src/RtspConnection.c",
+          "before": "40f32865759baf7092aab901b5e01f4f6f94e5fb320bee04e0b7798d01cab4e9",
+          "after": "ce6c759370b5805f1d615ca5be1b3fc064e333cc067d61d9e569edee4dc93a45"
+        }
+      ],
+      "files": {
+        "moonlight-common-c/src/AudioStream.c": "eb5f1e4a4fbabfc12b12a8de3c6bfc9bd06586c81a93c4d9a4e010fc88663fe9",
+        "moonlight-common-c/src/Connection.c": "3449c02cb61068d992c7f0e7578d2cf3b9c2777870dfd3cc906a55add68ee3a2",
+        "moonlight-common-c/src/ControlStream.c": "08dda6488d733408bce7a7337cf4338fc5bb0833399ffe61ada52cb72560cf9e",
+        "moonlight-common-c/src/Limelight-internal.h": "d11067927f72d6b6bbdd30e4a87b08f2bbfc7e8909f9a34d28582b6dab02b167",
+        "moonlight-common-c/src/PlatformSockets.c": "28b6149de29ded292668281976e10b7f741f7501a697c6cc192660786c139110",
+        "moonlight-common-c/src/PlatformSockets.h": "60260d984881f78d3afe76fd736af84eaee0ea11c024bf91d6cb5c36964a583d",
+        "moonlight-common-c/src/RtpAudioQueue.h": "6a911f0f8123ecbd490789e42711eff4997fc06ccc2762fd32625d9b0ee56287",
+        "moonlight-common-c/src/RtspConnection.c": "ce6c759370b5805f1d615ca5be1b3fc064e333cc067d61d9e569edee4dc93a45",
+        "moonlight-common-c/src/SdpGenerator.c": "ab5d5e218cfe38bee2d988bfb59444a549c38dd30cdb0eef9283254dad333f60",
+        "moonlight-common-c/src/Video.h": "3a71fa2dc671bb41caa96a25c12f7201fd5224727b173ee77de69592a39521db",
+        "moonlight-common-c/src/VideoStream.c": "bf273acfbe1278b236631dcce26da7fd5237c1d1ad2772d37c9bd8ea5b517a2f"
+      },
+      "blocks": []
     }
   ]
 }
