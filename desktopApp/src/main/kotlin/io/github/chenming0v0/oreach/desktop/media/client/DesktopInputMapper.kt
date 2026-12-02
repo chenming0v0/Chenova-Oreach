@@ -289,6 +289,8 @@ class DesktopInputMapper(
             addInputMethodListener(ime)
             addFocusListener(focus)
         }
+        focused = canvas.isFocusOwner
+        applyCursor()
         syncSystemKeys()
     }
     private fun releaseAll() {
