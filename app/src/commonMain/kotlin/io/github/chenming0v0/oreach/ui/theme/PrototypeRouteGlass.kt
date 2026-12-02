@@ -51,13 +51,18 @@ internal fun PrototypeRouteGlass(modifier: Modifier = Modifier, content: @Compos
             infiniteRepeatable(tween(6_200, easing = LinearEasing)), label = "sweep-position")
     } else null
     Box(modifier.routeGlassOuterShadow().clip(shape)
-        .background(Brush.linearGradient(0f to Color(0x33FFFFFF), .55f to Color(0x0FFFFFFF), 1f to Color(0x1AFFFFFF)))
         .drawWithCache {
+            val midpoint = Offset(size.width / 2f, size.height / 2f)
+            val half = (size.width + size.height) / 4f
+            val diagonal = Offset(half, half)
+            val tint = Brush.linearGradient(0f to Color(0x33FFFFFF), .55f to Color(0x0FFFFFFF), 1f to Color(0x1AFFFFFF),
+                start = midpoint - diagonal, end = midpoint + diagonal)
             val random = Random(460)
             val points = List((size.width * size.height / 1.9.dp.toPx().let { it * it }).toInt().coerceIn(0, 24_000)) {
                 Offset(random.nextFloat() * size.width, random.nextFloat() * size.height)
             }
             onDrawBehind {
+                drawRect(tint)
                 drawPoints(points, PointMode.Points, Color.White.copy(alpha = 0.035f), strokeWidth = .75.dp.toPx())
                 drawLine(Brush.horizontalGradient(listOf(Color.Transparent, Color(0x70FFFFFF), Color.Transparent)),
                     start = Offset(18.dp.toPx(), 1.dp.toPx()), end = Offset(size.width - 18.dp.toPx(), 1.dp.toPx()), strokeWidth = 1.dp.toPx())

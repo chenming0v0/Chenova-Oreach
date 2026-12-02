@@ -110,7 +110,7 @@ internal fun ColumnScope.ToolsContent(model: DesktopModel, m: ToolsModal) {
     )
     DDialogBody {
         tools.forEachIndexed { index, (key, icon, label) ->
-            if (index > 0) DDivider(Modifier.padding(horizontal = 18.dp))
+            if (index > 0) DDivider(Modifier.padding(start = 18.dp))
             val enabled = if (key == "wake") !d.online else d.online
             val disabledSemantics = if (enabled) Modifier else Modifier.semantics {
                 role = Role.Button

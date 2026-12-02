@@ -521,7 +521,8 @@ fun ToggleRow(
                 BasicText(it, style = TextStyle(fontSize = 11.5.sp, lineHeight = 17.sp, color = Color.White.copy(alpha = 0.55f)))
             }
         }
-        OreachSwitch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+        OreachSwitch(checked = checked, onCheckedChange = onChange, enabled = enabled,
+            modifier = Modifier.semantics { contentDescription = label })
     }
 }
 

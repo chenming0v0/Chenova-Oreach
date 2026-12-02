@@ -30,6 +30,34 @@ class RemoteSessionStateTest {
         state.switchLine(line); state.switchLine(line.copy(id = "offline", offline = true))
         assertEquals(listOf("next"), requests); assertEquals("当前线路", state.info.path.name)
     }
+    @Test fun imeDraftClearsOnlyAfterAcceptanceWithoutOverwritingNewTyping() {
+        val delivered = mutableListOf<String>()
+        var confirm: ((Boolean) -> Unit)? = null
+        var rejected = 0
+        val actions = RemoteSessionActions(stop = {}, submitTypedText = { text, result -> delivered += text; confirm = result })
+        val state = RemoteSessionState(info, actions, RemoteRuntimeState(active = true, watchOnly = false))
+        state.editImeDraft("待发送")
+        val onReject = { rejected++; Unit }
+        state.sendImeDraft(onReject)
+        state.sendImeDraft(onReject)
+        assertEquals(listOf("待发送"), delivered)
+        assertTrue(state.imeSending)
+        requireNotNull(confirm).invoke(false)
+        assertEquals("待发送", state.imeDraft)
+        assertFalse(state.imeSending)
+        assertEquals(1, rejected)
+
+        state.sendImeDraft(onReject)
+        state.editImeDraft("改写中的草稿")
+        state.editImeDraft("待发送")
+        requireNotNull(confirm).invoke(true)
+        assertEquals("待发送", state.imeDraft)
+        state.editImeDraft("新草稿")
+        state.sendImeDraft(onReject)
+        requireNotNull(confirm).invoke(true)
+        assertEquals("", state.imeDraft)
+        assertEquals(listOf("待发送", "待发送", "新草稿"), delivered)
+    }
     @Test fun stopRequestsOwnerCleanupAndRetainsSessionUntilConfirmation() {
         var stopped = 0
         val state = RemoteSessionState(info, RemoteSessionActions(stop = { stopped++ }), RemoteRuntimeState(active = true, watchOnly = false))

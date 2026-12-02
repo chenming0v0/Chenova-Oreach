@@ -150,6 +150,7 @@ for (const size of visualSizes.filter(({ name }) => name === 'phone' || name ===
     test(`${size.name} device ${id}`, async ({ page, context }, info) => {
       await boot(page, size, 'success');
       await openDevice(page, device);
+      if (size.platform === 'android') await expect(page.getByRole('heading', { name: device, exact: true })).toBeAttached();
       const reference = await openReference(context, size, 'success', 'Dark');
       const referenceDevice = size.platform === 'windows'
         ? `#page [data-act="dview"][data-view="device:${id}"]`

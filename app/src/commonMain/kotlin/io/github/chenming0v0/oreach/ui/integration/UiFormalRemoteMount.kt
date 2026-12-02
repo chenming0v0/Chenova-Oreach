@@ -93,6 +93,7 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
     val snapshot = mount.snapshot
     val permitted = snapshot.mode == UiSessionMode.Control && snapshot.media.canControl
     val canPresent = snapshot.media.canPresent
+    val canSendInput = snapshot.media.target != null && presentation.input.any && snapshot.media.platform.inputAvailable
     val presentationInput: (RemoteInputEvent) -> Unit = remember(bridge) {
         { event ->
             val blocked = currentPresentation.value.inputSuspended || currentPresentation.value.pictureInPicture
@@ -101,9 +102,15 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
     }
     val actions = RemoteSessionActions(
         stop = { bridge.submit(UiAction.Stop) },
-        input = presentationInput.takeIf { snapshot.media.target != null && presentation.input.any && snapshot.media.platform.inputAvailable },
+        input = presentationInput.takeIf { canSendInput },
         keyboardAvailable = presentation.input.keyboard,
         textAvailable = presentation.input.text,
+        mouseButtonsAvailable = presentation.input.mouseButtons,
+        wheelAvailable = presentation.input.scroll,
+        submitTypedText = if (canSendInput && presentation.input.text) ({ value, onAccepted ->
+            val current = currentPresentation.value
+            if (current.inputSuspended || current.pictureInPicture) onAccepted(false) else bridge.submitText(value, onAccepted)
+        }) else null,
         haptic = if (phone) ({ haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }) else null,
         setVolume = if (canPresent && snapshot.media.platform.volumeAvailable) ({ bridge.submit(UiAction.SetVolume(it)) }) else null,
         setInputEnabled = if (permitted && snapshot.media.platform.inputAvailable) ({ bridge.submit(UiAction.SetInputEnabled(it)) }) else null,

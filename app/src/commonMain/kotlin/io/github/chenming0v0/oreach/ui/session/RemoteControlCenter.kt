@@ -90,6 +90,7 @@ fun RemoteControlCenter(
         }
     }
     var origin by remember { mutableStateOf(Offset.Zero) }
+    val latestClose by rememberUpdatedState(onClose)
     val focus = remember { FocusRequester() }
     LaunchedEffect(focus) { focus.requestFocus() }
     BoxWithConstraints(modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }
@@ -100,11 +101,7 @@ fun RemoteControlCenter(
             Modifier
                 .fillMaxSize()
                 .hoverable(backdrop)
-                .clickable(
-                    interactionSource = backdrop,
-                    indication = null,
-                    onClick = onClose,
-                ),
+                .pointerInput(Unit) { detectTapGestures { latestClose() } },
         )
         val mainWidth = minOf(230.dp, maxWidth)
         val buttonRight = anchor?.let { with(density) { (it.right - origin.x).toDp() } } ?: (maxWidth - 8.dp)
@@ -178,7 +175,6 @@ private fun ControlMainMenu(
                 onClick = { hoverAction(section) },
             )
         }
-        PopSeparator()
         ControlMenuRow(
             icon = "expand",
             label = "全屏",

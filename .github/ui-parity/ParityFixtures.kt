@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -21,6 +22,7 @@ import io.github.chenming0v0.oreach.ui.session.RemoteSessionState
 import io.github.chenming0v0.oreach.ui.session.RemoteSource
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 internal fun parityScanner(fixture: String): ScanCameraContent? = when (fixture) {
     "scan-finder", "scan-server" -> { modifier, detected, _ ->
@@ -38,9 +40,22 @@ internal fun parityScanner(fixture: String): ScanCameraContent? = when (fixture)
 @Composable
 internal fun ParityRemoteFixture(platform: String, dark: Boolean) {
     val keymapFixture = parameter("keymap") == "on"
+    val inputCase = parameter("input-case")
+    val scope = rememberCoroutineScope()
     val info = remember { RemoteSessionInfo("演示工作站", path = RemotePath("演示线路", "官方", RemoteSource.OFFICIAL)) }
     val state = remember {
-        RemoteSessionState(info, RemoteSessionActions(stop = {}, input = {}), RemoteRuntimeState(active = true, watchOnly = false)).apply {
+        val actions = RemoteSessionActions(
+            stop = {}, input = {}, mouseButtonsAvailable = inputCase != "wheel-only",
+            wheelAvailable = inputCase != "mouse-buttons-only",
+            submitTypedText = { _, receipt ->
+                scope.launch {
+                    delay(900)
+                    receipt(inputCase != "text-rejected")
+                }
+                Unit
+            },
+        )
+        RemoteSessionState(info, actions, RemoteRuntimeState(active = true, watchOnly = false)).apply {
             if (keymapFixture) hideBar = HideBarMode.NEVER
         }
     }

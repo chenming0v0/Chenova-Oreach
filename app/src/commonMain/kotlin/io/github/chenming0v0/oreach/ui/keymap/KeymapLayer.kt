@@ -43,6 +43,9 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -138,7 +141,8 @@ fun KeymapLayer(
                 KeymapKeyView(mapped, state, pressed, drag, intro.value)
                 if (state.edit && state.selectedId == mapped.id) Box(
                     Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-6).dp).size(24.dp)
-                        .background(RemotePalette.red, CircleShape).clickable { state.deleteKey(mapped.id) },
+                        .background(RemotePalette.red, CircleShape).semantics { contentDescription = "删除" }
+                        .clickable(role = Role.Button) { state.deleteKey(mapped.id) },
                     contentAlignment = Alignment.Center,
                 ) { Glyph("close", 11.dp, Color.White, 3f) }
             }

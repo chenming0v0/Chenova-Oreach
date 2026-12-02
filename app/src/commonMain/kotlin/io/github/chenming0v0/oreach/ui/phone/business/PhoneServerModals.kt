@@ -126,7 +126,8 @@ internal fun ServerDetailModal(state: PhoneUiState, modal: PhoneModal.ServerDeta
                 DialogRow("地址", profile.url)
                 DialogRow("延迟", state.snapshot.phoneServerLatency(profile.id))
                 DialogRow("证书指纹", state.fpGroups(profile.fingerprint).joinToString(" ").ifEmpty { "公共 CA 证书" }, mono = true)
-                DialogRow("接受官方转交", "暂不可用")
+                DialogRow("官方转交", "接受官方转交的穿透申请",
+                    description = "开启后，只登录官方账号的伙伴也能连过来；此功能暂不可用。")
                 if (pinReview) PinReview(state, profile)
                 else Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
                     DialogLink(if (advanced) "收起其他操作" else "其他操作") { advanced = !advanced }

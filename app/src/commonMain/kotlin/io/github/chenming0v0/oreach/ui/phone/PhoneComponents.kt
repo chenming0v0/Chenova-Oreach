@@ -553,18 +553,23 @@ fun DialogSection(text: String) {
 }
 
 @Composable
-fun DialogRow(key: String, value: String, modifier: Modifier = Modifier, mono: Boolean = false, end: (@Composable RowScope.() -> Unit)? = null) {
+fun DialogRow(key: String, value: String, modifier: Modifier = Modifier, mono: Boolean = false,
+    description: String? = null, end: (@Composable RowScope.() -> Unit)? = null) {
     val c = OreachTheme.colors
     Row(
         modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 24.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = if (description == null) Alignment.CenterVertically else Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         PText(key, PhoneType.label, c.onSurface2, Modifier.width(72.dp))
-        if (mono) {
-            PText(value, PhoneType.mono, modifier = Modifier.weight(1f))
+        val style = if (mono) PhoneType.mono else PhoneType.body
+        if (description == null) {
+            PText(value, style, modifier = Modifier.weight(1f))
         } else {
-            PText(value, PhoneType.body, modifier = Modifier.weight(1f))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                PText(value, style)
+                PText(description, PhoneType.small, c.onSurface2)
+            }
         }
         if (end != null) end()
     }

@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,7 +68,7 @@ fun PhoneDevicePage(state: PhoneUiState, device: PhoneDevice) {
                 PText(if (device.online) "在线" else "离线", PhoneType.label, if (device.online) c.good else c.onSurface2)
             }
             PText(
-                device.name, PhoneType.pageName, modifier = Modifier.weight(1f),
+                device.name, PhoneType.pageName, modifier = Modifier.weight(1f).semantics { heading() },
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Box(Modifier.guide(GuideTargetIds.DEVICE_MORE)) { PhoneIconButton("more", size = 34.dp, iconSize = 22.dp, label = "更多") { state.push(PhoneModal.DeviceInfo(device.id)) } }

@@ -29,7 +29,9 @@ internal class UiRemoteInputBridge(
     private val onFailure: (String) -> Unit,
 ) {
     var onResult: ((UiAction, UiResult) -> Unit)? = null
-    private val queue = Channel<UiAction>(128)
+    private data class QueuedAction(val action: UiAction, val textResult: ((Boolean) -> Unit)?)
+
+    private val queue = Channel<QueuedAction>(128, onUndeliveredElement = { pending -> pending.textResult?.invoke(false) })
     private var closed = false
     private fun matches(): Boolean {
         val media = actions.state.value.media
@@ -38,17 +40,32 @@ internal class UiRemoteInputBridge(
     }
     private val worker = scope.launch {
         try {
-            for (action in queue) {
-                if (!matches()) continue
-                if (action is UiAction.SetInputEnabled && !action.enabled || action == UiAction.Stop) release()
-                if (!matches()) continue
-                val result = actions.dispatch(action)
-                if (matches()) {
-                    if (result is UiResult.Unavailable) onFailure(result.reason)
-                    onResult?.invoke(action, result)
+            for ((action, textResult) in queue) {
+                var accepted = false
+                var failure: String? = null
+                try {
+                    if (!matches()) continue
+                    if (action is UiAction.SetInputEnabled && !action.enabled || action == UiAction.Stop) release()
+                    if (!matches()) continue
+                    val result = actions.dispatch(action)
+                    if (matches()) {
+                        accepted = result is UiResult.Completed && result.inputEcho != null
+                        failure = (result as? UiResult.Unavailable)?.reason
+                        onResult?.invoke(action, result)
+                    }
+                } finally {
+                    textResult?.invoke(accepted)
+                    failure?.let(onFailure)
                 }
             }
-        } finally { withContext(NonCancellable) { release() } }
+        } finally {
+            withContext(NonCancellable) { release() }
+        }
+    }.apply {
+        invokeOnCompletion {
+            closed = true
+            queue.cancel()
+        }
     }
     private suspend fun release() {
         if (target != null && matches()) {
@@ -66,15 +83,23 @@ internal class UiRemoteInputBridge(
             else submit(UiAction.SendInput(converted, target))
         }
     }
-    fun submit(action: UiAction) {
-        if (closed || !matches()) return
+    fun submitText(value: String, onAccepted: (Boolean) -> Unit) {
+        if (target == null || !configuration().input.text) onAccepted(false)
+        else submit(UiAction.SendInput(UiInput.Text(value), target), onAccepted)
+    }
+
+    fun submit(action: UiAction) = submit(action, null)
+
+    private fun submit(action: UiAction, textResult: ((Boolean) -> Unit)?) {
+        if (closed || !matches()) { textResult?.invoke(false); return }
         val queued = if (action is UiAction.SendInput && actions.inputBarrier != null) {
-            val inputTarget = action.target ?: return
-            val token = action.token ?: actions.inputBarrier?.capture(inputTarget) ?: return
+            val token = action.token ?: action.target?.let { actions.inputBarrier?.capture(it) }
+            if (token == null) { textResult?.invoke(false); return }
             action.copy(token = token)
         } else action
-        if (!queue.trySend(queued).isSuccess) {
+        if (!queue.trySend(QueuedAction(queued, textResult)).isSuccess) {
             closed = true; queue.close()
+            textResult?.invoke(false)
             onFailure("输入队列拥塞，正在停止会话以释放按键")
             // 不在新会话上补发旧停止；队列中的事件先由当前worker排空。
             worker.invokeOnCompletion { if (matches()) scopeStop() }

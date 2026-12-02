@@ -180,7 +180,7 @@ fun RemoteKeyboardPanel(
                 .prototypeEnter(kind = PrototypeEnter.Page, sequenceKey = state.keyboardTab),
         ) {
             when (state.keyboardTab) {
-                RemoteKeyboardTab.IME -> ImeKeyboard(input, textEnabled, keyboardEnabled, onClose)
+                RemoteKeyboardTab.IME -> ImeKeyboard(state, input, textEnabled, keyboardEnabled, onClose, onToast)
                 RemoteKeyboardTab.SHORTCUTS -> ShortcutKeyboard(keyboardEnabled, onKey = input::chord, onEdit = { onToast("快捷键编辑暂未开放") })
                 RemoteKeyboardTab.PC -> PcKeyboard(state, input, keyboardEnabled)
                 null -> Unit
@@ -190,8 +190,10 @@ fun RemoteKeyboardPanel(
 }
 
 @Composable
-private fun ImeKeyboard(input: RemoteInputController, textEnabled: Boolean, keyboardEnabled: Boolean, onClose: () -> Unit) {
-    var draft by remember { mutableStateOf("") }
+private fun ImeKeyboard(state: RemoteSessionState, input: RemoteInputController, textEnabled: Boolean,
+    keyboardEnabled: Boolean, onClose: () -> Unit, onToast: (String) -> Unit) {
+    val draft = state.imeDraft
+    val canSend = textEnabled && state.actions.submitTypedText != null
     var shifted by remember { mutableStateOf(false) }
     var symbols by remember { mutableStateOf(false) }
     var numbers by remember { mutableStateOf(false) }
@@ -213,18 +215,19 @@ private fun ImeKeyboard(input: RemoteInputController, textEnabled: Boolean, keyb
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BasicTextField(
-                value = draft, onValueChange = { draft = it }, enabled = textEnabled,
+                value = draft, onValueChange = state::editImeDraft, enabled = canSend,
                 modifier = Modifier.weight(1f).height(24.dp),
                 textStyle = TextStyle(fontSize = 13.sp, color = Color.White),
                 decorationBox = { field ->
-                    if (draft.isEmpty()) BasicText(if (textEnabled) "点此用系统输入法输入，完成后点发送" else "当前会话不支持文本输入",
+                    if (draft.isEmpty()) BasicText(if (canSend) "点此用系统输入法输入，完成后点发送" else "当前会话不支持文本输入",
                         style = TextStyle(fontSize = 12.sp, color = Color.Gray))
                     field()
                 },
             )
-            BasicText("发送", Modifier.clickable(enabled = textEnabled && draft.isNotEmpty()) {
-                if (input.enabled) { input.text(draft); draft = "" }
-            }, style = TextStyle(fontSize = 12.sp, color = if (textEnabled) RemotePalette.blue else Color.Gray))
+            BasicText(if (state.imeSending) "发送中…" else "发送",
+                Modifier.clickable(enabled = canSend && draft.isNotEmpty() && !state.imeSending) {
+                    if (input.enabled) state.sendImeDraft { onToast("发送未确认，草稿已保留") }
+                }, style = TextStyle(fontSize = 12.sp, color = if (canSend) RemotePalette.blue else Color.Gray))
             Spacer(Modifier.width(18.dp))
             Glyph("keyboard", 18.dp, Color.White.copy(alpha = 0.78f), 1.7f)
             Spacer(Modifier.width(18.dp))

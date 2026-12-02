@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.ui.integration.*
 import io.github.chenming0v0.oreach.domain.*
@@ -40,7 +42,7 @@ fun PhoneAssistPage(state: PhoneUiState) {
             Modifier.fillMaxWidth().prototypeEnter(0, PrototypeEnter.Page, state.tab).clip(RoundedCornerShape(24.dp)).background(c.surface)
                 .padding(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 20.dp),
         ) {
-            PText("远控伙伴设备", PhoneType.dialogTitle.copy(fontSize = 19.sp))
+            PText("远控伙伴设备", PhoneType.dialogTitle.copy(fontSize = 19.sp), modifier = Modifier.semantics { heading() })
             Spacer(Modifier.height(10.dp))
             PText("输入伙伴设备 ID，选择来源并请求对方批准", PhoneType.bodyTight, c.onSurface2)
             Spacer(Modifier.height(20.dp))
@@ -79,7 +81,7 @@ fun PhoneAssistPage(state: PhoneUiState) {
                 .padding(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 20.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                PText("允许远控本机", PhoneType.dialogTitle.copy(fontSize = 19.sp), modifier = Modifier.weight(1f))
+                PText("允许远控本机", PhoneType.dialogTitle.copy(fontSize = 19.sp), modifier = Modifier.weight(1f).semantics { heading() })
                 if (home != null) {
                     Box(Modifier.guide(GuideTargetIds.ASSIST_TOGGLE)) {
                         PhoneSwitch(state.host.allow, onToggle = { host?.let { state.perform(UiAction.Listen(it.profileId, !state.host.allow)) } },

@@ -211,7 +211,7 @@ private fun PickTabs(state: KeymapState, combo: Boolean) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(36.dp)
+            .height(32.dp)
             .background(Color(0xFF19191C))
             .padding(horizontal = 40.dp),
     ) {
@@ -220,7 +220,7 @@ private fun PickTabs(state: KeymapState, combo: Boolean) {
             val on = state.tab == tab
             Box(
                 modifier = indicator.anchor(tab)
-                    .height(36.dp)
+                    .height(32.dp)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,

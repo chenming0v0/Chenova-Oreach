@@ -410,9 +410,11 @@ private fun RemoteDesk(
                 Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 34.dp).prototypeEnter(1),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                MouseButton("L", if (state.rightButtonMode) RemoteMouseButton.RIGHT else RemoteMouseButton.LEFT, input)
-                MouseButton("R", RemoteMouseButton.RIGHT, input)
-                WheelCluster(input)
+                if (state.actions.mouseButtonsAvailable) {
+                    MouseButton("L", if (state.rightButtonMode) RemoteMouseButton.RIGHT else RemoteMouseButton.LEFT, input)
+                    MouseButton("R", RemoteMouseButton.RIGHT, input)
+                }
+                if (state.actions.wheelAvailable) WheelCluster(input)
             }
             if (state.watchOnly) Badge("仅观看 · 不会操作对方", Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 32.dp))
             if (state.rightButtonMode) Badge("右键模式 · 松手恢复",
@@ -451,6 +453,7 @@ private fun WheelCluster(input: RemoteInputController) {
     ) {
         SinkBox(
             onClick = { input.scroll(vertical = 120) },
+            enabled = input.enabled,
             modifier = Modifier.width(28.dp).height(26.dp).semantics { contentDescription = "向上滚动" },
             shape = RoundedCornerShape(13.dp),
             color = Color.Transparent,
@@ -462,6 +465,7 @@ private fun WheelCluster(input: RemoteInputController) {
         Box(Modifier.size(7.dp).background(RemotePalette.blue, CircleShape))
         SinkBox(
             onClick = { input.scroll(vertical = -120) },
+            enabled = input.enabled,
             modifier = Modifier.width(28.dp).height(26.dp).semantics { contentDescription = "向下滚动" },
             shape = RoundedCornerShape(13.dp),
             color = Color.Transparent,

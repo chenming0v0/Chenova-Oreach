@@ -201,7 +201,7 @@ private fun MainPage(
                     overflow = TextOverflow.Ellipsis,
                 )
                 BasicText(
-                    path.label,
+                    path.operationSubtitle,
                     style = TextStyle(fontSize = 11.5.sp, lineHeight = 17.sp, color = Color.White.copy(alpha = 0.55f)),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -542,6 +542,7 @@ private fun MorePage(
             OreachSwitch(
                 checked = state.info.relay,
                 onCheckedChange = {},
+                modifier = Modifier.semantics { contentDescription = "改走中转" },
                 enabled = relayable,
             )
         }

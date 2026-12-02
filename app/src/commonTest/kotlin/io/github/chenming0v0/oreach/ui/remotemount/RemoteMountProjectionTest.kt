@@ -18,6 +18,14 @@ class RemoteMountProjectionTest {
         assertEquals("真实当前线路", snapshot.remoteInfo().path.name)
         assertEquals("direct", snapshot.remoteInfo().path.label)
     }
+    @Test fun operationSubtitleNamesOnlyTheTransportOfTheActiveRoute() {
+        val connection = ConnectionState(activeRouteId = "current", activePath = "direct-quic")
+        assertEquals("自有服务器 · 打洞直连", ready.copy(connection = connection).remoteInfo().path.operationSubtitle)
+        assertEquals("自有服务器 · 中转",
+            ready.copy(connection = connection.copy(activePath = "relay-quic")).remoteInfo().path.operationSubtitle)
+        assertEquals("自有服务器 · 等待实际路径",
+            ready.copy(connection = connection.copy(activeRouteId = "other")).remoteInfo().path.operationSubtitle)
+    }
     @Test fun watchAndStoppingCannotReopenControlOrLoseOwner() {
         assertFalse(ready.remoteRuntime(UiRemotePresentation(), 12).watchOnly)
         assertTrue(ready.copy(mode = UiSessionMode.View).remoteRuntime(UiRemotePresentation(), 12).watchOnly)

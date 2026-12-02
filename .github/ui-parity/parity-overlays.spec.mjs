@@ -74,6 +74,8 @@ for (const [scene, label] of [['settings', '设置'], ['licenses', '开源与许
     const reference = await openReference(context, phone, 'success', 'Dark', 'mine');
     await referenceModal(reference, { type: scene });
     await capturePair(page, reference, info, `phone-${scene}-dialog`, `${scene}-dialog`);
+    await clickDialogAction(page, label, '关闭');
+    await expect(dialogPanel(page, label)).toHaveCount(0);
   });
 }
 
@@ -86,6 +88,7 @@ for (const size of [phone, desktop]) {
     const panel = dialogPanel(page, name);
     await expect(panel).toBeAttached();
     await expect.poll(() => panel.ariaSnapshot()).toMatch(/地址[\s\S]*https:\/\/home\.preview\.example\.invalid(?=[\s"']|$)/);
+    await expect.poll(() => panel.ariaSnapshot()).toMatch(/官方转交[\s\S]*此功能暂不可用/);
     const reference = await openReference(context, size, 'success', 'Dark', 'servers');
     await referenceModal(reference, { type: 'server-detail', id: '1' });
     await capturePair(page, reference, info, `${size.name}-self-hosted-detail`, 'self-hosted-detail');

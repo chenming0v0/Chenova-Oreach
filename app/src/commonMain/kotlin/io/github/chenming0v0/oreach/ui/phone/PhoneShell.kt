@@ -34,6 +34,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
@@ -222,6 +225,7 @@ private fun PhoneNavigation(state: PhoneUiState) {
     SideEffect { if (visitedTab != state.tab) { visitedTab = state.tab; tabChange++ } }
     Row(
         Modifier.fillMaxWidth().height(80.dp).background(c.nav)
+            .semantics { isTraversalGroup = true; contentDescription = "底部导航" }
             .drawBehind { drawLine(c.divider, start = androidx.compose.ui.geometry.Offset(0f, 0f), end = androidx.compose.ui.geometry.Offset(size.width, 0f), strokeWidth = 1.dp.toPx()) }
             .padding(start = 8.dp, end = 8.dp, top = 7.dp, bottom = 20.dp),
     ) {

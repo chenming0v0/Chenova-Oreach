@@ -14,9 +14,14 @@ internal fun UiSnapshot.remoteInfo(): RemoteSessionInfo {
         else -> RemoteSource.SERVER
     }
     val peer = connection.authenticatedPeer?.device?.takeIf { it.id == auth.peerDeviceId && it.profileId == auth.profileId }
+    val transportLabel = when (connection.activePath.takeIf { connection.activeRouteId == auth.routeId }) {
+        "direct", "direct-quic" -> "打洞直连"
+        "relay", "relay-quic" -> "中转"
+        else -> null
+    }
     return RemoteSessionInfo(peer?.name ?: auth.tailnet?.peerName ?: auth.peerDeviceId, auth.peerDeviceId,
         RemotePath(current?.name ?: connection.activeRouteName ?: source.label,
-            connection.activePath ?: current?.path ?: "等待实际路径", source),
+            connection.activePath ?: current?.path ?: "等待实际路径", source, confirmedTransportLabel = transportLabel),
         lines = connection.routes.routes.filter { it.targetDeviceId == auth.peerDeviceId && it.grant == SessionPurpose.RemoteControl.wire }.map { route ->
             val samples = listOfNotNull(route.latency, account.servers[route.profileId]?.latency,
                 connection.latency?.takeIf { it.routeId == route.id && it.sessionId == auth.sessionId },

@@ -144,7 +144,7 @@ private fun PopSep() {
 private fun ScreenMenu(model: DesktopModel) {
     val c = OreachTheme.colors
     val phones = model.visibleDevices().filter { it.os == "android" }
-    PopHead("手机作副屏", "同账号的手机和平板可作为触控副屏。副屏连接当前尚未接入。")
+    PopHead("手机作副屏", "同账号的手机和平板可作为触控副屏，此功能尚未接入。")
     if (phones.isEmpty()) {
         PopEmpty("登录后会列出你的手机和平板")
     } else {

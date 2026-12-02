@@ -43,7 +43,10 @@ data class RemotePath(
     val label: String,
     val source: RemoteSource,
     val relayable: Boolean = false,
-)
+    val confirmedTransportLabel: String? = null,
+) {
+    internal val operationSubtitle: String get() = "${source.label} · ${confirmedTransportLabel ?: "等待实际路径"}"
+}
 
 enum class RemoteQualityMode(val label: String) {
     PRESET("预设画质"),
@@ -150,6 +153,11 @@ class RemoteSessionState(
     var lineReturnPage by mutableStateOf(RemotePanelPage.MAIN)
     var keyboardTab by mutableStateOf<RemoteKeyboardTab?>(null)
     var lastKeyboardTab by mutableStateOf(RemoteKeyboardTab.PC)
+    internal var imeDraft by mutableStateOf("")
+        private set
+    private var imeDraftRevision = 0
+    internal var imeSending by mutableStateOf(false)
+        private set
     internal var exitConfirmOpen by mutableStateOf(false)
     internal var nextBitrateDraft by mutableStateOf<io.github.chenming0v0.oreach.domain.StreamPreference?>(null)
     var keyboardPage by mutableStateOf(0)
@@ -205,6 +213,24 @@ class RemoteSessionState(
     }
     fun unavailable(label: String) { notice = "$label：当前平台不可用" }
     fun clearNotice() { notice = null }
+    internal fun editImeDraft(value: String) {
+        if (imeDraft != value) {
+            imeDraftRevision++
+            imeDraft = value
+        }
+    }
+    internal fun sendImeDraft(onRejected: () -> Unit) {
+        val send = actions.submitTypedText ?: return
+        val submitted = imeDraft
+        if (!canControl || minimized || runtime.inputSuspended || runtime.pictureInPicture || imeSending || submitted.isEmpty()) return
+        val revision = imeDraftRevision
+        imeSending = true
+        send(submitted) { accepted ->
+            if (accepted && imeDraftRevision == revision) editImeDraft("")
+            imeSending = false
+            if (!accepted) onRejected()
+        }
+    }
     fun requestStop() { if (!stopRequested) { stopRequested = true; actions.stop() } }
     fun requestMinimize() { actions.minimize?.invoke() ?: unavailable("最小化") }
     fun requestRestore() { actions.restore?.invoke() ?: unavailable("恢复") }

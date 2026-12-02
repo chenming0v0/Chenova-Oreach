@@ -21,6 +21,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -59,7 +61,7 @@ fun AssistPage(model: DesktopModel) {
                     DSwitch(
                         model.host.allow,
                         onChange = { on -> model.host = model.host.copy(allow = on) },
-                        modifier = Modifier.guide(GuideTargetIds.ASSIST_TOGGLE),
+                        modifier = Modifier.guide(GuideTargetIds.ASSIST_TOGGLE).semantics { contentDescription = "允许他人远程协助" },
                     )
                 }
             }

@@ -19,7 +19,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -179,8 +178,7 @@ private fun ThemeSegment(model: DesktopModel) {
                 Modifier
                     .weight(1f)
                     .height(28.dp)
-                    .then(if (on) Modifier.shadow(5.dp, RoundedCornerShape(9.dp), clip = false,
-                        ambientColor = c.primary.copy(alpha = .35f), spotColor = c.primary.copy(alpha = .45f)) else Modifier)
+                    .then(if (on) Modifier.prototypeSegmentGlow() else Modifier)
                     .clip(RoundedCornerShape(9.dp))
                     .background(if (on) c.primary else androidx.compose.ui.graphics.Color.Transparent)
                     .clickable { model.perform(UiAction.SetTheme(mode)) },

@@ -157,13 +157,21 @@ fun BtnRow(content: @Composable RowScope.() -> Unit) {
 }
 
 @Composable
-fun DialogRow(k: String, v: String, mono: Boolean = false) {
+fun DialogRow(k: String, v: String, mono: Boolean = false, description: String? = null) {
     val c = OreachTheme.colors
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 24.dp, vertical = 8.dp),
+        verticalAlignment = if (description == null) Alignment.CenterVertically else Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         DTxt(k, modifier = Modifier.width(72.dp), color = c.onSurface2, size = 14.sp)
-        DTxt(v, modifier = Modifier.weight(1f), size = 15.sp, overflow = TextOverflow.Ellipsis,
-            family = if (mono) FontFamily.Monospace else FontFamily.SansSerif)
+        val family = if (mono) FontFamily.Monospace else FontFamily.SansSerif
+        if (description == null) {
+            DTxt(v, modifier = Modifier.weight(1f), size = 15.sp, overflow = TextOverflow.Ellipsis, family = family)
+        } else {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                DTxt(v, size = 15.sp, family = family)
+                DTxt(description, color = c.onSurface2, size = 12.5.sp)
+            }
+        }
     }
 }
 

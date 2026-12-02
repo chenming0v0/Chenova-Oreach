@@ -1,5 +1,5 @@
 import { test, expect, record, settleSemantics } from './evidence.mjs';
-import { boot, clickAction, clickSemantic, control, navigate, dtoCalls } from './interactions.mjs';
+import { boot, capture, clickAction, clickSemantic, control, navigate, dtoCalls } from './interactions.mjs';
 import { dialogPanel } from './semantic-locators.mjs';
 import { capturePair, openReference } from './parity-evidence.mjs';
 import { visualSizes } from './visual-matrix.mjs';
@@ -76,13 +76,18 @@ for (const size of [phone, desktop]) test(`${size.name} first launch guide`, asy
   expect((await dtoCalls(page)).filter(call => call.operation === 'connect' || call.operation === 'backend' && call.request.method === 'POST')).toEqual([]);
 });
 
+async function bootRemoteComponents(page, size, { keymap = false, inputCase } = {}) {
+    await page.setViewportSize({ width: size.width, height: size.height });
+    const query = new URLSearchParams({ platform: size.platform, theme: 'Dark', scenario: 'success', framed: '1', motion: 'still', fixture: 'remote-ui' });
+    if (keymap) query.set('keymap', 'on');
+    if (inputCase) query.set('input-case', inputCase);
+    await page.goto(`/app.html?${query}`);
+    await expect(page.locator('body')).toHaveAttribute('data-preview-ready', 'true', { timeout: 60_000 });
+    await expect(page.locator('body')).toHaveAttribute('data-preview-root', size.platform === 'android' ? 'PhoneRemoteScreen' : 'RemoteWindow');
+}
+
 async function openRemoteComponents(page, reference, size, keymap = false) {
-  await page.setViewportSize({ width: size.width, height: size.height });
-  const query = new URLSearchParams({ platform: size.platform, theme: 'Dark', scenario: 'success', framed: '1', motion: 'still', fixture: 'remote-ui' });
-  if (keymap) query.set('keymap', 'on');
-  await page.goto(`/app.html?${query}`);
-  await expect(page.locator('body')).toHaveAttribute('data-preview-ready', 'true', { timeout: 60_000 });
-  await expect(page.locator('body')).toHaveAttribute('data-preview-root', size.platform === 'android' ? 'PhoneRemoteScreen' : 'RemoteWindow');
+  await bootRemoteComponents(page, size, { keymap });
   await reference.evaluate(mapped => {
     window.MF.openSession({ name: '演示工作站', deviceId: 'official-workstation', path: { name: '演示线路', label: '官方', src: 'official' }, lat: null },
       mapped ? { ui: { hideBar: 'never' } } : {});
@@ -90,13 +95,55 @@ async function openRemoteComponents(page, reference, size, keymap = false) {
   }, keymap);
 }
 
+for (const inputCase of ['text-rejected', 'text-accepted']) {
+  test(`landscape synthetic receipt ${inputCase}`, async ({ page }, info) => {
+    await bootRemoteComponents(page, landscape, { inputCase });
+    await clickSemantic(page, page.getByText('键盘', { exact: true }).last(), false);
+    await clickAction(page, '输入法');
+    const field = page.getByRole('textbox');
+    const draft = '演示草稿';
+    await clickSemantic(page, field, false);
+    await expect(page.locator('.compose-backing-field')).toBeFocused();
+    await page.keyboard.insertText(draft);
+    await expect(field).toHaveText(draft);
+    const submit = page.getByRole('button', { name: '发送', exact: true });
+    await expect(submit).toBeEnabled();
+    await clickSemantic(page, submit, false);
+    if (inputCase === 'text-rejected') {
+      await expect(page.getByRole('button', { name: '发送中…', exact: true })).toBeDisabled();
+      await expect(submit).toBeEnabled();
+      await expect(field).toHaveText(draft);
+    } else {
+      await expect(submit).toBeDisabled();
+      await expect(field).not.toHaveText(draft);
+    }
+    await capture(page, info, `landscape-component-${inputCase}`);
+  });
+}
+
+for (const inputCase of ['mouse-buttons-only', 'wheel-only']) {
+  test(`landscape synthetic capability ${inputCase}`, async ({ page }, info) => {
+    await bootRemoteComponents(page, landscape, { inputCase });
+    for (const label of ['鼠标左键', '鼠标右键', '向上滚动', '向下滚动']) {
+      const button = page.getByRole('button', { name: label, exact: true });
+      if (label.startsWith('鼠标') === (inputCase === 'mouse-buttons-only')) await expect(button).toBeEnabled();
+      else await expect(button).toHaveCount(0);
+    }
+    await capture(page, info, `landscape-component-${inputCase}`);
+  });
+}
+
 test('desktop remote components and control center', async ({ page, context }, info) => {
   const reference = await openReference(context, desktop, 'success', 'Dark');
   await openRemoteComponents(page, reference, desktop);
   await capturePair(page, reference, info, 'desktop-remote', 'remote', 'remote-ui-no-media');
-  await clickSemantic(page, page.getByText('控制中心', { exact: true }).last(), false);
+  const center = page.getByText('控制中心', { exact: true }).last();
+  const bareButtons = page.getByRole('button', { name: '', exact: true });
+  const initialBareButtons = await bareButtons.count();
+  await clickSemantic(page, center, false);
   await reference.locator('[data-pop="cc"]').click();
   await expect(control(page, '画质')).toBeAttached();
+  await expect(bareButtons).toHaveCount(initialBareButtons);
   await capturePair(page, reference, info, 'desktop-remote-center', 'remote-center', 'remote-ui-no-media');
   for (const [section, label] of [
     ['route', '线路'], ['image', '画质'], ['window', '窗口'], ['volume', '声音'], ['shield', '安全'], ['cube', '工具'],
@@ -107,6 +154,15 @@ test('desktop remote components and control center', async ({ page, context }, i
     await expect(referenceItem.locator('.cc-sub')).toBeVisible();
     await capturePair(page, reference, info, `desktop-remote-center-${section}`, `remote-center-${section}`, 'remote-ui-no-media');
   }
+  await record(page, 'key', { key: 'Escape', purpose: 'close-remote-control-center' });
+  await page.keyboard.press('Escape');
+  await expect(control(page, '画质')).toHaveCount(0);
+  await clickSemantic(page, center, false);
+  await expect(control(page, '画质')).toBeAttached();
+  const outside = { x: 20, y: Math.floor(desktop.height / 2) };
+  await record(page, 'click', { point: outside, purpose: 'close-remote-control-center-from-outside' });
+  await page.mouse.click(outside.x, outside.y);
+  await expect(control(page, '画质')).toHaveCount(0);
 });
 
 for (const [scene, caption, key] of [['operation', '操作', 'ops'], ['keyboard', '键盘', 'kb']]) {

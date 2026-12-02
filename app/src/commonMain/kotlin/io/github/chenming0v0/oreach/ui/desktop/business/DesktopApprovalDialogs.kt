@@ -4,6 +4,8 @@ package io.github.chenming0v0.oreach.ui.desktop
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.domain.*
@@ -75,9 +77,10 @@ internal fun HostListening(model: DesktopModel) {
     state.account.controls.values.filter { profile -> state.orderedIdentities().any { it.id == profile.profileId } }.forEach { profile ->
         val on = profile.listeningAt(state.nowMillis / 1000)
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            DTxt(state.account.profiles.firstOrNull { it.id == profile.profileId }?.name ?: profile.profileId,
-                modifier = Modifier.weight(1f), size = 13.sp)
-            DSwitch(on, onChange = { if (!state.account.busy) model.perform(UiAction.Listen(profile.profileId, it)) })
+            val name = state.account.profiles.firstOrNull { it.id == profile.profileId }?.name ?: profile.profileId
+            DTxt(name, modifier = Modifier.weight(1f), size = 13.sp)
+            DSwitch(on, onChange = { if (!state.account.busy) model.perform(UiAction.Listen(profile.profileId, it)) },
+                modifier = Modifier.semantics { contentDescription = "允许通过 $name 远程协助" })
         }
         DTxt(profile.deviceId, color = OreachTheme.colors.onSurface2, size = 13.sp)
         profile.notice?.let { DTxt(it.message, color = OreachTheme.colors.poor, size = 13.sp) }
@@ -86,7 +89,7 @@ internal fun HostListening(model: DesktopModel) {
         DTxt("允许 Tailscale 远程协助", modifier = Modifier.weight(1f), size = 13.sp)
         DSwitch(state.tailnetApproval.listening, onChange = {
             if (!state.tailnetApproval.busy && !state.tailnetApproval.stopping) model.perform(UiAction.ListenTailnet(it))
-        })
+        }, modifier = Modifier.semantics { contentDescription = "允许 Tailscale 远程协助" })
     }
     if (state.account.busy || state.tailnetApproval.busy) DTxt("正在更新监听…", color = OreachTheme.colors.onSurface2, size = 13.sp)
     state.account.notice?.let { DTxt(it.message, color = OreachTheme.colors.poor, size = 13.sp) }

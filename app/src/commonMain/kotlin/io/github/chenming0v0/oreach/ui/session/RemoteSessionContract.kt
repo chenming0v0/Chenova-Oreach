@@ -55,6 +55,9 @@ data class RemoteSessionActions(
     val changeCurrentStream: ((io.github.chenming0v0.oreach.domain.StreamPreference) -> Unit)? = null,
     val keyboardAvailable: Boolean = input != null,
     val textAvailable: Boolean = input != null,
+    val mouseButtonsAvailable: Boolean = input != null,
+    val wheelAvailable: Boolean = input != null,
+    val submitTypedText: ((String, (Boolean) -> Unit) -> Unit)? = null,
 )
 
 /** 原生内容必须遵守输入闸门；原生触摸和鼠标只由一个适配器发送。

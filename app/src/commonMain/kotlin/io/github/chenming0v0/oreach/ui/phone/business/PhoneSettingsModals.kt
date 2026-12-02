@@ -45,12 +45,14 @@ internal fun SettingsModal(state: PhoneUiState) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 PText("外观", PhoneType.body, modifier = Modifier.weight(1f))
-                Row(Modifier.width(150.dp).clip(RoundedCornerShape(12.dp)).background(c.surface3).padding(3.dp)) {
+                Row(Modifier.width(150.dp).background(c.surface3, RoundedCornerShape(12.dp)).padding(3.dp)) {
                     listOf(ThemeMode.Light, ThemeMode.Dark).forEach { mode ->
                         val text = mode.label
                         val selected = state.dark == (mode == ThemeMode.Dark)
                         Pressable(
-                            Modifier.weight(1f).height(28.dp).clip(RoundedCornerShape(9.dp))
+                            Modifier.weight(1f).height(28.dp)
+                                .then(if (selected) Modifier.prototypeSegmentGlow() else Modifier)
+                                .clip(RoundedCornerShape(9.dp))
                                 .background(if (selected) c.primary else Color.Transparent),
                             scale = 0.97f,
                             onClick = { state.perform(UiAction.SetTheme(mode)) },

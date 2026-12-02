@@ -8,6 +8,11 @@ for (const size of visualSizes) for (const theme of themes) for (const scenario 
   for (const [scene, label] of Object.entries(scenes)) test(`${size.name} ${theme} ${scenario} ${scene}`, async ({ page, context }, info) => {
     await boot(page, size, scenario, theme);
     await navigate(page, label);
+    if (size.platform === 'android' && scene === 'assist') {
+      for (const name of ['远控伙伴设备', '允许远控本机']) {
+        await expect(page.getByRole('heading', { name, exact: true })).toBeAttached();
+      }
+    }
     const name = `${size.name}-${theme}-${scenario}-${scene}`;
     const reference = await openReference(context, size, scenario, theme, scene);
     try {

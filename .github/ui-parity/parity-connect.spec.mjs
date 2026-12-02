@@ -46,12 +46,13 @@ for (const size of visualSizes.filter(({ name }) => name === 'phone' || name ===
     const discovery = await lastCall(page, 'routes');
     const route = discovery.response.routes.find(candidate => candidate.source === 'tailscale' && candidate.available);
     expect(route?.target_device_id).toBe(target);
-    await expect(control(page, '连接')).toBeEnabled();
+    const confirmRoute = control(page, '连接', routeDialog(page));
+    await expect(confirmRoute).toBeEnabled();
     await referenceModal(reference, { type: 'connect-route', id: target, mode: 'control', pick: null });
     await capturePair(page, reference, info, `${size.name}-tailnet-picker`, 'tailnet-picker', scope);
     expect(await callsFor(page, 'connect')).toHaveLength(0);
 
-    await clickAction(page, '连接', true);
+    await clickSemantic(page, confirmRoute, true, undefined, true);
     const start = await lastCall(page, 'connect');
     expect(start.request).toMatchObject({ route_id: route.route_id, target_device_id: target, user_confirmed: true });
     await expect(dialogPanel(page, '正在连接')).toBeAttached();
@@ -66,12 +67,12 @@ for (const size of visualSizes.filter(({ name }) => name === 'phone' || name ===
     await expect(dialogPanel(page, '连接失败')).toBeAttached();
     await reference.evaluate(() => window.MF.update({ fail: true }));
     await capturePair(page, reference, info, `${size.name}-tailnet-expired`, 'tailnet-expired', scope);
-    await clickAction(page, '切换线路');
+    await clickDialogAction(page, '连接失败', '切换线路');
     await expect(routeDialog(page)).toBeAttached();
     await reference.locator('[data-act="fail-switch"]').click();
     await capturePair(page, reference, info, `${size.name}-tailnet-reselect`, 'tailnet-reselect', scope);
     expect(await callsFor(page, 'connect')).toHaveLength(1);
-    await clickAction(page, '连接', true);
+    await clickSemantic(page, confirmRoute, true, undefined, true);
     await expect.poll(async () => (await callsFor(page, 'connect')).length).toBe(2);
     const retry = await lastCall(page, 'connect');
     expect(retry.request).toMatchObject({ target_device_id: target, user_confirmed: true });
