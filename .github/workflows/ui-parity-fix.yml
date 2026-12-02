@@ -1,0 +1,116 @@
+name: UI parity cloud evidence
+on:
+  push:
+    branches: [codex/ui-parity-fix]
+
+permissions:
+  contents: read
+
+env:
+  PREVIEW_BASE_SHA: 4e97b20dea7edca5799431a733cb6201f9bbd423
+
+jobs:
+  cloud-ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+        working-directory: preview/design-preview
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: chenming0v0/MoFo-Remote
+          ref: ${{ env.PREVIEW_BASE_SHA }}
+          path: preview
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: preview/Chenova-Oreach
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.14.0'
+          cache: npm
+          cache-dependency-path: preview/design-preview/qa/package-lock.json
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+      - name: Bind evidence to the exact shared source and reference
+        run: |
+          test "$(git -C .. rev-parse HEAD)" = "$PREVIEW_BASE_SHA"
+          test "$(git -C ../Chenova-Oreach rev-parse HEAD)" = "$GITHUB_SHA"
+          git -C .. add -- Chenova-Oreach
+          git -C .. -c user.name='UI parity CI' -c user.email='ui-parity-ci@users.noreply.github.com' \
+            commit --no-gpg-sign -m 'Bind preview to the source commit under review'
+          python3 -B scripts/reference_snapshot.py
+          mkdir -p build/diagnostics
+          PYTHONPATH=scripts python3 -B - <<'PY'
+          import json
+          from pathlib import Path
+          from verify_contract import source_snapshot, verify_clean_tree
+
+          source = Path('../Chenova-Oreach').resolve()
+          verify_clean_tree(source)
+          snapshot = source_snapshot(source)
+          Path('build/diagnostics/shared-source-before.json').write_text(
+              json.dumps(snapshot, indent=2) + '\n', encoding='utf-8')
+          PY
+          python3 -B scripts/prepare.py
+      - name: Install pinned Chromium for cloud-only QA
+        working-directory: preview/design-preview/qa
+        run: |
+          npm ci --no-audit --no-fund
+          npx --no-install playwright install --with-deps chromium
+          node --input-type=module -e "import { chromium } from '@playwright/test'; console.log('CHROME_BIN=' + chromium.executablePath());" >> "$GITHUB_ENV"
+      - name: Build the shared Compose application
+        id: distribution
+        run: |
+          bash ./gradlew --no-daemon --stacktrace wasmJsBrowserDistribution collectPreviewDependencies \
+            2>&1 | tee build/diagnostics/build.log
+      - name: Stage preview and source provenance
+        id: stage
+        run: |
+          python3 -B scripts/package_preview.py stage
+          python3 -B - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          path = Path('build/dist/wasmJs/productionExecutable/BUILD-INFO.json')
+          info = json.loads(path.read_text(encoding='utf-8'))
+          assert info['oreach_commit'] == info['oreach_gitlink'] == os.environ['GITHUB_SHA']
+          info['preview_base_commit'] = os.environ['PREVIEW_BASE_SHA']
+          info['qa'] = {'scope': 'browser demo fixtures', 'visual_review': 'pending', 'real_media_evidence': False}
+          info.pop('shared_ui_contract')
+          path.write_text(json.dumps(info, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+          PY
+          cp ../Chenova-Oreach/.github/ui-parity/*.mjs qa/
+      - name: Capture 64 reference, implementation and difference sets
+        if: ${{ !cancelled() && steps.stage.outcome == 'success' }}
+        working-directory: preview/design-preview/qa
+        run: npm test -- parity-matrix.spec.mjs --workers=2
+      - name: Run shared Compose and domain tests
+        if: ${{ !cancelled() && steps.distribution.outcome == 'success' }}
+        run: |
+          test -x "$CHROME_BIN"
+          bash ./gradlew --no-daemon --stacktrace wasmJsBrowserTest 2>&1 | tee build/diagnostics/shared-tests.log
+      - name: Upload cloud screenshots and test evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-parity-evidence-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: |
+            preview/design-preview/build/diagnostics/
+            preview/design-preview/build/reports/
+            preview/design-preview/build/test-results/
+            preview/design-preview/build/dist/wasmJs/productionExecutable/BUILD-INFO.json
+            preview/design-preview/qa/test-results/
+            preview/design-preview/qa/playwright-report/
+          retention-days: 14
+          if-no-files-found: warn
