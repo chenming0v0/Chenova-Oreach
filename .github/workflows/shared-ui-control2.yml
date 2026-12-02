@@ -48,8 +48,12 @@ jobs:
       - name: Compile Android Moonlight glue against real android.jar
         run: |
           mkdir -p build/android-glue "$RUNNER_TEMP/glue-stubs/io/github/chenming0v0/oreach/android"
-          curl -fsSL -o "$RUNNER_TEMP/jcodec.jar" \
-            https://repo1.maven.org/maven2/org/jcodec/jcodec/0.2.5/jcodec-0.2.5.jar
+          for url in \
+            "https://maven-central.storage-download.googleapis.com/maven2/org/jcodec/jcodec/0.2.5/jcodec-0.2.5.jar" \
+            "https://repo1.maven.org/maven2/org/jcodec/jcodec/0.2.5/jcodec-0.2.5.jar"; do
+            curl -fsSL --retry 3 --retry-all-errors -A "oreach-ci" -o "$RUNNER_TEMP/jcodec.jar" "$url" && break
+          done
+          test -s "$RUNNER_TEMP/jcodec.jar"
           cat > "$RUNNER_TEMP/glue-stubs/io/github/chenming0v0/oreach/android/R.java" <<'JAVA'
           package io.github.chenming0v0.oreach.android;
           public final class R {
