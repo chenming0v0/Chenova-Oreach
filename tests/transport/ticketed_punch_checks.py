@@ -4,7 +4,7 @@ import hashlib
 import re
 
 ONEXUS_SHA = "012538b12decc6b16ce09b2f1e9fbf7b61c7edfe"
-ORNOVA_SHA = "1c2c613f3a61eea277e22368598407875ee8a011"
+ORNOVA_SHA = "73d5bd3d1b03d756addfb58aeb238d81abfdf8dd"
 CASE = "ticketed_punch_clients_approve_quic_cancel_revoke_and_replay"
 STAGES = ("pending_cancelled", "primary_authorized", "primary_closed",
           "replay_fallback_authorized", "replay_closed", "revoke_authorized",
