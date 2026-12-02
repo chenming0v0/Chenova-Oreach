@@ -42,10 +42,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Compile actual client and shared sources and execute ten formal methods
+      - name: Compile actual client and shared sources and execute input queue and mapper tests
         shell: bash
         run: xvfb-run -a python3 -B tests/media/windows-client/kotlin/cloud_run.py --output "$RUNNER_TEMP/desktop-input-kotlin"
-      - name: Preserve exact source, full command logs and JUnit XML
+      - name: Preserve full command logs and JUnit XML
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
