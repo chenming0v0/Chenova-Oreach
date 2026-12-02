@@ -84,7 +84,8 @@ jobs:
           echo '定向文件创建失败夹具' > "$OREACH_STREAM_ACK_DIR"
           cargo +1.100.1 test --manifest-path engine/Cargo.toml --locked -p oreach-core --test media_stream_ack_evidence writer_open_failure_does_not_change_media_results -- --exact --test-threads=1 2>&1 | tee -a build/stream-manager-evidence/ack.log
           unset OREACH_STREAM_ACK_DIR
-          cargo +1.100.1 test --manifest-path engine/Cargo.toml --locked -p oreach-core --lib media_manager::stream_ack_evidence::tests:: -- --test-threads=1 2>&1 | tee build/stream-manager-evidence/ack-writer.log
+          export OREACH_ACK_TEST_DIRECTORY="$PWD/build/stream-manager-evidence/ack-writer-faults"
+          cargo +1.100.1 test --manifest-path engine/Cargo.toml --locked -p oreach-core --lib media::manager::stream_ack_evidence::tests:: -- --test-threads=1 2>&1 | tee build/stream-manager-evidence/ack-writer.log
           python -B tests/media/windows-host/test_stream_change_evidence.py -v 2>&1 | tee build/stream-manager-evidence/ack-verifier.log
       - name: Bind source and exact executed methods
         if: always()

@@ -187,13 +187,16 @@ fn persist(
             seal["error"] = json!("capture_io_failed");
         }
     }
-    // sidecar 自身写入失败或进程中断留下的半行由验证器直接拒绝。
+    // 封存文件自身也先同步、关闭，再发布；失败只能留下不被验收的 pending 文件。
     let _ = (|| -> io::Result<()> {
-        let mut file = create(&path.with_extension("closed.json"))?;
+        let pending = path.with_extension("pending.json");
+        let mut file = create(&pending)?;
         serde_json::to_writer(&mut file, &seal)?;
         file.write_all(b"\n")?;
         file.flush()?;
-        file.sync_all()
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(pending, path.with_extension("closed.json"))
     })();
 }
 

@@ -63,7 +63,7 @@ def main(output):
         result['sources'].update({p: hashlib.sha256((ROOT / p).read_bytes()).hexdigest() for p in ack_paths + verifier_paths})
         result['ack_reader'] = verify_log(output / 'ack.log', test_names(ack_paths[:1]))
         result['ack_writer'] = verify_log(output / 'ack-writer.log',
-            ['media_manager::stream_ack_evidence::tests::' + n for n in test_names(ack_paths[1:])])
+            ['media::manager::stream_ack_evidence::tests::' + n for n in test_names(ack_paths[1:])])
         sys.path.insert(0, str(ROOT / 'tests/media/windows-host'))
         from stream_change_evidence import read_ack_capture
         import test_stream_change_evidence as verifier_tests
@@ -76,6 +76,11 @@ def main(output):
             raise ValueError('Python证据回归清单缺失、失败或跳过')
         result['ack_verifier'] = {'passed': len(actual), 'methods': actual,
             'sha256': hashlib.sha256((output / 'ack-verifier.log').read_bytes()).hexdigest()}
+        if (output / 'default-disabled').exists():
+            raise ValueError('默认关闭测试产生了采集目录')
+        fault = json.loads((output / 'ack-writer-faults/queue-overflow.closed.json').read_bytes())
+        if fault['status'] != 'failed' or fault['dropped'] != 2 or fault['summary']['count'] != 1:
+            raise ValueError('真实队列溢出没有留下失败封存')
         captures = sorted((output / 'ack').glob('*.jsonl'))
         if len(captures) != 2:
             raise ValueError('两个真实认证ACK测试必须各封存一份Auth文件')
