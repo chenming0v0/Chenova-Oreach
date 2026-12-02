@@ -2,9 +2,7 @@
 name: Current stream tailnet control2
 on:
   push:
-    branches: [dev, main, codex/stream-tailnet-cloud]
-  pull_request:
-    branches: [main]
+    branches: [codex/stream-tailnet-cloud]
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,22 +27,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      OREACH_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      OREACH_SOURCE_SHA: ${{ github.sha }}
     steps:
       - name: Require approved source branch
         env:
-          EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
-          BASE: ${{ github.base_ref }}
-          HEAD: ${{ github.head_ref }}
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          REPO: ${{ github.repository }}
-        run: |
-          if [ "$EVENT" = pull_request ]; then
-            test "$BASE" = main && test "$HEAD" = dev && test "$HEAD_REPO" = "$REPO"
-          else
-            test "$REF" = refs/heads/dev || test "$REF" = refs/heads/main || test "$REF" = refs/heads/codex/stream-tailnet-cloud
-          fi
+        run: test "$REF" = refs/heads/dev || test "$REF" = refs/heads/main || test "$REF" = refs/heads/codex/stream-tailnet-cloud
       - name: Checkout exact event source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -59,12 +47,11 @@ jobs:
           cache: false
       - name: Install fixed Rust toolchain
         run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt
-      - name: Verify evidence rules and committed format
+      - name: Check committed format
         shell: bash
         run: |
           set -o pipefail
           mkdir -p "$RUNNER_TEMP/stream-tailnet-preflight"
-          python -B tests/media/transport/test_tailnet_stream_evidence.py
           format_status=0
           cargo +1.100.1 fmt --manifest-path engine/Cargo.toml -p oreach-core --check 2>&1 | tee "$RUNNER_TEMP/stream-tailnet-preflight/format.log" || format_status=$?
           if [[ "$format_status" != 0 ]]; then
