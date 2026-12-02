@@ -307,6 +307,7 @@ mod tailnet;
 #[ignore = "需真实云端双tsnet节点/testcontrol；按独立入口执行，不能将ignore计为通过"]
 fn tailnet_server_first_profile_and_revocation_at_stream_stages() {
     for stage in [1, 9, 2, 3, 4, 5, 6, 7, 8] {
+        println!("tailnet_stream_stage={stage} started");
         let platform = Platform::new();
         let mut pair = tailnet::Pair::with_platform(platform.clone());
         tailnet::request(&pair.host, "tailnet_media", json!({"op":"stop"}));
@@ -482,7 +483,14 @@ fn tailnet_server_first_profile_and_revocation_at_stream_stages() {
         assert_ne!(status().outcome, StreamOutcomeV2::Applied);
         assert!(client_owner.lease().validate().is_err());
         assert!(host_owner.lease().validate().is_err());
-        client.shutdown().unwrap();
-        host.shutdown().unwrap();
+        // Closed 后授权回收线程仍可能尚未 join；沿原五秒预算只重试 Busy。
+        for manager in [&client, &host] {
+            wait(|| match manager.shutdown() {
+                Ok(()) => true,
+                Err(error) if error.code == MediaErrorCode::Busy => false,
+                Err(error) => panic!("阶段 {stage} 关闭失败: {error:?}"),
+            });
+        }
+        println!("tailnet_stream_stage={stage} revoked_and_joined");
     }
 }

@@ -52,6 +52,15 @@ class EvidenceTests(unittest.TestCase):
             with self.subTest(index=index), self.assertRaises(ValueError):
                 evidence.verify_log('wire', text, {name}, 3)
 
+    def test_requires_each_stage_to_revoke_and_join_in_order(self):
+        lines = [f'tailnet_stream_stage={stage} {event}' for stage in evidence.STAGES
+                 for event in ['started', 'revoked_and_joined']]
+        self.assertEqual(evidence.verify_stages('\n'.join(lines)), evidence.STAGES)
+        for changed in [lines[:-1], lines[2:], lines + lines[:2], lines[2:] + lines[:2],
+                        [line.replace('revoked_and_joined', 'closed') for line in lines]]:
+            with self.assertRaises(ValueError):
+                evidence.verify_stages('\n'.join(changed))
+
     def test_preserves_existing_counts_and_nine_stages(self):
         launcher = ast.parse((ROOT / 'tests/media/transport/tailnet_media_cloud.py').read_text())
         required = next(ast.literal_eval(n.value) for n in launcher.body

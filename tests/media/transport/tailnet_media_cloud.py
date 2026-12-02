@@ -15,7 +15,7 @@ import time
 
 from tailnet_stream_evidence import (
     SOURCE_PATHS, STAGES, TAILNET_METHOD, WIRE_METHODS,
-    source_manifest, verify_log, verify_wire_source,
+    source_manifest, verify_log, verify_stages, verify_wire_source,
 )
 
 REQUIRED = {
@@ -153,6 +153,7 @@ def main() -> None:
             '--exact', '--show-output', '--test-threads=1',
         ], source, 360)
         result['stream_tailnet'] = verify_log('stream-tailnet', stream_output, {TAILNET_METHOD}, 3)
+        result['stream_tailnet']['stages'] = verify_stages(stream_output)
         if process.poll() is not None:
             raise RuntimeError('双tsnet流控制执行期间testcontrol已退出')
         execute('go-mod-verify', ['go', 'mod', 'verify'], native)
