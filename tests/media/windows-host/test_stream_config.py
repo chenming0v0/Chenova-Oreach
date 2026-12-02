@@ -35,7 +35,8 @@ class StreamConfigurationSourceTests(unittest.TestCase):
                           'current.stream?.failed(error)', 'current.starting.await()')
         self.assertIn('if (!handedOff) { stream?.failed(error); stream?.closed() }', start)
         self.assertEqual(text.count('StreamConfigurationOwner()'), 1)
-        self.assertIn('streamConfigurationPort: StreamConfigurationPort get() = streamConfiguration', text)
+        self.assertIn('streamConfigurationPort: StreamConfigurationPort get() = currentStream.port', text)
+        self.assertIn('WindowsCurrentStreamConfiguration(streamConfiguration, backend)', text)
 
     def test_real_options_use_frozen_preference_and_common_json_serializer(self):
         helper = source(SHARED + 'WindowsStreamConfiguration.kt')
@@ -107,7 +108,7 @@ class StreamConfigurationSourceTests(unittest.TestCase):
         present = section(text, 'suspend fun present(', 'suspend fun showSurface(')
         self.assert_order(present, 'current.authorization != value.authorization || current.target != value.target',
                           'if (owner !== current)', 'if (!current.stopping)',
-                          'else if (value.canPresent) current.stream?.streaming(requireNotNull(value.target))')
+                          'else if (value.canPresent) {', 'current.stream?.streaming(requireNotNull(value.target))')
         release = section(text, 'override suspend fun release(', 'private suspend fun stopNative(')
         self.assert_order(release, 'interrupt(authorization)', 'current.starting.join()',
                           'current.surface!!.close() else stopNative(current)', 'current.stream?.closed()', 'owner = null')

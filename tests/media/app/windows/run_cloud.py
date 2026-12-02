@@ -31,7 +31,9 @@ def main():
     env = os.environ.copy()
     env.update(OREACH_MEDIA_INSTALL_ROOT=str(args.install), OREACH_MEDIA_PRIVATE_DATA=str(args.private_data),
                OREACH_MEDIA_EVIDENCE=str(args.evidence))
-    tests = ['*MediaModelTest', '*MediaCancellationTest', '*WindowsMediaPlatformPortTest', '*SharedMediaMappingTest', '*WindowsStreamConfigurationTest']
+    tests = ['*MediaModelTest', '*MediaCancellationTest', '*WindowsMediaPlatformPortTest', '*SharedMediaMappingTest',
+             '*WindowsStreamConfigurationTest', '*WindowsCurrentStreamConfigurationTest',
+             '*DesktopInputQueueTest', '*DesktopInputMapperTest']
     if args.role != 'unit':
         if not args.exchange or not args.exchange.is_dir():
             raise SystemExit('双云端设备需要同一独占、私有、空的交换目录。')
