@@ -95,7 +95,7 @@ private fun EmptyRouteHero(state: PhoneUiState) {
                     PText("暂无可用线路", PhoneType.dialogTitle.copy(fontSize = 20.sp), Color.White)
                     Spacer(Modifier.height(6.dp))
                     PText(
-                        if (signed) "先在设备页选择目标，再查询真实候选线路" else "登录官方账号、自建服务器或 Tailscale 后选择目标",
+                        if (signed) "先在设备页选择目标，再查询候选线路" else "登录官方账号、添加自己的服务器或登录 Tailscale 后即可选择",
                         PhoneType.small, Color.White.copy(alpha = 0.8f),
                     )
                 }
@@ -133,7 +133,7 @@ private fun RouteHero(state: PhoneUiState, line: PhoneLine) {
                 Spacer(Modifier.width(8.dp))
                 RouteStatusDot(active = line.base != null)
                 Spacer(Modifier.width(5.dp))
-                PText(if (line.base != null) "实时" else "待测速", PhoneType.micro, Color.White.copy(alpha = 0.6f))
+                PText(if (line.base != null) "最近测速" else "待测速", PhoneType.micro, Color.White.copy(alpha = 0.6f))
             }
             PrototypeRouteGlass(
                 Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
@@ -222,9 +222,7 @@ private fun LoginRow(state: PhoneUiState, kind: SourceKind, divider: Boolean = f
                 PhoneTag("已登录", sourceColor(kind, c))
                 ChevronRight()
             } else {
-                PhoneMiniButton("登录") {
-                    state.push(if (kind == SourceKind.Official) PhoneModal.LoginOfficial() else PhoneModal.LoginTs())
-                }
+                LoginBadge()
             }
         }
     }
@@ -251,9 +249,7 @@ private fun ServerRow(state: PhoneUiState, id: String, divider: Boolean = false)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (!server.loggedIn) {
-                Box(Modifier.height(30.dp).clip(CircleShape).background(c.primaryWeak).padding(horizontal = 13.dp), contentAlignment = Alignment.Center) {
-                    PText("登录", PhoneType.label, c.primary)
-                }
+                LoginBadge()
             } else Column(horizontalAlignment = Alignment.End) {
                 if (milliseconds != null || !server.online) {
                     PhoneLatency(milliseconds, state.level(milliseconds), offline = !server.online, measuring = false)
@@ -262,5 +258,13 @@ private fun ServerRow(state: PhoneUiState, id: String, divider: Boolean = false)
             }
             ChevronRight()
         }
+    }
+}
+
+@Composable
+private fun LoginBadge() {
+    val colors = OreachTheme.colors
+    Box(Modifier.height(30.dp).clip(CircleShape).background(colors.primaryWeak).padding(horizontal = 13.dp), contentAlignment = Alignment.Center) {
+        PText("登录", PhoneType.label, colors.primary)
     }
 }

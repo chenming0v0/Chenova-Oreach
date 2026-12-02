@@ -48,6 +48,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
@@ -306,13 +307,14 @@ fun PhoneMiniButton(text: String, onClick: () -> Unit) {
 }
 
 @Composable
-fun PhoneIconButton(icon: String, size: Dp = 34.dp, iconSize: Dp = 20.dp, tint: Color? = null, onClick: () -> Unit) {
+fun PhoneIconButton(icon: String, size: Dp = 34.dp, iconSize: Dp = 20.dp, tint: Color? = null, label: String? = null, onClick: () -> Unit) {
     val c = OreachTheme.colors
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     Box(
         Modifier.size(size).prototypePress(interaction, scale = OreachMotion.iconScale).clip(CircleShape).background(if (pressed) c.surfacePressed else Color.Transparent)
-            .clickable(interaction, null, onClick = onClick),
+            .clickable(interaction, null, role = Role.Button, onClick = onClick)
+            .then(if (label == null) Modifier else Modifier.semantics { contentDescription = label }),
         contentAlignment = Alignment.Center,
     ) {
         PhoneIcon(icon, iconSize, tint ?: c.onSurface2, 1.8f)
@@ -320,8 +322,9 @@ fun PhoneIconButton(icon: String, size: Dp = 34.dp, iconSize: Dp = 20.dp, tint: 
 }
 
 @Composable
-fun PhoneSwitch(on: Boolean, onToggle: () -> Unit, enabled: Boolean = true) {
-    PrototypeSwitch(on, onChange = { onToggle() }, enabled = enabled)
+fun PhoneSwitch(on: Boolean, onToggle: () -> Unit, enabled: Boolean = true, label: String? = null) {
+    PrototypeSwitch(on, onChange = { onToggle() }, enabled = enabled,
+        modifier = if (label == null) Modifier else Modifier.semantics { contentDescription = label })
 }
 
 /* ------------------------------------------------------------------ */

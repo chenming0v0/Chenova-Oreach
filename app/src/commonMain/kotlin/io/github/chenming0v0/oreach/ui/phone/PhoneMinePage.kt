@@ -67,7 +67,7 @@ fun PhoneMinePage(state: PhoneUiState, onGuide: (() -> Unit)? = null, onScan: ((
                 }
             }
             Box(Modifier.align(Alignment.TopEnd).padding(top = 4.dp).guide(GuideTargetIds.ME_SCAN)) {
-                PhoneIconButton("scan", size = 34.dp, iconSize = 26.dp, tint = c.onSurface2) {
+                PhoneIconButton("scan", size = 34.dp, iconSize = 26.dp, tint = c.onSurface2, label = "扫一扫") {
                     onScan?.invoke() ?: state.openScan()
                 }
             }

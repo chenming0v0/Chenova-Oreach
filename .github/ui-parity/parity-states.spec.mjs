@@ -9,14 +9,7 @@ const desktop = visualSizes.find(({ name }) => name === 'desktop');
 const landscape = visualSizes.find(({ name }) => name === 'landscape');
 
 async function openScanner(page) {
-  const buttons = page.getByRole('button');
-  const candidates = [];
-  for (let index = 0; index < await buttons.count(); index++) {
-    const box = await buttons.nth(index).boundingBox();
-    if (box && box.x > phone.width - 80 && box.y < 100 && box.width === 34 && box.height === 34) candidates.push(index);
-  }
-  expect(candidates, '我的页面右上角唯一的扫码按钮').toHaveLength(1);
-  await clickSemantic(page, buttons.nth(candidates[0]), false);
+  await clickSemantic(page, page.getByRole('button', { name: '扫一扫', exact: true }), false);
   await expect(page.getByText('扫一扫', { exact: true })).toBeAttached();
 }
 

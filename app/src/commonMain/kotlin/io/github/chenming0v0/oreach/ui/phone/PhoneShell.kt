@@ -150,8 +150,8 @@ fun PhoneShell(
                 if (sessionContent != null) sessionContent() else PhoneSessionScreen(state, mediaState, mediaContent)
             }
         } else {
-            Column(Modifier.align(Alignment.TopCenter).widthIn(max = 390.dp).fillMaxSize()) {
-                Box(Modifier.weight(1f).fillMaxWidth()) {
+            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.weight(1f).widthIn(max = 792.dp).fillMaxWidth()) {
                     val detailId = state.detailId
                     val viewKey = if (detailId != null) "device:$detailId" else state.tab.name
                     val reduced = LocalPrototypeMotion.current.reduced

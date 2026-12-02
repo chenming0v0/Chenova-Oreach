@@ -141,7 +141,7 @@ private fun WindowsDetail(state: PhoneUiState, device: PhoneDevice) {
 @Composable
 private fun AndroidDetail(state: PhoneUiState, device: PhoneDevice) {
     val c = OreachTheme.colors
-    if (device.noShare) {
+    if (device.online && device.noShare) {
         Row(
             Modifier.fillMaxWidth().padding(bottom = 14.dp).clip(RoundedCornerShape(20.dp)).background(c.surface)
                 .padding(horizontal = 18.dp, vertical = 16.dp),
@@ -149,9 +149,9 @@ private fun AndroidDetail(state: PhoneUiState, device: PhoneDevice) {
         ) {
             Box(Modifier.padding(top = 1.dp)) { PhoneIcon("info", 22.dp, c.primary, 2f) }
             Column {
-                PText("该设备没有允许屏幕共享", PhoneType.rowTitle)
+                PText("该设备没有开启远程协助", PhoneType.rowTitle)
                 Spacer(Modifier.height(6.dp))
-                PText("请在该设备的辰夕易达【设置】里打开屏幕共享权限。", PhoneType.bodyTight, c.onSurface2)
+                PText("请在该设备的「远程协助」页开启「允许远控本机」。", PhoneType.bodyTight, c.onSurface2)
             }
         }
     }
@@ -173,7 +173,7 @@ private fun AndroidDetail(state: PhoneUiState, device: PhoneDevice) {
 private fun PhoneUiState.connectFromDetail(device: PhoneDevice, mode: DeviceMode) {
     when {
         !device.online -> toast("设备离线，暂时连不上")
-        device.noShare -> toast("该设备没有允许屏幕共享")
+        device.noShare -> toast("该设备当前不接收远程协助请求")
         else -> push(PhoneModal.ConnectRoute(device.id, mode, defaultPick(device.id)))
     }
 }

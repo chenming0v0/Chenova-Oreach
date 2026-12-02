@@ -82,7 +82,8 @@ fun PhoneAssistPage(state: PhoneUiState) {
                 PText("允许远控本机", PhoneType.dialogTitle.copy(fontSize = 19.sp), modifier = Modifier.weight(1f))
                 if (home != null) {
                     Box(Modifier.guide(GuideTargetIds.ASSIST_TOGGLE)) {
-                        PhoneSwitch(state.host.allow, onToggle = { host?.let { state.perform(UiAction.Listen(it.profileId, !state.host.allow)) } }, enabled = !state.snapshot.account.busy)
+                        PhoneSwitch(state.host.allow, onToggle = { host?.let { state.perform(UiAction.Listen(it.profileId, !state.host.allow)) } },
+                            enabled = !state.snapshot.account.busy, label = "允许远控本机")
                     }
                 }
             }
@@ -106,7 +107,7 @@ fun PhoneAssistPage(state: PhoneUiState) {
                         label = "本机设备 ID",
                         value = state.host.id,
                     ) {
-                        PhoneIconButton("copy", size = 34.dp, iconSize = 20.dp) {
+                        PhoneIconButton("copy", size = 34.dp, iconSize = 20.dp, label = "复制设备 ID") {
                             state.snapshot.phoneHostCopy()?.let { id ->
                                 clipboard.setText(AnnotatedString(id))
                                 state.toast("设备 ID 已复制")
@@ -127,7 +128,7 @@ fun PhoneAssistPage(state: PhoneUiState) {
         ErrorText(state.snapshot.account.notice?.message ?: host?.notice?.message ?: state.actionError)
         if (state.tsLoggedIn) PhoneCard(Modifier.padding(top = 16.dp).prototypeEnter(2)) {
             PhoneRow("允许 Tailnet 伙伴请求远控", sub = state.snapshot.tailnetApproval.address ?: "同一 Tailnet 内明确审批") {
-                PhoneSwitch(state.snapshot.tailnetApproval.listening, enabled = !state.snapshot.tailnetApproval.busy,
+                PhoneSwitch(state.snapshot.tailnetApproval.listening, enabled = !state.snapshot.tailnetApproval.busy, label = "允许 Tailnet 伙伴请求远控",
                     onToggle = { state.perform(UiAction.ListenTailnet(!state.snapshot.tailnetApproval.listening)) })
             }
             ErrorText(state.snapshot.tailnetApproval.notice?.message)

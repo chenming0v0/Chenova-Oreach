@@ -513,9 +513,9 @@ private fun MorePage(
     Spacer(Modifier.height(10.dp))
     val relayable = false
     val why = when (state.info.path.source) {
-        "official" -> "官方线路不提供中转，换到自有服务器线路才行"
-        "ts", "tailscale" -> "Tailscale 的中转由网络状态决定，当前会话无法手动切换"
-        else -> "当前不支持会话内改走中转，请在下次连接前选择线路"
+        RemoteSource.OFFICIAL -> "官方线路不提供中转，换到自有服务器线路才行"
+        RemoteSource.TAILSCALE -> "Tailscale 的中转由网络状态决定，当前会话无法手动切换"
+        RemoteSource.SERVER -> "当前不支持会话内改走中转，请在下次连接前选择线路"
     }
     PanelCard {
         Row(
