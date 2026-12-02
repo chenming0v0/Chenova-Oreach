@@ -21,9 +21,13 @@ internal class SharedMediaFixture(scope: TestScope) {
     val calls = mutableListOf<String>()
     val backend = Backend()
     val surface = Surface()
+    // 与生产（DesktopWindow.applicationScope）一致：应用级作用域带SupervisorJob，
+    // 单次启动失败只交给start()的调用者，不能取消应用或测试的作用域。
+    private val applicationScope = CoroutineScope(
+        scope.backgroundScope.coroutineContext + SupervisorJob(scope.backgroundScope.coroutineContext[Job]))
     val port = WindowsMediaPlatformPort(backend, SharedSurfaceFactory { _, _, stop, _, failure ->
         calls += "create-surface"; surface.stop = stop; surface.failure = failure; surface.disposed = false; surface
-    }, scope.backgroundScope, StandardTestDispatcher(scope.testScheduler),
+    }, applicationScope, StandardTestDispatcher(scope.testScheduler),
         hostDisplayChooser = { choices -> choices.firstOrNull { !it.virtual } })
     val accepted get() = """{"schema_version":1,"operation_id":5,"media_id":${target.mediaId},"generation":${target.generation}}"""
     val target get() = MediaTarget(backend.mediaId, backend.currentAuth.generation)
