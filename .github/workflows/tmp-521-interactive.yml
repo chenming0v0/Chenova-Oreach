@@ -14,6 +14,9 @@ env:
   PRODUCER_RUN: '46825289448'
   PRODUCER_ATTEMPT: '1'
   PRODUCER_SHA: 3558120ddf4b5722145e9f2adc5ddb7ffbd1d233
+  # host-harness 必须含 5dbe0b2 的端口释放修复；该 run 的 windows-native 产物即此 SHA 构建。
+  HOST_TOOLS_RUN: '46867207546'
+  HOST_TOOLS_ATTEMPT: '1'
 concurrency:
   group: tmp-521-interactive-${{ github.sha }}
   cancel-in-progress: false
@@ -64,9 +67,9 @@ jobs:
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
-          name: media-host-tools-${{ env.PRODUCER_RUN }}-${{ env.PRODUCER_ATTEMPT }}
+          name: media-host-tools-${{ env.HOST_TOOLS_RUN }}-${{ env.HOST_TOOLS_ATTEMPT }}
           path: build/host-tools
-          run-id: ${{ env.PRODUCER_RUN }}
+          run-id: ${{ env.HOST_TOOLS_RUN }}
           github-token: ${{ github.token }}
       - name: Verify same-SHA bundles and stage controlled Sunshine
         id: bundle-preparation
