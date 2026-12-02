@@ -29,11 +29,13 @@ def main():
     p.add_argument('--work', type=Path, required=True)
     p.add_argument('--tsnet', type=Path, required=True)
     p.add_argument('--official-origin', default='')
+    p.add_argument('--allow-bootstrap-lock', action='store_true',
+                   help='仅同run调试运行包使用：接受本次已验签但尚未审核的首轮expanded lock；正式候选不得传入')
     a = p.parse_args()
     resources = REPO / 'desktopApp/build/generated/appResources'
     dll = REPO / 'engine/target/x86_64-pc-windows-msvc/release/oreach_engine.dll'
     bindings(REPO / 'desktopApp/build/generated/uniffi/kotlin', 'windows')
-    stage(a.incoming, a.work, a.tsnet, a.official_origin)
+    stage(a.incoming, a.work, a.tsnet, a.official_origin, a.allow_bootstrap_lock)
     copy_unique(dll, resources / 'windows-x64/native/oreach_engine.dll')
     for path in (resources / 'windows-x64/native').glob('*.dll'):
         verify_pe(path)
