@@ -150,6 +150,37 @@ def prepare(host, base, origin, record, key):
     return ready
 
 
+def conflict_cases(host, base, report):
+    """prepare 的有限等待：外部短暂占用后释放应成功；全程占用仍应在有限时间内返回 port_in_use。"""
+    port = base + 9
+    held = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    held.bind(('127.0.0.1', port))
+    release = threading.Timer(0.4, held.close)
+    started = time.monotonic()
+    release.start()
+    try:
+        host.prepare()
+        report['transient_conflict'] = {'ok': True, 'duration_ms': (time.monotonic() - started) * 1000}
+    except RuntimeError as error:
+        report['transient_conflict'] = {'ok': False, 'error': str(error),
+                                        'duration_ms': (time.monotonic() - started) * 1000}
+    finally:
+        release.join()
+    host.command('stop')
+    held = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    held.bind(('127.0.0.1', port))
+    started = time.monotonic()
+    try:
+        host.prepare()
+        report['persistent_conflict'] = {'ok': False, 'error': 'prepare 在端口被占用时意外成功'}
+        host.command('stop')
+    except RuntimeError as error:
+        report['persistent_conflict'] = {'ok': '"port_in_use"' in str(error), 'error': str(error),
+                                         'duration_ms': (time.monotonic() - started) * 1000}
+    finally:
+        held.close()
+
+
 def run(args):
     sys.setswitchinterval(0.0005)
     output = args.output
@@ -253,6 +284,17 @@ def run(args):
                 client = None
                 item['client_close_after_stop_ms'] = (time.monotonic() - closing) * 1000
         host.command('stop')
+        conflict_cases(host, args.base, report)
+        failures = []
+        for item in report['iterations']:
+            if not item['next_prepare']['ok']:
+                failures.append(f"#{item['index']} stop 后立即 prepare 失败")
+            if item.get('ports_after_stop', {}).get('first_busy'):
+                failures.append(f"#{item['index']} stop 返回时端口仍被占用")
+        failures += [name for name in ('transient_conflict', 'persistent_conflict') if not report[name]['ok']]
+        report['failures'] = failures
+        if failures:
+            raise AssertionError('；'.join(failures))
         report['status'] = 'passed'
     except Exception as error:
         report['error'] = repr(error)

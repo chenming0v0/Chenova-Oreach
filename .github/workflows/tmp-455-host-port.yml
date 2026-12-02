@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-# 任务 455 临时分支验证：复用既有 run 的原生产物，只重跑交互段。不合入 dev。
+# 任务 455 临时分支验证：复用既有 run 的原生产物，从本分支源码重编被控端 harness，只重跑交互段。不合入 dev。
 name: TMP 455 Windows host port
 on:
   push:
@@ -18,7 +18,19 @@ concurrency:
   group: tmp-455-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  diag:
+  format:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check Rust formatting with the Engine control2 command
+        working-directory: engine
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt
+          cargo +1.100.1 fmt --all -- --check
+  verify:
     runs-on: windows-2022
     timeout-minutes: 60
     strategy:
@@ -50,6 +62,33 @@ jobs:
           path: build/host-tools
           run-id: ${{ env.PRODUCER_RUN }}
           github-token: ${{ github.token }}
+      - name: Static regressions that read the changed sources
+        shell: pwsh
+        run: |
+          foreach ($test in @(
+            'tests/media/windows-host/check_static.py',
+            'tests/media/windows-host/test_encoder_selection.py',
+            'tests/media/windows-host/test_exact_probe.py',
+            'tests/media/windows-host/test_stream_config.py',
+            'tests/media/protocol/check_static.py',
+            'tests/media/protocol/test_stream_restart.py',
+            'tests/media/protocol/test_restart_cloud.py',
+            'tests/media/windows-client/test_live_auto.py')) {
+            python -B $test
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - name: Rebuild the Windows host harness from this branch
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo +1.100.1 test --manifest-path engine/Cargo.toml --locked --target x86_64-pc-windows-msvc -p oreach-host-windows --lib
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo +1.100.1 test --manifest-path engine/Cargo.toml --locked --target x86_64-pc-windows-msvc -p oreach-host-windows --test host_lifecycle
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo +1.100.1 build --manifest-path engine/Cargo.toml --locked --target x86_64-pc-windows-msvc -p oreach-host-windows --example windows-host-harness
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item -Force engine/target/x86_64-pc-windows-msvc/debug/examples/windows-host-harness.exe build/host-tools/windows-host-harness.exe
       - name: Stage producer bundles
         shell: pwsh
         run: |
@@ -69,7 +108,7 @@ jobs:
           $env:GITHUB_SHA = $env:PRODUCER_SHA; $env:GITHUB_RUN_ID = $env:PRODUCER_RUN; $env:GITHUB_RUN_ATTEMPT = $env:PRODUCER_ATTEMPT
           python -m pip install --disable-pip-version-check psutil==7.0.0
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -B .github/tmp-455/run_all.py --harness build/host-tools/windows-host-harness.exe --inputs build/interactive-input --output build/tmp-455
+          python -B .github/tmp-455/run_all.py --harness build/host-tools/windows-host-harness.exe --window build/host-tools/oreach-host-os-window.exe --inputs build/interactive-input --output build/tmp-455
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         if: always()

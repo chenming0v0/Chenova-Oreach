@@ -15,9 +15,10 @@ REPO = Path(__file__).resolve().parents[2]
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--harness', type=Path, required=True)
+    parser.add_argument('--window', type=Path, required=True)
     parser.add_argument('--inputs', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--steps', default='lifecycle,diag,exact,cached')
+    parser.add_argument('--steps', default='lifecycle,diag,exact,cached,protocol_os')
     parser.add_argument('--exact-rounds', type=int, default=3)
     args = parser.parse_args()
     harness, inputs, public = args.harness.resolve(), args.inputs.resolve(), args.output.resolve()
@@ -32,7 +33,7 @@ def main():
     summary = {'source_sha': os.environ.get('GITHUB_SHA'), 'steps': {}}
     host = REPO / 'tests/media/windows-host'
 
-    def execute(name, command, timeout=900):
+    def execute(name, command, timeout=900, required=True):
         started = time.monotonic()
         with (public / f'{name}.log').open('w', encoding='utf-8') as log:
             try:
@@ -40,7 +41,8 @@ def main():
                                       stderr=subprocess.STDOUT, timeout=timeout).returncode
             except subprocess.TimeoutExpired:
                 code = 'timeout'
-        summary['steps'][name] = {'exit_code': code, 'seconds': round(time.monotonic() - started, 2)}
+        summary['steps'][name] = {'exit_code': code, 'seconds': round(time.monotonic() - started, 2),
+                                  'required': required}
         print(name, summary['steps'][name], flush=True)
         return code
 
@@ -73,8 +75,19 @@ def main():
                            '--source-sha', os.environ['GITHUB_SHA']])
         keep(raw, public / 'cached', ['evidence.json'])
         keep(raw / 'private-host', public / 'cached', ['host.log', 'sunshine.conf'])
+    if 'protocol_os' in selected:
+        # 不属于任务 455 的验收范围；仅观察同一 job 的下一步在本次改动后的表现，不参与判定。
+        raw = private / 'protocol-os'
+        execute('protocol-os', [sys.executable, '-B', host / 'run_protocol_os.py', *common, '--library', library,
+                                '--window', args.window.resolve(), '--output', raw], required=False)
+        keep(raw, public / 'protocol-os', ['protocol-os.json', 'harness-errors.log', 'os-events.json',
+                                           'window-current.json'])
+    failed = [name for name, step in summary['steps'].items() if step['required'] and step['exit_code'] != 0]
+    summary['failed'] = failed
     (public / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n', encoding='utf-8')
     print(json.dumps(summary, indent=2))
+    if failed:
+        raise SystemExit('必须通过的步骤失败：' + ', '.join(failed))
 
 
 if __name__ == '__main__':
