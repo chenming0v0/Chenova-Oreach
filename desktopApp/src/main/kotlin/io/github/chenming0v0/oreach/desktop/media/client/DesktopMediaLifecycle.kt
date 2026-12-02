@@ -20,6 +20,8 @@ class DesktopMediaLifecycle(
     @Volatile var surfaceId: Long? = null
         private set
     @Volatile private var closing = false
+    /** stop 成功后再次 close（窗口关闭与共享UI卸载可能各调一次）必须是无副作用的空操作。 */
+    @Volatile private var stopped = false
     private var removal: (() -> Unit)? = null
     var input: DesktopInputMapper? = null
         private set
@@ -50,11 +52,14 @@ class DesktopMediaLifecycle(
     suspend fun close() = closeMutex.withLock {
         closing = true
         val id = surfaceId
-        if (id == null) { stopAndAwaitClosed(); return@withLock }
+        if (id == null) {
+            if (!stopped) { stopAndAwaitClosed(); stopped = true }
+            return@withLock
+        }
         withContext(Dispatchers.Swing) { input?.stopAccepting() }
         val inputFailure = runCatching { input?.drainAndRelease() }.exceptionOrNull()
         withContext(Dispatchers.IO) {
-            stopAndAwaitClosed()
+            if (!stopped) { stopAndAwaitClosed(); stopped = true }
             registry.unregister(id)
         }
         withContext(Dispatchers.Swing) {
