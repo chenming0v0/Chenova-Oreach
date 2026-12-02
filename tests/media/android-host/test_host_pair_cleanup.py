@@ -268,6 +268,39 @@ class CleanupTests(unittest.TestCase):
             records = runtime.snapshot(root)
         self.assertFalse(records[123]['log_writer'])
 
+    def test_proc_snapshot_tolerates_unreadable_descriptor_of_other_process(self):
+        # run 46825289448：有日志时无关进程 /proc/1114/fd/0 拒绝访问，清理不能因此中断。
+        root = self.root / 'denied-fd'
+        root.mkdir()
+        (root / 'emulator-host.log').write_text('log\n')
+        proc_root = self.root / 'denied-fd-proc'
+        for pid in (123, 124):
+            proc = proc_root / str(pid)
+            (proc / 'fd').mkdir(parents=True)
+            (proc / 'fdinfo').mkdir()
+            (proc / 'fd' / '0').write_text('')
+            fields = ['S', '42', str(pid), str(pid)] + ['0'] * 15 + ['12345']
+            (proc / 'stat').write_text(f'{pid} (svc) ' + ' '.join(fields) + '\n')
+        runtime = cleanup.LinuxRuntime(proc_root)
+        original_stat, original_iterdir = Path.stat, Path.iterdir
+
+        def deny_descriptor(path, **kwargs):
+            if path.parent.name == 'fd' and path.parent.parent.name == '123':
+                raise PermissionError('simulated inaccessible /proc fd entry')
+            return original_stat(path, **kwargs)
+
+        def deny_directory(path):
+            if path.name == 'fd' and path.parent.name == '124':
+                raise PermissionError('simulated inaccessible /proc fd directory')
+            return original_iterdir(path)
+
+        with patch.object(cleanup.os, 'getuid', return_value=original_stat(proc_root / '123').st_uid, create=True), \
+                patch.object(Path, 'stat', deny_descriptor), patch.object(Path, 'iterdir', deny_directory):
+            records = runtime.snapshot(root)
+        self.assertEqual(sorted(records), [123, 124])
+        self.assertFalse(records[123]['log_writer'])
+        self.assertFalse(records[124]['log_writer'])
+
     def test_launch_isolates_same_pid_records_owner_then_executes_exact_argv(self):
         command = ['/sdk/emulator/emulator', '-avd', 'oreach-host-api34', '-port', '5554']
         def replace_program(binary, argv):
