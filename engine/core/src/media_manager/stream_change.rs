@@ -132,15 +132,11 @@ impl MediaManager {
                         && request.options.height <= c.max_height
                         && request.options.fps <= c.max_fps
                 })
-        }) {
-            Some(StreamErrorCodeV2::ModeNotSupported)
-        } else if state.stream.client.as_ref().is_none_or(|initial| {
+        }) || state.stream.client.as_ref().is_none_or(|initial| {
             let mut changed = initial.clone();
             changed.options = request.options.clone();
             changed.validate_for(&run.auth.lease).is_err()
-        }) {
-            Some(StreamErrorCodeV2::ModeNotSupported)
-        } else if state.route.as_ref().is_none_or(|r| {
+        }) || state.route.as_ref().is_none_or(|r| {
             r.validate().is_err()
                 || r.descriptor().max_datagram_size.is_none_or(|n| {
                     n < request.options.packet_size + STREAM_DATAGRAM_HEADER_BYTES as u32

@@ -225,11 +225,11 @@ async fn drive(
             }
         }
         // 幂等回复只做有界 wire I/O，不占据正在等待平台 join 的交易任务。
-        if replay_job.as_ref().is_some_and(|j| j.is_finished()) {
-            if !matches!(replay_job.take().unwrap().await, Ok(Ok(()))) && !run.signal.is_cancelled()
-            {
-                let _ = run.request_stop(StopReason::TransportLost);
-            }
+        if replay_job.as_ref().is_some_and(|j| j.is_finished())
+            && !matches!(replay_job.take().unwrap().await, Ok(Ok(())))
+            && !run.signal.is_cancelled()
+        {
+            let _ = run.request_stop(StopReason::TransportLost);
         }
         if replay_job.is_none() && !run.signal.is_cancelled() {
             let replay = run.state.lock().unwrap().stream.replay.pop_front();
@@ -435,10 +435,6 @@ fn client_endpoint(base_port: u16) -> MediaResult<LocalGameStreamEndpoint> {
     LocalGameStreamEndpoint::from_base(address.into(), base_port)
 }
 
-#[cfg(test)]
-#[path = "worker_tests.rs"]
-mod tests;
-
 async fn stop(run: &Arc<Running>, reason: StopReason) -> MediaResult<()> {
     let (stopped, route, route_closed) = {
         let s = run.state.lock().unwrap();
@@ -530,3 +526,7 @@ fn missing() -> MediaError {
         "所需媒体适配器未装配",
     )
 }
+
+#[cfg(test)]
+#[path = "worker_tests.rs"]
+mod tests;

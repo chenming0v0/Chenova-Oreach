@@ -181,7 +181,7 @@ impl GameStreamProxy {
             .find(route.descriptor().context.wire_media_id)
             .ok_or_else(|| error(MediaErrorCode::StaleHandle, "路由不属于此适配器"))?;
         if &state.descriptor != route.descriptor()
-            || lock(&state.identity).as_ptr() != route as *const RouteLease
+            || !std::ptr::eq(lock(&state.identity).as_ptr(), route)
         {
             return Err(error(MediaErrorCode::StaleHandle, "路由描述符不匹配"));
         }

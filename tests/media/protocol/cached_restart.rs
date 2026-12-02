@@ -38,17 +38,19 @@ fn initial_pair_then_two_cached_restarts_keep_approval_route_surface_and_identit
         assert_eq!(h.fixture.count("resume"), 1);
         assert_eq!(*h.store.0.lock().unwrap(), identity);
         assert!(!h.lease_signal.is_cancelled() && !h.route_signal.is_cancelled());
-        let calls = h.factory.calls.lock().unwrap();
-        assert_eq!(
-            calls
+        {
+            let calls = h.factory.calls.lock().unwrap();
+            assert_eq!(
+                calls
+                    .iter()
+                    .map(|call| call.2.bitrate_kbps)
+                    .collect::<Vec<_>>(),
+                [8000, 14000, 8000]
+            );
+            assert!(calls
                 .iter()
-                .map(|call| call.2.bitrate_kbps)
-                .collect::<Vec<_>>(),
-            [8000, 14000, 8000]
-        );
-        assert!(calls
-            .iter()
-            .all(|call| call.0 == SurfaceId(nz(5)) && call.1 == h.context));
+                .all(|call| call.0 == SurfaceId(nz(5)) && call.1 == h.context));
+        }
         for op in operations {
             assert_eq!(
                 op.events
@@ -71,7 +73,6 @@ fn initial_pair_then_two_cached_restarts_keep_approval_route_surface_and_identit
             .collect();
         assert_eq!(handles, [1, 2, 3]);
         h.fixture.joined(3);
-        drop(calls);
         // 完整停止并撤销旧批准后，同一客户端仍可通过原 start 接受普通新批准。
         h.lease_signal.cancel();
         h.route_signal.cancel();
