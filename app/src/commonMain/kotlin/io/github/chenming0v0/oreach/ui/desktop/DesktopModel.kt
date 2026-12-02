@@ -522,7 +522,11 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
             is ApprovalsModal -> { perform(UiAction.CancelApproval, false); perform(UiAction.CancelTailnetApproval, false) }
             else -> Unit
         }
-        if (stop && m is ConnectModal) perform(UiAction.Stop)
+        if (stop) when (m) {
+            is ConnectModal -> perform(UiAction.Stop)
+            is ConnectRouteModal -> if (m.requested) perform(UiAction.CancelDiscovery(m.deviceId), announce = false)
+            else -> Unit
+        }
     }
     fun closeModal() { modals.lastOrNull()?.let { dismiss(it, stop = true) } }
     fun finishModal(m: DesktopModal) { if (!m.visible) modals.remove(m); modals.removeAll { !it.visible } }

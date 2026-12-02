@@ -24,7 +24,9 @@ internal fun RoutePickModal(state: PhoneUiState) {
                 state.submit(modal, UiAction.SelectRoute(null))
             }
             listOf(SourceKind.Official, SourceKind.Server, SourceKind.Tailscale).forEach { kind ->
-                val items = state.lines().filter { it.src == kind }
+                val needsLogin = kind == SourceKind.Official && !state.officialLoggedIn ||
+                    kind == SourceKind.Tailscale && !state.tsLoggedIn
+                val items = if (needsLogin) emptyList() else state.lines().filter { it.src == kind }
                     val id = when (kind) { SourceKind.Official -> GuideTargetIds.ROUTE_OFFICIAL; SourceKind.Server -> GuideTargetIds.ROUTE_SERVER; SourceKind.Tailscale -> GuideTargetIds.ROUTE_TS; else -> null }
                     Column(if (id == null) Modifier else Modifier.guide(id)) {
                         OptGroup(if (kind == SourceKind.Server) "我的服务器" else kind.label, when (kind) {

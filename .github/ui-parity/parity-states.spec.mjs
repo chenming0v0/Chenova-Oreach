@@ -1,5 +1,6 @@
 import { test, expect, settleSemantics } from './evidence.mjs';
 import { boot, clickAction, clickSemantic, control, navigate, dtoCalls } from './interactions.mjs';
+import { dialogPanel } from './semantic-locators.mjs';
 import { capturePair, openReference } from './parity-evidence.mjs';
 import { visualSizes } from './visual-matrix.mjs';
 
@@ -40,7 +41,7 @@ for (const fixture of ['scan-finder', 'scan-server']) test(`phone ${fixture}`, a
   if (fixture === 'scan-server') {
     await clickAction(page, '添加服务器');
     await reference.locator('[data-act="scan-go"]').click();
-    await expect(page.getByText('核对证书指纹', { exact: true })).toBeAttached();
+    await expect(dialogPanel(page, '核对证书指纹')).toBeAttached();
     await expect(reference.getByText('核对证书指纹', { exact: true })).toBeVisible();
     await capturePair(page, reference, info, 'phone-scan-review-fingerprint', 'scan-review-fingerprint', 'synthetic-camera-input');
   }
@@ -93,8 +94,17 @@ test('desktop remote components and control center', async ({ page, context }, i
   await capturePair(page, reference, info, 'desktop-remote', 'remote', 'remote-ui-no-media');
   await clickSemantic(page, page.getByText('控制中心', { exact: true }).last(), false);
   await reference.locator('[data-pop="cc"]').click();
-  await expect(page.getByText('画质', { exact: true }).last()).toBeAttached();
+  await expect(control(page, '画质')).toBeAttached();
   await capturePair(page, reference, info, 'desktop-remote-center', 'remote-center', 'remote-ui-no-media');
+  for (const [section, label] of [
+    ['route', '线路'], ['image', '画质'], ['window', '窗口'], ['volume', '声音'], ['shield', '安全'], ['cube', '工具'],
+  ]) {
+    await clickAction(page, label);
+    const referenceItem = reference.locator(`[data-cc="${section}"]`);
+    await referenceItem.hover();
+    await expect(referenceItem.locator('.cc-sub')).toBeVisible();
+    await capturePair(page, reference, info, `desktop-remote-center-${section}`, `remote-center-${section}`, 'remote-ui-no-media');
+  }
 });
 
 for (const [scene, caption, key] of [['operation', '操作', 'ops'], ['keyboard', '键盘', 'kb']]) {

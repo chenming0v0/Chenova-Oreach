@@ -1,5 +1,5 @@
 import { test, expect } from './evidence.mjs';
-import { boot, clickAction, clickSemantic, control, enterText, navigate, useForm } from './interactions.mjs';
+import { boot, clickAction, clickSemantic, control, field, navigate, useForm } from './interactions.mjs';
 import { openDevice, openRoute } from './flows.mjs';
 import { dialogPanel } from './semantic-locators.mjs';
 import { titleControl } from './title-controls.mjs';
@@ -8,6 +8,16 @@ import { visualSizes } from './visual-matrix.mjs';
 
 const origin = 'https://new.preview.example.invalid';
 const fingerprint = 'A1'.repeat(32);
+
+async function enterPublicField(page, label, value) {
+  const input = field(page, label);
+  await clickSemantic(page, input);
+  const backing = page.locator('.compose-backing-field');
+  await expect(backing).toBeFocused();
+  await page.keyboard.insertText(value);
+  await expect(input).toHaveText(value);
+  await page.keyboard.press('Tab');
+}
 
 for (const size of visualSizes.filter(({ name }) => name === 'phone' || name === 'desktop')) {
   for (const [scene, label, modal, title] of [
@@ -35,8 +45,8 @@ for (const size of visualSizes.filter(({ name }) => name === 'phone' || name ===
     }
     if (scene === 'server-add') {
       await useForm(page, title, ['服务器地址', '证书指纹（SHA-256）']);
-      await enterText(page, '服务器地址', origin);
-      await enterText(page, '证书指纹（SHA-256）', fingerprint);
+      await enterPublicField(page, '服务器地址', origin);
+      await enterPublicField(page, '证书指纹（SHA-256）', fingerprint);
       await clickAction(page, '下一步');
       await expect(dialogPanel(page, '核对证书指纹')).toBeAttached();
       await reference.evaluate(({ url, fp }) => window.MF.update({ step: 2, url, fp }), { url: origin, fp: fingerprint });
@@ -44,9 +54,10 @@ for (const size of visualSizes.filter(({ name }) => name === 'phone' || name ===
     }
   });
 
-  test(`${size.name} account dialog without saved credentials`, async ({ page, context }, info) => {
-    await boot(page, size, 'success');
+  test(`${size.name} account dialog never reveals saved credentials`, async ({ page, context }, info) => {
+    await boot(page, size, 'password-visibility');
     await navigate(page, '我的');
+    await expect(page.getByText(/账号密码|显示密码|隐藏密码/)).toHaveCount(0);
     if (size.platform === 'windows') {
       await titleControl(page, 'account');
       await clickAction(page, '我的账号');

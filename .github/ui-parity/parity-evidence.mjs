@@ -25,6 +25,10 @@ export async function capturePair(page, reference, info, name, scene, scope = 's
   const bytes = await screen.screenshot({ path: info.outputPath(`${name}-reference.png`), animations: 'disabled' });
   const ref = PNG.sync.read(bytes);
   expect([ref.width, ref.height]).toEqual([app.width, app.height]);
+  const pair = new PNG({ width: app.width * 2, height: app.height });
+  PNG.bitblt(ref, pair, 0, 0, ref.width, ref.height, 0, 0);
+  PNG.bitblt(app, pair, 0, 0, app.width, app.height, ref.width, 0);
+  await fs.writeFile(info.outputPath(`${name}-pair.png`), PNG.sync.write(pair));
   const difference = new PNG({ width: app.width, height: app.height });
   let total = 0;
   let changed = 0;
@@ -45,6 +49,7 @@ export async function capturePair(page, reference, info, name, scene, scope = 's
   await fs.writeFile(info.outputPath(`${name}-comparison.json`), JSON.stringify({
     ...metadata, scene, scope, reference_entry: reference.url(), reference_source: source, reference_state: referenceState,
     app_image: `${name}-app.png`, reference_image: `${name}-reference.png`, difference_image: `${name}-difference.png`,
+    pair_image: `${name}-pair.png`, pair_order: ['reference', 'implementation'],
     changed_pixels: changed, mean_absolute_rgb_error: total / (app.width * app.height * 3), verdict: 'review-required',
   }, null, 2));
 }

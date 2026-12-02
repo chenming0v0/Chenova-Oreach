@@ -4,7 +4,7 @@ package io.github.chenming0v0.oreach.ui.integration
 import io.github.chenming0v0.oreach.domain.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (action) {
     is UiAction.Login -> withProfile(action.profileId) { accounts.login(action.username, action.password) }
@@ -60,6 +60,11 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
     }
     UiAction.LogoutTailscale -> tunnelOperation { tunnels.logout() }
     is UiAction.Discover -> discover(action.device, action.port)
+    is UiAction.CancelDiscovery -> connectionGate.withLock {
+        val state = connections.state.value
+        if (state.routesBusy && state.selectedDevice?.trustKey == action.deviceKey) connections.invalidateRoutes()
+        UiResult.Completed("已关闭线路查询")
+    }
     is UiAction.SelectRoute -> {
         val state = connections.state.value
         if (action.routeId != null && state.routes.routes.none { it.id == action.routeId && it.usableAt(clock()) })
@@ -124,11 +129,11 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
     UiAction.Stop -> { connections.disconnect(); UiResult.Accepted("正在停止连接并释放媒体资源") }
     is UiAction.PrepareReconnect -> {
         connections.disconnect()
-        withTimeout(30_000) {
+        val released = withTimeoutOrNull(30_000) {
             connections.state.first { !it.busy && it.phase != LinkPhase.Stopping }
             media.state.first { !it.retainsResources || (!it.stopBusy && it.notice != null) }
         }
-        if (connections.state.value.phase != LinkPhase.Idle || media.state.value.retainsResources) UiResult.Unavailable("旧会话尚未释放，请重试停止")
+        if (released == null || connections.state.value.phase != LinkPhase.Idle || media.state.value.retainsResources) UiResult.Unavailable("旧会话尚未释放，请重试停止")
         else { sessionMode = action.mode; discover(action.device, "") }
     }
     is UiAction.SetInputEnabled -> when {

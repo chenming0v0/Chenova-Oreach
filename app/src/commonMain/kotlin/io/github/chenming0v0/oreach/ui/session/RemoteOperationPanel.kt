@@ -159,8 +159,7 @@ private fun MainPage(
     ) {
         QuickTile("exit", "退出远控") { onExit() }
         QuickTile("rotate", "旋转屏幕", enabled = false) {}
-        QuickTile("volume", if (state.actions.setVolume != null) "声音" else "暂无可用音频",
-            state.soundOn, enabled = state.actions.setVolume != null) { state.toggleSound() }
+        QuickTile("volume", "声音", state.soundOn, enabled = state.actions.setVolume != null) { state.toggleSound() }
         QuickTile("eye", "仅观看", state.watchOnly, enabled = state.actions.setInputEnabled != null) { input.releaseAll(); state.toggleWatch() }
         if (state.micInQuickBar) {
             QuickTile("mic", "麦克风", state.micOn, enabled = false) { state.toggleMic() }
@@ -233,7 +232,6 @@ private fun MainPage(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            OreachDivider()
             if (state.touchMode == TouchMode.POINTER) {
                 ToggleRow(
                     label = "显示鼠标按键",
@@ -297,9 +295,10 @@ private fun QuickTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Glyph(icon, 24.dp, Color.White, 1.8f)
+        val ink = if (enabled) Color.White else Color.White.copy(alpha = 0.55f)
+        Glyph(icon, 24.dp, ink, 1.8f)
         Spacer(Modifier.height(5.dp))
-        BasicText(if (enabled) label else "$label · 不可用", style = TextStyle(fontSize = 10.sp, color = if (enabled) Color.White else Color.Gray))
+        BasicText(label, style = TextStyle(fontSize = 10.sp, color = ink), maxLines = 1)
     }
 }
 
@@ -480,16 +479,17 @@ private fun PeripheralPage(state: RemoteSessionState) {
         Column {
             ToggleRow(
                 icon = "mic",
-                label = "麦克风 · 当前不可用",
+                label = "麦克风",
+                desc = "当前会话不支持麦克风",
                 checked = state.micOn,
                 onChange = {}, enabled = false,
             )
             OreachDivider()
             ToggleRow(
                 label = "在「操作」顶部快捷栏显示",
-                desc = "开启后可以在顶部快捷栏直接开关麦克风",
+                desc = "当前会话不支持麦克风",
                 checked = state.micInQuickBar,
-                onChange = { state.micInQuickBar = it },
+                onChange = {}, enabled = false,
             )
         }
     }
@@ -512,7 +512,11 @@ private fun MorePage(
     }
     Spacer(Modifier.height(10.dp))
     val relayable = false
-    val why = "当前不支持会话内改走中转，请在下次连接前选择线路"
+    val why = when (state.info.path.source) {
+        "official" -> "官方线路不提供中转，换到自有服务器线路才行"
+        "ts", "tailscale" -> "Tailscale 的中转由网络状态决定，当前会话无法手动切换"
+        else -> "当前不支持会话内改走中转，请在下次连接前选择线路"
+    }
     PanelCard {
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).padding(horizontal = 14.dp, vertical = 8.dp),

@@ -3,13 +3,19 @@ import shutil
 from pathlib import Path
 
 
+def replace_once(path, replacements):
+    source = path.read_text(encoding='utf-8')
+    for before, after in replacements.items():
+        assert source.count(before) == 1, (path, before)
+        source = source.replace(before, after)
+    path.write_text(source, encoding='utf-8')
+
+
 def main():
     assert os.environ.get('GITHUB_ACTIONS') == 'true'
     fixture = Path(__file__).with_name('ParityFixtures.kt')
     preview = Path('src/wasmJsMain/kotlin/io/github/chenming0v0/oreach/preview')
-    entry = preview / 'Main.kt'
-    source = entry.read_text(encoding='utf-8')
-    replacements = {
+    replace_once(preview / 'Main.kt', {
         '    val entry = parameter("entry")': '    val fixture = parameter("fixture")\n    val entry = parameter("entry")',
         'publishContext(platform, scenario, entry, if (entry == "app") root else "PrototypeAssets")':
             'publishContext(platform, scenario, entry, if (fixture == "remote-ui") '
@@ -22,11 +28,12 @@ def main():
         '                        mediaPlatform = engine.mediaPlatform)\n                    else -> DesktopRoot':
             '                        mediaPlatform = engine.mediaPlatform, scanner = parityScanner(fixture))\n'
             '                    else -> DesktopRoot',
-    }
-    for before, after in replacements.items():
-        assert source.count(before) == 1, before
-        source = source.replace(before, after)
-    entry.write_text(source, encoding='utf-8')
+    })
+    replace_once(preview / 'DemoDevices.kt', {
+        'return items.filterNot { profile.id to it.text("device_id") in revoked }':
+            'val shown = if (profile == DemoFixtures.official && scenario != "parity-pagination") items.take(2) else items\n'
+            '        return shown.filterNot { profile.id to it.text("device_id") in revoked }',
+    })
     shutil.copyfile(fixture, preview / fixture.name)
 
 

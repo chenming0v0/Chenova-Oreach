@@ -27,7 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -65,8 +64,6 @@ fun RemoteWindow(
     Box(modifier.fillMaxSize().background(Color.Black)) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().height(42.dp).prototypeEnter(kind = PrototypeEnter.Window).background(palette.sideBg).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(18.dp).clip(RoundedCornerShape(5.dp)).background(Brush.linearGradient(listOf(Color(0xFF3482FF), Color(0xFF8B6CFF)))))
-                Spacer(Modifier.width(8.dp))
                 Row(Modifier.align(Alignment.Bottom).height(34.dp).clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)).background(palette.mainBg).padding(start = 12.dp, end = 6.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DIcon("shield", 15.dp, c.onSurface, 1.8f)
