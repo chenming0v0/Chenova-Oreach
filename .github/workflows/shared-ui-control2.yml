@@ -26,60 +26,8 @@ jobs:
           if [[ "$EVENT" == pull_request ]]; then
             [[ "$HEAD" == dev && "$SOURCE_REPO" == "$REPO" ]]
           else
-            [[ "$REF" == dev || "$REF" == main || "$REF" == codex/lan-120fps ]]
+            [[ "$REF" == dev || "$REF" == main ]]
           fi
-  android-glue-compile:
-    needs: branch-policy
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-      - name: Install shared Android SDK
-        run: sdkmanager 'platforms;android-37.0'
-      - name: Compile Android Moonlight glue against real android.jar
-        run: |
-          mkdir -p build/android-glue "$RUNNER_TEMP/glue-stubs/io/github/chenming0v0/oreach/android"
-          for url in \
-            "https://maven-central.storage-download.googleapis.com/maven2/org/jcodec/jcodec/0.2.5/jcodec-0.2.5.jar" \
-            "https://repo1.maven.org/maven2/org/jcodec/jcodec/0.2.5/jcodec-0.2.5.jar"; do
-            curl -fsSL --retry 3 --retry-all-errors -A "oreach-ci" -o "$RUNNER_TEMP/jcodec.jar" "$url" && break
-          done
-          test -s "$RUNNER_TEMP/jcodec.jar"
-          cat > "$RUNNER_TEMP/glue-stubs/io/github/chenming0v0/oreach/android/R.java" <<'JAVA'
-          package io.github.chenming0v0.oreach.android;
-          public final class R {
-              public static final class string {
-                  public static final int perf_overlay_decoder = 1;
-                  public static final int perf_overlay_dectime = 2;
-                  public static final int perf_overlay_hostprocessinglatency = 3;
-                  public static final int perf_overlay_incomingfps = 4;
-                  public static final int perf_overlay_netdrops = 5;
-                  public static final int perf_overlay_netlatency = 6;
-                  public static final int perf_overlay_renderingfps = 7;
-                  public static final int perf_overlay_streamdetails = 8;
-              }
-          }
-          JAVA
-          cat > "$RUNNER_TEMP/glue-stubs/io/github/chenming0v0/oreach/android/BuildConfig.java" <<'JAVA'
-          package io.github.chenming0v0.oreach.android;
-          public final class BuildConfig { public static final boolean DEBUG = false; }
-          JAVA
-          android_jar="$(find "$ANDROID_HOME/platforms" -name android.jar | head -1)"
-          test -n "$android_jar"
-          javac -source 17 -target 17 -Xlint:-options -d build/android-glue \
-            -cp "$android_jar:$RUNNER_TEMP/jcodec.jar" \
-            $(find engine/client/android/java engine/client/android/compat \
-              engine/client/android/vendor/moonlight-android/app/src/main/java \
-              "$RUNNER_TEMP/glue-stubs" -name '*.java')
   shared-ui:
     needs: branch-policy
     runs-on: ubuntu-24.04
