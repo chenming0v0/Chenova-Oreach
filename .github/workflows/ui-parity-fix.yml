@@ -62,6 +62,7 @@ jobs:
               json.dumps(snapshot, indent=2) + '\n', encoding='utf-8')
           PY
           python3 -B scripts/prepare.py
+          python3 -B ../Chenova-Oreach/.github/ui-parity/install-fixtures.py
       - name: Install pinned Chromium for cloud-only QA
         working-directory: preview/design-preview/qa
         run: |
@@ -91,10 +92,10 @@ jobs:
           path.write_text(json.dumps(info, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
           PY
           cp ../Chenova-Oreach/.github/ui-parity/*.mjs qa/
-      - name: Capture 64 reference, implementation and difference sets
+      - name: Capture the 64 page matrix plus dialogs and component states
         if: ${{ !cancelled() && steps.stage.outcome == 'success' }}
         working-directory: preview/design-preview/qa
-        run: npm test -- parity-matrix.spec.mjs --workers=2
+        run: npm test -- 'parity-.*\.spec\.mjs' --fully-parallel --workers=3
       - name: Run shared Compose and domain tests
         if: ${{ !cancelled() && steps.distribution.outcome == 'success' }}
         run: |

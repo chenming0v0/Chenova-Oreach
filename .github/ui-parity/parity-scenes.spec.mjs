@@ -1,0 +1,88 @@
+import { test, expect } from './evidence.mjs';
+import { boot, clickAction, clickSemantic, control, enterText, navigate, useForm } from './interactions.mjs';
+import { openDevice, openRoute } from './flows.mjs';
+import { dialogPanel } from './semantic-locators.mjs';
+import { titleControl } from './title-controls.mjs';
+import { capturePair, openReference, referenceModal } from './parity-evidence.mjs';
+import { visualSizes } from './visual-matrix.mjs';
+
+const origin = 'https://new.preview.example.invalid';
+const fingerprint = 'A1'.repeat(32);
+
+for (const size of visualSizes.filter(({ name }) => name === 'phone' || name === 'desktop')) {
+  for (const [scene, label, modal, title] of [
+    ['official-login', '官方服务器', { type: 'login-official', account: '', password: '' }, '登录官方服务器'],
+    ['tailscale-login', 'Tailscale', { type: 'login-ts', key: '' }, '登录 Tailscale'],
+    ['server-add', '添加服务器', { type: 'add-server', step: 1, url: '', fp: '', name: '', pwd: '' }, '添加服务器'],
+  ]) test(`${size.name} ${scene}`, async ({ page, context }, info) => {
+    const scenario = label === '添加服务器' ? 'empty' : 'signed-out';
+    await boot(page, size, scenario);
+    await navigate(page, '服务器');
+    await clickSemantic(page, control(page, label).last());
+    await expect(dialogPanel(page, title)).toBeAttached();
+    const reference = await openReference(context, size, 'signed-out', 'Dark', 'servers');
+    if (scenario === 'empty') await reference.evaluate(() => {
+      window.MF.state.auth.servers = [];
+      window.MF.renderPage();
+    });
+    await referenceModal(reference, modal);
+    await capturePair(page, reference, info, `${size.name}-${scene}`, scene);
+    if (scene === 'tailscale-login') {
+      await clickAction(page, '使用 Auth Key');
+      await expect(page.getByRole('textbox')).toHaveCount(1);
+      await reference.evaluate(() => window.MF.update({ keyMode: true, key: '' }));
+      await capturePair(page, reference, info, `${size.name}-tailscale-auth-key`, 'tailscale-auth-key');
+    }
+    if (scene === 'server-add') {
+      await useForm(page, title, ['服务器地址', '证书指纹（SHA-256）']);
+      await enterText(page, '服务器地址', origin);
+      await enterText(page, '证书指纹（SHA-256）', fingerprint);
+      await clickAction(page, '下一步');
+      await expect(dialogPanel(page, '核对证书指纹')).toBeAttached();
+      await reference.evaluate(({ url, fp }) => window.MF.update({ step: 2, url, fp }), { url: origin, fp: fingerprint });
+      await capturePair(page, reference, info, `${size.name}-server-fingerprint`, 'server-fingerprint');
+    }
+  });
+
+  test(`${size.name} account dialog without saved credentials`, async ({ page, context }, info) => {
+    await boot(page, size, 'success');
+    await navigate(page, '我的');
+    if (size.platform === 'windows') {
+      await titleControl(page, 'account');
+      await clickAction(page, '我的账号');
+    } else await clickAction(page, '官方演示账号');
+    await expect(dialogPanel(page, '我的账号')).toBeAttached();
+    await expect(page.getByText(/账号密码|显示密码|隐藏密码/)).toHaveCount(0);
+    const reference = await openReference(context, size, 'success', 'Dark', 'mine');
+    await referenceModal(reference, { type: 'account' });
+    await capturePair(page, reference, info, `${size.name}-account`, 'account');
+  });
+
+  for (const [device, id] of [['演示工作站', 'official-workstation'], ['演示手机', 'official-phone']]) {
+    test(`${size.name} device ${id}`, async ({ page, context }, info) => {
+      await boot(page, size, 'success');
+      await openDevice(page, device);
+      const reference = await openReference(context, size, 'success', 'Dark');
+      await reference.locator(`#page [data-id="${id}"]`).first().click();
+      await capturePair(page, reference, info, `${size.name}-device-${id}`, `device-${id}`);
+      if (id === 'official-workstation') {
+        await openRoute(page);
+        await expect(dialogPanel(page, '远程控制 · 选择线路')).toBeAttached();
+        await referenceModal(reference, { type: 'connect-route', id, mode: 'control', pick: null });
+        await capturePair(page, reference, info, `${size.name}-device-route-unavailable`, 'device-route-unavailable');
+      }
+    });
+  }
+}
+
+test('desktop notices and menu', async ({ page, context }, info) => {
+  const size = visualSizes.find(({ name }) => name === 'desktop');
+  await boot(page, size, 'success');
+  const reference = await openReference(context, size, 'success', 'Dark');
+  await titleControl(page, 'notice');
+  await reference.locator('[data-pop="notice"]').click();
+  await capturePair(page, reference, info, 'desktop-notices', 'notices');
+  await titleControl(page, 'menu');
+  await reference.locator('[data-pop="menu"]').click();
+  await capturePair(page, reference, info, 'desktop-menu', 'menu');
+});

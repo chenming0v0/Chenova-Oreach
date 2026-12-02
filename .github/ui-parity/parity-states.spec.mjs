@@ -1,0 +1,120 @@
+import { test, expect, settleSemantics } from './evidence.mjs';
+import { boot, clickAction, clickSemantic, control, navigate, dtoCalls } from './interactions.mjs';
+import { capturePair, openReference } from './parity-evidence.mjs';
+import { visualSizes } from './visual-matrix.mjs';
+
+const phone = visualSizes.find(({ name }) => name === 'phone');
+const desktop = visualSizes.find(({ name }) => name === 'desktop');
+const landscape = visualSizes.find(({ name }) => name === 'landscape');
+
+async function openScanner(page) {
+  const buttons = page.getByRole('button');
+  const candidates = [];
+  for (let index = 0; index < await buttons.count(); index++) {
+    const box = await buttons.nth(index).boundingBox();
+    if (box && box.x > phone.width - 80 && box.y < 100 && box.width === 34 && box.height === 34) candidates.push(index);
+  }
+  expect(candidates, '我的页面右上角唯一的扫码按钮').toHaveLength(1);
+  await clickSemantic(page, buttons.nth(candidates[0]), false);
+  await expect(page.getByText('扫一扫', { exact: true })).toBeAttached();
+}
+
+for (const fixture of ['scan-finder', 'scan-server']) test(`phone ${fixture}`, async ({ page, context }, info) => {
+  await boot(page, phone, 'signed-out', 'Dark', { fixture });
+  await navigate(page, '我的');
+  const reference = await openReference(context, phone, 'signed-out', 'Dark', 'mine');
+  await openScanner(page);
+  if (fixture === 'scan-finder') {
+    await reference.evaluate(() => window.MF.open({ type: 'scan', found: null }));
+    await expect(reference.locator('.scan-view')).toBeVisible();
+  } else {
+    await reference.evaluate(() => {
+      window.MF.SAMPLE_CRED = { name: '演示服务器', url: 'https://new.preview.example.invalid', fp: 'A1'.repeat(32) };
+      window.MF.actions.scan();
+    });
+    await expect(page.getByText('扫到服务器登录码', { exact: true })).toBeAttached();
+    await expect(reference.locator('.scan-sheet')).toBeVisible();
+  }
+  await capturePair(page, reference, info, `phone-${fixture}`, fixture, 'synthetic-camera-input');
+  expect((await dtoCalls(page)).filter(call => call.operation === 'backend' && call.request.method === 'POST')).toEqual([]);
+  if (fixture === 'scan-server') {
+    await clickAction(page, '添加服务器');
+    await reference.locator('[data-act="scan-go"]').click();
+    await expect(page.getByText('核对证书指纹', { exact: true })).toBeAttached();
+    await expect(reference.getByText('核对证书指纹', { exact: true })).toBeVisible();
+    await capturePair(page, reference, info, 'phone-scan-review-fingerprint', 'scan-review-fingerprint', 'synthetic-camera-input');
+  }
+});
+
+for (const size of [phone, desktop]) test(`${size.name} first launch guide`, async ({ page, context }, info) => {
+  await boot(page, size, 'signed-out', 'Dark', { guide: 'fresh' });
+  const reference = await openReference(context, size, 'signed-out', 'Dark');
+  await reference.evaluate(() => window.MF.guide.reset());
+  const sequence = [];
+  const referenceNext = reference.locator('#coach .coach-next');
+  await expect(referenceNext).toBeVisible();
+  await expect(control(page, '下一步')).toBeAttached();
+  for (let step = 1; step <= 20; step++) {
+    await settleSemantics(page);
+    const last = control(page, '知道了');
+    const next = control(page, '下一步');
+    const action = await last.count() ? last : next;
+    const appHasStep = await action.count() > 0;
+    const referenceHasStep = await referenceNext.count() > 0;
+    if (!appHasStep && !referenceHasStep) break;
+    const name = `guide-${String(step).padStart(2, '0')}`;
+    await capturePair(page, reference, info, `${size.name}-${name}`, name, 'first-launch-guide');
+    sequence.push({ step, implementation_step: appHasStep, reference_step: referenceHasStep });
+    if (appHasStep) await clickSemantic(page, action, false);
+    if (referenceHasStep) await referenceNext.click();
+    await page.waitForTimeout(350);
+  }
+  await info.attach('guide-coverage', { body: JSON.stringify(sequence), contentType: 'application/json' });
+  expect((await dtoCalls(page)).filter(call => call.operation === 'connect' || call.operation === 'backend' && call.request.method === 'POST')).toEqual([]);
+});
+
+async function openRemoteComponents(page, reference, size, keymap = false) {
+  await page.setViewportSize({ width: size.width, height: size.height });
+  const query = new URLSearchParams({ platform: size.platform, theme: 'Dark', scenario: 'success', framed: '1', motion: 'still', fixture: 'remote-ui' });
+  if (keymap) query.set('keymap', 'on');
+  await page.goto(`/app.html?${query}`);
+  await expect(page.locator('body')).toHaveAttribute('data-preview-ready', 'true', { timeout: 60_000 });
+  await expect(page.locator('body')).toHaveAttribute('data-preview-root', size.platform === 'android' ? 'PhoneRemoteScreen' : 'RemoteWindow');
+  await reference.evaluate(mapped => {
+    window.MF.openSession({ name: '演示工作站', deviceId: 'official-workstation', path: { name: '演示线路', label: '官方', src: 'official' }, lat: null },
+      mapped ? { ui: { hideBar: 'never' } } : {});
+    if (mapped) window.MF.actions['km-toggle']();
+  }, keymap);
+}
+
+test('desktop remote components and control center', async ({ page, context }, info) => {
+  const reference = await openReference(context, desktop, 'success', 'Dark');
+  await openRemoteComponents(page, reference, desktop);
+  await capturePair(page, reference, info, 'desktop-remote', 'remote', 'remote-ui-no-media');
+  await clickSemantic(page, page.getByText('控制中心', { exact: true }).last(), false);
+  await reference.locator('[data-pop="cc"]').click();
+  await expect(page.getByText('画质', { exact: true }).last()).toBeAttached();
+  await capturePair(page, reference, info, 'desktop-remote-center', 'remote-center', 'remote-ui-no-media');
+});
+
+for (const [scene, caption, key] of [['operation', '操作', 'ops'], ['keyboard', '键盘', 'kb']]) {
+  test(`landscape remote ${scene}`, async ({ page, context }, info) => {
+    const reference = await openReference(context, landscape, 'success', 'Dark');
+    await openRemoteComponents(page, reference, landscape);
+    await capturePair(page, reference, info, `landscape-remote-${scene}-base`, 'remote', 'remote-ui-no-media');
+    await clickSemantic(page, page.getByText(caption, { exact: true }).last(), false);
+    await reference.locator(`[data-act="ps-rail"][data-key="${key}"]`).click();
+    await expect(page.getByText(scene === 'operation' ? '退出远控' : '电脑键盘', { exact: true }).last()).toBeAttached();
+    await capturePair(page, reference, info, `landscape-remote-${scene}`, `remote-${scene}`, 'remote-ui-no-media');
+  });
+}
+
+test('landscape keymap editing', async ({ page, context }, info) => {
+  const reference = await openReference(context, landscape, 'success', 'Dark');
+  await openRemoteComponents(page, reference, landscape, true);
+  await clickSemantic(page, page.getByText('操作', { exact: true }).last(), false);
+  await reference.locator('[data-act="ps-rail"][data-key="ops"]').click();
+  await clickAction(page, '编辑键位');
+  await reference.locator('[data-act="km-edit"]').click();
+  await capturePair(page, reference, info, 'landscape-keymap-edit', 'keymap-edit', 'remote-ui-no-media');
+});
