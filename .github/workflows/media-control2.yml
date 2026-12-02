@@ -371,6 +371,9 @@ jobs:
     needs: branch-policy
     runs-on: windows-2022
     timeout-minutes: 180
+    env:
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 512M
     steps:
       - uses: actions/checkout@v4
         with:
@@ -404,6 +407,29 @@ jobs:
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-pkgconf
+      - name: Prepare pinned ccache and identify the UCRT64 toolchain
+        id: native-cache
+        if: vars.OREACH_DISABLE_NATIVE_CACHE != 'true'
+        continue-on-error: true
+        shell: msys2 {0}
+        run: python -B scripts/media/windows_native_cache.py setup
+      - name: Cache verified Windows native downloads
+        if: steps.native-cache.outcome == 'success' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main')
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/oreach-downloads
+          key: native-downloads-v1-${{ steps.native-cache.outputs.toolchain }}-${{ hashFiles('third_party/media/upstreams.lock.json') }}-${{ inputs.clients_expanded_lock && hashFiles(inputs.clients_expanded_lock) || 'bootstrap' }}
+      - name: Cache UCRT64 compilation objects
+        if: steps.native-cache.outcome == 'success' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main')
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        continue-on-error: true
+        env:
+          OBJECT_PREFIX: ucrt64-objects-v1-${{ steps.native-cache.outputs.toolchain }}-${{ hashFiles('third_party/media/upstreams.lock.json', 'third_party/media/patches/**', 'scripts/media/native_dependencies.py', 'scripts/media/windows_native_cache.py', 'scripts/media/windows_clients.py', 'scripts/media/windows/CMakeLists.txt', 'tests/media/windows/CMakeLists.txt') }}-${{ inputs.clients_expanded_lock && hashFiles(inputs.clients_expanded_lock) || 'bootstrap' }}-
+        with:
+          path: ${{ runner.temp }}/oreach-ccache
+          key: ${{ env.OBJECT_PREFIX }}${{ github.sha }}
+          restore-keys: ${{ env.OBJECT_PREFIX }}
       - name: Record actual hosted desktop and audio session
         shell: pwsh
         run: ./scripts/media/windows_session.ps1
@@ -436,9 +462,12 @@ jobs:
         id: native-build
         shell: msys2 {0}
         env:
+          CMAKE_C_COMPILER_LAUNCHER: ${{ env.OREACH_NATIVE_CCACHE && 'ccache' || '' }}
+          CMAKE_CXX_COMPILER_LAUNCHER: ${{ env.OREACH_NATIVE_CCACHE && 'ccache' || '' }}
           EXPANDED_LOCK: ${{ inputs.clients_expanded_lock }}
         run: |
           set -euo pipefail
+          if [[ -n "${OREACH_NATIVE_CCACHE:-}" ]]; then ccache --zero-stats; fi
           args=()
           if [[ -n "$EXPANDED_LOCK" ]]; then args+=(--expanded-lock "$EXPANDED_LOCK"); fi
           export OREACH_MSYS2_BASH="$(cygpath -am /usr/bin/bash.exe)"
@@ -517,6 +546,8 @@ jobs:
         continue-on-error: true
         shell: msys2 {0}
         env:
+          CMAKE_C_COMPILER_LAUNCHER: ${{ env.OREACH_NATIVE_CCACHE && 'ccache' || '' }}
+          CMAKE_CXX_COMPILER_LAUNCHER: ${{ env.OREACH_NATIVE_CCACHE && 'ccache' || '' }}
           SDL_AUDIODRIVER: wasapi
         run: |
           set +e
@@ -527,6 +558,10 @@ jobs:
           status=$?
           cat build/media-sdl-volume-evidence/sdl-volume.log
           exit "$status"
+      - name: Record UCRT64 cache hits and runtime hashes
+        if: success() && steps.native-cache.outcome == 'success'
+        shell: msys2 {0}
+        run: python -B scripts/media/windows_native_cache.py report
       - name: Validate SDL audio results and bind the real endpoint to this run
         id: sdl-volume-validation
         if: always()

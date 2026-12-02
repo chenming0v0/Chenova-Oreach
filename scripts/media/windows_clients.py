@@ -12,6 +12,7 @@ from native_dependencies import Dependencies
 from package_sources import package
 from provenance import build_info, checksum_directory, collect_licenses, dependency_packages, require_cloud_windows, spdx
 from source_lock import DEFAULT_LOCK, REPO, dump, load_lock
+from windows_native_cache import bind_packages
 from windows_dependencies import native, prepare
 from windows_sunshine import execute
 
@@ -44,7 +45,9 @@ def build(work, output, lock_path, expanded_lock=None):
         fetch(lock_path, sources, cache=cache / 'upstream' if cache else None)
         verify_tree(lock, sources)
         deps = work / 'dependencies'
-        prepare(deps / 'msys2', expanded_lock, lock_path, cache=cache / 'msys2' if cache else None)
+        expanded = prepare(deps / 'msys2', expanded_lock, lock_path, cache=cache / 'msys2' if cache else None)
+        if os.environ.get('OREACH_NATIVE_CCACHE'):
+            bind_packages(expanded)
         prefix = work / 'prefix'
         Dependencies(sources, work / 'dependency-build', prefix, lock_path).build()
         builddir = work / 'native-build'
