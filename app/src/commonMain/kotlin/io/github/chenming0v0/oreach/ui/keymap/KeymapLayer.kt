@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -90,7 +91,9 @@ fun KeymapLayer(
             var drag by remember { mutableStateOf(Offset.Zero) }
             val reduced = LocalPrototypeMotion.current.reduced
             val intro = remember(reduced) { Animatable(if (reduced || state.edit) 1f else 0f) }
-            LaunchedEffect(intro) { intro.animateTo(1f, tween(420, delayMillis = index.coerceAtMost(12) * 20, easing = OreachMotion.bounce)) }
+            LaunchedEffect(intro) {
+                if (intro.value < 1f) intro.animateTo(1f, tween(500, delayMillis = index % 3 * 40, easing = OreachMotion.spring))
+            }
             Box(
                 Modifier.offset { IntOffset((mapped.x / 100f * widthPx - wPx / 2f).roundToInt(), (mapped.y / 100f * heightPx - hPx / 2f).roundToInt()) }
                     .size(w, h)
@@ -139,12 +142,24 @@ fun KeymapLayer(
                     },
             ) {
                 KeymapKeyView(mapped, state, pressed, drag, intro.value)
-                if (state.edit && state.selectedId == mapped.id) Box(
-                    Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-6).dp).size(24.dp)
-                        .background(RemotePalette.red, CircleShape).semantics { contentDescription = "删除" }
-                        .clickable(role = Role.Button) { state.deleteKey(mapped.id) },
-                    contentAlignment = Alignment.Center,
-                ) { Glyph("close", 11.dp, Color.White, 3f) }
+                if (state.edit && state.selectedId == mapped.id) {
+                    val joystick = mapped.type == KeymapKeyType.JOY
+                    val entry = remember(reduced) { Animatable(if (reduced) 1f else 0f) }
+                    LaunchedEffect(entry) { if (!reduced) entry.animateTo(1f, tween(400, easing = OreachMotion.spring)) }
+                    Box(
+                        Modifier.align(Alignment.TopEnd)
+                            .offset(x = if (joystick) (-8).dp else 6.dp, y = if (joystick) 8.dp else (-6).dp).size(20.dp)
+                            .graphicsLayer {
+                                scaleX = .4f + .6f * entry.value
+                                scaleY = scaleX
+                                alpha = entry.value.coerceIn(0f, 1f)
+                            }
+                            .shadow(3.dp, CircleShape)
+                            .background(RemotePalette.red, CircleShape).semantics { contentDescription = "删除" }
+                            .clickable(role = Role.Button) { state.deleteKey(mapped.id) },
+                        contentAlignment = Alignment.Center,
+                    ) { Glyph("close", 11.dp, Color.White, 3f) }
+                }
             }
         } }
     }
@@ -210,7 +225,6 @@ private fun KeymapKeyView(
         label = "km-press",
     )
     val selected = state.edit && state.selectedId == key.id
-    val baseScale = 1f
     val wide = key.type == KeymapKeyType.KEY && key.label.length >= 5
     val shape = when {
         wide -> RoundedCornerShape(20.dp)
@@ -236,11 +250,11 @@ private fun KeymapKeyView(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
-                scaleX = baseScale * pressScale * intro
-                scaleY = baseScale * pressScale * intro
+                scaleX = pressScale * (.3f + .7f * intro)
+                scaleY = scaleX
                 translationX = dragOffset.x
                 translationY = dragOffset.y
-                alpha = (state.alpha / 100f).coerceIn(0.2f, 1f)
+                alpha = (state.alpha / 100f).coerceIn(0.2f, 1f) * intro.coerceIn(0f, 1f)
             }
             .background(background, shape)
             .then(if (state.edit && !selected) Modifier.keymapDashedOutline(borderColor, corner) else Modifier.border(1.5.dp, borderColor, shape))

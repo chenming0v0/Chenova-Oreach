@@ -2,8 +2,10 @@
 package io.github.chenming0v0.oreach.ui.keymap
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,6 +26,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -48,6 +51,7 @@ import io.github.chenming0v0.oreach.ui.session.SegmentOption
 import io.github.chenming0v0.oreach.ui.session.SinkBox
 import io.github.chenming0v0.oreach.ui.session.rememberLoopFraction
 import io.github.chenming0v0.oreach.ui.theme.LocalPrototypeMotion
+import io.github.chenming0v0.oreach.ui.theme.OreachMotion
 import io.github.chenming0v0.oreach.ui.theme.PrototypeEnter
 import io.github.chenming0v0.oreach.ui.theme.prototypeEnter
 import io.github.chenming0v0.oreach.ui.theme.rememberPrototypeIndicator
@@ -159,18 +163,25 @@ private fun ComboSlots(state: KeymapState) {
                     style = TextStyle(fontSize = 18.sp, color = Color.White.copy(alpha = 0.5f)),
                 )
             }
-            val filled = index < state.combo.size
+            val keyLabel = state.combo.getOrNull(index)
+            val filled = keyLabel != null
             val next = index == state.combo.size
             val motion = LocalPrototypeMotion.current
-            val borderAlpha = if (next && !motion.reduced) {
+            val breath = if (next && !motion.reduced) {
                 val fraction = rememberLoopFraction(1600)
-                0.45f + 0.55f * (1f - kotlin.math.abs(2f * fraction - 1f))
+                1f - .45f * OreachMotion.inOut.transform(2f * minOf(fraction, 1f - fraction))
             } else 1f
+            val entry = remember(keyLabel, motion.reduced) { Animatable(if (filled && !motion.reduced) 0f else 1f) }
+            LaunchedEffect(entry) { if (entry.value < 1f) entry.animateTo(1f, tween(450, easing = OreachMotion.bounce)) }
             Box(
                 modifier = Modifier
                     .widthIn(min = 70.dp)
                     .height(36.dp)
-                    .then(if (filled) Modifier.prototypeEnter(kind = PrototypeEnter.Pop, sequenceKey = state.combo[index]) else Modifier)
+                    .graphicsLayer {
+                        alpha = breath * entry.value.coerceIn(0f, 1f)
+                        scaleX = .4f + .6f * entry.value
+                        scaleY = scaleX
+                    }
                     .clip(RoundedCornerShape(10.dp))
                     .background(
                         if (filled) RemotePalette.blue else {
@@ -179,7 +190,7 @@ private fun ComboSlots(state: KeymapState) {
                     )
                     .then(
                         if (next) {
-                            Modifier.keymapDashedOutline(RemotePalette.blue.copy(alpha = borderAlpha), 10.dp)
+                            Modifier.keymapDashedOutline(RemotePalette.blue, 10.dp)
                         } else {
                             Modifier
                         },
@@ -188,7 +199,7 @@ private fun ComboSlots(state: KeymapState) {
                 contentAlignment = Alignment.Center,
             ) {
                 BasicText(
-                    if (filled) state.combo[index] else "请添加",
+                    keyLabel ?: "请添加",
                     style = TextStyle(
                         fontSize = 13.sp,
                         fontWeight = if (filled) FontWeight.SemiBold else FontWeight.Normal,
@@ -238,7 +249,8 @@ private fun PickTabs(state: KeymapState, combo: Boolean) {
             }
         }
         }
-        indicator.Track(state.tab, RemotePalette.blue, 2.5.dp, Modifier.align(Alignment.BottomStart))
+        indicator.Track(state.tab, RemotePalette.blue, 2.5.dp, Modifier.align(Alignment.BottomStart),
+            motion = tween(620, easing = OreachMotion.spring))
     }
 }
 
@@ -370,6 +382,7 @@ private fun FullKeyboardBoard(
                 mini = true,
                 itemHeight = 35.dp,
                 trackColor = Color(0xFF242426),
+                indicatorMotion = tween(620, easing = OreachMotion.spring),
             )
             val rows = if (state.side == KeymapSide.CTRL) sideCtrlRows else sideNumRows
             rows.forEach { row ->

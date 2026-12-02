@@ -3,7 +3,7 @@ package io.github.chenming0v0.oreach.ui.scan
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -60,15 +60,10 @@ import io.github.chenming0v0.oreach.ui.theme.OreachMotion
 internal fun ScanViewfinder(found: Boolean, cameraContent: @Composable (Modifier) -> Unit) {
     val reduced = LocalPrototypeMotion.current.reduced
     val sweep = if (!found && !reduced) rememberLoopFraction(2200) else 0.5f
-    val checkScale by animateFloatAsState(
-        targetValue = if (found) 1f else 0.4f,
-        animationSpec = if (reduced) snap() else spring(dampingRatio = 0.5f, stiffness = 380f),
-        label = "scan-check",
-    )
-    val checkAlpha by animateFloatAsState(
+    val checkEntered by animateFloatAsState(
         targetValue = if (found) 1f else 0f,
-        animationSpec = if (reduced) snap() else spring(stiffness = 600f),
-        label = "scan-check-alpha",
+        animationSpec = if (reduced || !found) snap() else tween(600, easing = OreachMotion.bounce),
+        label = "scan-check",
     )
     Box(Modifier.size(236.dp)) {
         cameraContent(Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)))
@@ -86,8 +81,8 @@ internal fun ScanViewfinder(found: Boolean, cameraContent: @Composable (Modifier
                         .fillMaxWidth()
                         .height(14.dp)
                         .graphicsLayer {
-                            translationY = (214.dp.toPx() * OreachMotion.cssEaseInOut.transform(sweep)) - 6.dp.toPx()
-                            alpha = ((minOf(sweep, 1f - sweep)) / 0.15f).coerceIn(0f, 1f)
+                            translationY = (214.dp.toPx() * OreachMotion.inOut.transform(sweep)) - 6.dp.toPx()
+                            alpha = OreachMotion.inOut.transform((minOf(sweep, 1f - sweep) / 0.12f).coerceIn(0f, 1f))
                         },
                 ) {
                     val blue = Color(0xFF3482FF)
@@ -104,13 +99,13 @@ internal fun ScanViewfinder(found: Boolean, cameraContent: @Composable (Modifier
             }
         }
 
-        Box(
+        if (found) Box(
             modifier = Modifier
                 .align(Alignment.Center)
                 .graphicsLayer {
-                    scaleX = checkScale
-                    scaleY = checkScale
-                    alpha = checkAlpha
+                    scaleX = 0.4f + 0.6f * checkEntered
+                    scaleY = scaleX
+                    alpha = checkEntered.coerceIn(0f, 1f)
                 }
                 .size(68.dp)
                 .background(OreachTheme.colors.good.copy(alpha = 0.28f), CircleShape),

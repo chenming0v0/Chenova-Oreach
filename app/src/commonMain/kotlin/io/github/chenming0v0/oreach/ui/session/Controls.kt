@@ -2,6 +2,7 @@
 package io.github.chenming0v0.oreach.ui.session
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -227,6 +228,7 @@ fun OreachSegmented(
     enabled: Boolean = true,
     trackColor: Color = Color.Black.copy(alpha = 0.3f),
     itemHeight: Dp? = null,
+    indicatorMotion: FiniteAnimationSpec<Float>? = null,
 ) {
     val indicator = rememberPrototypeIndicator()
     val height = itemHeight ?: if (mini) 28.dp else if (tall) 44.dp else 34.dp
@@ -237,7 +239,7 @@ fun OreachSegmented(
             .background(trackColor)
             .padding(3.dp),
     ) {
-        indicator.Track(selectedIndex, onTrack, height, corner = if (mini) 9.dp else 11.dp)
+        indicator.Track(selectedIndex, onTrack, height, corner = if (mini) 9.dp else 11.dp, motion = indicatorMotion)
         Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         options.forEachIndexed { index, option ->
             val selected = index == selectedIndex
