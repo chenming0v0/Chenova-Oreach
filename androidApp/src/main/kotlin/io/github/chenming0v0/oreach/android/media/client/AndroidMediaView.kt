@@ -8,6 +8,7 @@ import android.os.Build
 import android.text.InputType
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.PointerIcon
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -15,6 +16,7 @@ import android.view.View
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import androidx.annotation.RequiresApi
 
@@ -53,6 +55,9 @@ class AndroidMediaView internal constructor(
     private var captureRequested = false
     private var captureAttempted = false
     private var captureFocusEligible = false
+    private var directTextInput = false
+    internal val nullPointerIcon: PointerIcon by lazy { PointerIcon.getSystemIcon(context, PointerIcon.TYPE_NULL) }
+    internal val defaultPointerIcon: PointerIcon by lazy { PointerIcon.getSystemIcon(context, PointerIcon.TYPE_DEFAULT) }
 
     constructor(context: Context, lifecycle: ClientSurfaceLifecycle, input: ClientInputMapper) :
         this(context, lifecycle::created, lifecycle::destroyed, input)
@@ -82,9 +87,9 @@ class AndroidMediaView internal constructor(
     }
 
     fun refreshPointerCaptureState() {
-        if (!captureDriver.supported()) { captureState(this, null); return }
+        if (!captureDriver.supported()) { applyLocalCursor(false); captureState(this, null); return }
         val actual = runCatching { captureDriver.hasCapture(this) }.getOrNull()
-        if (actual == null) { input.releaseAll(); captureState(this, null) } else reportCapture(actual)
+        if (actual == null) { input.releaseAll(); applyLocalCursor(false); captureState(this, null) } else reportCapture(actual)
     }
 
     fun setPointerCaptureRequested(enabled: Boolean) {
@@ -136,6 +141,43 @@ class AndroidMediaView internal constructor(
         if (event.actionMasked == MotionEvent.ACTION_DOWN) requestFocus()
         if (!pinchZoomEnabled) return input.motion(event) || super.onTouchEvent(event)
         return pinchMotion(event)
+    }
+
+    /** 实体键盘/手柄键直接进入正式输入通道；host未声明的键（如未开放的BACK）交回系统。 */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) {
+            // 输入法直连模式下来自实体键盘的可打印字符应作为UTF-8文本，而不是被key()丢弃。
+            if (input.textMode && event.isPrintingKey && event.unicodeChar != 0 &&
+                !event.isCtrlPressed && !event.isAltPressed) {
+                if (event.action == KeyEvent.ACTION_DOWN) input.text(String(Character.toChars(event.unicodeChar)))
+                return true
+            }
+            if (input.key(event)) return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    /** 打开/关闭系统输入法直连：只在host声明text能力时生效；由正式会话的输入法页触发。 */
+    internal fun setDirectTextInput(enabled: Boolean) {
+        val value = enabled && input.capabilities.text
+        if (directTextInput == value) return
+        directTextInput = value
+        input.textMode = value
+        val manager = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        if (value) {
+            requestFocus()
+            post {
+                if (directTextInput && isAttachedToWindow) manager.showSoftInput(this, 0)
+            }
+        } else {
+            manager.hideSoftInputFromWindow(windowToken, 0)
+        }
+    }
+
+    /** 捕获期间隐藏本机指针，避免它叠在远端画面上；退出捕获立即恢复。 */
+    private fun applyLocalCursor(captured: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+        pointerIcon = if (captured) nullPointerIcon else defaultPointerIcon
     }
 
     private fun pinchMotion(event: MotionEvent): Boolean {
@@ -227,6 +269,7 @@ class AndroidMediaView internal constructor(
 
     private fun reportCapture(captured: Boolean) {
         input.pointerCaptureChanged(captured)
+        applyLocalCursor(captured)
         captureState(this, captured)
     }
 
@@ -247,6 +290,7 @@ class AndroidMediaView internal constructor(
     private fun releaseCapturedInput() {
         if (!captureDriver.supported()) {
             input.pointerCaptureChanged(false)
+            applyLocalCursor(false)
             captureState(this, null)
             return
         }
@@ -272,6 +316,7 @@ class AndroidMediaView internal constructor(
         input.focus(false)
         captureFocusEligible = false
         releaseCapturedInput()
+        applyLocalCursor(false)
         captureState(this, null)
         captureAttempted = false
         super.onDetachedFromWindow()

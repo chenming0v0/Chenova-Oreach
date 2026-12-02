@@ -52,6 +52,7 @@ internal fun AndroidMediaContent(port: AndroidMediaPort, shared: SharedMediaStat
             val width = local.remoteWidth
             val height = local.remoteHeight
             if (width != null && height != null) view.videoGeometry(width, height)
+            val directText = options?.textInput == true && local.input.text
             if (options != null) {
                 view.setPinchZoomEnabled(options.pinchZoom && !pip.active)
                 view.input.nativePointerEnabled = options.nativePointerEnabled
@@ -66,7 +67,11 @@ internal fun AndroidMediaContent(port: AndroidMediaPort, shared: SharedMediaStat
             val inputActive = !pip.inputBlocked && local.phase == "streaming" && shared.platform.inputEnabled && shared.canControl &&
                 (options == null || width != null && height != null) &&
                 (options == null || options.nativePointerEnabled || options.pointerCaptureRequested)
-            view.input.session(local.mediaId, local.generation, inputActive)
+            // 输入法页只放行文本/按键，指针仍由nativePointerEnabled关闭。
+            val textActive = directText && !pip.inputBlocked && local.phase == "streaming" &&
+                shared.platform.inputEnabled && shared.canControl
+            view.input.session(local.mediaId, local.generation, inputActive || textActive)
+            view.setDirectTextInput(textActive)
             view.setPointerCaptureRequested(inputActive && local.input.relativeMouse && options?.pointerCaptureRequested == true)
             view.refreshPointerCaptureState()
         })

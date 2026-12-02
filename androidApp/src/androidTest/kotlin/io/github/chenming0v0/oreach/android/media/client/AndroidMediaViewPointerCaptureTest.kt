@@ -238,6 +238,60 @@ class AndroidMediaViewPointerCaptureTest {
         }
     }
 
+    @Test fun physicalKeyEventsReachProductionInputChannel() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val fixture = attach(scenario)
+            scenario.onActivity {
+                assertTrue("画面必须接收实体按键", fixture.view.dispatchKeyEvent(
+                    KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A)))
+                assertTrue("实体按键抬起同样必须转发", fixture.view.dispatchKeyEvent(
+                    KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_A)))
+            }
+            val events = fixture.batches.flatMap { batch ->
+                val array = batch.getJSONArray("events")
+                (0 until array.length()).map { array.getJSONObject(it) }
+            }
+            assertEquals(2, events.size)
+            assertEquals("key", events[0].getString("kind"))
+            assertEquals(0x41, events[0].getInt("virtual_key"))
+            assertEquals("down", events[0].getString("action"))
+            assertEquals("key", events[1].getString("kind"))
+            assertEquals("up", events[1].getString("action"))
+        }
+    }
+
+    @Test fun directTextInputConnectsImeAndSendsCommittedText() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val fixture = attach(scenario)
+            scenario.onActivity {
+                fixture.view.setDirectTextInput(true)
+                assertTrue("输入法直连必须成为可编辑视图", fixture.view.onCheckIsTextEditor())
+                val connection = requireNotNull(fixture.view.onCreateInputConnection(android.view.inputmethod.EditorInfo()))
+                assertTrue("正式输入法通道必须接受提交文本", connection.commitText("中", 1))
+            }
+            val event = fixture.batches.last().getJSONArray("events").getJSONObject(0)
+            assertEquals("utf8_text", event.getString("kind"))
+            assertEquals("中", event.getString("text"))
+            scenario.onActivity {
+                fixture.view.setDirectTextInput(false)
+                assertFalse("关闭直连后必须退出编辑态", fixture.view.onCheckIsTextEditor())
+            }
+        }
+    }
+
+    @Test fun pointerCaptureHidesLocalCursor() {
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.N)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val fixture = attach(scenario)
+            requestCapture(scenario, fixture)
+            scenario.onActivity {
+                assertSame("捕获时必须隐藏本机指针", fixture.view.nullPointerIcon, fixture.view.pointerIcon)
+                fixture.view.setPointerCaptureRequested(false)
+                assertSame("退出捕获必须恢复本机指针", fixture.view.defaultPointerIcon, fixture.view.pointerIcon)
+            }
+        }
+    }
+
     @Test fun capturedPointerCancelExitsCaptureAndReleasesAll() {
         assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->

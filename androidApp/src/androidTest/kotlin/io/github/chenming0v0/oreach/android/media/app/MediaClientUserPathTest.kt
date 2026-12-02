@@ -63,7 +63,10 @@ class MediaClientUserPathTest {
                                     try { check(view.dispatchTouchEvent(event)) } finally { event.recycle() }
                                 }
                                 view.input.textMode = true
-                                check(view.input.text(definition.getString("expected_text"))) { "正式输入 mapper 未接受文本" }
+                                val editor = checkNotNull(view.onCreateInputConnection(android.view.inputmethod.EditorInfo())) {
+                                    "正式输入法通道不可用"
+                                }
+                                check(editor.commitText(definition.getString("expected_text"), 1)) { "正式输入法未接受文本" }
                             }
                             sent = true
                         }

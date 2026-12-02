@@ -68,13 +68,15 @@ data class RemoteSurfaceOptions(
     val independentPointerEnabled: Boolean = nativePointerEnabled,
     /** Android 3D键位请求系统捕获；宿主必须以真实系统回调确认状态。 */
     val pointerCaptureRequested: Boolean = false,
+    /** 输入法页打开时请求平台把系统输入法直连到远端；不支持直连的平台保持false。 */
+    val textInput: Boolean = false,
 )
 
 /** 只关闭输入和缩放，不改变媒体内容的挂载身份。 */
 internal fun RemoteSurfaceOptions.forPresentation(runtime: RemoteRuntimeState): RemoteSurfaceOptions =
     if (runtime.pictureInPicture || runtime.inputSuspended) copy(
         nativePointerEnabled = false, independentPointerEnabled = false, pointerCaptureRequested = false,
-        rightButtonMode = false, pinchZoom = false,
+        rightButtonMode = false, pinchZoom = false, textInput = false,
     ) else this
 
 fun remoteStatisticsLines(info: RemoteSessionInfo, runtime: RemoteRuntimeState, stats: RemoteStatistics): List<String> = listOf(

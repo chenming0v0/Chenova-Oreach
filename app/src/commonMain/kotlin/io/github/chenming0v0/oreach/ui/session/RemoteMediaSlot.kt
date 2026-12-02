@@ -20,6 +20,8 @@ fun remoteSurfaceOptions(
     pinchZoom = pinchZoom && state.actions.pinchZoomAvailable && !state.minimized,
     independentPointerEnabled = state.canControl && !state.minimized && !blocked && !pointerOwnedByKeymap,
     pointerCaptureRequested = pointerCaptureRequested && state.canControl && !state.minimized && focused && !blocked,
+    textInput = state.keyboardTab == RemoteKeyboardTab.IME && state.canControl && !state.minimized &&
+        focused && !pointerOwnedByKeymap,
 )
 
 @Composable
