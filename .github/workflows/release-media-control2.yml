@@ -53,7 +53,7 @@ jobs:
           CANDIDATE: ${{ inputs.candidate_run }}
           EVIDENCE: ${{ inputs.evidence_run }}
         run: |
-          [[ "$REF" == dev || "$REF" == main ]]
+          [[ "$REF" == dev || "$REF" == main || "$REF" == codex/preview-packages ]]
           if [[ "$MODE" == build || "$MODE" == preview ]]; then
             [[ "$PRODUCER" =~ ^[1-9][0-9]*$ ]]
           elif [[ "$MODE" == promote ]]; then

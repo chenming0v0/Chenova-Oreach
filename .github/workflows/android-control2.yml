@@ -51,7 +51,7 @@ jobs:
           if [[ "$EVENT" == pull_request ]]; then
             [[ "$HEAD" == dev && "$BASE" == main && "$HEAD_REPO" == "$REPO" ]]
           else
-            [[ "$REF" == dev || "$REF" == main ]]
+            [[ "$REF" == dev || "$REF" == main || "$REF" == codex/preview-packages ]]
           fi
   build:
     name: build (${{ matrix.variant }}, ${{ matrix.abi }})
