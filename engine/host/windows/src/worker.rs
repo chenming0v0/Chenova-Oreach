@@ -98,7 +98,11 @@ impl WindowsHost {
             worker: Mutex::new(Some(worker)),
         })
     }
-    pub fn prepare(&self, request: HostPrepare, operation: OperationContext) -> MediaFuture<'_, HostPrepared> {
+    pub fn prepare(
+        &self,
+        request: HostPrepare,
+        operation: OperationContext,
+    ) -> MediaFuture<'_, HostPrepared> {
         <Self as HostBackend>::prepare(self, request, operation)
     }
     /// 必须在发布 offer/允许 getservercert 前绑定当前 host route；取消会先关闭并 join 此路由。

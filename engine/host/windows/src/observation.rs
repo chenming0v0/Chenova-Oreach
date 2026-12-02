@@ -103,7 +103,10 @@ impl Scanner {
             if let Some(body) = message.strip_prefix("OREACH_STREAM_SESSION_V2 ") {
                 use crate::stream_change::Effect;
                 if let Some(log) = &mut out.stream_log {
-                    if writeln!(log, "{message}").and_then(|_| log.flush()).is_err() {
+                    if writeln!(log, "{message}")
+                        .and_then(|_| log.flush())
+                        .is_err()
+                    {
                         out.stream.retire();
                         out.modes.retire("stream_observation_io");
                         out.runtime_capture_failed = true;
@@ -114,8 +117,14 @@ impl Scanner {
                     Effect::None => (),
                     Effect::Clear => out.modes.clear_stream(),
                     Effect::Quiescent => out.modes.expected_disconnect(),
-                    Effect::Disconnect => { out.disconnected += 1; out.modes.retire("unexpected_stream_disconnect"); }
-                    Effect::Failed => { out.runtime_capture_failed = true; out.modes.retire("stream_identity_failed"); }
+                    Effect::Disconnect => {
+                        out.disconnected += 1;
+                        out.modes.retire("unexpected_stream_disconnect");
+                    }
+                    Effect::Failed => {
+                        out.runtime_capture_failed = true;
+                        out.modes.retire("stream_identity_failed");
+                    }
                 }
                 return;
             }

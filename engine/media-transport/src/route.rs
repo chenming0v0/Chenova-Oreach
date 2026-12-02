@@ -54,7 +54,14 @@ impl GameStreamProxy {
         accept: ornova::MediaAcceptor,
         packets: ornova::MediaDatagrams,
     ) -> MediaResult<Self> {
-        Self::new_quic_readers_with_stream_control(session, lease, requirements, accept, packets, RouteStreamConfig::default())
+        Self::new_quic_readers_with_stream_control(
+            session,
+            lease,
+            requirements,
+            accept,
+            packets,
+            RouteStreamConfig::default(),
+        )
     }
     /// 仅在批准时已协商 profile 后装配；切换期间保持同一配置和读者。
     pub fn new_quic_readers_with_stream_control(
@@ -86,7 +93,12 @@ impl GameStreamProxy {
         lease: Arc<SessionLease>,
         requirements: DatagramRequirements,
     ) -> MediaResult<Self> {
-        Self::new_quic_with_stream_control(session, lease, requirements, RouteStreamConfig::default())
+        Self::new_quic_with_stream_control(
+            session,
+            lease,
+            requirements,
+            RouteStreamConfig::default(),
+        )
     }
     /// 仅在批准时已协商 profile 后装配；切换期间保持同一配置和读者。
     pub fn new_quic_with_stream_control(
@@ -115,7 +127,12 @@ impl GameStreamProxy {
         lease: Arc<SessionLease>,
         requirements: DatagramRequirements,
     ) -> MediaResult<Self> {
-        Self::new_tailnet_with_stream_control(binding, lease, requirements, RouteStreamConfig::default())
+        Self::new_tailnet_with_stream_control(
+            binding,
+            lease,
+            requirements,
+            RouteStreamConfig::default(),
+        )
     }
     /// 仅在批准时已协商 profile 后装配；切换期间保持同一配置和读者。
     pub fn new_tailnet_with_stream_control(
@@ -336,7 +353,10 @@ pub(crate) struct RouteState {
 impl RouteState {
     pub fn check(&self) -> MediaResult<()> {
         if self.stop.is_set()
-            || self.registry.upgrade().is_none_or(|registry| registry.closed.load(Ordering::Acquire))
+            || self
+                .registry
+                .upgrade()
+                .is_none_or(|registry| registry.closed.load(Ordering::Acquire))
             || self.operation.cancellation.is_cancelled()
             || self.lease.is_cancelled()
             || self.bound.is_cancelled()
@@ -363,7 +383,10 @@ impl RouteState {
     pub fn check_current_mtu(&self) -> MediaResult<MtuPlan> {
         self.check()?;
         let max = match &*self.transport {
-            Transport::Quic(quic) => quic.session.max_datagram_size().map_err(crate::error::ornova_error)?,
+            Transport::Quic(quic) => quic
+                .session
+                .max_datagram_size()
+                .map_err(crate::error::ornova_error)?,
             Transport::Tailnet(binding) => {
                 binding.validate()?;
                 binding.max_datagram_size
@@ -371,9 +394,16 @@ impl RouteState {
         };
         self.requirements.negotiate_for(max, self.stream.profile)
     }
-    pub fn epoch_for(&self, profile: StreamControlProfile, revision: StreamRevision) -> Option<Arc<StreamRouteEpoch>> {
-        if profile != self.stream.profile { return None; }
-        self.active_epoch().filter(|epoch| epoch.key.revision == revision && epoch.check(self).is_ok())
+    pub fn epoch_for(
+        &self,
+        profile: StreamControlProfile,
+        revision: StreamRevision,
+    ) -> Option<Arc<StreamRouteEpoch>> {
+        if profile != self.stream.profile {
+            return None;
+        }
+        self.active_epoch()
+            .filter(|epoch| epoch.key.revision == revision && epoch.check(self).is_ok())
     }
     pub fn check_payload(&self, channel: MediaChannel, len: usize) -> bool {
         self.check_datagram_limit(channel, len, self.mtu.max_datagram_size)
@@ -406,7 +436,10 @@ impl RouteState {
         }
     }
     pub fn active_epoch(&self) -> Option<Arc<StreamRouteEpoch>> {
-        lock(&self.epoch).as_ref().filter(|epoch| !epoch.stop.is_set()).cloned()
+        lock(&self.epoch)
+            .as_ref()
+            .filter(|epoch| !epoch.stop.is_set())
+            .cloned()
     }
     fn start(self: &Arc<Self>) -> MediaResult<()> {
         let _starting = lock(&self.close_gate);
@@ -423,11 +456,15 @@ impl RouteState {
             }
         })?;
         let bindings = PortBindings::bind(self)?;
-        let epoch = StreamRouteEpoch::new(self, &bindings, StreamKey {
-            context: self.descriptor.context.clone(),
-            request_id: None,
-            revision: NonZeroU64::new(1).expect("初始流代次"),
-        })?;
+        let epoch = StreamRouteEpoch::new(
+            self,
+            &bindings,
+            StreamKey {
+                context: self.descriptor.context.clone(),
+                request_id: None,
+                revision: NonZeroU64::new(1).expect("初始流代次"),
+            },
+        )?;
         *lock(&self.epoch) = Some(epoch.clone());
         // 即使工作线程启动中途失败，close 仍拥有固定端口和部分启动的 epoch。
         *lock(&self.bindings) = Some(bindings);
@@ -441,7 +478,9 @@ impl RouteState {
         let epoch = lock(&self.epoch).take();
         let result = epoch.as_ref().map_or(Ok(()), |epoch| epoch.join());
         let monitor = self.jobs.join();
-        if let Some(epoch) = &epoch { epoch.release_local(); }
+        if let Some(epoch) = &epoch {
+            epoch.release_local();
+        }
         drop(epoch);
         lock(&self.bindings).take();
         result.and(monitor)

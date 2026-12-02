@@ -164,28 +164,61 @@ impl Drop for CapturePin {
 }
 
 // 私有扩展独立于冻结v1 ABI；旧安装包缺符号时保持普通启动能力。
-pub(crate) type StreamCommand = unsafe extern "C" fn(u64, *const abi::Bytes, *mut abi::Buffer, *mut abi::Error) -> i32;
+pub(crate) type StreamCommand =
+    unsafe extern "C" fn(u64, *const abi::Bytes, *mut abi::Buffer, *mut abi::Error) -> i32;
 pub(crate) fn stream_command_symbol() -> Option<StreamCommand> {
     use std::sync::OnceLock;
     #[link(name = "dl")]
     extern "C" {
         fn dlopen(name: *const core::ffi::c_char, flags: i32) -> *mut core::ffi::c_void;
-        fn dlsym(handle: *mut core::ffi::c_void, name: *const core::ffi::c_char) -> *mut core::ffi::c_void;
+        fn dlsym(
+            handle: *mut core::ffi::c_void,
+            name: *const core::ffi::c_char,
+        ) -> *mut core::ffi::c_void;
         fn dlclose(handle: *mut core::ffi::c_void) -> i32;
     }
     static COMMAND: OnceLock<Option<StreamCommand>> = OnceLock::new();
     *COMMAND.get_or_init(|| unsafe {
         // host DSO同时由v1链接依赖保活；NOLOAD避免加载第二份实现。
         let library = dlopen(b"liboreach_android_host.so\0".as_ptr().cast(), 2 | 4);
-        if library.is_null() { return None; }
-        let symbol = dlsym(library, b"oreach_android_host_stream_command_v2\0".as_ptr().cast());
+        if library.is_null() {
+            return None;
+        }
+        let symbol = dlsym(
+            library,
+            b"oreach_android_host_stream_command_v2\0".as_ptr().cast(),
+        );
         dlclose(library);
-        if symbol.is_null() { None } else { Some(std::mem::transmute::<*mut core::ffi::c_void, StreamCommand>(symbol)) }
+        if symbol.is_null() {
+            None
+        } else {
+            Some(std::mem::transmute::<*mut core::ffi::c_void, StreamCommand>(symbol))
+        }
     })
 }
-pub(crate) fn stream_command(handle: u64, request: &serde_json::Value) -> MediaResult<serde_json::Value> {
-    let command = stream_command_symbol().ok_or_else(|| error(MediaErrorCode::Unsupported, MediaStage::Negotiation, "Android host缺少流切换v2扩展"))?;
-    let data = serde_json::to_vec(request).map_err(|_| error(MediaErrorCode::InvalidInput, MediaStage::Negotiation, "无法序列化流命令"))?;
-    let view = abi::Bytes { abi_version: 1, struct_size: size_of::<abi::Bytes>() as u32, data: data.as_ptr(), len: data.len() as u64 };
+pub(crate) fn stream_command(
+    handle: u64,
+    request: &serde_json::Value,
+) -> MediaResult<serde_json::Value> {
+    let command = stream_command_symbol().ok_or_else(|| {
+        error(
+            MediaErrorCode::Unsupported,
+            MediaStage::Negotiation,
+            "Android host缺少流切换v2扩展",
+        )
+    })?;
+    let data = serde_json::to_vec(request).map_err(|_| {
+        error(
+            MediaErrorCode::InvalidInput,
+            MediaStage::Negotiation,
+            "无法序列化流命令",
+        )
+    })?;
+    let view = abi::Bytes {
+        abi_version: 1,
+        struct_size: size_of::<abi::Bytes>() as u32,
+        data: data.as_ptr(),
+        len: data.len() as u64,
+    };
     json_output(|out, err| unsafe { command(handle, &view, out, err) })
 }

@@ -36,10 +36,20 @@ impl HostPaths {
     }
     pub(crate) fn integration(&self) -> MediaResult<u64> {
         self.validate()?;
-        let raw = fs::read(self.sunshine.parent().unwrap().join("oreach-host-build.json"))
-            .map_err(|e| io(MediaStage::HostPrepare, "读取受控构建版本失败", e))?;
-        let value: serde_json::Value = serde_json::from_slice(&raw)
-            .map_err(|_| fail(MediaErrorCode::InvalidInput, MediaStage::HostPrepare, "构建标记损坏"))?;
+        let raw = fs::read(
+            self.sunshine
+                .parent()
+                .unwrap()
+                .join("oreach-host-build.json"),
+        )
+        .map_err(|e| io(MediaStage::HostPrepare, "读取受控构建版本失败", e))?;
+        let value: serde_json::Value = serde_json::from_slice(&raw).map_err(|_| {
+            fail(
+                MediaErrorCode::InvalidInput,
+                MediaStage::HostPrepare,
+                "构建标记损坏",
+            )
+        })?;
         Ok(value["integration"].as_u64().unwrap_or(0))
     }
     pub(crate) fn validate(&self) -> MediaResult<()> {
@@ -63,7 +73,9 @@ impl HostPaths {
                 "Sunshine 构建标记损坏",
             )
         })?;
-        if value["revision"] != SUNSHINE_REVISION || (value["integration"] != 2 && value["integration"] != 3) {
+        if value["revision"] != SUNSHINE_REVISION
+            || (value["integration"] != 2 && value["integration"] != 3)
+        {
             return Err(fail(
                 MediaErrorCode::Unsupported,
                 MediaStage::HostPrepare,
@@ -182,7 +194,14 @@ impl PrivateConfig {
         Ok(format!("{:x}", Sha256::digest(der)))
     }
     pub fn clear_temporary(&self) -> MediaResult<()> {
-        for name in ["sunshine.conf", "apps.json", "sunshine-private.log", "oreach-stream-control.json", "oreach-stream-events.jsonl", "oreach-stream-stdout.log"] {
+        for name in [
+            "sunshine.conf",
+            "apps.json",
+            "sunshine-private.log",
+            "oreach-stream-control.json",
+            "oreach-stream-events.jsonl",
+            "oreach-stream-stdout.log",
+        ] {
             match fs::remove_file(self.private.join(name)) {
                 Ok(()) => (),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),

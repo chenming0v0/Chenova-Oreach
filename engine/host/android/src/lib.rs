@@ -2,6 +2,6 @@
 #![cfg(target_os = "android")]
 mod host;
 mod native;
-mod worker;
 mod stream_change;
+mod worker;
 pub use host::AndroidHostBackend;

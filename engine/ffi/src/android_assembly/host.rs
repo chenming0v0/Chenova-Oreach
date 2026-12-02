@@ -225,7 +225,10 @@ impl Host {
         let job = self.job()?;
         key.context.validate_for(&job.lease)?;
         if job.context.lock().unwrap().as_ref() != Some(&key.context) {
-            return Err(failure(MediaErrorCode::StaleGeneration, "流切换不属于当前Android host"));
+            return Err(failure(
+                MediaErrorCode::StaleGeneration,
+                "流切换不属于当前Android host",
+            ));
         }
         Ok(job)
     }
@@ -234,19 +237,31 @@ impl HostStreamControl for Host {
     fn supported(&self) -> bool {
         HostStreamControl::supported(&self.native)
     }
-    fn prepare(&self, lease: Arc<SessionLease>, request: StreamPrepare,
-        operation: OperationContext) -> MediaFuture<'_, StreamPermit> {
+    fn prepare(
+        &self,
+        lease: Arc<SessionLease>,
+        request: StreamPrepare,
+        operation: OperationContext,
+    ) -> MediaFuture<'_, StreamPermit> {
         Box::pin(async move {
             let job = self.stream_job(&request.key)?;
             if !Arc::ptr_eq(&job.lease, &lease) {
-                return Err(failure(MediaErrorCode::Unauthorized, "流切换不属于同一lease"));
+                return Err(failure(
+                    MediaErrorCode::Unauthorized,
+                    "流切换不属于同一lease",
+                ));
             }
-            let result = HostStreamControl::prepare(&self.native, lease, request, operation).await?;
+            let result =
+                HostStreamControl::prepare(&self.native, lease, request, operation).await?;
             job.check_media()?;
             Ok(result)
         })
     }
-    fn drain_and_arm(&self, permit: StreamPermit, operation: OperationContext) -> MediaFuture<'_, HostQuiescent> {
+    fn drain_and_arm(
+        &self,
+        permit: StreamPermit,
+        operation: OperationContext,
+    ) -> MediaFuture<'_, HostQuiescent> {
         Box::pin(async move {
             let job = self.stream_job(&permit.key)?;
             let result = HostStreamControl::drain_and_arm(&self.native, permit, operation).await?;

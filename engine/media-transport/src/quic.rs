@@ -55,7 +55,9 @@ impl Quic {
                     Ok(bytes) => {
                         if let Ok(packet) = control::decode_packet(&bytes) {
                             if let Some(route) = routes.upgrade().and_then(|r| r.find(packet.id)) {
-                                if let Some(epoch) = route.epoch_for(packet.profile, packet.revision) {
+                                if let Some(epoch) =
+                                    route.epoch_for(packet.profile, packet.revision)
+                                {
                                     route.incoming(&epoch, packet.channel, packet.payload);
                                 }
                             }
@@ -92,14 +94,20 @@ impl Quic {
                                 stream.read(POLL).map_err(ornova_error)
                             });
                             if let Ok((header, pending)) = parsed {
-                                if let Some(route) =
-                                    routes.upgrade().and_then(|r| r.find(header.header.media_id))
+                                if let Some(route) = routes
+                                    .upgrade()
+                                    .and_then(|r| r.find(header.header.media_id))
                                 {
                                     if route.role == MediaRole::Host
-                                        && header.header.validate_for(&route.descriptor.context).is_ok()
+                                        && header
+                                            .header
+                                            .validate_for(&route.descriptor.context)
+                                            .is_ok()
                                         && route.check().is_ok()
                                     {
-                                        if let Some(epoch) = route.epoch_for(profile, header.revision) {
+                                        if let Some(epoch) =
+                                            route.epoch_for(profile, header.revision)
+                                        {
                                             tcp_proxy::accept_quic(
                                                 route,
                                                 epoch,

@@ -106,14 +106,31 @@ pub(crate) struct Inner {
 impl Inner {
     pub(crate) fn stream_handle(&self, context: &MediaContext) -> MediaResult<u64> {
         let active = self.active.lock().unwrap();
-        let state = active.as_ref().ok_or_else(|| native::error(MediaErrorCode::InvalidState, MediaStage::Negotiation, "host未准备"))?;
+        let state = active.as_ref().ok_or_else(|| {
+            native::error(
+                MediaErrorCode::InvalidState,
+                MediaStage::Negotiation,
+                "host未准备",
+            )
+        })?;
         if &state.context != context {
-            return Err(native::error(MediaErrorCode::StaleGeneration, MediaStage::Negotiation, "旧host上下文"));
+            return Err(native::error(
+                MediaErrorCode::StaleGeneration,
+                MediaStage::Negotiation,
+                "旧host上下文",
+            ));
         }
         state.context.validate_for(&state.lease)?;
         let pending = self.pending.lock().unwrap();
-        if pending.as_ref().is_some_and(|(_, flag)| flag.load(Ordering::Acquire)) {
-            return Err(native::error(MediaErrorCode::Cancelled, MediaStage::Negotiation, "host已停止"));
+        if pending
+            .as_ref()
+            .is_some_and(|(_, flag)| flag.load(Ordering::Acquire))
+        {
+            return Err(native::error(
+                MediaErrorCode::Cancelled,
+                MediaStage::Negotiation,
+                "host已停止",
+            ));
         }
         Ok(self.handle.load(Ordering::Acquire))
     }

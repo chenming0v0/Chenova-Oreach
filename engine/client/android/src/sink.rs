@@ -25,7 +25,9 @@ pub(crate) struct State {
     pin: Option<PlatformPin>,
 }
 impl State {
-    pub(crate) fn closed(&self) -> bool { self.handle == 0 && self.pin.is_none() }
+    pub(crate) fn closed(&self) -> bool {
+        self.handle == 0 && self.pin.is_none()
+    }
 }
 struct AndroidSinks {
     library: Arc<AndroidMediaLibrary>,

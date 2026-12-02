@@ -62,9 +62,14 @@ impl RestartState {
                 "重启必须属于原会话、批准、路由和Surface",
             ));
         }
-        if request.route.descriptor().max_datagram_size.is_some_and(|size| {
-            size < request.options.packet_size + STREAM_DATAGRAM_HEADER_BYTES as u32
-        }) {
+        if request
+            .route
+            .descriptor()
+            .max_datagram_size
+            .is_some_and(|size| {
+                size < request.options.packet_size + STREAM_DATAGRAM_HEADER_BYTES as u32
+            })
+        {
             return Err(ffi::failure(
                 MediaErrorCode::MtuUnsupported,
                 MediaStage::Route,

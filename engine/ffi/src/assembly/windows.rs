@@ -415,7 +415,8 @@ impl WindowsAssembly {
             .and_then(|c| c.tailnet.as_ref())
             .ok_or_else(|| error(MediaErrorCode::Unauthorized, "缺少Tailnet owner"))?
             .owner()?;
-        let stream = crate::media_stream::route_config(&self.manager, owner.media_control_profile());
+        let stream =
+            crate::media_stream::route_config(&self.manager, owner.media_control_profile());
         let proxy = Arc::new(GameStreamProxy::new_tailnet_with_stream_control(
             owner.binding()?,
             owner.lease(),
