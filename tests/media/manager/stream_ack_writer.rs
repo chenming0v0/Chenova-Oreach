@@ -28,7 +28,8 @@ fn bounded_queue_never_waits_for_writer_and_marks_loss() {
         capture.dropped.clone(),
     );
     let seal: Value =
-        serde_json::from_slice(&std::fs::read(path.with_extension("closed.json")).unwrap()).unwrap();
+        serde_json::from_slice(&std::fs::read(path.with_extension("closed.json")).unwrap())
+            .unwrap();
     assert_eq!(seal["status"], "failed");
     assert_eq!(seal["dropped"], 2);
     assert_eq!(seal["summary"]["count"], 1);
