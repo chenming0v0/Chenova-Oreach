@@ -56,7 +56,6 @@ def run(args):
                 ':desktopApp:windowsS1Classpath'], env=env)
         execute('jvm-licenses', [*python, ROOT / 'scripts/windows-audit.py', 'licenses',
                 ROOT / 'desktopApp/build/generated/jvmDependencies', ROOT / 'desktopApp/build/generated/appResources/common/licenses/jvm'])
-        execute('seal-resources', [*python, ROOT / 'scripts/release_media/seal_windows.py'])
         stage_runtime(args.output, args.incoming, classpath, args.os_window)
         report.update(status='built', runtime=str(args.output), media_e2e='not-run')
     except Exception as error:
