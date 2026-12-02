@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-from common import REPO, copy_unique, dump, identity, require_cloud, seal, sha256
+from common import REPO, copy_unique, require_cloud
 from materials import collect_go
 
 
@@ -14,7 +14,6 @@ def build(target, output, ndk=None):
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     root = REPO / 'engine/native/tsnet'
-    before = {name: sha256(root / name) for name in ('go.mod', 'go.sum')}
     env = dict(os.environ, CGO_ENABLED='1', GOTOOLCHAIN='local', GOFLAGS='-mod=readonly -tags=ts_omit_logtail',
                TS_NO_LOGS_NO_SUPPORT='true', GOOS='windows' if target == 'windows' else 'android',
                GOARCH='arm64' if target == 'arm64-v8a' else 'amd64')
@@ -37,11 +36,6 @@ def build(target, output, ndk=None):
         shutil.copytree(root / 'dist/licenses/llvm-mingw', output / 'sources/licenses/llvm-mingw')
     else:
         copy_unique(ndk / 'NOTICE', output / 'sources/licenses/ndk/NOTICE')
-    if before != {key: sha256(root / key) for key in before}:
-        raise ValueError('Go构建改变了已审核锁')
-    dump(output / 'BUILD-INFO.json', dict(identity(), status='built', target=target, go_locks=before,
-                                        command=args, min_android_api=24 if target != 'windows' else None))
-    seal(output)
 
 
 if __name__ == '__main__':

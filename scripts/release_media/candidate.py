@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """记录最终候选资产身份；绝不把构建或回环诊断标为媒体验收。"""
 import argparse
-from common import REPO, dump, identity, nonempty, sha256, zip_tree
+from common import REPO, dump, identity, nonempty, seal, sha256, zip_tree
 
 
 def record(platform, dist, abi=None, *, status='candidate'):
@@ -25,3 +25,5 @@ if __name__ == '__main__':
     p.add_argument('--abi', choices=['arm64-v8a', 'x86_64'])
     a = p.parse_args()
     record(a.platform, a.dist, a.abi)
+    if a.platform == 'android' and a.abi == 'arm64-v8a':
+        seal(a.dist)

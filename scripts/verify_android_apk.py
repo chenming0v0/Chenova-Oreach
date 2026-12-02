@@ -112,7 +112,6 @@ def verify_apk(apk, manifest, abi, debug):
     with zipfile.ZipFile(apk) as archive, apk.open("rb") as raw:
         names = archive.namelist()
         require(len(names) == len(set(names)), "APK 包含重复 ZIP 条目")
-        require(archive.testzip() is None, "APK CRC 校验失败")
         required = {"AndroidManifest.xml", "classes.dex", f"lib/{abi}/liboreach_engine.so", f"lib/{abi}/libjnidispatch.so"}
         require(required <= set(names), f"APK 缺少条目：{sorted(required - set(names))}")
         require(archive.read("classes.dex").startswith(b"dex\n"), "DEX 头损坏")

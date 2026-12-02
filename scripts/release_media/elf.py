@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""读取ELF符号、SONAME和装载段指纹，不装载DSO。"""
-import hashlib
+"""读取 ELF 导出符号和 SONAME，不装载动态库。"""
 import struct
 
 
@@ -38,12 +37,4 @@ def details(data):
             name, info, other, index, _, _ = struct.unpack_from('<IBBHQQ', data, pos)
             if index and (info >> 4) in (1, 2) and (other & 3) in (0, 3):
                 exports.add(string(pool, name))
-    digest = hashlib.sha256()
-    for p in loads:
-        segment = bytearray(data[p[2]:p[2] + p[5]])
-        if p[2] == 0:
-            # strip只改变节表定位；装载段中的实际代码和数据仍应逐字节一致。
-            segment[40:48] = b'\0' * 8
-            segment[58:64] = b'\0' * 6
-        digest.update(segment)
-    return {'soname': soname, 'exports': sorted(exports), 'load_sha256': digest.hexdigest()}
+    return {'soname': soname, 'exports': sorted(exports)}

@@ -39,4 +39,3 @@ def android(incoming, output, materials, abi):
     if any(info.get(k) != v for k, v in dict(abi=abi, api=24, ndk='28.2.13676358', platform_host='built', platform_client='built').items()):
         raise ValueError('NDK ABI/API/工具链或host/client状态不符')
     copy_media_materials(output, 'android-' + abi, materials)
-    return read(incoming / 'producer.json')

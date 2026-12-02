@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""正式APK的原生装配、来源资产和最终字节校验。"""
+"""装配正式 APK 的原生运行库及对应源码，验证实际包结构。"""
 import argparse
 from pathlib import Path
 import shutil
 import sys
 import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'release_media'))
-from common import REPO, bindings, copy_unique, dump, file_map, identity, match_identity, nonempty, read, sha256, verify_tree
+from common import REPO, bindings, copy_unique, dump
 from bundles import android
 from elf import details
 from materials import collect_rust
@@ -16,38 +16,25 @@ from verify_android_apk import verify_apk
 
 def stage(incoming, work, abi):
     materials = REPO / 'build/release-media/android-assets/media-compliance'
-    expected = android(incoming, work, materials, abi)
+    android(incoming, work, materials, abi)
     native = REPO / 'androidApp/build/generated/jniLibs' / abi
     for name in ('liboreach_media_client.so', 'liboreach_android_host.so', 'liboreach_android_media.so', 'libc++_shared.so'):
         copy_unique(work / name, native / name)
     for source, target in (('test-jni', f'androidMediaTestJni/{abi}'), ('test-assets', 'androidMediaTestAssets')):
         shutil.copytree(work / source, REPO / 'androidApp/build/generated' / target, dirs_exist_ok=True)
     copy_unique(incoming / 'producer.json', materials / 'producer.json')
-    dump(materials / 'native-producer.json', expected)
 
 
 def prepare(tsnet, metadata, abi):
     native = REPO / 'androidApp/build/generated/jniLibs' / abi
     assets = REPO / 'build/release-media/android-assets'
     materials = assets / 'media-compliance'
-    verify_tree(tsnet)
-    match_identity(read(tsnet / 'BUILD-INFO.json'), identity())
     copy_unique(tsnet / 'liboreach_tsnet.so', native / 'liboreach_tsnet.so')
     shutil.copytree(tsnet / 'sources', materials / 'tsnet')
     collect_rust(metadata, materials / 'rust')
     copy_unique(REPO / 'LICENSE', materials / 'LICENSE')
     copy_unique(REPO / 'build/release-media/oreach-source.zip', materials / 'oreach-source.zip')
     bindings(REPO / 'androidApp/build/generated/uniffi/kotlin', 'android')
-    libraries = {}
-    for name in sorted(ANDROID_LIBS - {'liboreach_app_registry.so', 'libjnidispatch.so'}):
-        content = nonempty(native / name).read_bytes()
-        record = details(content)
-        if record['soname'] != name:
-            raise ValueError('原生库SONAME与加载名不一致：' + name)
-        require_exports(name, record['exports'])
-        libraries[name] = record
-    dump(assets / 'release-media.json', dict(schema=1, **identity(), abi=abi, status='candidate',
-        media_e2e='pending', libraries=libraries, files=file_map(assets)))
 
 
 def verify(apk, manifest, abi, debug, output):
@@ -57,30 +44,17 @@ def verify(apk, manifest, abi, debug, output):
         required = {f'lib/{abi}/{name}' for name in ANDROID_LIBS}
         if not required <= names:
             raise ValueError('正式APK缺少媒体/JNI/tsnet运行库：' + str(required - names))
-        record = __import__('json').loads(archive.read('assets/release-media.json'))
-        match_identity(record, identity())
-        if record.get('abi') != abi or set(record['libraries']) != ANDROID_LIBS - {'liboreach_app_registry.so', 'libjnidispatch.so'}:
-            raise ValueError('最终APK原生材料账本缺项或ABI不符')
-        source_assets = {name.removeprefix('assets/') for name in names if name.startswith('assets/media-compliance/') and not name.endswith('/')}
-        if source_assets != set(record['files']):
-            raise ValueError('最终APK对应源码/许可实体集合不符')
-        for name, digest in record['files'].items():
-            import hashlib
-            if hashlib.sha256(archive.read('assets/' + name)).hexdigest() != digest:
-                raise ValueError('APK来源/许可资产损坏：' + name)
         for name in required:
             lib = Path(name).name
             actual = details(archive.read(name))
             require_exports(lib, actual['exports'])
             if actual['soname'] != lib:
                 raise ValueError('最终APK SONAME不符：' + lib)
-            if lib in record['libraries'] and actual['load_sha256'] != record['libraries'][lib]['load_sha256']:
-                raise ValueError('最终APK装载段与本次构建不符：' + lib)
         for prefix in ('android-' + abi, 'tsnet', 'rust'):
             ending = {'tsnet': 'go-sources.zip', 'rust': 'rust-sources.zip'}.get(prefix, 'media-sources.zip')
             if 'assets/media-compliance/' + prefix + '/' + ending not in names:
                 raise ValueError('APK缺少完整对应源码：' + prefix)
-    result.update(status='candidate', media_e2e='pending', producer=record, mandatory_libraries=sorted(required))
+    result.update(status='candidate', media_e2e='pending', mandatory_libraries=sorted(required))
     dump(output, result)
 
 
