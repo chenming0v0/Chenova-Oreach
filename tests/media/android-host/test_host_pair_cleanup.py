@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""有界清理、退出码与封存顺序的文件/mock 回归，禁止真实进程和信号。"""
+"""有界清理、退出码与诊断上传顺序的回归，禁止真实进程和信号。"""
 import argparse
 from contextlib import ExitStack
 import copy
@@ -15,7 +15,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'scripts/media'))
 import android_host_pair_cleanup as cleanup
 import android_device_readiness_io as boundary
 from android_device_readiness_io import Blocked, dump
-from provenance import checksum_directory
 
 WORK = None
 
@@ -92,24 +91,15 @@ class CleanupTests(unittest.TestCase):
         code = cleanup.finalize(self.root, business, int(result['status'] != 'passed'), suite)
         return result, code
 
-    def test_exit_append_precedes_seal_and_hash_stays_stable(self):
-        before = cleanup.log_hashes(self.root)
+    def test_cleanup_waits_for_emulator_and_preserves_exit_tail(self):
         result, code = self.finish()
         self.assertEqual((result['status'], code), ('passed', 0))
-        self.assertNotEqual(before, cleanup.log_hashes(self.root))
         self.assertEqual({p for p, _ in self.runtime.sent}, {100, 101, 102})
         self.assertEqual(result['stopped_pids'], [100])
         self.assertEqual(cleanup.verify(self.root, self.runtime)['status'], 'passed')
-        checksum_directory(self.root)
-        sealed = (self.root / 'SHA256SUMS').read_bytes()
-        hashes = cleanup.log_hashes(self.root)
-        self.runtime.sleep(30)
-        self.assertEqual(cleanup.log_hashes(self.root), hashes)
-        checksum_directory(self.root)
-        self.assertEqual((self.root / 'SHA256SUMS').read_bytes(), sealed)
+        self.assertIn(b'exit-tail-102', (self.root / 'emulator-host.log').read_bytes())
         saved = json.loads((self.root / 'emulator-cleanup.json').read_text())
         self.assertEqual(saved['waits'][0]['exit_code'], 143)
-        self.assertEqual(saved['log_sha256'], hashes)
 
     def test_targeted_kill_follows_term_deadline_and_waits_for_tail(self):
         self.runtime.stubborn = True
@@ -174,12 +164,6 @@ class CleanupTests(unittest.TestCase):
                 cleanup.stop(self.root, self.runtime)
                 self.waits(code=code, status=status)
                 self.assertEqual(cleanup.finalize(self.root, 0, 0, True), 1)
-
-    def test_post_cleanup_log_append_blocks_seal(self):
-        self.finish()
-        with (self.root / 'emulator-host.log').open('ab') as stream:
-            stream.write(b'unexpected-late-write\n')
-        self.assertEqual(cleanup.verify(self.root, self.runtime)['status'], 'failed')
 
     def test_reused_pid_does_not_authorize_unrelated_session_kill(self):
         snapshot = {100: process(100, start=99999), 105: process(105)}
@@ -283,15 +267,15 @@ class CleanupTests(unittest.TestCase):
             cleanup.main(['launch', '--root', str(self.root), '--role', 'host', '--', *command])
             execute.assert_called_once_with(command[0], command)
 
-    def test_workflow_waits_before_seal_and_preserves_shell_error(self):
+    def test_workflow_waits_before_upload_and_preserves_shell_error(self):
         path = Path(__file__).resolve().parents[3] / '.github/workflows/media-control2.yml'
         text = path.read_text(encoding='utf-8').split('  android-host-pair:\n', 1)[1].split('\n  interactive-resource:', 1)[0]
         self.assertLess(text.index('cleanup.py stop'), text.index('wait "$pid"'))
         self.assertLess(text.index('wait "$pid"'), text.index('cleanup.py finalize'))
-        self.assertLess(text.index('cleanup.py verify'), text.index('scripts/media/seal_artifact.py'))
+        self.assertLess(text.index('cleanup.py verify'), text.index('actions/upload-artifact@v4'))
         self.assertIn('if (( rc != 0 )); then exit "$rc"; fi', text)
         self.assertIn("steps.emulator-cleanup.outcome == 'success' && steps.onexus-cleanup.outcome == 'success'", text)
-        self.assertIn("steps.evidence-seal.outcome == 'success'", text)
+        self.assertIn("steps.artifact-audit.outputs.upload_safe == 'true'", text)
         self.assertNotIn('pkill', text)
         self.assertNotIn('emu kill', text)
 

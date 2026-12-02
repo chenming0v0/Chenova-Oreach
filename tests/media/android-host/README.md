@@ -132,7 +132,7 @@ ProductionHostDeviceHarness在准备与真实返回帧完成后新增`stream-con
 
 ## 374：已接入工作流的配置验收
 
-`android-client`在构建前保存同SHA源码方法清单，构建后绑定APK与每个JNI库的SHA256；`cloud_instrumentation.sh`从`instrumentation_contract.py`取得类名单，并逐方法检查开始/结束状态、实际总数、runner正常结束与0 skip。当前13类59项，含原10类46项、AndroidStreamConfigurationTest 7项、StreamConfigurationHostTest 2项及DisplayInputGeometryTest 4项。数量从选中的类体动态提取，忽略同文件未选中的系统测试类；原有类新增方法会自动纳入，重复类/方法明确失败。
+`android-client`直接安装本轮构建的应用和测试 APK。`cloud_instrumentation.sh` 从 `instrumentation_contract.py` 取得单机测试类的运行选择器，从 AndroidJUnitRunner 的实际输出判定成功、失败、跳过或中断，并生成 JUnit XML。新增测试方法随所在类执行，无须同步维护方法名单。
 
 `android-host-pair`保留原13轮，在其后调用`tests/media/app/android/stream_suite.py run`执行：
 
@@ -144,7 +144,7 @@ ProductionHostDeviceHarness在准备与真实返回帧完成后新增`stream-con
 
 上述类统一前缀`io.github.chenming0v0.oreach.android.media.`。每轮身份准备也严格检查`app.MediaClientUserPathTest#identity`。三个场景共8次配置系统方法执行（host3/client5），另有6次身份方法；单机59项与系统测试分开计算。`stream_pair.py`只转移当前attempt的fixture/正式输入观察，客户端前轮正常退出并完成源方法检查后才允许下一轮。
 
-配置场景参数包含`sourceSha/runId/runAttempt/appApkSha256/testApkSha256/streamCase`，来源由同run的APK producer manifest核验后传入。host每次发布真实request-ready时提供新attempt和本轮预算，client在正式连接前通过既有平台port保存偏好。保存后的revision与本次submitted匹配；播放中保存next并请求Unsupported当前修改后，原target/Surface仍登记且呈现计数递增，confirmed保持null。
+双端使用本轮下载的两份 APK；配置场景仍传递测试需要的 `streamCase` 和每轮上下文。host每次发布真实request-ready时提供新attempt和本轮预算，client在正式连接前通过既有平台port保存偏好。保存后的revision与本次submitted匹配；播放中保存next并请求Unsupported当前修改后，原target/Surface仍登记且呈现计数递增，confirmed保持null。
 
 严格结果校验由`stream_evidence.py`执行，随后suite再次从原始文件核验：
 
@@ -154,7 +154,7 @@ ProductionHostDeviceHarness在准备与真实返回帧完成后新增`stream-con
 - 正式Phone继续复用原双轮证据检查：实际根/批准/route、30秒返回像素、真实按钮与文本、面板同Surface、输入释放/恢复、完整停止和新批准；muted采集/播放为0，stereo两端实际音频至少48000帧。
 - 系统停止须在input_paused后观察真实Projection.stop与框架onStop，旧CaptureId/输入/重配被拒绝，客户端0呈现并关闭。该场景不要求AVD支持高mode。
 
-构建或前置失败时保留source/run/attempt、producer manifest、APK及JNI哈希；设备路径失败仍走原finally收集logcat、录屏、应用JSON/JSONL、层级XML、原始instrumentation及生成的逐方法JUnit XML。新增源码与APK快照保存在host-pair归档的`stream-configuration/`，各场景runner退出码与复核结果位于其`suite-status.json`。该入口失败使原host-pair步骤失败；Windows、scan和最终汇总块未改。
+设备路径失败仍收集可用的 logcat、录屏、应用 JSON/JSONL、层级 XML、原始 instrumentation 和 JUnit XML。配置场景的退出码和结果位于 `stream-configuration/suite-status.json`，该入口失败会使 host-pair 失败。归档上传前仍验证模拟器和 Onexus 已退出并清理私有信息。
 
 `test_stream_configuration.py`是CI实际调用的文件/内存反例，不计Android执行。它覆盖方法清单扩展/重复、失败/skip/错方法/缺结果、trace缺失与旧身份、停止后附着、错误归一码率、Surface/首IDR/音频、两轮预算和缺客户端等拒绝条件。实际设备是否通过以同候选SHA的新run原始产物为准。
 

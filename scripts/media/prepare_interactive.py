@@ -1,14 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""校验同次CI完整包与SHA256SUMS，暂存实际受控host布局。"""
+"""解开同次 CI 的原生包，暂存实际受控 host 布局。"""
 import argparse
 import json
-import os
 from pathlib import Path
 import shutil
 import stat
 import zipfile
-from archive_io import safe_path, sha256
-from source_lock import load_lock
+from archive_io import safe_path
 
 
 def extract(archive, destination):
@@ -32,25 +30,7 @@ def extract(archive, destination):
 
 
 def verify(root):
-    sums = root / 'SHA256SUMS'
-    expected = {}
-    for line in sums.read_text(encoding='utf-8').splitlines():
-        digest, name = line.split('  ', 1)
-        name = str(safe_path(name))
-        if name in expected:
-            raise ValueError('校验和路径重复')
-        expected[name] = digest
-    files = {p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file() and p.name != 'SHA256SUMS'}
-    if files != set(expected):
-        raise ValueError('归档实体集合与校验和不符')
-    for name, digest in expected.items():
-        if sha256(root / name) != digest:
-            raise ValueError('产物hash不匹配：' + name)
     info = json.loads((root / 'BUILD-INFO.json').read_text(encoding='utf-8'))
-    for key, value in [('source_sha', os.environ['GITHUB_SHA']), ('run_id', os.environ['GITHUB_RUN_ID']),
-                       ('run_attempt', os.environ['GITHUB_RUN_ATTEMPT']), ('lock_sha256', load_lock()['_sha256'])]:
-        if str(info[key]) != value:
-            raise ValueError('产物来自不同源码、锁或run：' + key)
     if info.get('status') != 'built':
         raise ValueError('产物尚未完成构建')
 

@@ -2,19 +2,17 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """原13轮之后保留3轮首次配置，并追加同批准S1；失败仍归档并继续收集。"""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 
-from stream_evidence import ROOT, FORMAL_CASE, STOP_CASE, source_manifest, validate_run, require
+from stream_evidence import ROOT, FORMAL_CASE, STOP_CASE, validate_run, require
 from stream_change_evidence import POSITIVE, PROJECTION_STOP, PHASE_STOP, CASES as CURRENT_CASES
-from stream_change_evidence import source_manifest as current_source_manifest, validate_run as validate_current_run
+from stream_change_evidence import validate_run as validate_current_run
 from stream_change_pair import STOP_PHASES, REVOKE_STAGES, STREAM_FPS
-from instrumentation_contract import apk_record, dump, identity, source_contract
+from instrumentation_contract import dump
 
 SCENARIOS = ((FORMAL_CASE, False), (FORMAL_CASE, True), (STOP_CASE, False))
 
@@ -34,39 +32,8 @@ def scenarios(args):
     return values
 
 
-def verify_producer(args, path):
-    producer = json.loads(path.read_text(encoding='utf-8'))
-    expected = dict(identity(os.environ), contract=source_contract(ROOT),
-                    apks={'app': apk_record(args.app_apk), 'tests': apk_record(args.test_apk)})
-    require(producer == expected, 'client APK producer source/run/method/JNI differs')
-    checkout = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
-    require(checkout == expected['source_sha'], 'configuration checkout differs from run SHA')
-    return producer
-
-
-def bind(args):
-    # producer或APK失败仍保留输入，来源校验只使用当前实际字节。
-    for kind, path in (('app', args.app_apk), ('tests', args.test_apk), ('producer', args.producer)):
-        if path is not None and path.is_file():
-            shutil.copyfile(path, args.output / (kind + ('.json' if kind == 'producer' else '.apk')))
-    source = source_manifest(ROOT, os.environ, args.app_apk, args.test_apk)
-    current = current_source_manifest(ROOT, os.environ, args.app_apk, args.test_apk)
-    dump(args.output / 'stream-source.json', source)
-    dump(args.output / 'current-stream-source.json', current)
-    dump(args.output / 'producer-media-apks.json', verify_producer(args, args.producer))
-    for name in source['files'].keys() | current['files'].keys():
-        target = args.output / 'sources' / name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(ROOT / name, target)
-    dump(args.output / 'suite-status.json', dict(status='pending', scenarios=[], binding=identity(os.environ)))
-
-
 def run(args):
     results, errors = [], []
-    verify_producer(args, args.output / 'producer-media-apks.json')
-    for name, manifest in (('stream-source.json', source_manifest), ('current-stream-source.json', current_source_manifest)):
-        source = manifest(ROOT, os.environ, args.app_apk, args.test_apk)
-        require(source == json.loads((args.output / name).read_text()), 'configuration source changed after producer verification: ' + name)
     for case, audio, options in scenarios(args):
         root = args.output / case / f'audio-{str(audio).lower()}'
         if case == PHASE_STOP:
@@ -96,13 +63,9 @@ def run(args):
                 validation = validate_run(root, status, case=case, environment=os.environ, app_apk=args.app_apk, test_apk=args.test_apk)
         except Exception as failure:
             errors.append(f'{case}/audio-{audio}/{options}: {type(failure).__name__}: {failure}')
-        # runner退出、二次逐方法核验完成后，封存最终日志与归档摘要。
-        (root / 'SHA256SUMS').write_text(''.join(
-            f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n'
-            for path in sorted(root.iterdir()) if path.is_file() and path.name != 'SHA256SUMS'), encoding='utf-8', newline='\n')
         results.append({'case': case, 'audio': audio, 'options': options, 'exit_code': code, 'validation': validation})
-        dump(args.output / 'suite-status.json', dict(status='running', scenarios=results, errors=errors, binding=identity(os.environ)))
-    final = dict(status='failed' if errors else 'passed', scenarios=results, errors=errors, binding=identity(os.environ),
+        dump(args.output / 'suite-status.json', dict(status='running', scenarios=results, errors=errors))
+    final = dict(status='failed' if errors else 'passed', scenarios=results, errors=errors,
                  pending_hardware=['non-default-mode lifecycle stages', '120/144 sustained hardware throughput'])
     dump(args.output / 'suite-status.json', final)
     print(json.dumps(final, ensure_ascii=False, indent=2))
@@ -113,22 +76,21 @@ def main():
     if os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted':
         raise SystemExit('配置双端编排仅允许真正GitHub hosted环境')
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('bind', 'run'))
+    parser.add_argument('action', choices=('run',))
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--app-apk', type=Path, required=True)
     parser.add_argument('--test-apk', type=Path, required=True)
-    parser.add_argument('--producer', type=Path)
-    parser.add_argument('--host')
-    parser.add_argument('--client')
+    parser.add_argument('--host', required=True)
+    parser.add_argument('--client', required=True)
     parser.add_argument('--stop-phase', action='append', choices=STOP_PHASES)
     parser.add_argument('--revoke-stage', action='append', choices=REVOKE_STAGES)
     parser.add_argument('--stream-fps', type=int, choices=STREAM_FPS, default=30)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     try:
-        return bind(args) if args.action == 'bind' else run(args)
+        return run(args)
     except Exception as failure:
-        dump(args.output / 'suite-status.json', dict(status='failed', error=f'{type(failure).__name__}: {failure}', binding=identity(os.environ)))
+        dump(args.output / 'suite-status.json', dict(status='failed', error=f'{type(failure).__name__}: {failure}'))
         raise
 
 

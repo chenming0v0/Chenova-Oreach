@@ -16,14 +16,13 @@ sys.path.insert(0, str(REPO / 'tests/media/protocol'))
 sys.path.insert(0, str(REPO / 'engine/host/android'))
 from archive_io import sha256
 from cloud_audio import analyze
-from provenance import checksum_directory, collect_licenses
+from provenance import collect_licenses
 import source_lock as media_source_lock
 from package_sources import verify_patch_license_archive
 from prepare_sources import apply as apply_protocol_patch
 import stage_upstream as android_stage_upstream
 from source_lock import GPL_PATCH_BINDINGS, load_lock
 from windows_dependencies import first_value, read_desc
-from prepare_interactive import verify
 
 
 class IntegrationTests(unittest.TestCase):
@@ -383,22 +382,6 @@ class IntegrationTests(unittest.TestCase):
                     (bundle / 'licenses' / component / package['license_files'][0]).unlink()
                 with self.assertRaises(ValueError):
                     verify_patch_license_archive(bundle, lock)
-
-    def test_bundle_verifier_rejects_modified_binary_and_wrong_run(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            info = {'status': 'built', 'source_sha': '1' * 40, 'run_id': '12', 'run_attempt': '1', 'lock_sha256': load_lock()['_sha256']}
-            (root / 'BUILD-INFO.json').write_text(json.dumps(info), encoding='utf-8')
-            (root / 'library.dll').write_bytes(b'archive-fixture-not-executable')
-            checksum_directory(root)
-            with mock.patch.dict(os.environ, GITHUB_SHA=info['source_sha'], GITHUB_RUN_ID='12', GITHUB_RUN_ATTEMPT='1'):
-                verify(root)
-                with mock.patch.dict(os.environ, GITHUB_RUN_ID='13'):
-                    with self.assertRaises(ValueError):
-                        verify(root)
-                (root / 'library.dll').write_bytes(b'modified')
-                with self.assertRaises(ValueError):
-                    verify(root)
 
     def test_silent_audio_is_never_accepted(self):
         with self.assertRaises(ValueError):

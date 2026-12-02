@@ -100,7 +100,6 @@ class CollectionTests(unittest.TestCase):
     def test_suite_failure_does_not_skip_remaining_original_or_s1_scenarios(self):
         with tempfile.TemporaryDirectory(prefix='mock-suite-') as directory:
             root=Path(directory)
-            for name in ('stream-source.json','current-stream-source.json'): (root/name).write_text(json.dumps(SOURCE))
             args=SimpleNamespace(output=root,host='mock-host',client='mock-client',app_apk=Path('mock-app.apk'),
                 test_apk=Path('mock-tests.apk'),stop_phase=None,revoke_stage=None,stream_fps=30)
             calls=[]
@@ -109,9 +108,7 @@ class CollectionTests(unittest.TestCase):
                 calls.append(case)
                 (path/'run-status.json').write_text(json.dumps(dict(audio_requested='--audio' in command)))
                 return SimpleNamespace(returncode=1 if len(calls)==4 else 0)
-            with patch.object(suite,'verify_producer'), patch.object(suite,'source_manifest',return_value=SOURCE), \
-                 patch.object(suite,'current_source_manifest',return_value=SOURCE), patch.object(suite,'identity',return_value=SOURCE), \
-                 patch.object(suite.subprocess,'run',side_effect=runner), \
+            with patch.object(suite.subprocess,'run',side_effect=runner), \
                  patch.object(suite,'validate_run',return_value={'status':'passed'}) as original, \
                  patch.object(suite,'validate_current_run',return_value={'status':'passed'}) as current, \
                  patch('builtins.print'):
@@ -123,7 +120,6 @@ class CollectionTests(unittest.TestCase):
             self.assertEqual(status['status'],'failed')
             self.assertEqual(len(status['errors']),1)
             self.assertEqual(status['scenarios'][3]['exit_code'],1)
-            self.assertTrue(list(root.rglob('SHA256SUMS')))
 
 
 if __name__ == '__main__': unittest.main(verbosity=2)

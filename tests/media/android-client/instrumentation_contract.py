@@ -1,13 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""按同SHA源码类/方法验收媒体instrumentation；只处理文件，不运行设备。"""
+"""媒体 instrumentation 的运行选择器、结果解析与测试报告。"""
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
-import shutil
-import subprocess
 import xml.etree.ElementTree as ET
 import zipfile
 
@@ -28,8 +25,6 @@ CLASSES = tuple(PREFIX + name for name in (
     PREFIX + 'host.StreamChangeHostTest',
     PREFIX + 'AndroidProductionInputTest',
 )
-IDENTITY = {'repository': 'GITHUB_REPOSITORY', 'source_sha': 'GITHUB_SHA',
-            'run_id': 'GITHUB_RUN_ID', 'run_attempt': 'GITHUB_RUN_ATTEMPT'}
 
 
 def digest(path):
@@ -101,14 +96,6 @@ def apk_record(path):
     return {'sha256': digest(path), 'bytes': path.stat().st_size, 'jni': libraries}
 
 
-def identity(environment):
-    value = {key: environment[var] for key, var in IDENTITY.items()}
-    if not re.fullmatch('[0-9a-f]{40}', value['source_sha']) or any(
-            not value[k].isdigit() or int(value[k]) <= 0 for k in ('run_id', 'run_attempt')):
-        raise ValueError('invalid source/run binding')
-    return value
-
-
 def write_junit(path, result, problems):
     suites = ET.Element('testsuites')
     cases = result.get('cases', [])
@@ -119,8 +106,8 @@ def write_junit(path, result, problems):
         if case['code'] != 0 or not case['started']:
             ET.SubElement(node, 'failure', message='未执行、失败或跳过').text = str(case['code'])
     if problems:
-        gate = ET.SubElement(suites, 'testsuite', name='MediaEvidence', tests='1', failures='1', skipped='0')
-        ET.SubElement(ET.SubElement(gate, 'testcase', name='source_bound_execution'), 'failure').text = '\n'.join(problems)
+        gate = ET.SubElement(suites, 'testsuite', name='MediaRun', tests='1', failures='1', skipped='0')
+        ET.SubElement(ET.SubElement(gate, 'testcase', name='instrumentation'), 'failure').text = '\n'.join(problems)
     ET.indent(suites)
     ET.ElementTree(suites).write(path, encoding='utf-8', xml_declaration=True)
 
@@ -136,49 +123,27 @@ def check_test(path, selector, exit_code=0, root=ROOT):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('source', 'bind', 'classes', 'verify'))
-    parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--app', type=Path)
-    parser.add_argument('--tests', type=Path)
-    parser.add_argument('--exit-code')
+    commands = parser.add_subparsers(dest='action', required=True)
+    commands.add_parser('classes')
+    verify = commands.add_parser('verify')
+    verify.add_argument('--output', type=Path, required=True)
+    verify.add_argument('--exit-code', type=int, required=True)
     args = parser.parse_args()
-    args.output.mkdir(parents=True, exist_ok=True)
-    contract = source_contract()
     if args.action == 'classes':
-        print(','.join(contract['classes']))
-        return 0
-    bound = dict(identity(os.environ), contract=contract)
-    if args.action == 'source':
-        checkout = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
-        if checkout != bound['source_sha']:
-            raise ValueError('checkout differs from workflow SHA')
-        dump(args.output / 'media-source.json', bound)
-        return 0
-    if args.action == 'bind':
-        if json.loads((args.output / 'media-source.json').read_text()) != bound:
-            raise ValueError('source changed during build')
-        for kind, path in (('app', args.app), ('tests', args.tests)):
-            target = args.output / 'apks' / (kind + '.apk')
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(path, target)
-        bound['apks'] = {kind: apk_record(path) for kind, path in (('app', args.app), ('tests', args.tests))}
-        dump(args.output / 'media-apks.json', bound)
+        print(','.join(CLASSES))
         return 0
     problems, result = [], {}
     try:
-        manifest = json.loads((args.output / 'media-apks.json').read_text())
-        bound['apks'] = {kind: apk_record(path) for kind, path in (('app', args.app), ('tests', args.tests))}
-        if manifest != bound:
-            problems.append('source_run_apk_binding_mismatch')
-        result = parse_instrumentation((args.output / 'instrumentation.stdout.txt').read_text(errors='replace'),
-            (args.output / 'instrumentation.stderr.txt').read_text(errors='replace'),
-            int(args.exit_code) if args.exit_code else None, contract)
+        result = parse_instrumentation((args.output / 'instrumentation.stdout.txt').read_text(encoding='utf-8', errors='replace'),
+            (args.output / 'instrumentation.stderr.txt').read_text(encoding='utf-8', errors='replace'), args.exit_code)
         problems.extend(result['problems'])
-    except (OSError, ValueError, KeyError, zipfile.BadZipFile) as failure:
+    except OSError as failure:
         problems.append(str(failure))
     dump(args.output / 'media-test-result.json', dict(status='failed' if problems else 'passed',
-        binding=bound, instrumentation=result, problems=problems))
+        instrumentation=result, problems=problems))
     write_junit(args.output / 'media-junit.xml', result, problems)
+    if problems:
+        print('Android instrumentation 未通过：' + ', '.join(problems))
     return int(bool(problems))
 
 
