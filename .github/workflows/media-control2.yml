@@ -425,9 +425,11 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         continue-on-error: true
         env:
-          DOWNLOAD_PREFIX: native-downloads-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('third_party/media/upstreams.lock.json') }}-
+          DOWNLOAD_PREFIX: native-downloads-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('third_party/media/upstreams.lock.json') }}-
         with:
-          path: ${{ runner.temp }}/oreach-downloads
+          path: |
+            ${{ runner.temp }}/oreach-downloads/upstream
+            ${{ runner.temp }}/oreach-downloads/msys2
           key: ${{ env.DOWNLOAD_PREFIX }}${{ inputs.clients_expanded_lock && hashFiles(inputs.clients_expanded_lock) || steps.native-cache.outputs.msys_packages }}
           restore-keys: ${{ env.DOWNLOAD_PREFIX }}
       - name: Cache UCRT64 compilation objects
