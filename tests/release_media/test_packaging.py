@@ -187,7 +187,9 @@ class PackagingTests(unittest.TestCase):
             put(sunshine/name)
         dump(sunshine/'oreach-host-build.json',dict(integration=3,revision='738edb646494753fed1a4e4155389ae8e6e11fba'))
         dump(self.root/'oreach-platform.json',dict(schema_version=1,tailscale={'enabled':True}))
-        for name in ('clients/media-sources.zip','sunshine/media-sources.zip','tsnet/go-sources.zip'):
+        for name in ('clients/media-sources.zip', 'sunshine/media-sources.zip', 'tsnet/go-sources.zip',
+                     'clients/media-sbom.spdx.json', 'sunshine/media-sbom.spdx.json',
+                     'rust/rust-sources.zip', 'oreach-source.zip'):
             put(self.root/'media-compliance'/name)
         dump(self.root/'release-media.json',self.expected)
 
@@ -195,7 +197,7 @@ class PackagingTests(unittest.TestCase):
         self.windows_fixture()
         self.assertEqual(verify_packaged(self.root), self.expected)
         for path in [*sorted((self.root / 'native').glob('*.dll')),
-                     *sorted((self.root / 'media-compliance').rglob('*.zip'))]:
+                     *sorted(p for p in (self.root / 'media-compliance').rglob('*') if p.is_file())]:
             with self.subTest(path=path.relative_to(self.root)):
                 path.unlink()
                 with self.assertRaises(ValueError):

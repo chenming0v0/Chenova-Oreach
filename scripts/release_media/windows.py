@@ -65,6 +65,8 @@ def write_release_identity(resources):
 def verify_packaged(resources):
     verify_layout(resources)
     manifest = read(resources / 'release-media.json')
-    for prefix in ('clients', 'sunshine', 'tsnet'):
-        nonempty(resources / 'media-compliance' / prefix / ('go-sources.zip' if prefix == 'tsnet' else 'media-sources.zip'))
+    for name in ('clients/media-sources.zip', 'clients/media-sbom.spdx.json',
+                 'sunshine/media-sources.zip', 'sunshine/media-sbom.spdx.json',
+                 'tsnet/go-sources.zip', 'rust/rust-sources.zip', 'oreach-source.zip'):
+        nonempty(resources / 'media-compliance' / name)
     return manifest
