@@ -7,6 +7,10 @@ on:
         description: 仅在精简分支比较 Windows Native 冷热缓存
         type: boolean
         default: false
+      native_download_trial:
+        description: 仅在精简分支逐件验签并检查下载缓存复用
+        type: boolean
+        default: false
       clients_expanded_lock:
         description: 已审核的客户端UCRT64锁路径；首次留空生成待审核快照
         type: string
@@ -374,6 +378,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
   windows-native:
+    if: ${{ github.ref != 'refs/heads/codex/ci-slim-safe' || github.event_name != 'workflow_dispatch' || !inputs.native_cache_trial || !inputs.native_download_trial }}
     needs: branch-policy
     runs-on: windows-2022
     timeout-minutes: 180
@@ -1798,3 +1803,75 @@ jobs:
           if any(v['result'] != 'success' for v in results.values()):
               raise SystemExit('Windows完整媒体门禁未完成：检查失败job或提供真正云端交互桌面')
           PY
+  windows-native-download-trial:
+    if: ${{ github.ref == 'refs/heads/codex/ci-slim-safe' && github.event_name == 'workflow_dispatch' && inputs.native_cache_trial && inputs.native_download_trial }}
+    needs: branch-policy
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
+        with:
+          msystem: UCRT64
+          update: true
+          path-type: inherit
+          install: >-
+            git patch make perl zstd
+            mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+      - name: Prepare pinned ccache and identify the UCRT64 toolchain
+        id: native-cache
+        if: vars.OREACH_DISABLE_NATIVE_CACHE != 'true'
+        continue-on-error: true
+        shell: msys2 {0}
+        run: python -B scripts/media/windows_native_cache.py setup
+      - name: Cache verified Windows native downloads
+        if: steps.native-cache.outcome == 'success' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/codex/ci-slim-safe' && github.event_name == 'workflow_dispatch' && inputs.native_cache_trial))
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        continue-on-error: true
+        env:
+          DOWNLOAD_PREFIX: native-downloads-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('third_party/media/upstreams.lock.json') }}-
+        with:
+          path: |
+            ${{ runner.temp }}/oreach-downloads/upstream
+            ${{ runner.temp }}/oreach-downloads/msys2
+          key: ${{ env.DOWNLOAD_PREFIX }}${{ inputs.clients_expanded_lock && hashFiles(inputs.clients_expanded_lock) || steps.native-cache.outputs.msys_packages }}
+          restore-keys: ${{ env.DOWNLOAD_PREFIX }}
+      - name: Verify actual reused MSYS2 archives and sources
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          export OREACH_MSYS2_BASH="$(cygpath -am /usr/bin/bash.exe)"
+          python -B - <<'PYTHON'
+          import os
+          from pathlib import Path
+          import sys
+          from time import monotonic
+
+          sys.path.insert(0, 'scripts/media')
+          from fetch_sources import fetch
+          from source_lock import DEFAULT_LOCK
+          from windows_dependencies import prepare
+
+          root = Path(os.environ['OREACH_NATIVE_DOWNLOADS'])
+          work = Path(os.environ['RUNNER_TEMP']) / 'native-download-trial'
+          msys = root / 'msys2'
+          restored = sum(1 for path in msys.rglob('*') if path.is_file())
+          print(f'Restored MSYS2 files before verification: {restored}', flush=True)
+          started = monotonic()
+          fetch(DEFAULT_LOCK, work / 'source-snapshot', cache=root / 'upstream')
+          expanded = prepare(work / 'msys2', cache=msys)
+          expected = {msys / kind / package[kind]['filename']
+                      for package in expanded['packages'] for kind in ('binary', 'source')}
+          expected |= {path.with_suffix(path.suffix + '.sig') for path in expected}
+          actual = {path for path in msys.rglob('*') if path.is_file()}
+          assert actual == expected, (len(actual), len(expected), sorted(map(str, expected - actual)))
+          print(f'Verified {len(actual)} cached MSYS2 entities in {monotonic() - started:.1f}s', flush=True)
+          PYTHON
