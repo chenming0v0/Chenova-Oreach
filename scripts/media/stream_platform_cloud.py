@@ -76,8 +76,11 @@ def main():
                     '--target', args.target, '-p', 'oreach-host-windows', '--lib', '--test', 'host_lifecycle',
                     '--', '--test-threads=1'])
             execute('client-tests', cargo + ['test', '--manifest-path', 'engine/Cargo.toml', '--locked',
-                    '--target', args.target, '-p', 'oreach-windows-media', '--lib', '--test', 'native_loading',
-                    '--', '--test-threads=1'])
+                    '--target', args.target, '-p', 'oreach-windows-media', '--lib', '--', '--test-threads=1'])
+            # 真实DLL加载由同源native产物门禁执行；这里检查其类型，不计为运行成功。
+            execute('client-native-loading-compile', cargo + ['test', '--manifest-path', 'engine/Cargo.toml', '--locked',
+                    '--target', args.target, '-p', 'oreach-windows-media', '--test', 'native_loading', '--no-run'])
+            evidence['pending_native_library_execution'] = 'media-control2 / run_restart_cloud.py'
             logs = '\n'.join((output / name).read_text(encoding='utf-8', errors='replace')
                              for name in ['host-tests.log', 'client-tests.log'])
             names = required_methods()
