@@ -14,8 +14,8 @@ mod pairing;
 mod ports;
 #[cfg(windows)]
 mod process;
-mod stream_modes;
 mod stream_change;
+mod stream_modes;
 #[cfg(windows)]
 mod worker;
 

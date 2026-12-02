@@ -131,8 +131,13 @@ impl AndroidMediaLibrary {
             destroy: symbol(&library, b"oreach_media_android_sinks_destroy_v1\0")?,
             options: symbol(&library, b"oreach_media_android_sinks_options_v1\0")?,
             capabilities: symbol(&library, b"oreach_media_android_sinks_capabilities_v1\0")?,
-            observation: library.get::<Observation>(b"oreach_android_sinks_observation_v2\0").ok().map(|s| *s),
-            observations: std::sync::Mutex::new(crate::stream_observation::ObservationRegistry::default()),
+            observation: library
+                .get::<Observation>(b"oreach_android_sinks_observation_v2\0")
+                .ok()
+                .map(|s| *s),
+            observations: std::sync::Mutex::new(
+                crate::stream_observation::ObservationRegistry::default(),
+            ),
             _library: library,
         }))
     }

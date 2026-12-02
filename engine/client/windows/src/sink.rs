@@ -47,8 +47,11 @@ unsafe impl Send for WindowsSinks {}
 unsafe impl Sync for WindowsSinks {}
 impl WindowsSinkFactory {
     pub fn set_volume(&self, media_id: u64, generation: u64, percent: u32) -> MediaResult<()> {
-        self.library.observations.volume(media_id, generation, percent,
-            || self.library.set_volume(media_id, generation, percent))
+        self.library
+            .observations
+            .volume(media_id, generation, percent, || {
+                self.library.set_volume(media_id, generation, percent)
+            })
     }
     /// # Safety
     /// events.userdata 必须存活到 client_stop 和 owner.close 成功；回调不可重入销毁。
@@ -59,7 +62,10 @@ impl WindowsSinkFactory {
         options: &StreamOptions,
         events: n::Events,
     ) -> MediaResult<WindowsSinks> {
-        let mut creation = self.library.observations.begin(context, self.options.initial_audio_volume)?;
+        let mut creation = self
+            .library
+            .observations
+            .begin(context, self.options.initial_audio_volume)?;
         let pin = self.registry.acquire(surface)?;
         let native_context = n::Context {
             abi_version: 1,
@@ -122,8 +128,10 @@ impl WindowsSinkFactory {
             owner.close()?;
             return Err(e);
         }
-        if let Err(e) = self.library.observations.restore_volume(|volume| self.library.set_volume(
-            context.media_id.0.get(), context.generation.0.get(), volume)) {
+        if let Err(e) = self.library.observations.restore_volume(|volume| {
+            self.library
+                .set_volume(context.media_id.0.get(), context.generation.0.get(), volume)
+        }) {
             owner.close()?;
             return Err(e);
         }

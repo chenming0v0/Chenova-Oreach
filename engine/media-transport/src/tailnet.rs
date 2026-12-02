@@ -134,7 +134,9 @@ pub(crate) fn listen_host(
         epoch.jobs.spawn(&epoch.stop, move || {
             while current.check(&route).is_ok() {
                 match listener.accept(POLL.as_millis() as u32, None) {
-                    Ok(socket) => tcp_proxy::accept_tailnet(route.clone(), current.clone(), channel, socket),
+                    Ok(socket) => {
+                        tcp_proxy::accept_tailnet(route.clone(), current.clone(), channel, socket)
+                    }
                     Err(err) => {
                         let err = tunnel_error(err);
                         if err.code != Code::Timeout {

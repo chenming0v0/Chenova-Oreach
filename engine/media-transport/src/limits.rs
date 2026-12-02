@@ -56,7 +56,11 @@ impl DatagramRequirements {
     pub fn negotiate(self, max_datagram_size: usize) -> MediaResult<MtuPlan> {
         self.negotiate_for(max_datagram_size, StreamControlProfile::Legacy)
     }
-    pub fn negotiate_for(self, max_datagram_size: usize, profile: StreamControlProfile) -> MediaResult<MtuPlan> {
+    pub fn negotiate_for(
+        self,
+        max_datagram_size: usize,
+        profile: StreamControlProfile,
+    ) -> MediaResult<MtuPlan> {
         let envelope = envelope_bytes(profile);
         let payload = max_datagram_size.saturating_sub(envelope);
         if !(256..=1024).contains(&self.requested_video_packet_size)
@@ -80,7 +84,9 @@ impl DatagramRequirements {
         }
         let video = (payload.saturating_sub(self.video_overhead) / 16 * 16)
             .min(self.requested_video_packet_size as usize);
-        if profile == StreamControlProfile::StreamV2 && video < self.requested_video_packet_size as usize {
+        if profile == StreamControlProfile::StreamV2
+            && video < self.requested_video_packet_size as usize
+        {
             return Err(error(Code::MtuUnsupported, format!(
                 "固定 video packet_size={} overhead={} envelope={envelope} max_datagram={max_datagram_size}",
                 self.requested_video_packet_size, self.video_overhead,

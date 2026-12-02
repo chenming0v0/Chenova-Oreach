@@ -76,8 +76,14 @@ impl PortBindings {
             _ => None,
         };
         Ok(Self {
-            tcp: tcp.into_iter().map(|(c, s)| (c, std::sync::Arc::new(s))).collect(),
-            udp: udp.into_iter().map(|(c, s)| (c, std::sync::Arc::new(s))).collect(),
+            tcp: tcp
+                .into_iter()
+                .map(|(c, s)| (c, std::sync::Arc::new(s)))
+                .collect(),
+            udp: udp
+                .into_iter()
+                .map(|(c, s)| (c, std::sync::Arc::new(s)))
+                .collect(),
             tailnet,
         })
     }
@@ -116,7 +122,9 @@ impl PortBindings {
             loop {
                 check()?;
                 match listener.accept() {
-                    Ok((socket, _)) => { let _ = socket.shutdown(std::net::Shutdown::Both); }
+                    Ok((socket, _)) => {
+                        let _ = socket.shutdown(std::net::Shutdown::Both);
+                    }
                     Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => break,
                     Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
                     Err(err) => return Err(io_error(err)),

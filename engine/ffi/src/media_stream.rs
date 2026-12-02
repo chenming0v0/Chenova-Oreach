@@ -11,8 +11,14 @@ impl RouteEpochEvents for EpochEvents {
     }
 }
 
-pub(crate) fn route_config(manager: &MediaManager, profile: StreamControlProfile) -> RouteStreamConfig {
-    RouteStreamConfig::negotiated(profile, Arc::new(EpochEvents(manager.stream_route_events())))
+pub(crate) fn route_config(
+    manager: &MediaManager,
+    profile: StreamControlProfile,
+) -> RouteStreamConfig {
+    RouteStreamConfig::negotiated(
+        profile,
+        Arc::new(EpochEvents(manager.stream_route_events())),
+    )
 }
 
 /// 原route和扩展必须使用同一proxy；每次批准重新登记当前路径校验。

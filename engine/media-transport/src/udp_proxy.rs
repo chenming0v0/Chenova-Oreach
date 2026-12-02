@@ -28,7 +28,10 @@ pub(crate) fn start(
     for (channel, socket) in local {
         let net = network.iter().position(|(c, _)| *c == channel).map(|i| {
             let (_, socket) = network.swap_remove(i);
-            Arc::new(Network { socket, peer: Mutex::new(None) })
+            Arc::new(Network {
+                socket,
+                peer: Mutex::new(None),
+            })
         });
         start_channel(state.clone(), epoch.clone(), channel, socket, net)?;
     }
@@ -51,7 +54,9 @@ fn start_channel(
         while current.check(&route).is_ok() {
             match incoming_socket.recv_from(&mut buffer) {
                 Ok((len, from)) => {
-                    if current.check(&route).is_err() { break; }
+                    if current.check(&route).is_err() {
+                        break;
+                    }
                     if route.role == MediaRole::Client {
                         let own_endpoint = UDP
                             .iter()
@@ -132,9 +137,7 @@ fn start_channel(
                         if !binding.allows(&read.from) {
                             continue;
                         }
-                        let Ok(packet) =
-                            control::decode_packet(&buffer[..read.count])
-                        else {
+                        let Ok(packet) = control::decode_packet(&buffer[..read.count]) else {
                             continue;
                         };
                         if packet.id != route.descriptor.context.wire_media_id

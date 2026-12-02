@@ -28,7 +28,10 @@ pub struct RouteStreamConfig {
 }
 impl RouteStreamConfig {
     pub fn negotiated(profile: StreamControlProfile, events: Arc<dyn RouteEpochEvents>) -> Self {
-        Self { profile, events: Some(events) }
+        Self {
+            profile,
+            events: Some(events),
+        }
     }
 }
 
@@ -87,7 +90,11 @@ impl StreamRouteEpoch {
         }
         Ok(())
     }
-    pub fn start(self: &Arc<Self>, state: Arc<RouteState>, bindings: &PortBindings) -> MediaResult<()> {
+    pub fn start(
+        self: &Arc<Self>,
+        state: Arc<RouteState>,
+        bindings: &PortBindings,
+    ) -> MediaResult<()> {
         self.check(&state)?;
         tcp_proxy::listen_local(state.clone(), self.clone(), bindings.tcp.clone())?;
         if let Some(network) = &bindings.tailnet {
@@ -141,7 +148,10 @@ impl RouteState {
     fn require_stream_control(&self) -> MediaResult<()> {
         self.check()?;
         if self.stream.profile != StreamControlProfile::StreamV2 {
-            return Err(error(MediaErrorCode::Unsupported, "Legacy 路由不支持流切换"));
+            return Err(error(
+                MediaErrorCode::Unsupported,
+                "Legacy 路由不支持流切换",
+            ));
         }
         Ok(())
     }
@@ -152,7 +162,8 @@ impl RouteState {
     ) -> MediaResult<RouteQuiescent> {
         let _gate = lock(&self.close_gate);
         self.require_stream_control()?;
-        let epoch = self.active_epoch()
+        let epoch = self
+            .active_epoch()
             .ok_or_else(|| error(MediaErrorCode::InvalidState, "路由没有可回收的活动流"))?;
         if epoch.key.revision != from {
             return Err(error(MediaErrorCode::StaleGeneration, "待回收流代次不匹配"));
@@ -161,7 +172,10 @@ impl RouteState {
         epoch.stop.cancel();
         let joined = epoch.join().and_then(|_| {
             let bindings = lock(&self.bindings);
-            bindings.as_ref().expect("活动路由持有固定端口").drain_local(self)
+            bindings
+                .as_ref()
+                .expect("活动路由持有固定端口")
+                .drain_local(self)
         });
         if let Err(err) = joined {
             self.fail(err.clone());
@@ -181,9 +195,13 @@ impl RouteState {
         self.require_stream_control()?;
         let from = proof.consume_for(&route, &key)?;
         if key.request_id.is_none() || *lock(&self.quiescent) != Some(from) {
-            return Err(error(MediaErrorCode::InvalidState, "新流缺少请求身份或当前回收证明"));
+            return Err(error(
+                MediaErrorCode::InvalidState,
+                "新流缺少请求身份或当前回收证明",
+            ));
         }
-        let old = lock(&self.epoch).clone()
+        let old = lock(&self.epoch)
+            .clone()
             .ok_or_else(|| error(MediaErrorCode::InvalidState, "旧流资源已关闭"))?;
         if old.key.revision != from || !old.stop.is_set() {
             return Err(error(MediaErrorCode::StaleGeneration, "回收证明已过期"));
@@ -200,7 +218,10 @@ impl RouteState {
         // old 保留到新 host 三路临时 socket 全部绑定后，阻止旧端口被立即复用。
         old.release_local();
         drop(old);
-        if let Err(err) = next.start(self.clone(), bindings).and_then(|_| self.check()) {
+        if let Err(err) = next
+            .start(self.clone(), bindings)
+            .and_then(|_| self.check())
+        {
             self.fail(err.clone());
             next.stop.cancel();
             return Err(err);
