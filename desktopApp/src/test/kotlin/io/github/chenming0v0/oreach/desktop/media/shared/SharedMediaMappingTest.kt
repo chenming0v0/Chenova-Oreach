@@ -49,7 +49,11 @@ class SharedMediaMappingTest {
             high.copy(qualityPreset = "高清"))) {
             assertFailsWith<IllegalArgumentException> { clientOptions(invalid, true) }
         }
-        assertEquals(JsonPrimitive(8000), jsonObject(clientOptions(StreamPreference(qualityPreset = "自动"), true))["bitrate_kbps"])
+        val auto = StreamPreference(qualityPreset = "自动",
+            bitrateKbps = StreamConfigurationPolicy.defaultBitrateKbps(StreamMode(1280, 720, 30)))
+        assertEquals(JsonPrimitive(2764), jsonObject(clientOptions(auto, true))["bitrate_kbps"])
+        assertEquals(JsonPrimitive(11059), jsonObject(clientOptions(
+            StreamPreference(fps = 120, bitrateKbps = 11059, qualityPreset = "自动"), true))["bitrate_kbps"])
     }
     @Test fun hostOptionsUseRealDisplayInventory() {
         val caps = jsonObject("""{"host":{"available":true,"audio":{"system_capture":true,"modes":["muted","stereo"]},"displays":[{"display_id":"DISPLAY-A"}]}}""")

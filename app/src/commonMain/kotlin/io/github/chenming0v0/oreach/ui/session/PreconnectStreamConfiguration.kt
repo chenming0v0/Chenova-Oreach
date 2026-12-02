@@ -49,7 +49,7 @@ internal fun PreconnectStreamConfiguration(
             if (custom) key(preference.revision) { PreconnectBitrate(state, editable) }
             else {
                 PreconnectChoices(state.qualityChoices(), preference.qualityPreset, editable,
-                    { "$it\n${StreamConfigurationPolicy.qualityPresets.getValue(it) / 1000} Mbps" }, state::saveQuality)
+                    { "$it\n${(StreamConfigurationPolicy.bitrateKbps(it, preference.mode) ?: 0) / 1000} Mbps" }, state::saveQuality)
                 BasicText("原画需要 30 Mbps，超出当前 20 Mbps 上限。", style = type.caption.copy(color = c.onSurface2))
             }
             if (state.capability != null) BasicText("灰色选项不满足本次双方能力或网络预算。", style = type.caption.copy(color = c.onSurface2))
