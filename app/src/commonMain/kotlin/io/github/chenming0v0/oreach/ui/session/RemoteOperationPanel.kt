@@ -66,6 +66,11 @@ fun RemoteOperationPanel(
     modifier: Modifier = Modifier,
 ) {
     val pageMotion = Modifier.prototypeEnter(kind = if (state.panelBackwards) PrototypeEnter.Back else PrototypeEnter.Push, sequenceKey = state.page)
+    val topInset = when (state.page) {
+        RemotePanelPage.MAIN -> 12.dp
+        RemotePanelPage.PERIPH, RemotePanelPage.MORE, RemotePanelPage.PIP, RemotePanelPage.SYS -> 10.dp
+        else -> 0.dp
+    }
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -108,7 +113,7 @@ fun RemoteOperationPanel(
                 .fillMaxWidth()
                 .then(pageMotion)
                 .verticalScroll(androidx.compose.runtime.key(state.page) { rememberScrollState() })
-                .padding(start = 12.dp, end = 12.dp, top = if (state.page == RemotePanelPage.MAIN) 12.dp else 0.dp, bottom = 18.dp),
+                .padding(start = 12.dp, end = 12.dp, top = topInset, bottom = 18.dp),
         ) {
             when (state.page) {
                 RemotePanelPage.MAIN -> MainPage(
@@ -454,6 +459,9 @@ private fun LegacyStreamControls(state: RemoteSessionState) {
                     modifier = Modifier.fillMaxWidth(),
                     valueRange = 0f..100f,
                     enabled = state.actions.setBitrate != null,
+                    label = "码率",
+                    valueLabel = state.info.bitrateMbps?.let { "$it Mbps" },
+                    adjustWithKey = { direction -> remoteBitratePosition((state.info.bitrateMbps ?: 2).toFloat() + direction) },
                 )
             }
         }

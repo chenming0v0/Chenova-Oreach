@@ -70,14 +70,26 @@ internal fun SettingsModal(state: PhoneUiState) {
                 PText(label, PhoneType.label, c.onSurface2)
                 ChevronRight()
             }
-            DialogRow("线路测速", "按需测量，显示实际结果")
-            DialogRow("开机自启", "当前不可用")
-            DialogRow("版本", "$APP_VERSION · AGPL-3.0")
+            SettingsInfo("线路测速", "按需测量，显示实际结果")
+            SettingsInfo("开机自启", "当前不可用")
+            SettingsInfo("版本", "$APP_VERSION · AGPL-3.0")
             ErrorText(state.snapshot.preferenceError ?: state.actionError)
         }
         DialogButtons {
             PhoneButton("关闭", Modifier.weight(1f), primary = false) { state.pop() }
         }
+    }
+}
+
+@Composable
+private fun SettingsInfo(label: String, value: String) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 24.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        PText(label, PhoneType.body, modifier = Modifier.weight(1f))
+        PText(value, PhoneType.label, OreachTheme.colors.onSurface2)
     }
 }
 

@@ -44,6 +44,7 @@ for (const size of visualSizes.filter(({ name }) => name === 'phone' || name ===
     await boot(page, size, 'success');
     await openDevice(page);
     await expect.poll(async () => (await callsFor(page, 'routes')).length).toBeGreaterThan(0);
+    if (size.platform === 'android') await clickAction(page, '返回');
     await navigate(page, '服务器');
     await clickAction(page, '默认线路');
     const measure = control(page, '重新测速');
@@ -56,6 +57,7 @@ for (const size of visualSizes.filter(({ name }) => name === 'phone' || name ===
     expect(new Set(measured.map(call => call.request.url)).size).toBe(2);
     expect(measured.every(call => call.response && call.request.method === 'GET')).toBe(true);
     await expect(measure).toBeEnabled();
+    await expect(dialogPanel(page, '默认线路')).toHaveAccessibleName(/服务器 HTTPS 测速.*\d+(?:\.\d+)? ms/);
     expect(await callsFor(page, 'connect')).toHaveLength(0);
     const reference = await openReference(context, size, 'success', 'Dark', 'servers');
     await reference.locator('.route-card').click();
@@ -150,8 +152,10 @@ for (const size of visualSizes.filter(({ name }) => name === 'phone' || name ===
       await expect(reference.locator('.overlay .dialog')).toHaveCount(0);
       await capturePair(page, reference, info, `${size.name}-device-${id}`, `device-${id}`);
       if (id === 'official-workstation') {
-        await clickAction(page, '更多');
-        if (size.platform === 'windows') await clickAction(page, '设备详情');
+        if (size.platform === 'windows') {
+          await clickAction(page, '更多');
+          await clickAction(page, '设备详情');
+        } else await clickSemantic(page, page.getByRole('button', { name: '更多', exact: true }).first());
         await expect(control(page, '重命名')).toBeAttached();
         await referenceModal(reference, { type: 'device-info', id });
         await capturePair(page, reference, info, `${size.name}-device-info`, 'device-info');

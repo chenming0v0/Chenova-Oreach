@@ -48,14 +48,15 @@ import io.github.chenming0v0.oreach.ui.theme.*
 /* —— 默认线路 —— */
 @Composable
 internal fun ColumnScope.RouteContent(model: DesktopModel, m: RouteModal) {
-    val c = OreachTheme.colors
-    val lines = model.lines()
+    val snapshot = model.snapshot
+    val lines = model.lines().filter { it.ok }
     val cur = model.currentLine()
     val auto = model.isAuto()
     val best = model.autoLine()
     DialogTitle("默认线路")
     DialogDesc("连接设备时默认走这条，连接前还能临时换", 4.dp)
-    val profiles = model.snapshot.account.profiles
+    val profiles = snapshot.account.profiles
+    val serverReadings = snapshot.serverProbeReadings()
     DDialogBody {
         RouteAutoRow(model, selected = auto, best = best, guideId = GuideTargetIds.ROUTE_AUTO)
         RouteGroup("官方服务器", if (model.officialLoggedIn) model.officialAccount else "", GuideTargetIds.ROUTE_OFFICIAL) {
@@ -79,8 +80,12 @@ internal fun ColumnScope.RouteContent(model: DesktopModel, m: RouteModal) {
                 RouteLoginPrompt("未登录", "登录后可选点对点直连或 DERP 中转", "去登录") { model.openModal(LoginTsModal()) }
             }
         }
-        if (lines.isEmpty()) DialogDesc(if (model.snapshot.connection.routesBusy) "正在查询目标线路…" else "先在设备页选择目标并查询线路", 0.dp)
-        ErrText(m.error ?: model.snapshot.connection.routeNotice?.message ?: model.snapshot.connection.notice?.message)
+        if (lines.isEmpty()) DialogDesc(snapshot.defaultRouteEmptyReason(model.identities().isNotEmpty()), 0.dp)
+        RouteGroup("服务器 HTTPS 测速", "") {
+            if (serverReadings.isEmpty()) DialogDesc("重新测速只测到服务器的耗时", 0.dp)
+            else serverReadings.forEach { (name, reading) -> DialogRow(name, reading) }
+        }
+        ErrText(m.error)
     }
     BtnRow {
         DSecondaryButton(if (m.measuring) "测速中…" else "重新测速", Modifier.weight(1f), enabled = !m.measuring && profiles.isNotEmpty()) {

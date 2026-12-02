@@ -175,7 +175,7 @@ private fun ScreenDeviceRow(model: DesktopModel, d: DesktopDevice, online: Boole
         shape = RoundedCornerShape(9.dp),
         enabled = online,
         onClick = if (online) {
-            { model.unsupported("手机作副屏") }
+            { model.popover = null; model.unsupported("手机作副屏") }
         } else null,
     ) {
         Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

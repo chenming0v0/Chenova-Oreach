@@ -125,6 +125,7 @@ private fun ScreenCard(model: DesktopModel, d: DesktopDevice, mine: Boolean) {
             .aspectRatio(16f / 9f)
             .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
             .then(if (connectable) Modifier.guide(GuideTargetIds.DEVICE_CONNECT) else Modifier)
+            .then(if (connectable) Modifier.semantics { contentDescription = "进入桌面" } else Modifier)
             .hoverable(source)
             .clickable { if (mine) model.restoreSession() else model.connectFromDetail(d, "control") },
     ) {

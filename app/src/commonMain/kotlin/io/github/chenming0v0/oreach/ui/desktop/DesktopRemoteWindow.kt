@@ -30,6 +30,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,7 +70,7 @@ fun RemoteWindow(
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DIcon("shield", 15.dp, c.onSurface, 1.8f)
                     DTxt(state.info.name, size = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    DIconButton("close", onClick = stop, size = 24.dp, iconSize = 13.dp, tint = c.onSurface2)
+                    DIconButton("close", onClick = stop, size = 24.dp, iconSize = 13.dp, tint = c.onSurface2, label = "退出远控")
                 }
                 Spacer(Modifier.width(2.dp))
                 DIconButton("plus", onClick = { onToast("新建标签暂未开放") }, size = 24.dp, iconSize = 16.dp, tint = c.onSurface2)
@@ -88,7 +90,8 @@ fun RemoteWindow(
                 Row {
                     Box(Modifier.size(44.dp, 42.dp).clickable(enabled = state.actions.minimize != null, onClick = minimize), contentAlignment = Alignment.Center) { DIcon("min", 14.dp, if (state.actions.minimize != null) c.onSurface else c.off, 1.6f) }
                     Box(Modifier.size(44.dp, 42.dp).clickable(enabled = state.actions.maximize != null) { state.actions.maximize?.invoke() }, contentAlignment = Alignment.Center) { DIcon("max", 13.dp, if (state.actions.maximize != null) c.onSurface else c.off, 1.6f) }
-                    Box(Modifier.size(44.dp, 42.dp).clickable(onClick = stop), contentAlignment = Alignment.Center) { DIcon("close", 14.dp, c.onSurface, 1.6f) }
+                    Box(Modifier.size(44.dp, 42.dp).semantics { contentDescription = "关闭远控窗口" }
+                        .clickable(onClick = stop), contentAlignment = Alignment.Center) { DIcon("close", 14.dp, c.onSurface, 1.6f) }
                 }
             }
             Box(Modifier.fillMaxWidth().weight(1f)) {

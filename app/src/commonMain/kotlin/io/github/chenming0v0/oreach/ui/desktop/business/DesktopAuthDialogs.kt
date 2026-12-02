@@ -155,8 +155,9 @@ internal fun ColumnScope.LoginTsContent(model: DesktopModel, m: LoginTsModal) {
     DialogDesc(if (waitingForBrowser) "请在浏览器完成授权，授权结果会自动更新。" else "不用装 Tailscale 客户端，也不占系统 VPN。")
     DDialogBody {
         if (waitingForBrowser) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp).clip(RoundedCornerShape(16.dp))
-                .background(if (colors.isDark) colors.surface3 else colors.surface2).heightIn(min = 68.dp).padding(14.dp),
+            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 6.dp).clip(RoundedCornerShape(18.dp))
+                .background(if (colors.isDark) colors.surface3 else colors.surface2).heightIn(min = 80.dp)
+                .padding(horizontal = 16.dp, vertical = 18.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 DSpinner(22.dp, colors.srcTs)
                 Column(Modifier.weight(1f)) {

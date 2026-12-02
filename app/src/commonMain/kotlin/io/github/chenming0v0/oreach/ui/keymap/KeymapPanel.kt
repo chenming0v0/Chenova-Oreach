@@ -365,6 +365,7 @@ private fun SliderRow(
             modifier = Modifier.width(118.dp),
             valueRange = range,
             enabled = enabled,
+            label = label,
         )
     }
 }

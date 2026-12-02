@@ -14,6 +14,9 @@ import io.github.chenming0v0.oreach.ui.theme.*
 @Composable
 internal fun RoutePickModal(state: PhoneUiState, modal: PhoneModal.RoutePick) {
     val c = OreachTheme.colors
+    val snapshot = state.snapshot
+    val lines = state.lines().filter { it.ok }
+    val serverReadings = snapshot.serverProbeReadings()
     BusinessDialog(wide = true, onDismiss = state::pop) {
         DialogTitle("默认线路")
         DialogDesc("连接设备时默认走这条，连接前还能临时换")
@@ -24,7 +27,7 @@ internal fun RoutePickModal(state: PhoneUiState, modal: PhoneModal.RoutePick) {
             listOf(SourceKind.Official, SourceKind.Server, SourceKind.Tailscale).forEach { kind ->
                 val needsLogin = kind == SourceKind.Official && !state.officialLoggedIn ||
                     kind == SourceKind.Tailscale && !state.tsLoggedIn
-                val items = if (needsLogin) emptyList() else state.lines().filter { it.src == kind }
+                val items = if (needsLogin) emptyList() else lines.filter { it.src == kind }
                     val id = when (kind) { SourceKind.Official -> GuideTargetIds.ROUTE_OFFICIAL; SourceKind.Server -> GuideTargetIds.ROUTE_SERVER; SourceKind.Tailscale -> GuideTargetIds.ROUTE_TS; else -> null }
                     Column(if (id == null) Modifier else Modifier.guide(id)) {
                         OptGroup(if (kind == SourceKind.Server) "我的服务器" else kind.label, when (kind) {
@@ -45,12 +48,15 @@ internal fun RoutePickModal(state: PhoneUiState, modal: PhoneModal.RoutePick) {
                             kind == SourceKind.Official && !state.officialLoggedIn -> ActionOption("srv", "未登录", "登录官方账号后查看线路", "去登录") { state.push(PhoneModal.LoginOfficial()) }
                             kind == SourceKind.Tailscale && !state.tsLoggedIn -> ActionOption("srv", "未登录", "登录后可用点对点直连或 DERP 中转", "去登录") { state.push(PhoneModal.LoginTs()) }
                             kind == SourceKind.Server && state.servers.isEmpty() -> ActionOption("plus", "还没有服务器", "粘贴地址和证书指纹即可添加", "添加") { state.push(PhoneModal.AddServer()) }
-                            else -> Footnote("选择设备后查看线路")
+                            else -> Unit
                         }
                     }
             }
+            if (lines.isEmpty()) Footnote(snapshot.defaultRouteEmptyReason(state.identities().isNotEmpty()))
+            OptGroup("服务器 HTTPS 测速", "")
+            if (serverReadings.isEmpty()) Footnote("重新测速只测到服务器的耗时")
+            else serverReadings.forEach { (name, reading) -> DialogRow(name, reading) }
             ModalStatus(state, modal)
-            ErrorText(state.snapshot.connection.routeNotice?.message)
         }
         DialogButtons {
             PhoneButton(if (modal.measuring) "测速中…" else "重新测速", Modifier.weight(1f), primary = false,

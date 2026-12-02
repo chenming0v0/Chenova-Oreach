@@ -250,7 +250,7 @@ private fun DisplayOption(title: String, sub: String, kind: String?, selected: B
         Column(Modifier.weight(1f)) {
             DTxt(title, color = if (selected) c.primary else c.onSurface, size = 16.sp, weight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (sub.isNotEmpty()) DTxt(sub, modifier = Modifier.padding(top = 2.dp), color = if (selected) c.primary else c.onSurface2,
-                size = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                size = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Box(Modifier.size(20.dp)) { if (selected) DIcon("check", 20.dp, c.primary, 2.2f) }
     }

@@ -33,6 +33,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -127,7 +129,7 @@ fun RemoteFab(onClick: () -> Unit, modifier: Modifier = Modifier) {
     }
     SinkBox(
         onClick = onClick,
-        modifier = modifier.size(46.dp).graphicsLayer {
+        modifier = modifier.size(46.dp).semantics { contentDescription = "操作" }.graphicsLayer {
             scaleX = .4f + .6f * entry.value
             scaleY = scaleX
             rotationZ = -90f * (1f - entry.value)
@@ -147,7 +149,7 @@ fun RemoteFab(onClick: () -> Unit, modifier: Modifier = Modifier) {
 fun RemoteFullscreenHandle(onClick: () -> Unit, modifier: Modifier = Modifier) {
     SinkBox(
         onClick = onClick,
-        modifier = modifier.width(22.dp).height(56.dp),
+        modifier = modifier.width(22.dp).height(56.dp).semantics { contentDescription = "显示工具条" },
         shape = RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp),
         color = Color(0xB828282E),
     ) {

@@ -307,7 +307,12 @@ private fun DesktopSidebar(model: DesktopModel, width: Dp) {
                         guideId = GuideTargetIds.SHELL_SERVERS,
                         end = {
                             if (cur != null) DLatency(model, cur, 12.sp)
-                            else DTxt(if (model.identities().isEmpty()) "未登录" else "待选设备", color = c.onSurface2, size = 12.5.sp, maxLines = 1)
+                            else DTxt(when {
+                                model.identities().isEmpty() -> "未登录"
+                                model.snapshot.connection.routesBusy -> "查询中"
+                                model.snapshot.connection.selectedDevice != null -> "暂无线路"
+                                else -> "待选设备"
+                            }, color = c.onSurface2, size = 12.5.sp, maxLines = 1)
                         },
                     )
                     Box(Modifier.align(Alignment.CenterStart).padding(start = 0.dp)) {}
@@ -361,8 +366,8 @@ private fun SideSection(
         Column(
             Modifier
                 .fillMaxWidth()
-                .then(if (guideId != null) Modifier.guide(guideId) else Modifier)
-                .padding(bottom = 6.dp),
+                .padding(bottom = 6.dp)
+                .then(if (guideId != null) Modifier.guide(guideId) else Modifier),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) { content() }
     }

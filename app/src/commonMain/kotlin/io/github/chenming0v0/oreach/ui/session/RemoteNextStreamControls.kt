@@ -71,11 +71,14 @@ internal fun NextStreamBitrate(state: RemoteSessionState, muted: Color = RemoteP
     val available = state.actions.saveNextStream != null && minimum < maximum && config.capability.supports(config.nextPreference.mode)
     val displayed = state.nextBitrateDraft ?: config.nextPreference
     val ratio = maxOf(minimum + 1, maximum).toFloat() / minimum
-    val fraction = (ln((displayed.bitrateKbps / 1000f).coerceAtLeast(minimum.toFloat()) / minimum) / ln(ratio)).coerceIn(0f, 1f)
+    fun position(mbps: Float): Float = (ln(mbps.coerceAtLeast(minimum.toFloat()) / minimum) / ln(ratio)).coerceIn(0f, 1f)
+    val bitrate = displayed.bitrateKbps / 1000f
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         BasicText("下次连接码率${if (state.nextBitrateDraft != null) "（草稿）" else ""}：${displayed.bitrateKbps / 1000} Mbps",
             style = TextStyle(fontSize = 12.sp, color = muted))
-        OreachSlider(value = fraction, valueRange = 0f..1f, enabled = available,
+        OreachSlider(value = position(bitrate), valueRange = 0f..1f, enabled = available,
+            label = "下次连接码率", valueLabel = "${displayed.bitrateKbps / 1000} Mbps",
+            adjustWithKey = { direction -> position(bitrate + direction) },
             onValueChange = { progress ->
                 val base = state.nextBitrateDraft ?: config.nextPreference
                 state.nextBitrateDraft = base.copy(bitrateKbps = (minimum * ratio.pow(progress)).roundToInt() * 1000, qualityPreset = null)

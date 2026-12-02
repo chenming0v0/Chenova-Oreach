@@ -39,6 +39,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -418,8 +424,14 @@ private fun RemoteDesk(
 
 @Composable
 private fun MouseButton(side: String, button: RemoteMouseButton, input: RemoteInputController) {
+    val buttons = listOf(RemoteButton.Mouse(button))
     Box(Modifier.size(46.dp).background(Color(0x8C24242A), CircleShape)
-        .remotePress(input, listOf(RemoteButton.Mouse(button)))
+        .semantics {
+            role = Role.Button
+            contentDescription = if (side == "L") "鼠标左键" else "鼠标右键"
+            if (input.enabled) onClick { input.tap(buttons); true } else disabled()
+        }
+        .remotePress(input, buttons)
         .border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape), contentAlignment = Alignment.Center) {
         MouseGlyph(side = side, size = 24.dp, tint = Color.White)
     }
@@ -439,7 +451,7 @@ private fun WheelCluster(input: RemoteInputController) {
     ) {
         SinkBox(
             onClick = { input.scroll(vertical = 120) },
-            modifier = Modifier.width(28.dp).height(26.dp),
+            modifier = Modifier.width(28.dp).height(26.dp).semantics { contentDescription = "向上滚动" },
             shape = RoundedCornerShape(13.dp),
             color = Color.Transparent,
         ) {
@@ -450,7 +462,7 @@ private fun WheelCluster(input: RemoteInputController) {
         Box(Modifier.size(7.dp).background(RemotePalette.blue, CircleShape))
         SinkBox(
             onClick = { input.scroll(vertical = -120) },
-            modifier = Modifier.width(28.dp).height(26.dp),
+            modifier = Modifier.width(28.dp).height(26.dp).semantics { contentDescription = "向下滚动" },
             shape = RoundedCornerShape(13.dp),
             color = Color.Transparent,
         ) {

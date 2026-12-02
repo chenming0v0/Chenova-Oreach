@@ -65,8 +65,9 @@ for (const size of [phone, desktop]) {
     await boot(page, size, 'success');
     await navigate(page, '服务器');
     await clickAction(page, name);
-    await expect(dialogPanel(page, name)).toBeAttached();
-    await expect(page.getByText('https://home.preview.example.invalid', { exact: true })).toBeAttached();
+    const panel = dialogPanel(page, name);
+    await expect(panel).toBeAttached();
+    await expect(panel).toHaveAccessibleName(/地址\s+https:\/\/home\.preview\.example\.invalid(?=\s|$)/);
     const reference = await openReference(context, size, 'success', 'Dark', 'servers');
     await referenceModal(reference, { type: 'server-detail', id: '1' });
     await capturePair(page, reference, info, `${size.name}-self-hosted-detail`, 'self-hosted-detail');

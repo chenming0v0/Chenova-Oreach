@@ -531,7 +531,7 @@ private fun GuideBubble(
             )
             Spacer(Modifier.height(4.dp))
             BasicText(
-                step.text(isPhone),
+                step.text(isPhone).let { text -> if (step.id == "welcome-1") text.replace("就行，", "就行，\n") else text },
                 style = TextStyle(fontSize = 13.5.sp, lineHeight = 21.sp, lineBreak = LineBreak.Paragraph, color = colors.onSurface.copy(alpha = 0.72f)),
             )
             Spacer(Modifier.height(12.dp))

@@ -67,12 +67,13 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
                         "$label · ${device.recentPath ?: state.snapshot.phoneSourceLabel(device.profileId)}"
                     }
                     val colors = OreachTheme.colors
-                    val tint = if (favorites) Color(0xFFF5A524) else colors.primary
+                    val iconBg = if (favorites) Color(0xFFF5A524) else colors.surface3
+                    val iconTint = if (favorites) Color.White else colors.onSurface2
                     PhoneRow(device.name, sub = subtitle,
                         iconContent = {
-                            Box(Modifier.size(30.dp).background(tint.copy(alpha = .13f), RoundedCornerShape(8.dp)),
+                            Box(Modifier.size(30.dp).background(iconBg, RoundedCornerShape(8.dp)),
                                 contentAlignment = Alignment.Center) {
-                                PhoneIcon(if (favorites) "star" else if (owned != null) "devices" else "assist", 17.dp, tint)
+                                PhoneIcon(if (favorites) "star" else if (owned != null) "devices" else "assist", 17.dp, iconTint)
                             }
                         },
                         modifier = Modifier.prototypeEnter(index, PrototypeEnter.DialogItem),

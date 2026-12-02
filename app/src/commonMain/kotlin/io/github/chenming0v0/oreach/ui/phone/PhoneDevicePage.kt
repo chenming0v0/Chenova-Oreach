@@ -53,7 +53,7 @@ fun PhoneDevicePage(state: PhoneUiState, device: PhoneDevice) {
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Box(Modifier.offset(x = (-8).dp)) {
-                PhoneIconButton("chev-l", size = 40.dp, iconSize = 26.dp, tint = c.onSurface) { state.closeDetail() }
+                PhoneIconButton("chev-l", size = 40.dp, iconSize = 26.dp, tint = c.onSurface, label = "返回") { state.closeDetail() }
             }
             Box(
                 Modifier.height(30.dp).clip(RoundedCornerShape(15.dp))
@@ -67,7 +67,7 @@ fun PhoneDevicePage(state: PhoneUiState, device: PhoneDevice) {
                 device.name, PhoneType.pageName, modifier = Modifier.weight(1f),
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            Box(Modifier.guide(GuideTargetIds.DEVICE_MORE)) { PhoneIconButton("more", size = 34.dp, iconSize = 22.dp) { state.push(PhoneModal.DeviceInfo(device.id)) } }
+            Box(Modifier.guide(GuideTargetIds.DEVICE_MORE)) { PhoneIconButton("more", size = 34.dp, iconSize = 22.dp, label = "更多") { state.push(PhoneModal.DeviceInfo(device.id)) } }
         }
 
         if (device.os == DeviceOs.Windows) WindowsDetail(state, device) else AndroidDetail(state, device)

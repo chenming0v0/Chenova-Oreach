@@ -92,6 +92,12 @@ internal fun UiSnapshot.defaultRouteEmptyReason(signedIn: Boolean): String = whe
     else -> "先在设备页选择目标，再查询候选线路"
 }
 
+internal fun UiSnapshot.serverProbeReadings(): List<Pair<String, String>> = account.profiles.mapNotNull { profile ->
+    val sample = account.servers[profile.id]?.latency?.takeIf { it.target == LatencyTarget.Server } ?: return@mapNotNull null
+    val name = if (profile.source == IdentitySource.Official) "官方服务器" else profile.name
+    name to sample.label(nowMillis)
+}
+
 fun UiSnapshot.orderedIdentities(): List<LoginIdentity> = account.identities.filter { it.validAt(nowMillis / 1000) }
     .sortedWith(compareBy<LoginIdentity> { it.source.ordinal }.thenByDescending { it.lastLoginAt })
 

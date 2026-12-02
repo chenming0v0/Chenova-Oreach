@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -38,8 +39,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -104,17 +117,46 @@ fun OreachSlider(
     activeColor: Color = OreachTheme.colors.primary,
     trackColor: Color = Color.White.copy(alpha = 0.18f),
     onValueChangeFinished: ((Boolean) -> Unit)? = null,
+    label: String? = null,
+    valueLabel: String? = null,
+    adjustWithKey: ((Int) -> Float)? = null,
 ) {
     val latestChange = androidx.compose.runtime.rememberUpdatedState(onValueChange)
     val latestFinish = androidx.compose.runtime.rememberUpdatedState(onValueChangeFinished)
     var widthPx by remember { mutableStateOf(1f) }
+    val current = value.coerceIn(valueRange)
+    val increment = (valueRange.endInclusive - valueRange.start) * .05f
     val fraction = ((value - valueRange.start) / (valueRange.endInclusive - valueRange.start)).coerceIn(0f, 1f)
     val thumbFraction by animateFloatAsState(fraction, spring(stiffness = 1200f), label = "slider-thumb")
+    fun commit(requested: Float): Boolean {
+        val next = requested.coerceIn(valueRange)
+        if (!enabled || next == current) return false
+        latestChange.value(next)
+        latestFinish.value?.invoke(true)
+        return true
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(28.dp)
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
+            .semantics {
+                if (label != null) contentDescription = label
+                if (valueLabel != null) stateDescription = valueLabel
+                progressBarRangeInfo = ProgressBarRangeInfo(current, valueRange)
+                if (enabled) setProgress { commit(it) } else disabled()
+            }
+            .onKeyEvent { event ->
+                if (!enabled || event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                val direction = when (event.key) {
+                    Key.DirectionUp, Key.DirectionRight -> 1
+                    Key.DirectionDown, Key.DirectionLeft -> -1
+                    else -> return@onKeyEvent false
+                }
+                commit(adjustWithKey?.invoke(direction) ?: current + increment * direction)
+                true
+            }
+            .focusable(enabled)
             .pointerInput(enabled, valueRange) {
                 if (!enabled) return@pointerInput
                 awaitEachGesture {
@@ -250,18 +292,8 @@ fun OreachChoiceRow(
             .height(50.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(bg)
-            .pointerInput(selected) {
-                awaitEachGesture {
-                    awaitFirstDown().consume()
-                    var pressed = true
-                    while (pressed) {
-                        val change = awaitPointerEvent().changes.firstOrNull() ?: break
-                        pressed = change.pressed
-                        if (!pressed) onClick()
-                        change.consume()
-                    }
-                }
-            }
+            .selectable(selected, interactionSource = remember { MutableInteractionSource() }, indication = null,
+                role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

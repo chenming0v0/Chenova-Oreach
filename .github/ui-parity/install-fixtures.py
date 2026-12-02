@@ -43,6 +43,40 @@ def main():
             '                }\n'
             '                "/v0/account" -> {',
     })
+    regression = Path('src/wasmJsTest/kotlin/io/github/chenming0v0/oreach/preview/ComposeRootStateRegressionTest.kt')
+    replace_once(regression, {
+        'import androidx.compose.ui.test.hasText\n':
+            'import androidx.compose.ui.test.hasText\n'
+            'import androidx.compose.ui.test.hasClickAction\n'
+            'import androidx.compose.ui.test.hasContentDescription\n'
+            'import androidx.compose.ui.test.performClick\n',
+        '    private suspend fun ComposeUiTest.checkRoot(platform: String,\n':
+            '    @Test\n'
+            '    fun desktopRootKeepsNavigationChosenBeforeDevicesArrive(): TestResult = runComposeUiTest(testTimeout = 20.seconds) {\n'
+            '        checkRoot("windows", chooseSettings = true) { engine, secrets, local ->\n'
+            '            DesktopRoot(engine, secrets, officialServer = DemoFixtures.official, localDevice = local,\n'
+            '                mediaPlatform = engine.mediaPlatform)\n'
+            '        }\n'
+            '    }\n\n'
+            '    private suspend fun ComposeUiTest.checkRoot(platform: String, chooseSettings: Boolean = false,\n',
+        '            assertFalse(engine.tailscale.requested)\n':
+            '            assertFalse(engine.tailscale.requested)\n'
+            '            if (chooseSettings) onNode(hasText("设置") and hasClickAction()).performClick()\n',
+        '            assertDeviceRow(platform, "演示家庭主机")\n'
+        '            onNodeWithText("演示工作站").assertDoesNotExist()\n':
+            '            if (chooseSettings) onNodeWithText("常规").assertExists()\n'
+            '            else assertDeviceRow(platform, "演示家庭主机")\n'
+            '            onNodeWithText("演示工作站").assertDoesNotExist()\n',
+        '            assertEquals(slots, observation.slots(), "第二轮必须更新同一对槽位，不能重建根掩盖停滞")\n':
+            '            assertEquals(slots, observation.slots(), "第二轮必须更新同一对槽位，不能重建根掩盖停滞")\n'
+            '            if (platform == "windows") {\n'
+            '                if (chooseSettings) {\n'
+            '                    onNodeWithText("常规").assertExists()\n'
+            '                    onNode(hasContentDescription("进入桌面")).assertDoesNotExist()\n'
+            '                } else onNode(hasContentDescription("进入桌面")).assertExists()\n'
+            '                onNode(hasText("全部设备") and hasClickAction()).performClick()\n'
+            '            }\n',
+    })
     shutil.copyfile(fixture, preview / fixture.name)
 
 

@@ -351,6 +351,9 @@ private fun QualitySubmenu(state: RemoteSessionState, onPick: (() -> Unit) -> Un
             onValueChange = { state.setBitrate(remoteBitrateFromPosition(it)) },
             modifier = Modifier.fillMaxWidth(),
             valueRange = 0f..100f, enabled = state.actions.setBitrate != null,
+            label = "码率",
+            valueLabel = state.info.bitrateMbps?.let { "$it Mbps" },
+            adjustWithKey = { direction -> remoteBitratePosition((state.info.bitrateMbps ?: 2).toFloat() + direction) },
         )
     }
     PopSeparator()
@@ -413,6 +416,8 @@ private fun SoundSubmenu(state: RemoteSessionState) {
             value = state.volume,
             onValueChange = { state.setVolume(it.toInt()) }, enabled = state.actions.setVolume != null,
             modifier = Modifier.weight(1f),
+            label = "音量",
+            valueLabel = state.runtime.volumePercent?.let { "$it%" },
         )
         BasicText(
             state.runtime.volumePercent?.let { "$it%" } ?: "未提供",
