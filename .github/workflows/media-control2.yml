@@ -22,6 +22,9 @@ on:
       - third_party/media/**
       - licenses/media/**
       - NOTICE.media.md
+      - engine/ffi/**
+      - engine/core/**
+      - engine/media-transport/**
       - engine/media-client/**
       - engine/client/windows/**
       - engine/host/windows/**
@@ -33,7 +36,9 @@ on:
       - engine/Cargo.lock
       - tests/media/**
       - androidApp/**
-      - desktopApp/src/main/kotlin/io/github/chenming0v0/oreach/desktop/media/client/**
+      - app/src/commonMain/kotlin/io/github/chenming0v0/oreach/domain/CurrentStream*
+      - app/src/commonMain/kotlin/io/github/chenming0v0/oreach/domain/StreamConfiguration*
+      - desktopApp/src/main/kotlin/io/github/chenming0v0/oreach/desktop/media/**
       - .github/workflows/media-control2.yml
       - .github/workflows/media-source-control2.yml
 permissions:
@@ -421,6 +426,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B tests/media/windows-host/test_stream_config.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tests/media/windows-host/test_stream_change_evidence.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B tests/media/windows-client/mode_probe/test_cloud.py --work "$env:RUNNER_TEMP/moonlight-config-mocks"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B tests/media/windows-client/mode_probe/test_delivery.py --work "$env:RUNNER_TEMP/moonlight-config-mocks"
@@ -458,6 +465,8 @@ jobs:
         shell: pwsh
         run: |
           python -B tests/media/protocol/run_restart_cloud.py --bundle build/media-release-clients --fixtures build/media-clients/native-build/bin --output build/media-hosted-evidence/restart
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo +1.100.1 test --manifest-path engine/Cargo.toml --locked --target x86_64-pc-windows-msvc -p oreach-windows-media --lib
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build actual Windows host harness
         shell: pwsh
@@ -876,7 +885,14 @@ jobs:
           rustup toolchain install 1.100.1 --profile minimal --target x86_64-linux-android
           cargo +1.100.1 install cargo-ndk --version 4.1.2 --locked
       - name: Verify configuration source and evidence rejection gates
-        run: python3 -B tests/media/app/android/test_stream_configuration.py
+        run: |
+          python3 -B tests/media/app/android/test_stream_configuration.py
+          python3 -B tests/media/android-host/test_stream_change.py
+          python3 -B tests/media/android-host/test_stream_integration.py
+          python3 -B tests/media/app/android/test_stream_change_evidence.py
+          python3 -B tests/media/app/android/test_stream_change_pair.py
+          python3 -B tests/media/app/android/test_stream_change_collection.py
+          python3 -B tests/media/app/android/test_stream_suite_summary.py
       - name: Record source-counted media configuration tests before build
         run: python3 -B tests/media/android-client/instrumentation_contract.py source --output build/media-evidence/android-client
       - name: Build actual engine and generate Kotlin bindings
@@ -1275,7 +1291,7 @@ jobs:
           run_case realSessionVolumeNoAudio false --enable-host-accessibility
           run_case realSystemPipControl true --enable-host-accessibility
           run_case realSystemPipWatch true --view-only --enable-host-accessibility
-          # 原13轮完成后运行同SHA的正式配置双轮muted/stereo和可达阶段系统停止。
+          # 原13轮后完整运行同SHA的首次配置三轮与当前流四轮。
           if ! python3 -B tests/media/app/android/stream_suite.py run \
               --host "$host_serial" --client "$client_serial" --app-apk "$app_apk" --test-apk "$test_apk" \
               --output "$root/stream-configuration"; then failed=1; fi
@@ -1355,13 +1371,20 @@ jobs:
               results.append({'case': case, 'audio': audio, 'status': status.get('status') if isinstance(status, dict) else 'missing',
                               'exit_code': int(matching[0][2]) if len(matching) == 1 and matching[0][2].isdigit() else None})
           import os
+          sys.path.insert(0, 'tests/media/app/android')
+          from stream_suite_summary import verify as verify_stream_suite
+          stream_suite = None
+          try:
+              stream_suite = verify_stream_suite(root / 'stream-configuration', os.environ)
+          except Exception as exc:
+              errors.append(f'stream configuration suite failed: {type(exc).__name__}: {exc}')
           failed_scenarios = sum(1 for item in results if item['status'] != 'passed' or item['exit_code'] != 0)
           final = {'schema_version': 1, 'status': 'passed' if not errors and claimed == 'passed' else 'failed',
                    'repository': os.environ['GITHUB_REPOSITORY'],
                    'source_sha': os.environ['GITHUB_SHA'],
                    'run_id': os.environ['GITHUB_RUN_ID'],
                    'run_attempt': os.environ['GITHUB_RUN_ATTEMPT'],
-                   'api': 34, 'abi': 'x86_64', 'scenarios': results, 'errors': errors}
+                   'api': 34, 'abi': 'x86_64', 'scenarios': results, 'stream_configuration': stream_suite, 'errors': errors}
           (root / 'suite-status.json').write_text(json.dumps(final, indent=2) + '\n', encoding='utf-8')
           state_path = root / 'collection-state.json'
           state = json.loads(state_path.read_text(encoding='utf-8'))
