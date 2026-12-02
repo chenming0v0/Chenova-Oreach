@@ -58,17 +58,16 @@ internal fun KeymapPickPage(
     val combo = state.pick == KeymapPick.COMBO
     Box(Modifier.fillMaxSize().prototypeEnter(kind = PrototypeEnter.Bottom, sequenceKey = state.pick).background(RemotePalette.page)) {
         Column(Modifier.fillMaxSize()) {
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(44.dp)
                     .background(RemotePalette.pageHead)
                     .padding(horizontal = 30.dp),
-                verticalAlignment = Alignment.CenterVertically,
             ) {
                 SinkBox(
                     onClick = { state.enterPick(null) },
-                    modifier = Modifier.size(32.dp),
+                    modifier = Modifier.align(Alignment.CenterStart).size(32.dp),
                     shape = RoundedCornerShape(10.dp),
                     color = Color.Transparent,
                 ) {
@@ -76,7 +75,7 @@ internal fun KeymapPickPage(
                         Glyph("chev-l", 22.dp, Color.White, 2f)
                     }
                 }
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                Box(Modifier.align(Alignment.Center).padding(horizontal = if (combo) 110.dp else 34.dp), contentAlignment = Alignment.Center) {
                     BasicText(
                         text = if (combo) {
                             buildAnnotatedString {
@@ -95,15 +94,13 @@ internal fun KeymapPickPage(
                     )
                 }
                 if (combo) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.align(Alignment.CenterEnd), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SmallAction("清空") { state.combo = emptyList() }
                         SmallAction("保存", primary = true, enabled = state.combo.size >= 2) {
                             val added = state.addCombo()
                             if (added != null) onToast("已添加组合键「${added.label}」")
                         }
                     }
-                } else {
-                    Spacer(Modifier.width(32.dp))
                 }
             }
             if (combo) ComboSlots(state)
@@ -182,7 +179,7 @@ private fun ComboSlots(state: KeymapState) {
                     )
                     .then(
                         if (next) {
-                            Modifier.border(1.5.dp, RemotePalette.blue.copy(alpha = borderAlpha), RoundedCornerShape(10.dp))
+                            Modifier.keymapDashedOutline(RemotePalette.blue.copy(alpha = borderAlpha), 10.dp)
                         } else {
                             Modifier
                         },
@@ -191,7 +188,7 @@ private fun ComboSlots(state: KeymapState) {
                 contentAlignment = Alignment.Center,
             ) {
                 BasicText(
-                    if (filled) state.combo[index] else if (next) "请添加" else "",
+                    if (filled) state.combo[index] else "请添加",
                     style = TextStyle(
                         fontSize = 13.sp,
                         fontWeight = if (filled) FontWeight.SemiBold else FontWeight.Normal,

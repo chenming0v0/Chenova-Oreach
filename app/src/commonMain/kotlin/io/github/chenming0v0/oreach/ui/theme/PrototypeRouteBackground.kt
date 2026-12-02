@@ -9,11 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -23,9 +19,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
@@ -87,11 +89,15 @@ fun PrototypeRouteBackground(
         val height = maxHeight
         RouteImage(source, width, height, phase, animateBackground, glass = false)
         if (glassTop != null && blurEnabled) {
-            // 同一张图以同一坐标重绘在玻璃区域内；不能给承载文字的父层添加 blur。
-            Box(Modifier.matchParentSize().padding(start = 12.dp, end = 12.dp, top = glassTop, bottom = 12.dp).clip(RoundedCornerShape(20.dp))) {
-                Box(Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).requiredSize(width, height).offset(x = (-12).dp, y = -glassTop)) {
-                    RouteImage(source, width, height, phase, animateBackground, glass = true)
+            Box(Modifier.matchParentSize().drawWithCache {
+                val inset = 12.dp.toPx()
+                val area = Rect(inset, glassTop.toPx(), size.width - inset, size.height - inset)
+                val mask = Path().apply { addRoundRect(RoundRect(area, CornerRadius(20.dp.toPx()))) }
+                onDrawWithContent {
+                    clipPath(mask) { this@onDrawWithContent.drawContent() }
                 }
+            }) {
+                RouteImage(source, width, height, phase, animateBackground, glass = true)
             }
         }
     }

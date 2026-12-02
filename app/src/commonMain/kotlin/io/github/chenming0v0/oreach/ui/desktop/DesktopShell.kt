@@ -60,6 +60,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -279,7 +280,8 @@ private fun togglePopover(model: DesktopModel, kind: DesktopPopoverKind, deviceI
 @Composable
 private fun DesktopSidebar(model: DesktopModel, width: Dp) {
     val c = OreachTheme.colors
-    Column(Modifier.width(width).fillMaxHeight().padding(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 10.dp)) {
+    Column(Modifier.width(width).fillMaxHeight().semantics { isTraversalGroup = true; contentDescription = "导航" }
+        .padding(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 10.dp)) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             SideSection(model, "devices", "devices", "我的设备", guideId = GuideTargetIds.SHELL_DEVICES) {
                 val devs = model.visibleDevices()
@@ -314,15 +316,20 @@ private fun DesktopSidebar(model: DesktopModel, width: Dp) {
                     Modifier.fillMaxWidth().height(40.dp),
                     onClick = { model.openModal(AddServerModal()) },
                 ) {
-                    Row(Modifier.fillMaxSize().padding(start = 6.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.width(28.dp), contentAlignment = Alignment.Center) { DIcon("plus", 18.dp, c.primary, 1.8f) }
+                    Row(Modifier.fillMaxSize().padding(start = 20.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.width(22.dp), contentAlignment = Alignment.Center) { DIcon("plus", 18.dp, c.primary, 1.8f) }
+                        Spacer(Modifier.width(8.dp))
                         DTxt("添加服务器", size = 14.5.sp, maxLines = 1)
                     }
                 }
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
-        SideItem(model, DesktopView.Settings, "gear", "设置", selected = model.view == DesktopView.Settings, leadNoDot = true)
+        Spacer(Modifier.height(8.dp))
+        Box(Modifier.fillMaxWidth()) {
+            SideItem(model, DesktopView.Settings, "gear", "设置", selected = model.view == DesktopView.Settings, leadNoDot = true)
+            SideIndicator(model.view == DesktopView.Settings)
+        }
     }
 }
 
@@ -376,7 +383,6 @@ private fun SideDevice(model: DesktopModel, d: DesktopDevice) {
             model.openDevice(d.id)
         },
     ) {
-        SideIndicator(selected)
         Row(Modifier.fillMaxSize().padding(start = 6.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (d.online) RouteStatusDot(active = true, size = 6.dp, tint = c.good) else Spacer(Modifier.width(6.dp))
             Spacer(Modifier.width(8.dp))
@@ -441,7 +447,6 @@ private fun SideItem(
             model.view = target
         },
     ) {
-        SideIndicator(selected)
         Row(Modifier.fillMaxSize().padding(start = 6.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (!leadNoDot) {
                 Spacer(Modifier.width(6.dp))
@@ -461,7 +466,7 @@ private fun SideItem(
 private fun BoxScope.SideIndicator(selected: Boolean) {
     val height by animateDpAsState(if (selected) 16.dp else 0.dp,
         tween(if (LocalPrototypeMotion.current.reduced) 0 else 260, easing = OreachMotion.out), label = "selected-sidebar")
-    Box(Modifier.align(Alignment.CenterStart).width(3.dp).height(height).background(OreachTheme.colors.primary, RoundedCornerShape(2.dp)))
+    Box(Modifier.align(Alignment.CenterStart).offset(x = (-6).dp).width(3.dp).height(height).background(OreachTheme.colors.primary, RoundedCornerShape(2.dp)))
 }
 
 @Composable

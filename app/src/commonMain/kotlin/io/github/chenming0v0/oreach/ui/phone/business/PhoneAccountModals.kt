@@ -60,6 +60,7 @@ internal fun AccountModal(state: PhoneUiState) {
                 title = "在「我的」页显示",
                 onClick = { state.push(PhoneModal.DisplayPick()) },
                 modifier = Modifier.padding(top = 4.dp).guide(GuideTargetIds.ACCOUNT_DISPLAY),
+                contentStart = 24.dp,
             ) {
                 PText(
                     if (state.display == "auto" || ids.none { it.key == state.display }) "自动" else shown?.name.orEmpty(),
@@ -78,7 +79,10 @@ internal fun AccountModal(state: PhoneUiState) {
         Box(Modifier.fillMaxWidth().padding(top = 14.dp), contentAlignment = Alignment.Center) {
             DialogLink("退出全部登录", c.poor) {
                 state.submit(modal, UiAction.LogoutAll) {
-                    if (state.identities().isEmpty()) state.closeAll() else modal.error = "仍有账号未退出，请检查错误后重试"
+                    if (state.identities().isEmpty()) {
+                        state.closeAll()
+                        state.toast("已退出全部登录")
+                    } else modal.error = "仍有账号未退出，请检查错误后重试"
                 }
             }
         }

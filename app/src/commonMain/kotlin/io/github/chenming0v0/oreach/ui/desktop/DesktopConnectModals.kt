@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.ui.desktop
 
+import androidx.compose.foundation.border
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -155,7 +157,8 @@ private fun DeviceLineRow(
                         DTag("最快", c.good)
                     }
                 }
-                DTxt(if (l.offline) "服务器离线" else l.sub, modifier = Modifier.padding(top = 2.dp), color = if (selected) c.primary else c.onSurface2, size = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                DTxt(l.sub, modifier = Modifier.padding(top = 2.dp), color = if (selected) c.primary else c.onSurface2,
+                    size = 12.5.sp, maxLines = if (l.ok) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
             }
             DRouteReading(model, l)
             if (selected) DIcon("check", 20.dp, c.primary, 2.2f)
@@ -192,7 +195,7 @@ fun ConnectContent(model: DesktopModel, m: ConnectModal) {
                         done -> DIcon("check", 13.dp, Color.White, 3f)
                         fail -> DIcon("close", 13.dp, Color.White, 3f)
                         run -> DSpinner(22.dp, c.primary)
-                        else -> Box(Modifier.size(22.dp).clip(CircleShape).background(c.surface3))
+                        else -> Box(Modifier.size(22.dp).border(2.dp, c.surface3, CircleShape))
                     }
                 }
                 DTxt(

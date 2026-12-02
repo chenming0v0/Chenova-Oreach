@@ -113,7 +113,12 @@ for (const size of visualSizes.filter(({ name }) => name === 'phone' || name ===
       await boot(page, size, 'success');
       await openDevice(page, device);
       const reference = await openReference(context, size, 'success', 'Dark');
-      await reference.locator(`#page [data-id="${id}"]`).first().click();
+      const referenceDevice = size.platform === 'windows'
+        ? `#page [data-act="dview"][data-view="device:${id}"]`
+        : `#page [data-act="open-device"][data-id="${id}"]`;
+      await reference.locator(referenceDevice).click();
+      await expect(reference.locator('#page').getByText(device, { exact: true }).first()).toBeVisible();
+      await expect(reference.locator('.overlay .dialog')).toHaveCount(0);
       await capturePair(page, reference, info, `${size.name}-device-${id}`, `device-${id}`);
       if (id === 'official-workstation') {
         await openRoute(page);
@@ -126,15 +131,30 @@ for (const size of visualSizes.filter(({ name }) => name === 'phone' || name ===
 }
 
 test('desktop notices and menu', async ({ page, context }, info) => {
+  test.setTimeout(90_000);
   const size = visualSizes.find(({ name }) => name === 'desktop');
   await boot(page, size, 'success');
+  await navigate(page, '我的设备');
   const reference = await openReference(context, size, 'success', 'Dark');
+  const dismissMenus = async () => {
+    const outsideX = Math.round(size.width / 2);
+    const outsideY = size.height - 32;
+    await page.mouse.click(outsideX, outsideY);
+    await reference.mouse.click(outsideX, outsideY);
+    await expect(reference.locator('.popover')).toHaveCount(0);
+  };
   await clickAction(page, '通知');
   await reference.locator('[data-pop="notice"]').click();
+  await expect(reference.locator('.popover')).toBeVisible();
+  await expect(control(page, '远程协助请求')).toBeAttached();
   await capturePair(page, reference, info, 'desktop-notices', 'notices');
+  await dismissMenus();
   await clickAction(page, '菜单');
   await reference.locator('[data-pop="menu"]').click();
+  await expect(reference.locator('.popover')).toBeVisible();
+  await expect(control(page, '新手引导')).toBeAttached();
   await capturePair(page, reference, info, 'desktop-menu', 'menu');
+  await dismissMenus();
   await clickAction(page, '手机作副屏');
   await reference.locator('[data-pop="screen"]').click();
   await expect(control(page, '布局方向')).toBeAttached();

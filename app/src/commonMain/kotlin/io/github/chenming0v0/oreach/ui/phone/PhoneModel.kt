@@ -385,6 +385,7 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
         val modal = top() ?: return
         if (modal.closing) return
         if (modal is PhoneModal.Scan) { finishDismiss(modal); return }
+        if (modal is PhoneModal.ConnectRoute) perform(UiAction.CancelDiscovery(modal.deviceId))
         if (modal is PhoneModal.Connect) {
             if (modal.pending) return
             if (modal.fail && snapshot.connection.phase in listOf(LinkPhase.Idle, LinkPhase.Failed) &&

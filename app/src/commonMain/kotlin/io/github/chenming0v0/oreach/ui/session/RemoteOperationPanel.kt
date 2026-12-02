@@ -130,7 +130,7 @@ fun RemoteOperationPanel(
                     onToast = onToast,
                     onStartOperationGuide = onStartOperationGuide,
                 )
-                RemotePanelPage.PIP -> PipPage(state = state, onMinimize = onMinimize)
+                RemotePanelPage.PIP -> PipPage(state = state)
                 RemotePanelPage.HIDE_BAR -> HideBarPage(state = state)
                 RemotePanelPage.SYS -> SystemPage(
                     state = state,
@@ -230,7 +230,7 @@ private fun MainPage(
                     selectedIndex = if (state.touchMode == TouchMode.TOUCH) 0 else 1,
                     enabled = state.actions.touchModeAvailable,
                     onSelect = {
-                        state.touchMode = if (it == 0) TouchMode.TOUCH else TouchMode.POINTER
+                        state.selectTouchMode(if (it == 0) TouchMode.TOUCH else TouchMode.POINTER)
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -558,12 +558,10 @@ private fun MorePage(
 }
 
 @Composable
-private fun PipPage(state: RemoteSessionState, onMinimize: () -> Unit) {
+private fun PipPage(state: RemoteSessionState) {
     PanelCard {
         Column {
-            RemoteValueRow("pip", "进入小窗模式", if (state.actions.enterPip == null) "当前不可用" else null, onClick = state::requestPip, enabled = state.actions.enterPip != null)
-            OreachDivider()
-            RemoteValueRow("min", "最小化到后台", if (state.actions.minimize == null) "当前不可用" else null, onClick = onMinimize, enabled = state.actions.minimize != null)
+            RemoteValueRow("pip", "进入小窗模式", if (state.actions.enterPip == null) "当前不可用" else null, onClick = state::requestPip, enabled = state.actions.enterPip != null, chevron = false)
             OreachDivider()
             ToggleRow(
                 icon = "desk",
@@ -609,16 +607,16 @@ private fun SystemPage(
 ) {
     PanelCard {
         Column {
-            RemoteValueRow("lock", "锁定桌面", onClick = { input.chord("Win+L") }, enabled = input.enabled)
+            RemoteValueRow("lock", "锁定桌面", onClick = { input.chord("Win+L") }, enabled = input.enabled, chevron = false)
             OreachDivider()
-            RemoteValueRow("restart", "重启电脑", onClick = { onConfirmPower(true) }, enabled = state.canControl && state.actions.power != null)
+            RemoteValueRow("restart", "重启电脑", onClick = { onConfirmPower(true) }, enabled = state.canControl && state.actions.power != null, chevron = false)
             OreachDivider()
-            RemoteValueRow("power", "关机", onClick = { onConfirmPower(false) }, enabled = state.canControl && state.actions.power != null)
+            RemoteValueRow("power", "关机", onClick = { onConfirmPower(false) }, enabled = state.canControl && state.actions.power != null, chevron = false)
         }
     }
     Spacer(Modifier.height(10.dp))
     PanelCard {
-        RemoteValueRow("chart", "任务管理器", onClick = { input.chord("Ctrl+Shift+Esc") }, enabled = input.enabled)
+        RemoteValueRow("chart", "任务管理器", onClick = { input.chord("Ctrl+Shift+Esc") }, enabled = input.enabled, chevron = false)
     }
 }
 

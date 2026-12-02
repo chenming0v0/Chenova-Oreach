@@ -352,6 +352,7 @@ fun PhoneRow(
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
     divider: Boolean = false,
+    contentStart: Dp = 18.dp,
     end: @Composable RowScope.() -> Unit = {},
 ) {
     val c = OreachTheme.colors
@@ -362,7 +363,7 @@ fun PhoneRow(
                 .drawBehind {
                     if (divider) drawRect(c.divider, Offset(62.dp.toPx(), 0f), Size(size.width - 62.dp.toPx(), 1.dp.toPx()))
                 }
-                .padding(start = 18.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
+                .padding(start = contentStart, end = 16.dp, top = 14.dp, bottom = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -600,13 +601,14 @@ fun DialogSteps(current: Int) {
 fun FingerprintBox(groups: List<String>) {
     val rows = groups.chunked(4)
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 10.dp)
+        Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 2.dp, bottom = 10.dp)
             .clip(RoundedCornerShape(16.dp)).background(OreachTheme.colors.let { if (it.isDark) it.surface3 else it.surface2 })
             .padding(horizontal = 12.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         rows.forEach { row ->
-            Row(horizontalArrangement = Arrangement.Center) {
+            Row(Modifier.heightIn(min = 26.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 row.forEach { group ->
                     PText(group, PhoneType.monoLarge, modifier = Modifier.padding(horizontal = 7.dp), maxLines = 1)
                 }

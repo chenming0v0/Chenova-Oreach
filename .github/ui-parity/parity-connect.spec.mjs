@@ -37,7 +37,11 @@ for (const size of visualSizes.filter(({ name }) => name === 'phone' || name ===
       mf.renderShell();
       mf.setTab('devices');
     }, { name: device, id: target });
-    await reference.locator(`#page [data-id="${target}"]`).first().click();
+    const referenceDevice = size.platform === 'windows'
+      ? `#page [data-act="dview"][data-view="device:${target}"]`
+      : `#page [data-act="open-device"][data-id="${target}"]`;
+    await reference.locator(referenceDevice).click();
+    await expect(reference.locator('.overlay .dialog')).toHaveCount(0);
     await openRoute(page);
     const discovery = await lastCall(page, 'routes');
     const route = discovery.response.routes.find(candidate => candidate.source === 'tailscale' && candidate.available);

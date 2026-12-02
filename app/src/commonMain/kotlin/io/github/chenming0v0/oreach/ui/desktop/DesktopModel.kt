@@ -294,7 +294,11 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     var dark: Boolean
         get() = when (snapshot.theme) { ThemeMode.Dark -> true; ThemeMode.Light -> false; ThemeMode.System -> systemDark }
         set(value) { perform(UiAction.SetTheme(if (value) ThemeMode.Dark else ThemeMode.Light)) }
-    var view by mutableStateOf<DesktopView>(DesktopView.All)
+    private var currentView by mutableStateOf<DesktopView>(DesktopView.All)
+    private var initialViewResolved = false
+    var view: DesktopView
+        get() = currentView
+        set(value) { initialViewResolved = true; currentView = value }
     var officialLoggedIn: Boolean
         get() = snapshot.orderedIdentities().any { it.source == IdentitySource.Official }
         set(value) { if (!value) snapshot.account.profiles.firstOrNull { it.source == IdentitySource.Official }?.let { perform(UiAction.Logout(it.id)) }
@@ -408,6 +412,11 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     fun applySnapshot(value: UiSnapshot) {
         routeHistory.record(value)
         snapshot = value
+        if (!initialViewResolved && value.account.loaded && !value.account.busy) {
+            val visible = visibleDevices()
+            val first = visible.firstOrNull { it.online } ?: visible.firstOrNull()
+            view = first?.let { DesktopView.Device(it.id) } ?: DesktopView.All
+        }
         modals.filterIsInstance<ConnectRouteModal>().filter { it.visible && it.requested && !it.selectionInitialized }.forEach { picker ->
             if (!value.connection.routesBusy && value.connection.selectedDevice?.trustKey == picker.deviceId) {
                 val candidate = device(picker.deviceId)?.let(::defaultPick)

@@ -12,9 +12,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -45,10 +48,18 @@ fun ScanScreen(
     val reduced = LocalPrototypeMotion.current.reduced
     val entrance = remember(reduced) { Animatable(if (reduced) 1f else 0f) }
     LaunchedEffect(entrance) { if (!reduced) entrance.animateTo(1f, tween(300)) }
-    Box(Modifier.fillMaxSize().graphicsLayer { alpha = entrance.value }.background(Brush.radialGradient(
-        listOf(Color(0xFF1D2434), Color(0xFF0B0D13), Color(0xFF050609)),
-        center = Offset(540f, 520f), radius = 1300f,
-    ))) {
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = entrance.value }.drawBehind {
+        val center = Offset(size.width * .5f, size.height * .4f)
+        val radius = size.height * .7f
+        val stretch = size.width * 1.2f / radius
+        scale(scaleX = stretch, scaleY = 1f, pivot = center) {
+            drawRect(
+                Brush.radialGradient(0f to Color(0xFF1D2434), .6f to Color(0xFF0B0D13), 1f to Color(0xFF050609), center = center, radius = radius),
+                topLeft = Offset(center.x * (1f - 1f / stretch), 0f),
+                size = Size(size.width / stretch, size.height),
+            )
+        }
+    }) {
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
                 BasicText("扫一扫", style = TextStyle(fontSize = 17.sp, color = Color.White))
@@ -59,7 +70,7 @@ fun ScanScreen(
             }
             Spacer(Modifier.height(84.dp))
             ScanViewfinder(result != null, cameraContent)
-            BasicText("服务器登录码、电脑上的登录码都能扫", Modifier.padding(top = 28.dp),
+            BasicText("将服务器登录码放入框内", Modifier.padding(top = 28.dp),
                 style = TextStyle(fontSize = 13.5.sp, color = Color.White.copy(alpha = .72f)))
             notice?.let {
                 BasicText(it, Modifier.padding(horizontal = 24.dp, vertical = 12.dp),

@@ -98,6 +98,13 @@ internal fun ColumnScope.AccountContent(model: DesktopModel, m: AccountModal) {
         DPrimaryButton("完成", Modifier.weight(1f)) { model.closeModal() }
     }
     Box(Modifier.fillMaxWidth().padding(top = 14.dp), contentAlignment = Alignment.Center) {
-        DTxt("退出全部登录", color = c.poor, size = 14.sp, modifier = Modifier.clickable { model.submit(m, UiAction.LogoutAll) { model.dismiss(m) } })
+        DTxt("退出全部登录", color = c.poor, size = 14.sp, modifier = Modifier.clickable(enabled = !m.busy) {
+            model.submit(m, UiAction.LogoutAll) {
+                if (model.identities().isEmpty()) {
+                    model.dismiss(m)
+                    model.showToast("已退出全部登录")
+                } else m.error = "仍有账号未退出，请检查错误后重试"
+            }
+        })
     }
 }

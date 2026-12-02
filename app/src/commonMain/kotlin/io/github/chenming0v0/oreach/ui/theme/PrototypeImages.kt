@@ -52,9 +52,9 @@ fun PrototypeArtwork(
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop,
             alignment = BiasAlignment(0f, positionY * 2f - 1f),
-            colorFilter = if (dim) ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.22f) }) else null,
+            colorFilter = if (dim) ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.45f) }) else null,
         )
-        if (dim) Box(Modifier.matchParentSize().background(Color(0x66000000)))
+        if (dim) Box(Modifier.matchParentSize().background(Color(0x47000000)))
     }
 }
 

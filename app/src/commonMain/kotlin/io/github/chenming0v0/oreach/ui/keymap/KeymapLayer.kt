@@ -31,12 +31,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -210,6 +212,11 @@ private fun KeymapKeyView(
         key.type == KeymapKeyType.WHEEL -> RoundedCornerShape(14.dp)
         else -> CircleShape
     }
+    val corner = when {
+        wide -> 20.dp
+        key.type == KeymapKeyType.WHEEL -> 14.dp
+        else -> null
+    }
     val borderColor = when {
         selected -> RemotePalette.blue
         state.edit -> Color(0xE680AAFF)
@@ -231,7 +238,7 @@ private fun KeymapKeyView(
                 alpha = (state.alpha / 100f).coerceIn(0.2f, 1f)
             }
             .background(background, shape)
-            .border(1.5.dp, borderColor, shape)
+            .then(if (state.edit && !selected) Modifier.keymapDashedOutline(borderColor, corner) else Modifier.border(1.5.dp, borderColor, shape))
             .then(if (selected) Modifier.drawGlow() else Modifier),
         contentAlignment = Alignment.Center,
     ) {
@@ -254,6 +261,16 @@ private fun KeymapKeyView(
             KeymapKeyType.FN -> Glyph(key.icon ?: "apps", 18.dp, Color.White, 1.8f)
         }
 
+    }
+}
+
+internal fun Modifier.keymapDashedOutline(tint: Color, corner: Dp? = null): Modifier = drawWithCache {
+    val stroke = 1.5.dp.toPx()
+    val radius = (corner?.toPx() ?: size.minDimension / 2f) - stroke / 2f
+    val style = Stroke(stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx())))
+    onDrawBehind {
+        drawRoundRect(tint, Offset(stroke / 2f, stroke / 2f), Size(size.width - stroke, size.height - stroke),
+            CornerRadius(radius), style = style)
     }
 }
 

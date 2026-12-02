@@ -1,4 +1,4 @@
-import { test, expect, settleSemantics } from './evidence.mjs';
+import { test, expect, record, settleSemantics } from './evidence.mjs';
 import { boot, clickAction, clickSemantic, control, navigate, dtoCalls } from './interactions.mjs';
 import { dialogPanel } from './semantic-locators.mjs';
 import { capturePair, openReference } from './parity-evidence.mjs';
@@ -64,6 +64,13 @@ for (const size of [phone, desktop]) test(`${size.name} first launch guide`, asy
     await page.waitForTimeout(350);
   }
   await info.attach('guide-coverage', { body: JSON.stringify(sequence), contentType: 'application/json' });
+  expect(sequence).toHaveLength(size.platform === 'android' ? 4 : 8);
+  expect(sequence.every(step => step.implementation_step && step.reference_step)).toBe(true);
+  await expect(control(page, '知道了')).toHaveCount(0);
+  await expect(referenceNext).toHaveCount(0);
+  await expect(dialogPanel(page, '登录')).toBeAttached();
+  await expect(reference.locator('.overlay .dialog')).toBeVisible();
+  await capturePair(page, reference, info, `${size.name}-guide-completed`, 'guide-completed', 'first-launch-guide');
   expect((await dtoCalls(page)).filter(call => call.operation === 'connect' || call.operation === 'backend' && call.request.method === 'POST')).toEqual([]);
 });
 
@@ -110,7 +117,17 @@ for (const [scene, caption, key] of [['operation', '操作', 'ops'], ['keyboard'
     await expect(page.getByText(scene === 'operation' ? '退出远控' : '电脑键盘', { exact: true }).last()).toBeAttached();
     await capturePair(page, reference, info, `landscape-remote-${scene}`, `remote-${scene}`, 'remote-ui-no-media');
     if (scene === 'keyboard') {
-      await clickAction(page, '第 2 页');
+      const pageTwo = control(page, '第 2 页');
+      await expect(pageTwo).toBeAttached();
+      const bounds = await pageTwo.boundingBox();
+      expect(bounds).not.toBeNull();
+      const point = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+      expect(point.x).toBeGreaterThan(0);
+      expect(point.x).toBeLessThan(landscape.width);
+      expect(point.y).toBeGreaterThan(0);
+      expect(point.y).toBeLessThan(landscape.height);
+      await record(page, 'click', { point, bounds, purpose: 'remote-keyboard-page-two' });
+      await page.mouse.click(point.x, point.y);
       await reference.locator('[data-act="ps-kpage"][data-i="1"]').click();
       await expect(page.getByText('F1', { exact: true })).toBeAttached();
       await capturePair(page, reference, info, 'landscape-remote-keyboard-pc-page-2', 'remote-keyboard-pc-page-2', 'remote-ui-no-media');
@@ -139,6 +156,13 @@ for (const [subpage, labels, heading] of operationSubpages) test(`landscape oper
   await openRemoteComponents(page, reference, landscape);
   await clickSemantic(page, page.getByText('操作', { exact: true }).last(), false);
   await reference.locator('[data-act="ps-rail"][data-key="ops"]').click();
+  if (subpage === 'periph') {
+    const point = { x: landscape.width - 205, y: Math.round(landscape.height * 0.65) };
+    await record(page, 'wheel', { point, deltaY: 260, purpose: 'remote-operation-peripherals' });
+    await page.mouse.move(point.x, point.y);
+    await page.mouse.wheel(0, 260);
+    await settleSemantics(page);
+  }
   const parent = labels.length > 1 ? ['more', subpage] : [subpage];
   for (const [index, label] of labels.entries()) {
     await clickAction(page, label);
@@ -157,4 +181,9 @@ test('landscape keymap editing', async ({ page, context }, info) => {
   await clickAction(page, '编辑键位');
   await reference.locator('[data-act="km-edit"]').click();
   await capturePair(page, reference, info, 'landscape-keymap-edit', 'keymap-edit', 'remote-ui-no-media');
+  await clickAction(page, '组合键');
+  await reference.locator('[data-act="km-pick"][data-p="combo"]').click();
+  await expect(page.getByText('请添加', { exact: true })).toHaveCount(2);
+  await expect(reference.getByText('请添加', { exact: true })).toHaveCount(2);
+  await capturePair(page, reference, info, 'landscape-keymap-combo-empty', 'keymap-combo-empty', 'remote-ui-no-media');
 });

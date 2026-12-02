@@ -56,6 +56,7 @@ internal fun ColumnScope.RouteContent(model: DesktopModel, m: RouteModal) {
     DialogTitle("默认线路")
     DialogDesc("连接设备时默认走这条，连接前还能临时换", 4.dp)
     val target = model.snapshot.connection.selectedDevice
+    val profiles = model.snapshot.account.profiles
     DDialogBody {
         RouteAutoRow(model, selected = auto, best = best, guideId = GuideTargetIds.ROUTE_AUTO)
         RouteGroup("官方服务器", if (model.officialLoggedIn) model.officialAccount else "", GuideTargetIds.ROUTE_OFFICIAL) {
@@ -67,7 +68,7 @@ internal fun ColumnScope.RouteContent(model: DesktopModel, m: RouteModal) {
         }
         RouteGroup("我的服务器", if (model.servers.isEmpty()) "" else "${model.servers.size} 台", GuideTargetIds.ROUTE_SERVER) {
             if (model.servers.isEmpty()) {
-                RouteLoginPrompt("还没有服务器", "粘贴 TUI 输出的两项凭证即可添加", "添加") { model.openModal(AddServerModal()) }
+                RouteLoginPrompt("还没有服务器", "粘贴 TUI 输出的两项凭证即可添加", "添加", icon = "plus") { model.openModal(AddServerModal()) }
             } else {
                 lines.filter { it.src == "server" }.forEach { l -> RouteLineRow(model, l, selected = !auto && cur?.id == l.id, inUse = auto && cur?.id == l.id) }
             }
@@ -83,8 +84,10 @@ internal fun ColumnScope.RouteContent(model: DesktopModel, m: RouteModal) {
         ErrText(m.error ?: model.snapshot.connection.routeNotice?.message ?: model.snapshot.connection.notice?.message)
     }
     BtnRow {
-        DSecondaryButton(if (m.busy) "测速中…" else "测设备 RTT", Modifier.weight(1f), enabled = !m.busy && target != null) {
-            target?.let { model.submit(m, UiAction.MeasureDevice(it)) }
+        val measuring = m.busy || model.snapshot.account.busy
+        DSecondaryButton(if (measuring) "测速中…" else "重新测速", Modifier.weight(1f), enabled = !measuring && (target != null || profiles.isNotEmpty())) {
+            if (target != null) model.submit(m, UiAction.MeasureDevice(target))
+            else profiles.forEachIndexed { index, profile -> model.perform(UiAction.MeasureServer(profile.id), announce = index == profiles.lastIndex) }
         }
         DPrimaryButton("完成", Modifier.weight(1f)) { model.closeModal() }
     }
@@ -168,10 +171,12 @@ fun RouteLineRow(model: DesktopModel, l: DesktopLine, selected: Boolean, inUse: 
 }
 
 @Composable
-internal fun RouteLoginPrompt(title: String, sub: String, link: String, onClick: () -> Unit) {
+internal fun RouteLoginPrompt(title: String, sub: String, link: String, icon: String = "srv", onClick: () -> Unit) {
     val c = OreachTheme.colors
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 24.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Box(Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(c.off)) {}
+        Box(Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(c.off), contentAlignment = Alignment.Center) {
+            DIcon(icon, 14.dp, Color.White, 2.2f)
+        }
         Column(Modifier.weight(1f)) {
             DTxt(title, size = 16.sp, weight = FontWeight.Medium)
             DTxt(sub, modifier = Modifier.padding(top = 2.dp), color = c.onSurface2, size = 12.5.sp)

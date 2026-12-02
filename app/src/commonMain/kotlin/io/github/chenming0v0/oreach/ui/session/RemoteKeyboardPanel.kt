@@ -494,27 +494,27 @@ private fun PcKeyboard(state: RemoteSessionState, input: RemoteInputController) 
             }
         }
         Row(
-            modifier = Modifier.height(8.dp).fillMaxWidth(),
+            modifier = Modifier.height(16.dp).fillMaxWidth(),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             repeat(2) { index ->
                 Box(
                     Modifier
-                        .padding(horizontal = 4.dp)
-                        .width(if (state.keyboardPage == index) 26.dp else 18.dp)
-                        .height(4.dp)
-                        .background(
-                            if (state.keyboardPage == index) Color.White else Color.White.copy(alpha = 0.3f),
-                            RoundedCornerShape(2.dp),
-                        )
+                        .size(if (state.keyboardPage == index) 34.dp else 26.dp, 16.dp)
                         .semantics { contentDescription = "第 ${index + 1} 页"; selected = state.keyboardPage == index }
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             role = Role.Button,
                         ) { state.keyboardPage = index },
-                )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(Modifier.size(if (state.keyboardPage == index) 26.dp else 18.dp, 4.dp).background(
+                        if (state.keyboardPage == index) Color.White else Color.White.copy(alpha = 0.3f),
+                        RoundedCornerShape(2.dp),
+                    ))
+                }
             }
         }
     }

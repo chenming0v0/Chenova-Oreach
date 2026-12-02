@@ -95,7 +95,7 @@ private fun EmptyRouteHero(state: PhoneUiState) {
                     PText("暂无可用线路", PhoneType.dialogTitle.copy(fontSize = 20.sp), Color.White)
                     Spacer(Modifier.height(6.dp))
                     PText(
-                        if (signed) "先在设备页选择目标，再查询候选线路" else "登录官方账号、添加自己的服务器或登录 Tailscale 后即可选择",
+                        state.snapshot.defaultRouteEmptyReason(signed),
                         PhoneType.small, Color.White.copy(alpha = 0.8f),
                     )
                 }

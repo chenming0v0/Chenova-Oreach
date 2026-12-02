@@ -122,7 +122,7 @@ private fun WindowsDetail(state: PhoneUiState, device: PhoneDevice) {
                     cornerRadius = CornerRadius(22.dp.toPx()),
                     style = Stroke(
                         width = 1.5.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(), 5.dp.toPx())),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())),
                     ),
                 )
             },
@@ -141,7 +141,7 @@ private fun WindowsDetail(state: PhoneUiState, device: PhoneDevice) {
 @Composable
 private fun AndroidDetail(state: PhoneUiState, device: PhoneDevice) {
     val c = OreachTheme.colors
-    if (device.online && device.noShare) {
+    if (device.noShare) {
         Row(
             Modifier.fillMaxWidth().padding(bottom = 14.dp).clip(RoundedCornerShape(20.dp)).background(c.surface)
                 .padding(horizontal = 18.dp, vertical = 16.dp),
@@ -149,9 +149,12 @@ private fun AndroidDetail(state: PhoneUiState, device: PhoneDevice) {
         ) {
             Box(Modifier.padding(top = 1.dp)) { PhoneIcon("info", 22.dp, c.primary, 2f) }
             Column {
-                PText("该设备没有开启远程协助", PhoneType.rowTitle)
+                PText("该设备当前不接收远程协助", PhoneType.rowTitle)
                 Spacer(Modifier.height(6.dp))
-                PText("请在该设备的「远程协助」页开启「允许远控本机」。", PhoneType.bodyTight, c.onSurface2)
+                PText(
+                    if (device.online) "请在该设备的「远程协助」页开启「允许远控本机」。" else "设备离线，待重新上线后可查看远程协助状态。",
+                    PhoneType.bodyTight, c.onSurface2,
+                )
             }
         }
     }

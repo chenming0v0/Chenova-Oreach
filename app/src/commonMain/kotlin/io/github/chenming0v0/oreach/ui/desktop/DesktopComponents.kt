@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -54,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -486,7 +488,7 @@ fun DFingerprint(fp: String, modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         groups.chunked(4).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 26.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 row.forEach { g ->
                     DTxt(g, modifier = Modifier.padding(horizontal = 7.dp), size = 14.5.sp, family = FontFamily.Monospace, color = OreachTheme.colors.onSurface)
                 }
@@ -567,7 +569,8 @@ fun DPageTitle(title: String, modifier: Modifier = Modifier, desktopStyle: Boole
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        DTxt(title, size = if (desktopStyle) 28.sp else 30.sp, weight = FontWeight.Bold, lineHeight = if (desktopStyle) 38.sp else 43.5.sp)
+        DTxt(title, modifier = Modifier.semantics { heading() }, size = if (desktopStyle) 28.sp else 30.sp,
+            weight = FontWeight.Bold, lineHeight = if (desktopStyle) 38.sp else 43.5.sp)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), content = right)
     }
 }

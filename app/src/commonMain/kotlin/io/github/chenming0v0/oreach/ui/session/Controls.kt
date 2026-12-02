@@ -597,6 +597,7 @@ fun RemoteValueRow(
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    chevron: Boolean = onClick != null,
 ) {
     Row(
         modifier = modifier
@@ -629,7 +630,7 @@ fun RemoteValueRow(
                 modifier = Modifier.widthIn(max = 170.dp),
             )
         }
-        if (onClick != null) {
+        if (chevron) {
             HSpacer(6.dp)
             Glyph("chev-r", 16.dp, Color.White.copy(alpha = 0.4f), 2f)
         }

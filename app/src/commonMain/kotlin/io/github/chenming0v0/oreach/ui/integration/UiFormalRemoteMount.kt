@@ -155,8 +155,12 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
     val info = snapshot.remoteInfo()
     val confirmed = presentation.withPresentation(snapshot.remoteRuntime(presentation, elapsed))
     val statistics = snapshot.remoteStatistics()
-    val remote = remember { RemoteSessionState(info, actions, confirmed, statistics).apply { if (phone) touchMode = TouchMode.TOUCH } }
-    SideEffect { remote.update(info, confirmed, statistics, actions) }
+    val pointerAvailable = presentation.input.relativePointer && presentation.input.mouseButtons
+    val remote = remember { RemoteSessionState(info, actions, confirmed, statistics).apply { if (phone) updateDefaultTouchMode(pointerAvailable) } }
+    SideEffect {
+        remote.update(info, confirmed, statistics, actions)
+        if (phone) remote.updateDefaultTouchMode(pointerAvailable)
+    }
     val surface = remember {
         movableContentOf<Modifier, RemoteSurfaceOptions> { modifier, options ->
             val value = currentMount.value

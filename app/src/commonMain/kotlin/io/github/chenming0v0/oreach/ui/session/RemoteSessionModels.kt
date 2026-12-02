@@ -156,6 +156,7 @@ class RemoteSessionState(
     var comboMode by mutableStateOf(false)
     var modifiers by mutableStateOf<List<String>>(emptyList())
     var touchMode by mutableStateOf(TouchMode.POINTER)
+    private var touchModeChosen = false
     var showMouseButtons by mutableStateOf(true)
     var tabletMode by mutableStateOf(false)
     var virtualMouse by mutableStateOf(true)
@@ -181,6 +182,13 @@ class RemoteSessionState(
 
     fun openPanel(target: RemotePanelPage = RemotePanelPage.MAIN) { panelBackwards = false; panelOpen = true; page = target; keyboardTab = null }
     fun closePanel() { panelOpen = false }
+    internal fun updateDefaultTouchMode(pointerAvailable: Boolean) {
+        if (!touchModeChosen) touchMode = if (pointerAvailable) TouchMode.POINTER else TouchMode.TOUCH
+    }
+    internal fun selectTouchMode(mode: TouchMode) {
+        touchModeChosen = true
+        touchMode = mode
+    }
     fun navigate(target: RemotePanelPage, backward: Boolean = false) {
         if (target == RemotePanelPage.LINE && page != RemotePanelPage.LINE) lineReturnPage = page
         panelBackwards = backward

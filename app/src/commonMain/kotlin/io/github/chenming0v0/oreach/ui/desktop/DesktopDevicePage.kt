@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.ui.desktop
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -64,7 +68,7 @@ fun DevicePage(model: DesktopModel, d: DesktopDevice) {
                 Box(Modifier.size(7.dp).clip(CircleShape).background(if (on) c.good else c.off))
                 DTxt(if (on) "在线" else "离线", color = if (on) c.good else c.onSurface2, size = 13.sp, weight = FontWeight.Medium)
             }
-            DTxt(d.name, modifier = Modifier.weight(1f, fill = false), size = 28.sp, weight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            DTxt(d.name, modifier = Modifier.weight(1f, fill = false).semantics { heading() }, size = 28.sp, weight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val moreGuide = if (d.profileId != null && d.profileId != TAILSCALE_IDENTITY) GuideTargetIds.DEVICE_MORE_RENAME else GuideTargetIds.DEVICE_MORE
             Box(Modifier.guide(moreGuide).desktopAnchor(model, DesktopPopoverKind.DeviceMenu, d.id)) {
                 DIconButton("more", onClick = { model.openPopover(DesktopPopoverKind.DeviceMenu, d.id) }, iconSize = 22.dp, tint = c.onSurface, label = "更多")
@@ -94,7 +98,8 @@ fun DevicePage(model: DesktopModel, d: DesktopDevice) {
                         }
                     }
                     Box(Modifier.align(Alignment.CenterVertically).size(1.dp, 18.dp).background(c.divider))
-                    DHoverBox(Modifier.width(if (compact) 36.dp else 56.dp).height(50.dp), onClick = { model.openModal(ToolsModal(d.id)) }) {
+                    DHoverBox(Modifier.width(if (compact) 36.dp else 56.dp).height(50.dp).semantics { contentDescription = "更多工具" },
+                        onClick = { model.openModal(ToolsModal(d.id)) }) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { DIcon("grid", 19.dp, c.onSurface, 1.7f) }
                     }
                 }

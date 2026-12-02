@@ -392,7 +392,7 @@ private fun RemoteDesk(
                 modifier = Modifier.fillMaxSize(), pointerCaptured = state.runtime.pointerCaptured,
                 onHaptic = state.actions.haptic,
             )
-            val showMouse = state.canControl && !keymap.on &&
+            val showMouse = state.canControl && !keymap.on && !state.panelOpen && state.keyboardTab == null && !modalOpen &&
                 (if (state.touchMode == TouchMode.POINTER) state.showMouseButtons else state.virtualMouse)
             if (showMouse) Row(
                 Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 34.dp).prototypeEnter(1),

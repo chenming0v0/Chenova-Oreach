@@ -41,10 +41,14 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -273,7 +277,8 @@ fun GuideHost(
 
     val density = LocalDensity.current
     val reduced = LocalPrototypeMotion.current.reduced
-    val pad = if (anchor?.clipped == true || scene != null) 0f else with(density) { 6.dp.toPx() }
+    val method = match?.first in setOf(GuideTargetIds.LOGIN_OFFICIAL, GuideTargetIds.LOGIN_SERVER, GuideTargetIds.LOGIN_TS)
+    val pad = if (anchor?.clipped == true || scene != null && !method) 0f else with(density) { 6.dp.toPx() }
     val spotTarget = anchor?.bounds?.takeIf { located }?.let { rect ->
         Rect(
             left = (rect.left - origin.x - pad).coerceIn(0f, overlaySize.width),
@@ -287,7 +292,13 @@ fun GuideHost(
     val movement = if (reduced) snap<Float>() else spring<Float>(dampingRatio = 0.78f, stiffness = 190f)
     val colors = OreachTheme.colors
     val scrimColor = if (colors.isDark) Color(0xB804060C) else Color(0x8F0E1422)
-    val spotShape = RoundedCornerShape(14.dp)
+    val targetRadius = when {
+        method -> 18.dp
+        match?.first == GuideTargetIds.WELCOME_LOGIN -> 15.dp
+        else -> 12.dp
+    }
+    val radius by animateFloatAsState(with(density) { targetRadius.toPx() } + pad, movement, label = "guide-radius")
+    val spotShape = RoundedCornerShape(with(density) { radius.coerceAtLeast(0f).toDp() })
 
     Box(
         modifier = modifier
@@ -306,27 +317,18 @@ fun GuideHost(
             val pulse = if (reduced) 0f else rememberLoopFraction(1800)
             if (spotTarget == null) return@Box
             Canvas(Modifier.fillMaxSize()) {
-                val l = spotLeft
-                val t = spotTop
-                val r = l + spotW
-                val b = t + spotH
-                drawRect(scrimColor, Offset.Zero, Size(size.width, t.coerceAtLeast(0f)))
-                drawRect(
-                    scrimColor,
-                    Offset(0f, b),
-                    Size(size.width, (size.height - b).coerceAtLeast(0f)),
-                )
-                drawRect(scrimColor, Offset(0f, t), Size(l.coerceAtLeast(0f), (b - t).coerceAtLeast(0f)))
-                drawRect(
-                    scrimColor,
-                    Offset(r, t),
-                    Size((size.width - r).coerceAtLeast(0f), (b - t).coerceAtLeast(0f)),
-                )
+                val hole = Rect(Offset(spotLeft, spotTop), Size(spotW, spotH))
+                val corner = CornerRadius(radius.coerceIn(0f, minOf(spotW, spotH) / 2f))
+                drawPath(Path().apply {
+                    fillType = PathFillType.EvenOdd
+                    addRect(Rect(Offset.Zero, size))
+                    addRoundRect(RoundRect(hole, corner))
+                }, scrimColor)
                 drawRoundRect(
                     color = colors.primary,
-                    topLeft = Offset(l, t),
-                    size = Size(spotW, spotH),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(14.dp.toPx()),
+                    topLeft = hole.topLeft,
+                    size = hole.size,
+                    cornerRadius = corner,
                     style = Stroke(width = 2.dp.toPx()),
                 )
             }

@@ -205,7 +205,9 @@ internal fun ConnectModal(state: PhoneUiState, modal: PhoneModal.Connect) {
                     }
                 }
             }
-            ErrorText(snapshot.phoneConnectError(modal.error))
+            val error = snapshot.phoneConnectError(modal.error)
+            if (modal.fail && error != null) NoticeBox(error, warn = true, modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
+            else ErrorText(error)
             if (modal.fail && modal.path.src == SourceKind.Official) Footnote("官方线路只打洞，不提供中转。")
             if (modal.pending) WaitingBox(if (modal.cancelling) "正在停止连接并释放媒体资源…" else "正在停止旧会话并重新查询…")
         }

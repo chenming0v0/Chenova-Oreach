@@ -2,6 +2,7 @@
 package io.github.chenming0v0.oreach.ui.scan
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -51,6 +52,7 @@ import io.github.chenming0v0.oreach.ui.session.SinkBox
 import io.github.chenming0v0.oreach.ui.session.SourceSquare
 import io.github.chenming0v0.oreach.ui.session.rememberLoopFraction
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
+import io.github.chenming0v0.oreach.ui.theme.LocalPrototypeMotion
 
 @Composable
 internal fun ScanSheet(
@@ -61,11 +63,12 @@ internal fun ScanSheet(
     onCancel: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    var appeared by remember { mutableStateOf(false) }
+    val reduced = LocalPrototypeMotion.current.reduced
+    var appeared by remember(reduced) { mutableStateOf(reduced) }
     LaunchedEffect(Unit) { appeared = true }
     val appear by animateFloatAsState(
         targetValue = if (appeared) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = 260f),
+        animationSpec = if (reduced) snap() else spring(dampingRatio = 0.62f, stiffness = 260f),
         label = "scan-sheet",
     )
     val canLogin = result !is ScanResult.Desktop || loggedInName != null
@@ -143,7 +146,7 @@ private fun ResultRow(icon: String, color: Color, title: String, sub: String) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(OreachTheme.colors.surface2)
+            .background(OreachTheme.colors.let { if (it.isDark) it.surface3 else it.surface2 })
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -180,7 +183,7 @@ private fun SheetButton(
         color = if (primary) OreachTheme.colors.primary else OreachTheme.colors.surface3,
         pressedScale = 0.97f,
     ) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             BasicText(
                 label,
                 style = TextStyle(

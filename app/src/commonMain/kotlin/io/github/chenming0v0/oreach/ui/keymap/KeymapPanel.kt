@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -185,7 +186,7 @@ private fun KeymapEditBar(
                     color = Color.Transparent,
                 ) {
                     Row(
-                        Modifier.padding(horizontal = 8.dp),
+                        Modifier.fillMaxHeight().padding(horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
@@ -217,7 +218,7 @@ private fun KeymapEditBar(
                     shape = RoundedCornerShape(10.dp),
                     color = RemotePalette.blue,
                 ) {
-                    Box(Modifier.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxHeight().padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
                         BasicText(
                             "保存",
                             style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
@@ -279,7 +280,7 @@ private fun KeymapBarTool(label: String, icon: String? = null, onClick: () -> Un
         color = Color.White.copy(alpha = 0.08f),
     ) {
         Row(
-            Modifier.padding(horizontal = 11.dp),
+            Modifier.fillMaxHeight().padding(horizontal = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {

@@ -112,10 +112,10 @@ private fun RouteHero(model: DesktopModel) {
         PrototypeRouteGlass(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp).height(158.dp)) {
             if (line == null) {
                 Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp)) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                    Column(Modifier.weight(1f).padding(top = 15.dp)) {
                         DTxt("暂无可用线路", color = Color.White, size = 20.sp, weight = FontWeight.SemiBold)
                         DTxt(
-                            if (model.identities().isEmpty()) "登录官方账号、添加自己的服务器或登录 Tailscale 后即可选择" else "先在设备页选择目标，再查询候选线路",
+                            model.snapshot.defaultRouteEmptyReason(model.identities().isNotEmpty()),
                             modifier = Modifier.padding(top = 6.dp),
                             color = Color(0xCCFFFFFF), size = 14.sp,
                         )

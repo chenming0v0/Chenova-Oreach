@@ -31,14 +31,24 @@ fun UiSnapshot.desktopDevices(): List<DesktopDevice> = displayDevices().map {
     DesktopDevice(it.key, it.device.name, when (it.platform) { "windows" -> "win"; "android" -> "android"; else -> "unknown" },
         it.online, noShare = !it.accepting, via = listOf(it.sourceKey), did = it.device.id, profileId = it.device.profileId)
 }
+private fun ConnectionRoute.optionDescription(): String {
+    val transport = when {
+        source != RouteSource.Tailscale -> path
+        path.contains("derp", ignoreCase = true) -> "DERP 中转 · WireGuard 加密"
+        path.equals("direct", ignoreCase = true) -> "点对点直连 · WireGuard 加密"
+        else -> "WireGuard 加密 · 连接路径待确认"
+    }
+    return listOf(transport, reason).filter(String::isNotBlank).joinToString(" · ")
+}
+
 fun UiSnapshot.phoneLines(): List<PhoneLine> = projectLines().map {
     val kind = when (it.source) { "official" -> SourceKind.Official; "server" -> SourceKind.Server; "ts" -> SourceKind.Tailscale; else -> SourceKind.None }
-    PhoneLine(it.route.id, it.route.name, "${it.route.path} · ${it.route.reason}", it.milliseconds, kind, it.sourceKey, it.usable,
+    PhoneLine(it.route.id, it.route.name, it.route.optionDescription(), it.milliseconds, kind, it.sourceKey, it.usable,
         server = phoneServers().firstOrNull { server -> server.id == it.route.profileId },
         latencyLabel = it.latencyLabel, targetDeviceId = it.route.targetDeviceId)
 }
 fun UiSnapshot.desktopLines(): List<DesktopLine> = projectLines().map {
-    DesktopLine(it.route.id, it.route.name, "${it.route.path} · ${it.route.reason}", it.milliseconds, it.source, it.sourceKey, it.usable,
+    DesktopLine(it.route.id, it.route.name, it.route.optionDescription(), it.milliseconds, it.source, it.sourceKey, it.usable,
         serverId = it.route.profileId, latencyLabel = it.latencyLabel, targetDeviceId = it.route.targetDeviceId)
 }
 private fun UiSnapshot.displayIdentities(): List<LoginIdentity> = orderedIdentities().sortedWith(
