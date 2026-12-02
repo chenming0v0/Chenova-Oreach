@@ -198,9 +198,11 @@ impl ControlWire {
         Ok(())
     }
     /// 独占读取；保留不完整头/body，允许超时后继续；每条消息遵守冻结帧格式。
-    pub fn receive(&self) -> MediaResult<ControlMessage> {
+    pub fn receive(&self) -> MediaResult<(ControlMessage, Zeroizing<Vec<u8>>)> {
         if let Some(tailnet) = &self.tailnet {
-            return super::stream_wire::decode(&tailnet.receive()?, self.profile);
+            let body = tailnet.receive()?;
+            let message = super::stream_wire::decode(&body, self.profile)?;
+            return Ok((message, body));
         }
         if self.cancelled.load(Ordering::Acquire) {
             return Err(failure(
@@ -251,7 +253,8 @@ impl ControlWire {
         }
         let body = reader.exact(size, deadline)?;
         reader.pending_size = None;
-        super::stream_wire::decode(&body, self.profile)
+        let message = super::stream_wire::decode(&body, self.profile)?;
+        Ok((message, body))
     }
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::Release);

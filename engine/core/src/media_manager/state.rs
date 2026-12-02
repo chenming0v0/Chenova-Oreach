@@ -37,6 +37,7 @@ pub(crate) struct Auth {
     pub remote_offer: Mutex<Option<MediaOffer>>,
     pub incoming: Mutex<mpsc::Receiver<MediaResult<PairingMessage>>>,
     pub reader: Mutex<Option<JoinHandle<()>>>,
+    pub ack_evidence: Option<super::stream_ack_evidence::Capture>,
     pub lease: Arc<SessionLease>,
     pub guard: Arc<Authorization>,
     pub wire: Arc<ControlWire>,
@@ -244,8 +245,10 @@ impl MediaManager {
         }
         let (messages, incoming) = mpsc::sync_channel(8);
         let (stream_messages, stream_incoming) = mpsc::sync_channel(16);
+        let ack_evidence = super::stream_ack_evidence::Capture::from_env(&lease, role, wire.profile, kind);
         let approved = Arc::new(Auth {
             retired: AtomicBool::new(false),
+            ack_evidence,
             features: Mutex::new(super::stream_features::FeatureState::default()),
             stream_incoming: Mutex::new(stream_incoming),
             lease,
@@ -487,6 +490,9 @@ impl Auth {
                     "媒体控制读者异常",
                 )
             })?;
+        }
+        if let Some(evidence) = &self.ack_evidence {
+            evidence.close();
         }
         Ok(())
     }

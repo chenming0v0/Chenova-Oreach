@@ -2,10 +2,13 @@
 """证据验证器的文件/mock反例；这些数据不代表真实媒体执行。"""
 import copy
 import json
+import base64
+import hashlib
+import tempfile
 from pathlib import Path
 import unittest
 from unittest.mock import patch
-from stream_change_evidence import verify_pair, session_events, verify_sources
+from stream_change_evidence import verify_pair, session_events, verify_sources, read_ack_capture, verify_directory
 import run_stream_change
 
 
@@ -159,6 +162,117 @@ class StreamChangeEvidenceTests(unittest.TestCase):
     def test_local_guard_precedes_every_build_or_media_action(self):
         with patch.object(run_stream_change.os, 'name', 'posix'), patch.object(run_stream_change.subprocess,'run',side_effect=AssertionError('禁止本机子进程')):
             with self.assertRaises(RuntimeError):run_stream_change.cloud_guard()
+
+
+
+def capture_fixture(directory, envelopes=None):
+    directory.mkdir(parents=True, exist_ok=True)
+    header = dict(kind='capture_open', schema='oreach.stream-ack-evidence', version=1,
+                  capture_id='f'*32, source_sha='a'*40, run_id='437', run_attempt='1',
+                  session_id='approved', generation=9, role='client', profile=2, route_kind='quic',
+                  queue_capacity=32, raw_encoding='base64-original-json-body')
+    records = []
+    for sequence, envelope in enumerate(fixture()['acks'] if envelopes is None else envelopes, 1):
+        body = (' \n'+json.dumps(envelope, indent=2)+'\t').encode()
+        records.append(dict(kind='result_ack', sequence=sequence, raw_size=len(body),
+                            raw_sha256=hashlib.sha256(body).hexdigest(), raw_body_base64=base64.b64encode(body).decode(),
+                            envelope=envelope))
+    path = directory/('ack-'+header['capture_id']+'.jsonl')
+    write_capture(path, header, records)
+    return path, header, records
+
+
+def write_capture(path, header, records, **changes):
+    raw = ''.join(json.dumps(row)+'\n' for row in [header]+records).encode()
+    path.write_bytes(raw)
+    seal = dict(kind='capture_closed', capture=header, dropped=0, status='complete', file=path.name,
+                summary=dict(count=len(records), bytes=len(raw), sha256=hashlib.sha256(raw).hexdigest()))
+    seal.update(changes)
+    path.with_suffix('.closed.json').write_text(json.dumps(seal)+'\n', encoding='utf-8')
+
+
+class AckCaptureTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path, self.header, self.records = capture_fixture(Path(self.temp.name)/'ack')
+
+    def read(self, **identity):
+        args = dict(source_sha='a'*40, run_id='437', run_attempt='1')
+        args.update(identity)
+        return read_ack_capture(self.path, **args)
+
+    def test_original_bytes_and_closed_manifest_are_both_required(self):
+        self.assertEqual(self.read(), fixture()['acks'])
+        self.path.with_suffix('.closed.json').unlink()
+        with self.assertRaises(FileNotFoundError): self.read()
+
+    def test_queue_overflow_and_io_flush_failure_are_rejected(self):
+        for changes in (dict(dropped=1), dict(status='failed', error='capture_io_failed'), dict(status='failed', summary=None)):
+            with self.subTest(changes=changes):
+                write_capture(self.path, self.header, self.records, **changes)
+                with self.assertRaises(ValueError): self.read()
+
+    def test_source_run_attempt_and_auth_must_match(self):
+        for changes in (dict(source_sha='b'*40), dict(run_id='438'), dict(run_attempt='2')):
+            with self.subTest(changes=changes), self.assertRaises(ValueError): self.read(**changes)
+        self.header['generation'] = 10
+        write_capture(self.path, self.header, self.records)
+        with self.assertRaises(ValueError): self.read()
+
+    def test_truncated_bytes_missing_ack_and_reordered_records_are_rejected(self):
+        self.path.write_bytes(self.path.read_bytes()[:-5])
+        with self.assertRaises((ValueError, KeyError)): self.read()
+        write_capture(self.path, self.header, [])
+        with self.assertRaises(ValueError): self.read()
+        write_capture(self.path, self.header, self.records[::-1])
+        with self.assertRaises(ValueError): self.read()
+        value = fixture(); value['acks'].reverse()
+        with self.assertRaises(ValueError): verify_pair(**value)
+        value = fixture(); value['acks'].append(value['acks'][0])
+        with self.assertRaises(ValueError): verify_pair(**value)
+
+    def test_projection_or_raw_byte_tampering_is_rejected(self):
+        self.records[0]['envelope']['body']['permit_id'] = '0'*32
+        write_capture(self.path, self.header, self.records)
+        with self.assertRaises(ValueError): self.read()
+        self.records[0]['raw_body_base64'] = base64.b64encode(b'{}').decode()
+        write_capture(self.path, self.header, self.records)
+        with self.assertRaises(ValueError): self.read()
+
+    def test_same_named_status_or_local_finish_never_substitutes_ack(self):
+        value = fixture()
+        for replacement in (value['client']['rows'][0]['status'], value['pipe'][-1]['payload']):
+            replacement = dict(replacement, kind='result_ack')
+            body = json.dumps(replacement).encode()
+            record = dict(kind='result_ack', sequence=1, raw_size=len(body), raw_sha256=hashlib.sha256(body).hexdigest(),
+                          raw_body_base64=base64.b64encode(body).decode(), envelope=replacement)
+            write_capture(self.path, self.header, [record])
+            with self.assertRaises((ValueError, KeyError)): self.read()
+
+    def test_runner_seals_capture_including_the_close_file(self):
+        root = Path(self.temp.name)
+        client, host = root/'client', root/'host'
+        client.mkdir(); host.mkdir()
+        v = fixture()
+        path, _, _ = capture_fixture(client/'ack')
+        files = {'client-result.json':v['client'], 'initial-status.json':v['initial'], 'initial-snapshot.json':v['baseline']}
+        for name, value in files.items(): (client/name).write_text(json.dumps(value), encoding='utf-8')
+        (client/'client-status.jsonl').write_text(''.join(json.dumps(r['status'])+'\n' for r in v['client']['rows']), encoding='utf-8')
+        (host/'host-result.json').write_text(json.dumps(v['host']), encoding='utf-8')
+        (host/'oreach-stream-events.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in v['pipe']), encoding='utf-8')
+        (host/'oreach-stream-stdout.log').write_text(''.join('OREACH_STREAM_SESSION_V2 '+json.dumps(r)+'\n' for r in v['events']), encoding='utf-8')
+        for directory, role in ((client, 'client'), (host, 'host')):
+            report = dict(status='role_completed_awaiting_pair_verification', role=role, source_sha='a'*40,
+                          run_id='437', run_attempt='1', exit_code=0, skips=0, contract_sha=run_stream_change.CONTRACT,
+                          runtime_sha='b'*40, ornova_profile_sha='c'*40, producer_sha256='d'*64, binaries={'engine':'e'*64},
+                          artifacts={p.relative_to(directory).as_posix():hashlib.sha256(p.read_bytes()).hexdigest()
+                                     for p in directory.rglob('*') if p.is_file()})
+            if role == 'client': report['ack_log'] = path.relative_to(directory).as_posix()
+            (directory/'runner.json').write_text(json.dumps(report), encoding='utf-8')
+        self.assertEqual(verify_directory(client, host, path, 'a'*40)['switches'], 2)
+        path.with_suffix('.closed.json').write_text('{}', encoding='utf-8')
+        with self.assertRaises(ValueError): verify_directory(client, host, path, 'a'*40)
 
 
 if __name__=='__main__':

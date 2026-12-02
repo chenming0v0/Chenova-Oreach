@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """同批准双切证据验收；只读原始文件，不产生媒体回执。"""
 import json
+import base64
+import re
 import hashlib
 from pathlib import Path
 
@@ -55,6 +57,7 @@ def verify_pair(client, host, initial, baseline, pipe, events, acks, source_sha)
     require(client['session_id'] == host['session_id'] == initial['session_id'], '切换跨越了批准会话')
     require(initial['stream_revision'] == 1 and initial['capability']['can_change_current'] is True, '初始流没有实际协商v2能力')
     rows = client['rows']; require(len(rows) == 2, '必须实际执行8000→14000→8000两次切换')
+    require(len(acks) == len(rows), '原始ACK缺失、重复或混入其它交易')
     require(baseline['route'] is not None and baseline['phase'] == 'streaming', '缺少初始实际route')
     route = baseline['route']; app = baseline['selected_app']; context = baseline['context']
     require(events and [e['sequence'] for e in events] == list(range(1, len(events) + 1)), '原始session观察丢失、重复或乱序')
@@ -75,7 +78,7 @@ def verify_pair(client, host, initial, baseline, pipe, events, acks, source_sha)
     revision = 1
     last_stats = baseline['statistics']
     last_identity = None
-    for row, budget in zip(rows, (14000, 8000)):
+    for ack, row, budget in zip(acks, rows, (14000, 8000)):
         status = row['status']; h, d = applied(status, budget, revision)
         require(status['session_id'] == client['session_id'] and status['target'] == client['target'], '本地target或授权generation变化')
         identity = (row['authorization_id'], row['surface_id'], row['hwnd'])
@@ -93,7 +96,7 @@ def verify_pair(client, host, initial, baseline, pipe, events, acks, source_sha)
         require([v['kind'] for _, v in stages] == ['arm', 'drain_arm', 'finish'], '原始pipe缺少真实prepare/drain/finish或重复副作用')
         permit = stages[0][1]['permit_id']
         require(stages[0][1]['options'] == status['requested'], 'pipe准备请求与实际请求不同')
-        matching_ack = [a for a in acks if a.get('schema') == 'oreach.stream-control' and a.get('version') == 2 and
+        matching_ack = [a for a in [ack] if a.get('schema') == 'oreach.stream-control' and a.get('version') == 2 and
                         a.get('session_id') == client['session_id'] and a.get('generation') == context['generation'] and
                         a.get('wire_media_id') == context['wire_media_id'] and a.get('request_id') == rid and
                         a.get('from_stream_revision') == revision and a.get('to_stream_revision') == status['stream_revision'] and
@@ -128,6 +131,64 @@ def verify_sources(client, host, source_sha):
     require(client['contract_sha'] == 'dc900a0e5c7e79733f580f946cfe52a2ec3be6d4', '错误的固定合同')
 
 
+def unique_object(pairs):
+    value = {}
+    for key, item in pairs:
+        require(key not in value, 'JSON包含重复字段')
+        value[key] = item
+    return value
+
+
+def strict_json(raw):
+    return json.loads(raw, object_pairs_hook=unique_object)
+
+
+def read_ack_capture(path, source_sha, run_id, run_attempt):
+    """核实已关闭的原始接收 body；envelope 仅用于与业务证据比较。"""
+    path = Path(path)
+    raw = path.read_bytes()
+    seal = strict_json(path.with_suffix('.closed.json').read_bytes())
+    require(raw.endswith(b'\n') and raw.strip(), '原始ACK文件截断或为空')
+    rows = [strict_json(line) for line in raw.splitlines()]
+    header, records = rows[0], rows[1:]
+    require(header.get('kind') == 'capture_open' and header.get('schema') == 'oreach.stream-ack-evidence'
+            and header.get('version') == 1 and header.get('role') == 'client' and header.get('profile') == 2
+            and header.get('raw_encoding') == 'base64-original-json-body'
+            and header.get('source_sha') == source_sha and header.get('run_id') == str(run_id)
+            and header.get('run_attempt') == str(run_attempt), 'ACK来源/Auth/运行身份不符')
+    require(re.fullmatch('[0-9a-f]{32}', header.get('capture_id', ''))
+            and path.name == 'ack-' + header['capture_id'] + '.jsonl', '采集文件身份不符')
+    require(seal.get('kind') == 'capture_closed' and seal.get('status') == 'complete'
+            and seal.get('dropped') == 0 and seal.get('capture') == header
+            and seal.get('file') == path.name and 'error' not in seal, 'ACK采集未关闭、溢出或写入失败')
+    require(seal.get('summary') == dict(count=len(records), bytes=len(raw), sha256=hashlib.sha256(raw).hexdigest()),
+            'ACK文件截断、增补或封存摘要不符')
+    require(records, '认证reader没有收到result_ack')
+    envelopes = []
+    fields = {'schema', 'version', 'session_id', 'generation', 'wire_media_id', 'request_id',
+              'from_stream_revision', 'to_stream_revision', 'body'}
+    for sequence, record in enumerate(records, 1):
+        require(record.get('kind') == 'result_ack' and record.get('sequence') == sequence, 'ACK接收顺序缺失或乱序')
+        body = base64.b64decode(record['raw_body_base64'], validate=True)
+        require(0 < len(body) <= 65536 and record.get('raw_size') == len(body)
+                and record.get('raw_sha256') == hashlib.sha256(body).hexdigest(), 'ACK原始字节长度或摘要不符')
+        envelope = strict_json(body)
+        require(envelope == record.get('envelope') and set(envelope) == fields
+                and envelope['schema'] == 'oreach.stream-control' and envelope['version'] == 2,
+                'ACK规范化投影与原始envelope不符')
+        require(envelope['session_id'] == header['session_id'] and envelope['generation'] == header['generation']
+                and integer(envelope['generation'], 1) and integer(envelope['wire_media_id'], 1), 'ACK不属于本次Auth')
+        require(integer(envelope['from_stream_revision'], 1) and integer(envelope['to_stream_revision'], 2)
+                and envelope['from_stream_revision'] < envelope['to_stream_revision'], 'ACK流revision无效')
+        ack = envelope['body']
+        require(set(ack) == {'kind', 'permit_id', 'status'} and ack['kind'] == 'result_ack'
+                and ack['status'] in ('applied', 'failed')
+                and re.fullmatch('[0-9a-f]{32}', ack['permit_id'])
+                and re.fullmatch('[0-9a-f]{32}', envelope['request_id']), '非result_ack或许可身份无效')
+        envelopes.append(envelope)
+    return envelopes
+
+
 def verify_directory(client_dir, host_dir, ack_log, source_sha):
     client_dir, host_dir = Path(client_dir), Path(host_dir)
     read = lambda p: json.loads(p.read_text(encoding='utf-8'))
@@ -140,11 +201,19 @@ def verify_directory(client_dir, host_dir, ack_log, source_sha):
             digest = hashlib.sha256((root/name).read_bytes()).hexdigest()
             require(report['artifacts'].get(name) == digest, '原始证据与实际runner封存摘要不符：'+name)
             checked[report['role']+'/'+name] = digest
-    checked['client/result_ack.jsonl'] = hashlib.sha256(Path(ack_log).read_bytes()).hexdigest()
+    ack_log = Path(ack_log).resolve()
+    relative = ack_log.relative_to(client_dir.resolve()).as_posix()
+    require(client_runner.get('ack_log') == relative, 'ACK不是本次runner登记的采集文件')
+    for path in (ack_log, ack_log.with_suffix('.closed.json')):
+        name = path.relative_to(client_dir.resolve()).as_posix()
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        require(client_runner['artifacts'].get(name) == digest, 'ACK与runner封存摘要不符')
+        checked['client/' + name] = digest
+    acks = read_ack_capture(ack_log, source_sha, client_runner['run_id'], client_runner['run_attempt'])
     pipe = [json.loads(line) for line in (host_dir / 'oreach-stream-events.jsonl').read_text(encoding='utf-8').splitlines()]
     result = verify_pair(read(client_dir/'client-result.json'), read(host_dir/'host-result.json'),
         read(client_dir/'initial-status.json'), read(client_dir/'initial-snapshot.json'), pipe,
         session_events((host_dir/'oreach-stream-stdout.log').read_text(encoding='utf-8')),
-        [json.loads(line) for line in Path(ack_log).read_text(encoding='utf-8').splitlines() if line.strip()], source_sha)
+        acks, source_sha)
     result['evidence_sha256'] = checked
     return result
