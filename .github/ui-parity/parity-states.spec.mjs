@@ -245,3 +245,34 @@ test('landscape keymap editing', async ({ page, context }, info) => {
   await expect(reference.getByText('请添加', { exact: true })).toHaveCount(2);
   await capturePair(page, reference, info, 'landscape-keymap-combo-empty', 'keymap-combo-empty', 'remote-ui-no-media');
 });
+
+test('landscape keymap selects and deletes only the pressed key', async ({ page, context }, info) => {
+  const reference = await openReference(context, landscape, 'success', 'Dark');
+  await openRemoteComponents(page, reference, landscape, true);
+  await clickSemantic(page, page.getByText('操作', { exact: true }).last(), false);
+  await reference.locator('[data-act="ps-rail"][data-key="ops"]').click();
+  await clickAction(page, '编辑键位');
+  await reference.locator('[data-act="km-edit"]').click();
+
+  const key = page.getByText('Esc', { exact: true });
+  const referenceLayer = reference.locator('.km-layer.edit');
+  const referenceKey = referenceLayer.getByText('Esc', { exact: true });
+  await clickSemantic(page, key, false);
+  await referenceKey.click();
+  const removeKey = page.getByRole('button', { name: '删除', exact: true });
+  const referenceRemove = referenceLayer.getByRole('button', { name: '删除', exact: true });
+  await expect(removeKey).toBeEnabled();
+  await expect(referenceRemove).toBeEnabled();
+  await capturePair(page, reference, info, 'landscape-keymap-selected', 'keymap-selected', 'remote-ui-no-media');
+
+  await clickSemantic(page, removeKey, false);
+  await referenceRemove.click();
+  await expect(removeKey).toHaveCount(0);
+  await expect(key).toHaveCount(0);
+  await expect(referenceKey).toHaveCount(0);
+  for (const neighbor of ['Ctrl', 'Alt', 'Enter']) {
+    await expect(page.getByText(neighbor, { exact: true })).toBeAttached();
+    await expect(referenceLayer.getByText(neighbor, { exact: true })).toBeAttached();
+  }
+  await capturePair(page, reference, info, 'landscape-keymap-deleted', 'keymap-deleted', 'remote-ui-no-media');
+});

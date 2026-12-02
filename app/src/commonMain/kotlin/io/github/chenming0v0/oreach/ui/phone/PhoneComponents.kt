@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.ui.theme.PrototypeGlyph
+import io.github.chenming0v0.oreach.ui.theme.PrototypeRefreshMark
 import io.github.chenming0v0.oreach.ui.theme.PrototypeArtwork
 import io.github.chenming0v0.oreach.ui.theme.PrototypeAvatar
 import io.github.chenming0v0.oreach.ui.theme.PrototypeCrop
@@ -554,17 +555,17 @@ fun DialogSection(text: String) {
 
 @Composable
 fun DialogRow(key: String, value: String, modifier: Modifier = Modifier, mono: Boolean = false,
-    description: String? = null, end: (@Composable RowScope.() -> Unit)? = null) {
+    description: String? = null, flexibleKey: Boolean = false, end: (@Composable RowScope.() -> Unit)? = null) {
     val c = OreachTheme.colors
     Row(
         modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 24.dp, vertical = 8.dp),
         verticalAlignment = if (description == null) Alignment.CenterVertically else Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        PText(key, PhoneType.label, c.onSurface2, Modifier.width(72.dp))
+        PText(key, PhoneType.label, c.onSurface2, if (flexibleKey) Modifier.weight(1f) else Modifier.width(72.dp))
         val style = if (mono) PhoneType.mono else PhoneType.body
         if (description == null) {
-            PText(value, style, modifier = Modifier.weight(1f))
+            PText(value, style, modifier = if (flexibleKey) Modifier else Modifier.weight(1f))
         } else {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 PText(value, style)
@@ -658,7 +659,7 @@ fun Spinner(color: Color, size: Dp = 22.dp) {
 }
 
 @Composable
-fun WaitingBox(text: String, color: Color? = null, sub: String? = null) {
+fun WaitingBox(text: String, color: Color? = null, sub: String? = null, refreshMark: Boolean = false) {
     val c = OreachTheme.colors
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 6.dp)
@@ -667,7 +668,8 @@ fun WaitingBox(text: String, color: Color? = null, sub: String? = null) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Spinner(color ?: c.primary)
+        if (refreshMark) PrototypeRefreshMark(color ?: c.primary)
+        else Spinner(color ?: c.primary)
         Column(Modifier.weight(1f)) {
             PText(text, PhoneType.bodyTight, c.onSurface)
             if (sub != null) {

@@ -1,5 +1,6 @@
 import { test, expect } from './evidence.mjs';
-import { boot, clickAction, clickDialogAction, clickSemantic, control, dtoCalls, field, navigate, useForm } from './interactions.mjs';
+import { boot, capture, clickAction, clickDialogAction, clickSemantic, control, dtoCalls, field, navigate, useForm } from './interactions.mjs';
+import { readFinalState } from './final-state.mjs';
 import { assertZeroMedia, authKey, callsFor, lastCall, openDevice, openRoute } from './flows.mjs';
 import { dialogPanel, routeDialog } from './semantic-locators.mjs';
 import { capturePair, openReference, referenceModal } from './parity-evidence.mjs';
@@ -77,6 +78,67 @@ for (const size of visualSizes.filter(({ name }) => name === 'phone' || name ===
     const retry = await lastCall(page, 'connect');
     expect(retry.request).toMatchObject({ target_device_id: target, user_confirmed: true });
     expect(retry.request.route_id).not.toBe(start.request.route_id);
+    assertZeroMedia(await dtoCalls(page));
+  });
+
+  test(`${size.name} refuses expired candidates and cancels pending approval`, async ({ page }, info) => {
+    test.setTimeout(125_000);
+    await boot(page, size, 'tailnet-media');
+    await connectTailnetFixture(page);
+    await openDevice(page, device);
+    await openRoute(page);
+    const picker = routeDialog(page);
+    const confirmRoute = control(page, '连接', picker);
+    await expect(confirmRoute).toBeEnabled();
+    const initial = (await lastCall(page, 'routes')).response.routes.find(candidate => candidate.source === 'tailscale' && candidate.available);
+    expect(initial?.target_device_id).toBe(target);
+    await expect(picker.getByText('线路已过期，请重新查询', { exact: true })).toBeAttached({ timeout: 40_000 });
+    await expect(confirmRoute).toBeDisabled();
+    await clickSemantic(page, confirmRoute, false);
+    expect(await callsFor(page, 'connect')).toHaveLength(0);
+    await capture(page, info, `${size.name}-candidate-expired`);
+
+    await clickSemantic(page, control(page, '重新查询', picker));
+    await expect(confirmRoute).toBeEnabled();
+    const renewed = (await lastCall(page, 'routes')).response.routes.find(candidate => candidate.source === 'tailscale' && candidate.available);
+    expect(renewed?.route_id).not.toBe(initial.route_id);
+    expect(await callsFor(page, 'connect')).toHaveLength(0);
+    await clickSemantic(page, confirmRoute, true, undefined, true);
+    const start = await lastCall(page, 'connect');
+    expect(start.request).toMatchObject({ route_id: renewed.route_id, target_device_id: target, user_confirmed: true });
+    await expect.poll(async () => (await callsFor(page, 'tailnet_media', 'get')).some(call =>
+      call.request.session_id === start.response.session_id && call.response?.state === 'pending')).toBe(true);
+    await clickDialogAction(page, '正在连接', '取消');
+    await expect(dialogPanel(page, '正在连接')).toHaveCount(0);
+    await expect.poll(async () => (await callsFor(page, 'tailnet_media', 'cancel')).some(call =>
+      call.request.session_id === start.response.session_id && call.response?.state === 'cancelled')).toBe(true);
+    expect(await callsFor(page, 'connect')).toHaveLength(1);
+    await capture(page, info, `${size.name}-cancelled-pending-approval`);
+    assertZeroMedia(await dtoCalls(page));
+  });
+
+  test(`${size.name} ignores a route result that arrives after cancelling the picker`, async ({ page }, info) => {
+    test.setTimeout(100_000);
+    await boot(page, size, 'tailnet-media', 'Dark', { 'route-delay': 'late' });
+    await connectTailnetFixture(page);
+    await openDevice(page, device);
+    await openRoute(page);
+    const picker = routeDialog(page);
+    await expect(picker.getByText('正在查询可用线路…', { exact: true })).toBeAttached();
+    await expect(control(page, '连接', picker)).toBeDisabled();
+    await capture(page, info, `${size.name}-slow-route-before-cancel`);
+    await clickDialogAction(page, '远程控制 · 选择线路', '取消');
+    await expect(picker).toHaveCount(0);
+    const lateDiscovery = async () => (await callsFor(page, 'routes')).find(call => call.request.target_device_id === target);
+    expect(await lateDiscovery()).toBeUndefined();
+    await expect.poll(async () => (await lateDiscovery())?.response?.routes.some(candidate => candidate.available), { timeout: 25_000 }).toBe(true);
+    await expect.poll(async () => {
+      const observed = (await readFinalState(page))?.states || [];
+      return observed.length === 2 && observed.every(state => !state.routes_busy && state.route_target === null && state.dialable_line_count === 0);
+    }).toBe(true);
+    await expect(picker).toHaveCount(0);
+    expect(await callsFor(page, 'connect')).toHaveLength(0);
+    await capture(page, info, `${size.name}-slow-route-late-result`);
     assertZeroMedia(await dtoCalls(page));
   });
 }

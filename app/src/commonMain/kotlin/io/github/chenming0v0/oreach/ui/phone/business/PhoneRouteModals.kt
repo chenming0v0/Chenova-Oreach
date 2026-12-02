@@ -56,7 +56,7 @@ internal fun RoutePickModal(state: PhoneUiState, modal: PhoneModal.RoutePick) {
             if (lines.isEmpty()) Footnote(defaultRouteEmptyReason(state.identities().isNotEmpty()))
             OptGroup("服务器 HTTPS 测速", "")
             if (serverReadings.isEmpty()) Footnote("重新测速只测到服务器的耗时")
-            else serverReadings.forEach { (name, reading) -> DialogRow(name, reading) }
+            else serverReadings.forEach { (name, reading) -> DialogRow(name, reading, flexibleKey = true) }
             ModalStatus(state, modal)
         }
         DialogButtons {

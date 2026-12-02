@@ -30,6 +30,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,8 +89,14 @@ fun RemoteWindow(
                     DTxt("控制中心", size = 13.sp)
                 }
                 Row {
-                    Box(Modifier.size(44.dp, 42.dp).clickable(enabled = state.actions.minimize != null, onClick = minimize), contentAlignment = Alignment.Center) { DIcon("min", 14.dp, if (state.actions.minimize != null) c.onSurface else c.off, 1.6f) }
-                    Box(Modifier.size(44.dp, 42.dp).clickable(enabled = state.actions.maximize != null) { state.actions.maximize?.invoke() }, contentAlignment = Alignment.Center) { DIcon("max", 13.dp, if (state.actions.maximize != null) c.onSurface else c.off, 1.6f) }
+                    Box(Modifier.size(44.dp, 42.dp).semantics { contentDescription = "最小化远控窗口" }
+                        .clickable(enabled = state.actions.minimize != null, role = Role.Button, onClick = minimize), contentAlignment = Alignment.Center) {
+                        DIcon("min", 14.dp, if (state.actions.minimize != null) c.onSurface else c.off, 1.6f)
+                    }
+                    Box(Modifier.size(44.dp, 42.dp).semantics { contentDescription = "最大化远控窗口" }
+                        .clickable(enabled = state.actions.maximize != null, role = Role.Button) { state.actions.maximize?.invoke() }, contentAlignment = Alignment.Center) {
+                        DIcon("max", 13.dp, if (state.actions.maximize != null) c.onSurface else c.off, 1.6f)
+                    }
                     Box(Modifier.size(44.dp, 42.dp).semantics { contentDescription = "关闭远控窗口" }
                         .clickable(onClick = stop), contentAlignment = Alignment.Center) { DIcon("close", 14.dp, c.onSurface, 1.6f) }
                 }

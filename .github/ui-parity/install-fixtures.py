@@ -43,6 +43,16 @@ def main():
             '                }\n'
             '                "/v0/account" -> {',
     })
+    replace_once(preview / 'DemoEnginePort.kt', {
+        '                "routes" -> routes.discover(input)':
+            '                "routes" -> {\n'
+            '                    val found = routes.discover(input)\n'
+            '                    if (parameter("route-delay") == "late" && input.text("target_device_id") == DemoFixtures.tsPeer) {\n'
+            '                        kotlinx.coroutines.delay(15_000)\n'
+            '                    }\n'
+            '                    found\n'
+            '                }',
+    })
     regression = Path('src/wasmJsTest/kotlin/io/github/chenming0v0/oreach/preview/ComposeRootStateRegressionTest.kt')
     replace_once(regression, {
         'import androidx.compose.ui.test.hasText\n':

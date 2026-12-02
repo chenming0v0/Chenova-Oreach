@@ -84,7 +84,7 @@ internal fun ColumnScope.RouteContent(model: DesktopModel, m: RouteModal) {
         if (lines.isEmpty()) DialogDesc(defaultRouteEmptyReason(model.identities().isNotEmpty()), 0.dp)
         RouteGroup("服务器 HTTPS 测速", "") {
             if (serverReadings.isEmpty()) DialogDesc("重新测速只测到服务器的耗时", 0.dp)
-            else serverReadings.forEach { (name, reading) -> DialogRow(name, reading) }
+            else serverReadings.forEach { (name, reading) -> DialogRow(name, reading, flexibleKey = true) }
         }
         ErrText(m.error)
     }

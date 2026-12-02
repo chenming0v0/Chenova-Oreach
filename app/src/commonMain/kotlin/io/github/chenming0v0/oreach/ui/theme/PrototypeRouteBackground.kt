@@ -36,6 +36,9 @@ import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
@@ -97,7 +100,7 @@ fun PrototypeRouteBackground(
     BoxWithConstraints(modifier.clip(RectangleShape)) {
         val width = maxWidth
         val height = maxHeight
-        RouteImage(source, width, height, texture, photo.width, photo.height, phase, animateBackground, glass = false)
+        RouteImage(source, width, height, texture, photo.width, photo.height, phase, animateBackground)
         if (glassTop != null && blurEnabled) {
             Box(Modifier.matchParentSize()
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
@@ -114,7 +117,7 @@ fun PrototypeRouteBackground(
                         drawPath(outsideGlass, Color.Black, blendMode = BlendMode.Clear)
                     }
                 }) {
-                RouteImage(source, width, height, texture, photo.width, photo.height, phase, animateBackground, glass = true)
+                RouteImage(source, width, height, texture, photo.width, photo.height, phase, animateBackground, glassTop)
             }
         }
     }
@@ -122,7 +125,8 @@ fun PrototypeRouteBackground(
 
 @Composable
 private fun RouteImage(source: String, width: Dp, height: Dp, texture: Brush, photoWidth: Int, photoHeight: Int,
-    phase: Float, animateBackground: Boolean, glass: Boolean) {
+    phase: Float, animateBackground: Boolean, glassTop: Dp? = null) {
+    val glass = glassTop != null
     val filter = remember(source, glass) { ColorFilter.colorMatrix(prototypeRouteMatrix(source, glass)) }
     val radius = 26.dp
     val bleed = if (glass) radius * 3 else 0.dp
@@ -139,13 +143,40 @@ private fun RouteImage(source: String, width: Dp, height: Dp, texture: Brush, ph
                 -.5f * photoWidth * drawScale,
                 (-frame.height * .5f + (frame.height - photoHeight * fit) * PrototypeCrop.route) * zoom,
             )
-            withTransform({
-                translate(origin.x, origin.y)
-                scale(drawScale, drawScale, pivot = Offset.Zero)
-            }) {
-                drawRect(texture, topLeft = Offset(-origin.x / drawScale, -origin.y / drawScale),
-                    size = Size(size.width / drawScale, size.height / drawScale), colorFilter = filter)
+            if (glassTop == null) {
+                drawRouteTexture(texture, filter, origin, drawScale)
+            } else {
+                val inset = 12.dp.toPx()
+                val left = (size.width - width.toPx()) / 2f
+                val top = (size.height - height.toPx()) / 2f
+                val area = Rect(left + inset, top + glassTop.toPx(), left + width.toPx() - inset, top + height.toPx() - inset)
+                drawMirroredBackdrop(area) { drawRouteTexture(texture, filter, origin, drawScale) }
             }
+        }
+    }
+}
+
+private fun DrawScope.drawRouteTexture(texture: Brush, filter: ColorFilter, origin: Offset, drawScale: Float) {
+    withTransform({
+        translate(origin.x, origin.y)
+        scale(drawScale, drawScale, pivot = Offset.Zero)
+    }) {
+        drawRect(texture, topLeft = Offset(-origin.x / drawScale, -origin.y / drawScale),
+            size = Size(size.width / drawScale, size.height / drawScale), colorFilter = filter)
+    }
+}
+
+private fun DrawScope.drawMirroredBackdrop(area: Rect, drawBackdrop: DrawScope.() -> Unit) {
+    val horizontal = floatArrayOf(0f, area.left, area.right, size.width)
+    val vertical = floatArrayOf(0f, area.top, area.bottom, size.height)
+    for (column in 0..2) for (row in 0..2) {
+        clipRect(horizontal[column], vertical[row], horizontal[column + 1], vertical[row + 1]) {
+            scale(
+                scaleX = if (column == 1) 1f else -1f,
+                scaleY = if (row == 1) 1f else -1f,
+                pivot = Offset(horizontal[if (column == 2) 2 else 1], vertical[if (row == 2) 2 else 1]),
+                block = drawBackdrop,
+            )
         }
     }
 }

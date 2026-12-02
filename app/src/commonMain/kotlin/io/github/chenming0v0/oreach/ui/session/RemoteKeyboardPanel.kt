@@ -194,6 +194,7 @@ private fun ImeKeyboard(state: RemoteSessionState, input: RemoteInputController,
     keyboardEnabled: Boolean, onClose: () -> Unit, onToast: (String) -> Unit) {
     val draft = state.imeDraft
     val canSend = textEnabled && state.actions.submitTypedText != null
+    val sendEnabled = canSend && draft.isNotEmpty() && !state.imeSending
     var shifted by remember { mutableStateOf(false) }
     var symbols by remember { mutableStateOf(false) }
     var numbers by remember { mutableStateOf(false) }
@@ -225,9 +226,9 @@ private fun ImeKeyboard(state: RemoteSessionState, input: RemoteInputController,
                 },
             )
             BasicText(if (state.imeSending) "发送中…" else "发送",
-                Modifier.clickable(enabled = canSend && draft.isNotEmpty() && !state.imeSending) {
+                Modifier.clickable(enabled = sendEnabled) {
                     if (input.enabled) state.sendImeDraft { onToast("发送未确认，草稿已保留") }
-                }, style = TextStyle(fontSize = 12.sp, color = if (canSend) RemotePalette.blue else Color.Gray))
+                }, style = TextStyle(fontSize = 12.sp, color = if (sendEnabled) RemotePalette.blue else Color.Gray))
             Spacer(Modifier.width(18.dp))
             Glyph("keyboard", 18.dp, Color.White.copy(alpha = 0.78f), 1.7f)
             Spacer(Modifier.width(18.dp))

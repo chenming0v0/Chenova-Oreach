@@ -58,7 +58,7 @@ fun PhoneServersPage(state: PhoneUiState) {
                 divider = state.servers.isNotEmpty(),
                 modifier = Modifier.guide(GuideTargetIds.SERVERS_ADD),
                 sub = "粘贴 TUI 输出的地址和证书指纹，或扫码",
-                verticalPadding = 13.5.dp,
+                verticalPadding = 11.5.dp,
                 onClick = { state.push(PhoneModal.AddServer()) },
                 iconContent = {
                     Box(Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(OreachTheme.colors.surface3), contentAlignment = Alignment.Center) {
@@ -209,7 +209,7 @@ private fun LoginRow(state: PhoneUiState, kind: SourceKind, divider: Boolean = f
         title = title,
         sub = sub,
         divider = divider,
-        verticalPadding = 13.5.dp,
+        verticalPadding = if (kind == SourceKind.Official) 12.dp else 13.dp,
         iconContent = { SourceSquare(kind, 30.dp, on) },
         onClick = {
             if (kind == SourceKind.Official) {
@@ -246,7 +246,7 @@ private fun ServerRow(state: PhoneUiState, id: String, divider: Boolean = false)
         title = server.name,
         divider = divider,
         sub = "${state.hostOf(server.url)} · $stateText",
-        verticalPadding = 13.5.dp,
+        verticalPadding = 12.dp,
         iconContent = { SourceSquare(SourceKind.Server, 30.dp, server.loggedIn && server.online) },
         onClick = { state.push(PhoneModal.ServerDetail(server.id)) },
     ) {

@@ -159,7 +159,7 @@ internal fun ColumnScope.LoginTsContent(model: DesktopModel, m: LoginTsModal) {
                 .background(if (colors.isDark) colors.surface3 else colors.surface2).heightIn(min = 80.dp)
                 .padding(horizontal = 16.dp, vertical = 18.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                DSpinner(22.dp, colors.srcTs)
+                PrototypeRefreshMark(colors.srcTs)
                 Column(Modifier.weight(1f)) {
                     DTxt(ts.loginUrl ?: "正在获取授权地址…", size = 13.5.sp, maxLines = 3)
                     DTxt("正在接入 Tailnet…", size = 12.sp, color = colors.onSurface2)

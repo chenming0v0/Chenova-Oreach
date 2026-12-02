@@ -33,6 +33,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +60,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.dialog
 import androidx.compose.ui.semantics.semantics
@@ -117,6 +119,16 @@ private data class GuideSession(
     val steps: List<GuideStep>,
 )
 
+private data class GuidePaintFrame(
+    val step: GuideStep,
+    val spot: Rect,
+    val radiusPx: Float,
+    val side: GuideSide,
+    val index: Int,
+    val total: Int,
+    val late: Boolean,
+)
+
 /**
  * 首次引导的通用引擎：压暗画面、高亮一个控件、旁边一句话。
  *
@@ -150,6 +162,7 @@ fun GuideHost(
     var scene by remember { mutableStateOf<GuideScene?>(null) }
     var shown by remember { mutableStateOf(false) }
     var sceneChanged by remember { mutableStateOf(false) }
+    var lastFrame by remember { mutableStateOf<GuidePaintFrame?>(null) }
     val changeScene by rememberUpdatedState(onScene)
     val keepOpen by rememberUpdatedState(onKeepScene)
     val replayFallback by rememberUpdatedState(onReplayFallback)
@@ -231,6 +244,7 @@ fun GuideHost(
         index = 0
         direction = 1
         shown = false
+        lastFrame = null
         session = ready
         controller?.skipAction = { stop(markSeen = true) }
         setScene(ready.steps.first().scene)
@@ -279,8 +293,6 @@ fun GuideHost(
         if (visible == null) dropStep() else located = true
     }
 
-    if (active == null || step == null || !valid) return
-
     val density = LocalDensity.current
     val reduced = LocalPrototypeMotion.current.reduced
     val method = match?.first in setOf(GuideTargetIds.LOGIN_OFFICIAL, GuideTargetIds.LOGIN_SERVER, GuideTargetIds.LOGIN_TS)
@@ -296,28 +308,44 @@ fun GuideHost(
             bottom = (rect.bottom - origin.y + pad).coerceIn(outlineInset, maxY),
         ).takeIf { it.width > 0f && it.height > 0f }
     }
-    var lastSpot by remember { mutableStateOf<Rect?>(null) }
-    LaunchedEffect(spotTarget) { if (spotTarget != null) { lastSpot = spotTarget; shown = true } }
-    val movement = if (reduced) snap<Float>() else spring<Float>(dampingRatio = 0.78f, stiffness = 190f)
-    val colors = OreachTheme.colors
-    val scrimColor = if (colors.isDark) Color(0xB804060C) else Color(0x8F0E1422)
-    val targetRadius = when {
-        method -> 18.dp
-        match?.first == GuideTargetIds.WELCOME_LOGIN -> 15.dp
-        match?.first == GuideTargetIds.SHELL_DEVICES || match?.first == GuideTargetIds.SHELL_ACTIONS -> 0.dp
-        else -> 12.dp
+    val latestFrame = if (valid && active != null && step != null && spotTarget != null) {
+        val counted = active.steps.filterNot { it != step && missing(it) }
+        val targetRadius = when {
+            method -> 18.dp
+            match?.first == GuideTargetIds.WELCOME_LOGIN -> 15.dp
+            match?.first == GuideTargetIds.SHELL_DEVICES || match?.first == GuideTargetIds.SHELL_ACTIONS -> 0.dp
+            else -> 12.dp
+        }
+        GuidePaintFrame(match?.first?.let(step::forTarget) ?: step, spotTarget, with(density) { targetRadius.toPx() } + pad,
+            step.side, counted.indexOf(step), counted.size, sceneChanged)
+    } else null
+    if (latestFrame != null) SideEffect {
+        lastFrame = latestFrame
+        shown = true
     }
-    val radius by animateFloatAsState(with(density) { targetRadius.toPx() } + pad, movement, label = "guide-radius")
-    val spotShape = RoundedCornerShape(with(density) { radius.coerceAtLeast(0f).toDp() })
+    val frame = latestFrame ?: lastFrame
+    val entering = valid && frame != null
+    val opacity by animateFloatAsState(
+        if (entering) 1f else 0f, if (reduced) snap() else tween(if (entering) 350 else 240, easing = OreachMotion.out),
+        label = "guide-opacity",
+    )
+    if (!valid && opacity == 0f) return
 
     Box(
         modifier = modifier
             .onGloballyPositioned { origin = it.positionInRoot() }
             .onSizeChanged { overlaySize = Size(it.width.toFloat(), it.height.toFloat()) }
-            .pointerInput(Unit) { detectTapGestures { } },
+            .then(if (valid) Modifier.pointerInput(Unit) { detectTapGestures { } } else Modifier.clearAndSetSemantics {})
+            .graphicsLayer { alpha = opacity.coerceIn(0f, 1f) },
     ) {
-        val aim = spotTarget ?: lastSpot
-        if (aim != null) {
+        if (frame != null) {
+            val aim = frame.spot
+            val interactive = latestFrame != null
+            val movement = if (reduced) snap<Float>() else spring<Float>(dampingRatio = 0.78f, stiffness = 190f)
+            val colors = OreachTheme.colors
+            val scrimColor = if (colors.isDark) Color(0xB804060C) else Color(0x8F0E1422)
+            val radius by animateFloatAsState(frame.radiusPx, movement, label = "guide-radius")
+            val spotShape = RoundedCornerShape(with(density) { radius.coerceAtLeast(0f).toDp() })
             val spotLeft by animateFloatAsState(aim.left, movement, label = "guide-left")
             val spotTop by animateFloatAsState(aim.top, movement, label = "guide-top")
             val width by animateFloatAsState(aim.width, movement, label = "guide-width")
@@ -325,7 +353,6 @@ fun GuideHost(
             val spotW = width.coerceAtLeast(0f)
             val spotH = height.coerceAtLeast(0f)
             val pulse = if (reduced) 0f else rememberLoopFraction(1800)
-            if (spotTarget == null) return@Box
             Canvas(Modifier.fillMaxSize()) {
                 val hole = Rect(Offset(spotLeft, spotTop), Size(spotW, spotH))
                 val corner = CornerRadius(radius.coerceIn(0f, minOf(spotW, spotH) / 2f))
@@ -349,7 +376,7 @@ fun GuideHost(
                         with(density) { spotW.toDp() },
                         with(density) { spotH.toDp() },
                     )
-                    .pointerInput(step.id, index) { detectTapGestures { advance(1) } },
+                    .then(if (interactive) Modifier.pointerInput(frame.step.id, index) { detectTapGestures { advance(1) } } else Modifier),
             ) {
                 Box(
                     Modifier
@@ -363,16 +390,14 @@ fun GuideHost(
                 )
             }
 
-            val bubbleStep = match?.first?.let(step::forTarget) ?: step
-            val entry = remember(step.id, bubbleStep.targetId) { Animatable(if (reduced) 1f else 0f) }
+            val entry = remember(frame.step.id, frame.step.targetId) { Animatable(if (reduced) 1f else 0f) }
             var bubbleW by remember(entry) { mutableStateOf(0) }
             var bubbleH by remember(entry) { mutableStateOf(0) }
             LaunchedEffect(entry, reduced) {
                 if (reduced) entry.snapTo(1f)
-                else entry.animateTo(1f, tween(440, if (sceneChanged) 400 else 120, OreachMotion.spring))
+                else entry.animateTo(1f, tween(500, if (frame.late) 400 else 120, OreachMotion.spring))
             }
             if (entry.value > 0f) {
-                val counted = active.steps.filterNot { it != step && missing(it) }
                 val widthPx = with(density) { 312.dp.toPx() }
                 val bubbleWidth = if (bubbleW in 1..widthPx.toInt()) bubbleW.toFloat() else widthPx
                 val bubbleHeight = if (bubbleH > 0) bubbleH.toFloat() else with(density) { 132.dp.toPx() }
@@ -382,18 +407,19 @@ fun GuideHost(
                     bubbleH = bubbleHeight,
                     screenW = overlaySize.width,
                     screenH = overlaySize.height,
-                    preferred = step.side,
+                    preferred = frame.side,
                 )
                 GuideBubble(
-                    step = bubbleStep,
+                    step = frame.step,
                     isPhone = isPhone,
-                    index = counted.indexOf(step),
-                    total = counted.size,
+                    index = frame.index,
+                    total = frame.total,
                     spot = Rect(spotLeft, spotTop, spotLeft + spotW, spotTop + spotH),
                     position = placement.first,
                     side = placement.second,
                     bubbleW = bubbleWidth,
                     bubbleH = bubbleHeight,
+                    interactive = interactive,
                     onMeasure = { w, h ->
                         bubbleW = w
                         bubbleH = h
@@ -469,6 +495,7 @@ private fun GuideBubble(
     side: GuideSide,
     bubbleW: Float,
     bubbleH: Float,
+    interactive: Boolean,
     onMeasure: (Int, Int) -> Unit,
     onBack: () -> Unit,
     onSkip: () -> Unit,
@@ -483,7 +510,7 @@ private fun GuideBubble(
             .then(modifier)
             .widthIn(max = 312.dp)
             .onSizeChanged { onMeasure(it.width, it.height) }
-            .semantics { dialog(); contentDescription = "引导" }
+            .then(if (interactive) Modifier.semantics { dialog(); contentDescription = "引导" } else Modifier.clearAndSetSemantics {})
             .background(colors.dialog, RoundedCornerShape(20.dp))
             .border(1.dp, colors.divider, RoundedCornerShape(20.dp)),
     ) {
@@ -542,7 +569,7 @@ private fun GuideBubble(
                 if (!last) {
                     SinkText(
                         text = "跳过",
-                        onClick = onSkip,
+                        onClick = onSkip.takeIf { interactive },
                         modifier = Modifier.height(32.dp),
                         color = colors.onSurface2,
                     )
@@ -550,8 +577,8 @@ private fun GuideBubble(
                 Spacer(Modifier.weight(1f))
                 if (index > 0) {
                     SinkBox(
-                        onClick = onBack,
-                        modifier = Modifier.size(32.dp).semantics { contentDescription = "上一步" },
+                        onClick = onBack.takeIf { interactive },
+                        modifier = Modifier.size(32.dp).then(if (interactive) Modifier.semantics { contentDescription = "上一步" } else Modifier),
                         shape = CircleShape,
                         color = colors.surface3,
                     ) {
@@ -562,7 +589,7 @@ private fun GuideBubble(
                     Spacer(Modifier.width(6.dp))
                 }
                 SinkBox(
-                    onClick = onNext,
+                    onClick = onNext.takeIf { interactive },
                     modifier = Modifier.height(32.dp),
                     shape = RoundedCornerShape(16.dp),
                     color = colors.primary,
@@ -593,14 +620,14 @@ private fun GuideBubble(
 @Composable
 private fun SinkText(
     text: String,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     color: Color,
 ) {
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
-            .clickable(role = Role.Button, onClick = onClick)
+            .then(if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick))
             .padding(horizontal = 4.dp),
         contentAlignment = Alignment.Center,
     ) {

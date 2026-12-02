@@ -52,7 +52,9 @@ internal fun ColumnScope.AccountContent(model: DesktopModel, m: AccountModal) {
     val ids = model.identities()
     val shown = model.shownIdentity()
     DialogTitle("我的账号")
-    DialogDesc("「我的」页默认按 官方服务器 > 自有服务器 > Tailscale 显示")
+    DTxt("「我的」页默认按 官方服务器 > 自有服务器 > Tailscale 显示",
+        modifier = Modifier.fillMaxWidth().padding(start = 36.dp, end = 36.dp, top = 4.dp, bottom = 10.dp),
+        color = c.onSurface2, size = 13.5.sp, align = TextAlign.Center)
     DDialogBody {
         DTxt("已登录 ${ids.size}", modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp), color = c.onSurface2, size = 12.5.sp, weight = FontWeight.Medium)
         Column(Modifier.fillMaxWidth().guide(GuideTargetIds.ACCOUNT_ROWS)) {

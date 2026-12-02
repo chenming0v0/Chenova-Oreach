@@ -21,7 +21,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -53,7 +55,7 @@ fun AssistPage(model: DesktopModel) {
             Modifier.fillMaxWidth().prototypeEnter(0).clip(RoundedCornerShape(18.dp)).background(c.surface),
         ) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                DTxt("本设备", size = 17.sp, weight = FontWeight.SemiBold)
+                DTxt("本设备", Modifier.semantics { heading() }, size = 17.sp, weight = FontWeight.SemiBold)
                 Spacer(Modifier.weight(1f))
                 if (home != null) {
                     DTxt("允许他人远程协助", color = c.onSurface2, size = 13.5.sp)
@@ -103,7 +105,7 @@ fun AssistPage(model: DesktopModel) {
                 .background(c.surface),
         ) {
             Column(Modifier.padding(horizontal = 22.dp, vertical = 18.dp)) {
-                DTxt("远控伙伴设备", size = 17.sp, weight = FontWeight.SemiBold)
+                DTxt("远控伙伴设备", Modifier.semantics { heading() }, size = 17.sp, weight = FontWeight.SemiBold)
                 DTxt(if (tailscaleOnly) "仅登录 Tailscale 时，请从「全部设备」连接伙伴" else "选择伙伴所在账号，通过设备 ID 发起请求",
                     modifier = Modifier.padding(top = 4.dp), color = c.onSurface2, size = 13.sp)
             }
@@ -180,7 +182,7 @@ private fun RecentChip(model: DesktopModel, id: String) {
         Modifier.clip(RoundedCornerShape(14.dp)).background(c.surface2),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(36.dp).clickable {
+        Box(Modifier.size(36.dp).semantics { contentDescription = if (fav) "取消收藏" else "收藏" }.clickable(role = Role.Button) {
             model.toggleFavorite(id)
         }, contentAlignment = Alignment.Center) {
             DIcon("star", 15.dp, if (fav) Color(0xFFF5A524) else c.onSurface2, 1.8f)
@@ -197,7 +199,8 @@ private fun RecentChip(model: DesktopModel, id: String) {
             }.padding(end = 2.dp),
             size = 14.sp, maxLines = 1,
         )
-        Box(Modifier.size(32.dp).clickable { model.perform(UiAction.RemoveRecent(device)) }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(32.dp).semantics { contentDescription = "删除" }
+            .clickable(role = Role.Button) { model.perform(UiAction.RemoveRecent(device)) }, contentAlignment = Alignment.Center) {
             DIcon("close", 13.dp, c.onSurface2, 2f)
         }
     }

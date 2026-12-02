@@ -203,7 +203,7 @@ private fun MainPage(
                 BasicText(
                     path.operationSubtitle,
                     style = TextStyle(fontSize = 11.5.sp, lineHeight = 17.sp, color = Color.White.copy(alpha = 0.55f)),
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -555,7 +555,11 @@ private fun MorePage(
             RemoteValueRow(
                 "hide",
                 "自动隐藏工具栏",
-                if (state.hideBar == HideBarMode.KEYMAP) "按键映射启用时" else state.hideBar.label,
+                when (state.hideBar) {
+                    HideBarMode.KEYMAP -> "按键映射启用时"
+                    HideBarMode.NEVER -> "不隐藏"
+                    HideBarMode.ALL -> "全局"
+                },
                 onClick = { onNavigate(RemotePanelPage.HIDE_BAR) },
             )
             OreachDivider()

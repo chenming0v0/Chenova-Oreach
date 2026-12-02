@@ -48,7 +48,7 @@ internal fun PrototypeRouteGlass(modifier: Modifier = Modifier, content: @Compos
     val motion = LocalPrototypeMotion.current
     val sweep = if (motion.decorations && !motion.reduced) {
         rememberInfiniteTransition(label = "glass-sweep").animateFloat(0f, 1f,
-            infiniteRepeatable(tween(6_200, easing = LinearEasing)), label = "sweep-position")
+            infiniteRepeatable(tween(7_000, easing = LinearEasing)), label = "sweep-position")
     } else null
     Box(modifier.routeGlassOuterShadow().clip(shape)
         .drawWithCache {
@@ -57,6 +57,8 @@ internal fun PrototypeRouteGlass(modifier: Modifier = Modifier, content: @Compos
             val diagonal = Offset(half, half)
             val tint = Brush.linearGradient(0f to Color(0x33FFFFFF), .55f to Color(0x0FFFFFFF), 1f to Color(0x1AFFFFFF),
                 start = midpoint - diagonal, end = midpoint + diagonal)
+            val sweepWidth = size.width * .34f
+            val sweepColors = listOf(Color.Transparent, Color.White.copy(alpha = .16f), Color.Transparent)
             val random = Random(460)
             val points = List((size.width * size.height / 1.9.dp.toPx().let { it * it }).toInt().coerceIn(0, 24_000)) {
                 Offset(random.nextFloat() * size.width, random.nextFloat() * size.height)
@@ -67,10 +69,12 @@ internal fun PrototypeRouteGlass(modifier: Modifier = Modifier, content: @Compos
                 drawLine(Brush.horizontalGradient(listOf(Color.Transparent, Color(0x70FFFFFF), Color.Transparent)),
                     start = Offset(18.dp.toPx(), 1.dp.toPx()), end = Offset(size.width - 18.dp.toPx(), 1.dp.toPx()), strokeWidth = 1.dp.toPx())
                 val progress = sweep?.value ?: return@onDrawBehind
-                if (progress < 0.4f) {
-                    val centerX = size.width * (progress * 4f - .35f)
-                    drawRect(Brush.linearGradient(listOf(Color.Transparent, Color(0x26FFFFFF), Color.Transparent),
-                        start = Offset(centerX - 48.dp.toPx(), 0f), end = Offset(centerX + 56.dp.toPx(), size.height * .28f)))
+                if (progress > .72f) {
+                    val travel = OreachMotion.inOut.transform((progress - .72f) / .28f)
+                    val slope = .32492f
+                    val span = sweepWidth / (1f + slope * slope)
+                    val start = Offset(sweepWidth * (-1.2f + 3.8f * travel), size.height / 2f)
+                    drawRect(Brush.linearGradient(sweepColors, start, start + Offset(span, span * slope)))
                 }
             }
         }.border(1.dp, Color(0x3DFFFFFF), shape), content = content)

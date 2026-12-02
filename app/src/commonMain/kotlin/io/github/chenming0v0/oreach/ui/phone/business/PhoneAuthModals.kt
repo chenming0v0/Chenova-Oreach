@@ -183,7 +183,9 @@ internal fun LoginTsModal(state: PhoneUiState, modal: PhoneModal.LoginTs) {
         DialogDesc(if (modal.waiting) "请在浏览器完成授权，授权结果会自动更新。" else "不用装 Tailscale 客户端，也不占系统 VPN。")
         DialogBody {
             if (modal.waiting) {
-                if (modal.error == null && tunnel.notice == null) WaitingBox(tunnel.loginUrl ?: "正在获取授权地址…", OreachTheme.colors.srcTs, "正在接入 Tailnet…")
+                if (modal.error == null && tunnel.notice == null) WaitingBox(
+                    tunnel.loginUrl ?: "正在获取授权地址…", OreachTheme.colors.srcTs, "正在接入 Tailnet…", refreshMark = true,
+                )
                 tunnel.loginUrl?.takeIf { modal.error != null }?.let { url ->
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         DialogLink("重新打开授权页") { modal.error = null; openLogin(url) }
