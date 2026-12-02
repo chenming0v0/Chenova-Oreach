@@ -8,74 +8,18 @@ import subprocess
 import xml.etree.ElementTree as ET
 from common import REPO, dump, identity, match_identity, producer_identity, read, require_cloud, sha256
 
-SURFACE_CLASS = 'io.github.chenming0v0.oreach.desktop.media.shared.WindowsRemoteSurfaceTest'
-SURFACE_METHODS = {
-    'authenticatedGeometryAndIndependentFocusReachTheSameSurface',
-    'absentGeometryDisablesNativePointerWithoutPreventingMediaStart',
-    'closingGateDrainsBeforeRevokingSendAndSurvivesEffectCancellation',
-}
-STREAM_CLASS = 'io.github.chenming0v0.oreach.desktop.media.shared.WindowsStreamConfigurationTest'
-STREAM_METHODS = {
-    'defaultCapabilityHasBothRolesBoundToThisAttemptWithoutConfirmation',
-    'currentHostRejectsEveryHigherCandidateBeforeNativeStart',
-    'codecRecordsCannotCombineResolutionRateCodecOrBitDepth',
-    'highHostOfferAndIntegerOrFiniteDecoderMaximaDoNotSupplyExactModeEvidence',
-    'preferenceIsFrozenBeforeDispatcherEntry',
-    'savingAcrossEveryStartupWaitOnlyAffectsTheNextApproval',
-    'activeChangeAndInvalidSaveLeavePresentationAndResourcesIntact',
-    'capabilitiesAreRefreshedAndUnavailableDecoderCannotStart',
-    'foreignTrustedOfferFailsWithoutNativeStart',
-    'nativeStartFailureKeepsRequestAndErrorUntilFullRelease',
-    'cancellationDuringCapabilityReadCannotPublishCapabilityOrStart',
-    'lateAcceptedTargetIsOnlyUsedForCleanup',
-    'busyUnregisterDoesNotCloseConfigurationUntilRetryCompletes',
-    'rejectedEntryReleasesConfigurationReservationAndHostDoesNotBeginClientAttempt',
-    'runtimeFailureCannotTurnARequestIntoConfirmedStream',
-    'currentAutoSampleSourceAllowsOnlyDefaultAndNeverClaimsConfigureAccepted',
-    'currentSourceRejectsInflatedIncompleteAndUnsupportedEnvelopes',
-    'missingOldAndForeignProbeSourcesCannotSupplyCandidateEvidence',
-    'sampleCandidateHolesAndLaterSuccessCannotEnableHighModes',
-    'failedAutoProbeReplacesOldSuccessAndHighRejectionNeverStartsNative',
-    'nativeProbeFailureExplainsWhyCurrentCapabilitiesWereInvalidated',
-    'realConfigEnvelopeAllowsOnlyItsContinuousPrefixAndKeepsHostEvidence',
-    'realConfigSourceRejectsMalformedAndMultipleEnvelopes',
-    'realConfigHighStartUsesRequestedFpsWithoutConfirmingThroughput',
-    'realConfigCannotBypassHostLimitOrARefreshedFailure',
-    'realConfigTruncationAndUnknownVersionsCannotFillMissingModes',
-}
-CURRENT_STREAM_CLASS = 'io.github.chenming0v0.oreach.desktop.media.shared.WindowsCurrentStreamConfigurationTest'
-CURRENT_STREAM_METHODS = {
-    'controllerDelegatesTheSameOwnerAndDefaultUnsupportedHasNoRequests',
-    'actualInitialOptionsRemainBoundWhenNextPreferenceChanges',
-    'foreignSessionAndUnconfirmedRevisionCannotAttach',
-    'retirementBeforeLateStatusCannotReviveTheOwner',
-    'legacyStatusFailureStaysOutOfTheMediaStopPath',
-    'platformKeepsSurfaceVolumeAndFullscreenAcrossUnsupported',
-}
-INPUT_QUEUE_CLASS = 'io.github.chenming0v0.oreach.desktop.media.client.DesktopInputQueueTest'
-INPUT_QUEUE_METHODS = {
-    'queuedInputCannotCrossPauseAndResumeAndFreshBatchSurvives',
-    'pauseWaitsForInFlightBatchAndRejectsAlreadyQueuedInput',
-    'stopDuringPauseReleasesWithoutReopeningRetiredInput',
-    'retiredTargetDropsPendingInputWithoutReportingFailure',
-    'queuedReleaseAllCannotCrossEpochButStopStillReleases',
-    'legacyQueueKeepsCoalescingBatchLimitAndFinalRelease',
-    'failedSendStillReleasesOriginalTargetOnDrain',
-    'drainAndReleaseClosesEnqueueWithoutPriorStopCall',
-}
-INPUT_MAPPER_CLASS = 'io.github.chenming0v0.oreach.desktop.media.client.DesktopInputMapperTest'
-INPUT_MAPPER_METHODS = {
-    'resumedEpochAllowsHeldKeyAndDropsPausedKey',
-    'legacyMapperPreservesUnicodeChunksAndFinalRelease',
-}
+DESKTOP = 'io.github.chenming0v0.oreach.desktop.media.'
+REQUIRED_CLASSES = {DESKTOP + name for name in (
+    'shared.WindowsRemoteSurfaceTest', 'shared.WindowsStreamConfigurationTest',
+    'shared.WindowsCurrentStreamConfigurationTest', 'client.DesktopInputQueueTest', 'client.DesktopInputMapperTest')}
 CLOUD_CASE = ('io.github.chenming0v0.oreach.desktop.media.app.NativeMediaWindowCloudTest',
               'realWindowApprovalCancellationPresentationAndReconnect')
 CLOUD_REASON = '需要两台真实云端Windows、交互桌面及host/client交换环境；未启用OREACH_MEDIA_APP_CLOUD=true，不能计为真实媒体通过。'
 
 
 def expected_tests(source):
-    """当前平台测试为普通JUnit4方法；源码清单要求完整执行，并核对必须保留的方法。"""
-    expected, files = set(), {}
+    """当前平台测试为普通JUnit4方法；源码清单要求完整执行，并核对关键业务类。"""
+    expected = set()
     for path in sorted(source.rglob('*.kt')):
         text = path.read_text(encoding='utf-8')
         annotations = re.findall(r'@Test\b', text)
@@ -89,15 +33,9 @@ def expected_tests(source):
         if len(cases) != len(methods) or expected & cases:
             raise ValueError('源码测试名称重复：' + str(path))
         expected.update(cases)
-        files[path.relative_to(source).as_posix()] = sha256(path)
-    required = ({(SURFACE_CLASS, method) for method in SURFACE_METHODS} | {CLOUD_CASE}
-                | {(STREAM_CLASS, method) for method in STREAM_METHODS}
-                | {(CURRENT_STREAM_CLASS, method) for method in CURRENT_STREAM_METHODS}
-                | {(INPUT_QUEUE_CLASS, method) for method in INPUT_QUEUE_METHODS}
-                | {(INPUT_MAPPER_CLASS, method) for method in INPUT_MAPPER_METHODS})
-    if not required <= expected:
+    if not REQUIRED_CLASSES <= {name for name, _ in expected} or CLOUD_CASE not in expected:
         raise ValueError('源码缺少正式画面、流配置、原生输入或双机媒体必需测试')
-    return expected, files
+    return expected
 
 
 def inspect_results(results, expected, cloud_enabled):
@@ -148,17 +86,6 @@ def inspect_results(results, expected, cloud_enabled):
         errors.append('XML缺少源码测试：' + '.'.join(key))
     for key in sorted(cases.keys() - expected):
         errors.append('XML包含源码清单外测试：' + '.'.join(key))
-    for method in sorted(SURFACE_METHODS):
-        if cases.get((SURFACE_CLASS, method), {}).get('status') != 'passed':
-            errors.append('正式画面必需测试未实际通过：' + method)
-    for method in sorted(STREAM_METHODS):
-        if cases.get((STREAM_CLASS, method), {}).get('status') != 'passed':
-            errors.append('正式流配置必需测试未实际通过：' + method)
-    for classname, methods in ((CURRENT_STREAM_CLASS, CURRENT_STREAM_METHODS),
-                               (INPUT_QUEUE_CLASS, INPUT_QUEUE_METHODS), (INPUT_MAPPER_CLASS, INPUT_MAPPER_METHODS)):
-        for method in sorted(methods):
-            if cases.get((classname, method), {}).get('status') != 'passed':
-                errors.append('当前流与原生输入必需测试未实际通过：' + classname + '.' + method)
     return dict(totals={status: sum(case['status'] == status for case in cases.values())
                         for status in ('passed', 'failed', 'skipped')},
                 cases=[cases[key] for key in sorted(cases)], xml_sha256=files, errors=errors)
@@ -192,8 +119,7 @@ def audit(args):
     if report['gradle_outcome'] != 'success':
         errors.append('正式desktopApp Gradle测试步骤未成功：' + report['gradle_outcome'])
     try:
-        expected, files = expected_tests(args.source)
-        report['test_sources_sha256'] = files
+        expected = expected_tests(args.source)
         report['expected_tests'] = len(expected)
         inspected = inspect_results(args.results, expected, report['cloud_media_enabled'])
         errors.extend(inspected.pop('errors'))

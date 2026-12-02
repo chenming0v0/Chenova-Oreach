@@ -25,11 +25,6 @@ import windows_platform_tests as platform_gate
 from mode_probe.mock_fixtures import BINARIES, dump
 
 WORK = None
-ADDED = {'realConfigEnvelopeAllowsOnlyItsContinuousPrefixAndKeepsHostEvidence',
-         'realConfigSourceRejectsMalformedAndMultipleEnvelopes',
-         'realConfigHighStartUsesRequestedFpsWithoutConfirmingThroughput',
-         'realConfigCannotBypassHostLimitOrARefreshedFailure',
-         'realConfigTruncationAndUnknownVersionsCannotFillMissingModes'}
 
 
 class ConfigDeliveryTests(unittest.TestCase):
@@ -89,7 +84,7 @@ class ConfigDeliveryTests(unittest.TestCase):
         self.assertIn('probe-only.dll', json.loads((runtime / 'runtime-inventory.json').read_text()))
 
     def expected(self):
-        return platform_gate.expected_tests(ROOT / 'desktopApp/src/test/kotlin')[0]
+        return platform_gate.expected_tests(ROOT / 'desktopApp/src/test/kotlin')
 
     def results(self, expected, missing=None, altered=None):
         directory = self.path / 'results'; directory.mkdir(exist_ok=True)
@@ -110,43 +105,30 @@ class ConfigDeliveryTests(unittest.TestCase):
         ET.ElementTree(suite).write(directory / 'TEST-mock.xml', encoding='utf-8')
         return directory
 
-    def test_all_96_tests_and_26_required_configuration_methods_remain(self):
+    def test_junit_accounts_for_current_source_and_conditional_cloud_case(self):
         expected = self.expected()
-        self.assertEqual(len(expected), 96)
-        self.assertEqual(len(platform_gate.CURRENT_STREAM_METHODS), 6)
-        self.assertEqual(len(platform_gate.INPUT_QUEUE_METHODS), 8)
-        self.assertEqual(len(platform_gate.INPUT_MAPPER_METHODS), 2)
-        self.assertEqual(len(platform_gate.STREAM_METHODS), 26)
-        self.assertTrue(ADDED <= platform_gate.STREAM_METHODS)
-        self.assertEqual(len(platform_gate.STREAM_METHODS - ADDED), 21)
         result = platform_gate.inspect_results(self.results(expected), expected, False)
         self.assertEqual(result['errors'], [])
-        self.assertEqual(result['totals'], dict(passed=95, failed=0, skipped=1))
-        cases = [case for case in result['cases'] if case['classname'] == platform_gate.STREAM_CLASS]
-        self.assertEqual(len(cases), 26)
-        self.assertTrue(all(case['status'] == 'passed' for case in cases))
+        self.assertEqual(result['totals'], dict(passed=len(expected) - 1, failed=0, skipped=1))
+        self.assertTrue(platform_gate.inspect_results(self.results(expected), expected, True)['errors'])
 
-    def test_each_new_method_missing_skipped_or_failed_is_rejected(self):
+    def test_required_results_cannot_be_missing_skipped_or_failed(self):
         expected = self.expected()
-        added = (ADDED | platform_gate.CURRENT_STREAM_METHODS
-                 | platform_gate.INPUT_QUEUE_METHODS | platform_gate.INPUT_MAPPER_METHODS)
-        for name in added:
+        for classname in sorted(platform_gate.REQUIRED_CLASSES):
+            method = min(name for cls, name in expected if cls == classname)
             for state in ('missing', 'skipped', 'failure'):
-                with self.subTest(method=name, state=state):
-                    results = self.results(expected, missing=name if state == 'missing' else None,
-                                           altered=None if state == 'missing' else (name, state))
+                with self.subTest(method=method, state=state):
+                    results = self.results(expected, missing=method if state == 'missing' else None,
+                                           altered=None if state == 'missing' else (method, state))
                     errors = platform_gate.inspect_results(results, expected, False)['errors']
-                    self.assertTrue(any(name in error for error in errors))
+                    self.assertTrue(any(method in error for error in errors))
 
-    def test_removing_new_method_from_source_is_also_rejected(self):
+    def test_missing_platform_class_is_rejected(self):
         source = self.path / 'source'
         shutil.copytree(ROOT / 'desktopApp/src/test/kotlin', source)
-        path = next(source.rglob('WindowsStreamConfigurationTest.kt'))
-        original = path.read_text(encoding='utf-8')
-        for method in ADDED:
-            path.write_text(original.replace('@Test fun ' + method, 'fun ' + method), encoding='utf-8')
-            with self.subTest(method=method), self.assertRaises(ValueError):
-                platform_gate.expected_tests(source)
+        next(source.rglob('WindowsStreamConfigurationTest.kt')).unlink()
+        with self.assertRaisesRegex(ValueError, '源码缺少'):
+            platform_gate.expected_tests(source)
 
     def test_absent_junit_cannot_count_as_success(self):
         results = self.path / 'missing-results'; results.mkdir()

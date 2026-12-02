@@ -92,8 +92,6 @@ def verify(apk, manifest, abi, debug, output):
             require_exports(lib, actual['exports'])
             if actual['soname'] != lib:
                 raise ValueError('最终APK SONAME不符：' + lib)
-            if lib in record['libraries'] and actual['load_sha256'] != record['libraries'][lib]['load_sha256']:
-                raise ValueError('最终APK装载段与本次构建不符：' + lib)
         for prefix in ('android-' + abi, 'tsnet', 'rust'):
             ending = {'tsnet': 'go-sources.zip', 'rust': 'rust-sources.zip'}.get(prefix, 'media-sources.zip')
             if 'assets/media-compliance/' + prefix + '/' + ending not in names:

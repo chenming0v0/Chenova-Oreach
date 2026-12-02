@@ -25,6 +25,19 @@ class RemoteStreamConfigurationTest {
         assertTrue(remoteNextFpsChoices(configuration(120), false).none { it.enabled })
     }
 
+    @Test fun automaticQualityKeeps120EligibleAndRecomputesItsBudget() {
+        val config = configuration(120).copy(nextPreference = StreamPreference(
+            qualityPreset = StreamConfigurationPolicy.autoQuality,
+            bitrateKbps = StreamConfigurationPolicy.defaultBitrateKbps(StreamMode(1280, 720, 30))))
+        assertEquals(listOf(30, 120), remoteNextFpsChoices(config, true).filter { it.enabled }.map { it.value })
+        val sent = mutableListOf<StreamPreference>()
+        val state = RemoteSessionState(info(config), RemoteSessionActions(stop = {}, saveNextStream = { sent.add(it) }))
+        state.saveNextFps(120)
+        assertEquals(11059, sent.single().bitrateKbps)
+        assertEquals(120, sent.single().fps)
+        assertEquals(StreamConfigurationPolicy.autoQuality, sent.single().qualityPreset)
+    }
+
     @Test fun originalQualityIsUnavailableInsteadOfClampedTo20Mbps() {
         val choices = remoteNextQualityChoices(configuration(), true)
         assertEquals(listOf("自动", "高清", "超清"), choices.filter { it.enabled }.map { it.value })

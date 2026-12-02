@@ -12,6 +12,12 @@ data class StreamPreference(
 }
 
 data class StreamMode(val width: Int, val height: Int, val fps: Int)
+
+/** 自动档码率随帧率按上游公式重算；固定预设与自定义码率原样保留。 */
+fun StreamPreference.withFps(fps: Int): StreamPreference =
+    if (qualityPreset == StreamConfigurationPolicy.autoQuality)
+        copy(fps = fps, bitrateKbps = StreamConfigurationPolicy.defaultBitrateKbps(StreamMode(width, height, fps)))
+    else copy(fps = fps)
 enum class StreamModeEvidenceLevel { DeviceDeclared, ConfigureAccepted, LegacyOfferEnvelope }
 
 /** 来源属于本次授权/平台 owner；声明或配置接受都不表示实测吞吐。 */

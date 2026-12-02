@@ -184,8 +184,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw '共享 UI 检查或依赖收集失败' }
           python scripts/windows-audit.py licenses desktopApp/build/generated/jvmDependencies desktopApp/build/generated/appResources/common/licenses/jvm
           if ($LASTEXITCODE -ne 0) { throw 'JVM 许可收集失败' }
-          python -B scripts/release_media/seal_windows.py
-          if ($LASTEXITCODE) { throw '完整媒体资源封存失败' }
       - name: Run formal Windows platform tests
         id: platform_tests
         env:

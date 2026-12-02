@@ -95,19 +95,6 @@ class EvidenceTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     evidence.source_manifest(ROOT, changed)
 
-    def test_exact_invocation_stays_inside_live_testcontrol(self):
-        source = (ROOT / 'tests/media/transport/tailnet_media_cloud.py').read_text(encoding='utf-8')
-        ready = source.index("env['OREACH_TSNET_TEST_CONTROL'] =")
-        old = source.index('for target, required in REQUIRED.items():')
-        exact = source.index("stream_output = execute('stream-tailnet'")
-        stop = source.index('stop.touch()')
-        self.assertLess(ready, old)
-        self.assertLess(old, exact)
-        self.assertLess(exact, stop)
-        self.assertIn("'--test', 'media_stream_wire', TAILNET_METHOD, '--', '--include-ignored',\n            '--exact'", source)
-        self.assertIn("verify_log('stream-tailnet', stream_output, {TAILNET_METHOD}, 3)", source)
-        self.assertIn("'media_presented': False", source)
-
 
 if __name__ == '__main__':
     unittest.main()

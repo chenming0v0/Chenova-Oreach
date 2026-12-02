@@ -52,9 +52,9 @@ Windows `app/resources/native`包含当前构建引擎、两个客户端DLL、�
 
 Android复用当前NDK28.2/API24双ABI媒体包，设置`OREACH_ANDROID_HOST_LIB_DIR`后构建engine，生成该SO的正式UniFFI；应用原有CMake构建同Engine registry的JNI shim。tsnet通过固定Go1.27.1、只读模块图和NDK API24编译器新构建，最终API24设备实际加载是硬门禁。`android.init.gradle`仅注入本目录生成的assets和`tests/release_media/android`测试源，未修改androidApp源码/Gradle。APK的`assets/media-compliance`包含媒体、Rust、Go和Oreach对应源码及许可；分发目录另有可独立下载的源码归档。
 
-Android保留现有四个CONTROL2签名secret引用，不读取仓库secret内容、不输出密钥；release仍为arm64正式签名/R8。最终APK必须含engine、host、protocol、sink、tsnet、registry、唯一libc++和JNA，校验ELF64架构/全部DT_NEEDED/SONAME/真实C/JNI导出/16KiB LOAD及ZIP对齐，装载段指纹与本次stage一致。API24和API37 16KiB继续执行平台smoke，并新增最终APK全部生产库实际加载；这不替代首帧/声音/输入验收。
+Android保留现有四个CONTROL2签名secret引用，不读取仓库secret内容、不输出密钥；release仍为arm64正式签名/R8。最终APK必须含engine、host、protocol、sink、tsnet、registry、唯一libc++和JNA，校验ELF64架构/全部DT_NEEDED/SONAME/真实C/JNI导出/16KiB LOAD及ZIP对齐。API24和API37 16KiB继续执行平台smoke，并新增最终APK全部生产库实际加载；这不替代首帧/声音/输入验收。
 
-Windows保留per-user安装。PE闭包按实际目录解析，不能借用runner安装的VC或MSYS运行库；安装前/中文路径便携重定位/安装后均核对媒体资产hash并云端实际加载C ABI。源码ZIP内可以有驱动源码，运行镜像拒绝SYS/INF/CAT和驱动安装器。虚拟显示器77当前签名与设备验收待完成，不能随包自签或隐式提权安装。
+Windows保留per-user安装。PE闭包按实际目录解析，不能借用runner安装的VC或MSYS运行库；安装前/中文路径便携重定位/安装后均核对所需媒体库、源码包和宿主兼容标记，并在云端实际加载C ABI。源码ZIP内可以有驱动源码，运行镜像拒绝SYS/INF/CAT和驱动安装器。虚拟显示器77当前签名与设备验收待完成，不能随包自签或隐式提权安装。
 
 ## 主集成方需要接入的真实验收
 

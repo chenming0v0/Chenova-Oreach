@@ -12,6 +12,7 @@ from provenance import build_info, checksum_directory, require_cloud_windows
 from source_lock import DEFAULT_LOCK, dump, load_lock
 from windows_sunshine import execute
 from msys_tools import bash_path
+from windows_native_cache import counters
 
 NDK_VERSION = '28.2.13676358'
 
@@ -59,7 +60,16 @@ class Dependencies:
             command = [str(bash_path()), *command[1:]]
         self.commands.append({'command': [str(c) for c in command], 'cwd': str(cwd or self.work)})
         dump(self.logs / 'commands.json', self.commands)
-        execute(command, self.logs / (name + '.log'), cwd=cwd or self.work, env=self.env)
+        env = self.env
+        cached = not self.abi and env.get('OREACH_NATIVE_CCACHE')
+        if cached and name.startswith(('openssl-', 'x264-', 'ffmpeg-')):
+            env = dict(env, CC='ccache gcc', CXX='ccache g++')
+        measure = cached and name.endswith('-build')
+        if measure:
+            before = counters()
+        execute(command, self.logs / (name + '.log'), cwd=cwd or self.work, env=env)
+        if measure:
+            print('Native cache', name, {key: value - before[key] for key, value in counters().items()}, flush=True)
 
     def cmake(self, name, source, options):
         build = self.work / name
@@ -135,6 +145,7 @@ class Dependencies:
         ffmpeg = self.work / 'ffmpeg-source'
         shutil.copytree(self.sources / 'ffmpeg-946fcce07b', ffmpeg)
         self.run(['bash', './configure', '--prefix=' + self.shell_path(self.prefix), '--target-os=mingw32',
+                  *(['--cc=ccache gcc', '--cxx=ccache g++'] if self.env.get('OREACH_NATIVE_CCACHE') else []),
                   '--arch=x86_64', '--disable-autodetect', '--disable-everything', '--disable-doc', '--disable-debug',
                   '--disable-x86asm', '--enable-shared', '--disable-static', '--enable-gpl', '--enable-libx264',
                   '--enable-ffmpeg', '--enable-ffprobe', '--enable-avcodec', '--enable-avformat', '--enable-avfilter',

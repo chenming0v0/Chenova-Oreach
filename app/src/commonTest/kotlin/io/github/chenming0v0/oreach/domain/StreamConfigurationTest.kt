@@ -25,6 +25,24 @@ class StreamConfigurationTest {
         assertFailsWith<IllegalArgumentException> { StreamConfigurationPolicy.options(high.copy(bitrateKbps = 20001), false) }
     }
 
+    @Test fun automaticBitrateFollowsUpstreamDefaultFormulaAtEveryRate() {
+        val auto = StreamPreference(qualityPreset = StreamConfigurationPolicy.autoQuality)
+        assertEquals(2764, StreamConfigurationPolicy.defaultBitrateKbps(StreamMode(1280, 720, 30)))
+        for (fps in StreamConfigurationPolicy.framesPerSecond) {
+            val mode = StreamMode(1280, 720, fps)
+            val selected = auto.withFps(fps)
+            assertEquals(StreamConfigurationPolicy.defaultBitrateKbps(mode), selected.bitrateKbps)
+            assertEquals(fps, selected.fps)
+            assertNull(StreamConfigurationPolicy.validate(selected))
+        }
+        assertEquals(11059, auto.withFps(120).bitrateKbps)
+        assertEquals(13271, auto.withFps(144).bitrateKbps)
+        // 固定预设与自定义码率不随帧率改写。
+        assertEquals(8000, StreamPreference(qualityPreset = "高清").withFps(120).bitrateKbps)
+        assertEquals(12345, StreamPreference(bitrateKbps = 12345, qualityPreset = null).withFps(120).bitrateKbps)
+        assertNotNull(StreamConfigurationPolicy.validate(auto.withFps(120).copy(bitrateKbps = 8000)))
+    }
+
     @Test fun allCandidateRatesRequireBothExactRoleTuples() {
         assertEquals(listOf(30, 60, 90, 120, 144), StreamConfigurationPolicy.framesPerSecond)
         val capability = capability(StreamMode(1280, 720, 30))
