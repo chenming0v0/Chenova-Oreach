@@ -78,6 +78,9 @@ def stage_runtime(output, incoming, classpath_file, os_window):
         source = Path(entry)
         target = output / 'classpath' / str(index)
         if source.is_dir():
+            # artifact 不保留空目录，空输出目录对 classpath 也无贡献，直接略过。
+            if not any(item.is_file() for item in source.rglob('*')):
+                continue
             shutil.copytree(source, target)
         elif source.is_file():
             target = target.with_suffix(source.suffix)
@@ -119,8 +122,10 @@ def verify_runtime(root, expected=None):
         raise ValueError('缺少 JVM classpath')
     for name in manifest['classpath']:
         path = (root / name).resolve()
-        if not path.is_relative_to(root / 'classpath') or not path.exists():
-            raise ValueError('classpath 不属于本次运行包')
+        if not path.is_relative_to(root / 'classpath'):
+            raise ValueError('classpath 不属于本次运行包：' + name)
+        if not path.exists():
+            raise ValueError('classpath 实体缺失：' + name)
     return manifest
 
 
