@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+from time import monotonic
 from archive_io import inventory, sha256, zip_tree
 from fetch_sources import fetch, verify_tree
 from native_dependencies import Dependencies
@@ -25,6 +26,12 @@ def stage_validation_binaries(builddir, runtime):
         shutil.copy2(builddir / 'bin' / name, runtime / name)
 
 
+def log_phase(name, started):
+    now = monotonic()
+    print(f'Windows native {name}: {now - started:.1f}s', flush=True)
+    return now
+
+
 def build(work, output, lock_path, expanded_lock=None):
     require_cloud_windows()
     lock = load_lock(lock_path)
@@ -35,6 +42,7 @@ def build(work, output, lock_path, expanded_lock=None):
     info.update(status='running', tests='pending', dependency_lock_mode='locked' if expanded_lock else 'bootstrap-review-required')
     dump(logs / 'BUILD-INFO.json', info)
     try:
+        started = monotonic()
         info['checked_out_sha'] = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=REPO, text=True).strip()
         if info['checked_out_sha'] != info['source_sha']:
             raise ValueError('Windows native producer checkout 与 source SHA 不一致')
@@ -46,10 +54,12 @@ def build(work, output, lock_path, expanded_lock=None):
         verify_tree(lock, sources)
         deps = work / 'dependencies'
         expanded = prepare(deps / 'msys2', expanded_lock, lock_path, cache=cache / 'msys2' if cache else None)
+        started = log_phase('verified source and packages', started)
         if os.environ.get('OREACH_NATIVE_CCACHE'):
             bind_packages(expanded)
         prefix = work / 'prefix'
         Dependencies(sources, work / 'dependency-build', prefix, lock_path).build()
+        started = log_phase('fixed dependencies', started)
         builddir = work / 'native-build'
         env = dict(os.environ)
         env['PKG_CONFIG_PATH'] = str(prefix / 'lib/pkgconfig')
@@ -62,6 +72,7 @@ def build(work, output, lock_path, expanded_lock=None):
         dump(logs / 'configure-command.json', [str(x) for x in config])
         execute(config, logs / 'configure.log', env=env)
         execute(['cmake', '--build', builddir, '--parallel', '2'], logs / 'build.log', env=env)
+        started = log_phase('client build and link', started)
         runtime = output / 'native'
         stage_validation_binaries(builddir, runtime)
         # 固定源码编出的媒体库及fixture工具，随后递归补齐真实工具链imports。
@@ -93,6 +104,7 @@ def build(work, output, lock_path, expanded_lock=None):
         shutil.copytree(logs, output / 'logs')
         checksum_directory(output)
         zip_tree(output, output.parent / (output.name + '-complete.zip'))
+        log_phase('runtime staging and source bundle', started)
     except Exception as error:
         info.update(status='failed', error=str(error))
         dump(logs / 'BUILD-INFO.json', info)

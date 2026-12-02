@@ -15,6 +15,9 @@ from provenance import require_cloud_windows
 from source_lock import dump
 
 UCRT_PREFIX = 'mingw-w64-ucrt-x86_64-'
+COMPILER_PACKAGES = {UCRT_PREFIX + name for name in (
+    'binutils', 'gcc', 'gcc-libs', 'gettext-runtime', 'gmp', 'isl', 'libiconv', 'mpc', 'mpfr', 'zlib', 'zstd',
+)}
 VERSION = '4.12.2'
 ARCHIVE = f'ccache-{VERSION}-windows-x86_64.zip'
 SHA256 = '82c1b130b25cc162531dc7a062dc5ea99349cd536bc9eba8a66d976802d66516'
@@ -36,16 +39,21 @@ def setup():
         member, = [name for name in package.namelist() if name.rsplit('/', 1)[-1] == 'ccache.exe']
         with package.open(member) as src, (folder / 'ccache.exe').open('wb') as dst:
             shutil.copyfileobj(src, dst)
-    installed = subprocess.check_output(['pacman', '-Q'])
-    ucrt_packages = sorted(line for line in installed.splitlines() if line.startswith(UCRT_PREFIX.encode()))
-    append('GITHUB_OUTPUT', 'msys_packages=' + hashlib.sha256(b'\n'.join(ucrt_packages)).hexdigest())
-    toolchain = hashlib.sha256(installed)
-    for command in (['gcc', '-dumpmachine'], ['gcc', '-dumpfullversion'],
-                    ['ld', '--version'], ['cmake', '--version'], ['ninja', '--version']):
-        toolchain.update(subprocess.check_output(command))
+    installed = subprocess.check_output(['pacman', '-Q'], text=True, encoding='utf-8')
+    ucrt_packages = sorted(line for line in installed.splitlines() if line.startswith(UCRT_PREFIX))
+    package_bytes = '\n'.join(ucrt_packages).encode()
+    append('GITHUB_OUTPUT', 'msys_packages=' + hashlib.sha256(package_bytes).hexdigest())
+    compiler_packages = [line for line in ucrt_packages if line.split()[0] in COMPILER_PACKAGES]
+    compiler = hashlib.sha256('\n'.join([SHA256, *compiler_packages]).encode())
+    for args in (['gcc', '-dumpmachine'], ['gcc', '-dumpfullversion'], ['ld', '--version']):
+        compiler.update(subprocess.check_output(args))
+    append('GITHUB_OUTPUT', 'compiler=' + compiler.hexdigest())
+    toolchain = compiler.copy()
+    toolchain.update(package_bytes)
+    for args in (['cmake', '--version'], ['ninja', '--version']):
+        toolchain.update(subprocess.check_output(args))
     for key in ('ImageOS', 'ImageVersion', 'RUNNER_ARCH', 'CFLAGS', 'CXXFLAGS', 'CPPFLAGS', 'LDFLAGS'):
         toolchain.update(f'{key}={os.environ.get(key, "")}\n'.encode())
-    toolchain.update(SHA256.encode())
     append('GITHUB_OUTPUT', 'toolchain=' + toolchain.hexdigest())
     append('GITHUB_PATH', str(folder))
     append('GITHUB_ENV', 'OREACH_NATIVE_CCACHE=1')
@@ -54,9 +62,11 @@ def setup():
 
 
 def bind_packages(expanded):
-    # bootstrap 按本轮实际验签的包隔离，run 时间与 ID 不进入对象命名空间。
-    packages = [(p['name'], p['version'], p['binary']['sha256'], p['source']['sha256']) for p in expanded['packages']]
-    key = hashlib.sha256(json.dumps([expanded['mode'], expanded['upstream_lock_sha256'], sorted(packages)]).encode()).hexdigest()
+    # 编译器和汇编器取本轮验签包的身份。SDK 头文件由 ccache 核对预处理内容，CRT 每轮重新链接。
+    packages = sorted((p['name'], p['binary']['sha256']) for p in expanded['packages']
+                      if p['name'] in COMPILER_PACKAGES)
+    key = hashlib.sha256(json.dumps([expanded['mode'], SHA256, packages]).encode()).hexdigest()
+    print('Verified UCRT64 compiler cache namespace ' + key, flush=True)
     os.environ['CCACHE_NAMESPACE'] = key
     append('GITHUB_ENV', 'CCACHE_NAMESPACE=' + key)
 
