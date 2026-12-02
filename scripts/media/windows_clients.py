@@ -39,9 +39,12 @@ def build(work, output, lock_path, expanded_lock=None):
             raise ValueError('Windows native producer checkout 与 source SHA 不一致')
         info['windows_media_sources_sha256'] = sha256(REPO / 'engine/client/windows/sources.json')
         sources = work / 'source-snapshot'
-        fetch(lock_path, sources); verify_tree(lock, sources)
+        cache_root = os.environ.get('OREACH_NATIVE_DOWNLOADS')
+        cache = Path(cache_root) if cache_root else None
+        fetch(lock_path, sources, cache=cache / 'upstream' if cache else None)
+        verify_tree(lock, sources)
         deps = work / 'dependencies'
-        prepare(deps / 'msys2', expanded_lock, lock_path)
+        prepare(deps / 'msys2', expanded_lock, lock_path, cache=cache / 'msys2' if cache else None)
         prefix = work / 'prefix'
         Dependencies(sources, work / 'dependency-build', prefix, lock_path).build()
         builddir = work / 'native-build'
