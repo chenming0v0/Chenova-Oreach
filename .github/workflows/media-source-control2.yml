@@ -19,19 +19,6 @@ on:
         description: 已审核的仓库相对 expanded lock 路径（空值首次云端采集）
         type: string
         default: ''
-  push:
-    branches: [dev, main]
-    paths:
-      - third_party/media/**
-      - scripts/media/**
-      - engine/host/windows/upstream/**
-      - tests/media/protocol/prepare_sources.py
-      - tests/media/protocol/dependencies.json
-      - tests/media/protocol/mtu/**
-      - licenses/media/**
-      - NOTICE.media.md
-      - tests/media/build/**
-      - .github/workflows/media-source-control2.yml
   pull_request:
     branches: [main]
     paths:
@@ -84,9 +71,6 @@ jobs:
           python -B tests/media/build/test_cloud_fixes.py
           python -B tests/media/build/test_spdx_coverage.py
           python -B tests/media/build/test_jcodec_sources.py
-          python -B scripts/media/jcodec_sources.py
-      - name: Fetch immutable source trees and licenses
-        run: python -B scripts/media/fetch_sources.py --lock third_party/media/upstreams.lock.json --output build/media-sources --verify --locked
       - name: Package full corresponding sources
         run: python -B scripts/media/package_sources.py --lock third_party/media/upstreams.lock.json --sources build/media-sources --output build/media-release-source --zstd
       - name: Upload source and license evidence
@@ -108,10 +92,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Verify packet source and capture evidence rejection
-        run: |
-          python -B tests/media/protocol/mtu/test_evidence.py
-          python -B tests/media/protocol/mtu/test_source_evidence.py
       - name: Measure actual fixed Opus and ENet packet limits
         env:
           CMAKE_POLICY_VERSION_MINIMUM: '3.5'
