@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """正式APK的原生装配、来源资产和最终字节校验。"""
 import argparse
+import array
+import math
 from pathlib import Path
 import shutil
 import sys
+import wave
 import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'release_media'))
 from common import REPO, bindings, copy_unique, dump, file_map, identity, match_identity, nonempty, read, release_status, sha256, verify_tree
@@ -26,6 +29,20 @@ def stage(incoming, work, abi):
     dump(materials / 'native-producer.json', expected)
 
 
+def ensure_tone():
+    """补齐调试/音量验收要播放的循环音源；producer已带同路径时不覆盖。"""
+    target = REPO / 'androidApp/build/generated/androidMediaTestAssets/media/tone.wav'
+    if target.is_file():
+        return
+    rate = 48000
+    samples = array.array('h', (max(-32768, min(32767, int(0.04 * 32767 *
+        math.sin(2 * math.pi * 440 * index / rate)))) for index in range(rate * 4)))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(target), 'wb') as output:
+        output.setnchannels(1); output.setsampwidth(2); output.setframerate(rate)
+        output.writeframes(samples.tobytes())
+
+
 def prepare(tsnet, metadata, abi):
     native = REPO / 'androidApp/build/generated/jniLibs' / abi
     assets = REPO / 'build/release-media/android-assets'
@@ -37,6 +54,7 @@ def prepare(tsnet, metadata, abi):
     collect_rust(metadata, materials / 'rust')
     copy_unique(REPO / 'LICENSE', materials / 'LICENSE')
     copy_unique(REPO / 'build/release-media/oreach-source.zip', materials / 'oreach-source.zip')
+    ensure_tone()
     bindings(REPO / 'androidApp/build/generated/uniffi/kotlin', 'android')
     libraries = {}
     for name in sorted(ANDROID_LIBS - {'liboreach_app_registry.so', 'libjnidispatch.so'}):

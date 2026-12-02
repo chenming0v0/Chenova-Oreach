@@ -221,6 +221,8 @@ class AndroidMediaView internal constructor(
 
     @RequiresApi(Build.VERSION_CODES.O)
     override fun onPointerCaptureChange(hasCapture: Boolean) {
+        // 平台仍需处理捕获切换（子视图/焦点）；lint MissingSuperCall 要求保留父类实现。
+        super.onPointerCaptureChange(hasCapture)
         reportCapture(hasCapture)
         if (!hasCapture) captureAttempted = true
     }
