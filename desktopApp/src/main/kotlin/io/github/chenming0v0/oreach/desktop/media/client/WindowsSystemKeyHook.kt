@@ -24,7 +24,7 @@ internal class WindowsSystemKeyHook(
     private val captureState = SystemKeyCaptureState()
     private val procedure = object : WinUser.LowLevelKeyboardProc {
         override fun callback(code: Int, wParam: WPARAM, info: WinUser.KBDLLHOOKSTRUCT): LRESULT {
-            val down = when (wParam.longValue().toInt()) {
+            val down = when (wParam.toInt()) {
                 WM_KEYDOWN, WM_SYSKEYDOWN -> true
                 WM_KEYUP, WM_SYSKEYUP -> false
                 else -> null
