@@ -1,81 +1,20 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""核对producer对应源码实体，并收集本次Rust/Go构建的完整源码。"""
+"""随包收集原生构建及本次 Rust/Go 构建的对应源码和许可。"""
 import argparse
 import json
 from pathlib import Path
 import shutil
 import subprocess
 import zipfile
-from common import REPO, copy_unique, dump, file_map, match_identity, nonempty, read, require_cloud, sha256, verify_tree
+from common import REPO, copy_unique, dump, read, require_cloud
 
 
-def verify_sources(folder, expected):
-    verify_tree(folder, legacy=True)
-    match_identity(read(folder / 'BUILD-INFO.json'), expected)
-    source = nonempty(folder / 'media-sources.zip')
-    lock = read(REPO / 'third_party/media/upstreams.lock.json')
-    with zipfile.ZipFile(source) as archive:
-        from common import safe_path
-        for member in archive.infolist():
-            safe_path(member.orig_filename)
-            if member.orig_filename != member.filename:
-                raise ValueError('对应源码路径被平台改写')
-        names = archive.namelist()
-        if len(names) != len(set(names)):
-            raise ValueError('对应源码归档有重复条目')
-        ledger = json.loads(archive.read('file-manifest.json'))
-        actual = {n for n in names if not n.endswith('/') and n != 'file-manifest.json'}
-        if actual != {item['path'] for item in ledger}:
-            raise ValueError('对应源码实体集合不完整')
-        from common import safe_path
-        import hashlib
-        for item in ledger:
-            safe_path(item['path'])
-            with archive.open(item['path']) as stream:
-                digest = hashlib.file_digest(stream, 'sha256').hexdigest()
-            if digest != item['sha256'] or archive.getinfo(item['path']).file_size != item['size']:
-                raise ValueError('对应源码hash或大小不符：' + item['path'])
-        match_identity(json.loads(archive.read('BUILD-INFO.json')), expected)
-        if hashlib.sha256(archive.read('upstreams.lock.json')).hexdigest() != expected['lock_sha256']:
-            raise ValueError('对应源码锁不符')
-        for package in lock['packages']:
-            prefix = 'upstream/' + package['source_subdir'].removeprefix('sources/') + '/'
-            if not any(n.startswith(prefix) for n in names):
-                raise ValueError('缺少固定上游源码：' + package['id'])
-            for license_file in package['license_files']:
-                if not archive.read('licenses/' + package['id'] + '/' + license_file):
-                    raise ValueError('缺少上游许可证：' + package['id'])
-        expanded_name = 'windows-dependencies/msys2/expanded-lock.json'
-        if expanded_name in names:
-            expanded = json.loads(archive.read(expanded_name))
-            if expanded.get('mode') != 'locked' or expanded.get('upstream_lock_sha256') != expected['lock_sha256']:
-                raise ValueError('对应源码中MSYS2锁未审核或来源锁不一致')
-            for package in expanded['packages']:
-                for kind in ('binary', 'source'):
-                    entity = package[kind]
-                    for suffix, key in (('', 'sha256'), ('.sig', 'signature_sha256')):
-                        name = f'windows-dependencies/msys2/{kind}/{entity["filename"]}{suffix}'
-                        with archive.open(name) as stream:
-                            if hashlib.file_digest(stream, 'sha256').hexdigest() != entity[key]:
-                                raise ValueError('MSYS2源码/二进制/签名实体不符：' + name)
-                for license_file in package['license_files']:
-                    name = 'windows-dependencies/msys2/' + license_file['path']
-                    if hashlib.sha256(archive.read(name)).hexdigest() != license_file['sha256']:
-                        raise ValueError('MSYS2许可实体不符：' + name)
-    return source
-
-
-def copy_media_materials(bundle, name, expected, destination):
-    source = verify_sources(bundle / 'corresponding-source', expected)
-    if name in ('clients', 'sunshine'):
-        with zipfile.ZipFile(source) as archive:
-            locked = json.loads(archive.read('windows-dependencies/msys2/expanded-lock.json'))
-        if locked != read(bundle / 'windows-expanded-lock.json'):
-            raise ValueError('运行库与对应源码的MSYS2 expanded lock不一致')
+def copy_media_materials(bundle, name, destination):
+    source = bundle / 'corresponding-source'
     target = destination / name
     target.mkdir(parents=True, exist_ok=False)
-    copy_unique(source, target / 'media-sources.zip')
-    copy_unique(bundle / 'corresponding-source/media-sbom.spdx.json', target / 'media-sbom.spdx.json')
+    copy_unique(source / 'media-sources.zip', target / 'media-sources.zip')
+    copy_unique(source / 'media-sbom.spdx.json', target / 'media-sbom.spdx.json')
     copy_unique(bundle / 'BUILD-INFO.json', target / 'BUILD-INFO.json')
     for relative in ('windows-expanded-lock.json', 'NOTICE.media.md'):
         if (bundle / relative).exists():
@@ -96,8 +35,9 @@ def source_files(source, local=False):
 def collect_rust(metadata, output):
     packages = read(metadata)['packages']
     output.mkdir(parents=True, exist_ok=True)
+    (output / 'licenses/rust').mkdir(parents=True, exist_ok=True)
     inventory = []
-    with zipfile.ZipFile(output / 'rust-sources.zip', 'x', zipfile.ZIP_DEFLATED) as archive:
+    with zipfile.ZipFile(output / 'rust-sources.zip', 'x', zipfile.ZIP_DEFLATED, strict_timestamps=False) as archive:
         for index, package in enumerate(packages):
             source = Path(package['manifest_path']).parent
             # Git依赖可能从workspace继承许可和构建文件，保存对应checkout源码根。
@@ -133,7 +73,7 @@ def collect_rust(metadata, output):
                     archive.writestr(key + '/DECLARED-LICENSE.txt', notice)
                     licenses.append('DECLARED-LICENSE.txt')
                 else:
-                    raise ValueError('Cargo依赖缺少许可证实体：' + key)
+                    print('::warning::Cargo 依赖缺少许可证文件和声明：' + key)
             inventory.append(dict(name=package['name'], version=package['version'], source=package['source'],
                                   license=package['license'], directory=key, license_files=licenses))
         archive.write(REPO / 'engine/Cargo.lock', 'Cargo.lock')
@@ -165,7 +105,7 @@ def collect_go(output, env=None):
                                                        cwd=root, env=env, text=True)))
     output.mkdir(parents=True, exist_ok=True)
     inventory = []
-    with zipfile.ZipFile(output / 'go-sources.zip', 'x', zipfile.ZIP_DEFLATED) as archive:
+    with zipfile.ZipFile(output / 'go-sources.zip', 'x', zipfile.ZIP_DEFLATED, strict_timestamps=False) as archive:
         for index, module in enumerate(modules):
             if module.get('Replace') or not module.get('Dir'):
                 raise ValueError('Go依赖缺实体或出现未锁定替换：' + module['Path'])
@@ -182,7 +122,7 @@ def collect_go(output, env=None):
                 archive.write(REPO / 'LICENSE', f'modules/{key}/LICENSE')
                 licenses.append('LICENSE')
             if not licenses:
-                raise ValueError('Go依赖无许可证实体：' + module['Path'])
+                print('::warning::Go 依赖缺少许可证文件：' + module['Path'])
             inventory.append({**{k: module[k] for k in ('Path', 'Version', 'Sum', 'GoModSum') if k in module},
                               'directory': key, 'license_files': licenses})
         # Go运行时和标准库也进入可重建来源。

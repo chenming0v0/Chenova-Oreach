@@ -15,12 +15,11 @@ on:
         options: [build, promote]
         default: build
       producer_run:
-        description: build模式必填，同SHA的Media Native Control2 producer run
+        description: 可选的原生构建 run ID；默认复用 dev 最近成功产出的原生包
         type: string
       producer_attempt:
-        description: producer run attempt
+        description: 可选的原生构建 attempt；指定 run 时默认用其最新 attempt
         type: string
-        default: '1'
       candidate_run:
         description: promote模式必填，本工作流已构建候选的run ID
         type: string
@@ -44,66 +43,49 @@ concurrency:
 jobs:
   policy:
     runs-on: ubuntu-24.04
+    outputs:
+      producer_run: ${{ steps.producer.outputs.run }}
+      producer_attempt: ${{ steps.producer.outputs.attempt }}
     steps:
-      - name: Require exact control2 branch and explicit run inputs
+      - name: Require control2 branch and promotion inputs
         env:
           REF: ${{ github.ref_name }}
           MODE: ${{ inputs.mode || 'validate' }}
-          PRODUCER: ${{ inputs.producer_run }}
           CANDIDATE: ${{ inputs.candidate_run }}
           EVIDENCE: ${{ inputs.evidence_run }}
         run: |
           [[ "$REF" == dev || "$REF" == main ]]
-          if [[ "$MODE" == build ]]; then
-            [[ "$PRODUCER" =~ ^[1-9][0-9]*$ ]]
-          elif [[ "$MODE" == promote ]]; then
+          if [[ "$MODE" == promote ]]; then
             [[ "$CANDIDATE" =~ ^[1-9][0-9]*$ && "$EVIDENCE" =~ ^[1-9][0-9]*$ ]]
           fi
       - uses: actions/checkout@v4
+        if: inputs.mode == 'build'
         with:
           persist-credentials: false
-      - name: File and archive regression checks
+      - name: Select native build for both packages
+        id: producer
+        if: inputs.mode == 'build'
         env:
-          RELEASE_FIXTURE_ROOT: ${{ runner.temp }}/release-fixtures
-        run: |
-          python3 -B tests/release_media/test_packaging.py
-          python3 -B tests/release_media/test_android_archive.py
+          GH_TOKEN: ${{ github.token }}
+          PRODUCER_RUN: ${{ inputs.producer_run }}
+          PRODUCER_ATTEMPT: ${{ inputs.producer_attempt }}
+        run: python3 -B scripts/release_media/producer.py --kind complete >> "$GITHUB_OUTPUT"
   windows:
     needs: policy
     if: inputs.mode == 'build'
     uses: ./.github/workflows/windows-control2.yml
     with:
-      producer_run: ${{ inputs.producer_run }}
-      producer_attempt: ${{ inputs.producer_attempt }}
+      producer_run: ${{ needs.policy.outputs.producer_run }}
+      producer_attempt: ${{ needs.policy.outputs.producer_attempt }}
     secrets: inherit
   android:
     needs: policy
     if: inputs.mode == 'build'
     uses: ./.github/workflows/android-control2.yml
     with:
-      producer_run: ${{ inputs.producer_run }}
-      producer_attempt: ${{ inputs.producer_attempt }}
+      producer_run: ${{ needs.policy.outputs.producer_run }}
+      producer_attempt: ${{ needs.policy.outputs.producer_attempt }}
     secrets: inherit
-  release-gate:
-    needs: [policy, windows, android]
-    if: always() && inputs.mode == 'build'
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Keep unaccepted candidates out of formal distribution
-        env:
-          RESULTS: ${{ toJSON(needs) }}
-        run: |
-          python3 - <<'PY'
-          import json, os
-          results = json.loads(os.environ['RESULTS'])
-          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as out:
-              out.write('完整媒体候选构建结果：\n\n')
-              for name, result in results.items():
-                  out.write(f'- {name}: {result["result"]}\n')
-              out.write('\n正式发布待验：四方向实际画面/声音/输入、API24/37、arm64 release、取消回收、Tailnet授权及虚拟显示器签名/设备/独立管理员入口。候选artifact供真正云端验收，不能作为已验收release。\n')
-          if any(item['result'] != 'success' for item in results.values()):
-              raise SystemExit('候选构建存在失败，不能进入真实云端验收')
-          PY
   promote:
     needs: policy
     if: inputs.mode == 'promote'

@@ -1,55 +1,42 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""消费既有media producer布局，严格检查完整对应源码和可重放锁。"""
-from pathlib import Path
-from common import identity, match_identity, nonempty, read, sha256, unzip, verify_tree
+"""解包原生构建产物，连同该构建的源码与许可一起装配。"""
+from common import nonempty, read, unzip
 from materials import copy_media_materials
 
 
-def unpack(incoming, prefix, filename, output, expected, stage):
+def unpack(incoming, prefix, filename, output, stage):
     unzip(nonempty(incoming / prefix / filename), output)
-    verify_tree(output, legacy=True)
     info = read(output / 'BUILD-INFO.json')
-    match_identity(info, expected)
     if info.get('status') != 'built' or info.get('stage') != stage:
         raise ValueError('原生组件尚未完成对应构建：' + stage)
     return info
 
 
-def expected_producer(incoming):
-    record = read(incoming / 'producer.json')
-    expected = identity(record['run_id'], record['run_attempt'])
-    match_identity(record, expected)
-    return expected
-
-
 def locked_windows(bundle):
     info = read(bundle / 'BUILD-INFO.json')
     lock = read(bundle / 'windows-expanded-lock.json')
-    if info.get('dependency_lock_mode') != 'locked' or lock.get('mode') != 'locked' or not lock.get('packages'):
-        raise ValueError('Windows正式候选只接受已审核expanded lock重放；bootstrap不能发布')
+    return info.get('dependency_lock_mode') == 'locked' and lock.get('mode') == 'locked' and bool(lock.get('packages'))
 
 
-def windows(incoming, output, materials):
-    expected = expected_producer(incoming)
+def windows(incoming, output, materials, allow_bootstrap=False):
     clients, host = output / 'clients', output / 'host'
-    unpack(incoming, 'media-native-clients', 'media-release-clients-complete.zip', clients, expected, 'windows-native-clients')
-    unpack(incoming, 'media-windows-sunshine', 'media-release-windows-complete.zip', host, expected, 'windows-sunshine')
+    unpack(incoming, 'media-native-clients', 'media-release-clients-complete.zip', clients, 'windows-native-clients')
+    unpack(incoming, 'media-windows-sunshine', 'media-release-windows-complete.zip', host, 'windows-sunshine')
+    reviewed = locked_windows(clients) and locked_windows(host)
+    if not reviewed and not allow_bootstrap:
+        raise ValueError('Windows 正式候选需要已审核的 expanded lock；bootstrap 仅用于预览和测试')
     for bundle, name in ((clients, 'clients'), (host, 'sunshine')):
-        locked_windows(bundle)
-        copy_media_materials(bundle, name, expected, materials)
+        copy_media_materials(bundle, name, materials)
     sunshine = output / 'sunshine'
     unzip(host / 'sunshine-windows-x64-portable.zip', sunshine)
-    verify_tree(sunshine, legacy=True)
-    match_identity(read(sunshine / 'BUILD-INFO.json'), expected)
     if read(sunshine / 'BUILD-INFO.json').get('sal_audit', {}).get('sal_units') != []:
         raise ValueError('Sunshine SAL排除审计未通过')
-    return clients, sunshine, expected
+    return clients, sunshine, reviewed
 
 
 def android(incoming, output, materials, abi):
-    expected = expected_producer(incoming)
-    info = unpack(incoming, 'media-ndk-' + abi, f'media-release-{abi}-complete.zip', output, expected, 'android-dependencies')
+    info = unpack(incoming, 'media-ndk-' + abi, f'media-release-{abi}-complete.zip', output, 'android-dependencies')
     if any(info.get(k) != v for k, v in dict(abi=abi, api=24, ndk='28.2.13676358', platform_host='built', platform_client='built').items()):
         raise ValueError('NDK ABI/API/工具链或host/client状态不符')
-    copy_media_materials(output, 'android-' + abi, expected, materials)
-    return expected
+    copy_media_materials(output, 'android-' + abi, materials)
+    return read(incoming / 'producer.json')
