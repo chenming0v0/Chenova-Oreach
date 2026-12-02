@@ -1,0 +1,174 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# 521 临时分支验证：复用既有 run 的原生产物，只重跑 interactive 全流程。不合入 dev。
+name: TMP 521 Interactive
+on:
+  push:
+    branches: [codex/windows-s1-runtime-dev]
+permissions:
+  contents: read
+  actions: read
+env:
+  PYTHONUTF8: '1'
+  PYTHONIOENCODING: utf-8
+  PYTHONDONTWRITEBYTECODE: '1'
+  PRODUCER_RUN: '46825289448'
+  PRODUCER_ATTEMPT: '1'
+  PRODUCER_SHA: 3558120ddf4b5722145e9f2adc5ddb7ffbd1d233
+concurrency:
+  group: tmp-521-interactive-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  interactive:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Initialize failure-safe interactive evidence
+        run: |
+          $preparation = Join-Path $env:GITHUB_WORKSPACE 'build/media-interactive-preparation'
+          $evidence = Join-Path $env:GITHUB_WORKSPACE 'build/media-interactive-evidence'
+          $cached = Join-Path $env:GITHUB_WORKSPACE 'build/media-cached-restart-evidence'
+          New-Item -ItemType Directory -Force $preparation, $evidence, $cached | Out-Null
+          [ordered]@{ status='pending'; source_sha=$env:PRODUCER_SHA; run_id=$env:GITHUB_RUN_ID; run_attempt=$env:GITHUB_RUN_ATTEMPT } |
+            ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $cached 'collection-state.json')
+          [ordered]@{ status='pending'; source_sha=$env:PRODUCER_SHA; run_id=$env:GITHUB_RUN_ID; run_attempt=$env:GITHUB_RUN_ATTEMPT } |
+            ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $preparation 'preparation.json')
+          [ordered]@{ status='pending'; source_sha=$env:PRODUCER_SHA; run_id=$env:GITHUB_RUN_ID; run_attempt=$env:GITHUB_RUN_ATTEMPT } |
+            ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $evidence 'collection-state.json')
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PRODUCER_SHA }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Overlay branch sources on producer SHA
+        run: |
+          git restore --source="$env:GITHUB_SHA" --staged --worktree -- .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: media-native-clients-${{ env.PRODUCER_RUN }}-${{ env.PRODUCER_ATTEMPT }}
+          path: build/incoming/clients
+          merge-multiple: true
+          run-id: ${{ env.PRODUCER_RUN }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: media-windows-sunshine-${{ env.PRODUCER_RUN }}-${{ env.PRODUCER_ATTEMPT }}
+          path: build/incoming/sunshine
+          run-id: ${{ env.PRODUCER_RUN }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: media-host-tools-${{ env.PRODUCER_RUN }}-${{ env.PRODUCER_ATTEMPT }}
+          path: build/host-tools
+          run-id: ${{ env.PRODUCER_RUN }}
+          github-token: ${{ github.token }}
+      - name: Verify same-SHA bundles and stage controlled Sunshine
+        id: bundle-preparation
+        run: |
+          $env:GITHUB_SHA = $env:PRODUCER_SHA
+          $env:GITHUB_REF = 'refs/heads/dev'  # 临时分支验证：正式守卫只认 dev/main
+          python -B scripts/media/prepare_interactive.py --incoming build/incoming --output build/interactive-input
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Prepare actual hosted desktop, signed audio and pinned OCR
+        id: hosted-prepare
+        if: ${{ steps.bundle-preparation.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          $env:GITHUB_SHA = $env:PRODUCER_SHA
+          $env:GITHUB_REF = 'refs/heads/dev'
+          python -B scripts/media/hosted_desktop/prepare.py --output build/media-interactive-preparation --tools-root (Join-Path $env:RUNNER_TEMP 'oreach-hosted-tools')
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Run real pairing, 30-second video/audio, OCR, OS input and release
+        id: interactive-test
+        if: ${{ steps.bundle-preparation.outcome == 'success' && steps.hosted-prepare.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          $env:GITHUB_SHA = $env:PRODUCER_SHA
+          $env:GITHUB_REF = 'refs/heads/dev'
+          python -B scripts/media/cloud_interactive.py --clients build/interactive-input/clients --sunshine build/interactive-input/install --harness build/host-tools/windows-host-harness.exe --os-window build/host-tools/oreach-host-os-window.exe --tooling-manifest build/media-interactive-preparation/tooling-manifest.json --preparation build/media-interactive-preparation --output build/media-interactive-evidence
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Run real HTTPS cached pairing and two native restarts
+        id: cached-restart-test
+        if: ${{ !cancelled() && steps.bundle-preparation.outcome == 'success' && steps.hosted-prepare.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          $env:GITHUB_SHA = $env:PRODUCER_SHA
+          $env:GITHUB_REF = 'refs/heads/dev'
+          python -B tests/media/protocol/cached_restart_cloud.py run --inputs build/interactive-input --preparation build/media-interactive-preparation --output build/media-cached-restart-evidence --private (Join-Path $env:RUNNER_TEMP 'cached-restart-private')
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Require exact cached restart checks and same-run evidence
+        if: always()
+        env:
+          CACHED_RESTART_TEST: ${{ steps.cached-restart-test.outcome }}
+        run: |
+          $env:GITHUB_SHA = $env:PRODUCER_SHA
+          if ($env:CACHED_RESTART_TEST -ne 'success') { throw '真实缓存重启未执行或失败' }
+          python -B tests/media/protocol/cached_restart_cloud.py verify --inputs build/interactive-input --preparation build/media-interactive-preparation --output build/media-cached-restart-evidence
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Validate full interactive evidence and source/run binding
+        id: interactive-validation
+        if: always()
+        env:
+          BUNDLES: ${{ steps.bundle-preparation.outcome }}
+          HOSTED_PREPARATION: ${{ steps.hosted-prepare.outcome }}
+          INTERACTIVE_TEST: ${{ steps.interactive-test.outcome }}
+          CACHED_RESTART_TEST: ${{ steps.cached-restart-test.outcome }}
+        run: |
+          $env:GITHUB_SHA = $env:PRODUCER_SHA
+          @'
+          import hashlib, json, os
+          from pathlib import Path
+          preparation = Path('build/media-interactive-preparation')
+          evidence = Path('build/media-interactive-evidence')
+          errors = []
+          if os.environ.get('BUNDLES') != 'success': errors.append('same-run client/Sunshine bundle validation failed')
+          if os.environ.get('HOSTED_PREPARATION') != 'success': errors.append('actual desktop/audio/OCR preparation failed')
+          if os.environ.get('INTERACTIVE_TEST') != 'success': errors.append('real interactive media test did not pass')
+          if os.environ.get('CACHED_RESTART_TEST') != 'success': errors.append('real cached restart did not pass')
+          prep_path = preparation / 'preparation.json'
+          info_path = evidence / 'BUILD-INFO.json'
+          prep = json.loads(prep_path.read_text(encoding='utf-8-sig')) if prep_path.is_file() else {}
+          info = json.loads(info_path.read_text(encoding='utf-8-sig')) if info_path.is_file() else {}
+          for record in (prep, info):
+              for key, env in [('source_sha','GITHUB_SHA'),('run_id','GITHUB_RUN_ID'),('run_attempt','GITHUB_RUN_ATTEMPT')]:
+                  if str(record.get(key)) != os.environ.get(env): errors.append('source/run/attempt mismatch: ' + key)
+          if prep.get('status') != 'passed': errors.append('preparation result is not passed')
+          if info.get('status') != 'passed' or info.get('media_e2e') != 'windows-native-loopback-passed':
+              errors.append('full native loopback evidence is not passed')
+          sums = evidence / 'SHA256SUMS'
+          if info.get('status') == 'passed' and sums.is_file():
+              expected = {}
+              for line in sums.read_text(encoding='utf-8').splitlines():
+                  digest, name = line.split('  ', 1)
+                  expected[name] = digest
+              actual = {p.relative_to(evidence).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                        for p in evidence.rglob('*') if p.is_file() and p.name != 'SHA256SUMS'}
+              if expected != actual: errors.append('interactive evidence SHA256SUMS mismatch')
+          elif info.get('status') == 'passed': errors.append('interactive SHA256SUMS missing')
+          print(json.dumps({'status':'passed' if not errors else 'failed','errors':errors}, indent=2))
+          if errors: raise SystemExit(1)
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: media-interactive-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/media-interactive-preparation/
+            build/media-interactive-evidence/
+          if-no-files-found: error
+          retention-days: 14
+          include-hidden-files: true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: media-cached-restart-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/media-cached-restart-evidence/
+          if-no-files-found: error
+          retention-days: 14
