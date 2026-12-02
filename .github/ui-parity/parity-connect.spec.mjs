@@ -1,0 +1,72 @@
+import { test, expect } from './evidence.mjs';
+import { boot, clickAction, clickDialogAction, clickSemantic, control, dtoCalls, field, navigate, useForm } from './interactions.mjs';
+import { assertZeroMedia, authKey, callsFor, lastCall, openDevice, openRoute } from './flows.mjs';
+import { dialogPanel, routeDialog } from './semantic-locators.mjs';
+import { capturePair, openReference, referenceModal } from './parity-evidence.mjs';
+import { visualSizes } from './visual-matrix.mjs';
+
+const device = '演示 Tailnet 工作站';
+const target = 'demo-tailnet-peer';
+const scope = 'synthetic-tailnet-no-media';
+
+async function connectTailnetFixture(page) {
+  await navigate(page, '服务器');
+  await clickAction(page, 'Tailscale');
+  await clickAction(page, '使用 Auth Key');
+  await useForm(page, '登录 Tailscale', ['Auth Key']);
+  await clickSemantic(page, field(page, 'Auth Key'));
+  await expect(page.locator('.compose-backing-field')).toBeFocused();
+  await page.keyboard.insertText(authKey);
+  await clickDialogAction(page, '登录 Tailscale', '登录', true);
+  expect((await lastCall(page, 'tailscale', 'login_auth_key')).response.logged_in).toBe(true);
+  await expect(dialogPanel(page, '登录 Tailscale')).toHaveCount(0);
+}
+
+for (const size of visualSizes.filter(({ name }) => name === 'phone' || name === 'desktop')) {
+  test(`${size.name} Tailnet picker, waiting, failure and explicit retry`, async ({ page, context }, info) => {
+    test.setTimeout(90_000);
+    await boot(page, size, 'tailnet-media-expired');
+    await connectTailnetFixture(page);
+    await openDevice(page, device);
+    const reference = await openReference(context, size, 'signed-out', 'Dark');
+    await reference.evaluate(({ name, id }) => {
+      const mf = window.MF;
+      mf.state.auth = mf.seed('ts');
+      mf.DEVICES = [{ name, id, did: id, os: 'win', online: true, shot: false, via: ['ts'] }];
+      mf.lines = () => [{ id: 'demo-tailscale-fixture', src: 'ts', srcKey: 'ts', name, sub: 'WireGuard 加密', ok: true, base: null }];
+      mf.renderShell();
+      mf.setTab('devices');
+    }, { name: device, id: target });
+    await reference.locator(`#page [data-id="${target}"]`).first().click();
+    await openRoute(page);
+    const discovery = await lastCall(page, 'routes');
+    const route = discovery.response.routes.find(candidate => candidate.source === 'tailscale' && candidate.available);
+    expect(route?.target_device_id).toBe(target);
+    await expect(control(page, '连接')).toBeEnabled();
+    await referenceModal(reference, { type: 'connect-route', id: target, mode: 'control', pick: null });
+    await capturePair(page, reference, info, `${size.name}-tailnet-picker`, 'tailnet-picker', scope);
+    expect(await callsFor(page, 'connect')).toHaveLength(0);
+
+    await clickAction(page, '连接', true);
+    const start = await lastCall(page, 'connect');
+    expect(start.request).toMatchObject({ route_id: route.route_id, target_device_id: target, user_confirmed: true });
+    await expect(dialogPanel(page, '正在连接')).toBeAttached();
+    await reference.evaluate(({ name, id }) => {
+      const mf = window.MF;
+      mf.closeAll();
+      mf.open({ type: 'connect', name, deviceId: id, mode: 'control', path: mf.pathOf(mf.lines()[0]), stage: 1 });
+    }, { name: device, id: target });
+    await capturePair(page, reference, info, `${size.name}-tailnet-awaiting`, 'tailnet-awaiting', scope);
+
+    await expect.poll(() => callsFor(page, 'tailnet_media', 'get').then(calls => calls.some(call => call.response?.state === 'expired')), { timeout: 30_000 }).toBe(true);
+    await expect(dialogPanel(page, '连接失败')).toBeAttached();
+    await reference.evaluate(() => window.MF.update({ fail: true }));
+    await capturePair(page, reference, info, `${size.name}-tailnet-expired`, 'tailnet-expired', scope);
+    await clickAction(page, '切换线路');
+    await expect(routeDialog(page)).toBeAttached();
+    await reference.locator('[data-act="fail-switch"]').click();
+    await capturePair(page, reference, info, `${size.name}-tailnet-reselect`, 'tailnet-reselect', scope);
+    expect(await callsFor(page, 'connect')).toHaveLength(1);
+    assertZeroMedia(await dtoCalls(page));
+  });
+}

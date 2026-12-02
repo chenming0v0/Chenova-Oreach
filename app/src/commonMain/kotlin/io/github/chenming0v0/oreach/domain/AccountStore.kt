@@ -445,7 +445,7 @@ class AccountStore(
                 ?: throw InputFailure("unauthorized")
             val registered = control.ensure(profile, token, identity, mutable.value.localDevice ?: localDevice, mutable.value.controls[profile.id])
             mutable.value = mutable.value.copy(controls = mutable.value.controls + (profile.id to registered))
-            val devices = control.devices(profile.id)
+            val devices = refreshLoadedDevices(profile.id, mutable.value.servers[profile.id])
             val snapshot = control.sessions(profile)
             mutable.value = mutable.value.copy(controls = mutable.value.controls + (profile.id to snapshot),
                 servers = mutable.value.servers + (profile.id to devices.copy(loadedAt = nowMillis(), notice = snapshot.notice)))
@@ -456,6 +456,19 @@ class AccountStore(
             mutable.value = mutable.value.copy(
                 servers = mutable.value.servers + (profile.id to ServerSnapshot(notice = notice)))
         }
+    }
+
+    private suspend fun refreshLoadedDevices(profileId: String, previous: ServerSnapshot?): ServerSnapshot {
+        var refreshed = control.devices(profileId)
+        if (previous == null) return refreshed
+        val cursors = mutableSetOf<String>()
+        while (refreshed.devices.size < previous.devices.size) {
+            val cursor = refreshed.nextCursor?.takeIf(cursors::add) ?: break
+            val page = control.devices(profileId, cursor)
+            val devices = (refreshed.devices + page.devices).distinctBy { it.id }
+            refreshed = refreshed.copy(devices = devices, nextCursor = page.nextCursor)
+        }
+        return refreshed.copy(latency = previous.latency)
     }
 
     fun configureDevice(name: String, platform: String) = act {

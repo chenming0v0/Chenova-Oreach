@@ -78,8 +78,14 @@ class UiContractTest {
         assertEquals(12, state.projectLines().single().milliseconds)
         assertNull(state.copy(nowMillis = 1_040_000).projectLines().single().milliseconds)
         assertFalse(state.copy(nowMillis = 1_040_000).projectLines().single().usable)
+        assertEquals("已过期", state.copy(nowMillis = 1_040_000).projectLines().single().latencyLabel)
         val wrong = route.copy(latency = sample.copy(target = LatencyTarget.Device, targetId = "previous-peer"))
         assertNull(state.copy(connection = state.connection.copy(routes = RouteSelection(listOf(wrong)))).projectLines().single().milliseconds)
+        val timeout = route.copy(available = false, expiresAt = null, unavailableCode = "timeout")
+        val unavailable = state.copy(connection = state.connection.copy(routes = RouteSelection(listOf(timeout)))).projectLines().single()
+        assertFalse(unavailable.usable)
+        assertNull(unavailable.milliseconds)
+        assertEquals("超时", unavailable.latencyLabel)
     }
 
     @Test fun viewModeKeepsRealFirstFrameButBlocksNativeInputAndPhoneRetainsMode() = runTest {

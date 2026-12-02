@@ -72,6 +72,7 @@ fun ColumnScope.ConnectRouteContent(model: DesktopModel, m: ConnectRouteModal) {
         if (!busy && m.pick !in availableIds) m.pick = model.defaultPick(d) ?: availableIds.firstOrNull()
     }
     val selected = lines.firstOrNull { it.id == m.pick && it.ok }
+    val routesExpired = lines.any { it.latencyLabel == "已过期" }
     DialogDesc("${d.name} · ${model.keyLabel(d.via.firstOrNull().orEmpty())}", 4.dp)
     DDialogBody {
         if (busy) Row(Modifier.fillMaxWidth().guide(GuideTargetIds.PICK_LOADING).padding(24.dp),
@@ -91,7 +92,11 @@ fun ColumnScope.ConnectRouteContent(model: DesktopModel, m: ConnectRouteModal) {
         }
         if (!busy && availableIds.isEmpty()) {
             Column(Modifier.fillMaxWidth().guide(GuideTargetIds.PICK_EMPTY)) {
-                DialogDesc(if (model.snapshot.media.retainsResources) "请先结束当前会话" else "暂无可用线路", 0.dp)
+                DialogDesc(when {
+                    model.snapshot.media.retainsResources -> "请先结束当前会话"
+                    routesExpired -> "线路已过期，请重新查询"
+                    else -> "暂无可用线路"
+                }, 0.dp)
                 if (!model.snapshot.media.retainsResources) {
                     Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp), contentAlignment = Alignment.CenterStart) {
                         DSmallButton("重新查询") { model.discover(m) }
@@ -203,7 +208,7 @@ fun ConnectContent(model: DesktopModel, m: ConnectModal) {
             Box(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 14.dp).clip(RoundedCornerShape(14.dp)).background(c.poor.copy(alpha = 0.12f)).padding(horizontal = 14.dp, vertical = 12.dp)) {
                 DTxt(m.failure ?: "连接未完成，请刷新线路后重试。", color = c.poor, size = 13.sp)
             }
-            if (m.path.src == "official") DialogDesc("官方线路只打洞、不中转，换自有服务器或 Tailscale 再试。")
+            if (m.path.src == "official") DialogDesc("官方线路只打洞，不提供中转。")
             BtnRow {
                 DSecondaryButton("关闭", Modifier.weight(1f)) { model.closeModal() }
                 DPrimaryButton("切换线路", Modifier.weight(1f), enabled = !m.busy) {

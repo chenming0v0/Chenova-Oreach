@@ -39,6 +39,7 @@ internal fun readRoutes(value: JsonObject, target: String, profiles: List<Server
         val profileId = route.text("profile_id")
         val profile = profiles.firstOrNull { it.id == profileId }
         val available = route.flag("available")
+        val unavailable = if (available) null else route.text("reason_code") ?: "route_unavailable"
         if (source in listOf(RouteSource.Official, RouteSource.SelfHosted) && profile == null) throw InputFailure("source_mismatch")
         if (available && ((source == RouteSource.Tailscale && !tailscaleLoggedIn) ||
             (source == RouteSource.Official && profile?.source != IdentitySource.Official) ||
@@ -61,8 +62,8 @@ internal fun readRoutes(value: JsonObject, target: String, profiles: List<Server
         }
         ConnectionRoute(if (available) route.requiredText("route_id") else "unavailable:$index:${profileId.orEmpty()}",
             profile?.name ?: route.text("name") ?: source.label, source, route.text("path") ?: "尚无可用路径", available,
-            if (available) "可连接 · 30 秒内有效" else "${noticeForCode(route.text("reason_code") ?: "route_unavailable").message}（${route.text("reason_code").orEmpty()}）",
-            profileId, target, latency, expiry, grant)
+            if (unavailable == null) "可连接 · 30 秒内有效" else noticeForCode(unavailable).message,
+            profileId, target, latency, expiry, grant, unavailableCode = unavailable)
     }.also { routes ->
         val ids = routes.filter { it.available }.map { it.id }
         if (ids.distinct().size != ids.size) throw InputFailure("invalid_response")

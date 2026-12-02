@@ -31,16 +31,24 @@ fun UiSnapshot.projectDevices(): List<UiDevice> = buildList {
 }
 
 fun UiSnapshot.projectLines(): List<UiLine> = connection.routes.routes.map { route ->
+    val unavailableLabel = when {
+        route.targetDeviceId == null -> null
+        route.expiresAt?.let { it <= nowMillis } == true -> "已过期"
+        route.available -> null
+        route.unavailableCode == "timeout" -> "超时"
+        route.unavailableCode == "device_offline" -> "离线"
+        else -> "不可用"
+    }
     val samples = listOfNotNull(route.latency, account.servers[route.profileId]?.latency,
         connection.latency?.takeIf { it.routeId == route.id && it.sessionId == connection.sessionId },
         if (route.source == RouteSource.Tailscale) tailscale.peers.firstOrNull { it.id == connection.routeTarget }?.latency else null)
     val sample = samples.filter { it.target != LatencyTarget.Device || it.targetId == connection.routeTarget }.maxByOrNull { it.measuredAt }
-    val fresh = sample?.takeIf { it.reachable && !it.stale(nowMillis) }
+    val fresh = sample?.takeIf { unavailableLabel == null && it.reachable && !it.stale(nowMillis) }
     val key = if (route.source == RouteSource.Tailscale) "ts" else sourceKey(route.profileId)
     UiLine(route, key,
         when { route.source == RouteSource.Direct -> "direct"; key == "official" -> "official"; key == "ts" -> "ts"; else -> "server" },
         fresh?.milliseconds?.roundToInt(),
-        if (sample == null) "待测速" else "${sample.target.label} · ${sample.label(nowMillis)}",
+        unavailableLabel ?: if (sample == null) "待测速" else "${sample.target.label} · ${sample.label(nowMillis)}",
         route.source != RouteSource.Direct && route.usableAt(nowMillis) && route.targetDeviceId != null &&
             route.targetDeviceId == connection.routeTarget && route.grant == SessionPurpose.RemoteControl.wire, fresh)
 }
@@ -55,6 +63,7 @@ internal fun UiSnapshot.fastestCandidate(ids: Collection<String>): String? {
 
 internal fun routeSummary(source: String, path: String): String = when {
     source == "official" -> "打洞直连 · 端到端加密"
+    source == "ts" && path.contains("derp", ignoreCase = true) -> "DERP 中转 · WireGuard 加密"
     source == "ts" -> "WireGuard 加密 · 直连优先"
     path.contains("relay", ignoreCase = true) -> "中继 · 端到端加密"
     else -> "打洞直连 · 端到端加密"

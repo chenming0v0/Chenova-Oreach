@@ -72,6 +72,7 @@ internal fun ConnectRouteModal(state: PhoneUiState, modal: PhoneModal.ConnectRou
     val availableIds = lines.filter { it.ok }.map { it.id }
     val busy = snapshot.connection.routesBusy || modal.pending
     val selectionExpired = modal.pick != null && modal.pick !in availableIds
+    val routesExpired = candidates.any { route -> route.expiresAt?.let { it <= snapshot.nowMillis } == true }
     val fastest = snapshot.fastestCandidate(availableIds)
     LaunchedEffect(modal, availableIds, snapshot.connection.routesBusy, modal.pending) {
         if (!snapshot.connection.routesBusy && !modal.pending && (modal.pick == null || selectionExpired)) {
@@ -98,7 +99,11 @@ internal fun ConnectRouteModal(state: PhoneUiState, modal: PhoneModal.ConnectRou
             }
             if (availableIds.isEmpty() && !busy) {
                 Column(Modifier.fillMaxWidth().guide(GuideTargetIds.PICK_EMPTY)) {
-                    Footnote(if (snapshot.media.retainsResources) "请先结束当前会话" else "暂无可用线路", center = true)
+                    Footnote(when {
+                        snapshot.media.retainsResources -> "请先结束当前会话"
+                        routesExpired -> "线路已过期，请重新查询"
+                        else -> "暂无可用线路"
+                    }, center = true)
                     if (target != null && !snapshot.media.retainsResources) {
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                             DialogLink("重新查询") { modal.pick = null; state.submit(modal, UiAction.Discover(target)) }
@@ -201,7 +206,7 @@ internal fun ConnectModal(state: PhoneUiState, modal: PhoneModal.Connect) {
                 }
             }
             ErrorText(snapshot.phoneConnectError(modal.error))
-            if (modal.fail && modal.path.src == SourceKind.Official) Footnote("官方线路只打洞、不中转，换自有服务器或 Tailscale 再试。")
+            if (modal.fail && modal.path.src == SourceKind.Official) Footnote("官方线路只打洞，不提供中转。")
             if (modal.pending) WaitingBox(if (modal.cancelling) "正在停止连接并释放媒体资源…" else "正在停止旧会话并重新查询…")
         }
         DialogButtons {

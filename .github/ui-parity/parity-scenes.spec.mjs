@@ -19,7 +19,7 @@ async function enterPublicField(page, label, value) {
 }
 
 for (const size of visualSizes.filter(({ name }) => name === 'phone' || name === 'desktop')) {
-  test(`${size.name} login picker and default route entry`, async ({ page, context }, info) => {
+  test(`${size.name} login picker`, async ({ page, context }, info) => {
     await boot(page, size, 'signed-out');
     const reference = await openReference(context, size, 'signed-out', 'Dark');
     await clickAction(page, '去登录');
@@ -34,6 +34,7 @@ for (const size of visualSizes.filter(({ name }) => name === 'phone' || name ===
     const reference = await openReference(context, size, 'success', 'Dark', 'servers');
     await clickAction(page, '默认线路');
     await expect(dialogPanel(page, '默认线路')).toBeAttached();
+    await expect(control(page, '自动选择')).toBeAttached();
     await reference.locator('.route-card').click();
     await expect(reference.getByText('自动选择', { exact: true })).toBeVisible();
     await capturePair(page, reference, info, `${size.name}-default-route`, 'default-route');
