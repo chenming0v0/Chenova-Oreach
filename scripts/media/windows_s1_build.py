@@ -37,6 +37,8 @@ def run(args):
         bind_producer(args.incoming, args.producer_run, args.producer_attempt)
         execute('tsnet', [*python, ROOT / 'scripts/release_media/tsnet.py', '--target', 'windows', '--output', ROOT / 'build/s1-tsnet'])
         execute('engine', [*cargo, 'build', '--locked', '--release', '--manifest-path', ROOT / 'engine/Cargo.toml', '-p', 'oreach-ffi', '--target', target])
+        execute('endpoint-tests', [*cargo, 'test', '--locked', '--release', '--manifest-path', ROOT / 'engine/Cargo.toml',
+                '-p', 'oreach-core', '--target', target, '--lib', 'media::manager::worker::tests'])
         metadata = args.evidence / 'cargo-metadata.json'
         execute('cargo-metadata', [*cargo, 'metadata', '--locked', '--format-version', '1', '--manifest-path', ROOT / 'engine/Cargo.toml',
                                   '--filter-platform', target], stdout=metadata)

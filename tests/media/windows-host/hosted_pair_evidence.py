@@ -130,6 +130,12 @@ def verify_hosted_pair(output, source_sha, require_passed=True):
     endpoints = [v['route']['endpoint'] for v in (client_snapshot, host_snapshot)]
     require(all(v['route']['kind'] == 'quic' for v in (client_snapshot, host_snapshot)), '实际路由不是 QUIC')
     require(endpoints[0] != endpoints[1], '同机 client 代理与 Sunshine 本地端点冲突')
+    base = endpoints[1]['base_port']
+    require(type(base) is int and 6 <= base <= 65514, '实际 host base_port 无效')
+    ports = dict(http=base, https=base-5, rtsp=base+21, video=base+9, control=base+10, audio=base+11)
+    for endpoint, address in zip(endpoints, ('127.0.0.2', '127.0.0.1')):
+        require(endpoint['address'] == address and endpoint['base_port'] == base and endpoint.get('ports') == ports,
+                '实际六通道端点没有保留 Windows 地址隔离与同 base 映射')
     initial = read(client / 'surface-initial.json')
     media = read(client / 'client-result.json')
     require(all(all(row[k] == initial[k] for k in ('authorization_id', 'surface_id', 'hwnd')) for row in media['rows']),

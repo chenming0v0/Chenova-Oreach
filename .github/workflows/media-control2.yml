@@ -1449,6 +1449,144 @@ jobs:
           path: ${{ runner.temp }}/android-host-pair-evidence/
           if-no-files-found: error
           retention-days: 30
+  windows-s1-runtime:
+    needs: [windows-native, sources-and-sunshine]
+    runs-on: windows-2022
+    timeout-minutes: 150
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/engine/target
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+      CARGO_TERM_COLOR: never
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          architecture: x64
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00
+        with:
+          go-version: '1.27.1'
+          cache-dependency-path: engine/native/tsnet/go.sum
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Prepare fixed Windows S1 build tools
+        run: |
+          sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B engine/native/tsnet/ci/windows_toolchain.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $visualStudio = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$visualStudio) { throw '缺少 MSVC 工具链' }
+          $toolset = Get-ChildItem (Join-Path $visualStudio 'VC/Tools/MSVC') -Directory | Sort-Object Name -Descending | Select-Object -First 1
+          (Join-Path $toolset.FullName 'bin/Hostx64/x64') | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - uses: actions/download-artifact@v4
+        with:
+          name: media-native-clients-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/s1-incoming/media-native-clients
+      - uses: actions/download-artifact@v4
+        with:
+          name: media-windows-sunshine-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/s1-incoming/media-windows-sunshine
+      - uses: actions/download-artifact@v4
+        with:
+          name: media-host-tools-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/s1-host-tools
+      - name: Preserve original ACK regressions and check pair orchestration
+        run: |
+          python -B tests/media/windows-host/test_stream_change_evidence.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tests/media/windows-host/test_hosted_pair.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tests/media/windows-host/test_hosted_pair_files.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Build same-SHA Engine, bindings and complete S1 JVM runtime once
+        run: |
+          python -B scripts/media/windows_s1_build.py --incoming build/s1-incoming --producer-run "$env:GITHUB_RUN_ID" --producer-attempt "$env:GITHUB_RUN_ATTEMPT" --os-window build/s1-host-tools/oreach-host-os-window.exe --output build/windows-s1-runtime --evidence build/s1-build-evidence
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: media-windows-s1-runtime-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/windows-s1-runtime/
+          include-hidden-files: true
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: media-windows-s1-build-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/s1-build-evidence/
+          if-no-files-found: error
+          retention-days: 30
+  windows-s1:
+    needs: [interactive-resource, windows-s1-runtime]
+    if: needs.interactive-resource.outputs.ready == 'true'
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          architecture: x64
+      - uses: actions/download-artifact@v4
+        with:
+          name: media-windows-s1-runtime-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/windows-s1-runtime
+      - name: Prepare actual Windows S1 desktop and signed audio
+        id: s1-prepare
+        run: |
+          python -B scripts/media/hosted_desktop/prepare.py --output build/windows-s1-preparation --tools-root (Join-Path $env:RUNNER_TEMP 'oreach-s1-tools')
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Run real two-JVM QUIC loopback S1 with production input and raw ACK
+        id: s1-pair
+        run: |
+          python -B tests/media/windows-host/hosted_pair.py run --bundle build/windows-s1-runtime --preparation build/windows-s1-preparation --os-window build/windows-s1-runtime/tools/oreach-host-os-window.exe --private (Join-Path $env:RUNNER_TEMP 'oreach-s1-private') --output build/windows-s1-evidence
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Require complete same-run two-JVM S1 evidence
+        if: always()
+        env:
+          S1_PREPARE: ${{ steps.s1-prepare.outcome }}
+          S1_PAIR: ${{ steps.s1-pair.outcome }}
+        run: |
+          if ($env:S1_PREPARE -ne 'success' -or $env:S1_PAIR -ne 'success') { throw '真实 S1 桌面准备或双进程媒体未完成' }
+          python -B tests/media/windows-host/hosted_pair.py verify --output build/windows-s1-evidence --source-sha "$env:GITHUB_SHA"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: media-windows-s1-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/windows-s1-evidence/
+            build/windows-s1-preparation/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
   interactive-resource:
     needs: branch-policy
     runs-on: ubuntu-24.04
@@ -1604,7 +1742,7 @@ jobs:
           include-hidden-files: true
   windows-media-gate:
     if: always()
-    needs: [windows-wasapi-tone, windows-native, sources-and-sunshine, kotlin, android-dependencies, android-abi, android-client, android-scan, android-host-pair, interactive-resource, interactive]
+    needs: [windows-wasapi-tone, windows-native, sources-and-sunshine, kotlin, android-dependencies, android-abi, android-client, android-scan, android-host-pair, interactive-resource, interactive, windows-s1-runtime, windows-s1]
     runs-on: ubuntu-24.04
     steps:
       - name: Report actual native and interactive results

@@ -185,11 +185,35 @@ class SourceAndAckTests(unittest.TestCase):
 
     def test_fixed_same_machine_collision_is_bound_to_real_source(self):
         result = topology.inspect_topology()
-        # 当前父若提供真实独立端点，此回归仍要求检查实际源码，绝不触碰本机 socket。
         self.assertEqual(len(result['source_files']), 4)
-        if result['status'] == 'blocked':
-            with self.assertRaisesRegex(ValueError, 'same-machine-loopback-port-collision'):
-                topology.require_topology()
+        self.assertEqual(result['status'], 'requires-runtime-endpoint-verification')
+        self.assertEqual(result['client_address'], '127.0.0.2')
+        self.assertEqual(result['host_address'], '127.0.0.1')
+        # 从当前生产源码回退旧选择，确认同机冲突仍被阻断；不触碰本机 socket。
+        for name in result['source_files']:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes((topology.ROOT / name).read_bytes())
+        worker = self.root / 'engine/core/src/media_manager/worker.rs'
+        source = worker.read_text(encoding='utf-8')
+        old = source.replace('client_endpoint(r.offer.base_port)?',
+                             'LocalGameStreamEndpoint::from_base(std::net::Ipv4Addr::LOCALHOST.into(), r.offer.base_port,)?')
+        self.assertNotEqual(old, source)
+        worker.write_text(old, encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'same-machine-loopback-port-collision'):
+            topology.require_topology(self.root)
+
+    def test_changed_platform_branch_cannot_pass_topology_preflight(self):
+        for name in topology.inspect_topology()['source_files']:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes((topology.ROOT / name).read_bytes())
+        worker = self.root / 'engine/core/src/media_manager/worker.rs'
+        source = worker.read_text(encoding='utf-8')
+        for wrong in ('target_os = "linux"', 'target_os = "android"'):
+            worker.write_text(source.replace('target_os = "windows"', wrong), encoding='utf-8')
+            with self.subTest(branch=wrong), self.assertRaisesRegex(ValueError, 'unrecognized-loopback'):
+                topology.require_topology(self.root)
 
 
 def input_fixture():

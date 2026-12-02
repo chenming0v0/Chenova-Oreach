@@ -333,10 +333,7 @@ async fn start(run: Arc<Running>, spec: StartSpec, id: OperationId) -> MediaResu
             (prepared.offer, endpoint, None)
         }
         StartSpec::Client(r) => {
-            let endpoint = LocalGameStreamEndpoint::from_base(
-                std::net::Ipv4Addr::LOCALHOST.into(),
-                r.offer.base_port,
-            )?;
+            let endpoint = client_endpoint(r.offer.base_port)?;
             (r.offer.clone(), endpoint, Some(r))
         }
     };
@@ -428,6 +425,20 @@ async fn start(run: Arc<Running>, spec: StartSpec, id: OperationId) -> MediaResu
     }
     Ok(())
 }
+fn client_endpoint(base_port: u16) -> MediaResult<LocalGameStreamEndpoint> {
+    // Windows 控制端独占另一 loopback 地址，避免同机 Sunshine 六通道监听冲突。
+    let address = if cfg!(target_os = "windows") {
+        std::net::Ipv4Addr::new(127, 0, 0, 2)
+    } else {
+        std::net::Ipv4Addr::LOCALHOST
+    };
+    LocalGameStreamEndpoint::from_base(address.into(), base_port)
+}
+
+#[cfg(test)]
+#[path = "worker_tests.rs"]
+mod tests;
+
 async fn stop(run: &Arc<Running>, reason: StopReason) -> MediaResult<()> {
     let (stopped, route, route_closed) = {
         let s = run.state.lock().unwrap();

@@ -34,10 +34,11 @@ def pair_fixture(root):
         'client/input-result.json':inputs['result'],
         'client/surface-initial.json':{k:media['client']['rows'][0][k] for k in ('authorization_id','surface_id','hwnd')},
     }
-    paths['client/initial-snapshot.json']['route']['endpoint']={'address':'127.0.0.2','base_port':47989}
-    paths['host/initial-snapshot.json']['route']['endpoint']={'address':'127.0.0.1','base_port':47989}
+    ports=dict(http=47989,https=47984,rtsp=48010,video=47998,control=47999,audio=48000)
+    paths['client/initial-snapshot.json']['route']['endpoint']={'address':'127.0.0.2','base_port':47989,'ports':ports}
+    paths['host/initial-snapshot.json']['route']['endpoint']={'address':'127.0.0.1','base_port':47989,'ports':ports}
     for row in media['client']['rows']:
-        row['snapshot']['route']['endpoint']={'address':'127.0.0.2','base_port':47989}
+        row['snapshot']['route']['endpoint']={'address':'127.0.0.2','base_port':47989,'ports':ports}
     for role,pid in (('host',1),('client',2)):
         media[role]['pid']=pid
         paths[f'{role}/closed-snapshot.json']={'phase':'closed','context':{'session_id':media[role]['session_id']}}
@@ -97,6 +98,17 @@ class CombinedGateTests(unittest.TestCase):
         host=json.loads((self.root/'host/initial-snapshot.json').read_text(encoding='utf-8'))
         host['route']['endpoint']['address']='127.0.0.2';write(self.root/'host/initial-snapshot.json',host);reseal(self.root)
         with self.assertRaisesRegex(ValueError,'端点冲突'):self.verify()
+
+    def test_separate_address_cannot_hide_wrong_base_or_missing_channels(self):
+        path=self.root/'host/initial-snapshot.json'
+        original=json.loads(path.read_text(encoding='utf-8'))
+        for kind in ('wrong_base','missing_port','wrong_address'):
+            value=copy.deepcopy(original);endpoint=value['route']['endpoint']
+            if kind=='wrong_base':endpoint['base_port']+=1
+            elif kind=='missing_port':endpoint['ports'].pop('audio')
+            else:endpoint['address']='127.0.0.3'
+            write(path,value);reseal(self.root)
+            with self.subTest(kind=kind),self.assertRaisesRegex(ValueError,'六通道端点'):self.verify()
 
     def test_cross_attempt_role_and_failed_cleanup_fail(self):
         report=json.loads((self.root/'client/runner.json').read_text(encoding='utf-8'));report['run_attempt']='2'
