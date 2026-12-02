@@ -33,7 +33,6 @@ jobs:
         run: |
           case "$GITHUB_REF" in
             refs/heads/dev|refs/heads/main|refs/heads/codex/desktop-input-kotlin-cloud) ;;
-            refs/heads/codex/ci-slim-safe) test "$GITHUB_EVENT_NAME" = workflow_dispatch ;;
             *) echo '当前分支不允许运行桌面输入回归'; exit 1 ;;
           esac
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
