@@ -196,7 +196,11 @@ class MockRun:
                 world.observed['editor_focused'] = False
 
         def popen(command):
-            assert command == [str(self.args.input_window), str(self.directory / 'host-observation.json'), str(self.layout['font_em_pixels'])]
+            # run_live_cloud 按解析后的实际路径启动；云端 TEMP 可能是 8.3 短路径，两侧都先解析再比较。
+            expected = [str(self.args.input_window.resolve()), str((self.directory / 'host-observation.json').resolve()),
+                        str(self.layout['font_em_pixels'])]
+            if command != expected:
+                raise AssertionError(f'输入窗口命令不符：{command} != {expected}')
             self.place(2001, self.layout['target_window'])
             if self.fault == 'small-font':
                 self.observed['presentation'].update(font_em_pixels=28, x_height=14)
