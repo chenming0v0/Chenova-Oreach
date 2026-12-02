@@ -27,7 +27,7 @@ class CurrentStreamConfigurationTest {
         val (owner, attempt) = fixture()
         val adapter = AndroidCurrentStreamConfiguration(owner, object : CurrentStreamTransport {
             override suspend fun request(operation: String, payload: String): String = idle()
-        })
+        }, enabled = true)
         assertSame(owner.streamConfiguration, adapter.controller.streamConfiguration)
         adapter.submitted(attempt, streamOptions(attempt.preference, true))
         owner.saveNextStart(owner.streamConfiguration.value.nextPreference.copy(bitrateKbps = 14000, qualityPreset = null))
@@ -44,18 +44,19 @@ class CurrentStreamConfigurationTest {
             override suspend fun request(operation: String, payload: String): String {
                 entered.complete(Unit); released.await(); return idle()
             }
-        })
+        }, enabled = true)
         adapter.submitted(attempt, streamOptions(attempt.preference, false))
         val reading = launch { adapter.streaming(attempt, MediaTarget(7u, 1u)) }
         entered.await(); adapter.retire(attempt); released.complete(Unit); reading.join()
         assertTrue(owner.streamConfiguration.value.currentStreamRetired)
         assertNull(owner.streamConfiguration.value.currentStream)
+        assertNull(requireNotNull(adapter.controller.inputBarrier).capture(MediaTarget(7u, 1u)))
     }
     @Test fun foreignStatusCannotAttachCurrentStream(): Unit = runBlocking {
         val (owner, attempt) = fixture()
         val adapter = AndroidCurrentStreamConfiguration(owner, object : CurrentStreamTransport {
             override suspend fun request(operation: String, payload: String): String = idle().replace("\"session\"", "\"foreign\"")
-        })
+        }, enabled = true)
         adapter.submitted(attempt, streamOptions(attempt.preference, false)); adapter.streaming(attempt, MediaTarget(7u, 1u))
         assertNull(owner.streamConfiguration.value.currentStream)
     }
@@ -63,10 +64,15 @@ class CurrentStreamConfigurationTest {
         val (owner, attempt) = fixture()
         val adapter = AndroidCurrentStreamConfiguration(owner, object : CurrentStreamTransport {
             override suspend fun request(operation: String, payload: String): String = error("unsupported")
-        })
+        }, enabled = true)
         adapter.submitted(attempt, streamOptions(attempt.preference, false)); adapter.streaming(attempt, MediaTarget(7u, 1u))
         assertEquals(StreamConfigurationPhase.StreamingUnconfirmed, owner.streamConfiguration.value.phase)
         assertFalse(owner.streamConfiguration.value.currentStreamRetired)
+        val barrier = requireNotNull(adapter.controller.inputBarrier)
+        var sent = false
+        assertTrue(barrier.send(requireNotNull(barrier.capture(MediaTarget(7u, 1u)))) { sent = true })
+        assertTrue(sent)
+        assertTrue(adapter.controller.changeCurrent(MediaTarget(7u, 1u), StreamPreference()) is StreamChangeResult.Unsupported)
     }
 }
 

@@ -8,8 +8,9 @@ import kotlinx.coroutines.CancellationException
 internal class AndroidCurrentStreamConfiguration(
     private val owner: StreamConfigurationOwner,
     private val transport: CurrentStreamTransport,
+    enabled: Boolean = false,
 ) {
-    val controller = CurrentStreamConfigurationController(owner, transport)
+    val controller = CurrentStreamConfigurationController(owner, transport, enabled = enabled)
     private data class Initial(val attempt: StreamAttemptKey, val options: CurrentStreamOptions)
     @Volatile private var initial: Initial? = null
     @Volatile private var queried: StreamAttemptKey? = null

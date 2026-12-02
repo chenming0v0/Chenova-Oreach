@@ -49,7 +49,7 @@ class MediaCoordinator(
                 "media.stop" -> productionInput.serialized { native.request(operation, payload) }
                 else -> native.request(operation, payload)
             }
-        })
+        }, enabled = true)
     @Volatile private var streamAttempt: StreamStartAttempt? = null
     val objects = PlatformObjects(native)
     private val gate = Mutex()
