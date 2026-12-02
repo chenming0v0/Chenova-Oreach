@@ -77,6 +77,11 @@ def main():
             '                onNode(hasText("全部设备") and hasClickAction()).performClick()\n'
             '            }\n',
     })
+    replace_once(Path('qa/semantic-locators.mjs'), {
+        '  // PrototypeModal 的遮罩在前、面板在后；完整标题限定实际前景面板。\n'
+        "  return page.getByRole('button', { name: namePattern(title) }).last();":
+            "  return page.getByRole('dialog', { name: title, exact: true }).last();",
+    })
     shutil.copyfile(fixture, preview / fixture.name)
 
 

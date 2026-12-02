@@ -45,6 +45,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -87,7 +89,7 @@ internal fun OperationGuide(
             if (step > 1) {
                 SinkBox(
                     onClick = { onStep(step - 1) },
-                    modifier = Modifier.size(46.dp),
+                    modifier = Modifier.size(46.dp).semantics { contentDescription = "上一步" },
                     shape = CircleShape,
                     color = Color.White.copy(alpha = 0.14f),
                 ) {

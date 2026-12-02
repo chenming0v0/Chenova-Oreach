@@ -70,7 +70,7 @@ fun SettingsPage(model: DesktopModel) {
                     SettingRow(
                         "route", "默认线路",
                         if (cur != null) "${cur.name} · ${if (cur.src == "official") "官方服务器" else if (cur.src == "server") "自有服务器" else "Tailscale"}${if (model.isAuto()) "（自动）" else ""}"
-                        else model.snapshot.defaultRouteEmptyReason(model.identities().isNotEmpty()),
+                        else defaultRouteEmptyReason(model.identities().isNotEmpty()),
                         trailing = { DSmallButton("选择") { model.openModal(RouteModal()) } },
                     )
                     SettingRow("bolt", "自动测速", "目前可按需手动测速", unavailable = true)
@@ -169,8 +169,7 @@ private fun ThemeSegment(model: DesktopModel) {
         Modifier
             .width(if (modes.size == 3) 220.dp else 140.dp)
             .height(34.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(c.surface2)
+            .background(c.surface2, RoundedCornerShape(12.dp))
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {

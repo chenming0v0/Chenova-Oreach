@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 import io.github.chenming0v0.oreach.ui.theme.PrototypeModal
+import io.github.chenming0v0.oreach.ui.theme.ReportPrototypeModalTitle
 import io.github.chenming0v0.oreach.ui.theme.rememberPrototypeIndicator
 import io.github.chenming0v0.oreach.ui.theme.buttonShape
 import io.github.chenming0v0.oreach.ui.theme.dialogShape
@@ -224,14 +225,16 @@ fun OreachSegmented(
     tall: Boolean = false,
     onTrack: Color = OreachTheme.colors.primary,
     enabled: Boolean = true,
+    trackColor: Color = Color.Black.copy(alpha = 0.3f),
+    itemHeight: Dp? = null,
 ) {
     val indicator = rememberPrototypeIndicator()
-    val height = if (mini) 28.dp else if (tall) 44.dp else 34.dp
+    val height = itemHeight ?: if (mini) 28.dp else if (tall) 44.dp else 34.dp
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(if (mini) 11.dp else 14.dp))
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
-            .background(Color.Black.copy(alpha = 0.3f))
+            .background(trackColor)
             .padding(3.dp),
     ) {
         indicator.Track(selectedIndex, onTrack, height, corner = if (mini) 9.dp else 11.dp)
@@ -459,6 +462,7 @@ internal fun RemoteExitSheet(state: RemoteSessionState, onExit: () -> Unit) {
     val colors = OreachTheme.colors
     val dismiss = { state.exitConfirmOpen = false }
     PrototypeModal(visible = state.exitConfirmOpen, onDismiss = dismiss) {
+        ReportPrototypeModalTitle("退出远控？")
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             BasicText("退出远控？", style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurface))
             Spacer(Modifier.height(8.dp))

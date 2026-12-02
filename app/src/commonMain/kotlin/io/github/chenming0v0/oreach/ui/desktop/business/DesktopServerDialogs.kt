@@ -37,12 +37,14 @@ internal fun ColumnScope.AddServerContent(model: DesktopModel, m: AddServerModal
     StepDots(m.step)
     when (m.step) {
         1 -> {
-            DialogTitle(if (saved == null) "添加服务器" else "编辑服务器")
+            DialogTitle(if (saved == null) "添加服务器" else "编辑服务器") {
+                DIconButton(if (advanced) "chev-u" else "more", size = 28.dp, iconSize = 17.dp,
+                    label = if (advanced) "收起高级选项" else "高级选项", onClick = { advanced = !advanced })
+            }
             DialogDesc("在服务器上运行部署 TUI，把它输出的两项凭证（地址和证书指纹）粘贴到这里", 10.dp)
             DDialogBody {
                 DialogField("服务器地址", m.url, { m.url = it; m.trusted = false }, "https://")
                 DialogField("证书指纹（SHA-256）", m.fp, { m.fp = it; m.trusted = false }, "64 位十六进制", mono = true)
-                DDialogLink(if (advanced) "收起高级选项" else "高级选项") { advanced = !advanced }
                 if (advanced) DialogField("证书 PEM（自签证书可选）", m.certificate, { m.certificate = it; m.trusted = false }, "-----BEGIN CERTIFICATE-----", mono = true)
                 ErrText(m.error)
             }
@@ -72,7 +74,7 @@ internal fun ColumnScope.AddServerContent(model: DesktopModel, m: AddServerModal
                 Box(Modifier.padding(horizontal = 24.dp)) { DFingerprint(m.fp) }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
-                    DIcon("shield", 17.dp, colors.primary, 1.8f)
+                    DIcon("shield", 17.dp, colors.onSurface2, 1.8f)
                     DTxt(model.hostOf(m.url), color = colors.onSurface2, size = 14.sp)
                 }
                 ErrText(m.error)
@@ -83,12 +85,14 @@ internal fun ColumnScope.AddServerContent(model: DesktopModel, m: AddServerModal
             }
         }
         else -> {
-            DialogTitle("登录 ${model.hostOf(m.url)}")
+            DialogTitle("登录 ${model.hostOf(m.url)}") {
+                DIconButton(if (advanced) "chev-u" else "more", size = 28.dp, iconSize = 17.dp,
+                    label = if (advanced) "收起高级选项" else "高级选项", onClick = { advanced = !advanced })
+            }
             DialogDesc("账号在这台自有服务器上验证，登录请求不经过官方后端")
             DDialogBody {
                 DialogField("账号", m.username, { if (!m.busy) m.username = it }, "用户名")
                 DialogField("密码", m.pwd, { if (!m.busy) m.pwd = it }, "密码", password = true)
-                DDialogLink(if (advanced) "收起高级选项" else "高级选项") { advanced = !advanced }
                 if (advanced) DialogField("服务器备注", m.name, { if (!m.busy) m.name = it }, "默认使用主机名")
                 if (savedDraft != null && model.snapshot.account.needsPinReview(savedDraft, m.error)) DesktopPinReview(model, savedDraft)
                 else ErrText(m.error)
@@ -151,7 +155,7 @@ internal fun ColumnScope.ServerDetailContent(model: DesktopModel, m: ServerDetai
     DDialogBody {
         DialogRow("地址", s.url)
         if (!pinReview) ServerStatus(model, s.id)
-        DialogRow("证书指纹", model.fpGroups(s.fp).joinToString(" ").ifEmpty { "公共 CA 证书" })
+        DialogRow("证书指纹", model.fpGroups(s.fp).joinToString(" ").ifEmpty { "公共 CA 证书" }, mono = s.fp.isNotEmpty())
         DialogRow("接受官方转交", "暂不可用")
         if (pinReview && profile != null) DesktopPinReview(model, profile)
         else ErrText(m.error)

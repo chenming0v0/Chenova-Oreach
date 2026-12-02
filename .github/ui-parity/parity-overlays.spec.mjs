@@ -7,6 +7,24 @@ import { visualSizes } from './visual-matrix.mjs';
 const desktop = visualSizes.find(({ name }) => name === 'desktop');
 const phone = visualSizes.find(({ name }) => name === 'phone');
 
+for (const size of [phone, desktop]) {
+  test(`${size.name} modal exposes a dialog and only outside taps close it`, async ({ page }) => {
+    await boot(page, size, 'signed-out');
+    await clickAction(page, '去登录');
+    const panel = dialogPanel(page, '登录');
+    await expect(panel).toBeVisible();
+    await expect(page.getByRole('dialog', { name: '登录', exact: true })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: /^登录 官方/ })).toHaveCount(0);
+    const frame = await panel.boundingBox();
+    expect(frame).toBeTruthy();
+    expect(frame.x).toBeGreaterThan(2);
+    await page.mouse.click(frame.x + 32, frame.y + 12);
+    await expect(panel).toBeAttached();
+    await page.mouse.click(Math.max(1, frame.x / 2), frame.y + frame.height / 2);
+    await expect(panel).toHaveCount(0);
+  });
+}
+
 test('desktop opens the first online device by default and keeps explicit navigation', async ({ page, context }, info) => {
   await boot(page, desktop, 'success');
   await expect(page.getByText('绑定了 1 个账号', { exact: true })).toBeAttached();
@@ -67,7 +85,7 @@ for (const size of [phone, desktop]) {
     await clickAction(page, name);
     const panel = dialogPanel(page, name);
     await expect(panel).toBeAttached();
-    await expect(panel).toHaveAccessibleName(/地址\s+https:\/\/home\.preview\.example\.invalid(?=\s|$)/);
+    await expect.poll(() => panel.ariaSnapshot()).toMatch(/地址[\s\S]*https:\/\/home\.preview\.example\.invalid(?=[\s"']|$)/);
     const reference = await openReference(context, size, 'success', 'Dark', 'servers');
     await referenceModal(reference, { type: 'server-detail', id: '1' });
     await capturePair(page, reference, info, `${size.name}-self-hosted-detail`, 'self-hosted-detail');

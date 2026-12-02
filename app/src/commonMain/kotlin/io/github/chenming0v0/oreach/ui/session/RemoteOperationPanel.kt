@@ -554,7 +554,7 @@ private fun MorePage(
             RemoteValueRow(
                 "hide",
                 "自动隐藏工具栏",
-                state.hideBar.label,
+                if (state.hideBar == HideBarMode.KEYMAP) "按键映射启用时" else state.hideBar.label,
                 onClick = { onNavigate(RemotePanelPage.HIDE_BAR) },
             )
             OreachDivider()

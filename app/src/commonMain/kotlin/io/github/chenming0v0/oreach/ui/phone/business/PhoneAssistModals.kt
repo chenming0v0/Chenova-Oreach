@@ -68,7 +68,7 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
                     }
                     val colors = OreachTheme.colors
                     val iconBg = if (favorites) Color(0xFFF5A524) else colors.surface3
-                    val iconTint = if (favorites) Color.White else colors.onSurface2
+                    val iconTint = if (favorites) Color.White else colors.onSurface
                     PhoneRow(device.name, sub = subtitle,
                         iconContent = {
                             Box(Modifier.size(30.dp).background(iconBg, RoundedCornerShape(8.dp)),

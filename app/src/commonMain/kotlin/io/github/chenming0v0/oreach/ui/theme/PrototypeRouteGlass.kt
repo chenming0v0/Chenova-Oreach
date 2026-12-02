@@ -26,11 +26,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PointMode
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -44,7 +50,7 @@ internal fun PrototypeRouteGlass(modifier: Modifier = Modifier, content: @Compos
         rememberInfiniteTransition(label = "glass-sweep").animateFloat(0f, 1f,
             infiniteRepeatable(tween(6_200, easing = LinearEasing)), label = "sweep-position")
     } else null
-    Box(modifier.shadow(7.dp, shape).clip(shape)
+    Box(modifier.routeGlassOuterShadow().clip(shape)
         .background(Brush.linearGradient(0f to Color(0x33FFFFFF), .55f to Color(0x0FFFFFFF), 1f to Color(0x1AFFFFFF)))
         .drawWithCache {
             val random = Random(460)
@@ -63,6 +69,27 @@ internal fun PrototypeRouteGlass(modifier: Modifier = Modifier, content: @Compos
                 }
             }
         }.border(1.dp, Color(0x3DFFFFFF), shape), content = content)
+}
+
+private fun Modifier.routeGlassOuterShadow() = drawWithCache {
+    val radius = 20.dp.toPx()
+    val inset = 1.5.dp.toPx()
+    val drop = 8.dp.toPx()
+    val outline = Path().apply { addRoundRect(RoundRect(Rect(Offset.Zero, size), CornerRadius(radius))) }
+    onDrawWithContent {
+        clipPath(outline, clipOp = ClipOp.Difference) {
+            for (ring in 12 downTo 1) {
+                val spread = ring * inset
+                drawRoundRect(
+                    Color.Black.copy(alpha = .026f * (1f - ring / 13f)),
+                    topLeft = Offset(-spread, drop - spread),
+                    size = Size(size.width + 2 * spread, size.height + 2 * spread),
+                    cornerRadius = CornerRadius(radius + spread),
+                )
+            }
+        }
+        drawContent()
+    }
 }
 
 @Composable

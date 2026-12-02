@@ -57,7 +57,9 @@ for (const size of visualSizes.filter(({ name }) => name === 'phone' || name ===
     expect(new Set(measured.map(call => call.request.url)).size).toBe(2);
     expect(measured.every(call => call.response && call.request.method === 'GET')).toBe(true);
     await expect(measure).toBeEnabled();
-    await expect(dialogPanel(page, '默认线路')).toHaveAccessibleName(/服务器 HTTPS 测速.*\d+(?:\.\d+)? ms/);
+    const routePanel = dialogPanel(page, '默认线路');
+    await expect.poll(() => routePanel.ariaSnapshot()).toMatch(/服务器 HTTPS 测速[\s\S]*\d+(?:\.\d+)? ms/);
+    expect(await routePanel.ariaSnapshot()).not.toMatch(/当前设备暂无可用线路|目标未在线等待连接/);
     expect(await callsFor(page, 'connect')).toHaveLength(0);
     const reference = await openReference(context, size, 'success', 'Dark', 'servers');
     await reference.locator('.route-card').click();
@@ -105,6 +107,11 @@ for (const size of visualSizes.filter(({ name }) => name === 'phone' || name ===
       await capturePair(page, reference, info, `${size.name}-tailscale-awaiting-auth`, 'tailscale-awaiting-auth', 'synthetic-account-service');
     }
     if (scene === 'server-add') {
+      const inputs = dialogPanel(page, title).getByRole('textbox').and(page.locator('div[contenteditable="true"]'));
+      await clickAction(page, '高级选项');
+      await expect(inputs).toHaveCount(size.platform === 'android' ? 4 : 3);
+      await clickAction(page, '收起高级选项');
+      await expect(inputs).toHaveCount(2);
       await useForm(page, title, ['服务器地址', '证书指纹（SHA-256）']);
       await enterPublicField(page, '服务器地址', origin);
       await enterPublicField(page, '证书指纹（SHA-256）', fingerprint);
@@ -152,6 +159,7 @@ for (const size of visualSizes.filter(({ name }) => name === 'phone' || name ===
       await expect(reference.locator('.overlay .dialog')).toHaveCount(0);
       await capturePair(page, reference, info, `${size.name}-device-${id}`, `device-${id}`);
       if (id === 'official-workstation') {
+        if (size.platform === 'android') await expect(control(page, '连接')).toBeAttached();
         if (size.platform === 'windows') {
           await clickAction(page, '更多');
           await clickAction(page, '设备详情');

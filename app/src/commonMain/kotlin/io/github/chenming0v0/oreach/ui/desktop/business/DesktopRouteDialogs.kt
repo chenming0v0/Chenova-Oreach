@@ -59,6 +59,7 @@ internal fun ColumnScope.RouteContent(model: DesktopModel, m: RouteModal) {
     val serverReadings = snapshot.serverProbeReadings()
     DDialogBody {
         RouteAutoRow(model, selected = auto, best = best, guideId = GuideTargetIds.ROUTE_AUTO)
+        if (lines.isNotEmpty()) snapshot.connection.selectedDevice?.let { DialogDesc("设备候选 · ${it.name}", 0.dp) }
         RouteGroup("官方服务器", if (model.officialLoggedIn) model.officialAccount else "", GuideTargetIds.ROUTE_OFFICIAL) {
             if (model.officialLoggedIn) {
                 lines.filter { it.src == "official" }.forEach { l -> RouteLineRow(model, l, selected = !auto && cur?.id == l.id, inUse = auto && cur?.id == l.id) }
@@ -80,7 +81,7 @@ internal fun ColumnScope.RouteContent(model: DesktopModel, m: RouteModal) {
                 RouteLoginPrompt("未登录", "登录后可选点对点直连或 DERP 中转", "去登录") { model.openModal(LoginTsModal()) }
             }
         }
-        if (lines.isEmpty()) DialogDesc(snapshot.defaultRouteEmptyReason(model.identities().isNotEmpty()), 0.dp)
+        if (lines.isEmpty()) DialogDesc(defaultRouteEmptyReason(model.identities().isNotEmpty()), 0.dp)
         RouteGroup("服务器 HTTPS 测速", "") {
             if (serverReadings.isEmpty()) DialogDesc("重新测速只测到服务器的耗时", 0.dp)
             else serverReadings.forEach { (name, reading) -> DialogRow(name, reading) }

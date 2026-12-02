@@ -28,6 +28,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -105,9 +110,14 @@ internal fun ColumnScope.ToolsContent(model: DesktopModel, m: ToolsModal) {
     )
     DDialogBody {
         tools.forEachIndexed { index, (key, icon, label) ->
-            if (index > 0) DDivider(Modifier.padding(start = 64.dp))
+            if (index > 0) DDivider(Modifier.padding(horizontal = 18.dp))
             val enabled = if (key == "wake") !d.online else d.online
-            DHoverBox(Modifier.fillMaxWidth().height(66.dp), shape = RoundedCornerShape(8.dp), enabled = enabled, onClick = if (enabled) {
+            val disabledSemantics = if (enabled) Modifier else Modifier.semantics {
+                role = Role.Button
+                contentDescription = label
+                disabled()
+            }
+            DHoverBox(Modifier.fillMaxWidth().height(66.dp).then(disabledSemantics), shape = RoundedCornerShape(8.dp), enabled = enabled, onClick = if (enabled) {
                 {
                     if (key == "view") {
                         model.dismiss(m)

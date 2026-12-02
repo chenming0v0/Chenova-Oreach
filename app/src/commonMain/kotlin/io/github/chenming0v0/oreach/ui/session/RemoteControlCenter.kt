@@ -418,6 +418,7 @@ private fun SoundSubmenu(state: RemoteSessionState) {
             modifier = Modifier.weight(1f),
             label = "音量",
             valueLabel = state.runtime.volumePercent?.let { "$it%" },
+            adjustWithKey = { direction -> state.volume + direction },
         )
         BasicText(
             state.runtime.volumePercent?.let { "$it%" } ?: "未提供",

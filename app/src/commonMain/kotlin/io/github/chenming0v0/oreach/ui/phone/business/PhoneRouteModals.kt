@@ -24,6 +24,7 @@ internal fun RoutePickModal(state: PhoneUiState, modal: PhoneModal.RoutePick) {
             SpinnerOption(state.isAuto(), c.primary, "bolt", "自动选择", "根据实际可用候选推荐", modifier = Modifier.guide(GuideTargetIds.ROUTE_AUTO)) {
                 state.submit(modal, UiAction.SelectRoute(null))
             }
+            if (lines.isNotEmpty()) snapshot.connection.selectedDevice?.let { Footnote("设备候选 · ${it.name}") }
             listOf(SourceKind.Official, SourceKind.Server, SourceKind.Tailscale).forEach { kind ->
                 val needsLogin = kind == SourceKind.Official && !state.officialLoggedIn ||
                     kind == SourceKind.Tailscale && !state.tsLoggedIn
@@ -52,7 +53,7 @@ internal fun RoutePickModal(state: PhoneUiState, modal: PhoneModal.RoutePick) {
                         }
                     }
             }
-            if (lines.isEmpty()) Footnote(snapshot.defaultRouteEmptyReason(state.identities().isNotEmpty()))
+            if (lines.isEmpty()) Footnote(defaultRouteEmptyReason(state.identities().isNotEmpty()))
             OptGroup("服务器 HTTPS 测速", "")
             if (serverReadings.isEmpty()) Footnote("重新测速只测到服务器的耗时")
             else serverReadings.forEach { (name, reading) -> DialogRow(name, reading) }

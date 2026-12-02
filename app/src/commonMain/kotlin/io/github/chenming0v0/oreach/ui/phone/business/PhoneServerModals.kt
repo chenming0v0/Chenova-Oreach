@@ -19,7 +19,12 @@ internal fun AddServerModal(state: PhoneUiState, modal: PhoneModal.AddServer) {
     DisposableEffect(modal) { onDispose { modal.pwd = "" } }
     BusinessDialog(onDismiss = state::pop) {
         DialogSteps(modal.step)
-        DialogTitle(when (modal.step) { 1 -> if (modal.existingProfileId == null) "添加服务器" else "编辑服务器"; 2 -> if (modal.fp.isBlank()) "确认服务器证书" else "核对证书指纹"; else -> "登录 ${state.hostOf(modal.url)}" })
+        val title = when (modal.step) { 1 -> if (modal.existingProfileId == null) "添加服务器" else "编辑服务器"; 2 -> if (modal.fp.isBlank()) "确认服务器证书" else "核对证书指纹"; else -> "登录 ${state.hostOf(modal.url)}" }
+        val options: (@Composable () -> Unit)? = if (modal.step == 1) {
+            { PhoneIconButton(if (advanced) "chev-u" else "more", size = 28.dp, iconSize = 17.dp,
+                label = if (advanced) "收起高级选项" else "高级选项") { advanced = !advanced } }
+        } else null
+        DialogTitle(title, accessory = options)
         DialogDesc(when (modal.step) {
             1 -> "在服务器上运行部署 TUI，把它输出的两项凭证（地址和证书指纹）粘贴到这里"
             2 -> if (modal.fp.isBlank()) "此连接使用公共 CA 验证证书。" else "请与 TUI 输出逐段核对，一致才信任。"
@@ -30,9 +35,6 @@ internal fun AddServerModal(state: PhoneUiState, modal: PhoneModal.AddServer) {
                 1 -> {
                     FieldBlock("服务器地址") { PhoneTextField(modal.url, { modal.url = it }, "https://") }
                     FieldBlock("证书指纹（SHA-256）") { PhoneTextField(modal.fp, { modal.fp = it }, "64 位十六进制", mono = true) }
-                    Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp), contentAlignment = Alignment.CenterStart) {
-                        DialogLink(if (advanced) "收起高级选项" else "高级选项") { advanced = !advanced }
-                    }
                     if (advanced) {
                         FieldBlock("服务器名称") { PhoneTextField(modal.name, { modal.name = it }, "默认使用主机名") }
                         FieldBlock("证书 PEM（可选）") { PhoneTextField(modal.certificate, { modal.certificate = it }, "自签证书 PEM 内容", mono = true) }
@@ -42,7 +44,7 @@ internal fun AddServerModal(state: PhoneUiState, modal: PhoneModal.AddServer) {
                     if (modal.fp.isNotBlank()) FingerprintBox(state.fpGroups(modal.fp)) else DialogRow("证书验证", "使用系统受信任证书")
                     Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
-                        PhoneIcon("shield", 17.dp, colors.primary)
+                        PhoneIcon("shield", 17.dp, colors.onSurface2)
                         PText(state.hostOf(modal.url), PhoneType.small, colors.onSurface2)
                     }
                 }

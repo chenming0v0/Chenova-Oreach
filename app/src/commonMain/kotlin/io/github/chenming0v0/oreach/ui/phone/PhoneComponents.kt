@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -82,6 +83,7 @@ import io.github.chenming0v0.oreach.ui.theme.PrototypeAvatar
 import io.github.chenming0v0.oreach.ui.theme.PrototypeCrop
 import io.github.chenming0v0.oreach.ui.theme.PrototypeRouteBackground
 import io.github.chenming0v0.oreach.ui.theme.PrototypeModal
+import io.github.chenming0v0.oreach.ui.theme.ReportPrototypeModalTitle
 import io.github.chenming0v0.oreach.ui.theme.prototypePress
 import io.github.chenming0v0.oreach.ui.theme.OreachColors
 import io.github.chenming0v0.oreach.ui.theme.PrototypeSwitch
@@ -354,6 +356,7 @@ fun PhoneRow(
     divider: Boolean = false,
     contentStart: Dp = 18.dp,
     contentEnd: Dp = 16.dp,
+    verticalPadding: Dp = 14.dp,
     end: @Composable RowScope.() -> Unit = {},
 ) {
     val c = OreachTheme.colors
@@ -364,7 +367,7 @@ fun PhoneRow(
                 .drawBehind {
                     if (divider) drawRect(c.divider, Offset(62.dp.toPx(), 0f), Size(size.width - 62.dp.toPx(), 1.dp.toPx()))
                 }
-                .padding(start = contentStart, end = contentEnd, top = 14.dp, bottom = 14.dp),
+                .padding(start = contentStart, end = contentEnd, top = verticalPadding, bottom = verticalPadding),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -412,7 +415,7 @@ fun LargeTitle(title: String, modifier: Modifier = Modifier, end: @Composable Ro
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        PText(title, PhoneType.largeTitle, maxLines = 1)
+        PText(title, PhoneType.largeTitle, modifier = Modifier.semantics { heading() }, maxLines = 1)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), content = end)
     }
 }
@@ -523,15 +526,22 @@ fun PhoneDialog(wide: Boolean = false, onDismiss: () -> Unit, content: @Composab
 }
 
 @Composable
-fun DialogTitle(text: String) {
-    PText(text, PhoneType.dialogTitle, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp).padding(top = 0.dp), textAlign = TextAlign.Center)
+fun DialogTitle(text: String, compact: Boolean = false, accessory: (@Composable () -> Unit)? = null) {
+    ReportPrototypeModalTitle(text)
+    val inset = if (accessory == null) 24.dp else 52.dp
+    Box(Modifier.fillMaxWidth()) {
+        PText(text, PhoneType.dialogTitle, modifier = Modifier.fillMaxWidth()
+            .padding(start = inset, end = inset, top = if (compact) 0.dp else 6.dp, bottom = 6.dp),
+            textAlign = TextAlign.Center)
+        if (accessory != null) Box(Modifier.align(Alignment.TopEnd).padding(end = 18.dp)) { accessory() }
+    }
 }
 
 @Composable
-fun DialogDesc(text: String, modifier: Modifier = Modifier) {
+fun DialogDesc(text: String, modifier: Modifier = Modifier, bottomPadding: Dp = 16.dp) {
     PText(
         text, PhoneType.small, OreachTheme.colors.onSurface2,
-        modifier = modifier.fillMaxWidth().padding(start = 28.dp, end = 28.dp, top = 4.dp, bottom = 16.dp),
+        modifier = modifier.fillMaxWidth().padding(start = 28.dp, end = 28.dp, top = 4.dp, bottom = bottomPadding),
         textAlign = TextAlign.Center,
     )
 }
@@ -575,10 +585,11 @@ fun DialogButtons(top: Dp = 16.dp, content: @Composable RowScope.() -> Unit) {
 }
 
 @Composable
-fun DialogLink(text: String, color: Color? = null, onClick: () -> Unit) {
+fun DialogLink(text: String, color: Color? = null, compact: Boolean = false, onClick: () -> Unit) {
     Pressable(Modifier, onClick = onClick) {
-        Box(Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) {
-            PText(text, PhoneType.body, color ?: OreachTheme.colors.primary)
+        Box(Modifier.padding(horizontal = 6.dp, vertical = if (compact) 0.dp else 4.dp)) {
+            val type = if (compact) PhoneType.body.copy(fontSize = 14.sp, lineHeight = 18.sp) else PhoneType.body
+            PText(text, type, color ?: OreachTheme.colors.primary)
         }
     }
 }

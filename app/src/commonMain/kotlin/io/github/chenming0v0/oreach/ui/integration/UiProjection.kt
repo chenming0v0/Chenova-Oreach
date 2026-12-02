@@ -84,12 +84,10 @@ internal fun AccountState.needsPinReview(profile: ServerProfile, submitError: St
         controls[profile.id]?.notice?.code == "identity_changed" ||
         notice?.let { it.code in setOf("identity_changed", "fingerprint") && it.message == submitError } == true)
 
-internal fun UiSnapshot.defaultRouteEmptyReason(signedIn: Boolean): String = when {
-    !signedIn -> "登录官方账号、添加自己的服务器或登录 Tailscale 后即可选择"
-    connection.routesBusy -> "正在查询目标设备的可用线路…"
-    connection.routes.selectedId != null -> "原先选择的线路已失效，请重新查询并确认"
-    connection.selectedDevice != null -> "当前设备暂无可用线路，请重新查询"
-    else -> "先在设备页选择目标，再查询候选线路"
+internal fun defaultRouteEmptyReason(signedIn: Boolean): String = if (signedIn) {
+    "连接设备前，可在设备页查询并选择线路"
+} else {
+    "登录官方账号、添加自己的服务器或登录 Tailscale 后即可选择"
 }
 
 internal fun UiSnapshot.serverProbeReadings(): List<Pair<String, String>> = account.profiles.mapNotNull { profile ->

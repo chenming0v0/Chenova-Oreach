@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -105,8 +106,14 @@ internal fun DDialogLink(text: String, onClick: () -> Unit) {
 }
 
 @Composable
-fun DialogTitle(text: String) {
-    DTxt(text, modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 6.dp), size = 18.sp, weight = FontWeight.SemiBold, align = TextAlign.Center)
+fun DialogTitle(text: String, accessory: (@Composable () -> Unit)? = null) {
+    ReportPrototypeModalTitle(text)
+    val inset = if (accessory == null) 24.dp else 52.dp
+    Box(Modifier.fillMaxWidth()) {
+        DTxt(text, modifier = Modifier.fillMaxWidth().padding(start = inset, end = inset, bottom = 6.dp),
+            size = 18.sp, weight = FontWeight.SemiBold, align = TextAlign.Center)
+        if (accessory != null) Box(Modifier.align(Alignment.TopEnd).padding(end = 18.dp)) { accessory() }
+    }
 }
 
 @Composable
@@ -150,12 +157,13 @@ fun BtnRow(content: @Composable RowScope.() -> Unit) {
 }
 
 @Composable
-fun DialogRow(k: String, v: String) {
+fun DialogRow(k: String, v: String, mono: Boolean = false) {
     val c = OreachTheme.colors
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         DTxt(k, modifier = Modifier.width(72.dp), color = c.onSurface2, size = 14.sp)
-        DTxt(v, modifier = Modifier.weight(1f), size = 15.sp, overflow = TextOverflow.Ellipsis)
+        DTxt(v, modifier = Modifier.weight(1f), size = 15.sp, overflow = TextOverflow.Ellipsis,
+            family = if (mono) FontFamily.Monospace else FontFamily.SansSerif)
     }
 }
 

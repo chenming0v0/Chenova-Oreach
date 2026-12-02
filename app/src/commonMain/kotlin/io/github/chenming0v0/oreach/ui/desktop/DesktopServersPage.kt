@@ -117,7 +117,7 @@ private fun RouteHero(model: DesktopModel) {
                     Column(Modifier.weight(1f).padding(top = 15.dp)) {
                         DTxt("暂无可用线路", color = Color.White, size = 20.sp, weight = FontWeight.SemiBold)
                         DTxt(
-                            model.snapshot.defaultRouteEmptyReason(model.identities().isNotEmpty()),
+                            defaultRouteEmptyReason(model.identities().isNotEmpty()),
                             modifier = Modifier.padding(top = 6.dp),
                             color = Color(0xCCFFFFFF), size = 14.sp,
                         )

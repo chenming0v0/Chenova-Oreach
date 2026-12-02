@@ -60,6 +60,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isDialog
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -348,7 +349,7 @@ fun GuideHost(
                         with(density) { spotW.toDp() },
                         with(density) { spotH.toDp() },
                     )
-                    .clickable(interactionSource = null, indication = null, role = Role.Button) { advance(1) },
+                    .pointerInput(step.id, index) { detectTapGestures { advance(1) } },
             ) {
                 Box(
                     Modifier
@@ -482,6 +483,7 @@ private fun GuideBubble(
             .then(modifier)
             .widthIn(max = 312.dp)
             .onSizeChanged { onMeasure(it.width, it.height) }
+            .semantics { isDialog(); contentDescription = "引导" }
             .background(colors.dialog, RoundedCornerShape(20.dp))
             .border(1.dp, colors.divider, RoundedCornerShape(20.dp)),
     ) {
@@ -522,16 +524,17 @@ private fun GuideBubble(
                     .background(colors.dialog),
             )
         }
-        Column(
-            Modifier.width(IntrinsicSize.Max).padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
-        ) {
+        val text = step.text(isPhone)
+        val breakAt = when (step.id) { "welcome-1" -> "就行，"; "shell-1" -> "在线，"; else -> null }
+        val width = if (breakAt == null) Modifier.width(IntrinsicSize.Max) else Modifier.width(312.dp)
+        Column(width.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp)) {
             BasicText(
                 step.title,
                 style = TextStyle(fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurface),
             )
             Spacer(Modifier.height(4.dp))
             BasicText(
-                step.text(isPhone).let { text -> if (step.id == "welcome-1") text.replace("就行，", "就行，\n") else text },
+                if (breakAt == null) text else text.replace(breakAt, "$breakAt\n"),
                 style = TextStyle(fontSize = 13.5.sp, lineHeight = 21.sp, lineBreak = LineBreak.Paragraph, color = colors.onSurface.copy(alpha = 0.72f)),
             )
             Spacer(Modifier.height(12.dp))

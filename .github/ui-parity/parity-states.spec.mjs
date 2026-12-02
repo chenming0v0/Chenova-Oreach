@@ -27,6 +27,7 @@ for (const fixture of ['scan-finder', 'scan-server']) test(`phone ${fixture}`, a
       window.MF.actions.scan();
     });
     await expect(page.getByText('扫到服务器登录码', { exact: true })).toBeAttached();
+    await expect(dialogPanel(page, '扫描结果')).toBeAttached();
     await expect(reference.locator('.scan-sheet')).toBeVisible();
   }
   await capturePair(page, reference, info, `phone-${fixture}`, fixture, 'synthetic-camera-input');
@@ -57,6 +58,7 @@ for (const size of [phone, desktop]) test(`${size.name} first launch guide`, asy
     const referenceHasStep = await referenceNext.count() > 0;
     if (!appHasStep && !referenceHasStep) break;
     const name = `guide-${String(step).padStart(2, '0')}`;
+    if (appHasStep) await expect(dialogPanel(page, '引导')).toBeAttached();
     await capturePair(page, reference, info, `${size.name}-${name}`, name, 'first-launch-guide');
     sequence.push({ step, implementation_step: appHasStep, reference_step: referenceHasStep });
     if (appHasStep) await clickSemantic(page, action, false);

@@ -33,6 +33,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -179,7 +182,13 @@ private fun DeviceScreen(
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val powerScale by animateFloatAsState(if (pressed && !LocalPrototypeMotion.current.reduced) 0.90f else 1f, label = "device-power")
-    Box(modifier.clip(RoundedCornerShape(0.dp)).clickable(source, null, onClick = onConnect)) {
+    val actionLabel = when {
+        !device.online -> "设备离线"
+        device.noShare -> "该设备当前不接收远程协助请求"
+        else -> "连接"
+    }
+    Box(modifier.clip(RoundedCornerShape(0.dp)).semantics { contentDescription = actionLabel }
+        .clickable(source, null, role = Role.Button, onClick = onConnect)) {
         DeviceThumb(device, Modifier.fillMaxSize(), positionY = PrototypeCrop.phoneDetail, dim = !device.online)
         if (!device.noShare) {
             Box(Modifier.align(Alignment.Center).size(100.dp)

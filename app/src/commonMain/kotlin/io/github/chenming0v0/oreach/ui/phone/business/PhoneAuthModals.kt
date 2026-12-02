@@ -31,7 +31,7 @@ internal fun LoginOfficialModal(state: PhoneUiState, modal: PhoneModal.LoginOffi
     val profile = state.snapshot.account.profiles.firstOrNull { it.source == IdentitySource.Official }
     DisposableEffect(modal) { onDispose { modal.password = "" } }
     BusinessDialog(onDismiss = state::pop) {
-        DialogTitle("登录官方服务器")
+        DialogTitle("登录官方服务器", compact = true)
         DialogDesc("永不收费的公益后端，只做打洞，不提供中转。")
         DialogBody {
             FieldBlock("账号") { PhoneTextField(modal.account, { if (!modal.pending) modal.account = it }, "用户名") }
@@ -39,7 +39,7 @@ internal fun LoginOfficialModal(state: PhoneUiState, modal: PhoneModal.LoginOffi
             ModalStatus(state, modal, "正在验证账号…")
             if (profile == null) ErrorText("当前构建未配置官方服务器")
         }
-        DialogButtons {
+        DialogButtons(top = 12.dp) {
             PhoneButton("取消", Modifier.weight(1f), primary = false, onClick = state::pop)
             PhoneButton("登录", Modifier.weight(1f), enabled = !modal.pending && profile != null) {
                 if (modal.account.isBlank() || modal.password.isBlank()) modal.error = "请填写账号和密码"
@@ -52,7 +52,7 @@ internal fun LoginOfficialModal(state: PhoneUiState, modal: PhoneModal.LoginOffi
             }
         }
         if (profile != null) Box(Modifier.fillMaxWidth().padding(top = 14.dp), contentAlignment = Alignment.Center) {
-            DialogLink("注册账号") { state.push(PhoneModal.RegisterAccount(profile.id)) }
+            DialogLink("注册账号", compact = true) { state.push(PhoneModal.RegisterAccount(profile.id)) }
         }
     }
 }

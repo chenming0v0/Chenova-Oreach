@@ -58,6 +58,7 @@ fun PhoneServersPage(state: PhoneUiState) {
                 divider = state.servers.isNotEmpty(),
                 modifier = Modifier.guide(GuideTargetIds.SERVERS_ADD),
                 sub = "粘贴 TUI 输出的地址和证书指纹，或扫码",
+                verticalPadding = 10.dp,
                 onClick = { state.push(PhoneModal.AddServer()) },
                 iconContent = {
                     Box(Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(OreachTheme.colors.surface3), contentAlignment = Alignment.Center) {
@@ -95,7 +96,7 @@ private fun EmptyRouteHero(state: PhoneUiState) {
                     PText("暂无可用线路", PhoneType.dialogTitle.copy(fontSize = 20.sp), Color.White)
                     Spacer(Modifier.height(6.dp))
                     PText(
-                        state.snapshot.defaultRouteEmptyReason(signed),
+                        defaultRouteEmptyReason(signed),
                         PhoneType.small, Color.White.copy(alpha = 0.8f),
                     )
                 }
@@ -208,6 +209,7 @@ private fun LoginRow(state: PhoneUiState, kind: SourceKind, divider: Boolean = f
         title = title,
         sub = sub,
         divider = divider,
+        verticalPadding = 10.dp,
         iconContent = { SourceSquare(kind, 30.dp, on) },
         onClick = {
             if (kind == SourceKind.Official) {
@@ -244,6 +246,7 @@ private fun ServerRow(state: PhoneUiState, id: String, divider: Boolean = false)
         title = server.name,
         divider = divider,
         sub = "${state.hostOf(server.url)} · $stateText",
+        verticalPadding = 10.dp,
         iconContent = { SourceSquare(SourceKind.Server, 30.dp, server.loggedIn && server.online) },
         onClick = { state.push(PhoneModal.ServerDetail(server.id)) },
     ) {

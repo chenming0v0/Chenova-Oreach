@@ -31,8 +31,8 @@ internal fun AccountModal(state: PhoneUiState) {
     val ids = state.identities()
     val shown = state.shownIdentity()
     BusinessDialog(onDismiss = { state.pop() }) {
-        DialogTitle("我的账号")
-        DialogDesc("「我的」页默认按 官方服务器 > 自有服务器 > Tailscale 显示")
+        DialogTitle("我的账号", compact = true)
+        DialogDesc("「我的」页默认按 官方服务器 > 自有服务器 > Tailscale 显示", bottomPadding = 12.dp)
         DialogBody {
             DialogSection("已登录 ${ids.size}")
             Column(Modifier.guide(GuideTargetIds.ACCOUNT_ROWS)) {
@@ -70,7 +70,7 @@ internal fun AccountModal(state: PhoneUiState) {
                 ChevronRight()
             }
         }
-        DialogButtons {
+        DialogButtons(top = 12.dp) {
             PhoneButton("管理登录", Modifier.weight(1f), primary = false) {
                 state.closeAll()
                 state.selectTab(PhoneTab.Servers)
@@ -78,7 +78,7 @@ internal fun AccountModal(state: PhoneUiState) {
             PhoneButton("完成", Modifier.weight(1f)) { state.pop() }
         }
         Box(Modifier.fillMaxWidth().padding(top = 14.dp), contentAlignment = Alignment.Center) {
-            DialogLink("退出全部登录", c.poor) {
+            DialogLink("退出全部登录", c.poor, compact = true) {
                 state.submit(modal, UiAction.LogoutAll) {
                     if (state.identities().isEmpty()) {
                         state.closeAll()

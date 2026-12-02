@@ -368,6 +368,8 @@ private fun FullKeyboardBoard(
                 onSelect = { state.side = if (it == 0) KeymapSide.CTRL else KeymapSide.NUM },
                 modifier = Modifier.fillMaxWidth(),
                 mini = true,
+                itemHeight = 35.dp,
+                trackColor = Color(0xFF242426),
             )
             val rows = if (state.side == KeymapSide.CTRL) sideCtrlRows else sideNumRows
             rows.forEach { row ->

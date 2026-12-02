@@ -8,9 +8,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -72,7 +72,7 @@ fun KeymapLayer(
         val density = LocalDensity.current
         val widthPx = with(density) { maxWidth.toPx() }
         val heightPx = with(density) { maxHeight.toPx() }
-        if (state.edit) Box(Modifier.fillMaxSize().clickable { state.select(null) })
+        if (state.edit) Box(Modifier.fillMaxSize().pointerInput(state) { detectTapGestures { state.select(null) } })
         if (!state.edit && state.v3d.on && pointerCaptured == true && input.enabled) {
             KeymapViewControl(state, input, widthPx, heightPx)
         }
