@@ -199,7 +199,7 @@ internal class WindowsMediaPlatformPort(
             val target = acceptedTarget(accepted, auth)
             current.target = target
             if (!current.stopping) current.stream?.submitted(target)
-            current.surface?.bind(target) { owner === current && current.canControl && !current.stopping }
+            current.surface?.bind(target, currentStream.port.inputBarrier) { owner === current && current.canControl && !current.stopping }
             val hostAudio = if (auth.role == MediaRole.Host) jsonObject(options).text("audio") == "stereo" else false
             mutable.value = mutable.value.copy(inputAvailable = inputAvailable, fullscreenAvailable = current.surface != null,
                 volumeAvailable = current.audioEnabled, volume = 0,

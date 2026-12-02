@@ -2,6 +2,7 @@
 package io.github.chenming0v0.oreach.desktop.media.shared
 
 import io.github.chenming0v0.oreach.desktop.media.client.*
+import io.github.chenming0v0.oreach.domain.MediaInputBarrier
 import io.github.chenming0v0.oreach.domain.MediaTarget
 import java.awt.*
 import java.awt.event.WindowAdapter
@@ -15,6 +16,7 @@ import kotlinx.coroutines.swing.Swing
 internal interface SharedMediaSurface {
     suspend fun ready(): ULong
     fun bind(target: MediaTarget, active: () -> Boolean)
+    fun bind(target: MediaTarget, inputBarrier: MediaInputBarrier?, active: () -> Boolean) { bind(target, active) }
     fun geometry(width: Int, height: Int) { }
     suspend fun input(enabled: Boolean)
     fun fullscreen(enabled: Boolean)
@@ -65,6 +67,7 @@ private class WindowsSharedSurface(
     private var enabled = false
     private var remoteSize: Pair<Int, Int>? = null
     private var target: MediaTarget? = null
+    private var inputBarrier: MediaInputBarrier? = null
     private var active: () -> Boolean = { false }
 
     override suspend fun ready(): ULong {
@@ -73,9 +76,10 @@ private class WindowsSharedSurface(
         window.isVisible = true
         return registered.await()
     }
-    override fun bind(target: MediaTarget, active: () -> Boolean) {
+    override fun bind(target: MediaTarget, active: () -> Boolean) = bind(target, null, active)
+    override fun bind(target: MediaTarget, inputBarrier: MediaInputBarrier?, active: () -> Boolean) {
         check(EventQueue.isDispatchThread() && this.target == null)
-        this.target = target; this.active = active
+        this.target = target; this.active = active; this.inputBarrier = inputBarrier
     }
     override fun geometry(width: Int, height: Int) {
         check(EventQueue.isDispatchThread())
@@ -89,7 +93,7 @@ private class WindowsSharedSurface(
             val target = requireNotNull(target)
             val size = requireNotNull(remoteSize) { "远端尺寸尚未提供，暂不可控制画面" }
             lifecycle.activateInput(DesktopInputMapper(canvas, target.mediaId, target.generation, size.first, size.second,
-                send, onFailure, { this.enabled && active() }))
+                send, onFailure, { this.enabled && active() }, inputBarrier))
             this.enabled = true
         } else {
             this.enabled = false
