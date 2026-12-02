@@ -12,7 +12,7 @@ import subprocess
 import sys
 import time
 
-import cloud_evidence as proof
+import stream_cloud_evidence as proof
 
 
 def main() -> None:
@@ -100,6 +100,12 @@ repository = "https://github.com/chenming0v0/Chenova-Oreach"
 [workspace.dependencies]
 ornova = { path = "ornova" }
 ''', encoding='utf-8')
+        if args.route == 'quic':
+            execute('production-sources', [sys.executable, '-B',
+                str(oreach / 'tests/media/protocol/mtu/sources_cloud.py'),
+                '--work', str(work / 'production-sources'),
+                '--output', str(evidence / 'production-sources.json'),
+                '--source-sha', args.oreach_sha], cwd=oreach)
         seed = oreach / 'tests/media/transport/Cargo.lock'
         approved = oreach / 'engine/Cargo.lock'
         shutil.copy2(seed, root / 'Cargo.lock')
@@ -118,9 +124,9 @@ ornova = { path = "ornova" }
                                  '--', '--test-threads=1'])
         results['unit'] = proof.test_summary(evidence / 'unit.log', proof.STREAM_TESTS['unit'])
         execute('stream-budget', cargo + ['test', '--locked', '-p', 'media-route-cloud-tests',
-            '--test', 'stream_epoch', 'v2_fixed_packet_', '--', '--test-threads=1'])
+            '--test', 'stream_epoch', 'fixed_packet_', '--', '--test-threads=1'])
         results['stream_budget'] = proof.test_summary(
-            evidence / 'stream-budget.log', proof.STREAM_TESTS['budget'], filtered=11)
+            evidence / 'stream-budget.log', proof.STREAM_TESTS['budget'], filtered=12)
         if args.route == 'quic':
             execute('quic', cargo + ['test', '--locked', '-p', 'media-route-cloud-tests', '--test',
                                      'quic_routes', '--', '--include-ignored', '--show-output', '--test-threads=1'])
@@ -141,7 +147,7 @@ ornova = { path = "ornova" }
             execute('stream-quic', cargo + ['test', '--locked', '-p', 'media-route-cloud-tests',
                 '--test', 'stream_epoch', 'quic_', '--', '--include-ignored', '--show-output', '--test-threads=1'])
             results['stream_quic'] = proof.test_summary(
-                evidence / 'stream-quic.log', proof.STREAM_TESTS['quic'], filtered=4)
+                evidence / 'stream-quic.log', proof.STREAM_TESTS['quic'], filtered=6)
             execute('pmtu', cargo + ['test', '--locked', '-p', 'ornova', '--test', 'media_mtu',
                                     '--', '--show-output', '--test-threads=1'])
             results['pmtu'] = proof.test_summary(evidence / 'pmtu.log', {
@@ -187,7 +193,7 @@ ornova = { path = "ornova" }
                 '--test', 'stream_epoch', 'stream_epoch_tailnet::', '--',
                 '--include-ignored', '--show-output', '--test-threads=1'])
             results['stream_tailnet'] = proof.test_summary(
-                evidence / 'stream-tailnet.log', proof.STREAM_TESTS['tailnet'], filtered=9)
+                evidence / 'stream-tailnet.log', proof.STREAM_TESTS['tailnet'], filtered=12)
             results['tailnet_fin_gate'] = 'passed'
             execute('go-mod-verify', ['go', 'mod', 'verify'], native)
             if control_process:

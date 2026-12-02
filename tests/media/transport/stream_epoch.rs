@@ -2,6 +2,7 @@
 mod support;
 mod stream_epoch_support;
 mod stream_epoch_tailnet;
+mod stream_packet_bounds;
 use oreach_media_api::*;
 use oreach_media_transport::GameStreamProxy;
 use std::{
@@ -19,12 +20,37 @@ fn v2_fixed_packet_mtu_uses_eighteen_bytes_without_shrinking() {
     assert_eq!(requirements.negotiate_for(1105, StreamControlProfile::StreamV2).unwrap_err().code, MediaErrorCode::MtuUnsupported);
     let plan = requirements.negotiate_for(1106, StreamControlProfile::StreamV2).unwrap();
     assert_eq!((plan.max_udp_payload, plan.video_packet_size), (1088, 1024));
-    let mut production = requirements;
-    production.max_audio_payload = 1400;
-    production.max_control_payload = 1400;
-    assert!(production.negotiate(1410).is_ok());
-    assert_eq!(production.negotiate_for(1414, StreamControlProfile::StreamV2).unwrap_err().code, MediaErrorCode::MtuUnsupported);
-    assert!(production.negotiate_for(1418, StreamControlProfile::StreamV2).is_ok());
+    // 保留旧通用1400/1400声明的反例，独立于当前生产上界。
+    let mut generic = requirements;
+    generic.max_audio_payload = 1400;
+    generic.max_control_payload = 1400;
+    assert!(generic.negotiate(1410).is_ok());
+    assert_eq!(generic.negotiate_for(1414, StreamControlProfile::StreamV2).unwrap_err().code, MediaErrorCode::MtuUnsupported);
+    assert!(generic.negotiate_for(1418, StreamControlProfile::StreamV2).is_ok());
+}
+
+#[test]
+fn production_fixed_packet_v1_budget() {
+    let requirements = stream_packet_bounds::production_requirements();
+    assert_eq!(
+        requirements.negotiate(1329).unwrap_err().code,
+        MediaErrorCode::MtuUnsupported
+    );
+    let plan = requirements.negotiate(1330).unwrap();
+    assert_eq!((plan.max_udp_payload, plan.video_packet_size), (1320, 1024));
+}
+
+#[test]
+fn production_fixed_packet_v2_budget() {
+    let requirements = stream_packet_bounds::production_requirements();
+    assert_eq!(
+        requirements.negotiate_for(1337, StreamControlProfile::StreamV2).unwrap_err().code,
+        MediaErrorCode::MtuUnsupported
+    );
+    for (capacity, payload) in [(1338, 1320), (1414, 1396)] {
+        let plan = requirements.negotiate_for(capacity, StreamControlProfile::StreamV2).unwrap();
+        assert_eq!((plan.max_udp_payload, plan.video_packet_size), (payload, 1024));
+    }
 }
 
 #[test]

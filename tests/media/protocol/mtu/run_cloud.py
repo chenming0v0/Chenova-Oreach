@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 from check_sources import verify
+from native_evidence import verify_native
 
 
 def main():
@@ -24,6 +25,7 @@ def main():
     work.mkdir(parents=True, exist_ok=False)
     here = Path(__file__).resolve().parent
     result = {'schema': 1, 'kind': 'upstream-mtu', 'passed': False, 'media_presented': False,
+              'source_sha': os.environ.get('OREACH_SOURCE_SHA') or os.environ.get('GITHUB_SHA'),
               'run_id': os.environ.get('GITHUB_RUN_ID'), 'run_attempt': os.environ.get('GITHUB_RUN_ATTEMPT'),
               'sources': evidence, 'files': {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                                           for p in here.iterdir() if p.is_file()}, 'steps': []}
@@ -38,9 +40,7 @@ def main():
             result['steps'].append({'name': label, 'exit_code': process.returncode})
             process.check_returncode()
         text = (work/'test.log').read_text(encoding='utf-8')
-        if ('"fec_udp_max":1320' not in text or '"negotiated_mtu":900' not in text
-                or '"negotiated_mtu":1400' not in text or '"negotiated_mtu":576' not in text):
-            raise RuntimeError('缺少实际上界/MTU协商证据')
+        result['native_results'] = verify_native(text)
         result['passed'] = True
     finally:
         (work/'result.json').write_text(json.dumps(result, indent=2)+'\n', encoding='utf-8')
