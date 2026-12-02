@@ -339,6 +339,10 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
     fun applySnapshot(value: UiSnapshot) {
         routeHistory.record(value)
         snapshot = value
+        val openedDetail = detailId
+        if (openedDetail != null && value.account.loaded && !value.account.busy && devices.none { it.id == openedDetail }) {
+            closeDetail()
+        }
         modals.filterIsInstance<PhoneModal.ConnectRoute>().forEach { picker ->
             if (picker.pick == null && !value.connection.routesBusy) picker.pick = defaultPick(picker.deviceId)
         }

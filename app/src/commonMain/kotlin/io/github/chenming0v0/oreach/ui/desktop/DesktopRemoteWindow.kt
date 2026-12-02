@@ -47,6 +47,7 @@ fun RemoteWindow(
     state: RemoteSessionState,
     mediaContent: @Composable (Modifier, RemoteSurfaceOptions) -> Unit,
     modifier: Modifier = Modifier,
+    windowMaximized: Boolean = false,
     onToast: (String) -> Unit = {},
 ) {
     val c = OreachTheme.colors
@@ -93,9 +94,11 @@ fun RemoteWindow(
                         .clickable(enabled = state.actions.minimize != null, role = Role.Button, onClick = minimize), contentAlignment = Alignment.Center) {
                         DIcon("min", 14.dp, if (state.actions.minimize != null) c.onSurface else c.off, 1.6f)
                     }
-                    Box(Modifier.size(44.dp, 42.dp).semantics { contentDescription = "最大化远控窗口" }
+                    Box(Modifier.size(44.dp, 42.dp).semantics {
+                        contentDescription = if (windowMaximized) "还原远控窗口" else "最大化远控窗口"
+                    }
                         .clickable(enabled = state.actions.maximize != null, role = Role.Button) { state.actions.maximize?.invoke() }, contentAlignment = Alignment.Center) {
-                        DIcon("max", 13.dp, if (state.actions.maximize != null) c.onSurface else c.off, 1.6f)
+                        DIcon(if (windowMaximized) "copy" else "max", 13.dp, if (state.actions.maximize != null) c.onSurface else c.off, 1.6f)
                     }
                     Box(Modifier.size(44.dp, 42.dp).semantics { contentDescription = "关闭远控窗口" }
                         .clickable(onClick = stop), contentAlignment = Alignment.Center) { DIcon("close", 14.dp, c.onSurface, 1.6f) }

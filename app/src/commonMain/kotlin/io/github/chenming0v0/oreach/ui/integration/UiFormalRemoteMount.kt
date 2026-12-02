@@ -190,7 +190,9 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
                     runCatching { mount.guideRegistry?.markSeen(listOf(GuideScreen.REMOTE)) }
                         .onFailure { showToast("操控指南已读记录保存失败") }
                 })
-        } else io.github.chenming0v0.oreach.ui.desktop.RemoteWindow(remote, mediaContent = surface, onToast = { showToast(it) })
+        } else io.github.chenming0v0.oreach.ui.desktop.RemoteWindow(
+            remote, mediaContent = surface, windowMaximized = presentation.windowMaximized, onToast = { showToast(it) },
+        )
         if (!snapshot.streaming && !snapshot.media.stopping && snapshot.media.notice == null) BasicText(
             snapshot.media.phase.label, Modifier.background(Color(0xCC000000)).padding(8.dp), style = TextStyle(color = Color.White))
         if (!presentation.pictureInPicture) {

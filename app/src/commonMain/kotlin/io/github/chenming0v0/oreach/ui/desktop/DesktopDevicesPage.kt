@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -278,9 +279,11 @@ fun FavoritesPage(model: DesktopModel) {
                                 contentAlignment = Alignment.Center,
                             ) { DIcon("star", 17.dp, Color.White, 2f) }
                             Spacer(Modifier.width(12.dp))
-                            DTxt(fav.name, size = 15.5.sp, weight = FontWeight.Medium)
-                            Spacer(Modifier.weight(1f))
-                            DTxt(model.savedDevice(fav.id)?.id.orEmpty(), color = c.onSurface2, size = 14.sp, modifier = Modifier.padding(end = 16.dp))
+                            DTxt(fav.name, modifier = Modifier.weight(1f), size = 15.5.sp, weight = FontWeight.Medium,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            DTxt(model.savedDevice(fav.id)?.id.orEmpty(),
+                                modifier = Modifier.weight(2f).padding(start = 10.dp, end = 16.dp),
+                                color = c.onSurface2, size = 14.sp, align = TextAlign.End)
                             Box(
                                 Modifier
                                     .height(36.dp)

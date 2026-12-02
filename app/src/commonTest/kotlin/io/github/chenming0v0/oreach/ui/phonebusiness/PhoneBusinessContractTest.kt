@@ -59,6 +59,31 @@ class PhoneBusinessContractTest {
         connection = ConnectionState(info = EngineInfo("test", "ornova/0.2", "local", "key", mapOf("direct_udp" to true)),
             phase = LinkPhase.Idle, selectedDevice = target, routeTarget = target.id, routes = RouteSelection(listOf(route))))
 
+    @Test fun deviceDetailReturnsWhenTheLoadedDirectoryLosesItsDevice() = runTest {
+        val profileId = requireNotNull(target.profileId)
+        val device = RemoteDevice(profileId, target.id, target.name, "windows", true, true, 2_000)
+        val account = AccountState(
+            identities = listOf(LoginIdentity(profileId, IdentitySource.SelfHosted, "自有服务器", "alice", "account-a", 1, 2_000)),
+            servers = mapOf(profileId to ServerSnapshot(devices = listOf(device))),
+            now = 1_000,
+            loaded = true,
+        )
+        val initial = ready().copy(account = account)
+        val state = PhoneUiState(this, Actions(initial))
+        state.applySnapshot(initial)
+        state.openDevice(state.devices.single().id)
+        runCurrent()
+
+        val updating = initial.copy(account = account.copy(servers = emptyMap(), busy = true))
+        state.applySnapshot(updating)
+        assertEquals(target.trustKey, state.detailId)
+
+        state.applySnapshot(updating.copy(account = updating.account.copy(busy = false)))
+        assertNull(state.detailId)
+        assertEquals(PhoneTab.Devices, state.tab)
+        assertNotNull(state.snapshot.savedDevice(target.trustKey))
+    }
+
     @Test fun acceptedLoginAndFailedLoginKeepFormAndNeverAnnounceSuccess() = runTest {
         val actions = Actions(ready())
         val state = PhoneUiState(this, actions)

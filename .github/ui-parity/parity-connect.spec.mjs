@@ -1,5 +1,5 @@
 import { test, expect } from './evidence.mjs';
-import { boot, capture, clickAction, clickDialogAction, clickSemantic, control, dtoCalls, enterText, navigate, useForm } from './interactions.mjs';
+import { boot, capture, clickAction, clickDialogAction, clickSemantic, control, dtoCalls, field, navigate, useForm } from './interactions.mjs';
 import { readFinalState } from './final-state.mjs';
 import { assertZeroMedia, authKey, callsFor, lastCall, openDevice, openRoute } from './flows.mjs';
 import { dialogPanel, routeDialog } from './semantic-locators.mjs';
@@ -16,13 +16,45 @@ async function connectTailnetFixture(page) {
   await clickAction(page, '使用 Auth Key');
   await useForm(page, '登录 Tailscale', ['Auth Key']);
   await page.bringToFront();
-  await enterText(page, 'Auth Key', authKey);
+  const keyField = field(page, 'Auth Key');
+  await clickSemantic(page, keyField);
+  await expect(page.locator('.compose-backing-field')).toBeFocused();
+  await page.keyboard.type(authKey);
+  const mask = '•'.repeat(authKey.length);
+  await expect.poll(async () => await keyField.textContent() === mask,
+    { message: 'Auth Key 应已接收完整输入并遮蔽' }).toBe(true);
+  await page.keyboard.press('Tab');
   await clickDialogAction(page, '登录 Tailscale', '登录', true);
   expect((await lastCall(page, 'tailscale', 'login_auth_key')).response.logged_in).toBe(true);
   await expect(dialogPanel(page, '登录 Tailscale')).toHaveCount(0);
 }
 
 for (const size of visualSizes.filter(({ name }) => name === 'phone' || name === 'desktop')) {
+  test(`${size.name} shows a discovered candidate on the servers card without dialing`, async ({ page, context }, info) => {
+    test.setTimeout(90_000);
+    await boot(page, size, 'tailnet-media');
+    await connectTailnetFixture(page);
+    const reference = await openReference(context, size, 'signed-out', 'Dark', 'servers');
+    await reference.evaluate(({ name, platform }) => {
+      const mf = window.MF;
+      mf.state.auth = mf.seed('ts');
+      mf.lines = () => [{ id: 'ts-direct', src: 'ts', srcKey: 'ts', name, sub: 'WireGuard 加密', ok: true, base: null }];
+      if (platform === 'windows') mf.setView('servers');
+      else mf.setTab('servers');
+    }, { name: device, platform: size.platform });
+    await expect(reference.locator('.route-card .rc-name')).toHaveText(device);
+
+    await openDevice(page, device);
+    await expect.poll(async () => (await readFinalState(page)).states.filter(state =>
+      state.route_target === target && state.dialable_line_count > 0).length).toBe(2);
+    if (size.platform === 'android') await clickAction(page, '返回');
+    await navigate(page, '服务器');
+    await expect.poll(() => control(page, '默认线路').ariaSnapshot()).toContain(device);
+    await capturePair(page, reference, info, `${size.name}-default-route-nonempty`, 'default-route-nonempty', scope);
+    expect(await callsFor(page, 'connect')).toHaveLength(0);
+    assertZeroMedia(await dtoCalls(page));
+  });
+
   test(`${size.name} Tailnet picker, waiting, failure and explicit retry`, async ({ page, context }, info) => {
     test.setTimeout(90_000);
     await boot(page, size, 'tailnet-media-expired');

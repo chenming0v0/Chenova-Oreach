@@ -4,8 +4,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -61,12 +64,15 @@ internal fun parityScanner(fixture: String): ScanCameraContent? = when (fixture)
 internal fun ParityRemoteFixture(platform: String, dark: Boolean) {
     val keymapFixture = parameter("keymap") == "on"
     val inputCase = parameter("input-case")
+    val windowControls = platform == "windows" && parameter("window-controls") == "on"
+    var windowMaximized by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val info = remember { RemoteSessionInfo("演示工作站", path = RemotePath("演示线路", "官方", RemoteSource.OFFICIAL)) }
     val state = remember {
         val actions = RemoteSessionActions(
             stop = {}, input = {}, mouseButtonsAvailable = inputCase != "wheel-only",
             wheelAvailable = inputCase != "mouse-buttons-only",
+            maximize = if (windowControls) ({ windowMaximized = !windowMaximized }) else null,
             submitTypedText = { _, receipt ->
                 scope.launch {
                     delay(900)
@@ -82,7 +88,7 @@ internal fun ParityRemoteFixture(platform: String, dark: Boolean) {
     val keymap = remember { KeymapState(sessionOnly = true).apply { on = keymapFixture } }
     OreachTheme(dark = dark) {
         if (platform == "android") PhoneRemoteScreen(state, keymap, mediaContent = { modifier, _ -> ParityBackdrop(modifier) })
-        else RemoteWindow(state, mediaContent = { modifier, _ -> ParityBackdrop(modifier) })
+        else RemoteWindow(state, mediaContent = { modifier, _ -> ParityBackdrop(modifier) }, windowMaximized = windowMaximized)
     }
 }
 

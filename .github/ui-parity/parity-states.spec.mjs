@@ -76,15 +76,31 @@ for (const size of [phone, desktop]) test(`${size.name} first launch guide`, asy
   expect((await dtoCalls(page)).filter(call => call.operation === 'connect' || call.operation === 'backend' && call.request.method === 'POST')).toEqual([]);
 });
 
-async function bootRemoteComponents(page, size, { keymap = false, inputCase } = {}) {
+async function bootRemoteComponents(page, size, { keymap = false, inputCase, windowControls = false } = {}) {
     await page.setViewportSize({ width: size.width, height: size.height });
     const query = new URLSearchParams({ platform: size.platform, theme: 'Dark', scenario: 'success', framed: '1', motion: 'still', fixture: 'remote-ui' });
     if (keymap) query.set('keymap', 'on');
     if (inputCase) query.set('input-case', inputCase);
+    if (windowControls) query.set('window-controls', 'on');
     await page.goto(`/app.html?${query}`);
     await expect(page.locator('body')).toHaveAttribute('data-preview-ready', 'true', { timeout: 60_000 });
     await expect(page.locator('body')).toHaveAttribute('data-preview-root', size.platform === 'android' ? 'PhoneRemoteScreen' : 'RemoteWindow');
 }
+
+test('desktop remote window reports maximize and restore actions for the current state', async ({ page }, info) => {
+  await bootRemoteComponents(page, desktop, { windowControls: true });
+  const maximize = control(page, '最大化远控窗口');
+  const restore = control(page, '还原远控窗口');
+  await expect(maximize).toBeEnabled();
+  await clickSemantic(page, maximize, false);
+  await expect(restore).toBeEnabled();
+  await expect(maximize).toHaveCount(0);
+  await capture(page, info, 'desktop-remote-window-maximized');
+  await clickSemantic(page, restore, false);
+  await expect(maximize).toBeEnabled();
+  await expect(restore).toHaveCount(0);
+  await capture(page, info, 'desktop-remote-window-floating');
+});
 
 async function openRemoteComponents(page, reference, size, keymap = false) {
   await bootRemoteComponents(page, size, { keymap });
