@@ -57,7 +57,12 @@ class LinuxRuntime:
                     continue
                 process['log_writer'] = False
                 if live(process) and logs:
-                    for fd in (path / 'fd').iterdir():
+                    try:
+                        descriptors = list((path / 'fd').iterdir())
+                    except PermissionError:
+                        # 同 UID 但权限域不同的系统进程不允许读取描述符；它不可能持有本轮日志。
+                        descriptors = []
+                    for fd in descriptors:
                         try:
                             stat = fd.stat()
                             if (stat.st_dev, stat.st_ino) in logs:
@@ -67,7 +72,7 @@ class LinuxRuntime:
                                     raise ValueError('Missing descriptor access flags')
                                 if int(flags[1], 8) & os.O_ACCMODE:
                                     process['log_writer'] = True
-                        except (FileNotFoundError, ProcessLookupError):
+                        except (FileNotFoundError, ProcessLookupError, PermissionError):
                             continue
                 result[process['pid']] = process
             except (FileNotFoundError, ProcessLookupError):

@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Rect;
+import android.os.Build;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.WindowManager;
@@ -17,6 +18,18 @@ final class DecoderPlatform extends Activity {
     }
     @Override public WindowManager getWindowManager() {
         return (WindowManager) getSystemService(Context.WINDOW_SERVICE);
+    }
+    /**
+     * 把本次流请求的 fps 如实交给合成器；是否切到 120Hz 由设备实际显示模式决定。
+     * 失败不改流配置，也不伪造帧率：呈现统计仍只来自上游 OnFrameRenderedListener。
+     */
+    static void requestFrameRate(Surface surface, int fps) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || fps <= 0) return;
+        try {
+            surface.setFrameRate(fps, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
+        } catch (RuntimeException ignored) {
+            // 设备或合成器拒绝该提示时保持系统默认模式。
+        }
     }
     static SurfaceHolder holder(Surface surface, int width, int height) {
         return new SurfaceHolder() {

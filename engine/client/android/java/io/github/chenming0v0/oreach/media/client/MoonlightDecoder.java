@@ -48,6 +48,8 @@ final class MoonlightDecoder {
                 String glRenderer = DecoderEnvironment.initialize();
                 PreferenceConfiguration prefs = new PreferenceConfiguration();
                 prefs.width = width; prefs.height = height; prefs.fps = fps;
+                // 请求值同时交给显示合成器；实际刷新率与呈现节奏仍由设备和上游 Pacer 决定。
+                DecoderPlatform.requestFrameRate(surface, fps);
                 callbacks = new HandlerThread("Oreach-Moonlight-presented");
                 callbacks.start();
                 // 上游 preferredDecoders 是全局表；与能力查询串行化，仅在构造期间应用显式诊断选项。

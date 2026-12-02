@@ -8,6 +8,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+import zipfile
 from unittest import mock
 
 REPO = Path(__file__).resolve().parents[3]
@@ -23,7 +24,7 @@ from prepare_sources import apply as apply_protocol_patch
 import stage_upstream as android_stage_upstream
 from source_lock import GPL_PATCH_BINDINGS, load_lock
 from windows_dependencies import first_value, read_desc
-from prepare_interactive import verify
+from prepare_interactive import extract, verify
 
 
 class IntegrationTests(unittest.TestCase):
@@ -384,7 +385,7 @@ class IntegrationTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     verify_patch_license_archive(bundle, lock)
 
-    def test_bundle_verifier_rejects_modified_binary_and_wrong_run(self):
+    def test_shared_runtime_verifier_rejects_modified_binary_and_wrong_run(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             info = {'status': 'built', 'source_sha': '1' * 40, 'run_id': '12', 'run_attempt': '1', 'lock_sha256': load_lock()['_sha256']}
@@ -399,6 +400,23 @@ class IntegrationTests(unittest.TestCase):
                 (root / 'library.dll').write_bytes(b'modified')
                 with self.assertRaises(ValueError):
                     verify(root)
+
+    def test_interactive_bundle_requires_the_built_component(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive = root / 'component.zip'
+            for index, (stage, status) in enumerate((('windows-native-clients', 'built'),
+                                                      ('windows-sunshine', 'built'),
+                                                      ('windows-native-clients', 'running'))):
+                with zipfile.ZipFile(archive, 'w') as fixture:
+                    fixture.writestr('BUILD-INFO.json', json.dumps(dict(stage=stage, status=status)))
+                output = root / str(index)
+                if index == 0:
+                    extract(archive, output, stage='windows-native-clients')
+                    self.assertTrue((output / 'BUILD-INFO.json').is_file())
+                else:
+                    with self.subTest(stage=stage, status=status), self.assertRaisesRegex(ValueError, '构建状态'):
+                        extract(archive, output, stage='windows-native-clients')
 
     def test_silent_audio_is_never_accepted(self):
         with self.assertRaises(ValueError):

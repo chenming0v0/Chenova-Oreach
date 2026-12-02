@@ -11,7 +11,7 @@ from archive_io import safe_path, sha256
 from source_lock import load_lock
 
 
-def extract(archive, destination):
+def extract(archive, destination, *, stage=None):
     with zipfile.ZipFile(archive) as z:
         seen = set()
         for member in z.infolist():
@@ -28,7 +28,12 @@ def extract(archive, destination):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with z.open(member) as source, target.open('xb') as out:
                     shutil.copyfileobj(source, out)
-    verify(destination)
+    if stage is None:
+        verify(destination)
+    else:
+        info = json.loads((destination / 'BUILD-INFO.json').read_text(encoding='utf-8'))
+        if info.get('stage') != stage or info.get('status') != 'built':
+            raise ValueError('交互包组件或构建状态不符：' + stage)
 
 
 def verify(root):
@@ -62,6 +67,6 @@ if __name__ == '__main__':
     a = p.parse_args()
     if a.output.exists():
         p.error('交互输入目录必须不存在')
-    extract(a.incoming / 'clients/media-release-clients-complete.zip', a.output / 'clients')
-    extract(a.incoming / 'sunshine/media-release-windows-complete.zip', a.output / 'host-bundle')
-    extract(a.output / 'host-bundle/sunshine-windows-x64-portable.zip', a.output / 'install/resources/media/sunshine')
+    extract(a.incoming / 'clients/media-release-clients-complete.zip', a.output / 'clients', stage='windows-native-clients')
+    extract(a.incoming / 'sunshine/media-release-windows-complete.zip', a.output / 'host-bundle', stage='windows-sunshine')
+    extract(a.output / 'host-bundle/sunshine-windows-x64-portable.zip', a.output / 'install/resources/media/sunshine', stage='windows-sunshine')

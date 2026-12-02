@@ -39,6 +39,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.chenming0v0.oreach.domain.StreamConfigurationPolicy
 import io.github.chenming0v0.oreach.ui.keymap.KeymapPanelRows
 import io.github.chenming0v0.oreach.ui.keymap.KeymapSettingsPage
 import io.github.chenming0v0.oreach.ui.keymap.KeymapState
@@ -401,10 +402,10 @@ private fun LegacyStreamControls(state: RemoteSessionState) {
     if (state.actions.setQuality == null) CapabilityHint("画质")
     if (state.actions.setBitrate == null) CapabilityHint("码率")
     OreachSegmented(
-        options = listOf(SegmentOption("30 帧"), SegmentOption("60 帧"), SegmentOption("90 帧"), SegmentOption("144 帧")),
-        selectedIndex = state.info.fps?.let { listOf(30, 60, 90, 144).indexOf(it) } ?: -1,
+        options = StreamConfigurationPolicy.framesPerSecond.map { SegmentOption("$it 帧") },
+        selectedIndex = state.info.fps?.let { StreamConfigurationPolicy.framesPerSecond.indexOf(it) } ?: -1,
         enabled = state.actions.setFps != null,
-        onSelect = { state.setFps(listOf(30, 60, 90, 144)[it]) },
+        onSelect = { state.setFps(StreamConfigurationPolicy.framesPerSecond[it]) },
         modifier = Modifier.fillMaxWidth(),
     )
     Spacer(Modifier.height(10.dp))

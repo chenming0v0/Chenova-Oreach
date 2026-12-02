@@ -8,7 +8,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'release_media'))
 from common import REPO, bindings, copy_unique, nonempty
 from materials import collect_rust
-from windows import stage, seal_resources
+from windows import stage, write_release_identity
 
 
 def verify_pe(path, machine=0x8664):
@@ -53,7 +53,7 @@ def main():
     copy_unique(rust / 'rust-sources.zip', REPO / 'dist/Chenova-Oreach-v0.1.0-control2.1-native-sources.zip')
     copy_unique(REPO / 'engine/Cargo.lock', REPO / 'dist/Cargo.lock')
     copy_unique(REPO / 'dist/Chenova-Oreach-v0.1.0-control2.1-source.zip', resources / 'common/media-compliance/oreach-source.zip')
-    seal_resources(resources)
+    write_release_identity(resources)
     print('已暂存实际引擎、Sunshine、客户端/解码音频、tsnet、许可与完整对应源码。')
 
 

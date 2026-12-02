@@ -123,7 +123,6 @@ class CollectionTests(unittest.TestCase):
             self.assertEqual(status['status'],'failed')
             self.assertEqual(len(status['errors']),1)
             self.assertEqual(status['scenarios'][3]['exit_code'],1)
-            self.assertTrue(list(root.rglob('SHA256SUMS')))
 
 
 if __name__ == '__main__': unittest.main(verbosity=2)

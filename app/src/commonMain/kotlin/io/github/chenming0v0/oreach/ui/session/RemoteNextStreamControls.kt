@@ -46,7 +46,9 @@ internal fun PhoneNextStreamControls(state: RemoteSessionState) {
     if (state.qualityEditor == RemoteQualityMode.PRESET) {
         OreachSegmented(
             options = quality.map { SegmentOption(it.value,
-                if (it.enabled) "${StreamConfigurationPolicy.qualityPresets.getValue(it.value) / 1000}M" else "不可用", it.enabled) },
+                if (it.enabled)
+                    "${(StreamConfigurationPolicy.bitrateKbps(it.value, config.nextPreference.mode) ?: 0) / 1000}M"
+                else "不可用", it.enabled) },
             selectedIndex = quality.indexOfFirst { it.value == config.nextPreference.qualityPreset },
             enabled = available, onSelect = { state.saveNextQuality(quality[it].value) },
             modifier = Modifier.fillMaxWidth(), tall = true,

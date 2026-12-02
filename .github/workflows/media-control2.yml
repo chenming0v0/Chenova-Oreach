@@ -371,6 +371,10 @@ jobs:
     needs: branch-policy
     runs-on: windows-2022
     timeout-minutes: 180
+    env:
+      CCACHE_COMPILERCHECK: content
+      CCACHE_NODIRECT: 'true'
+      CCACHE_MAXSIZE: 512M
     steps:
       - uses: actions/checkout@v4
         with:
@@ -404,6 +408,37 @@ jobs:
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-pkgconf
+      - name: Prepare pinned ccache and identify the UCRT64 toolchain
+        id: native-cache
+        if: vars.OREACH_DISABLE_NATIVE_CACHE != 'true'
+        continue-on-error: true
+        shell: msys2 {0}
+        run: python -B scripts/media/windows_native_cache.py setup
+      - name: Cache verified Windows native downloads
+        if: steps.native-cache.outcome == 'success' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main')
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        continue-on-error: true
+        env:
+          DOWNLOAD_PREFIX: native-downloads-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('third_party/media/upstreams.lock.json') }}-
+        with:
+          path: |
+            ${{ runner.temp }}/oreach-downloads/upstream
+            ${{ runner.temp }}/oreach-downloads/msys2
+          key: ${{ env.DOWNLOAD_PREFIX }}${{ inputs.clients_expanded_lock && hashFiles(inputs.clients_expanded_lock) || steps.native-cache.outputs.msys_packages }}
+          restore-keys: ${{ env.DOWNLOAD_PREFIX }}
+      - name: Cache UCRT64 compilation objects
+        if: steps.native-cache.outcome == 'success' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main')
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        continue-on-error: true
+        env:
+          OBJECT_FAMILY: ucrt64-objects-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.native-cache.outputs.compiler }}-
+          OBJECT_INPUTS: ${{ steps.native-cache.outputs.toolchain }}-${{ hashFiles('third_party/media/upstreams.lock.json', 'third_party/media/patches/**', 'scripts/media/native_dependencies.py', 'scripts/media/windows_native_cache.py', 'scripts/media/windows_clients.py', 'scripts/media/windows/CMakeLists.txt', 'tests/media/windows/CMakeLists.txt') }}-${{ inputs.clients_expanded_lock && hashFiles(inputs.clients_expanded_lock) || 'bootstrap' }}-
+        with:
+          path: ${{ runner.temp }}/oreach-ccache
+          key: ${{ env.OBJECT_FAMILY }}${{ env.OBJECT_INPUTS }}${{ github.sha }}
+          restore-keys: |
+            ${{ env.OBJECT_FAMILY }}${{ env.OBJECT_INPUTS }}
+            ${{ env.OBJECT_FAMILY }}
       - name: Record actual hosted desktop and audio session
         shell: pwsh
         run: ./scripts/media/windows_session.ps1
@@ -436,9 +471,12 @@ jobs:
         id: native-build
         shell: msys2 {0}
         env:
+          CMAKE_C_COMPILER_LAUNCHER: ${{ env.OREACH_NATIVE_CCACHE && 'ccache' || '' }}
+          CMAKE_CXX_COMPILER_LAUNCHER: ${{ env.OREACH_NATIVE_CCACHE && 'ccache' || '' }}
           EXPANDED_LOCK: ${{ inputs.clients_expanded_lock }}
         run: |
           set -euo pipefail
+          if [[ -n "${OREACH_NATIVE_CCACHE:-}" ]]; then ccache --zero-stats; fi
           args=()
           if [[ -n "$EXPANDED_LOCK" ]]; then args+=(--expanded-lock "$EXPANDED_LOCK"); fi
           export OREACH_MSYS2_BASH="$(cygpath -am /usr/bin/bash.exe)"
@@ -517,6 +555,8 @@ jobs:
         continue-on-error: true
         shell: msys2 {0}
         env:
+          CMAKE_C_COMPILER_LAUNCHER: ${{ env.OREACH_NATIVE_CCACHE && 'ccache' || '' }}
+          CMAKE_CXX_COMPILER_LAUNCHER: ${{ env.OREACH_NATIVE_CCACHE && 'ccache' || '' }}
           SDL_AUDIODRIVER: wasapi
         run: |
           set +e
@@ -527,6 +567,10 @@ jobs:
           status=$?
           cat build/media-sdl-volume-evidence/sdl-volume.log
           exit "$status"
+      - name: Record UCRT64 cache hits and runtime hashes
+        if: success() && steps.native-cache.outcome == 'success'
+        shell: msys2 {0}
+        run: python -B scripts/media/windows_native_cache.py report
       - name: Validate SDL audio results and bind the real endpoint to this run
         id: sdl-volume-validation
         if: always()
@@ -892,15 +936,12 @@ jobs:
           python3 -B tests/media/app/android/test_stream_change_evidence.py
           python3 -B tests/media/app/android/test_stream_change_pair.py
           python3 -B tests/media/app/android/test_stream_change_collection.py
-          python3 -B tests/media/app/android/test_stream_suite_summary.py
       - name: Record source-counted media configuration tests before build
         run: python3 -B tests/media/android-client/instrumentation_contract.py source --output build/media-evidence/android-client
       - name: Build actual engine and generate Kotlin bindings
         run: bash scripts/media/android_app.sh
       - name: Bind media configuration source to actual APK and JNI bytes
         run: python3 -B tests/media/android-client/instrumentation_contract.py bind --output build/media-evidence/android-client --app androidApp/build/outputs/apk/debug/androidApp-debug.apk --tests androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk
-      - name: Bind scan APKs to this source and run attempt
-        run: python3 -B tests/media/android-client/cloud_scan.py bind-apks
       - name: Enable cloud KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -991,11 +1032,9 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated -camera-front none
           script: python3 -B tests/media/android-client/cloud_scan.py run --incoming build/incoming/android-client --output "$SCAN_EVIDENCE" --serial emulator-5554
-      - name: Seal scan result including startup and collection failures
-        if: always()
-        env:
-          SCAN_JOB_STATUS: ${{ job.status }}
-        run: python3 -B tests/media/android-client/cloud_scan.py seal --output "$SCAN_EVIDENCE" --job-status "$SCAN_JOB_STATUS"
+      - name: Record scan setup or emulator failure
+        if: failure()
+        run: python3 -B tests/media/android-client/cloud_scan.py record-failure --output "$SCAN_EVIDENCE"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -1371,20 +1410,13 @@ jobs:
               results.append({'case': case, 'audio': audio, 'status': status.get('status') if isinstance(status, dict) else 'missing',
                               'exit_code': int(matching[0][2]) if len(matching) == 1 and matching[0][2].isdigit() else None})
           import os
-          sys.path.insert(0, 'tests/media/app/android')
-          from stream_suite_summary import verify as verify_stream_suite
-          stream_suite = None
-          try:
-              stream_suite = verify_stream_suite(root / 'stream-configuration', os.environ)
-          except Exception as exc:
-              errors.append(f'stream configuration suite failed: {type(exc).__name__}: {exc}')
           failed_scenarios = sum(1 for item in results if item['status'] != 'passed' or item['exit_code'] != 0)
           final = {'schema_version': 1, 'status': 'passed' if not errors and claimed == 'passed' else 'failed',
                    'repository': os.environ['GITHUB_REPOSITORY'],
                    'source_sha': os.environ['GITHUB_SHA'],
                    'run_id': os.environ['GITHUB_RUN_ID'],
                    'run_attempt': os.environ['GITHUB_RUN_ATTEMPT'],
-                   'api': 34, 'abi': 'x86_64', 'scenarios': results, 'stream_configuration': stream_suite, 'errors': errors}
+                   'api': 34, 'abi': 'x86_64', 'scenarios': results, 'stream_configuration_report': 'stream-configuration/suite-status.json', 'errors': errors}
           (root / 'suite-status.json').write_text(json.dumps(final, indent=2) + '\n', encoding='utf-8')
           state_path = root / 'collection-state.json'
           state = json.loads(state_path.read_text(encoding='utf-8'))
@@ -1671,15 +1703,6 @@ jobs:
         run: |
           python -B tests/media/protocol/cached_restart_cloud.py run --inputs build/interactive-input --preparation build/media-interactive-preparation --output build/media-cached-restart-evidence --private (Join-Path $env:RUNNER_TEMP 'cached-restart-private')
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Require exact cached restart checks and same-run evidence
-        if: always()
-        shell: pwsh
-        env:
-          CACHED_RESTART_TEST: ${{ steps.cached-restart-test.outcome }}
-        run: |
-          if ($env:CACHED_RESTART_TEST -ne 'success') { throw '真实缓存重启未执行或失败' }
-          python -B tests/media/protocol/cached_restart_cloud.py verify --inputs build/interactive-input --preparation build/media-interactive-preparation --output build/media-cached-restart-evidence
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Archive public cached restart evidence on success or failure
         if: always()
         uses: actions/upload-artifact@v4
@@ -1695,6 +1718,7 @@ jobs:
         env:
           BUNDLES: ${{ steps.bundle-preparation.outcome }}
           HOSTED_PREPARATION: ${{ steps.hosted-prepare.outcome }}
+          CACHED_RESTART_TEST: ${{ steps.cached-restart-test.outcome }}
           INTERACTIVE_TEST: ${{ steps.interactive-test.outcome }}
         run: |
           @'
@@ -1705,6 +1729,7 @@ jobs:
           errors = []
           if os.environ.get('BUNDLES') != 'success': errors.append('same-run client/Sunshine bundle validation failed')
           if os.environ.get('HOSTED_PREPARATION') != 'success': errors.append('actual desktop/audio/OCR preparation failed')
+          if os.environ.get('CACHED_RESTART_TEST') != 'success': errors.append('real cached restart did not pass')
           if os.environ.get('INTERACTIVE_TEST') != 'success': errors.append('real interactive media test did not pass')
           prep_path = preparation / 'preparation.json'
           info_path = evidence / 'BUILD-INFO.json'

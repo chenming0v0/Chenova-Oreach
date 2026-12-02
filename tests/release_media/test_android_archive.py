@@ -17,7 +17,8 @@ spec = importlib.util.spec_from_file_location('android_release_media', REPO / 's
 android = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(android)
 from common import dump
-from native_contract import ANDROID_LIBS
+from native_contract import ANDROID_LIBS, require_exports
+from test_packaging import elf_fixture
 
 
 class AndroidArchiveTests(unittest.TestCase):
@@ -35,6 +36,31 @@ class AndroidArchiveTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, '正式APK缺少'):
                         android.verify(path, root/'manifest.xml', 'arm64-v8a', False, root/'report.json')
                 self.assertFalse((root/'report.json').exists())
+
+    def test_final_apk_rejects_wrong_soname_and_missing_exports(self):
+        abi = 'arm64-v8a'
+        parent = Path(os.environ['RELEASE_FIXTURE_ROOT'])
+        parent.mkdir(parents=True, exist_ok=True)
+        record = dict(abi=abi, libraries={lib: {} for lib in ANDROID_LIBS
+                                         if lib not in ('liboreach_app_registry.so', 'libjnidispatch.so')}, files={})
+        with tempfile.TemporaryDirectory(dir=parent) as temp:
+            root = Path(temp)
+            for broken, reason in [('libc++_shared.so', '最终APK SONAME不符'),
+                                   ('liboreach_tsnet.so', '缺少真实C ABI')]:
+                with self.subTest(lib=broken), zipfile.ZipFile(root / 'app.apk', 'w') as archive:
+                    archive.writestr('assets/release-media.json', json.dumps(record))
+                    for lib in ANDROID_LIBS:
+                        archive.writestr(f'lib/{abi}/{lib}', elf_fixture('wrong.so' if lib == broken else lib))
+                # 其他库只隔离其导出清单，所有库仍读取真实 ELF 字符串表。
+                def check_exports(lib, exports):
+                    if lib == broken:
+                        require_exports(lib, exports)
+                with self.subTest(lib=broken), patch.object(android, 'verify_apk', return_value={}), \
+                        patch.object(android, 'identity', return_value={}), \
+                        patch.object(android, 'require_exports', side_effect=check_exports), \
+                        self.assertRaisesRegex(ValueError, reason):
+                    android.verify(root / 'app.apk', root / 'manifest.xml', abi, False, root / 'report.json')
+                self.assertFalse((root / 'report.json').exists())
 
     def test_generated_binding_cannot_omit_route_api(self):
         from common import bindings
