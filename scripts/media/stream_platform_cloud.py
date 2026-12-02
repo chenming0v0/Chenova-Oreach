@@ -37,9 +37,9 @@ def main():
                 'run_id': os.environ['GITHUB_RUN_ID'], 'run_attempt': os.environ['GITHUB_RUN_ATTEMPT'],
                 'runner_environment': os.environ['RUNNER_ENVIRONMENT'], 'checks': [], 'media_presented': False}
 
-    def execute(name, command):
+    def execute(name, command, environment=None):
         with (output / (name + '.log')).open('wb') as stream:
-            run = subprocess.run(command, cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT)
+            run = subprocess.run(command, cwd=ROOT, env=environment, stdout=stream, stderr=subprocess.STDOUT)
         evidence['checks'].append({'name': name, 'command': command, 'exit_code': run.returncode})
         return run.returncode
 
@@ -69,8 +69,14 @@ def main():
             subprocess.run(['git', 'apply', '--reverse', '--binary', '-'], input=patch, cwd=ROOT, check=True)
             clean()
         cargo = ['cargo', '+1.100.1']
+        check_environment = dict(os.environ)
+        if args.target.endswith('-android'):
+            # 仓库既有元数据检查模式；cargo check不链接，完整NDK/APK仍由media-control2真实构建。
+            check_environment['OREACH_ENGINE_BINDINGS_ONLY'] = '1'
+            evidence['android_check_mode'] = 'bindings_metadata_only'
+            evidence['pending_android_native_link'] = 'media-control2 / android-dependencies and android-client'
         execute('ffi-check', cargo + ['check', '--manifest-path', 'engine/Cargo.toml', '--locked',
-                '--target', args.target, '-p', 'oreach-ffi', '--all-targets'])
+                '--target', args.target, '-p', 'oreach-ffi', '--all-targets'], check_environment)
         if args.target == 'x86_64-pc-windows-msvc':
             execute('host-tests', cargo + ['test', '--manifest-path', 'engine/Cargo.toml', '--locked',
                     '--target', args.target, '-p', 'oreach-host-windows', '--lib', '--test', 'host_lifecycle',
