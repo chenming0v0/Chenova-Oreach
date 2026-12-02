@@ -317,7 +317,12 @@ fn final_ack_is_required_and_decoder_recovery_invalidates_collected_frame() {
             assert!(Instant::now() < end);
             std::thread::sleep(Duration::from_millis(10));
         }
-        assert_eq!(f.status(None).outcome, StreamOutcomeV2::Failed);
+        let outcome = f.status(None).outcome;
+        // 两端的结果确认阶段同为 5 秒截止：未放行时 host 可能先超时并拆除会话，
+        // client 按停止优先记为 Stopped；其余情况必须是 Failed。
+        if recover || outcome != StreamOutcomeV2::Stopped {
+            assert_eq!(outcome, StreamOutcomeV2::Failed);
+        }
         if recover {
             assert_eq!(
                 f.status(None).error.unwrap().code,
