@@ -13,6 +13,22 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from native_client import Client, NativeError, configuration
 
+def active_output():
+    """受控 Windows Sunshine 按 GDI 输出名核对实际采集的显示；返回首个接入桌面的活动输出。"""
+    import ctypes
+    from ctypes import wintypes
+    class DisplayDevice(ctypes.Structure):
+        _fields_ = [('cb', wintypes.DWORD), ('DeviceName', wintypes.WCHAR * 32), ('DeviceString', wintypes.WCHAR * 128),
+                    ('StateFlags', wintypes.DWORD), ('DeviceID', wintypes.WCHAR * 128), ('DeviceKey', wintypes.WCHAR * 128)]
+    device = DisplayDevice(cb=ctypes.sizeof(DisplayDevice))
+    index = 0
+    while ctypes.windll.user32.EnumDisplayDevicesW(None, index, ctypes.byref(device), 0):
+        # 与 engine/host/windows 的枚举条件一致：已接入桌面且不是镜像驱动。
+        if device.StateFlags & 0x1 and not device.StateFlags & 0x8:
+            return device.DeviceName
+        index += 1
+    raise RuntimeError('没有接入桌面的活动显示输出')
+
 class Sunshine:
     def __init__(self, binary, directory, base):
         self.directory, self.base = directory, base
@@ -26,6 +42,8 @@ class Sunshine:
             'encoder = software', 'hevc_mode = 0', 'av1_mode = 0', 'min_log_level = 2',
             f'apps = {self.apps.as_posix()}', f'cert = {self.cert.as_posix()}', f'pkey = {self.key.as_posix()}',
             f'file_state = {(directory / "state.json").as_posix()}', f'log_path = {(directory / "host.log").as_posix()}',
+            # 受控 Windows 构建的编码探测要求配置给出实际输出名，缺省时全部模式被拒绝、launch 返回 503。
+            *([f'output_name = {active_output()}'] if os.name == 'nt' else []),
         ])+'\n', encoding='utf-8')
         self.binary, self.process, self.prompt, self.reader = binary, None, threading.Event(), None
     def start(self):
