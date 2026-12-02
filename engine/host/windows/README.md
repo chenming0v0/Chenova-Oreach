@@ -18,7 +18,7 @@ concrete.bind_route(&prepared.context, route.clone())?;
 concrete.pairing_completed(lease, completed_message).await?;
 ```
 
-`cancel_pairing` 快速使 attempt 失效、取消 route。后台 `routes.close` 等待路由回收，再停进程、重启、重新校验 Ready；保留 state 和证书。`prepared()` 在恢复期间为 None，恢复后返回新快照，管理器必须重新 open/bind route 后才允许新 attempt。每个 context 的 attempt_id 不复用。正常 stop 幂等，失败保留 session/busy 可再次 stop。停止会先关闭路由，再通过上游 SIGINT 退出并 join 输出线程，超时终止 Job。
+`cancel_pairing` 快速使 attempt 失效、取消 route。后台 `routes.close` 等待路由回收，再停进程、重启、重新校验 Ready；保留 state 和证书。`prepared()` 在恢复期间为 None，恢复后返回新快照，管理器必须重新 open/bind route 后才允许新 attempt。每个 context 的 attempt_id 不复用。正常 stop 幂等，失败保留 session/busy 可再次 stop。停止会先关闭路由，再通过上游 SIGINT 退出并 join 输出线程，超时终止 Job；stop 等到子进程句柄有信号、协商端口可重新绑定（端口最多等 2 秒）才返回，紧接着的 prepare 可以直接使用同一组端口。
 
 路由 close future 在本模块专用线程 `futures_executor::block_on`。路由 owner 应返回已在所属运行时安排的 join/完成 future，不能依赖调用线程存在 Tokio reactor。BackendEvents 只能投递，不可同步回调 host.stop。
 
@@ -46,7 +46,7 @@ CMake 不负责全局 CI、安装器或发行清单。Windows 10 1903+ manifest 
 
 ## Ready 与能力限制
 
-prepare 校验活动显示、普通输入桌面、资源/构建标记与实际编码探测；内核 IP Helper 核对 HTTP/HTTPS/RTSP/WebUI 监听所属 PID，加真实 serverinfo 和证书指纹后返回。Sunshine 三路 UDP 在 launch 时才出现，HostActive 时再核对。启动前端口 preflight 仅用于尽早报告，最终 bind/Ready 仍是权威结果。
+prepare 校验活动显示、普通输入桌面、资源/构建标记与实际编码探测；内核 IP Helper 核对 HTTP/HTTPS/RTSP/WebUI 监听所属 PID，加真实 serverinfo 和证书指纹后返回。Sunshine 三路 UDP 在 launch 时才出现，HostActive 时再核对。启动前端口 preflight 仅用于尽早报告，最终 bind/Ready 仍是权威结果；端口被占用时最多等待 2 秒（期间可取消），仍被占用才返回 port_in_use。
 
 没有活动显示返回 capture_unavailable；最终 `Found H.264 encoder` 记录固定上游的实际选择，据此关联 implementation 与硬件属性；完整精确模式轮次成功后才发布能力，候选日志不构成 Ready。未知实现保留名称，以 false 发布冻结硬件字段并在诊断中标记未知。已运行时检测显示拔除、锁屏/安全桌面、lease 撤销或进程异常，关闭路由并停 host。普通进程不支持对更高完整性管理员窗口注入；UI 明示该范围，OS证据验证普通窗口实际事件。
 

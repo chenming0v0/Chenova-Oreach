@@ -253,7 +253,8 @@ impl Child {
             {
                 return Err(last("检查 Job 清理状态失败"));
             }
-            Ok(info.ActiveProcesses == 0)
+            // Job 计数归零早于进程完成退出，此时套接字可能尚未关闭；进程句柄有信号才算真正退出。
+            Ok(info.ActiveProcesses == 0 && self.exit_code()?.is_some())
         }
     }
 }

@@ -108,6 +108,8 @@ pub(crate) struct PrivateConfig {
     pub file: PathBuf,
     pub certificate: PathBuf,
     pub private: PathBuf,
+    /// 本配置让 Sunshine 绑定的协商端口；停止时据此确认端口已释放。
+    pub endpoint: LocalGameStreamEndpoint,
     _lock: File,
 }
 #[cfg(windows)]
@@ -161,6 +163,7 @@ impl PrivateConfig {
             file,
             certificate,
             private: root.clone(),
+            endpoint: endpoint.clone(),
             _lock: lock,
         })
     }
