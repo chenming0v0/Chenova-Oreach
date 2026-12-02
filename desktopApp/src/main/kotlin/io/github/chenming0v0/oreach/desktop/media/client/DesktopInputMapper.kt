@@ -5,8 +5,13 @@ import io.github.chenming0v0.oreach.domain.InputPauseToken
 import io.github.chenming0v0.oreach.domain.MediaInputBarrier
 import io.github.chenming0v0.oreach.domain.MediaTarget
 import java.awt.Canvas
+import java.awt.Cursor
+import java.awt.Point
+import java.awt.Toolkit
 import java.awt.event.*
+import java.awt.image.BufferedImage
 import java.text.CharacterIterator
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.json.*
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -28,13 +33,28 @@ class DesktopInputMapper(
     private var inputToken: InputPauseToken? = null
     private var relative = false
     private var textMode = false
+    private var systemKeys = false
+    @Volatile private var accepting = true
+    @Volatile private var focused = false
+    @Volatile private var systemMetaDown = false
     private var composing = false
     private var previous: Pair<Int, Int>? = null
     private var warpTarget: Pair<Int, Int>? = null
     private var robot: java.awt.Robot? = null
     private var highSurrogate: Char? = null
-    private val keys = mutableSetOf<Int>()
-    private val buttons = mutableSetOf<Int>()
+    private val keys = ConcurrentHashMap.newKeySet<Int>()
+    private val buttons = ConcurrentHashMap.newKeySet<Int>()
+    private val blankCursor: Cursor? = runCatching {
+        val image = BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB)
+        Toolkit.getDefaultToolkit().createCustomCursor(image, Point(0, 0), "oreach-hidden-pointer")
+    }.getOrNull()
+    private val systemHook: WindowsSystemKeyHook? =
+        if (System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)) {
+            WindowsSystemKeyHook(
+                active = { accepting && focused && isActive() && inputReady() },
+                dispatch = ::injectKey,
+            )
+        } else null
 
     init { require(videoWidth in 1..32767 && videoHeight in 1..32767) }
     private fun event(kind: String, fields: JsonObjectBuilder.() -> Unit = {}) = buildJsonObject {
@@ -42,7 +62,7 @@ class DesktopInputMapper(
         fields()
     }
     private fun inputReady(): Boolean {
-        if (!isActive()) return false
+        if (!accepting || !isActive()) return false
         val barrier = inputBarrier ?: return true
         val token = barrier.capture(target)
         if (token != inputToken) {
@@ -54,16 +74,35 @@ class DesktopInputMapper(
     }
     private fun enqueue(value: JsonObject) { if (inputReady()) queue.enqueue(value) }
     fun setRelativeMouse(value: Boolean) {
+        if (relative == value) return
         relative = value
         previous = null
         warpTarget = null
-        if (value) robot = java.awt.Robot(canvas.graphicsConfiguration.device)
+        applyCursor()
     }
     fun setTextMode(value: Boolean) {
+        if (textMode == value) return
         releaseAll()
         textMode = value
         canvas.enableInputMethods(value)
+        if (value) canvas.requestFocusInWindow()
     }
+    fun setSystemKeys(value: Boolean) {
+        if (systemKeys == value) return
+        systemKeys = value
+        syncSystemKeys()
+    }
+    private fun syncSystemKeys() {
+        systemHook?.setEnabled(systemKeys && accepting && focused && inputReady())
+    }
+    private fun applyCursor() {
+        runCatching {
+            canvas.cursor = if (relative && focused) blankCursor ?: Cursor.getDefaultCursor() else Cursor.getDefaultCursor()
+        }
+    }
+    private fun robot(): java.awt.Robot? = robot ?: runCatching {
+        java.awt.Robot(canvas.graphicsConfiguration.device)
+    }.getOrNull()?.also { robot = it }
     private fun move(e: MouseEvent) {
         if (!inputReady()) return
         val last = previous
@@ -77,9 +116,10 @@ class DesktopInputMapper(
             if (canvas.isFocusOwner && (e.x < 8 || e.y < 8 || e.x >= canvas.width - 8 || e.y >= canvas.height - 8)) {
                 val center = canvas.width / 2 to canvas.height / 2
                 val origin = canvas.locationOnScreen
+                val pointer = robot() ?: return
                 warpTarget = center
                 previous = center
-                robot?.mouseMove(origin.x + center.first, origin.y + center.second)
+                runCatching { pointer.mouseMove(origin.x + center.first, origin.y + center.second) }
             }
             return
         }
@@ -134,6 +174,7 @@ class DesktopInputMapper(
         }
         override fun keyTyped(e: KeyEvent) {
             if (!inputReady()) return
+            if (systemMetaDown) return
             if (!textMode || composing || e.isControlDown || e.isMetaDown || e.keyChar == KeyEvent.CHAR_UNDEFINED || e.keyChar.isISOControl()) return
             val char = e.keyChar
             if (Character.isHighSurrogate(char)) { highSurrogate = char; return }
@@ -145,10 +186,7 @@ class DesktopInputMapper(
         }
     }
     private fun key(e: KeyEvent, down: Boolean) {
-        if (!inputReady()) return
         val vk = virtualKey(e) ?: return
-        if (down && !keys.add(vk)) return
-        if (!down) keys.remove(vk)
         val modifiers = (if (e.isShiftDown) 1 else 0) or (if (e.isControlDown) 2 else 0) or
         (if (e.isAltDown) 4 else 0) or (if (e.isMetaDown) 8 else 0)
         val extended = e.keyCode in setOf(KeyEvent.VK_INSERT, KeyEvent.VK_DELETE, KeyEvent.VK_HOME, KeyEvent.VK_END,
@@ -156,7 +194,15 @@ class DesktopInputMapper(
         KeyEvent.VK_DIVIDE, KeyEvent.VK_NUM_LOCK, KeyEvent.VK_WINDOWS, KeyEvent.VK_CONTEXT_MENU, KeyEvent.VK_PRINTSCREEN) ||
         (e.keyLocation == KeyEvent.KEY_LOCATION_RIGHT && e.keyCode in setOf(KeyEvent.VK_CONTROL, KeyEvent.VK_ALT, KeyEvent.VK_ALT_GRAPH)) ||
         (e.keyCode == KeyEvent.VK_ENTER && e.keyLocation == KeyEvent.KEY_LOCATION_NUMPAD)
-        enqueue(event("key") { put("virtual_key", vk)
+        injectKey(vk, down, modifiers, extended)
+    }
+    /** 低级键盘钩子与 AWT 共用同一发送队列；keys 为并发集合，保持按下/抬起配对。 */
+    fun injectKey(virtualKey: Int, down: Boolean, modifiers: Int, extended: Boolean) {
+        if (virtualKey == 0x5B || virtualKey == 0x5C) systemMetaDown = down
+        if (!inputReady()) return
+        if (down && !keys.add(virtualKey)) return
+        if (!down) keys.remove(virtualKey)
+        enqueue(event("key") { put("virtual_key", virtualKey)
             put("action", if (down) "down" else "up")
             put("modifiers", modifiers)
             put("extended", extended)
@@ -219,7 +265,17 @@ class DesktopInputMapper(
         if (part.isNotEmpty()) enqueue(event("utf8_text") { put("text", part.toString()) })
     }
     private val focus = object : FocusAdapter() {
-        override fun focusLost(e: FocusEvent) { releaseAll() }
+        override fun focusGained(e: FocusEvent) {
+            focused = true
+            applyCursor()
+            syncSystemKeys()
+        }
+        override fun focusLost(e: FocusEvent) {
+            focused = false
+            syncSystemKeys()
+            applyCursor()
+            releaseAll()
+        }
     }
     fun attach() {
         canvas.isFocusable = true
@@ -233,6 +289,7 @@ class DesktopInputMapper(
             addInputMethodListener(ime)
             addFocusListener(focus)
         }
+        syncSystemKeys()
     }
     private fun releaseAll() {
         keys.clear()
@@ -240,17 +297,26 @@ class DesktopInputMapper(
         previous = null
         highSurrogate = null
         warpTarget = null
+        systemMetaDown = false
         // 失焦/关闭即使发生在播放状态变化后，也必须释放远端已按下的输入。
-        queue.enqueue(event("release_all"))
+        if (accepting) queue.enqueue(event("release_all"))
     }
     fun stopAccepting() {
+        accepting = false
+        systemHook?.setEnabled(false)
         queue.stopAccepting()
         keys.clear()
         buttons.clear()
         previous = null
+        systemMetaDown = false
     }
     suspend fun drainAndRelease() = queue.drainAndRelease()
     fun closeAfterStop() {
+        accepting = false
+        systemHook?.close()
+        focused = false
+        relative = false
+        applyCursor()
         canvas.apply {
             removeMouseListener(mouse)
             removeMouseMotionListener(mouse)

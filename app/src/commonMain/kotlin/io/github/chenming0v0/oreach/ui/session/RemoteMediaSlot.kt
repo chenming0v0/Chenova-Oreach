@@ -20,6 +20,9 @@ fun remoteSurfaceOptions(
     pinchZoom = pinchZoom && state.actions.pinchZoomAvailable && !state.minimized,
     independentPointerEnabled = state.canControl && !state.minimized && !blocked && !pointerOwnedByKeymap,
     pointerCaptureRequested = pointerCaptureRequested && state.canControl && !state.minimized && focused && !blocked,
+    relativeMouse = state.relativeMouse && state.canControl && !state.minimized && !blocked,
+    textMode = state.textMode && state.canControl && !state.minimized && !blocked,
+    systemKeys = state.systemKeys && state.canControl && !state.minimized && !blocked,
 )
 
 @Composable

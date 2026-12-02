@@ -72,6 +72,17 @@ class RemoteSessionStateTest {
         state.update(info, state.runtime.copy(watchOnly = false), RemoteStatistics())
         assertTrue(state.canControl)
     }
+    @Test fun desktopInputWiringPreferencesReachSurfaceOptions() {
+        val state = RemoteSessionState(info, RemoteSessionActions(stop = {}), RemoteRuntimeState(active = true, watchOnly = false))
+        assertTrue(remoteSurfaceOptions(state, true).systemKeys)
+        assertFalse(remoteSurfaceOptions(state, true).relativeMouse)
+        assertFalse(remoteSurfaceOptions(state, true).textMode)
+        state.relativeMouse = true; state.textMode = true; state.systemKeys = false
+        val options = remoteSurfaceOptions(state, true)
+        assertTrue(options.relativeMouse); assertTrue(options.textMode); assertFalse(options.systemKeys)
+        val suspended = options.forPresentation(RemoteRuntimeState(inputSuspended = true))
+        assertFalse(suspended.relativeMouse); assertFalse(suspended.textMode); assertFalse(suspended.systemKeys)
+    }
     @Test fun logarithmicBitrateKeepsPrototypeEndpointsAndUsefulMiddleRange() {
         assertEquals(2, remoteBitrateFromPosition(0f)); assertEquals(500, remoteBitrateFromPosition(100f))
         assertEquals(32, remoteBitrateFromPosition(remoteBitratePosition(32f)))

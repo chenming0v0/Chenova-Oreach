@@ -152,6 +152,9 @@ class RemoteSessionState(
     var pipInQuickBar by mutableStateOf(true)
     var hideBar by mutableStateOf(HideBarMode.KEYMAP)
     var rightButtonMode by mutableStateOf(false)
+    var relativeMouse by mutableStateOf(false)
+    var textMode by mutableStateOf(false)
+    var systemKeys by mutableStateOf(true)
     var qualityEditor by mutableStateOf(if (info.streamConfiguration != null && info.streamConfiguration.nextPreference.qualityPreset == null) RemoteQualityMode.CUSTOM else info.qualityMode)
     val micOn = false
     val autoPip = false
@@ -242,6 +245,7 @@ enum class ControlSection(val title: String, val icon: String) {
 class RemoteControlCenterState {
     var expanded by mutableStateOf(false)
     var section by mutableStateOf<ControlSection?>(null)
+    var keyboardOpen by mutableStateOf(false)
 }
 
 @Composable

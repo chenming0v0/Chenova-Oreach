@@ -146,8 +146,8 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
     }
     Box(Modifier.fillMaxSize()) {
         if (loaded) {
+            val keymap = rememberKeymapState(requireNotNull(profile), storage, profileId)
             if (phone) {
-                val keymap = rememberKeymapState(requireNotNull(profile), storage, profileId)
                 PhoneRemoteScreen(remote, keymap, mediaContent = surface, onToast = { message = it }, guideSeen = guideSeen,
                     onGuideDone = {
                         scope.launch {
@@ -157,7 +157,8 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
                             } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { message = "引导已关闭，已读记录保存失败，下次可重试" }
                         }
                     })
-            } else io.github.chenming0v0.oreach.ui.desktop.RemoteWindow(remote, mediaContent = surface, onToast = { message = it })
+            } else io.github.chenming0v0.oreach.ui.desktop.RemoteWindow(remote, mediaContent = surface,
+                onToast = { message = it }, keymap = keymap)
         } else {
             surface(Modifier.fillMaxSize(), RemoteSurfaceOptions(false, TouchMode.TOUCH, false, false, false))
             Column(Modifier.background(Color(0xDD000000)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

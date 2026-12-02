@@ -29,6 +29,8 @@ METHODS = {
     "DesktopInputMapperTest": {
         "legacyMapperPreservesUnicodeChunksAndFinalRelease",
         "resumedEpochAllowsHeldKeyAndDropsPausedKey",
+        "systemKeyCaptureKeepsWinAndAltCombosButNotSas",
+        "textModeSendsImeTextWithoutDuplicateVirtualKey",
     },
 }
 

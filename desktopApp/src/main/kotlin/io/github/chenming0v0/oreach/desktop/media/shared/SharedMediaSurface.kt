@@ -4,6 +4,7 @@ package io.github.chenming0v0.oreach.desktop.media.shared
 import io.github.chenming0v0.oreach.desktop.media.client.*
 import io.github.chenming0v0.oreach.domain.MediaInputBarrier
 import io.github.chenming0v0.oreach.domain.MediaTarget
+import io.github.chenming0v0.oreach.ui.session.RemoteSurfaceOptions
 import java.awt.*
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
@@ -18,7 +19,7 @@ internal interface SharedMediaSurface {
     fun bind(target: MediaTarget, active: () -> Boolean)
     fun bind(target: MediaTarget, inputBarrier: MediaInputBarrier?, active: () -> Boolean) { bind(target, active) }
     fun geometry(width: Int, height: Int) { }
-    suspend fun input(enabled: Boolean)
+    suspend fun input(enabled: Boolean, options: RemoteSurfaceOptions? = null)
     fun fullscreen(enabled: Boolean)
     fun show()
     suspend fun close()
@@ -69,6 +70,7 @@ private class WindowsSharedSurface(
     private var target: MediaTarget? = null
     private var inputBarrier: MediaInputBarrier? = null
     private var active: () -> Boolean = { false }
+    private var inputOptions: RemoteSurfaceOptions? = null
 
     override suspend fun ready(): ULong {
         check(EventQueue.isDispatchThread())
@@ -86,19 +88,31 @@ private class WindowsSharedSurface(
         require(width in 1..32767 && height in 1..32767)
         remoteSize = width to height
     }
-    override suspend fun input(enabled: Boolean) {
+    override suspend fun input(enabled: Boolean, options: RemoteSurfaceOptions?) {
         check(EventQueue.isDispatchThread())
-        if (enabled == this.enabled) return
+        if (options != null) inputOptions = options
+        if (enabled == this.enabled) {
+            if (enabled) applyInputOptions(requireNotNull(lifecycle.input))
+            return
+        }
         if (enabled) {
             val target = requireNotNull(target)
             val size = requireNotNull(remoteSize) { "远端尺寸尚未提供，暂不可控制画面" }
-            lifecycle.activateInput(DesktopInputMapper(canvas, target.mediaId, target.generation, size.first, size.second,
-                send, onFailure, { this.enabled && active() }, inputBarrier))
+            val mapper = DesktopInputMapper(canvas, target.mediaId, target.generation, size.first, size.second,
+                send, onFailure, { this.enabled && active() }, inputBarrier)
+            lifecycle.activateInput(mapper)
+            applyInputOptions(mapper)
             this.enabled = true
         } else {
             this.enabled = false
             lifecycle.deactivateInput()
         }
+    }
+    private fun applyInputOptions(mapper: DesktopInputMapper) {
+        val value = inputOptions
+        mapper.setSystemKeys(value?.systemKeys ?: true)
+        mapper.setRelativeMouse(value?.relativeMouse ?: false)
+        mapper.setTextMode(value?.textMode ?: false)
     }
     override fun fullscreen(enabled: Boolean) = full.setEnabled(enabled)
     override fun show() { window.isVisible = true; window.toFront() }
