@@ -46,7 +46,7 @@ OperationAccepted 只进入 Submitted，实际首帧只进入 StreamingUnconfirm
 python -B tests/media/windows-host/test_stream_config.py
 ```
 
-`io.github.chenming0v0.oreach.desktop.media.shared.WindowsStreamConfigurationTest` 已加入 Windows 必需 JUnit 名单，共21项必须实际执行且失败/跳过为零。正式 `scripts/release_media/windows_platform_tests.py` 从源码枚举完整平台测试并拒绝缺项/跳过，局部 `tests/media/app/windows/run_cloud.py --role unit` 也已包含该类。配置测试仅云端执行：
+`io.github.chenming0v0.oreach.desktop.media.shared.WindowsStreamConfigurationTest` 属于 Windows 必需 JUnit 类，该类当前源码中的测试方法必须全部实际通过。正式 `scripts/release_media/windows_platform_tests.py` 从源码枚举完整平台测试并拒绝缺项/跳过，局部 `tests/media/app/windows/run_cloud.py --role unit` 也已包含该类。配置测试仅云端执行：
 
 ```bash
 ./gradlew :desktopApp:test --tests '*WindowsStreamConfigurationTest' --tests '*WindowsMediaPlatformPortTest' --tests '*SharedMediaMappingTest' --tests '*TailnetMediaPlatformPortTest' --tests '*WindowsRemoteSurfaceTest'

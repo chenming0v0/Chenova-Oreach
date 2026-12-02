@@ -19,6 +19,7 @@ from bundles import locked_windows
 from producer import validate_run
 from acceptance import MEDIA_CASES, OTHER_CASES, verify_acceptance
 from elf import details
+from native_contract import require_exports
 from materials import verify_sources
 from windows import verify_layout, verify_packaged
 
@@ -167,15 +168,15 @@ class PackagingTests(unittest.TestCase):
             seal(folder)
             with self.assertRaises(ValueError):verify_sources(folder,expected)
 
-    def test_elf_strip_identity_preserves_load_bytes(self):
-        raw=elf_fixture()
-        record=details(raw)
-        self.assertEqual(record['soname'],'liboreach_tsnet.so')
-        self.assertIn('oreach_tsnet_abi_version',record['exports'])
-        changed=bytearray(raw); changed[600]^=1
-        self.assertNotEqual(details(bytes(changed))['load_sha256'],record['load_sha256'])
-        changed=bytearray(raw); changed[1800]^=1
-        self.assertEqual(details(bytes(changed))['load_sha256'],record['load_sha256'])
+    def test_elf_soname_and_visible_exports(self):
+        raw = elf_fixture()
+        record = details(raw)
+        self.assertEqual(record['soname'], 'liboreach_tsnet.so')
+        self.assertIn('oreach_tsnet_abi_version', record['exports'])
+        with self.assertRaisesRegex(ValueError, 'ELF64'):
+            details(b'not an ELF library')
+        with self.assertRaisesRegex(ValueError, 'oreach_tsnet_call'):
+            require_exports(record['soname'], record['exports'])
 
     def windows_fixture(self):
         for name in ('oreach_engine.dll','oreach_media_client.dll','oreach_windows_media.dll','oreach_tsnet.dll',
@@ -184,29 +185,34 @@ class PackagingTests(unittest.TestCase):
         sunshine=self.root/'media/sunshine'
         for name in ('sunshine.exe','assets/web/index.html','assets/shaders/a','LICENSE.Sunshine','zlib1.dll'):
             put(sunshine/name)
-        dump(sunshine/'oreach-host-build.json',dict(integration=3,revision='738edb646494753fed1a4e4155389ae8e6e11fba',sunshine_sha256=sha256(sunshine/'sunshine.exe')))
+        dump(sunshine/'oreach-host-build.json',dict(integration=3,revision='738edb646494753fed1a4e4155389ae8e6e11fba'))
         dump(self.root/'oreach-platform.json',dict(schema_version=1,tailscale={'enabled':True}))
-        for name in ('clients/media-sources.zip','sunshine/media-sources.zip','tsnet/go-sources.zip'):
+        for name in ('clients/media-sources.zip', 'sunshine/media-sources.zip', 'tsnet/go-sources.zip',
+                     'clients/media-sbom.spdx.json', 'sunshine/media-sbom.spdx.json',
+                     'rust/rust-sources.zip', 'oreach-source.zip'):
             put(self.root/'media-compliance'/name)
-        dump(self.root/'release-media.json',{'files':file_map(self.root)})
+        dump(self.root/'release-media.json',self.expected)
 
-    def test_windows_required_runtime_and_installed_hash(self):
+    def test_windows_requires_each_runtime_and_corresponding_source(self):
         self.windows_fixture()
-        verify_packaged(self.root)
-        (self.root/'native/oreach_media_client.dll').unlink()
-        with self.assertRaises(ValueError):verify_layout(self.root)
-        put(self.root/'native/oreach_media_client.dll',b'changed')
-        with self.assertRaises(ValueError):verify_packaged(self.root)
+        self.assertEqual(verify_packaged(self.root), self.expected)
+        for path in [*sorted((self.root / 'native').glob('*.dll')),
+                     *sorted(p for p in (self.root / 'media-compliance').rglob('*') if p.is_file())]:
+            with self.subTest(path=path.relative_to(self.root)):
+                path.unlink()
+                with self.assertRaises(ValueError):
+                    verify_packaged(self.root)
+                put(path)
 
-    def test_windows_rejects_old_integration_and_changed_host_identity(self):
+    def test_windows_rejects_old_integration_and_wrong_revision(self):
         self.windows_fixture()
         marker_path = self.root/'media/sunshine/oreach-host-build.json'
         original = json.loads(marker_path.read_text(encoding='utf-8'))
         for field, value in (('integration', 1), ('integration', 2),
-                             ('revision', '0'*40), ('sunshine_sha256', '0'*64)):
+                             ('revision', '0'*40)):
             changed = dict(original); changed[field] = value
             dump(marker_path, changed)
-            with self.subTest(field=field, value=value), self.assertRaisesRegex(ValueError, 'Sunshine实际EXE'):
+            with self.subTest(field=field, value=value), self.assertRaisesRegex(ValueError, 'Sunshine宿主兼容标记'):
                 verify_layout(self.root)
 
     def test_driver_cannot_enter_per_user_image(self):

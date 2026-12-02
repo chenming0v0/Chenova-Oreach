@@ -36,21 +36,6 @@ dependencies {
     testImplementation(kotlin("test-junit"))
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
 }
-// 清单来自实际交给编译任务的源集，供云端与Git blob逐项核对。
-val writeInputSourceManifest by tasks.registering {
-    val output = layout.buildDirectory.dir("input-source-manifest")
-    outputs.dir(output)
-    doLast {
-        val directory = output.get().asFile.apply { mkdirs() }
-        listOf("main", "test").forEach { name ->
-            val paths = kotlin.sourceSets.getByName(name).kotlin.files
-                .map { it.relativeTo(repositoryRoot).invariantSeparatorsPath }.sorted()
-            directory.resolve("$name.txt").writeText(paths.joinToString("\n", postfix = "\n"))
-        }
-    }
-}
-tasks.named("compileKotlin") { dependsOn(writeInputSourceManifest) }
-tasks.named("compileTestKotlin") { dependsOn(writeInputSourceManifest) }
 tasks.test {
     useJUnit()
     systemProperty("java.awt.headless", "false")

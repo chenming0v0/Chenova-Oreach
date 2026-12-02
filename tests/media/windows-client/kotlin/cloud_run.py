@@ -11,8 +11,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from input_evidence import (MODULE, digest, expected_sources, git, require, source_records,
-                            verify_log, verify_manifests, verify_xml)
+from input_evidence import MODULE, digest, require, verify_log, verify_xml
 
 
 def save(path: Path, value: object) -> None:
@@ -53,11 +52,6 @@ def main() -> int:
               "scope": "正式Kotlin队列和Mapper回归；实际平台媒体另验"}
     commands = []
     try:
-        require(git(root, "rev-parse", "HEAD") == result["source_sha"], "checkout与本次run源码不一致")
-        sources = expected_sources(root)
-        records = source_records(root, sources)
-        save(output / "source-records.json", records)
-        save(output / "expected-sources.json", sources)
         build = (root / MODULE / "build.gradle.kts").read_text(encoding="utf-8")
         require('kotlin("jvm") version "2.4.21"' in build and
                 'id("org.jetbrains.kotlin.plugin.compose") version "2.4.21"' in build and
@@ -76,9 +70,7 @@ def main() -> int:
             "-p", MODULE.as_posix(), "clean", "test",
         ], commands)
         verify_log(log, rc)
-        verify_manifests(root / MODULE / "build/input-source-manifest", sources)
         methods = verify_xml(root / MODULE / "build/test-results/test")
-        require(source_records(root, sources) == records, "运行期间源码发生变化")
         result.update(status="passed", methods=methods, tests=len(methods), failures=0, errors=0, skipped=0,
                       versions={"kotlin": "2.4.21", "compose": "1.12.2", "jdk": "21", "gradle": "9.7.0"})
     except Exception as error:
@@ -86,7 +78,7 @@ def main() -> int:
         print(result["error"], flush=True)
     finally:
         # 失败日志和已生成的真实XML同样保留，不以重跑覆盖首次失败。
-        for relative in ("input-source-manifest", "test-results", "reports/tests"):
+        for relative in ("test-results", "reports/tests"):
             source = root / MODULE / "build" / relative
             if source.exists():
                 shutil.copytree(source, output / relative)

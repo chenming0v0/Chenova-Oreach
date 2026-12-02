@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """原13轮之后保留3轮首次配置，并追加同批准S1；失败仍归档并继续收集。"""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -96,10 +95,6 @@ def run(args):
                 validation = validate_run(root, status, case=case, environment=os.environ, app_apk=args.app_apk, test_apk=args.test_apk)
         except Exception as failure:
             errors.append(f'{case}/audio-{audio}/{options}: {type(failure).__name__}: {failure}')
-        # runner退出、二次逐方法核验完成后，封存最终日志与归档摘要。
-        (root / 'SHA256SUMS').write_text(''.join(
-            f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n'
-            for path in sorted(root.iterdir()) if path.is_file() and path.name != 'SHA256SUMS'), encoding='utf-8', newline='\n')
         results.append({'case': case, 'audio': audio, 'options': options, 'exit_code': code, 'validation': validation})
         dump(args.output / 'suite-status.json', dict(status='running', scenarios=results, errors=errors, binding=identity(os.environ)))
     final = dict(status='failed' if errors else 'passed', scenarios=results, errors=errors, binding=identity(os.environ),

@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path, PurePosixPath
 import re
+import shutil
 import subprocess
 from urllib.parse import unquote, urlsplit
 from archive_io import download
@@ -329,16 +330,34 @@ def validate_source_archive(path, package=None):
     raise ValueError(f'源码包没有上游源码实体或有效 Git 镜像：{path}')
 
 
-def prepare(output, locked=None, lock_path=DEFAULT_LOCK):
+def prepare(output, locked=None, lock_path=DEFAULT_LOCK, *, cache=None):
     require_cloud_windows()
     if output.exists():
         raise ValueError('依赖归档目录必须不存在')
     output.mkdir(parents=True)
+    # 只恢复归档与签名。本轮仍解析实际安装集合、核对审核锁并逐包验签。
     with verification_keyring(output / 'signature-logs') as keyring:
-        return prepare_packages(output, locked, lock_path, keyring)
+        return prepare_packages(output, locked, lock_path, keyring, cache=cache)
 
 
-def prepare_packages(output, locked, lock_path, keyring):
+def prepare_packages(output, locked, lock_path, keyring, *, cache=None):
+    archive_names = {'binary': set(), 'source': set()}
+    downloaded_files = set()
+
+    def fetch_package(url, target, digest=None):
+        if cache is None:
+            return download(url, target, digest)
+        kind = target.parent.name
+        cached = cache / kind / target.name
+        if not cached.is_file():
+            downloaded_files.add(cached)
+        actual = download(url, cached, digest)
+        archive_names[kind].add(target.name.casefold())
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not target.exists():
+            shutil.copyfile(cached, target)
+        return actual
+
     old = json.loads(locked.read_text(encoding='utf-8')) if locked else None
     if old and old['upstream_lock_sha256'] != load_lock(lock_path)['_sha256']:
         raise ValueError('expanded lock 与上游锁不一致')
@@ -346,9 +365,9 @@ def prepare_packages(output, locked, lock_path, keyring):
         binaries = []
         for p in old['packages']:
             target = output / 'binary' / p['binary']['filename']
-            download(p['binary']['url'], target, p['binary']['sha256'])
+            fetch_package(p['binary']['url'], target, p['binary']['sha256'])
             signature = target.with_suffix(target.suffix + '.sig')
-            download(p['binary']['url'] + '.sig', signature, p['binary'].get('signature_sha256'))
+            fetch_package(p['binary']['url'] + '.sig', signature, p['binary'].get('signature_sha256'))
             verify_signature(signature, target, output / 'signature-logs', keyring=keyring)
             binaries.append(str(target))
         subprocess.run(['pacman', '-U', '--noconfirm', *binaries], check=True)
@@ -390,22 +409,34 @@ def prepare_packages(output, locked, lock_path, keyring):
     for p in packages:
         expected = old_by_name.get(p['name'], {})
         b = p['binary']; dest = output / 'binary' / b['filename']
-        b['sha256'] = download(b['url'], dest, expected.get('binary', {}).get('sha256'))
+        b['sha256'] = fetch_package(b['url'], dest, expected.get('binary', {}).get('sha256'))
         sig = dest.with_suffix(dest.suffix + '.sig')
-        download(b['url'] + '.sig', sig, expected.get('binary', {}).get('signature_sha256'))
+        fetch_package(b['url'] + '.sig', sig, expected.get('binary', {}).get('signature_sha256'))
         b['signature_sha256'] = verify_signature(sig, dest, output / 'signature-logs', keyring=keyring)
         s = p['source']
         if s['filename'] not in sources:
             src = output / 'source' / s['filename']
-            digest = download(s['url'], src, expected.get('source', {}).get('sha256'))
+            digest = fetch_package(s['url'], src, expected.get('source', {}).get('sha256'))
             sig = src.with_suffix(src.suffix + '.sig')
-            download(s['url'] + '.sig', sig, expected.get('source', {}).get('signature_sha256'))
+            fetch_package(s['url'] + '.sig', sig, expected.get('source', {}).get('signature_sha256'))
             signature_digest = verify_signature(sig, src, output / 'signature-logs', keyring=keyring)
             validate_source_archive(src, p)
             sources[s['filename']] = (digest, signature_digest)
         s['sha256'], s['signature_sha256'] = sources[s['filename']]
         print('已验签归档', p['name'], p['version'], flush=True)
     collect_licenses(output, packages, old_by_name)
+    if cache is not None:
+        # 版本更新只补下载缺项，保存前剔除这轮未使用的旧包和签名。
+        retained = 0
+        for kind, names in archive_names.items():
+            for path in (cache / kind).iterdir():
+                if path.is_file():
+                    if path.name.casefold() in names:
+                        retained += 1
+                    else:
+                        path.unlink()
+        print(f'MSYS2 archives and signatures: reused={retained - len(downloaded_files)} '
+              f'downloaded={len(downloaded_files)} retained={retained}', flush=True)
     lock = load_lock(lock_path)
     expanded = {'schema': 1, 'mode': 'locked' if old else 'bootstrap-review-required',
                 'upstream_lock_sha256': lock['_sha256'], 'packages': packages,
