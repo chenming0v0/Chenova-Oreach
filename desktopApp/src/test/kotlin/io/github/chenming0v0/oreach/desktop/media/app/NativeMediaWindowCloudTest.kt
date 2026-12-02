@@ -44,7 +44,11 @@ class NativeMediaWindowCloudTest {
         return Files.readString(exchange.resolve(name))
     }
     private fun press(tag: String) { compose.onNodeWithTag(tag).performScrollTo().performClick() }
-    private fun type(tag: String, value: String) { compose.onNodeWithTag(tag).performScrollTo().performTextClearance().performTextInput(value) }
+    private fun type(tag: String, value: String) {
+        val node = compose.onNodeWithTag(tag).performScrollTo()
+        node.performTextClearance()
+        node.performTextInput(value)
+    }
 
     @Test fun realWindowApprovalCancellationPresentationAndReconnect() {
         assumeTrue(System.getenv("OREACH_MEDIA_APP_CLOUD") == "true")
