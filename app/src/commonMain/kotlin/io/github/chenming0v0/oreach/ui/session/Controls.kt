@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -78,20 +79,8 @@ fun OreachSwitch(
             .graphicsLayer { alpha = if (enabled) 1f else 0.4f }
             .clip(RoundedCornerShape(15.dp))
             .background(track)
-            .pointerInput(enabled) {
-                if (!enabled) return@pointerInput
-                awaitEachGesture {
-                    awaitFirstDown().consume()
-                    var pressed = true
-                    while (pressed) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull() ?: break
-                        pressed = change.pressed
-                        if (!pressed) onCheckedChange(!checked)
-                        change.consume()
-                    }
-                }
-            },
+            .toggleable(value = checked, interactionSource = null, indication = null, enabled = enabled,
+                role = Role.Switch, onValueChange = onCheckedChange),
     ) {
         Box(
             modifier = Modifier

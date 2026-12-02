@@ -409,17 +409,14 @@ private fun SoundSubmenu(state: RemoteSessionState) {
     ) {
         Glyph("volume", 16.dp, colors.onSurface, 1.7f)
         BasicText("音量", style = TextStyle(fontSize = 14.sp, color = colors.onSurface))
-        Spacer(Modifier.weight(1f))
-        BasicText(
-            state.runtime.volumePercent?.let { "$it%" } ?: "未提供",
-            style = TextStyle(fontSize = 12.5.sp, color = colors.onSurface2),
-        )
-    }
-    Box(Modifier.padding(horizontal = 10.dp)) {
         OreachSlider(
             value = state.volume,
             onValueChange = { state.setVolume(it.toInt()) }, enabled = state.actions.setVolume != null,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.weight(1f),
+        )
+        BasicText(
+            state.runtime.volumePercent?.let { "$it%" } ?: "未提供",
+            style = TextStyle(fontSize = 12.5.sp, color = colors.onSurface2),
         )
     }
 }
@@ -430,6 +427,7 @@ private fun SecuritySubmenu(state: RemoteSessionState) {
         PopCheckRow(
             label = pref.label,
             checked = state.prefs[pref] ?: false,
+            sub = "当前不可用",
             onClick = { state.togglePref(pref) }, enabled = false,
         )
     }
@@ -476,7 +474,7 @@ private fun PopCheckRow(
         }
         Column(Modifier.weight(1f)) {
             BasicText(
-                if (enabled) label else "$label · 不可用",
+                if (enabled || sub != null) label else "$label · 不可用",
                 style = TextStyle(fontSize = 14.sp, color = if (enabled) colors.onSurface else colors.onSurface2),
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )

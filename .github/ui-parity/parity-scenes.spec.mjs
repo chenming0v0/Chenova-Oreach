@@ -1,6 +1,6 @@
 import { test, expect } from './evidence.mjs';
 import { boot, clickAction, clickSemantic, control, field, navigate, useForm } from './interactions.mjs';
-import { openDevice, openRoute } from './flows.mjs';
+import { callsFor, openDevice, openRoute } from './flows.mjs';
 import { dialogPanel } from './semantic-locators.mjs';
 import { capturePair, openReference, referenceModal } from './parity-evidence.mjs';
 import { visualSizes } from './visual-matrix.mjs';
@@ -38,6 +38,30 @@ for (const size of visualSizes.filter(({ name }) => name === 'phone' || name ===
     await reference.locator('.route-card').click();
     await expect(reference.getByText('自动选择', { exact: true })).toBeVisible();
     await capturePair(page, reference, info, `${size.name}-default-route`, 'default-route');
+  });
+
+  test(`${size.name} default retest measures servers after browsing a device`, async ({ page, context }, info) => {
+    await boot(page, size, 'success');
+    await openDevice(page);
+    await expect.poll(async () => (await callsFor(page, 'routes')).length).toBeGreaterThan(0);
+    await navigate(page, '服务器');
+    await clickAction(page, '默认线路');
+    const measure = control(page, '重新测速');
+    await expect(measure).toBeEnabled();
+    const samples = async () => (await callsFor(page, 'backend')).filter(call => call.request.path === '/v0/capabilities');
+    const previous = (await samples()).length;
+    await clickSemantic(page, measure);
+    await expect.poll(async () => (await samples()).length - previous).toBe(2);
+    const measured = (await samples()).slice(previous);
+    expect(new Set(measured.map(call => call.request.url)).size).toBe(2);
+    expect(measured.every(call => call.response && call.request.method === 'GET')).toBe(true);
+    await expect(measure).toBeEnabled();
+    expect(await callsFor(page, 'connect')).toHaveLength(0);
+    const reference = await openReference(context, size, 'success', 'Dark', 'servers');
+    await reference.locator('.route-card').click();
+    await reference.locator('[data-act="remeasure"]').click();
+    await expect(reference.getByRole('button', { name: '重新测速' })).toBeEnabled();
+    await capturePair(page, reference, info, `${size.name}-default-route-measured`, 'default-route-measured', 'synthetic-server-https-timing');
   });
 
   test(`${size.name} official authenticated details`, async ({ page, context }, info) => {
@@ -106,6 +130,11 @@ for (const size of visualSizes.filter(({ name }) => name === 'phone' || name ===
     const reference = await openReference(context, size, 'success', 'Dark', 'mine');
     await referenceModal(reference, { type: 'account' });
     await capturePair(page, reference, info, `${size.name}-account`, 'account');
+    await clickAction(page, '在「我的」页显示');
+    await expect(control(page, '确定')).toBeAttached();
+    await reference.locator('.dialog [data-act="display-pick"]').click();
+    await expect(reference.getByRole('button', { name: '确定' })).toBeVisible();
+    await capturePair(page, reference, info, `${size.name}-display-identity`, 'display-identity');
   });
 
   for (const [device, id] of [['演示工作站', 'official-workstation'], ['演示手机', 'official-phone']]) {
@@ -121,6 +150,13 @@ for (const size of visualSizes.filter(({ name }) => name === 'phone' || name ===
       await expect(reference.locator('.overlay .dialog')).toHaveCount(0);
       await capturePair(page, reference, info, `${size.name}-device-${id}`, `device-${id}`);
       if (id === 'official-workstation') {
+        await clickAction(page, '更多');
+        if (size.platform === 'windows') await clickAction(page, '设备详情');
+        await expect(control(page, '重命名')).toBeAttached();
+        await referenceModal(reference, { type: 'device-info', id });
+        await capturePair(page, reference, info, `${size.name}-device-info`, 'device-info');
+        await clickAction(page, '完成', true);
+        await reference.evaluate(() => window.MF.closeAll());
         await openRoute(page);
         await expect(dialogPanel(page, '远程控制 · 选择线路')).toBeAttached();
         await referenceModal(reference, { type: 'connect-route', id, mode: 'control', pick: null });

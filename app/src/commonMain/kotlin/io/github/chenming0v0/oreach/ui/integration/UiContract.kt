@@ -39,6 +39,7 @@ sealed interface UiAction {
     data class CancelDiscovery(val deviceKey: String) : UiAction
     data class SelectRoute(val routeId: String?) : UiAction
     data class MeasureServer(val profileId: String) : UiAction
+    data object MeasureServers : UiAction
     data class MeasureDevice(val device: SavedDevice) : UiAction
     data class Listen(val profileId: String, val enabled: Boolean) : UiAction
     data class ListenTailnet(val enabled: Boolean, val port: String = TAILNET_MEDIA_PORT.toString()) : UiAction

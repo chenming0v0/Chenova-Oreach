@@ -55,7 +55,6 @@ internal fun ColumnScope.RouteContent(model: DesktopModel, m: RouteModal) {
     val best = model.autoLine()
     DialogTitle("默认线路")
     DialogDesc("连接设备时默认走这条，连接前还能临时换", 4.dp)
-    val target = model.snapshot.connection.selectedDevice
     val profiles = model.snapshot.account.profiles
     DDialogBody {
         RouteAutoRow(model, selected = auto, best = best, guideId = GuideTargetIds.ROUTE_AUTO)
@@ -84,10 +83,13 @@ internal fun ColumnScope.RouteContent(model: DesktopModel, m: RouteModal) {
         ErrText(m.error ?: model.snapshot.connection.routeNotice?.message ?: model.snapshot.connection.notice?.message)
     }
     BtnRow {
-        val measuring = m.busy || model.snapshot.account.busy
-        DSecondaryButton(if (measuring) "测速中…" else "重新测速", Modifier.weight(1f), enabled = !measuring && (target != null || profiles.isNotEmpty())) {
-            if (target != null) model.submit(m, UiAction.MeasureDevice(target))
-            else profiles.forEachIndexed { index, profile -> model.perform(UiAction.MeasureServer(profile.id), announce = index == profiles.lastIndex) }
+        DSecondaryButton(if (m.measuring) "测速中…" else "重新测速", Modifier.weight(1f), enabled = !m.measuring && profiles.isNotEmpty()) {
+            m.measuring = true
+            m.error = null
+            model.perform(UiAction.MeasureServers) { result ->
+                m.measuring = false
+                m.error = (result as? UiResult.Unavailable)?.reason
+            }
         }
         DPrimaryButton("完成", Modifier.weight(1f)) { model.closeModal() }
     }
@@ -161,7 +163,7 @@ fun RouteLineRow(model: DesktopModel, l: DesktopLine, selected: Boolean, inUse: 
                 DTxt(
                     if (l.offline) "${model.hostOf(l.serverId?.let { model.serverOf(it)?.url } ?: "")} · 离线" else l.sub,
                     modifier = Modifier.padding(top = 2.dp),
-                    color = if (selected) c.primary else c.onSurface2, size = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (selected) c.primary else c.onSurface2, size = 12.5.sp,
                 )
             }
             DRouteReading(model, l)

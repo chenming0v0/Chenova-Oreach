@@ -228,11 +228,11 @@ private fun DesktopTitleBar(model: DesktopModel, dragArea: @Composable (@Composa
         }
         Box(Modifier.padding(start = 6.dp, end = 2.dp).width(1.dp).height(18.dp).background(c.divider))
         Row {
-            listOf("min" to 14.dp, "max" to 13.dp, "close" to 14.dp).forEach { (icon, s) ->
-                Box(Modifier.size(46.dp, 38.dp).clickable { model.perform(UiAction.Window(when (icon) {
+            listOf(Triple("min", "最小化", 14.dp), Triple("max", "最大化或还原", 13.dp), Triple("close", "关闭窗口", 14.dp)).forEach { (icon, label, iconSize) ->
+                Box(Modifier.size(46.dp, 38.dp).semantics { contentDescription = label }.clickable { model.perform(UiAction.Window(when (icon) {
                     "min" -> UiWindowAction.Minimize; "max" -> UiWindowAction.ToggleMaximize; else -> UiWindowAction.Close
                 })) }, contentAlignment = Alignment.Center) {
-                    DIcon(icon, s, c.onSurface, 1.6f)
+                    DIcon(icon, iconSize, c.onSurface, 1.6f)
                 }
             }
         }

@@ -63,7 +63,8 @@ fun ScanScreen(
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
                 BasicText("扫一扫", style = TextStyle(fontSize = 17.sp, color = Color.White))
-                SinkBox(onClick = onClose, modifier = Modifier.align(Alignment.CenterStart).padding(start = 8.dp).size(40.dp),
+                SinkBox(onClick = onClose, modifier = Modifier.align(Alignment.CenterStart).padding(start = 8.dp).size(40.dp)
+                    .semantics { contentDescription = "返回" },
                     shape = CircleShape, color = Color.Transparent) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Glyph("chev-l", 26.dp, Color.White, 2f) }
                 }

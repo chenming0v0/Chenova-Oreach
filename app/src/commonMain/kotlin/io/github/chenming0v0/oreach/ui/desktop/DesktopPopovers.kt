@@ -4,6 +4,7 @@ package io.github.chenming0v0.oreach.ui.desktop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -45,7 +47,7 @@ fun DesktopPopoverHost(model: DesktopModel) {
     val pop = model.popover ?: return
     if (pop.kind == DesktopPopoverKind.ControlCenter) {
         Box(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().clickable { model.popover = null })
+            Box(Modifier.fillMaxSize().pointerInput(pop) { detectTapGestures { model.popover = null } })
             ControlCenterPopover(model)
         }
         return
@@ -61,7 +63,7 @@ fun DesktopPopoverHost(model: DesktopModel) {
         LaunchedEffect(anchor, viewport) {
             if (anchor.bottom <= 0 || anchor.top >= viewport.height || anchor.right <= 0 || anchor.left >= viewport.width) model.popover = null
         }
-        Box(Modifier.fillMaxSize().clickable { model.popover = null })
+        Box(Modifier.fillMaxSize().pointerInput(pop) { detectTapGestures { model.popover = null } })
         val position = desktopMenuPosition(anchor, size, viewport, gap, margin, pop.kind == DesktopPopoverKind.DeviceMenu)
         val width = if (pop.kind in listOf(DesktopPopoverKind.Menu, DesktopPopoverKind.DeviceMenu)) 200.dp else 300.dp
         Column(
@@ -71,7 +73,8 @@ fun DesktopPopoverHost(model: DesktopModel) {
                 .prototypeEnter(kind = PrototypeEnter.Popup, sequenceKey = pop)
                 .shadow(if (c.isDark) 26.dp else 16.dp, RoundedCornerShape(14.dp))
                 .clip(RoundedCornerShape(14.dp)).background(c.dialog)
-                .border(1.dp, c.divider, RoundedCornerShape(14.dp)).clickable { }
+                .border(1.dp, c.divider, RoundedCornerShape(14.dp))
+                .pointerInput(pop) { detectTapGestures { } }
                 .verticalScroll(rememberScrollState()).padding(6.dp),
         ) {
             when (pop.kind) {

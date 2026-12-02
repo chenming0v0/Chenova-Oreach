@@ -257,7 +257,7 @@ private fun KeymapKeyView(
                 size = 24.dp,
                 tint = Color.White,
             )
-            KeymapKeyType.JOY -> JoypadGlyph(label = key.label, pressed = pressed)
+            KeymapKeyType.JOY -> JoypadGlyph(label = key.label, pressed = pressed, outline = !state.edit)
             KeymapKeyType.FN -> Glyph(key.icon ?: "apps", 18.dp, Color.White, 1.8f)
         }
 
@@ -361,7 +361,7 @@ fun MouseGlyph(
 }
 
 @Composable
-private fun JoypadGlyph(label: String, pressed: Boolean) {
+private fun JoypadGlyph(label: String, pressed: Boolean, outline: Boolean) {
     val directions = if (label == "WASD") listOf("W", "A", "S", "D") else listOf("↑", "←", "↓", "→")
     val knobOffset by animateFloatAsState(
         if (pressed) 1f else 0f,
@@ -377,7 +377,7 @@ private fun JoypadGlyph(label: String, pressed: Boolean) {
                 ),
                 radius = this.size.minDimension / 2f,
             )
-            drawCircle(
+            if (outline) drawCircle(
                 color = RemotePalette.white40,
                 radius = this.size.minDimension / 2f - 1.dp.toPx(),
                 style = Stroke(width = 1.5.dp.toPx()),

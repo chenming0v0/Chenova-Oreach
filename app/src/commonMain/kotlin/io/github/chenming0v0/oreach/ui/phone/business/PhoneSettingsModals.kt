@@ -71,13 +71,7 @@ internal fun SettingsModal(state: PhoneUiState) {
                 ChevronRight()
             }
             DialogRow("线路测速", "按需测量，显示实际结果")
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 24.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PText("开机自启", PhoneType.body, modifier = Modifier.weight(1f))
-                DialogLink("当前不可用") { state.perform(UiAction.Unsupported("开机自启")) }
-            }
+            DialogRow("开机自启", "当前不可用")
             DialogRow("版本", "$APP_VERSION · AGPL-3.0")
             ErrorText(state.snapshot.preferenceError ?: state.actionError)
         }

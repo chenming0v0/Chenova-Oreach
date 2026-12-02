@@ -37,7 +37,7 @@ private fun PhoneModalContent(state: PhoneUiState, modal: PhoneModal) {
         is PhoneModal.Account -> AccountModal(state)
         is PhoneModal.DisplayPick -> DisplayPickModal(state)
         is PhoneModal.FilterPick -> FilterPickModal(state)
-        is PhoneModal.RoutePick -> RoutePickModal(state)
+        is PhoneModal.RoutePick -> RoutePickModal(state, modal)
         is PhoneModal.ConnectRoute -> ConnectRouteModal(state, modal)
         is PhoneModal.DeviceInfo -> DeviceInfoModal(state, modal)
         is PhoneModal.RenameDevice -> RenameDeviceModal(state, modal)

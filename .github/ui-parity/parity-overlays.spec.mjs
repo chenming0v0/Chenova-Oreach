@@ -1,0 +1,74 @@
+import { test, expect } from './evidence.mjs';
+import { boot, clickAction, clickDialogAction, navigate } from './interactions.mjs';
+import { dialogPanel } from './semantic-locators.mjs';
+import { capturePair, openReference, referenceModal } from './parity-evidence.mjs';
+import { visualSizes } from './visual-matrix.mjs';
+
+const desktop = visualSizes.find(({ name }) => name === 'desktop');
+const phone = visualSizes.find(({ name }) => name === 'phone');
+
+test('desktop opens the first online device by default and keeps explicit navigation', async ({ page, context }, info) => {
+  await boot(page, desktop, 'success');
+  await expect(page.getByText('绑定了 1 个账号', { exact: true })).toBeAttached();
+  const reference = await openReference(context, desktop, 'success', 'Dark');
+  await reference.evaluate(() => {
+    const mf = window.MF;
+    mf.state.dview = null;
+    mf.renderNav();
+    mf.renderPage();
+  });
+  await expect(reference.locator('#page .dk-name')).toHaveText('演示工作站');
+  await capturePair(page, reference, info, 'desktop-initial-device', 'initial-device');
+
+  await clickAction(page, '更多工具');
+  await reference.locator('#page [data-act="dk-more"]').click();
+  await expect(dialogPanel(page, '更多工具')).toBeAttached();
+  await expect(reference.locator('.overlay .dialog')).toBeVisible();
+  await capturePair(page, reference, info, 'desktop-device-more-tools', 'device-more-tools');
+  await clickDialogAction(page, '更多工具', '关闭');
+  await navigate(page, '我的设备');
+  await expect(page.getByText('绑定了 1 个账号', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('演示工作站', { exact: true }).last()).toBeAttached();
+});
+
+test('desktop settings secondary tabs', async ({ page, context }, info) => {
+  await boot(page, desktop, 'success');
+  await navigate(page, '我的');
+  const reference = await openReference(context, desktop, 'success', 'Dark', 'mine');
+  for (const [tab, label, sentinel] of [
+    ['route', '线路', '默认线路'], ['safe', '安全', '防窥模式'], ['about', '关于', '开源与许可'],
+  ]) {
+    await clickAction(page, label);
+    const referenceTab = reference.locator(`[data-act="set-tab"][data-key="${tab}"]`);
+    await referenceTab.click();
+    await expect(referenceTab).toHaveClass('on');
+    await expect(page.getByText(sentinel, { exact: true })).toBeAttached();
+    await capturePair(page, reference, info, `desktop-settings-${tab}`, `settings-${tab}`);
+  }
+});
+
+for (const [scene, label] of [['settings', '设置'], ['licenses', '开源与许可']]) {
+  test(`phone ${scene} dialogs`, async ({ page, context }, info) => {
+    await boot(page, phone, 'success');
+    await navigate(page, '我的');
+    await clickAction(page, label);
+    await expect(dialogPanel(page, label)).toBeAttached();
+    const reference = await openReference(context, phone, 'success', 'Dark', 'mine');
+    await referenceModal(reference, { type: scene });
+    await capturePair(page, reference, info, `phone-${scene}-dialog`, `${scene}-dialog`);
+  });
+}
+
+for (const size of [phone, desktop]) {
+  test(`${size.name} authenticated self-hosted server details`, async ({ page, context }, info) => {
+    const name = '演示家庭服务器';
+    await boot(page, size, 'success');
+    await navigate(page, '服务器');
+    await clickAction(page, name);
+    await expect(dialogPanel(page, name)).toBeAttached();
+    await expect(page.getByText('https://home.preview.example.invalid', { exact: true })).toBeAttached();
+    const reference = await openReference(context, size, 'success', 'Dark', 'servers');
+    await referenceModal(reference, { type: 'server-detail', id: '1' });
+    await capturePair(page, reference, info, `${size.name}-self-hosted-detail`, 'self-hosted-detail');
+  });
+}

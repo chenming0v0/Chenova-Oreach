@@ -415,7 +415,7 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
         if (!initialViewResolved && value.account.loaded && !value.account.busy) {
             val visible = visibleDevices()
             val first = visible.firstOrNull { it.online } ?: visible.firstOrNull()
-            view = first?.let { DesktopView.Device(it.id) } ?: DesktopView.All
+            if (first != null) view = DesktopView.Device(first.id)
         }
         modals.filterIsInstance<ConnectRouteModal>().filter { it.visible && it.requested && !it.selectionInitialized }.forEach { picker ->
             if (!value.connection.routesBusy && value.connection.selectedDevice?.trustKey == picker.deviceId) {
@@ -502,9 +502,10 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     fun openDevice(id: String) {
         val device = savedDevice(id) ?: return
         closeAllModals(); popover = null
-        if (visibleDevices().any { it.id == id }) {
+        val shown = visibleDevices().firstOrNull { it.id == id }
+        if (shown != null) {
             view = DesktopView.Device(id)
-            perform(UiAction.Discover(device))
+            if (shown.online && !shown.noShare && !snapshot.media.retainsResources) perform(UiAction.Discover(device), announce = false)
         } else openModal(ConnectRouteModal(id, "control", null, device))
     }
     fun openModal(m: DesktopModal) {

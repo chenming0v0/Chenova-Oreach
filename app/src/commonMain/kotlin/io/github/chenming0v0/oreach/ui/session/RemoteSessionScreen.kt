@@ -165,7 +165,11 @@ fun PhoneRemoteScreen(
                         onKeyboard = {
                             input.releaseAll()
                             state.closePanel()
-                            if (input.enabled && state.keyboardTab == null) state.keyboardTab = state.lastKeyboardTab
+                            if (state.keyboardTab == null) state.keyboardTab = when {
+                                !state.actions.keyboardAvailable -> RemoteKeyboardTab.IME
+                                !state.actions.textAvailable && state.lastKeyboardTab == RemoteKeyboardTab.IME -> RemoteKeyboardTab.PC
+                                else -> state.lastKeyboardTab
+                            }
                         },
                         onShowDesktop = {
                             input.chord("Win+D")
@@ -175,6 +179,8 @@ fun PhoneRemoteScreen(
                         },
                         modifier = Modifier.align(Alignment.CenterEnd),
                         opsModifier = operationTarget,
+                        keyboardEnabled = input.enabled && (state.actions.keyboardAvailable || state.actions.textAvailable),
+                        shortcutsEnabled = input.enabled && state.actions.keyboardAvailable,
                     )
                 }
             }

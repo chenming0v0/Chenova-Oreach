@@ -27,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
@@ -75,7 +74,7 @@ fun ColumnScope.ConnectRouteContent(model: DesktopModel, m: ConnectRouteModal) {
     }
     val selected = lines.firstOrNull { it.id == m.pick && it.ok }
     val routesExpired = lines.any { it.latencyLabel == "已过期" }
-    DialogDesc("${d.name} · ${model.keyLabel(d.via.firstOrNull().orEmpty())}", 4.dp)
+    DialogDesc("${d.name} · 已绑定 ${d.via.size} 个账号 · 只显示已登录的线路", 4.dp)
     DDialogBody {
         if (busy) Row(Modifier.fillMaxWidth().guide(GuideTargetIds.PICK_LOADING).padding(24.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -84,7 +83,12 @@ fun ColumnScope.ConnectRouteContent(model: DesktopModel, m: ConnectRouteModal) {
         lines.groupBy { it.srcKey }.entries.forEachIndexed { groupIndex, (source, group) ->
             val groupModifier = if (groupIndex == 0 && !busy && availableIds.isNotEmpty()) Modifier.guide(GuideTargetIds.PICK_GROUP) else Modifier
             Column(Modifier.fillMaxWidth().then(groupModifier)) {
-                DialogDesc(model.accountName(source).ifBlank { model.keyLabel(source) }, 4.dp)
+                val sourceLabel = if (source == "ts") "Tailscale" else model.keyLabel(source)
+                Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    DTxt(sourceLabel, color = c.onSurface2, size = 12.5.sp)
+                    DTxt(model.accountName(source), color = c.onSurface2, size = 12.5.sp, maxLines = 1)
+                }
                 group.forEach { line ->
                     val checked = line.ok && line.id == m.pick
                     DeviceLineRow(model, line, checked, fastest = line.id == fastestId,
@@ -158,7 +162,7 @@ private fun DeviceLineRow(
                     }
                 }
                 DTxt(l.sub, modifier = Modifier.padding(top = 2.dp), color = if (selected) c.primary else c.onSurface2,
-                    size = 12.5.sp, maxLines = if (l.ok) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
+                    size = 12.5.sp)
             }
             DRouteReading(model, l)
             if (selected) DIcon("check", 20.dp, c.primary, 2.2f)
@@ -211,7 +215,7 @@ fun ConnectContent(model: DesktopModel, m: ConnectModal) {
             Box(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 14.dp).clip(RoundedCornerShape(14.dp)).background(c.poor.copy(alpha = 0.12f)).padding(horizontal = 14.dp, vertical = 12.dp)) {
                 DTxt(m.failure ?: "连接未完成，请刷新线路后重试。", color = c.poor, size = 13.sp)
             }
-            if (m.path.src == "official") DialogDesc("官方线路只打洞，不提供中转。")
+            if (m.path.src == "official") DialogDesc("官方线路只打洞，不提供中转；如需中转，可尝试支持中继的自有服务器或 Tailscale。")
             BtnRow {
                 DSecondaryButton("关闭", Modifier.weight(1f)) { model.closeModal() }
                 DPrimaryButton("切换线路", Modifier.weight(1f), enabled = !m.busy) {

@@ -16,9 +16,11 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -57,8 +59,11 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -279,12 +284,15 @@ fun GuideHost(
     val reduced = LocalPrototypeMotion.current.reduced
     val method = match?.first in setOf(GuideTargetIds.LOGIN_OFFICIAL, GuideTargetIds.LOGIN_SERVER, GuideTargetIds.LOGIN_TS)
     val pad = if (anchor?.clipped == true || scene != null && !method) 0f else with(density) { 6.dp.toPx() }
+    val outlineInset = with(density) { 2.dp.toPx() }
     val spotTarget = anchor?.bounds?.takeIf { located }?.let { rect ->
+        val maxX = (overlaySize.width - outlineInset).coerceAtLeast(outlineInset)
+        val maxY = (overlaySize.height - outlineInset).coerceAtLeast(outlineInset)
         Rect(
-            left = (rect.left - origin.x - pad).coerceIn(0f, overlaySize.width),
-            top = (rect.top - origin.y - pad).coerceIn(0f, overlaySize.height),
-            right = (rect.right - origin.x + pad).coerceIn(0f, overlaySize.width),
-            bottom = (rect.bottom - origin.y + pad).coerceIn(0f, overlaySize.height),
+            left = (rect.left - origin.x - pad).coerceIn(outlineInset, maxX),
+            top = (rect.top - origin.y - pad).coerceIn(outlineInset, maxY),
+            right = (rect.right - origin.x + pad).coerceIn(outlineInset, maxX),
+            bottom = (rect.bottom - origin.y + pad).coerceIn(outlineInset, maxY),
         ).takeIf { it.width > 0f && it.height > 0f }
     }
     var lastSpot by remember { mutableStateOf<Rect?>(null) }
@@ -295,6 +303,7 @@ fun GuideHost(
     val targetRadius = when {
         method -> 18.dp
         match?.first == GuideTargetIds.WELCOME_LOGIN -> 15.dp
+        match?.first == GuideTargetIds.SHELL_DEVICES || match?.first == GuideTargetIds.SHELL_ACTIONS -> 0.dp
         else -> 12.dp
     }
     val radius by animateFloatAsState(with(density) { targetRadius.toPx() } + pad, movement, label = "guide-radius")
@@ -514,7 +523,7 @@ private fun GuideBubble(
             )
         }
         Column(
-            Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
+            Modifier.width(IntrinsicSize.Max).padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
         ) {
             BasicText(
                 step.title,
@@ -523,7 +532,7 @@ private fun GuideBubble(
             Spacer(Modifier.height(4.dp))
             BasicText(
                 step.text(isPhone),
-                style = TextStyle(fontSize = 13.5.sp, lineHeight = 21.sp, color = colors.onSurface.copy(alpha = 0.72f)),
+                style = TextStyle(fontSize = 13.5.sp, lineHeight = 21.sp, lineBreak = LineBreak.Paragraph, color = colors.onSurface.copy(alpha = 0.72f)),
             )
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -539,7 +548,7 @@ private fun GuideBubble(
                 if (index > 0) {
                     SinkBox(
                         onClick = onBack,
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.size(32.dp).semantics { contentDescription = "上一步" },
                         shape = CircleShape,
                         color = colors.surface3,
                     ) {
@@ -557,7 +566,7 @@ private fun GuideBubble(
                     pressedScale = 0.93f,
                 ) {
                     Row(
-                        Modifier.padding(horizontal = 14.dp),
+                        Modifier.fillMaxHeight().padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         BasicText(

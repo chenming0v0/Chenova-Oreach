@@ -34,6 +34,15 @@ def main():
             'val shown = if (profile == DemoFixtures.official && scenario != "parity-pagination") items.take(2) else items\n'
             '        return shown.filterNot { profile.id to it.text("device_id") in revoked }',
     })
+    replace_once(preview / 'DemoBackend.kt', {
+        '                "/v0/account" -> {':
+            '                "/v0/capabilities" -> {\n'
+            '                    requireDemo(input.text("method") == "GET")\n'
+            '                    kotlinx.coroutines.delay(350)\n'
+            '                    buildJsonObject {}\n'
+            '                }\n'
+            '                "/v0/account" -> {',
+    })
     shutil.copyfile(fixture, preview / fixture.name)
 
 

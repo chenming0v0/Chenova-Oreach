@@ -353,6 +353,7 @@ fun PhoneRow(
     onClick: (() -> Unit)? = null,
     divider: Boolean = false,
     contentStart: Dp = 18.dp,
+    contentEnd: Dp = 16.dp,
     end: @Composable RowScope.() -> Unit = {},
 ) {
     val c = OreachTheme.colors
@@ -363,7 +364,7 @@ fun PhoneRow(
                 .drawBehind {
                     if (divider) drawRect(c.divider, Offset(62.dp.toPx(), 0f), Size(size.width - 62.dp.toPx(), 1.dp.toPx()))
                 }
-                .padding(start = contentStart, end = 16.dp, top = 14.dp, bottom = 14.dp),
+                .padding(start = contentStart, end = contentEnd, top = 14.dp, bottom = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -565,9 +566,9 @@ fun ColumnScope.DialogBody(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-fun DialogButtons(content: @Composable RowScope.() -> Unit) {
+fun DialogButtons(top: Dp = 16.dp, content: @Composable RowScope.() -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 16.dp),
+        Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = top),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         content = content,
     )

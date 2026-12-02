@@ -39,8 +39,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -109,6 +112,8 @@ fun RemoteKeyboardPanel(
     onToast: (String) -> Unit = {},
 ) {
     DisposableEffect(input) { onDispose { input.releaseAll(); state.modifiers = emptyList() } }
+    val keyboardEnabled = input.enabled && state.actions.keyboardAvailable
+    val textEnabled = input.enabled && state.actions.textAvailable
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -156,6 +161,7 @@ fun RemoteKeyboardPanel(
                     .padding(end = 34.dp)
                     .size(26.dp)
                     .background(Color(0xFFE9E9EC), CircleShape)
+                    .semantics { contentDescription = "收起键盘" }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -174,9 +180,9 @@ fun RemoteKeyboardPanel(
                 .prototypeEnter(kind = PrototypeEnter.Page, sequenceKey = state.keyboardTab),
         ) {
             when (state.keyboardTab) {
-                RemoteKeyboardTab.IME -> ImeKeyboard(input = input, onClose = onClose)
-                RemoteKeyboardTab.SHORTCUTS -> ShortcutKeyboard(onKey = input::chord, onEdit = { onToast("快捷键编辑暂未开放") })
-                RemoteKeyboardTab.PC -> PcKeyboard(state = state, input = input)
+                RemoteKeyboardTab.IME -> ImeKeyboard(input, textEnabled, keyboardEnabled, onClose)
+                RemoteKeyboardTab.SHORTCUTS -> ShortcutKeyboard(keyboardEnabled, onKey = input::chord, onEdit = { onToast("快捷键编辑暂未开放") })
+                RemoteKeyboardTab.PC -> PcKeyboard(state, input, keyboardEnabled)
                 null -> Unit
             }
         }
@@ -184,7 +190,7 @@ fun RemoteKeyboardPanel(
 }
 
 @Composable
-private fun ImeKeyboard(input: RemoteInputController, onClose: () -> Unit) {
+private fun ImeKeyboard(input: RemoteInputController, textEnabled: Boolean, keyboardEnabled: Boolean, onClose: () -> Unit) {
     var draft by remember { mutableStateOf("") }
     var shifted by remember { mutableStateOf(false) }
     var symbols by remember { mutableStateOf(false) }
@@ -194,11 +200,11 @@ private fun ImeKeyboard(input: RemoteInputController, onClose: () -> Unit) {
             "Shift" -> shifted = !shifted
             "符号" -> { symbols = !symbols; numbers = false }
             "数字" -> { numbers = !numbers; symbols = false }
-            "中/英" -> input.chord("Ctrl+Space")
-            "Backspace" -> input.chord("Backspace")
-            "回车" -> input.chord("Enter")
-            "空格" -> input.text(" ")
-            else -> input.text(if (shifted) value.uppercase() else value)
+            "中/英" -> if (keyboardEnabled) input.chord("Ctrl+Space") else Unit
+            "Backspace" -> if (keyboardEnabled) input.chord("Backspace") else Unit
+            "回车" -> if (keyboardEnabled) input.chord("Enter") else Unit
+            "空格" -> if (textEnabled) input.text(" ") else Unit
+            else -> if (textEnabled) input.text(if (shifted) value.uppercase() else value) else Unit
         }
     }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -207,16 +213,18 @@ private fun ImeKeyboard(input: RemoteInputController, onClose: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BasicTextField(
-                value = draft, onValueChange = { draft = it }, enabled = input.enabled,
+                value = draft, onValueChange = { draft = it }, enabled = textEnabled,
                 modifier = Modifier.weight(1f).height(24.dp),
                 textStyle = TextStyle(fontSize = 13.sp, color = Color.White),
                 decorationBox = { field ->
-                    if (draft.isEmpty()) BasicText("点此用系统输入法输入，完成后点发送", style = TextStyle(fontSize = 12.sp, color = Color.Gray))
+                    if (draft.isEmpty()) BasicText(if (textEnabled) "点此用系统输入法输入，完成后点发送" else "当前会话不支持文本输入",
+                        style = TextStyle(fontSize = 12.sp, color = Color.Gray))
                     field()
                 },
             )
-            BasicText("发送", Modifier.clickable(enabled = input.enabled && draft.isNotEmpty()) { input.text(draft); draft = "" },
-                style = TextStyle(fontSize = 12.sp, color = RemotePalette.blue))
+            BasicText("发送", Modifier.clickable(enabled = textEnabled && draft.isNotEmpty()) {
+                if (input.enabled) { input.text(draft); draft = "" }
+            }, style = TextStyle(fontSize = 12.sp, color = if (textEnabled) RemotePalette.blue else Color.Gray))
             Spacer(Modifier.width(18.dp))
             Glyph("keyboard", 18.dp, Color.White.copy(alpha = 0.78f), 1.7f)
             Spacer(Modifier.width(18.dp))
@@ -231,8 +239,8 @@ private fun ImeKeyboard(input: RemoteInputController, onClose: () -> Unit) {
                 style = TextStyle(fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.85f)),
             )
         }
-        ImeRow(chars = if (numbers) "1234567890" else if (symbols) "!@#$%^&*()" else imeRows[0].first, hints = imeRows[0].second, onKey = onKey)
-        ImeRow(chars = imeRows[1].first, hints = imeRows[1].second, onKey = onKey, inset = true)
+        ImeRow(chars = if (numbers) "1234567890" else if (symbols) "!@#$%^&*()" else imeRows[0].first, hints = imeRows[0].second, onKey = onKey, enabled = textEnabled)
+        ImeRow(chars = imeRows[1].first, hints = imeRows[1].second, onKey = onKey, inset = true, enabled = textEnabled)
         Row(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -243,10 +251,11 @@ private fun ImeKeyboard(input: RemoteInputController, onClose: () -> Unit) {
                     label = char.toString(),
                     hint = imeRows[2].second[index].toString(),
                     modifier = Modifier.weight(1f),
+                    enabled = textEnabled,
                     onClick = { onKey(char.toString()) },
                 )
             }
-            ImeFunctionKey("", "Backspace", 1.4f, onKey, icon = "backspace")
+            ImeFunctionKey("", "Backspace", 1.4f, onKey, icon = "backspace", enabled = keyboardEnabled)
         }
         Row(
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -254,17 +263,17 @@ private fun ImeKeyboard(input: RemoteInputController, onClose: () -> Unit) {
         ) {
             ImeFunctionKey("符", "符号", 1.4f, onKey)
             ImeFunctionKey("123", "数字", 1.4f, onKey)
-            ImeKey(label = "，", modifier = Modifier.weight(1f), onClick = { onKey("，") })
-            ImeKey(label = "空格", modifier = Modifier.weight(3.4f), onClick = { onKey("空格") })
-            ImeKey(label = "。", modifier = Modifier.weight(1f), onClick = { onKey("。") })
-            ImeFunctionKey("中/英", "中/英", 1.7f, onKey)
-            ImeFunctionKey("回车", "回车", 1.7f, onKey, primary = true)
+            ImeKey(label = "，", modifier = Modifier.weight(1f), enabled = textEnabled, onClick = { onKey("，") })
+            ImeKey(label = "空格", modifier = Modifier.weight(3.4f), enabled = textEnabled, onClick = { onKey("空格") })
+            ImeKey(label = "。", modifier = Modifier.weight(1f), enabled = textEnabled, onClick = { onKey("。") })
+            ImeFunctionKey("中/英", "中/英", 1.7f, onKey, enabled = keyboardEnabled)
+            ImeFunctionKey("回车", "回车", 1.7f, onKey, primary = true, enabled = keyboardEnabled)
         }
     }
 }
 
 @Composable
-private fun ColumnScope.ImeRow(chars: String, hints: String, onKey: (String) -> Unit, inset: Boolean = false) {
+private fun ColumnScope.ImeRow(chars: String, hints: String, onKey: (String) -> Unit, enabled: Boolean, inset: Boolean = false) {
     Row(
         modifier = Modifier
             .weight(1f)
@@ -277,6 +286,7 @@ private fun ColumnScope.ImeRow(chars: String, hints: String, onKey: (String) -> 
                 label = char.toString(),
                 hint = hints.getOrNull(index)?.toString(),
                 modifier = Modifier.weight(1f),
+                enabled = enabled,
                 onClick = { onKey(char.toString()) },
             )
         }
@@ -288,6 +298,7 @@ private fun ImeKey(
     label: String,
     modifier: Modifier = Modifier,
     hint: String? = null,
+    enabled: Boolean,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -302,7 +313,8 @@ private fun ImeKey(
             .fillMaxSize()
             .clip(RoundedCornerShape(9.dp))
             .background(bg)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+            .graphicsLayer { alpha = if (enabled) 1f else .55f }
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         hint?.let {
@@ -324,6 +336,7 @@ private fun RowScope.ImeFunctionKey(
     onKey: (String) -> Unit,
     icon: String? = null,
     primary: Boolean = false,
+    enabled: Boolean = true,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -338,9 +351,11 @@ private fun RowScope.ImeFunctionKey(
             .fillMaxSize()
             .clip(RoundedCornerShape(9.dp))
             .background(bg)
+            .graphicsLayer { alpha = if (enabled) 1f else .55f }
             .clickable(
                 interactionSource = interaction,
                 indication = null,
+                enabled = enabled,
             ) { onKey(send) },
         contentAlignment = Alignment.Center,
     ) {
@@ -353,7 +368,7 @@ private fun RowScope.ImeFunctionKey(
 }
 
 @Composable
-private fun ShortcutKeyboard(onKey: (String) -> Unit, onEdit: () -> Unit) {
+private fun ShortcutKeyboard(enabled: Boolean, onKey: (String) -> Unit, onEdit: () -> Unit) {
     val cells = buildList {
         add(ShortcutCell("编辑", "编辑快捷键", true, null))
         shortcutItems.forEach { (key, desc) -> add(ShortcutCell(key, desc, false, key)) }
@@ -368,6 +383,7 @@ private fun ShortcutKeyboard(onKey: (String) -> Unit, onEdit: () -> Unit) {
                     ShortcutTile(
                         cell = cell,
                         modifier = Modifier.weight(1f),
+                        enabled = enabled || cell.edit,
                         onClick = {
                             if (cell.edit) onEdit() else cell.key?.let(onKey)
                         },
@@ -384,6 +400,7 @@ private data class ShortcutCell(val label: String, val desc: String, val edit: B
 private fun ShortcutTile(
     cell: ShortcutCell,
     modifier: Modifier,
+    enabled: Boolean,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -413,7 +430,8 @@ private fun ShortcutTile(
                     Modifier.background(bg)
                 },
             )
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+            .graphicsLayer { alpha = if (enabled) 1f else .55f }
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -440,7 +458,7 @@ private fun ShortcutTile(
 }
 
 @Composable
-private fun PcKeyboard(state: RemoteSessionState, input: RemoteInputController) {
+private fun PcKeyboard(state: RemoteSessionState, input: RemoteInputController, enabled: Boolean) {
     val modifiers = listOf("Ctrl", "Shift", "Alt", "Win")
     val rows = if (state.keyboardPage == 0) pcFirstPage else pcSecondPage
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -459,10 +477,11 @@ private fun PcKeyboard(state: RemoteSessionState, input: RemoteInputController) 
             modifiers.forEach { modifier ->
                 val on = modifier in state.modifiers
                 PcKeycap(
-                    label = if (modifier == "Win") null else modifier,
+                    label = modifier,
                     icon = if (modifier == "Win") "win" else null,
                     modifier = Modifier.weight(2f),
                     highlighted = on,
+                    enabled = enabled,
                     onClick = {
                         state.modifiers = if (on) {
                             state.modifiers.filterNot { it == modifier }
@@ -486,6 +505,7 @@ private fun PcKeyboard(state: RemoteSessionState, input: RemoteInputController) 
                             label = key.label,
                             modifier = Modifier.weight(key.weight),
                             input = input,
+                            enabled = enabled,
                             buttons = remoteChord((state.modifiers + key.key).joinToString("+")),
                             onClick = { if (!state.comboMode) state.modifiers = emptyList() },
                         )
@@ -564,6 +584,7 @@ private fun PcKeycap(
     icon: String? = null,
     input: RemoteInputController? = null,
     buttons: List<RemoteButton> = emptyList(),
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -580,8 +601,17 @@ private fun PcKeycap(
             .fillMaxSize()
             .clip(RoundedCornerShape(8.dp))
             .background(bg)
-            .then(if (input != null) Modifier.remotePress(input, buttons, onPressed = { held = true }, onReleased = { held = false; onClick() })
-                else Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick)),
+            .graphicsLayer { alpha = if (enabled) 1f else .55f }
+            .then(if (icon != null) Modifier.semantics { contentDescription = label.orEmpty() } else Modifier)
+            .then(if (input != null && enabled) Modifier
+                .remotePress(input, buttons, onPressed = { held = true }, onReleased = { held = false; onClick() })
+                .semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    onClick {
+                        if (!input.enabled) false else { input.tap(buttons); onClick(); true }
+                    }
+                }
+                else Modifier.clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)),
         contentAlignment = Alignment.Center,
     ) {
         if (icon != null) {

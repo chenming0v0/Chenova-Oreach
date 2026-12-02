@@ -75,6 +75,18 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
         }
     }
     is UiAction.MeasureServer -> accountOperation { accounts.measureServer(action.profileId) }
+    UiAction.MeasureServers -> {
+        val profiles = accounts.state.value.profiles
+        val failures = profiles.mapNotNull { profile ->
+            (accountOperation { accounts.measureServer(profile.id) } as? UiResult.Unavailable)
+                ?.let { "${profile.name}：${it.reason}" }
+        }
+        when {
+            profiles.isEmpty() -> UiResult.Unavailable("暂无可测速的服务器")
+            failures.isNotEmpty() -> UiResult.Unavailable(failures.joinToString("\n"))
+            else -> UiResult.Completed("到服务器的 HTTPS 耗时已更新。")
+        }
+    }
     is UiAction.MeasureDevice -> when {
         action.device.profileId == TAILSCALE_IDENTITY -> tunnelOperation { tunnels.ping(action.device.id) }
         connections.state.value.phase == LinkPhase.Connected && connections.state.value.authenticatedPeer?.device?.trustKey == action.device.trustKey -> {

@@ -32,6 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -67,7 +69,7 @@ internal fun KeymapPickPage(
             ) {
                 SinkBox(
                     onClick = { state.enterPick(null) },
-                    modifier = Modifier.align(Alignment.CenterStart).size(32.dp),
+                    modifier = Modifier.align(Alignment.CenterStart).size(32.dp).semantics { contentDescription = "返回" },
                     shape = RoundedCornerShape(10.dp),
                     color = Color.Transparent,
                 ) {
@@ -125,14 +127,12 @@ internal fun SmallAction(
     SinkBox(
         onClick = { if (enabled) onClick() },
         enabled = enabled,
-        modifier = Modifier.height(30.dp),
+        modifier = Modifier.height(30.dp).graphicsLayer { alpha = if (enabled) 1f else 0.35f },
         shape = RoundedCornerShape(10.dp),
         color = if (primary) RemotePalette.blue else Color.White.copy(alpha = 0.1f),
     ) {
         Box(
-            Modifier
-                .padding(horizontal = 16.dp)
-                .graphicsLayer { alpha = if (enabled) 1f else 0.35f },
+            Modifier.padding(horizontal = 16.dp),
             contentAlignment = Alignment.Center,
         ) {
             BasicText(label, style = TextStyle(fontSize = 13.sp, color = Color.White))
@@ -163,7 +163,7 @@ private fun ComboSlots(state: KeymapState) {
             val next = index == state.combo.size
             val motion = LocalPrototypeMotion.current
             val borderAlpha = if (next && !motion.reduced) {
-                val fraction = rememberLoopFraction(1400)
+                val fraction = rememberLoopFraction(1600)
                 0.45f + 0.55f * (1f - kotlin.math.abs(2f * fraction - 1f))
             } else 1f
             Box(
@@ -192,7 +192,7 @@ private fun ComboSlots(state: KeymapState) {
                     style = TextStyle(
                         fontSize = 13.sp,
                         fontWeight = if (filled) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (filled) Color.White else Color.White.copy(alpha = 0.8f),
+                        color = if (filled) Color.White else Color.White.copy(alpha = if (next) 0.8f else 0.4f),
                     ),
                 )
             }

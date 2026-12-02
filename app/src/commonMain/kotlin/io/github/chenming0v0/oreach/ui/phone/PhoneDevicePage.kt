@@ -30,11 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -116,16 +113,7 @@ private fun WindowsDetail(state: PhoneUiState, device: PhoneDevice) {
         onClick = { state.toast("「添加应用」在原型里没有展开") },
     ) {
         Column(
-            Modifier.fillMaxSize().drawBehind {
-                drawRoundRect(
-                    color = c.onSurface3,
-                    cornerRadius = CornerRadius(22.dp.toPx()),
-                    style = Stroke(
-                        width = 1.5.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())),
-                    ),
-                )
-            },
+            Modifier.fillMaxSize().prototypeQuickLaunchOutline(c.onSurface3),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {

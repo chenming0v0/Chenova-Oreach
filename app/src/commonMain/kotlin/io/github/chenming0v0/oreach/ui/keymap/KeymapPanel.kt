@@ -38,6 +38,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -74,6 +76,7 @@ fun KeymapPanelRows(
             OreachSwitch(
                 checked = state.on,
                 onCheckedChange = { onToggle() },
+                modifier = Modifier.semantics { contentDescription = "启用按键映射" },
             )
         }
         if (state.on) {
@@ -233,6 +236,7 @@ private fun KeymapEditBar(
                 .align(Alignment.TopCenter)
                 .padding(top = tabTop)
                 .size(44.dp, 22.dp)
+                .semantics { contentDescription = if (state.barUp) "展开编辑工具栏" else "收起编辑工具栏" }
                 .clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))
                 .background(Color(0xC71E1E22))
                 .clickable(

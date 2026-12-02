@@ -107,7 +107,7 @@ internal fun ColumnScope.OfficialDetailContent(model: DesktopModel, m: OfficialD
     DDialogBody {
         DialogRow("账号", model.officialAccount)
         DialogRow("线路", model.lines().filter { it.src == "official" }.joinToString(" / ") { it.name }.ifEmpty { "选择设备后查询" })
-        DialogRow("提供", "打洞判定，不提供中继")
+        DialogRow("提供", "账号、信令、打洞判定，不提供中继")
         ErrText(m.error)
     }
     BtnRow {
@@ -152,11 +152,12 @@ internal fun ColumnScope.LoginTsContent(model: DesktopModel, m: LoginTsModal) {
     val waitingForBrowser = m.waiting && !m.keyMode
     val colors = OreachTheme.colors
     DialogTitle(if (waitingForBrowser) "等待授权" else "登录 Tailscale")
-    DialogDesc(if (waitingForBrowser) "请在浏览器完成授权。" else "不用装 Tailscale 客户端，也不占系统 VPN。")
+    DialogDesc(if (waitingForBrowser) "请在浏览器完成授权，授权结果会自动更新。" else "不用装 Tailscale 客户端，也不占系统 VPN。")
     DDialogBody {
         if (waitingForBrowser) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp).clip(RoundedCornerShape(16.dp))
-                .background(if (colors.isDark) colors.surface3 else colors.surface2).padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                .background(if (colors.isDark) colors.surface3 else colors.surface2).heightIn(min = 68.dp).padding(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 DSpinner(22.dp, colors.srcTs)
                 Column(Modifier.weight(1f)) {
                     DTxt(ts.loginUrl ?: "正在获取授权地址…", size = 13.5.sp, maxLines = 3)

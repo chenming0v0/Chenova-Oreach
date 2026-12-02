@@ -111,7 +111,7 @@ private fun RouteImage(source: String, width: Dp, height: Dp, phase: Float, anim
             painter = painterResource(Res.drawable.prototype_landscape),
             contentDescription = null,
             modifier = Modifier.requiredSize(width * 1.2f, height * 1.2f)
-                .then(if (glass) Modifier.blur(26.dp, BlurredEdgeTreatment.Unbounded) else Modifier)
+                .then(if (glass) Modifier.blur(26.dp, BlurredEdgeTreatment.Rectangle) else Modifier)
                 .graphicsLayer {
                     scaleX = if (animateBackground) 1.02f + phase * .08f else 1f
                     scaleY = scaleX

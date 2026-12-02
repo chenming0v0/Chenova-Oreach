@@ -38,7 +38,7 @@ internal fun ColumnScope.AddServerContent(model: DesktopModel, m: AddServerModal
     when (m.step) {
         1 -> {
             DialogTitle(if (saved == null) "添加服务器" else "编辑服务器")
-            DialogDesc("粘贴部署 TUI 输出的地址和证书指纹。", 10.dp)
+            DialogDesc("在服务器上运行部署 TUI，把它输出的两项凭证（地址和证书指纹）粘贴到这里", 10.dp)
             DDialogBody {
                 DialogField("服务器地址", m.url, { m.url = it; m.trusted = false }, "https://")
                 DialogField("证书指纹（SHA-256）", m.fp, { m.fp = it; m.trusted = false }, "64 位十六进制", mono = true)
@@ -84,7 +84,7 @@ internal fun ColumnScope.AddServerContent(model: DesktopModel, m: AddServerModal
         }
         else -> {
             DialogTitle("登录 ${model.hostOf(m.url)}")
-            DialogDesc("账号保存在这台服务器上")
+            DialogDesc("账号在这台自有服务器上验证，登录请求不经过官方后端")
             DDialogBody {
                 DialogField("账号", m.username, { if (!m.busy) m.username = it }, "用户名")
                 DialogField("密码", m.pwd, { if (!m.busy) m.pwd = it }, "密码", password = true)
@@ -147,7 +147,7 @@ internal fun ColumnScope.ServerDetailContent(model: DesktopModel, m: ServerDetai
     val pinReview = profile != null && model.snapshot.account.needsPinReview(profile, m.error)
     var advanced by remember(m) { mutableStateOf(false) }
     DialogTitle(s.name)
-    DialogDesc((if (s.relay) "打洞 + 中继" else "中继能力未确认") + if (s.loggedIn) "" else " · 未登录")
+    DialogDesc("自有服务器 · " + (if (s.relay) "打洞 + 中继" else "中继能力未确认") + if (s.loggedIn) "" else " · 未登录")
     DDialogBody {
         DialogRow("地址", s.url)
         if (!pinReview) ServerStatus(model, s.id)

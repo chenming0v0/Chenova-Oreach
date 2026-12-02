@@ -20,14 +20,18 @@ internal fun LoadDevicePages(
     val signedIn = snapshot.orderedIdentities().filter { it.source != IdentitySource.Tailscale }.map { it.id }.toSet()
     val initialPages = snapshot.account.servers.mapValues { it.value.loadedAt }
     val attempted = remember(runtime, signedIn, initialPages, active) { mutableSetOf<Pair<String, String>>() }
-    val atEnd = scroll.maxValue != Int.MAX_VALUE && !scroll.canScrollForward
     val candidates = snapshot.account.servers.mapNotNull { (profileId, server) ->
         server.nextCursor?.takeIf { profileId in signedIn && accepts(snapshot.sourceKey(profileId)) }?.let { profileId to it }
     }
-    val pages = rememberUpdatedState(if (atEnd && !snapshot.account.busy) candidates else emptyList())
+    val pages = rememberUpdatedState(if (!snapshot.account.busy) candidates else emptyList())
     LaunchedEffect(runtime, active, attempted) {
         if (!active) return@LaunchedEffect
-        snapshotFlow { pages.value }.collect { available ->
+        snapshotFlow {
+            val laidOut = scroll.maxValue != Int.MAX_VALUE
+            val canScrollForward = scroll.canScrollForward
+            canScrollForward to if (laidOut && !canScrollForward) pages.value else emptyList()
+        }.collect { (aboveBoundary, available) ->
+            if (aboveBoundary) attempted.clear()
             for (candidate in available) {
                 val (profileId, cursor) = candidate
                 val latest = runtime.state.value.account

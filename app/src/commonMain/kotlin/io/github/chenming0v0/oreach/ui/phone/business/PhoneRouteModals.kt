@@ -12,10 +12,8 @@ import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
 import io.github.chenming0v0.oreach.ui.theme.*
 
 @Composable
-internal fun RoutePickModal(state: PhoneUiState) {
+internal fun RoutePickModal(state: PhoneUiState, modal: PhoneModal.RoutePick) {
     val c = OreachTheme.colors
-    val modal = LocalPhoneModal.current.modal
-    val target = state.snapshot.connection.selectedDevice
     BusinessDialog(wide = true, onDismiss = state::pop) {
         DialogTitle("默认线路")
         DialogDesc("连接设备时默认走这条，连接前还能临时换")
@@ -45,7 +43,7 @@ internal fun RoutePickModal(state: PhoneUiState) {
                         }
                         if (items.isEmpty()) when {
                             kind == SourceKind.Official && !state.officialLoggedIn -> ActionOption("srv", "未登录", "登录官方账号后查看线路", "去登录") { state.push(PhoneModal.LoginOfficial()) }
-                            kind == SourceKind.Tailscale && !state.tsLoggedIn -> ActionOption("srv", "未登录", "登录后接入 Tailnet", "去登录") { state.push(PhoneModal.LoginTs()) }
+                            kind == SourceKind.Tailscale && !state.tsLoggedIn -> ActionOption("srv", "未登录", "登录后可用点对点直连或 DERP 中转", "去登录") { state.push(PhoneModal.LoginTs()) }
                             kind == SourceKind.Server && state.servers.isEmpty() -> ActionOption("plus", "还没有服务器", "粘贴地址和证书指纹即可添加", "添加") { state.push(PhoneModal.AddServer()) }
                             else -> Footnote("选择设备后查看线路")
                         }
@@ -55,8 +53,18 @@ internal fun RoutePickModal(state: PhoneUiState) {
             ErrorText(state.snapshot.connection.routeNotice?.message)
         }
         DialogButtons {
-            PhoneButton("重新测速", Modifier.weight(1f), primary = false, enabled = !state.measuring && !modal.pending) {
-                if (target != null) state.submit(modal, UiAction.MeasureDevice(target)) else state.remeasure()
+            PhoneButton(if (modal.measuring) "测速中…" else "重新测速", Modifier.weight(1f), primary = false,
+                enabled = !modal.measuring && !modal.pending && state.snapshot.account.profiles.isNotEmpty()) {
+                modal.measuring = true
+                modal.error = null
+                state.perform(UiAction.MeasureServers) { result ->
+                    modal.measuring = false
+                    when (result) {
+                        is UiResult.Completed -> state.toast(result.message)
+                        is UiResult.Unavailable -> modal.error = result.reason
+                        is UiResult.Accepted -> Unit
+                    }
+                }
             }
             PhoneButton("完成", Modifier.weight(1f), onClick = state::pop)
         }
@@ -81,7 +89,8 @@ internal fun ConnectRouteModal(state: PhoneUiState, modal: PhoneModal.ConnectRou
     }
     BusinessDialog(wide = true, onDismiss = state::pop) {
         DialogTitle("${modal.mode.label} · 选择线路")
-        DialogDesc(target?.let { "${it.name} · ${snapshot.phoneSourceLabel(it.profileId)}" } ?: "设备已不可用")
+        val bindingCount = state.devices.firstOrNull { it.id == modal.deviceId }?.via?.size ?: 1
+        DialogDesc(target?.let { "${it.name} · 已绑定 $bindingCount 个账号 · 只显示已登录的线路" } ?: "设备已不可用")
         DialogBody {
             if (busy) Box(Modifier.fillMaxWidth().guide(GuideTargetIds.PICK_LOADING)) { WaitingBox("正在查询可用线路…") }
             lines.groupBy { it.srcKey }.entries.forEachIndexed { groupIndex, (source, group) ->
@@ -208,7 +217,9 @@ internal fun ConnectModal(state: PhoneUiState, modal: PhoneModal.Connect) {
             val error = snapshot.phoneConnectError(modal.error)
             if (modal.fail && error != null) NoticeBox(error, warn = true, modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
             else ErrorText(error)
-            if (modal.fail && modal.path.src == SourceKind.Official) Footnote("官方线路只打洞，不提供中转。")
+            if (modal.fail && modal.path.src == SourceKind.Official) {
+                Footnote("官方线路只打洞，不提供中转；如需中转，可尝试支持中继的自有服务器或 Tailscale。")
+            }
             if (modal.pending) WaitingBox(if (modal.cancelling) "正在停止连接并释放媒体资源…" else "正在停止旧会话并重新查询…")
         }
         DialogButtons {

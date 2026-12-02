@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,7 +57,7 @@ fun SettingsPage(model: DesktopModel) {
                         "登录 Windows 后自动启动")
                     SystemSettingRow(model.systemSettings, DesktopSystemSetting.PreventSleep, "bolt", "防止电脑休眠",
                         "休眠后无法被远控，建议开启")
-                    SettingRow("refresh", "自动更新", "空闲时自动更新，不打扰正在进行的远控", toggle = model.prefs.autoupdate, onToggle = { model.prefs = model.prefs.copy(autoupdate = it) })
+                    SettingRow("refresh", "自动更新", "空闲时自动更新，不打扰正在进行的远控", unavailable = true)
                     SettingRow("image", "外观", null, trailing = { ThemeSegment(model) })
                     val shown = model.shownIdentity()
                     SettingRow(
@@ -68,21 +69,24 @@ fun SettingsPage(model: DesktopModel) {
                     val cur = model.currentLine()
                     SettingRow(
                         "route", "默认线路",
-                        if (cur != null) "${cur.name} · ${if (cur.src == "official") "官方服务器" else if (cur.src == "server") "自有服务器" else "Tailscale"}${if (model.isAuto()) "（自动）" else ""}" else "登录后可选",
+                        if (cur != null) "${cur.name} · ${if (cur.src == "official") "官方服务器" else if (cur.src == "server") "自有服务器" else "Tailscale"}${if (model.isAuto()) "（自动）" else ""}"
+                        else model.snapshot.defaultRouteEmptyReason(model.identities().isNotEmpty()),
                         trailing = { DSmallButton("选择") { model.openModal(RouteModal()) } },
                     )
-                    SettingRow("bolt", "自动测速", "定时测速设置当前尚未接入", toggle = model.prefs.autoMeasure, onToggle = { model.prefs = model.prefs.copy(autoMeasure = it) })
-                    SettingRow("server", "打洞失败时自动改走中继", "只对支持中继的线路生效，官方线路除外", toggle = model.prefs.autoRelay, onToggle = { model.prefs = model.prefs.copy(autoRelay = it) })
+                    SettingRow("bolt", "自动测速", "目前可按需手动测速", unavailable = true)
+                    SettingRow("server", "打洞失败时自动改走中继", "只对支持中继的线路生效，官方线路除外", unavailable = true)
                     SettingRow(
                         "shield", "接受官方转交", "在每台自建服务器的详情里单独设置",
                         trailing = { DSmallButton("线路与登录") { model.view = DesktopView.Servers } },
                     )
                 }
                 "safe" -> {
-                    SettingRow("lock", "远控结束后被控端自动锁屏", null, toggle = model.prefs.lockAfter, onToggle = { model.prefs = model.prefs.copy(lockAfter = it) })
-                    SettingRow("volume", "被控端静音运行", "被控端设为静音，控制端仍能听到声音", toggle = model.prefs.mute, onToggle = { model.prefs = model.prefs.copy(mute = it) })
-                    SettingRow("eye-off", "防窥模式", "远控时关闭被控端显示屏", toggle = model.prefs.privacy, onToggle = { model.prefs = model.prefs.copy(privacy = it) })
-                    SettingRow("key", "证书指纹变化时提醒", "防止服务器被静默替换，始终开启", toggle = true, onToggle = { model.showToast("这一项始终开启") })
+                    SettingRow("lock", "远控结束后被控端自动锁屏", null, unavailable = true)
+                    SettingRow("volume", "被控端静音运行", "被控端设为静音，控制端仍能听到声音", unavailable = true)
+                    SettingRow("eye-off", "防窥模式", "远控时关闭被控端显示屏", unavailable = true)
+                    SettingRow("key", "证书指纹变化时提醒", "防止服务器被静默替换", trailing = {
+                        DTxt("始终开启", color = c.onSurface2, size = 13.5.sp)
+                    })
                 }
                 else -> {
                     SettingRow(
@@ -128,8 +132,7 @@ private fun SettingRow(
     icon: String,
     title: String,
     desc: String?,
-    toggle: Boolean? = null,
-    onToggle: (Boolean) -> Unit = {},
+    unavailable: Boolean = false,
     trailing: @Composable () -> Unit = {},
     descriptionLines: Int = 2,
 ) {
@@ -150,12 +153,7 @@ private fun SettingRow(
             if (desc != null) DTxt(desc, modifier = Modifier.padding(top = 4.dp), color = c.onSurface2, size = 12.5.sp, maxLines = descriptionLines, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(10.dp))
-        if (toggle != null) {
-            DTxt(if (toggle) "开" else "关", color = c.onSurface2, size = 13.5.sp, modifier = Modifier.padding(end = 10.dp))
-            DSwitch(toggle, onToggle)
-        } else {
-            trailing()
-        }
+        if (unavailable) DTxt("当前不可用", color = c.onSurface2, size = 13.5.sp) else trailing()
     }
 }
 
@@ -182,6 +180,8 @@ private fun ThemeSegment(model: DesktopModel) {
                 Modifier
                     .weight(1f)
                     .height(28.dp)
+                    .then(if (on) Modifier.shadow(5.dp, RoundedCornerShape(9.dp), clip = false,
+                        ambientColor = c.primary.copy(alpha = .35f), spotColor = c.primary.copy(alpha = .45f)) else Modifier)
                     .clip(RoundedCornerShape(9.dp))
                     .background(if (on) c.primary else androidx.compose.ui.graphics.Color.Transparent)
                     .clickable { model.perform(UiAction.SetTheme(mode)) },

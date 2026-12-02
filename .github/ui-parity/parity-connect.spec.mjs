@@ -71,6 +71,11 @@ for (const size of visualSizes.filter(({ name }) => name === 'phone' || name ===
     await reference.locator('[data-act="fail-switch"]').click();
     await capturePair(page, reference, info, `${size.name}-tailnet-reselect`, 'tailnet-reselect', scope);
     expect(await callsFor(page, 'connect')).toHaveLength(1);
+    await clickAction(page, '连接', true);
+    await expect.poll(async () => (await callsFor(page, 'connect')).length).toBe(2);
+    const retry = await lastCall(page, 'connect');
+    expect(retry.request).toMatchObject({ target_device_id: target, user_confirmed: true });
+    expect(retry.request.route_id).not.toBe(start.request.route_id);
     assertZeroMedia(await dtoCalls(page));
   });
 }

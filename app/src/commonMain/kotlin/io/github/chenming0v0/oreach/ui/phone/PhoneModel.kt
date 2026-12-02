@@ -186,7 +186,9 @@ sealed class PhoneModal {
     class Account : PhoneModal()
     class DisplayPick : PhoneModal()
     class FilterPick : PhoneModal()
-    class RoutePick : PhoneModal()
+    class RoutePick : PhoneModal() {
+        var measuring by mutableStateOf(false)
+    }
     class ConnectRoute(val deviceId: String, val mode: DeviceMode, initialPick: String?) : PhoneModal() {
         var pick by mutableStateOf(initialPick)
     }
@@ -301,7 +303,6 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
         private set
     var actionError by mutableStateOf<String?>(null)
         private set
-    val measuring get() = snapshot.account.busy || snapshot.connection.routesBusy || snapshot.tailscale.busy
     val latencies get() = lines().mapNotNull { line -> line.base?.let { line.id to it } }.toMap()
     internal val routeHistory = RouteLatencyHistory()
     val officialLines get() = lines().filter { it.src == SourceKind.Official }
@@ -470,7 +471,6 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
     fun levelText(level: String): String = when (level) { "good" -> "流畅"; "fair" -> "一般"; "poor" -> "较差"; else -> "待测速" }
     fun lineMeta(line: PhoneLine): String = routeSummary(line.srcKey, line.sub.substringBefore(" · "))
     fun sampleLatency() { /* 兼容旧定时调用；实际测量必须由动作发起。 */ }
-    fun remeasure() { snapshot.account.profiles.forEach { perform(UiAction.MeasureServer(it.id)) } }
     fun updateServer(id: String, change: (PhoneServer) -> PhoneServer) { unavailable("请使用服务器配置或登录动作") }
     fun logoutOfficial() { snapshot.account.profiles.firstOrNull { it.source == IdentitySource.Official }?.let { perform(UiAction.Logout(it.id)) } }
     fun logoutTailscale() { perform(UiAction.LogoutTailscale) }

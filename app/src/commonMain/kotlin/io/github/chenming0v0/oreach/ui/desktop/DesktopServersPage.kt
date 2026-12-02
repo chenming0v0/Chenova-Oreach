@@ -25,6 +25,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -49,7 +51,7 @@ fun ServersPage(model: DesktopModel) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            ServerListText("服务器", size = 30.sp, lineHeight = 41.sp, weight = FontWeight.Bold)
+            ServerListText("服务器", size = 30.sp, lineHeight = 41.sp, modifier = Modifier.semantics { heading() }, weight = FontWeight.Bold)
             Row(
                 Modifier
                     .guide(GuideTargetIds.SERVERS_ADD)

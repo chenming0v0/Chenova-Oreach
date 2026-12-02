@@ -224,7 +224,7 @@ private fun MainPage(
     Spacer(Modifier.height(10.dp))
     PanelCard {
         Column {
-            Box(Modifier.padding(10.dp)) {
+            Box(Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) {
                 OreachSegmented(
                     options = listOf(SegmentOption("屏幕触控"), SegmentOption("鼠标指针")),
                     selectedIndex = if (state.touchMode == TouchMode.TOUCH) 0 else 1,
@@ -605,9 +605,10 @@ private fun SystemPage(
     input: RemoteInputController,
     onConfirmPower: (Boolean) -> Unit,
 ) {
+    val keyboardEnabled = input.enabled && state.actions.keyboardAvailable
     PanelCard {
         Column {
-            RemoteValueRow("lock", "锁定桌面", onClick = { input.chord("Win+L") }, enabled = input.enabled, chevron = false)
+            RemoteValueRow("lock", "锁定桌面", onClick = { input.chord("Win+L") }, enabled = keyboardEnabled, chevron = false)
             OreachDivider()
             RemoteValueRow("restart", "重启电脑", onClick = { onConfirmPower(true) }, enabled = state.canControl && state.actions.power != null, chevron = false)
             OreachDivider()
@@ -616,7 +617,7 @@ private fun SystemPage(
     }
     Spacer(Modifier.height(10.dp))
     PanelCard {
-        RemoteValueRow("chart", "任务管理器", onClick = { input.chord("Ctrl+Shift+Esc") }, enabled = input.enabled, chevron = false)
+        RemoteValueRow("chart", "任务管理器", onClick = { input.chord("Ctrl+Shift+Esc") }, enabled = keyboardEnabled, chevron = false)
     }
 }
 

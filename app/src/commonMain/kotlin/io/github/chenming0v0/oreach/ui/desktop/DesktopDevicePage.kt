@@ -171,7 +171,7 @@ private fun ToolButton(icon: String, label: String, modifier: Modifier, enabled:
     DHoverBox(
         modifier.height(50.dp),
         enabled = enabled,
-        onClick = if (enabled) onClick else null,
+        onClick = onClick,
     ) {
         val tint = if (enabled) c.onSurface else c.onSurface3
         if (stacked) {
@@ -280,14 +280,16 @@ private fun QuickLaunch(model: DesktopModel, d: DesktopDevice) {
             Modifier
                 .fillMaxWidth()
                 .height(200.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(c.surface)
+                .clip(RoundedCornerShape(22.dp))
+                .prototypeQuickLaunchOutline(c.onSurface3)
                 .clickable { model.openModal(AppsModal(d.id)) },
             contentAlignment = Alignment.Center,
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                DIcon("plus", 26.dp, c.onSurface2, 1.8f)
-                DTxt("添加应用", color = c.onSurface2, size = 13.sp, modifier = Modifier.padding(top = 8.dp))
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(56.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
+                    DIcon("plus", 26.dp, c.onSurface, 1.8f)
+                }
+                DTxt("添加应用", size = 15.sp)
             }
         }
     } else {

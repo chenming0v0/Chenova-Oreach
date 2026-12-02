@@ -61,6 +61,8 @@ fun RemoteRail(
     onTasks: () -> Unit,
     modifier: Modifier = Modifier,
     opsModifier: Modifier = Modifier,
+    keyboardEnabled: Boolean = true,
+    shortcutsEnabled: Boolean = true,
 ) {
     Column(
         modifier = modifier
@@ -73,20 +75,22 @@ fun RemoteRail(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         RailItem("sliders", "操作", panelOpen, onOps, opsModifier)
-        RailItem("keyboard", "键盘", keyboardOpen, onKeyboard)
-        RailItem("desk", "显示桌面", false, onShowDesktop)
-        RailItem("grid", "展示所有窗口", tasksOpen, onTasks)
+        RailItem("keyboard", "键盘", keyboardOpen, onKeyboard, enabled = keyboardEnabled)
+        RailItem("desk", "显示桌面", false, onShowDesktop, enabled = shortcutsEnabled)
+        RailItem("grid", "展示所有窗口", tasksOpen, onTasks, enabled = shortcutsEnabled)
     }
 }
 
 @Composable
-private fun RailItem(icon: String, label: String, on: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun RailItem(icon: String, label: String, on: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    val tint = if (!enabled) Color.White.copy(alpha = .34f) else if (on) RemotePalette.blue else RemotePalette.white86
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
+                enabled = enabled,
                 onClick = onClick,
             )
             .padding(vertical = 6.dp),
@@ -96,7 +100,7 @@ private fun RailItem(icon: String, label: String, on: Boolean, onClick: () -> Un
         Glyph(
             icon,
             24.dp,
-            if (on) RemotePalette.blue else RemotePalette.white86,
+            tint,
             1.7f,
             modifier = Modifier.graphicsLayer {
                 scaleX = if (on) 1.12f else 1f
@@ -107,7 +111,7 @@ private fun RailItem(icon: String, label: String, on: Boolean, onClick: () -> Un
             label,
             style = TextStyle(
                 fontSize = 10.5.sp,
-                color = if (on) RemotePalette.blue else RemotePalette.white86,
+                color = tint,
             ),
         )
     }

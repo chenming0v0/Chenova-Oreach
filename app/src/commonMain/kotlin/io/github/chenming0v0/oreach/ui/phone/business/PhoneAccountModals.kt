@@ -59,8 +59,9 @@ internal fun AccountModal(state: PhoneUiState) {
             PhoneRow(
                 title = "在「我的」页显示",
                 onClick = { state.push(PhoneModal.DisplayPick()) },
-                modifier = Modifier.padding(top = 4.dp).guide(GuideTargetIds.ACCOUNT_DISPLAY),
+                modifier = Modifier.guide(GuideTargetIds.ACCOUNT_DISPLAY),
                 contentStart = 24.dp,
+                contentEnd = 20.dp,
             ) {
                 PText(
                     if (state.display == "auto" || ids.none { it.key == state.display }) "自动" else shown?.name.orEmpty(),

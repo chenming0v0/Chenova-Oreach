@@ -40,7 +40,8 @@ import io.github.chenming0v0.oreach.domain.TAILSCALE_IDENTITY
 fun AssistPage(model: DesktopModel) {
     val c = OreachTheme.colors
     val signed = model.identities().isNotEmpty()
-    val ready = model.partnerId.isNotBlank()
+    val tailscaleOnly = signed && model.tsLoggedIn && !model.officialLoggedIn && model.servers.none { it.loggedIn }
+    val ready = model.partnerId.isNotBlank() && !tailscaleOnly
     val clipboard = LocalClipboardManager.current
     val home = model.hostHome()
     val recentChips = model.recent
@@ -63,10 +64,10 @@ fun AssistPage(model: DesktopModel) {
                 }
             }
             DDivider()
-            Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 20.dp)) {
+            Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 14.dp, bottom = 16.dp)) {
                 if (home == null) {
                     DTxt(
-                        if (signed && model.tsLoggedIn && !model.officialLoggedIn && model.servers.none { it.loggedIn }) "Tailscale 使用节点身份，可在下方开启监听。"
+                        if (tailscaleOnly) "Tailscale 使用节点身份，可在下方开启监听。"
                         else if (signed) "本机尚未注册，请查看服务器状态。"
                         else "登录并允许远程协助后，可在本机批准对方的请求。",
                         modifier = Modifier.guide(GuideTargetIds.ASSIST_TS_ONLY).padding(top = 12.dp),
@@ -101,7 +102,8 @@ fun AssistPage(model: DesktopModel) {
         ) {
             Column(Modifier.padding(horizontal = 22.dp, vertical = 18.dp)) {
                 DTxt("远控伙伴设备", size = 17.sp, weight = FontWeight.SemiBold)
-                DTxt("选择伙伴所在账号，通过设备 ID 发起请求", modifier = Modifier.padding(top = 4.dp), color = c.onSurface2, size = 13.sp)
+                DTxt(if (tailscaleOnly) "仅登录 Tailscale 时，请从「全部设备」连接伙伴" else "选择伙伴所在账号，通过设备 ID 发起请求",
+                    modifier = Modifier.padding(top = 4.dp), color = c.onSurface2, size = 13.sp)
             }
             DDivider()
             Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 20.dp)) {
@@ -115,7 +117,9 @@ fun AssistPage(model: DesktopModel) {
                         placeholder = "请输入设备 ID",
                         background = c.surface2,
                     )
-                    if (signed) {
+                    if (tailscaleOnly) {
+                        DPrimaryButton("去全部设备", Modifier.width(120.dp), height = 50.dp) { model.view = DesktopView.All }
+                    } else if (signed) {
                         DPrimaryButton("连接", Modifier.width(120.dp), enabled = ready, height = 50.dp) {
                             openAssist(model, model.partnerId)
                         }
@@ -124,8 +128,8 @@ fun AssistPage(model: DesktopModel) {
                     }
                 }
                 Column(Modifier.fillMaxWidth().guide(GuideTargetIds.ASSIST_RECENT)) {
-                    DDivider(Modifier.padding(top = 22.dp))
-                    Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    DDivider(Modifier.padding(top = 16.dp))
+                    Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         DTxt("最近连接", size = 14.5.sp, weight = FontWeight.Medium)
                         Spacer(Modifier.weight(1f))
                         if (recentChips.isNotEmpty()) {

@@ -163,12 +163,12 @@ private fun RouteHero(state: PhoneUiState, line: PhoneLine) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Box(Modifier.padding(bottom = 5.dp)) { SignalBars(level, heroColor) }
-                        PrototypeLatency(if (state.measuring) null else state.latOf(line)) {
+                        PrototypeLatency(state.latOf(line)) {
                             PText(it, PhoneType.routeName.copy(fontSize = 32.sp, lineHeight = 32.sp), Color.White)
                         }
                         PText("ms", PhoneType.caption, Color.White.copy(alpha = 0.75f), Modifier.padding(bottom = 3.dp))
                         PText(
-                            if (state.measuring) "测速中" else state.levelText(level),
+                            state.levelText(level),
                             PhoneType.caption.copy(fontWeight = FontWeight.Medium), heroColor, Modifier.padding(bottom = 3.dp),
                         )
                     }

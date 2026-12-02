@@ -20,12 +20,16 @@ internal fun AddServerModal(state: PhoneUiState, modal: PhoneModal.AddServer) {
     BusinessDialog(onDismiss = state::pop) {
         DialogSteps(modal.step)
         DialogTitle(when (modal.step) { 1 -> if (modal.existingProfileId == null) "添加服务器" else "编辑服务器"; 2 -> if (modal.fp.isBlank()) "确认服务器证书" else "核对证书指纹"; else -> "登录 ${state.hostOf(modal.url)}" })
-        DialogDesc(when (modal.step) { 1 -> "粘贴部署 TUI 输出的地址和证书指纹。"; 2 -> if (modal.fp.isBlank()) "此连接使用公共 CA 验证证书。" else "请与 TUI 输出逐段核对，一致才信任。"; else -> "请使用这台服务器上的账号登录。" })
+        DialogDesc(when (modal.step) {
+            1 -> "在服务器上运行部署 TUI，把它输出的两项凭证（地址和证书指纹）粘贴到这里"
+            2 -> if (modal.fp.isBlank()) "此连接使用公共 CA 验证证书。" else "请与 TUI 输出逐段核对，一致才信任。"
+            else -> "账号在这台自有服务器上验证，登录请求不经过官方后端"
+        })
         DialogBody {
             when (modal.step) {
                 1 -> {
                     FieldBlock("服务器地址") { PhoneTextField(modal.url, { modal.url = it }, "https://") }
-                    FieldBlock("证书指纹（SHA-256）") { PhoneTextField(modal.fp, { modal.fp = it }, "自签证书必须核对指纹", mono = true) }
+                    FieldBlock("证书指纹（SHA-256）") { PhoneTextField(modal.fp, { modal.fp = it }, "64 位十六进制", mono = true) }
                     Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp), contentAlignment = Alignment.CenterStart) {
                         DialogLink(if (advanced) "收起高级选项" else "高级选项") { advanced = !advanced }
                     }
@@ -87,7 +91,7 @@ internal fun AddServerModal(state: PhoneUiState, modal: PhoneModal.AddServer) {
                             it.url == modal.url && it.source == IdentitySource.SelfHosted && it.fingerprint == modal.fp
                         }
                         if (profile == null) modal.error = "未取得保存后的服务器配置"
-                        else { modal.savedProfileId = profile.id; modal.existingProfileId = profile.id; modal.step = 3; state.toast("已保存 ${profile.name}") }
+                        else { modal.savedProfileId = profile.id; modal.existingProfileId = profile.id; modal.step = 3 }
                     }
                     else -> {
                         val id = modal.savedProfileId
@@ -114,7 +118,7 @@ internal fun ServerDetailModal(state: PhoneUiState, modal: PhoneModal.ServerDeta
     val pinReview = profile != null && state.snapshot.account.needsPinReview(profile, modal.error)
     BusinessDialog(onDismiss = state::pop) {
         DialogTitle(profile?.name ?: "服务器配置已移除")
-        DialogDesc((if (server?.relay == true) "打洞 + 中继" else "中继能力未确认") + if (server?.loggedIn == true) "" else " · 未登录")
+        DialogDesc("自有服务器 · " + (if (server?.relay == true) "打洞 + 中继" else "中继能力未确认") + if (server?.loggedIn == true) "" else " · 未登录")
         DialogBody {
             if (profile != null) {
                 DialogRow("地址", profile.url)

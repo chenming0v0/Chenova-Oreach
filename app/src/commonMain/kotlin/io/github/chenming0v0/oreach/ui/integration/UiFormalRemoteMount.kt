@@ -102,6 +102,8 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
     val actions = RemoteSessionActions(
         stop = { bridge.submit(UiAction.Stop) },
         input = presentationInput.takeIf { snapshot.media.target != null && presentation.input.any && snapshot.media.platform.inputAvailable },
+        keyboardAvailable = presentation.input.keyboard,
+        textAvailable = presentation.input.text,
         haptic = if (phone) ({ haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }) else null,
         setVolume = if (canPresent && snapshot.media.platform.volumeAvailable) ({ bridge.submit(UiAction.SetVolume(it)) }) else null,
         setInputEnabled = if (permitted && snapshot.media.platform.inputAvailable) ({ bridge.submit(UiAction.SetInputEnabled(it)) }) else null,

@@ -17,10 +17,12 @@ internal fun LoginPickModal(state: PhoneUiState) {
     BusinessDialog(onDismiss = state::pop) {
         DialogTitle("登录")
         DialogDesc("三种方式任选，也可以都登录。")
-        MethodRow(SourceKind.Official, "官方账号", "永不收费，只做打洞", modifier = Modifier.guide(GuideTargetIds.LOGIN_OFFICIAL).prototypeEnter(0, PrototypeEnter.DialogItem)) { state.push(PhoneModal.LoginOfficial()) }
-        MethodRow(SourceKind.Server, "自己的服务器", "自建默认带中继", modifier = Modifier.guide(GuideTargetIds.LOGIN_SERVER).prototypeEnter(1, PrototypeEnter.DialogItem)) { state.push(PhoneModal.AddServer()) }
-        MethodRow(SourceKind.Tailscale, "Tailscale", "不用装客户端，不占系统 VPN", modifier = Modifier.guide(GuideTargetIds.LOGIN_TS).prototypeEnter(2, PrototypeEnter.DialogItem)) { state.push(PhoneModal.LoginTs()) }
-        DialogButtons { PhoneButton("稍后再说", Modifier.weight(1f), primary = false, onClick = state::pop) }
+        DialogBody {
+            MethodRow(SourceKind.Official, "官方账号", "永不收费，只做打洞", modifier = Modifier.guide(GuideTargetIds.LOGIN_OFFICIAL).prototypeEnter(0, PrototypeEnter.DialogItem), verticalPadding = 12.dp) { state.push(PhoneModal.LoginOfficial()) }
+            MethodRow(SourceKind.Server, "自己的服务器", "自建默认带中继", modifier = Modifier.guide(GuideTargetIds.LOGIN_SERVER).prototypeEnter(1, PrototypeEnter.DialogItem), verticalPadding = 12.dp) { state.push(PhoneModal.AddServer()) }
+            MethodRow(SourceKind.Tailscale, "Tailscale", "不用装客户端，不占系统 VPN", modifier = Modifier.guide(GuideTargetIds.LOGIN_TS).prototypeEnter(2, PrototypeEnter.DialogItem), verticalPadding = 12.dp) { state.push(PhoneModal.LoginTs()) }
+        }
+        DialogButtons(top = 6.dp) { PhoneButton("稍后再说", Modifier.weight(1f), primary = false, onClick = state::pop) }
     }
 }
 
@@ -144,7 +146,7 @@ internal fun OfficialDetailModal(state: PhoneUiState) {
         DialogBody {
             DialogRow("账号", state.officialAccount.ifEmpty { "未登录" })
             DialogRow("线路", state.lines().filter { it.src == SourceKind.Official }.joinToString(" / ") { it.name }.ifEmpty { "选择设备后查询" })
-            DialogRow("提供", "打洞判定，不提供中继")
+            DialogRow("提供", "账号、信令、打洞判定，不提供中继")
             ModalStatus(state, modal)
         }
         DialogButtons {
@@ -178,7 +180,7 @@ internal fun LoginTsModal(state: PhoneUiState, modal: PhoneModal.LoginTs) {
     DisposableEffect(modal) { onDispose { modal.key = "" } }
     BusinessDialog(onDismiss = state::pop) {
         DialogTitle(if (modal.waiting) "等待授权" else "登录 Tailscale")
-        DialogDesc(if (modal.waiting) "在浏览器完成授权后，此处会显示实际登录结果。" else "不用装 Tailscale 客户端，也不占系统 VPN。")
+        DialogDesc(if (modal.waiting) "请在浏览器完成授权，授权结果会自动更新。" else "不用装 Tailscale 客户端，也不占系统 VPN。")
         DialogBody {
             if (modal.waiting) {
                 if (modal.error == null && tunnel.notice == null) WaitingBox(tunnel.loginUrl ?: "正在获取授权地址…", OreachTheme.colors.srcTs, "正在接入 Tailnet…")
@@ -204,7 +206,7 @@ internal fun LoginTsModal(state: PhoneUiState, modal: PhoneModal.LoginTs) {
             }
         }
         DialogButtons {
-            PhoneButton("取消", Modifier.weight(1f), primary = false, onClick = state::pop)
+            PhoneButton("取消", Modifier.weight(1f), primary = false, enabled = !modal.waiting || !modal.pending, onClick = state::pop)
             if (!modal.waiting && modal.keyMode) PhoneButton("登录", Modifier.weight(1f), enabled = !modal.pending) {
                 if (modal.key.isBlank()) modal.error = "请填写 Auth Key"
                 else state.submit(modal, UiAction.LoginTailscaleKey(modal.key.trim())) {

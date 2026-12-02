@@ -172,6 +172,10 @@ class RemoteSessionState(
 
     /** 同一会话内回填；换会话须创建新的state，防止旧统计和按键跨目标沿用。 */
     fun update(info: RemoteSessionInfo, runtime: RemoteRuntimeState, statistics: RemoteStatistics, actions: RemoteSessionActions = this.actions) {
+        if (runtime.fullscreen && !this.runtime.fullscreen) {
+            closePanel()
+            keyboardTab = null
+        }
         this.info = info
         this.runtime = runtime
         this.statistics = statistics
@@ -214,7 +218,11 @@ class RemoteSessionState(
         callback(enable)
     }
     fun toggleMic() = unavailable("麦克风")
-    fun toggleFullscreen() { actions.setFullscreen?.invoke(!fullscreen) ?: unavailable("全屏") }
+    fun toggleFullscreen() {
+        val setFullscreen = actions.setFullscreen ?: return unavailable("全屏")
+        if (!fullscreen) closePanel()
+        setFullscreen(!fullscreen)
+    }
     fun togglePref(pref: RemotePref) = unavailable(pref.label)
     fun switchLine(line: RemoteLine): String? {
         if (!line.ok || line.offline) return "该线路当前不可用"

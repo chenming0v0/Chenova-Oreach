@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 
@@ -35,7 +36,7 @@ import io.github.chenming0v0.oreach.ui.integration.*
 import io.github.chenming0v0.oreach.ui.theme.*
 
 @Composable
-internal fun MethodRow(kind: SourceKind, title: String, sub: String, icon: String = kind.icon, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun MethodRow(kind: SourceKind, title: String, sub: String, icon: String = kind.icon, modifier: Modifier = Modifier, verticalPadding: Dp = 14.dp, onClick: () -> Unit) {
     val c = OreachTheme.colors
     Pressable(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 10.dp).then(modifier)
@@ -44,7 +45,7 @@ internal fun MethodRow(kind: SourceKind, title: String, sub: String, icon: Strin
         onClick = onClick,
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = verticalPadding),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -164,7 +165,6 @@ internal fun LineOption(
                 PText(
                     line.sub,
                     PhoneType.caption, if (selected) c.primary else c.onSurface2,
-                    maxLines = if (enabled) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis,
                 )
             }
             if (line.base != null && enabled) {
@@ -195,7 +195,7 @@ internal fun ActionOption(icon: String, title: String, sub: String, link: String
             }
             Column(Modifier.weight(1f)) {
                 PText(title, PhoneType.rowTitle, maxLines = 1)
-                PText(sub, PhoneType.caption, c.onSurface2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                PText(sub, PhoneType.caption, c.onSurface2)
             }
             PText(link, PhoneType.label, c.primary, maxLines = 1)
         }

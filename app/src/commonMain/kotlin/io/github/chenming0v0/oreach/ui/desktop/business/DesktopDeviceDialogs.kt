@@ -103,10 +103,11 @@ internal fun ToolsContent(model: DesktopModel, m: ToolsModal) {
         Triple("port", "port", "端口映射"), Triple("view", "play", "观看模式"), Triple("wake", "power", "远程开机"),
         Triple("shutdown", "power", "关机"),
     )
-    Column(Modifier.fillMaxWidth()) {
-        tools.forEach { (key, icon, label) ->
+    DDialogBody {
+        tools.forEachIndexed { index, (key, icon, label) ->
+            if (index > 0) DDivider(Modifier.padding(start = 64.dp))
             val enabled = if (key == "wake") !d.online else d.online
-            DHoverBox(Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(8.dp), enabled = enabled, onClick = if (enabled) {
+            DHoverBox(Modifier.fillMaxWidth().height(66.dp), shape = RoundedCornerShape(8.dp), enabled = enabled, onClick = if (enabled) {
                 {
                     if (key == "view") {
                         model.dismiss(m)

@@ -289,7 +289,7 @@ private val TOURS: Map<GuideScreen, List<GuideStep>> = mapOf(
             id = "servers-1",
             targetId = GuideTargetIds.SERVERS_DEFAULT,
             title = "默认线路",
-            textPhone = "选择设备后，这里显示可用线路和测量值。连接前会核对目标设备和线路有效期。",
+            textPhone = "选择设备后可在这里看到可用线路和测量值，连接前会核对目标和线路有效期。",
             requiresSigned = true,
         ),
         GuideStep(

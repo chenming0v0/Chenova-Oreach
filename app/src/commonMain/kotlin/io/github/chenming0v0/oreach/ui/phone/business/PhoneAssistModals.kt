@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.ui.phone
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -63,10 +66,17 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
                         val label = if (owned != null) "我的设备" else device.id
                         "$label · ${device.recentPath ?: state.snapshot.phoneSourceLabel(device.profileId)}"
                     }
+                    val colors = OreachTheme.colors
+                    val tint = if (favorites) Color(0xFFF5A524) else colors.primary
                     PhoneRow(device.name, sub = subtitle,
-                        icon = if (favorites) "star" else if (owned != null) "devices" else "assist",
-                        iconTint = if (favorites) Color(0xFFF5A524) else null,
+                        iconContent = {
+                            Box(Modifier.size(30.dp).background(tint.copy(alpha = .13f), RoundedCornerShape(8.dp)),
+                                contentAlignment = Alignment.Center) {
+                                PhoneIcon(if (favorites) "star" else if (owned != null) "devices" else "assist", 17.dp, tint)
+                            }
+                        },
                         modifier = Modifier.prototypeEnter(index, PrototypeEnter.DialogItem),
+                        divider = index > 0,
                         onClick = {
                             state.pop()
                             if (!favorites && owned != null) {
@@ -74,13 +84,13 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
                                 state.openDevice(owned.key)
                             }
                             else if (device.profileId == TAILSCALE_IDENTITY) state.toast("Tailnet 设备请在我的设备中连接")
+                            else if (identities.none { it.id == device.profileId }) state.toast("请先登录设备所属的账号")
                             else {
                                 state.partnerId = device.id
                                 state.assistProfileId = device.profileId
-                                if (identities.none { it.id == device.profileId }) state.toast("请先登录设备所属的账号")
                             }
                         }) {
-                        if (favorites) PhoneIconButton("trash") { state.submit(modal, UiAction.ToggleFavorite(device)) }
+                        if (favorites) PhoneIconButton("trash", label = "取消收藏") { state.submit(modal, UiAction.ToggleFavorite(device)) }
                         else device.lastConnectedAt?.let { PText(state.snapshot.recentTime(it), PhoneType.caption, OreachTheme.colors.onSurface2) }
                     }
                 }

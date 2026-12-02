@@ -33,7 +33,11 @@ fun UiSnapshot.desktopDevices(): List<DesktopDevice> = displayDevices().map {
 }
 private fun ConnectionRoute.optionDescription(): String {
     val transport = when {
-        source != RouteSource.Tailscale -> path
+        source != RouteSource.Tailscale -> when (path) {
+            "direct-quic", "direct" -> "点对点直连"
+            "relay-quic", "relay" -> "服务器中转"
+            else -> "连接路径待确认"
+        }
         path.contains("derp", ignoreCase = true) -> "DERP 中转 · WireGuard 加密"
         path.equals("direct", ignoreCase = true) -> "点对点直连 · WireGuard 加密"
         else -> "WireGuard 加密 · 连接路径待确认"
