@@ -56,15 +56,15 @@ def audit(root: Path, report: Path) -> None:
     unresolved = []
     # Windows 系统 DLL 与 API sets；VC CRT 必须随包，不能借用 runner 全局安装。
     system = set((
-        "advapi32 avrt bcrypt bcryptprimitives cabinet cfgmgr32 comctl32 comdlg32 "
-        "crypt32 cryptbase cryptnet cryptsp dbgcore dbghelp dhcpcsvc dinput8 dnsapi "
+        "advapi32 avrt bcrypt bcryptprimitives cabinet cfgmgr32 combase comctl32 comdlg32 "
+        "crypt32 cryptbase cryptnet cryptsp dbgcore dbgeng dbghelp dhcpcsvc dinput8 dnsapi "
         "dsound dwmapi dxgi dxva2 d3d9 d3d11 d3d12 d3dcompiler_47 dwrite faultrep "
         "gdi32 gdi32full glu32 hid imm32 iphlpapi kernel32 kernelbase mf mfplat "
-        "mfreadwrite mfuuid mpr msimg32 msvcrt mswsock ncrypt netapi32 normaliz "
+        "mfreadwrite mfuuid mpr msimg32 msi msvcrt mswsock ncrypt netapi32 normaliz "
         "ntdll ole32 oleaut32 opengl32 powrprof propsys psapi rpcrt4 secur32 "
         "setupapi shell32 shlwapi sspicli ucrtbase user32 userenv usp10 uxtheme "
-        "version windowscodecs winhttp wininet winmm winspool wintrust wldap32 "
-        "ws2_32 wtsapi32"
+        "version windowscodecs winhttp wininet winmm winspool winscard wintrust wldap32 "
+        "ws2_32 wsock32 wtsapi32"
     ).split())
     native = [path for path in root.rglob("*") if path.suffix.lower() in {".exe", ".dll"}]
     for path in sorted(native):
@@ -86,10 +86,11 @@ def audit(root: Path, report: Path) -> None:
             lowered = name.lower()
             if lowered.startswith(("api-ms-win-", "ext-ms-win-")) or lowered[:-4] in system:
                 continue
-            # JRE 自身会将 runtime/bin 纳入其原生库搜索；引擎依赖必须在 DLL 同目录。
+            # JRE 自身会将 runtime/bin 与 runtime/bin/server 纳入其原生库搜索；
+            # 引擎依赖必须在 DLL 同目录。
             candidates = [path.parent / name]
             if path.is_relative_to(root / "runtime"):
-                candidates.append(root / "runtime/bin" / name)
+                candidates += [root / "runtime/bin" / name, root / "runtime/bin/server" / name]
             if not any(candidate.is_file() for candidate in candidates):
                 unresolved.append(f"{path.relative_to(root)} -> {name}")
     report.parent.mkdir(parents=True, exist_ok=True)
