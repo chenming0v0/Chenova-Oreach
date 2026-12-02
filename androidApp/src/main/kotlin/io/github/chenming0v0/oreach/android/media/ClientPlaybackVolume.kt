@@ -36,6 +36,14 @@ internal class ClientPlaybackVolume(
         held.target = target
         changed()
     }
+    /** 同 Surface 新 sink 只可接管仍存在的播放 owner；Stop 清空后禁止重新登记。 */
+    fun reattach(auth: MediaAuthorization, surfaceId: Long, surface: Surface, target: MediaTarget) = synchronized(monitor) {
+        val held = owner ?: error("cancelled: 本地音频所有者已停止")
+        check(held.auth == auth && held.surfaceId == surfaceId && held.target == target) { "stale_generation: 音频重绑目标已变化" }
+        held.audio.close()
+        owner = Owner(auth, surfaceId, SessionAudioOutput.register(surface, ::changed)).also { it.target = target }
+        changed()
+    }
     fun clear(surfaceId: Long? = null) = synchronized(monitor) {
         val held = owner ?: return@synchronized
         if (surfaceId != null && held.surfaceId != surfaceId) return@synchronized

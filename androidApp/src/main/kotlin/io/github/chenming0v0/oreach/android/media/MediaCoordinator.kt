@@ -6,7 +6,6 @@ import io.github.chenming0v0.oreach.domain.MediaRole
 import io.github.chenming0v0.oreach.domain.MediaTarget
 import io.github.chenming0v0.oreach.domain.StreamStartAttempt
 import io.github.chenming0v0.oreach.domain.CurrentStreamTransport
-import io.github.chenming0v0.oreach.domain.InputPauseToken
 import android.view.Surface
 import io.github.chenming0v0.oreach.media.client.NativeBridge
 import io.github.chenming0v0.oreach.android.NativeEnginePort
@@ -37,7 +36,19 @@ class MediaCoordinator(
     internal val streamConfiguration = AndroidStreamConfiguration()
     internal val currentStreamConfiguration = AndroidCurrentStreamConfiguration(streamConfiguration.owner,
         object : CurrentStreamTransport {
-            override suspend fun request(operation: String, payload: String): String = native.request(operation, payload)
+            override suspend fun request(operation: String, payload: String): String = when (operation) {
+                "media.input" -> {
+                    val key = requireNotNull(streamConfiguration.owner.streamConfiguration.value.currentChange).submission.key
+                    productionInput.releaseForChange(key) {
+                        val raw = native.request(operation, payload)
+                        val response = JSONObject(raw)
+                        check(response.getInt("schema_version") == 1 && response.getInt("accepted_count") == 1) { "输入释放未被完整接收" }
+                        raw
+                    }
+                }
+                "media.stop" -> productionInput.serialized { native.request(operation, payload) }
+                else -> native.request(operation, payload)
+            }
         })
     @Volatile private var streamAttempt: StreamStartAttempt? = null
     val objects = PlatformObjects(native)
@@ -46,11 +57,19 @@ class MediaCoordinator(
     private val epoch = AtomicLong()
     private val sessionsCreated = AtomicLong()
     @Volatile private var sessionSerial = 0L
-    private val inputGate = Mutex()
-    @Volatile var inputEnabled = true
-        private set
+    private val productionInput: AndroidProductionInput = AndroidProductionInput(
+        barrier = { currentStreamConfiguration.controller.inputBarrier },
+        current = { state.value.let { value -> value.mediaId.takeIf { it != 0L }?.let {
+            MediaTarget(it.toULong(), value.generation.toULong())
+        } } },
+        active = { !cancelled && !streamConfiguration.owner.streamConfiguration.value.currentStreamRetired },
+        changing = { streamConfiguration.owner.streamConfiguration.value.let { value ->
+            value.currentChange?.takeIf { it.pending && !value.currentStreamRetired }?.submission?.key
+        } },
+    )
+    val inputEnabled: Boolean get() = productionInput.enabled
     private var accepted = CompletableDeferred<String>()
-    private data class QueuedInput(val batch: String, val token: InputPauseToken?)
+    private data class QueuedInput(val batch: String, val ticket: AndroidProductionInput.Ticket)
     private val inputQueue = Channel<QueuedInput>(64)
     private var lease: NativeEnginePort.Lease? = null
     @Volatile private var authorization: ULong? = null
@@ -68,7 +87,8 @@ class MediaCoordinator(
     internal val playbackVolume = ClientPlaybackVolume({ state.value }) { target ->
         val id = authorization
         val auth = state.value.authorization
-        !cancelled && id != null && auth != null && bindings.clientPlaybackAuthorized(id, auth, target)
+        !cancelled && !streamConfiguration.owner.streamConfiguration.value.currentStreamRetired &&
+            id != null && auth != null && bindings.clientPlaybackAuthorized(id, auth, target)
     }
 
     init { scope.launch {
@@ -77,18 +97,13 @@ class MediaCoordinator(
             val request = JSONObject(batch)
             val current = state.value
             if (cancelled || request.getLong("media_id") != current.mediaId || request.getLong("generation") != current.generation) continue
-            try { inputGate.withLock {
-                if (cancelled || state.value.mediaId != current.mediaId || state.value.generation != current.generation) return@withLock
-                if (!inputEnabled && !request.getJSONArray("events").let { events -> (0 until events.length()).all { events.getJSONObject(it).getString("kind") == "release_all" } }) return@withLock
-                val send: suspend () -> Unit = {
+            try {
+                productionInput.send(queued.ticket) {
                     val accepted = JSONObject(native.request("media.input", batch))
                     check(accepted.getInt("accepted_count") == request.getJSONArray("events").length()) { "输入未被整批接受" }
                 }
-                val barrier = currentStreamConfiguration.controller.inputBarrier
-                if (barrier == null) send()
-                else queued.token?.let { barrier.send(it, send) }
-            } } catch (failure: Exception) {
-                if (state.value.mediaId == current.mediaId && state.value.generation == current.generation) { fail(failure); stop() }
+            } catch (failure: CancellationException) { throw failure } catch (failure: Exception) {
+                if (!cancelled && state.value.mediaId == current.mediaId && state.value.generation == current.generation) { fail(failure); stop() }
             }
         }
     } }
@@ -99,12 +114,13 @@ class MediaCoordinator(
     }
     fun enqueueInput(batch: String) {
         if (cancelled) return
-        val barrier = currentStreamConfiguration.controller.inputBarrier
         val request = JSONObject(batch)
         val target = MediaTarget(request.getString("media_id").toULong(), request.getString("generation").toULong())
-        val token = barrier?.capture(target)
-        if (barrier != null && token == null) return
-        if (!inputQueue.trySend(QueuedInput(batch, token)).isSuccess) {
+        val releaseOnly = request.getJSONArray("events").let { events ->
+            (0 until events.length()).all { events.getJSONObject(it).getString("kind") == "release_all" }
+        }
+        val ticket = productionInput.capture(target, releaseOnly) ?: return
+        if (!inputQueue.trySend(QueuedInput(batch, ticket)).isSuccess) {
             fail(IllegalStateException("queue_full: 输入队列已满，会话正在停止以释放按下状态"))
             stop()
         }
@@ -118,7 +134,7 @@ class MediaCoordinator(
             streamAttempt = attempt
             val ticket = epoch.get()
             sessionSerial = sessionsCreated.incrementAndGet()
-            cancelled = false; audio = false; allowInput = false; captureNotice = null; inputNotice = null; inputEnabled = true
+            cancelled = false; audio = false; allowInput = false; captureNotice = null; inputNotice = null; productionInput.reset()
             accepted = CompletableDeferred()
             mutable.value = MediaUiState(authorization = auth, host = auth.role == MediaRole.Host, peer = auth.peerDeviceId,
                 phase = "authorizing", detail = "正在接管已批准的媒体线路")
@@ -142,15 +158,26 @@ class MediaCoordinator(
         captureNotice = if (audioPermissionDenied) "录音权限未授予，本次继续共享画面，系统音频静音。" else null
         if (captureNotice != null) mutable.update { it.copy(detail = captureNotice!!) }
     } }
-    suspend fun enableInput(enabled: Boolean) = inputGate.withLock {
-        if (!enabled && state.value.mediaId != 0L) {
-            val value = state.value
+    internal fun blockInput() { productionInput.setEnabled(false) }
+    internal fun setPipInputBlocked(blocked: Boolean) { productionInput.setBlocked(blocked) }
+
+    suspend fun enableInput(enabled: Boolean) {
+        if (enabled) {
+            if (!cancelled && !streamConfiguration.owner.streamConfiguration.value.currentStreamRetired)
+                productionInput.setEnabled(true)
+            return
+        }
+        blockInput()
+        val value = state.value
+        if (value.mediaId != 0L) {
+            val inputTarget = MediaTarget(value.mediaId.toULong(), value.generation.toULong())
             val batch = JSONObject(target(value.mediaId, value.generation)).put("events", org.json.JSONArray()
                 .put(JSONObject().put("kind", "release_all"))).toString()
-            val response = JSONObject(native.request("media.input", batch))
-            check(response.getInt("accepted_count") == 1) { "输入释放未被接受" }
+            productionInput.release(inputTarget) {
+                val response = JSONObject(native.request("media.input", batch))
+                check(response.getInt("accepted_count") == 1) { "输入释放未被接受" }
+            }
         }
-        inputEnabled = enabled
     }
 
     private suspend fun poll(ticket: Long, attempt: StreamStartAttempt?) {
@@ -218,8 +245,9 @@ class MediaCoordinator(
     private suspend fun refreshSnapshot(attempt: StreamStartAttempt?) {
         val state = state.value
         val raw = native.request("media.snapshot", target(state.mediaId, state.generation))
+        if (cancelled) return
         val value = JSONObject(raw); val stats = value.getJSONObject("statistics")
-        mutable.update { if (it.mediaId != state.mediaId || it.generation != state.generation) it else it.copy(phase = value.getString("phase"), snapshot = raw,
+        mutable.update { if (cancelled || it.mediaId != state.mediaId || it.generation != state.generation) it else it.copy(phase = value.getString("phase"), snapshot = raw,
             presented = stats.getLong("frames_presented"), audioPlayed = stats.getLong("audio_frames_played"),
             audioCaptured = stats.getLong("audio_frames_captured"), audioSource = stats.optString("audio_source", "none"),
             codec = (if (it.host) stats.optString("encoder_name") else stats.optString("decoder_name")),
@@ -302,13 +330,12 @@ class MediaCoordinator(
                     private var attached = false
                     @Volatile private var percent = 100
                     override fun reattach() = synchronized(surfaceMonitor) {
-                        check(!cancelled && surface == id && audioSurface === value && state.value.authorization == auth)
+                        check(!cancelled && !streamConfiguration.owner.streamConfiguration.value.currentStreamRetired &&
+                            surface == id && audioSurface === value && state.value.authorization == auth)
                         if (attached) {
-                            playbackVolume.clear(id)
-                            playbackVolume.register(auth, id, value)
                             val current = state.value
-                            check(current.mediaId > 0)
-                            playbackVolume.bind(auth, MediaTarget(current.mediaId.toULong(), current.generation.toULong()))
+                            check(current.mediaId != 0L)
+                            playbackVolume.reattach(auth, id, value, MediaTarget(current.mediaId.toULong(), current.generation.toULong()))
                         }
                         attached = true
                     }
@@ -334,7 +361,8 @@ class MediaCoordinator(
         val serial = sessionSerial
         val attempt = streamAttempt
         currentStreamConfiguration.retire(streamAttempt)
-        cancelled = true; playbackVolume.clear(); epoch.incrementAndGet()
+        cancelled = true; blockInput(); epoch.incrementAndGet()
+        synchronized(surfaceMonitor) { playbackVolume.clear() }
         accepted.completeExceptionally(CancellationException("媒体启动已取消"))
         authorization?.let { id -> scope.launch {
             runCatching { bindings.cancel(id) }.onFailure { if (serial == sessionSerial) fail(it, attempt) }
@@ -344,7 +372,8 @@ class MediaCoordinator(
     suspend fun stopAndAwait() {
         val serial = sessionSerial
         currentStreamConfiguration.retire(streamAttempt)
-        cancelled = true; playbackVolume.clear(); epoch.incrementAndGet()
+        cancelled = true; blockInput(); epoch.incrementAndGet()
+        synchronized(surfaceMonitor) { playbackVolume.clear() }
         accepted.completeExceptionally(CancellationException("媒体启动已取消"))
         authorization?.let { bindings.cancel(it) }
         cleanup(serial)
@@ -359,7 +388,7 @@ class MediaCoordinator(
             capture?.interrupt()
             if (before.captureId != 0L) objects.remove(before.captureId)
             if (before.mediaId != 0L) {
-                native.request("media.stop", target(before.mediaId, before.generation))
+                productionInput.serialized { native.request("media.stop", target(before.mediaId, before.generation)) }
                 withTimeout(20_000) {
                     while (JSONObject(native.request("media.snapshot", target(before.mediaId, before.generation))).getString("phase") != "closed") delay(50)
                 }

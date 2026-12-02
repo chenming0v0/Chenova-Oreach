@@ -89,16 +89,16 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
         return held.starting.await()
     }
     override suspend fun interrupt(authorization: MediaAuthorization) {
-        val held = synchronized(monitor) {
+        synchronized(monitor) {
             if (owner != null && owner?.auth != authorization) return
             interrupted = authorization
             owner?.also {
                 it.cancelled.set(true)
                 verifiedPip.value = null
                 mutable.update { state -> state.copy(volumeAvailable = false, volume = 100) }
+                coordinator.stop()
             }
         }
-        if (held != null) coordinator.stop()
     }
     override suspend fun release(authorization: MediaAuthorization) = withContext(Dispatchers.IO + NonCancellable) {
         interrupt(authorization)
@@ -199,6 +199,7 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
         synchronized(monitor) {
             if (pipSession() != session || pipInput == (session to blocked)) return
             pipInput = session to blocked
+            coordinator.setPipInputBlocked(blocked)
             if (blocked) mutable.update { it.copy(inputEnabled = false) }
         }
         coordinator.scope.launch {
@@ -210,7 +211,7 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
             if (pipSession() != session) return@withLock
             val enabled = synchronized(monitor) { requestedInputEnabled && pipInput?.second != true }
             if (enabled && !pipAuthorized(session)) return@withLock
-            if (coordinator.inputEnabled != enabled) coordinator.enableInput(enabled)
+            if (!enabled || coordinator.inputEnabled != enabled) coordinator.enableInput(enabled)
             if (pipSession() == session) mutable.update { it.copy(inputEnabled = enabled && pipInput?.second != true) }
         }
     }
@@ -222,14 +223,15 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
                 local.generation.toULong() != session.target.generation) return
             value.cancelled.set(true); interrupted = session.authorization; verifiedPip.value = null
             mutable.update { it.copy(inputEnabled = false) }
+            // 持有 owner 身份锁时同步退休；不能等 releaseGate，也不能误停后来接管的会话。
+            coordinator.stop()
             value
         }
         coordinator.scope.launch {
             runCatching {
                 releaseGate.withLock {
                     if (synchronized(monitor) { owner !== held }) return@withLock
-                    // 锁内先撤销和断开，再释放 owner；新会话不能插入旧 disconnect 之前。
-                    coordinator.stop()
+                    // 锁内先断开再释放 owner；新会话不能插入旧 disconnect 之前。
                     native.request("disconnect", "{}")
                     releaseOwner(held)
                 }

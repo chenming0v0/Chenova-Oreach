@@ -26,6 +26,7 @@ CLASSES = tuple(PREFIX + name for name in (
     'io.github.chenming0v0.oreach.media.client.StreamOutputObservationDeviceTest',
     PREFIX + 'CurrentStreamConfigurationTest',
     PREFIX + 'host.StreamChangeHostTest',
+    PREFIX + 'AndroidProductionInputTest',
 )
 IDENTITY = {'repository': 'GITHUB_REPOSITORY', 'source_sha': 'GITHUB_SHA',
             'run_id': 'GITHUB_RUN_ID', 'run_attempt': 'GITHUB_RUN_ATTEMPT'}

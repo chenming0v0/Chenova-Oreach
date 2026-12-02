@@ -151,9 +151,18 @@ class SourceTests(unittest.TestCase):
         self.assertLess(sink.index('(self.library.create)'),sink.index('observations.bind(handle'))
     def test_platform_uses_same_controller_and_barrier(self):
         source=(APP/'MediaCoordinator.kt').read_text()
-        for required in ('barrier?.capture(target)','barrier.send(it, send)','currentStreamConfiguration.retire(streamAttempt)',
+        for required in ('barrier = { currentStreamConfiguration.controller.inputBarrier }',
+                         'productionInput.capture(target, releaseOnly)', 'productionInput.send(queued.ticket)',
+                         'productionInput.serialized { native.request(operation, payload) }',
+                         'currentStreamConfiguration.retire(streamAttempt)',
                          'currentStreamConfiguration.submitted(requireNotNull(streamAttempt), options)'):
             self.assertIn(required,source)
+        helper=(APP/'AndroidProductionInput.kt').read_text()
+        self.assertIn('val token = gate?.capture(target)',helper)
+        self.assertIn('gate.send(it, send)',helper)
+        self.assertIn('permission.value === ticket.permission',helper)
+        self.assertNotIn('CurrentStreamInputBarrier(',helper)
+        self.assertNotIn('CurrentStreamConfigurationController(',helper)
         self.assertIn('coordinator.currentStreamConfiguration.controller',(APP/'AndroidMediaPort.kt').read_text())
     def test_surface_audio_rebind_restores_before_pcm(self):
         java=(CLIENT/'java/io/github/chenming0v0/oreach/media/client/NativeBridge.java').read_text()

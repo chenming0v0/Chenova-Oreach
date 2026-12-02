@@ -149,4 +149,41 @@ class ClientPlaybackVolumeTest {
         assertEquals(0, late.audioCleanup())
         assertEquals(100, f.volume.percent(nextAuth))
     }
+    @Test fun sameSurfaceReattachPreservesVolumeAndIgnoresOldCleanup() = Fixture().use { f ->
+        val surface = f.surface()
+        f.register(auth, target, 1, surface)
+        var attached = false
+        var remembered = 100
+        NativeBridge.bindStreamAudio(surface, object : NativeBridge.StreamAudioBinding {
+            override fun reattach() {
+                if (attached) f.volume.reattach(auth, 1, surface, target)
+                attached = true
+            }
+            override fun volume() = remembered
+            override fun rememberVolume(percent: Int) { remembered = percent }
+        })
+        try {
+            val old = f.bridge(surface); f.start(old)
+            assertEquals(43, f.volume.setVolume(auth, target, 43))
+            old.audioStop(); assertEquals(0, old.audioCleanup())
+            val next = f.bridge(surface); f.start(next)
+            assertEquals(43, f.volume.percent(auth))
+            assertEquals(0, old.audioCleanup())
+            assertEquals(43, f.volume.percent(auth))
+        } finally { NativeBridge.unbindStreamAudio(surface) }
+    }
+    @Test fun clearedOwnerCannotBeRecreatedByLateReattach() = Fixture().use { f ->
+        val surface = f.surface()
+        f.register(auth, target, 1, surface)
+        f.volume.clear()
+        rejects { f.volume.reattach(auth, 1, surface, target) }
+        val nextAuth = auth.copy(sessionId = "next")
+        val nextTarget = target.copy(mediaId = 12uL)
+        val nextSurface = f.surface()
+        f.register(nextAuth, nextTarget, 2, nextSurface)
+        rejects { f.volume.reattach(auth, 1, surface, target) }
+        f.start(f.bridge(nextSurface))
+        assertEquals(100, f.volume.percent(nextAuth))
+    }
+
 }
