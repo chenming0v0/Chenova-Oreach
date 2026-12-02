@@ -72,6 +72,8 @@ jobs:
         id: bundle-preparation
         run: |
           $env:GITHUB_SHA = $env:PRODUCER_SHA
+          $env:GITHUB_RUN_ID = $env:PRODUCER_RUN  # 原生产物来自同仓库指定 run，身份随之重放
+          $env:GITHUB_RUN_ATTEMPT = $env:PRODUCER_ATTEMPT
           $env:GITHUB_REF = 'refs/heads/dev'  # 临时分支验证：正式守卫只认 dev/main
           python -B scripts/media/prepare_interactive.py --incoming build/incoming --output build/interactive-input
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -81,6 +83,8 @@ jobs:
         continue-on-error: true
         run: |
           $env:GITHUB_SHA = $env:PRODUCER_SHA
+          $env:GITHUB_RUN_ID = $env:PRODUCER_RUN  # 原生产物来自同仓库指定 run，身份随之重放
+          $env:GITHUB_RUN_ATTEMPT = $env:PRODUCER_ATTEMPT
           $env:GITHUB_REF = 'refs/heads/dev'
           python -B scripts/media/hosted_desktop/prepare.py --output build/media-interactive-preparation --tools-root (Join-Path $env:RUNNER_TEMP 'oreach-hosted-tools')
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -90,6 +94,8 @@ jobs:
         continue-on-error: true
         run: |
           $env:GITHUB_SHA = $env:PRODUCER_SHA
+          $env:GITHUB_RUN_ID = $env:PRODUCER_RUN  # 原生产物来自同仓库指定 run，身份随之重放
+          $env:GITHUB_RUN_ATTEMPT = $env:PRODUCER_ATTEMPT
           $env:GITHUB_REF = 'refs/heads/dev'
           python -B scripts/media/cloud_interactive.py --clients build/interactive-input/clients --sunshine build/interactive-input/install --harness build/host-tools/windows-host-harness.exe --os-window build/host-tools/oreach-host-os-window.exe --tooling-manifest build/media-interactive-preparation/tooling-manifest.json --preparation build/media-interactive-preparation --output build/media-interactive-evidence
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -99,6 +105,8 @@ jobs:
         continue-on-error: true
         run: |
           $env:GITHUB_SHA = $env:PRODUCER_SHA
+          $env:GITHUB_RUN_ID = $env:PRODUCER_RUN  # 原生产物来自同仓库指定 run，身份随之重放
+          $env:GITHUB_RUN_ATTEMPT = $env:PRODUCER_ATTEMPT
           $env:GITHUB_REF = 'refs/heads/dev'
           python -B tests/media/protocol/cached_restart_cloud.py run --inputs build/interactive-input --preparation build/media-interactive-preparation --output build/media-cached-restart-evidence --private (Join-Path $env:RUNNER_TEMP 'cached-restart-private')
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -108,6 +116,8 @@ jobs:
           CACHED_RESTART_TEST: ${{ steps.cached-restart-test.outcome }}
         run: |
           $env:GITHUB_SHA = $env:PRODUCER_SHA
+          $env:GITHUB_RUN_ID = $env:PRODUCER_RUN  # 原生产物来自同仓库指定 run，身份随之重放
+          $env:GITHUB_RUN_ATTEMPT = $env:PRODUCER_ATTEMPT
           if ($env:CACHED_RESTART_TEST -ne 'success') { throw '真实缓存重启未执行或失败' }
           python -B tests/media/protocol/cached_restart_cloud.py verify --inputs build/interactive-input --preparation build/media-interactive-preparation --output build/media-cached-restart-evidence
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -121,6 +131,8 @@ jobs:
           CACHED_RESTART_TEST: ${{ steps.cached-restart-test.outcome }}
         run: |
           $env:GITHUB_SHA = $env:PRODUCER_SHA
+          $env:GITHUB_RUN_ID = $env:PRODUCER_RUN  # 原生产物来自同仓库指定 run，身份随之重放
+          $env:GITHUB_RUN_ATTEMPT = $env:PRODUCER_ATTEMPT
           @'
           import hashlib, json, os
           from pathlib import Path
