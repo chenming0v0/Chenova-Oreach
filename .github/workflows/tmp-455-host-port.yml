@@ -123,3 +123,21 @@ jobs:
           path: build/tmp-455/
           if-no-files-found: warn
           retention-days: 7
+      - name: Observe the whole interactive driver with a long-path test temp (outside task 455, not gating)
+        continue-on-error: true
+        shell: pwsh
+        env:
+          OREACH_PYTHON_TEST_TMP: ${{ runner.temp }}
+        run: |
+          $env:GITHUB_SHA = $env:PRODUCER_SHA; $env:GITHUB_RUN_ID = $env:PRODUCER_RUN; $env:GITHUB_RUN_ATTEMPT = $env:PRODUCER_ATTEMPT
+          python -B tests/media/windows-client/test_live_auto.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B scripts/media/cloud_interactive.py --clients build/interactive-input/clients --sunshine build/interactive-input/install --harness build/host-tools/windows-host-harness.exe --os-window build/host-tools/oreach-host-os-window.exe --tooling-manifest build/media-interactive-preparation/tooling-manifest.json --preparation build/media-interactive-preparation --output build/media-interactive-evidence
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tmp-455-interactive-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.round }}
+          path: build/media-interactive-evidence/
+          if-no-files-found: warn
+          retention-days: 7
