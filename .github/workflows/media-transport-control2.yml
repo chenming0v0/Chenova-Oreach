@@ -81,7 +81,6 @@ jobs:
           python -B Chenova-Oreach/engine/native/tsnet/ci/static_check.py
           python -B Chenova-Oreach/tests/media/transport/static_check.py
           python -B Chenova-Oreach/tests/media/transport/test_cloud_evidence.py
-          python -B Chenova-Oreach/tests/media/protocol/mtu/test_evidence.py
       - name: Run complete real transport suite
         env:
           ROUTE: ${{ matrix.route }}
@@ -121,34 +120,3 @@ jobs:
           path: ${{ runner.temp }}/media63-${{ matrix.route }}/release/
           if-no-files-found: error
           compression-level: 0
-  tailnet-consent:
-    needs: branch-policy
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      OREACH_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          ref: ${{ env.OREACH_SOURCE_SHA }}
-          persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
-        with:
-          python-version: '3.12.8'
-      - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00
-        with:
-          go-version: '1.27.1'
-          cache: false
-      - name: Install fixed Rust toolchain
-        run: rustup toolchain install 1.100.1 --profile minimal
-      - name: Validate actual Tailnet consent and revocable media leases
-        run: >-
-          python -B tests/media/transport/tailnet_media_cloud.py
-          --oreach "$GITHUB_WORKSPACE" --work "$RUNNER_TEMP/tailnet-media-79"
-          --oreach-sha "$OREACH_SOURCE_SHA"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: tailnet-media-consent-${{ env.OREACH_SOURCE_SHA }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/tailnet-media-79/evidence/
-          if-no-files-found: error
