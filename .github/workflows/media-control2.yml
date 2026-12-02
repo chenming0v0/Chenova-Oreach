@@ -899,8 +899,6 @@ jobs:
         run: bash scripts/media/android_app.sh
       - name: Bind media configuration source to actual APK and JNI bytes
         run: python3 -B tests/media/android-client/instrumentation_contract.py bind --output build/media-evidence/android-client --app androidApp/build/outputs/apk/debug/androidApp-debug.apk --tests androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk
-      - name: Bind scan APKs to this source and run attempt
-        run: python3 -B tests/media/android-client/cloud_scan.py bind-apks
       - name: Enable cloud KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -991,11 +989,19 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated -camera-front none
           script: python3 -B tests/media/android-client/cloud_scan.py run --incoming build/incoming/android-client --output "$SCAN_EVIDENCE" --serial emulator-5554
-      - name: Seal scan result including startup and collection failures
-        if: always()
-        env:
-          SCAN_JOB_STATUS: ${{ job.status }}
-        run: python3 -B tests/media/android-client/cloud_scan.py seal --output "$SCAN_EVIDENCE" --job-status "$SCAN_JOB_STATUS"
+      - name: Record scan setup or emulator failure
+        if: failure()
+        run: |
+          python3 -B - <<'PYSCAN'
+          import json, os
+          from pathlib import Path
+          root = Path(os.environ['SCAN_EVIDENCE'])
+          path = root / 'result.json'
+          state = json.loads((path if path.exists() else root / 'collection-state.json').read_text())
+          state['status'] = 'failed'
+          state.setdefault('problems', []).append('workflow_or_scan_incomplete')
+          path.write_text(json.dumps(state, indent=2) + '\n', encoding='utf-8')
+          PYSCAN
       - uses: actions/upload-artifact@v4
         if: always()
         with:
