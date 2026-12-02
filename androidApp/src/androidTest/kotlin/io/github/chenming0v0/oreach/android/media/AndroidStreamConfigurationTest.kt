@@ -87,7 +87,7 @@ class AndroidStreamConfigurationTest {
         val modes = JSONArray(MoonlightCapabilities.modeEvidence())
         assertEquals(5, modes.length())
         val names = (0 until modes.length()).map { modes.getJSONObject(it).getString("implementation") }.toSet()
-        assertEquals(1, names.size())
+        assertEquals(1, names.size)
         var closed = false
         for (index in 0 until modes.length()) {
             val mode = modes.getJSONObject(index)
