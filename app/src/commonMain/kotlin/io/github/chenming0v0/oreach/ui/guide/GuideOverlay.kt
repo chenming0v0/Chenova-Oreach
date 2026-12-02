@@ -123,7 +123,7 @@ private data class GuidePaintFrame(
     val step: GuideStep,
     val spot: Rect,
     val radiusPx: Float,
-    val side: GuideSide,
+    val side: GuideSide?,
     val index: Int,
     val total: Int,
     val late: Boolean,
