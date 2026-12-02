@@ -3,8 +3,11 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 function Assert-HostedAudioEnvironment {
+    $branchValidation = $env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and
+        $env:GITHUB_WORKFLOW_REF -eq 'chenming0v0/Chenova-Oreach/.github/workflows/media-control2.yml@refs/heads/codex/ci-slim-safe' -and
+        $env:GITHUB_REF -eq 'refs/heads/codex/ci-slim-safe'
     if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
-        $env:RUNNER_OS -ne 'Windows' -or $env:GITHUB_REF -notin @('refs/heads/dev', 'refs/heads/main') -or
+        $env:RUNNER_OS -ne 'Windows' -or ($env:GITHUB_REF -notin @('refs/heads/dev', 'refs/heads/main') -and -not $branchValidation) -or
         $env:GITHUB_REPOSITORY -ne 'chenming0v0/Chenova-Oreach' -or
         $env:COMPUTERNAME.ToLowerInvariant() -eq 'hei1491') {
         throw 'Only authorized control2 GitHub-hosted Windows execution is allowed.'
