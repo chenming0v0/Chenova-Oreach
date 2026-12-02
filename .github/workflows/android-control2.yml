@@ -222,6 +222,11 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
+      - name: Keep R8 mapping for failed verification
+        if: failure() && matrix.variant == 'release'
+        run: |
+          mkdir -p dist
+          cp androidApp/build/outputs/mapping/release/mapping.txt dist/mapping.txt || true
       - name: Remove temporary signing key
         if: always()
         run: |
