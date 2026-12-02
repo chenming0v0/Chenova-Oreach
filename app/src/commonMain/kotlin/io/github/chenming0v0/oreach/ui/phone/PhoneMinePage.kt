@@ -73,7 +73,6 @@ fun PhoneMinePage(state: PhoneUiState, onGuide: (() -> Unit)? = null, onScan: ((
             }
         }
 
-        if (state.top() == null) PhonePasswordRow(state)
         PhoneCard(Modifier.prototypeEnter(1)) {
             val items = listOf(
                 Triple("file", "已接收文件", "stub"),

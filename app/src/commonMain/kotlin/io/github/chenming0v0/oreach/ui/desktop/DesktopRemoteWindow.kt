@@ -18,16 +18,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalWindowInfo
 import io.github.chenming0v0.oreach.ui.session.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
+import io.github.chenming0v0.oreach.ui.theme.PrototypeEnter
+import io.github.chenming0v0.oreach.ui.theme.prototypeEnter
 
 /** 正式桌面远控根；媒体槽在最小化和停止等待中保持同一组合位置。 */
 @Composable
@@ -40,7 +50,13 @@ fun RemoteWindow(
     val c = OreachTheme.colors
     val palette = desktopPalette()
     val ui = rememberRemoteControlCenterState()
-    val input = rememberRemoteInput(state) { ui.expanded }
+    val scenes = LocalDesktopGuideScenes.current
+    DisposableEffect(scenes, state, ui) {
+        scenes?.attachRemote(state, ui)
+        onDispose { scenes?.detachRemote(ui) }
+    }
+    var anchor by remember { mutableStateOf<Rect?>(null) }
+    val input = rememberRemoteInput(state) { ui.expanded || scenes?.blocksRemoteInput == true }
     val stop = { input.releaseAll(); state.requestStop() }
     val minimize = { input.releaseAll(); state.requestMinimize() }
     val ms = state.statistics.roundTripMs
@@ -48,10 +64,10 @@ fun RemoteWindow(
     val levelColor = when (level) { "good" -> c.good; "fair" -> c.fair; "poor" -> c.poor; else -> c.off }
     Box(modifier.fillMaxSize().background(Color.Black)) {
         Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().height(42.dp).background(palette.sideBg).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().height(42.dp).prototypeEnter(kind = PrototypeEnter.Window).background(palette.sideBg).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(18.dp).clip(RoundedCornerShape(5.dp)).background(Brush.linearGradient(listOf(Color(0xFF3482FF), Color(0xFF8B6CFF)))))
                 Spacer(Modifier.width(8.dp))
-                Row(Modifier.height(34.dp).clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)).background(palette.mainBg).padding(start = 12.dp, end = 6.dp),
+                Row(Modifier.align(Alignment.Bottom).height(34.dp).clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)).background(palette.mainBg).padding(start = 12.dp, end = 6.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DIcon("shield", 15.dp, c.onSurface, 1.8f)
                     DTxt(state.info.name, size = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -66,7 +82,8 @@ fun RemoteWindow(
                 Spacer(Modifier.weight(1f))
                 DIconButton("mic", onClick = { onToast("语音当前不可用") }, size = 34.dp, iconSize = 18.dp)
                 Row(Modifier.height(30.dp).guide(GuideTargetIds.SESSION_CC).clip(RoundedCornerShape(9.dp)).background(c.surface)
-                    .clickable { ui.expanded = !ui.expanded }.padding(horizontal = 10.dp),
+                    .onGloballyPositioned { anchor = it.boundsInRoot() }
+                    .clickable { if (ui.expanded) ui.close() else ui.expanded = true }.padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     DIcon("sliders", 17.dp, c.onSurface, 1.7f)
                     DTxt("控制中心", size = 13.sp)
@@ -78,12 +95,14 @@ fun RemoteWindow(
                 }
             }
             Box(Modifier.fillMaxWidth().weight(1f)) {
-                RemoteMediaSlot(remoteSurfaceOptions(state, LocalWindowInfo.current.isWindowFocused, blocked = ui.expanded), Modifier.fillMaxSize(), mediaContent)
+                RemoteMediaSlot(remoteSurfaceOptions(state, LocalWindowInfo.current.isWindowFocused,
+                    blocked = ui.expanded || scenes?.blocksRemoteInput == true), Modifier.fillMaxSize(), mediaContent)
                 RemotePerformanceStats(state, Modifier.align(Alignment.BottomEnd).guide(GuideTargetIds.SESSION_STATS).padding(end = 14.dp, bottom = 54.dp))
             }
         }
-        RemoteControlCenter(state, ui, onClose = { ui.expanded = false }, onToast = onToast,
-            onMinimize = minimize, onExit = stop, onFullscreen = state::toggleFullscreen)
+        RemoteControlCenter(state, ui, onClose = ui::close, onToast = onToast,
+            onMinimize = minimize, onExit = stop, onFullscreen = state::toggleFullscreen,
+            guideTargets = LocalGuideTargets.current, anchor = anchor)
         if (state.minimized) Box(Modifier.fillMaxSize().background(Color(0xEE000000)).clickable { state.requestRestore() }, contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 RemotePipCard(state.info.name, state.elapsedSeconds, state::requestRestore)

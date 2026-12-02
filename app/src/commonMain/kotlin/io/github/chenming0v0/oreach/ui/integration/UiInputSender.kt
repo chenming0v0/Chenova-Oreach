@@ -6,6 +6,7 @@ import io.github.chenming0v0.oreach.EnginePort
 import io.github.chenming0v0.oreach.domain.MediaTarget
 import io.github.chenming0v0.oreach.domain.MediaInputBarrier
 import io.github.chenming0v0.oreach.domain.InputPauseToken
+import io.github.chenming0v0.oreach.ui.session.RemoteKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -66,7 +67,7 @@ internal class UiInputSender(
                 UiInput.ReleaseAll -> { keys.clear(); buttons.clear() }
                 else -> Unit
             }
-            UiResult.Completed("输入已被媒体队列接收")
+            UiResult.Completed("输入已被媒体队列接收", inputEcho(input))
         } catch (cancelled: CancellationException) {
             if (snapshot().media.target == target) stopAfterFailure()
             throw cancelled
@@ -80,6 +81,29 @@ internal class UiInputSender(
             if (snapshot().media.target == target) stopAfterFailure()
             UiResult.Unavailable("输入未被完整接收，正在停止会话以释放按键")
         }
+    }
+
+    private fun inputEcho(input: UiInput): String? = when (input) {
+        is UiInput.Key -> if (!input.down) null else {
+            val key = RemoteKey.entries.firstOrNull { it.name == input.code }
+            val modifiers = listOf(RemoteKey.CTRL, RemoteKey.SHIFT, RemoteKey.ALT, RemoteKey.META)
+            val held = modifiers.filter { it.name in keys && it != key }
+            (held.map(RemoteKey::label) + (key?.label ?: input.code)).joinToString(" + ")
+        }
+        is UiInput.MouseButton -> if (!input.down) null else when (input.button) {
+            "left" -> "鼠标左键"
+            "right" -> "鼠标右键"
+            "middle" -> "鼠标中键"
+            else -> "鼠标侧键"
+        }
+        is UiInput.Scroll -> when {
+            input.vertical > 0 -> "向上滚动"
+            input.vertical < 0 -> "向下滚动"
+            input.horizontal != 0 -> "横向滚动"
+            else -> null
+        }
+        is UiInput.Text -> "文本".takeIf { input.value.isNotEmpty() }
+        UiInput.ReleaseAll, is UiInput.RelativePointer -> null
     }
 
     private suspend fun request(target: MediaTarget, events: List<JsonObject>) {

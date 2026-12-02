@@ -52,7 +52,8 @@ internal fun DeviceInfoContent(model: DesktopModel, m: DeviceInfoModal) {
     val d = model.device(m.deviceId) ?: return
     DialogTitle(d.name)
     DialogDesc("${when (d.os) { "win" -> "Windows"; "android" -> "Android"; else -> "系统未知" }} · ${if (d.online) "在线" else (d.seen ?: "离线")}")
-    CopyValue(model, "设备 ID", d.did)
+    val address = model.snapshot.tailnetAddress(d.did, d.profileId)
+    DialogRow(if (address == null) "设备 ID" else "Tailnet IP", address ?: d.did)
     DTxt("绑定账号 ${d.via.size}", modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 6.dp), color = c.onSurface2, size = 12.5.sp, weight = FontWeight.Medium)
     model.boundKeys(d).forEach { key ->
         Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -63,9 +64,6 @@ internal fun DeviceInfoContent(model: DesktopModel, m: DeviceInfoModal) {
             }
             DTxt(if (model.srcOk(key)) model.accountName(key) else "未登录", color = if (model.srcOk(key)) c.onSurface else c.onSurface2, size = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-    }
-    if (model.snapshot.deviceRevocationTarget(d.id) != null) {
-        PopoverItem("trash", "删除设备", danger = true) { model.removeDevice(d.id) }
     }
     BtnRow {
         if (d.profileId != null && d.profileId != TAILSCALE_IDENTITY) DSecondaryButton("重命名", Modifier.weight(1f)) {
@@ -108,11 +106,11 @@ internal fun ToolsContent(model: DesktopModel, m: ToolsModal) {
     Column(Modifier.fillMaxWidth()) {
         tools.forEach { (key, icon, label) ->
             val enabled = if (key == "wake") !d.online else d.online
-            DHoverBox(Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(8.dp), enabled = enabled, onClick = if (enabled) {
+            DHoverBox(Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(8.dp), enabled = enabled, onClick = if (enabled) {
                 {
                     if (key == "view") {
                         model.dismiss(m)
-                        model.openModal(ConnectRouteModal(d.id, "view", null))
+                        model.connectFromDetail(d, "view")
                     } else model.submit(m, UiAction.Unsupported(label))
                 }
             } else null) {

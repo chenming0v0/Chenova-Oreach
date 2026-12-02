@@ -8,7 +8,7 @@ data class UiDevice(val key: String, val device: SavedDevice, val platform: Stri
     val online: Boolean, val accepting: Boolean, val sourceKey: String)
 
 data class UiLine(val route: ConnectionRoute, val sourceKey: String, val source: String,
-    val milliseconds: Int?, val latencyLabel: String, val usable: Boolean)
+    val milliseconds: Int?, val latencyLabel: String, val usable: Boolean, val sample: LatencySample? = null)
 
 fun UiSnapshot.sourceKey(profileId: String?): String = when {
     profileId == TAILSCALE_IDENTITY -> "ts"
@@ -36,12 +36,44 @@ fun UiSnapshot.projectLines(): List<UiLine> = connection.routes.routes.map { rou
         if (route.source == RouteSource.Tailscale) tailscale.peers.firstOrNull { it.id == connection.routeTarget }?.latency else null)
     val sample = samples.filter { it.target != LatencyTarget.Device || it.targetId == connection.routeTarget }.maxByOrNull { it.measuredAt }
     val fresh = sample?.takeIf { it.reachable && !it.stale(nowMillis) }
-    UiLine(route, if (route.source == RouteSource.Tailscale) "ts" else sourceKey(route.profileId),
-        when (route.source) { RouteSource.Official -> "official"; RouteSource.SelfHosted -> "server"; RouteSource.Tailscale -> "ts"; RouteSource.Direct -> "direct" },
+    val key = if (route.source == RouteSource.Tailscale) "ts" else sourceKey(route.profileId)
+    UiLine(route, key,
+        when { route.source == RouteSource.Direct -> "direct"; key == "official" -> "official"; key == "ts" -> "ts"; else -> "server" },
         fresh?.milliseconds?.roundToInt(),
         if (sample == null) "待测速" else "${sample.target.label} · ${sample.label(nowMillis)}",
-        route.usableAt(nowMillis) && route.targetDeviceId != null && route.targetDeviceId == connection.routeTarget && route.grant == SessionPurpose.RemoteControl.wire)
+        route.source != RouteSource.Direct && route.usableAt(nowMillis) && route.targetDeviceId != null &&
+            route.targetDeviceId == connection.routeTarget && route.grant == SessionPurpose.RemoteControl.wire, fresh)
 }
+
+internal fun UiSnapshot.fastestCandidate(ids: Collection<String>): String? {
+    val choices = projectLines().filter { it.usable && it.route.id in ids }
+    if (choices.size < 2 || choices.any { it.milliseconds == null }) return null
+    val scope = choices.first().sample?.let { it.target to it.targetId } ?: return null
+    if (choices.any { it.sample?.let { sample -> sample.target to sample.targetId } != scope }) return null
+    return choices.minByOrNull { it.sample?.milliseconds ?: Double.MAX_VALUE }?.route?.id
+}
+
+internal fun routeSummary(source: String, path: String): String = when {
+    source == "official" -> "打洞直连 · 端到端加密"
+    source == "ts" -> "WireGuard 加密 · 直连优先"
+    path.contains("relay", ignoreCase = true) -> "中继 · 端到端加密"
+    else -> "打洞直连 · 端到端加密"
+}
+
+internal fun ConnectionState.recentRouteName(): String? {
+    val path = activePath.orEmpty()
+    val relay = path.contains("relay", ignoreCase = true) || path.contains("derp", ignoreCase = true)
+    val name = activeRouteName?.takeIf { it.isNotBlank() }
+    return when {
+        relay -> name?.let { if ("中继" in it) it else "$it · 中继" } ?: "中继"
+        else -> name
+    }
+}
+
+internal fun AccountState.needsPinReview(profile: ServerProfile, submitError: String?): Boolean =
+    profile.pinned && (servers[profile.id]?.notice?.code == "identity_changed" ||
+        controls[profile.id]?.notice?.code == "identity_changed" ||
+        notice?.let { it.code == "identity_changed" && it.message == submitError } == true)
 
 fun UiSnapshot.orderedIdentities(): List<LoginIdentity> = account.identities.filter { it.validAt(nowMillis / 1000) }
     .sortedWith(compareBy<LoginIdentity> { it.source.ordinal }.thenByDescending { it.lastLoginAt })

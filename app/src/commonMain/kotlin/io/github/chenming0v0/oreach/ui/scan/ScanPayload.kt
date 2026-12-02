@@ -19,7 +19,7 @@ sealed interface ScanResult {
     data class Desktop(val code: ScanDesktopCode) : ScanResult
 }
 
-typealias ScanCameraContent = @Composable (Modifier, (String) -> Unit, (String) -> Unit) -> Unit
+typealias ScanCameraContent = @Composable (Modifier, (String) -> Unit, (String?) -> Unit) -> Unit
 val LocalScanCamera = staticCompositionLocalOf<ScanCameraContent?> { null }
 
 /** 接受部署端 credentials 的原始两行输出或相同公开字段的 JSON。 */

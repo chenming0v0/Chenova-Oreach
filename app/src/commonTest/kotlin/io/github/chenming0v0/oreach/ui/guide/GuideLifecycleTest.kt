@@ -3,10 +3,21 @@
 package io.github.chenming0v0.oreach.ui.guide
 
 import io.github.chenming0v0.oreach.SecretStore
+import io.github.chenming0v0.oreach.domain.AccountState
+import io.github.chenming0v0.oreach.domain.IdentitySource
+import io.github.chenming0v0.oreach.domain.LoginIdentity
+import io.github.chenming0v0.oreach.domain.RemoteDevice
 import io.github.chenming0v0.oreach.domain.SavedDevice
+import io.github.chenming0v0.oreach.domain.ServerSnapshot
 import io.github.chenming0v0.oreach.ui.desktop.*
 import io.github.chenming0v0.oreach.ui.integration.*
 import io.github.chenming0v0.oreach.ui.phone.*
+import io.github.chenming0v0.oreach.ui.session.RemoteControlCenterState
+import io.github.chenming0v0.oreach.ui.session.RemotePath
+import io.github.chenming0v0.oreach.ui.session.RemoteSessionActions
+import io.github.chenming0v0.oreach.ui.session.RemoteSessionInfo
+import io.github.chenming0v0.oreach.ui.session.RemoteSessionState
+import io.github.chenming0v0.oreach.ui.session.RemoteSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -44,15 +55,50 @@ class GuideLifecycleTest {
         val actions = Actions()
         val model = DesktopModel(this, actions)
         val target = SavedDevice("device", "电脑", "profile")
-        model.applySnapshot(UiSnapshot(connection = actions.state.value.connection.copy(selectedDevice = target)))
+        val account = AccountState(
+            identities = listOf(LoginIdentity("profile", IdentitySource.SelfHosted, "自有服务器", "账号", "owner", 1)),
+            servers = mapOf("profile" to ServerSnapshot(devices = listOf(RemoteDevice(
+                "profile", target.id, target.name, "windows", online = true, acceptingSessions = true, leaseExpiresAt = Long.MAX_VALUE,
+            )))),
+        )
+        model.applySnapshot(UiSnapshot(account = account, connection = actions.state.value.connection.copy(selectedDevice = target)))
         model.view = DesktopView.Device(target.trustKey)
         model.guideScenes.apply(GuideScene.PICK_ROUTE)
-        assertIs<ConnectRouteModal>(model.modals.single())
+        val picker = assertIs<ConnectRouteModal>(model.modals.single())
+        assertTrue(picker.guidePreview)
         assertTrue(model.guideScenes.available)
         model.guideScenes.close()
+        assertFalse(picker.visible)
+        model.finishModal(picker)
         runCurrent()
         assertTrue(model.modals.isEmpty())
         assertTrue(actions.calls.isEmpty())
+    }
+
+    @Test fun remoteGuideOpensAndClosesTheActualControlCenter() {
+        val model = DesktopModel()
+        val center = RemoteControlCenterState()
+        val state = RemoteSessionState(
+            RemoteSessionInfo("电脑", path = RemotePath("官方", "直连", RemoteSource.OFFICIAL)),
+            RemoteSessionActions(stop = {}),
+        )
+        model.guideScenes.attachRemote(state, center)
+        model.guideScenes.apply(GuideScene.CONTROL_CENTER)
+        assertTrue(center.expanded)
+        assertTrue(model.guideScenes.ownsScene)
+        assertNull(model.popover)
+        model.guideScenes.close()
+        assertFalse(center.expanded)
+        center.expanded = true
+        model.guideScenes.apply(GuideScene.CONTROL_CENTER)
+        model.guideScenes.close()
+        assertTrue(center.expanded)
+    }
+
+    @Test fun signedOutAssistHasOnlyTheTwoApplicableSteps() {
+        assertEquals(listOf(GuideTargetIds.ASSIST_FIELD, GuideTargetIds.ASSIST_RECENT),
+            guideStepsFor(GuideScreen.ASSIST, isPhone = true, signed = false).map(GuideStep::targetId))
+        assertTrue(guideStepsFor(GuideScreen.WELCOME, isPhone = false, signed = true).isEmpty())
     }
 
     @Test fun userDialogSurvivesGuideCleanup() {

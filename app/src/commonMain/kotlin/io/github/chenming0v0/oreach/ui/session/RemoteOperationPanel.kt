@@ -39,6 +39,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.chenming0v0.oreach.ui.theme.PrototypeEnter
+import io.github.chenming0v0.oreach.ui.theme.prototypeEnter
 import io.github.chenming0v0.oreach.ui.keymap.KeymapPanelRows
 import io.github.chenming0v0.oreach.ui.keymap.KeymapSettingsPage
 import io.github.chenming0v0.oreach.ui.keymap.KeymapState
@@ -61,10 +63,11 @@ fun RemoteOperationPanel(
     onEditKeymap: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val pageMotion = Modifier.prototypeEnter(kind = if (state.panelBackwards) PrototypeEnter.Back else PrototypeEnter.Push, sequenceKey = state.page)
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(RemotePalette.panel)
+            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(RemotePalette.panel, Color(0xE61D1D22))))
             .border(1.dp, Color.White.copy(alpha = 0.07f)),
     ) {
         state.notice?.let { BasicText(it, Modifier.padding(8.dp), style = TextStyle(fontSize = 12.sp, color = RemotePalette.orange)) }
@@ -90,8 +93,7 @@ fun RemoteOperationPanel(
         if (state.page == RemotePanelPage.KEYMAP_SETTINGS) {
             KeymapSettingsPage(
                 state = keymap,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                onDone = { state.navigate(RemotePanelPage.MAIN) },
+                modifier = Modifier.weight(1f).fillMaxWidth().then(pageMotion),
                 surfaceOptionsAvailable = state.actions.pinchZoomAvailable,
                 hapticsAvailable = state.actions.haptic != null,
             )
@@ -101,7 +103,8 @@ fun RemoteOperationPanel(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .then(pageMotion)
+                .verticalScroll(androidx.compose.runtime.key(state.page) { rememberScrollState() })
                 .padding(start = 12.dp, end = 12.dp, top = if (state.page == RemotePanelPage.MAIN) 12.dp else 0.dp, bottom = 18.dp),
         ) {
             when (state.page) {
@@ -156,7 +159,8 @@ private fun MainPage(
     ) {
         QuickTile("exit", "退出远控") { onExit() }
         QuickTile("rotate", "旋转屏幕", enabled = false) {}
-        QuickTile("volume", "声音", state.soundOn, enabled = state.actions.setVolume != null) { state.toggleSound() }
+        QuickTile("volume", if (state.actions.setVolume != null) "声音" else "暂无可用音频",
+            state.soundOn, enabled = state.actions.setVolume != null) { state.toggleSound() }
         QuickTile("eye", "仅观看", state.watchOnly, enabled = state.actions.setInputEnabled != null) { input.releaseAll(); state.toggleWatch() }
         if (state.micInQuickBar) {
             QuickTile("mic", "麦克风", state.micOn, enabled = false) { state.toggleMic() }
@@ -207,6 +211,12 @@ private fun MainPage(
             state = keymap,
             onEdit = onEditKeymap,
             onSettings = { onNavigate(RemotePanelPage.KEYMAP_SETTINGS) },
+            onToggle = {
+                keymap.toggle()
+                val hide = keymap.on && state.hideBar != HideBarMode.NEVER
+                if (hide) state.closePanel()
+                onToast(if (keymap.on) "已启用按键映射 · ${keymap.name}${if (hide) "，工具条收在右上角" else ""}" else "已关闭按键映射")
+            },
         )
     }
     Spacer(Modifier.height(10.dp))
@@ -298,18 +308,12 @@ private fun LinePage(state: RemoteSessionState, onToast: (String) -> Unit) {
     val path = state.info.path
     if (state.actions.selectNextLine == null) CapabilityHint("线路设置")
     BasicText(
-        "现在经 ${path.name}（${path.label}），选择仅用于下次连接；当前线路保持不变。",
+        if (state.info.lines.isEmpty()) "现在经 ${path.name}（${path.label}）连接，暂无可选线路。"
+        else "现在经 ${path.name}（${path.label}）连接；选线仅用于下次连接。",
         modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 10.dp),
         style = TextStyle(fontSize = 12.sp, lineHeight = 19.sp, color = Color.White.copy(alpha = 0.55f)),
     )
-    if (state.info.lines.isEmpty()) {
-        BasicText(
-            "这次经 ${path.name}（${path.label}）连接，暂无可选线路。",
-            modifier = Modifier.padding(6.dp),
-            style = TextStyle(fontSize = 12.sp, lineHeight = 19.sp, color = Color.White.copy(alpha = 0.55f)),
-        )
-        return
-    }
+    if (state.info.lines.isEmpty()) return
     PanelCard {
         Column {
             state.info.lines.forEachIndexed { index, line ->
@@ -338,9 +342,10 @@ private fun LinePage(state: RemoteSessionState, onToast: (String) -> Unit) {
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (line.sub.isNotEmpty()) {
+                        val description = listOf(line.sub, state.info.routeMarks(line)).filter { it.isNotBlank() }.joinToString(" · ")
+                        if (description.isNotEmpty()) {
                             BasicText(
-                                line.sub,
+                                description,
                                 style = TextStyle(fontSize = 11.5.sp, color = Color.White.copy(alpha = 0.55f)),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,

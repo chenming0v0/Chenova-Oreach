@@ -47,7 +47,7 @@ import io.github.chenming0v0.oreach.ui.theme.*
 
 /* —— 默认线路 —— */
 @Composable
-internal fun RouteContent(model: DesktopModel, m: RouteModal) {
+internal fun ColumnScope.RouteContent(model: DesktopModel, m: RouteModal) {
     val c = OreachTheme.colors
     val lines = model.lines()
     val cur = model.currentLine()
@@ -55,7 +55,8 @@ internal fun RouteContent(model: DesktopModel, m: RouteModal) {
     val best = model.autoLine()
     DialogTitle("默认线路")
     DialogDesc("连接设备时默认走这条，连接前还能临时换", 4.dp)
-    Column(Modifier.fillMaxWidth()) {
+    val target = model.snapshot.connection.selectedDevice
+    DDialogBody {
         RouteAutoRow(model, selected = auto, best = best, guideId = GuideTargetIds.ROUTE_AUTO)
         RouteGroup("官方服务器", if (model.officialLoggedIn) model.officialAccount else "", GuideTargetIds.ROUTE_OFFICIAL) {
             if (model.officialLoggedIn) {
@@ -78,10 +79,9 @@ internal fun RouteContent(model: DesktopModel, m: RouteModal) {
                 RouteLoginPrompt("未登录", "登录后可选点对点直连或 DERP 中转", "去登录") { model.openModal(LoginTsModal()) }
             }
         }
+        if (lines.isEmpty()) DialogDesc(if (model.snapshot.connection.routesBusy) "正在查询目标线路…" else "先在设备页选择目标并查询线路", 0.dp)
+        ErrText(m.error ?: model.snapshot.connection.routeNotice?.message ?: model.snapshot.connection.notice?.message)
     }
-    val target = model.snapshot.connection.selectedDevice
-    if (lines.isEmpty()) DialogDesc(if (model.snapshot.connection.routesBusy) "正在查询目标线路…" else "先在设备页选择目标并查询线路", 0.dp)
-    ErrText(model.snapshot.connection.routeNotice?.message ?: model.snapshot.connection.notice?.message)
     BtnRow {
         DSecondaryButton(if (m.busy) "测速中…" else "测设备 RTT", Modifier.weight(1f), enabled = !m.busy && target != null) {
             target?.let { model.submit(m, UiAction.MeasureDevice(it)) }
@@ -93,12 +93,14 @@ internal fun RouteContent(model: DesktopModel, m: RouteModal) {
 @Composable
 internal fun RouteGroup(title: String, right: String, guideId: String? = null, content: @Composable ColumnScope.() -> Unit) {
     val c = OreachTheme.colors
-    Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        DTxt(title, color = c.onSurface2, size = 12.5.sp, weight = FontWeight.Medium)
-        Spacer(Modifier.weight(1f))
-        DTxt(right, color = c.onSurface2, size = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Column(Modifier.fillMaxWidth().then(if (guideId != null) Modifier.guide(guideId) else Modifier)) {
+        Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            DTxt(title, color = c.onSurface2, size = 12.5.sp, weight = FontWeight.Medium)
+            Spacer(Modifier.weight(1f))
+            DTxt(right, color = c.onSurface2, size = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        content()
     }
-    Column(Modifier.fillMaxWidth().then(if (guideId != null) Modifier.guide(guideId) else Modifier), content = content)
 }
 
 @Composable
@@ -159,7 +161,7 @@ fun RouteLineRow(model: DesktopModel, l: DesktopLine, selected: Boolean, inUse: 
                     color = if (selected) c.primary else c.onSurface2, size = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-            DTxt(l.latencyLabel, color = c.onSurface2, size = 12.sp)
+            DRouteReading(model, l)
             if (selected) DIcon("check", 20.dp, c.primary, 2.2f)
         }
     }

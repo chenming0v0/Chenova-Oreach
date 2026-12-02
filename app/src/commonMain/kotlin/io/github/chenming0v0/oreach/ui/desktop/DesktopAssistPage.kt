@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -30,7 +33,9 @@ import io.github.chenming0v0.oreach.ui.integration.*
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import io.github.chenming0v0.oreach.ui.theme.*
+import io.github.chenming0v0.oreach.domain.TAILSCALE_IDENTITY
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AssistPage(model: DesktopModel) {
     val c = OreachTheme.colors
@@ -68,33 +73,24 @@ fun AssistPage(model: DesktopModel) {
                         color = c.onSurface2, size = 13.5.sp,
                     )
                 } else {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .guide(GuideTargetIds.ASSIST_HOST)
-                            .padding(top = 16.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(c.surface2)
-                            .then(if (!model.host.allow) Modifier.alpha(0.4f) else Modifier),
-                    ) {
-                        HostRow("本设备 ID", model.host.id, wrapValue = true, trailing = {})
-                    }
-                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        DTxt(
-                            if (model.host.allow) "设备 ID 由 $home 分配，连接请求需在本机批准。" else "此账号的监听已关闭。",
-                            modifier = Modifier.weight(1f),
-                            color = c.onSurface2, size = 12.5.sp,
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        DSmallButton("复制设备 ID") {
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.widthIn(max = 290.dp).guide(GuideTargetIds.ASSIST_HOST)
+                            .clip(RoundedCornerShape(16.dp)).background(c.surface2)
+                            .then(if (!model.host.allow) Modifier.alpha(0.4f) else Modifier)) {
+                            HostRow("本设备 ID", model.host.id, wrapValue = true, trailing = {})
+                        }
+                        DSmallButton("复制设备 ID", Modifier.align(Alignment.CenterVertically)) {
                             val id = model.host.id
                             if (id.isNotBlank()) runCatching { clipboard.setText(AnnotatedString(id)) }
                                 .onSuccess { model.showToast("设备 ID 已复制") }.onFailure { model.showToast("剪贴板写入失败") }
                         }
                     }
+                    DTxt(if (model.host.allow) "设备 ID 由 $home 分配，连接请求需在本机批准。" else "此账号的监听已关闭。",
+                        modifier = Modifier.padding(top = 12.dp), color = c.onSurface2, size = 12.5.sp)
                 }
                 HostListening(model)
-                Box(Modifier.padding(top = 12.dp)) {
+                if (signed || model.pendingCount() > 0) Box(Modifier.padding(top = 12.dp).guide(GuideTargetIds.ASSIST_REFRESH)) {
                     DSmallButton("协助请求 · ${model.pendingCount()}") { model.openModal(ApprovalsModal()) }
                 }
             }
@@ -114,11 +110,12 @@ fun AssistPage(model: DesktopModel) {
             DDivider()
             Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 20.dp)) {
                 DTxt("伙伴的设备 ID", color = c.onSurface2, size = 14.sp, modifier = Modifier.padding(bottom = 8.dp))
-                Row(Modifier.widthIn(max = 452.dp).fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.widthIn(max = 452.dp).fillMaxWidth().guide(GuideTargetIds.ASSIST_FIELD),
+                    verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     DTextField(
                         model.partnerId,
                         { raw -> model.partnerId = raw },
-                        Modifier.weight(1f).guide(GuideTargetIds.ASSIST_FIELD),
+                        Modifier.weight(1f),
                         placeholder = "请输入设备 ID",
                         background = c.surface2,
                     )
@@ -146,15 +143,13 @@ fun AssistPage(model: DesktopModel) {
                     if (recentChips.isEmpty()) {
                         DTxt("还没有记录", modifier = Modifier.padding(top = 10.dp), color = c.onSurface3, size = 13.5.sp)
                     } else {
-                        DScrollRow(Modifier.padding(top = 10.dp), content = {
+                        FlowRow(Modifier.fillMaxWidth().padding(top = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             recentChips.forEach { r ->
-                                RecentChip(
-                                    model = model,
-                                    id = r.deviceId ?: return@forEach,
-                                )
-                                Spacer(Modifier.width(8.dp))
+                                val id = r.deviceId ?: return@forEach
+                                key(id) { RecentChip(model, id) }
                             }
-                        })
+                        }
                     }
                 }
             }
@@ -178,7 +173,14 @@ private fun RecentChip(model: DesktopModel, id: String) {
         }
         DTxt(
             device.id,
-            modifier = Modifier.clickable { model.openModal(ConnectRouteModal(id, "control", null, device)) }.padding(end = 2.dp),
+            modifier = Modifier.weight(1f, fill = false).clickable {
+                if (device.profileId == TAILSCALE_IDENTITY) {
+                    model.showToast("Tailnet 设备请在全部设备中连接")
+                } else {
+                    model.partnerId = device.id
+                    model.assistProfileId = device.profileId
+                }
+            }.padding(end = 2.dp),
             size = 14.sp, maxLines = 1,
         )
         Box(Modifier.size(32.dp).clickable { model.perform(UiAction.RemoveRecent(device)) }, contentAlignment = Alignment.Center) {

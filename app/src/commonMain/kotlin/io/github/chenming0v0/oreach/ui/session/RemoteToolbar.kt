@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.ui.session
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,10 +24,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -34,6 +38,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.chenming0v0.oreach.ui.theme.LocalPrototypeMotion
+import io.github.chenming0v0.oreach.ui.theme.OreachMotion
 
 fun formatRemoteDuration(totalSeconds: Long): String {
     val t = totalSeconds.coerceAtLeast(0)
@@ -54,6 +60,7 @@ fun RemoteRail(
     onShowDesktop: () -> Unit,
     onTasks: () -> Unit,
     modifier: Modifier = Modifier,
+    opsModifier: Modifier = Modifier,
 ) {
     Column(
         modifier = modifier
@@ -64,7 +71,7 @@ fun RemoteRail(
         verticalArrangement = Arrangement.SpaceEvenly,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        RailItem("sliders", "操作", panelOpen, onOps)
+        RailItem("sliders", "操作", panelOpen, onOps, opsModifier)
         RailItem("keyboard", "键盘", keyboardOpen, onKeyboard)
         RailItem("desk", "显示桌面", false, onShowDesktop)
         RailItem("grid", "展示所有窗口", tasksOpen, onTasks)
@@ -72,9 +79,9 @@ fun RemoteRail(
 }
 
 @Composable
-private fun RailItem(icon: String, label: String, on: Boolean, onClick: () -> Unit) {
+private fun RailItem(icon: String, label: String, on: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -108,9 +115,19 @@ private fun RailItem(icon: String, label: String, on: Boolean, onClick: () -> Un
 /** 工具条自动隐藏后只剩这个小圆钮。 */
 @Composable
 fun RemoteFab(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val reduced = LocalPrototypeMotion.current.reduced
+    val entry = remember { Animatable(if (reduced) 1f else 0f) }
+    LaunchedEffect(reduced) {
+        if (reduced) entry.snapTo(1f) else entry.animateTo(1f, tween(440, easing = OreachMotion.spring))
+    }
     SinkBox(
         onClick = onClick,
-        modifier = modifier.size(46.dp),
+        modifier = modifier.size(46.dp).graphicsLayer {
+            scaleX = .4f + .6f * entry.value
+            scaleY = scaleX
+            rotationZ = -90f * (1f - entry.value)
+            alpha = entry.value.coerceIn(0f, 1f)
+        }.shadow(8.dp, CircleShape).border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape),
         shape = CircleShape,
         color = Color(0xC724242A),
         pressedScale = 0.92f,

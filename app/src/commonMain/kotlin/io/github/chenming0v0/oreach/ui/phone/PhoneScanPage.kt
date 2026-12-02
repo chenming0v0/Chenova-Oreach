@@ -35,7 +35,7 @@ fun PhoneScanPage(state: PhoneUiState, modal: PhoneModal.Scan) {
             active = false
             state.pop()
             state.push(PhoneModal.AddServer().apply {
-                url = code.url; fp = code.fingerprint; name = code.name
+                url = code.url; fp = code.fingerprint; name = code.name; step = 2
             })
         },
         onConfirmedDesktop = { notice = "当前服务器尚未提供电脑二维码登录授权" },

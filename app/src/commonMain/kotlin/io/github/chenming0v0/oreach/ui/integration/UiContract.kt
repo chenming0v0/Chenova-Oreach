@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 /** Accepted只表示操作已交给真实store；连接成功必须观察媒体首帧。 */
 sealed interface UiResult {
     data class Accepted(val message: String = "请求已提交") : UiResult
-    data class Completed(val message: String) : UiResult
+    data class Completed(val message: String, val inputEcho: String? = null) : UiResult
     data class Unavailable(val reason: String) : UiResult
 }
 

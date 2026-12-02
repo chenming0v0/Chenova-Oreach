@@ -36,9 +36,10 @@ internal fun AccountModal(state: PhoneUiState) {
         DialogBody {
             DialogSection("已登录 ${ids.size}")
             Column(Modifier.guide(GuideTargetIds.ACCOUNT_ROWS)) {
-            ids.forEach { identity ->
+            ids.forEachIndexed { index, identity ->
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 24.dp, vertical = 8.dp),
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp).prototypeEnter(index, PrototypeEnter.DialogItem, identity.key)
+                        .padding(horizontal = 24.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -54,7 +55,6 @@ internal fun AccountModal(state: PhoneUiState) {
                 }
             }
             }
-            PhonePasswordRow(state)
             ModalStatus(state, modal)
             PhoneRow(
                 title = "在「我的」页显示",

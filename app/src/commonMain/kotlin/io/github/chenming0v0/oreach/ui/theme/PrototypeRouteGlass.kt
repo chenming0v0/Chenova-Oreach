@@ -1,0 +1,96 @@
+package io.github.chenming0v0.oreach.ui.theme
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PointMode
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import kotlin.random.Random
+
+@Composable
+internal fun PrototypeRouteGlass(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+    val shape = RoundedCornerShape(20.dp)
+    val motion = LocalPrototypeMotion.current
+    val sweep = if (motion.decorations && !motion.reduced) {
+        rememberInfiniteTransition(label = "glass-sweep").animateFloat(0f, 1f,
+            infiniteRepeatable(tween(6_200, easing = LinearEasing)), label = "sweep-position")
+    } else null
+    Box(modifier.shadow(7.dp, shape).clip(shape)
+        .background(Brush.linearGradient(listOf(Color(0x33FFFFFF), Color(0x0FFFFFFF), Color(0x1AFFFFFF))))
+        .drawWithCache {
+            val random = Random(460)
+            val points = List((size.width * size.height / 9.dp.toPx().let { it * it }).toInt().coerceIn(0, 1500)) {
+                Offset(random.nextFloat() * size.width, random.nextFloat() * size.height)
+            }
+            onDrawBehind {
+                drawPoints(points, PointMode.Points, Color.White.copy(alpha = 0.13f), strokeWidth = 1.dp.toPx())
+                val progress = sweep?.value ?: return@onDrawBehind
+                if (progress < 0.4f) {
+                    val centerX = size.width * (progress * 4f - .35f)
+                    drawRect(Brush.linearGradient(listOf(Color.Transparent, Color(0x26FFFFFF), Color.Transparent),
+                        start = Offset(centerX - 48.dp.toPx(), 0f), end = Offset(centerX + 56.dp.toPx(), size.height * .28f)))
+                }
+            }
+        }.border(1.dp, Color(0x3DFFFFFF), shape), content = content)
+}
+
+@Composable
+internal fun RouteStatusDot(active: Boolean, size: Dp = 12.dp, tint: Color = Color(0xFF5EF29B)) {
+    val motion = LocalPrototypeMotion.current
+    val pulse = if (active && motion.decorations && !motion.reduced) {
+        val transition = rememberInfiniteTransition(label = "route-status")
+        val alpha by transition.animateFloat(0.1f, 0.42f, infiniteRepeatable(tween(850), RepeatMode.Reverse), label = "route-status-halo")
+        alpha
+    } else 0.18f
+    val color = if (active) tint else Color(0xFFB8BCC8)
+    Box(Modifier.size(size).background(color.copy(alpha = pulse), CircleShape), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(size * .6f).background(color, CircleShape))
+    }
+}
+
+internal fun Modifier.prototypeSlowZoom(): Modifier = composed {
+    val motion = LocalPrototypeMotion.current
+    if (!motion.decorations || motion.reduced) return@composed this
+    val progress = rememberInfiniteTransition(label = "empty-zoom").animateFloat(1f, 1.065f,
+        infiniteRepeatable(tween(12_000, easing = OreachMotion.inOut), RepeatMode.Reverse), label = "empty-artwork")
+    graphicsLayer { scaleX = progress.value; scaleY = scaleX }
+}
+
+@Composable
+internal fun PrototypeLatency(value: Int?, content: @Composable (String) -> Unit) {
+    if (LocalPrototypeMotion.current.reduced) {
+        content(value?.toString() ?: "--")
+    } else AnimatedContent(value, transitionSpec = {
+        (slideInVertically(tween(230)) { it / 2 } + fadeIn(tween(170))) togetherWith
+            (slideOutVertically(tween(190)) { -it / 2 } + fadeOut(tween(170)))
+    }, label = "route-latency") { content(it?.toString() ?: "--") }
+}

@@ -51,11 +51,14 @@ import io.github.chenming0v0.oreach.ui.session.SinkBox
 import io.github.chenming0v0.oreach.ui.session.SourceSquare
 import io.github.chenming0v0.oreach.ui.session.rememberLoopFraction
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
+import io.github.chenming0v0.oreach.ui.theme.LocalPrototypeMotion
+import io.github.chenming0v0.oreach.ui.theme.OreachMotion
 
 /** 保留原型四角与扫描线，取景内容由真实摄像头提供。 */
 @Composable
 internal fun ScanViewfinder(found: Boolean, cameraContent: @Composable (Modifier) -> Unit) {
-    val sweep = rememberLoopFraction(2200)
+    val reduced = LocalPrototypeMotion.current.reduced
+    val sweep = if (!found && !reduced) rememberLoopFraction(2200) else 0.5f
     val checkScale by animateFloatAsState(
         targetValue = if (found) 1f else 0.4f,
         animationSpec = spring(dampingRatio = 0.5f, stiffness = 380f),
@@ -83,7 +86,10 @@ internal fun ScanViewfinder(found: Boolean, cameraContent: @Composable (Modifier
                     Modifier
                         .fillMaxWidth()
                         .height(2.dp)
-                        .graphicsLayer { translationY = 214.dp.toPx() * sweep }
+                        .graphicsLayer {
+                            translationY = 214.dp.toPx() * OreachMotion.cssEaseInOut.transform(sweep)
+                            alpha = ((minOf(sweep, 1f - sweep)) / 0.15f).coerceIn(0f, 1f)
+                        }
                         .background(
                             Brush.horizontalGradient(
                                 listOf(

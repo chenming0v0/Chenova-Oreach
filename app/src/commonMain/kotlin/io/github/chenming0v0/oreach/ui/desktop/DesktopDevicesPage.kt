@@ -52,7 +52,9 @@ fun DeviceTags(model: DesktopModel, device: DesktopDevice, showCount: Boolean = 
 fun AllDevicesPage(model: DesktopModel) {
     val c = OreachTheme.colors
     val devs = model.visibleDevices()
-    DPageColumn {
+    val scroll = androidx.compose.foundation.rememberScrollState()
+    LoadDevicePages(model.snapshot, model.actions, scroll, model.view == DesktopView.All)
+    DPageColumn(scroll) {
         DPageTitle("全部设备", desktopStyle = true)
         if (devs.isEmpty()) {
             EmptyHero(model)
@@ -84,24 +86,22 @@ fun AllDevicesPage(model: DesktopModel) {
         }
         val pcs = devs.filter { it.os == "win" }
         val phones = devs.filter { it.os == "android" }
-        val firstRowId = (pcs.firstOrNull() ?: phones.firstOrNull() ?: devs.firstOrNull())?.id
+        val other = devs.filter { it.os !in listOf("win", "android") }
+        val firstRowId = listOf("all-pc" to pcs, "all-phone" to phones, "all-other" to other)
+            .firstNotNullOfOrNull { (group, devices) -> devices.firstOrNull()?.id?.takeUnless { model.isGroupCollapsed(group) } }
         DeviceGroup(model, "all-pc", "电脑 ${pcs.size + 1}") {
             LocalRow(model)
-            pcs.forEachIndexed { index, d -> DeviceRow(model, d, guideId = if (index == 0) GuideTargetIds.ALL_DEVICE_ROW else null) }
+            pcs.forEachIndexed { index, device -> DeviceRow(model, device, index, if (device.id == firstRowId) GuideTargetIds.ALL_DEVICE_ROW else null) }
         }
         if (phones.isNotEmpty()) {
             DeviceGroup(model, "all-phone", "手机与平板 ${phones.size}") {
-                phones.forEach { d ->
-                    DeviceRow(model, d, guideId = if (d.id == firstRowId) GuideTargetIds.ALL_DEVICE_ROW else null)
+                phones.forEachIndexed { index, device ->
+                    DeviceRow(model, device, index, if (device.id == firstRowId) GuideTargetIds.ALL_DEVICE_ROW else null)
                 }
             }
         }
-        val other = devs.filter { it.os !in listOf("win", "android") }
         if (other.isNotEmpty()) DeviceGroup(model, "all-other", "其他设备 ${other.size}") {
-            other.forEach { DeviceRow(model, it, guideId = if (it.id == firstRowId) GuideTargetIds.ALL_DEVICE_ROW else null) }
-        }
-        model.snapshot.account.servers.forEach { (profile, server) ->
-            if (server.nextCursor != null) DSmallButton("加载更多设备") { model.perform(UiAction.MoreDevices(profile)) }
+            other.forEachIndexed { index, device -> DeviceRow(model, device, index, if (device.id == firstRowId) GuideTargetIds.ALL_DEVICE_ROW else null) }
         }
     }
 }
@@ -148,21 +148,22 @@ private fun LocalRow(model: DesktopModel) {
             Modifier.clip(RoundedCornerShape(6.dp)).background(c.primary.copy(alpha = 0.16f)).padding(horizontal = 7.dp, vertical = 2.dp),
         ) { DTxt("本机", color = c.primary, size = 11.5.sp, weight = FontWeight.Medium) }
         Spacer(Modifier.weight(1f))
-        DTxt(if (model.local.online) "引擎已就绪" else "引擎未就绪", color = if (model.local.online) c.good else c.onSurface2, size = 13.sp)
+        DTxt(if (model.local.online) "在线" else "离线", color = if (model.local.online) c.good else c.onSurface2, size = 13.sp)
         Spacer(Modifier.width(18.dp))
     }
 }
 
 @Composable
-private fun DeviceRow(model: DesktopModel, d: DesktopDevice, guideId: String? = null) {
+private fun DeviceRow(model: DesktopModel, d: DesktopDevice, index: Int, guideId: String? = null) {
     val c = OreachTheme.colors
     val controlled = model.controllers(d).isNotEmpty()
     DSurfaceRow(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 60.dp)
-            .prototypeEnter(kind = PrototypeEnter.ListItem, sequenceKey = d.id)
+            .prototypeEnter(index, PrototypeEnter.ListItem, d.id)
             .then(if (guideId != null) Modifier.guide(guideId) else Modifier),
+        liftOnHover = true,
         onClick = {
             model.popover = null
             model.openDevice(d.id)
@@ -207,6 +208,7 @@ fun OsSquare(os: String, online: Boolean, size: androidx.compose.ui.unit.Dp) {
 
 @Composable
 private fun EmptyHero(model: DesktopModel) {
+    val signedIn = model.identities().isNotEmpty()
     BoxWithConstraints(
         Modifier
             .fillMaxWidth()
@@ -214,7 +216,7 @@ private fun EmptyHero(model: DesktopModel) {
             .clip(RoundedCornerShape(26.dp)),
     ) {
             val imageWidth = maxWidth
-            DArt(Modifier.fillMaxWidth().height(450.dp), portrait = false, positionY = PrototypeCrop.empty)
+            DArt(Modifier.fillMaxWidth().height(450.dp).prototypeSlowZoom(), portrait = false, positionY = PrototypeCrop.empty)
             Box(
                 Modifier
                     .align(Alignment.BottomEnd)
@@ -232,7 +234,7 @@ private fun EmptyHero(model: DesktopModel) {
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     DTxt("还没有可控设备", color = Color.White, size = 20.sp, weight = FontWeight.SemiBold, lineHeight = 27.sp)
                     DTxt(
-                        if (model.identities().isEmpty()) "登录后，你名下的设备会出现在这里。" else "设备列表暂时为空，可刷新或检查其他设备的登录状态。",
+                        "登录后，你名下的设备会出现在这里。",
                         modifier = Modifier.padding(top = 8.dp, bottom = 14.dp),
                         color = Color(0xCCFFFFFF), size = 13.5.sp, lineHeight = 22.275.sp, align = androidx.compose.ui.text.style.TextAlign.Center,
                     )
@@ -240,12 +242,12 @@ private fun EmptyHero(model: DesktopModel) {
                         Modifier
                             .fillMaxWidth()
                             .height(46.dp)
-                            .guide(GuideTargetIds.WELCOME_LOGIN)
+                            .then(if (!signedIn) Modifier.guide(GuideTargetIds.WELCOME_LOGIN) else Modifier)
                             .clip(RoundedCornerShape(16.dp))
                             .background(Color.White)
-                            .clickable { if (model.identities().isEmpty()) model.openModal(LoginPickModal()) else model.perform(UiAction.RefreshAccounts) },
+                            .clickable { model.openModal(LoginPickModal()) },
                         contentAlignment = Alignment.Center,
-                    ) { DTxt(if (model.identities().isEmpty()) "去登录" else "刷新设备", color = Color(0xFF0D1D55), size = 16.sp, weight = FontWeight.Medium) }
+                    ) { DTxt("去登录", color = Color(0xFF0D1D55), size = 16.sp, weight = FontWeight.Medium) }
                 }
             }
         }
@@ -256,7 +258,13 @@ fun FavoritesPage(model: DesktopModel) {
     val c = OreachTheme.colors
     DPageColumn {
         DPageTitle("收藏设备") {
-            DSecondaryButton("添加收藏设备", Modifier.width(150.dp).height(36.dp), height = 36.dp, onClick = { model.openModal(FavNewModal()) })
+            DHoverBox(Modifier.height(36.dp), shape = RoundedCornerShape(14.dp), onClick = { model.openModal(FavNewModal()) }) {
+                Row(Modifier.background(c.surface).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DIcon("plus", 17.dp, c.onSurface, 1.8f)
+                    DTxt("添加收藏设备", size = 13.5.sp, weight = FontWeight.Medium)
+                }
+            }
         }
         if (model.favorites.isEmpty()) {
             DTxt("还没有收藏设备", modifier = Modifier.fillMaxWidth().padding(top = 60.dp), color = c.onSurface2, size = 13.sp, align = androidx.compose.ui.text.style.TextAlign.Center)

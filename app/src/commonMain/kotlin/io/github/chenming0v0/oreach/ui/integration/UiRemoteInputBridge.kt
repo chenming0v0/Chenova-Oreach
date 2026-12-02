@@ -28,6 +28,7 @@ internal class UiRemoteInputBridge(
     private val configuration: () -> UiRemotePresentation,
     private val onFailure: (String) -> Unit,
 ) {
+    var onResult: ((UiAction, UiResult) -> Unit)? = null
     private val queue = Channel<UiAction>(128)
     private var closed = false
     private fun matches(): Boolean {
@@ -42,7 +43,10 @@ internal class UiRemoteInputBridge(
                 if (action is UiAction.SetInputEnabled && !action.enabled || action == UiAction.Stop) release()
                 if (!matches()) continue
                 val result = actions.dispatch(action)
-                if (result is UiResult.Unavailable && matches()) onFailure(result.reason)
+                if (matches()) {
+                    if (result is UiResult.Unavailable) onFailure(result.reason)
+                    onResult?.invoke(action, result)
+                }
             }
         } finally { withContext(NonCancellable) { release() } }
     }

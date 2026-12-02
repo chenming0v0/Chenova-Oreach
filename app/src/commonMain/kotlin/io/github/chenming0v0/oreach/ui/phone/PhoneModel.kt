@@ -130,6 +130,7 @@ data class ToastMessage(val id: Int, val text: String)
 /** 平台返回键接到界面上的回调；返回 true 表示界面已经消费。 */
 class PhoneBackController {
     var handler: (() -> Boolean)? = null
+    internal var sessionHandler: (() -> Boolean)? = null
 }
 
 class HostState(private val profile: () -> ControlProfile? = { null }, private val now: () -> Long = { 0 },
@@ -221,7 +222,9 @@ sealed class PhoneModal {
     }
 
     class Recent : PhoneModal()
-    class Favorites : PhoneModal()
+    class Favorites : PhoneModal() {
+        var profileId by mutableStateOf<String?>(null)
+    }
     class Settings : PhoneModal()
     class Licenses : PhoneModal()
     class HowAdd : PhoneModal()
@@ -300,7 +303,7 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
         private set
     val measuring get() = snapshot.account.busy || snapshot.connection.routesBusy || snapshot.tailscale.busy
     val latencies get() = lines().mapNotNull { line -> line.base?.let { line.id to it } }.toMap()
-    val histories = mutableStateMapOf<String, List<Int>>()
+    internal val routeHistory = RouteLatencyHistory()
     val officialLines get() = lines().filter { it.src == SourceKind.Official }
     val tsLines get() = lines().filter { it.src == SourceKind.Tailscale }
     val devices get() = snapshot.phoneDevices()
@@ -333,14 +336,17 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
         }
     }
     fun applySnapshot(value: UiSnapshot) {
+        routeHistory.record(value)
         snapshot = value
         modals.filterIsInstance<PhoneModal.ConnectRoute>().forEach { picker ->
             if (picker.pick == null && !value.connection.routesBusy) picker.pick = defaultPick(picker.deviceId)
         }
         val connect = modals.lastOrNull() as? PhoneModal.Connect
         connect?.let {
-            it.stage = value.connectionStage(); it.fail = it.fail || value.connectionFailure(); it.done = value.streaming
-            it.relay = value.connection.activePath?.contains("relay", ignoreCase = true) == true
+            val stage = value.connectionStage()
+            it.stage = if (value.connectionFailure()) maxOf(it.stage, stage) else stage
+            it.fail = it.fail || value.connectionFailure(); it.done = value.streaming
+            if (value.connection.activeRouteId == it.lineId) it.relay = it.relay || value.connection.activePath?.contains("relay", ignoreCase = true) == true
             if (it.cancelling) {
                 val failure = value.connection.notice?.message ?: value.media.notice?.message
                 if (failure != null && !value.connection.busy && !value.media.stopBusy) {
@@ -381,6 +387,11 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
         if (modal is PhoneModal.Scan) { finishDismiss(modal); return }
         if (modal is PhoneModal.Connect) {
             if (modal.pending) return
+            if (modal.fail && snapshot.connection.phase in listOf(LinkPhase.Idle, LinkPhase.Failed) &&
+                !snapshot.connection.busy && !snapshot.media.retainsResources) {
+                closeAll()
+                return
+            }
             modal.cancelling = true; modal.pending = true; modal.error = null
             perform(UiAction.Stop) { result ->
                 if (result is UiResult.Unavailable) {
@@ -436,11 +447,17 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
     private fun unavailable(feature: String) { toast("$feature 当前尚未接入") }
     fun lines(): List<PhoneLine> = snapshot.phoneLines()
     fun line(id: String): PhoneLine? = lines().firstOrNull { it.id == id }
-    fun autoLine(): PhoneLine? = snapshot.connection.routes.copy(selectedId = null).effective(snapshot.connection.routeTarget, snapshot.nowMillis)?.let { line(it.id) }?.takeIf { it.ok }
+    fun autoLine(): PhoneLine? {
+        val available = lines().filter { it.ok }
+        return available.firstOrNull { it.id == snapshot.fastestCandidate(available.map(PhoneLine::id)) }
+            ?: snapshot.connection.routes.copy(selectedId = null).effective(snapshot.connection.routeTarget, snapshot.nowMillis)?.let { line(it.id) }?.takeIf { it.ok }
+    }
     fun isAuto(): Boolean = snapshot.connection.routes.selectedId == null
-    fun currentLine(): PhoneLine? = snapshot.connection.routes.effective(snapshot.connection.routeTarget, snapshot.nowMillis)?.let { line(it.id) }
+    fun currentLine(): PhoneLine? = if (isAuto()) autoLine() else line(routeId.orEmpty())?.takeIf { it.ok }
     fun identities(): List<PhoneIdentity> = snapshot.phoneIdentities()
-    fun shownIdentity(): PhoneIdentity? = identities().firstOrNull { it.key == snapshot.account.displayIdentity?.id }
+    fun shownIdentity(): PhoneIdentity? = identities().let { identities ->
+        identities.firstOrNull { it.key == snapshot.account.pinnedIdentityId } ?: identities.firstOrNull()
+    }
     fun srcOk(key: String): Boolean = when { key == "official" -> officialLoggedIn; key == "ts" -> tsLoggedIn
         else -> servers.any { "server:${it.id}" == key && it.loggedIn } }
     fun visibleDevices(): List<PhoneDevice> = devices
@@ -450,7 +467,7 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
     fun latOf(line: PhoneLine?): Int? = line?.base
     fun level(ms: Int?): String = when { ms == null -> "off"; ms <= 60 -> "good"; ms <= 120 -> "fair"; else -> "poor" }
     fun levelText(level: String): String = when (level) { "good" -> "流畅"; "fair" -> "一般"; "poor" -> "较差"; else -> "待测速" }
-    fun lineMeta(line: PhoneLine): String = "${line.sub} · ${line.latencyLabel}"
+    fun lineMeta(line: PhoneLine): String = routeSummary(line.srcKey, line.sub.substringBefore(" · "))
     fun sampleLatency() { /* 兼容旧定时调用；实际测量必须由动作发起。 */ }
     fun remeasure() { snapshot.account.profiles.forEach { perform(UiAction.MeasureServer(it.id)) } }
     fun updateServer(id: String, change: (PhoneServer) -> PhoneServer) { unavailable("请使用服务器配置或登录动作") }
@@ -475,7 +492,8 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
         if (mode !in listOf(DeviceMode.Control, DeviceMode.View)) { unavailable(mode.label); return }
         val device = deviceId?.let(::resolveDevice)
         if (device == null || line == null || !snapshot.phoneCanConnect(device, line.id)) { unavailable("请查询并确认目标的真实线路"); return }
-        val modal = PhoneModal.Connect(targetName, deviceId, partnerId, mode, routeForLine(line), line.id, false)
+        val isRelay = snapshot.connection.routes.routes.firstOrNull { it.id == line.id }?.path?.contains("relay", ignoreCase = true) == true
+        val modal = PhoneModal.Connect(targetName, deviceId, partnerId, mode, routeForLine(line), line.id, false).apply { relay = isRelay }
         push(modal)
         perform(UiAction.Connect(device, line.id, if (mode == DeviceMode.View) UiSessionMode.View else UiSessionMode.Control, true)) {
             if (it is UiResult.Unavailable) { modal.fail = true; modal.error = it.reason }
@@ -505,7 +523,8 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
     fun defaultPick(deviceId: String): String? = resolveDevice(deviceId)?.let { target ->
         snapshot.phoneRoutesFor(target).let { routes ->
             routes.firstOrNull { it.id == snapshot.connection.routes.selectedId && it.usableAt(snapshot.nowMillis) }
-                ?: routes.firstOrNull { it.id == snapshot.connection.routes.effective(target.id, snapshot.nowMillis)?.id }
+                ?: routes.firstOrNull { it.id == snapshot.fastestCandidate(routes.map { route -> route.id }) }
+                ?: routes.firstOrNull { it.id == snapshot.connection.routes.copy(selectedId = null).effective(target.id, snapshot.nowMillis)?.id }
         }?.id
     }
     fun reachableLines(device: PhoneDevice): List<PhoneLine> = resolveDevice(device.id)?.let { target ->
@@ -514,7 +533,8 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
     }.orEmpty()
     fun boundKeys(device: PhoneDevice): List<String> = device.via
     fun startAssistLookup(id: String): PhoneModal.Assist = PhoneModal.Assist(id.trim()).also {
-        it.profileId = assistProfileId ?: snapshot.orderedIdentities().firstOrNull { identity -> identity.source != IdentitySource.Tailscale }?.id
+        val available = snapshot.orderedIdentities().filter { identity -> identity.source != IdentitySource.Tailscale }
+        it.profileId = available.firstOrNull { identity -> identity.id == assistProfileId }?.id ?: available.firstOrNull()?.id
         push(it)
     }
     fun discoverAssist(modal: PhoneModal.Assist) {
@@ -529,6 +549,5 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
         modal.waiting = true
         submit(modal, UiAction.LoginTailscale)
     }
-    fun refreshHostCode() { unavailable("验证码刷新；当前使用明确批准的协助会话") }
     fun openScan(kind: String = "server") { push(PhoneModal.Scan().apply { this.kind = kind }) }
 }

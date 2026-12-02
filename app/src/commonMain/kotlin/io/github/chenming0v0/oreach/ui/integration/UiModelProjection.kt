@@ -41,16 +41,49 @@ fun UiSnapshot.desktopLines(): List<DesktopLine> = projectLines().map {
     DesktopLine(it.route.id, it.route.name, "${it.route.path} · ${it.route.reason}", it.milliseconds, it.source, it.sourceKey, it.usable,
         serverId = it.route.profileId, latencyLabel = it.latencyLabel, targetDeviceId = it.route.targetDeviceId)
 }
-fun UiSnapshot.phoneIdentities(): List<PhoneIdentity> = orderedIdentities().map {
-    PhoneIdentity(it.id, when (it.source) { IdentitySource.Official -> SourceKind.Official; IdentitySource.SelfHosted -> SourceKind.Server; IdentitySource.Tailscale -> SourceKind.Tailscale },
-        it.sourceName, it.username, it.sourceName)
+private fun UiSnapshot.displayIdentities(): List<LoginIdentity> = orderedIdentities().sortedWith(
+    compareBy<LoginIdentity> { it.source.ordinal }.thenBy { identity ->
+        account.profiles.indexOfFirst { it.id == identity.id }.takeIf { it >= 0 } ?: Int.MAX_VALUE
+    },
+)
+
+private fun UiSnapshot.identityHost(identity: LoginIdentity): String? =
+    account.profiles.firstOrNull { it.id == identity.id && it.source == IdentitySource.SelfHosted }
+        ?.url?.substringAfter("://")?.substringBefore('/')
+
+fun UiSnapshot.phoneIdentities(): List<PhoneIdentity> = displayIdentities().map { identity ->
+    when (identity.source) {
+        IdentitySource.Official -> PhoneIdentity(identity.id, SourceKind.Official, "官方服务器", identity.username)
+        IdentitySource.SelfHosted -> PhoneIdentity(identity.id, SourceKind.Server, "自有服务器", identity.sourceName, identityHost(identity))
+        IdentitySource.Tailscale -> PhoneIdentity(identity.id, SourceKind.Tailscale, "Tailscale", identity.username)
+    }
 }
-fun UiSnapshot.desktopIdentities(): List<DesktopIdentity> = orderedIdentities().map {
-    DesktopIdentity(it.id, when (it.source) { IdentitySource.Official -> "official"; IdentitySource.SelfHosted -> "server"; IdentitySource.Tailscale -> "ts" },
-        it.sourceName, it.username, it.sourceName)
+fun UiSnapshot.desktopIdentities(): List<DesktopIdentity> = displayIdentities().map { identity ->
+    when (identity.source) {
+        IdentitySource.Official -> DesktopIdentity(identity.id, "official", "官方服务器", identity.username)
+        IdentitySource.SelfHosted -> DesktopIdentity(identity.id, "server", "自有服务器", identity.sourceName, identityHost(identity))
+        IdentitySource.Tailscale -> DesktopIdentity(identity.id, "ts", "Tailscale", identity.username)
+    }
 }
 fun UiSnapshot.savedDevice(key: String): SavedDevice? = projectDevices().firstOrNull { it.key == key }?.device
     ?: library.devices.firstOrNull { it.trustKey == key }
+
+internal fun UiSnapshot.tailnetAddress(deviceId: String, profileId: String?): String? =
+    if (profileId == TAILSCALE_IDENTITY) tailscale.peers.firstOrNull { it.id == deviceId }
+        ?.let { it.targetIp ?: it.addresses.firstOrNull() } else null
+
+internal fun UiSnapshot.recentDevices(): List<SavedDevice> = library.devices.filter { it.lastConnectedAt != null }
+    .sortedByDescending { it.lastConnectedAt }.distinctBy { it.id }.take(8)
+
+internal fun UiSnapshot.recentTime(at: Long): String {
+    val minutes = ((nowMillis - at) / 60_000).coerceAtLeast(0)
+    return when {
+        minutes < 1 -> "刚刚"
+        minutes < 60 -> "$minutes 分钟前"
+        minutes < 1440 -> "${minutes / 60} 小时前"
+        else -> "${minutes / 1440} 天前"
+    }
+}
 
 fun UiResult.message(): String = when (this) {
     is UiResult.Accepted -> message

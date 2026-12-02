@@ -67,6 +67,7 @@ data class RemoteSessionInfo(
     val resolution: String? = null,
     val hardNat: Boolean = false,
     val streamConfiguration: io.github.chenming0v0.oreach.domain.StreamConfigurationState? = null,
+    val nextLineId: String? = null,
 ) {
     val currentLatency: Int?
         get() = latencyMs
@@ -74,6 +75,11 @@ data class RemoteSessionInfo(
     val qualityLabel: String
         get() = if (qualityMode == RemoteQualityMode.CUSTOM) bitrateMbps?.let { "$it Mbps" } ?: "未提供配置" else quality ?: "未提供配置"
 }
+
+internal fun RemoteSessionInfo.routeMarks(line: RemoteLine): String = listOfNotNull(
+    "当前在用".takeIf { line.id == lineId },
+    (if (line.ok && !line.offline) "下次已选" else "下次候选已失效").takeIf { line.id == nextLineId },
+).joinToString(" · ")
 
 enum class RemotePanelPage(val title: String) {
     MAIN(""),
@@ -139,8 +145,13 @@ class RemoteSessionState(
     val soundOn get() = (runtime.volumePercent ?: 0) > 0
     var panelOpen by mutableStateOf(false)
     var page by mutableStateOf(RemotePanelPage.MAIN)
+    internal var panelBackwards by mutableStateOf(false)
+        private set
     var lineReturnPage by mutableStateOf(RemotePanelPage.MAIN)
     var keyboardTab by mutableStateOf<RemoteKeyboardTab?>(null)
+    var lastKeyboardTab by mutableStateOf(RemoteKeyboardTab.PC)
+    internal var exitConfirmOpen by mutableStateOf(false)
+    internal var nextBitrateDraft by mutableStateOf<io.github.chenming0v0.oreach.domain.StreamPreference?>(null)
     var keyboardPage by mutableStateOf(0)
     var comboMode by mutableStateOf(false)
     var modifiers by mutableStateOf<List<String>>(emptyList())
@@ -168,10 +179,11 @@ class RemoteSessionState(
         if (runtime.ended || runtime.error != null) stopRequested = false
     }
 
-    fun openPanel(target: RemotePanelPage = RemotePanelPage.MAIN) { panelOpen = true; page = target; keyboardTab = null }
+    fun openPanel(target: RemotePanelPage = RemotePanelPage.MAIN) { panelBackwards = false; panelOpen = true; page = target; keyboardTab = null }
     fun closePanel() { panelOpen = false }
-    fun navigate(target: RemotePanelPage) {
+    fun navigate(target: RemotePanelPage, backward: Boolean = false) {
         if (target == RemotePanelPage.LINE && page != RemotePanelPage.LINE) lineReturnPage = page
+        panelBackwards = backward
         page = target
     }
     fun backFromPage(): RemotePanelPage = when (page) {
@@ -210,6 +222,7 @@ class RemoteSessionState(
         callback(value)
     }
     fun applyCurrentStream() {
+        if (nextBitrateDraft != null) return
         val configuration = info.streamConfiguration ?: return unavailable("当前流配置")
         val callback = actions.changeCurrentStream ?: return unavailable("当前流切换")
         if (configuration.currentStreamRetired || configuration.currentChange?.pending == true) return
@@ -242,6 +255,8 @@ enum class ControlSection(val title: String, val icon: String) {
 class RemoteControlCenterState {
     var expanded by mutableStateOf(false)
     var section by mutableStateOf<ControlSection?>(null)
+
+    fun close() { section = null; expanded = false }
 }
 
 @Composable

@@ -2,7 +2,9 @@
 package io.github.chenming0v0.oreach.ui.keymap
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +50,8 @@ import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.ui.session.*
 import io.github.chenming0v0.oreach.ui.session.Glyph
 import io.github.chenming0v0.oreach.ui.session.RemotePalette
+import io.github.chenming0v0.oreach.ui.theme.LocalPrototypeMotion
+import io.github.chenming0v0.oreach.ui.theme.OreachMotion
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -69,7 +74,7 @@ fun KeymapLayer(
         if (!state.edit && state.v3d.on && pointerCaptured == true && input.enabled) {
             KeymapViewControl(state, input, widthPx, heightPx)
         }
-        if (!hidden) state.keys.forEach { mapped -> key(mapped.id) {
+        if (!hidden) state.keys.forEachIndexed { index, mapped -> key(mapped.id) {
             val factor = 1f + state.scale / 200f
             val w = keyWidth(mapped) * factor
             val h = keyHeight(mapped) * factor
@@ -77,6 +82,9 @@ fun KeymapLayer(
             val hPx = with(density) { h.toPx() }
             var pressed by remember { mutableStateOf(false) }
             var drag by remember { mutableStateOf(Offset.Zero) }
+            val reduced = LocalPrototypeMotion.current.reduced
+            val intro = remember(reduced) { Animatable(if (reduced || state.edit) 1f else 0f) }
+            LaunchedEffect(intro) { intro.animateTo(1f, tween(420, delayMillis = index.coerceAtMost(12) * 20, easing = OreachMotion.bounce)) }
             Box(
                 Modifier.offset { IntOffset((mapped.x / 100f * widthPx - wPx / 2f).roundToInt(), (mapped.y / 100f * heightPx - hPx / 2f).roundToInt()) }
                     .size(w, h)
@@ -124,7 +132,7 @@ fun KeymapLayer(
                         }
                     },
             ) {
-                KeymapKeyView(mapped, state, pressed, drag, 1f)
+                KeymapKeyView(mapped, state, pressed, drag, intro.value)
                 if (state.edit && state.selectedId == mapped.id) Box(
                     Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-6).dp).size(24.dp)
                         .background(RemotePalette.red, CircleShape).clickable { state.deleteKey(mapped.id) },

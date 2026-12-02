@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,7 +31,6 @@ import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 import io.github.chenming0v0.oreach.ui.integration.*
-import io.github.chenming0v0.oreach.ui.session.PreconnectStreamConfiguration
 
 internal fun UiSnapshot.desktopCanConnect(device: io.github.chenming0v0.oreach.domain.SavedDevice, routeId: String?): Boolean =
     !media.retainsResources && connection.canConnectRoute(device, routeId, nowMillis)
@@ -50,13 +50,12 @@ private fun modeLast(mode: String): String = when (mode) {
 }
 
 @Composable
-fun ConnectRouteContent(model: DesktopModel, m: ConnectRouteModal) {
+fun ColumnScope.ConnectRouteContent(model: DesktopModel, m: ConnectRouteModal) {
     val c = OreachTheme.colors
     val d = model.device(m.deviceId) ?: m.target?.let(model::desktopTarget)
     val state = model.snapshot.connection
     val target = m.target ?: model.savedDevice(m.deviceId)
-    val stream = remember(model, m, target?.trustKey) { model.preconnectStreamConfiguration(target) }
-    LaunchedEffect(m) { if (!m.requested) model.discover(m) }
+    LaunchedEffect(m) { if (!m.guidePreview && !m.requested) model.discover(m) }
     DialogTitle("${modeLabel(m.mode)} · 选择线路")
     if (d == null) {
         DialogDesc("设备已移除，请重新选择")
@@ -64,29 +63,48 @@ fun ConnectRouteContent(model: DesktopModel, m: ConnectRouteModal) {
         return
     }
     val matching = state.selectedDevice?.trustKey == d.id && state.routeTarget == d.did
-    val lines = if (matching) model.lines().filter { it.targetDeviceId == d.did &&
+    val lines = if (matching) model.lines().filter { it.src != "direct" && it.targetDeviceId == d.did &&
         (if (it.src == "ts") d.profileId == io.github.chenming0v0.oreach.domain.TAILSCALE_IDENTITY else it.serverId == d.profileId) } else emptyList()
     val busy = m.busy || state.routesBusy
+    val availableIds = lines.filter { it.ok }.map { it.id }
+    val fastestId = model.snapshot.fastestCandidate(availableIds)
+    LaunchedEffect(m, busy, availableIds) {
+        if (!busy && m.pick !in availableIds) m.pick = model.defaultPick(d) ?: availableIds.firstOrNull()
+    }
     val selected = lines.firstOrNull { it.id == m.pick && it.ok }
     DialogDesc("${d.name} · ${model.keyLabel(d.via.firstOrNull().orEmpty())}", 4.dp)
-    Column(Modifier.fillMaxWidth().guide(GuideTargetIds.PICK_GROUP)) {
-        if (busy) Row(Modifier.fillMaxWidth().padding(24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            DSpinner(22.dp, c.primary); DTxt("正在查询真实候选线路…", size = 14.sp)
+    DDialogBody {
+        if (busy) Row(Modifier.fillMaxWidth().guide(GuideTargetIds.PICK_LOADING).padding(24.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            DSpinner(22.dp, c.primary); DTxt("正在查询可用线路…", size = 14.sp)
         }
-        lines.forEach { line ->
-            DeviceLineRow(model, line, line.id == m.pick, fastest = false,
-                guideId = if (line.id == m.pick) GuideTargetIds.PICK_SELECTED else null) { m.pick = line.id }
+        lines.groupBy { it.srcKey }.entries.forEachIndexed { groupIndex, (source, group) ->
+            val groupModifier = if (groupIndex == 0 && !busy && availableIds.isNotEmpty()) Modifier.guide(GuideTargetIds.PICK_GROUP) else Modifier
+            Column(Modifier.fillMaxWidth().then(groupModifier)) {
+                DialogDesc(model.accountName(source).ifBlank { model.keyLabel(source) }, 4.dp)
+                group.forEach { line ->
+                    val checked = line.ok && line.id == m.pick
+                    DeviceLineRow(model, line, checked, fastest = line.id == fastestId,
+                        guideId = if (checked && !busy) GuideTargetIds.PICK_SELECTED else null) { m.pick = line.id }
+                }
+            }
         }
-        if (!busy && lines.isEmpty()) DialogDesc("暂无可用候选，请检查登录和设备监听状态", 0.dp)
+        if (!busy && availableIds.isEmpty()) {
+            Column(Modifier.fillMaxWidth().guide(GuideTargetIds.PICK_EMPTY)) {
+                DialogDesc(if (model.snapshot.media.retainsResources) "请先结束当前会话" else "暂无可用线路", 0.dp)
+                if (!model.snapshot.media.retainsResources) {
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp), contentAlignment = Alignment.CenterStart) {
+                        DSmallButton("重新查询") { model.discover(m) }
+                    }
+                }
+            }
+        }
+        ErrText(m.error ?: state.routeNotice?.message ?: state.notice?.message)
     }
-    ErrText(state.routeNotice?.message ?: state.notice?.message)
-    if (m.pick != null && selected == null) ErrText("所选线路已失效，请刷新后重新选择")
-    PreconnectStreamConfiguration(stream, enabled = !busy)
     BtnRow {
         DSecondaryButton("取消", Modifier.weight(1f)) { model.closeModal() }
-        DSecondaryButton("刷新", Modifier.weight(1f), enabled = !busy) { model.discover(m) }
         DPrimaryButton("连接", Modifier.weight(1f).guide(GuideTargetIds.PICK_CONNECT),
-            enabled = selected != null && !busy && !stream.busy && target != null && model.snapshot.desktopCanConnect(target, m.pick)) {
+            enabled = selected != null && !busy && target != null && model.snapshot.desktopCanConnect(target, m.pick)) {
             if (target != null && model.snapshot.desktopCanConnect(target, m.pick)) {
                 selected?.let { model.startConnect(ConnectTarget(d.name, d.id), it, m.mode) }
             }
@@ -134,7 +152,7 @@ private fun DeviceLineRow(
                 }
                 DTxt(if (l.offline) "服务器离线" else l.sub, modifier = Modifier.padding(top = 2.dp), color = if (selected) c.primary else c.onSurface2, size = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            DTxt(l.latencyLabel, color = c.onSurface2, size = 12.sp)
+            DRouteReading(model, l)
             if (selected) DIcon("check", 20.dp, c.primary, 2.2f)
         }
     }
@@ -143,17 +161,14 @@ private fun DeviceLineRow(
 @Composable
 fun ConnectContent(model: DesktopModel, m: ConnectModal) {
     val c = OreachTheme.colors
-    val target = model.savedDevice(m.target.deviceId)
-    val stream = remember(model, m, target?.trustKey) { model.preconnectStreamConfiguration(target, inspectCurrentAttempt = true) }
     val labels = m.path.stages.toMutableList()
     if (labels.size < 4) return
-    if (m.relay) labels[1] = m.path.relayText
-    labels[3] = if (m.done) modeLast(m.mode) else "等待首帧呈现"
+    labels[3] = modeLast(m.mode)
     DialogTitle(if (m.done) "已连接" else if (m.fail) "连接失败" else "正在连接")
-    DialogDesc("${m.target.name} · 经 ${m.path.name}（${m.path.label}）")
+    DialogDesc("${m.target.name} · 经 ${m.path.name}（${m.path.label}）${if (m.relay) " · 中继" else ""}")
     Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         labels.forEachIndexed { i, text ->
-            val done = m.done || (i < m.stage && !m.fail)
+            val done = m.done || i < m.stage
             val fail = m.fail && i == m.stage
             val run = !done && !fail && i == m.stage
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -188,10 +203,10 @@ fun ConnectContent(model: DesktopModel, m: ConnectModal) {
             Box(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 14.dp).clip(RoundedCornerShape(14.dp)).background(c.poor.copy(alpha = 0.12f)).padding(horizontal = 14.dp, vertical = 12.dp)) {
                 DTxt(m.failure ?: "连接未完成，请刷新线路后重试。", color = c.poor, size = 13.sp)
             }
-            PreconnectStreamConfiguration(stream, failed = true, enabled = !m.busy)
+            if (m.path.src == "official") DialogDesc("官方线路只打洞、不中转，换自有服务器或 Tailscale 再试。")
             BtnRow {
                 DSecondaryButton("关闭", Modifier.weight(1f)) { model.closeModal() }
-                DPrimaryButton("切换线路", Modifier.weight(1f), enabled = !m.busy && !stream.busy) {
+                DPrimaryButton("切换线路", Modifier.weight(1f), enabled = !m.busy) {
                     model.reconnect(m)
                 }
             }

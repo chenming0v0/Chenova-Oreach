@@ -30,14 +30,14 @@ internal fun UiSnapshot.remoteInfo(): RemoteSessionInfo {
                 sample.milliseconds == null -> RemoteMeasurementState.WAITING
                 else -> RemoteMeasurementState.READY
             }
-            RemoteLine(route.id, route.name, route.reason,
+            RemoteLine(route.id, route.name, if (route.available && route.expiresAt?.let { it <= nowMillis } == true) "候选已过期" else route.reason,
                 sample?.milliseconds?.takeIf { status == RemoteMeasurementState.READY }?.roundToInt(),
                 when (route.source) { RouteSource.Tailscale -> RemoteSource.TAILSCALE; RouteSource.Official -> RemoteSource.OFFICIAL; else -> RemoteSource.SERVER },
                 ok = route.usableAt(nowMillis), offline = !route.available,
                 latencyTarget = if (sample?.target == LatencyTarget.Device) RemoteLatencyTarget.DEVICE else RemoteLatencyTarget.SERVER,
                 measurementState = status)
         }, lineId = auth.routeId, relay = connection.activePath == "relay",
-        streamConfiguration = media.streamConfiguration)
+        streamConfiguration = media.streamConfiguration, nextLineId = connection.routes.selectedId)
 }
 internal fun UiSnapshot.remoteRuntime(presentation: UiRemotePresentation, elapsedSeconds: Long): RemoteRuntimeState = RemoteRuntimeState(
     active = streaming, watchOnly = !inputAllowed,

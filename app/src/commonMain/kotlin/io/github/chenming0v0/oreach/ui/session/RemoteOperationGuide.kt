@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.ui.session
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -22,32 +25,49 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.chenming0v0.oreach.ui.theme.LocalPrototypeMotion
+import io.github.chenming0v0.oreach.ui.theme.OreachMotion
 
 /* —— 操控指南：三步 —— */
 
 @Composable
 internal fun OperationGuide(
     step: Int,
+    operationBounds: Rect?,
     onStep: (Int) -> Unit,
     onDone: () -> Unit,
 ) {
+    var origin by remember { mutableStateOf(Offset.Zero) }
     Box(
         Modifier
             .fillMaxSize()
+            .onGloballyPositioned { origin = it.positionInRoot() }
+            .pointerInput(Unit) { detectTapGestures { } }
             .then(
                 if (step == 3) Modifier else Modifier.background(Color(0xBD04060C)),
             ),
@@ -55,7 +75,7 @@ internal fun OperationGuide(
         when (step) {
             1 -> GuideGestures()
             2 -> GuideZones()
-            3 -> GuideOperationSpot()
+            3 -> GuideOperationSpot(operationBounds?.translate(-origin))
         }
         Row(
             modifier = Modifier
@@ -131,7 +151,7 @@ private fun BoxScope.GuideGestures() {
 
 @Composable
 private fun GuideCard(kind: String, label: String, desc: String) {
-    val t = rememberLoopFraction(2400)
+    val t = if (LocalPrototypeMotion.current.reduced) 0f else rememberLoopFraction(2400)
     Column(
         modifier = Modifier.width(150.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -168,7 +188,8 @@ private fun GuideCard(kind: String, label: String, desc: String) {
                     )
                 }
                 "pinch" -> {
-                    val zoom = 1f + 0.65f * (1f - kotlin.math.abs(t * 2f - 1f))
+                    val spread = 1f - kotlin.math.abs(t * 2f - 1f)
+                    val zoom = 1f + 0.65f * spread
                     Box(
                         Modifier
                             .align(Alignment.Center)
@@ -181,8 +202,10 @@ private fun GuideCard(kind: String, label: String, desc: String) {
                             .background(Color.White.copy(alpha = 0.22f))
                             .border(1.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(5.dp)),
                     )
-                    GuideDot(Modifier.align(Alignment.Center).offset(x = 16.dp, y = 12.dp))
-                    GuideDot(Modifier.align(Alignment.Center).offset(x = -16.dp, y = -12.dp))
+                    val dx = (8f + 26f * spread).dp
+                    val dy = (6f + 18f * spread).dp
+                    GuideDot(Modifier.align(Alignment.Center).offset(x = dx, y = -dy))
+                    GuideDot(Modifier.align(Alignment.Center).offset(x = -dx, y = dy))
                 }
                 else -> {
                     Column(
@@ -237,7 +260,7 @@ private fun GuideZones() {
     Column(
         modifier = Modifier
             .fillMaxHeight()
-            .width(96.dp),
+            .fillMaxWidth(),
     ) {
         GuideZone(1, "右键模式", "按住这里时，单击变成右键", Color(0x8C3482FF))
         GuideZone(2, "快捷操作键 2", "敬请期待", Color(0x732FC46B))
@@ -247,25 +270,42 @@ private fun GuideZones() {
 
 @Composable
 private fun androidx.compose.foundation.layout.ColumnScope.GuideZone(index: Int, title: String, desc: String, color: Color) {
+    val reduced = LocalPrototypeMotion.current.reduced
+    val entry = remember { Animatable(if (reduced) 1f else 0f) }
+    val stroke = remember { Animatable(if (reduced) 1f else 0f) }
+    val stagger = (index - 1) * 80
+    LaunchedEffect(reduced) {
+        if (reduced) entry.snapTo(1f) else entry.animateTo(1f, tween(460, stagger, OreachMotion.spring))
+    }
+    LaunchedEffect(reduced) {
+        if (reduced) stroke.snapTo(1f) else stroke.animateTo(1f, tween(560, stagger + 150, OreachMotion.out))
+    }
     Box(
         Modifier
             .weight(1f)
             .fillMaxWidth()
-            .background(color),
+            .graphicsLayer {
+                translationX = -24.dp.toPx() * (1f - entry.value)
+                alpha = entry.value.coerceIn(0f, 1f)
+            },
     ) {
+        Box(Modifier.fillMaxHeight().width(96.dp).background(color))
         Box(
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .offset(x = (-7).dp)
+                .offset(x = 41.dp)
                 .size(14.dp)
                 .clip(CircleShape)
                 .background(Color.White)
                 .border(4.dp, Color.White.copy(alpha = 0.25f), CircleShape),
         )
+        Canvas(Modifier.align(Alignment.CenterStart).offset(x = 55.dp).size(68.dp, 2.dp)) {
+            drawLine(Color.White.copy(alpha = 0.8f), Offset(0f, center.y), Offset(size.width * stroke.value, center.y), strokeWidth = 2.dp.toPx())
+        }
         Column(
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .offset(x = 112.dp)
+                .padding(start = 134.dp)
                 .width(300.dp),
         ) {
             BasicText(
@@ -281,24 +321,38 @@ private fun androidx.compose.foundation.layout.ColumnScope.GuideZone(index: Int,
 }
 
 @Composable
-private fun BoxScope.GuideOperationSpot() {
+private fun BoxScope.GuideOperationSpot(bounds: Rect?) {
+    val reduced = LocalPrototypeMotion.current.reduced
+    val entry = remember { Animatable(if (reduced) 1f else 0f) }
+    val pulse = if (reduced) 0f else rememberLoopFraction(1800)
+    LaunchedEffect(bounds != null, reduced) {
+        if (bounds == null) return@LaunchedEffect
+        if (reduced) entry.snapTo(1f) else entry.animateTo(1f, tween(620, easing = OreachMotion.spring))
+    }
     Canvas(Modifier.fillMaxSize()) {
-        val holeLeft = size.width - 66.dp.toPx()
-        val holeTop = 24.dp.toPx()
-        val holeW = 60.dp.toPx()
-        val holeH = 66.dp.toPx()
         val scrim = Color(0xBD04060C)
-        drawRect(scrim, Offset.Zero, Size(size.width, holeTop))
-        drawRect(scrim, Offset(0f, holeTop + holeH), Size(size.width, size.height - holeTop - holeH))
-        drawRect(scrim, Offset(0f, holeTop), Size(holeLeft, holeH))
-        drawRect(scrim, Offset(holeLeft + holeW, holeTop), Size(size.width - holeLeft - holeW, holeH))
+        if (bounds == null || bounds.width <= 0f || bounds.height <= 0f) return@Canvas
+        val inset = minOf(8.dp.toPx(), bounds.width / 4f, bounds.height / 4f) * (1f - entry.value.coerceIn(0f, 1f))
+        val hole = bounds.deflate(inset)
+        val corner = CornerRadius(14.dp.toPx())
+        drawPath(Path().apply {
+            fillType = PathFillType.EvenOdd
+            addRect(Rect(Offset.Zero, size))
+            addRoundRect(RoundRect(hole, corner))
+        }, scrim)
         drawRoundRect(
-            color = RemotePalette.blue.copy(alpha = 0.9f),
-            topLeft = Offset(holeLeft, holeTop),
-            size = Size(holeW, holeH),
-            cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx()),
+            color = RemotePalette.blue.copy(alpha = entry.value.coerceIn(0f, 1f)),
+            topLeft = hole.topLeft,
+            size = hole.size,
+            cornerRadius = corner,
             style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()),
         )
+        if (!reduced) {
+            val ring = hole.inflate(12.dp.toPx() * pulse)
+            drawRoundRect(RemotePalette.blue.copy(alpha = 0.8f * (1f - pulse) * entry.value.coerceIn(0f, 1f)),
+                ring.topLeft, ring.size, corner,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()))
+        }
     }
     Column(
         modifier = Modifier

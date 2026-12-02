@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,6 +45,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
+import io.github.chenming0v0.oreach.ui.theme.PrototypeModal
+import io.github.chenming0v0.oreach.ui.theme.rememberPrototypeIndicator
 import io.github.chenming0v0.oreach.ui.theme.buttonShape
 import io.github.chenming0v0.oreach.ui.theme.dialogShape
 
@@ -108,7 +112,10 @@ fun OreachSlider(
     enabled: Boolean = true,
     activeColor: Color = OreachTheme.colors.primary,
     trackColor: Color = Color.White.copy(alpha = 0.18f),
+    onValueChangeFinished: ((Boolean) -> Unit)? = null,
 ) {
+    val latestChange = androidx.compose.runtime.rememberUpdatedState(onValueChange)
+    val latestFinish = androidx.compose.runtime.rememberUpdatedState(onValueChangeFinished)
     var widthPx by remember { mutableStateOf(1f) }
     val fraction = ((value - valueRange.start) / (valueRange.endInclusive - valueRange.start)).coerceIn(0f, 1f)
     val thumbFraction by animateFloatAsState(fraction, spring(stiffness = 1200f), label = "slider-thumb")
@@ -122,17 +129,27 @@ fun OreachSlider(
                 awaitEachGesture {
                     fun emit(x: Float) {
                         val f = (x / widthPx).coerceIn(0f, 1f)
-                        onValueChange(valueRange.start + f * (valueRange.endInclusive - valueRange.start))
+                        latestChange.value(valueRange.start + f * (valueRange.endInclusive - valueRange.start))
                     }
                     val down = awaitFirstDown()
-                    emit(down.position.x)
-                    down.consume()
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) break
-                        emit(change.position.x)
-                        change.consume()
+                    var finished = false
+                    try {
+                        emit(down.position.x)
+                        down.consume()
+                        while (true) {
+                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                            if (change.isConsumed) break
+                            if (!change.pressed) {
+                                if (latestFinish.value != null) emit(change.position.x)
+                                finished = true
+                                change.consume()
+                                break
+                            }
+                            emit(change.position.x)
+                            change.consume()
+                        }
+                    } finally {
+                        latestFinish.value?.invoke(finished)
                     }
                 }
             },
@@ -164,7 +181,6 @@ fun OreachSlider(
 
 data class SegmentOption(val label: String, val sub: String? = null, val enabled: Boolean = true)
 
-/** 分段控件；选中块直接换底色，切换时不打断布局。 */
 @Composable
 fun OreachSegmented(
     options: List<SegmentOption>,
@@ -176,42 +192,26 @@ fun OreachSegmented(
     onTrack: Color = OreachTheme.colors.primary,
     enabled: Boolean = true,
 ) {
-    Row(
+    val indicator = rememberPrototypeIndicator()
+    val height = if (mini) 28.dp else if (tall) 44.dp else 34.dp
+    Box(
         modifier = modifier
             .clip(RoundedCornerShape(if (mini) 11.dp else 14.dp))
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
             .background(Color.Black.copy(alpha = 0.3f))
             .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
+        indicator.Track(selectedIndex, onTrack, height, corner = if (mini) 9.dp else 11.dp)
+        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         options.forEachIndexed { index, option ->
             val selected = index == selectedIndex
             val selectable = enabled && option.enabled
-            val color by animateColorAsState(
-                if (selected) onTrack else Color.Transparent,
-                spring(stiffness = 900f),
-                label = "seg-color",
-            )
             Box(
-                modifier = Modifier
+                modifier = indicator.anchor(index)
                     .weight(1f)
-                    .height(if (mini) 28.dp else if (tall) 44.dp else 34.dp)
-                    .clip(RoundedCornerShape(if (mini) 9.dp else 11.dp))
-                    .background(color)
+                    .height(height)
                     .graphicsLayer { alpha = if (option.enabled) 1f else 0.45f }
-                    .pointerInput(index, selectable) {
-                        if (!selectable) return@pointerInput
-                        awaitEachGesture {
-                            awaitFirstDown().consume()
-                            var pressed = true
-                            while (pressed) {
-                                val change = awaitPointerEvent().changes.firstOrNull() ?: break
-                                pressed = change.pressed
-                                if (!pressed) onSelect(index)
-                                change.consume()
-                            }
-                        }
-                    },
+                    .selectable(selected, interactionSource = null, indication = null, enabled = selectable) { onSelect(index) },
                 contentAlignment = Alignment.Center,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -235,6 +235,7 @@ fun OreachSegmented(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -431,19 +432,38 @@ private fun DialogButton(
 
 /** 远控里的短暂提示：发出去的按键回显、操作结果。 */
 @Composable
+internal fun RemoteExitSheet(state: RemoteSessionState, onExit: () -> Unit) {
+    val colors = OreachTheme.colors
+    val dismiss = { state.exitConfirmOpen = false }
+    PrototypeModal(visible = state.exitConfirmOpen, onDismiss = dismiss) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            BasicText("退出远控？", style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurface))
+            Spacer(Modifier.height(8.dp))
+            BasicText("将断开与 ${state.info.name} 的连接",
+                style = TextStyle(fontSize = 13.5.sp, color = colors.onSurface2, textAlign = TextAlign.Center))
+            Spacer(Modifier.height(18.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                DialogButton("取消", false, dismiss)
+                DialogButton("退出", true, { if (state.exitConfirmOpen) { dismiss(); onExit() } }, danger = true)
+            }
+        }
+    }
+}
+
+@Composable
 fun OreachToast(text: String, modifier: Modifier = Modifier, bottom: Dp = 100.dp) {
     if (text.isEmpty()) return
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(bottom = bottom),
+            .padding(start = 24.dp, end = 24.dp, bottom = bottom),
         contentAlignment = Alignment.BottomCenter,
     ) {
         BasicText(
             text,
             modifier = Modifier
                 .clip(RoundedCornerShape(20.dp))
-                .background(OreachTheme.colors.surface.copy(alpha = 0.96f))
+                .background(Color(0xF0242424))
                 .padding(horizontal = 18.dp, vertical = 11.dp),
             style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, color = Color.White, textAlign = TextAlign.Center),
         )

@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
 import io.github.chenming0v0.oreach.ui.theme.*
 import io.github.chenming0v0.oreach.ui.integration.*
+import io.github.chenming0v0.oreach.ui.phone.Sparkline
+import kotlin.math.roundToInt
 
 @Composable
 fun ServersPage(model: DesktopModel) {
@@ -100,15 +102,14 @@ private fun RouteHero(model: DesktopModel) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             DTxt("默认线路" + if (line != null && model.isAuto()) " · 自动" else "", color = Color(0xC7FFFFFF), size = 13.sp)
-            Spacer(Modifier.weight(1f))
             if (line != null) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Box(Modifier.size(6.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xFF5EF29B)))
-                    DTxt(line.latencyLabel, color = Color(0x99FFFFFF), size = 11.5.sp)
+                    RouteStatusDot(active = line.base != null)
+                    DTxt(if (line.base != null) "实时" else "待测速", color = Color(0x99FFFFFF), size = 11.5.sp)
                 }
             }
         }
-        DGlassCard(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp).height(158.dp)) {
+        PrototypeRouteGlass(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp).height(158.dp)) {
             if (line == null) {
                 Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp)) {
                     DTxt("暂无可用线路", color = Color.White, size = 20.sp, weight = FontWeight.SemiBold)
@@ -123,7 +124,7 @@ private fun RouteHero(model: DesktopModel) {
                     }
                 }
             } else {
-
+                Sparkline(model.routeHistory.values(model.snapshot, line.id), Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(58.dp).padding(horizontal = 2.dp))
                 Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         DTxt(line.name, modifier = Modifier.weight(1f), color = Color.White, size = 23.sp, weight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -157,9 +158,9 @@ private fun HeroLatency(model: DesktopModel, line: DesktopLine) {
     }
     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.padding(bottom = 6.dp)) { DBars(level, color) }
-        DTxt("${ms ?: "--"}", color = Color.White, size = 32.sp, weight = FontWeight.SemiBold, maxLines = 1)
+        PrototypeLatency(ms) { DTxt(it, color = Color.White, size = 32.sp, weight = FontWeight.SemiBold, maxLines = 1) }
         DTxt("ms", modifier = Modifier.padding(bottom = 5.dp), color = Color(0xBFFFFFFF), size = 13.sp)
-        DTxt(line.latencyLabel, modifier = Modifier.padding(start = 2.dp, bottom = 5.dp), color = color, size = 13.sp, weight = FontWeight.Medium)
+        DTxt(model.levelText(level), modifier = Modifier.padding(start = 2.dp, bottom = 5.dp), color = color, size = 13.sp, weight = FontWeight.Medium)
     }
 }
 
@@ -190,7 +191,7 @@ private fun LoginRow(model: DesktopModel, kind: String, divider: Boolean = false
     val sub = when {
         official && on -> "${model.officialAccount} · 公益后端，永不收费"
         official -> "未登录 · 使用官方账号登录"
-        on -> "${model.tsName} · ${model.tsTailnet}"
+        on -> model.tsName
         else -> "未登录 · 登录后数秒接入 Tailnet"
     }
     DSurfaceRow(
@@ -225,11 +226,12 @@ private fun LoginRow(model: DesktopModel, kind: String, divider: Boolean = false
 private fun ServerRow(model: DesktopModel, s: DesktopServer, divider: Boolean) {
     val c = OreachTheme.colors
     val sample = model.snapshot.account.servers[s.id]?.latency
+    val milliseconds = sample?.takeIf { it.reachable && !it.stale(model.snapshot.nowMillis) }?.milliseconds?.roundToInt()
     val state = when {
         !s.loggedIn -> "未登录"
-        !s.online -> "状态待确认"
+        !s.online -> "离线"
         s.relay -> "中继可用"
-        else -> "仅打洞"
+        else -> "已登录"
     }
     DSurfaceRow(
         Modifier.fillMaxWidth().heightIn(min = 66.dp).serverRowDivider(divider, c.divider),
@@ -250,7 +252,13 @@ private fun ServerRow(model: DesktopModel, s: DesktopServer, divider: Boolean) {
             Spacer(Modifier.width(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (s.loggedIn) {
-                    DTxt(sample?.let { "HTTPS · ${it.label(model.snapshot.nowMillis)}" } ?: "HTTPS · 待测速", color = c.onSurface2, size = 12.sp)
+                    if (milliseconds != null || !s.online) {
+                        val level = model.level(milliseconds.takeIf { s.online })
+                        val color = when (level) { "good" -> c.good; "fair" -> c.fair; "poor" -> c.poor; else -> c.off }
+                        DBars(level, color)
+                        DTxt(if (!s.online) "超时" else "$milliseconds ms", color = color, size = 13.sp)
+                        if (s.online) DTxt("HTTPS", color = c.onSurface2, size = 10.sp)
+                    } else DTxt(sample?.label(model.snapshot.nowMillis) ?: "待测速", color = c.onSurface2, size = 12.sp)
                 } else {
                     ServerLoginLabel()
                 }
@@ -276,7 +284,7 @@ private fun AddServerRow(model: DesktopModel, divider: Boolean) {
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 ServerListText("添加服务器", size = 16.sp, lineHeight = 22.sp, weight = FontWeight.Medium)
-                ServerListText("粘贴服务器地址和证书指纹", size = 13.sp, lineHeight = 17.sp,
+                ServerListText("粘贴 TUI 输出的地址和证书指纹", size = 13.sp, lineHeight = 17.sp,
                     modifier = Modifier.padding(top = 3.dp), color = c.onSurface2)
             }
             Spacer(Modifier.width(14.dp))

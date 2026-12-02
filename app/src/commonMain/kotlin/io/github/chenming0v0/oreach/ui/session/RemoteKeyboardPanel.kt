@@ -43,6 +43,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.chenming0v0.oreach.ui.theme.PrototypeEnter
+import io.github.chenming0v0.oreach.ui.theme.prototypeEnter
+import io.github.chenming0v0.oreach.ui.theme.rememberPrototypeIndicator
 
 /* —— 键盘面板：输入法 / 快捷键 / 电脑键盘 —— */
 
@@ -99,6 +102,7 @@ fun RemoteKeyboardPanel(
     input: RemoteInputController,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    onToast: (String) -> Unit = {},
 ) {
     DisposableEffect(input) { onDispose { input.releaseAll(); state.modifiers = emptyList() } }
     Column(
@@ -110,19 +114,23 @@ fun RemoteKeyboardPanel(
         Box(
             modifier = Modifier.fillMaxWidth().height(40.dp).background(RemotePalette.keyboardHead),
         ) {
-            Row(
-                modifier = Modifier.align(Alignment.Center),
-                horizontalArrangement = Arrangement.spacedBy(60.dp),
-            ) {
+            val indicator = rememberPrototypeIndicator()
+            Box(Modifier.align(Alignment.Center)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(60.dp)) {
                 RemoteKeyboardTab.entries.forEach { tab ->
                     val on = state.keyboardTab == tab
                     Box(
-                        modifier = Modifier
+                        modifier = indicator.anchor(tab)
                             .height(40.dp)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
-                            ) { input.releaseAll(); state.modifiers = emptyList(); state.keyboardTab = tab },
+                            ) {
+                                input.releaseAll()
+                                state.modifiers = emptyList()
+                                state.lastKeyboardTab = tab
+                                state.keyboardTab = tab
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         BasicText(
@@ -133,17 +141,10 @@ fun RemoteKeyboardPanel(
                                 color = if (on) RemotePalette.blue else Color.White.copy(alpha = 0.75f),
                             ),
                         )
-                        if (on) {
-                            Box(
-                                Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .fillMaxWidth()
-                                    .height(2.5.dp)
-                                    .background(RemotePalette.blue, RoundedCornerShape(2.dp)),
-                            )
-                        }
                     }
                 }
+            }
+                indicator.Track(state.keyboardTab, RemotePalette.blue, 2.5.dp, Modifier.align(Alignment.BottomStart))
             }
             Box(
                 modifier = Modifier
@@ -165,11 +166,12 @@ fun RemoteKeyboardPanel(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(start = 34.dp, end = 34.dp, top = 8.dp, bottom = 10.dp),
+                .padding(start = 34.dp, end = 34.dp, top = 8.dp, bottom = 10.dp)
+                .prototypeEnter(kind = PrototypeEnter.Page, sequenceKey = state.keyboardTab),
         ) {
             when (state.keyboardTab) {
                 RemoteKeyboardTab.IME -> ImeKeyboard(input = input, onClose = onClose)
-                RemoteKeyboardTab.SHORTCUTS -> ShortcutKeyboard(onKey = input::chord)
+                RemoteKeyboardTab.SHORTCUTS -> ShortcutKeyboard(onKey = input::chord, onEdit = { onToast("快捷键编辑暂未开放") })
                 RemoteKeyboardTab.PC -> PcKeyboard(state = state, input = input)
                 null -> Unit
             }
@@ -347,7 +349,7 @@ private fun RowScope.ImeFunctionKey(
 }
 
 @Composable
-private fun ShortcutKeyboard(onKey: (String) -> Unit) {
+private fun ShortcutKeyboard(onKey: (String) -> Unit, onEdit: () -> Unit) {
     val cells = buildList {
         add(ShortcutCell("编辑", "编辑快捷键", true, null))
         shortcutItems.forEach { (key, desc) -> add(ShortcutCell(key, desc, false, key)) }
@@ -363,7 +365,7 @@ private fun ShortcutKeyboard(onKey: (String) -> Unit) {
                         cell = cell,
                         modifier = Modifier.weight(1f),
                         onClick = {
-                            cell.key?.let { onKey(it) }
+                            if (cell.edit) onEdit() else cell.key?.let(onKey)
                         },
                     )
                 }

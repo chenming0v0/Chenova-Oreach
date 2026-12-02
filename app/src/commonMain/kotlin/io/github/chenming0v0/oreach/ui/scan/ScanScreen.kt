@@ -1,16 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.ui.scan
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -20,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.ui.session.Glyph
 import io.github.chenming0v0.oreach.ui.session.SinkBox
+import io.github.chenming0v0.oreach.ui.theme.LocalPrototypeMotion
 
 /** 识别结果由宿主传入；仅在用户确认后继续，不用计时器生成成功。 */
 @Composable
@@ -36,7 +42,10 @@ fun ScanScreen(
     onUnavailableTool: (String) -> Unit = {},
 ) {
     val tools = LocalScanTools.current
-    Box(Modifier.fillMaxSize().background(Brush.radialGradient(
+    val reduced = LocalPrototypeMotion.current.reduced
+    val entrance = remember(reduced) { Animatable(if (reduced) 1f else 0f) }
+    LaunchedEffect(entrance) { if (!reduced) entrance.animateTo(1f, tween(300)) }
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = entrance.value }.background(Brush.radialGradient(
         listOf(Color(0xFF1D2434), Color(0xFF0B0D13), Color(0xFF050609)),
         center = Offset(540f, 520f), radius = 1300f,
     ))) {

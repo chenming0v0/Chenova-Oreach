@@ -389,10 +389,10 @@ fun PhoneRow(
 internal fun phonePageHorizontalPadding(width: Dp): Dp = maxOf(16.dp, (width - 760.dp) / 2f)
 
 @Composable
-fun PhonePageColumn(content: @Composable ColumnScope.() -> Unit) {
+fun PhonePageColumn(scroll: androidx.compose.foundation.ScrollState = rememberScrollState(), content: @Composable ColumnScope.() -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            Modifier.fillMaxSize().verticalScroll(scroll)
                 .padding(horizontal = phonePageHorizontalPadding(maxWidth))
                 .padding(bottom = 28.dp),
             content = content,
@@ -486,7 +486,7 @@ fun PhoneTextField(
         decorationBox = { inner ->
             Box(
                 Modifier.fillMaxSize().clip(shape)
-                    .background(background ?: c.surface3)
+                    .background(background ?: if (c.isDark) c.surface3 else c.surface2)
                     .border(1.5.dp, if (focused) c.primary else Color.Transparent, shape)
                     .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.CenterStart,
@@ -598,7 +598,7 @@ fun FingerprintBox(groups: List<String>) {
     val rows = groups.chunked(4)
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 10.dp)
-            .clip(RoundedCornerShape(16.dp)).background(OreachTheme.colors.surface3)
+            .clip(RoundedCornerShape(16.dp)).background(OreachTheme.colors.let { if (it.isDark) it.surface3 else it.surface2 })
             .padding(horizontal = 12.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -640,7 +640,7 @@ fun WaitingBox(text: String, color: Color? = null, sub: String? = null) {
     val c = OreachTheme.colors
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 6.dp)
-            .clip(RoundedCornerShape(18.dp)).background(c.surface3)
+            .clip(RoundedCornerShape(18.dp)).background(if (c.isDark) c.surface3 else c.surface2)
             .padding(horizontal = 16.dp, vertical = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -731,13 +731,13 @@ fun PortraitThumb(modifier: Modifier = Modifier, positionY: Float = PrototypeCro
 }
 
 @Composable
-fun DeviceThumb(device: PhoneDevice, modifier: Modifier = Modifier, positionY: Float = PrototypeCrop.thumbnail) {
+fun DeviceThumb(device: PhoneDevice, modifier: Modifier = Modifier, positionY: Float = PrototypeCrop.thumbnail, dim: Boolean = false) {
     Box(modifier.clip(RoundedCornerShape(0.dp))) {
         when {
             device.shot -> DesktopThumb(Modifier.fillMaxSize())
-            device.os == DeviceOs.Windows -> LandscapeThumb(Modifier.fillMaxSize(), positionY)
-            else -> PortraitThumb(Modifier.fillMaxSize(), positionY)
+            else -> PrototypeArtwork(device.os != DeviceOs.Windows, Modifier.fillMaxSize(), positionY, dim)
         }
+        if (dim && device.shot) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.30f)))
     }
 }
 

@@ -89,8 +89,11 @@ fun PhoneAssistPage(state: PhoneUiState) {
             if (home == null) {
                 Spacer(Modifier.height(12.dp))
                 PText(
-                    if (state.tsLoggedIn && state.identities().all { it.kind == SourceKind.Tailscale }) "只登录 Tailscale 时没有控制面设备 ID，可在我的设备中连接伙伴。"
-                    else "登录并注册本机后，可接收伙伴请求并明确批准。",
+                    when {
+                        !signed -> "登录后即可在本机接收远程协助请求。"
+                        state.identities().all { it.kind == SourceKind.Tailscale } -> "只登录 Tailscale 时没有设备 ID，需要官方账号或自己的服务器来分配。"
+                        else -> "本机尚未登记，请查看服务器状态。"
+                    },
                     PhoneType.small, c.onSurface2, Modifier.guide(GuideTargetIds.ASSIST_TS_ONLY),
                 )
             } else {
@@ -111,17 +114,10 @@ fun PhoneAssistPage(state: PhoneUiState) {
                         }
                     }
                     RowDivider()
-                    HostRow(
-                        label = "批准方式",
-                        value = "由对方明确批准",
-                    ) {
-                        Box(Modifier.guide(GuideTargetIds.ASSIST_REFRESH)) {
-                            PhoneIconButton("refresh", size = 34.dp, iconSize = 20.dp) { state.refreshHostCode() }
-                        }
-                    }
+                    HostRow(label = "批准方式", value = "由本机批准") {}
                 }
                 PText(
-                    if (state.host.allow) "设备 ID 由 $home 分配，监听剩余 ${((host?.listeningUntil ?: 0) - state.snapshot.nowMillis / 1000).coerceAtLeast(0)} 秒。" else "监听已关闭，开启后接收新的协助请求。",
+                    if (state.host.allow) "设备 ID 由 $home 分配，收到协助请求后在本机批准。" else "开启后才能接收新的协助请求。",
                     PhoneType.caption,
                     c.onSurface2,
                     Modifier.padding(top = 12.dp),
@@ -136,7 +132,10 @@ fun PhoneAssistPage(state: PhoneUiState) {
             }
             ErrorText(state.snapshot.tailnetApproval.notice?.message)
         }
-        PhoneButton("查看协助请求", Modifier.fillMaxWidth().padding(top = 16.dp).prototypeEnter(3), primary = false) { state.push(PhoneModal.Approvals()) }
+        if (signed || state.snapshot.tailnetApproval.listening) {
+            PhoneButton("查看协助请求", Modifier.fillMaxWidth().padding(top = 16.dp).prototypeEnter(3)
+                .guide(GuideTargetIds.ASSIST_REFRESH), primary = false) { state.push(PhoneModal.Approvals()) }
+        }
     }
 }
 

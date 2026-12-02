@@ -2,6 +2,8 @@
 package io.github.chenming0v0.oreach.ui.desktop
 
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
@@ -9,6 +11,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,10 +38,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.ui.guide.GuideHost
+import io.github.chenming0v0.oreach.ui.guide.GuideScreen
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 import kotlinx.coroutines.delay
@@ -50,7 +57,13 @@ import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.window.Popup
 import androidx.compose.runtime.*
 
 @Composable
@@ -59,6 +72,7 @@ fun DesktopApp(model: DesktopModel, titleDragArea: @Composable (@Composable () -
     val c = OreachTheme.colors
     val palette = desktopPalette()
     val signed = model.identities().isNotEmpty()
+    val pageStates = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val tailscaleOnly = model.tsLoggedIn && !model.officialLoggedIn && model.servers.none { it.loggedIn }
     DisposableEffect(model) { onDispose { model.guideScenes.close() } }
     LaunchedEffect(Unit) {
@@ -76,13 +90,17 @@ fun DesktopApp(model: DesktopModel, titleDragArea: @Composable (@Composable () -
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     LaunchedEffect(Unit) { focus.requestFocus() }
     LaunchedEffect(model.view) { model.popover = null }
-    CompositionLocalProvider(LocalGuideTargets provides model.guideTargets) {
+    val sessionGuide = model.guideScreen == GuideScreen.SESSION
+    val focused = LocalWindowInfo.current.isWindowFocused
+    CompositionLocalProvider(LocalGuideTargets provides model.guideTargets, LocalDesktopGuideScenes provides model.guideScenes) {
         Box(Modifier.fillMaxSize().onGloballyPositioned { model.surfaceOrigin = it.positionInRoot() }.background(palette.sideBg).focusRequester(focus)
             .onPreviewKeyEvent { event ->
                 if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
                     when {
+                        model.guideController.skip() -> true
                         model.modals.isNotEmpty() -> { model.closeModal(); true }
                         model.popover != null -> { model.popover = null; true }
+                        model.guideScenes.closeRemoteMenu() -> true
                         else -> false
                     }
                 } else false
@@ -92,8 +110,10 @@ fun DesktopApp(model: DesktopModel, titleDragArea: @Composable (@Composable () -
             }) {
             Column(Modifier.fillMaxSize()) {
                 DesktopTitleBar(model, titleDragArea)
-                Row(Modifier.fillMaxWidth().weight(1f)) {
-                    DesktopSidebar(model)
+                BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                val sideWidth = (maxWidth - 480.dp).coerceIn(144.dp, 236.dp)
+                Row(Modifier.fillMaxSize()) {
+                    DesktopSidebar(model, sideWidth)
                     Box(
                         Modifier
                             .weight(1f)
@@ -101,21 +121,26 @@ fun DesktopApp(model: DesktopModel, titleDragArea: @Composable (@Composable () -
                             .clip(RoundedCornerShape(topStart = 16.dp))
                             .background(palette.mainBg),
                     ) {
-                        when (val v = model.view) {
-                            is DesktopView.Device -> {
-                                val d = model.device(v.id)
-                                if (d == null || !model.visibleDevices().contains(d)) {
-                                    LaunchedEffect(v.id) { model.view = DesktopView.All }
-                                    AllDevicesPage(model)
-                                } else DevicePage(model, d)
+                        val view = model.view
+                        pageStates.SaveableStateProvider(view.toString()) {
+                            Box(Modifier.fillMaxSize().prototypeEnter(sequenceKey = view)) {
+                            when (view) {
+                                is DesktopView.Device -> {
+                                    val device = model.device(view.id)
+                                    if (device == null || !model.visibleDevices().contains(device)) {
+                                        LaunchedEffect(view.id) { model.view = DesktopView.All }
+                                    } else DevicePage(model, device)
+                                }
+                                DesktopView.All -> AllDevicesPage(model)
+                                DesktopView.Assist -> AssistPage(model)
+                                DesktopView.Favorites -> FavoritesPage(model)
+                                DesktopView.Servers -> ServersPage(model)
+                                DesktopView.Settings -> SettingsPage(model)
                             }
-                            DesktopView.All -> AllDevicesPage(model)
-                            DesktopView.Assist -> AssistPage(model)
-                            DesktopView.Favorites -> FavoritesPage(model)
-                            DesktopView.Servers -> ServersPage(model)
-                            DesktopView.Settings -> SettingsPage(model)
+                            }
                         }
                     }
+                }
                 }
             }
             if (model.sessionOpen && model.session != null) {
@@ -123,7 +148,7 @@ fun DesktopApp(model: DesktopModel, titleDragArea: @Composable (@Composable () -
             }
             DesktopPopoverHost(model)
             DesktopModalHost(model)
-            model.toastMessage?.let { message -> DToast(message) }
+            model.toastMessage?.let { message -> Box(Modifier.align(Alignment.BottomCenter)) { DToast(message) } }
             if (guideContent != null) guideContent() else GuideHost(
                 registry = model.guideRegistry,
                 screen = model.guideScreen,
@@ -131,9 +156,15 @@ fun DesktopApp(model: DesktopModel, titleDragArea: @Composable (@Composable () -
                 isPhone = false,
                 signed = signed,
                 tailscaleOnly = tailscaleOnly,
-                enabled = model.guideScenes.available,
+                enabled = model.guideScenes.available && if (sessionGuide) {
+                    model.snapshot.streaming && model.guideScenes.remoteReady
+                } else model.snapshot.account.loaded || model.snapshot.preview,
                 controller = model.guideController,
                 onScene = { model.guideScenes.apply(it) },
+                pageKey = if (sessionGuide) model.session?.sessionId else model.view,
+                canStart = !sessionGuide || focused,
+                ownsScene = model.guideScenes.ownsScene,
+                onKeepScene = model.guideScenes::keep,
                 onReplayFallback = {
                     model.guideScenes.close()
                     model.closeAllModals()
@@ -181,17 +212,15 @@ private fun DesktopTitleBar(model: DesktopModel, dragArea: @Composable (@Composa
             TitleAction("screens", "手机作副屏", model, DesktopPopoverKind.Screen)
             Box {
                 TitleAction("bell", "通知", model, DesktopPopoverKind.Notice)
-                if (model.pendingCount() > 0) Box(Modifier.align(Alignment.TopEnd).offset(x = (-9).dp, y = 7.dp).size(7.dp).clip(CircleShape).background(c.poor))
+                Box(Modifier.align(Alignment.TopEnd).offset(x = (-9).dp, y = 7.dp).size(7.dp).clip(CircleShape).background(c.poor))
             }
-            Box(
-                Modifier
-                    .size(38.dp, 34.dp)
-                    .desktopAnchor(model, DesktopPopoverKind.Account)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable { togglePopover(model, DesktopPopoverKind.Account) },
-                contentAlignment = Alignment.Center,
-            ) {
-                if (id != null) DCatAvatar(24.dp, ring) else DCatAvatar(24.dp, empty = true)
+            TitleHint("账号", model.popover == null) {
+                DHoverBox(Modifier.size(38.dp, 34.dp).desktopAnchor(model, DesktopPopoverKind.Account),
+                    shape = RoundedCornerShape(10.dp), onClick = { togglePopover(model, DesktopPopoverKind.Account) }) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        if (id != null) DCatAvatar(24.dp) else DIcon("me", 20.dp, c.onSurface, 1.7f)
+                    }
+                }
             }
             TitleAction("menu", "菜单", model, DesktopPopoverKind.Menu)
         }
@@ -210,23 +239,46 @@ private fun DesktopTitleBar(model: DesktopModel, dragArea: @Composable (@Composa
 
 @Composable
 private fun TitleAction(icon: String, title: String, model: DesktopModel, kind: DesktopPopoverKind) {
-    DHoverBox(
-        Modifier.size(38.dp, 34.dp).desktopAnchor(model, kind),
-        shape = RoundedCornerShape(10.dp),
-        onClick = { togglePopover(model, kind) },
-    ) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { DIcon(icon, 20.dp, OreachTheme.colors.onSurface, 1.7f) }
+    TitleHint(title, model.popover == null) {
+        DHoverBox(
+            Modifier.size(38.dp, 34.dp).desktopAnchor(model, kind),
+            shape = RoundedCornerShape(10.dp),
+            onClick = { togglePopover(model, kind) },
+        ) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { DIcon(icon, 20.dp, OreachTheme.colors.onSurface, 1.7f) }
+        }
     }
 }
 
+@Composable
+private fun TitleHint(label: String, enabled: Boolean, content: @Composable () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(hovered, enabled) {
+        visible = false
+        if (hovered && enabled) { delay(360); visible = true }
+    }
+    Box(Modifier.hoverable(source).semantics { contentDescription = label }) {
+        content()
+        if (visible && hovered && enabled) {
+            val offset = with(LocalDensity.current) { 29.dp.roundToPx() }
+            Popup(alignment = Alignment.BottomCenter, offset = IntOffset(0, offset)) {
+                Box(Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xF0242424)).padding(horizontal = 9.dp, vertical = 5.dp)) {
+                    DTxt(label, color = Color.White, size = 12.sp)
+                }
+            }
+        }
+    }
+}
 private fun togglePopover(model: DesktopModel, kind: DesktopPopoverKind, deviceId: String? = null) {
     model.popover = if (model.popover?.kind == kind) null else DesktopPopover(kind, deviceId)
 }
 
 @Composable
-private fun DesktopSidebar(model: DesktopModel) {
+private fun DesktopSidebar(model: DesktopModel, width: Dp) {
     val c = OreachTheme.colors
-    Column(Modifier.width(236.dp).fillMaxHeight().padding(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 10.dp)) {
+    Column(Modifier.width(width).fillMaxHeight().padding(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 10.dp)) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             SideSection(model, "devices", "devices", "我的设备", guideId = GuideTargetIds.SHELL_DEVICES) {
                 val devs = model.visibleDevices()
@@ -258,7 +310,7 @@ private fun DesktopSidebar(model: DesktopModel) {
                     Box(Modifier.align(Alignment.CenterStart).padding(start = 0.dp)) {}
                 }
                 DHoverBox(
-                    Modifier.fillMaxWidth().height(40.dp).guide(GuideTargetIds.SERVERS_ADD),
+                    Modifier.fillMaxWidth().height(40.dp),
                     onClick = { model.openModal(AddServerModal()) },
                 ) {
                     Row(Modifier.fillMaxSize().padding(start = 6.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -290,7 +342,7 @@ private fun SideSection(
         onClick = { model.toggleSide(key) },
     ) {
         Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            DIcon(icon, 20.dp, c.primary, 1.7f)
+            DIcon(icon, 20.dp, c.onSurface, 1.7f)
             Spacer(Modifier.width(10.dp))
             DTxt(label, size = 14.5.sp, weight = FontWeight.SemiBold)
             Spacer(Modifier.weight(1f))
@@ -312,30 +364,25 @@ private fun SideSection(
 private fun SideDevice(model: DesktopModel, d: DesktopDevice) {
     val c = OreachTheme.colors
     val selected = (model.view as? DesktopView.Device)?.id == d.id
+    val interaction = remember { MutableInteractionSource() }
+    val scale = sideIconScale(interaction)
     DHoverBox(
         Modifier.fillMaxWidth().height(40.dp),
         shape = RoundedCornerShape(10.dp),
         selected = selected,
+        interactionSource = interaction,
         onClick = {
             model.openDevice(d.id)
         },
     ) {
-        if (selected) {
-            Box(
-                Modifier
-                    .align(Alignment.CenterStart)
-                    .width(3.dp)
-                    .height(16.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(c.primary),
-            )
-        }
+        SideIndicator(selected)
         Row(Modifier.fillMaxSize().padding(start = 6.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(6.dp).clip(CircleShape).background(if (d.online) c.good else Color.Transparent))
+            if (d.online) RouteStatusDot(active = true, size = 6.dp, tint = c.good) else Spacer(Modifier.width(6.dp))
             Spacer(Modifier.width(8.dp))
             Box(
                 Modifier
                     .size(20.dp)
+                    .graphicsLayer { scaleX = scale; scaleY = scale }
                     .clip(RoundedCornerShape(5.dp))
                     .background(if (d.os == "win" && d.online) Color(0xFF3482FF) else c.off),
                 contentAlignment = Alignment.Center,
@@ -377,6 +424,8 @@ private fun SideItem(
     end: @Composable () -> Unit = {},
 ) {
     val c = OreachTheme.colors
+    val interaction = remember { MutableInteractionSource() }
+    val scale = sideIconScale(interaction)
     DHoverBox(
         Modifier
             .fillMaxWidth()
@@ -384,31 +433,40 @@ private fun SideItem(
             .then(if (guideId != null) Modifier.guide(guideId) else Modifier),
         shape = RoundedCornerShape(10.dp),
         selected = selected,
+        interactionSource = interaction,
         onClick = {
             model.closeAllModals()
             model.popover = null
             model.view = target
         },
     ) {
-        if (selected) {
-            Box(
-                Modifier
-                    .align(Alignment.CenterStart)
-                    .width(3.dp)
-                    .height(16.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(c.primary),
-            )
-        }
+        SideIndicator(selected)
         Row(Modifier.fillMaxSize().padding(start = 6.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (!leadNoDot) {
                 Spacer(Modifier.width(6.dp))
                 Spacer(Modifier.width(8.dp))
             }
-            Box(Modifier.width(22.dp), contentAlignment = Alignment.Center) { DIcon(icon, 18.dp, c.primary, 1.8f) }
+            Box(Modifier.width(22.dp).graphicsLayer { scaleX = scale; scaleY = scale }, contentAlignment = Alignment.Center) {
+                DIcon(icon, 18.dp, c.primary, 1.8f)
+            }
             Spacer(Modifier.width(8.dp))
             DTxt(label, modifier = Modifier.weight(1f), size = 14.5.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             end()
         }
     }
+}
+
+@Composable
+private fun BoxScope.SideIndicator(selected: Boolean) {
+    val height by animateDpAsState(if (selected) 16.dp else 0.dp,
+        tween(if (LocalPrototypeMotion.current.reduced) 0 else 260, easing = OreachMotion.out), label = "selected-sidebar")
+    Box(Modifier.align(Alignment.CenterStart).width(3.dp).height(height).background(OreachTheme.colors.primary, RoundedCornerShape(2.dp)))
+}
+
+@Composable
+private fun sideIconScale(source: MutableInteractionSource): Float {
+    val hovered by source.collectIsHoveredAsState()
+    val scale by animateFloatAsState(if (hovered && !LocalPrototypeMotion.current.reduced) 1.12f else 1f,
+        tween(180, easing = OreachMotion.out), label = "sidebar-icon")
+    return scale
 }

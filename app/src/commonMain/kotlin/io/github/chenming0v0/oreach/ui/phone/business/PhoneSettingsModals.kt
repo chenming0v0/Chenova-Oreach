@@ -2,6 +2,7 @@
 package io.github.chenming0v0.oreach.ui.phone
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,10 +45,10 @@ internal fun SettingsModal(state: PhoneUiState) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 PText("外观", PhoneType.body, modifier = Modifier.weight(1f))
-                Row(Modifier.width(220.dp).clip(RoundedCornerShape(12.dp)).background(c.surface3).padding(3.dp)) {
-                    listOf(ThemeMode.Light, ThemeMode.Dark, ThemeMode.System).forEach { mode ->
+                Row(Modifier.width(150.dp).clip(RoundedCornerShape(12.dp)).background(c.surface3).padding(3.dp)) {
+                    listOf(ThemeMode.Light, ThemeMode.Dark).forEach { mode ->
                         val text = mode.label
-                        val selected = state.snapshot.theme == mode
+                        val selected = state.dark == (mode == ThemeMode.Dark)
                         Pressable(
                             Modifier.weight(1f).height(28.dp).clip(RoundedCornerShape(9.dp))
                                 .background(if (selected) c.primary else Color.Transparent),
@@ -61,10 +62,11 @@ internal fun SettingsModal(state: PhoneUiState) {
                     }
                 }
             }
-            PhoneRow(
-                title = "「我的」页显示",
-                onClick = { state.push(PhoneModal.DisplayPick()) },
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { state.push(PhoneModal.DisplayPick()) }.padding(horizontal = 24.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                PText("「我的」页显示", PhoneType.body, modifier = Modifier.weight(1f))
                 PText(label, PhoneType.label, c.onSurface2)
                 ChevronRight()
             }

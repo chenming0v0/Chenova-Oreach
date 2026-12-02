@@ -198,7 +198,13 @@ class RouteModal(measuring: Boolean = false) : DesktopModal() {
     var measuring by mutableStateOf(measuring)
 }
 class DisplayModal : DesktopModal()
-class ConnectRouteModal(val deviceId: String, val mode: String, pick: String?, val target: SavedDevice? = null) : DesktopModal() {
+class ConnectRouteModal(
+    val deviceId: String,
+    val mode: String,
+    pick: String?,
+    val target: SavedDevice? = null,
+    val guidePreview: Boolean = false,
+) : DesktopModal() {
     var pick by mutableStateOf(pick)
     var requested by mutableStateOf(false)
     var selectionInitialized by mutableStateOf(false)
@@ -316,6 +322,7 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     val collapsedGroups = mutableStateMapOf<String, Boolean>()
     var bannerVisible by mutableStateOf(true)
     var partnerId by mutableStateOf("")
+    var assistProfileId by mutableStateOf<String?>(null)
     private var hostShown by mutableStateOf(false)
     var host: DesktopHost
         get() = snapshot.hostProfile().let { profile -> DesktopHost(
@@ -325,8 +332,8 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
             if (value.allow != host.allow) snapshot.hostProfile()?.let { perform(UiAction.Listen(it.profileId, value.allow)) }
                 ?: unsupported("请先登录并注册本机")
         }
-    val recent: List<RecentEntry> get() = snapshot.library.devices.filter { it.lastConnectedAt != null }.map {
-        RecentEntry(it.name, deviceId = it.trustKey, path = snapshot.sourceKey(it.profileId), whenText = "最近连接")
+    val recent: List<RecentEntry> get() = snapshot.recentDevices().map {
+        RecentEntry(it.name, deviceId = it.trustKey, path = snapshot.sourceKey(it.profileId), whenText = it.lastConnectedAt?.let(snapshot::recentTime).orEmpty())
     }
     val favorites: List<FavoriteEntry> get() = snapshot.library.devices.filter { it.favorite }.map { FavoriteEntry(it.name, it.trustKey) }
     var settingsTab by mutableStateOf("general")
@@ -397,7 +404,9 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
             }
         }
     }
+    internal val routeHistory = RouteLatencyHistory()
     fun applySnapshot(value: UiSnapshot) {
+        routeHistory.record(value)
         snapshot = value
         modals.filterIsInstance<ConnectRouteModal>().filter { it.visible && it.requested && !it.selectionInitialized }.forEach { picker ->
             if (!value.connection.routesBusy && value.connection.selectedDevice?.trustKey == picker.deviceId) {
@@ -429,16 +438,21 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     fun isGroupCollapsed(key: String) = collapsedGroups[key] == true
     fun lines(): List<DesktopLine> = snapshot.desktopLines()
     fun line(id: String?): DesktopLine? = lines().firstOrNull { it.id == id }
-    fun autoLine(filter: ((DesktopLine) -> Boolean)? = null): DesktopLine? = lines().firstOrNull { it.ok && (filter == null || filter(it)) }
+    fun autoLine(filter: ((DesktopLine) -> Boolean)? = null): DesktopLine? = lines().filter { it.ok && (filter == null || filter(it)) }.let { available ->
+        val best = snapshot.fastestCandidate(available.map(DesktopLine::id))
+        available.firstOrNull { it.id == best } ?: available.firstOrNull()
+    }
     fun isAuto() = snapshot.connection.routes.selectedId == null
-    fun currentLine(): DesktopLine? = snapshot.connection.routes.effective(snapshot.connection.routeTarget, snapshot.nowMillis)?.let { line(it.id) }
-    fun lineMeta(l: DesktopLine): String = "${l.sub} · ${l.latencyLabel}"
+    fun currentLine(): DesktopLine? = if (isAuto()) autoLine() else line(routeId)?.takeIf { it.ok }
+    fun lineMeta(l: DesktopLine): String = routeSummary(l.srcKey, l.sub.substringBefore(" · "))
     fun latOf(l: DesktopLine?): Int? = l?.base
     fun level(ms: Int?): String = when { ms == null -> "off"; ms <= 60 -> "good"; ms <= 120 -> "fair"; else -> "poor" }
     fun levelText(level: String): String = when (level) { "good" -> "流畅"; "fair" -> "一般"; "poor" -> "较差"; else -> "待测速" }
     fun serverOf(id: String?): DesktopServer? = servers.firstOrNull { it.id == id }
     fun identities(): List<DesktopIdentity> = snapshot.desktopIdentities()
-    fun shownIdentity(): DesktopIdentity? = identities().firstOrNull { it.key == snapshot.account.displayIdentity?.id }
+    fun shownIdentity(): DesktopIdentity? = identities().let { identities ->
+        identities.firstOrNull { it.key == snapshot.account.pinnedIdentityId } ?: identities.firstOrNull()
+    }
     fun srcOk(key: String): Boolean = when { key == "official" -> officialLoggedIn; key == "ts" -> tsLoggedIn
         else -> servers.any { "server:${it.id}" == key && it.loggedIn } }
     fun visibleDevices(): List<DesktopDevice> = devices.filter { it.id !in hiddenDevices }
@@ -462,7 +476,10 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     fun reachable(d: DesktopDevice): List<DesktopLine> = if (snapshot.connection.selectedDevice?.trustKey != d.id) emptyList()
         else lines().filter { it.ok && it.targetDeviceId == d.did && d.via.contains(it.srcKey) &&
             (if (it.src == "ts") d.profileId == TAILSCALE_IDENTITY else it.serverId == d.profileId) }
-    fun fastest(d: DesktopDevice): DesktopLine? = reachable(d).firstOrNull()
+    fun fastest(d: DesktopDevice): DesktopLine? = reachable(d).let { choices ->
+        val fastest = snapshot.fastestCandidate(choices.map { it.id })
+        choices.firstOrNull { it.id == fastest } ?: choices.firstOrNull()
+    }
     fun defaultPick(d: DesktopDevice): String? = reachable(d).firstOrNull { it.id == routeId }?.id ?: fastest(d)?.id
     fun hostHome(): String? = snapshot.hostProfile()?.let { p -> snapshot.account.profiles.firstOrNull { it.id == p.profileId }?.name }
     fun controllers(d: DesktopDevice): List<ControlSession> {
@@ -505,7 +522,7 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
             is ApprovalsModal -> { perform(UiAction.CancelApproval, false); perform(UiAction.CancelTailnetApproval, false) }
             else -> Unit
         }
-        if (stop && (m is ConnectModal || m is ConnectRouteModal)) perform(UiAction.Stop)
+        if (stop && m is ConnectModal) perform(UiAction.Stop)
     }
     fun closeModal() { modals.lastOrNull()?.let { dismiss(it, stop = true) } }
     fun finishModal(m: DesktopModal) { if (!m.visible) modals.remove(m); modals.removeAll { !it.visible } }
@@ -561,7 +578,8 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
         val desktop = device(d.trustKey)
         if (desktop == null || reachable(desktop).none { it.id == line.id }) { unsupported("所选线路已失效，请刷新并确认"); return }
         modals.filterIsInstance<ConnectRouteModal>().forEach { dismiss(it) }
-        val m = ConnectModal(target, line.id, mode, pathOf(line)); modals += m
+        val relay = snapshot.connection.routes.routes.firstOrNull { it.id == line.id }?.path?.contains("relay", ignoreCase = true) == true
+        val m = ConnectModal(target, line.id, mode, pathOf(line), relay = relay); modals += m
         m.operation = perform(UiAction.Connect(d, line.id, if (mode == "view") UiSessionMode.View else UiSessionMode.Control, true)) {
             if (it is UiResult.Unavailable) { m.fail = true; m.failure = it.reason }
             else {
@@ -572,9 +590,11 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
         }
     }
     fun tickConnect(m: ConnectModal) {
-        m.stage = snapshot.connectionStage()
+        val stage = snapshot.connectionStage()
+        m.stage = if (snapshot.connectionFailure()) maxOf(m.stage, stage) else stage
         m.failure = snapshot.media.notice?.message ?: snapshot.connection.notice?.message ?: m.failure
         m.fail = m.fail || snapshot.connectionFailure()
+        if (snapshot.connection.activeRouteId == m.lineId) m.relay = m.relay || snapshot.connection.activePath?.contains("relay", ignoreCase = true) == true
         val auth = snapshot.media.authorization
         m.done = snapshot.streaming && auth?.routeId == m.lineId && sessionTargetMatches(snapshot, m.target.deviceId)
     }

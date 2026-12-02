@@ -39,7 +39,7 @@ internal fun MethodRow(kind: SourceKind, title: String, sub: String, icon: Strin
     val c = OreachTheme.colors
     Pressable(
         modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 10.dp)
-            .clip(RoundedCornerShape(18.dp)).background(c.surface3),
+            .clip(RoundedCornerShape(18.dp)).background(if (c.isDark) c.surface3 else c.surface2),
         scale = 0.93f,
         onClick = onClick,
     ) {
@@ -169,7 +169,12 @@ internal fun LineOption(
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-            PText(line.latencyLabel, PhoneType.caption, c.onSurface2, Modifier.widthIn(max = 112.dp))
+            if (line.base != null && enabled) {
+                Column(horizontalAlignment = Alignment.End) {
+                    PhoneLatency(line.base, state.level(line.base), offline = false, measuring = false)
+                    PText(line.latencyLabel.substringBeforeLast(" · "), PhoneType.micro, c.onSurface2, Modifier.widthIn(max = 112.dp))
+                }
+            } else PText(line.latencyLabel, PhoneType.caption, c.onSurface2, Modifier.widthIn(max = 112.dp))
             Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
                 if (selected) PhoneIcon("check", 20.dp, c.primary, 2.2f)
             }

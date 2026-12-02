@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,6 +69,7 @@ fun DesktopPopoverHost(model: DesktopModel) {
                 .heightIn(max = (maxHeight - 16.dp).coerceAtLeast(0.dp))
                 .onSizeChanged { size = it }.alpha(if (size == IntSize.Zero) 0f else 1f)
                 .prototypeEnter(kind = PrototypeEnter.Popup, sequenceKey = pop)
+                .shadow(if (c.isDark) 26.dp else 16.dp, RoundedCornerShape(14.dp))
                 .clip(RoundedCornerShape(14.dp)).background(c.dialog)
                 .border(1.dp, c.divider, RoundedCornerShape(14.dp)).clickable { }
                 .verticalScroll(rememberScrollState()).padding(6.dp),
@@ -224,7 +226,7 @@ private fun AccountMenu(model: DesktopModel) {
     PopoverItem("swap", "显示哪个身份", if (model.displayKey == null) "自动" else model.shownIdentity()?.name, guideId = GuideTargetIds.ACCOUNT_DISPLAY) { model.openModal(DisplayModal()) }
     PopoverItem("route", "线路与登录") { model.popover = null; model.view = DesktopView.Servers }
     PopSep()
-    PopoverItem("logout", "退出全部登录", danger = true) { model.logoutAll() }
+    PopoverItem("logout", "退出全部登录", danger = true) { model.popover = null; model.logoutAll() }
 }
 
 @Composable
@@ -240,6 +242,7 @@ private fun MainMenu(model: DesktopModel) {
     )
     items.forEach { (icon, label, action) ->
         PopoverItem(icon, label) {
+            model.popover = null
             when (action) {
                 "add" -> model.openModal(HowAddModal())
                 "licenses" -> model.openModal(LicensesModal())
@@ -255,6 +258,7 @@ private fun MainMenu(model: DesktopModel) {
 private fun DeviceMenu(model: DesktopModel, deviceId: String?) {
     val d = model.device(deviceId) ?: return
     PopoverItem("refresh", "刷新") {
+        model.popover = null
         model.perform(UiAction.RefreshAccounts) { result ->
             if (result !is UiResult.Unavailable) model.savedDevice(d.id)?.let { model.perform(UiAction.Discover(it)) }
         }

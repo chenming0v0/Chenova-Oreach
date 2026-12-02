@@ -2,43 +2,55 @@
 package io.github.chenming0v0.oreach.ui.desktop
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.domain.*
 import io.github.chenming0v0.oreach.ui.integration.*
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
-import io.github.chenming0v0.oreach.ui.theme.OreachTheme
+import io.github.chenming0v0.oreach.ui.theme.*
 
 @Composable
-internal fun LoginPickContent(model: DesktopModel) {
+internal fun ColumnScope.LoginPickContent(model: DesktopModel) {
     val c = OreachTheme.colors
     DialogTitle("登录")
     DialogDesc("三种方式任选，也可以都登录。", 10.dp)
-    MethodRow("srv", c.srcOfficial, "官方账号", "公益 HTTPS 控制面，不提供中继", GuideTargetIds.LOGIN_OFFICIAL) { model.openModal(LoginOfficialModal()) }
-    MethodRow("srv", c.srcServer, "自己的服务器", "使用自己的账号和服务器", GuideTargetIds.LOGIN_SERVER) { model.openModal(AddServerModal()) }
-    MethodRow("srv", c.srcTs, "Tailscale", "不用装客户端，不占系统 VPN", GuideTargetIds.LOGIN_TS) { model.openModal(LoginTsModal()) }
+    DDialogBody {
+        Column(Modifier.prototypeEnter(0, PrototypeEnter.DialogItem)) { MethodRow("srv", c.srcOfficial, "官方账号", "永不收费，只做打洞", GuideTargetIds.LOGIN_OFFICIAL) { model.openModal(LoginOfficialModal()) } }
+        Column(Modifier.prototypeEnter(1, PrototypeEnter.DialogItem)) { MethodRow("srv", c.srcServer, "自己的服务器", "自建默认带中继", GuideTargetIds.LOGIN_SERVER) { model.openModal(AddServerModal()) } }
+        Column(Modifier.prototypeEnter(2, PrototypeEnter.DialogItem)) { MethodRow("srv", c.srcTs, "Tailscale", "不用装客户端，不占系统 VPN", GuideTargetIds.LOGIN_TS) { model.openModal(LoginTsModal()) } }
+    }
     BtnRow { DSecondaryButton("稍后再说", Modifier.weight(1f)) { model.closeModal() } }
 }
 
 @Composable
-internal fun LoginOfficialContent(model: DesktopModel, m: LoginOfficialModal) {
+internal fun ColumnScope.LoginOfficialContent(model: DesktopModel, m: LoginOfficialModal) {
     val profile = model.snapshot.account.profiles.firstOrNull { it.source == IdentitySource.Official }
     DialogTitle("登录官方服务器")
-    DialogDesc("公益 HTTPS 控制面，不承载媒体与中继。", 10.dp)
-    DialogField("账号", m.account, { m.account = it }, "用户名")
-    DialogField("密码", m.password, { m.password = it }, "密码", password = true)
+    DialogDesc("永不收费的公益后端，只做打洞，不提供中转。", 10.dp)
+    DDialogBody {
+        DialogField("账号", m.account, { if (!m.busy) m.account = it }, "用户名")
+        DialogField("密码", m.password, { if (!m.busy) m.password = it }, "密码", password = true)
+        ErrText(m.error ?: if (profile == null) "当前构建未配置官方服务器" else null)
+    }
     BtnRow {
         DSecondaryButton("取消", Modifier.weight(1f)) { model.closeModal() }
-        DPrimaryButton(if (m.busy) "登录中…" else "登录", Modifier.weight(1f), enabled = !m.busy) {
+        DPrimaryButton(if (m.busy) "登录中…" else "登录", Modifier.weight(1f), enabled = !m.busy && profile != null) {
             when {
                 m.account.isBlank() || m.password.isBlank() -> m.error = "请填写账号和密码"
                 profile == null -> m.error = "当前构建未配置官方服务器"
-                else -> model.submit(m, UiAction.Login(profile.id, m.account.trim(), m.password)) { model.completeLogin(m) }
+                else -> model.submit(m, UiAction.Login(profile.id, m.account.trim(), m.password)) {
+                    if (model.snapshot.orderedIdentities().any { it.id == profile.id }) {
+                        model.completeLogin(m); model.showToast("已登录官方服务器")
+                    } else m.error = "账号尚未登录，请检查服务器状态"
+                }
             }
         }
     }
@@ -88,32 +100,36 @@ internal fun RegistrationAccountContent(model: DesktopModel, m: RegistrationAcco
 }
 
 @Composable
-internal fun OfficialDetailContent(model: DesktopModel, m: OfficialDetailModal) {
+internal fun ColumnScope.OfficialDetailContent(model: DesktopModel, m: OfficialDetailModal) {
     val profile = model.snapshot.account.profiles.firstOrNull { it.source == IdentitySource.Official }
     DialogTitle("官方服务器")
     DialogDesc("公益后端 · 永不收费")
-    DialogRow("账号", model.officialAccount)
-    DialogRow("地址", profile?.url ?: "未配置")
-    DialogRow("线路", model.lines().filter { it.serverId == profile?.id }.joinToString(" / ") { it.name }.ifEmpty { "选择设备后查询" })
-    DialogRow("提供", "账号、设备、信令与候选交换")
-    profile?.let { ServerStatus(model, it.id) }
+    DDialogBody {
+        DialogRow("账号", model.officialAccount)
+        DialogRow("线路", model.lines().filter { it.src == "official" }.joinToString(" / ") { it.name }.ifEmpty { "选择设备后查询" })
+        DialogRow("提供", "打洞判定，不提供中继")
+        ErrText(m.error)
+    }
     BtnRow {
-        DSecondaryButton("退出登录", Modifier.weight(1f), enabled = !m.busy && profile != null) {
-            profile?.let { model.submit(m, UiAction.Logout(it.id)) { model.dismiss(m) } }
+        DSecondaryButton("退出登录", Modifier.weight(1f), enabled = !m.busy && profile != null, danger = true) {
+            profile?.let { model.submit(m, UiAction.Logout(it.id)) {
+                if (!model.officialLoggedIn) { model.dismiss(m); model.showToast(model.snapshot.account.message ?: "已退出官方服务器") }
+                else m.error = "登录状态尚未退出"
+            } }
         }
-        DPrimaryButton("关闭", Modifier.weight(1f)) { model.closeModal() }
+        DSecondaryButton("关闭", Modifier.weight(1f)) { model.closeModal() }
     }
 }
 
 @Composable
-internal fun LoginTsContent(model: DesktopModel, m: LoginTsModal) {
+internal fun ColumnScope.LoginTsContent(model: DesktopModel, m: LoginTsModal) {
     val ts = model.snapshot.tailscale
     val uri = LocalUriHandler.current
     var openedUrl by remember(m) { mutableStateOf<String?>(null) }
     var browserError by remember(m) { mutableStateOf<String?>(null) }
     LaunchedEffect(ts.loggedIn, ts.notice, m.waiting, m.busy, ts.busy, m.error) {
         if (m.waiting && m.visible) {
-            if (ts.loggedIn) model.completeLogin(m)
+            if (ts.loggedIn && !m.busy) { model.completeLogin(m); model.showToast("已接入 Tailnet") }
             else if (!m.busy && !ts.busy && (ts.notice != null || m.error != null)) {
                 m.error = m.error ?: ts.notice?.message; m.waiting = false
             }
@@ -133,25 +149,41 @@ internal fun LoginTsContent(model: DesktopModel, m: LoginTsModal) {
         m.waiting = true
         model.submit(m, action)
     }
-    DialogTitle(if (m.waiting) "等待授权" else "登录 Tailscale")
-    DialogDesc(if (m.waiting) "完成授权后会自动更新登录状态" else "不用装 Tailscale 客户端，也不占系统 VPN。")
-    if (m.waiting) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            DSpinner(22.dp, OreachTheme.colors.srcTs)
-            DTxt(ts.backendState, size = 14.sp)
+    val waitingForBrowser = m.waiting && !m.keyMode
+    val colors = OreachTheme.colors
+    DialogTitle(if (waitingForBrowser) "等待授权" else "登录 Tailscale")
+    DialogDesc(if (waitingForBrowser) "请在浏览器完成授权。" else "不用装 Tailscale 客户端，也不占系统 VPN。")
+    DDialogBody {
+        if (waitingForBrowser) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp).clip(RoundedCornerShape(16.dp))
+                .background(if (colors.isDark) colors.surface3 else colors.surface2).padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                DSpinner(22.dp, colors.srcTs)
+                Column(Modifier.weight(1f)) {
+                    DTxt(ts.loginUrl ?: "正在获取授权地址…", size = 13.5.sp, maxLines = 3)
+                    DTxt("正在接入 Tailnet…", size = 12.sp, color = colors.onSurface2)
+                }
+            }
+            ts.loginUrl?.takeIf { browserError != null }?.let { CopyValue(model, "授权地址", it) }
+            ErrText(browserError)
+        } else {
+            Column(Modifier.prototypeEnter(0, PrototypeEnter.DialogItem)) {
+                MethodRow("globe", colors.srcTs, "浏览器授权登录", "打开 Tailscale 登录页完成授权") {
+                    if (!m.busy && !ts.busy) { m.keyMode = false; login(UiAction.LoginTailscale) }
+                }
+            }
+            Column(Modifier.prototypeEnter(1, PrototypeEnter.DialogItem)) {
+                MethodRow("key", colors.srcTs, "使用 Auth Key", "粘贴 Tailscale 管理后台生成的密钥") { if (!m.busy) m.keyMode = true }
+            }
         }
-        ts.loginUrl?.takeIf { !m.keyMode }?.let { CopyValue(model, "授权地址", it) }
-        ErrText(browserError)
-    } else {
-        MethodRow("globe", OreachTheme.colors.srcTs, "浏览器授权登录", "打开 Tailscale 登录页完成授权") {
-            m.keyMode = false; login(UiAction.LoginTailscale)
+        if (m.keyMode && !waitingForBrowser) {
+            DialogField("Auth Key", m.key, { if (!m.busy) m.key = it }, "tskey-auth-…", password = true, mono = true)
+            if (m.key.isNotBlank() && !m.key.trim().startsWith("tskey-")) DialogDesc("Tailscale Auth Key 通常以 tskey- 开头", 0.dp)
         }
-        MethodRow("key", OreachTheme.colors.srcTs, "使用 Auth Key", "粘贴 Tailscale 管理后台生成的密钥") { m.keyMode = true }
+        ErrText(m.error)
     }
-    if (m.keyMode && !m.waiting) DialogField("Auth Key", m.key, { m.key = it }, "tskey-auth-…", password = true, mono = true)
     BtnRow {
         DSecondaryButton("取消", Modifier.weight(1f)) { model.closeModal() }
-        if (m.keyMode && !m.waiting) DPrimaryButton("登录", Modifier.weight(1f), enabled = !m.busy && !ts.busy) {
+        if (m.keyMode && !waitingForBrowser) DPrimaryButton(if (m.busy) "登录中…" else "登录", Modifier.weight(1f), enabled = !m.busy && !ts.busy && !m.waiting) {
             if (m.key.isBlank()) m.error = "请填写 Auth Key" else login(UiAction.LoginTailscaleKey(m.key.trim()))
         }
         if (m.waiting && m.error != null) DSecondaryButton("重试", Modifier.weight(1f), enabled = !m.busy && !ts.busy) {
@@ -161,18 +193,23 @@ internal fun LoginTsContent(model: DesktopModel, m: LoginTsModal) {
 }
 
 @Composable
-internal fun TsDetailContent(model: DesktopModel, m: TsDetailModal) {
+internal fun ColumnScope.TsDetailContent(model: DesktopModel, m: TsDetailModal) {
     DialogTitle("Tailscale")
     DialogDesc("进程内 Tailnet · 不占系统 VPN")
-    DialogRow("账号", model.tsName)
-    DialogRow("状态", model.tsTailnet)
-    DialogRow("本机名", model.tsMachine)
-    CopyValue(model, "本机地址", model.snapshot.tailscale.addresses.joinToString(", "))
-    ErrText(model.snapshot.tailscale.notice?.message)
+    DDialogBody {
+        DialogRow("账号", model.tsName)
+        DialogRow("状态", model.tsTailnet)
+        if (model.tsMachine.isNotBlank()) DialogRow("本机名", model.tsMachine)
+        DialogRow("线路", "优先点对点直连，打不通时走 DERP 中转")
+        ErrText(m.error ?: model.snapshot.tailscale.notice?.message)
+    }
     BtnRow {
-        DSecondaryButton("退出登录", Modifier.weight(1f), enabled = !m.busy) {
-            model.submit(m, UiAction.LogoutTailscale) { model.dismiss(m) }
+        DSecondaryButton("退出登录", Modifier.weight(1f), enabled = !m.busy, danger = true) {
+            model.submit(m, UiAction.LogoutTailscale) {
+                if (!model.tsLoggedIn) { model.dismiss(m); model.showToast("已退出 Tailscale") }
+                else m.error = "Tailnet 尚未退出"
+            }
         }
-        DPrimaryButton("关闭", Modifier.weight(1f)) { model.closeModal() }
+        DSecondaryButton("关闭", Modifier.weight(1f)) { model.closeModal() }
     }
 }
