@@ -139,7 +139,7 @@ class ExactProbeTests(unittest.TestCase):
             cap = dict(codec='h264', max_width=1280, max_height=720, max_fps=144, bit_depths=[8], hdr=False,
                        hardware=False, implementation=table['implementation'])
             target = budget * 80 // 100
-            target -= min(192, target // 5)
+            target -= min(512 if budget >= 15000 else 192, target // 5)
             target -= min(500, target // 10)
             actual = dict(rows[1], event='configured', revision=1, fps=fps, fps_num=fps, fps_den=1,
                           stage='session_created', bitrate_bps=target * 1000)

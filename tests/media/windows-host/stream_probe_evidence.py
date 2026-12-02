@@ -166,8 +166,9 @@ def check_stream(snapshot, fps, budget_kbps, minimum_round):
             f"{stream['encoder']} [{stream['backend']}]" == table['implementation'], 'stream identity mismatch')
     require(stream['fps_num'] == fps * stream['fps_den'] and stream['fps_den'] > 0, 'actual FPS mismatch')
     # 固定协议默认 FEC=20%、双声道低质量每声道96kbps，再扣包开销；CBR_WITH_VBR 可少1bit/s。
+    # 预算达到15Mbps时固定Moonlight改请求高质量双声道，Sunshine按每声道256kbps扣除。
     target = budget_kbps * 80 // 100
-    target -= min(192, target // 5)
+    target -= min(512 if budget_kbps >= 15000 else 192, target // 5)
     target -= min(500, target // 10)
     require(stream['bitrate_bps'] in (target * 1000, target * 1000 - 1), 'actual encoder bitrate mismatch')
     return stream
