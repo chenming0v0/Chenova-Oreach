@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
+# 分支镜像：仅用于 codex/engine-stream-fixtures 的云端验证，不合入 dev。
+# 除名称、触发条件、并发组和分支门禁外，各 job 与 engine-control2.yml 逐字一致。
 name: Engine stream fixture concurrency
 
 on:
@@ -19,7 +21,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  branch-policy:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Validate the mirror branch
+        env:
+          REF: ${{ github.ref_name }}
+        shell: bash
+        run: '[[ "$REF" == codex/engine-stream-fixtures ]]'
+
   linux:
+    needs: branch-policy
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     defaults:
@@ -27,35 +39,110 @@ jobs:
         shell: bash
         working-directory: engine
     steps:
-      - name: Require the isolated validation branch
-        working-directory: .
-        env:
-          REF: ${{ github.ref_name }}
-        run: '[[ "$REF" == codex/engine-stream-fixtures || "$REF" == dev ]]'
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install the fixed Rust toolchain
+      - name: Install exact Rust toolchain
         run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
-      - name: Check source and formatting
+      - name: Bootstrap lock only when absent
+        run: |
+          if [[ ! -f Cargo.lock ]]; then
+            cargo +1.100.1 generate-lockfile
+            cargo +1.100.1 update -p quinn-proto --precise 0.11.19
+            cargo +1.100.1 update -p quinn-udp --precise 0.5.16
+            cargo +1.100.1 update -p rustls-webpki --precise 0.103.17
+            cargo +1.100.1 update -p ring --precise 0.17.14
+          fi
+          python ci/check_transport_lock.py
+          cargo +1.100.1 tree --locked -e features > "$RUNNER_TEMP/engine-features.txt"
+          cargo +1.100.1 metadata --locked --format-version 1 > "$RUNNER_TEMP/engine-metadata.json"
+      - name: Save exact lock for this build
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-control2-lock
+          path: engine/Cargo.lock
+          if-no-files-found: error
+      - name: Static checks
         run: |
           python ci/check_static.py
-          python -B ../tests/media/manager/check_static.py
           cargo +1.100.1 fmt --all -- --check
-      - name: List every workspace Clippy diagnostic without gating
-        if: always()
-        continue-on-error: true
+      - name: Verify shared media contract and native ABI
+        working-directory: .
         run: |
-          mkdir -p build/engine-stream-fixtures-evidence
-          cargo +1.100.1 clippy --locked --workspace --all-targets --keep-going 2>&1 | tee build/engine-stream-fixtures-evidence/clippy-all.log
-      - name: Run the ordinary Engine Linux test commands
+          python -m pip install jsonschema==4.26.0
+          python engine/media-api/tools/generate_models.py --check
+          python engine/media-api/tools/generate_abi.py --check
+          python engine/media-api/tools/check_contract.py
+          python engine/media-api/tools/generate_stream_models.py --check
+          python engine/media-api/tools/check_stream_contract.py
+          mkdir -p build/media-abi
+          cc -std=c11 -Wall -Werror -Iengine/native/include -c engine/media-api/tests/abi_smoke.c -o build/media-abi/c.o
+          c++ -std=c++17 -Wall -Werror -Iengine/native/include -c engine/media-api/tests/abi_smoke.cpp -o build/media-abi/cpp.o
+      - name: Checkout fixed real control-plane server
+        uses: actions/checkout@v4
+        with:
+          repository: chenming0v0/Chenova-Onexus
+          ref: 012538b12decc6b16ce09b2f1e9fbf7b61c7edfe
+          path: build/onexus-control-plane
+          persist-credentials: false
+      - name: Verify pinned relay backend contract
+        env:
+          ONEXUS_SOURCE: ../build/onexus-control-plane
+        run: python -B core/tests/relay/test_run_cloud.py
+      - name: Build fixed real control-plane server
+        working-directory: build/onexus-control-plane
+        run: cargo +1.100.1 build --locked --release -p onexus-server
+      - name: Prepare relay tests outside isolated network
+        run: |
+          cargo +1.100.1 test --locked -p oreach-core --lib control_plane::relay::tests --no-run
+          cargo +1.100.1 test --locked -p oreach-core --test relay_control_plane --no-run
+      - name: Real HTTPS and UDP relay lifecycle
+        env:
+          ONEXUS_ISOLATED_NET: '1'
+          RUSTUP_TOOLCHAIN: '1.100.1'
+        run: |
+          set -euo pipefail
+          for tool in sudo unshare ip setpriv readlink python; do
+            command -v "$tool" >/dev/null || { echo "缺少 network namespace 工具：$tool" >&2; exit 1; }
+          done
+          sudo -n true
+          runner_uid="$(id -u)"
+          runner_gid="$(id -g)"
+          host_netns="$(readlink /proc/self/ns/net)"
+          sudo -n --preserve-env=HOME,CARGO_HOME,RUSTUP_HOME,RUSTUP_TOOLCHAIN,GITHUB_ACTIONS,RUNNER_ENVIRONMENT,GITHUB_RUN_ID,GITHUB_SHA,RUNNER_TEMP,GITHUB_WORKSPACE,OREACH_MEDIA_CLOUD_ACK \
+            env "PATH=$PATH" unshare --net -- bash -euo pipefail -c '
+              [[ "$(readlink /proc/self/ns/net)" != "$3" ]]
+              ip link set lo up
+              ip address add 11.87.0.1/32 dev lo
+              route="$(ip -4 route get 11.87.0.1)"
+              [[ "$route" == local\ 11.87.0.1\ dev\ lo* ]]
+              [[ -z "$(ip -4 route show default)" ]]
+              [[ -z "$(ip -6 route show default)" ]]
+              exec setpriv --reuid "$1" --regid "$2" --init-groups \
+                env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY \
+                    -u http_proxy -u https_proxy -u all_proxy \
+                    CARGO_NET_OFFLINE=true \
+                    NO_PROXY=localhost,127.0.0.1,11.87.0.1 \
+                    no_proxy=localhost,127.0.0.1,11.87.0.1 \
+                    ONEXUS_ISOLATED_NET=1 \
+                    ONEXUS_HOST_NETNS_ID="$3" \
+                    ONEXUS_EXPECTED_UID="$1" \
+                    RUSTUP_TOOLCHAIN=1.100.1 \
+                    python -B core/tests/relay/run_cloud.py \
+                      --onexus-bin "$4" \
+                      --backend-sha 012538b12decc6b16ce09b2f1e9fbf7b61c7edfe \
+                      --output "$5"
+            ' bash "$runner_uid" "$runner_gid" "$host_netns" \
+              ../build/onexus-control-plane/target/release/onexus-server \
+              "$RUNNER_TEMP/relay-control-plane-evidence"
+      - name: Real UDP lifecycle and HTTPS integration
         run: |
           set -o pipefail
-          mkdir -p build/engine-stream-fixtures-evidence
-          cargo +1.100.1 test --locked --workspace --all-targets --exclude oreach-core --exclude oreach-media-client --exclude oreach-windows-media 2>&1 | tee build/engine-stream-fixtures-evidence/engine-tests.log
+          # relay_control_plane由前置真实Onexus harness逐项运行；此处完整执行其他Engine targets。
+          cargo +1.100.1 test --locked --workspace --all-targets --exclude oreach-core --exclude oreach-media-client --exclude oreach-windows-media 2>&1 | tee "$RUNNER_TEMP/engine-tests.log"
           core_test_targets=(
             --test backend_https
             --test control_plane_e2e
@@ -74,47 +161,53 @@ jobs:
             --test tailnet_media_faults
             --test tailnet_media_transport
           )
-          cargo +1.100.1 test --locked -p oreach-core --lib "${core_test_targets[@]}" 2>&1 | tee -a build/engine-stream-fixtures-evidence/engine-tests.log
-          cargo +1.100.1 test --locked -p oreach-media-client -p oreach-windows-media --lib 2>&1 | tee -a build/engine-stream-fixtures-evidence/engine-tests.log
-      - name: Check Clippy for core targets without linting dependencies
-        run: cargo +1.100.1 clippy --locked -p oreach-core --all-targets -- --no-deps -D warnings 2>&1 | tee build/engine-stream-fixtures-evidence/core-clippy.log
-      - name: Run the ordinary Engine Clippy gate
-        run: cargo +1.100.1 clippy --locked --workspace --all-targets -- -D warnings 2>&1 | tee build/engine-stream-fixtures-evidence/clippy.log
-      - name: Run the isolated authenticated ACK and writer checks
-        if: always()
-        run: |
-          set -euo pipefail
-          export OREACH_ACK_TEST_DIRECTORY="$PWD/build/engine-stream-fixtures-evidence/default-disabled"
-          env -u OREACH_STREAM_ACK_DIR cargo +1.100.1 test --manifest-path Cargo.toml --locked -p oreach-core --test media_stream_ack_evidence default_disabled_reader_receives_without_writing -- --exact --test-threads=1 2>&1 | tee build/engine-stream-fixtures-evidence/ack.log
-          export OREACH_STREAM_ACK_SOURCE_SHA="$GITHUB_SHA"
-          export OREACH_STREAM_ACK_RUN_ID="$GITHUB_RUN_ID"
-          export OREACH_STREAM_ACK_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT"
-          export OREACH_STREAM_ACK_DIR="$PWD/build/engine-stream-fixtures-evidence/ack"
-          mkdir -p "$OREACH_STREAM_ACK_DIR"
-          cargo +1.100.1 test --manifest-path Cargo.toml --locked -p oreach-core --test media_stream_ack_evidence -- --skip default_disabled_reader_receives_without_writing --skip writer_open_failure_does_not_change_media_results --test-threads=1 2>&1 | tee -a build/engine-stream-fixtures-evidence/ack.log
-          export OREACH_STREAM_ACK_DIR="$PWD/build/engine-stream-fixtures-evidence/not-a-directory"
-          echo '定向文件创建失败夹具' > "$OREACH_STREAM_ACK_DIR"
-          cargo +1.100.1 test --manifest-path Cargo.toml --locked -p oreach-core --test media_stream_ack_evidence writer_open_failure_does_not_change_media_results -- --exact --test-threads=1 2>&1 | tee -a build/engine-stream-fixtures-evidence/ack.log
-          unset OREACH_STREAM_ACK_DIR
-          export OREACH_ACK_TEST_DIRECTORY="$PWD/build/engine-stream-fixtures-evidence/ack-writer-faults"
-          cargo +1.100.1 test --manifest-path Cargo.toml --locked -p oreach-core --lib media::manager::stream_ack_evidence::tests:: -- --test-threads=1 2>&1 | tee build/engine-stream-fixtures-evidence/ack-writer.log
-          python -B ../tests/media/windows-host/test_stream_change_evidence.py -v 2>&1 | tee build/engine-stream-fixtures-evidence/ack-verifier.log
-      - name: Bind Linux test methods to this source and run
-        if: always()
-        working-directory: engine
-        env:
-          PLATFORM: linux
-        run: python -B ../tests/media/manager/cloud_engine_fixtures.py build/engine-stream-fixtures-evidence
-      - name: Preserve Linux logs and API evidence
+          cargo +1.100.1 test --locked -p oreach-core --lib "${core_test_targets[@]}" 2>&1 | tee -a "$RUNNER_TEMP/engine-tests.log"
+          cargo +1.100.1 test --locked -p oreach-media-client -p oreach-windows-media --lib 2>&1 | tee -a "$RUNNER_TEMP/engine-tests.log"
+      - name: Clippy
+        run: cargo +1.100.1 clippy --locked --workspace --all-targets -- -D warnings
+      - name: Real HTTPS registration and approved peer connection
+        run: python -B ci/control_plane_e2e.py --onexus-bin ../build/onexus-control-plane/target/release/onexus-server --backend-sha 012538b12decc6b16ce09b2f1e9fbf7b61c7edfe --output "$RUNNER_TEMP/control-plane49-evidence"
+      - name: Preserve control-plane integration evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: engine-stream-fixtures-linux-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: engine/build/engine-stream-fixtures-evidence/
+          name: engine-control-plane-validation
+          path: |
+            ${{ runner.temp }}/control-plane49-evidence/
+            ${{ runner.temp }}/relay-control-plane-evidence/
+          if-no-files-found: warn
+      - name: Build library and bindgen
+        run: cargo +1.100.1 build --locked --release -p oreach-ffi -p oreach-bindgen
+      - name: Generate desktop Android and Python bindings
+        run: |
+          target/release/oreach-bindgen generate target/release/liboreach_engine.so --language kotlin --config ffi/uniffi-desktop.toml --out-dir ../build/generated/uniffi-desktop --no-format
+          target/release/oreach-bindgen generate target/release/liboreach_engine.so --language kotlin --config ffi/uniffi-android.toml --out-dir ../build/generated/uniffi-android --no-format
+          target/release/oreach-bindgen generate target/release/liboreach_engine.so --language python --out-dir ../build/generated/uniffi-python --no-format
+      - name: Load actual cdylib through generated UniFFI in two processes
+        run: |
+          cp target/release/liboreach_engine.so ../build/generated/uniffi-python/
+          PYTHONPATH="$GITHUB_WORKSPACE/build/generated/uniffi-python" python ci/ffi_smoke.py | tee "$RUNNER_TEMP/ffi-smoke.log"
+      - name: Save standard transport evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-validation-linux
+          path: |
+            ${{ runner.temp }}/engine-metadata.json
+            ${{ runner.temp }}/engine-features.txt
+            ${{ runner.temp }}/engine-tests.log
+            ${{ runner.temp }}/ffi-smoke.log
+      - name: Stage dist
+        run: |
+          python ci/stage.py --platform linux-x64 --library target/release/liboreach_engine.so --bindings ../build/generated/uniffi-desktop --metadata "$RUNNER_TEMP/engine-metadata.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-control2-linux-x64
+          path: dist/linux-x64/
           if-no-files-found: error
-          retention-days: 14
 
   windows:
+    needs: linux
     runs-on: windows-2022
     timeout-minutes: 45
     defaults:
@@ -122,24 +215,23 @@ jobs:
         shell: bash
         working-directory: engine
     steps:
-      - name: Require the isolated validation branch
-        working-directory: .
-        env:
-          REF: ${{ github.ref_name }}
-        run: '[[ "$REF" == codex/engine-stream-fixtures || "$REF" == dev ]]'
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install the fixed Rust toolchain
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine-control2-lock
+          path: engine
+      - name: Install exact Rust toolchain
         run: rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-msvc
-      - name: Run the ordinary Engine Windows test commands
+      - name: Windows real UDP and HTTPS tests
         run: |
           set -o pipefail
-          mkdir -p build/engine-stream-fixtures-evidence
-          cargo +1.100.1 test --locked --workspace --all-targets --exclude oreach-core --exclude oreach-media-client --exclude oreach-windows-media 2>&1 | tee build/engine-stream-fixtures-evidence/engine-tests.log
+          # relay_control_plane在Linux真实Onexus harness运行；Windows完整执行其他Engine targets。
+          cargo +1.100.1 test --locked --workspace --all-targets --exclude oreach-core --exclude oreach-media-client --exclude oreach-windows-media 2>&1 | tee "$RUNNER_TEMP/engine-tests.log"
           core_test_targets=(
             --test backend_https
             --test control_plane_e2e
@@ -158,19 +250,151 @@ jobs:
             --test tailnet_media_faults
             --test tailnet_media_transport
           )
-          cargo +1.100.1 test --locked -p oreach-core --lib "${core_test_targets[@]}" 2>&1 | tee -a build/engine-stream-fixtures-evidence/engine-tests.log
-          cargo +1.100.1 test --locked -p oreach-media-client -p oreach-windows-media --lib 2>&1 | tee -a build/engine-stream-fixtures-evidence/engine-tests.log
-      - name: Bind Windows test methods and endpoint checks to this source and run
-        if: always()
-        working-directory: engine
-        env:
-          PLATFORM: windows
-        run: python -B ../tests/media/manager/cloud_engine_fixtures.py build/engine-stream-fixtures-evidence
-      - name: Preserve Windows test evidence
+          cargo +1.100.1 test --locked -p oreach-core --lib "${core_test_targets[@]}" 2>&1 | tee -a "$RUNNER_TEMP/engine-tests.log"
+          cargo +1.100.1 test --locked -p oreach-media-client -p oreach-windows-media --lib 2>&1 | tee -a "$RUNNER_TEMP/engine-tests.log"
+      - name: Build Windows native library and bindgen
+        run: |
+          cargo +1.100.1 build --locked --release -p oreach-ffi -p oreach-bindgen --target x86_64-pc-windows-msvc
+          cargo +1.100.1 metadata --locked --format-version 1 > "$RUNNER_TEMP/engine-metadata.json"
+      - name: Generate Windows bindings from DLL
+        run: |
+          target/x86_64-pc-windows-msvc/release/oreach-bindgen.exe generate target/x86_64-pc-windows-msvc/release/oreach_engine.dll --language kotlin --config ffi/uniffi-desktop.toml --out-dir ../build/generated/uniffi-desktop --no-format
+          target/x86_64-pc-windows-msvc/release/oreach-bindgen.exe generate target/x86_64-pc-windows-msvc/release/oreach_engine.dll --language python --out-dir ../build/generated/uniffi-python --no-format
+      - name: Load actual Windows DLL through generated bindings
+        run: |
+          cp target/x86_64-pc-windows-msvc/release/oreach_engine.dll ../build/generated/uniffi-python/
+          PYTHONPATH="$GITHUB_WORKSPACE/build/generated/uniffi-python" python ci/ffi_smoke.py | tee "$RUNNER_TEMP/ffi-smoke.log"
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine-control2-linux-x64
+          path: build/reference-linux
+      - name: Compare generated desktop API across native targets
+        run: diff -r ../build/reference-linux/bindings ../build/generated/uniffi-desktop
+      - name: Save Windows transport evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: engine-stream-fixtures-windows-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: engine/build/engine-stream-fixtures-evidence/
+          name: engine-validation-windows
+          path: |
+            ${{ runner.temp }}/engine-metadata.json
+            ${{ runner.temp }}/engine-tests.log
+            ${{ runner.temp }}/ffi-smoke.log
+      - name: Stage dist
+        run: python ci/stage.py --platform windows-x64 --library target/x86_64-pc-windows-msvc/release/oreach_engine.dll --bindings ../build/generated/uniffi-desktop --metadata "$RUNNER_TEMP/engine-metadata.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-control2-windows-x64
+          path: dist/windows-x64/
+          if-no-files-found: error
+
+  android:
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: engine
+    env:
+      CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS: '-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine-control2-lock
+          path: engine
+      - name: Install Rust and pinned NDK
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --target aarch64-linux-android
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;28.2.13676358'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          cargo +1.100.1 install cargo-ndk --version 4.1.2 --locked
+      - name: Build arm64 library at API 24
+        env:
+          OREACH_ENGINE_BINDINGS_ONLY: '1'
+        run: |
+          cargo +1.100.1 ndk -t arm64-v8a --platform 24 -o ../build/native/jniLibs build --locked --release -p oreach-ffi --lib
+          cargo +1.100.1 build --locked --release -p oreach-bindgen
+          cargo +1.100.1 metadata --locked --format-version 1 > "$RUNNER_TEMP/engine-metadata.json"
+      - name: Generate bindings from actual Android library
+        run: target/release/oreach-bindgen generate target/aarch64-linux-android/release/liboreach_engine.so --language kotlin --config ffi/uniffi-android.toml --out-dir ../build/generated/uniffi-android --no-format
+      - name: Validate 16 KiB ELF segment alignment
+        run: |
+          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -lW target/aarch64-linux-android/release/liboreach_engine.so > "$RUNNER_TEMP/engine-elf.txt"
+          python ci/check_elf.py "$RUNNER_TEMP/engine-elf.txt"
+      - name: Stage dist
+        run: python ci/stage.py --platform android-arm64 --library target/aarch64-linux-android/release/liboreach_engine.so --bindings ../build/generated/uniffi-android --metadata "$RUNNER_TEMP/engine-metadata.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-control2-android-arm64
+          path: dist/android-arm64/
+          if-no-files-found: error
+
+  ticketed-punch:
+    needs: branch-policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: chenming0v0/Chenova-Onexus
+          ref: 012538b12decc6b16ce09b2f1e9fbf7b61c7edfe
+          path: build/onexus-ticketed
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - name: Verify ticketed orchestration and evidence regressions
+        run: python -B tests/transport/test_ticketed_punch.py
+      - name: Prepare pinned real runtimes and passive capture
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          rustup toolchain install 1.100.1 --profile minimal
+          npm install --global npm@11.19.1
+          npm ci --prefix build/onexus-ticketed/cf-edge
+          sudo apt-get update
+          sudo apt-get install -y tcpdump libcap2-bin
+          sudo setcap cap_net_raw,cap_net_admin=eip "$(command -v tcpdump)"
+      - name: Build fixed Onexus signer runtime and UDP service
+        working-directory: build/onexus-ticketed
+        run: |
+          cargo +1.100.1 build --locked --release --workspace
+          git diff --exit-code -- Cargo.lock cf-edge/package-lock.json
+      - name: Build actual Oreach client integration binary
+        working-directory: engine
+        run: |
+          cargo +1.100.1 test --locked -p oreach-core --test ticketed_punch --no-run --message-format=json > "$RUNNER_TEMP/ticketed-build.jsonl"
+          git diff --exit-code -- Cargo.lock
+      - name: Actual ticketed clients and same socket QUIC authorization
+        id: ticketed
+        env:
+          OREACH_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          timeout --signal=TERM --kill-after=40s 420s \
+            python -B tests/transport/ticketed_punch_run.py \
+              --onexus-source build/onexus-ticketed \
+              --build-messages "$RUNNER_TEMP/ticketed-build.jsonl" \
+              --output "$RUNNER_TEMP/ticketed-client-evidence.json"
+      - name: Preserve redacted ticketed client evidence
+        if: ${{ always() && (steps.ticketed.outcome == 'success' || steps.ticketed.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-ticketed-client-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ticketed-client-evidence.json
           if-no-files-found: error
           retention-days: 14
