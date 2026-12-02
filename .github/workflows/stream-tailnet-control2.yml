@@ -43,7 +43,7 @@ jobs:
           if [ "$EVENT" = pull_request ]; then
             test "$BASE" = main && test "$HEAD" = dev && test "$HEAD_REPO" = "$REPO"
           else
-            test "$REF" = refs/heads/dev || test "$REF" = refs/heads/main || test "$REF" = refs/heads/codex/stream-tailnet-cloud
+            test "$REF" = refs/heads/dev || test "$REF" = refs/heads/main || test "$REF" = refs/heads/codex/stream-tailnet-cloud || { test "$EVENT" = workflow_dispatch && test "$REF" = refs/heads/codex/ci-slim-safe; }
           fi
       - name: Checkout exact event source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683

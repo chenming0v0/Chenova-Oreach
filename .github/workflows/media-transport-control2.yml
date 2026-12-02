@@ -41,7 +41,7 @@ jobs:
           if [ "$EVENT" = pull_request ]; then
             test "$BASE" = main && test "$HEAD" = dev && test "$HEAD_REPO" = "$REPO"
           else
-            test "$REF" = refs/heads/dev || test "$REF" = refs/heads/main || test "$REF" = refs/heads/codex/production-packet-bounds
+            test "$REF" = refs/heads/dev || test "$REF" = refs/heads/main || test "$REF" = refs/heads/codex/production-packet-bounds || { test "$EVENT" = workflow_dispatch && test "$REF" = refs/heads/codex/ci-slim-safe; }
           fi
   transport:
     needs: branch-policy

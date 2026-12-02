@@ -69,7 +69,7 @@ jobs:
           if [[ "$EVENT" == pull_request ]]; then
             [[ "$HEAD" == dev && "$HEAD_REPOSITORY" == "$REPOSITORY" ]]
           else
-            [[ "$REF" == dev || "$REF" == main ]]
+            [[ "$REF" == dev || "$REF" == main || ( "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/codex/ci-slim-safe ) ]]
           fi
       - uses: actions/checkout@v4
         with:

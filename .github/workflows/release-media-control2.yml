@@ -12,7 +12,7 @@ on:
       mode:
         description: 构建完整候选；真实云端验收后晋级相同字节
         type: choice
-        options: [build, promote]
+        options: [build, promote, validate]
         default: build
       producer_run:
         description: build模式必填，同SHA的Media Native Control2 producer run
@@ -53,7 +53,7 @@ jobs:
           CANDIDATE: ${{ inputs.candidate_run }}
           EVIDENCE: ${{ inputs.evidence_run }}
         run: |
-          [[ "$REF" == dev || "$REF" == main ]]
+          [[ "$REF" == dev || "$REF" == main || ( "$GITHUB_REF" == refs/heads/codex/ci-slim-safe && "$GITHUB_EVENT_NAME" == workflow_dispatch && "$MODE" == validate ) ]]
           if [[ "$MODE" == build ]]; then
             [[ "$PRODUCER" =~ ^[1-9][0-9]*$ ]]
           elif [[ "$MODE" == promote ]]; then
