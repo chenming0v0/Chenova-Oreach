@@ -52,6 +52,8 @@ class DesktopInputMapperTest {
             assertTrue(chunks.all { it.toByteArray(Charsets.UTF_8).size <= 1024 })
             assertEquals(JsonPrimitive("release_all"), received.last()["kind"])
             assertTrue(failures.tryReceive().isFailure)
+        } finally { mapper.closeAfterStop() }
+    }
     @Test fun textModeSendsImeTextWithoutDuplicateVirtualKey() = runBlocking {
         val canvas = Canvas(); canvas.setSize(1280, 720)
         val events = Channel<JsonObject>(Channel.UNLIMITED); val failures = Channel<Throwable>(Channel.UNLIMITED)
