@@ -56,7 +56,7 @@ class LinuxRuntime:
                 if process is None:
                     continue
                 process['log_writer'] = False
-                if live(process):
+                if live(process) and logs:
                     for fd in (path / 'fd').iterdir():
                         try:
                             stat = fd.stat()

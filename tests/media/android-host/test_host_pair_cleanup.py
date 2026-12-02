@@ -246,6 +246,28 @@ class CleanupTests(unittest.TestCase):
             runtime.send(records[100], 9)
             self.assertEqual(send.call_count, 1)
 
+    def test_proc_snapshot_skips_fd_enumeration_without_logs(self):
+        root = self.root / 'empty-logs'
+        root.mkdir()
+        proc_root = self.root / 'empty-logs-proc'
+        proc = proc_root / '123'
+        (proc / 'fd').mkdir(parents=True)
+        (proc / 'fdinfo').mkdir()
+        fields = ['S', '42', '123', '123'] + ['0'] * 15 + ['12345']
+        (proc / 'stat').write_text('123 (qemu (test)) ' + ' '.join(fields) + '\n')
+        runtime = cleanup.LinuxRuntime(proc_root)
+        original_iterdir = Path.iterdir
+
+        def deny_fd_scan(path):
+            if path.name == 'fd':
+                raise PermissionError('simulated inaccessible /proc fd')
+            return original_iterdir(path)
+
+        with patch.object(cleanup.os, 'getuid', return_value=proc.stat().st_uid, create=True), \
+                patch.object(Path, 'iterdir', deny_fd_scan):
+            records = runtime.snapshot(root)
+        self.assertFalse(records[123]['log_writer'])
+
     def test_launch_isolates_same_pid_records_owner_then_executes_exact_argv(self):
         command = ['/sdk/emulator/emulator', '-avd', 'oreach-host-api34', '-port', '5554']
         def replace_program(binary, argv):
