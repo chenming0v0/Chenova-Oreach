@@ -112,7 +112,8 @@ class ReadabilityTest(unittest.TestCase):
             self.assertEqual(len(world.ocr_calls), 2)
             for number, (record, readable, command) in enumerate(zip(result['rounds'], result['readability'], world.ocr_calls), 1):
                 # 云端 TEMP 是 8.3 短路径；run_live_cloud 传入的是 resolve() 后的实际路径。
-                self.assertEqual(command[2:], ['stdout', '--tessdata-dir', str(world.args.tessdata.resolve()), '-l', 'eng'])
+                self.assertEqual(command[2:], ['stdout', '--tessdata-dir', str(world.args.tessdata.resolve()),
+                                                '-l', 'eng', '--psm', '6'])
                 self.assertGreaterEqual(record['duration_seconds'], 30)
                 self.assertGreaterEqual(record['presented_frames'], 60)
                 self.assertLessEqual(record['first_frame_ms'], 10000)

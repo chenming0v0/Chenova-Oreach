@@ -14,7 +14,7 @@ import time
 import uuid
 from live_auto_evidence import (ARTIFACT_NAMES, SCHEMA, STREAM, provenance, round_summary,
                                 verify_auto_evidence, verify_round)
-from live_geometry import (capture_geometry, readable_layout, verify_readback, visible_client)
+from live_geometry import (capture_geometry, readable_layout, text_readback, verify_readback, visible_client)
 
 
 def wait_until(test, timeout=10):
@@ -193,9 +193,12 @@ def run(a):
             time.sleep(.2)
             geometry['bitmap'] = verify_readback(picture, geometry)
             evidence['readability'][-1]['bitmap'] = geometry['bitmap']
-            ocr_command = [str(a.tesseract.resolve()), str(picture.resolve()), 'stdout',
-                           '--tessdata-dir', str(a.tessdata.resolve()), '-l', 'eng']
-            ocr = run_ocr(ocr_command, picture, evidence, round_number,
+            # 只 OCR 实际呈现的文字区域，避免读取同机递归镜像的小副本。
+            text_picture = output / f'live-{round_number}-text.bmp'
+            geometry['ocr_bitmap'] = text_readback(picture, text_picture, geometry['regions'])
+            ocr_command = [str(a.tesseract.resolve()), str(text_picture.resolve()), 'stdout',
+                           '--tessdata-dir', str(a.tessdata.resolve()), '-l', 'eng', '--psm', '6']
+            ocr = run_ocr(ocr_command, text_picture, evidence, round_number,
                           (root, output, os.environ.get('RUNNER_TEMP', '')))
             normalized = ''.join(ocr.split()).lower()
             assert nonce.lower() in normalized and expected.lower() in normalized, '真实呈现读回未识别到 nonce 与输入文本'
