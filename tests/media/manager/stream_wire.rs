@@ -24,9 +24,11 @@ struct Peer {
     transport: RouteTransport,
     probe: Arc<Probe>,
     input: Vec<u8>,
+    _client_fixture: std::sync::MutexGuard<'static, ()>,
 }
 impl Peer {
     fn new(profile: ornova::MediaControlProfile, adapters: bool) -> Self {
+        let client_fixture = client_fixture_lock();
         cloud();
         let host = ornova::Identity::generate().unwrap();
         let client = ornova::Identity::generate().unwrap();
@@ -121,6 +123,7 @@ impl Peer {
             transport,
             probe,
             input: vec![],
+            _client_fixture: client_fixture,
         };
         peer.send(serde_json::to_value(offer(&peer.context, 47989)).unwrap());
         if profile == ornova::MediaControlProfile::StreamV2 {
