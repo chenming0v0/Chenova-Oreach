@@ -1,0 +1,170 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Engine stream fixture concurrency
+
+on:
+  push:
+    branches: [codex/engine-stream-fixtures]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: '1'
+  PYTHONIOENCODING: utf-8
+  OREACH_MEDIA_CLOUD_ACK: hosted-runner
+
+concurrency:
+  group: engine-stream-fixtures-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: engine
+    steps:
+      - name: Require the isolated validation branch
+        working-directory: .
+        env:
+          REF: ${{ github.ref_name }}
+        run: '[[ "$REF" == codex/engine-stream-fixtures || "$REF" == dev ]]'
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the fixed Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+      - name: Check source and formatting
+        run: |
+          python ci/check_static.py
+          python -B ../tests/media/manager/check_static.py
+          cargo +1.100.1 fmt --all -- --check
+      - name: Run the ordinary Engine Linux test commands
+        run: |
+          set -o pipefail
+          mkdir -p build/engine-stream-fixtures-evidence
+          cargo +1.100.1 test --locked --workspace --all-targets --exclude oreach-core --exclude oreach-media-client --exclude oreach-windows-media 2>&1 | tee build/engine-stream-fixtures-evidence/engine-tests.log
+          core_test_targets=(
+            --test backend_https
+            --test control_plane_e2e
+            --test control_plane_media
+            --test control_plane_media_lease
+            --test control_plane_tailscale
+            --test coordination
+            --test media_manager_lifecycle
+            --test media_manager_pairing
+            --test media_stream_change
+            --test media_stream_wire
+            --test probe_timeout
+            --test routes
+            --test tailnet_media_consent
+            --test tailnet_media_control
+            --test tailnet_media_faults
+            --test tailnet_media_transport
+          )
+          cargo +1.100.1 test --locked -p oreach-core --lib "${core_test_targets[@]}" 2>&1 | tee -a build/engine-stream-fixtures-evidence/engine-tests.log
+          cargo +1.100.1 test --locked -p oreach-media-client -p oreach-windows-media --lib 2>&1 | tee -a build/engine-stream-fixtures-evidence/engine-tests.log
+      - name: Check Clippy for core targets without linting dependencies
+        run: cargo +1.100.1 clippy --locked -p oreach-core --all-targets -- --no-deps -D warnings 2>&1 | tee build/engine-stream-fixtures-evidence/core-clippy.log
+      - name: Run the ordinary Engine Clippy gate
+        run: cargo +1.100.1 clippy --locked --workspace --all-targets -- -D warnings 2>&1 | tee build/engine-stream-fixtures-evidence/clippy.log
+      - name: Run the isolated authenticated ACK and writer checks
+        if: always()
+        run: |
+          set -euo pipefail
+          export OREACH_ACK_TEST_DIRECTORY="$PWD/build/engine-stream-fixtures-evidence/default-disabled"
+          env -u OREACH_STREAM_ACK_DIR cargo +1.100.1 test --manifest-path Cargo.toml --locked -p oreach-core --test media_stream_ack_evidence default_disabled_reader_receives_without_writing -- --exact --test-threads=1 2>&1 | tee build/engine-stream-fixtures-evidence/ack.log
+          export OREACH_STREAM_ACK_SOURCE_SHA="$GITHUB_SHA"
+          export OREACH_STREAM_ACK_RUN_ID="$GITHUB_RUN_ID"
+          export OREACH_STREAM_ACK_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT"
+          export OREACH_STREAM_ACK_DIR="$PWD/build/engine-stream-fixtures-evidence/ack"
+          mkdir -p "$OREACH_STREAM_ACK_DIR"
+          cargo +1.100.1 test --manifest-path Cargo.toml --locked -p oreach-core --test media_stream_ack_evidence -- --skip default_disabled_reader_receives_without_writing --skip writer_open_failure_does_not_change_media_results --test-threads=1 2>&1 | tee -a build/engine-stream-fixtures-evidence/ack.log
+          export OREACH_STREAM_ACK_DIR="$PWD/build/engine-stream-fixtures-evidence/not-a-directory"
+          echo '定向文件创建失败夹具' > "$OREACH_STREAM_ACK_DIR"
+          cargo +1.100.1 test --manifest-path Cargo.toml --locked -p oreach-core --test media_stream_ack_evidence writer_open_failure_does_not_change_media_results -- --exact --test-threads=1 2>&1 | tee -a build/engine-stream-fixtures-evidence/ack.log
+          unset OREACH_STREAM_ACK_DIR
+          export OREACH_ACK_TEST_DIRECTORY="$PWD/build/engine-stream-fixtures-evidence/ack-writer-faults"
+          cargo +1.100.1 test --manifest-path Cargo.toml --locked -p oreach-core --lib media::manager::stream_ack_evidence::tests:: -- --test-threads=1 2>&1 | tee build/engine-stream-fixtures-evidence/ack-writer.log
+          python -B ../tests/media/windows-host/test_stream_change_evidence.py -v 2>&1 | tee build/engine-stream-fixtures-evidence/ack-verifier.log
+      - name: Bind Linux test methods to this source and run
+        if: always()
+        working-directory: engine
+        env:
+          PLATFORM: linux
+        run: python -B ../tests/media/manager/cloud_engine_fixtures.py build/engine-stream-fixtures-evidence
+      - name: Preserve Linux logs and API evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-stream-fixtures-linux-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: engine/build/engine-stream-fixtures-evidence/
+          if-no-files-found: error
+          retention-days: 14
+
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: engine
+    steps:
+      - name: Require the isolated validation branch
+        working-directory: .
+        env:
+          REF: ${{ github.ref_name }}
+        run: '[[ "$REF" == codex/engine-stream-fixtures || "$REF" == dev ]]'
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the fixed Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-msvc
+      - name: Run the ordinary Engine Windows test commands
+        run: |
+          set -o pipefail
+          mkdir -p build/engine-stream-fixtures-evidence
+          cargo +1.100.1 test --locked --workspace --all-targets --exclude oreach-core --exclude oreach-media-client --exclude oreach-windows-media 2>&1 | tee build/engine-stream-fixtures-evidence/engine-tests.log
+          core_test_targets=(
+            --test backend_https
+            --test control_plane_e2e
+            --test control_plane_media
+            --test control_plane_media_lease
+            --test control_plane_tailscale
+            --test coordination
+            --test media_manager_lifecycle
+            --test media_manager_pairing
+            --test media_stream_change
+            --test media_stream_wire
+            --test probe_timeout
+            --test routes
+            --test tailnet_media_consent
+            --test tailnet_media_control
+            --test tailnet_media_faults
+            --test tailnet_media_transport
+          )
+          cargo +1.100.1 test --locked -p oreach-core --lib "${core_test_targets[@]}" 2>&1 | tee -a build/engine-stream-fixtures-evidence/engine-tests.log
+          cargo +1.100.1 test --locked -p oreach-media-client -p oreach-windows-media --lib 2>&1 | tee -a build/engine-stream-fixtures-evidence/engine-tests.log
+      - name: Bind Windows test methods and endpoint checks to this source and run
+        if: always()
+        working-directory: engine
+        env:
+          PLATFORM: windows
+        run: python -B ../tests/media/manager/cloud_engine_fixtures.py build/engine-stream-fixtures-evidence
+      - name: Preserve Windows test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-stream-fixtures-windows-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: engine/build/engine-stream-fixtures-evidence/
+          if-no-files-found: error
+          retention-days: 14
