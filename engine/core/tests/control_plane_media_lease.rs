@@ -150,7 +150,8 @@ fn media_one_side_cannot_renew_for_the_other() {
     wait_for(Duration::from_secs(12), || {
         c.lease.validate().is_err() && h.lease.validate().is_err()
     });
-    assert!(reference.validate().is_err());
+    // 对端先到期时QUIC关闭会先使本端租约失效；本端引用由监视线程随后撤销，须在有界窗口内确认。
+    wait_for(Duration::from_secs(2), || reference.validate().is_err());
     wait_for(Duration::from_secs(2), || {
         c.session.cancel_handle().is_cancelled()
     });
