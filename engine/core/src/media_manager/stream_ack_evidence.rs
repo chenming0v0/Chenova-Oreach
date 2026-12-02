@@ -8,7 +8,10 @@ use std::{
     fs::{File, OpenOptions},
     io::{self, BufWriter, Write},
     path::PathBuf,
-    sync::{atomic::{AtomicU64, Ordering}, mpsc, Arc, Mutex},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        mpsc, Arc, Mutex,
+    },
     thread::JoinHandle,
     time::{Duration, Instant},
 };
@@ -22,7 +25,12 @@ pub(crate) struct Capture {
 }
 
 impl Capture {
-    pub fn from_env(lease: &SessionLease, role: MediaRole, profile: StreamControlProfile, kind: RouteKind) -> Option<Self> {
+    pub fn from_env(
+        lease: &SessionLease,
+        role: MediaRole,
+        profile: StreamControlProfile,
+        kind: RouteKind,
+    ) -> Option<Self> {
         if role != MediaRole::Client || profile != StreamControlProfile::StreamV2 {
             return None;
         }
@@ -30,10 +38,16 @@ impl Capture {
         let source = std::env::var("OREACH_STREAM_ACK_SOURCE_SHA").ok()?;
         let run = std::env::var("OREACH_STREAM_ACK_RUN_ID").ok()?;
         let attempt = std::env::var("OREACH_STREAM_ACK_RUN_ATTEMPT").ok()?;
-        if !directory.is_absolute() || source.len() != 40
-            || !source.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-            || run.is_empty() || run.len() > 128
-            || !run.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+        if !directory.is_absolute()
+            || source.len() != 40
+            || !source
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            || run.is_empty()
+            || run.len() > 128
+            || !run
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
             || attempt.parse::<u64>().ok().is_none_or(|n| n == 0)
         {
             return None;
@@ -50,9 +64,15 @@ impl Capture {
         let (sender, receiver) = mpsc::sync_channel(CAPACITY);
         let dropped = Arc::new(AtomicU64::new(0));
         let failures = dropped.clone();
-        let writer = std::thread::Builder::new().name("oreach-stream-ack".into())
-            .spawn(move || persist(path, header, receiver, failures)).ok()?;
-        Some(Self {sender: Mutex::new(Some(sender)), dropped, writer: Mutex::new(Some(writer))})
+        let writer = std::thread::Builder::new()
+            .name("oreach-stream-ack".into())
+            .spawn(move || persist(path, header, receiver, failures))
+            .ok()?;
+        Some(Self {
+            sender: Mutex::new(Some(sender)),
+            dropped,
+            writer: Mutex::new(Some(writer)),
+        })
     }
 
     pub fn record(&self, raw: &[u8]) {
@@ -88,7 +108,12 @@ impl Drop for Capture {
     }
 }
 
-fn line(writer: &mut impl Write, value: &Value, digest: &mut Sha256, bytes: &mut u64) -> io::Result<()> {
+fn line(
+    writer: &mut impl Write,
+    value: &Value,
+    digest: &mut Sha256,
+    bytes: &mut u64,
+) -> io::Result<()> {
     let mut encoded = serde_json::to_vec(value)?;
     encoded.push(b'\n');
     writer.write_all(&encoded)?;
@@ -97,7 +122,11 @@ fn line(writer: &mut impl Write, value: &Value, digest: &mut Sha256, bytes: &mut
     Ok(())
 }
 
-fn records(writer: &mut impl Write, header: &Value, receiver: mpsc::Receiver<Vec<u8>>) -> io::Result<Value> {
+fn records(
+    writer: &mut impl Write,
+    header: &Value,
+    receiver: mpsc::Receiver<Vec<u8>>,
+) -> io::Result<Value> {
     let mut digest = Sha256::new();
     let mut bytes = 0;
     let mut count = 0;
@@ -106,9 +135,14 @@ fn records(writer: &mut impl Write, header: &Value, receiver: mpsc::Receiver<Vec
         count += 1;
         // envelope 是原始 body 的解析投影；字节证据保留空白、字段顺序及转义。
         let envelope: Value = serde_json::from_slice(&raw)?;
-        line(writer, &json!({"kind":"result_ack", "sequence":count,
+        line(
+            writer,
+            &json!({"kind":"result_ack", "sequence":count,
             "raw_size":raw.len(), "raw_sha256":format!("{:x}", Sha256::digest(&raw)),
-            "raw_body_base64":STANDARD.encode(&raw), "envelope":envelope}), &mut digest, &mut bytes)?;
+            "raw_body_base64":STANDARD.encode(&raw), "envelope":envelope}),
+            &mut digest,
+            &mut bytes,
+        )?;
     }
     writer.flush()?;
     Ok(json!({"count":count, "bytes":bytes, "sha256":format!("{:x}", digest.finalize())}))
@@ -125,7 +159,12 @@ fn create(path: &std::path::Path) -> io::Result<File> {
     options.open(path)
 }
 
-fn persist(path: PathBuf, header: Value, receiver: mpsc::Receiver<Vec<u8>>, dropped: Arc<AtomicU64>) {
+fn persist(
+    path: PathBuf,
+    header: Value,
+    receiver: mpsc::Receiver<Vec<u8>>,
+    dropped: Arc<AtomicU64>,
+) {
     let result = (|| -> io::Result<Value> {
         let mut writer = BufWriter::new(create(&path)?);
         let summary = records(&mut writer, &header, receiver)?;
@@ -144,7 +183,9 @@ fn persist(path: PathBuf, header: Value, receiver: mpsc::Receiver<Vec<u8>>, drop
                 seal["status"] = json!("complete");
             }
         }
-        Err(_) => { seal["error"] = json!("capture_io_failed"); }
+        Err(_) => {
+            seal["error"] = json!("capture_io_failed");
+        }
     }
     // sidecar 自身写入失败或进程中断留下的半行由验证器直接拒绝。
     let _ = (|| -> io::Result<()> {
