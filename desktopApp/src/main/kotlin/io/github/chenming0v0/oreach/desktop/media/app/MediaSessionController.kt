@@ -3,6 +3,7 @@ package io.github.chenming0v0.oreach.desktop.media.app
 
 import androidx.compose.runtime.*
 import io.github.chenming0v0.oreach.desktop.DesktopDiagnostics
+import io.github.chenming0v0.oreach.domain.MediaInputBarrier
 import io.github.chenming0v0.oreach.desktop.media.client.*
 import io.github.chenming0v0.oreach.ffi.MediaAuthorizationPhase
 import io.github.chenming0v0.oreach.ffi.MediaAuthorizationView
@@ -17,6 +18,7 @@ import kotlinx.serialization.json.*
 
 internal class MediaSessionController(
     private val backend: MediaBackend, private val library: Path, private val scope: CoroutineScope,
+    private val inputBarrier: MediaInputBarrier? = null,
 ) {
     var identity by mutableStateOf("")
         private set
@@ -111,7 +113,7 @@ internal class MediaSessionController(
                     val mapper = DesktopInputMapper(requireNotNull(canvas), active.id, active.generation, width, height,
                         { body -> verifyInputAccepted(body, backend.request("media.input", body)) },
                         { failure -> scope.launch { fail(failure); runCatching { stop() } } },
-                        { observation.firstFrame && observation.phase == "streaming" && !stopping })
+                        { observation.firstFrame && observation.phase == "streaming" && !stopping }, inputBarrier)
                     lifecycle?.activateInput(mapper)
                 }
             }

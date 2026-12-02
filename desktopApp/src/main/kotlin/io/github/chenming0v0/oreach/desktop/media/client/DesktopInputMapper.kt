@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.desktop.media.client
 
+import io.github.chenming0v0.oreach.domain.InputPauseToken
+import io.github.chenming0v0.oreach.domain.MediaInputBarrier
+import io.github.chenming0v0.oreach.domain.MediaTarget
 import java.awt.Canvas
 import java.awt.event.*
 import java.text.CharacterIterator
@@ -18,8 +21,11 @@ class DesktopInputMapper(
     private val send: suspend (String) -> Unit,
     private val onFailure: (Throwable) -> Unit,
     private val isActive: () -> Boolean = { true },
+    private val inputBarrier: MediaInputBarrier? = null,
 ) {
-    private val queue = DesktopInputQueue(mediaId, generation, send, onFailure)
+    private val queue = DesktopInputQueue(mediaId, generation, send, onFailure, inputBarrier)
+    private val target = MediaTarget(mediaId, generation)
+    private var inputToken: InputPauseToken? = null
     private var relative = false
     private var textMode = false
     private var composing = false
@@ -35,7 +41,18 @@ class DesktopInputMapper(
         put("kind", kind)
         fields()
     }
-    private fun enqueue(value: JsonObject) { if (isActive()) queue.enqueue(value) }
+    private fun inputReady(): Boolean {
+        if (!isActive()) return false
+        val barrier = inputBarrier ?: return true
+        val token = barrier.capture(target)
+        if (token != inputToken) {
+            keys.clear(); buttons.clear()
+            previous = null; warpTarget = null; highSurrogate = null; composing = false
+            inputToken = token
+        }
+        return token != null
+    }
+    private fun enqueue(value: JsonObject) { if (inputReady()) queue.enqueue(value) }
     fun setRelativeMouse(value: Boolean) {
         relative = value
         previous = null
@@ -48,6 +65,7 @@ class DesktopInputMapper(
         canvas.enableInputMethods(value)
     }
     private fun move(e: MouseEvent) {
+        if (!inputReady()) return
         val last = previous
         previous = e.x to e.y
         if (relative) {
@@ -91,6 +109,7 @@ class DesktopInputMapper(
         }
     }
     private fun button(e: MouseEvent, down: Boolean) {
+        if (!inputReady()) return
         val name = when (e.button) { 1 -> "left"
             2 -> "middle"
             3 -> "right"
@@ -103,15 +122,18 @@ class DesktopInputMapper(
     }
     private val keyboard = object : KeyAdapter() {
         override fun keyPressed(e: KeyEvent) {
+            if (!inputReady()) return
             val editKey = e.keyCode in setOf(KeyEvent.VK_BACK_SPACE, KeyEvent.VK_DELETE, KeyEvent.VK_ENTER, KeyEvent.VK_TAB,
                 KeyEvent.VK_ESCAPE, KeyEvent.VK_LEFT, KeyEvent.VK_RIGHT, KeyEvent.VK_UP, KeyEvent.VK_DOWN,
                 KeyEvent.VK_HOME, KeyEvent.VK_END, KeyEvent.VK_PAGE_UP, KeyEvent.VK_PAGE_DOWN)
             if (!textMode || (!composing && (editKey || (e.isControlDown && !e.isAltGraphDown) || e.isMetaDown))) key(e, true)
         }
         override fun keyReleased(e: KeyEvent) {
+            if (!inputReady()) return
             if (!textMode || virtualKey(e) in keys) key(e, false)
         }
         override fun keyTyped(e: KeyEvent) {
+            if (!inputReady()) return
             if (!textMode || composing || e.isControlDown || e.isMetaDown || e.keyChar == KeyEvent.CHAR_UNDEFINED || e.keyChar.isISOControl()) return
             val char = e.keyChar
             if (Character.isHighSurrogate(char)) { highSurrogate = char; return }
@@ -123,6 +145,7 @@ class DesktopInputMapper(
         }
     }
     private fun key(e: KeyEvent, down: Boolean) {
+        if (!inputReady()) return
         val vk = virtualKey(e) ?: return
         if (down && !keys.add(vk)) return
         if (!down) keys.remove(vk)
@@ -164,6 +187,7 @@ class DesktopInputMapper(
     }
     private val ime = object : InputMethodListener {
         override fun inputMethodTextChanged(e: InputMethodEvent) {
+            if (!inputReady()) return
             if (!textMode) return
             val iterator = e.text ?: run { composing = false; return }
             composing = iterator.endIndex - iterator.beginIndex > e.committedCharacterCount
@@ -179,6 +203,7 @@ class DesktopInputMapper(
     }
     fun text(value: String) {
         require('\u0000' !in value)
+        if (!inputReady()) return
         // 按 Unicode code point 分块，避免切断 UTF-8；01 继续按 route MTU 分包。
         val part = StringBuilder()
         var bytes = 0

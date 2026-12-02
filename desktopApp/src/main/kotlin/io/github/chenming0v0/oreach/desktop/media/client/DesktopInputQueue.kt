@@ -1,22 +1,29 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.desktop.media.client
 
+import io.github.chenming0v0.oreach.domain.InputPauseToken
+import io.github.chenming0v0.oreach.domain.MediaInputBarrier
+import io.github.chenming0v0.oreach.domain.MediaTarget
 import java.util.ArrayDeque
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.swing.Swing
 import kotlinx.serialization.json.*
-import kotlin.math.min
 
 internal class DesktopInputQueue(
-    private val mediaId: ULong,
-    private val generation: ULong,
+    mediaId: ULong,
+    generation: ULong,
     private val send: suspend (String) -> Unit,
     private val onFailure: (Throwable) -> Unit,
+    private val inputBarrier: MediaInputBarrier? = null,
+    dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val failureDispatcher: CoroutineDispatcher = Dispatchers.Swing,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private data class Entry(val event: JsonObject, val token: InputPauseToken?)
+    private val target = MediaTarget(mediaId, generation)
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val wake = Channel<Unit>(Channel.CONFLATED)
-    private val pending = ArrayDeque<JsonObject>()
+    private val pending = ArrayDeque<Entry>()
     private var accepting = true
     private var releasePending = false
     private val worker = scope.launch { for (ignored in wake) drain() }
@@ -26,13 +33,17 @@ internal class DesktopInputQueue(
         synchronized(pending) {
             if (!accepting) return
             val kind = value.getValue("kind").jsonPrimitive.content
-            if (kind == "mouse_absolute" && pending.peekLast()?.get("kind")?.jsonPrimitive?.content == kind) pending.removeLast()
+            // 失焦释放也属于入队代次；暂停期间由controller释放，停止另走内部释放。
+            val token = if (inputBarrier != null) inputBarrier.capture(target) ?: return else null
+            val last = pending.peekLast()
+            if (kind == "mouse_absolute" && last?.token == token &&
+                last?.event?.get("kind")?.jsonPrimitive?.content == kind) pending.removeLast()
             if (pending.size >= 128) {
                 pending.clear()
                 releasePending = true
                 accepting = false
-                java.awt.EventQueue.invokeLater { onFailure(IllegalStateException("输入队列拥塞，正在释放按键")) }
-            } else pending.addLast(value)
+                scope.launch(failureDispatcher) { onFailure(IllegalStateException("输入队列拥塞，正在释放按键")) }
+            } else pending.addLast(Entry(value, token))
         }
         wake.trySend(Unit)
     }
@@ -40,32 +51,43 @@ internal class DesktopInputQueue(
         while (true) {
             val batch = synchronized(pending) {
                 buildList {
-                    repeat(min(32, pending.size)) { add(pending.removeFirst()) }
+                    val token = pending.peekFirst()?.token
+                    while (size < 32 && pending.isNotEmpty() && pending.peekFirst().token == token) {
+                        add(pending.removeFirst())
+                    }
                     if (isEmpty() && releasePending) {
                         releasePending = false
-                        add(buildJsonObject { put("kind", "release_all") })
+                        // 最终释放固定原目标，即使owner已退休也交由原停止链清理。
+                        add(Entry(buildJsonObject { put("kind", "release_all") }, null))
                     }
                 }
             }
             if (batch.isEmpty()) return
             val json = buildJsonObject {
                 put("schema_version", 1)
-                put("media_id", Json.parseToJsonElement(mediaId.toString()))
-                put("generation", Json.parseToJsonElement(generation.toString()))
-                put("events", JsonArray(batch))
+                put("media_id", Json.parseToJsonElement(target.mediaId.toString()))
+                put("generation", Json.parseToJsonElement(target.generation.toString()))
+                put("events", JsonArray(batch.map { it.event }))
             }.toString()
-            try { send(json) } catch (failure: Throwable) {
+            try {
+                val token = batch.first().token
+                if (token == null) send(json)
+                else requireNotNull(inputBarrier).send(token) { send(json) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Throwable) {
                 synchronized(pending) { accepting = false; pending.clear(); releasePending = true }
-                withContext(Dispatchers.Swing) { onFailure(failure) }
+                withContext(failureDispatcher) { onFailure(failure) }
                 return
             }
         }
     }
     fun stopAccepting() {
-        synchronized(pending) { accepting = false; releasePending = true }
+        synchronized(pending) { if (accepting) { accepting = false; releasePending = true } }
         wake.trySend(Unit)
     }
     suspend fun drainAndRelease() {
+        stopAccepting()
         wake.close()
         worker.join()
         drain()
