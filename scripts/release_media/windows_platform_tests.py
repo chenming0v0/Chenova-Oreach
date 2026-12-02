@@ -43,13 +43,38 @@ STREAM_METHODS = {
     'realConfigCannotBypassHostLimitOrARefreshedFailure',
     'realConfigTruncationAndUnknownVersionsCannotFillMissingModes',
 }
+CURRENT_STREAM_CLASS = 'io.github.chenming0v0.oreach.desktop.media.shared.WindowsCurrentStreamConfigurationTest'
+CURRENT_STREAM_METHODS = {
+    'controllerDelegatesTheSameOwnerAndDefaultUnsupportedHasNoRequests',
+    'actualInitialOptionsRemainBoundWhenNextPreferenceChanges',
+    'foreignSessionAndUnconfirmedRevisionCannotAttach',
+    'retirementBeforeLateStatusCannotReviveTheOwner',
+    'legacyStatusFailureStaysOutOfTheMediaStopPath',
+    'platformKeepsSurfaceVolumeAndFullscreenAcrossUnsupported',
+}
+INPUT_QUEUE_CLASS = 'io.github.chenming0v0.oreach.desktop.media.client.DesktopInputQueueTest'
+INPUT_QUEUE_METHODS = {
+    'queuedInputCannotCrossPauseAndResumeAndFreshBatchSurvives',
+    'pauseWaitsForInFlightBatchAndRejectsAlreadyQueuedInput',
+    'stopDuringPauseReleasesWithoutReopeningRetiredInput',
+    'retiredTargetDropsPendingInputWithoutReportingFailure',
+    'queuedReleaseAllCannotCrossEpochButStopStillReleases',
+    'legacyQueueKeepsCoalescingBatchLimitAndFinalRelease',
+    'failedSendStillReleasesOriginalTargetOnDrain',
+    'drainAndReleaseClosesEnqueueWithoutPriorStopCall',
+}
+INPUT_MAPPER_CLASS = 'io.github.chenming0v0.oreach.desktop.media.client.DesktopInputMapperTest'
+INPUT_MAPPER_METHODS = {
+    'resumedEpochAllowsHeldKeyAndDropsPausedKey',
+    'legacyMapperPreservesUnicodeChunksAndFinalRelease',
+}
 CLOUD_CASE = ('io.github.chenming0v0.oreach.desktop.media.app.NativeMediaWindowCloudTest',
               'realWindowApprovalCancellationPresentationAndReconnect')
 CLOUD_REASON = '需要两台真实云端Windows、交互桌面及host/client交换环境；未启用OREACH_MEDIA_APP_CLOUD=true，不能计为真实媒体通过。'
 
 
 def expected_tests(source):
-    """当前平台测试为普通JUnit4方法；源码清单防止过滤后只留下必需的三个测试。"""
+    """当前平台测试为普通JUnit4方法；源码清单要求完整执行，并核对必须保留的方法。"""
     expected, files = set(), {}
     for path in sorted(source.rglob('*.kt')):
         text = path.read_text(encoding='utf-8')
@@ -66,9 +91,12 @@ def expected_tests(source):
         expected.update(cases)
         files[path.relative_to(source).as_posix()] = sha256(path)
     required = ({(SURFACE_CLASS, method) for method in SURFACE_METHODS} | {CLOUD_CASE}
-                | {(STREAM_CLASS, method) for method in STREAM_METHODS})
+                | {(STREAM_CLASS, method) for method in STREAM_METHODS}
+                | {(CURRENT_STREAM_CLASS, method) for method in CURRENT_STREAM_METHODS}
+                | {(INPUT_QUEUE_CLASS, method) for method in INPUT_QUEUE_METHODS}
+                | {(INPUT_MAPPER_CLASS, method) for method in INPUT_MAPPER_METHODS})
     if not required <= expected:
-        raise ValueError('源码缺少正式画面、流配置或双机媒体必需测试')
+        raise ValueError('源码缺少正式画面、流配置、原生输入或双机媒体必需测试')
     return expected, files
 
 
@@ -126,6 +154,11 @@ def inspect_results(results, expected, cloud_enabled):
     for method in sorted(STREAM_METHODS):
         if cases.get((STREAM_CLASS, method), {}).get('status') != 'passed':
             errors.append('正式流配置必需测试未实际通过：' + method)
+    for classname, methods in ((CURRENT_STREAM_CLASS, CURRENT_STREAM_METHODS),
+                               (INPUT_QUEUE_CLASS, INPUT_QUEUE_METHODS), (INPUT_MAPPER_CLASS, INPUT_MAPPER_METHODS)):
+        for method in sorted(methods):
+            if cases.get((classname, method), {}).get('status') != 'passed':
+                errors.append('当前流与原生输入必需测试未实际通过：' + classname + '.' + method)
     return dict(totals={status: sum(case['status'] == status for case in cases.values())
                         for status in ('passed', 'failed', 'skipped')},
                 cases=[cases[key] for key in sorted(cases)], xml_sha256=files, errors=errors)
