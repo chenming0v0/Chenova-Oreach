@@ -39,7 +39,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.isDialog
+import androidx.compose.ui.semantics.dialog
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -115,7 +115,7 @@ fun PrototypeModal(
                     .shadow(30.dp, dialogShape()).clip(dialogShape()).background(c.dialog)
                     .pointerInput(Unit) { detectTapGestures(onTap = {}) }
                     .then(if (visible) Modifier.semantics {
-                        isDialog()
+                        dialog()
                         if (title.value.isNotEmpty()) {
                             contentDescription = title.value
                             paneTitle = title.value

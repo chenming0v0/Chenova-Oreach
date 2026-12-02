@@ -54,7 +54,7 @@ import io.github.chenming0v0.oreach.ui.session.rememberLoopFraction
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 import io.github.chenming0v0.oreach.ui.theme.LocalPrototypeMotion
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.isDialog
+import androidx.compose.ui.semantics.dialog
 import androidx.compose.ui.semantics.semantics
 
 @Composable
@@ -80,7 +80,7 @@ internal fun ScanSheet(
             .padding(horizontal = 12.dp)
             .padding(bottom = 18.dp)
             .fillMaxWidth()
-            .semantics { isDialog(); contentDescription = "扫描结果" }
+            .semantics { dialog(); contentDescription = "扫描结果" }
             .graphicsLayer {
                 translationY = (1f - appear) * 60.dp.toPx()
                 alpha = 0.35f + 0.65f * appear

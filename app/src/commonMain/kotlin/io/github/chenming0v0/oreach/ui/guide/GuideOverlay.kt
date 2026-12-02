@@ -60,7 +60,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.isDialog
+import androidx.compose.ui.semantics.dialog
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -483,7 +483,7 @@ private fun GuideBubble(
             .then(modifier)
             .widthIn(max = 312.dp)
             .onSizeChanged { onMeasure(it.width, it.height) }
-            .semantics { isDialog(); contentDescription = "引导" }
+            .semantics { dialog(); contentDescription = "引导" }
             .background(colors.dialog, RoundedCornerShape(20.dp))
             .border(1.dp, colors.divider, RoundedCornerShape(20.dp)),
     ) {
