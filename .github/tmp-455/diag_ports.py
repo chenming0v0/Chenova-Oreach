@@ -193,7 +193,7 @@ def run(args):
     plan = [('immediate', 'reproduce'), ('immediate', 'measure'), ('immediate', 'reproduce'),
             ('immediate', 'measure'), ('stream_3s', 'reproduce'), ('stream_3s', 'measure'),
             ('stop_connected', 'reproduce'), ('stop_connected', 'measure'),
-            ('immediate', 'reproduce'), ('immediate', 'measure')]
+            ('immediate', 'reproduce'), ('immediate', 'measure'), ('stream_3s', 'measure', 20000)]
     host = client = None
     log = (output / 'harness-errors.log').open('w', encoding='utf-8')
     store = {'gamestream/v1/local/client_unique_id': CLIENT_ID.encode()}
@@ -202,8 +202,9 @@ def run(args):
         first = {}
         ready = prepare(host, args.base, None, first, 'prepare')
         report['first_prepare'] = first
-        for index, (variant, mode) in enumerate(plan):
-            item = {'index': index, 'variant': variant, 'mode': mode}
+        for index, (variant, mode, *budget) in enumerate(plan):
+            budget = budget[0] if budget else 8000
+            item = {'index': index, 'variant': variant, 'mode': mode, 'budget_kbps': budget}
             report['iterations'].append(item)
             snapshot = host.command('snapshot')['result']
             pid = snapshot['diagnostics']['pid']
@@ -213,7 +214,7 @@ def run(args):
             config = configuration(args.base, ready['offer']['server_certificate_sha256'])
             config.update(context=dict(media_id=9, wire_media_id=2, session_id='local-os-harness', generation=1),
                           endpoint=ready['endpoint'], offer=ready['offer'])
-            config['options'].update(width=1280, height=720, fps=30, bitrate_kbps=8000, audio='muted')
+            config['options'].update(width=1280, height=720, fps=30, bitrate_kbps=budget, audio='muted')
             host.command('validate_options', final=lambda v: True, options=config['options'])
             client = Client(args.library, store)
             client.configure(config)
@@ -233,7 +234,10 @@ def run(args):
                 raise AssertionError('没有真实编码访问单元')
             item['first_frame_ms'] = (time.monotonic() - started) * 1000
             deadline = time.monotonic() + 10
-            while host.command('snapshot')['result']['diagnostics']['stream_modes']['stream'] is None:
+            while True:
+                item['observed_stream'] = host.command('snapshot')['result']['diagnostics']['stream_modes']['stream']
+                if item['observed_stream'] is not None:
+                    break
                 if time.monotonic() >= deadline:
                     raise AssertionError('没有实际编码配置观察')
                 time.sleep(.05)
