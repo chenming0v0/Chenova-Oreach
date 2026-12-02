@@ -81,7 +81,8 @@ def verify(apk, manifest, abi, debug, output):
             raise ValueError('最终APK原生材料账本缺项或ABI不符')
         source_assets = {name.removeprefix('assets/') for name in names if name.startswith('assets/media-compliance/') and not name.endswith('/')}
         if source_assets != set(record['files']):
-            raise ValueError('最终APK对应源码/许可实体集合不符')
+            raise ValueError('最终APK对应源码/许可实体集合不符；APK缺少：' + str(sorted(set(record['files']) - source_assets)[:8]) +
+                             '；APK多出：' + str(sorted(source_assets - set(record['files']))[:8]))
         for name, digest in record['files'].items():
             import hashlib
             if hashlib.sha256(archive.read('assets/' + name)).hexdigest() != digest:
