@@ -46,6 +46,15 @@ def verify_log(target: str, output: str, required: set[str],
             'log_sha256': hashlib.sha256(output.encode('utf-8')).hexdigest()}
 
 
+def verify_stages(output: str) -> list[int]:
+    events = re.findall(r'^tailnet_stream_stage=(\d+) (\S+)$', output, re.M)
+    expected = [(str(stage), event) for stage in STAGES
+                for event in ['started', 'revoked_and_joined']]
+    if events != expected:
+        raise ValueError('双tsnet实际九阶段开始、撤销及join证据缺失或顺序不符')
+    return STAGES.copy()
+
+
 def verify_wire_source(source: str) -> None:
     methods = re.findall(r'#\[test\]\s*(?:#\[[^\n]+\]\s*)*fn\s+(\w+)\s*\(', source)
     if sorted(methods) != sorted(WIRE_METHODS | {TAILNET_METHOD}):
