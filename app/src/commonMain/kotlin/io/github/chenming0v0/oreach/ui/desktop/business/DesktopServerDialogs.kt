@@ -168,7 +168,15 @@ internal fun ColumnScope.ServerDetailContent(model: DesktopModel, m: ServerDetai
             DialogField("密码", m.password, { if (!m.busy) m.password = it }, "密码", password = true)
             DDialogLink("没有账号？注册") { model.openModal(RegistrationAccountModal(s.id)) }
         } else {
-            DDialogLink(if (advanced) "收起其他操作" else "其他操作") { advanced = !advanced }
+            DHoverBox(Modifier.fillMaxWidth(), onClick = { advanced = !advanced }) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 24.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DTxt(if (advanced) "收起其他操作" else "其他操作", Modifier.weight(1f), size = 15.sp)
+                    DIcon(if (advanced) "chev-u" else "chev-d", 18.dp, OreachTheme.colors.onSurface3, 2f)
+                }
+            }
             if (advanced) {
                 DDialogLink("测量到服务器") { model.submit(m, UiAction.MeasureServer(s.id)) }
                 DDialogLink("退出登录") { model.submit(m, UiAction.Logout(s.id)) {

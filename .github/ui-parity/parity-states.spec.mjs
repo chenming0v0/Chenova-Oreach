@@ -18,7 +18,9 @@ for (const fixture of ['scan-finder', 'scan-server']) test(`phone ${fixture}`, a
   await navigate(page, '我的');
   const reference = await openReference(context, phone, 'signed-out', 'Dark', 'mine');
   await openScanner(page);
+  const scanHint = page.getByText('将服务器登录码放入框内', { exact: true });
   if (fixture === 'scan-finder') {
+    await expect(scanHint).toBeAttached();
     await reference.evaluate(() => window.MF.open({ type: 'scan', found: null }));
     await expect(reference.locator('.scan-view')).toBeVisible();
   } else {
@@ -28,6 +30,7 @@ for (const fixture of ['scan-finder', 'scan-server']) test(`phone ${fixture}`, a
     });
     await expect(page.getByText('扫到服务器登录码', { exact: true })).toBeAttached();
     await expect(dialogPanel(page, '扫描结果')).toBeAttached();
+    await expect(scanHint).toHaveCount(0);
     await expect(reference.locator('.scan-sheet')).toBeVisible();
   }
   await capturePair(page, reference, info, `phone-${fixture}`, fixture, 'synthetic-camera-input');

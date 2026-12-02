@@ -100,20 +100,25 @@ for (const size of visualSizes.filter(({ name }) => name === 'phone' || name ===
     }, { name: device, id: target });
     await capturePair(page, reference, info, `${size.name}-tailnet-awaiting`, 'tailnet-awaiting', scope);
 
-    await expect.poll(() => callsFor(page, 'tailnet_media', 'get').then(calls => calls.some(call => call.response?.state === 'expired')), { timeout: 30_000 }).toBe(true);
-    await expect(dialogPanel(page, '连接失败')).toBeAttached();
+    await expect.poll(() => callsFor(page, 'tailnet_media', 'get').then(calls => calls.some(({ response }) =>
+      response?.state === 'expired' && response.error === 'authorization_expired')), { timeout: 30_000 }).toBe(true);
+    const failure = dialogPanel(page, '连接失败');
+    await expect(control(page, '重新查询线路', failure)).toBeEnabled();
     await reference.evaluate(() => window.MF.update({ fail: true }));
     await capturePair(page, reference, info, `${size.name}-tailnet-expired`, 'tailnet-expired', scope);
-    await clickDialogAction(page, '连接失败', '切换线路');
-    await expect(routeDialog(page)).toBeAttached();
+    await clickDialogAction(page, '连接失败', '重新查询线路');
+    await expect(confirmRoute).toBeEnabled();
+    const retryDiscovery = await lastCall(page, 'routes');
+    const refreshedRoute = retryDiscovery.response.routes.find(candidate => candidate.source === 'tailscale' && candidate.available);
+    expect(refreshedRoute?.target_device_id).toBe(target);
+    expect(refreshedRoute.route_id).not.toBe(start.request.route_id);
     await reference.locator('[data-act="fail-switch"]').click();
     await capturePair(page, reference, info, `${size.name}-tailnet-reselect`, 'tailnet-reselect', scope);
     expect(await callsFor(page, 'connect')).toHaveLength(1);
     await clickSemantic(page, confirmRoute, true, undefined, true);
     await expect.poll(async () => (await callsFor(page, 'connect')).length).toBe(2);
     const retry = await lastCall(page, 'connect');
-    expect(retry.request).toMatchObject({ target_device_id: target, user_confirmed: true });
-    expect(retry.request.route_id).not.toBe(start.request.route_id);
+    expect(retry.request).toMatchObject({ route_id: refreshedRoute.route_id, target_device_id: target, user_confirmed: true });
     assertZeroMedia(await dtoCalls(page));
   });
 

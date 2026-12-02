@@ -142,11 +142,14 @@ private fun ScreenCard(model: DesktopModel, d: DesktopDevice, mine: Boolean) {
                             Modifier.clip(RoundedCornerShape(16.dp)).background(c.primary).padding(horizontal = 20.dp, vertical = 10.dp),
                         ) { DTxt("显示远控窗口", color = Color.White, size = 15.sp, weight = FontWeight.Medium) }
                     }
-                    !on -> DTxt("设备离线", color = Color.White, size = 15.sp)
                     d.noShare -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         DIcon("info", 18.dp, Color.White, 1.8f)
-                        DTxt("该设备当前不接收远程协助请求", color = Color.White, size = 15.sp)
+                        DTxt(
+                            if (on) "该设备当前不接收远程协助请求" else "目录记录为不接收远程协助",
+                            color = Color.White, size = 15.sp,
+                        )
                     }
+                    !on -> DTxt("设备离线", color = Color.White, size = 15.sp)
                     else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         DTxt("进入桌面", color = Color.White, size = 17.sp, weight = FontWeight.Medium)
                         DIcon("chev-r", 18.dp, Color.White, 2f)

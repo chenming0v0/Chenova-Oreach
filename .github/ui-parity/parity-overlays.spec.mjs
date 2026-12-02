@@ -1,5 +1,5 @@
 import { test, expect } from './evidence.mjs';
-import { boot, clickAction, clickDialogAction, navigate } from './interactions.mjs';
+import { boot, clickAction, clickDialogAction, clickSemantic, navigate } from './interactions.mjs';
 import { dialogPanel } from './semantic-locators.mjs';
 import { capturePair, openReference, referenceModal } from './parity-evidence.mjs';
 import { visualSizes } from './visual-matrix.mjs';
@@ -53,8 +53,9 @@ test('desktop settings secondary tabs', async ({ page, context }, info) => {
   await boot(page, desktop, 'success');
   await navigate(page, '我的');
   const reference = await openReference(context, desktop, 'success', 'Dark', 'mine');
+  // 线路页放在最后，接着验证页内的直达按钮。
   for (const [tab, label, sentinel] of [
-    ['route', '线路', '默认线路'], ['safe', '安全', '防窥模式'], ['about', '关于', '开源与许可'],
+    ['safe', '安全', '防窥模式'], ['about', '关于', '开源与许可'], ['route', '线路', '默认线路'],
   ]) {
     await clickAction(page, label);
     const referenceTab = reference.locator(`[data-act="set-tab"][data-key="${tab}"]`);
@@ -63,6 +64,11 @@ test('desktop settings secondary tabs', async ({ page, context }, info) => {
     await expect(page.getByText(sentinel, { exact: true })).toBeAttached();
     await capturePair(page, reference, info, `desktop-settings-${tab}`, `settings-${tab}`);
   }
+  await expect(page.getByText('此功能当前不可用，可查看自有服务器详情', { exact: true })).toBeAttached();
+  await clickSemantic(page, page.getByRole('button', { name: '线路与登录', exact: true }));
+  await expect(page.getByRole('heading', { name: '服务器', exact: true })).toBeAttached();
+  await reference.locator('#page [data-act="dview"][data-view="servers"]').click();
+  await expect(reference.getByRole('heading', { name: '服务器', exact: true })).toBeVisible();
 });
 
 for (const [scene, label] of [['settings', '设置'], ['licenses', '开源与许可']]) {

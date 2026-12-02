@@ -210,6 +210,7 @@ internal fun RenameDeviceModal(state: PhoneUiState, modal: PhoneModal.RenameDevi
 internal fun ConnectModal(state: PhoneUiState, modal: PhoneModal.Connect) {
     val snapshot = state.snapshot
     val colors = OreachTheme.colors
+    val error = snapshot.phoneConnectError(modal.error)
     BusinessDialog(onDismiss = state::pop) {
         DialogTitle(if (modal.cancelling) "正在停止连接" else if (snapshot.streaming) "已连接" else if (modal.fail) "连接失败" else "正在连接")
         DialogDesc("${modal.targetName} · 经 ${modal.path.name}（${modal.path.label}）${if (modal.relay) " · 中继" else ""}")
@@ -226,7 +227,6 @@ internal fun ConnectModal(state: PhoneUiState, modal: PhoneModal.Connect) {
                     }
                 }
             }
-            val error = snapshot.phoneConnectError(modal.error)
             if (modal.fail && error != null) NoticeBox(error, warn = true, modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
             else ErrorText(error)
             if (modal.fail && modal.path.src == SourceKind.Official) {
@@ -236,7 +236,14 @@ internal fun ConnectModal(state: PhoneUiState, modal: PhoneModal.Connect) {
         }
         DialogButtons {
             PhoneButton(if (snapshot.streaming) "断开" else if (modal.fail) "关闭" else "取消", Modifier.weight(1f), primary = false, onClick = state::pop)
-            if (modal.fail) PhoneButton("切换线路", Modifier.weight(1f), enabled = !modal.pending) { state.failSwitch(modal.deviceId, modal.mode) }
+            if (modal.fail) {
+                val notice = snapshot.media.notice ?: snapshot.connection.notice
+                val retryLabel = when (notice?.takeIf { it.message == error }?.code) {
+                    "authorization_expired", "session_expired" -> "重新查询线路"
+                    else -> "切换线路"
+                }
+                PhoneButton(retryLabel, Modifier.weight(1f), enabled = !modal.pending) { state.failSwitch(modal.deviceId, modal.mode) }
+            }
         }
     }
 }

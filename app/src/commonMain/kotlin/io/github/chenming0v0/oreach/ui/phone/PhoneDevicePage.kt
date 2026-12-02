@@ -74,6 +74,9 @@ fun PhoneDevicePage(state: PhoneUiState, device: PhoneDevice) {
             Box(Modifier.guide(GuideTargetIds.DEVICE_MORE)) { PhoneIconButton("more", size = 34.dp, iconSize = 22.dp, label = "更多") { state.push(PhoneModal.DeviceInfo(device.id)) } }
         }
 
+        if (device.noShare && (!device.online || device.os != DeviceOs.Windows)) {
+            DeviceAssistanceNotice(device.online)
+        }
         if (device.os == DeviceOs.Windows) WindowsDetail(state, device) else AndroidDetail(state, device)
     }
 }
@@ -131,25 +134,28 @@ private fun WindowsDetail(state: PhoneUiState, device: PhoneDevice) {
 }
 
 @Composable
-private fun AndroidDetail(state: PhoneUiState, device: PhoneDevice) {
+private fun DeviceAssistanceNotice(online: Boolean) {
     val c = OreachTheme.colors
-    if (device.noShare) {
-        Row(
-            Modifier.fillMaxWidth().padding(bottom = 14.dp).clip(RoundedCornerShape(20.dp)).background(c.surface)
-                .padding(horizontal = 18.dp, vertical = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(Modifier.padding(top = 1.dp)) { PhoneIcon("info", 22.dp, c.primary, 2f) }
-            Column {
-                PText("该设备当前不接收远程协助", PhoneType.rowTitle)
-                Spacer(Modifier.height(6.dp))
-                PText(
-                    if (device.online) "请在该设备的「远程协助」页开启「允许远控本机」。" else "设备离线，待重新上线后可查看远程协助状态。",
-                    PhoneType.bodyTight, c.onSurface2,
-                )
-            }
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 14.dp).clip(RoundedCornerShape(20.dp)).background(c.surface)
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.padding(top = 1.dp)) { PhoneIcon("info", 22.dp, c.primary, 2f) }
+        Column {
+            PText(if (online) "该设备当前不接收远程协助" else "目录记录为不接收远程协助", PhoneType.rowTitle)
+            Spacer(Modifier.height(6.dp))
+            PText(
+                if (online) "请在该设备的「远程协助」页开启「允许远控本机」。" else "设备离线，待重新上线后可查看远程协助状态。",
+                PhoneType.bodyTight, c.onSurface2,
+            )
         }
     }
+}
+
+@Composable
+private fun AndroidDetail(state: PhoneUiState, device: PhoneDevice) {
+    val c = OreachTheme.colors
     Column(Modifier.fillMaxWidth().prototypeEnter(0, PrototypeEnter.Push, device.id).clip(RoundedCornerShape(22.dp)).background(c.surface)) {
         DeviceScreen(device, Modifier.fillMaxWidth().height(470.dp)) { state.connectFromDetail(device, DeviceMode.Control) }
         Pressable(Modifier.fillMaxWidth(), scale = 0.98f, onClick = { state.push(PhoneModal.DeviceInfo(device.id)) }) {

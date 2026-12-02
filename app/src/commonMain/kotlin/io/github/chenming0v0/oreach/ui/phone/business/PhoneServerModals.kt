@@ -130,8 +130,13 @@ internal fun ServerDetailModal(state: PhoneUiState, modal: PhoneModal.ServerDeta
                 DialogRow("官方转交", "接受官方转交的穿透申请",
                     description = "开启后，只登录官方账号的伙伴也能连过来；此功能暂不可用。")
                 if (pinReview) PinReview(state, profile)
-                else Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
-                    DialogLink(if (advanced) "收起其他操作" else "其他操作") { advanced = !advanced }
+                else PhoneRow(
+                    title = if (advanced) "收起其他操作" else "其他操作",
+                    onClick = { advanced = !advanced },
+                    contentStart = 24.dp,
+                    contentEnd = 24.dp,
+                ) {
+                    PhoneIcon(if (advanced) "chev-u" else "chev-d", 18.dp, colors.onSurface3, 2f)
                 }
                 if (advanced) {
                     PhoneRow("编辑地址与信任", onClick = {

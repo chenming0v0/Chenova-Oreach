@@ -33,6 +33,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
@@ -74,8 +76,10 @@ fun RemoteOperationPanel(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(RemotePalette.panel, Color(0xE61D1D22))))
-            .border(1.dp, Color.White.copy(alpha = 0.07f)),
+            .background(RemotePalette.panel)
+            .drawBehind {
+                drawRect(Color.White.copy(alpha = 0.07f), size = Size(1.dp.toPx(), size.height))
+            },
     ) {
         state.notice?.let { BasicText(it, Modifier.padding(8.dp), style = TextStyle(fontSize = 12.sp, color = RemotePalette.orange)) }
         if (state.page != RemotePanelPage.MAIN) {

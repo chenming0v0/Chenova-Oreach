@@ -71,8 +71,10 @@ fun ScanScreen(
             }
             Spacer(Modifier.height(84.dp))
             ScanViewfinder(result != null, cameraContent)
-            BasicText("将服务器登录码放入框内", Modifier.padding(top = 28.dp),
-                style = TextStyle(fontSize = 13.5.sp, color = Color.White.copy(alpha = .72f)))
+            if (result == null) {
+                BasicText("将服务器登录码放入框内", Modifier.padding(top = 28.dp),
+                    style = TextStyle(fontSize = 13.5.sp, color = Color.White.copy(alpha = .72f)))
+            }
             notice?.let {
                 BasicText(it, Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
                     style = TextStyle(fontSize = 13.sp, color = Color.White.copy(alpha = .8f), textAlign = TextAlign.Center))

@@ -224,9 +224,14 @@ fun ConnectContent(model: DesktopModel, m: ConnectModal) {
                 DTxt(m.failure ?: "连接未完成，请刷新线路后重试。", color = c.poor, size = 13.sp)
             }
             if (m.path.src == "official") DialogDesc("官方线路只打洞，不提供中转；如需中转，可尝试支持中继的自有服务器或 Tailscale。")
+            val notice = model.snapshot.let { it.media.notice ?: it.connection.notice }
+            val retryLabel = when (notice?.takeIf { it.message == m.failure }?.code) {
+                "authorization_expired", "session_expired" -> "重新查询线路"
+                else -> "切换线路"
+            }
             BtnRow {
                 DSecondaryButton("关闭", Modifier.weight(1f)) { model.closeModal() }
-                DPrimaryButton("切换线路", Modifier.weight(1f), enabled = !m.busy) {
+                DPrimaryButton(retryLabel, Modifier.weight(1f), enabled = !m.busy) {
                     model.reconnect(m)
                 }
             }

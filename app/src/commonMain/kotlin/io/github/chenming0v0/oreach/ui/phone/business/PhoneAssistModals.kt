@@ -8,6 +8,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.chenming0v0.oreach.domain.*
 import io.github.chenming0v0.oreach.ui.integration.*
@@ -50,14 +54,70 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
     val catalog = state.snapshot.projectDevices().associateBy { it.key }
     val identities = state.snapshot.orderedIdentities().filter { it.source != IdentitySource.Tailscale }
     val favoritesModal = modal as? PhoneModal.Favorites
-    val profileId = (favoritesModal?.profileId ?: state.assistProfileId)
-        ?.takeIf { id -> identities.any { it.id == id } } ?: identities.singleOrNull()?.id
+    var editingFavorite by remember(modal) { mutableStateOf(false) }
+    var showSourcePicker by remember(modal) { mutableStateOf(false) }
     val input = state.partnerId.trim()
-    val candidate = state.snapshot.phoneAssistTarget(input, profileId)?.takeUnless { target -> entries.any { it.trustKey == target.trustKey } }
+    val currentProfileId = favoritesModal?.profileId ?: state.assistProfileId
+    val favoriteSources = if (favoritesModal != null && input.length >= 6) {
+        identities.filter { identity -> entries.none { it.profileId == identity.id && it.id == input } }
+    } else emptyList()
+    val singleSource = favoriteSources.singleOrNull()?.takeIf { identities.size == 1 }
+    val selectedSource = singleSource ?: favoriteSources.firstOrNull { it.id == currentProfileId }
+    val candidate = selectedSource?.let { state.snapshot.phoneAssistTarget(input, it.id) }
+    val pickingSource = showSourcePicker || selectedSource == null
+
+    fun resetFavoriteDraft() {
+        editingFavorite = false
+        showSourcePicker = false
+        favoritesModal?.profileId = null
+        modal.error = null
+    }
+
     BusinessDialog(onDismiss = state::pop) {
         DialogTitle(if (favorites) "收藏设备" else "最近连接")
-        if (favorites) DialogDesc("点一下把设备 ID 填进远程协助") else Spacer(Modifier.height(6.dp))
-        DialogBody {
+        if (favorites && !editingFavorite) DialogDesc("点一下把设备 ID 填进远程协助")
+        else Spacer(Modifier.height(6.dp))
+        if (editingFavorite && favoritesModal != null) DialogBody {
+            val summary = if (input.length > 16) "${input.take(8)}…${input.takeLast(6)}" else input
+            PText("设备 ID · $summary", PhoneType.caption, OreachTheme.colors.onSurface2,
+                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            when {
+                favoriteSources.isEmpty() -> Footnote("当前没有可收藏的账号", Modifier.fillMaxWidth(), center = true)
+                pickingSource -> {
+                    DialogSection("选择收藏账号")
+                    favoriteSources.forEach { identity ->
+                        SpinnerOption(identity.id == selectedSource?.id,
+                            sourceColor(if (identity.source == IdentitySource.Official) SourceKind.Official else SourceKind.Server, OreachTheme.colors),
+                            "srv", identity.sourceName, identity.username, enabled = !modal.pending) {
+                            favoritesModal.profileId = identity.id
+                            showSourcePicker = false
+                        }
+                    }
+                }
+                selectedSource != null -> Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PText("收藏到：${selectedSource.sourceName} · ${selectedSource.username}",
+                        PhoneType.small, OreachTheme.colors.onSurface2, Modifier.weight(1f),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (favoriteSources.size > 1) {
+                        Pressable(
+                            Modifier.height(40.dp).semantics { role = Role.Button },
+                            enabled = !modal.pending,
+                            onClick = { showSourcePicker = true },
+                        ) {
+                            Box(Modifier.fillMaxHeight().padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+                                PText("切换账号", PhoneType.small, OreachTheme.colors.primary)
+                            }
+                        }
+                    }
+                }
+            }
+            ModalStatus(state, modal)
+        } else DialogBody {
             if (entries.isEmpty()) Footnote(if (favorites) "还没有收藏" else "还没有连接记录",
                 modifier = Modifier.fillMaxWidth(), center = true)
             entries.forEachIndexed { index, device ->
@@ -95,21 +155,28 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
                     }
                 }
             }
-            if (favoritesModal != null && input.length >= 6) {
-                if (identities.size > 1) identities.forEach { identity ->
-                    SpinnerOption(profileId == identity.id,
-                        sourceColor(if (identity.source == IdentitySource.Official) SourceKind.Official else SourceKind.Server, OreachTheme.colors),
-                        "srv", identity.sourceName, identity.username) { favoritesModal.profileId = identity.id }
-                }
-                if (candidate != null) DialogRow("待收藏的设备 ID", input)
-            }
             ModalStatus(state, modal)
         }
         DialogButtons {
-            if (favorites && input.length >= 6 && candidate != null) {
-                PhoneButton("收藏", Modifier.weight(1f), primary = false, enabled = !modal.pending) { state.submit(modal, UiAction.ToggleFavorite(candidate)) }
+            if (editingFavorite) {
+                PhoneButton("取消新增", Modifier.weight(1f), primary = false, enabled = !modal.pending, onClick = ::resetFavoriteDraft)
+                if (!pickingSource && candidate != null) {
+                    PhoneButton("收藏", Modifier.weight(1f), enabled = !modal.pending) {
+                        state.submit(modal, UiAction.ToggleFavorite(candidate), completed = ::resetFavoriteDraft)
+                    }
+                }
+            } else if (favoriteSources.isNotEmpty()) {
+                val otherAccount = selectedSource == null && identities.any { it.id == currentProfileId }
+                PhoneButton(if (otherAccount) "收藏到其他账号" else "收藏当前设备",
+                    Modifier.weight(1f), primary = false, enabled = !modal.pending) {
+                    if (singleSource != null && candidate != null) state.submit(modal, UiAction.ToggleFavorite(candidate))
+                    else {
+                        modal.error = null
+                        editingFavorite = true
+                    }
+                }
             }
-            PhoneButton("关闭", Modifier.weight(1f), primary = favorites && candidate != null && input.length >= 6, onClick = state::pop)
+            PhoneButton("关闭", Modifier.weight(1f), primary = !editingFavorite && favoriteSources.isNotEmpty(), onClick = state::pop)
         }
     }
 }

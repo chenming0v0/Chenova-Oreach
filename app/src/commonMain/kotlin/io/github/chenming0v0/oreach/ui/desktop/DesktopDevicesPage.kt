@@ -4,6 +4,7 @@ package io.github.chenming0v0.oreach.ui.desktop
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -260,11 +262,24 @@ fun FavoritesPage(model: DesktopModel) {
     val c = OreachTheme.colors
     DPageColumn {
         DPageTitle("收藏设备") {
-            DHoverBox(Modifier.height(36.dp), shape = RoundedCornerShape(14.dp), onClick = { model.openModal(FavNewModal()) }) {
-                Row(Modifier.fillMaxHeight().background(c.surface).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    DIcon("plus", 17.dp, c.onSurface, 1.8f)
-                    DTxt("添加收藏设备", size = 13.5.sp, weight = FontWeight.Medium)
+            val shape = RoundedCornerShape(12.dp)
+            val interaction = remember { MutableInteractionSource() }
+            DHoverBox(
+                Modifier
+                    .prototypePress(interaction, scale = 0.97f)
+                    .height(36.dp)
+                    .background(c.surface3, shape),
+                shape = shape,
+                onClick = { model.openModal(FavNewModal()) },
+                interactionSource = interaction,
+            ) {
+                Row(
+                    Modifier.fillMaxHeight().padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    DIcon("plus", 16.dp, c.onSurface, 2f)
+                    DTxt("添加收藏设备", size = 14.sp, weight = FontWeight.Medium)
                 }
             }
         }

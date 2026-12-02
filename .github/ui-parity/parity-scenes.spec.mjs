@@ -202,6 +202,10 @@ for (const size of visualSizes.filter(({ name }) => name === 'phone' || name ===
       await reference.locator(referenceDevice).click();
       await expect(reference.locator('#page').getByText(device, { exact: true }).first()).toBeVisible();
       await expect(reference.locator('.overlay .dialog')).toHaveCount(0);
+      if (id === 'official-phone') {
+        await expect.poll(() => page.locator('body').ariaSnapshot())
+          .toMatch(/^- text: 离线$[\s\S]*目录记录为不接收远程协助/m);
+      }
       await capturePair(page, reference, info, `${size.name}-device-${id}`, `device-${id}`);
       if (id === 'official-workstation') {
         if (size.platform === 'android') await expect(control(page, '连接')).toBeAttached();
