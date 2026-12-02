@@ -6,7 +6,7 @@ import shutil
 import sys
 import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'release_media'))
-from common import REPO, bindings, copy_unique, dump, file_map, identity, match_identity, nonempty, read, sha256, verify_tree
+from common import REPO, bindings, copy_unique, dump, file_map, identity, match_identity, nonempty, read, release_status, sha256, verify_tree
 from bundles import android
 from elf import details
 from materials import collect_rust
@@ -46,7 +46,7 @@ def prepare(tsnet, metadata, abi):
             raise ValueError('原生库SONAME与加载名不一致：' + name)
         require_exports(name, record['exports'])
         libraries[name] = record
-    dump(assets / 'release-media.json', dict(schema=1, **identity(), abi=abi, status='candidate',
+    dump(assets / 'release-media.json', dict(schema=1, **identity(), abi=abi, status=release_status(),
         media_e2e='pending', libraries=libraries, files=file_map(assets)))
 
 
@@ -80,7 +80,7 @@ def verify(apk, manifest, abi, debug, output):
             ending = {'tsnet': 'go-sources.zip', 'rust': 'rust-sources.zip'}.get(prefix, 'media-sources.zip')
             if 'assets/media-compliance/' + prefix + '/' + ending not in names:
                 raise ValueError('APK缺少完整对应源码：' + prefix)
-    result.update(status='candidate', media_e2e='pending', producer=record, mandatory_libraries=sorted(required))
+    result.update(status=release_status(), media_e2e='pending', producer=record, mandatory_libraries=sorted(required))
     dump(output, result)
 
 

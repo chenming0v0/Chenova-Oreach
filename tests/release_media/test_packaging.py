@@ -14,7 +14,7 @@ import zipfile
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / 'scripts/release_media'))
-from common import dump, file_map, match_identity, seal, sha256, unzip, verify_tree
+from common import dump, file_map, match_identity, release_status, seal, sha256, unzip, verify_tree
 from bundles import locked_windows
 from producer import validate_run
 from acceptance import MEDIA_CASES, OTHER_CASES, verify_acceptance
@@ -132,9 +132,27 @@ class PackagingTests(unittest.TestCase):
         dump(self.root/'BUILD-INFO.json',{'dependency_lock_mode':'bootstrap-review-required'})
         dump(self.root/'windows-expanded-lock.json',{'mode':'bootstrap-review-required','packages':[{}]})
         with self.assertRaises(ValueError):locked_windows(self.root)
+        with patch.dict(os.environ,{'OREACH_RELEASE_PREVIEW':'1'}):
+            locked_windows(self.root)
+            self.assertEqual(release_status(),'preview')
+        self.assertEqual(release_status(),'candidate')
         dump(self.root/'BUILD-INFO.json',{'dependency_lock_mode':'locked'})
         dump(self.root/'windows-expanded-lock.json',{'mode':'locked','packages':[{}]})
         locked_windows(self.root)
+
+    def test_preview_producer_must_be_ancestor_with_same_native_inputs(self):
+        run = dict(id=123,run_attempt=2,head_sha='c'*40,status='completed',
+                   repository={'full_name':self.expected['repository']},
+                   head_repository={'full_name':self.expected['repository']},head_branch='dev',
+                   path='.github/workflows/media-control2.yml',event='push')
+        ahead=dict(status='ahead',files=[{'filename':'scripts/release_media/preview.py'}])
+        with patch('producer.identity', side_effect=lambda *a: dict(self.expected)):
+            with self.assertRaises(ValueError):validate_run(run,123,2,'media-control2.yml')
+            with patch('producer.api', return_value=ahead):
+                self.assertEqual(validate_run(run,123,2,'media-control2.yml',ancestor=True)['source_sha'],'c'*40)
+            for bad in (dict(ahead,status='diverged'),dict(ahead,files=[{'filename':'engine/ffi/src/lib.rs'}])):
+                with patch('producer.api', return_value=bad):
+                    with self.assertRaises(ValueError):validate_run(run,123,2,'media-control2.yml',ancestor=True)
 
     def sources(self):
         repository=self.root/'repo'; folder=self.root/'sources'

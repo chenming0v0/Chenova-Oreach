@@ -10,12 +10,12 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 构建完整候选；真实云端验收后晋级相同字节
+        description: 构建完整候选；真实云端验收后晋级相同字节；preview只出试用包，不能晋级
         type: choice
-        options: [build, promote]
+        options: [build, promote, preview]
         default: build
       producer_run:
-        description: build模式必填，同SHA的Media Native Control2 producer run
+        description: build/preview模式必填；build须同SHA，preview可用原生输入未变的祖先SHA
         type: string
       producer_attempt:
         description: producer run attempt
@@ -54,7 +54,7 @@ jobs:
           EVIDENCE: ${{ inputs.evidence_run }}
         run: |
           [[ "$REF" == dev || "$REF" == main ]]
-          if [[ "$MODE" == build ]]; then
+          if [[ "$MODE" == build || "$MODE" == preview ]]; then
             [[ "$PRODUCER" =~ ^[1-9][0-9]*$ ]]
           elif [[ "$MODE" == promote ]]; then
             [[ "$CANDIDATE" =~ ^[1-9][0-9]*$ && "$EVIDENCE" =~ ^[1-9][0-9]*$ ]]
@@ -70,17 +70,19 @@ jobs:
           python3 -B tests/release_media/test_android_archive.py
   windows:
     needs: policy
-    if: inputs.mode == 'build'
+    if: inputs.mode == 'build' || inputs.mode == 'preview'
     uses: ./.github/workflows/windows-control2.yml
     with:
+      preview: ${{ inputs.mode == 'preview' }}
       producer_run: ${{ inputs.producer_run }}
       producer_attempt: ${{ inputs.producer_attempt }}
     secrets: inherit
   android:
     needs: policy
-    if: inputs.mode == 'build'
+    if: inputs.mode == 'build' || inputs.mode == 'preview'
     uses: ./.github/workflows/android-control2.yml
     with:
+      preview: ${{ inputs.mode == 'preview' }}
       producer_run: ${{ inputs.producer_run }}
       producer_attempt: ${{ inputs.producer_attempt }}
     secrets: inherit

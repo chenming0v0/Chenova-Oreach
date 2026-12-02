@@ -4,7 +4,7 @@ import argparse
 import os
 from pathlib import Path
 import urllib.request
-from common import dump, identity, read, require_cloud, sha256, unzip
+from common import dump, identity, preview, read, require_cloud, sha256, unzip
 
 
 def api(path):
@@ -26,8 +26,25 @@ def records(path, key):
     raise ValueError('GitHub分页超过发布上限')
 
 
-def validate_run(run, run_id, attempt, workflow):
+NATIVE_INPUTS = ('engine/', 'scripts/media/', 'third_party/media/', 'licenses/media/', 'tests/media/', 'NOTICE.media.md')
+
+
+def unchanged_native_inputs(producer_sha, current_sha):
+    """预览可复用祖先SHA的原生包，前提是两者之间没有改动原生构建输入。"""
+    compare = api(f'compare/{producer_sha}...{current_sha}')
+    files = [item['filename'] for item in compare.get('files', [])]
+    if compare.get('status') != 'ahead' or len(files) >= 300:
+        raise ValueError('producer SHA不是当前源码的祖先，或差异过大无法核对')
+    changed = [name for name in files if name.startswith(NATIVE_INPUTS)]
+    if changed:
+        raise ValueError('producer之后原生构建输入有改动，需重新生成原生包：' + ', '.join(changed[:5]))
+
+
+def validate_run(run, run_id, attempt, workflow, ancestor=False):
     expected = identity(run_id, attempt)
+    if ancestor and run['head_sha'] != expected['source_sha']:
+        unchanged_native_inputs(run['head_sha'], expected['source_sha'])
+        expected['source_sha'] = run['head_sha']
     if (str(run['id']) != expected['run_id'] or str(run['run_attempt']) != expected['run_attempt']
             or run['head_sha'] != expected['source_sha'] or run['status'] != 'completed'
             or run['repository']['full_name'] != expected['repository']
@@ -43,7 +60,7 @@ def fetch(run_id, attempt, kind, output):
     require_cloud()
     workflow = 'media-control2.yml'
     run = api(f'actions/runs/{run_id}/attempts/{attempt}')
-    expected = validate_run(run, run_id, attempt, workflow)
+    expected = validate_run(run, run_id, attempt, workflow, ancestor=preview())
     jobs = records(f'actions/runs/{run_id}/attempts/{attempt}/jobs', 'jobs')
     required = (['windows-native', 'sources-and-sunshine / windows-sunshine',
                  'sources-and-sunshine / source-license', 'sources-and-sunshine / protocol-mtu']

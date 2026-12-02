@@ -2,7 +2,7 @@
 """Windows正式媒体资源布局，配合现有Compose安装根和原生路径。"""
 import re
 import shutil
-from common import REPO, copy_unique, dump, file_map, identity, match_identity, nonempty, read, sha256, verify_tree
+from common import REPO, copy_unique, dump, file_map, identity, match_identity, nonempty, read, release_status, sha256, verify_tree
 from bundles import windows as unpack_windows
 
 REQUIRED_NATIVE = ('oreach_engine.dll', 'oreach_media_client.dll', 'oreach_windows_media.dll', 'oreach_tsnet.dll')
@@ -67,7 +67,7 @@ def seal_resources(resources):
                 raise ValueError('Compose资源合并冲突：' + name)
             records[name] = digest
     dump(resources / 'common/release-media.json', dict(schema=1, **identity(),
-        status='candidate', media_e2e='pending', virtual_display='blocked-signature-device-acceptance', files=records))
+        status=release_status(), media_e2e='pending', virtual_display='blocked-signature-device-acceptance', files=records))
 
 
 def verify_packaged(resources):

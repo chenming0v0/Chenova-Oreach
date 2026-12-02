@@ -6,7 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import zipfile
-from common import REPO, copy_unique, dump, file_map, match_identity, nonempty, read, require_cloud, sha256, verify_tree
+from common import REPO, copy_unique, dump, file_map, match_identity, nonempty, preview, read, require_cloud, sha256, verify_tree
 
 
 def verify_sources(folder, expected):
@@ -48,7 +48,8 @@ def verify_sources(folder, expected):
         expanded_name = 'windows-dependencies/msys2/expanded-lock.json'
         if expanded_name in names:
             expanded = json.loads(archive.read(expanded_name))
-            if expanded.get('mode') != 'locked' or expanded.get('upstream_lock_sha256') != expected['lock_sha256']:
+            if ((expanded.get('mode') != 'locked' and not preview())
+                    or expanded.get('upstream_lock_sha256') != expected['lock_sha256']):
                 raise ValueError('对应源码中MSYS2锁未审核或来源锁不一致')
             for package in expanded['packages']:
                 for kind in ('binary', 'source'):

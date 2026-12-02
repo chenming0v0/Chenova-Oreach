@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """消费既有media producer布局，严格检查完整对应源码和可重放锁。"""
 from pathlib import Path
-from common import identity, match_identity, nonempty, read, sha256, unzip, verify_tree
+from common import match_identity, nonempty, preview, producer_identity, read, sha256, unzip, verify_tree
 from materials import copy_media_materials
 
 
@@ -17,7 +17,7 @@ def unpack(incoming, prefix, filename, output, expected, stage):
 
 def expected_producer(incoming):
     record = read(incoming / 'producer.json')
-    expected = identity(record['run_id'], record['run_attempt'])
+    expected = producer_identity(record)
     match_identity(record, expected)
     return expected
 
@@ -25,7 +25,9 @@ def expected_producer(incoming):
 def locked_windows(bundle):
     info = read(bundle / 'BUILD-INFO.json')
     lock = read(bundle / 'windows-expanded-lock.json')
-    if info.get('dependency_lock_mode') != 'locked' or lock.get('mode') != 'locked' or not lock.get('packages'):
+    locked = info.get('dependency_lock_mode') == 'locked' and lock.get('mode') == 'locked'
+    # 预览包可用未审核的bootstrap快照；其状态记为preview，不能晋级。
+    if not lock.get('packages') or not (locked or preview()):
         raise ValueError('Windows正式候选只接受已审核expanded lock重放；bootstrap不能发布')
 
 

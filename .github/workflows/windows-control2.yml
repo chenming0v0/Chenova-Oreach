@@ -10,6 +10,9 @@ on:
       producer_attempt:
         type: string
         required: true
+      preview:
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       producer_run:
@@ -21,6 +24,10 @@ on:
         type: string
         required: true
         default: '1'
+      preview:
+        description: 只出带preview标记的试用包；可用未审核依赖锁，不能晋级
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -29,6 +36,7 @@ permissions:
 env:
   PYTHONUTF8: '1'
   PYTHONIOENCODING: utf-8
+  OREACH_RELEASE_PREVIEW: ${{ inputs.preview && '1' || '0' }}
 
 concurrency:
   group: windows-control2-${{ github.ref }}
@@ -244,7 +252,22 @@ jobs:
         run: |
           python scripts/package-cloud.py dist release-upload --name oreach-windows-dist.zip --asset Chenova-Oreach-v0.1.0-control2.1-windows-x64-setup.exe --asset Chenova-Oreach-v0.1.0-control2.1-windows-x64-portable.zip --asset Chenova-Oreach-v0.1.0-control2.1-source.zip --asset Chenova-Oreach-v0.1.0-control2.1-native-sources.zip
           if ($LASTEXITCODE -ne 0) { throw '完整发布归档生成失败' }
+      - name: Export preview installers
+        if: inputs.preview
+        run: |
+          python -B scripts/release_media/preview.py --dist dist --producer build/release-incoming/producer.json --output preview-upload
+          if ($LASTEXITCODE -ne 0) { throw '试用包导出失败' }
+      - name: Upload preview installers
+        if: inputs.preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: oreach-preview-windows-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: preview-upload/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
       - name: Upload cloud release assets
+        if: ${{ !inputs.preview }}
         uses: actions/upload-artifact@v4
         with:
           name: media-windows-candidate-assets-${{ github.run_id }}-${{ github.run_attempt }}
@@ -256,7 +279,7 @@ jobs:
         id: distribution
         uses: actions/upload-artifact@v4
         with:
-          name: media-windows-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          name: media-windows-${{ inputs.preview && 'preview' || 'candidate' }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: dist/
           include-hidden-files: true
           if-no-files-found: error
