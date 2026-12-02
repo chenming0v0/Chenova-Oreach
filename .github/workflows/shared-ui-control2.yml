@@ -2,7 +2,7 @@
 name: Shared UI control2
 on:
   push:
-    branches: [dev, main]
+    branches: [dev, main, codex/windows-input]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -26,7 +26,7 @@ jobs:
           if [[ "$EVENT" == pull_request ]]; then
             [[ "$HEAD" == dev && "$SOURCE_REPO" == "$REPO" ]]
           else
-            [[ "$REF" == dev || "$REF" == main ]]
+            [[ "$REF" == dev || "$REF" == main || "$REF" == codex/windows-input ]]
           fi
   shared-ui:
     needs: branch-policy

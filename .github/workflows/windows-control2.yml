@@ -47,7 +47,7 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         shell: bash
         run: |
-          [[ "$REF" == dev || "$REF" == main ]] || exit 1
+          [[ "$REF" == dev || "$REF" == main || "$REF" == codex/windows-input ]] || exit 1
           if [[ "$EVENT" == "pull_request" ]]; then
             [[ "$HEAD" == "dev" && "$HEAD_REPOSITORY" == "$REPOSITORY" ]] || {
               echo 'Only same-repository dev -> main pull requests are accepted.' >&2
