@@ -251,7 +251,7 @@
     "scripts/media/android_host_dependencies.py": "e3d934c33c1ed465cdac4074f558002d72da2737c8fd99d182b16fc06e82a5f9",
     "scripts/media/fetch_sources.py": "029f132c077510695b804441150287fc80974786a76d406e83c2c40b5bf751d7",
     "scripts/media/integrated_sources.py": "00a6107be7925583383a858c30a549e90aae034486f1048fe7ec07515d54f34b",
-    "scripts/media/native_dependencies.py": "c302b129d71f749e8b9126e9cfc6fc66be247c33b9a717dd09d7bde06ceef5c6",
+    "scripts/media/native_dependencies.py": "0f2de84e33bf102c1ff5a7eaebc64b26722c6d9f7555e4f3889c789ac294858e",
     "scripts/media/windows_sunshine.py": "ff3bd464a24c77d554416a46ff1a5789080e9b1b4e989cd719f4e6d6042d2dcd",
     "third_party/media/patches/moonlight/0002-common-c-lifetime-route.patch": "6b666e10e7bca04220608cd4417ed7a25d7546f19b1ff04829ce9482cb08a1a1",
     "third_party/media/patches/moonlight/series": "9969b429adceb7e21c4cef35a3d0cb62c302fa0e2c8321c19bdcc5a11bf64ffb",

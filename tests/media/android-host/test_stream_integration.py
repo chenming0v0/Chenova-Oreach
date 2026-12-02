@@ -49,10 +49,10 @@ class IntegrationTests(unittest.TestCase):
                      'engine/host/android/native/export.map', 'third_party/media/patches/sunshine-android/0002-stream-rtsp-dependency.patch'):
             self.assertEqual(records[name]['sha256'], hashlib.sha256((ROOT / name).read_bytes()).hexdigest())
 
-    def test_original_73_and_eleven_new_methods_execute_as_exact_84_contract(self):
+    def test_original_73_and_eleven_new_methods_execute_as_exact_89_contract(self):
         contract = source_contract()
-        self.assertEqual((len(contract['classes']), contract['count']), (18, 84))
-        self.assertEqual(source_contract(selectors=CLASSES[:-3])['count'], 68)
+        self.assertEqual((len(contract['classes']), contract['count']), (18, 89))
+        self.assertEqual(source_contract(selectors=CLASSES[:-3])['count'], 73)
         expected = {
             'CurrentStreamConfigurationTest': ['absentV2StatusKeepsInitialPlayback', 'foreignStatusCannotAttachCurrentStream',
                 'realInitialOptionsBindToTheSameOwner', 'stopWinsAgainstLateInitialStatus'],
@@ -72,11 +72,11 @@ class IntegrationTests(unittest.TestCase):
             for method in methods:
                 for code in (1, 0):
                     lines += [f'INSTRUMENTATION_STATUS: class={name}', f'INSTRUMENTATION_STATUS: test={method}',
-                              'INSTRUMENTATION_STATUS: numtests=84', f'INSTRUMENTATION_STATUS_CODE: {code}']
-        text = '\n'.join(lines + ['OK (84 tests)', 'INSTRUMENTATION_CODE: -1'])
+                              'INSTRUMENTATION_STATUS: numtests=89', f'INSTRUMENTATION_STATUS_CODE: {code}']
+        text = '\n'.join(lines + ['OK (89 tests)', 'INSTRUMENTATION_CODE: -1'])
         self.assertFalse(parse_instrumentation(text, '', 0, contract)['problems'])
         self.assertTrue(parse_instrumentation(text.replace('STATUS_CODE: 0', 'STATUS_CODE: -3', 1), '', 0, contract)['problems'])
-        self.assertTrue(parse_instrumentation('OK (84 tests)\n', '', 0, contract)['problems'])
+        self.assertTrue(parse_instrumentation('OK (89 tests)\n', '', 0, contract)['problems'])
 
     def test_system_observer_runs_while_public_change_waits(self):
         path = ROOT / 'androidApp/src/androidTest/kotlin/io/github/chenming0v0/oreach/android/media/CurrentStreamConfigurationTest.kt'

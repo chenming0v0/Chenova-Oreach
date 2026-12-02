@@ -27,6 +27,7 @@ METHODS = {
         "textModeSendsImeTextWithoutDuplicateVirtualKey",
     },
 }
+INPUT_CLASSES = {CLASS_PREFIX + name for name in METHODS}
 
 
 def require(condition: bool, message: str) -> None:
@@ -67,4 +68,7 @@ def verify_xml(directory: Path) -> list[dict]:
                             "xml": path.name, "xml_sha256": digest(path), "status": "passed"})
     missing = INPUT_CLASSES - {name for name, _ in seen}
     require(not missing, f"缺少实际执行的输入测试类：{sorted(missing)}")
+    seen_methods = {(cls.removeprefix(CLASS_PREFIX), method) for cls, method in seen}
+    missing_methods = {(cls, method) for cls, methods in METHODS.items() for method in methods} - seen_methods
+    require(not missing_methods, f"缺少实际执行的输入测试方法：{sorted(missing_methods)}")
     return sorted(results, key=lambda row: (row["class"], row["method"]))
