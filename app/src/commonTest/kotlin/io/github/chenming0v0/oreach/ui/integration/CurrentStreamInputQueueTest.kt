@@ -54,7 +54,7 @@ class CurrentStreamInputQueueTest {
         f.inputBarrier.pause(f.stream.target)
         bridge.input(RemoteInputEvent.Button(RemoteButton.Keyboard(RemoteKey.A), true))
         bridge.submit(UiAction.Stop); bridge.close(); bridge.join()
-        assertEquals(listOf(UiAction.Stop), f.actions); assertTrue(f.batches.isEmpty())
+        assertEquals(listOf<UiAction>(UiAction.Stop), f.actions); assertTrue(f.batches.isEmpty())
     }
 
     @Test fun freshEpochClearsOldModifiersAndStaleInputsDoNotStopMedia() = runTest {
