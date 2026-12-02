@@ -184,7 +184,7 @@ class PackagingTests(unittest.TestCase):
         sunshine=self.root/'media/sunshine'
         for name in ('sunshine.exe','assets/web/index.html','assets/shaders/a','LICENSE.Sunshine','zlib1.dll'):
             put(sunshine/name)
-        dump(sunshine/'oreach-host-build.json',dict(integration=1,revision='738edb646494753fed1a4e4155389ae8e6e11fba',sunshine_sha256=sha256(sunshine/'sunshine.exe')))
+        dump(sunshine/'oreach-host-build.json',dict(integration=3,revision='738edb646494753fed1a4e4155389ae8e6e11fba',sunshine_sha256=sha256(sunshine/'sunshine.exe')))
         dump(self.root/'oreach-platform.json',dict(schema_version=1,tailscale={'enabled':True}))
         for name in ('clients/media-sources.zip','sunshine/media-sources.zip','tsnet/go-sources.zip'):
             put(self.root/'media-compliance'/name)
@@ -197,6 +197,17 @@ class PackagingTests(unittest.TestCase):
         with self.assertRaises(ValueError):verify_layout(self.root)
         put(self.root/'native/oreach_media_client.dll',b'changed')
         with self.assertRaises(ValueError):verify_packaged(self.root)
+
+    def test_windows_rejects_old_integration_and_changed_host_identity(self):
+        self.windows_fixture()
+        marker_path = self.root/'media/sunshine/oreach-host-build.json'
+        original = json.loads(marker_path.read_text(encoding='utf-8'))
+        for field, value in (('integration', 1), ('integration', 2),
+                             ('revision', '0'*40), ('sunshine_sha256', '0'*64)):
+            changed = dict(original); changed[field] = value
+            dump(marker_path, changed)
+            with self.subTest(field=field, value=value), self.assertRaisesRegex(ValueError, 'Sunshine实际EXE'):
+                verify_layout(self.root)
 
     def test_driver_cannot_enter_per_user_image(self):
         self.windows_fixture()

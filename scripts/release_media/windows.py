@@ -29,7 +29,7 @@ def verify_layout(resources):
     if not any(p.is_file() and p.stat().st_size for p in (sunshine / 'assets/shaders').rglob('*')):
         raise ValueError('缺少Sunshine运行shader')
     marker = read(sunshine / 'oreach-host-build.json')
-    if (marker.get('integration') != 1 or marker.get('revision') != '738edb646494753fed1a4e4155389ae8e6e11fba'
+    if (marker.get('integration') != 3 or marker.get('revision') != '738edb646494753fed1a4e4155389ae8e6e11fba'
             or marker.get('sunshine_sha256') != sha256(sunshine / 'sunshine.exe')):
         raise ValueError('Sunshine实际EXE与受控host标记不一致')
     config = read(resources / 'oreach-platform.json')

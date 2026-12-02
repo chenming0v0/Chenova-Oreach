@@ -14,7 +14,7 @@ from common import (dump, file_map, identity, match_identity, nonempty, read,
                     require_cloud, seal, sha256, verify_tree)
 
 CONTRACT = 'dc900a0e5c7e79733f580f946cfe52a2ec3be6d4'
-RUNTIME = '8bb3d5555ecb9aa19a33ea6516b8ca90ef2977a2'
+RUNTIME = '41b9ceee53c260c91729977fc1768ec90ad8fa28'
 MAIN = 'io.github.chenming0v0.oreach.desktop.media.shared.WindowsCurrentStreamCloud'
 
 
