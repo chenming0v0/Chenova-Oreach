@@ -16,6 +16,9 @@ from materials import collect_rust
 from native_contract import ANDROID_LIBS, require_exports
 from verify_android_apk import verify_apk
 
+# JNA 与 registry 由上游/生成器产出，SONAME 不等于加载名；与暂存阶段的账本保持同一豁免集合。
+SONAME_EXEMPT = {'liboreach_app_registry.so', 'libjnidispatch.so'}
+
 
 def stage(incoming, work, abi):
     materials = REPO / 'build/release-media/android-assets/media-compliance'
@@ -57,7 +60,7 @@ def prepare(tsnet, metadata, abi):
     ensure_tone()
     bindings(REPO / 'androidApp/build/generated/uniffi/kotlin', 'android')
     libraries = {}
-    for name in sorted(ANDROID_LIBS - {'liboreach_app_registry.so', 'libjnidispatch.so'}):
+    for name in sorted(ANDROID_LIBS - SONAME_EXEMPT):
         content = nonempty(native / name).read_bytes()
         record = details(content)
         if record['soname'] != name:
@@ -86,7 +89,7 @@ def verify(apk, manifest, abi, debug, output):
             raise ValueError('正式APK缺少媒体/JNI/tsnet运行库：' + str(required - names))
         record = __import__('json').loads(archive.read('assets/release-media.json'))
         match_identity(record, identity())
-        if record.get('abi') != abi or set(record['libraries']) != ANDROID_LIBS - {'liboreach_app_registry.so', 'libjnidispatch.so'}:
+        if record.get('abi') != abi or set(record['libraries']) != ANDROID_LIBS - SONAME_EXEMPT:
             raise ValueError('最终APK原生材料账本缺项或ABI不符')
         source_assets = {name.removeprefix('assets/') for name in names if name.startswith('assets/media-compliance/') and not name.endswith('/')}
         if source_assets != set(record['files']):
@@ -100,7 +103,7 @@ def verify(apk, manifest, abi, debug, output):
             lib = Path(name).name
             actual = details(archive.read(name))
             require_exports(lib, actual['exports'])
-            if actual['soname'] != lib:
+            if lib not in SONAME_EXEMPT and actual['soname'] != lib:
                 raise ValueError('最终APK SONAME不符：' + lib)
         for prefix in ('android-' + abi, 'tsnet', 'rust'):
             ending = {'tsnet': 'go-sources.zip', 'rust': 'rust-sources.zip'}.get(prefix, 'media-sources.zip')

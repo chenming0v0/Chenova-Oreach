@@ -62,6 +62,32 @@ class AndroidArchiveTests(unittest.TestCase):
                     android.verify(root / 'app.apk', root / 'manifest.xml', abi, False, root / 'report.json')
                 self.assertFalse((root / 'report.json').exists())
 
+    def test_soname_exempt_libraries_still_must_be_packaged(self):
+        # JNA 与 registry 的 SONAME 不是加载名；豁免只针对 SONAME，缺库仍应失败。
+        import hashlib
+        abi = 'arm64-v8a'
+        parent = Path(os.environ['RELEASE_FIXTURE_ROOT'])
+        parent.mkdir(parents=True, exist_ok=True)
+        zips = {f'media-compliance/{prefix}/{ending}': b'zip' for prefix, ending in (
+            (f'android-{abi}', 'media-sources.zip'), ('tsnet', 'go-sources.zip'), ('rust', 'rust-sources.zip'))}
+        files = {name: hashlib.sha256(content).hexdigest() for name, content in zips.items()}
+        record = dict(abi=abi, libraries={lib: {} for lib in ANDROID_LIBS - android.SONAME_EXEMPT}, files=files)
+        with tempfile.TemporaryDirectory(dir=parent) as temp:
+            root = Path(temp)
+            with zipfile.ZipFile(root / 'app.apk', 'w') as archive:
+                archive.writestr('assets/release-media.json', json.dumps(record))
+                for name, content in zips.items():
+                    archive.writestr('assets/' + name, content)
+                for lib in ANDROID_LIBS:
+                    soname = 'libjnidispatch.so.7' if lib == 'libjnidispatch.so' else lib
+                    archive.writestr(f'lib/{abi}/{lib}', elf_fixture(soname))
+            with patch.object(android, 'verify_apk', return_value={}), \
+                    patch.object(android, 'identity', return_value={}), \
+                    patch.object(android, 'require_exports'):
+                android.verify(root / 'app.apk', root / 'manifest.xml', abi, False, root / 'report.json')
+            report = json.loads((root / 'report.json').read_text(encoding='utf-8'))
+            self.assertEqual(report['producer']['files'], files)
+
     def test_generated_binding_cannot_omit_route_api(self):
         from common import bindings
         parent=Path(os.environ['RELEASE_FIXTURE_ROOT']);parent.mkdir(parents=True,exist_ok=True)
