@@ -18,7 +18,15 @@ fn bounded_queue_never_waits_for_writer_and_marks_loss() {
     assert_eq!(capture.dropped.load(Ordering::Acquire), 2);
     capture.finish_receiving();
     assert!(capture.sender.lock().unwrap().is_none());
-    let directory = PathBuf::from(std::env::var_os("OREACH_ACK_TEST_DIRECTORY").unwrap());
+    let retained_directory = std::env::var_os("OREACH_ACK_TEST_DIRECTORY");
+    let directory = retained_directory
+        .clone()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            let nonce = crate::diagnostic::nonce().unwrap();
+            let id: String = nonce.iter().map(|b| format!("{b:02x}")).collect();
+            std::env::temp_dir().join(format!("oreach-ack-writer-{id}"))
+        });
     std::fs::create_dir(&directory).unwrap();
     let path = directory.join("queue-overflow.jsonl");
     persist(
@@ -34,6 +42,12 @@ fn bounded_queue_never_waits_for_writer_and_marks_loss() {
     assert_eq!(seal["dropped"], 2);
     assert_eq!(seal["summary"]["count"], 1);
     assert!(!path.with_extension("pending.json").exists());
+    // 专用云端入口保留原始证据；普通单测只回收自己创建的独占文件和空目录。
+    if retained_directory.is_none() {
+        std::fs::remove_file(&path).unwrap();
+        std::fs::remove_file(path.with_extension("closed.json")).unwrap();
+        std::fs::remove_dir(directory).unwrap();
+    }
 }
 
 #[test]

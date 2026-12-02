@@ -110,22 +110,27 @@ class ConfigDeliveryTests(unittest.TestCase):
         ET.ElementTree(suite).write(directory / 'TEST-mock.xml', encoding='utf-8')
         return directory
 
-    def test_all_80_tests_and_26_required_configuration_methods_remain(self):
+    def test_all_96_tests_and_26_required_configuration_methods_remain(self):
         expected = self.expected()
-        self.assertEqual(len(expected), 80)
+        self.assertEqual(len(expected), 96)
+        self.assertEqual(len(platform_gate.CURRENT_STREAM_METHODS), 6)
+        self.assertEqual(len(platform_gate.INPUT_QUEUE_METHODS), 8)
+        self.assertEqual(len(platform_gate.INPUT_MAPPER_METHODS), 2)
         self.assertEqual(len(platform_gate.STREAM_METHODS), 26)
         self.assertTrue(ADDED <= platform_gate.STREAM_METHODS)
         self.assertEqual(len(platform_gate.STREAM_METHODS - ADDED), 21)
         result = platform_gate.inspect_results(self.results(expected), expected, False)
         self.assertEqual(result['errors'], [])
-        self.assertEqual(result['totals'], dict(passed=79, failed=0, skipped=1))
+        self.assertEqual(result['totals'], dict(passed=95, failed=0, skipped=1))
         cases = [case for case in result['cases'] if case['classname'] == platform_gate.STREAM_CLASS]
         self.assertEqual(len(cases), 26)
         self.assertTrue(all(case['status'] == 'passed' for case in cases))
 
     def test_each_new_method_missing_skipped_or_failed_is_rejected(self):
         expected = self.expected()
-        for name in ADDED:
+        added = (ADDED | platform_gate.CURRENT_STREAM_METHODS
+                 | platform_gate.INPUT_QUEUE_METHODS | platform_gate.INPUT_MAPPER_METHODS)
+        for name in added:
             for state in ('missing', 'skipped', 'failure'):
                 with self.subTest(method=name, state=state):
                     results = self.results(expected, missing=name if state == 'missing' else None,
