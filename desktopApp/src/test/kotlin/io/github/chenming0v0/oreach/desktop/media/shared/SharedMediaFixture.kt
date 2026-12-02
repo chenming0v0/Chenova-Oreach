@@ -3,6 +3,7 @@ package io.github.chenming0v0.oreach.desktop.media.shared
 
 import io.github.chenming0v0.oreach.domain.*
 import io.github.chenming0v0.oreach.ffi.*
+import io.github.chenming0v0.oreach.ui.session.RemoteSurfaceOptions
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
@@ -108,7 +109,7 @@ internal class SharedMediaFixture(scope: TestScope) {
         override suspend fun ready(): ULong { calls += "surface-ready"; readyGate?.await(); return 31u }
         override fun bind(target: MediaTarget, active: () -> Boolean) { calls += "bind:${target.mediaId}"; this.active = active }
         override fun geometry(width: Int, height: Int) { size = width to height }
-        override suspend fun input(enabled: Boolean) { calls += "input:$enabled"; onInput(enabled); inputEnabled = enabled }
+        override suspend fun input(enabled: Boolean, options: RemoteSurfaceOptions?) { calls += "input:$enabled"; onInput(enabled); inputEnabled = enabled }
         override fun fullscreen(enabled: Boolean) { calls += "fullscreen:$enabled" }
         override fun show() { calls += "show" }
         override suspend fun close() {

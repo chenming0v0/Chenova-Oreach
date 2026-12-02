@@ -178,7 +178,7 @@ jobs:
             moonlight_options=(--mapping androidApp/build/outputs/mapping/release/mapping.txt)
           fi
           python3 -B scripts/media/check_moonlight_apk.py --manifest dist/AndroidManifest.xml \
-            "${moonlight_options[@]}" --output dist/moonlight-apk.json
+            --apk "$APK" "${moonlight_options[@]}" --output dist/moonlight-apk.json
           options=()
           if [[ "$VARIANT" == debug ]]; then options+=(--debug); fi
           python3 -B scripts/android-release-media.py verify --apk "$APK" --abi "$ABI" "${options[@]}" \

@@ -3,7 +3,7 @@
 import argparse
 import array
 import math
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import shutil
 import sys
 import wave
@@ -65,7 +65,16 @@ def prepare(tsnet, metadata, abi):
         require_exports(name, record['exports'])
         libraries[name] = record
     dump(assets / 'release-media.json', dict(schema=1, **identity(), abi=abi, status=release_status(),
-        media_e2e='pending', libraries=libraries, files=file_map(assets)))
+        media_e2e='pending', libraries=libraries, files=packaged_files(assets)))
+
+
+def packaged_files(root):
+    """aapt 默认忽略点开头的路径等实体；它们仍完整保存在对应源码 zip 中。"""
+    def packaged(name):
+        parts = PurePosixPath(name).parts
+        return not any(part.startswith('.') or part in ('CVS', 'thumbs.db', 'picasa.ini')
+                       or part.endswith(('~', '.scc')) for part in parts)
+    return {name: digest for name, digest in file_map(root).items() if packaged(name)}
 
 
 def verify(apk, manifest, abi, debug, output):
