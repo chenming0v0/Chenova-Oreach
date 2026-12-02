@@ -50,3 +50,7 @@ path = "../../tests/media/transport/tailnet_media_consent.rs"
 [[test]]
 name = "relay_control_plane"
 path = "tests/relay/control_plane.rs"
+
+[[test]]
+name = "media_stream_ack_evidence"
+path = "../../tests/media/manager/stream_ack_evidence.rs"

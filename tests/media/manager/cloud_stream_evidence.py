@@ -57,6 +57,42 @@ def main(output):
         result['contract'] = verify_log(output / 'contract.log', test_names(paths[:1]))
         result['manager'] = verify_log(output / 'manager.log', test_names(paths[1:3]))
         result['legacy_manager'] = verify_log(output / 'legacy-manager.log', test_names(legacy_paths))
+        ack_paths = ['tests/media/manager/stream_ack_evidence.rs', 'tests/media/manager/stream_ack_writer.rs']
+        verifier_paths = ['tests/media/windows-host/' + name + '.py' for name in
+                          ('run_stream_change', 'stream_change_evidence', 'test_stream_change_evidence')]
+        result['sources'].update({p: hashlib.sha256((ROOT / p).read_bytes()).hexdigest() for p in ack_paths + verifier_paths})
+        result['ack_reader'] = verify_log(output / 'ack.log', test_names(ack_paths[:1]))
+        result['ack_writer'] = verify_log(output / 'ack-writer.log',
+            ['media_manager::stream_ack_evidence::tests::' + n for n in test_names(ack_paths[1:])])
+        sys.path.insert(0, str(ROOT / 'tests/media/windows-host'))
+        from stream_change_evidence import read_ack_capture
+        import test_stream_change_evidence as verifier_tests
+        import unittest
+        suite = unittest.defaultTestLoader.loadTestsFromModule(verifier_tests)
+        expected = sorted(test.id().rsplit('.', 1)[-1] for group in suite for test in group)
+        text = (output / 'ack-verifier.log').read_text(encoding='utf-8')
+        actual = sorted(re.findall(r'^(test_\w+) \(.*\) \.\.\. ok$', text, re.M))
+        if actual != expected or not re.search(r'^OK$', text, re.M) or re.search(r'FAILED|skipped=', text):
+            raise ValueError('Python证据回归清单缺失、失败或跳过')
+        result['ack_verifier'] = {'passed': len(actual), 'methods': actual,
+            'sha256': hashlib.sha256((output / 'ack-verifier.log').read_bytes()).hexdigest()}
+        captures = sorted((output / 'ack').glob('*.jsonl'))
+        if len(captures) != 2:
+            raise ValueError('两个真实认证ACK测试必须各封存一份Auth文件')
+        result['ack_captures'] = []
+        for path in captures:
+            envelopes = read_ack_capture(path, head, result['run_id'], result['run_attempt'])
+            sent = path.with_suffix('.sent.bin')
+            if sent.exists():
+                import base64
+                rows = [json.loads(line) for line in path.read_text().splitlines()]
+                if len(envelopes) != 1 or base64.b64decode(rows[1]['raw_body_base64']) != sent.read_bytes():
+                    raise ValueError('真实QUIC发送端body与认证reader接收字节不一致')
+            elif len(envelopes) != 2:
+                raise ValueError('同批准双切缺少两个实际reader ACK')
+            result['ack_captures'].append({'file': path.relative_to(output).as_posix(), 'count': len(envelopes),
+                'sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
+                'closed_sha256': hashlib.sha256(path.with_suffix('.closed.json').read_bytes()).hexdigest()})
         result['status'] = 'passed'
     except Exception as error:
         result['status'] = 'failed'

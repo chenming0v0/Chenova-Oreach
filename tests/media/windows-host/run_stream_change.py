@@ -9,7 +9,8 @@ import re
 import subprocess
 import sys
 import tomllib
-from stream_change_evidence import verify_directory
+import time
+from stream_change_evidence import verify_directory, read_ack_capture
 
 ROOT = Path(__file__).resolve().parents[3]
 CONTRACT = 'dc900a0e5c7e79733f580f946cfe52a2ec3be6d4'
@@ -71,14 +72,21 @@ def run(args):
     env.update(OREACH_STREAM_ROLE=args.role, OREACH_STREAM_EXCHANGE=str(args.exchange), OREACH_STREAM_OUTPUT=str(args.output),
                OREACH_MEDIA_INSTALL_ROOT=str(args.install), OREACH_MEDIA_PRIVATE_DATA=str(args.private_data),
                OREACH_MEDIA_ADVERTISE_IP=args.advertise_ip or '')
+    if args.capture_result_ack and args.role == 'client':
+        ack_directory = args.output/'ack'
+        ack_directory.mkdir()
+        env.update(OREACH_STREAM_ACK_DIR=str(ack_directory), OREACH_STREAM_ACK_SOURCE_SHA=source,
+                   OREACH_STREAM_ACK_RUN_ID=os.environ['GITHUB_RUN_ID'],
+                   OREACH_STREAM_ACK_RUN_ATTEMPT=os.environ['GITHUB_RUN_ATTEMPT'])
     report = dict(status='failed', role=args.role, source_sha=source, contract_sha=CONTRACT,
+                  run_id=os.environ['GITHUB_RUN_ID'], run_attempt=os.environ['GITHUB_RUN_ATTEMPT'],
                   runtime_sha=args.runtime_sha, ornova_profile_sha=args.ornova_profile_sha,
                   producer_sha256=digest(args.producer), producer=producer, skips=0,
                   binaries={str(p.relative_to(args.install)): digest(p) for p in files})
     try:
         with (args.output/'engine-cloud.log').open('w', encoding='utf-8') as log:
             result = subprocess.run(['cmd.exe', '/d', '/s', '/c', 'gradlew.bat', '-I', str(init),
-                ':desktopApp:windowsCurrentStreamCloud', '--rerun-tasks'], cwd=ROOT, env=env,
+                ':desktopApp:windowsCurrentStreamCloud', '--rerun-tasks', '--no-daemon'], cwd=ROOT, env=env,
                 stdout=log, stderr=subprocess.STDOUT, timeout=600, check=False)
         report['exit_code'] = result.returncode
         if result.returncode:
@@ -86,12 +94,23 @@ def run(args):
         role = read(args.output/f'{args.role}-result.json')
         if role.get('source_sha') != source or role.get('closed') is not True:
             raise ValueError('缺少同候选完整Stop结果')
+        if args.capture_result_ack and args.role == 'client':
+            deadline = time.monotonic() + 5
+            while not list(ack_directory.glob('*.closed.json')) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            captures = list(ack_directory.glob('*.jsonl'))
+            if len(captures) != 1:
+                raise ValueError('本次客户端必须有且仅有一个Auth的原始ACK采集文件')
+            acks = read_ack_capture(captures[0], source, report['run_id'], report['run_attempt'])
+            if any(a['session_id'] != role['session_id'] for a in acks):
+                raise ValueError('ACK采集与实际双切会话不一致')
+            report['ack_log'] = captures[0].relative_to(args.output).as_posix()
         report['status'] = 'role_completed_awaiting_pair_verification'
     except Exception as error:
         report['error'] = str(error)
         raise
     finally:
-        report['artifacts'] = {p.name: digest(p) for p in args.output.iterdir() if p.is_file() and p.name != 'runner.json'}
+        report['artifacts'] = {p.relative_to(args.output).as_posix(): digest(p) for p in args.output.rglob('*') if p.is_file() and p.name != 'runner.json'}
         (args.output/'runner.json').write_text(json.dumps(report, ensure_ascii=False, indent=2)+'\n', encoding='utf-8', newline='\n')
 
 
@@ -105,6 +124,7 @@ def main():
     for name in ('runtime-sha', 'ornova-profile-sha', 'producer-run', 'producer-attempt'):
         r.add_argument('--'+name, required=True)
     r.add_argument('--advertise-ip')
+    r.add_argument('--capture-result-ack', action='store_true', help='显式启用当前客户端Auth的原始ACK采集')
     v = sub.add_parser('verify')
     for name in ('client', 'host', 'ack-log', 'output'):
         v.add_argument('--'+name, type=Path, required=True)

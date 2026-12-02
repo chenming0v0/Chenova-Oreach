@@ -10,6 +10,7 @@ mod pairing;
 mod requests;
 mod retirement;
 mod state;
+mod stream_ack_evidence;
 mod stream_change;
 mod stream_client;
 mod stream_events;

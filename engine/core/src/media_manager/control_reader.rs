@@ -8,15 +8,17 @@ pub(crate) fn read(
     streams: SyncSender<super::stream_wire::Envelope>,
 ) {
     while !auth.guard.is_cancelled() {
-        let result = auth.wire.receive();
-        match result {
+        let (message, raw) = match auth.wire.receive() {
             Err(error) if error.code == MediaErrorCode::Timeout => continue,
             Err(error) => {
                 let _ = messages.try_send(Err(error));
                 auth.guard.cancel();
                 break;
             }
-            Ok(ControlMessage::Offer(offer)) => {
+            Ok(received) => received,
+        };
+        match message {
+            ControlMessage::Offer(offer) => {
                 if auth.role != MediaRole::Client
                     || offer.validate_for(auth.lease.descriptor()).is_err()
                 {
@@ -36,19 +38,19 @@ pub(crate) fn read(
                 }
                 *slot = Some(offer);
             }
-            Ok(ControlMessage::Heartbeat(heartbeat)) => {
+            ControlMessage::Heartbeat(heartbeat) => {
                 if auth.wire.heartbeat(heartbeat).is_err() {
                     auth.guard.cancel();
                     break;
                 }
             }
-            Ok(ControlMessage::Features(features)) => {
+            ControlMessage::Features(features) => {
                 if !auth.receive_features(features) {
                     auth.guard.cancel();
                     break;
                 }
             }
-            Ok(ControlMessage::Stream(message)) => {
+            ControlMessage::Stream(message) => {
                 // 语义陈旧不撤销当前授权；唯一读者只投递，不执行平台或长等待。
                 if message.session_id != auth.lease.descriptor().id
                     || message.generation != auth.lease.descriptor().generation
@@ -73,16 +75,26 @@ pub(crate) fn read(
                 if wire_id != Some(message.wire_media_id) {
                     continue;
                 }
+                if auth.lease.validate().is_ok()
+                    && matches!(message.body, super::stream_wire::Body::ResultAck { .. })
+                {
+                    if let Some(evidence) = &auth.ack_evidence {
+                        evidence.record(&raw);
+                    }
+                }
                 // 有界邮箱满时丢弃扩展帧，由交易截止处理缺失回执，不能堵住保活读者。
                 // 重复/陈旧的业务消息不作为帧认证失败去撤销当前有效授权。
                 let _ = streams.try_send(message);
             }
-            Ok(ControlMessage::Pair(message)) => {
+            ControlMessage::Pair(message) => {
                 if messages.try_send(Ok(message)).is_err() {
                     auth.guard.cancel();
                     break;
                 }
             }
         }
+    }
+    if let Some(evidence) = &auth.ack_evidence {
+        evidence.finish_receiving();
     }
 }
