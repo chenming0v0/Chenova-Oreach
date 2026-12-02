@@ -3,10 +3,10 @@ import { PNG } from 'pngjs';
 import { expect } from './evidence.mjs';
 import { capture } from './interactions.mjs';
 
-export async function openReference(context, size, scenario, theme, scene = 'devices') {
+export async function openReference(context, size, scenario, theme, scene = 'devices', extra = {}) {
   const reference = await context.newPage();
   await reference.setViewportSize({ width: size.width, height: size.height });
-  const query = new URLSearchParams({ platform: size.platform, theme, scenario, scene });
+  const query = new URLSearchParams({ platform: size.platform, theme, scenario, scene, ...extra });
   await reference.goto(`/reference/index.html?${query}`);
   await expect(reference.locator('body')).toHaveAttribute('data-reference-ready', 'true');
   return reference;

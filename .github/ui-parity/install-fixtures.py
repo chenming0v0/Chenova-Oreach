@@ -15,6 +15,9 @@ def main():
     assert os.environ.get('GITHUB_ACTIONS') == 'true'
     fixture = Path(__file__).with_name('ParityFixtures.kt')
     preview = Path('src/wasmJsMain/kotlin/io/github/chenming0v0/oreach/preview')
+    replace_once(Path('reference/preferences.js'), {
+        'motion: false,': 'motion: referenceParams.get("motion") === "live",',
+    })
     replace_once(preview / 'Main.kt', {
         '    val entry = parameter("entry")': '    val fixture = parameter("fixture")\n    val entry = parameter("entry")',
         'publishContext(platform, scenario, entry, if (entry == "app") root else "PrototypeAssets")':

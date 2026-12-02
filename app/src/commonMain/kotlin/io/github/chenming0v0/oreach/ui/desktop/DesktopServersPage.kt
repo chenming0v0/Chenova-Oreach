@@ -111,7 +111,10 @@ private fun RouteHero(model: DesktopModel) {
                 }
             }
         }
-        PrototypeRouteGlass(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp).height(158.dp)) {
+        PrototypeRouteGlass(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp).height(158.dp),
+            empty = line == null,
+        ) {
             if (line == null) {
                 Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp)) {
                     Column(Modifier.weight(1f).padding(top = 15.dp)) {

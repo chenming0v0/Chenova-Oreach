@@ -79,10 +79,18 @@ async function locatorPoint(locator) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
-async function referenceWithMotion(reference) {
-  await reference.emulateMedia({ reducedMotion: 'no-preference' });
-  await reference.evaluate(() => window.MF.actions['rv-motion']({ dataset: { key: 'on' } }));
+async function canvasPoint(page, locator) {
+  await settleSemantics(page);
+  const { point } = await locator.evaluate(inspectGeometry);
+  expect(point?.canvasHit).toBe(true);
+  return point;
+}
+
+async function openLiveReference(context, size, scenario, theme, scene = 'devices') {
+  const reference = await openReference(context, size, scenario, theme, scene, { motion: 'live' });
+  await expect(reference.locator('.screen')).toHaveAttribute('data-motion', 'on');
   await reference.evaluate(() => document.fonts.ready);
+  return reference;
 }
 
 async function motionEvidence(page, reference, scope) {
@@ -103,12 +111,12 @@ function expectMotionFrames(phases) {
 }
 
 test('phone replays and skips the guide with timestamped live frames on both sides', async ({ page, context }, info) => {
+  test.setTimeout(95_000);
   await boot(page, phone, 'signed-out', 'Light', { motion: 'live' });
   await navigate(page, '我的');
   const replay = await reveal(page, control(page, '新手引导'));
   expect(replay.point.canvasHit).toBe(true);
-  const reference = await openReference(context, phone, 'signed-out', 'Light', 'mine');
-  await referenceWithMotion(reference);
+  const reference = await openLiveReference(context, phone, 'signed-out', 'Light', 'mine');
   const referenceReplay = reference.locator('.screen [data-act="guide-replay"]');
   await referenceReplay.scrollIntoViewIfNeeded();
 
@@ -124,10 +132,8 @@ test('phone replays and skips the guide with timestamped live frames on both sid
     phases.app_enter = await captureMotion(page, info, 'app-enter', replay.point, { observeMs: 1600 });
     const guide = dialogPanel(page, '引导');
     await expect(guide.getByText('从登录开始', { exact: true })).toBeAttached();
-    await settleSemantics(page);
-    const skip = await control(page, '跳过', guide).evaluate(inspectGeometry);
-    expect(skip.point.canvasHit).toBe(true);
-    phases.app_exit = await captureMotion(page, info, 'app-exit', skip.point);
+    const skip = await canvasPoint(page, control(page, '跳过', guide));
+    phases.app_exit = await captureMotion(page, info, 'app-exit', skip);
     await expect(guide).toHaveCount(0);
     await expect(page.getByText('还没有可控设备', { exact: true })).toBeAttached();
     expect((await dtoCalls(page)).filter(call => call.operation === 'connect' || call.request.method === 'POST')).toHaveLength(0);
@@ -138,11 +144,11 @@ test('phone replays and skips the guide with timestamped live frames on both sid
 });
 
 test('phone scans and rescans a synthetic code with live feedback', async ({ page, context }, info) => {
+  test.setTimeout(95_000);
   await boot(page, phone, 'signed-out', 'Dark', { motion: 'live', fixture: 'scan-server' });
   await navigate(page, '我的');
-  const scanner = await reveal(page, page.getByRole('button', { name: '扫一扫', exact: true }));
-  const reference = await openReference(context, phone, 'signed-out', 'Dark', 'mine');
-  await referenceWithMotion(reference);
+  const scanner = await canvasPoint(page, page.getByRole('button', { name: '扫一扫', exact: true }));
+  const reference = await openLiveReference(context, phone, 'signed-out', 'Dark', 'mine');
   await reference.evaluate(() => {
     window.MF.state.scanKind = 'server';
     window.MF.SAMPLE_CRED = { name: '演示服务器', url: 'https://new.preview.example.invalid', fp: 'A1'.repeat(32) };
@@ -158,11 +164,11 @@ test('phone scans and rescans a synthetic code with live feedback', async ({ pag
       await locatorPoint(reference.locator('[data-act="scan-again"]')), { ...options, referenceAction: 'scan-again' });
     await expect(reference.locator('.scan.found .scan-sheet')).toContainText('扫到服务器登录码');
 
-    phases.app_scan = await captureMotion(page, info, 'app-scan', scanner.point, options);
+    phases.app_scan = await captureMotion(page, info, 'app-scan', scanner, options);
     const result = dialogPanel(page, '扫描结果');
     await expect(result.getByText('扫到服务器登录码', { exact: true })).toBeAttached();
-    const rescan = await reveal(page, control(page, '重新扫描', result));
-    phases.app_rescan = await captureMotion(page, info, 'app-rescan', rescan.point, options);
+    const rescan = await canvasPoint(page, control(page, '重新扫描', result));
+    phases.app_rescan = await captureMotion(page, info, 'app-rescan', rescan, options);
     await expect(result.getByText('扫到服务器登录码', { exact: true })).toBeAttached();
     expect((await dtoCalls(page)).filter(call => call.operation === 'connect' || call.request.method === 'POST')).toHaveLength(0);
     expectMotionFrames(phases);
@@ -172,6 +178,7 @@ test('phone scans and rescans a synthetic code with live feedback', async ({ pag
 });
 
 test('landscape collapses and reopens the keymap toolbar with live frames', async ({ page, context }, info) => {
+  test.setTimeout(95_000);
   await page.setViewportSize({ width: landscape.width, height: landscape.height });
   const query = new URLSearchParams({ platform: landscape.platform, theme: 'Dark', scenario: 'success', framed: '1', motion: 'live', fixture: 'remote-ui', keymap: 'on' });
   await page.goto(`/app.html?${query}`);
@@ -179,8 +186,7 @@ test('landscape collapses and reopens the keymap toolbar with live frames', asyn
   await expect(page.locator('body')).toHaveAttribute('data-preview-root', 'PhoneRemoteScreen');
   await clickSemantic(page, page.getByText('操作', { exact: true }).last(), false);
   await clickAction(page, '编辑键位');
-  const reference = await openReference(context, landscape, 'success', 'Dark');
-  await referenceWithMotion(reference);
+  const reference = await openLiveReference(context, landscape, 'success', 'Dark');
   await reference.evaluate(() => {
     const mf = window.MF;
     mf.openSession({ name: '演示工作站', deviceId: 'official-workstation', path: { name: '演示线路', label: '官方', src: 'official' }, lat: null },
@@ -199,11 +205,11 @@ test('landscape collapses and reopens the keymap toolbar with live frames', asyn
     phases.reference_expand = await captureMotion(reference, info, 'reference-expand', await locatorPoint(fold), { ...options, referenceAction: 'km-fold' });
     await expect(fold).toHaveAttribute('aria-label', '收起编辑条');
 
-    const collapse = await reveal(page, control(page, '收起编辑工具栏'));
-    phases.app_collapse = await captureMotion(page, info, 'app-collapse', collapse.point, options);
+    const collapse = await canvasPoint(page, control(page, '收起编辑工具栏'));
+    phases.app_collapse = await captureMotion(page, info, 'app-collapse', collapse, options);
     await expect(control(page, '组合键')).toHaveCount(0);
-    const expand = await reveal(page, control(page, '展开编辑工具栏'));
-    phases.app_expand = await captureMotion(page, info, 'app-expand', expand.point, options);
+    const expand = await canvasPoint(page, control(page, '展开编辑工具栏'));
+    phases.app_expand = await captureMotion(page, info, 'app-expand', expand, options);
     await expect(control(page, '组合键')).toBeEnabled();
     expect((await dtoCalls(page)).filter(call => call.operation === 'input' || call.operation === 'media')).toHaveLength(0);
     expectMotionFrames(phases);

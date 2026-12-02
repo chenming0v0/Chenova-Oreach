@@ -43,7 +43,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.random.Random
 
 @Composable
-internal fun PrototypeRouteGlass(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+internal fun PrototypeRouteGlass(modifier: Modifier = Modifier, empty: Boolean = false, content: @Composable BoxScope.() -> Unit) {
     val shape = RoundedCornerShape(20.dp)
     val motion = LocalPrototypeMotion.current
     val sweep = if (motion.decorations && !motion.reduced) {
@@ -55,7 +55,9 @@ internal fun PrototypeRouteGlass(modifier: Modifier = Modifier, content: @Compos
             val midpoint = Offset(size.width / 2f, size.height / 2f)
             val half = (size.width + size.height) / 4f
             val diagonal = Offset(half, half)
-            val tint = Brush.linearGradient(0f to Color(0x33FFFFFF), .55f to Color(0x0FFFFFFF), 1f to Color(0x1AFFFFFF),
+            val neutralLight = if (empty) .048f else 0f
+            fun white(opacity: Float) = Color.White.copy(alpha = opacity + (1f - opacity) * neutralLight)
+            val tint = Brush.linearGradient(0f to white(.20f), .55f to white(.06f), 1f to white(.10f),
                 start = midpoint - diagonal, end = midpoint + diagonal)
             val sweepWidth = size.width * .34f
             val sweepColors = listOf(Color.Transparent, Color.White.copy(alpha = .16f), Color.Transparent)

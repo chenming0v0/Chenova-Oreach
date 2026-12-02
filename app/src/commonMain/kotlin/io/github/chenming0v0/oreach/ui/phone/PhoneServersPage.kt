@@ -90,6 +90,7 @@ private fun EmptyRouteHero(state: PhoneUiState) {
             PrototypeRouteGlass(
                 Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
                     .fillMaxWidth().height(142.dp),
+                empty = true,
             ) {
               Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {

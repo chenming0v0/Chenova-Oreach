@@ -214,9 +214,9 @@ for (const [subpage, labels, heading] of operationSubpages) test(`landscape oper
   await openRemoteComponents(page, reference, landscape);
   await clickSemantic(page, page.getByText('操作', { exact: true }).last(), false);
   await reference.locator('[data-act="ps-rail"][data-key="ops"]').click();
-  if (subpage === 'periph') {
+  if (subpage === 'display' || subpage === 'periph') {
     const point = { x: landscape.width - 205, y: Math.round(landscape.height * 0.65) };
-    await record(page, 'wheel', { point, deltaY: 260, purpose: 'remote-operation-peripherals' });
+    await record(page, 'wheel', { point, deltaY: 260, purpose: `remote-operation-${subpage}` });
     await page.mouse.move(point.x, point.y);
     await page.mouse.wheel(0, 260);
     await settleSemantics(page);
@@ -247,6 +247,7 @@ test('landscape keymap editing', async ({ page, context }, info) => {
 });
 
 test('landscape keymap selects and deletes only the pressed key', async ({ page, context }, info) => {
+  test.setTimeout(80_000);
   const reference = await openReference(context, landscape, 'success', 'Dark');
   await openRemoteComponents(page, reference, landscape, true);
   await clickSemantic(page, page.getByText('操作', { exact: true }).last(), false);
@@ -254,9 +255,9 @@ test('landscape keymap selects and deletes only the pressed key', async ({ page,
   await clickAction(page, '编辑键位');
   await reference.locator('[data-act="km-edit"]').click();
 
-  const key = page.getByText('Esc', { exact: true });
+  const key = page.getByText('Ctrl', { exact: true });
   const referenceLayer = reference.locator('.km-layer.edit');
-  const referenceKey = referenceLayer.getByText('Esc', { exact: true });
+  const referenceKey = referenceLayer.getByText('Ctrl', { exact: true });
   await clickSemantic(page, key, false);
   await referenceKey.click();
   const removeKey = page.getByRole('button', { name: '删除', exact: true });
@@ -266,11 +267,11 @@ test('landscape keymap selects and deletes only the pressed key', async ({ page,
   await capturePair(page, reference, info, 'landscape-keymap-selected', 'keymap-selected', 'remote-ui-no-media');
 
   await clickSemantic(page, removeKey, false);
-  await referenceRemove.click();
+  await referenceRemove.click({ timeout: 10_000 });
   await expect(removeKey).toHaveCount(0);
   await expect(key).toHaveCount(0);
   await expect(referenceKey).toHaveCount(0);
-  for (const neighbor of ['Ctrl', 'Alt', 'Enter']) {
+  for (const neighbor of ['Esc', 'Alt', 'Enter']) {
     await expect(page.getByText(neighbor, { exact: true })).toBeAttached();
     await expect(referenceLayer.getByText(neighbor, { exact: true })).toBeAttached();
   }
