@@ -122,6 +122,16 @@ def collect_rust(metadata, output):
                     copy_unique(REPO / 'LICENSE', output / 'licenses/rust' / key / 'LICENSE')
                     archive.write(REPO / 'LICENSE', key + '/LICENSE')
                     licenses.append('LICENSE')
+                elif package.get('license'):
+                    # 上游发布包未附带许可证文件时，按其Cargo.toml声明生成许可声明。
+                    notice = (f'{package["name"]} {package["version"]}\n'
+                              f'Declared license (Cargo.toml): {package["license"]}\n'
+                              f'Source: {package.get("repository") or package["source"]}\n')
+                    target = output / 'licenses/rust' / key / 'DECLARED-LICENSE.txt'
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(notice, encoding='utf-8', newline='\n')
+                    archive.writestr(key + '/DECLARED-LICENSE.txt', notice)
+                    licenses.append('DECLARED-LICENSE.txt')
                 else:
                     raise ValueError('Cargo依赖缺少许可证实体：' + key)
             inventory.append(dict(name=package['name'], version=package['version'], source=package['source'],
