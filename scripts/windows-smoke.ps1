@@ -89,6 +89,10 @@ try {
 }
 
 $installer = Join-Path $Dist 'Chenova-Oreach-v0.1.0-control2.1-windows-x64-setup.exe'
+if (!(Test-Path -LiteralPath $installer)) {
+    Write-Warning '预览构建没有 EXE 安装器；安装态验收只由正式构建执行。'
+    return
+}
 $installRoot = Join-Path $testRoot 'Installed Oreach'
 $installLog = Join-Path $checks 'install.log'
 $uninstallLog = Join-Path $checks 'uninstall.log'

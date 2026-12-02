@@ -213,10 +213,24 @@ jobs:
             desktopApp/build/reports/tests/test/
           if-no-files-found: error
           retention-days: 90
-      - name: Package EXE and self-contained application image
+      - name: Package verified application image and portable ZIP
         id: package
         run: |
-          ./gradlew.bat --no-daemon --stacktrace '-Pcompose.preserve.working.dir=true' :desktopApp:createDistributable :desktopApp:packageExe
+          ./gradlew.bat --no-daemon --stacktrace '-Pcompose.preserve.working.dir=true' :desktopApp:createDistributable
+          if ($LASTEXITCODE -ne 0) { throw '桌面镜像构建失败' }
+          $image = 'desktopApp/build/compose/binaries/main/app/ChenovaOreachControl2'
+          python scripts/windows-verify.py image $image
+          if ($LASTEXITCODE -ne 0) { throw '发行镜像结构检查失败' }
+          python scripts/windows-audit.py pe $image dist/checks/pe-dependencies.json
+          if ($LASTEXITCODE -ne 0) { throw '原生依赖缺失' }
+          python scripts/windows-verify.py package $image dist
+          if ($LASTEXITCODE -ne 0) { throw '完整便携 ZIP 创建失败' }
+      - name: Package EXE installer
+        if: ${{ !inputs.preview }}
+        run: |
+          # 镜像含完整对应源码（约3.6GB），超过WiX/CAB的2GB上限时安装器无法生成；
+          # 预览只交付已验证的便携ZIP，安装器门槛仍由正式构建执行。
+          ./gradlew.bat --no-daemon --stacktrace '-Pcompose.preserve.working.dir=true' :desktopApp:packageExe
           if ($LASTEXITCODE -ne 0) {
             $argsFile = 'desktopApp/build/compose/tmp/packageExe.args.txt'
             if (Test-Path $argsFile) {
@@ -230,13 +244,6 @@ jobs:
           $installers = @(Get-ChildItem desktopApp/build/compose/binaries/main/exe -Filter '*.exe' -File)
           if ($installers.Count -ne 1) { throw '需要唯一 EXE 安装器' }
           Copy-Item $installers[0].FullName dist/Chenova-Oreach-v0.1.0-control2.1-windows-x64-setup.exe
-          $image = 'desktopApp/build/compose/binaries/main/app/ChenovaOreachControl2'
-          python scripts/windows-verify.py image $image
-          if ($LASTEXITCODE -ne 0) { throw '发行镜像结构检查失败' }
-          python scripts/windows-audit.py pe $image dist/checks/pe-dependencies.json
-          if ($LASTEXITCODE -ne 0) { throw '原生依赖缺失' }
-          python scripts/windows-verify.py package $image dist
-          if ($LASTEXITCODE -ne 0) { throw '完整便携 ZIP 创建失败' }
       - name: Verify bundled runtime, real engine, relocation, UI and installer
         id: smoke
         run: |
@@ -244,9 +251,14 @@ jobs:
       - name: Seal verified deliverables
         id: seal
         run: |
-          python scripts/windows-verify.py finalize dist --tools "$env:RUNNER_TEMP/windows-tools.json"
+          if ($env:OREACH_RELEASE_PREVIEW -eq '1') {
+            python scripts/windows-verify.py finalize-preview dist
+          } else {
+            python scripts/windows-verify.py finalize dist --tools "$env:RUNNER_TEMP/windows-tools.json"
+          }
           if ($LASTEXITCODE -ne 0) { throw '交付完整性或哈希封存失败' }
       - name: Archive complete cloud distribution
+        if: ${{ !inputs.preview }}
         run: |
           python scripts/package-cloud.py dist release-upload --name oreach-windows-dist.zip --asset Chenova-Oreach-v0.1.0-control2.1-windows-x64-setup.exe --asset Chenova-Oreach-v0.1.0-control2.1-windows-x64-portable.zip --asset Chenova-Oreach-v0.1.0-control2.1-source.zip --asset Chenova-Oreach-v0.1.0-control2.1-native-sources.zip
           if ($LASTEXITCODE -ne 0) { throw '完整发布归档生成失败' }

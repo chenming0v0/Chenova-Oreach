@@ -14,7 +14,7 @@ import zipfile
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / 'scripts/release_media'))
-from common import dump, file_map, match_identity, release_status, seal, sha256, unzip, verify_tree
+from common import dump, file_map, match_identity, normalize_zip_mtimes, release_status, seal, sha256, unzip, verify_tree, zip_tree
 from bundles import locked_windows
 from producer import validate_run
 from acceptance import MEDIA_CASES, OTHER_CASES, verify_acceptance
@@ -69,6 +69,19 @@ class PackagingTests(unittest.TestCase):
         seal(self.root)
         put(self.root / 'unexpected')
         with self.assertRaises(ValueError): verify_tree(self.root)
+
+    def test_zip_tree_requires_1980_timestamps_and_normalization_fixes_them(self):
+        # 上游归档可能带1970 mtime；zip_tree默认拒绝，归档前必须钳到ZIP可表示时间。
+        root = self.root / 'sources'
+        path = put(root / 'epoch.txt', b'x')
+        os.utime(path, (0, 0))
+        with self.assertRaises(ValueError):
+            zip_tree(root, self.root / 'sources.zip')
+        normalize_zip_mtimes(root)
+        self.assertGreaterEqual(path.stat().st_mtime, 315532800)
+        zip_tree(root, self.root / 'sources-ok.zip')
+        with zipfile.ZipFile(self.root / 'sources-ok.zip') as archive:
+            self.assertEqual(archive.namelist(), ['epoch.txt'])
 
     def test_missing_and_duplicate_manifest(self):
         put(self.root / 'runtime.dll')

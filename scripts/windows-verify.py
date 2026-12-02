@@ -70,16 +70,22 @@ def read_report(dist: Path, name: str) -> dict:
     return json.loads((dist / "checks" / name).read_text(encoding="utf-8-sig"))
 
 
-def finalize(dist: Path, tools: Path) -> None:
-    for name in [f"{PREFIX}-setup.exe", f"{PREFIX}-portable.zip", "Cargo.lock",
-                 f"Chenova-Oreach-v{VERSION}-source.zip", f"Chenova-Oreach-v{VERSION}-native-sources.zip"]:
+def finalize(dist: Path, tools: Path | None = None, installed: bool = True) -> None:
+    required = [f"{PREFIX}-portable.zip", "Cargo.lock",
+                f"Chenova-Oreach-v{VERSION}-source.zip", f"Chenova-Oreach-v{VERSION}-native-sources.zip"]
+    if installed:
+        required.insert(0, f"{PREFIX}-setup.exe")
+    for name in required:
         path = dist / name
         if not path.is_file() or path.stat().st_size == 0:
             raise ValueError(f"缺少交付文件：{path}")
     # jpackage 安装引导器可为 x86，应用、JVM 和引擎仍必须是 x64。
-    if pe_machine(dist / f"{PREFIX}-setup.exe") not in {0x14C, 0x8664}:
+    if installed and pe_machine(dist / f"{PREFIX}-setup.exe") not in {0x14C, 0x8664}:
         raise ValueError("安装 EXE 架构不可识别")
-    for name in ["image-self-test.json", "portable-self-test.json", "installed-self-test.json"]:
+    reports = ["image-self-test.json", "portable-self-test.json"]
+    if installed:
+        reports.append("installed-self-test.json")
+    for name in reports:
         report = read_report(dist, name)
         if report.get("ok") is not True or report.get("version") != VERSION:
             raise ValueError(f"引擎诊断未通过：{name}")
@@ -87,7 +93,8 @@ def finalize(dist: Path, tools: Path) -> None:
             raise ValueError(f"安全存储验收未通过：{name}")
         if report["connection"]["status"] != "connected" or not report["probe"]["message"]:
             raise ValueError(f"M1 回环验收未通过：{name}")
-    for name in ("image", "portable", "installed"):
+    loads = ("image", "portable", "installed") if installed else ("image", "portable")
+    for name in loads:
         native = read_report(dist, name + "-media-load.json")
         if native.get("status") != "passed" or len(native.get("libraries", {})) != 4:
             raise ValueError("实际媒体DLL装载未通过：" + name)
@@ -107,9 +114,11 @@ def finalize(dist: Path, tools: Path) -> None:
     dependencies = read_report(dist, "pe-dependencies.json")
     if not dependencies.get("dependencies") or dependencies.get("unresolved"):
         raise ValueError("PE 依赖审计未通过")
-    installer = read_report(dist, "installer.json")
-    if installer.get("installed") is not True or installer.get("uninstalled") is not True:
-        raise ValueError("安装器安装/卸载没有完成")
+    installer_report = None
+    if installed:
+        installer_report = read_report(dist, "installer.json")
+        if installer_report.get("installed") is not True or installer_report.get("uninstalled") is not True:
+            raise ValueError("安装器安装/卸载没有完成")
     lock = tomllib.loads((dist / "Cargo.lock").read_text(encoding="utf-8"))
     ornova = [package for package in lock["package"] if package["name"] == "ornova"]
     if len(ornova) != 1 or not ornova[0].get("source", "").startswith("git+") or "#" not in ornova[0]["source"]:
@@ -119,20 +128,21 @@ def finalize(dist: Path, tools: Path) -> None:
         "media_e2e": "pending-production-app-acceptance",
         "virtual_display": "blocked-signature-device-acceptance",
         "version": VERSION,
-        "installerVersion": "0.1.0",
+        "installerVersion": "0.1.0" if installed else None,
         "platform": "windows-x64",
+        "distribution": "installer" if installed else "portable-preview",
         "commit": os.environ["GITHUB_SHA"],
         "ornovaSource": ornova[0]["source"],
         "ref": os.environ["GITHUB_REF"],
         "runUrl": f'https://github.com/{os.environ["GITHUB_REPOSITORY"]}/actions/runs/{os.environ["GITHUB_RUN_ID"]}',
         "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
-        "tools": json.loads(tools.read_text(encoding="utf-8-sig")),
+        "tools": json.loads(tools.read_text(encoding="utf-8-sig")) if tools else None,
         "uiSmoke": ui["status"],
-        "installer": installer,
+        "installer": installer_report,
         "m1Evidence": "两个同机真实引擎端点进行 UDP 握手与加密消息往返",
     }
     (dist / "build-info.json").write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    record_candidate("windows", dist)
+    record_candidate("windows", dist, installer=installed)
     files = sorted(path for path in dist.rglob("*") if path.is_file() and path.name != "SHA256SUMS")
     hashes = []
     for path in files:
@@ -154,13 +164,18 @@ def main() -> None:
     final_parser = commands.add_parser("finalize")
     final_parser.add_argument("dist", type=Path)
     final_parser.add_argument("--tools", type=Path, required=True)
+    preview_parser = commands.add_parser("finalize-preview")
+    preview_parser.add_argument("dist", type=Path)
     options = parser.parse_args()
     if options.command == "image":
         verify_image(options.image)
     elif options.command == "package":
         package(options.image, options.dist)
-    else:
+    elif options.command == "finalize":
         finalize(options.dist, options.tools)
+    else:
+        # 预览镜像没有 EXE 安装器；只封存镜像/便携ZIP与既有诊断。
+        finalize(options.dist, installed=False)
 
 
 if __name__ == "__main__":

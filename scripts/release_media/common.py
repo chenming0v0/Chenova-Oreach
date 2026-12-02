@@ -141,6 +141,18 @@ def copy_unique(source, destination):
     shutil.copy2(source, destination)
 
 
+# ZIP 时间戳最早只能记录 1980-01-01；上游归档/注册表常带 1970 纪元 mtime。
+ZIP_EPOCH = 315532800
+
+
+def normalize_zip_mtimes(root):
+    """归档前把早于 1980 的 mtime 钳到 ZIP 可表示的最早时间。"""
+    for path in Path(root).rglob('*'):
+        if path.is_file() and path.stat().st_mtime < ZIP_EPOCH:
+            os.utime(path, (ZIP_EPOCH, ZIP_EPOCH))
+    return Path(root)
+
+
 def bindings(path, platform):
     text = '\n'.join(p.read_text(encoding='utf-8') for p in Path(path).rglob('*.kt'))
     common = ['request', 'platformToken', 'shutdownMedia', 'configurePlatformTailscale']
