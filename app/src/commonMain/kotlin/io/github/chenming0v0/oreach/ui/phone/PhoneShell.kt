@@ -96,7 +96,7 @@ fun PhoneApp(
         SideEffect { onWindowAppearance?.invoke(fullscreen || state.dark, background) }
         CompositionLocalProvider(LocalPhoneGuideTargets provides guideTargets, LocalScanCamera provides scanner) {
             PhoneShell(state, snapshot.media, mediaContent,
-                onGuide = onGuide ?: { if (mounts.phoneGuide != null) guideReplay++ else guideController.replay() },
+                onGuide = onGuide ?: { if (mounts.phoneGuide != null) guideReplay += 1 else guideController.replay() },
                 onScan = onScan, back = back,
                 guideBack = guideController::skip,
                 sessionContent = {

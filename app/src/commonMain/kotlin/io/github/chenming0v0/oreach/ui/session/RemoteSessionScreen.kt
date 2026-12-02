@@ -117,6 +117,7 @@ fun PhoneRemoteScreen(
     val barHidden = state.hideBar == HideBarMode.ALL ||
         (state.hideBar == HideBarMode.KEYMAP && keymap.on)
     val railWidth = if (state.fullscreen || pip) 0.dp else 72.dp
+    val operationTarget = if (guideStep == 0) Modifier else Modifier.onGloballyPositioned { operationBounds = it.boundsInRoot() }
 
     Box(modifier.fillMaxSize().background(Color.Black)) {
         Box(
@@ -142,8 +143,7 @@ fun PhoneRemoteScreen(
                 state.fullscreen -> {
                     RemoteFullscreenHandle(
                         onClick = { state.toggleFullscreen() },
-                        modifier = Modifier.align(Alignment.CenterEnd),
-                        opsModifier = if (guideStep == 0) Modifier else Modifier.onGloballyPositioned { operationBounds = it.boundsInRoot() },
+                        modifier = Modifier.align(Alignment.CenterEnd).then(operationTarget),
                     )
                 }
                 keyboardOpen || editOverlay -> Unit
@@ -174,6 +174,7 @@ fun PhoneRemoteScreen(
                             input.chord("Win+Tab")
                         },
                         modifier = Modifier.align(Alignment.CenterEnd),
+                        opsModifier = operationTarget,
                     )
                 }
             }
