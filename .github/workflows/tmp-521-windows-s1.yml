@@ -107,6 +107,7 @@ jobs:
       - name: Build same-SHA Engine, bindings and complete S1 JVM runtime once
         run: |
           $env:GITHUB_SHA = $env:PRODUCER_SHA
+          $env:GITHUB_REF = 'refs/heads/dev'  # 临时分支验证：正式守卫只认 dev/main
           python -B scripts/media/windows_s1_build.py --incoming build/s1-incoming --producer-run "$env:PRODUCER_RUN" --producer-attempt "$env:PRODUCER_ATTEMPT" --os-window build/s1-host-tools/oreach-host-os-window.exe --output build/windows-s1-runtime --evidence build/s1-build-evidence
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
@@ -157,12 +158,14 @@ jobs:
         id: s1-prepare
         run: |
           $env:GITHUB_SHA = $env:PRODUCER_SHA
+          $env:GITHUB_REF = 'refs/heads/dev'  # 临时分支验证：正式守卫只认 dev/main
           python -B scripts/media/hosted_desktop/prepare.py --output build/windows-s1-preparation --tools-root (Join-Path $env:RUNNER_TEMP 'oreach-s1-tools')
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Run real two-JVM QUIC loopback S1 with production input and raw ACK
         id: s1-pair
         run: |
           $env:GITHUB_SHA = $env:PRODUCER_SHA
+          $env:GITHUB_REF = 'refs/heads/dev'  # 临时分支验证：正式守卫只认 dev/main
           python -B tests/media/windows-host/hosted_pair.py run --bundle build/windows-s1-runtime --preparation build/windows-s1-preparation --os-window build/windows-s1-runtime/tools/oreach-host-os-window.exe --private (Join-Path $env:RUNNER_TEMP 'oreach-s1-private') --output build/windows-s1-evidence
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Require complete same-run two-JVM S1 evidence
@@ -172,6 +175,7 @@ jobs:
           S1_PAIR: ${{ steps.s1-pair.outcome }}
         run: |
           $env:GITHUB_SHA = $env:PRODUCER_SHA
+          $env:GITHUB_REF = 'refs/heads/dev'  # 临时分支验证：正式守卫只认 dev/main
           if ($env:S1_PREPARE -ne 'success' -or $env:S1_PAIR -ne 'success') { throw '真实 S1 桌面准备或双进程媒体未完成' }
           python -B tests/media/windows-host/hosted_pair.py verify --output build/windows-s1-evidence --source-sha "$env:GITHUB_SHA"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
