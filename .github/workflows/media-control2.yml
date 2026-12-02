@@ -3,6 +3,10 @@ name: Media Native Control2
 on:
   workflow_dispatch:
     inputs:
+      native_cache_trial:
+        description: 仅在精简分支比较 Windows Native 冷热缓存
+        type: boolean
+        default: false
       clients_expanded_lock:
         description: 已审核的客户端UCRT64锁路径；首次留空生成待审核快照
         type: string
@@ -59,12 +63,14 @@ jobs:
           REF: ${{ github.ref_name }}
         run: '[[ "$REF" == dev || "$REF" == main || ( "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/codex/ci-slim-safe ) ]]'
   sources-and-sunshine:
+    if: ${{ (github.ref != 'refs/heads/codex/ci-slim-safe' || !inputs.native_cache_trial) }}
     needs: branch-policy
     uses: ./.github/workflows/media-source-control2.yml
     with:
       windows: true
       expanded_lock: ${{ inputs.sunshine_expanded_lock || '' }}
   windows-wasapi-tone:
+    if: ${{ (github.ref != 'refs/heads/codex/ci-slim-safe' || !inputs.native_cache_trial) }}
     runs-on: windows-2022
     timeout-minutes: 45
     steps:
@@ -414,14 +420,14 @@ jobs:
         shell: msys2 {0}
         run: python -B scripts/media/windows_native_cache.py setup
       - name: Cache verified Windows native downloads
-        if: steps.native-cache.outcome == 'success' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main')
+        if: steps.native-cache.outcome == 'success' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/codex/ci-slim-safe' && github.event_name == 'workflow_dispatch' && inputs.native_cache_trial))
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/oreach-downloads
           key: native-downloads-v1-${{ steps.native-cache.outputs.toolchain }}-${{ hashFiles('third_party/media/upstreams.lock.json') }}-${{ inputs.clients_expanded_lock && hashFiles(inputs.clients_expanded_lock) || 'bootstrap' }}
       - name: Cache UCRT64 compilation objects
-        if: steps.native-cache.outcome == 'success' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main')
+        if: steps.native-cache.outcome == 'success' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/codex/ci-slim-safe' && github.event_name == 'workflow_dispatch' && inputs.native_cache_trial))
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         continue-on-error: true
         env:
@@ -740,6 +746,7 @@ jobs:
           path: build/media-host-tools/
           if-no-files-found: error
   kotlin:
+    if: ${{ (github.ref != 'refs/heads/codex/ci-slim-safe' || !inputs.native_cache_trial) }}
     needs: branch-policy
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -767,6 +774,7 @@ jobs:
           name: media-kotlin-${{ github.run_id }}-${{ github.run_attempt }}
           path: build/media-kotlin-evidence/
   moonlight-source-check:
+    if: ${{ (github.ref != 'refs/heads/codex/ci-slim-safe' || !inputs.native_cache_trial) }}
     needs: branch-policy
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -801,6 +809,7 @@ jobs:
           name: moonlight-source-check-${{ github.run_id }}-${{ github.run_attempt }}
           path: build/moonlight-source-check/
   android-dependencies:
+    if: ${{ (github.ref != 'refs/heads/codex/ci-slim-safe' || !inputs.native_cache_trial) }}
     needs: [branch-policy, moonlight-source-check]
     runs-on: ubuntu-24.04
     timeout-minutes: 180
@@ -843,6 +852,7 @@ jobs:
             build/media-ndk-${{ matrix.abi }}/logs/
             build/media-ndk-${{ matrix.abi }}/dependency-build/logs/
   android-abi:
+    if: ${{ (github.ref != 'refs/heads/codex/ci-slim-safe' || !inputs.native_cache_trial) }}
     needs: android-dependencies
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -886,6 +896,7 @@ jobs:
           name: media-android-abi-${{ github.run_id }}-${{ github.run_attempt }}
           path: build/media-android-abi-evidence/
   android-client:
+    if: ${{ (github.ref != 'refs/heads/codex/ci-slim-safe' || !inputs.native_cache_trial) }}
     needs: android-dependencies
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -968,7 +979,7 @@ jobs:
             androidApp/build/outputs/apk/debug/androidApp-debug.apk
             androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk
   android-scan:
-    if: always() && !cancelled()
+    if: ${{ (github.ref != 'refs/heads/codex/ci-slim-safe' || !inputs.native_cache_trial) && (always() && !cancelled()) }}
     needs: [android-client]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -1033,7 +1044,7 @@ jobs:
           path: ${{ runner.temp }}/scan-evidence/
           if-no-files-found: error
   android-host-pair:
-    if: always() && !cancelled()
+    if: ${{ (github.ref != 'refs/heads/codex/ci-slim-safe' || !inputs.native_cache_trial) && (always() && !cancelled()) }}
     needs: [android-client]
     runs-on: ubuntu-24.04
     timeout-minutes: 150
@@ -1473,6 +1484,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
   windows-s1-runtime:
+    if: ${{ (github.ref != 'refs/heads/codex/ci-slim-safe' || !inputs.native_cache_trial) }}
     needs: [windows-native, sources-and-sunshine]
     runs-on: windows-2022
     timeout-minutes: 150
@@ -1558,7 +1570,7 @@ jobs:
           retention-days: 30
   windows-s1:
     needs: [interactive-resource, windows-s1-runtime]
-    if: needs.interactive-resource.outputs.ready == 'true'
+    if: ${{ (github.ref != 'refs/heads/codex/ci-slim-safe' || !inputs.native_cache_trial) && (needs.interactive-resource.outputs.ready == 'true') }}
     runs-on: windows-2022
     timeout-minutes: 45
     defaults:
@@ -1611,6 +1623,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
   interactive-resource:
+    if: ${{ (github.ref != 'refs/heads/codex/ci-slim-safe' || !inputs.native_cache_trial) }}
     needs: branch-policy
     runs-on: ubuntu-24.04
     outputs:
@@ -1630,7 +1643,7 @@ jobs:
           fi
   interactive:
     needs: [interactive-resource, windows-native, sources-and-sunshine]
-    if: needs.interactive-resource.outputs.ready == 'true'
+    if: ${{ (github.ref != 'refs/heads/codex/ci-slim-safe' || !inputs.native_cache_trial) && (needs.interactive-resource.outputs.ready == 'true') }}
     runs-on: windows-2022
     timeout-minutes: 90
     steps:
@@ -1757,7 +1770,7 @@ jobs:
           retention-days: 30
           include-hidden-files: true
   windows-media-gate:
-    if: always()
+    if: ${{ (github.ref != 'refs/heads/codex/ci-slim-safe' || !inputs.native_cache_trial) && (always()) }}
     needs: [windows-wasapi-tone, windows-native, sources-and-sunshine, kotlin, android-dependencies, android-abi, android-client, android-scan, android-host-pair, interactive-resource, interactive, windows-s1-runtime, windows-s1]
     runs-on: ubuntu-24.04
     steps:
