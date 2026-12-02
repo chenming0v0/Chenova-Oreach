@@ -37,10 +37,10 @@ def verify_layout(resources):
     reject_drivers(resources)
 
 
-def stage(incoming, work, tsnet, official_origin):
+def stage(incoming, work, tsnet, official_origin, allow_bootstrap=False):
     resources = REPO / 'desktopApp/build/generated/appResources'
     materials = resources / 'common/media-compliance'
-    clients, sunshine, expected = unpack_windows(incoming, work, materials)
+    clients, sunshine, expected = unpack_windows(incoming, work, materials, allow_bootstrap)
     native = resources / 'windows-x64/native'
     for path in (clients / 'native').glob('*.dll'):
         copy_unique(path, native / path.name)

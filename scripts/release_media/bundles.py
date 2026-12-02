@@ -22,21 +22,25 @@ def expected_producer(incoming):
     return expected
 
 
-def locked_windows(bundle):
+def locked_windows(bundle, allow_bootstrap=False):
     info = read(bundle / 'BUILD-INFO.json')
     lock = read(bundle / 'windows-expanded-lock.json')
-    if info.get('dependency_lock_mode') != 'locked' or lock.get('mode') != 'locked' or not lock.get('packages'):
+    mode = lock.get('mode')
+    if info.get('dependency_lock_mode') != mode or not lock.get('packages'):
+        raise ValueError('Windows运行库与expanded lock的锁模式不一致或锁为空')
+    # 同run调试运行包可以直接用本次已验签的首轮快照；正式候选不传allow_bootstrap。
+    if mode != 'locked' and not (allow_bootstrap and mode == 'bootstrap-review-required'):
         raise ValueError('Windows正式候选只接受已审核expanded lock重放；bootstrap不能发布')
 
 
-def windows(incoming, output, materials):
+def windows(incoming, output, materials, allow_bootstrap=False):
     expected = expected_producer(incoming)
     clients, host = output / 'clients', output / 'host'
     unpack(incoming, 'media-native-clients', 'media-release-clients-complete.zip', clients, expected, 'windows-native-clients')
     unpack(incoming, 'media-windows-sunshine', 'media-release-windows-complete.zip', host, expected, 'windows-sunshine')
     for bundle, name in ((clients, 'clients'), (host, 'sunshine')):
-        locked_windows(bundle)
-        copy_media_materials(bundle, name, expected, materials)
+        locked_windows(bundle, allow_bootstrap)
+        copy_media_materials(bundle, name, expected, materials, allow_bootstrap)
     sunshine = output / 'sunshine'
     unzip(host / 'sunshine-windows-x64-portable.zip', sunshine)
     verify_tree(sunshine, legacy=True)
