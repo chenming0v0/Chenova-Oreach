@@ -50,7 +50,7 @@ fn mtu_headers_and_queue_budgets_follow_frozen_contract() {
     assert_eq!(pending, [0, 1, 0]);
     assert!(control::read_header(|| Ok(Some(1025u32.to_be_bytes().to_vec()))).is_err());
     let counters = Counters::default();
-    let queue = PacketQueue::new(MediaChannel::Video);
+    let queue = PacketQueue::for_revision(MediaChannel::Video, NonZeroU64::new(1).unwrap());
     for n in 0..65 {
         queue.push(vec![n], &counters);
     }

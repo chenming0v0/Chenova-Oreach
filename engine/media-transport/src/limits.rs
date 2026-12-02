@@ -161,9 +161,6 @@ pub(crate) struct PacketQueue {
     index: usize,
 }
 impl PacketQueue {
-    pub fn new(channel: MediaChannel) -> Self {
-        Self::for_revision(channel, std::num::NonZeroU64::new(1).unwrap())
-    }
     pub fn for_revision(channel: MediaChannel, revision: StreamRevision) -> Self {
         let (cap, age) = match channel {
             MediaChannel::Video => (64, 50),
