@@ -109,8 +109,45 @@ for (const [scene, caption, key] of [['operation', '操作', 'ops'], ['keyboard'
     await reference.locator(`[data-act="ps-rail"][data-key="${key}"]`).click();
     await expect(page.getByText(scene === 'operation' ? '退出远控' : '电脑键盘', { exact: true }).last()).toBeAttached();
     await capturePair(page, reference, info, `landscape-remote-${scene}`, `remote-${scene}`, 'remote-ui-no-media');
+    if (scene === 'keyboard') {
+      await clickAction(page, '第 2 页');
+      await reference.locator('[data-act="ps-kpage"][data-i="1"]').click();
+      await expect(page.getByText('F1', { exact: true })).toBeAttached();
+      await capturePair(page, reference, info, 'landscape-remote-keyboard-pc-page-2', 'remote-keyboard-pc-page-2', 'remote-ui-no-media');
+      for (const [tab, label] of [['ime', '输入法'], ['keys', '快捷键']]) {
+        await clickAction(page, label);
+        await reference.locator(`[data-act="ps-kbtab"][data-tab="${tab}"]`).click();
+        await expect(reference.locator(`.ps-kb-body[data-tab="${tab}"]`)).toBeVisible();
+        await capturePair(page, reference, info, `landscape-remote-keyboard-${tab}`, `remote-keyboard-${tab}`, 'remote-ui-no-media');
+      }
+    }
   });
 }
+
+const operationSubpages = [
+  ['line', ['演示线路'], '线路'],
+  ['display', ['显示'], '显示'],
+  ['periph', ['外设'], '外设'],
+  ['more', ['更多'], '更多'],
+  ['pipset', ['更多', '小窗模式'], '小窗模式'],
+  ['hidebar', ['更多', '自动隐藏工具栏'], '自动隐藏工具栏'],
+  ['sys', ['系统快捷操作'], '系统快捷操作'],
+];
+
+for (const [subpage, labels, heading] of operationSubpages) test(`landscape operation ${subpage}`, async ({ page, context }, info) => {
+  const reference = await openReference(context, landscape, 'success', 'Dark');
+  await openRemoteComponents(page, reference, landscape);
+  await clickSemantic(page, page.getByText('操作', { exact: true }).last(), false);
+  await reference.locator('[data-act="ps-rail"][data-key="ops"]').click();
+  const parent = labels.length > 1 ? ['more', subpage] : [subpage];
+  for (const [index, label] of labels.entries()) {
+    await clickAction(page, label);
+    await reference.locator(`.ps-pbody [data-act="ps-page"][data-page="${parent[index]}"]`).click();
+  }
+  await expect(page.getByText(heading, { exact: true }).last()).toBeAttached();
+  await expect(reference.locator(`.ps-pbody[data-page="${subpage}"]`)).toBeVisible();
+  await capturePair(page, reference, info, `landscape-remote-operation-${subpage}`, `remote-operation-${subpage}`, 'remote-ui-no-media');
+});
 
 test('landscape keymap editing', async ({ page, context }, info) => {
   const reference = await openReference(context, landscape, 'success', 'Dark');

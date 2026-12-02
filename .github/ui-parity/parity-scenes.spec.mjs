@@ -2,7 +2,6 @@ import { test, expect } from './evidence.mjs';
 import { boot, clickAction, clickSemantic, control, field, navigate, useForm } from './interactions.mjs';
 import { openDevice, openRoute } from './flows.mjs';
 import { dialogPanel } from './semantic-locators.mjs';
-import { titleControl } from './title-controls.mjs';
 import { capturePair, openReference, referenceModal } from './parity-evidence.mjs';
 import { visualSizes } from './visual-matrix.mjs';
 
@@ -20,6 +19,36 @@ async function enterPublicField(page, label, value) {
 }
 
 for (const size of visualSizes.filter(({ name }) => name === 'phone' || name === 'desktop')) {
+  test(`${size.name} login picker and default route entry`, async ({ page, context }, info) => {
+    await boot(page, size, 'signed-out');
+    const reference = await openReference(context, size, 'signed-out', 'Dark');
+    await clickAction(page, '去登录');
+    await expect(dialogPanel(page, '登录')).toBeAttached();
+    await referenceModal(reference, { type: 'login-pick' });
+    await capturePair(page, reference, info, `${size.name}-login-pick`, 'login-pick');
+  });
+
+  test(`${size.name} default route before choosing a target`, async ({ page, context }, info) => {
+    await boot(page, size, 'success');
+    await navigate(page, '服务器');
+    const reference = await openReference(context, size, 'success', 'Dark', 'servers');
+    await clickAction(page, '默认线路');
+    await expect(dialogPanel(page, '默认线路')).toBeAttached();
+    await reference.locator('.route-card').click();
+    await expect(reference.getByText('自动选择', { exact: true })).toBeVisible();
+    await capturePair(page, reference, info, `${size.name}-default-route`, 'default-route');
+  });
+
+  test(`${size.name} official authenticated details`, async ({ page, context }, info) => {
+    await boot(page, size, 'success');
+    await navigate(page, '服务器');
+    const reference = await openReference(context, size, 'success', 'Dark', 'servers');
+    await clickAction(page, '官方服务器');
+    await expect(dialogPanel(page, '官方服务器')).toBeAttached();
+    await referenceModal(reference, { type: 'official-detail' });
+    await capturePair(page, reference, info, `${size.name}-official-detail`, 'official-detail');
+  });
+
   for (const [scene, label, modal, title] of [
     ['official-login', '官方服务器', { type: 'login-official', account: '', password: '' }, '登录官方服务器'],
     ['tailscale-login', 'Tailscale', { type: 'login-ts', key: '' }, '登录 Tailscale'],
@@ -42,6 +71,11 @@ for (const size of visualSizes.filter(({ name }) => name === 'phone' || name ===
       await expect(page.getByRole('textbox')).toHaveCount(1);
       await reference.evaluate(() => window.MF.update({ keyMode: true, key: '' }));
       await capturePair(page, reference, info, `${size.name}-tailscale-auth-key`, 'tailscale-auth-key');
+      await context.route('https://login.tailscale.com/**', route => route.abort());
+      await clickAction(page, '浏览器授权登录');
+      await expect(dialogPanel(page, '等待授权')).toBeAttached();
+      await reference.evaluate(() => window.MF.update({ waiting: true }));
+      await capturePair(page, reference, info, `${size.name}-tailscale-awaiting-auth`, 'tailscale-awaiting-auth', 'synthetic-account-service');
     }
     if (scene === 'server-add') {
       await useForm(page, title, ['服务器地址', '证书指纹（SHA-256）']);
@@ -51,6 +85,10 @@ for (const size of visualSizes.filter(({ name }) => name === 'phone' || name ===
       await expect(dialogPanel(page, '核对证书指纹')).toBeAttached();
       await reference.evaluate(({ url, fp }) => window.MF.update({ step: 2, url, fp }), { url: origin, fp: fingerprint });
       await capturePair(page, reference, info, `${size.name}-server-fingerprint`, 'server-fingerprint');
+      await clickAction(page, size.platform === 'android' ? '信任并保存' : '信任并继续');
+      await expect(dialogPanel(page, '登录 new.preview.example.invalid')).toBeAttached();
+      await reference.evaluate(() => window.MF.update({ step: 3, name: '', pwd: '' }));
+      await capturePair(page, reference, info, `${size.name}-server-credentials`, 'server-credentials', 'synthetic-account-service');
     }
   });
 
@@ -59,7 +97,7 @@ for (const size of visualSizes.filter(({ name }) => name === 'phone' || name ===
     await navigate(page, '我的');
     await expect(page.getByText(/账号密码|显示密码|隐藏密码/)).toHaveCount(0);
     if (size.platform === 'windows') {
-      await titleControl(page, 'account');
+      await clickAction(page, '账号');
       await clickAction(page, '我的账号');
     } else await clickAction(page, '官方演示账号');
     await expect(dialogPanel(page, '我的账号')).toBeAttached();
@@ -90,10 +128,14 @@ test('desktop notices and menu', async ({ page, context }, info) => {
   const size = visualSizes.find(({ name }) => name === 'desktop');
   await boot(page, size, 'success');
   const reference = await openReference(context, size, 'success', 'Dark');
-  await titleControl(page, 'notice');
+  await clickAction(page, '通知');
   await reference.locator('[data-pop="notice"]').click();
   await capturePair(page, reference, info, 'desktop-notices', 'notices');
-  await titleControl(page, 'menu');
+  await clickAction(page, '菜单');
   await reference.locator('[data-pop="menu"]').click();
   await capturePair(page, reference, info, 'desktop-menu', 'menu');
+  await clickAction(page, '手机作副屏');
+  await reference.locator('[data-pop="screen"]').click();
+  await expect(control(page, '布局方向')).toBeAttached();
+  await capturePair(page, reference, info, 'desktop-secondary-screen', 'secondary-screen');
 });

@@ -73,14 +73,14 @@ fun AssistPage(model: DesktopModel) {
                         color = c.onSurface2, size = 13.5.sp,
                     )
                 } else {
-                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column(Modifier.widthIn(max = 290.dp).guide(GuideTargetIds.ASSIST_HOST)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).guide(GuideTargetIds.ASSIST_HOST)
                             .clip(RoundedCornerShape(16.dp)).background(c.surface2)
                             .then(if (!model.host.allow) Modifier.alpha(0.4f) else Modifier)) {
                             HostRow("本设备 ID", model.host.id, wrapValue = true, trailing = {})
                         }
-                        DSmallButton("复制设备 ID", Modifier.align(Alignment.CenterVertically)) {
+                        DSmallButton("复制设备 ID") {
                             val id = model.host.id
                             if (id.isNotBlank()) runCatching { clipboard.setText(AnnotatedString(id)) }
                                 .onSuccess { model.showToast("设备 ID 已复制") }.onFailure { model.showToast("剪贴板写入失败") }
@@ -88,10 +88,6 @@ fun AssistPage(model: DesktopModel) {
                     }
                     DTxt(if (model.host.allow) "设备 ID 由 $home 分配，连接请求需在本机批准。" else "此账号的监听已关闭。",
                         modifier = Modifier.padding(top = 12.dp), color = c.onSurface2, size = 12.5.sp)
-                }
-                HostListening(model)
-                if (signed || model.pendingCount() > 0) Box(Modifier.padding(top = 12.dp).guide(GuideTargetIds.ASSIST_REFRESH)) {
-                    DSmallButton("协助请求 · ${model.pendingCount()}") { model.openModal(ApprovalsModal()) }
                 }
             }
         }
@@ -154,6 +150,18 @@ fun AssistPage(model: DesktopModel) {
                 }
             }
         }
+        if (signed || model.pendingCount() > 0) {
+            Column(Modifier.fillMaxWidth().padding(top = 16.dp).prototypeEnter(2)
+                .clip(RoundedCornerShape(18.dp)).background(c.surface).padding(horizontal = 22.dp, vertical = 16.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    DTxt("接收设置", Modifier.weight(1f), size = 17.sp, weight = FontWeight.SemiBold)
+                    DSmallButton("协助请求 · ${model.pendingCount()}", Modifier.guide(GuideTargetIds.ASSIST_REFRESH)) {
+                        model.openModal(ApprovalsModal())
+                    }
+                }
+                HostListening(model)
+            }
+        }
     }
 }
 
@@ -196,7 +204,7 @@ private fun HostRow(label: String, value: String, wrapValue: Boolean = false, tr
         Column(Modifier.weight(1f)) {
             DTxt(label, color = c.onSurface2, size = 12.5.sp)
             val displayValue = if (wrapValue) value.chunked(4).joinToString("\u200B") else value
-            DTxt(text = displayValue, modifier = Modifier.padding(top = 3.dp), size = 22.sp, weight = FontWeight.SemiBold)
+            DTxt(text = displayValue, modifier = Modifier.padding(top = 3.dp), size = 19.sp, weight = FontWeight.SemiBold)
         }
         trailing()
     }

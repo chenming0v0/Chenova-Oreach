@@ -35,6 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -75,7 +77,8 @@ fun RemoteOperationPanel(
             Box(Modifier.fillMaxWidth().height(46.dp)) {
                 SinkBox(
                     onClick = onBack,
-                    modifier = Modifier.align(Alignment.CenterStart).padding(start = 6.dp).size(32.dp),
+                    modifier = Modifier.align(Alignment.CenterStart).padding(start = 6.dp).size(32.dp)
+                        .semantics { contentDescription = "返回" },
                     shape = RoundedCornerShape(10.dp),
                     color = Color.Transparent,
                 ) {

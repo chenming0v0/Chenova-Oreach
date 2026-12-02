@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -104,7 +105,7 @@ private fun RouteImage(source: String, width: Dp, height: Dp, phase: Float, anim
             painter = painterResource(Res.drawable.prototype_landscape),
             contentDescription = null,
             modifier = Modifier.requiredSize(width * 1.2f, height * 1.2f)
-                .then(if (glass) Modifier.blur(26.dp) else Modifier)
+                .then(if (glass) Modifier.blur(26.dp, BlurredEdgeTreatment.Unbounded) else Modifier)
                 .graphicsLayer {
                     scaleX = if (animateBackground) 1.02f + phase * .08f else 1f
                     scaleY = scaleX

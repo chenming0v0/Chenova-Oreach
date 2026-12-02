@@ -60,6 +60,7 @@ import io.github.chenming0v0.oreach.ui.guide.guideTarget
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 import io.github.chenming0v0.oreach.ui.theme.PrototypeEnter
 import io.github.chenming0v0.oreach.ui.theme.prototypeEnter
+import kotlinx.coroutines.delay
 
 /**
  * 桌面远控窗口的控制中心。放在窗口最上层，内部自带点击空白关闭的遮罩。
@@ -80,6 +81,14 @@ fun RemoteControlCenter(
     if (!ui.expanded) return
     val density = LocalDensity.current
     val mainScroll = rememberScrollState()
+    val backdrop = remember { MutableInteractionSource() }
+    val outsideMenus by backdrop.collectIsHoveredAsState()
+    LaunchedEffect(outsideMenus, ui.section) {
+        if (outsideMenus && ui.section != null) {
+            delay(140)
+            if (state.nextBitrateDraft == null) ui.section = null
+        }
+    }
     var origin by remember { mutableStateOf(Offset.Zero) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(focus) { focus.requestFocus() }
@@ -90,8 +99,9 @@ fun RemoteControlCenter(
         Box(
             Modifier
                 .fillMaxSize()
+                .hoverable(backdrop)
                 .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
+                    interactionSource = backdrop,
                     indication = null,
                     onClick = onClose,
                 ),

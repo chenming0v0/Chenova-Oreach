@@ -215,7 +215,8 @@ private fun DesktopTitleBar(model: DesktopModel, dragArea: @Composable (@Composa
                 Box(Modifier.align(Alignment.TopEnd).offset(x = (-9).dp, y = 7.dp).size(7.dp).clip(CircleShape).background(c.poor))
             }
             TitleHint("账号", model.popover == null) {
-                DHoverBox(Modifier.size(38.dp, 34.dp).desktopAnchor(model, DesktopPopoverKind.Account),
+                DHoverBox(Modifier.size(38.dp, 34.dp).desktopAnchor(model, DesktopPopoverKind.Account)
+                    .semantics { contentDescription = "账号" },
                     shape = RoundedCornerShape(10.dp), onClick = { togglePopover(model, DesktopPopoverKind.Account) }) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         if (id != null) DCatAvatar(24.dp) else DIcon("me", 20.dp, c.onSurface, 1.7f)
@@ -241,7 +242,7 @@ private fun DesktopTitleBar(model: DesktopModel, dragArea: @Composable (@Composa
 private fun TitleAction(icon: String, title: String, model: DesktopModel, kind: DesktopPopoverKind) {
     TitleHint(title, model.popover == null) {
         DHoverBox(
-            Modifier.size(38.dp, 34.dp).desktopAnchor(model, kind),
+            Modifier.size(38.dp, 34.dp).desktopAnchor(model, kind).semantics { contentDescription = title },
             shape = RoundedCornerShape(10.dp),
             onClick = { togglePopover(model, kind) },
         ) {
@@ -259,7 +260,7 @@ private fun TitleHint(label: String, enabled: Boolean, content: @Composable () -
         visible = false
         if (hovered && enabled) { delay(360); visible = true }
     }
-    Box(Modifier.hoverable(source).semantics { contentDescription = label }) {
+    Box(Modifier.hoverable(source)) {
         content()
         if (visible && hovered && enabled) {
             val offset = with(LocalDensity.current) { 29.dp.roundToPx() }
@@ -396,7 +397,7 @@ private fun SideDevice(model: DesktopModel, d: DesktopDevice) {
                 size = 14.5.sp,
                 maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                color = if (d.online) c.onSurface else c.onSurface2,
+                color = c.onSurface,
             )
             if (model.controllers(d).isNotEmpty()) {
                 Row(

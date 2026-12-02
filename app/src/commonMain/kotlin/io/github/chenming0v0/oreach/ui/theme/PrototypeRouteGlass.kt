@@ -45,14 +45,16 @@ internal fun PrototypeRouteGlass(modifier: Modifier = Modifier, content: @Compos
             infiniteRepeatable(tween(6_200, easing = LinearEasing)), label = "sweep-position")
     } else null
     Box(modifier.shadow(7.dp, shape).clip(shape)
-        .background(Brush.linearGradient(listOf(Color(0x33FFFFFF), Color(0x0FFFFFFF), Color(0x1AFFFFFF))))
+        .background(Brush.linearGradient(listOf(Color(0x42FFFFFF), Color(0x1BFFFFFF), Color(0x26FFFFFF))))
         .drawWithCache {
             val random = Random(460)
-            val points = List((size.width * size.height / 9.dp.toPx().let { it * it }).toInt().coerceIn(0, 1500)) {
+            val points = List((size.width * size.height / 2.6.dp.toPx().let { it * it }).toInt().coerceIn(0, 16_000)) {
                 Offset(random.nextFloat() * size.width, random.nextFloat() * size.height)
             }
             onDrawBehind {
-                drawPoints(points, PointMode.Points, Color.White.copy(alpha = 0.13f), strokeWidth = 1.dp.toPx())
+                drawPoints(points, PointMode.Points, Color.White.copy(alpha = 0.075f), strokeWidth = 1f)
+                drawLine(Brush.horizontalGradient(listOf(Color.Transparent, Color(0x70FFFFFF), Color.Transparent)),
+                    start = Offset(18.dp.toPx(), 1.dp.toPx()), end = Offset(size.width - 18.dp.toPx(), 1.dp.toPx()))
                 val progress = sweep?.value ?: return@onDrawBehind
                 if (progress < 0.4f) {
                     val centerX = size.width * (progress * 4f - .35f)

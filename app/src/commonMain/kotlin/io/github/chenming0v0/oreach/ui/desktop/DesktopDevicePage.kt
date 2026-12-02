@@ -64,14 +64,14 @@ fun DevicePage(model: DesktopModel, d: DesktopDevice) {
                 Box(Modifier.size(7.dp).clip(CircleShape).background(if (on) c.good else c.off))
                 DTxt(if (on) "在线" else "离线", color = if (on) c.good else c.onSurface2, size = 13.sp, weight = FontWeight.Medium)
             }
-            DTxt(d.name, modifier = Modifier.weight(1f), size = 28.sp, weight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            DTxt(d.name, modifier = Modifier.weight(1f, fill = false), size = 28.sp, weight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val moreGuide = if (d.profileId != null && d.profileId != TAILSCALE_IDENTITY) GuideTargetIds.DEVICE_MORE_RENAME else GuideTargetIds.DEVICE_MORE
             Box(Modifier.guide(moreGuide).desktopAnchor(model, DesktopPopoverKind.DeviceMenu, d.id)) {
-                DIconButton("more", onClick = { model.openPopover(DesktopPopoverKind.DeviceMenu, d.id) }, iconSize = 22.dp, tint = c.onSurface)
+                DIconButton("more", onClick = { model.openPopover(DesktopPopoverKind.DeviceMenu, d.id) }, iconSize = 22.dp, tint = c.onSurface, label = "更多")
             }
         }
         Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            DeviceTags(model, d)
+            DeviceTags(model, d, showCount = true)
         }
         if (mine) ControlledBar(model, d)
         Column(Modifier.fillMaxWidth().prototypeEnter(1, PrototypeEnter.Page, d.id).clip(RoundedCornerShape(18.dp)).background(c.surface)) {

@@ -81,7 +81,7 @@ fun AllDevicesPage(model: DesktopModel) {
                     )
                     DSmallButton("如何添加设备") { model.openModal(HowAddModal()) }
                 }
-                DIconButton("close", onClick = { model.bannerVisible = false }, iconSize = 18.dp, tint = c.onSurface2)
+                DIconButton("close", onClick = { model.bannerVisible = false }, iconSize = 18.dp, tint = c.onSurface2, label = "关闭")
             }
         }
         val pcs = devs.filter { it.os == "win" }
@@ -185,7 +185,7 @@ private fun DeviceRow(model: DesktopModel, d: DesktopDevice, index: Int, guideId
                 size = 13.sp, maxLines = 1,
             )
             Spacer(Modifier.width(6.dp))
-            DIconButton("info", onClick = { model.openModal(DeviceInfoModal(d.id)) }, iconSize = 20.dp, tint = c.onSurface)
+            DIconButton("info", onClick = { model.openModal(DeviceInfoModal(d.id)) }, iconSize = 20.dp, tint = c.onSurface, label = "设备详情")
             Spacer(Modifier.width(2.dp))
             DIcon("chev-r", 18.dp, c.onSurface3, 1.8f)
         }

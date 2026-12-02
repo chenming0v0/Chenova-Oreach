@@ -37,6 +37,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -601,19 +602,8 @@ fun RemoteValueRow(
             .fillMaxWidth()
             .heightIn(min = 50.dp)
             .then(
-                if (onClick != null) Modifier.pointerInput(onClick, enabled) {
-                    if (!enabled) return@pointerInput
-                    awaitEachGesture {
-                        awaitFirstDown().consume()
-                        var pressed = true
-                        while (pressed) {
-                            val change = awaitPointerEvent().changes.firstOrNull() ?: break
-                            pressed = change.pressed
-                            if (!pressed) onClick()
-                            change.consume()
-                        }
-                    }
-                } else Modifier,
+                if (onClick != null) Modifier.clickable(remember { MutableInteractionSource() }, null,
+                    enabled = enabled, role = Role.Button, onClick = onClick) else Modifier,
             )
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

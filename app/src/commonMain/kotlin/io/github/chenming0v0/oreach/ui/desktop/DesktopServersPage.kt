@@ -105,20 +105,21 @@ private fun RouteHero(model: DesktopModel) {
             if (line != null) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     RouteStatusDot(active = line.base != null)
-                    DTxt(if (line.base != null) "实时" else "待测速", color = Color(0x99FFFFFF), size = 11.5.sp)
+                    DTxt(if (line.base != null) "最近测速" else "待测速", color = Color(0x99FFFFFF), size = 11.5.sp)
                 }
             }
         }
         PrototypeRouteGlass(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp).height(158.dp)) {
             if (line == null) {
                 Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp)) {
-                    DTxt("暂无可用线路", color = Color.White, size = 20.sp, weight = FontWeight.SemiBold)
-                    DTxt(
-                        if (model.identities().isEmpty()) "登录官方账号、添加自己的服务器或登录 Tailscale" else "选择设备后查询真实候选线路",
-                        modifier = Modifier.padding(top = 6.dp),
-                        color = Color(0xCCFFFFFF), size = 14.sp,
-                    )
-                    Spacer(Modifier.weight(1f))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                        DTxt("暂无可用线路", color = Color.White, size = 20.sp, weight = FontWeight.SemiBold)
+                        DTxt(
+                            if (model.identities().isEmpty()) "登录官方账号、添加自己的服务器或登录 Tailscale 后即可选择" else "先在设备页选择目标，再查询候选线路",
+                            modifier = Modifier.padding(top = 6.dp),
+                            color = Color(0xCCFFFFFF), size = 14.sp,
+                        )
+                    }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                         HeroSwitch(if (model.identities().isEmpty()) "去登录" else "查看")
                     }

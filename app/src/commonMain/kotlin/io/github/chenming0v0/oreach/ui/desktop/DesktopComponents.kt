@@ -52,6 +52,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
@@ -282,6 +283,7 @@ fun DIconButton(
     size: Dp = 34.dp,
     iconSize: Dp = 20.dp,
     tint: Color = OreachTheme.colors.onSurface,
+    label: String? = null,
 ) {
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
@@ -292,7 +294,8 @@ fun DIconButton(
     Box(
         Modifier.size(size).prototypePress(source, enabled = onClick != null, scale = OreachMotion.iconScale)
             .clip(RoundedCornerShape(10.dp)).background(bg).hoverable(source, onClick != null)
-            .then(if (onClick != null) Modifier.clickable(source, null, onClick = onClick) else Modifier),
+            .then(if (onClick != null) Modifier.clickable(source, null, role = Role.Button, onClick = onClick) else Modifier)
+            .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier),
         contentAlignment = Alignment.Center,
     ) { DIcon(icon, iconSize, tint) }
 }
