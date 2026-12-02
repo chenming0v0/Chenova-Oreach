@@ -36,7 +36,7 @@ class StreamConfigurationSourceTests(unittest.TestCase):
         self.assertIn('if (!handedOff) { stream?.failed(error); stream?.closed() }', start)
         self.assertEqual(text.count('StreamConfigurationOwner()'), 1)
         self.assertIn('streamConfigurationPort: StreamConfigurationPort get() = currentStream.port', text)
-        self.assertIn('WindowsCurrentStreamConfiguration(streamConfiguration, backend)', text)
+        self.assertIn('WindowsCurrentStreamConfiguration(streamConfiguration, backend, enabled = true)', text)
 
     def test_real_options_use_frozen_preference_and_common_json_serializer(self):
         helper = source(SHARED + 'WindowsStreamConfiguration.kt')
