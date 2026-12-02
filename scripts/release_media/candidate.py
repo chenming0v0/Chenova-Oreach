@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """记录最终候选资产身份；绝不把构建或回环诊断标为媒体验收。"""
 import argparse
-from common import REPO, copy_unique, dump, identity, nonempty, sha256, zip_tree
+from common import REPO, copy_unique, dump, identity, nonempty, release_status, sha256, zip_tree
 
 
 def record(platform, dist, abi=None):
@@ -13,7 +13,7 @@ def record(platform, dist, abi=None):
     else:
         assets = [prefix + '-windows-x64-' + suffix for suffix in ('setup.exe', 'portable.zip')]
     dump(dist / 'release-candidate.json', dict(identity(), schema=1, platform=platform, abi=abi,
-        status='candidate', media_e2e='pending', virtual_display='blocked-signature-device-acceptance',
+        status=release_status(), media_e2e='pending', virtual_display='blocked-signature-device-acceptance',
         assets={name: sha256(nonempty(dist / name)) for name in assets}))
 
 

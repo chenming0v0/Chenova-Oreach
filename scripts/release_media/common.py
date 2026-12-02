@@ -39,6 +39,23 @@ def identity(run_id=None, attempt=None):
                 lock_sha256=sha256(REPO / 'third_party/media/upstreams.lock.json'))
 
 
+def preview():
+    # 仅由工作流的preview输入设置；预览包不是候选，promote拒收。
+    return os.environ.get('OREACH_RELEASE_PREVIEW') == '1'
+
+
+def release_status():
+    return 'preview' if preview() else 'candidate'
+
+
+def producer_identity(record, run_id=None, attempt=None):
+    expected = identity(run_id or record['run_id'], attempt or record['run_attempt'])
+    if preview():
+        # producer.py已核对该SHA是当前源码的祖先且原生输入未变。
+        expected['source_sha'] = record['source_sha']
+    return expected
+
+
 def match_identity(info, expected):
     for key, value in expected.items():
         if str(info.get(key)) != str(value):

@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 import xml.etree.ElementTree as ET
-from common import REPO, dump, identity, match_identity, read, require_cloud, sha256
+from common import REPO, dump, identity, match_identity, producer_identity, read, require_cloud, sha256
 
 DESKTOP = 'io.github.chenming0v0.oreach.desktop.media.'
 REQUIRED_CLASSES = {DESKTOP + name for name in (
@@ -112,7 +112,7 @@ def audit(args):
             raise ValueError('实际checkout与工作流SHA不一致')
         producer = read(args.producer)
         report['producer'] = producer
-        match_identity(producer, identity(args.producer_run, args.producer_attempt))
+        match_identity(producer, producer_identity(producer, args.producer_run, args.producer_attempt))
         report['producer_manifest_sha256'] = sha256(args.producer)
     except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
         errors.append('来源校验失败：' + str(error))

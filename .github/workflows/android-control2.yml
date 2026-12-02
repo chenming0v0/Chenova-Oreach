@@ -9,6 +9,9 @@ on:
       producer_attempt:
         type: string
         required: true
+      preview:
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       producer_run:
@@ -20,9 +23,15 @@ on:
         type: string
         required: true
         default: '1'
+      preview:
+        description: 只出带preview标记的试用包；可用未审核依赖锁，不能晋级
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
+env:
+  OREACH_RELEASE_PREVIEW: ${{ inputs.preview && '1' || '0' }}
 concurrency:
   group: android-control2-${{ github.ref }}
   cancel-in-progress: true
@@ -192,8 +201,20 @@ jobs:
       - name: Archive complete release distribution
         if: matrix.variant == 'release'
         run: python3 scripts/package-cloud.py dist release-upload --name oreach-android-dist.zip --asset Chenova-Oreach-v0.1.0-control2.1-android-arm64.apk
+      - name: Export preview APK
+        if: matrix.variant == 'release' && inputs.preview
+        run: python3 -B scripts/release_media/preview.py --dist dist --producer build/release-incoming/producer.json --output preview-upload
+      - name: Upload preview APK
+        if: matrix.variant == 'release' && inputs.preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: oreach-preview-android-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: preview-upload/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
       - name: Upload cloud release assets
-        if: matrix.variant == 'release'
+        if: matrix.variant == 'release' && !inputs.preview
         uses: actions/upload-artifact@v4
         with:
           name: media-android-candidate-assets-${{ github.run_id }}-${{ github.run_attempt }}
@@ -212,7 +233,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: media-android-candidate-${{ matrix.variant }}-${{ matrix.abi }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: media-android-${{ inputs.preview && 'preview' || 'candidate' }}-${{ matrix.variant }}-${{ matrix.abi }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: dist/
           include-hidden-files: true
           if-no-files-found: error
@@ -245,7 +266,7 @@ jobs:
           packages: platform-tools
       - uses: actions/download-artifact@v4
         with:
-          name: media-android-candidate-debug-x86_64-${{ github.run_id }}-${{ github.run_attempt }}
+          name: media-android-${{ inputs.preview && 'preview' || 'candidate' }}-debug-x86_64-${{ github.run_id }}-${{ github.run_attempt }}
           path: inputs
       - name: Check downloaded artifact hashes
         working-directory: inputs

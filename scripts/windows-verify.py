@@ -14,6 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / "release_media"))
 from windows import verify_packaged
 from candidate import record as record_candidate
+from common import release_status
 
 VERSION = "0.1.0-control2.1"
 PRODUCT = "ChenovaOreachControl2"
@@ -114,7 +115,7 @@ def finalize(dist: Path, tools: Path) -> None:
     if len(ornova) != 1 or not ornova[0].get("source", "").startswith("git+") or "#" not in ornova[0]["source"]:
         raise ValueError("Cargo.lock 缺少唯一 Ornova git 提交记录")
     metadata = {
-        "status": "candidate",
+        "status": release_status(),
         "media_e2e": "pending-production-app-acceptance",
         "virtual_display": "blocked-signature-device-acceptance",
         "version": VERSION,

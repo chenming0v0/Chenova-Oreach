@@ -22,6 +22,18 @@ gh workflow run release-media-control2.yml --repo chenming0v0/Chenova-Oreach --r
   -f evidence_run="$EVIDENCE_RUN" -f evidence_attempt="$EVIDENCE_ATTEMPT"
 ```
 
+### 试用包（preview）
+
+`mode=preview`给负责人自用试装，不是候选，也不改变正式门槛：
+
+```bash
+gh workflow run release-media-control2.yml --repo chenming0v0/Chenova-Oreach --ref dev   -f mode=preview -f producer_run="$PRODUCER_RUN" -f producer_attempt="$PRODUCER_ATTEMPT"
+```
+
+- 与`build`走同一套编译、签名、平台测试和安装检查，只放开两点：Windows原生包可以是未审核的bootstrap锁快照；producer可以来自dev/main上的祖先SHA，前提是两者之间没有改动`producer.py`里`NATIVE_INPUTS`列出的原生构建输入，且上游锁相同。
+- 所有账本的`status`为`preview`。产物为`oreach-preview-{windows,android}-SHA-RUN-ATTEMPT`，文件名带`preview-短SHA`，附`PREVIEW.json`（`promotable=false`、所用producer的SHA/run）。
+- 不上传`media-*-candidate-assets-*`；`promote.py`找不到候选artifact，且只接受`status=candidate`，因此预览run无法晋级。
+
 `windows-control2.yml`及`android-control2.yml`现为带必填producer run/attempt的手动/reusable工作流，由新入口一起调用；取消旧的独立push/PR发布触发，避免同次变更重复编译昂贵媒体库或在无producer时继续交付引擎壳。它们也可单独dispatch生成候选，但正式晋级只接受新统一入口的候选run。
 
 构建模式只在各候选构建job成功后通过，保留候选artifact并明确完整媒体验收尚未完成；正式发布只能由promote模式校验证据后产生。producer总体可以因尚无交互资源而失败，但构建所需的确切jobs必须成功：Windows为`windows-native`和`sources-and-sunshine / {source-license,protocol-mtu,windows-sunshine}`；Android为`android-dependencies (ABI)`及`sources-and-sunshine / source-license`。候选不使用旧的`Chenova-Oreach-*-release-assets`名称，避免现有发布收集器误发布。只有promote成功才产生`Chenova-Oreach-complete-media-release-SHA-RUN-ATTEMPT`。

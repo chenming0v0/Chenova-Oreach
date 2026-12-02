@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """消费既有media producer布局，严格检查完整对应源码和可重放锁。"""
 from pathlib import Path
-from common import identity, match_identity, nonempty, read, sha256, unzip, verify_tree
+from common import match_identity, nonempty, preview, producer_identity, read, sha256, unzip, verify_tree
 from materials import copy_media_materials
 
 
@@ -17,7 +17,7 @@ def unpack(incoming, prefix, filename, output, expected, stage):
 
 def expected_producer(incoming):
     record = read(incoming / 'producer.json')
-    expected = identity(record['run_id'], record['run_attempt'])
+    expected = producer_identity(record)
     match_identity(record, expected)
     return expected
 
@@ -26,10 +26,10 @@ def locked_windows(bundle, allow_bootstrap=False):
     info = read(bundle / 'BUILD-INFO.json')
     lock = read(bundle / 'windows-expanded-lock.json')
     mode = lock.get('mode')
-    if info.get('dependency_lock_mode') != mode or not lock.get('packages'):
-        raise ValueError('Windows运行库与expanded lock的锁模式不一致或锁为空')
-    # 同run调试运行包可以直接用本次已验签的首轮快照；正式候选不传allow_bootstrap。
-    if mode != 'locked' and not (allow_bootstrap and mode == 'bootstrap-review-required'):
+    locked = info.get('dependency_lock_mode') == 'locked' and mode == 'locked'
+    bootstrap = info.get('dependency_lock_mode') == mode == 'bootstrap-review-required'
+    # 同run调试运行包可用本次已验签的首轮快照；预览包可用未审核的bootstrap快照，状态记为preview，不能晋级。
+    if not lock.get('packages') or not (locked or preview() or (allow_bootstrap and bootstrap)):
         raise ValueError('Windows正式候选只接受已审核expanded lock重放；bootstrap不能发布')
 
 
