@@ -19,7 +19,10 @@ def main():
         'motion: false,': 'motion: referenceParams.get("motion") === "live",',
     })
     replace_once(preview / 'Main.kt', {
-        '    val entry = parameter("entry")': '    val fixture = parameter("fixture")\n    val entry = parameter("entry")',
+        '    val secrets = DemoSecretStore(theme, scenario, parameter("guide") == "fresh")':
+            '    val fixture = parameter("fixture")\n'
+            '    val secrets = DemoSecretStore(theme, scenario, parameter("guide") == "fresh")\n'
+            '    if (fixture == "library") seedParityDeviceLibrary(secrets)',
         'publishContext(platform, scenario, entry, if (entry == "app") root else "PrototypeAssets")':
             'publishContext(platform, scenario, entry, if (fixture == "remote-ui") '
             '(if (platform == "android") "PhoneRemoteScreen" else "RemoteWindow") '

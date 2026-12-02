@@ -9,6 +9,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import io.github.chenming0v0.oreach.SecretStore
 import io.github.chenming0v0.oreach.ui.desktop.RemoteWindow
 import io.github.chenming0v0.oreach.ui.keymap.KeymapState
 import io.github.chenming0v0.oreach.ui.scan.ScanCameraContent
@@ -23,6 +24,25 @@ import io.github.chenming0v0.oreach.ui.session.RemoteSource
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlin.time.Clock
+
+internal fun seedParityDeviceLibrary(secrets: SecretStore) {
+    val now = Clock.System.now().toEpochMilliseconds()
+    val entries = listOf("6a".repeat(32) to "演示伙伴设备", "7b".repeat(32) to "演示备用伙伴")
+    secrets.write("device-library", buildJsonObject {
+        put("items", JsonArray(entries.mapIndexed { index, (id, name) -> buildJsonObject {
+            put("id", id)
+            put("name", name)
+            put("profile_id", DemoFixtures.official.id)
+            put("favorite", index == 0)
+            put("last_connected_at", now - (index + 1) * 60_000L)
+            put("recent_path", "官方服务器")
+        } }))
+    }.toString())
+}
 
 internal fun parityScanner(fixture: String): ScanCameraContent? = when (fixture) {
     "scan-finder", "scan-server" -> { modifier, detected, _ ->
