@@ -177,6 +177,11 @@ void capabilities_lifecycle() {
         check(failed.find("sdl_video_initialization_failed") != std::string::npos &&
               failed.find("\"codecs\":[]") != std::string::npos, "Initialization failure kept stale capability");
         clean();
+        // 直接重复同一真实失败路径，确认清理后不会被遗留 EVENTS 拒绝为资源占用。
+        const auto repeated = probe_decoder_modes();
+        check(!repeated.available() && repeated.reason == "sdl_video_initialization_failed",
+              "Repeated initialization failure retained SDL ownership");
+        clean();
     }
     // 用真实短期owner触发下一次idle刷新，不依赖等待TTL或测试专用缓存修改器。
     { Sink owner(window.get()); query(); }

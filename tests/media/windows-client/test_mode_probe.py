@@ -96,6 +96,23 @@ class DecoderModeProbeTests(unittest.TestCase):
 
 
 class RealConfigProbeTests(unittest.TestCase):
+    def test_sdl_failed_dependency_cleanup_preserves_existing_ownership(self):
+        root = Path(__file__).resolve().parents[3]
+        source = (root / 'engine/client/windows/native/mode_probe.cpp').read_text(encoding='utf-8')
+        guard = source.split('class SdlSubsystem {', 1)[1].split('class ProbeGlobals', 1)[0]
+        self.assertLess(guard.index('had_events_(SDL_WasInit(SDL_INIT_EVENTS) != 0)'),
+                        guard.index('initialized_(SDL_InitSubSystem(flags) == 0)'))
+        self.assertIn('if (initialized_) SDL_QuitSubSystem(flags_);', guard)
+        self.assertIn('else if (!had_events_ && SDL_WasInit(SDL_INIT_EVENTS)) '
+                      'SDL_QuitSubSystem(SDL_INIT_EVENTS);', guard)
+        self.assertNotIn('SDL_Quit()', source)
+        scenario = (root / 'tests/media/windows-client/mode_probe/cloud_main.cpp').read_text(encoding='utf-8')
+        failure = scenario.split('Hint failure(SDL_HINT_VIDEODRIVER, "oreach-invalid-probe-driver");', 1)[1]
+        self.assertLess(failure.index('clean();'), failure.index('const auto repeated = probe_decoder_modes();'))
+        self.assertIn('repeated.reason == "sdl_video_initialization_failed"', failure)
+        self.assertLess(failure.index('Repeated initialization failure retained SDL ownership'),
+                        failure.index('const auto recovered = query();'))
+
     def test_full_configuration_is_distinct_from_throughput(self):
         result = verify_diagnostic(config_result(), require_software=True)
         self.assertEqual(result['configured_fps'], [30, 60, 90, 120, 144])

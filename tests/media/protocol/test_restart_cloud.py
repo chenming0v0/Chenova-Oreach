@@ -4,7 +4,13 @@ import ast
 import copy
 from pathlib import Path
 import re
+import subprocess
+import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest import mock
+import run_restart_cloud as runner
+from restart_test_log import test_summary
 from cached_restart_evidence import CHECKS, ROOT, verify_native
 from client_stream_exports import CLIENT, CLIENT_STREAM_V2, check_symbols
 from run_restart_cloud import RESTART_TESTS
@@ -111,6 +117,116 @@ class RestartCloudTests(unittest.TestCase):
         self.assertIn("shutil.copy2(raw / 'evidence.json', output / 'evidence.json')", cloud)
         self.assertNotIn('shutil.copytree', cloud)
         self.assertIn('checksums(output)', cloud)
+
+
+class RustNativeLogTests(unittest.TestCase):
+    @staticmethod
+    def suite(names, *, native_output=False):
+        lines = [f'running {len(names)} tests']
+        for name in names:
+            tail = ('INFO: Windowed mode with DWM running\n'
+                    '[h264 @ 000001fdc0147440] Format yuv420p chosen by get_format().\n'
+                    'INFO: Renderer \'SDL\' chosen\nok') if native_output else 'ok'
+            lines.append(f'test {name} ... {tail}')
+        lines.append(f'test result: ok. {len(names)} passed; 0 failed; 0 ignored; '
+                     '0 measured; 0 filtered out; finished in 8.19s')
+        return '\n'.join(lines) + '\n'
+
+    def parse(self, text, required):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'native-windows.log'
+            path.write_bytes(text.encode('utf-8'))
+            return test_summary(path, required)
+
+    def test_native_output_splits_named_method_and_final_status(self):
+        name = 'msvc_loads_ucrt64_windows_sinks'
+        text = ('warning: unused workspace dependency `async-trait`\n'
+                '     Running native_loading.exe\n' + self.suite([name], native_output=True))
+        # 原云端日志混合 Rust 的 CRLF 与 native 库的 LF。
+        text = text.replace('running 1 tests\n', 'running 1 test\r\n').replace('\nok\n', '\nok\r\n')
+        self.assertEqual(self.parse(text, {name}),
+                         {'passed': 1, 'ignored': 0, 'filtered': 0, 'tests': [name]})
+
+    def test_multiple_targets_are_checked_individually(self):
+        text = self.suite(['first']) + '     Running second.exe\n' + self.suite([])
+        text += self.suite(['second'], native_output=True)
+        self.assertEqual(self.parse(text, {'first', 'second'})['passed'], 2)
+
+    def test_missing_duplicate_failed_skipped_and_wrong_counts_are_rejected(self):
+        valid = self.suite(['first', 'second'], native_output=True)
+        invalid = [
+            self.suite(['first']),
+            self.suite(['first', 'first']),
+            self.suite(['first', 'unknown']),
+            valid.replace('\nok\n', '\nFAILED\n', 1),
+            valid.replace('\nok\n', '\nignored\n', 1),
+            valid.replace('\nok\n', '\nignored, needs DLL\n', 1),
+            valid.replace('\nok\n', '\n', 1),
+            valid.replace('2 passed', '1 passed'),
+            valid.replace('running 2 tests', 'running 3 tests'),
+            valid.replace('0 failed', '1 failed'),
+            valid.replace('0 ignored', '1 ignored'),
+            valid.replace('0 measured', '1 measured'),
+            valid.replace('0 filtered', '1 filtered'),
+            valid.split('test result:', 1)[0],
+            valid + valid,
+            valid + 'test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; '
+                    '0 filtered out; finished in 0.00s\n',
+            valid + 'running 0 tests\n',
+            valid + 'ok\n',
+            valid.replace('running 2 tests\n', ''),
+        ]
+        for index, text in enumerate(invalid):
+            with self.subTest(case=index), self.assertRaises(ValueError):
+                self.parse(text, {'first', 'second'})
+        with self.assertRaises(ValueError):
+            self.parse(self.suite([]), set())
+
+    def test_runner_executes_two_native_targets_and_all_twelve_restarts(self):
+        self.run_mock()
+
+    def test_runner_keeps_native_process_and_log_failures(self):
+        self.run_mock(failure='exit')
+        self.run_mock(failure='missing-status')
+
+    def run_mock(self, failure=None):
+        names = [['load_ucrt64_library_from_rust_and_call_frozen_abi'],
+                 ['msvc_loads_ucrt64_windows_sinks'], sorted(RESTART_TESTS)]
+        commands = []
+
+        def execute(command, **kwargs):
+            index = len(commands)
+            commands.append(command)
+            self.assertEqual(command[-2:], ['--', '--test-threads=1'])
+            text = self.suite(names[index], native_output=True)
+            if index == 1 and failure == 'missing-status':
+                text = text.replace('\nok\n', '\n')
+            kwargs['stdout'].write(text)
+            return subprocess.CompletedProcess(command, 1 if index == 1 and failure == 'exit' else 0)
+
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            args = SimpleNamespace(output=base / 'output', bundle=base / 'bundle', fixtures=base / 'fixtures')
+            with mock.patch.object(runner, 'require_hosted'), mock.patch.object(runner, 'verify'), \
+                 mock.patch.object(runner, 'sha', return_value='b' * 64), \
+                 mock.patch.object(runner, 'check_library', return_value={}), \
+                 mock.patch.object(runner.os, 'add_dll_directory', create=True), \
+                 mock.patch.dict(runner.os.environ, GITHUB_SHA='a' * 40, GITHUB_RUN_ID='100', GITHUB_RUN_ATTEMPT='1'), \
+                 mock.patch.object(runner.subprocess, 'check_output', return_value='a' * 40), \
+                 mock.patch.object(runner.subprocess, 'run', side_effect=execute):
+                if failure:
+                    with self.assertRaises((ValueError, RuntimeError)):
+                        runner.run(args)
+                else:
+                    result = runner.run(args)
+                    self.assertEqual(result['status'], 'passed')
+                    self.assertEqual([row['tests']['passed'] for row in result['checks']], [1, 1, 12])
+                    self.assertIn('tests/media/protocol/restart_test_log.py', result['sources'])
+            self.assertEqual(len(commands), 2 if failure else 3)
+            self.assertEqual(commands[0][-6:-2], ['-p', 'oreach-media-client', '--test', 'native_loading'])
+            self.assertEqual(commands[1][-6:-2], ['-p', 'oreach-windows-media', '--test', 'native_loading'])
+            if not failure:
+                self.assertEqual(commands[2][-6:-2], ['-p', 'oreach-media-client', '--test', 'stream_restart'])
 
 
 if __name__ == '__main__':

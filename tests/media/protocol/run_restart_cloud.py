@@ -7,9 +7,10 @@ from pathlib import Path
 import subprocess
 import sys
 from client_stream_exports import ROOT, check_library, require_hosted
+from restart_test_log import test_summary
 
 sys.path.insert(0, str(ROOT / 'tests/media/transport'))
-from cloud_evidence import checksums, sha, test_summary
+from cloud_evidence import checksums, sha
 sys.path.insert(0, str(ROOT / 'scripts/media'))
 from prepare_interactive import verify
 
@@ -50,7 +51,7 @@ def run(args):
             'engine/media-client/src/ffi.rs', 'tests/media/protocol/CMakeLists.txt',
             'tests/media/protocol/cached_restart.rs', 'tests/media/protocol/cached_restart_support.rs',
             'tests/media/protocol/cached_restart_mock.cpp', 'tests/media/protocol/run_restart_cloud.py',
-            'tests/media/protocol/client_stream_exports.py')}
+            'tests/media/protocol/client_stream_exports.py', 'tests/media/protocol/restart_test_log.py')}
         libraries = {'OREACH_PROTOCOL_LIBRARY': runtime / 'oreach_media_client.dll',
                      'OREACH_WINDOWS_MEDIA_LIBRARY': runtime / 'oreach_windows_media.dll',
                      'OREACH_RESTART_MOCK_LIBRARY': fixtures / 'oreach_restart_mock.dll',

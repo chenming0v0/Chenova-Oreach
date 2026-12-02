@@ -15,10 +15,17 @@ namespace oreach::windows {
 namespace {
 class SdlSubsystem {
     Uint32 flags_;
+    bool had_events_;
     bool initialized_;
 public:
-    explicit SdlSubsystem(Uint32 flags) : flags_(flags), initialized_(SDL_InitSubSystem(flags) == 0) {}
-    ~SdlSubsystem() { if (initialized_) SDL_QuitSubSystem(flags_); }
+    explicit SdlSubsystem(Uint32 flags) : flags_(flags), had_events_(SDL_WasInit(SDL_INIT_EVENTS) != 0),
+        initialized_(SDL_InitSubSystem(flags) == 0) {}
+    ~SdlSubsystem() {
+        if (initialized_) SDL_QuitSubSystem(flags_);
+        // 固定 SDL 2.32.10 在 VIDEO/AUDIO 初始化失败时会遗留一次 EVENTS 依赖引用。
+        // probe 已独占空闲子系统；只回收本次新增的依赖，不关闭调用前已有的 EVENTS。
+        else if (!had_events_ && SDL_WasInit(SDL_INIT_EVENTS)) SDL_QuitSubSystem(SDL_INIT_EVENTS);
+    }
     bool ready() const { return initialized_; }
 };
 class ProbeGlobals {
