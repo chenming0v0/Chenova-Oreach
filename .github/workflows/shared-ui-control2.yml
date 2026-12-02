@@ -40,9 +40,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Verify prototype geometry and source assets
-        run: |
-          python -B scripts/ui/prototype_glyphs.py
-          python -B scripts/ui/test_prototype_assets.py
+        run: python -B scripts/ui/test_prototype_assets.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
