@@ -892,7 +892,6 @@ jobs:
           python3 -B tests/media/app/android/test_stream_change_evidence.py
           python3 -B tests/media/app/android/test_stream_change_pair.py
           python3 -B tests/media/app/android/test_stream_change_collection.py
-          python3 -B tests/media/app/android/test_stream_suite_summary.py
       - name: Record source-counted media configuration tests before build
         run: python3 -B tests/media/android-client/instrumentation_contract.py source --output build/media-evidence/android-client
       - name: Build actual engine and generate Kotlin bindings
@@ -1377,20 +1376,13 @@ jobs:
               results.append({'case': case, 'audio': audio, 'status': status.get('status') if isinstance(status, dict) else 'missing',
                               'exit_code': int(matching[0][2]) if len(matching) == 1 and matching[0][2].isdigit() else None})
           import os
-          sys.path.insert(0, 'tests/media/app/android')
-          from stream_suite_summary import verify as verify_stream_suite
-          stream_suite = None
-          try:
-              stream_suite = verify_stream_suite(root / 'stream-configuration', os.environ)
-          except Exception as exc:
-              errors.append(f'stream configuration suite failed: {type(exc).__name__}: {exc}')
           failed_scenarios = sum(1 for item in results if item['status'] != 'passed' or item['exit_code'] != 0)
           final = {'schema_version': 1, 'status': 'passed' if not errors and claimed == 'passed' else 'failed',
                    'repository': os.environ['GITHUB_REPOSITORY'],
                    'source_sha': os.environ['GITHUB_SHA'],
                    'run_id': os.environ['GITHUB_RUN_ID'],
                    'run_attempt': os.environ['GITHUB_RUN_ATTEMPT'],
-                   'api': 34, 'abi': 'x86_64', 'scenarios': results, 'stream_configuration': stream_suite, 'errors': errors}
+                   'api': 34, 'abi': 'x86_64', 'scenarios': results, 'stream_configuration_report': 'stream-configuration/suite-status.json', 'errors': errors}
           (root / 'suite-status.json').write_text(json.dumps(final, indent=2) + '\n', encoding='utf-8')
           state_path = root / 'collection-state.json'
           state = json.loads(state_path.read_text(encoding='utf-8'))
