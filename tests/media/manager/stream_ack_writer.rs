@@ -4,7 +4,11 @@ use super::*;
 #[test]
 fn bounded_queue_never_waits_for_writer_and_marks_loss() {
     let (sender, receiver) = mpsc::sync_channel(1);
-    let capture = Capture {sender: Mutex::new(Some(sender)), dropped: Arc::new(AtomicU64::new(0)), writer: Mutex::new(None)};
+    let capture = Capture {
+        sender: Mutex::new(Some(sender)),
+        dropped: Arc::new(AtomicU64::new(0)),
+        writer: Mutex::new(None),
+    };
     let before = Instant::now();
     // 暂停消费者，确定性填满队列；生产路径只能 try_send，不能等待磁盘。
     capture.record(b"{}");

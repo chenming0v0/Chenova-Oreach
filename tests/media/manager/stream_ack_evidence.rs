@@ -23,27 +23,58 @@ impl Peer {
         let host = ornova::Identity::generate().unwrap();
         let client = ornova::Identity::generate().unwrap();
         let host_key = host.public_key();
-        let mut listener = ornova::DirectListener::bind_with_grant_profile(host,
-            "127.0.0.1:0".parse().unwrap(), None, Some(client.public_key()), ornova::Grant::MediaSession,
-            ornova::MediaControlProfile::StreamV2).unwrap();
+        let mut listener = ornova::DirectListener::bind_with_grant_profile(
+            host,
+            "127.0.0.1:0".parse().unwrap(),
+            None,
+            Some(client.public_key()),
+            ornova::Grant::MediaSession,
+            ornova::MediaControlProfile::StreamV2,
+        )
+        .unwrap();
         let invite = listener.invite().unwrap();
-        let join = std::thread::spawn(move || listener.accept(Duration::from_secs(10)).unwrap().into_media().unwrap());
-        let approved = ManualMediaInvitation::connect(client, &invite, host_key, true,
-            ornova::CancelHandle::new(), Duration::from_secs(10)).unwrap();
+        let join = std::thread::spawn(move || {
+            listener
+                .accept(Duration::from_secs(10))
+                .unwrap()
+                .into_media()
+                .unwrap()
+        });
+        let approved = ManualMediaInvitation::connect(
+            client,
+            &invite,
+            host_key,
+            true,
+            ornova::CancelHandle::new(),
+            Duration::from_secs(10),
+        )
+        .unwrap();
         let descriptor = approved.descriptor().clone();
         let session = join.join().unwrap();
         let stream = session.open_bi(Duration::from_secs(2)).unwrap();
         let manager = MediaManager::new(Platform::new());
         let transport = manager.authorize(approved).unwrap();
-        let context = MediaContext {media_id: MediaSessionId(nz(700)), wire_media_id: WireMediaId(nz(77)),
-            session_id: descriptor.id, generation: descriptor.generation};
-        let mut peer = Self {manager, transport, session, stream, context};
+        let context = MediaContext {
+            media_id: MediaSessionId(nz(700)),
+            wire_media_id: WireMediaId(nz(77)),
+            session_id: descriptor.id,
+            generation: descriptor.generation,
+        };
+        let mut peer = Self {
+            manager,
+            transport,
+            session,
+            stream,
+            context,
+        };
         peer.send(&serde_json::to_vec(&offer(&peer.context, 47989)).unwrap());
         wait(|| peer.manager.received_offer().is_ok());
         peer
     }
     fn send(&mut self, raw: &[u8]) {
-        self.stream.write(&(raw.len() as u32).to_be_bytes()).unwrap();
+        self.stream
+            .write(&(raw.len() as u32).to_be_bytes())
+            .unwrap();
         // 故意分段，确认保存的是实际解帧后的 body 而非一次底层 read。
         for part in raw.chunks(37) {
             self.stream.write(part).unwrap();
@@ -72,9 +103,15 @@ fn capture(session: &str) -> (PathBuf, Vec<Value>, Value) {
     wait(|| {
         for entry in fs::read_dir(&directory).unwrap() {
             let path = entry.unwrap().path();
-            if !path.to_string_lossy().ends_with(".closed.json") { continue; }
-            let Ok(raw) = fs::read(&path) else { continue; };
-            let Ok(seal) = serde_json::from_slice::<Value>(&raw) else { continue; };
+            if !path.to_string_lossy().ends_with(".closed.json") {
+                continue;
+            }
+            let Ok(raw) = fs::read(&path) else {
+                continue;
+            };
+            let Ok(seal) = serde_json::from_slice::<Value>(&raw) else {
+                continue;
+            };
             if seal["capture"]["session_id"] == session {
                 found = Some((directory.join(seal["file"].as_str().unwrap()), seal));
                 return true;
@@ -87,19 +124,34 @@ fn capture(session: &str) -> (PathBuf, Vec<Value>, Value) {
     assert_eq!(seal["status"], "complete");
     assert_eq!(seal["dropped"], 0);
     assert_eq!(seal["summary"]["bytes"], raw.len());
-    assert_eq!(seal["summary"]["sha256"], format!("{:x}", Sha256::digest(&raw)));
-    let rows: Vec<Value> = std::str::from_utf8(&raw).unwrap().lines().map(|s| serde_json::from_str(s).unwrap()).collect();
+    assert_eq!(
+        seal["summary"]["sha256"],
+        format!("{:x}", Sha256::digest(&raw))
+    );
+    let rows: Vec<Value> = std::str::from_utf8(&raw)
+        .unwrap()
+        .lines()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
     assert_eq!(rows[0], seal["capture"]);
     assert_eq!(rows[0]["source_sha"], std::env::var("GITHUB_SHA").unwrap());
     assert_eq!(rows[0]["run_id"], std::env::var("GITHUB_RUN_ID").unwrap());
-    assert_eq!(rows[0]["run_attempt"], std::env::var("GITHUB_RUN_ATTEMPT").unwrap());
+    assert_eq!(
+        rows[0]["run_attempt"],
+        std::env::var("GITHUB_RUN_ATTEMPT").unwrap()
+    );
     assert_eq!(seal["summary"]["count"], rows.len() - 1);
     for (index, row) in rows[1..].iter().enumerate() {
         assert_eq!(row["sequence"], index + 1);
-        let body = STANDARD.decode(row["raw_body_base64"].as_str().unwrap()).unwrap();
+        let body = STANDARD
+            .decode(row["raw_body_base64"].as_str().unwrap())
+            .unwrap();
         assert_eq!(row["raw_size"], body.len());
         assert_eq!(row["raw_sha256"], format!("{:x}", Sha256::digest(&body)));
-        assert_eq!(row["envelope"], serde_json::from_slice::<Value>(&body).unwrap());
+        assert_eq!(
+            row["envelope"],
+            serde_json::from_slice::<Value>(&body).unwrap()
+        );
     }
     (path, rows, seal)
 }
@@ -121,7 +173,11 @@ fn authenticated_reader_rejects_wrong_identity_and_retains_exact_received_bytes(
     let ack = peer.ack();
     for field in ["session_id", "generation", "wire_media_id"] {
         let mut wrong = ack.clone();
-        wrong[field] = if field == "session_id" { json!("e".repeat(32)) } else { json!(99) };
+        wrong[field] = if field == "session_id" {
+            json!("e".repeat(32))
+        } else {
+            json!(99)
+        };
         peer.send(&serde_json::to_vec(&wrong).unwrap());
     }
     let mut wrong_role = ack.clone();
@@ -138,10 +194,20 @@ fn authenticated_reader_rejects_wrong_identity_and_retains_exact_received_bytes(
     peer.finish();
     let (path, rows, _) = capture(&peer.context.session_id);
     assert_eq!(rows.len(), 2);
-    assert_eq!(STANDARD.decode(rows[1]["raw_body_base64"].as_str().unwrap()).unwrap(), raw);
+    assert_eq!(
+        STANDARD
+            .decode(rows[1]["raw_body_base64"].as_str().unwrap())
+            .unwrap(),
+        raw
+    );
     assert_eq!(rows[1]["envelope"], ack);
     let text = fs::read_to_string(&path).unwrap();
-    for forbidden in ["server_certificate_sha256", "pin", "oreach.media.features", "prepare"] {
+    for forbidden in [
+        "server_certificate_sha256",
+        "pin",
+        "oreach.media.features",
+        "prepare",
+    ] {
         assert!(!text.contains(forbidden));
     }
     // 独立发送端原始 body 随 artifact 保留，供 Python 再核验接收字节。

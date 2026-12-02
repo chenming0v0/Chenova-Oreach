@@ -245,7 +245,8 @@ impl MediaManager {
         }
         let (messages, incoming) = mpsc::sync_channel(8);
         let (stream_messages, stream_incoming) = mpsc::sync_channel(16);
-        let ack_evidence = super::stream_ack_evidence::Capture::from_env(&lease, role, wire.profile, kind);
+        let ack_evidence =
+            super::stream_ack_evidence::Capture::from_env(&lease, role, wire.profile, kind);
         let approved = Arc::new(Auth {
             retired: AtomicBool::new(false),
             ack_evidence,
