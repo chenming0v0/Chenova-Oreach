@@ -118,7 +118,7 @@ jobs:
           path: ${{ runner.temp }}/vdd77-device/evidence/**
           if-no-files-found: error
   acceptance:
-    if: always()
+    if: ${{ always() && inputs.device_test }}
     needs: [helper, driver, device]
     runs-on: ubuntu-24.04
     steps:
