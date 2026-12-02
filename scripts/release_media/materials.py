@@ -97,7 +97,7 @@ def collect_rust(metadata, output):
     packages = read(metadata)['packages']
     output.mkdir(parents=True, exist_ok=True)
     inventory = []
-    with zipfile.ZipFile(output / 'rust-sources.zip', 'x', zipfile.ZIP_DEFLATED) as archive:
+    with zipfile.ZipFile(output / 'rust-sources.zip', 'x', zipfile.ZIP_DEFLATED, strict_timestamps=False) as archive:
         for index, package in enumerate(packages):
             source = Path(package['manifest_path']).parent
             # Git依赖可能从workspace继承许可和构建文件，保存对应checkout源码根。
@@ -165,7 +165,7 @@ def collect_go(output, env=None):
                                                        cwd=root, env=env, text=True)))
     output.mkdir(parents=True, exist_ok=True)
     inventory = []
-    with zipfile.ZipFile(output / 'go-sources.zip', 'x', zipfile.ZIP_DEFLATED) as archive:
+    with zipfile.ZipFile(output / 'go-sources.zip', 'x', zipfile.ZIP_DEFLATED, strict_timestamps=False) as archive:
         for index, module in enumerate(modules):
             if module.get('Replace') or not module.get('Dir'):
                 raise ValueError('Go依赖缺实体或出现未锁定替换：' + module['Path'])
