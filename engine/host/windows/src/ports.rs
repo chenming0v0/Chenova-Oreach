@@ -189,3 +189,22 @@ pub(crate) fn preflight(endpoint: &LocalGameStreamEndpoint) -> MediaResult<()> {
     }
     Ok(())
 }
+
+/// 上一个持有者退出后，内核回收其套接字的实测延迟为数十毫秒；超过此时长仍被占用即为真实冲突。
+const RELEASE_WAIT: Duration = Duration::from_secs(2);
+
+/// 有限等待协商端口可绑定；check 让等待保持可取消，超时仍返回 port_in_use。
+pub(crate) fn wait_free(
+    endpoint: &LocalGameStreamEndpoint,
+    check: impl Fn() -> MediaResult<()>,
+) -> MediaResult<()> {
+    let deadline = Instant::now() + RELEASE_WAIT;
+    loop {
+        check()?;
+        let result = preflight(endpoint);
+        if result.is_ok() || Instant::now() >= deadline {
+            return result;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}

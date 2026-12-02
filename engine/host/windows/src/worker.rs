@@ -430,7 +430,10 @@ impl Worker {
     ) -> MediaResult<HostPrepared> {
         self.check(&request.lease, Some(&operation), false)?;
         let display = display::select(&request.options.display_id)?;
-        ports::preflight(&request.endpoint)?;
+        // 上一个持有者刚退出时端口可能尚未释放；等待期间保持可取消，超时仍报告冲突。
+        ports::wait_free(&request.endpoint, || {
+            self.check(&request.lease, Some(&operation), false)
+        })?;
         let audio = if request.options.audio == AudioMode::Muted {
             crate::audio::muted_capabilities()
         } else {

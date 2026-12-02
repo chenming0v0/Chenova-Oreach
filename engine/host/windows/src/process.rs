@@ -32,6 +32,7 @@ impl Wake {
 }
 pub(crate) struct SunshineProcess {
     pub child: Child,
+    endpoint: LocalGameStreamEndpoint,
     control_pipe: Option<Mutex<StreamPipe>>,
     stdin: Option<File>,
     pub observation: Arc<Mutex<Observation>>,
@@ -57,6 +58,7 @@ impl SunshineProcess {
         }
         let mut value = Self {
             child,
+            endpoint: config.endpoint.clone(),
             control_pipe: control_pipe.map(Mutex::new),
             stdin: Some(pipes.stdin),
             observation,
@@ -235,6 +237,8 @@ impl SunshineProcess {
                 "Sunshine Job 尚未退出，保留停止状态供重试",
             ));
         }
+        // 进程退出后内核仍可能在回收套接字；端口可重新绑定才算停止完成，超时留给下次 prepare 报告。
+        let _ = ports::wait_free(&self.endpoint, || Ok(()));
         for reader in self.readers.drain(..) {
             reader.join().map_err(|_| {
                 fail(
