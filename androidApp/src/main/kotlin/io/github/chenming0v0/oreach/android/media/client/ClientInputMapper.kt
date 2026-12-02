@@ -19,6 +19,11 @@ class ClientInputMapper(private val sendBatch: (String) -> Unit) {
         val scroll: Boolean, val rawKeyboard: Boolean, val text: Boolean, val touch: Boolean,
         val globalBack: Boolean = false, val globalHome: Boolean = false,
     )
+    private companion object {
+        // 与上游 moonlight-android RelativeTouchContext 的双指滚动阈值/倍率一致。
+        const val SCROLL_THRESHOLD_PX = 25f
+        const val SCROLL_SPEED_FACTOR = 5f
+    }
     var capabilities = Capabilities(false, false, false, false, false, false, false)
     var nativePointerEnabled = true
         set(value) { if (field != value) { field = value; if (!value) releaseAll() } }
@@ -47,6 +52,11 @@ class ClientInputMapper(private val sendBatch: (String) -> Unit) {
     private var dragging = false
     private var mouseButtons = 0
     private var held = false
+    private var scrollIds: Pair<Int, Int>? = null
+    private var scrollLastX = 0f
+    private var scrollLastY = 0f
+    private var scrollDistance = 0f
+    private var gestureIgnored = false
     private val ready get() = connected && focused && mediaId != 0L
 
     fun session(id: Long, epoch: Long, active: Boolean) {
@@ -80,6 +90,7 @@ class ClientInputMapper(private val sendBatch: (String) -> Unit) {
                 .put("events", JSONArray().put(event("release_all"))).toString())
         }
         pointers.clear(); primary = -1; dragging = false; mouseButtons = 0; held = false
+        scrollIds = null; scrollLastX = 0f; scrollLastY = 0f; scrollDistance = 0f; gestureIgnored = false
     }
     private fun position(x: Float, y: Float) = Pair(
         ((x - content.left) / content.width().coerceAtLeast(1f)).coerceIn(0f, 1f),
@@ -123,13 +134,45 @@ class ClientInputMapper(private val sendBatch: (String) -> Unit) {
         }
         if (touchMode == TouchMode.DIRECT && !(capabilities.absoluteMouse && capabilities.mouseButtons)) return false
         if (touchMode == TouchMode.TRACKPAD && !(capabilities.relativeMouse && capabilities.mouseButtons)) return false
+        if (gestureIgnored) {
+            if (e.actionMasked == MotionEvent.ACTION_UP) {
+                gestureIgnored = false; primary = -1; dragging = false
+            }
+            return true
+        }
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (!content.contains(e.x, e.y)) return false
                 primary = id; lastX = e.x; lastY = e.y; downX = e.x; downY = e.y; downTime = e.eventTime
                 if (touchMode == TouchMode.DIRECT) { held = true; dragging = true; emit(listOf(absolute(e.x, e.y), button(touchButton, true))) }
             }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (scrollIds != null) return true
+                // host未提供触摸通道时，两指按下进入滚动：先撤销单指已按下的按键，再按双指中点位移发滚轮。
+                if (!capabilities.scroll || primary < 0 || e.pointerCount != 2) return false
+                if (held) { emit(listOf(button(touchButton, false))); held = false }
+                dragging = false
+                scrollIds = e.getPointerId(0) to e.getPointerId(1)
+                scrollLastX = (e.getX(0) + e.getX(1)) / 2f
+                scrollLastY = (e.getY(0) + e.getY(1)) / 2f
+                scrollDistance = 0f
+            }
             MotionEvent.ACTION_MOVE -> {
+                val ids = scrollIds
+                if (ids != null) {
+                    val first = e.findPointerIndex(ids.first); val second = e.findPointerIndex(ids.second)
+                    if (first < 0 || second < 0) { scrollIds = null; gestureIgnored = true; return true }
+                    val x = (e.getX(first) + e.getX(second)) / 2f
+                    val y = (e.getY(first) + e.getY(second)) / 2f
+                    scrollDistance += kotlin.math.abs(x - scrollLastX) + kotlin.math.abs(y - scrollLastY)
+                    val dy = y - scrollLastY
+                    scrollLastX = x; scrollLastY = y
+                    if (scrollDistance >= SCROLL_THRESHOLD_PX) {
+                        val vertical = (dy * SCROLL_SPEED_FACTOR).roundToInt().coerceIn(-32768, 32767)
+                        if (vertical != 0) emit(listOf(event("wheel").put("horizontal", 0).put("vertical", vertical)))
+                    }
+                    return true
+                }
                 val p = e.findPointerIndex(primary); if (p < 0) return false
                 val x = e.getX(p); val y = e.getY(p)
                 if (touchMode == TouchMode.DIRECT) emit(listOf(absolute(x, y)))
@@ -144,12 +187,29 @@ class ClientInputMapper(private val sendBatch: (String) -> Unit) {
                 }
                 lastX = x; lastY = y
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> if (id == primary) {
-                if (dragging) emit(listOf(button(touchButton, false)))
-                else if (e.eventTime - downTime < 350 && kotlin.math.abs(e.getX(index) - downX) + kotlin.math.abs(e.getY(index) - downY) < 12) {
-                    held = true; emit(listOf(button(touchButton, true), button(touchButton, false)))
+            MotionEvent.ACTION_POINTER_UP -> {
+                if (scrollIds != null) {
+                    // 滚动结束后的剩余触点不再移动或点击，直到全部抬起。
+                    scrollIds = null; gestureIgnored = true; primary = -1; dragging = false
+                    return true
                 }
-                primary = -1; dragging = false
+                if (id == primary) {
+                    if (dragging) emit(listOf(button(touchButton, false)))
+                    else if (e.eventTime - downTime < 350 && kotlin.math.abs(e.getX(index) - downX) + kotlin.math.abs(e.getY(index) - downY) < 12) {
+                        held = true; emit(listOf(button(touchButton, true), button(touchButton, false)))
+                    }
+                    primary = -1; dragging = false
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                if (scrollIds != null) { scrollIds = null; primary = -1; dragging = false; return true }
+                if (id == primary) {
+                    if (dragging) emit(listOf(button(touchButton, false)))
+                    else if (e.eventTime - downTime < 350 && kotlin.math.abs(e.getX(index) - downX) + kotlin.math.abs(e.getY(index) - downY) < 12) {
+                        held = true; emit(listOf(button(touchButton, true), button(touchButton, false)))
+                    }
+                    primary = -1; dragging = false
+                }
             }
             else -> return false
         }
