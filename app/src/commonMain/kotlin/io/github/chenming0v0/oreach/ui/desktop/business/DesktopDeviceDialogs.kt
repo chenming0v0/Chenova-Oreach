@@ -93,7 +93,7 @@ internal fun RenameContent(model: DesktopModel, m: RenameModal) {
 
 /* —— 更多工具 —— */
 @Composable
-internal fun ToolsContent(model: DesktopModel, m: ToolsModal) {
+internal fun ColumnScope.ToolsContent(model: DesktopModel, m: ToolsModal) {
     val c = OreachTheme.colors
     val d = model.device(m.deviceId) ?: return
     DialogTitle("更多工具")
@@ -124,6 +124,8 @@ internal fun ToolsContent(model: DesktopModel, m: ToolsModal) {
             }
         }
     }
+    ErrText(m.error)
+    if (m.busy) DialogDesc("正在处理…", 0.dp)
     BtnRow { DSecondaryButton("关闭", Modifier.weight(1f)) { model.closeModal() } }
 }
 

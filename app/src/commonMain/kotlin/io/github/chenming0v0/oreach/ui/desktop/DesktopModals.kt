@@ -50,7 +50,7 @@ fun DesktopModalHost(model: DesktopModel) {
     val m = model.modals.lastOrNull() ?: return
     val fixed = m is LoginOfficialModal || m is LoginPickModal || m is LoginTsModal || m is OfficialDetailModal ||
         m is TsDetailModal || m is AddServerModal || m is ServerDetailModal || m is AccountModal ||
-        m is RouteModal || m is DisplayModal || m is ConnectRouteModal
+        m is RouteModal || m is DisplayModal || m is ConnectRouteModal || m is ToolsModal
     key(m) {
         PrototypeModal(visible = m.visible, onDismiss = { model.closeModal() },
             onHidden = { model.finishModal(m) }, desktop = true,
