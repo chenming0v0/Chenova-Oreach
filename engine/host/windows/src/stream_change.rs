@@ -227,8 +227,10 @@ impl Worker {
     }
     fn stream_health(&self, operation: Option<&OperationContext>) -> MediaResult<()> {
         let session = self.session.as_ref().ok_or_else(cancelled)?;
-        self.check(&session.request.lease, Some(&session.operation), true)?;
-        self.check(&session.request.lease, operation, true)?;
+        // 配对失败重启在握手成功后才清restart；初始化沿原prepare的取消语义。
+        let changing = self.shared.control.lock().unwrap().stream_ready;
+        self.check(&session.request.lease, Some(&session.operation), changing)?;
+        self.check(&session.request.lease, operation, changing)?;
         crate::native::normal_desktop()?;
         crate::display::select(&session.request.options.display_id)?;
         let seen = session.process.observation.lock().unwrap();
