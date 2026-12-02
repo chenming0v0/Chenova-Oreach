@@ -69,6 +69,14 @@ class UiContractTest {
         assertEquals("a", value.savedDevice(value.projectDevices().first().key)?.profileId)
     }
 
+    @Test fun routeCardReadsTheRawRelayPathAndKeepsUnknownTransportUnconfirmed() {
+        val relay = ConnectionRoute("candidate-a", "自建服务器", RouteSource.SelfHosted, "relay-quic", true, "可连接")
+        val unknown = relay.copy(id = "candidate-b", path = "unknown")
+        val state = UiSnapshot(connection = ConnectionState(routes = RouteSelection(listOf(relay, unknown))))
+        assertEquals("中继 · 端到端加密", state.routeSummaryFor(relay.id, "server:home"))
+        assertEquals("连接路径待确认", state.routeSummaryFor(unknown.id, "server:home"))
+    }
+
     @Test fun serverLatencyIsLabeledAndExpiredOrOtherDeviceSamplesAreNotReused() {
         val sample = LatencySample(LatencyTarget.Server, "https://a.example", 1_000_000, 12.4)
         val route = ConnectionRoute("actual", "服务", RouteSource.SelfHosted, "direct-quic", true, "可连接 · 30 秒内有效", "a", "peer", sample,

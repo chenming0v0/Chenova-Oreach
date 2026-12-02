@@ -64,12 +64,16 @@ internal fun UiSnapshot.fastestCandidate(ids: Collection<String>): String? {
     return choices.minByOrNull { it.sample?.milliseconds ?: Double.MAX_VALUE }?.route?.id
 }
 
-internal fun routeSummary(source: String, path: String): String = when {
-    source == "official" -> "打洞直连 · 端到端加密"
-    source == "ts" && path.contains("derp", ignoreCase = true) -> "DERP 中转 · WireGuard 加密"
-    source == "ts" -> "WireGuard 加密 · 直连优先"
-    path.contains("relay", ignoreCase = true) -> "中继 · 端到端加密"
-    else -> "打洞直连 · 端到端加密"
+internal fun UiSnapshot.routeSummaryFor(routeId: String, source: String): String {
+    val path = connection.routes.routes.firstOrNull { it.id == routeId }?.path.orEmpty().lowercase()
+    return when {
+        source == "official" -> "打洞直连 · 端到端加密"
+        source == "ts" && path.contains("derp") -> "DERP 中转 · WireGuard 加密"
+        source == "ts" -> "WireGuard 加密 · 直连优先"
+        path == "relay-quic" || path == "relay" -> "中继 · 端到端加密"
+        path == "direct-quic" || path == "direct" -> "打洞直连 · 端到端加密"
+        else -> "连接路径待确认"
+    }
 }
 
 internal fun ConnectionState.recentRouteName(): String? {

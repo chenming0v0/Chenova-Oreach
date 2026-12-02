@@ -45,6 +45,11 @@ internal fun RoutePickModal(state: PhoneUiState, modal: PhoneModal.RoutePick) {
                                 }
                             }
                         }
+                        if (kind == SourceKind.Server) {
+                            state.servers.filterNot { server -> items.any { it.server?.id == server.id } }.forEach { server ->
+                                DialogRow(server.name, if (server.loggedIn) "暂无可用线路" else "未登录", flexibleKey = true)
+                            }
+                        }
                         if (items.isEmpty()) when {
                             kind == SourceKind.Official && !state.officialLoggedIn -> ActionOption("srv", "未登录", "登录官方账号后查看线路", "去登录") { state.push(PhoneModal.LoginOfficial()) }
                             kind == SourceKind.Tailscale && !state.tsLoggedIn -> ActionOption("srv", "未登录", "登录后可用点对点直连或 DERP 中转", "去登录") { state.push(PhoneModal.LoginTs()) }

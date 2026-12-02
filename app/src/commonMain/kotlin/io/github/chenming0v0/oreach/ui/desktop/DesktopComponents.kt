@@ -346,9 +346,15 @@ fun DLatency(model: DesktopModel, line: DesktopLine, size: TextUnit = 13.5.sp, m
     val color = when (level) {
         "good" -> c.good; "fair" -> c.fair; "poor" -> c.poor; else -> c.off
     }
+    val label = when {
+        off -> "超时"
+        measuring -> "测速中"
+        ms == null -> "待测速"
+        else -> "$ms ms"
+    }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         DBars(level, color)
-        DTxt(if (off) "超时" else if (measuring) "测速中" else "${ms} ms", color = color, size = size, weight = FontWeight.Medium, maxLines = 1)
+        DTxt(label, color = color, size = size, weight = FontWeight.Medium, maxLines = 1)
     }
 }
 

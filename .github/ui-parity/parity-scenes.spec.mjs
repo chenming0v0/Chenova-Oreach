@@ -37,8 +37,12 @@ for (const size of visualSizes.filter(({ name }) => name === 'phone' || name ===
     await navigate(page, '服务器');
     const reference = await openReference(context, size, 'success', 'Dark', 'servers');
     await clickAction(page, '默认线路');
-    await expect(dialogPanel(page, '默认线路')).toBeAttached();
+    const picker = dialogPanel(page, '默认线路');
+    await expect(picker).toBeAttached();
     await expect(control(page, '自动选择')).toBeAttached();
+    await expect(picker.getByText('演示家庭服务器', { exact: true })).toBeAttached();
+    await expect(picker.getByText('暂无可用线路', { exact: true })).toBeAttached();
+    await expect(control(page, '演示家庭服务器', picker)).toHaveCount(0);
     await reference.locator('.route-card').click();
     await expect(reference.getByText('自动选择', { exact: true })).toBeVisible();
     await capturePair(page, reference, info, `${size.name}-default-route`, 'default-route');

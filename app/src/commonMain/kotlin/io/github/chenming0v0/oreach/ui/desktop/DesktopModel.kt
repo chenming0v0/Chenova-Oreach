@@ -453,7 +453,7 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     }
     fun isAuto() = snapshot.connection.routes.selectedId == null
     fun currentLine(): DesktopLine? = if (isAuto()) autoLine() else line(routeId)?.takeIf { it.ok }
-    fun lineMeta(l: DesktopLine): String = routeSummary(l.srcKey, l.sub.substringBefore(" · "))
+    fun lineMeta(l: DesktopLine): String = snapshot.routeSummaryFor(l.id, l.srcKey)
     fun latOf(l: DesktopLine?): Int? = l?.base
     fun level(ms: Int?): String = when { ms == null -> "off"; ms <= 60 -> "good"; ms <= 120 -> "fair"; else -> "poor" }
     fun levelText(level: String): String = when (level) { "good" -> "流畅"; "fair" -> "一般"; "poor" -> "较差"; else -> "待测速" }

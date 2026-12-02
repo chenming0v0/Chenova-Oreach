@@ -137,10 +137,6 @@ fun PhoneShell(
 ) {
     val c = OreachTheme.colors
     val pageStates = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-    LaunchedEffect(state.detailId, state.devices) {
-        val deviceId = state.detailId
-        if (deviceId != null && state.devices.none { it.id == deviceId }) state.closeDetail()
-    }
     DisposableEffect(back) { onDispose { back?.handler = null } }
     SideEffect {
         back?.handler = {
@@ -185,6 +181,11 @@ fun PhoneShell(
                                     key.startsWith("device:") -> {
                                         val device = state.devices.firstOrNull { it.id == key.removePrefix("device:") }
                                         if (device != null) PhoneDevicePage(state, device)
+                                        else if (key == viewKey && state.detailId != null) {
+                                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                                PText("正在更新设备…", PhoneType.body, c.onSurface2)
+                                            }
+                                        }
                                     }
                                     key == PhoneTab.Devices.name -> PhoneDevicesPage(state)
                                     key == PhoneTab.Assist.name -> PhoneAssistPage(state)

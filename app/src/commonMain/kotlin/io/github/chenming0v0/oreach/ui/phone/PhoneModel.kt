@@ -373,7 +373,11 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
         } else if (!value.media.retainsResources) session = null
     }
     fun selectTab(next: PhoneTab) { invalidatePasswords(); tab = next; detailId = null }
-    fun openDevice(id: String) { detailId = id; resolveDevice(id)?.let { if (!snapshot.media.retainsResources) perform(UiAction.Discover(it)) } }
+    fun openDevice(id: String) {
+        if (devices.none { it.id == id }) return
+        detailId = id
+        resolveDevice(id)?.let { if (!snapshot.media.retainsResources) perform(UiAction.Discover(it)) }
+    }
     fun closeDetail() { detailId = null }
     fun push(modal: PhoneModal) {
         invalidatePasswords()
@@ -473,7 +477,7 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
     fun latOf(line: PhoneLine?): Int? = line?.base
     fun level(ms: Int?): String = when { ms == null -> "off"; ms <= 60 -> "good"; ms <= 120 -> "fair"; else -> "poor" }
     fun levelText(level: String): String = when (level) { "good" -> "流畅"; "fair" -> "一般"; "poor" -> "较差"; else -> "待测速" }
-    fun lineMeta(line: PhoneLine): String = routeSummary(line.srcKey, line.sub.substringBefore(" · "))
+    fun lineMeta(line: PhoneLine): String = snapshot.routeSummaryFor(line.id, line.srcKey)
     fun sampleLatency() { /* 兼容旧定时调用；实际测量必须由动作发起。 */ }
     fun updateServer(id: String, change: (PhoneServer) -> PhoneServer) { unavailable("请使用服务器配置或登录动作") }
     fun logoutOfficial() { snapshot.account.profiles.firstOrNull { it.source == IdentitySource.Official }?.let { perform(UiAction.Logout(it.id)) } }

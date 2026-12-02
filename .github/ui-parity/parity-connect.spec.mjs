@@ -50,6 +50,11 @@ for (const size of visualSizes.filter(({ name }) => name === 'phone' || name ===
     if (size.platform === 'android') await clickAction(page, '返回');
     await navigate(page, '服务器');
     await expect.poll(() => control(page, '默认线路').ariaSnapshot()).toContain(device);
+    if (size.platform === 'windows') {
+      const sidebar = control(page, '线路与登录');
+      await expect.poll(() => sidebar.ariaSnapshot()).toContain('待测速');
+      await expect.poll(() => sidebar.ariaSnapshot()).not.toContain('null ms');
+    }
     await capturePair(page, reference, info, `${size.name}-default-route-nonempty`, 'default-route-nonempty', scope);
     expect(await callsFor(page, 'connect')).toHaveLength(0);
     assertZeroMedia(await dtoCalls(page));

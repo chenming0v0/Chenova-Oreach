@@ -71,7 +71,11 @@ internal fun ColumnScope.RouteContent(model: DesktopModel, m: RouteModal) {
             if (model.servers.isEmpty()) {
                 RouteLoginPrompt("还没有服务器", "粘贴 TUI 输出的两项凭证即可添加", "添加", icon = "plus") { model.openModal(AddServerModal()) }
             } else {
-                lines.filter { it.src == "server" }.forEach { l -> RouteLineRow(model, l, selected = !auto && cur?.id == l.id, inUse = auto && cur?.id == l.id) }
+                val serverLines = lines.filter { it.src == "server" }
+                serverLines.forEach { line -> RouteLineRow(model, line, selected = !auto && cur?.id == line.id, inUse = auto && cur?.id == line.id) }
+                model.servers.filterNot { server -> serverLines.any { it.serverId == server.id } }.forEach { server ->
+                    DialogRow(server.name, if (server.loggedIn) "暂无可用线路" else "未登录", flexibleKey = true)
+                }
             }
         }
         RouteGroup("Tailscale", if (model.tsLoggedIn) model.tsName else "", GuideTargetIds.ROUTE_TS) {

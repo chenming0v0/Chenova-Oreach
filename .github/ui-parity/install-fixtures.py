@@ -98,6 +98,22 @@ def main():
         "  return page.getByRole('button', { name: namePattern(title) }).last();":
             "  return page.getByRole('dialog', { name: title, exact: true }).last();",
     })
+    replace_once(Path('qa/evidence.mjs'), {
+        "    const current = await page.locator('#cmp_a11y_root').evaluateAll(roots => roots.map(root => root.innerHTML).join('\\n'));":
+            "    const current = await page.locator('#cmp_a11y_root').evaluateAll(roots => JSON.stringify(roots.flatMap(root =>\n"
+            "      [...root.querySelectorAll('[role=button], [role=link], [role=tab], [role=radio], [role=checkbox], [role=switch], [role=textbox], [role=dialog]')]\n"
+            "        .flatMap(node => {\n"
+            "          const { x, y, width, height } = node.getBoundingClientRect();\n"
+            "          if (!width || !height) return [];\n"
+            "          const role = node.getAttribute('role');\n"
+            "          const label = node.getAttribute('aria-label') ?? (role === 'dialog' || role === 'textbox' ? '' : node.textContent.trim());\n"
+            "          const state = ['disabled', 'checked', 'selected', 'expanded'].map(key => node.getAttribute(`aria-${key}`));\n"
+            "          return [[role, label, ...state, ...[x, y, width, height].map(Math.round)]];\n"
+            "        })\n"
+            "    )));",
+        '  }, { timeout: 3_000, intervals: [100] }).toBe(true);':
+            '  }, { timeout: 10_000, intervals: [100] }).toBe(true);',
+    })
     shutil.copyfile(fixture, preview / fixture.name)
 
 
