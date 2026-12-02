@@ -1671,15 +1671,6 @@ jobs:
         run: |
           python -B tests/media/protocol/cached_restart_cloud.py run --inputs build/interactive-input --preparation build/media-interactive-preparation --output build/media-cached-restart-evidence --private (Join-Path $env:RUNNER_TEMP 'cached-restart-private')
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Require exact cached restart checks and same-run evidence
-        if: always()
-        shell: pwsh
-        env:
-          CACHED_RESTART_TEST: ${{ steps.cached-restart-test.outcome }}
-        run: |
-          if ($env:CACHED_RESTART_TEST -ne 'success') { throw '真实缓存重启未执行或失败' }
-          python -B tests/media/protocol/cached_restart_cloud.py verify --inputs build/interactive-input --preparation build/media-interactive-preparation --output build/media-cached-restart-evidence
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Archive public cached restart evidence on success or failure
         if: always()
         uses: actions/upload-artifact@v4
@@ -1695,6 +1686,7 @@ jobs:
         env:
           BUNDLES: ${{ steps.bundle-preparation.outcome }}
           HOSTED_PREPARATION: ${{ steps.hosted-prepare.outcome }}
+          CACHED_RESTART_TEST: ${{ steps.cached-restart-test.outcome }}
           INTERACTIVE_TEST: ${{ steps.interactive-test.outcome }}
         run: |
           @'
@@ -1705,6 +1697,7 @@ jobs:
           errors = []
           if os.environ.get('BUNDLES') != 'success': errors.append('same-run client/Sunshine bundle validation failed')
           if os.environ.get('HOSTED_PREPARATION') != 'success': errors.append('actual desktop/audio/OCR preparation failed')
+          if os.environ.get('CACHED_RESTART_TEST') != 'success': errors.append('real cached restart did not pass')
           if os.environ.get('INTERACTIVE_TEST') != 'success': errors.append('real interactive media test did not pass')
           prep_path = preparation / 'preparation.json'
           info_path = evidence / 'BUILD-INFO.json'

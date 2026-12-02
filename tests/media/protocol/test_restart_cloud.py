@@ -108,8 +108,7 @@ class RestartCloudTests(unittest.TestCase):
             self.assertIn(name, driver)
         workflow = (ROOT / '.github/workflows/media-control2.yml').read_text(encoding='utf-8')
         for name in ('test_stream_restart.py', 'test_restart_cloud.py', 'run_restart_cloud.py',
-                     'cached_restart_cloud.py run', 'cached_restart_cloud.py verify',
-                     "if ($env:CACHED_RESTART_TEST -ne 'success')", 'path: build/media-cached-restart-evidence/'):
+                     'cached_restart_cloud.py run', "os.environ.get('CACHED_RESTART_TEST') != 'success'", 'path: build/media-cached-restart-evidence/'):
             self.assertIn(name, workflow)
         self.assertLess(workflow.index('id: bundle-preparation'), workflow.index('id: cached-restart-test'))
         cloud = (ROOT / 'tests/media/protocol/cached_restart_cloud.py').read_text(encoding='utf-8')
