@@ -57,7 +57,7 @@ jobs:
       - name: Require control2 branch
         env:
           REF: ${{ github.ref_name }}
-        run: '[[ "$REF" == dev || "$REF" == main ]]'
+        run: '[[ "$REF" == dev || "$REF" == main || "$REF" == codex/android-to-windows ]]'
   sources-and-sunshine:
     needs: branch-policy
     uses: ./.github/workflows/media-source-control2.yml

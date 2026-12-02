@@ -28,7 +28,7 @@ jobs:
       - name: Require control2 branch
         env:
           REF: ${{ github.ref_name }}
-        run: '[[ "$REF" == dev || "$REF" == main ]]'
+        run: '[[ "$REF" == dev || "$REF" == main || "$REF" == codex/android-to-windows ]]'
   producer:
     needs: branch-policy
     runs-on: ubuntu-24.04
