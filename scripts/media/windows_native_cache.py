@@ -14,6 +14,7 @@ from fetch_sources import download_source
 from provenance import require_cloud_windows
 from source_lock import dump
 
+UCRT_PREFIX = 'mingw-w64-ucrt-x86_64-'
 VERSION = '4.12.2'
 ARCHIVE = f'ccache-{VERSION}-windows-x86_64.zip'
 SHA256 = '82c1b130b25cc162531dc7a062dc5ea99349cd536bc9eba8a66d976802d66516'
@@ -35,8 +36,11 @@ def setup():
         member, = [name for name in package.namelist() if name.rsplit('/', 1)[-1] == 'ccache.exe']
         with package.open(member) as src, (folder / 'ccache.exe').open('wb') as dst:
             shutil.copyfileobj(src, dst)
-    toolchain = hashlib.sha256()
-    for command in (['pacman', '-Q'], ['gcc', '-dumpmachine'], ['gcc', '-dumpfullversion'],
+    installed = subprocess.check_output(['pacman', '-Q'])
+    ucrt_packages = sorted(line for line in installed.splitlines() if line.startswith(UCRT_PREFIX.encode()))
+    append('GITHUB_OUTPUT', 'msys_packages=' + hashlib.sha256(b'\n'.join(ucrt_packages)).hexdigest())
+    toolchain = hashlib.sha256(installed)
+    for command in (['gcc', '-dumpmachine'], ['gcc', '-dumpfullversion'],
                     ['ld', '--version'], ['cmake', '--version'], ['ninja', '--version']):
         toolchain.update(subprocess.check_output(command))
     for key in ('ImageOS', 'ImageVersion', 'RUNNER_ARCH', 'CFLAGS', 'CXXFLAGS', 'CPPFLAGS', 'LDFLAGS'):

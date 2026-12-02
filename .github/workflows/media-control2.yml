@@ -423,9 +423,12 @@ jobs:
         if: steps.native-cache.outcome == 'success' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/codex/ci-slim-safe' && github.event_name == 'workflow_dispatch' && inputs.native_cache_trial))
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         continue-on-error: true
+        env:
+          DOWNLOAD_PREFIX: native-downloads-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('third_party/media/upstreams.lock.json') }}-
         with:
           path: ${{ runner.temp }}/oreach-downloads
-          key: native-downloads-v1-${{ steps.native-cache.outputs.toolchain }}-${{ hashFiles('third_party/media/upstreams.lock.json') }}-${{ inputs.clients_expanded_lock && hashFiles(inputs.clients_expanded_lock) || 'bootstrap' }}
+          key: ${{ env.DOWNLOAD_PREFIX }}${{ inputs.clients_expanded_lock && hashFiles(inputs.clients_expanded_lock) || steps.native-cache.outputs.msys_packages }}
+          restore-keys: ${{ env.DOWNLOAD_PREFIX }}
       - name: Cache UCRT64 compilation objects
         if: steps.native-cache.outcome == 'success' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/codex/ci-slim-safe' && github.event_name == 'workflow_dispatch' && inputs.native_cache_trial))
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830

@@ -341,11 +341,17 @@ def prepare(output, locked=None, lock_path=DEFAULT_LOCK, *, cache=None):
 
 
 def prepare_packages(output, locked, lock_path, keyring, *, cache=None):
+    cache_files = set()
+    downloaded_files = set()
+
     def fetch_package(url, target, digest=None):
         if cache is None:
             return download(url, target, digest)
         cached = cache / target.relative_to(output)
+        if not cached.is_file():
+            downloaded_files.add(cached)
         actual = download(url, cached, digest)
+        cache_files.add(cached)
         target.parent.mkdir(parents=True, exist_ok=True)
         if not target.exists():
             shutil.copyfile(cached, target)
@@ -418,6 +424,14 @@ def prepare_packages(output, locked, lock_path, keyring, *, cache=None):
         s['sha256'], s['signature_sha256'] = sources[s['filename']]
         print('已验签归档', p['name'], p['version'], flush=True)
     collect_licenses(output, packages, old_by_name)
+    if cache is not None:
+        # 版本更新只补下载缺项，保存前剔除这轮未使用的旧包和签名。
+        for kind in ('binary', 'source'):
+            for path in (cache / kind).iterdir():
+                if path.is_file() and path not in cache_files:
+                    path.unlink()
+        print(f'MSYS2 archives and signatures: reused={len(cache_files - downloaded_files)} '
+              f'downloaded={len(downloaded_files)}', flush=True)
     lock = load_lock(lock_path)
     expanded = {'schema': 1, 'mode': 'locked' if old else 'bootstrap-review-required',
                 'upstream_lock_sha256': lock['_sha256'], 'packages': packages,
