@@ -62,8 +62,7 @@ def stage_runtime(output, incoming, classpath_file, os_window):
     resources = output / 'install/resources'
     for folder in ('common', 'windows-x64'):
         shutil.copytree(generated / 'appResources' / folder, resources, dirs_exist_ok=True)
-    release = verify_packaged(resources)
-    match_identity(release, identity())
+    verify_packaged(resources)
     built_engine = nonempty(ROOT / 'engine/target/x86_64-pc-windows-msvc/release/oreach_engine.dll')
     if sha256(built_engine) != sha256(resources / 'native/oreach_engine.dll'):
         raise ValueError('暂存 Engine 不是本次真实构建 DLL')

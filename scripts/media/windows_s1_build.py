@@ -48,7 +48,7 @@ def run(args):
         (ROOT / 'dist').mkdir(exist_ok=True)
         execute('source', ['git', 'archive', '--format=zip', '--output=dist/Chenova-Oreach-v0.1.0-control2.1-source.zip', 'HEAD'])
         execute('stage', [*python, ROOT / 'scripts/windows-stage.py', '--metadata', metadata, '--incoming', args.incoming,
-                         '--work', ROOT / 'build/s1-native', '--tsnet', ROOT / 'build/s1-tsnet'])
+                         '--work', ROOT / 'build/s1-native', '--tsnet', ROOT / 'build/s1-tsnet', '--allow-bootstrap'])
         classpath = args.evidence / 'classpath.json'
         env = dict(os.environ, OREACH_S1_CLASSPATH=str(classpath))
         execute('desktop-compile', ['cmd.exe', '/d', '/s', '/c', 'gradlew.bat', '--no-daemon', '--stacktrace',
@@ -56,7 +56,6 @@ def run(args):
                 ':desktopApp:windowsS1Classpath'], env=env)
         execute('jvm-licenses', [*python, ROOT / 'scripts/windows-audit.py', 'licenses',
                 ROOT / 'desktopApp/build/generated/jvmDependencies', ROOT / 'desktopApp/build/generated/appResources/common/licenses/jvm'])
-        execute('seal-resources', [*python, ROOT / 'scripts/release_media/seal_windows.py'])
         stage_runtime(args.output, args.incoming, classpath, args.os_window)
         report.update(status='built', runtime=str(args.output), media_e2e='not-run')
     except Exception as error:

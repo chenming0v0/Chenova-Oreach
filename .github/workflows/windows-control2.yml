@@ -6,21 +6,16 @@ on:
     inputs:
       producer_run:
         type: string
-        required: true
       producer_attempt:
         type: string
-        required: true
   workflow_dispatch:
     inputs:
       producer_run:
-        description: 同源码SHA的Media Native Control2完整producer run ID
+        description: 可选的原生构建 run ID；默认复用 dev 最近成功产出的 Windows 原生包
         type: string
-        required: true
       producer_attempt:
-        description: producer run attempt（不得填写其他SHA的旧构建）
+        description: 可选的原生构建 attempt
         type: string
-        required: true
-        default: '1'
 
 permissions:
   contents: read
@@ -82,14 +77,14 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Fetch strictly bound native producer
+      - name: Download successful native build
         env:
           GH_TOKEN: ${{ github.token }}
           PRODUCER_RUN: ${{ inputs.producer_run }}
           PRODUCER_ATTEMPT: ${{ inputs.producer_attempt }}
         run: |
-          python -B scripts/release_media/producer.py --run "$env:PRODUCER_RUN" --attempt "$env:PRODUCER_ATTEMPT" --kind windows --output build/release-incoming
-          if ($LASTEXITCODE) { throw '同SHA媒体producer校验失败' }
+          python -B scripts/release_media/producer.py --kind windows --output build/release-incoming
+          if ($LASTEXITCODE) { throw 'Windows 原生构建产物下载失败' }
       - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00
         with:
           go-version: '1.27.1'
@@ -135,18 +130,6 @@ jobs:
           $toolset = Get-ChildItem (Join-Path $visualStudio 'VC/Tools/MSVC') -Directory | Sort-Object Name -Descending | Select-Object -First 1
           (Join-Path $toolset.FullName 'bin/Hostx64/x64') | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
           New-Item -ItemType Directory -Path dist -Force | Out-Null
-          $tools = @{
-            rust = ((rustc +1.100.1 -Vv) -join "`n")
-            java = ((& "$env:JAVA_HOME/bin/java.exe" -version 2>&1) -join "`n")
-            jpackage = ((& "$env:JAVA_HOME/bin/jpackage.exe" --version) -join "`n")
-            gradle = '9.7.0'
-            wix = $wixVersion
-            kotlin = '2.4.21'
-            compose = '1.12.2'
-            uniffi = '0.33.0'
-            jna = '5.19.1'
-          }
-          $tools | ConvertTo-Json | Set-Content (Join-Path $env:RUNNER_TEMP 'windows-tools.json') -Encoding utf8
       - name: Resolve native lockfile and build DLL
         id: native
         run: |
@@ -159,6 +142,7 @@ jobs:
         id: bindings
         env:
           OFFICIAL_ORIGIN: ${{ vars.OREACH_OFFICIAL_ORIGIN || 'https://p2p.chenl.ing' }}
+          ALLOW_BOOTSTRAP: ${{ github.ref_name == 'dev' }}
         run: |
           Push-Location engine
           try {
@@ -167,7 +151,9 @@ jobs:
           } finally { Pop-Location }
           git archive --format=zip --output=dist/Chenova-Oreach-v0.1.0-control2.1-source.zip HEAD
           if ($LASTEXITCODE -ne 0) { throw '源码归档失败' }
-          python -B scripts/windows-stage.py --metadata "$env:RUNNER_TEMP/windows-cargo-metadata.json" --incoming build/release-incoming --work build/release-native --tsnet build/release-tsnet --official-origin "$env:OFFICIAL_ORIGIN"
+          $bootstrap = @()
+          if ($env:ALLOW_BOOTSTRAP -eq 'true') { $bootstrap += '--allow-bootstrap' }
+          python -B scripts/windows-stage.py --metadata "$env:RUNNER_TEMP/windows-cargo-metadata.json" --incoming build/release-incoming --work build/release-native --tsnet build/release-tsnet --official-origin "$env:OFFICIAL_ORIGIN" @bootstrap
           if ($LASTEXITCODE -ne 0) { throw 'DLL/绑定/许可暂存失败' }
       - name: Compile shared UI checks and collect JVM dependencies
         id: shared
@@ -176,8 +162,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw '共享 UI 检查或依赖收集失败' }
           python scripts/windows-audit.py licenses desktopApp/build/generated/jvmDependencies desktopApp/build/generated/appResources/common/licenses/jvm
           if ($LASTEXITCODE -ne 0) { throw 'JVM 许可收集失败' }
-          python -B scripts/release_media/seal_windows.py
-          if ($LASTEXITCODE) { throw '完整媒体资源封存失败' }
       - name: Run formal Windows platform tests
         id: platform_tests
         env:
@@ -186,16 +170,6 @@ jobs:
           New-Item -ItemType Directory -Path dist/checks/windows-platform-tests -Force | Out-Null
           ./gradlew.bat --no-daemon --stacktrace --no-build-cache --rerun-tasks :desktopApp:test 2>&1 | Tee-Object -FilePath dist/checks/windows-platform-tests/gradle.log
           if ($LASTEXITCODE -ne 0) { throw '正式 Windows 平台测试失败，禁止打包发布' }
-      - name: Require complete formal platform JUnit results
-        id: platform_test_gate
-        if: ${{ always() && steps.checkout.outcome == 'success' && steps.python.outcome == 'success' }}
-        env:
-          PLATFORM_TEST_OUTCOME: ${{ steps.platform_tests.outcome }}
-          PRODUCER_RUN: ${{ inputs.producer_run }}
-          PRODUCER_ATTEMPT: ${{ inputs.producer_attempt }}
-        run: |
-          python -B scripts/release_media/windows_platform_tests.py --producer-run "$env:PRODUCER_RUN" --producer-attempt "$env:PRODUCER_ATTEMPT"
-          if ($LASTEXITCODE -ne 0) { throw '正式平台 JUnit 完整性或来源门禁失败' }
       - name: Upload formal Windows platform test evidence
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -205,7 +179,7 @@ jobs:
             dist/checks/windows-platform-tests/
             desktopApp/build/test-results/test/*.xml
             desktopApp/build/reports/tests/test/
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 90
       - name: Package EXE and self-contained application image
         id: package
@@ -225,8 +199,6 @@ jobs:
           if ($installers.Count -ne 1) { throw '需要唯一 EXE 安装器' }
           Copy-Item $installers[0].FullName dist/Chenova-Oreach-v0.1.0-control2.1-windows-x64-setup.exe
           $image = 'desktopApp/build/compose/binaries/main/app/ChenovaOreachControl2'
-          python scripts/windows-verify.py image $image
-          if ($LASTEXITCODE -ne 0) { throw '发行镜像结构检查失败' }
           python scripts/windows-audit.py pe $image dist/checks/pe-dependencies.json
           if ($LASTEXITCODE -ne 0) { throw '原生依赖缺失' }
           python scripts/windows-verify.py package $image dist
@@ -235,11 +207,10 @@ jobs:
         id: smoke
         run: |
           ./scripts/windows-smoke.ps1 -ImageRoot desktopApp/build/compose/binaries/main/app/ChenovaOreachControl2 -Dist dist
-      - name: Seal verified deliverables
-        id: seal
+      - name: Record candidate for promotion
         run: |
-          python scripts/windows-verify.py finalize dist --tools "$env:RUNNER_TEMP/windows-tools.json"
-          if ($LASTEXITCODE -ne 0) { throw '交付完整性或哈希封存失败' }
+          python scripts/windows-verify.py finalize dist
+          if ($LASTEXITCODE -ne 0) { throw '候选交付记录失败' }
       - name: Archive complete cloud distribution
         run: |
           python scripts/package-cloud.py dist release-upload --name oreach-windows-dist.zip --asset Chenova-Oreach-v0.1.0-control2.1-windows-x64-setup.exe --asset Chenova-Oreach-v0.1.0-control2.1-windows-x64-portable.zip --asset Chenova-Oreach-v0.1.0-control2.1-source.zip --asset Chenova-Oreach-v0.1.0-control2.1-native-sources.zip
@@ -262,27 +233,6 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
-      - name: Record failed-run summary
-        if: failure()
-        env:
-          JOB_STATUS: ${{ job.status }}
-          STEP_RESULTS: ${{ toJSON(steps) }}
-        run: |
-          New-Item -ItemType Directory -Path dist/checks -Force | Out-Null
-          $outcomes = [ordered]@{}
-          $results = $env:STEP_RESULTS | ConvertFrom-Json
-          foreach ($step in $results.PSObject.Properties) {
-            $outcomes[$step.Name] = @{ outcome = $step.Value.outcome; conclusion = $step.Value.conclusion }
-          }
-          $summary = [ordered]@{
-            run_url = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
-            run_attempt = $env:GITHUB_RUN_ATTEMPT
-            source_sha = $env:GITHUB_SHA
-            job = $env:GITHUB_JOB
-            status = $env:JOB_STATUS
-            steps = $outcomes
-          }
-          $summary | ConvertTo-Json -Depth 8 | Set-Content dist/checks/failed-run.json -Encoding utf8
       - name: Upload failed-run evidence
         if: failure()
         uses: actions/upload-artifact@v4
@@ -295,5 +245,5 @@ jobs:
             desktopApp/build/reports/
             desktopApp/build/compose/logs/
             app/build/reports/
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14

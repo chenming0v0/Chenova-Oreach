@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""暂存同源码的全部Windows媒体运行库、正式绑定和完整对应来源。"""
+"""暂存 Windows 媒体运行库、正式绑定和对应源码。"""
 import argparse
 from pathlib import Path
 import shutil
 import struct
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'release_media'))
-from common import REPO, bindings, copy_unique, nonempty
+from common import REPO, bindings, copy_unique, dump
 from materials import collect_rust
-from windows import stage, seal_resources
+from windows import stage
 
 
 def verify_pe(path, machine=0x8664):
@@ -29,11 +29,12 @@ def main():
     p.add_argument('--work', type=Path, required=True)
     p.add_argument('--tsnet', type=Path, required=True)
     p.add_argument('--official-origin', default='')
+    p.add_argument('--allow-bootstrap', action='store_true')
     a = p.parse_args()
     resources = REPO / 'desktopApp/build/generated/appResources'
     dll = REPO / 'engine/target/x86_64-pc-windows-msvc/release/oreach_engine.dll'
     bindings(REPO / 'desktopApp/build/generated/uniffi/kotlin', 'windows')
-    stage(a.incoming, a.work, a.tsnet, a.official_origin)
+    reviewed = stage(a.incoming, a.work, a.tsnet, a.official_origin, a.allow_bootstrap)
     copy_unique(dll, resources / 'windows-x64/native/oreach_engine.dll')
     for path in (resources / 'windows-x64/native').glob('*.dll'):
         verify_pe(path)
@@ -51,7 +52,7 @@ def main():
     copy_unique(rust / 'rust-sources.zip', REPO / 'dist/Chenova-Oreach-v0.1.0-control2.1-native-sources.zip')
     copy_unique(REPO / 'engine/Cargo.lock', REPO / 'dist/Cargo.lock')
     copy_unique(REPO / 'dist/Chenova-Oreach-v0.1.0-control2.1-source.zip', resources / 'common/media-compliance/oreach-source.zip')
-    seal_resources(resources)
+    dump(resources / 'common/release-media.json', dict(schema=1, status='candidate' if reviewed else 'preview'))
     print('已暂存实际引擎、Sunshine、客户端/解码音频、tsnet、许可与完整对应源码。')
 
 

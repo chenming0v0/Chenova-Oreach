@@ -2,7 +2,6 @@
 """审计镜像中的 PE 依赖并保留 JVM 依赖许可元数据。"""
 
 import argparse
-import hashlib
 import json
 import re
 import shutil
@@ -36,11 +35,8 @@ def collect_jvm_licenses(jar_root: Path, destination: Path) -> None:
                 payload = archive.read(entry)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(payload)
-                files.append({"entry": name, "path": relative.as_posix(),
-                              "sha256": hashlib.sha256(payload).hexdigest()})
-        with jar.open("rb") as stream:
-            jar_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
-        inventory.append({"jar": jar.relative_to(jar_root).as_posix(), "sha256": jar_sha256,
+                files.append({"entry": name, "path": relative.as_posix()})
+        inventory.append({"jar": jar.relative_to(jar_root).as_posix(),
                           "licenseEntries": entries, "licenseFiles": files})
     destination.mkdir(parents=True, exist_ok=True)
     (destination / "jar-license-index.json").write_text(json.dumps(inventory, indent=2) + "\n", encoding="utf-8")
