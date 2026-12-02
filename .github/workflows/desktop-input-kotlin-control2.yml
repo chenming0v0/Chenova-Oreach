@@ -42,13 +42,22 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Compile actual client and shared sources and execute ten formal methods
+      - name: Compile and test desktop input under Xvfb
         shell: bash
-        run: xvfb-run -a python3 -B tests/media/windows-client/kotlin/cloud_run.py --output "$RUNNER_TEMP/desktop-input-kotlin"
-      - name: Preserve exact source, full command logs and JUnit XML
+        run: |
+          mkdir -p "$RUNNER_TEMP/desktop-input-kotlin"
+          xvfb-run -a bash ./gradlew --no-daemon --console=plain --stacktrace \
+            --no-build-cache --no-configuration-cache --rerun-tasks \
+            -Dorg.gradle.jvmargs='-Xmx3g -Dfile.encoding=UTF-8' \
+            -Pkotlin.compiler.execution.strategy=in-process \
+            -p tests/media/windows-client/kotlin clean test 2>&1 | tee "$RUNNER_TEMP/desktop-input-kotlin/gradle-test.log"
+      - name: Preserve Gradle logs and test reports
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: desktop-input-kotlin-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/desktop-input-kotlin/
-          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/desktop-input-kotlin/gradle-test.log
+            tests/media/windows-client/kotlin/build/test-results/test/
+            tests/media/windows-client/kotlin/build/reports/tests/test/
+          if-no-files-found: warn
