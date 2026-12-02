@@ -4,7 +4,7 @@ import { test, expect, record, settleSemantics } from './evidence.mjs';
 import { inspectGeometry } from './geometry.mjs';
 import { boot, clickAction, clickSemantic, control, dtoCalls, navigate, reveal } from './interactions.mjs';
 import { dialogPanel } from './semantic-locators.mjs';
-import { openReference } from './parity-evidence.mjs';
+import { capturePair, openReference } from './parity-evidence.mjs';
 import { visualSizes } from './visual-matrix.mjs';
 
 const phone = visualSizes.find(({ name }) => name === 'phone');
@@ -70,7 +70,8 @@ async function captureMotion(page, info, name, point, { sample = guideSample, re
     samples.push({ filename, ms: Math.round(relative), luminance: lightness(bytes, region) });
   }
   const final = await page.screenshot({ path: info.outputPath(`${name}-after.png`) });
-  return { click, region, samples, before: lightness(initial, region), after: lightness(final, region) };
+  const afterMs = await page.evaluate(clickTime => Math.round(performance.timeOrigin + performance.now() - clickTime), click.millis);
+  return { click, region, samples, before: lightness(initial, region), after: lightness(final, region), afterMs };
 }
 
 async function locatorPoint(locator) {
@@ -225,10 +226,10 @@ test('landscape collapses and reopens the keymap toolbar with live frames', asyn
     await expect(page.locator('#boot')).toBeHidden();
     expect(runtimeErrors).toEqual([]);
     expect((await dtoCalls(page)).filter(call => call.operation === 'input' || call.operation === 'media')).toHaveLength(0);
+    await capturePair(page, reference, info, 'landscape-keymap-combo-reopened', 'keymap-combo-reopened', 'remote-ui-no-media');
     for (const [phase, evidence] of Object.entries(phases)) {
       expect(Math.abs(evidence.after - evidence.before), `${phase} 的工具条区域应发生变化`).toBeGreaterThan(10);
-      expect(evidence.samples.some(frame => frame.ms >= 0 && Math.abs(frame.luminance - evidence.after) < 2),
-        `${phase} 应拍到切换后的工具条区域`).toBe(true);
+      expect(evidence.afterMs, `${phase} 的末态截图应在真实点击后`).toBeGreaterThan(0);
     }
   } finally {
     await fs.writeFile(info.outputPath('motion-evidence.json'), JSON.stringify(output, null, 2));

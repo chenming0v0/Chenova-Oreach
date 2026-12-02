@@ -75,8 +75,8 @@ fun SettingsPage(model: DesktopModel) {
                     SettingRow("bolt", "自动测速", "目前可按需手动测速", unavailable = true)
                     SettingRow("server", "打洞失败时自动改走中继", "只对支持中继的线路生效，官方线路除外", unavailable = true)
                     SettingRow(
-                        "shield", "接受官方转交", "在每台自建服务器的详情里单独设置",
-                        trailing = { DSmallButton("线路与登录") { model.view = DesktopView.Servers } },
+                        "shield", "接受官方转交", "由自有服务器接收官方转交的协助请求",
+                        unavailable = true,
                     )
                 }
                 "safe" -> {

@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,9 +91,11 @@ fun ColumnScope.ConnectRouteContent(model: DesktopModel, m: ConnectRouteModal) {
                     DTxt(model.accountName(source), color = c.onSurface2, size = 12.5.sp, maxLines = 1)
                 }
                 group.forEach { line ->
-                    val checked = line.ok && line.id == m.pick
-                    DeviceLineRow(model, line, checked, fastest = line.id == fastestId,
-                        guideId = if (checked && !busy) GuideTargetIds.PICK_SELECTED else null) { m.pick = line.id }
+                    key(line.id) {
+                        val checked = line.ok && line.id == m.pick
+                        DeviceLineRow(model, line, checked, fastest = line.id == fastestId,
+                            guideId = if (checked && !busy) GuideTargetIds.PICK_SELECTED else null) { m.pick = line.id }
+                    }
                 }
             }
         }
@@ -134,6 +137,11 @@ private fun DeviceLineRow(
 ) {
     val c = OreachTheme.colors
     val srcColor = when (l.src) { "official" -> c.srcOfficial; "server" -> c.srcServer; else -> c.srcTs }
+    val nameColor = when {
+        selected -> c.primary
+        l.ok -> c.onSurface
+        else -> c.onSurface2
+    }
     DHoverBox(
         Modifier
             .fillMaxWidth()
@@ -143,7 +151,7 @@ private fun DeviceLineRow(
         selected = selected,
         selectedColor = c.primary.copy(alpha = 0.12f),
         enabled = l.ok,
-        onClick = if (l.ok) onClick else null,
+        onClick = onClick,
     ) {
         Row(
             Modifier.fillMaxSize().background(if (selected) c.primary.copy(alpha = 0.12f) else Color.Transparent).padding(horizontal = 24.dp, vertical = 10.dp),
@@ -155,7 +163,7 @@ private fun DeviceLineRow(
             }
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    DTxt(l.name, color = if (selected) c.primary else c.onSurface, size = 16.sp, weight = FontWeight.Medium, maxLines = 1)
+                    DTxt(l.name, color = nameColor, size = 16.sp, weight = FontWeight.Medium, maxLines = 1)
                     if (fastest) {
                         Spacer(Modifier.width(6.dp))
                         DTag("最快", c.good)

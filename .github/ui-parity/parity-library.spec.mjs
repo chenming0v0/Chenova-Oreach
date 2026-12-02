@@ -1,5 +1,5 @@
 import { test, expect } from './evidence.mjs';
-import { boot, clickAction, clickSemantic, control, navigate } from './interactions.mjs';
+import { boot, clickAction, clickSemantic, control, navigate, reveal } from './interactions.mjs';
 import { callsFor } from './flows.mjs';
 import { dialogPanel } from './semantic-locators.mjs';
 import { capturePair, openReference } from './parity-evidence.mjs';
@@ -67,8 +67,9 @@ test('compact desktop fills the partner, clears recent and removes a favorite', 
   const reference = await openLibrary(page, context, compact);
   const removeRecent = control(page, '删除');
   await expect(removeRecent).toHaveCount(2);
+  await reveal(page, removeRecent.first());
   await capturePair(page, reference, info, 'compact-library-recent', 'library-recent', scope);
-  await clickSemantic(page, page.getByText(partnerId, { exact: true }));
+  await clickSemantic(page, page.getByText(partnerId, { exact: true }), false);
   await reference.locator(`[data-act="chip-use"][data-id="${referenceId}"]`).click();
   await expectPartnerFilled(page, reference);
 
@@ -76,7 +77,7 @@ test('compact desktop fills the partner, clears recent and removes a favorite', 
   await reference.locator(`[data-act="chip-del"][data-id="${referenceId}"]`).click();
   await expect(removeRecent).toHaveCount(1);
   await expect(page.getByText(alternateId, { exact: true })).toBeAttached();
-  await clickAction(page, '清除记录');
+  await clickSemantic(page, control(page, '清除记录'), false);
   await reference.locator('[data-act="recent-clear"]').click();
   await expect(removeRecent).toHaveCount(0);
   await capturePair(page, reference, info, 'compact-library-recent-empty', 'library-recent-empty', scope);

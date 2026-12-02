@@ -270,8 +270,8 @@ private fun ImeKeyboard(state: RemoteSessionState, input: RemoteInputController,
             ImeKey(label = "，", modifier = Modifier.weight(1f), enabled = textEnabled, onClick = { onKey("，") })
             ImeKey(label = "空格", modifier = Modifier.weight(3.4f), enabled = textEnabled, onClick = { onKey("空格") })
             ImeKey(label = "。", modifier = Modifier.weight(1f), enabled = textEnabled, onClick = { onKey("。") })
-            ImeFunctionKey("中/英", "中/英", 1.7f, onKey, enabled = keyboardEnabled)
-            ImeFunctionKey("回车", "回车", 1.7f, onKey, primary = true, enabled = keyboardEnabled)
+            ImeFunctionKey("中/英", "中/英", 1.4f, onKey, enabled = keyboardEnabled)
+            ImeFunctionKey("回车", "回车", 1.4f, onKey, primary = true, enabled = keyboardEnabled)
         }
     }
 }

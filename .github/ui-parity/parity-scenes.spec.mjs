@@ -1,5 +1,6 @@
 import { test, expect } from './evidence.mjs';
 import { boot, clickAction, clickSemantic, control, field, navigate, useForm } from './interactions.mjs';
+import { readFinalState } from './final-state.mjs';
 import { callsFor, openDevice, openRoute } from './flows.mjs';
 import { dialogPanel } from './semantic-locators.mjs';
 import { capturePair, openReference, referenceModal } from './parity-evidence.mjs';
@@ -170,6 +171,19 @@ for (const size of visualSizes.filter(({ name }) => name === 'phone' || name ===
     await reference.locator('.dialog [data-act="display-pick"]').click();
     await expect(reference.getByRole('button', { name: '确定' })).toBeVisible();
     await capturePair(page, reference, info, `${size.name}-display-identity`, 'display-identity');
+    const display = dialogPanel(page, '「我的」页显示');
+    const selfHosted = '自有服务器 · 演示家庭服务器';
+    await clickSemantic(page, control(page, selfHosted, display), true, undefined, true);
+    await reference.getByRole('button', { name: selfHosted, exact: true }).click();
+    await expect.poll(async () => (await readFinalState(page)).states.map(state => state.display_identity_id)).toEqual(['1', '1']);
+    await clickSemantic(page, control(page, '确定', display));
+    await reference.getByRole('button', { name: '确定', exact: true }).click();
+    const account = dialogPanel(page, '我的账号');
+    await expect.poll(() => account.ariaSnapshot()).toMatch(/演示家庭服务器[\s\S]{0,160}显示中/);
+    await expect(reference.locator('.dialog .dlg-row').filter({ hasText: '演示家庭服务器' })
+      .getByText('显示中', { exact: true })).toBeVisible();
+    await expect(account.getByText(/账号密码|显示密码|隐藏密码/)).toHaveCount(0);
+    await capturePair(page, reference, info, `${size.name}-display-identity-selected`, 'display-identity-selected');
   });
 
   for (const [device, id] of [['演示工作站', 'official-workstation'], ['演示手机', 'official-phone']]) {

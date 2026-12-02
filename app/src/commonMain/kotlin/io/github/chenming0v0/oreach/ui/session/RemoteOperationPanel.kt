@@ -194,12 +194,16 @@ private fun MainPage(
         ) {
             SourceSquare(sourceColor(path.source), size = 26.dp, iconSize = 15.dp)
             Column(Modifier.weight(1f)) {
-                BasicText(
-                    path.name,
-                    style = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, color = Color.White),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BasicText(
+                        path.name,
+                        modifier = Modifier.weight(1f),
+                        style = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, color = Color.White),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    LatencyInline(state.statistics.roundTripMs)
+                }
                 BasicText(
                     path.operationSubtitle,
                     style = TextStyle(fontSize = 11.5.sp, lineHeight = 17.sp, color = Color.White.copy(alpha = 0.55f)),
@@ -207,7 +211,6 @@ private fun MainPage(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            LatencyInline(state.statistics.roundTripMs)
             Glyph("chev-r", 16.dp, Color.White.copy(alpha = 0.4f), 2f)
         }
     }

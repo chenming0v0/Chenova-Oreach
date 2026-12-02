@@ -341,22 +341,26 @@ fun GuideHost(
         if (frame != null) {
             val aim = frame.spot
             val interactive = latestFrame != null
-            val movement = if (reduced) snap<Float>() else spring<Float>(dampingRatio = 0.78f, stiffness = 190f)
-            val colors = OreachTheme.colors
-            val scrimColor = if (colors.isDark) Color(0xB804060C) else Color(0x8F0E1422)
-            val radius by animateFloatAsState(frame.radiusPx, movement, label = "guide-radius")
-            val spotShape = RoundedCornerShape(with(density) { radius.coerceAtLeast(0f).toDp() })
-            val spotLeft by animateFloatAsState(aim.left, movement, label = "guide-left")
-            val spotTop by animateFloatAsState(aim.top, movement, label = "guide-top")
-            val width by animateFloatAsState(aim.width, movement, label = "guide-width")
-            val height by animateFloatAsState(aim.height, movement, label = "guide-height")
-            val spotW = width.coerceAtLeast(0f)
-            val spotH = height.coerceAtLeast(0f)
-            val pulse = if (reduced) 0f else rememberLoopFraction(1800)
             val spotlightEntry = remember(reduced) { Animatable(if (reduced) 1f else 0f) }
             LaunchedEffect(spotlightEntry) {
                 if (!reduced) spotlightEntry.animateTo(1f, tween(700, easing = OreachMotion.spring))
             }
+            val trackFirstAnchor = frame.index == 0 && (spotlightEntry.isRunning || spotlightEntry.value == 0f)
+            val movement = if (reduced || trackFirstAnchor) snap<Float>() else spring<Float>(dampingRatio = 0.78f, stiffness = 190f)
+            val colors = OreachTheme.colors
+            val scrimColor = if (colors.isDark) Color(0xB804060C) else Color(0x8F0E1422)
+            val animatedRadius by animateFloatAsState(frame.radiusPx, movement, label = "guide-radius")
+            val radius = if (trackFirstAnchor) frame.radiusPx else animatedRadius
+            val spotShape = RoundedCornerShape(with(density) { radius.coerceAtLeast(0f).toDp() })
+            val left by animateFloatAsState(aim.left, movement, label = "guide-left")
+            val top by animateFloatAsState(aim.top, movement, label = "guide-top")
+            val width by animateFloatAsState(aim.width, movement, label = "guide-width")
+            val height by animateFloatAsState(aim.height, movement, label = "guide-height")
+            val spotLeft = if (trackFirstAnchor) aim.left else left
+            val spotTop = if (trackFirstAnchor) aim.top else top
+            val spotW = if (trackFirstAnchor) aim.width else width.coerceAtLeast(0f)
+            val spotH = if (trackFirstAnchor) aim.height else height.coerceAtLeast(0f)
+            val pulse = if (reduced) 0f else rememberLoopFraction(1800)
             val spotlightScale = 2.4f - 1.4f * spotlightEntry.value
             val spotlightAlpha = spotlightEntry.value.coerceIn(0f, 1f)
             Canvas(Modifier.fillMaxSize()) {
