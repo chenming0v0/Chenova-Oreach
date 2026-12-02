@@ -6,6 +6,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import io.github.chenming0v0.oreach.domain.normalizeFingerprint
 import io.github.chenming0v0.oreach.domain.normalizeOrigin
+import io.github.chenming0v0.oreach.ui.integration.defaultServerName
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -38,5 +39,5 @@ fun parseScanServerCode(raw: String): ScanServerCode {
     val url = normalizeOrigin(fields.first)
     val fingerprint = normalizeFingerprint(fields.second)
     require(fingerprint.isNotEmpty()) { "服务器凭证缺少证书 SHA-256 指纹" }
-    return ScanServerCode(fields.third.trim().ifEmpty { url.substringAfter("https://") }, url, fingerprint)
+    return ScanServerCode(fields.third.trim().ifEmpty { defaultServerName(url) }, url, fingerprint)
 }

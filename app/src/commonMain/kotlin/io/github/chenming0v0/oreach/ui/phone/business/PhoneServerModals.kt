@@ -84,7 +84,7 @@ internal fun AddServerModal(state: PhoneUiState, modal: PhoneModal.AddServer) {
                                 modal.error = "请填写部署 TUI 输出的 SHA-256 指纹"
                             } else {
                                 modal.url = origin; modal.fp = pin; modal.step = 2; modal.error = null
-                                modal.name = modal.name.trim().ifBlank { previous?.name ?: state.hostOf(origin) }
+                                modal.name = modal.name.trim().ifBlank { previous?.name ?: defaultServerName(origin) }
                             }
                         }
                     }

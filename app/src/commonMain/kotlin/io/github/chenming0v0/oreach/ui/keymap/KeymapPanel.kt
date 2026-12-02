@@ -1,14 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.ui.keymap
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -62,7 +56,6 @@ import io.github.chenming0v0.oreach.ui.session.RemoteSectionTitle
 import io.github.chenming0v0.oreach.ui.session.SegmentOption
 import io.github.chenming0v0.oreach.ui.session.SinkBox
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 /** 「操作」面板里的按键映射几行：启用开关、编辑、其他设置。 */
 @Composable
@@ -172,18 +165,13 @@ private fun KeymapEditBar(
     val scope = rememberCoroutineScope()
     var confirmClear by remember { mutableStateOf(false) }
     val reduced = LocalPrototypeMotion.current.reduced
-    val slideDuration = if (reduced) 0 else 500
-    val fadeDuration = if (reduced) 0 else 300
     val entry = remember(reduced) { Animatable(if (reduced) 1f else 0f) }
     LaunchedEffect(entry) { if (!reduced) entry.animateTo(1f, tween(550, easing = OreachMotion.spring)) }
-    val tabTop by animateDpAsState(if (state.barUp) 0.dp else 56.dp, tween(slideDuration, easing = OreachMotion.spring), label = "keymap-bar-handle")
     Box(Modifier.fillMaxSize()) {
-        AnimatedVisibility(visible = !state.barUp, modifier = Modifier.align(Alignment.TopCenter),
-            enter = slideInVertically(tween(slideDuration, easing = OreachMotion.spring)) { (-1.2f * it).roundToInt() } + fadeIn(tween(fadeDuration)),
-            exit = slideOutVertically(tween(slideDuration, easing = OreachMotion.spring)) { (-1.2f * it).roundToInt() } + fadeOut(tween(fadeDuration))) {
-            val acceptsInput = !state.barUp
+        if (!state.barUp) {
             Row(
                 modifier = Modifier
+                    .align(Alignment.TopCenter)
                     .padding(top = 10.dp)
                     .graphicsLayer {
                         translationY = (-24).dp.toPx() * (1f - entry.value)
@@ -199,7 +187,7 @@ private fun KeymapEditBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SinkBox(
-                    onClick = if (acceptsInput) ({ onToast("方案重命名暂未开放") }) else null,
+                    onClick = { onToast("方案重命名暂未开放") },
                     modifier = Modifier.height(32.dp),
                     shape = RoundedCornerShape(10.dp),
                     color = Color.Transparent,
@@ -217,22 +205,22 @@ private fun KeymapEditBar(
                     }
                 }
                 BarSeparator()
-                KeymapBarTool("单个按键", "plus", acceptsInput) { state.enterPick(KeymapPick.SINGLE) }
-                KeymapBarTool("组合键", "plus", acceptsInput) { state.enterPick(KeymapPick.COMBO) }
-                KeymapBarTool("3D 视角控制", "cube", acceptsInput) { state.enterPick(KeymapPick.VIEW_3D) }
+                KeymapBarTool("单个按键", "plus") { state.enterPick(KeymapPick.SINGLE) }
+                KeymapBarTool("组合键", "plus") { state.enterPick(KeymapPick.COMBO) }
+                KeymapBarTool("3D 视角控制", "cube") { state.enterPick(KeymapPick.VIEW_3D) }
                 BarSeparator()
-                KeymapBarTool("清空", acceptsInput = acceptsInput) { confirmClear = true }
-                KeymapBarTool("取消", acceptsInput = acceptsInput) {
+                KeymapBarTool("清空") { confirmClear = true }
+                KeymapBarTool("取消") {
                     state.cancelEdit()
                     onToast("已放弃这次修改")
                 }
                 SinkBox(
-                    onClick = if (acceptsInput) ({
+                    onClick = {
                         scope.launch {
                             if (state.saveEdit()) onToast("键位已保存到「${state.name}」")
                             else onToast(state.saveError ?: "正在保存")
                         }
-                    }) else null,
+                    },
                     modifier = Modifier.height(32.dp),
                     shape = RoundedCornerShape(10.dp),
                     color = RemotePalette.blue,
@@ -250,7 +238,7 @@ private fun KeymapEditBar(
         Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = tabTop)
+                .padding(top = if (state.barUp) 0.dp else 56.dp)
                 .size(44.dp, 22.dp)
                 .semantics { contentDescription = if (state.barUp) "展开编辑工具栏" else "收起编辑工具栏" }
                 .clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))
@@ -292,9 +280,9 @@ private fun KeymapEditBar(
 }
 
 @Composable
-private fun KeymapBarTool(label: String, icon: String? = null, acceptsInput: Boolean, onClick: () -> Unit) {
+private fun KeymapBarTool(label: String, icon: String? = null, onClick: () -> Unit) {
     SinkBox(
-        onClick = onClick.takeIf { acceptsInput },
+        onClick = onClick,
         modifier = Modifier.height(32.dp),
         shape = RoundedCornerShape(10.dp),
         color = Color.White.copy(alpha = 0.08f),

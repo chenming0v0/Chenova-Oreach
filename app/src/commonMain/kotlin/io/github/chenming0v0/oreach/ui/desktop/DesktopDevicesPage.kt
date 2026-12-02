@@ -292,7 +292,8 @@ fun FavoritesPage(model: DesktopModel) {
                                     .padding(horizontal = 16.dp),
                                 contentAlignment = Alignment.Center,
                             ) { DTxt("连接", color = c.onPrimary, size = 14.sp, weight = FontWeight.Medium) }
-                            DIconButton("trash", onClick = { model.toggleFavorite(fav.id) }, iconSize = 18.dp, tint = c.onSurface2)
+                            DIconButton("trash", onClick = { model.toggleFavorite(fav.id) }, iconSize = 18.dp,
+                                tint = c.onSurface2, label = "取消收藏")
                         }
                     }
                 }

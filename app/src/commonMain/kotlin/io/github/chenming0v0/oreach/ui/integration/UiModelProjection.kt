@@ -17,6 +17,15 @@ fun UiSnapshot.phoneServers(): List<PhoneServer> = account.profiles.filter { it.
 fun UiSnapshot.desktopServers(): List<DesktopServer> = phoneServers().map {
     DesktopServer(it.id, it.name, it.url, it.fp, it.loggedIn, it.online, it.relay, it.fed, it.base)
 }
+
+internal fun defaultServerName(origin: String): String {
+    val authority = origin.removePrefix("https://")
+    val host = if (authority.startsWith('[')) authority.substringBefore(']') + "]" else authority.substringBefore(':')
+    val name = if (host.startsWith('[') || host.all { it.isDigit() || it == '.' }) host
+        else host.substringBefore('.').ifBlank { host }
+    return name.take(80)
+}
+
 /** 原型按官方、自建、Tailnet展示；同一来源内部保持服务端顺序。 */
 private fun UiSnapshot.displayDevices(): List<UiDevice> = projectDevices().sortedBy {
     when (it.sourceKey) { "official" -> 0; "ts" -> 2; else -> 1 }
@@ -31,7 +40,7 @@ fun UiSnapshot.desktopDevices(): List<DesktopDevice> = displayDevices().map {
     DesktopDevice(it.key, it.device.name, when (it.platform) { "windows" -> "win"; "android" -> "android"; else -> "unknown" },
         it.online, noShare = !it.accepting, via = listOf(it.sourceKey), did = it.device.id, profileId = it.device.profileId)
 }
-private fun ConnectionRoute.optionDescription(): String {
+private fun ConnectionRoute.optionDescription(expired: Boolean): String {
     val transport = when {
         source != RouteSource.Tailscale -> when (path) {
             "direct-quic", "direct" -> "点对点直连"
@@ -42,17 +51,17 @@ private fun ConnectionRoute.optionDescription(): String {
         path.equals("direct", ignoreCase = true) -> "点对点直连 · WireGuard 加密"
         else -> "WireGuard 加密 · 连接路径待确认"
     }
-    return listOf(transport, reason).filter(String::isNotBlank).joinToString(" · ")
+    return if (expired || reason.isBlank()) transport else "$transport · $reason"
 }
 
 fun UiSnapshot.phoneLines(): List<PhoneLine> = projectLines().map {
     val kind = when (it.source) { "official" -> SourceKind.Official; "server" -> SourceKind.Server; "ts" -> SourceKind.Tailscale; else -> SourceKind.None }
-    PhoneLine(it.route.id, it.route.name, it.route.optionDescription(), it.milliseconds, kind, it.sourceKey, it.usable,
+    PhoneLine(it.route.id, it.route.name, it.route.optionDescription(it.expired), it.milliseconds, kind, it.sourceKey, it.usable,
         server = phoneServers().firstOrNull { server -> server.id == it.route.profileId },
         latencyLabel = it.latencyLabel, targetDeviceId = it.route.targetDeviceId)
 }
 fun UiSnapshot.desktopLines(): List<DesktopLine> = projectLines().map {
-    DesktopLine(it.route.id, it.route.name, it.route.optionDescription(), it.milliseconds, it.source, it.sourceKey, it.usable,
+    DesktopLine(it.route.id, it.route.name, it.route.optionDescription(it.expired), it.milliseconds, it.source, it.sourceKey, it.usable,
         serverId = it.route.profileId, latencyLabel = it.latencyLabel, targetDeviceId = it.route.targetDeviceId)
 }
 private fun UiSnapshot.displayIdentities(): List<LoginIdentity> = orderedIdentities().sortedWith(

@@ -179,6 +179,8 @@ test('phone scans and rescans a synthetic code with live feedback', async ({ pag
 
 test('landscape collapses and reopens the keymap toolbar with live frames', async ({ page, context }, info) => {
   test.setTimeout(95_000);
+  const runtimeErrors = [];
+  page.on('pageerror', error => runtimeErrors.push(error.message));
   await page.setViewportSize({ width: landscape.width, height: landscape.height });
   const query = new URLSearchParams({ platform: landscape.platform, theme: 'Dark', scenario: 'success', framed: '1', motion: 'live', fixture: 'remote-ui', keymap: 'on' });
   await page.goto(`/app.html?${query}`);
@@ -195,6 +197,9 @@ test('landscape collapses and reopens the keymap toolbar with live frames', asyn
   });
   await reference.locator('[data-act="ps-rail"][data-key="ops"]').click();
   await reference.locator('[data-act="km-edit"]').click();
+  await reference.locator('.km-bar').evaluate(async bar => {
+    await Promise.all(bar.getAnimations().map(animation => animation.finished));
+  });
   const output = await motionEvidence(page, reference, 'keymap-toolbar-live');
   const phases = output.phases;
   const fold = reference.locator('[data-act="km-fold"]');
@@ -208,11 +213,23 @@ test('landscape collapses and reopens the keymap toolbar with live frames', asyn
     const collapse = await canvasPoint(page, control(page, '收起编辑工具栏'));
     phases.app_collapse = await captureMotion(page, info, 'app-collapse', collapse, options);
     await expect(control(page, '组合键')).toHaveCount(0);
+    await expect(page.locator('#boot')).toBeHidden();
     const expand = await canvasPoint(page, control(page, '展开编辑工具栏'));
+    expect(collapse.y - expand.y).toBe(56);
     phases.app_expand = await captureMotion(page, info, 'app-expand', expand, options);
     await expect(control(page, '组合键')).toBeEnabled();
+    await clickAction(page, '组合键');
+    await reference.locator('.km-bar [data-act="km-pick"][data-p="combo"]').click();
+    await expect(page.getByText('请添加', { exact: true })).toHaveCount(2);
+    await expect(reference.getByText('请添加', { exact: true })).toHaveCount(2);
+    await expect(page.locator('#boot')).toBeHidden();
+    expect(runtimeErrors).toEqual([]);
     expect((await dtoCalls(page)).filter(call => call.operation === 'input' || call.operation === 'media')).toHaveLength(0);
-    expectMotionFrames(phases);
+    for (const [phase, evidence] of Object.entries(phases)) {
+      expect(Math.abs(evidence.after - evidence.before), `${phase} 的工具条区域应发生变化`).toBeGreaterThan(10);
+      expect(evidence.samples.some(frame => frame.ms >= 0 && Math.abs(frame.luminance - evidence.after) < 2),
+        `${phase} 应拍到切换后的工具条区域`).toBe(true);
+    }
   } finally {
     await fs.writeFile(info.outputPath('motion-evidence.json'), JSON.stringify(output, null, 2));
   }

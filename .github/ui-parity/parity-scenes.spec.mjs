@@ -7,6 +7,9 @@ import { visualSizes } from './visual-matrix.mjs';
 
 const origin = 'https://new.preview.example.invalid';
 const fingerprint = 'A1'.repeat(32);
+const longServerName = 'oreach-gateway-multiregion-prod';
+const longAuthority = `${longServerName}.remote-access.control-platform.east.example.invalid:8443`;
+const longOrigin = `https://${longAuthority}`;
 
 async function enterPublicField(page, label, value) {
   const input = field(page, label);
@@ -123,6 +126,29 @@ for (const size of visualSizes.filter(({ name }) => name === 'phone' || name ===
       await expect(dialogPanel(page, '登录 new.preview.example.invalid')).toBeAttached();
       await reference.evaluate(() => window.MF.update({ step: 3, name: '', pwd: '' }));
       await capturePair(page, reference, info, `${size.name}-server-credentials`, 'server-credentials', 'synthetic-account-service');
+    }
+  });
+
+  test(`${size.name} adds a long server address without a custom name`, async ({ page, context }, info) => {
+    await boot(page, size, 'signed-out');
+    await navigate(page, '服务器');
+    await clickAction(page, '添加');
+    await useForm(page, '添加服务器', ['服务器地址', '证书指纹（SHA-256）']);
+    await enterPublicField(page, '服务器地址', longOrigin);
+    await enterPublicField(page, '证书指纹（SHA-256）', fingerprint);
+    await clickAction(page, '下一步');
+    const review = dialogPanel(page, '核对证书指纹');
+    await expect.poll(() => review.ariaSnapshot()).toContain(longAuthority);
+    const reference = await openReference(context, size, 'signed-out', 'Dark', 'servers');
+    await referenceModal(reference, { type: 'add-server', step: 2, url: longOrigin, fp: fingerprint });
+    await capturePair(page, reference, info, `${size.name}-long-server-fingerprint`, 'long-server-fingerprint');
+    await clickAction(page, size.platform === 'android' ? '信任并保存' : '信任并继续');
+    const credentialsTitle = `登录 ${longAuthority}`;
+    await expect(dialogPanel(page, credentialsTitle)).toBeAttached();
+    if (size.platform === 'windows') {
+      await clickAction(page, '高级选项');
+      await useForm(page, credentialsTitle, ['账号', '密码', '服务器备注']);
+      await expect(field(page, '服务器备注')).toHaveText(longServerName);
     }
   });
 

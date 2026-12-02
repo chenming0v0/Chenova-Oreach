@@ -8,7 +8,8 @@ data class UiDevice(val key: String, val device: SavedDevice, val platform: Stri
     val online: Boolean, val accepting: Boolean, val sourceKey: String)
 
 data class UiLine(val route: ConnectionRoute, val sourceKey: String, val source: String,
-    val milliseconds: Int?, val latencyLabel: String, val usable: Boolean, val sample: LatencySample? = null)
+    val milliseconds: Int?, val latencyLabel: String, val usable: Boolean, val expired: Boolean,
+    val sample: LatencySample? = null)
 
 fun UiSnapshot.sourceKey(profileId: String?): String = when {
     profileId == TAILSCALE_IDENTITY -> "ts"
@@ -31,9 +32,10 @@ fun UiSnapshot.projectDevices(): List<UiDevice> = buildList {
 }
 
 fun UiSnapshot.projectLines(): List<UiLine> = connection.routes.routes.map { route ->
+    val expired = route.targetDeviceId != null && route.expiresAt?.let { it <= nowMillis } == true
     val unavailableLabel = when {
         route.targetDeviceId == null -> null
-        route.expiresAt?.let { it <= nowMillis } == true -> "已过期"
+        expired -> "已过期"
         route.available -> null
         route.unavailableCode == "timeout" -> "超时"
         route.unavailableCode == "device_offline" -> "离线"
@@ -50,7 +52,8 @@ fun UiSnapshot.projectLines(): List<UiLine> = connection.routes.routes.map { rou
         fresh?.milliseconds?.roundToInt(),
         unavailableLabel ?: if (sample == null) "待测速" else "${sample.target.label} · ${sample.label(nowMillis)}",
         route.source != RouteSource.Direct && route.usableAt(nowMillis) && route.targetDeviceId != null &&
-            route.targetDeviceId == connection.routeTarget && route.grant == SessionPurpose.RemoteControl.wire, fresh)
+            route.targetDeviceId == connection.routeTarget && route.grant == SessionPurpose.RemoteControl.wire,
+        expired = expired, sample = fresh)
 }
 
 internal fun UiSnapshot.fastestCandidate(ids: Collection<String>): String? {

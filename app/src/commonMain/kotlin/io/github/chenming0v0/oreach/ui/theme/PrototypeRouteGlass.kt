@@ -60,7 +60,9 @@ internal fun PrototypeRouteGlass(modifier: Modifier = Modifier, empty: Boolean =
             val tint = Brush.linearGradient(0f to white(.20f), .55f to white(.06f), 1f to white(.10f),
                 start = midpoint - diagonal, end = midpoint + diagonal)
             val sweepWidth = size.width * .34f
-            val sweepColors = listOf(Color.Transparent, Color.White.copy(alpha = .16f), Color.Transparent)
+            val clearWhite = Color.White.copy(alpha = 0f)
+            val sweepColors = listOf(clearWhite, Color.White.copy(alpha = .16f), clearWhite)
+            val staticSweep = Brush.horizontalGradient(sweepColors, endX = sweepWidth)
             val random = Random(460)
             val points = List((size.width * size.height / 1.9.dp.toPx().let { it * it }).toInt().coerceIn(0, 24_000)) {
                 Offset(random.nextFloat() * size.width, random.nextFloat() * size.height)
@@ -70,8 +72,10 @@ internal fun PrototypeRouteGlass(modifier: Modifier = Modifier, empty: Boolean =
                 drawPoints(points, PointMode.Points, Color.White.copy(alpha = 0.035f), strokeWidth = .75.dp.toPx())
                 drawLine(Brush.horizontalGradient(listOf(Color.Transparent, Color(0x70FFFFFF), Color.Transparent)),
                     start = Offset(18.dp.toPx(), 1.dp.toPx()), end = Offset(size.width - 18.dp.toPx(), 1.dp.toPx()), strokeWidth = 1.dp.toPx())
-                val progress = sweep?.value ?: return@onDrawBehind
-                if (progress > .72f) {
+                val progress = sweep?.value
+                if (progress == null) {
+                    drawRect(staticSweep, size = Size(sweepWidth, size.height))
+                } else if (progress > .72f) {
                     val travel = OreachMotion.inOut.transform((progress - .72f) / .28f)
                     val slope = .32492f
                     val span = sweepWidth / (1f + slope * slope)

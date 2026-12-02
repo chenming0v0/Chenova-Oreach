@@ -353,20 +353,29 @@ fun GuideHost(
             val spotW = width.coerceAtLeast(0f)
             val spotH = height.coerceAtLeast(0f)
             val pulse = if (reduced) 0f else rememberLoopFraction(1800)
+            val spotlightEntry = remember(reduced) { Animatable(if (reduced) 1f else 0f) }
+            LaunchedEffect(spotlightEntry) {
+                if (!reduced) spotlightEntry.animateTo(1f, tween(700, easing = OreachMotion.spring))
+            }
+            val spotlightScale = 2.4f - 1.4f * spotlightEntry.value
+            val spotlightAlpha = spotlightEntry.value.coerceIn(0f, 1f)
             Canvas(Modifier.fillMaxSize()) {
-                val hole = Rect(Offset(spotLeft, spotTop), Size(spotW, spotH))
-                val corner = CornerRadius(radius.coerceIn(0f, minOf(spotW, spotH) / 2f))
+                val scaledWidth = spotW * spotlightScale
+                val scaledHeight = spotH * spotlightScale
+                val hole = Rect(Offset(spotLeft + (spotW - scaledWidth) / 2f, spotTop + (spotH - scaledHeight) / 2f),
+                    Size(scaledWidth, scaledHeight))
+                val corner = CornerRadius(radius.coerceIn(0f, minOf(spotW, spotH) / 2f) * spotlightScale)
                 drawPath(Path().apply {
                     fillType = PathFillType.EvenOdd
                     addRect(Rect(Offset.Zero, size))
                     addRoundRect(RoundRect(hole, corner))
-                }, scrimColor)
+                }, scrimColor.copy(alpha = scrimColor.alpha * spotlightAlpha))
                 drawRoundRect(
-                    color = colors.primary,
+                    color = colors.primary.copy(alpha = spotlightAlpha),
                     topLeft = hole.topLeft,
                     size = hole.size,
                     cornerRadius = corner,
-                    style = Stroke(width = 2.dp.toPx()),
+                    style = Stroke(width = 2.dp.toPx() * spotlightScale),
                 )
             }
             Box(
@@ -382,9 +391,9 @@ fun GuideHost(
                     Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            scaleX = 1f + 0.1f * pulse
-                            scaleY = 1f + 0.1f * pulse
-                            alpha = if (reduced) 0f else 0.9f * (1f - pulse)
+                            scaleX = spotlightScale * (1f + 0.1f * pulse)
+                            scaleY = scaleX
+                            alpha = if (reduced) 0f else spotlightAlpha * 0.9f * (1f - pulse)
                         }
                         .border(2.dp, colors.primary, spotShape),
                 )

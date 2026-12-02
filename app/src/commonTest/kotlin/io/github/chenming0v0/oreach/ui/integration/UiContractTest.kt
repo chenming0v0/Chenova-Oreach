@@ -71,14 +71,19 @@ class UiContractTest {
 
     @Test fun serverLatencyIsLabeledAndExpiredOrOtherDeviceSamplesAreNotReused() {
         val sample = LatencySample(LatencyTarget.Server, "https://a.example", 1_000_000, 12.4)
-        val route = ConnectionRoute("actual", "服务", RouteSource.SelfHosted, "direct-quic", true, "", "a", "peer", sample,
+        val route = ConnectionRoute("actual", "服务", RouteSource.SelfHosted, "direct-quic", true, "可连接 · 30 秒内有效", "a", "peer", sample,
             1_030_000, SessionPurpose.RemoteControl.wire)
         val state = UiSnapshot(connection = ConnectionState(routeTarget = "peer", routes = RouteSelection(listOf(route))), nowMillis = 1_001_000)
         assertTrue(state.projectLines().single().latencyLabel.contains("HTTPS"))
         assertEquals(12, state.projectLines().single().milliseconds)
-        assertNull(state.copy(nowMillis = 1_040_000).projectLines().single().milliseconds)
-        assertFalse(state.copy(nowMillis = 1_040_000).projectLines().single().usable)
-        assertEquals("已过期", state.copy(nowMillis = 1_040_000).projectLines().single().latencyLabel)
+        assertEquals("点对点直连 · 可连接 · 30 秒内有效", state.phoneLines().single().sub)
+        assertEquals(state.phoneLines().single().sub, state.desktopLines().single().sub)
+        val atExpiry = state.copy(nowMillis = 1_030_000)
+        assertNull(atExpiry.projectLines().single().milliseconds)
+        assertFalse(atExpiry.projectLines().single().usable)
+        assertEquals("已过期", atExpiry.projectLines().single().latencyLabel)
+        assertEquals("点对点直连", atExpiry.phoneLines().single().sub)
+        assertEquals(atExpiry.phoneLines().single().sub, atExpiry.desktopLines().single().sub)
         val wrong = route.copy(latency = sample.copy(target = LatencyTarget.Device, targetId = "previous-peer"))
         assertNull(state.copy(connection = state.connection.copy(routes = RouteSelection(listOf(wrong)))).projectLines().single().milliseconds)
         val timeout = route.copy(available = false, expiresAt = null, unavailableCode = "timeout")

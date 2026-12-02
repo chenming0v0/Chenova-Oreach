@@ -62,7 +62,8 @@ internal fun ColumnScope.AddServerContent(model: DesktopModel, m: AddServerModal
                         url to fp
                     }.fold(onSuccess = { (url, fp) ->
                         m.url = url; m.fp = fp; m.trusted = false; m.error = null; m.step = 2
-                        if (m.name.isBlank()) m.name = model.hostOf(url)
+                        if (m.name.isBlank()) m.name = model.snapshot.account.profiles.firstOrNull { it.url == url }?.name
+                            ?: defaultServerName(url)
                     }, onFailure = { m.error = "请填写有效的 HTTPS 地址与 64 位 SHA-256 指纹" })
                 }
             }
@@ -105,7 +106,8 @@ internal fun ColumnScope.AddServerContent(model: DesktopModel, m: AddServerModal
                     else {
                         val username = m.username.trim()
                         val password = m.pwd
-                        model.submit(m, UiAction.SaveProfile(m.name.trim().ifBlank { model.hostOf(m.url) }, m.url, m.fp, m.certificate, m.trusted, m.savedProfileId)) {
+                        val name = m.name.trim().ifBlank { defaultServerName(m.url) }
+                        model.submit(m, UiAction.SaveProfile(name, m.url, m.fp, m.certificate, m.trusted, m.savedProfileId)) {
                         // 完成回调读取运行时保存后的档案，不能猜本地ID或读取旧投影。
                         val profile = model.actions?.state?.value?.account?.selected
                         if (profile == null || profile.url != m.url || profile.fingerprint != m.fp || profile.source != IdentitySource.SelfHosted) m.error = "保存结果已变化，请重新确认服务器"

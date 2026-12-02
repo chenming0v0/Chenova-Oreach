@@ -90,16 +90,19 @@ for (const size of visualSizes.filter(({ name }) => name === 'phone' || name ===
     const picker = routeDialog(page);
     const confirmRoute = control(page, '连接', picker);
     await expect(confirmRoute).toBeEnabled();
+    await expect.poll(() => picker.ariaSnapshot()).toContain('可连接 · 30 秒内有效');
     const initial = (await lastCall(page, 'routes')).response.routes.find(candidate => candidate.source === 'tailscale' && candidate.available);
     expect(initial?.target_device_id).toBe(target);
     await expect(picker.getByText('线路已过期，请重新查询', { exact: true })).toBeAttached({ timeout: 40_000 });
     await expect(confirmRoute).toBeDisabled();
+    await expect.poll(() => picker.ariaSnapshot()).toMatch(/WireGuard 加密 · 连接路径待确认\s+已过期/);
     await clickSemantic(page, confirmRoute, false);
     expect(await callsFor(page, 'connect')).toHaveLength(0);
     await capture(page, info, `${size.name}-candidate-expired`);
 
     await clickSemantic(page, control(page, '重新查询', picker));
     await expect(confirmRoute).toBeEnabled();
+    await expect.poll(() => picker.ariaSnapshot()).toContain('可连接 · 30 秒内有效');
     const renewed = (await lastCall(page, 'routes')).response.routes.find(candidate => candidate.source === 'tailscale' && candidate.available);
     expect(renewed?.route_id).not.toBe(initial.route_id);
     expect(await callsFor(page, 'connect')).toHaveLength(0);

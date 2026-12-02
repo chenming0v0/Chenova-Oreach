@@ -281,8 +281,8 @@ private fun ColumnScope.ImeRow(chars: String, hints: String, onKey: (String) -> 
     Row(
         modifier = Modifier
             .weight(1f)
-            .fillMaxWidth()
-            .padding(horizontal = if (inset) 20.dp else 0.dp),
+            .fillMaxWidth(if (inset) 0.91f else 1f)
+            .align(Alignment.CenterHorizontally),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         chars.forEachIndexed { index, char ->
