@@ -42,7 +42,7 @@ class WindowsCurrentStreamConfigurationTest {
     }
     @Test fun actualInitialOptionsRemainBoundWhenNextPreferenceChanges() = runTest {
         val f = SharedMediaFixture(this); val (owner, stream) = configured(f)
-        owner.saveNextStart(owner.streamConfiguration.value.nextPreference.copy(bitrateKbps = 14000))
+        owner.saveNextStart(owner.streamConfiguration.value.nextPreference.copy(bitrateKbps = 14000, qualityPreset = "超清"))
         assertTrue(stream.attachCurrent(f.target, idle(f)))
         val current = requireNotNull(owner.streamConfiguration.value.currentStream)
         assertEquals(8000u, current.options?.bitrateKbps); assertEquals("stereo", current.options?.audio)
