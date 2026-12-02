@@ -64,6 +64,7 @@ internal class WindowsMediaPlatformPort(
         var stopping = false
         var canControl = false
         var pointerEnabled = true
+        var surfaceOptions: RemoteSurfaceOptions? = null
         var audioEnabled = false
         var virtualDisplay = false
         var attachmentStarted = false
@@ -292,13 +293,14 @@ internal class WindowsMediaPlatformPort(
             }
             val canControl = value.canControl && !current.stopping
             val pointerEnabled = options?.independentPointerEnabled ?: true
+            if (options != null) current.surfaceOptions = options
             val enabled = canControl && pointerEnabled && mutable.value.inputEnabled && value.platform.inputEnabled && remoteMutable.value?.size != null
             try {
                 // 先排空已接收的事件及释放，再关闭发送校验，避免正常禁输入触发回收。
-                if (!enabled) current.surface?.input(false)
+                if (!enabled) current.surface?.input(false, current.surfaceOptions)
                 current.canControl = canControl
                 current.pointerEnabled = pointerEnabled
-                if (enabled) current.surface?.input(true)
+                if (enabled) current.surface?.input(true, current.surfaceOptions)
             } catch (cancelled: CancellationException) { throw cancelled } catch (error: Exception) { failAndRetire(current, error) }
         }
     }
@@ -319,7 +321,8 @@ internal class WindowsMediaPlatformPort(
         controls.withLock {
             val current = controllable(target)
             check(state.value.inputAvailable) { "unsupported: 对端未开放键鼠控制。" }
-            requireNotNull(current.surface).input(enabled && current.pointerEnabled && remoteMutable.value?.size != null)
+            requireNotNull(current.surface).input(enabled && current.pointerEnabled && remoteMutable.value?.size != null,
+                current.surfaceOptions)
             check(owner === current && !current.stopping) { "cancelled: 媒体正在停止。" }
             mutable.value = mutable.value.copy(inputEnabled = enabled)
         }

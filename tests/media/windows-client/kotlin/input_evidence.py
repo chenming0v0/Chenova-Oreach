@@ -9,7 +9,24 @@ from pathlib import Path
 
 MODULE = Path("tests/media/windows-client/kotlin")
 CLASS_PREFIX = "io.github.chenming0v0.oreach.desktop.media.client."
-INPUT_CLASSES = {CLASS_PREFIX + name for name in ("DesktopInputQueueTest", "DesktopInputMapperTest")}
+METHODS = {
+    "DesktopInputQueueTest": {
+        "drainAndReleaseClosesEnqueueWithoutPriorStopCall",
+        "failedSendStillReleasesOriginalTargetOnDrain",
+        "legacyQueueKeepsCoalescingBatchLimitAndFinalRelease",
+        "pauseWaitsForInFlightBatchAndRejectsAlreadyQueuedInput",
+        "queuedInputCannotCrossPauseAndResumeAndFreshBatchSurvives",
+        "queuedReleaseAllCannotCrossEpochButStopStillReleases",
+        "retiredTargetDropsPendingInputWithoutReportingFailure",
+        "stopDuringPauseReleasesWithoutReopeningRetiredInput",
+    },
+    "DesktopInputMapperTest": {
+        "legacyMapperPreservesUnicodeChunksAndFinalRelease",
+        "resumedEpochAllowsHeldKeyAndDropsPausedKey",
+        "systemKeyCaptureKeepsWinAndAltCombosButNotSas",
+        "textModeSendsImeTextWithoutDuplicateVirtualKey",
+    },
+}
 
 
 def require(condition: bool, message: str) -> None:

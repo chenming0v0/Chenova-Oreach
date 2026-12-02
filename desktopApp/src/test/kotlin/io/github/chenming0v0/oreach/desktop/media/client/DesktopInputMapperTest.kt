@@ -52,6 +52,38 @@ class DesktopInputMapperTest {
             assertTrue(chunks.all { it.toByteArray(Charsets.UTF_8).size <= 1024 })
             assertEquals(JsonPrimitive("release_all"), received.last()["kind"])
             assertTrue(failures.tryReceive().isFailure)
+    @Test fun textModeSendsImeTextWithoutDuplicateVirtualKey() = runBlocking {
+        val canvas = Canvas(); canvas.setSize(1280, 720)
+        val events = Channel<JsonObject>(Channel.UNLIMITED); val failures = Channel<Throwable>(Channel.UNLIMITED)
+        val mapper = DesktopInputMapper(canvas, 42uL, 7uL, 1280, 720, { raw ->
+            Json.parseToJsonElement(raw).jsonObject.getValue("events").jsonArray.forEach { events.send(it.jsonObject) }
+        }, { failures.trySend(it) })
+        mapper.attach(); mapper.setTextMode(true)
+        try {
+            val listener = canvas.keyListeners.single()
+            listener.keyPressed(KeyEvent(canvas, KeyEvent.KEY_PRESSED, 0L, 0, KeyEvent.VK_A, 'a'))
+            listener.keyTyped(KeyEvent(canvas, KeyEvent.KEY_TYPED, 0L, 0, KeyEvent.VK_UNDEFINED, 'a'))
+            listener.keyReleased(KeyEvent(canvas, KeyEvent.KEY_RELEASED, 0L, 0, KeyEvent.VK_A, 'a'))
+            mapper.stopAccepting(); mapper.drainAndRelease()
+            val received = mutableListOf<JsonObject>()
+            while (true) received += events.tryReceive().getOrNull() ?: break
+            assertTrue(received.none { it["kind"] == JsonPrimitive("key") }, "文本模式不应重复发送实体按键")
+            assertEquals(listOf("a"), received.filter { it["kind"] == JsonPrimitive("utf8_text") }
+                .map { it.getValue("text").jsonPrimitive.content })
+            assertEquals(JsonPrimitive("release_all"), received.last()["kind"])
+            assertTrue(failures.tryReceive().isFailure)
         } finally { mapper.closeAfterStop() }
+    }
+    @Test fun systemKeyCaptureKeepsWinAndAltCombosButNotSas() {
+        val state = SystemKeyCaptureState()
+        assertTrue(state.capture(0x5B, down = true, alt = false, ctrl = false, shift = false))
+        assertTrue(state.capture('E'.code, down = true, alt = false, ctrl = false, shift = false))
+        assertTrue(state.capture('E'.code, down = false, alt = false, ctrl = false, shift = false))
+        assertTrue(state.capture(0x5B, down = false, alt = false, ctrl = false, shift = false))
+        assertTrue(state.capture(0x09, down = true, alt = true, ctrl = false, shift = false))
+        assertTrue(state.capture(0x73, down = true, alt = true, ctrl = false, shift = false))
+        assertTrue(state.capture(0x1B, down = true, alt = false, ctrl = true, shift = true))
+        assertFalse(state.capture(0x2E, down = true, alt = true, ctrl = true, shift = false))
+        assertFalse(state.capture('A'.code, down = true, alt = false, ctrl = false, shift = false))
     }
 }

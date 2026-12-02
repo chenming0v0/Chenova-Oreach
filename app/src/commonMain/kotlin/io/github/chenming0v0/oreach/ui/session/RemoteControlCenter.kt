@@ -32,6 +32,7 @@ import io.github.chenming0v0.oreach.domain.StreamConfigurationPolicy
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
 import io.github.chenming0v0.oreach.ui.guide.GuideTargets
 import io.github.chenming0v0.oreach.ui.guide.guideTarget
+import io.github.chenming0v0.oreach.ui.keymap.KeymapState
 
 /**
  * 桌面远控窗口的控制中心。放在窗口最上层，内部自带点击空白关闭的遮罩。
@@ -47,6 +48,8 @@ fun RemoteControlCenter(
     onFullscreen: () -> Unit,
     modifier: Modifier = Modifier,
     guideTargets: GuideTargets? = null,
+    input: RemoteInputController? = null,
+    keymap: KeymapState? = null,
 ) {
     if (!ui.expanded) return
     Box(modifier.fillMaxSize()) {
@@ -70,7 +73,10 @@ fun RemoteControlCenter(
                 ControlSubmenu(
                     state = state,
                     section = section,
+                    ui = ui,
                     onToast = onToast,
+                    input = input,
+                    keymap = keymap,
                 )
             }
             ControlMainMenu(
@@ -211,7 +217,10 @@ private fun ControlMenuRow(
 private fun ControlSubmenu(
     state: RemoteSessionState,
     section: ControlSection,
+    ui: RemoteControlCenterState,
     onToast: (String) -> Unit,
+    input: RemoteInputController?,
+    keymap: KeymapState?,
 ) {
     Column(
         modifier = Modifier
@@ -230,6 +239,10 @@ private fun ControlSubmenu(
             ControlSection.SECURITY -> SecuritySubmenu(state)
             ControlSection.TOOLS -> ToolsSubmenu(
                 state = state,
+                ui = ui,
+                onToast = onToast,
+                input = input,
+                keymap = keymap,
             )
         }
     }
@@ -371,10 +384,80 @@ private fun SecuritySubmenu(state: RemoteSessionState) {
 }
 
 @Composable
-private fun ToolsSubmenu(state: RemoteSessionState) {
+private fun ToolsSubmenu(
+    state: RemoteSessionState,
+    ui: RemoteControlCenterState,
+    onToast: (String) -> Unit,
+    input: RemoteInputController?,
+    keymap: KeymapState?,
+) {
     PopIconRow(icon = "folder", label = "文件传输", enabled = false, onClick = {})
     PopIconRow(icon = "play", label = if (state.watchOnly) "恢复控制" else "启用观看模式",
         enabled = state.actions.setInputEnabled != null, onClick = state::toggleWatch)
+    PopSeparator()
+    PopCheckRow(
+        label = "相对鼠标",
+        checked = state.relativeMouse,
+        end = "抓取指针并隐藏本地光标",
+        enabled = state.canControl,
+        onClick = {
+            input?.releaseAll()
+            state.relativeMouse = !state.relativeMouse
+            onToast(if (state.relativeMouse) "相对鼠标已开启；再次点击或退出控制恢复绝对鼠标" else "已恢复绝对鼠标")
+        },
+    )
+    PopCheckRow(
+        label = "文本输入（输入法）",
+        checked = state.textMode,
+        end = "IME 上屏走 UTF-8",
+        enabled = state.canControl,
+        onClick = {
+            input?.releaseAll()
+            state.textMode = !state.textMode
+            onToast(if (state.textMode) "文本模式已开启；普通按键改由输入法提交" else "已恢复逐键发送")
+        },
+    )
+    PopCheckRow(
+        label = "系统快捷键",
+        checked = state.systemKeys,
+        end = "Win / Alt+Tab / Alt+F4",
+        enabled = state.canControl,
+        onClick = {
+            input?.releaseAll()
+            state.systemKeys = !state.systemKeys
+            onToast(if (state.systemKeys) "系统快捷键抓取已开启；Ctrl+Alt+Del 仍由本机处理" else "系统快捷键已交回本机")
+        },
+    )
+    PopCheckRow(
+        label = "屏幕键盘",
+        checked = ui.keyboardOpen,
+        end = "自绘键盘 / 输入法 / 快捷键",
+        onClick = {
+            ui.keyboardOpen = !ui.keyboardOpen
+            if (ui.keyboardOpen) { state.keyboardTab = RemoteKeyboardTab.PC; ui.expanded = false } else input?.releaseAll()
+        },
+    )
+    if (keymap != null) {
+        PopCheckRow(
+            label = "按键映射",
+            checked = keymap.on,
+            enabled = state.canControl,
+            onClick = {
+                input?.releaseAll()
+                keymap.on = !keymap.on
+            },
+        )
+        PopCheckRow(
+            label = "自定义键位",
+            checked = keymap.edit,
+            enabled = state.canControl,
+            onClick = {
+                input?.releaseAll()
+                keymap.on = true
+                keymap.beginEdit()
+            },
+        )
+    }
 }
 
 @Composable

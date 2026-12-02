@@ -22,6 +22,9 @@ fun remoteSurfaceOptions(
     pointerCaptureRequested = pointerCaptureRequested && state.canControl && !state.minimized && focused && !blocked,
     textInput = state.keyboardTab == RemoteKeyboardTab.IME && state.canControl && !state.minimized &&
         focused && !pointerOwnedByKeymap,
+    relativeMouse = state.relativeMouse && state.canControl && !state.minimized && !blocked,
+    textMode = state.textMode && state.canControl && !state.minimized && !blocked,
+    systemKeys = state.systemKeys && state.canControl && !state.minimized && !blocked,
 )
 
 @Composable

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalWindowInfo
+import io.github.chenming0v0.oreach.ui.keymap.*
 import io.github.chenming0v0.oreach.ui.session.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -36,6 +38,7 @@ fun RemoteWindow(
     mediaContent: @Composable (Modifier, RemoteSurfaceOptions) -> Unit,
     modifier: Modifier = Modifier,
     onToast: (String) -> Unit = {},
+    keymap: KeymapState? = null,
 ) {
     val c = OreachTheme.colors
     val palette = desktopPalette()
@@ -46,6 +49,8 @@ fun RemoteWindow(
     val ms = state.statistics.roundTripMs
     val level = when { ms == null -> "off"; ms <= 60 -> "good"; ms <= 120 -> "fair"; else -> "poor" }
     val levelColor = when (level) { "good" -> c.good; "fair" -> c.fair; "poor" -> c.poor; else -> c.off }
+    val options = remoteSurfaceOptions(state, LocalWindowInfo.current.isWindowFocused,
+        blocked = ui.expanded || ui.keyboardOpen || keymap?.edit == true)
     Box(modifier.fillMaxSize().background(Color.Black)) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().height(42.dp).background(palette.sideBg).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -78,12 +83,38 @@ fun RemoteWindow(
                 }
             }
             Box(Modifier.fillMaxWidth().weight(1f)) {
-                RemoteMediaSlot(remoteSurfaceOptions(state, LocalWindowInfo.current.isWindowFocused, blocked = ui.expanded), Modifier.fillMaxSize(), mediaContent)
+                RemoteMediaSlot(options, Modifier.fillMaxSize(), mediaContent)
+                if (!state.runtime.pictureInPicture && keymap != null) {
+                    KeymapLayer(
+                        state = keymap,
+                        input = input,
+                        onFunction = { function ->
+                            when (function) {
+                                KeymapFunction.KEYBOARD -> {
+                                    state.keyboardTab = RemoteKeyboardTab.PC
+                                    ui.keyboardOpen = true
+                                }
+                                KeymapFunction.HIDE_KEYS -> { input.releaseAll(); keymap.toggle() }
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                        pointerCaptured = state.runtime.pointerCaptured,
+                        onHaptic = state.actions.haptic,
+                    )
+                    KeymapEditOverlay(state = keymap, onToast = onToast, modifier = Modifier.fillMaxSize())
+                }
                 RemotePerformanceStats(state, Modifier.align(Alignment.BottomEnd).guide(GuideTargetIds.SESSION_STATS).padding(end = 14.dp, bottom = 54.dp))
             }
         }
         RemoteControlCenter(state, ui, onClose = { ui.expanded = false }, onToast = onToast,
-            onMinimize = minimize, onExit = stop, onFullscreen = state::toggleFullscreen)
+            onMinimize = minimize, onExit = stop, onFullscreen = state::toggleFullscreen,
+            input = input, keymap = keymap)
+        if (ui.keyboardOpen) RemoteKeyboardPanel(
+            state = state,
+            input = input,
+            onClose = { ui.keyboardOpen = false },
+            modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().fillMaxHeight(0.62f),
+        )
         if (state.minimized) Box(Modifier.fillMaxSize().background(Color(0xEE000000)).clickable { state.requestRestore() }, contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 RemotePipCard(state.info.name, state.elapsedSeconds, state::requestRestore)

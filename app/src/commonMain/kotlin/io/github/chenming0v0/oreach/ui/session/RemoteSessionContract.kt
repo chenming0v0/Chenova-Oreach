@@ -70,6 +70,12 @@ data class RemoteSurfaceOptions(
     val pointerCaptureRequested: Boolean = false,
     /** 输入法页打开时请求平台把系统输入法直连到远端；不支持直连的平台保持false。 */
     val textInput: Boolean = false,
+    /** 桌面相对鼠标：抓取指针、隐藏本地光标并由宿主回中。 */
+    val relativeMouse: Boolean = false,
+    /** 桌面文本模式：实体按键不再逐键发送，IME 提交文本走 UTF-8。 */
+    val textMode: Boolean = false,
+    /** 桌面系统快捷键抓取：仅由 Windows 低级键盘钩子消费 Win/Alt+Tab 等组合。 */
+    val systemKeys: Boolean = false,
 )
 
 /** 只关闭输入和缩放，不改变媒体内容的挂载身份。 */
@@ -77,6 +83,7 @@ internal fun RemoteSurfaceOptions.forPresentation(runtime: RemoteRuntimeState): 
     if (runtime.pictureInPicture || runtime.inputSuspended) copy(
         nativePointerEnabled = false, independentPointerEnabled = false, pointerCaptureRequested = false,
         rightButtonMode = false, pinchZoom = false, textInput = false,
+        relativeMouse = false, textMode = false, systemKeys = false,
     ) else this
 
 fun remoteStatisticsLines(info: RemoteSessionInfo, runtime: RemoteRuntimeState, stats: RemoteStatistics): List<String> = listOf(
