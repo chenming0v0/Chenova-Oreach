@@ -5,9 +5,20 @@ use oreach_core::media::*;
 use oreach_media_api::*;
 use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
-    Arc, Mutex,
+    Arc, Mutex, MutexGuard, PoisonError,
 };
 use std::time::Duration;
+
+// 媒体客户端在进程内只允许一个活动实例；夹具从构造到析构全程持锁，
+// 使同一测试进程内的客户端生命周期串行执行。
+static CLIENT_FIXTURE_LOCK: Mutex<()> = Mutex::new(());
+
+pub fn client_fixture_lock() -> MutexGuard<'static, ()> {
+    // 忽略毒化：某个用例失败后，其余用例仍按各自的结果执行。
+    CLIENT_FIXTURE_LOCK
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+}
 
 #[derive(Default)]
 pub struct Probe {
@@ -489,9 +500,11 @@ pub struct Fixture {
     pub platform: Arc<Platform>,
     pub host_platform: Arc<Platform>,
     pub transports: (RouteTransport, RouteTransport),
+    _client_fixture: MutexGuard<'static, ()>,
 }
 impl Fixture {
     pub fn new() -> Self {
+        let client_fixture = client_fixture_lock();
         cloud();
         let (host_approved, client_approved) = approved_pair();
         let descriptor = client_approved.descriptor().clone();
@@ -636,6 +649,7 @@ impl Fixture {
             platform,
             host_platform,
             transports,
+            _client_fixture: client_fixture,
         };
         wait(|| {
             snapshot(&value.client, &value.accepted).phase == MediaPhase::Streaming
