@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """复用同次云端构建 APK，在独立 API34 AVD 执行扫码验收并保留失败证据。"""
 import argparse
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -113,6 +114,16 @@ def execute(incoming, output, serial):
     return 1 if problems else 0
 
 
+def record_workflow_failure(output):
+    path = output / 'result.json'
+    source = path if path.is_file() else output / 'collection-state.json'
+    state = json.loads(source.read_text(encoding='utf-8'))
+    state['status'] = 'failed'
+    state.setdefault('problems', []).append('workflow_or_scan_incomplete')
+    dump(path, state)
+    write_junit(output / 'scan-junit.xml', state.get('instrumentation', {}), state['problems'])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='action', required=True)
@@ -120,7 +131,12 @@ def main():
     run.add_argument('--incoming', type=Path, required=True)
     run.add_argument('--output', type=Path, required=True)
     run.add_argument('--serial', required=True)
+    failed = commands.add_parser('record-failure')
+    failed.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
+    if args.action == 'record-failure':
+        record_workflow_failure(args.output)
+        return 1
     return execute(args.incoming, args.output, args.serial)
 
 

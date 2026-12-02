@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
-from cloud_scan import Commands, ROOT, SCAN_CLASSES, execute
+from cloud_scan import Commands, ROOT, SCAN_CLASSES, execute, record_workflow_failure
 from instrumentation_contract import source_contract
 from scan_contract import parse_instrumentation, write_junit
 
@@ -142,6 +142,16 @@ class ScanEvidenceTest(unittest.TestCase):
                 self.assertEqual(code, 1)
                 problems = json.loads((output / 'result.json').read_text())['problems']
                 self.assertIn('required_scan_test_missing:' + name + '#' + methods[0], problems)
+
+    def test_emulator_action_failure_is_reported_in_json_and_junit(self):
+        for filename, status in [('collection-state.json', 'pending'), ('result.json', 'passed')]:
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                (root / filename).write_text(json.dumps(dict(status=status)), encoding='utf-8')
+                record_workflow_failure(root)
+                self.assertEqual(json.loads((root / 'result.json').read_text())['status'], 'failed')
+                failure = ET.parse(root / 'scan-junit.xml').find(".//testsuite[@name='ScanRun']/testcase/failure")
+                self.assertEqual(failure.text, 'workflow_or_scan_incomplete')
 
     def test_local_execution_is_blocked_before_subprocess(self):
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {'GITHUB_ACTIONS': 'false'}), patch('subprocess.run') as run:
