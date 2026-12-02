@@ -8,13 +8,14 @@ import kotlinx.coroutines.CancellationException
 internal class WindowsCurrentStreamConfiguration(
     owner: StreamConfigurationOwner,
     private val transport: CurrentStreamTransport,
+    enabled: Boolean = false,
 ) {
-    constructor(owner: StreamConfigurationOwner, backend: SharedMediaBackend) : this(owner,
+    constructor(owner: StreamConfigurationOwner, backend: SharedMediaBackend, enabled: Boolean = false) : this(owner,
         object : CurrentStreamTransport {
             override suspend fun request(operation: String, payload: String): String = backend.request(operation, payload)
-        })
+        }, enabled)
 
-    private val controller = CurrentStreamConfigurationController(owner, transport)
+    private val controller = CurrentStreamConfigurationController(owner, transport, enabled = enabled)
     val port: StreamConfigurationPort = object : StreamConfigurationPort by controller {
         override suspend fun changeCurrent(target: MediaTarget, value: StreamPreference): StreamChangeResult =
             if (owner.streamConfiguration.value.attempt?.target != target) owner.changeCurrent(target, value)

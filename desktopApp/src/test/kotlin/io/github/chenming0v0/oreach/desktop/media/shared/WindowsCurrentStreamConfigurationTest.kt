@@ -67,8 +67,9 @@ class WindowsCurrentStreamConfigurationTest {
             override suspend fun request(operation: String, payload: String): String {
                 assertEquals("media.stream.status", operation); error("旧运行时不支持v2")
             }
-        })
+        }, enabled = true)
         assertFalse(adapter.attach(stream, f.target))
+        assertNotNull(requireNotNull(adapter.port.inputBarrier).capture(f.target))
         assertFalse(owner.streamConfiguration.value.currentStreamRetired)
         assertFalse(f.calls.contains("media.stop"))
     }
@@ -76,12 +77,15 @@ class WindowsCurrentStreamConfigurationTest {
         val f = SharedMediaFixture(this); f.start(); f.port.present(f.playing()); runCurrent()
         f.port.setVolume(f.target, 57); f.port.setFullscreen(f.target, true)
         val before = f.calls.toList()
+        val input = requireNotNull(f.port.streamConfigurationPort.inputBarrier)
+        assertNotNull(input.capture(f.target))
         assertIs<StreamChangeResult.Unsupported>(f.port.streamConfigurationPort.changeCurrent(f.target, StreamPreference(bitrateKbps = 14000)))
         val stale = assertIs<StreamChangeResult.Unsupported>(f.port.streamConfigurationPort.changeCurrent(f.target.copy(mediaId = 9u), StreamPreference()))
         assertTrue(stale.reason.contains("失效"))
         assertEquals(before, f.calls); assertEquals(57, f.port.state.value.volume); assertTrue(f.port.state.value.fullscreen)
         assertFalse(f.surface.disposed); f.port.release(f.auth)
         assertTrue(f.port.streamConfigurationPort.streamConfiguration.value.currentStreamRetired)
+        assertNull(input.capture(f.target))
     }
 }
 

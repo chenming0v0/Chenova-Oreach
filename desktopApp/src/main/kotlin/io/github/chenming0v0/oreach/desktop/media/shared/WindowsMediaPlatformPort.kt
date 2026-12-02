@@ -42,7 +42,7 @@ internal class WindowsMediaPlatformPort(
     private val mutable = MutableStateFlow(MediaPlatformState(volume = 0))
     override val state = mutable.asStateFlow()
     private val streamConfiguration = StreamConfigurationOwner()
-    private val currentStream = WindowsCurrentStreamConfiguration(streamConfiguration, backend)
+    private val currentStream = WindowsCurrentStreamConfiguration(streamConfiguration, backend, enabled = true)
     override val streamConfigurationPort: StreamConfigurationPort get() = currentStream.port
     private val remoteMutable = MutableStateFlow<RemoteDisplay?>(null)
     internal val remoteDisplay = remoteMutable.asStateFlow()
