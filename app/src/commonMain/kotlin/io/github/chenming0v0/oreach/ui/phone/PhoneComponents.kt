@@ -358,6 +358,7 @@ fun PhoneRow(
     contentStart: Dp = 18.dp,
     contentEnd: Dp = 16.dp,
     verticalPadding: Dp = 14.dp,
+    subSuffix: String? = null,
     end: @Composable RowScope.() -> Unit = {},
 ) {
     val c = OreachTheme.colors
@@ -382,7 +383,14 @@ fun PhoneRow(
                 PText(title, PhoneType.rowTitle, if (enabled) c.onSurface else c.onSurface3, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (sub != null) {
                     Spacer(Modifier.height(3.dp))
-                    PText(sub, PhoneType.small.copy(fontSize = 13.sp, lineHeight = 18.sp), c.onSurface2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val subStyle = PhoneType.small.copy(fontSize = 13.sp, lineHeight = 18.sp)
+                    if (subSuffix == null) {
+                        PText(sub, subStyle, c.onSurface2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    } else Row {
+                        PText(sub, subStyle, c.onSurface2, modifier = Modifier.weight(1f, fill = false),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        PText(" · $subSuffix", subStyle, c.onSurface2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
             end()

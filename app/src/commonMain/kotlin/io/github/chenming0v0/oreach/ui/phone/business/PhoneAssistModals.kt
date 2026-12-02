@@ -58,18 +58,17 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
         DialogTitle(if (favorites) "收藏设备" else "最近连接")
         if (favorites) DialogDesc("点一下把设备 ID 填进远程协助") else Spacer(Modifier.height(6.dp))
         DialogBody {
-            if (entries.isEmpty()) Footnote(if (favorites) "还没有收藏" else "还没有连接记录", center = true)
+            if (entries.isEmpty()) Footnote(if (favorites) "还没有收藏" else "还没有连接记录",
+                modifier = Modifier.fillMaxWidth(), center = true)
             entries.forEachIndexed { index, device ->
                 key(device.trustKey) {
                     val owned = catalog[device.trustKey]
-                    val subtitle = if (favorites) device.id else {
-                        val label = if (owned != null) "我的设备" else device.id
-                        "$label · ${device.recentPath ?: state.snapshot.phoneSourceLabel(device.profileId)}"
-                    }
+                    val subtitle = if (!favorites && owned != null) "我的设备" else device.id
+                    val source = if (favorites) null else device.recentPath ?: state.snapshot.phoneSourceLabel(device.profileId)
                     val colors = OreachTheme.colors
                     val iconBg = if (favorites) Color(0xFFF5A524) else colors.surface3
                     val iconTint = if (favorites) Color.White else colors.onSurface
-                    PhoneRow(device.name, sub = subtitle,
+                    PhoneRow(device.name, sub = subtitle, subSuffix = source,
                         iconContent = {
                             Box(Modifier.size(30.dp).background(iconBg, RoundedCornerShape(8.dp)),
                                 contentAlignment = Alignment.Center) {

@@ -39,6 +39,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -255,10 +256,11 @@ private fun KeymapKeyView(
                 translationX = dragOffset.x
                 translationY = dragOffset.y
                 alpha = (state.alpha / 100f).coerceIn(0.2f, 1f) * intro.coerceIn(0f, 1f)
+                if (selected) compositingStrategy = CompositingStrategy.ModulateAlpha
             }
             .background(background, shape)
             .then(if (state.edit && !selected) Modifier.keymapDashedOutline(borderColor, corner) else Modifier.border(1.5.dp, borderColor, shape))
-            .then(if (selected) Modifier.drawGlow() else Modifier),
+            .then(if (selected) Modifier.drawGlow(corner) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         when (key.type) {
@@ -293,11 +295,15 @@ internal fun Modifier.keymapDashedOutline(tint: Color, corner: Dp? = null): Modi
     }
 }
 
-private fun Modifier.drawGlow(): Modifier = this.drawBehind {
-    drawCircle(
-        color = RemotePalette.blue.copy(alpha = 0.28f),
-        radius = size.minDimension / 2f + 4.dp.toPx(),
-        style = Stroke(width = 4.dp.toPx()),
+private fun Modifier.drawGlow(corner: Dp?): Modifier = drawBehind {
+    val spread = 4.dp.toPx()
+    val radius = corner?.toPx() ?: size.minDimension / 2f
+    drawRoundRect(
+        color = RemotePalette.blue.copy(alpha = 0.3f),
+        topLeft = Offset(-spread / 2f, -spread / 2f),
+        size = Size(size.width + spread, size.height + spread),
+        cornerRadius = CornerRadius(radius + spread / 2f),
+        style = Stroke(width = spread),
     )
 }
 

@@ -41,6 +41,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -152,15 +153,15 @@ private fun ComboSlots(state: KeymapState) {
             .fillMaxWidth()
             .height(58.dp)
             .background(Color(0xFF19191C)),
-        horizontalArrangement = Arrangement.Center,
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         repeat(count) { index ->
             if (index > 0) {
                 BasicText(
                     "+",
-                    modifier = Modifier.padding(horizontal = 6.dp),
-                    style = TextStyle(fontSize = 18.sp, color = Color.White.copy(alpha = 0.5f)),
+                    modifier = Modifier.width(16.dp),
+                    style = TextStyle(fontSize = 18.sp, color = Color.White.copy(alpha = 0.5f), textAlign = TextAlign.Center),
                 )
             }
             val keyLabel = state.combo.getOrNull(index)

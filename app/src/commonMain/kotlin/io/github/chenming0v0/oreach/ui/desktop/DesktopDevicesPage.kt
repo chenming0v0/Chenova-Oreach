@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -260,7 +261,7 @@ fun FavoritesPage(model: DesktopModel) {
     DPageColumn {
         DPageTitle("收藏设备") {
             DHoverBox(Modifier.height(36.dp), shape = RoundedCornerShape(14.dp), onClick = { model.openModal(FavNewModal()) }) {
-                Row(Modifier.background(c.surface).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically,
+                Row(Modifier.fillMaxHeight().background(c.surface).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     DIcon("plus", 17.dp, c.onSurface, 1.8f)
                     DTxt("添加收藏设备", size = 13.5.sp, weight = FontWeight.Medium)
