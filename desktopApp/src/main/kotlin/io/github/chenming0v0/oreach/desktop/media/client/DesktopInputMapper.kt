@@ -100,7 +100,7 @@ class DesktopInputMapper(
             canvas.cursor = if (relative && focused) blankCursor ?: Cursor.getDefaultCursor() else Cursor.getDefaultCursor()
         }
     }
-    private fun robot(): java.awt.Robot? = robot ?: runCatching {
+    private fun obtainRobot(): java.awt.Robot? = robot ?: runCatching {
         java.awt.Robot(canvas.graphicsConfiguration.device)
     }.getOrNull()?.also { robot = it }
     private fun move(e: MouseEvent) {
@@ -116,7 +116,7 @@ class DesktopInputMapper(
             if (canvas.isFocusOwner && (e.x < 8 || e.y < 8 || e.x >= canvas.width - 8 || e.y >= canvas.height - 8)) {
                 val center = canvas.width / 2 to canvas.height / 2
                 val origin = canvas.locationOnScreen
-                val pointer = robot() ?: return
+                val pointer = obtainRobot() ?: return
                 warpTarget = center
                 previous = center
                 runCatching { pointer.mouseMove(origin.x + center.first, origin.y + center.second) }
