@@ -18,8 +18,9 @@ def stage(apk):
     if hashlib.sha256(apk.read_bytes()).hexdigest() != APK_SHA256:
         raise ValueError('Beta3 APK SHA-256 不匹配')
     changed = subprocess.check_output(['git', 'diff', '--name-only', BASE, '--', 'engine', 'third_party'], cwd=ROOT, text=True)
-    if changed.strip():
-        raise ValueError('原生源码已修改，不能复用 Beta3 原生库：' + changed)
+    reusable_changes = [path for path in changed.splitlines() if not path.startswith('engine/native/tsnet/')]
+    if reusable_changes:
+        raise ValueError('非 tsnet 原生源码已修改，不能复用 Beta3 原生库：' + '\n'.join(reusable_changes))
     native = ROOT / 'androidApp/build/generated/jniLibs/arm64-v8a'
     assets = ROOT / 'build/release-media/android-assets-package'
     native.mkdir(parents=True, exist_ok=True)
@@ -36,8 +37,9 @@ def stage(apk):
                 target = assets / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(archive.read(name))
-    record = dict(kind='android-diagnostic', source=subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
-                  native_source=BASE, baseline_apk_sha256=APK_SHA256,
+    source = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+    record = dict(kind='android-diagnostic', source=source, baseline_native_source=BASE,
+                  rebuilt_tsnet_source=source, baseline_apk_sha256=APK_SHA256,
                   native_producer='https://github.com/chenming0v0/Chenova-Oreach/actions/runs/47055246480',
                   baseline_release='https://github.com/chenming0v0/MoFo-Remote/releases/tag/v0.1.0-control2.1-beta.3')
     (assets / 'diagnostic-build.json').write_text(json.dumps(record, indent=2) + '\n', encoding='utf-8')
