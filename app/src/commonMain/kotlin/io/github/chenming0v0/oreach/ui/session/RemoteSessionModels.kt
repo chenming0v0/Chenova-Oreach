@@ -8,6 +8,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import io.github.chenming0v0.oreach.domain.StreamConfigurationPolicy
+import io.github.chenming0v0.oreach.domain.StreamPreference
 
 enum class RemoteSource(val label: String, val short: String) {
     OFFICIAL("官方服务器", "官方"),
@@ -119,6 +121,8 @@ enum class RemotePref(val label: String) {
     PRIVACY("防窥：关闭被控端显示屏"),
 }
 
+private data class NextBitrateEdit(val preference: StreamPreference, val saving: Boolean = false)
+
 @Stable
 class RemoteSessionState(
     info: RemoteSessionInfo,
@@ -159,7 +163,10 @@ class RemoteSessionState(
     internal var imeSending by mutableStateOf(false)
         private set
     internal var exitConfirmOpen by mutableStateOf(false)
-    internal var nextBitrateDraft by mutableStateOf<io.github.chenming0v0.oreach.domain.StreamPreference?>(null)
+    private var nextBitrateEdit by mutableStateOf<NextBitrateEdit?>(null)
+    internal val nextBitrateDraft get() = nextBitrateEdit?.preference
+    internal val nextBitrateDragging get() = nextBitrateEdit?.saving == false
+    internal val nextBitrateSaving get() = nextBitrateEdit?.saving == true
     var keyboardPage by mutableStateOf(0)
     var comboMode by mutableStateOf(false)
     var modifiers by mutableStateOf<List<String>>(emptyList())
@@ -191,6 +198,12 @@ class RemoteSessionState(
         this.runtime = runtime
         this.statistics = statistics
         this.actions = actions
+        val edit = nextBitrateEdit
+        // 保存成功与版本冲突都会回填真实偏好，当前流仅能读取已回填的值。
+        if (edit?.saving == true && (info.streamConfiguration?.nextPreference?.revision != edit.preference.revision ||
+                actions.saveNextStream == null || runtime.stopping || runtime.ended || runtime.error != null)) {
+            nextBitrateEdit = null
+        }
         if (runtime.watchOnly || runtime.error != null) watchRequested = false
         if (runtime.ended || runtime.error != null) stopRequested = false
     }
@@ -259,20 +272,62 @@ class RemoteSessionState(
         callback(line.id)
         return null
     }
-    fun saveNextStream(value: io.github.chenming0v0.oreach.domain.StreamPreference) {
-        val configuration = info.streamConfiguration ?: return unavailable("流配置")
-        val callback = actions.saveNextStream ?: return unavailable("流配置")
-        val reason = io.github.chenming0v0.oreach.domain.StreamConfigurationPolicy.validateForStart(value, configuration.capability)
-        if (reason != null) { notice = reason; return }
-        callback(value)
+    fun saveNextStream(value: StreamPreference) {
+        if (nextBitrateDraft == null) nextStreamSaver(value)?.invoke(value)
     }
+
+    internal fun editNextBitrate(bitrateKbps: Int) {
+        if (nextBitrateSaving) return
+        val base = nextBitrateDraft ?: info.streamConfiguration?.nextPreference ?: return
+        nextBitrateEdit = NextBitrateEdit(base.copy(bitrateKbps = bitrateKbps, qualityPreset = null))
+    }
+
+    internal fun finishNextBitrate(commit: Boolean): String? {
+        val edit = nextBitrateEdit ?: return null
+        if (edit.saving) return null
+        val confirmed = info.streamConfiguration?.nextPreference
+        if (!commit || edit.preference == confirmed) {
+            nextBitrateEdit = null
+            return null
+        }
+        if (confirmed != null && edit.preference.revision != confirmed.revision) {
+            nextBitrateEdit = null
+            notice = "配置已更新，请重新选择"
+            return notice
+        }
+        val save = nextStreamSaver(edit.preference)
+        if (save == null) {
+            nextBitrateEdit = null
+            return notice
+        }
+        clearNotice()
+        nextBitrateEdit = edit.copy(saving = true)
+        save(edit.preference)
+        return null
+    }
+
+    private fun nextStreamSaver(value: StreamPreference): ((StreamPreference) -> Unit)? {
+        val configuration = info.streamConfiguration
+        val save = actions.saveNextStream
+        if (configuration == null || save == null) {
+            unavailable("流配置")
+            return null
+        }
+        val reason = StreamConfigurationPolicy.validateForStart(value, configuration.capability)
+        if (reason != null) {
+            notice = reason
+            return null
+        }
+        return save
+    }
+
     fun applyCurrentStream() {
         if (nextBitrateDraft != null) return
         val configuration = info.streamConfiguration ?: return unavailable("当前流配置")
         val callback = actions.changeCurrentStream ?: return unavailable("当前流切换")
         if (configuration.currentStreamRetired || configuration.currentChange?.pending == true) return
         val value = configuration.nextPreference
-        val reason = io.github.chenming0v0.oreach.domain.StreamConfigurationPolicy.validateForStart(value, configuration.capability)
+        val reason = StreamConfigurationPolicy.validateForStart(value, configuration.capability)
         if (reason != null) { notice = reason; return }
         callback(value)
     }

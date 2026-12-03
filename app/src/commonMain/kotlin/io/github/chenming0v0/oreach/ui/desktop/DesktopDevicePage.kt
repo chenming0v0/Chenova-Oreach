@@ -74,9 +74,7 @@ fun DevicePage(model: DesktopModel, d: DesktopDevice) {
                 DIconButton("more", onClick = { model.openPopover(DesktopPopoverKind.DeviceMenu, d.id) }, iconSize = 22.dp, tint = c.onSurface, label = "更多")
             }
         }
-        Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            DeviceTags(model, d, showCount = true)
-        }
+        DeviceTags(model, d, showCount = true, modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp))
         if (mine) ControlledBar(model, d)
         Column(Modifier.fillMaxWidth().prototypeEnter(1, PrototypeEnter.Page, d.id).clip(RoundedCornerShape(18.dp)).background(c.surface)) {
             ScreenCard(model, d, mine)

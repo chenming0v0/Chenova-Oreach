@@ -47,13 +47,18 @@ internal fun seedParityDeviceLibrary(secrets: SecretStore) {
     }.toString())
 }
 
+internal const val PARITY_QR_ID = "42424242424242424242424242424242"
+
 internal fun parityScanner(fixture: String): ScanCameraContent? = when (fixture) {
-    "scan-finder", "scan-server" -> { modifier, detected, _ ->
+    "scan-finder", "scan-server", "scan-desktop" -> { modifier, detected, _ ->
         Box(modifier.background(Color(0xFF0D1320)))
         LaunchedEffect(fixture) {
             if (fixture == "scan-server") {
                 delay(800)
                 detected("""{"name":"演示服务器","url":"https://new.preview.example.invalid","fingerprint":"${"A1".repeat(32)}"}""")
+            } else if (fixture == "scan-desktop") {
+                delay(800)
+                detected("ornova://desktop-login/$PARITY_QR_ID")
             }
         }
     }

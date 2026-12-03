@@ -65,6 +65,10 @@ internal fun ScanSheet(
     modifier: Modifier = Modifier,
     onRescan: () -> Unit,
     onCancel: () -> Unit,
+    desktopPreview: ScanDesktopPreview?,
+    desktopApproving: Boolean,
+    desktopLoginAvailable: Boolean,
+    desktopNotice: String?,
     onConfirm: () -> Unit,
 ) {
     val reduced = LocalPrototypeMotion.current.reduced
@@ -75,7 +79,9 @@ internal fun ScanSheet(
         animationSpec = if (reduced) snap() else tween(OreachMotion.sheetMs, easing = OreachMotion.spring),
         label = "scan-sheet",
     )
-    val canLogin = result !is ScanResult.Desktop || loggedInName != null
+    val desktop = result is ScanResult.Desktop
+    val needsLogin = desktop && desktopLoginAvailable && loggedInName == null
+    val canConfirm = !desktop || (desktopLoginAvailable && !desktopApproving && (needsLogin || desktopPreview != null))
     Column(
         modifier = modifier
             .padding(horizontal = 12.dp)
@@ -112,12 +118,28 @@ internal fun ScanSheet(
                 title = result.code.name,
                 sub = scanHostOf(result.code.url),
             )
-            is ScanResult.Desktop -> ResultRow(
-                icon = "win",
-                color = Color(0xFF3B82F6),
-                title = result.code.name,
-                sub = if (loggedInName != null) "将登录为 $loggedInName" else "手机上还没有登录",
-            )
+            is ScanResult.Desktop -> {
+                ResultRow(
+                    icon = "win",
+                    color = Color(0xFF3B82F6),
+                    title = desktopPreview?.deviceName ?: "电脑端登录",
+                    sub = when {
+                        desktopPreview != null -> "将登录为 ${desktopPreview.username}"
+                        needsLogin -> "请先登录官方账号，再扫描电脑上的二维码"
+                        desktopNotice != null -> "未能读取登录请求"
+                        else -> "正在读取电脑信息…"
+                    },
+                )
+                if (desktopPreview != null) BasicText(
+                    "核对码 ${desktopPreview.verificationCode}，请与电脑上的核对码核对后确认。",
+                    modifier = Modifier.padding(top = 10.dp),
+                    style = TextStyle(fontSize = 13.sp, color = OreachTheme.colors.onSurface, textAlign = TextAlign.Center),
+                )
+                desktopNotice?.let { message ->
+                    BasicText(message, modifier = Modifier.padding(top = 8.dp),
+                        style = TextStyle(fontSize = 13.sp, color = OreachTheme.colors.poor, textAlign = TextAlign.Center))
+                }
+            }
         }
 
         Spacer(Modifier.height(20.dp))
@@ -126,19 +148,22 @@ internal fun ScanSheet(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             SheetButton(
-                label = if (result is ScanResult.Server) "重新扫描" else "取消",
+                label = if (!desktop || desktopNotice != null) "重新扫描" else "取消",
                 primary = false,
                 modifier = Modifier.weight(1f),
-                onClick = if (result is ScanResult.Server) onRescan else onCancel,
+                enabled = !desktopApproving,
+                onClick = if (!desktop || desktopNotice != null) onRescan else onCancel,
             )
             SheetButton(
                 label = when {
                     result is ScanResult.Server -> "添加服务器"
-                    canLogin -> "确认登录"
-                    else -> "去登录"
+                    desktopApproving -> "确认中…"
+                    needsLogin -> "去登录"
+                    else -> "确认登录"
                 },
                 primary = true,
                 modifier = Modifier.weight(1f),
+                enabled = canConfirm,
                 onClick = onConfirm,
             )
         }
@@ -179,13 +204,15 @@ private fun SheetButton(
     label: String,
     primary: Boolean,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     SinkBox(
         onClick = onClick,
+        enabled = enabled,
         modifier = modifier.height(50.dp),
         shape = RoundedCornerShape(15.dp),
-        color = if (primary) OreachTheme.colors.primary else OreachTheme.colors.surface3,
+        color = if (primary && enabled) OreachTheme.colors.primary else OreachTheme.colors.surface3,
         pressedScale = 0.97f,
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -194,7 +221,7 @@ private fun SheetButton(
                 style = TextStyle(
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
-                    color = if (primary) Color.White else OreachTheme.colors.onSurface,
+                    color = when { !enabled -> OreachTheme.colors.onSurface3; primary -> Color.White; else -> OreachTheme.colors.onSurface },
                     textAlign = TextAlign.Center,
                 ),
             )

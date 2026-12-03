@@ -47,6 +47,23 @@ def main():
             '                    kotlinx.coroutines.delay(350)\n'
             '                    buildJsonObject {}\n'
             '                }\n'
+            '                "/v0/auth/qr_login/$PARITY_QR_ID" -> {\n'
+            '                    requireDemo(profile == DemoFixtures.official && input.text("method") == "GET")\n'
+            '                    authorize(profile, input.text("token"))\n'
+            '                    buildJsonObject {\n'
+            '                        put("request_id", PARITY_QR_ID); put("device_name", "演示电脑")\n'
+            '                        put("verification_code", "090123"); put("expires_at", demoSeconds() + 180)\n'
+            '                        put("account", account(profile))\n'
+            '                    }\n'
+            '                }\n'
+            '                "/v0/auth/qr_login/$PARITY_QR_ID/approve" -> {\n'
+            '                    requireDemo(profile == DemoFixtures.official && input.text("method") == "POST")\n'
+            '                    authorize(profile, input.text("token"))\n'
+            '                    val approval = input.obj("body")\n'
+            '                    approval.fields(setOf("account_id", "verification_code"))\n'
+            '                    requireDemo(approval.text("account_id") == DemoFixtures.accountId(profile) && approval.text("verification_code") == "090123")\n'
+            '                    buildJsonObject { put("state", "approved") }\n'
+            '                }\n'
             '                "/v0/account" -> {',
     })
     replace_once(preview / 'DemoEnginePort.kt', {

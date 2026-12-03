@@ -54,6 +54,8 @@ internal fun RoutePickModal(state: PhoneUiState, modal: PhoneModal.RoutePick) {
                             kind == SourceKind.Official && !state.officialLoggedIn -> ActionOption("srv", "未登录", "登录官方账号后查看线路", "去登录") { state.push(PhoneModal.LoginOfficial()) }
                             kind == SourceKind.Tailscale && !state.tsLoggedIn -> ActionOption("srv", "未登录", "登录后可用点对点直连或 DERP 中转", "去登录") { state.push(PhoneModal.LoginTs()) }
                             kind == SourceKind.Server && state.servers.isEmpty() -> ActionOption("plus", "还没有服务器", "粘贴地址和证书指纹即可添加", "添加") { state.push(PhoneModal.AddServer()) }
+                            kind == SourceKind.Official -> Footnote("暂无官方线路", Modifier.padding(horizontal = 14.dp))
+                            kind == SourceKind.Tailscale -> Footnote("暂无 Tailscale 线路", Modifier.padding(horizontal = 14.dp))
                             else -> Unit
                         }
                     }
@@ -213,9 +215,10 @@ internal fun ConnectModal(state: PhoneUiState, modal: PhoneModal.Connect) {
     val error = snapshot.phoneConnectError(modal.error)
     BusinessDialog(onDismiss = state::pop) {
         DialogTitle(if (modal.cancelling) "正在停止连接" else if (snapshot.streaming) "已连接" else if (modal.fail) "连接失败" else "正在连接")
-        DialogDesc("${modal.targetName} · 经 ${modal.path.name}（${modal.path.label}）${if (modal.relay) " · 中继" else ""}")
+        DialogDesc("${modal.targetName} · 经 ${modal.path.name}（${modal.path.label}）")
         DialogBody {
             Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                modal.pathHint?.let { PText(it, PhoneType.caption, colors.onSurface2) }
                 modal.path.stages.forEachIndexed { index, label ->
                     val done = snapshot.streaming || index < modal.stage
                     val failed = modal.fail && index == modal.stage

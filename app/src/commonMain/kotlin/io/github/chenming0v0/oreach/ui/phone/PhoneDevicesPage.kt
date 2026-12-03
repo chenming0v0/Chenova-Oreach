@@ -45,7 +45,7 @@ import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
 import io.github.chenming0v0.oreach.ui.theme.*
 
 @Composable
-fun PhoneDevicesPage(state: PhoneUiState) {
+fun PhoneDevicesPage(state: PhoneUiState, enterFromDetail: Boolean = false) {
     val c = OreachTheme.colors
     val all = state.visibleDevices()
     val filterLabel = state.filters.firstOrNull { it.first == state.filter }?.second ?: "全部设备"
@@ -54,13 +54,13 @@ fun PhoneDevicesPage(state: PhoneUiState) {
         when (state.filter) { "all" -> true; "server" -> source.startsWith("server:"); else -> source == state.filter }
     }
     PhonePageColumn(scroll) {
-        LargeTitle("可控设备") {
+        LargeTitle("可控设备", deviceReturnEntry(0, enterFromDetail)) {
             if (all.isNotEmpty()) {
                 Box(Modifier.guide(GuideTargetIds.HOME_FILTER)) { PillButton(filterLabel, "devices", onClick = { state.push(PhoneModal.FilterPick()) }) }
             }
         }
         if (all.isEmpty()) {
-            EmptyDeviceHero(state)
+            EmptyDeviceHero(state, deviceReturnEntry(1, enterFromDetail))
         } else {
             val list = all.filter { state.matchFilter(it) }
             if (list.isEmpty()) {
@@ -68,14 +68,23 @@ fun PhoneDevicesPage(state: PhoneUiState) {
                     "“$filterLabel”下暂时没有设备",
                     PhoneType.caption,
                     c.onSurface2,
-                    Modifier.fillMaxWidth().padding(top = 40.dp),
+                    deviceReturnEntry(1, enterFromDetail).fillMaxWidth().padding(top = 40.dp),
                     textAlign = TextAlign.Center,
                 )
             } else {
-                DeviceSection(state, "online", "在线设备", list.filter { it.online }, list.firstOrNull { it.online && state.collapsed["online"] != true }?.id
-                    ?: list.firstOrNull { !it.online && state.collapsed["offline"] != true }?.id)
-                DeviceSection(state, "offline", "离线设备", list.filter { !it.online }, list.firstOrNull { it.online && state.collapsed["online"] != true }?.id
-                    ?: list.firstOrNull { !it.online && state.collapsed["offline"] != true }?.id)
+                val online = list.filter { it.online }
+                val offline = list.filterNot { it.online }
+                val onlineExpanded = state.collapsed["online"] != true
+                val firstOnline = online.firstOrNull()?.takeIf { onlineExpanded }
+                val firstOffline = offline.firstOrNull()?.takeUnless { state.collapsed["offline"] == true }
+                val guideId = (firstOnline ?: firstOffline)?.id
+                val offlineIndex = when {
+                    online.isEmpty() -> 1
+                    onlineExpanded -> 3
+                    else -> 2
+                }
+                DeviceSection(state, "online", "在线设备", online, guideId, index = 1, enterFromDetail = enterFromDetail)
+                DeviceSection(state, "offline", "离线设备", offline, guideId, index = offlineIndex, enterFromDetail = enterFromDetail)
             }
         }
         ErrorText(state.snapshot.account.notice?.message ?: state.actionError)
@@ -83,9 +92,16 @@ fun PhoneDevicesPage(state: PhoneUiState) {
 }
 
 @Composable
-private fun EmptyDeviceHero(state: PhoneUiState) {
+private fun deviceReturnEntry(index: Int, enterFromDetail: Boolean): Modifier {
+    // 保留当前内容的入场方向，返回结束后新展开的分组走普通列表入场。
+    val fromDetail = remember { enterFromDetail }
+    return if (fromDetail) Modifier.prototypeEnter(index, PrototypeEnter.Back) else Modifier
+}
+
+@Composable
+private fun EmptyDeviceHero(state: PhoneUiState, modifier: Modifier) {
     val signedIn = state.identities().isNotEmpty()
-    BoxWithConstraints(Modifier.fillMaxWidth().height(470.dp).clip(RoundedCornerShape(26.dp))) {
+    BoxWithConstraints(modifier.fillMaxWidth().height(470.dp).clip(RoundedCornerShape(26.dp))) {
         val imageWidth = maxWidth
         PortraitThumb(Modifier.fillMaxSize().prototypeSlowZoom(), positionY = PrototypeCrop.empty)
         Box(
@@ -125,12 +141,20 @@ private fun EmptyDeviceHero(state: PhoneUiState) {
 }
 
 @Composable
-private fun DeviceSection(state: PhoneUiState, key: String, title: String, items: List<PhoneDevice>, guideId: String?) {
+private fun DeviceSection(
+    state: PhoneUiState,
+    key: String,
+    title: String,
+    items: List<PhoneDevice>,
+    guideId: String?,
+    index: Int,
+    enterFromDetail: Boolean,
+) {
     if (items.isEmpty()) return
     val c = OreachTheme.colors
     val collapsed = state.collapsed[key] == true
     Pressable(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)),
+        deviceReturnEntry(index, enterFromDetail).fillMaxWidth().clip(RoundedCornerShape(10.dp)),
         scale = 1f,
         onClick = { state.collapsed[key] = !collapsed },
     ) { pressed ->
@@ -148,19 +172,22 @@ private fun DeviceSection(state: PhoneUiState, key: String, title: String, items
         }
     }
     if (collapsed) return
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        items.forEachIndexed { index, device ->
-            key(device.id) { DeviceCard(state, device, index, device.id == guideId) }
+    Column(deviceReturnEntry(index + 1, enterFromDetail), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        items.forEachIndexed { cardIndex, device ->
+            key(device.id) { DeviceCard(state, device, cardIndex, device.id == guideId, enterFromDetail) }
         }
     }
 }
 
 @Composable
-private fun DeviceCard(state: PhoneUiState, device: PhoneDevice, index: Int, guided: Boolean) {
+private fun DeviceCard(state: PhoneUiState, device: PhoneDevice, index: Int, guided: Boolean, enterFromDetail: Boolean) {
     val c = OreachTheme.colors
     val controlled = state.session?.deviceId == device.id
+    val fromDetail = remember { enterFromDetail }
+    val entrance = if (fromDetail) Modifier else Modifier.prototypeEnter(index, PrototypeEnter.ListItem, device.id)
     Pressable(
-        (if (guided) Modifier.guide(GuideTargetIds.HOME_DEVICE_CARD) else Modifier).prototypeEnter(index, PrototypeEnter.ListItem, device.id).fillMaxWidth().height(96.dp).clip(RoundedCornerShape(20.dp)).background(c.surface),
+        (if (guided) Modifier.guide(GuideTargetIds.HOME_DEVICE_CARD) else Modifier)
+            .then(entrance).fillMaxWidth().height(96.dp).clip(RoundedCornerShape(20.dp)).background(c.surface),
         scale = 0.965f,
         onClick = { state.openDevice(device.id) },
     ) {

@@ -119,7 +119,10 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
                     firstDraw.complete(Unit)
                 }) {
                     val remotePlatform = rememberWindowsRemotePlatform(platform, windowState)
-                    androidx.compose.runtime.CompositionLocalProvider(LocalUiRemotePlatform provides remotePlatform) {
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        LocalUiRemotePlatform provides remotePlatform,
+                        io.github.chenming0v0.oreach.ui.desktop.LocalDesktopQrEncoder provides ::encodeWindowsLoginQr,
+                    ) {
                         DesktopRoot(engine, secrets, officialServer = engine.officialServer,
                             localDevice = LocalDevice((System.getenv("COMPUTERNAME") ?: "Windows").take(64), "windows"),
                             mediaPlatform = platform, mediaContent = { state, modifier -> WindowsMediaContent(platform, state, modifier) },

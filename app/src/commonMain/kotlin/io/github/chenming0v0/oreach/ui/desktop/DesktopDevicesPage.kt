@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,19 +38,48 @@ import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
 import io.github.chenming0v0.oreach.ui.theme.*
 import io.github.chenming0v0.oreach.ui.integration.*
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun DeviceTags(model: DesktopModel, device: DesktopDevice, showCount: Boolean = false) {
+fun DeviceTags(model: DesktopModel, device: DesktopDevice, showCount: Boolean = false, modifier: Modifier = Modifier) {
     val c = OreachTheme.colors
     val keys = device.via.filter { model.srcOk(it) }.distinct()
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (showCount) DTxt("绑定了 ${device.via.size} 个账号", color = c.onSurface2, size = 13.sp, maxLines = 1)
+    val tags: @Composable () -> Unit = {
         keys.forEach { key ->
-            when {
-                key == "official" -> DTag("官方", c.srcOfficial)
-                key == "ts" -> DTag("TS", c.srcTs)
-                else -> DTag(model.servers.firstOrNull { "server:" + it.id == key }?.name ?: "自有", c.srcServer)
+            val (label, color) = when (key) {
+                "official" -> "官方" to c.srcOfficial
+                "ts" -> "TS" to c.srcTs
+                else -> (model.servers.firstOrNull { "server:" + it.id == key }?.name ?: "自有") to c.srcServer
             }
+            if (showCount) DeviceHeaderTag(label, color) else DTag(label, color)
         }
+    }
+    if (showCount) {
+        FlowRow(
+            modifier,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            DTxt("绑定了 ${device.via.size} 个账号", color = c.onSurface2, size = 13.sp, maxLines = 1)
+            tags()
+        }
+    } else {
+        Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            tags()
+        }
+    }
+}
+
+@Composable
+private fun DeviceHeaderTag(label: String, color: Color) {
+    Box(
+        Modifier.heightIn(min = 20.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(color.copy(alpha = 0.16f))
+            .padding(horizontal = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        DTxt(label, color = color, size = 11.5.sp, weight = FontWeight.Medium)
     }
 }
 

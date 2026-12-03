@@ -81,7 +81,6 @@ fun AssistPage(model: DesktopModel) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f).guide(GuideTargetIds.ASSIST_HOST)
-                            .clip(RoundedCornerShape(16.dp)).background(c.surface2)
                             .then(if (!model.host.allow) Modifier.alpha(0.4f) else Modifier)) {
                             HostRow("本设备 ID", model.host.id, wrapValue = true, trailing = {})
                         }
@@ -209,7 +208,9 @@ private fun RecentChip(model: DesktopModel, id: String) {
 @Composable
 private fun HostRow(label: String, value: String, wrapValue: Boolean = false, trailing: @Composable () -> Unit) {
     val c = OreachTheme.colors
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    val insets = if (wrapValue) Modifier.padding(vertical = 4.dp) else
+        Modifier.padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 12.dp)
+    Row(Modifier.fillMaxWidth().then(insets), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             DTxt(label, color = c.onSurface2, size = 12.5.sp)
             val displayValue = if (wrapValue) value.chunked(4).joinToString("\u200B") else value

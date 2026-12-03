@@ -18,7 +18,7 @@ for (const fixture of ['scan-finder', 'scan-server']) test(`phone ${fixture}`, a
   await navigate(page, '我的');
   const reference = await openReference(context, phone, 'signed-out', 'Dark', 'mine');
   await openScanner(page);
-  const scanHint = page.getByText('将服务器登录码放入框内', { exact: true });
+  const scanHint = page.getByText('将登录码放入框内', { exact: true });
   if (fixture === 'scan-finder') {
     await expect(scanHint).toBeAttached();
     await reference.evaluate(() => window.MF.open({ type: 'scan', found: null }));
@@ -42,6 +42,26 @@ for (const fixture of ['scan-finder', 'scan-server']) test(`phone ${fixture}`, a
     await expect(reference.getByText('核对证书指纹', { exact: true })).toBeVisible();
     await capturePair(page, reference, info, 'phone-scan-review-fingerprint', 'scan-review-fingerprint', 'synthetic-camera-input');
   }
+});
+
+test('phone previews and explicitly approves an official desktop QR request', async ({ page }, info) => {
+  await boot(page, phone, 'success', 'Dark', { fixture: 'scan-desktop' });
+  await navigate(page, '我的');
+  await openScanner(page);
+  const sheet = dialogPanel(page, '扫描结果');
+  await expect(sheet.getByText('演示电脑', { exact: true })).toBeAttached();
+  await expect(sheet.getByText(/核对码 090123/)).toBeAttached();
+  await expect(sheet.getByText(/将登录为/)).toBeAttached();
+  const approvals = async () => (await dtoCalls(page)).filter(call =>
+    call.operation === 'backend' && call.request.path?.endsWith('/approve') && call.request.path.includes('/qr_login/'));
+  expect(await approvals()).toHaveLength(0);
+  await capture(page, info, 'phone-official-qr-preview');
+  await clickAction(page, '确认登录');
+  await expect.poll(async () => (await approvals()).length).toBe(1);
+  const [approval] = await approvals();
+  expect(approval.response.state).toBe('approved');
+  expect(approval.request.body).toMatchObject({ verification_code: '090123' });
+  await expect(sheet).toHaveCount(0);
 });
 
 for (const size of [phone, desktop]) test(`${size.name} first launch guide`, async ({ page, context }, info) => {

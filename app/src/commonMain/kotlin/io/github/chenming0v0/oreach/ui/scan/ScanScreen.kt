@@ -43,6 +43,9 @@ fun ScanScreen(
     onConfirmedServer: (ScanServerCode) -> Unit = {},
     onConfirmedDesktop: (ScanDesktopCode) -> Unit = {},
     onUnavailableTool: (String) -> Unit = {},
+    desktopPreview: ScanDesktopPreview? = null,
+    desktopApproving: Boolean = false,
+    desktopLoginAvailable: Boolean = false,
 ) {
     val tools = LocalScanTools.current
     val reduced = LocalPrototypeMotion.current.reduced
@@ -72,10 +75,10 @@ fun ScanScreen(
             Spacer(Modifier.height(84.dp))
             ScanViewfinder(result != null, cameraContent)
             if (result == null) {
-                BasicText("将服务器登录码放入框内", Modifier.padding(top = 28.dp),
+                BasicText("将登录码放入框内", Modifier.padding(top = 28.dp),
                     style = TextStyle(fontSize = 13.5.sp, color = Color.White.copy(alpha = .72f)))
             }
-            notice?.let {
+            notice?.takeUnless { result is ScanResult.Desktop }?.let {
                 BasicText(it, Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
                     style = TextStyle(fontSize = 13.sp, color = Color.White.copy(alpha = .8f), textAlign = TextAlign.Center))
             }
@@ -91,7 +94,8 @@ fun ScanScreen(
             Spacer(Modifier.height(76.dp))
         }
         result?.let { found ->
-            ScanSheet(found, loggedInName, Modifier.align(Alignment.BottomCenter), onRescan, onClose) {
+            ScanSheet(found, loggedInName, Modifier.align(Alignment.BottomCenter), onRescan, onClose,
+                desktopPreview, desktopApproving, desktopLoginAvailable, notice) {
                 when (found) {
                     is ScanResult.Server -> onConfirmedServer(found.code)
                     is ScanResult.Desktop -> if (loggedInName == null) onNeedLogin() else onConfirmedDesktop(found.code)

@@ -29,11 +29,13 @@ fun DesktopRoot(engine: EnginePort, secrets: SecretStore, officialServer: Server
     val systemDark = isSystemInDarkTheme()
     SideEffect { model.systemDark = systemDark; model.applySnapshot(snapshot) }
     OreachTheme(dark = model.dark) {
-        DesktopApp(model, titleDragArea,
-            sessionContent = { mounts.desktopSession(UiSessionMount(snapshot, runtime, mediaContent, { model.endSession() })) },
-            guideContent = if (mounts.desktopGuide != null) { { mounts.desktopGuide.invoke(UiGuideMount(snapshot, model.guideScreen.name, model.guideReplay) { screen ->
-                model.view = when (screen) { "Servers" -> DesktopView.Servers; "Assist" -> DesktopView.Assist
-                    "Settings" -> DesktopView.Settings; else -> DesktopView.All }
-            }) } } else null)
+        CompositionLocalProvider(LocalOfficialQrLogin provides runtime.officialQrLogin) {
+            DesktopApp(model, titleDragArea,
+                sessionContent = { mounts.desktopSession(UiSessionMount(snapshot, runtime, mediaContent, { model.endSession() })) },
+                guideContent = if (mounts.desktopGuide != null) { { mounts.desktopGuide.invoke(UiGuideMount(snapshot, model.guideScreen.name, model.guideReplay) { screen ->
+                    model.view = when (screen) { "Servers" -> DesktopView.Servers; "Assist" -> DesktopView.Assist
+                        "Settings" -> DesktopView.Settings; else -> DesktopView.All }
+                }) } } else null)
+        }
     }
 }

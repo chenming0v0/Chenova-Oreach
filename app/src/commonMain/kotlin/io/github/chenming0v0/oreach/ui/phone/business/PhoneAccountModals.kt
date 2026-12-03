@@ -106,16 +106,20 @@ internal fun DisplayPickModal(state: PhoneUiState) {
                 icon = "bolt",
                 title = "自动",
                 sub = "官方服务器 > 自有服务器 > Tailscale" + (auto?.let { "（现在是 ${it.name}）" } ?: ""),
+                modifier = Modifier.prototypeEnter(0, PrototypeEnter.DialogItem),
                 enabled = !modal.pending,
             ) { state.submit(modal, UiAction.PinIdentity(null)) }
-            ids.forEach { identity ->
-                SpinnerOption(
-                    selected = state.display == identity.key,
-                    squareColor = sourceColor(identity.kind, c),
-                    icon = identity.kind.icon,
-                    title = "${identity.label} · ${identity.name}",
-                    enabled = !modal.pending,
-                ) { state.submit(modal, UiAction.PinIdentity(identity.key)) }
+            ids.forEachIndexed { index, identity ->
+                key(identity.key) {
+                    SpinnerOption(
+                        selected = state.display == identity.key,
+                        squareColor = sourceColor(identity.kind, c),
+                        icon = identity.kind.icon,
+                        title = "${identity.label} · ${identity.name}",
+                        modifier = Modifier.prototypeEnter(index + 1, PrototypeEnter.DialogItem, identity.key),
+                        enabled = !modal.pending,
+                    ) { state.submit(modal, UiAction.PinIdentity(identity.key)) }
+                }
             }
         }
         ModalStatus(state, modal)

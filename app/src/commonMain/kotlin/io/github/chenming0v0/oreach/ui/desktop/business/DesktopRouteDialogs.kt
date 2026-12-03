@@ -48,6 +48,7 @@ import io.github.chenming0v0.oreach.ui.theme.*
 /* —— 默认线路 —— */
 @Composable
 internal fun ColumnScope.RouteContent(model: DesktopModel, m: RouteModal) {
+    val c = OreachTheme.colors
     val snapshot = model.snapshot
     val lines = model.lines().filter { it.ok }
     val cur = model.currentLine()
@@ -62,7 +63,9 @@ internal fun ColumnScope.RouteContent(model: DesktopModel, m: RouteModal) {
         if (lines.isNotEmpty()) snapshot.connection.selectedDevice?.let { DialogDesc("设备候选 · ${it.name}", 0.dp) }
         RouteGroup("官方服务器", if (model.officialLoggedIn) model.officialAccount else "", GuideTargetIds.ROUTE_OFFICIAL) {
             if (model.officialLoggedIn) {
-                lines.filter { it.src == "official" }.forEach { l -> RouteLineRow(model, l, selected = !auto && cur?.id == l.id, inUse = auto && cur?.id == l.id) }
+                val officialLines = lines.filter { it.src == "official" }
+                if (officialLines.isEmpty()) DTxt("暂无官方线路", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), c.onSurface2, size = 12.5.sp)
+                officialLines.forEach { l -> RouteLineRow(model, l, selected = !auto && cur?.id == l.id, inUse = auto && cur?.id == l.id) }
             } else {
                 RouteLoginPrompt("未登录", "登录后选择设备，再查询真实线路", "去登录") { model.openModal(LoginOfficialModal()) }
             }
@@ -80,7 +83,9 @@ internal fun ColumnScope.RouteContent(model: DesktopModel, m: RouteModal) {
         }
         RouteGroup("Tailscale", if (model.tsLoggedIn) model.tsName else "", GuideTargetIds.ROUTE_TS) {
             if (model.tsLoggedIn) {
-                lines.filter { it.src == "ts" }.forEach { l -> RouteLineRow(model, l, selected = !auto && cur?.id == l.id, inUse = auto && cur?.id == l.id) }
+                val tailnetLines = lines.filter { it.src == "ts" }
+                if (tailnetLines.isEmpty()) DTxt("暂无 Tailscale 线路", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), c.onSurface2, size = 12.5.sp)
+                tailnetLines.forEach { l -> RouteLineRow(model, l, selected = !auto && cur?.id == l.id, inUse = auto && cur?.id == l.id) }
             } else {
                 RouteLoginPrompt("未登录", "登录后可选点对点直连或 DERP 中转", "去登录") { model.openModal(LoginTsModal()) }
             }

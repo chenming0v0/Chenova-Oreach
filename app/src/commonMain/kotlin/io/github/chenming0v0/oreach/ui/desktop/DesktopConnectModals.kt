@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
+import io.github.chenming0v0.oreach.ui.theme.PrototypeEnter
+import io.github.chenming0v0.oreach.ui.theme.prototypeEnter
 import io.github.chenming0v0.oreach.ui.integration.*
 
 internal fun UiSnapshot.desktopCanConnect(device: io.github.chenming0v0.oreach.domain.SavedDevice, routeId: String?): Boolean =
@@ -90,10 +92,10 @@ fun ColumnScope.ConnectRouteContent(model: DesktopModel, m: ConnectRouteModal) {
                     DTxt(sourceLabel, color = c.onSurface2, size = 12.5.sp)
                     DTxt(model.accountName(source), color = c.onSurface2, size = 12.5.sp, maxLines = 1)
                 }
-                group.forEach { line ->
+                group.forEachIndexed { index, line ->
                     key(line.id) {
                         val checked = line.ok && line.id == m.pick
-                        DeviceLineRow(model, line, checked, fastest = line.id == fastestId,
+                        DeviceLineRow(model, line, checked, fastest = line.id == fastestId, entryIndex = index,
                             guideId = if (checked && !busy) GuideTargetIds.PICK_SELECTED else null) { m.pick = line.id }
                     }
                 }
@@ -132,6 +134,7 @@ private fun DeviceLineRow(
     l: DesktopLine,
     selected: Boolean,
     fastest: Boolean,
+    entryIndex: Int,
     guideId: String? = null,
     onClick: () -> Unit,
 ) {
@@ -146,7 +149,8 @@ private fun DeviceLineRow(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 62.dp)
-            .then(if (guideId != null) Modifier.guide(guideId) else Modifier),
+            .then(if (guideId != null) Modifier.guide(guideId) else Modifier)
+            .prototypeEnter(entryIndex, PrototypeEnter.DialogItem),
         shape = RoundedCornerShape(0.dp),
         selected = selected,
         selectedColor = c.primary.copy(alpha = 0.12f),
@@ -185,8 +189,9 @@ fun ConnectContent(model: DesktopModel, m: ConnectModal) {
     if (labels.size < 4) return
     labels[3] = modeLast(m.mode)
     DialogTitle(if (m.done) "已连接" else if (m.fail) "连接失败" else "正在连接")
-    DialogDesc("${m.target.name} · 经 ${m.path.name}（${m.path.label}）${if (m.relay) " · 中继" else ""}")
+    DialogDesc("${m.target.name} · 经 ${m.path.name}（${m.path.label}）")
     Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        m.pathHint?.let { DTxt(it, color = c.onSurface2, size = 13.sp) }
         labels.forEachIndexed { i, text ->
             val done = m.done || i < m.stage
             val fail = m.fail && i == m.stage

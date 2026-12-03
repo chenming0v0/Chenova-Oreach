@@ -65,11 +65,15 @@ internal fun UiSnapshot.fastestCandidate(ids: Collection<String>): String? {
 }
 
 internal fun UiSnapshot.routeSummaryFor(routeId: String, source: String): String {
-    val path = connection.routes.routes.firstOrNull { it.id == routeId }?.path.orEmpty().lowercase()
+    val path = connection.routes.routes.firstOrNull { it.id == routeId && it.usableAt(nowMillis) }
+        ?.path?.lowercase() ?: return "连接路径待确认"
     return when {
-        source == "official" -> "打洞直连 · 端到端加密"
-        source == "ts" && path.contains("derp") -> "DERP 中转 · WireGuard 加密"
-        source == "ts" -> "WireGuard 加密 · 直连优先"
+        source == "ts" -> when (path) {
+            "direct" -> "WireGuard 点对点 · 端到端加密"
+            "derp" -> "DERP 中转 · WireGuard 加密"
+            "peer_relay" -> "Tailnet 节点中转 · WireGuard 加密"
+            else -> "WireGuard 加密 · 路径待确认"
+        }
         path == "relay-quic" || path == "relay" -> "中继 · 端到端加密"
         path == "direct-quic" || path == "direct" -> "打洞直连 · 端到端加密"
         else -> "连接路径待确认"

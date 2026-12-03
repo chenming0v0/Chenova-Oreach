@@ -114,6 +114,8 @@ fun RemoteKeyboardPanel(
     DisposableEffect(input) { onDispose { input.releaseAll(); state.modifiers = emptyList() } }
     val keyboardEnabled = input.enabled && state.actions.keyboardAvailable
     val textEnabled = input.enabled && state.actions.textAvailable
+    val keyboardTab = state.keyboardTab
+    val keyboardPage = if (keyboardTab == RemoteKeyboardTab.PC) state.keyboardPage else null
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -127,7 +129,7 @@ fun RemoteKeyboardPanel(
             Box(Modifier.align(Alignment.Center)) {
             Row(horizontalArrangement = Arrangement.spacedBy(60.dp)) {
                 RemoteKeyboardTab.entries.forEach { tab ->
-                    val on = state.keyboardTab == tab
+                    val on = keyboardTab == tab
                     Box(
                         modifier = indicator.anchor(tab)
                             .height(40.dp)
@@ -153,7 +155,7 @@ fun RemoteKeyboardPanel(
                     }
                 }
             }
-                indicator.Track(state.keyboardTab, RemotePalette.blue, 2.5.dp, Modifier.align(Alignment.BottomStart))
+                indicator.Track(keyboardTab, RemotePalette.blue, 2.5.dp, Modifier.align(Alignment.BottomStart))
             }
             Box(
                 modifier = Modifier
@@ -177,9 +179,9 @@ fun RemoteKeyboardPanel(
                 .weight(1f)
                 .fillMaxWidth()
                 .padding(start = 34.dp, end = 34.dp, top = 8.dp, bottom = 10.dp)
-                .prototypeEnter(kind = PrototypeEnter.Page, sequenceKey = state.keyboardTab),
+                .prototypeEnter(kind = PrototypeEnter.Page, sequenceKey = keyboardTab to keyboardPage),
         ) {
-            when (state.keyboardTab) {
+            when (keyboardTab) {
                 RemoteKeyboardTab.IME -> ImeKeyboard(state, input, textEnabled, keyboardEnabled, onClose, onToast)
                 RemoteKeyboardTab.SHORTCUTS -> ShortcutKeyboard(keyboardEnabled, onKey = input::chord, onEdit = { onToast("快捷键编辑暂未开放") })
                 RemoteKeyboardTab.PC -> PcKeyboard(state, input, keyboardEnabled)

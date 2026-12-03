@@ -46,7 +46,7 @@ fun SettingsPage(model: DesktopModel) {
                     }
                 }
             }
-            indicator.Track(model.settingsTab, c.primary, 3.dp, Modifier.align(Alignment.BottomStart), maxWidth = 22.dp)
+            indicator.Track(model.settingsTab, c.primary, 3.dp, Modifier.align(Alignment.BottomStart))
         }
         Spacer(Modifier.height(16.dp))
         Column(Modifier.fillMaxWidth().prototypeEnter(sequenceKey = model.settingsTab), verticalArrangement = Arrangement.spacedBy(8.dp)) {

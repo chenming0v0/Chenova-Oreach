@@ -146,6 +146,7 @@ internal fun ColumnScope.ServerDetailContent(model: DesktopModel, m: ServerDetai
     val s = model.serverOf(m.serverId)
     if (s == null) {
         DialogTitle("服务器已移除")
+        m.error?.let { reason -> DDialogBody { ErrText(reason) } }
         BtnRow { DSecondaryButton("关闭", Modifier.weight(1f)) { model.closeModal() } }
         return
     }
