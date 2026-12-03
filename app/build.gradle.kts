@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.gradle.api.tasks.compile.JavaCompile
+import java.io.File
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
@@ -70,8 +71,8 @@ tasks.matching { it.name == "generateResourceAccessorsForCommonMain" }.configure
             .dir("generated/compose/resourceGenerator/preparedResources/commonMain/composeResources").get().asFile
         val accRoot = layout.buildDirectory
             .dir("generated/compose/resourceGenerator/kotlin/commonMainResourceAccessors").get().asFile
-        logger.lifecycle("PROBE srcExists=${srcRoot.exists()} drawable=" + java.io.File(srcRoot, "drawable").list()?.toList())
-        logger.lifecycle("PROBE prepExists=${prepRoot.exists()} drawable=" + java.io.File(prepRoot, "drawable").list()?.toList())
+        logger.lifecycle("PROBE srcExists=${srcRoot.exists()} drawable=" + File(srcRoot, "drawable").list()?.toList())
+        logger.lifecycle("PROBE prepExists=${prepRoot.exists()} drawable=" + File(prepRoot, "drawable").list()?.toList())
         logger.lifecycle("PROBE accessorFiles=" + accRoot.walkTopDown().filter { it.isFile }.map { it.name }.toList())
         accRoot.walkTopDown().filter { it.isFile }.forEach { f ->
             logger.lifecycle("PROBE ${f.name} accessors=" + f.readText().lines().filter { "val Res." in it }.map { it.trim() })
