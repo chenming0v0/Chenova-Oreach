@@ -71,7 +71,7 @@ class TailnetListenFeedbackTest {
         h.engine.sessions[TS_SESSION] = tsView(role = "host")
         inbox.refresh(); runCurrent()
         val current = inbox.state.value.sessions.single()
-        inbox.reject(current.copy(revision = current.revision + 1u)); runCurrent()
+        inbox.reject(current.copy(revision = requireNotNull(current.revision) + 1u)); runCurrent()
         assertEquals("stale_generation", inbox.state.value.notice?.code)
         inbox.requestApproval(current)
         assertNull(inbox.state.value.notice)
