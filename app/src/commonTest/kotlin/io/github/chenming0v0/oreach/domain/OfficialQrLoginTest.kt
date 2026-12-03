@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -26,7 +27,7 @@ class OfficialQrLoginTest {
                 assertEquals("backend", operation)
                 val input = parseObject(payload)
                 assertEquals(origin, input.text("url"))
-                val endpoint = input.text("path")
+                val endpoint = assertNotNull(input.text("path"))
                 requests += endpoint
                 val body = input["body"] as? JsonObject
                 return when (endpoint) {
