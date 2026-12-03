@@ -88,7 +88,7 @@ internal fun HostListening(model: DesktopModel) {
     if (state.tailscale.loggedIn) Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         DTxt("允许 Tailscale 远程协助", modifier = Modifier.weight(1f), size = 13.sp)
         DSwitch(state.tailnetApproval.listening, onChange = {
-            if (!state.tailnetApproval.busy && !state.tailnetApproval.stopping) model.perform(UiAction.ListenTailnet(it))
+            if (!state.tailnetApproval.busy) model.perform(UiAction.ListenTailnet(it))
         }, modifier = Modifier.semantics { contentDescription = "允许 Tailscale 远程协助" })
     }
     if (state.account.busy || state.tailnetApproval.busy) DTxt("正在更新监听…", color = OreachTheme.colors.onSurface2, size = 13.sp)

@@ -42,6 +42,8 @@ internal class TailnetTestEngine : EnginePort {
     var listWait: CompletableDeferred<Unit>? = null
     var cancelBusy = false
     var stopBusy = false
+    var listenWait: CompletableDeferred<Unit>? = null
+    var listenFailure: String? = null
     var getReply: JsonObject? = null
     var getFailure: String? = null
     var snapshotPhase = "waiting_for_frame"
@@ -50,6 +52,7 @@ internal class TailnetTestEngine : EnginePort {
         return when (operation) {
             "info" -> info
             "status" -> """{"status":"idle"}"""
+            "tailscale" -> tunnelSnapshot()
             "routes" -> """{"target_device_id":"node-peer","generated_at":1000000,"routes":[{"route_id":"$nextRoute","target_device_id":"node-peer","source":"tailscale","name":"真实Tailnet电脑","path":"derp","available":true,"expires_at":1030000,"grant":"media_session","latency":{"target":"device","target_id":"node-peer","measurement_state":"unmeasured"}}]}"""
             "connect" -> {
                 val value = connectReply ?: tsView("connecting", session = nextSession, route = nextRoute)
@@ -58,7 +61,11 @@ internal class TailnetTestEngine : EnginePort {
             }
             "disconnect" -> { connectWait?.complete(Unit); """{"status":"idle"}""" }
             "tailnet_media" -> when (request.requiredText("op")) {
-                "listen" -> """{"source":"tailscale","listening":true,"address":"100.64.0.1:46980","protocol":"oreach-tailnet-media/1"}"""
+                "listen" -> {
+                    listenWait?.await()
+                    listenFailure?.let { throw InputFailure(it) }
+                    """{"source":"tailscale","listening":true,"address":"100.64.0.1:46980","protocol":"oreach-tailnet-media/1"}"""
+                }
                 "sessions" -> {
                     val result = buildJsonObject { put("source", "tailscale"); put("sessions", JsonArray(sessions.values.toList())) }
                     listWait?.await(); result.toString()

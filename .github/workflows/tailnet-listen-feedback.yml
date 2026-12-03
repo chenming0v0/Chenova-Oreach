@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Tailnet listen feedback
+on:
+  push:
+    branches: [codex/fix-tailnet-listen-feedback]
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - 'app/src/**'
+      - 'desktopApp/src/main/kotlin/io/github/chenming0v0/oreach/desktop/media/shared/**'
+      - 'desktopApp/src/main/kotlin/io/github/chenming0v0/oreach/desktop/DesktopDiagnostics.kt'
+      - 'desktopApp/src/test/kotlin/io/github/chenming0v0/oreach/desktop/media/shared/**'
+      - '.github/workflows/tailnet-listen-feedback.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tailnet-listen-feedback-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  regression:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - run: sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install fixed Rust
+        run: rustup toolchain install 1.100.1 --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+          key: tailnet-listen-feedback
+      - name: Generate actual desktop bindings
+        working-directory: engine
+        run: |
+          cargo +1.100.1 build --locked -p oreach-ffi
+          cargo +1.100.1 run --locked -p oreach-bindgen -- generate --library target/debug/oreach_engine.dll --language kotlin --config ffi/uniffi-desktop.toml --out-dir ../desktopApp/build/generated/uniffi/kotlin --no-format
+      - name: Run shared application regressions
+        run: bash ./gradlew --no-daemon --stacktrace :app:desktopTest
+      - name: Run Windows platform state regressions
+        # 状态测试替代引擎及媒体边界；编译真实桌面源码和生成绑定，不启动媒体或制作发行包。
+        run: |
+          bash ./gradlew --no-daemon --stacktrace :desktopApp:test -x :desktopApp:verifyWindowsInputs \
+            --tests '*WindowsMediaAvailabilityTest' --tests '*WindowsMediaPlatformPortTest' --tests '*TailnetMediaPlatformPortTest'
+      - name: Upload regression results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tailnet-listen-feedback-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            app/build/test-results/
+            desktopApp/build/test-results/
+          if-no-files-found: warn

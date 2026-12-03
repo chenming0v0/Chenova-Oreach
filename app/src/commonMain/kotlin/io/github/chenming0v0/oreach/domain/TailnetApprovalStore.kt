@@ -33,7 +33,7 @@ class TailnetApprovalStore(private val engine: EnginePort, private val connectio
         if (changed) { generation++; mutable.value = TailnetApprovalState() }
     }
 
-    fun refresh() = act { ticket ->
+    fun refresh() = act(clearFeedback = false) { ticket ->
         val response = call(buildJsonObject { put("op", "sessions") })
         if (ticket != generation) return@act
         if (response.text("source") != "tailscale") throw InputFailure("source_mismatch")
@@ -49,7 +49,12 @@ class TailnetApprovalStore(private val engine: EnginePort, private val connectio
     }
 
     fun listen(port: String = TAILNET_MEDIA_PORT.toString()) = act { ticket ->
-        if (!connections.canApproveTailnet() || mutable.value.stopping) throw InputFailure("permission_denied")
+        val blocked = if (mutable.value.stopping) Notice("busy", "Tailscale 监听仍在停止，请先重试停止。")
+            else connections.tailnetHostNotice()
+        if (blocked != null) {
+            mutable.value = mutable.value.copy(notice = blocked)
+            return@act
+        }
         val number = port.trim().toIntOrNull()?.takeIf { it in 1..65535 } ?: throw InputFailure("invalid_input")
         val response = call(buildJsonObject { put("op", "listen"); put("port", number) })
         if (ticket != generation) return@act
@@ -119,10 +124,10 @@ class TailnetApprovalStore(private val engine: EnginePort, private val connectio
         mutable.value = mutable.value.copy(sessions = mutable.value.sessions.map { if (it.sessionId == session.sessionId) session else it },
             confirmation = mutable.value.confirmation?.takeUnless { it.sessionId == session.sessionId })
     }
-    private fun act(block: suspend (Int) -> Unit) {
+    private fun act(clearFeedback: Boolean = true, block: suspend (Int) -> Unit) {
         if (!tunnel.loggedIn || mutable.value.busy) return
         val ticket = generation
-        mutable.value = mutable.value.copy(busy = true, notice = null)
+        mutable.value = mutable.value.copy(busy = true, notice = if (clearFeedback) null else mutable.value.notice)
         scope.launch {
             try { block(ticket)
             } catch (cancelled: CancellationException) { throw cancelled

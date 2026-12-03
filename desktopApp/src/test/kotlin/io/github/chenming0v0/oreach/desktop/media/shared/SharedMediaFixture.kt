@@ -44,6 +44,9 @@ internal class SharedMediaFixture(scope: TestScope) {
         var hostCodecs = listOf(streamCodec())
         var clientCodecs = listOf(streamCodec(Int.MAX_VALUE, Int.MAX_VALUE, Int.MAX_VALUE, "moonlight-ffmpeg-h264"))
         var clientAvailable = true
+        var hostAvailable = true
+        var hostReason: JsonElement = JsonNull
+        var capabilityFailure: String? = null
         var playback = true
         var offerSessionId: String? = null
         val submittedOptions = mutableListOf<String>()
@@ -86,9 +89,12 @@ internal class SharedMediaFixture(scope: TestScope) {
         }
         override suspend fun request(operation: String, payload: String): String {
             calls += operation
-            if (operation == "media.capabilities") capabilityGate?.await()
+            if (operation == "media.capabilities") {
+                capabilityGate?.await()
+                capabilityFailure?.let { error(it) }
+            }
             return when (operation) {
-                "media.capabilities" -> """{"schema_version":1,"client":{"compiled":true,"available":$clientAvailable,"codecs":${JsonArray(clientCodecs)},"audio":{"playback":$playback,"modes":["muted","stereo"]}},"host":{"available":true,"audio":{"system_capture":true,"modes":["muted","stereo"]},"displays":[{"display_id":"real-display","name":"Runner Display"}]}}"""
+                "media.capabilities" -> """{"schema_version":1,"client":{"compiled":true,"available":$clientAvailable,"codecs":${JsonArray(clientCodecs)},"audio":{"playback":$playback,"modes":["muted","stereo"]}},"host":{"available":$hostAvailable,"reason":$hostReason,"audio":{"system_capture":true,"modes":["muted","stereo"]},"displays":[{"display_id":"real-display","name":"Runner Display"}]}}"""
                 "disconnect" -> """{"status":"idle"}"""
                 "media.stop" -> accepted
                 "media.snapshot" -> """{"schema_version":1,"context":{"media_id":${target.mediaId},"generation":${target.generation},"session_id":"${currentAuth.sessionId}","wire_media_id":27},"role":"${if (currentAuth.role == MediaRole.Client) "client" else "host"}","phase":"${if (stopBusy) "stopping" else "closed"}","operation":{"kind":"stop","state":"${if (stopBusy) "failed" else "succeeded"}"}}"""

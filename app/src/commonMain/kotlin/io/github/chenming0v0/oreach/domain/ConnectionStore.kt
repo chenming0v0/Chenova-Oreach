@@ -349,8 +349,10 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
         }
     }
 
-    fun canApproveTailnet() = mutable.value.canStart && media?.available(MediaRole.Host) == true &&
-        media?.state?.value?.retainsResources == false && tailscaleContext.loggedIn
+    internal fun tailnetHostNotice() = mutable.value.tailnetHostNotice(tailscaleContext.loggedIn,
+        media?.platformState ?: MediaPlatformState(), media?.state?.value?.retainsResources == true)
+
+    fun canApproveTailnet() = tailnetHostNotice() == null
 
     internal fun acceptTailnet(session: TailnetMediaSession) {
         if (!canApproveTailnet() || !session.canDecide(nowMillis() / 1000)) throw InputFailure("permission_denied")
