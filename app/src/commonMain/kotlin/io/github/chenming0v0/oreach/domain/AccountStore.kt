@@ -215,7 +215,7 @@ class AccountStore(
     fun registerAccount(profileId: String, username: String, password: String, inviteCode: String) = act {
         val profile = mutable.value.profiles.firstOrNull { it.id == profileId } ?: throw InputFailure("invalid_input")
         val name = username.trim()
-        if (!Regex("[a-z0-9_]{3,32}").matches(name) || password.isEmpty()) throw InputFailure("invalid_input")
+        registrationInputError(name, password)?.let { throw InputFailure(it) }
         val mode = registrationMode(profile)
         mutable.value = mutable.value.copy(registrationModes = mutable.value.registrationModes + (profileId to mode))
         when (mode) {

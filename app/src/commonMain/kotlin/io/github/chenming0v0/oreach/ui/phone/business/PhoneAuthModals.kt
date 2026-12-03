@@ -113,7 +113,8 @@ internal fun RegisterAccountModal(state: PhoneUiState, modal: PhoneModal.Registe
             }
             if (mode == RegistrationMode.Open || mode == RegistrationMode.Invite) {
                 FieldBlock("用户名") { PhoneTextField(modal.draft.username, { if (!modal.pending) modal.draft.username = it }, "3–32位小写字母、数字或下划线") }
-                FieldBlock("密码") { PhoneTextField(modal.draft.password, { if (!modal.pending) modal.draft.password = it }, "12–128位", password = true) }
+                FieldBlock("密码") { PhoneTextField(modal.draft.password, { if (!modal.pending) modal.draft.password = it }, "10–128位", password = true) }
+                DialogDesc(REGISTRATION_PASSWORD_HINT)
                 if (mode == RegistrationMode.Invite) FieldBlock("邀请码") {
                     PhoneTextField(modal.draft.inviteCode, { if (!modal.pending) modal.draft.inviteCode = it }, "请输入邀请码", password = true)
                 }
@@ -127,9 +128,12 @@ internal fun RegisterAccountModal(state: PhoneUiState, modal: PhoneModal.Registe
             }
             if (mode == RegistrationMode.Open || mode == RegistrationMode.Invite) PhoneButton("创建账号", Modifier.weight(1f),
                 enabled = !modal.pending && profile != null) {
-                if (modal.draft.username.isBlank() || modal.draft.password.isEmpty() ||
-                    (mode == RegistrationMode.Invite && modal.draft.inviteCode.isBlank())) modal.error = "请填写用户名、密码和所需邀请码"
-                else state.submit(modal, modal.draft.takeAction(modal.profileId)) { state.finishRegistration(modal) }
+                val validationError = modal.draft.validationError()
+                when {
+                    validationError != null -> modal.error = validationError
+                    mode == RegistrationMode.Invite && modal.draft.inviteCode.isBlank() -> modal.error = "请填写邀请码"
+                    else -> state.submit(modal, modal.draft.takeAction(modal.profileId)) { state.finishRegistration(modal) }
+                }
             }
         }
     }
