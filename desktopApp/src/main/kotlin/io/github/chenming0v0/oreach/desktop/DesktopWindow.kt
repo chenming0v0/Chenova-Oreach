@@ -5,8 +5,6 @@ import androidx.compose.foundation.window.WindowDraggableArea
 import androidx.compose.ui.window.WindowPlacement
 import io.github.chenming0v0.oreach.ui.integration.*
 import io.github.chenming0v0.oreach.domain.LocalDevice
-import io.github.chenming0v0.oreach.resources.Res
-import org.jetbrains.compose.resources.painterResource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
@@ -39,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import io.github.chenming0v0.oreach.ui.theme.oreachBrandLogoPainter
 import io.github.chenming0v0.oreach.OreachApp
 import io.github.chenming0v0.oreach.ui.desktop.DesktopRoot
 import io.github.chenming0v0.oreach.ui.desktop.DesktopSystemSettingsPort
@@ -114,7 +113,7 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
                 onCloseRequest = closeWindow,
                 undecorated = true,
                 title = "辰夕易达 · $DISPLAY_VERSION",
-                icon = painterResource(Res.drawable.oreach_logo_brand),
+                icon = oreachBrandLogoPainter(),
                 state = windowState,
             ) {
                 Box(Modifier.fillMaxSize().drawWithContent {

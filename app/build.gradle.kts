@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.gradle.api.tasks.compile.JavaCompile
-import java.io.File
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
@@ -61,21 +60,4 @@ compose.resources {
 tasks.withType<JavaCompile>().configureEach {
     sourceCompatibility = "17"
     targetCompatibility = "17"
-}
-
-// TEMP PROBE: 诊断新资源未被访问器生成拾取的问题，验证后删除。
-tasks.matching { it.name == "generateResourceAccessorsForCommonMain" }.configureEach {
-    doLast {
-        val srcRoot = layout.projectDirectory.dir("src/commonMain/composeResources").asFile
-        val prepRoot = layout.buildDirectory
-            .dir("generated/compose/resourceGenerator/preparedResources/commonMain/composeResources").get().asFile
-        val accRoot = layout.buildDirectory
-            .dir("generated/compose/resourceGenerator/kotlin/commonMainResourceAccessors").get().asFile
-        logger.lifecycle("PROBE srcExists=${srcRoot.exists()} drawable=" + File(srcRoot, "drawable").list()?.toList())
-        logger.lifecycle("PROBE prepExists=${prepRoot.exists()} drawable=" + File(prepRoot, "drawable").list()?.toList())
-        logger.lifecycle("PROBE accessorFiles=" + accRoot.walkTopDown().filter { it.isFile }.map { it.name }.toList())
-        accRoot.walkTopDown().filter { it.isFile }.forEach { f ->
-            logger.lifecycle("PROBE ${f.name} accessors=" + f.readText().lines().filter { "val Res." in it }.map { it.trim() })
-        }
-    }
 }

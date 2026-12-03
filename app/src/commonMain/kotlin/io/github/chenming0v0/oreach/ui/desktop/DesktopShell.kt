@@ -44,13 +44,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
-import io.github.chenming0v0.oreach.resources.Res
 import io.github.chenming0v0.oreach.ui.guide.GuideHost
 import io.github.chenming0v0.oreach.ui.guide.GuideScreen
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
+import io.github.chenming0v0.oreach.ui.theme.oreachBrandLogoPainter
 import kotlinx.coroutines.delay
-import org.jetbrains.compose.resources.painterResource
 import io.github.chenming0v0.oreach.ui.integration.*
 import io.github.chenming0v0.oreach.ui.theme.*
 import androidx.compose.foundation.focusable
@@ -203,7 +202,7 @@ private fun DesktopTitleBar(model: DesktopModel, dragArea: @Composable (@Composa
                 Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Image(
-                        painter = painterResource(Res.drawable.oreach_logo_brand),
+                        painter = oreachBrandLogoPainter(),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                         contentScale = ContentScale.Fit,
