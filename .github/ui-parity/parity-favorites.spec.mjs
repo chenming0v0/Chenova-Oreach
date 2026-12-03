@@ -1,5 +1,5 @@
 import { test, expect } from './evidence.mjs';
-import { boot, capture, clickAction, clickDialogAction, clickSemantic, control, dtoCalls, field, navigate, useForm } from './interactions.mjs';
+import { boot, capture, clickAction, clickDialogAction, clickSemantic, control, dtoCalls, enterText, field, navigate, useForm } from './interactions.mjs';
 import { inspectGeometry } from './geometry.mjs';
 import { dialogPanel } from './semantic-locators.mjs';
 import { visualSizes } from './visual-matrix.mjs';
@@ -20,16 +20,6 @@ async function openFavorites(page) {
   return favorites;
 }
 
-async function enterPartnerId(page, id) {
-  const input = field(page, partnerField);
-  await clickSemantic(page, input);
-  await expect(page.locator('.compose-backing-field')).toBeFocused();
-  await page.keyboard.press('ControlOrMeta+A');
-  await page.keyboard.insertText(id);
-  await expect(input).toHaveText(id);
-  await page.keyboard.press('Tab');
-}
-
 async function expectNoDiscoveryOrDial(page) {
   expect((await dtoCalls(page)).filter(call => ['routes', 'connect'].includes(call.operation))).toHaveLength(0);
 }
@@ -38,7 +28,7 @@ test('phone cancels a draft and saves an existing favorite ID under a second acc
   await boot(page, phone, 'success', 'Dark', { fixture: 'library' });
   await navigate(page, '远程协助');
   await useForm(page, partnerField, [partnerField]);
-  await enterPartnerId(page, alternateId);
+  await enterText(page, partnerField, alternateId);
   const favorites = await openFavorites(page);
   const button = label => control(page, label, favorites);
   const remove = button('取消收藏');
@@ -82,7 +72,7 @@ test('phone cancels a draft and saves an existing favorite ID under a second acc
   await clickSemantic(page, button('关闭'));
   await expect(favorites).toHaveCount(0);
 
-  await enterPartnerId(page, alternateId);
+  await enterText(page, partnerField, alternateId);
   await openFavorites(page);
   await clickSemantic(page, button(partnerId));
   await expect(favorites).toHaveCount(0);
@@ -106,7 +96,7 @@ test('phone fills recent and favorite IDs after sign-out and requires choosing a
   await expect(recent).toHaveCount(0);
   await expect(field(page, partnerField)).toHaveText(partnerId);
 
-  await enterPartnerId(page, alternateId);
+  await enterText(page, partnerField, alternateId);
   const favorites = await openFavorites(page);
   await clickSemantic(page, control(page, partnerName, favorites));
   await expect(favorites).toHaveCount(0);
@@ -129,7 +119,7 @@ test('landscape phone immediately saves and re-adds a favorite with one account'
     expect(geometry.ready, `协助页首屏应能看到${label}`).toBe(true);
   }
   await useForm(page, partnerField, [partnerField]);
-  await enterPartnerId(page, alternateId);
+  await enterText(page, partnerField, alternateId);
   const favorites = await openFavorites(page);
   const button = label => control(page, label, favorites);
   const empty = favorites.getByText('还没有收藏', { exact: true });
