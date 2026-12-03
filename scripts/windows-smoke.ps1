@@ -15,7 +15,7 @@ New-Item -ItemType Directory -Path $checks -Force | Out-Null
 $testRoot = Join-Path $env:RUNNER_TEMP ('oreach-windows-' + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $testRoot | Out-Null
 
-function Invoke-Launcher([string]$Root, [string]$Mode, [string]$Name, [bool]$ExpectFailure = $false) {
+function Invoke-Launcher([string]$Root, [string]$Mode, [string]$Name, [string]$ExpectedError = '') {
     $output = Join-Path $checks $Name
     $data = Join-Path $testRoot ('data-' + [guid]::NewGuid())
     if (Test-Path -LiteralPath $output) { throw "诊断输出已存在：$output" }
@@ -41,9 +41,9 @@ function Invoke-Launcher([string]$Root, [string]$Mode, [string]$Name, [bool]$Exp
     } finally { $process.Dispose() }
     if (!(Test-Path -LiteralPath $output)) { throw "诊断没有生成报告：$Name，退出码 $code" }
     $result = Get-Content -LiteralPath $output -Raw | ConvertFrom-Json
-    if ($ExpectFailure) {
-        if ($code -eq 0 -or $result.ok -ne $false -or $result.error -notmatch '缺少引擎文件') {
-            throw '缺库必须以明确错误和非零状态退出'
+    if ($ExpectedError) {
+        if ($code -eq 0 -or $result.ok -ne $false -or $result.error -notmatch $ExpectedError) {
+            throw "缺库必须以明确错误和非零状态退出：$Name"
         }
         return
     }
@@ -53,6 +53,9 @@ function Invoke-Launcher([string]$Root, [string]$Mode, [string]$Name, [bool]$Exp
         return
     }
     if ($result.ok -ne $true) { throw "诊断未通过：$Name" }
+    if ($Mode -eq '--self-test' -and $result.mediaPlatformConfigured -ne $true) {
+        throw "应用媒体初始化未通过：$Name"
+    }
     $actualRuntime = [IO.Path]::GetFullPath($result.javaHome).TrimEnd('\')
     $expectedRuntime = [IO.Path]::GetFullPath((Join-Path $Root 'runtime')).TrimEnd('\')
     if ($actualRuntime -ine $expectedRuntime) { throw '运行时不是随包 JRE' }
@@ -94,10 +97,20 @@ $dll = $dlls[0].FullName
 $hidden = "$dll.disabled"
 Move-Item -LiteralPath $dll -Destination $hidden
 try {
-    Invoke-Launcher $portableRoot '--self-test' 'missing-dll.json' $true
+    Invoke-Launcher $portableRoot '--self-test' 'missing-dll.json' '缺少引擎文件'
 } finally {
     Move-Item -LiteralPath $hidden -Destination $dll
 }
+
+# 直接从新启动的应用验证传递依赖缺失，避免预加载或 PATH 掩盖加载缺陷。
+$dependency = Join-Path $portableRoot 'app/resources/native/SDL2.dll'
+Move-Item -LiteralPath $dependency -Destination "$dependency.disabled"
+try {
+    Invoke-Launcher $portableRoot '--self-test' 'missing-media-dependency.json' 'Windows 媒体 DLL 加载失败'
+} finally {
+    Move-Item -LiteralPath "$dependency.disabled" -Destination $dependency
+}
+Invoke-Launcher $portableRoot '--self-test' 'restored-media-dependency.json'
 
 $installer = Join-Path $Dist 'Chenova-Oreach-v0.1.0-control2.1-windows-x64-setup.exe'
 if (!(Test-Path -LiteralPath $installer)) {

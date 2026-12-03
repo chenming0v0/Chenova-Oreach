@@ -21,6 +21,10 @@ internal object DesktopDiagnostics {
         secrets: DpapiSecretStore,
         paths: DesktopPaths,
     ): JsonObject {
+        // 与正式窗口共用 configurePlatformWindows，加载失败必须阻止发布自检通过。
+        check(engine.mediaConfigurationError == null) {
+            "Windows 媒体组件初始化失败：${engine.mediaConfigurationError}"
+        }
         val info = response(engine, "info")
         check(info.getValue("version").jsonPrimitive.content == DISPLAY_VERSION) { "引擎版本与桌面发行版本不一致。" }
         check(info.getValue("protocol").jsonPrimitive.content == "ornova/0.2") { "引擎协议版本不匹配。" }
@@ -83,6 +87,7 @@ internal object DesktopDiagnostics {
             put("javaHome", System.getProperty("java.home"))
             put("nativeLibrary", engine.nativeLibrary.toString())
             put("ffiErrorDetail", true)
+            put("mediaPlatformConfigured", true)
             put("dpapiRoundTrip", true)
             put("identityPersistence", true)
             put("info", info)

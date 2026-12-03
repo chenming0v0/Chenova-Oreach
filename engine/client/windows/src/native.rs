@@ -126,11 +126,25 @@ impl WindowsMediaLibrary {
                 "媒体 DLL 必须使用绝对路径",
             ));
         }
-        let library = Library::new(path).map_err(|_| {
+        // Windows 不会因主 DLL 使用绝对路径而自动搜索同目录依赖。
+        #[cfg(windows)]
+        let library = {
+            use libloading::os::windows::{
+                Library, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32,
+            };
+            Library::load_with_flags(
+                path,
+                LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
+            )
+            .map(Into::into)
+        };
+        #[cfg(not(windows))]
+        let library = Library::new(path);
+        let library: Library = library.map_err(|cause| {
             error(
                 MediaErrorCode::NativeFailure,
                 MediaStage::Request,
-                "Windows 媒体 DLL 加载失败",
+                &format!("Windows 媒体 DLL 加载失败：{cause}"),
             )
         })?;
         Ok(Arc::new(Self {

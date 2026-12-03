@@ -85,13 +85,15 @@ def finalize(dist: Path, tools: Path | None = None, installed: bool = True, comp
     # jpackage 安装引导器可为 x86，应用、JVM 和引擎仍必须是 x64。
     if installed and pe_machine(dist / f"{PREFIX}-setup.exe") not in {0x14C, 0x8664}:
         raise ValueError("安装 EXE 架构不可识别")
-    reports = ["image-self-test.json", "portable-self-test.json"]
+    reports = ["image-self-test.json", "portable-self-test.json", "restored-media-dependency.json"]
     if installed:
         reports.append("installed-self-test.json")
     for name in reports:
         report = read_report(dist, name)
         if report.get("ok") is not True or report.get("version") != VERSION:
             raise ValueError(f"引擎诊断未通过：{name}")
+        if report.get("mediaPlatformConfigured") is not True:
+            raise ValueError(f"应用媒体初始化未通过：{name}")
         if not report.get("dpapiRoundTrip") or not report.get("identityPersistence"):
             raise ValueError(f"安全存储验收未通过：{name}")
         if report["connection"]["status"] != "connected" or not report["probe"]["message"]:
@@ -104,6 +106,9 @@ def finalize(dist: Path, tools: Path | None = None, installed: bool = True, comp
     missing = read_report(dist, "missing-dll.json")
     if missing.get("ok") is not False or "缺少引擎文件" not in missing.get("error", ""):
         raise ValueError("缺库失败路径没有被正确验收")
+    missing_media = read_report(dist, "missing-media-dependency.json")
+    if missing_media.get("ok") is not False or "Windows 媒体 DLL 加载失败" not in missing_media.get("error", ""):
+        raise ValueError("应用媒体依赖缺失没有被正确验收")
     ui = read_report(dist, "ui-smoke.json")
     if ui.get("status") == "skipped":
         if ui.get("reason") != "headless":

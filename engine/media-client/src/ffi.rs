@@ -155,11 +155,25 @@ impl NativeLibrary {
                 "媒体库必须使用绝对路径",
             ));
         }
-        let library = Library::new(path).map_err(|_| {
+        // 协议 DLL 的依赖也随包放在同目录，不能依赖启动目录或 PATH。
+        #[cfg(windows)]
+        let library = {
+            use libloading::os::windows::{
+                Library, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32,
+            };
+            Library::load_with_flags(
+                path,
+                LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
+            )
+            .map(Into::into)
+        };
+        #[cfg(not(windows))]
+        let library = Library::new(path);
+        let library: Library = library.map_err(|cause| {
             failure(
                 MediaErrorCode::NativeFailure,
                 MediaStage::Request,
-                "媒体库加载失败",
+                &format!("媒体库加载失败：{cause}"),
             )
         })?;
         unsafe fn symbol<T: Copy>(library: &Library, name: &[u8]) -> MediaResult<T> {

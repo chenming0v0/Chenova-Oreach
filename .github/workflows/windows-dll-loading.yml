@@ -1,0 +1,99 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Windows DLL loading
+on:
+  push:
+    branches: [codex/windows-media-dll]
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - 'engine/client/windows/src/native.rs'
+      - 'engine/media-client/src/ffi.rs'
+      - 'desktopApp/src/main/kotlin/io/github/chenming0v0/oreach/desktop/DesktopDiagnostics.kt'
+      - 'scripts/windows-smoke.ps1'
+      - 'scripts/windows-verify.py'
+      - 'tests/release_media/windows_dll_loading.py'
+      - 'tests/release_media/test_windows_finalize.py'
+      - '.github/workflows/windows-dll-loading.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-dll-loading-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  regression:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+          key: windows-dll-loading
+      - name: Prepare fixed toolchain and real DLL fixture
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt
+          if ($LASTEXITCODE) { throw 'Rust 安装失败' }
+          sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0'
+          if ($LASTEXITCODE) { throw '共享 Android SDK 准备失败' }
+          $work = Join-Path $env:RUNNER_TEMP 'windows-dll-loading'
+          "DLL_TEST_WORK=$work" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          python -B tests/release_media/windows_dll_loading.py --work $work prepare
+          if ($LASTEXITCODE) { throw '固定 DLL 夹具准备失败' }
+      - name: Compile and exercise production Rust loaders without PATH assistance
+        run: |
+          rustfmt +1.100.1 --check --edition 2021 engine/client/windows/src/native.rs engine/media-client/src/ffi.rs
+          if ($LASTEXITCODE) { throw 'Rust 格式检查失败' }
+          cargo +1.100.1 test --locked --manifest-path engine/Cargo.toml -p oreach-windows-media -p oreach-media-client --test native_loading --no-run --message-format=json > "$env:DLL_TEST_WORK/native-tests.jsonl"
+          if ($LASTEXITCODE) { throw '原生加载测试编译失败' }
+          python -B tests/release_media/windows_dll_loading.py --work "$env:DLL_TEST_WORK" native
+          if ($LASTEXITCODE) { throw '真实媒体 DLL 加载回归失败' }
+      - name: Build current engine and desktop bindings
+        run: |
+          cargo +1.100.1 build --locked --manifest-path engine/Cargo.toml -p oreach-ffi -p oreach-bindgen
+          if ($LASTEXITCODE) { throw '当前引擎编译失败' }
+          engine/target/debug/oreach-bindgen.exe generate --library engine/target/debug/oreach_engine.dll --language kotlin --config engine/ffi/uniffi-desktop.toml --out-dir desktopApp/build/generated/uniffi/kotlin --no-format
+          if ($LASTEXITCODE) { throw '桌面绑定生成失败' }
+          Copy-Item engine/target/debug/oreach_engine.dll desktopApp/build/generated/appResources/common/native/oreach_engine.dll -Force
+      - name: Build actual application with fixed runtime fixture
+        # 此镜像仅用于加载回归；正式发布仍走 windows-control2 的同 SHA 资源与来源校验。
+        run: |
+          ./gradlew.bat --no-daemon --stacktrace :desktopApp:createDistributable -x :desktopApp:verifyWindowsInputs
+          if ($LASTEXITCODE) { throw '桌面回归镜像编译失败' }
+      - name: Check clean launcher, relocation, missing dependency and recovery
+        run: |
+          python -B tests/release_media/windows_dll_loading.py --work "$env:DLL_TEST_WORK" application
+          if ($LASTEXITCODE) { throw '应用实际入口加载回归失败' }
+          $env:RELEASE_FIXTURE_ROOT = Join-Path $env:DLL_TEST_WORK 'release-fixtures'
+          python -B tests/release_media/test_windows_finalize.py
+          if ($LASTEXITCODE) { throw '发布自检报告门禁回归失败' }
+      - name: Upload loading evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-dll-loading-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/windows-dll-loading/*.json
+            ${{ runner.temp }}/windows-dll-loading/*.jsonl
+            ${{ runner.temp }}/windows-dll-loading/*.log
+          if-no-files-found: warn
