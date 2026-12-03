@@ -21,7 +21,7 @@ from acceptance import MEDIA_CASES, OTHER_CASES, verify_acceptance
 from elf import details
 from native_contract import require_exports
 from materials import verify_sources
-from windows import verify_layout, verify_packaged
+from windows import REQUIRED_SOURCES, verify_compliance, verify_layout, verify_packaged
 
 
 def put(path, data=b'fixture'):
@@ -221,22 +221,56 @@ class PackagingTests(unittest.TestCase):
             put(sunshine/name)
         dump(sunshine/'oreach-host-build.json',dict(integration=3,revision='738edb646494753fed1a4e4155389ae8e6e11fba'))
         dump(self.root/'oreach-platform.json',dict(schema_version=1,tailscale={'enabled':True}))
+        sources = {}
         for name in ('clients/media-sources.zip', 'sunshine/media-sources.zip', 'tsnet/go-sources.zip',
                      'clients/media-sbom.spdx.json', 'sunshine/media-sbom.spdx.json',
                      'rust/rust-sources.zip', 'oreach-source.zip'):
-            put(self.root/'media-compliance'/name)
-        dump(self.root/'release-media.json',self.expected)
+            sources[name] = sha256(put(self.root/'media-compliance'/name))
+        self.manifest = dict(self.expected, correspondingSources=sources)
+        dump(self.root/'release-media.json', self.manifest)
 
-    def test_windows_requires_each_runtime_and_corresponding_source(self):
+    def test_windows_requires_each_runtime_and_declared_source(self):
         self.windows_fixture()
-        self.assertEqual(verify_packaged(self.root), self.expected)
-        for path in [*sorted((self.root / 'native').glob('*.dll')),
-                     *sorted(p for p in (self.root / 'media-compliance').rglob('*') if p.is_file())]:
+        self.assertEqual(verify_packaged(self.root), self.manifest)
+        # 运行镜像必须完整；对应源码不进镜像，只在发布清单中声明并由发行目录交付。
+        for path in sorted((self.root / 'native').glob('*.dll')):
             with self.subTest(path=path.relative_to(self.root)):
                 path.unlink()
                 with self.assertRaises(ValueError):
                     verify_packaged(self.root)
                 put(path)
+        for name in REQUIRED_SOURCES:
+            with self.subTest(missing=name):
+                changed = copy.deepcopy(self.manifest)
+                del changed['correspondingSources'][name]
+                dump(self.root/'release-media.json', changed)
+                with self.assertRaisesRegex(ValueError, '缺少对应源码声明'):
+                    verify_packaged(self.root)
+        dump(self.root/'release-media.json', self.manifest)
+
+    def test_windows_image_must_match_declared_files(self):
+        self.windows_fixture()
+        changed = copy.deepcopy(self.manifest)
+        changed['files'] = {'ghost.bin': 'f' * 64}
+        dump(self.root/'release-media.json', changed)
+        with self.assertRaisesRegex(ValueError, '镜像实体与发布清单不符'):
+            verify_packaged(self.root)
+
+    def test_windows_distribution_requires_complete_sources(self):
+        materials = self.root / 'dist/media-compliance'
+        files = {name: sha256(put(materials / name)) for name in REQUIRED_SOURCES}
+        dump(materials / 'COMPLIANCE.json', dict(files=files))
+        verify_compliance(materials)
+        for name in REQUIRED_SOURCES:
+            path = materials / name
+            payload = path.read_bytes()
+            path.unlink()
+            with self.subTest(missing=name), self.assertRaisesRegex(ValueError, '缺少完整对应源码'):
+                verify_compliance(materials)
+            put(path, payload)
+        (materials / REQUIRED_SOURCES[0]).write_bytes(b'tampered')
+        with self.assertRaisesRegex(ValueError, '清单与发行实体不符'):
+            verify_compliance(materials)
 
     def test_windows_rejects_old_integration_and_wrong_revision(self):
         self.windows_fixture()

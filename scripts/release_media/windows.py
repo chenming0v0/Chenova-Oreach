@@ -7,6 +7,10 @@ from bundles import windows as unpack_windows
 
 REQUIRED_NATIVE = ('oreach_engine.dll', 'oreach_media_client.dll', 'oreach_windows_media.dll', 'oreach_tsnet.dll')
 DECODER_PATTERNS = ('avcodec-*.dll', 'avutil-*.dll', 'swresample-*.dll', 'swscale-*.dll', '*opus*.dll', 'SDL2.dll')
+# 对应源码不进入运行镜像；正式发行目录必须随附完整集合并与清单逐字节一致。
+REQUIRED_SOURCES = ('clients/media-sources.zip', 'clients/media-sbom.spdx.json',
+                    'sunshine/media-sources.zip', 'sunshine/media-sbom.spdx.json',
+                    'tsnet/go-sources.zip', 'rust/rust-sources.zip', 'oreach-source.zip')
 
 
 def reject_drivers(root):
@@ -57,23 +61,54 @@ def stage(incoming, work, tsnet, official_origin, allow_bootstrap=False):
     return expected
 
 
+def verify_materials(materials):
+    # 对应源码不进入运行镜像；必须在发行目录随附完整集合，清单与实体逐一对应。
+    files = file_map(materials)
+    for name in REQUIRED_SOURCES:
+        if name not in files or not (materials / name).stat().st_size:
+            raise ValueError('缺少完整对应源码：' + name)
+    return files
+
+
 def write_release_identity(resources):
     # Compose把common和windows-x64合并为同一个resources；记录合并后的相对路径。
+    materials = resources / 'common/media-compliance'
+    sources = verify_materials(materials)
     records = {}
     for folder in ('common', 'windows-x64'):
         for name, digest in file_map(resources / folder).items():
+            # 对应源码不随镜像安装；清单只声明其哈希，实体由发行目录交付。
+            if folder == 'common' and name.startswith('media-compliance/'):
+                continue
             if name in records and records[name] != digest:
                 raise ValueError('Compose资源合并冲突：' + name)
             records[name] = digest
     dump(resources / 'common/release-media.json', dict(schema=1, **identity(),
-        status=release_status(), media_e2e='pending', virtual_display='blocked-signature-device-acceptance', files=records))
+        status=release_status(), media_e2e='pending', virtual_display='blocked-signature-device-acceptance',
+        files=records, correspondingSources=sources))
 
 
 def verify_packaged(resources):
     verify_layout(resources)
     manifest = read(resources / 'release-media.json')
-    for name in ('clients/media-sources.zip', 'clients/media-sbom.spdx.json',
-                 'sunshine/media-sources.zip', 'sunshine/media-sbom.spdx.json',
-                 'tsnet/go-sources.zip', 'rust/rust-sources.zip', 'oreach-source.zip'):
-        nonempty(resources / 'media-compliance' / name)
+    for name, digest in manifest.get('files', {}).items():
+        path = resources / name
+        if not path.is_file() or sha256(path) != digest:
+            raise ValueError('镜像实体与发布清单不符：' + name)
+    declared = set(manifest.get('correspondingSources') or ())
+    missing = [name for name in REQUIRED_SOURCES if name not in declared]
+    if missing:
+        raise ValueError('发布清单缺少对应源码声明：' + ', '.join(missing))
     return manifest
+
+
+def verify_compliance(materials):
+    # 正式发行目录随附的对应源码：COMPLIANCE.json必须声明完整集合并与实体逐字节一致。
+    record = read(materials / 'COMPLIANCE.json')
+    files = file_map(materials, ('COMPLIANCE.json',))
+    for name in REQUIRED_SOURCES:
+        if name not in files or not (materials / name).stat().st_size:
+            raise ValueError('发行目录缺少完整对应源码：' + name)
+    if record.get('files') != files:
+        raise ValueError('对应源码清单与发行实体不符')
+    return files

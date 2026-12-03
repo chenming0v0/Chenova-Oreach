@@ -6,7 +6,7 @@ import shutil
 import struct
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'release_media'))
-from common import REPO, bindings, copy_unique, nonempty
+from common import REPO, bindings, copy_unique, dump, file_map, identity, nonempty, preview
 from materials import collect_rust
 from windows import stage, write_release_identity
 
@@ -54,6 +54,12 @@ def main():
     copy_unique(REPO / 'engine/Cargo.lock', REPO / 'dist/Cargo.lock')
     copy_unique(REPO / 'dist/Chenova-Oreach-v0.1.0-control2.1-source.zip', resources / 'common/media-compliance/oreach-source.zip')
     write_release_identity(resources)
+    if not preview():
+        # 对应源码移出运行镜像，随发行目录按完整集合交付；预览包不发布对应源码。
+        materials = resources / 'common/media-compliance'
+        target = REPO / 'dist/media-compliance'
+        shutil.copytree(materials, target, dirs_exist_ok=True)
+        dump(target / 'COMPLIANCE.json', dict(schema=1, **identity(), files=file_map(materials)))
     print('已暂存实际引擎、Sunshine、客户端/解码音频、tsnet、许可与完整对应源码。')
 
 

@@ -12,7 +12,7 @@ import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "release_media"))
-from windows import verify_packaged
+from windows import verify_compliance, verify_packaged
 from candidate import record as record_candidate
 from common import release_status
 
@@ -70,7 +70,10 @@ def read_report(dist: Path, name: str) -> dict:
     return json.loads((dist / "checks" / name).read_text(encoding="utf-8-sig"))
 
 
-def finalize(dist: Path, tools: Path | None = None, installed: bool = True) -> None:
+def finalize(dist: Path, tools: Path | None = None, installed: bool = True, compliance: bool = True) -> None:
+    if compliance:
+        # 运行镜像不再内嵌对应源码；正式交付必须随附独立源码目录并通过哈希核对。
+        verify_compliance(dist / "media-compliance")
     required = [f"{PREFIX}-portable.zip", "Cargo.lock",
                 f"Chenova-Oreach-v{VERSION}-source.zip", f"Chenova-Oreach-v{VERSION}-native-sources.zip"]
     if installed:
@@ -174,8 +177,8 @@ def main() -> None:
     elif options.command == "finalize":
         finalize(options.dist, options.tools)
     else:
-        # 预览镜像没有 EXE 安装器；只封存镜像/便携ZIP与既有诊断。
-        finalize(options.dist, installed=False)
+        # 预览镜像没有 EXE 安装器，也不随附对应源码；只封存镜像/便携ZIP与既有诊断。
+        finalize(options.dist, installed=False, compliance=False)
 
 
 if __name__ == "__main__":

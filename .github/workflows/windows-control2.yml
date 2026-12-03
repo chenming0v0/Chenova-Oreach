@@ -228,7 +228,7 @@ jobs:
       - name: Package EXE installer
         if: ${{ !inputs.preview }}
         run: |
-          # 镜像含完整对应源码（约3.6GB），超过WiX/CAB的2GB上限时安装器无法生成；
+          # 对应源码已移出运行镜像，安装镜像回到WiX/CAB的2GB上限以内；
           # 预览只交付已验证的便携ZIP，安装器门槛仍由正式构建执行。
           ./gradlew.bat --no-daemon --stacktrace '-Pcompose.preserve.working.dir=true' :desktopApp:packageExe
           if ($LASTEXITCODE -ne 0) {

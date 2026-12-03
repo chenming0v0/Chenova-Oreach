@@ -46,10 +46,20 @@ def ensure_tone():
         output.writeframes(samples.tobytes())
 
 
+def source_files(materials, abi):
+    # 对应源码不进入APK；随同一发行集的 -media-sources.zip 交付，清单与实体逐一对应。
+    files = file_map(materials)
+    for name in (f'android-{abi}/media-sources.zip', 'tsnet/go-sources.zip', 'rust/rust-sources.zip'):
+        if name not in files or not (materials / name).stat().st_size:
+            raise ValueError('缺少完整对应源码：' + name)
+    return files
+
+
 def prepare(tsnet, metadata, abi):
     native = REPO / 'androidApp/build/generated/jniLibs' / abi
     assets = REPO / 'build/release-media/android-assets'
     materials = assets / 'media-compliance'
+    package = REPO / 'build/release-media/android-assets-package'
     verify_tree(tsnet)
     match_identity(read(tsnet / 'BUILD-INFO.json'), identity())
     copy_unique(tsnet / 'liboreach_tsnet.so', native / 'liboreach_tsnet.so')
@@ -67,8 +77,10 @@ def prepare(tsnet, metadata, abi):
             raise ValueError('原生库SONAME与加载名不一致：' + name)
         require_exports(name, record['exports'])
         libraries[name] = record
-    dump(assets / 'release-media.json', dict(schema=1, **identity(), abi=abi, status=release_status(),
-        media_e2e='pending', libraries=libraries, files=packaged_files(assets)))
+    package.mkdir(parents=True, exist_ok=True)
+    dump(package / 'release-media.json', dict(schema=1, **identity(), abi=abi, status=release_status(),
+        media_e2e='pending', libraries=libraries, files=packaged_files(package),
+        sources=source_files(materials, abi)))
 
 
 def packaged_files(root):
@@ -92,6 +104,8 @@ def verify(apk, manifest, abi, debug, output):
         if record.get('abi') != abi or set(record['libraries']) != ANDROID_LIBS - SONAME_EXEMPT:
             raise ValueError('最终APK原生材料账本缺项或ABI不符')
         source_assets = {name.removeprefix('assets/') for name in names if name.startswith('assets/media-compliance/') and not name.endswith('/')}
+        if source_assets:
+            raise ValueError('正式APK不得内嵌对应源码；应与同一发行集的源码归档独立交付')
         if source_assets != set(record['files']):
             raise ValueError('最终APK对应源码/许可实体集合不符；APK缺少：' + str(sorted(set(record['files']) - source_assets)[:8]) +
                              '；APK多出：' + str(sorted(source_assets - set(record['files']))[:8]))
@@ -105,10 +119,11 @@ def verify(apk, manifest, abi, debug, output):
             require_exports(lib, actual['exports'])
             if lib not in SONAME_EXEMPT and actual['soname'] != lib:
                 raise ValueError('最终APK SONAME不符：' + lib)
-        for prefix in ('android-' + abi, 'tsnet', 'rust'):
-            ending = {'tsnet': 'go-sources.zip', 'rust': 'rust-sources.zip'}.get(prefix, 'media-sources.zip')
-            if 'assets/media-compliance/' + prefix + '/' + ending not in names:
-                raise ValueError('APK缺少完整对应源码：' + prefix)
+        declared = set(record.get('sources') or ())
+        missing = [name for name in (f'android-{abi}/media-sources.zip', 'tsnet/go-sources.zip', 'rust/rust-sources.zip')
+                   if name not in declared]
+        if missing:
+            raise ValueError('APK清单未声明随附对应源码：' + ', '.join(missing))
     result.update(status=release_status(), media_e2e='pending', producer=record, mandatory_libraries=sorted(required))
     dump(output, result)
 

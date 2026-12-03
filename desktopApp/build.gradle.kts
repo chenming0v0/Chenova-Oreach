@@ -78,6 +78,17 @@ val verifyWindowsInputs by tasks.registering {
 
 tasks.named("compileKotlin") { dependsOn(verifyWindowsInputs) }
 
+// 对应源码不随运行镜像安装；单独随发行目录交付，避免安装包被约3.2GB源码归档撑大。
+val packageAppResources by tasks.registering(Sync::class) {
+    from(layout.buildDirectory.dir("generated/appResources"))
+    into(layout.buildDirectory.dir("generated/appResources-package"))
+    exclude("common/media-compliance/**")
+}
+
+tasks.matching {
+    it.name == "createDistributable" || it.name == "packageExe" || it.name.startsWith("prepareAppResources")
+}.configureEach { dependsOn(packageAppResources) }
+
 compose.desktop {
     application {
         mainClass = "io.github.chenming0v0.oreach.desktop.MainKt"
@@ -92,7 +103,7 @@ compose.desktop {
             vendor = "chenming0v0"
             includeAllModules = true
             licenseFile.set(rootProject.layout.projectDirectory.file("LICENSE"))
-            appResourcesRootDir.set(layout.buildDirectory.dir("generated/appResources"))
+            appResourcesRootDir.set(layout.buildDirectory.dir("generated/appResources-package"))
             windows {
                 perUserInstall = true
                 dirChooser = true
