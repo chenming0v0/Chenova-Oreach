@@ -80,7 +80,7 @@ private fun EmptyRouteHero(state: PhoneUiState) {
         onClick = { state.push(if (signed) PhoneModal.RoutePick() else PhoneModal.LoginPick()) },
     ) {
         Box(Modifier.fillMaxSize()) {
-            ConstructivistBackground(SourceKind.None, Modifier.fillMaxSize())
+            ConstructivistBackground(SourceKind.None, Modifier.fillMaxSize(), animateBackground = false)
             Row(
                 Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 17.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -126,7 +126,7 @@ private fun RouteHero(state: PhoneUiState, line: PhoneLine) {
         onClick = { state.push(PhoneModal.RoutePick()) },
     ) {
         Box(Modifier.fillMaxSize()) {
-            ConstructivistBackground(line.src, Modifier.fillMaxSize())
+            ConstructivistBackground(line.src, Modifier.fillMaxSize(), animateBackground = false)
             Row(
                 Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 17.dp),
                 verticalAlignment = Alignment.CenterVertically,

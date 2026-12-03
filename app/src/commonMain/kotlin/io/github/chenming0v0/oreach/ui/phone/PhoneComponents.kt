@@ -693,14 +693,14 @@ fun WaitingBox(text: String, color: Color? = null, sub: String? = null, refreshM
 /* ------------------------------------------------------------------ */
 
 @Composable
-fun ConstructivistBackground(kind: SourceKind, modifier: Modifier = Modifier) {
+fun ConstructivistBackground(kind: SourceKind, modifier: Modifier = Modifier, animateBackground: Boolean = true) {
     val source = when (kind) {
         SourceKind.Official -> "official"
         SourceKind.Server -> "server"
         SourceKind.Tailscale -> "ts"
         else -> "none"
     }
-    PrototypeRouteBackground(source, modifier)
+    PrototypeRouteBackground(source, modifier, animateBackground = animateBackground)
 }
 
 @Composable
