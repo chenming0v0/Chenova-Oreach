@@ -23,6 +23,7 @@ class MediaStore(private val engine: EnginePort, private val scope: CoroutineSco
     private var starting: Job? = null
     private var stopping: Job? = null
     private var after: ULong = 0u
+    private var retirementRetryTicks = 0
     private val reads = Mutex()
     private val controls = Mutex()
     internal val platformState: MediaPlatformState get() = port?.state?.value ?: MediaPlatformState()
@@ -33,7 +34,10 @@ class MediaStore(private val engine: EnginePort, private val scope: CoroutineSco
         port?.let { platform -> launch { platform.state.collect { value -> mutable.value = mutable.value.copy(platform = value) } } }
         while (true) {
             delay(250)
-            if (mutable.value.target != null && !mutable.value.stopping) {
+            // 停止失败后仍由应用继续回收；权限等待阶段也可能没有媒体 target。
+            if (mutable.value.stopping && mutable.value.retainsResources) {
+                if (!mutable.value.stopBusy && ++retirementRetryTicks >= 4) stop()
+            } else if (mutable.value.target != null) {
                 try {
                     refresh()
                     if (mutable.value.phase in listOf(MediaPhase.Stopping, MediaPhase.Closed) || mutable.value.notice != null) stop()
@@ -98,6 +102,7 @@ class MediaStore(private val engine: EnginePort, private val scope: CoroutineSco
     /** 先并发取消等待，再join；不能把interrupt排在start或快照锁后面。 */
     fun stop() {
         if (!mutable.value.retainsResources || stopping?.isActive == true) return
+        retirementRetryTicks = 0
         mutable.value = mutable.value.copy(stopping = true, stopBusy = true, phase = MediaPhase.Stopping,
             platform = mutable.value.platform.copy(pairingPin = null, inputEnabled = false))
         stopping = scope.launch {
@@ -120,7 +125,9 @@ class MediaStore(private val engine: EnginePort, private val scope: CoroutineSco
                 } else if (call("disconnect").text("status") != "idle") throw InputFailure("invalid_response")
             } }).map { it.await() }
         }
-        failures.firstOrNull { it.isFailure }?.exceptionOrNull()?.let { throw it }
+        // 取消报错不能截断本地停止和释放；协程取消仍交给上层处理。
+        currentCoroutineContext().ensureActive()
+        failures.firstOrNull { it.isFailure }?.exceptionOrNull()?.let(::fail)
         withTimeout(20_000) { starting?.join() }
         val target = mutable.value.target
         if (target != null) {
@@ -138,6 +145,8 @@ class MediaStore(private val engine: EnginePort, private val scope: CoroutineSco
             }
         }
         controls.withLock { platform.release(auth) }
+        // 控制连接取消失败时保留授权，下一轮继续完成收尾，禁止提前复用会话。
+        failures.firstOrNull { it.isFailure }?.exceptionOrNull()?.let { throw it }
         mutable.value = MediaUiState(phase = MediaPhase.Closed, notice = mutable.value.notice, platform = platform.state.value,
             streamConfiguration = streamConfigurations.state.value)
     }

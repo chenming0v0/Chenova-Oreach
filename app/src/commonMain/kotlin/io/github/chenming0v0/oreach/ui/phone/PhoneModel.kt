@@ -371,7 +371,7 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
                 value.connection.activePath?.contains("relay", true) == true,
                 if (value.mode == UiSessionMode.View) DeviceMode.View else DeviceMode.Control, auth.sessionId)
             if (connect != null && !connect.closing && !connect.cancelling && value.streaming) closeAll()
-        } else if (!value.media.retainsResources) session = null
+        } else session = null
     }
     fun selectTab(next: PhoneTab) { invalidatePasswords(); tab = next; detailId = null }
     fun openDevice(id: String) {

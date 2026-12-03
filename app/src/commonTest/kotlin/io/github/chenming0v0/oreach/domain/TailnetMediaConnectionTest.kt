@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.domain
 
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
@@ -140,14 +142,18 @@ class TailnetMediaConnectionTest {
         h.links.updateRoutes(AccountState(loaded = true), tsTunnel().copy(loggedIn = false)); runCurrent()
         assertFalse(h.media.state.value.retainsResources); assertEquals(1, h.port.releases)
     }
-    @Test fun cancelBusyRetainsOwnerForCleanupRetry() = runTest {
+    @Test fun cancelBusyReleasesLocalMediaAndRetainsAuthorizationForAutomaticRetry() = runTest {
         val h = tailnetHarness(); h.connect(); runCurrent()
+        backgroundScope.launch { h.media.observe() }
         h.engine.sessions[TS_SESSION] = tsView("active", revision = 2u); h.links.reload(); runCurrent()
         h.engine.cancelBusy = true; h.media.stop(); runCurrent()
-        assertTrue(h.media.state.value.retainsResources); assertEquals(0, h.port.releases)
+        assertTrue(h.media.state.value.retainsResources); assertEquals(1, h.port.releases)
+        assertEquals("closed", h.engine.snapshotPhase)
         assertEquals("busy", h.media.state.value.notice?.code)
-        h.engine.cancelBusy = false; h.media.stop(); runCurrent()
-        assertFalse(h.media.state.value.retainsResources); assertEquals(1, h.port.releases)
+        h.engine.cancelBusy = false
+        advanceTimeBy(1_000); runCurrent()
+        assertFalse(h.media.state.value.retainsResources); assertEquals(2, h.port.releases)
+        assertTrue(readTailnetMediaSession(h.engine.sessions.getValue(TS_SESSION)).terminal)
     }
     @Test fun wrongInitialPeerAndRoleNeverReachPlatform() = runTest {
         for ((key, value) in listOf("peer_id" to TS_PEER + "-other", "role" to "host")) {
