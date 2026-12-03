@@ -99,7 +99,15 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
     is UiAction.ListenTailnet -> {
         if (!tunnels.state.value.loggedIn) UiResult.Unavailable("请先登录 Tailscale")
         else if (tailnetApprovals.state.value.busy) UiResult.Unavailable("正在处理 Tailscale 审批")
-        else { if (action.enabled) tailnetApprovals.listen(action.port) else tailnetApprovals.stop(); UiResult.Accepted() }
+        else {
+            if (action.enabled) tailnetApprovals.listen(action.port) else tailnetApprovals.stop()
+            val result = tailnetApprovals.state.first { !it.busy }
+            when {
+                result.notice != null -> UiResult.Unavailable(result.notice.message)
+                result.listening != action.enabled || result.stopping -> UiResult.Unavailable("Tailscale 监听状态已变化，请重试。")
+                else -> UiResult.Completed(if (action.enabled) "已开启 Tailscale 远程协助监听" else "已停止 Tailscale 远程协助监听")
+            }
+        }
     }
     is UiAction.RequestApproval -> { approvals.updateAccount(accounts.state.value); approvals.requestApproval(action.session); approvalResult() }
     UiAction.ConfirmApproval -> {

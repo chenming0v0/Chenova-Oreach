@@ -25,7 +25,8 @@ class MediaStore(private val engine: EnginePort, private val scope: CoroutineSco
     private var after: ULong = 0u
     private val reads = Mutex()
     private val controls = Mutex()
-    fun available(role: MediaRole) = port?.state?.value?.available(role) == true
+    internal val platformState: MediaPlatformState get() = port?.state?.value ?: MediaPlatformState()
+    fun available(role: MediaRole) = platformState.available(role)
 
     suspend fun observe(): Unit = coroutineScope {
         launch { streamConfigurations.state.collect { value -> mutable.value = mutable.value.copy(streamConfiguration = value) } }

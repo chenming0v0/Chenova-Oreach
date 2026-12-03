@@ -26,14 +26,15 @@ class TailnetApprovalStore(private val engine: EnginePort, private val connectio
     val state = mutable.asStateFlow()
     private var tunnel = TailscaleState()
     private var generation = 0
+    private var operationNotice: Notice? = null
 
     fun updateTailscale(value: TailscaleState) {
         val changed = tunnel.loggedIn != value.loggedIn || tunnel.loginAt != value.loginAt || tunnel.addresses != value.addresses
         tunnel = value
-        if (changed) { generation++; mutable.value = TailnetApprovalState() }
+        if (changed) { generation++; operationNotice = null; mutable.value = TailnetApprovalState() }
     }
 
-    fun refresh() = act { ticket ->
+    fun refresh() = act(clearFeedback = false) { ticket ->
         val response = call(buildJsonObject { put("op", "sessions") })
         if (ticket != generation) return@act
         if (response.text("source") != "tailscale") throw InputFailure("source_mismatch")
@@ -45,11 +46,16 @@ class TailnetApprovalStore(private val engine: EnginePort, private val connectio
         val confirmation = mutable.value.confirmation?.takeIf { selected ->
             entries.any { sameDecision(selected, it) && it.canDecide(nowMillis() / 1000) }
         }
-        mutable.value = mutable.value.copy(sessions = entries, confirmation = confirmation)
+        mutable.value = mutable.value.copy(sessions = entries, confirmation = confirmation, notice = operationNotice)
     }
 
     fun listen(port: String = TAILNET_MEDIA_PORT.toString()) = act { ticket ->
-        if (!connections.canApproveTailnet() || mutable.value.stopping) throw InputFailure("permission_denied")
+        val blocked = if (mutable.value.stopping) Notice("busy", "Tailscale 监听仍在停止，请先重试停止。")
+            else connections.tailnetHostNotice()
+        if (blocked != null) {
+            mutable.value = mutable.value.copy(notice = blocked)
+            return@act
+        }
         val number = port.trim().toIntOrNull()?.takeIf { it in 1..65535 } ?: throw InputFailure("invalid_input")
         val response = call(buildJsonObject { put("op", "listen"); put("port", number) })
         if (ticket != generation) return@act
@@ -70,6 +76,7 @@ class TailnetApprovalStore(private val engine: EnginePort, private val connectio
     }
 
     fun requestApproval(session: TailnetMediaSession) {
+        operationNotice = null
         try {
             requireCurrent(session)
             if (!connections.canApproveTailnet()) throw InputFailure("busy")
@@ -119,16 +126,22 @@ class TailnetApprovalStore(private val engine: EnginePort, private val connectio
         mutable.value = mutable.value.copy(sessions = mutable.value.sessions.map { if (it.sessionId == session.sessionId) session else it },
             confirmation = mutable.value.confirmation?.takeUnless { it.sessionId == session.sessionId })
     }
-    private fun act(block: suspend (Int) -> Unit) {
+    private fun act(clearFeedback: Boolean = true, block: suspend (Int) -> Unit) {
         if (!tunnel.loggedIn || mutable.value.busy) return
         val ticket = generation
-        mutable.value = mutable.value.copy(busy = true, notice = null)
+        if (clearFeedback) operationNotice = null
+        mutable.value = mutable.value.copy(busy = true, notice = if (clearFeedback) null else mutable.value.notice)
         scope.launch {
             try { block(ticket)
             } catch (cancelled: CancellationException) { throw cancelled
             } catch (error: Exception) {
                 if (ticket == generation) mutable.value = mutable.value.copy(confirmation = null, notice = noticeFor(error))
-            } finally { if (ticket == generation) mutable.value = mutable.value.copy(busy = false) }
+            } finally {
+                if (ticket == generation) {
+                    if (clearFeedback) operationNotice = mutable.value.notice
+                    mutable.value = mutable.value.copy(busy = false)
+                }
+            }
         }
     }
     private suspend fun call(payload: JsonObject) = parseObject(engine.request("tailnet_media", payload.toString()))

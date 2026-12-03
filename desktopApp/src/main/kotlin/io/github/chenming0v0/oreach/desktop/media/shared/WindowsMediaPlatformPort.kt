@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.desktop.media.shared
 
+import io.github.chenming0v0.oreach.desktop.DesktopDiagnostics
 import io.github.chenming0v0.oreach.desktop.media.app.jsonObject
 import io.github.chenming0v0.oreach.desktop.media.app.text
 import io.github.chenming0v0.oreach.desktop.media.app.verifyInputAccepted
@@ -48,6 +49,7 @@ internal class WindowsMediaPlatformPort(
     internal val remoteDisplay = remoteMutable.asStateFlow()
     internal data class RemoteDisplay(val authorization: MediaAuthorization, val size: UiRemoteSize?, val input: UiRemoteInputCapabilities)
     private var capabilities: JsonObject? = null
+    private var loadFailure: String? = null
     private var owner: Owner? = null
     private var attached = true
     private var terminated = false
@@ -75,16 +77,27 @@ internal class WindowsMediaPlatformPort(
         try {
             check(configurationError == null) { configurationError.orEmpty() }
             capabilities = jsonObject(backend.request("media.capabilities", "{\"schema_version\":1}"))
-            availability()
-        } catch (_: Exception) {
-            mutable.value = MediaPlatformState(clientReason = "Windows媒体组件尚未就绪", hostReason = "Windows媒体组件尚未就绪", volume = 0)
+            loadFailure = null
+        } catch (cancelled: CancellationException) { throw cancelled
+        } catch (error: Exception) {
+            capabilities = null
+            loadFailure = "Windows 媒体组件初始化失败：${DesktopDiagnostics.message(error)}"
         }
+        availability()
     }
     private fun availability() {
         fun available(role: String) = attached && !manual && capabilities?.get(role)?.jsonObject?.get("available") == JsonPrimitive(true)
+        fun reason(role: String, fallback: String): String = when {
+            !attached -> "Windows 媒体入口已关闭，正在回收资源。"
+            manual -> "高级手动连接占用媒体入口"
+            loadFailure != null -> loadFailure!!
+            else -> (capabilities?.get(role) as? JsonObject)?.get("reason")?.let { it as? JsonObject }
+                ?.text("detail")?.takeIf { it.isNotBlank() }
+                ?.let { DesktopDiagnostics.message(IllegalStateException(it)) } ?: fallback
+        }
         mutable.value = mutable.value.copy(clientAvailable = available("client"), hostAvailable = available("host"),
-            clientReason = if (manual) "高级手动连接占用媒体入口" else "Windows画面组件不可用或正在回收",
-            hostReason = if (manual) "高级手动连接占用媒体入口" else "Windows屏幕共享组件不可用或正在回收")
+            clientReason = reason("client", "Windows 画面组件尚未就绪。"),
+            hostReason = reason("host", "Windows 屏幕共享组件尚未就绪。"))
     }
     suspend fun useManual(enabled: Boolean) = withContext(dispatcher) {
         check(owner == null) { "请先停止并回收正式远控。" }
