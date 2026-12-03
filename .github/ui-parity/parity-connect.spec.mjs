@@ -1,5 +1,5 @@
 import { test, expect } from './evidence.mjs';
-import { boot, capture, clickAction, clickDialogAction, clickSemantic, control, dtoCalls, enterText, navigate, useForm } from './interactions.mjs';
+import { boot, capture, clickAction, clickDialogAction, clickSemantic, control, dtoCalls, field, navigate, useForm } from './interactions.mjs';
 import { readFinalState } from './final-state.mjs';
 import { assertZeroMedia, authKey, callsFor, lastCall, openDevice, openRoute } from './flows.mjs';
 import { dialogPanel, routeDialog } from './semantic-locators.mjs';
@@ -16,7 +16,14 @@ async function connectTailnetFixture(page) {
   await clickAction(page, '使用 Auth Key');
   await useForm(page, '登录 Tailscale', ['Auth Key']);
   await page.bringToFront();
-  await enterText(page, 'Auth Key', authKey);
+  const keyField = field(page, 'Auth Key');
+  await clickSemantic(page, keyField);
+  await expect(page.locator('.compose-backing-field')).toBeFocused();
+  await page.keyboard.insertText(authKey);
+  const mask = '•'.repeat(authKey.length);
+  await expect.poll(async () => await keyField.textContent() === mask,
+    { message: 'Auth Key 应已接收完整输入并遮蔽' }).toBe(true);
+  await page.keyboard.press('Tab');
   await clickDialogAction(page, '登录 Tailscale', '登录', true);
   expect((await lastCall(page, 'tailscale', 'login_auth_key')).response.logged_in).toBe(true);
   await expect(dialogPanel(page, '登录 Tailscale')).toHaveCount(0);
