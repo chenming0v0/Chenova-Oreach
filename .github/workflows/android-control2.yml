@@ -247,7 +247,7 @@ jobs:
     name: emulator-smoke (${{ matrix.api }}, ${{ matrix.target }}, ${{ matrix.pages }})
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -255,9 +255,13 @@ jobs:
           - api: '24'
             target: google_apis
             pages: '4096'
+            ram: '1024M'
+            boot_timeout: 600
           - api: '37.0'
             target: google_apis_ps16k
             pages: '16384'
+            ram: '4096M'
+            boot_timeout: 1500
     steps:
       - uses: actions/checkout@v4
         with:
@@ -287,6 +291,8 @@ jobs:
           api-level: ${{ matrix.api }}
           target: ${{ matrix.target }}
           arch: x86_64
+          ram-size: ${{ matrix.ram }}
+          emulator-boot-timeout: ${{ matrix.boot_timeout }}
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: python3 -B scripts/android-release-smoke.py --pages '${{ matrix.pages }}'

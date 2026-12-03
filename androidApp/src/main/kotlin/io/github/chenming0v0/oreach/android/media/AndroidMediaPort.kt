@@ -123,6 +123,9 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
     override fun onUiDetached(authorization: MediaAuthorization?) {
         val captured = synchronized(monitor) { (authorization ?: owner?.auth) to revision }
         val current = captured.first
+        // 控制面监听/握手由 Application 的 SessionController 持有，Activity 重建或离屏不得断开；
+        // 只有本 UI 实际持有的媒体会话才在这里回收。
+        if (current == null) return
         // 离屏时立即捕获所有者；即使当时auth为空，迟到任务也不能关闭后来建立的会话。
         coordinator.scope.launch {
             runCatching {
