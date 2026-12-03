@@ -12,7 +12,7 @@
 
 ## 应用接入
 
-1. Windows 从安装目录加载 `oreach_tsnet.dll`；身份目录使用当前用户私有 LocalAppData，并保留用户 ACL。Android 在 `nativeLibraryDir` 提供 `liboreach_tsnet.so`，身份目录使用 `noBackupFilesDir`。不能把状态目录放入下载、共享或备份目录。Unix 目录权限由库收紧为 0700；Windows ACL 由应用私有目录继承。
+1. Windows 从安装目录加载 `oreach_tsnet.dll`；身份目录使用当前用户私有 LocalAppData，并保留用户 ACL。Android 在 `nativeLibraryDir` 提供 `liboreach_tsnet.so`，身份目录使用 `noBackupFilesDir`，并在应用私有状态目录下显式设置 `TS_LOGS_DIR`，因为官方 `logpolicy.LogsDir` 不读取 `tsnet.Server.Dir`。启动前创建日志目录、收紧为 0700 并检查可写，避免 Android 缺少缓存或临时目录时触发 Go panic。不能把状态或日志目录放入下载、共享或备份目录。Unix 目录权限由库收紧为 0700；Windows ACL 由应用私有目录继承。
 2. Android 首次 start 之前调用 `TunnelEngine::network_update`，通过官方 `netmon.RegisterInterfaceGetter` 提供真实网卡数据；网络变化回调更新相同接口。需要 INTERNET/ACCESS_NETWORK_STATE，不需要 VpnService。Android 壳读取 `java.net.NetworkInterface`、`ConnectivityManager`、`LinkProperties`，字段见下述契约。缺失首次快照返回 `network_not_initialized`。
 3. `create → start → login_interactive` 返回浏览器授权 URL；在用户授权后轮询 `snapshot`。`login_auth_key` 等待官方 Running 状态。返回的 `ok:true` 表示操作已完成，不必然表示已授权；必须读取 `logged_in`。
 4. `peer_id` 使用 snapshot 的 stable ID。选中 TS 线路后，所有该会话的媒体连接都调用 `Node::dial`，不能使用系统 socket 连接 Tailnet IP。此函数直接调用官方 tsnet 安装的 `NetstackDialTCP/UDP`，绕开通用 Dial 的系统退路。对原生媒体库需要由引擎接入其 socket 读写回调，或在集成层实现显式本地端口转发；本库不接管系统路由。

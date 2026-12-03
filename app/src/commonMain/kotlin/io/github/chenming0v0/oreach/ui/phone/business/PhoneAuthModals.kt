@@ -6,6 +6,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.unit.dp
 import io.github.chenming0v0.oreach.domain.*
 import io.github.chenming0v0.oreach.ui.integration.*
@@ -170,10 +173,19 @@ internal fun OfficialDetailModal(state: PhoneUiState) {
 internal fun LoginTsModal(state: PhoneUiState, modal: PhoneModal.LoginTs) {
     val tunnel = state.snapshot.tailscale
     val uri = LocalUriHandler.current
+    val clipboard = LocalClipboardManager.current
+    val diagnostics = LocalUiDiagnostics.current
     var openedUrl by remember(modal) { mutableStateOf<String?>(null) }
+    var browserError by remember(modal) { mutableStateOf<String?>(null) }
     fun openLogin(url: String) {
         if (!url.startsWith("https://", ignoreCase = true)) { modal.error = "授权地址不是 HTTPS，无法打开"; return }
-        runCatching { uri.openUri(url) }.onFailure { modal.error = "无法打开浏览器，请重试打开授权页" }
+        diagnostics?.record("tailscale.browser.open.begin")
+        runCatching { uri.openUri(url) }
+            .onSuccess { browserError = null; diagnostics?.record("tailscale.browser.open.accepted") }
+            .onFailure {
+                browserError = "无法打开浏览器，请复制授权链接到浏览器登录"
+                diagnostics?.record("tailscale.browser.open.failed\n${it.stackTraceToString()}")
+            }
     }
     LaunchedEffect(modal.waiting, tunnel.loginUrl, tunnel.loggedIn, modal.pending) {
         if (modal.waiting && !modal.closing) {
@@ -187,16 +199,28 @@ internal fun LoginTsModal(state: PhoneUiState, modal: PhoneModal.LoginTs) {
         DialogDesc(if (modal.waiting) "请在浏览器完成授权，授权结果会自动更新。" else "不用装 Tailscale 客户端，也不占系统 VPN。")
         DialogBody {
             if (modal.waiting) {
-                if (modal.error == null && tunnel.notice == null) WaitingBox(
-                    tunnel.loginUrl ?: "正在获取授权地址…", OreachTheme.colors.srcTs, "正在接入 Tailnet…", refreshMark = true,
-                )
-                tunnel.loginUrl?.takeIf { modal.error != null }?.let { url ->
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        DialogLink("重新打开授权页") { modal.error = null; openLogin(url) }
+                SelectionContainer {
+                    WaitingBox(tunnel.loginUrl ?: "正在获取授权地址…", OreachTheme.colors.srcTs,
+                        "在浏览器登录后返回，授权结果会自动更新", refreshMark = true)
+                }
+                tunnel.loginUrl?.let { url ->
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        DialogLink("复制授权链接") {
+                            runCatching { clipboard.setText(AnnotatedString(url)) }
+                                .onSuccess { state.toast("已复制授权链接"); diagnostics?.record("tailscale.browser.link_copied") }
+                                .onFailure { state.toast("剪贴板写入失败，请长按链接复制") }
+                        }
+                        DialogLink("重新打开授权页") { openLogin(url) }
                     }
                 }
+                ErrorText(browserError)
             } else {
-                MethodRow(SourceKind.Tailscale, "浏览器授权登录", "打开 Tailscale 登录页完成授权", icon = "globe", modifier = Modifier.prototypeEnter(0, PrototypeEnter.DialogItem)) { if (!modal.pending) state.startTailscaleWait(modal) }
+                MethodRow(SourceKind.Tailscale, "浏览器授权登录", "打开 Tailscale 登录页完成授权", icon = "globe", modifier = Modifier.prototypeEnter(0, PrototypeEnter.DialogItem)) {
+                    if (!modal.pending) {
+                        diagnostics?.record("tailscale.browser.login_clicked")
+                        state.startTailscaleWait(modal)
+                    }
+                }
                 MethodRow(SourceKind.Tailscale, "使用 Auth Key", "粘贴 Tailscale 管理后台生成的密钥", icon = "key", modifier = Modifier.prototypeEnter(1, PrototypeEnter.DialogItem)) { modal.keyMode = true }
                 if (modal.keyMode) {
                     FieldBlock("Auth Key") { PhoneTextField(modal.key, { if (!modal.pending) modal.key = it }, "tskey-auth-…", password = true, mono = true) }

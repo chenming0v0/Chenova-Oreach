@@ -181,7 +181,15 @@ internal fun ColumnScope.LoginTsContent(model: DesktopModel, m: LoginTsModal) {
                     DTxt("正在接入 Tailnet…", size = 12.sp, color = colors.onSurface2)
                 }
             }
-            ts.loginUrl?.takeIf { browserError != null }?.let { CopyValue(model, "授权地址", it) }
+            ts.loginUrl?.let { url ->
+                CopyValue(model, "授权地址", url)
+                DDialogLink("重新打开授权页") {
+                    if (url.startsWith("https://", ignoreCase = true)) {
+                        runCatching { uri.openUri(url) }.onSuccess { browserError = null }
+                            .onFailure { browserError = "无法打开浏览器，请复制上面的授权地址" }
+                    }
+                }
+            }
             ErrText(browserError)
         } else {
             Column(Modifier.prototypeEnter(0, PrototypeEnter.DialogItem)) {

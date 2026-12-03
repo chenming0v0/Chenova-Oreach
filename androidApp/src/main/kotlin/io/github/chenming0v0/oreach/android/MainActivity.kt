@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applicationState.diagnostics.record("activity.create restored=${savedInstanceState != null}")
         enableEdgeToEdge()
         pipWindow = io.github.chenming0v0.oreach.android.media.AndroidPipWindow(this)
         applicationState.mediaPort.pip.attach(pipWindow)
@@ -95,7 +96,9 @@ class MainActivity : ComponentActivity() {
             setContent {
                 val remotePlatform = io.github.chenming0v0.oreach.android.media.rememberAndroidRemotePlatform(applicationState.mediaPort)
                 val scanTools = io.github.chenming0v0.oreach.android.scan.rememberAndroidScanTools(this@MainActivity)
+                val diagnostics = io.github.chenming0v0.oreach.android.diagnostics.rememberAndroidDiagnostics(applicationState.diagnostics)
                 androidx.compose.runtime.CompositionLocalProvider(
+                    io.github.chenming0v0.oreach.ui.integration.LocalUiDiagnostics provides diagnostics,
                     io.github.chenming0v0.oreach.ui.integration.LocalUiRemotePlatform provides remotePlatform,
                     io.github.chenming0v0.oreach.ui.scan.LocalScanTools provides scanTools,
                 ) {
@@ -157,11 +160,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        applicationState.diagnostics.record("activity.resume")
         applicationState.mediaPort.attachWindow(this)
         applicationState.mediaPort.pip.resumed(pipWindow)
     }
 
     override fun onPause() {
+        applicationState.diagnostics.record("activity.pause")
         applicationState.mediaPort.pip.paused(pipWindow)
         if (!applicationState.mediaPort.pip.retainsWindow(pipWindow)) applicationState.mediaPort.detachWindow(this)
         super.onPause()
@@ -181,12 +186,14 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        applicationState.diagnostics.record("activity.stop")
         // 系统 PiP 可见时只 pause；关闭小窗后的 stop 才回收本窗口捕获的会话。
         applicationState.mediaPort.pip.stopped(pipWindow)
         super.onStop()
     }
 
     override fun onDestroy() {
+        applicationState.diagnostics.record("activity.destroy finishing=$isFinishing changingConfiguration=$isChangingConfigurations")
         applicationState.mediaPort.pip.destroyed(pipWindow)
         applicationState.mediaPort.detachWindow(this)
         captureControls.close()

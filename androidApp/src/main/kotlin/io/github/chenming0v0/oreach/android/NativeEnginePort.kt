@@ -15,6 +15,7 @@ class NativeEnginePort(
     private val secrets: SecretStore,
     private val configure: (Engine) -> Unit = {},
     private val beforeLoad: () -> Unit = {},
+    private val diagnostic: (String) -> Unit = {},
 ) : EnginePort {
     private val monitor = Any()
     private val closeQueue = Mutex()
@@ -47,7 +48,21 @@ class NativeEnginePort(
     }
 
     override suspend fun request(operation: String, payload: String): String = withContext(Dispatchers.IO) {
-        call { it.request(operation, payload) }
+        val step = if (operation == "tailscale") runCatching {
+            Json.parseToJsonElement(payload).jsonObject["op"]?.jsonPrimitive?.content
+        }.getOrNull()?.takeIf { it.matches(Regex("[a-z_]+")) } else null
+        if (step != null) diagnostic("tailscale.$step.begin")
+        try {
+            call { it.request(operation, payload) }.also { result ->
+                if (step != null) {
+                    val status = runCatching { Json.parseToJsonElement(result).jsonObject }.getOrNull()
+                    diagnostic("tailscale.$step.completed loggedIn=${status?.get("logged_in")} hasLoginUrl=${status?.get("login_url")?.jsonPrimitive?.contentOrNull?.isNotBlank() == true}")
+                }
+            }
+        } catch (failure: Throwable) {
+            if (step != null) diagnostic("tailscale.$step.failed\n${failure.stackTraceToString()}")
+            throw failure
+        }
     }
 
     private fun instanceLocked(): Engine {

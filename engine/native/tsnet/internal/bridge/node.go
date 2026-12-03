@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -85,6 +86,11 @@ func (r *Runtime) create(cfg Config) (HandleResult, error) {
 		return HandleResult{}, fail("io")
 	}
 	dir = dirKey(dir)
+	if runtime.GOOS == "android" {
+		if err := configureAndroidLogDir(dir); err != nil {
+			return HandleResult{}, fail("io")
+		}
+	}
 	r.mu.Lock()
 	if r.dirs[dir] {
 		r.mu.Unlock()
