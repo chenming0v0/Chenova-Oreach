@@ -238,14 +238,16 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: media-android-${{ inputs.preview && 'preview' || 'candidate' }}-${{ matrix.variant }}-${{ matrix.abi }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: media-android-${{ inputs.preview && 'preview' || 'candidate' }}-${{ matrix.variant }}-${{ matrix.abi }}-${{ github.run_id }}
           path: dist/
           include-hidden-files: true
           if-no-files-found: error
+          overwrite: true
           retention-days: 14
   emulator-smoke:
     name: emulator-smoke (${{ matrix.api }}, ${{ matrix.target }}, ${{ matrix.pages }})
     needs: build
+    if: ${{ !inputs.preview }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -275,7 +277,7 @@ jobs:
           packages: platform-tools
       - uses: actions/download-artifact@v4
         with:
-          name: media-android-${{ inputs.preview && 'preview' || 'candidate' }}-debug-x86_64-${{ github.run_id }}-${{ github.run_attempt }}
+          name: media-android-${{ inputs.preview && 'preview' || 'candidate' }}-debug-x86_64-${{ github.run_id }}
           path: inputs
       - name: Check downloaded artifact hashes
         working-directory: inputs

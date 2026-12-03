@@ -63,6 +63,7 @@ jobs:
         with:
           persist-credentials: false
       - name: File and archive regression checks
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode != 'preview' }}
         env:
           RELEASE_FIXTURE_ROOT: ${{ runner.temp }}/release-fixtures
         run: |

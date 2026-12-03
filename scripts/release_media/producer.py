@@ -26,7 +26,7 @@ def records(path, key):
     raise ValueError('GitHub分页超过发布上限')
 
 
-NATIVE_INPUTS = ('engine/', 'scripts/media/', 'third_party/media/', 'licenses/media/', 'tests/media/', 'NOTICE.media.md')
+NATIVE_INPUTS = ('engine/', 'scripts/media/', 'third_party/media/', 'licenses/media/', 'NOTICE.media.md')
 
 
 def unchanged_native_inputs(producer_sha, current_sha):

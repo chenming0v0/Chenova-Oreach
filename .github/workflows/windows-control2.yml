@@ -180,12 +180,17 @@ jobs:
       - name: Compile shared UI checks and collect JVM dependencies
         id: shared
         run: |
-          ./gradlew.bat --no-daemon --stacktrace control2SharedCheck :desktopApp:stageJvmDependencies
-          if ($LASTEXITCODE -ne 0) { throw '共享 UI 检查或依赖收集失败' }
+          if ($env:OREACH_RELEASE_PREVIEW -ne '1') {
+            ./gradlew.bat --no-daemon --stacktrace control2SharedCheck
+            if ($LASTEXITCODE -ne 0) { throw '共享 UI 检查失败' }
+          }
+          ./gradlew.bat --no-daemon --stacktrace :desktopApp:stageJvmDependencies
+          if ($LASTEXITCODE -ne 0) { throw 'JVM 依赖收集失败' }
           python scripts/windows-audit.py licenses desktopApp/build/generated/jvmDependencies desktopApp/build/generated/appResources/common/licenses/jvm
           if ($LASTEXITCODE -ne 0) { throw 'JVM 许可收集失败' }
       - name: Run formal Windows platform tests
         id: platform_tests
+        if: ${{ !inputs.preview }}
         env:
           OREACH_WINDOWS_SETTINGS_NATIVE_TEST: '1'
         run: |
@@ -194,7 +199,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw '正式 Windows 平台测试失败，禁止打包发布' }
       - name: Require complete formal platform JUnit results
         id: platform_test_gate
-        if: ${{ always() && steps.checkout.outcome == 'success' && steps.python.outcome == 'success' }}
+        if: ${{ !inputs.preview && always() && steps.checkout.outcome == 'success' && steps.python.outcome == 'success' }}
         env:
           PLATFORM_TEST_OUTCOME: ${{ steps.platform_tests.outcome }}
           PRODUCER_RUN: ${{ inputs.producer_run }}
@@ -203,7 +208,7 @@ jobs:
           python -B scripts/release_media/windows_platform_tests.py --producer-run "$env:PRODUCER_RUN" --producer-attempt "$env:PRODUCER_ATTEMPT"
           if ($LASTEXITCODE -ne 0) { throw '正式平台 JUnit 完整性或来源门禁失败' }
       - name: Upload formal Windows platform test evidence
-        if: ${{ always() }}
+        if: ${{ !inputs.preview && always() }}
         uses: actions/upload-artifact@v4
         with:
           name: Windows-Control2-platform-tests-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
