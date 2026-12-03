@@ -29,7 +29,7 @@ def stage(apk):
             (native / name).write_bytes(archive.read('lib/arm64-v8a/' + name))
         # 原发行账本保留原始来源，诊断版本另列，避免将旧原生库标成新源码构建。
         for name in archive.namelist():
-            if name.startswith('assets/') and not name.endswith('/'):
+            if name == 'assets/release-media.json' or name.startswith('assets/media/') and not name.endswith('/'):
                 relative = Path(name.removeprefix('assets/'))
                 if relative.is_absolute() or '..' in relative.parts:
                     raise ValueError('非法 APK 资产路径')
