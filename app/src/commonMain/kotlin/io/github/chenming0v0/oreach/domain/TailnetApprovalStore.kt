@@ -26,11 +26,12 @@ class TailnetApprovalStore(private val engine: EnginePort, private val connectio
     val state = mutable.asStateFlow()
     private var tunnel = TailscaleState()
     private var generation = 0
+    private var operationNotice: Notice? = null
 
     fun updateTailscale(value: TailscaleState) {
         val changed = tunnel.loggedIn != value.loggedIn || tunnel.loginAt != value.loginAt || tunnel.addresses != value.addresses
         tunnel = value
-        if (changed) { generation++; mutable.value = TailnetApprovalState() }
+        if (changed) { generation++; operationNotice = null; mutable.value = TailnetApprovalState() }
     }
 
     fun refresh() = act(clearFeedback = false) { ticket ->
@@ -45,7 +46,7 @@ class TailnetApprovalStore(private val engine: EnginePort, private val connectio
         val confirmation = mutable.value.confirmation?.takeIf { selected ->
             entries.any { sameDecision(selected, it) && it.canDecide(nowMillis() / 1000) }
         }
-        mutable.value = mutable.value.copy(sessions = entries, confirmation = confirmation)
+        mutable.value = mutable.value.copy(sessions = entries, confirmation = confirmation, notice = operationNotice)
     }
 
     fun listen(port: String = TAILNET_MEDIA_PORT.toString()) = act { ticket ->
@@ -127,13 +128,19 @@ class TailnetApprovalStore(private val engine: EnginePort, private val connectio
     private fun act(clearFeedback: Boolean = true, block: suspend (Int) -> Unit) {
         if (!tunnel.loggedIn || mutable.value.busy) return
         val ticket = generation
+        if (clearFeedback) operationNotice = null
         mutable.value = mutable.value.copy(busy = true, notice = if (clearFeedback) null else mutable.value.notice)
         scope.launch {
             try { block(ticket)
             } catch (cancelled: CancellationException) { throw cancelled
             } catch (error: Exception) {
                 if (ticket == generation) mutable.value = mutable.value.copy(confirmation = null, notice = noticeFor(error))
-            } finally { if (ticket == generation) mutable.value = mutable.value.copy(busy = false) }
+            } finally {
+                if (ticket == generation) {
+                    if (clearFeedback) operationNotice = mutable.value.notice
+                    mutable.value = mutable.value.copy(busy = false)
+                }
+            }
         }
     }
     private suspend fun call(payload: JsonObject) = parseObject(engine.request("tailnet_media", payload.toString()))

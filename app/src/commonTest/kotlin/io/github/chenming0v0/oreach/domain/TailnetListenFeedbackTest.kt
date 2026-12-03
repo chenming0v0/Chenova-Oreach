@@ -40,8 +40,26 @@ class TailnetListenFeedbackTest {
             assertFalse(f.engine.calls.any { it.second.text("op") == "listen" })
             advanceTimeBy(2_001); runCurrent()
             assertEquals(reason, f.runtime.state.value.tailnetApproval.notice?.message)
+            f.engine.listFailure = "timeout"
+            f.runtime.tailnetApprovals.refresh(); runCurrent()
+            assertEquals("timeout", f.runtime.state.value.tailnetApproval.notice?.code)
+            f.engine.listFailure = null
+            f.runtime.tailnetApprovals.refresh(); runCurrent()
+            assertEquals(reason, f.runtime.state.value.tailnetApproval.notice?.message)
             f.port.state.value = MediaPlatformState(clientAvailable = true, hostAvailable = true)
             assertIs<UiResult.Completed>(f.runtime.dispatch(UiAction.ListenTailnet(true)))
+            assertNull(f.runtime.state.value.tailnetApproval.notice)
+        } finally { f.runtime.dispose() }
+    }
+
+    @Test fun recoveredInboxClearsItsOwnTransientError() = runTest {
+        val f = Fixture(this)
+        try {
+            f.ready(); f.engine.listFailure = "timeout"
+            f.runtime.tailnetApprovals.refresh(); runCurrent()
+            assertEquals("timeout", f.runtime.state.value.tailnetApproval.notice?.code)
+            f.engine.listFailure = null
+            f.runtime.tailnetApprovals.refresh(); runCurrent()
             assertNull(f.runtime.state.value.tailnetApproval.notice)
         } finally { f.runtime.dispose() }
     }
