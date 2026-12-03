@@ -76,6 +76,7 @@ class TailnetApprovalStore(private val engine: EnginePort, private val connectio
     }
 
     fun requestApproval(session: TailnetMediaSession) {
+        operationNotice = null
         try {
             requireCurrent(session)
             if (!connections.canApproveTailnet()) throw InputFailure("busy")

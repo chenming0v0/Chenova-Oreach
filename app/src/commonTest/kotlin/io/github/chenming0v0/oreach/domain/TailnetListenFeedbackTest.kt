@@ -64,6 +64,22 @@ class TailnetListenFeedbackTest {
         } finally { f.runtime.dispose() }
     }
 
+    @Test fun newApprovalClearsPreviousDecisionErrorAcrossPolling() = runTest {
+        val h = tailnetHarness()
+        val inbox = TailnetApprovalStore(h.engine, h.links, this, { h.now })
+        inbox.updateTailscale(tsTunnel()); inbox.listen(); runCurrent()
+        h.engine.sessions[TS_SESSION] = tsView(role = "host")
+        inbox.refresh(); runCurrent()
+        val current = inbox.state.value.sessions.single()
+        inbox.reject(current.copy(revision = current.revision + 1u)); runCurrent()
+        assertEquals("stale_generation", inbox.state.value.notice?.code)
+        inbox.requestApproval(current)
+        assertNull(inbox.state.value.notice)
+        inbox.refresh(); runCurrent()
+        assertNull(inbox.state.value.notice)
+        assertNotNull(inbox.state.value.confirmation)
+    }
+
     @Test fun nativeListenFailureIsReturnedInsteadOfRequestSubmitted() = runTest {
         val f = Fixture(this)
         try {
