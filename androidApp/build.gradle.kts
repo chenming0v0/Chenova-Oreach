@@ -32,6 +32,9 @@ android {
         buildConfigField("String", "OFFICIAL_ORIGIN", "\"$officialOrigin\"")
         versionCode = 1
         versionName = "0.1.0-control2.1"
+        val diagnosticBuild = providers.gradleProperty("oreachDiagnosticBuild").orElse("development").get()
+        require(Regex("[A-Za-z0-9._-]+").matches(diagnosticBuild))
+        buildConfigField("String", "DIAGNOSTIC_BUILD", "\"$diagnosticBuild\"")
         ndk { abiFilters += androidAbis }
         externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_static" } }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -100,6 +103,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation("net.java.dev.jna:jna:${libs.versions.jna.get()}@aar")
+    testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:rules:1.7.0")

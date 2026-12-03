@@ -75,6 +75,7 @@ internal fun SettingsModal(state: PhoneUiState) {
             SettingsInfo("线路测速", "按需测量，显示实际结果")
             SettingsInfo("开机自启", "当前不可用")
             SettingsInfo("版本", "$APP_VERSION · AGPL-3.0")
+            DiagnosticSettings()
             ErrorText(state.snapshot.preferenceError ?: state.actionError)
         }
         DialogButtons {
