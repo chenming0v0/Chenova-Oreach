@@ -27,6 +27,9 @@ def records(path, key):
 
 
 NATIVE_INPUTS = ('engine/', 'scripts/media/', 'third_party/media/', 'licenses/media/', 'NOTICE.media.md')
+# tsnet 由各消费端在自身checkout中从当前源码重建并覆盖，producer原生产物不含它，
+# 因此它不应挡住“原生输入未变”的祖先producer复用判断。
+NATIVE_EXEMPT = ('engine/native/tsnet/',)
 
 
 def unchanged_native_inputs(producer_sha, current_sha):
@@ -35,7 +38,8 @@ def unchanged_native_inputs(producer_sha, current_sha):
     files = [item['filename'] for item in compare.get('files', [])]
     if compare.get('status') != 'ahead' or len(files) >= 300:
         raise ValueError('producer SHA不是当前源码的祖先，或差异过大无法核对')
-    changed = [name for name in files if name.startswith(NATIVE_INPUTS)]
+    changed = [name for name in files
+               if name.startswith(NATIVE_INPUTS) and not name.startswith(NATIVE_EXEMPT)]
     if changed:
         raise ValueError('producer之后原生构建输入有改动，需重新生成原生包：' + ', '.join(changed[:5]))
 
