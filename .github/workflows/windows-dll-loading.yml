@@ -50,6 +50,7 @@ jobs:
         with:
           workspaces: engine
           key: windows-dll-loading
+          cache-on-failure: true
       - name: Prepare fixed toolchain and real DLL fixture
         run: |
           rustup toolchain install 1.100.1 --profile minimal --component rustfmt
@@ -72,8 +73,11 @@ jobs:
         run: |
           cargo +1.100.1 build --locked --manifest-path engine/Cargo.toml -p oreach-ffi -p oreach-bindgen
           if ($LASTEXITCODE) { throw '当前引擎编译失败' }
-          engine/target/debug/oreach-bindgen.exe generate --library engine/target/debug/oreach_engine.dll --language kotlin --config engine/ffi/uniffi-desktop.toml --out-dir desktopApp/build/generated/uniffi/kotlin --no-format
-          if ($LASTEXITCODE) { throw '桌面绑定生成失败' }
+          Push-Location engine
+          try {
+            ./target/debug/oreach-bindgen.exe generate --library target/debug/oreach_engine.dll --language kotlin --config ffi/uniffi-desktop.toml --out-dir ../desktopApp/build/generated/uniffi/kotlin --no-format
+            if ($LASTEXITCODE) { throw '桌面绑定生成失败' }
+          } finally { Pop-Location }
           Copy-Item engine/target/debug/oreach_engine.dll desktopApp/build/generated/appResources/common/native/oreach_engine.dll -Force
       - name: Build actual application with fixed runtime fixture
         # 此镜像仅用于加载回归；正式发布仍走 windows-control2 的同 SHA 资源与来源校验。
