@@ -445,7 +445,7 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
             // 授权时挂载媒体，进度弹窗留到真实首帧，避免首帧依赖挂载而死锁。
             if (old == null) sessionOpen = true
             if (value.streaming) modals.filterIsInstance<ConnectModal>().filter { it.done }.forEach { dismiss(it) }
-        } else if (!value.media.retainsResources) { session = null; sessionOpen = false }
+        } else { session = null; sessionOpen = false }
     }
     fun toggleSide(key: String) { collapsedSide[key] = !(collapsedSide[key] ?: false) }
     fun toggleGroup(key: String) { collapsedGroups[key] = !(collapsedGroups[key] ?: false) }

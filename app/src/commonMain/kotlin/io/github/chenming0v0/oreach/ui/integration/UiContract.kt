@@ -102,7 +102,9 @@ data class UiSnapshot(
     val preferenceError: String? = null,
     val preview: Boolean = false,
 ) {
-    val liveClient: Boolean get() = media.authorization?.role == MediaRole.Client && media.retainsResources
+    // 远控页面在停止时退出，资源所有权由 MediaStore 保留到真实回收完成。
+    val liveClient: Boolean get() = media.authorization?.role == MediaRole.Client && media.retainsResources &&
+        !media.stopping && media.phase !in listOf(MediaPhase.Stopping, MediaPhase.Closed)
     val streaming: Boolean get() = liveClient && media.phase == MediaPhase.Streaming && media.firstFrame && media.notice == null
     val inputAllowed: Boolean get() = mode == UiSessionMode.Control && media.canControl && media.platform.inputEnabled
 
