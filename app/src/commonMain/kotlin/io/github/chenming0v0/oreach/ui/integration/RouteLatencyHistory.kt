@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.ui.integration
 
 import io.github.chenming0v0.oreach.domain.LatencyTarget

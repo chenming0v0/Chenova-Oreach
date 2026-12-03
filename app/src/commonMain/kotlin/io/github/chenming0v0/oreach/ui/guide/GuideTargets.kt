@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 @file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package io.github.chenming0v0.oreach.ui.guide

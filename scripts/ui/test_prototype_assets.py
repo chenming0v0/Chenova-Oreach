@@ -147,7 +147,8 @@ class ResourceAndApi(unittest.TestCase):
             content = path.read_text(encoding='utf-8')
             if '.blur(' in content:
                 if path.name == 'PrototypeRouteBackground.kt':
-                    self.assertIn('if (glass) Modifier.blur(26.dp)', content)
+                    self.assertIn('val radius = 26.dp', content)
+                    self.assertIn('if (glass) Modifier.blur(radius', content)
                 else:
                     self.assertEqual('PrototypeEmptyGlassBackground.kt', path.name)
                     self.assertEqual({'prototypeEmptyGlassMatrix', 'PrototypeEmptyGlassBackground'},
