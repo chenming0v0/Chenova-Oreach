@@ -53,12 +53,12 @@ impl Pair {
         account.as_object_mut().unwrap().remove("profile_id");
         account["method"] = json!("POST");
         account["path"] = json!("/v0/auth/register");
-        account["body"] = json!({"username":user,"password":"ci-only-password-65-strong"});
+        account["body"] = json!({"username":user,"password":"Ci-only-password-65-strong"});
         call(&host, "backend", account).unwrap();
         let register = |e: &Engine| {
             cp(
                 e,
-                json!({"op":"register","source":source(),"username":user,"password":"ci-only-password-65-strong","display_name":"Media65 cloud","platform":"windows"}),
+                json!({"op":"register","source":source(),"username":user,"password":"Ci-only-password-65-strong","display_name":"Media65 cloud","platform":"windows"}),
             )
         };
         let h = register(&host);
