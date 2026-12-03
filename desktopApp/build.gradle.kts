@@ -106,6 +106,7 @@ compose.desktop {
             licenseFile.set(rootProject.layout.projectDirectory.file("LICENSE"))
             appResourcesRootDir.set(layout.buildDirectory.dir("generated/appResources-package"))
             windows {
+                iconFile.set(layout.projectDirectory.file("src/main/resources/oreach.ico"))
                 perUserInstall = true
                 dirChooser = true
                 shortcut = true

@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import io.github.chenming0v0.oreach.ui.theme.oreachBrandLogoPainter
 import io.github.chenming0v0.oreach.OreachApp
 import io.github.chenming0v0.oreach.ui.desktop.DesktopRoot
 import io.github.chenming0v0.oreach.ui.desktop.DesktopSystemSettingsPort
@@ -112,6 +113,7 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
                 onCloseRequest = closeWindow,
                 undecorated = true,
                 title = "辰夕易达 · $DISPLAY_VERSION",
+                icon = oreachBrandLogoPainter(),
                 state = windowState,
             ) {
                 Box(Modifier.fillMaxSize().drawWithContent {
