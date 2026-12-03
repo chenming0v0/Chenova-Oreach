@@ -141,10 +141,13 @@ impl WindowsMediaLibrary {
         #[cfg(not(windows))]
         let library = Library::new(path);
         let library: Library = library.map_err(|cause| {
+            let detail = std::error::Error::source(&cause)
+                .map(|source| format!("{cause}: {source}"))
+                .unwrap_or_else(|| cause.to_string());
             error(
                 MediaErrorCode::NativeFailure,
                 MediaStage::Request,
-                &format!("Windows 媒体 DLL 加载失败：{cause}"),
+                &format!("Windows 媒体 DLL 加载失败：{detail}"),
             )
         })?;
         Ok(Arc::new(Self {

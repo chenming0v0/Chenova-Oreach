@@ -43,7 +43,7 @@ def prepare(work):
 
 def clean_environment():
     env = dict(os.environ)
-    env['PATH'] = str(Path(env['SystemRoot']) / 'System32') + ';' + env['SystemRoot']
+    env['PATH'] = str(Path(env['SYSTEMROOT']) / 'System32') + ';' + env['SYSTEMROOT']
     for key in ('JAVA_HOME', 'JDK_JAVA_OPTIONS', 'JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS'):
         env.pop(key, None)
     return env

@@ -170,10 +170,13 @@ impl NativeLibrary {
         #[cfg(not(windows))]
         let library = Library::new(path);
         let library: Library = library.map_err(|cause| {
+            let detail = std::error::Error::source(&cause)
+                .map(|source| format!("{cause}: {source}"))
+                .unwrap_or_else(|| cause.to_string());
             failure(
                 MediaErrorCode::NativeFailure,
                 MediaStage::Request,
-                &format!("媒体库加载失败：{cause}"),
+                &format!("媒体库加载失败：{detail}"),
             )
         })?;
         unsafe fn symbol<T: Copy>(library: &Library, name: &[u8]) -> MediaResult<T> {
