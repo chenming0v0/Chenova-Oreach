@@ -93,7 +93,8 @@ internal fun RegistrationAccountContent(model: DesktopModel, m: RegistrationAcco
     }
     if (mode == RegistrationMode.Open || mode == RegistrationMode.Invite) {
         DialogField("用户名", m.draft.username, { if (!m.busy) m.draft.username = it }, "3–32位小写字母、数字或下划线")
-        DialogField("密码", m.draft.password, { if (!m.busy) m.draft.password = it }, "12–128位", password = true)
+        DialogField("密码", m.draft.password, { if (!m.busy) m.draft.password = it }, "10–128位", password = true)
+        DialogDesc(REGISTRATION_PASSWORD_HINT, 4.dp)
         if (mode == RegistrationMode.Invite) DialogField("邀请码", m.draft.inviteCode,
             { if (!m.busy) m.draft.inviteCode = it }, "请输入邀请码", password = true)
     }
@@ -104,9 +105,12 @@ internal fun RegistrationAccountContent(model: DesktopModel, m: RegistrationAcco
         }
         if (mode == RegistrationMode.Open || mode == RegistrationMode.Invite) DPrimaryButton("创建账号", Modifier.weight(1f),
             enabled = !m.busy && profile != null) {
-            if (m.draft.username.isBlank() || m.draft.password.isEmpty() ||
-                (mode == RegistrationMode.Invite && m.draft.inviteCode.isBlank())) m.error = "请填写用户名、密码和所需邀请码"
-            else model.submit(m, m.draft.takeAction(m.profileId)) { model.completeRegistration(m) }
+            val validationError = m.draft.validationError()
+            when {
+                validationError != null -> m.error = validationError
+                mode == RegistrationMode.Invite && m.draft.inviteCode.isBlank() -> m.error = "请填写邀请码"
+                else -> model.submit(m, m.draft.takeAction(m.profileId)) { model.completeRegistration(m) }
+            }
         }
     }
 }

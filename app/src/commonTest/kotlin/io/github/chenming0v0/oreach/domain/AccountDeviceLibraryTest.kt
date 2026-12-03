@@ -93,7 +93,7 @@ class AccountDeviceLibraryTest {
 
         store.refreshRegistrationMode(profile.id); advanceUntilIdle()
         assertEquals(RegistrationMode.Open, store.state.value.registrationModes[profile.id])
-        store.registerAccount(profile.id, "alice", "private-password-12", "ignored-in-open-mode"); advanceUntilIdle()
+        store.registerAccount(profile.id, "alice", "Abcdefghi!", "ignored-in-open-mode"); advanceUntilIdle()
         assertNull(backend.registrationRequests.single()["body"].let { it as JsonObject }.text("invite_code"))
         assertTrue(store.state.value.identities.isEmpty())
         assertTrue(store.state.value.controls.isEmpty())
@@ -103,21 +103,45 @@ class AccountDeviceLibraryTest {
 
         backend.registrationMode = "invite"
         backend.registrationFailure = "USERNAME_TAKEN"
-        store.registerAccount(profile.id, "alice", "private-password-12", "invite-code-123456"); advanceUntilIdle()
+        store.registerAccount(profile.id, "alice", "Abcdefghi!", "invite-code-123456"); advanceUntilIdle()
         assertEquals(RegistrationMode.Invite, store.state.value.registrationModes[profile.id])
         assertEquals("username_taken", store.state.value.notice?.code)
         assertNull(secrets.values[profile.tokenKey])
         backend.registrationFailure = null
-        store.registerAccount(profile.id, "alice", "private-password-12", "invite-code-123456"); advanceUntilIdle()
+        store.registerAccount(profile.id, "alice", "Abcdefghi!", "invite-code-123456"); advanceUntilIdle()
         assertEquals("invite-code-123456", (backend.registrationRequests.last()["body"] as JsonObject).text("invite_code"))
         assertTrue(store.state.value.identities.isEmpty())
 
         backend.registrationMode = "closed"
         val sent = backend.registrationRequests.size
-        store.registerAccount(profile.id, "alice", "private-password-12", ""); advanceUntilIdle()
+        store.registerAccount(profile.id, "alice", "Abcdefghi!", ""); advanceUntilIdle()
         assertEquals(RegistrationMode.Closed, store.state.value.registrationModes[profile.id])
         assertEquals("registration_closed", store.state.value.notice?.code)
         assertEquals(sent, backend.registrationRequests.size)
+    }
+
+    @Test
+    fun invalidRegistrationNeverReachesBackendAndOldPasswordsStillLogin() = runTest {
+        val secrets = MemorySecrets()
+        val backend = Backend()
+        val store = AccountStore(backend, secrets, this, StandardTestDispatcher(testScheduler), nowMillis = { 1_000_000_000L })
+        store.saveProfile("甲", "https://a.example", "", "", false); advanceUntilIdle()
+        val profile = store.state.value.selected!!
+        for ((username, password, code) in listOf(
+            Triple("辰林", "Abcdefghi!", "registration_username"),
+            Triple("alice", "Abcdefgh!", "registration_password_length"),
+            Triple("alice", "abcdefghi!", "registration_password_uppercase"),
+            Triple("alice", "ABCDEFGHI!", "registration_password_lowercase"),
+            Triple("alice", "Abcdefghij", "registration_password_symbol"),
+        )) {
+            store.registerAccount(profile.id, username, password, ""); advanceUntilIdle()
+            assertEquals(code, store.state.value.notice?.code)
+        }
+        assertTrue(backend.registrationRequests.isEmpty())
+        store.login("alice", "legacy-password-12"); advanceUntilIdle()
+        assertNull(store.state.value.notice)
+        assertEquals("legacy-password-12", secrets.values[profile.passwordKey])
+        assertEquals("alice", store.state.value.identities.single().username)
     }
 
     @Test

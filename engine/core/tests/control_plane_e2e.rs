@@ -21,13 +21,13 @@ fn account(e: &Engine, s: &Value, user: &str) {
     v.as_object_mut().unwrap().remove("profile_id");
     v["method"] = json!("POST");
     v["path"] = json!("/v0/auth/register");
-    v["body"] = json!({"username":user,"password":"ci-only-password-49-strong"});
+    v["body"] = json!({"username":user,"password":"Ci-only-password-49-strong"});
     call(e, "backend", v).unwrap();
 }
 fn register(e: &Engine, s: Value, user: &str) -> Value {
     let value = cp(
         e,
-        json!({"op":"register","source":s,"username":user,"password":"ci-only-password-49-strong","display_name":"Cloud engine","platform":"windows"}),
+        json!({"op":"register","source":s,"username":user,"password":"Ci-only-password-49-strong","display_name":"Cloud engine","platform":"windows"}),
     );
     assert!(value.get("device_token").is_none());
     assert!(value.get("access_token").is_none());
