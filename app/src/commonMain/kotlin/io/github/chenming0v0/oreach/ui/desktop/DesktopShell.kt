@@ -4,6 +4,7 @@ package io.github.chenming0v0.oreach.ui.desktop
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
@@ -36,18 +37,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
+import io.github.chenming0v0.oreach.resources.Res
 import io.github.chenming0v0.oreach.ui.guide.GuideHost
 import io.github.chenming0v0.oreach.ui.guide.GuideScreen
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 import kotlinx.coroutines.delay
+import org.jetbrains.compose.resources.painterResource
 import io.github.chenming0v0.oreach.ui.integration.*
 import io.github.chenming0v0.oreach.ui.theme.*
 import androidx.compose.foundation.focusable
@@ -199,8 +202,12 @@ private fun DesktopTitleBar(model: DesktopModel, dragArea: @Composable (@Composa
             dragArea {
                 Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(Modifier.size(18.dp).clip(RoundedCornerShape(5.dp))
-                        .background(Brush.linearGradient(listOf(Color(0xFF3482FF), Color(0xFF8B6CFF)))))
+                    Image(
+                        painter = painterResource(Res.drawable.oreach_logo),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        contentScale = ContentScale.Fit,
+                    )
                     DTxt("辰夕易达", size = 13.5.sp, weight = FontWeight.SemiBold)
                 }
             }

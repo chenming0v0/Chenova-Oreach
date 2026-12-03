@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<resources>
+    <!-- 取自品牌标志最深的海蓝 #002A98 并压暗，保证青色风帆对比。 -->
+    <color name="ic_launcher_background">#040E2E</color>
+</resources>
