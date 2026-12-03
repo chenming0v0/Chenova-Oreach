@@ -74,6 +74,12 @@ fun PhoneDevicePage(state: PhoneUiState, device: PhoneDevice) {
             Box(Modifier.guide(GuideTargetIds.DEVICE_MORE)) { PhoneIconButton("more", size = 34.dp, iconSize = 22.dp, label = "更多") { state.push(PhoneModal.DeviceInfo(device.id)) } }
         }
 
+        if (device.local) {
+            PhoneLocalDeviceConnections(state, device)
+            return@Column
+        }
+        if (device.assistanceUnknown) PText(TAILNET_PEER_READINESS, PhoneType.caption, c.onSurface2,
+            Modifier.padding(bottom = 12.dp))
         if (device.noShare && (!device.online || device.os != DeviceOs.Windows)) {
             DeviceAssistanceNotice(device.online)
         }
@@ -173,6 +179,7 @@ private fun AndroidDetail(state: PhoneUiState, device: PhoneDevice) {
 
 private fun PhoneUiState.connectFromDetail(device: PhoneDevice, mode: DeviceMode) {
     when {
+        device.local -> toast("这是本机，请在另一台设备上发起远程协助")
         !device.online -> toast("设备离线，暂时连不上")
         device.noShare -> toast("该设备当前不接收远程协助请求")
         else -> push(PhoneModal.ConnectRoute(device.id, mode, defaultPick(device.id)))

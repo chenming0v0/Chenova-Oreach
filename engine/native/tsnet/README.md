@@ -41,7 +41,7 @@
 | cancel | handle:取消句柄 | {} |
 | network_update | network_state | {}，仅 Android |
 
-Snapshot 固定字段：`logged_in:boolean, display_name:string, login_url:string, backend_state:string, local_addresses:string[], peers:Peer[]`。`logged_in` 当前定义为官方 Running、有本机地址与 Self、且未过期；设备审批中和尚未授权时为 false。display_name 来自官方 UserProfile.DisplayName，空值回退 LoginName；标签设备没有用户名字时保留空值。
+Snapshot 固定字段：`logged_in:boolean, display_name:string, login_url:string, backend_state:string, local_addresses:string[], peers:Peer[], self?:{id:string,name:string}`。`logged_in` 当前定义为官方 Running、有本机地址与 Self、且未过期；设备审批中和尚未授权时为 false。display_name 来自官方 UserProfile.DisplayName，空值回退 LoginName；标签设备没有用户名字时保留空值。
 
 Peer：`id, name, addresses:string[], online, path, rtt_ms:number|null, measured_at:Unix毫秒|null, measurement_state, derp_region?, target_ip?`。path 为 `unknown/direct/derp/peer_relay`，仅来自成功 disco ping 的官方结果；不会把存在 home DERP 信息等同于正在走中继。measurement_state 为 `unmeasured/ok/unreachable/stale`，超过 30 秒为 stale。失败清空 RTT；探测目标不同不复用缓存。这里的 RTT 是设备路径探测，不是 HTTPS 控制服务耗时，也不证明远控媒体已启动。
 

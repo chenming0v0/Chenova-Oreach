@@ -107,6 +107,9 @@ func TestOfficialControlTCPUDPIdentity(t *testing.T) {
 		}
 		return false
 	})
+	if sa.Self == nil || sb.Self == nil || sa.Self.ID == sb.Self.ID || sb.Self.ID != peer.ID || sa.Self.Name != "ci-a" {
+		t.Fatal("本机TS身份未与对端节点身份一致")
+	}
 	poll(t, r, b, func(s Snapshot) bool {
 		for _, p := range s.Peers {
 			for _, ip := range p.Addresses {

@@ -9,6 +9,27 @@ import kotlin.test.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TailnetApprovalTest {
+    @Test fun refreshReadsActualListenerAfterRestartOrUnexpectedStop() = runTest {
+        val h = tailnetHarness(); val inbox = TailnetApprovalStore(h.engine, h.links, this, { h.now })
+        inbox.updateTailscale(tsTunnel())
+        h.engine.actualListening = true
+        inbox.refresh(); runCurrent()
+        assertTrue(inbox.state.value.listening)
+        assertEquals("100.64.0.1:46980", inbox.state.value.address)
+        assertFalse(h.engine.calls.any { it.second.text("op") == "listen" })
+        h.engine.actualListening = false
+        inbox.refresh(); runCurrent()
+        assertFalse(inbox.state.value.listening)
+        assertNull(inbox.state.value.address)
+    }
+
+    @Test fun unreachableTailnetServiceHasActionableMessage() {
+        val notice = noticeFor(InputFailure("tailnet_service_unreachable"))
+        assertEquals("tailnet_service_unreachable", notice.code)
+        assertContains(notice.message, "允许 Tailscale 远程协助")
+        assertContains(notice.message, "访问规则")
+    }
+
     @Test fun loginAndInboxQueryNeverListenOrApproveAutomatically() = runTest {
         val h = tailnetHarness(); val inbox = TailnetApprovalStore(h.engine, h.links, this, { h.now })
         inbox.updateTailscale(tsTunnel()); inbox.refresh(); runCurrent()

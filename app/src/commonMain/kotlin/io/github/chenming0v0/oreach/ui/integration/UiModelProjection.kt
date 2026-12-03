@@ -33,12 +33,13 @@ private fun UiSnapshot.displayDevices(): List<UiDevice> = projectDevices().sorte
 
 fun UiSnapshot.phoneDevices(): List<PhoneDevice> = displayDevices().map {
     PhoneDevice(it.key, it.device.name, if (it.platform == "android") DeviceOs.Android else DeviceOs.Windows,
-        it.online, noShare = !it.accepting, via = listOf(it.sourceKey), did = it.device.id,
-        profileId = it.device.profileId, platform = it.platform)
+        it.online, noShare = it.accepting == false, via = it.sourceKeys, did = it.device.id,
+        profileId = it.device.profileId, platform = it.platform, local = it.local, assistanceUnknown = it.accepting == null)
 }
 fun UiSnapshot.desktopDevices(): List<DesktopDevice> = displayDevices().map {
     DesktopDevice(it.key, it.device.name, when (it.platform) { "windows" -> "win"; "android" -> "android"; else -> "unknown" },
-        it.online, noShare = !it.accepting, via = listOf(it.sourceKey), did = it.device.id, profileId = it.device.profileId)
+        it.online, noShare = it.accepting == false, via = it.sourceKeys, did = it.device.id, profileId = it.device.profileId,
+        local = it.local, assistanceUnknown = it.accepting == null)
 }
 private fun ConnectionRoute.optionDescription(expired: Boolean): String {
     val transport = when {
@@ -92,7 +93,8 @@ fun UiSnapshot.savedDevice(key: String): SavedDevice? = projectDevices().firstOr
     ?: library.devices.firstOrNull { it.trustKey == key }
 
 internal fun UiSnapshot.tailnetAddress(deviceId: String, profileId: String?): String? =
-    if (profileId == TAILSCALE_IDENTITY) tailscale.peers.firstOrNull { it.id == deviceId }
+    if (isLocalDevice(SavedDevice(deviceId, deviceId, profileId))) tailscale.addresses.firstOrNull()
+    else if (profileId == TAILSCALE_IDENTITY) tailscale.peers.firstOrNull { it.id == deviceId }
         ?.let { it.targetIp ?: it.addresses.firstOrNull() } else null
 
 internal fun UiSnapshot.recentDevices(): List<SavedDevice> = library.devices.filter { it.lastConnectedAt != null }

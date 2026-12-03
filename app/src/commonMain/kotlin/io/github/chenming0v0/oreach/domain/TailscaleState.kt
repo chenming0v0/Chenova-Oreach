@@ -13,6 +13,7 @@ data class TailscaleState(
     val initialized: Boolean = false, val loggedIn: Boolean = false, val displayName: String = "",
     val loginUrl: String? = null, val backendState: String = "未初始化", val addresses: List<String> = emptyList(),
     val peers: List<TailscalePeer> = emptyList(), val loginAt: Long = 0, val busy: Boolean = false, val notice: Notice? = null,
+    val selfId: String? = null, val selfName: String? = null,
 ) {
     val identity: LoginIdentity? get() = if (loggedIn && displayName.isNotBlank())
         LoginIdentity(TAILSCALE_IDENTITY, IdentitySource.Tailscale, "内置 Tailscale", displayName, "", loginAt) else null
@@ -47,5 +48,7 @@ internal fun readTailscale(value: JsonObject, previous: TailscaleState, now: Lon
     if (url != null && !url.startsWith("https://")) throw InputFailure("invalid_response")
     return TailscaleState(initialized = true, loggedIn = loggedIn, displayName = name,
         loginUrl = if (loggedIn) null else url, backendState = backend, addresses = value.stringList("local_addresses"),
+        selfId = if (loggedIn) (value["self"] as? JsonObject)?.text("id") else null,
+        selfName = if (loggedIn) (value["self"] as? JsonObject)?.text("name") else null,
         peers = if (loggedIn) peers else emptyList(), loginAt = if (loggedIn && previous.loggedIn && previous.displayName == name) previous.loginAt else now)
 }

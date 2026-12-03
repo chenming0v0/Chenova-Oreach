@@ -129,6 +129,7 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
         val current = connections.state.value
         val route = current.routes.routes.firstOrNull { it.id == action.routeId }
         when {
+            state.value.isLocalDevice(action.device) -> UiResult.Unavailable("这是本机，请在另一台设备上发起远程协助")
             !action.userConfirmed -> UiResult.Unavailable("连接需要用户明确确认")
             !current.canStart || media.state.value.retainsResources -> UiResult.Unavailable("当前连接尚未停止或线路仍在查询")
             !media.available(MediaRole.Client) -> UiResult.Unavailable(media.state.value.platform.clientReason)
@@ -199,6 +200,7 @@ private suspend fun UiRuntime.revokeDevice(action: UiAction.RevokeDevice): UiRes
 }
 
 private suspend fun UiRuntime.discover(device: SavedDevice, port: String): UiResult = connectionGate.withLock {
+    if (state.value.isLocalDevice(device)) return@withLock UiResult.Unavailable("这是本机，请在另一台设备上发起远程协助")
     val current = connections.state.value
     if (current.busy || current.routesBusy || media.state.value.retainsResources) return@withLock UiResult.Unavailable("请先完成或停止当前连接")
     connections.updateRoutes(accounts.state.value, tunnels.state.value)

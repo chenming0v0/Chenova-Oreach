@@ -75,6 +75,12 @@ fun DevicePage(model: DesktopModel, d: DesktopDevice) {
             }
         }
         DeviceTags(model, d, showCount = true, modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp))
+        if (d.local) {
+            LocalDeviceConnections(model)
+            return@DPageColumn
+        }
+        if (d.assistanceUnknown) DTxt(TAILNET_PEER_READINESS, color = c.onSurface2, size = 13.sp,
+            modifier = Modifier.padding(bottom = 12.dp))
         if (mine) ControlledBar(model, d)
         Column(Modifier.fillMaxWidth().prototypeEnter(1, PrototypeEnter.Page, d.id).clip(RoundedCornerShape(18.dp)).background(c.surface)) {
             ScreenCard(model, d, mine)
@@ -160,6 +166,7 @@ private fun ScreenCard(model: DesktopModel, d: DesktopDevice, mine: Boolean) {
 
 internal fun DesktopModel.connectFromDetail(device: DesktopDevice, mode: String) {
     when {
+        device.local -> showToast("这是本机，请在另一台设备上发起远程协助")
         !device.online -> showToast("设备离线，暂时连不上")
         device.noShare -> showToast("该设备当前不接收远程协助请求")
         else -> openModal(ConnectRouteModal(device.id, mode, defaultPick(device)))

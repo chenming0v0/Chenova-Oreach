@@ -24,6 +24,7 @@ REQUIRED = {
         'tailnet_pending_expires_and_never_revives',
         'tailnet_live_lease_survives_initial_window_and_logout_revokes',
         'tailnet_stop_busy_retains_owner_until_cleanup_retry',
+        'tailnet_online_without_listener_reports_service_unreachable',
     },
     'tailnet_media_control': {'tailnet_real_offer_pairing_bytes_and_generation_isolation'},
     'tailnet_media_faults': {

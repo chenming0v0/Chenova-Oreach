@@ -178,3 +178,31 @@ fn tailnet_stop_busy_retains_owner_until_cleanup_retry() {
     request(&pair.host, "tailnet_media", json!({"op":"stop"}));
     request(&pair.client, "tailnet_media", json!({"op":"stop"}));
 }
+
+#[test]
+#[ignore = "仅云端真实TS在线但远控监听关闭"]
+fn tailnet_online_without_listener_reports_service_unreachable() {
+    let pair = Pair::new();
+    request(&pair.host, "tailnet_media", json!({"op":"stop"}));
+    let status = request(&pair.host, "tailnet_media", json!({"op":"sessions"}));
+    assert_eq!(status["listening"], false);
+    assert!(status["address"].is_null());
+    let route = pair.route("media_session");
+    let started = request(
+        &pair.client,
+        "connect",
+        json!({"route_id":route["route_id"],
+        "target_device_id":pair.client_peer,"requested_grant":"media_session","user_confirmed":true}),
+    );
+    let ended = wait(Duration::from_secs(15), || {
+        let state = Pair::state(&pair.client, started["session_id"].as_str().unwrap());
+        (state["status"] == "media_terminated").then_some(state)
+    });
+    assert_eq!(ended["error"], "tailnet_service_unreachable");
+    assert!(
+        request(&pair.host, "tailnet_media", json!({"op":"sessions"}))["sessions"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+}

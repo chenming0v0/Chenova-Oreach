@@ -41,6 +41,7 @@ internal class TailnetTestEngine : EnginePort {
     var getWait: CompletableDeferred<Unit>? = null
     var listWait: CompletableDeferred<Unit>? = null
     var listFailure: String? = null
+    var actualListening: Boolean? = null
     var cancelBusy = false
     var stopBusy = false
     var listenWait: CompletableDeferred<Unit>? = null
@@ -69,7 +70,10 @@ internal class TailnetTestEngine : EnginePort {
                 }
                 "sessions" -> {
                     listFailure?.let { throw InputFailure(it) }
-                    val result = buildJsonObject { put("source", "tailscale"); put("sessions", JsonArray(sessions.values.toList())) }
+                    val result = buildJsonObject {
+                        put("source", "tailscale"); put("sessions", JsonArray(sessions.values.toList()))
+                        actualListening?.let { put("listening", it); if (it) put("address", "100.64.0.1:46980") }
+                    }
                     listWait?.await(); result.toString()
                 }
                 "get" -> {
