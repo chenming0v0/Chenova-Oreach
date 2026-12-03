@@ -2,7 +2,8 @@
 package io.github.chenming0v0.oreach.ui.scan
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -51,23 +52,19 @@ import io.github.chenming0v0.oreach.ui.session.SinkBox
 import io.github.chenming0v0.oreach.ui.session.SourceSquare
 import io.github.chenming0v0.oreach.ui.session.rememberLoopFraction
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
+import io.github.chenming0v0.oreach.ui.theme.LocalPrototypeMotion
+import io.github.chenming0v0.oreach.ui.theme.OreachMotion
 
 /** 保留原型四角与扫描线，取景内容由真实摄像头提供。 */
 @Composable
 internal fun ScanViewfinder(found: Boolean, cameraContent: @Composable (Modifier) -> Unit) {
-    val sweep = rememberLoopFraction(2200)
-    val checkScale by animateFloatAsState(
-        targetValue = if (found) 1f else 0.4f,
-        animationSpec = spring(dampingRatio = 0.5f, stiffness = 380f),
+    val reduced = LocalPrototypeMotion.current.reduced
+    val sweep = if (!found && !reduced) rememberLoopFraction(2200) else 0.5f
+    val checkEntered by animateFloatAsState(
+        targetValue = if (found) 1f else 0f,
+        animationSpec = if (reduced || !found) snap() else tween(600, easing = OreachMotion.bounce),
         label = "scan-check",
     )
-    val checkAlpha by animateFloatAsState(
-        targetValue = if (found) 1f else 0f,
-        animationSpec = spring(stiffness = 600f),
-        label = "scan-check-alpha",
-    )
-    val gradientEnd = with(LocalDensity.current) { 196.dp.toPx() }
-
     Box(Modifier.size(236.dp)) {
         cameraContent(Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)))
 
@@ -79,43 +76,44 @@ internal fun ScanViewfinder(found: Boolean, cameraContent: @Composable (Modifier
                     .fillMaxSize()
                     .padding(horizontal = 10.dp, vertical = 10.dp),
             ) {
-                Box(
+                Canvas(
                     Modifier
                         .fillMaxWidth()
-                        .height(2.dp)
-                        .graphicsLayer { translationY = 214.dp.toPx() * sweep }
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(
-                                    Color.Transparent,
-                                    Color(0xFF3482FF) ,
-                                    Color(0xFF9CC2FF),
-                                    Color(0xFF3482FF),
-                                    Color.Transparent,
-                                ),
-                                startX = 0f,
-                                endX = gradientEnd,
-                            ),
-                        ),
-                )
+                        .height(14.dp)
+                        .graphicsLayer {
+                            translationY = (214.dp.toPx() * OreachMotion.inOut.transform(sweep)) - 6.dp.toPx()
+                            alpha = OreachMotion.inOut.transform((minOf(sweep, 1f - sweep) / 0.12f).coerceIn(0f, 1f))
+                        },
+                ) {
+                    val blue = Color(0xFF3482FF)
+                    drawRoundRect(
+                        Brush.horizontalGradient(listOf(Color.Transparent, blue.copy(alpha = .19f), Color.Transparent)),
+                        cornerRadius = CornerRadius(7.dp.toPx()),
+                    )
+                    drawRoundRect(
+                        Brush.horizontalGradient(0f to Color.Transparent, .3f to blue, .5f to Color(0xFF9CC2FF), .7f to blue, 1f to Color.Transparent),
+                        topLeft = Offset(0f, 6.dp.toPx()), size = Size(size.width, 2.dp.toPx()),
+                        cornerRadius = CornerRadius(1.dp.toPx()),
+                    )
+                }
             }
         }
 
-        Box(
+        if (found) Box(
             modifier = Modifier
                 .align(Alignment.Center)
                 .graphicsLayer {
-                    scaleX = checkScale
-                    scaleY = checkScale
-                    alpha = checkAlpha
+                    scaleX = 0.4f + 0.6f * checkEntered
+                    scaleY = scaleX
+                    alpha = checkEntered.coerceIn(0f, 1f)
                 }
-                .size(54.dp)
-                .clip(CircleShape)
-                .background(OreachTheme.colors.good)
-                .border(7.dp, OreachTheme.colors.good.copy(alpha = 0.28f), CircleShape),
+                .size(68.dp)
+                .background(OreachTheme.colors.good.copy(alpha = 0.28f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Glyph("check", 26.dp, Color.White, 2.6f)
+            Box(Modifier.size(54.dp).background(OreachTheme.colors.good, CircleShape), contentAlignment = Alignment.Center) {
+                Glyph("check", 26.dp, Color.White, 2.6f)
+            }
         }
     }
 }

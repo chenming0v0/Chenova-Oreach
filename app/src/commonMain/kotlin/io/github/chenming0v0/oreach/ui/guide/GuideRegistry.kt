@@ -35,6 +35,8 @@ enum class GuideScene {
 
 enum class GuideSide { BOTTOM, TOP, LEFT, RIGHT, INSIDE }
 
+data class GuideAlternative(val targetId: String, val title: String, val text: String)
+
 data class GuideStep(
     val id: String,
     val targetId: String,
@@ -52,8 +54,14 @@ data class GuideStep(
     val tailscaleOnly: Boolean = false,
     /** 仅登录 Tailscale 时，这一步被替换掉。 */
     val replacedByTailscaleOnly: Boolean = false,
+    val alternatives: List<GuideAlternative> = emptyList(),
+    val skipWhile: Set<String> = emptySet(),
 ) {
     fun text(isPhone: Boolean): String = if (isPhone) textPhone else textDesktop ?: textPhone
+
+    internal fun forTarget(id: String): GuideStep = alternatives.firstOrNull { it.targetId == id }?.let {
+        copy(targetId = id, title = it.title, textPhone = it.text, textDesktop = null)
+    } ?: this
 }
 
 /** 各界面里比较稳定的控件 id，宿主注册引导目标时直接引用。 */
@@ -77,10 +85,13 @@ object GuideTargetIds {
 
     const val DEVICE_CONNECT = "device.connect"
     const val PICK_GROUP = "pick.group"
+    const val PICK_LOADING = "pick.loading"
+    const val PICK_EMPTY = "pick.empty"
     const val PICK_SELECTED = "pick.selected"
     const val PICK_CONNECT = "pick.connect"
     const val DEVICE_TOOLS = "device.tools"
     const val DEVICE_MORE = "device.more"
+    const val DEVICE_MORE_RENAME = "device.more.rename"
     const val ALL_DEVICE_ROW = "all.row"
 
     const val SERVERS_DEFAULT = "servers.default"
@@ -121,6 +132,7 @@ private val TOURS: Map<GuideScreen, List<GuideStep>> = mapOf(
             title = "从登录开始",
             textPhone = "有三种登录方式，用一种就行，也可以都登录。",
             need = true,
+            requiresSigned = false,
         ),
         GuideStep(
             id = "welcome-2",
@@ -189,7 +201,7 @@ private val TOURS: Map<GuideScreen, List<GuideStep>> = mapOf(
             id = "shell-1",
             targetId = GuideTargetIds.SHELL_DEVICES,
             title = "我的设备",
-            textPhone = "你名下的设备都在这里，点一台查看详情，再选择线路并确认连接。",
+            textPhone = "你名下的设备都在这里，绿点表示在线，点一台看它的画面。",
             side = GuideSide.RIGHT,
         ),
         GuideStep(
@@ -226,21 +238,26 @@ private val TOURS: Map<GuideScreen, List<GuideStep>> = mapOf(
             id = "device-2",
             targetId = GuideTargetIds.PICK_GROUP,
             title = "按账号分组",
-            textPhone = "这里按账号来源列出这台设备当前可用的线路；没有实际候选时需要先查询。",
+            textPhone = "这里按账号来源列出这台设备查到的线路。",
             scene = GuideScene.PICK_ROUTE,
+            alternatives = listOf(
+                GuideAlternative(GuideTargetIds.PICK_LOADING, "查询线路", "正在查询这台设备的线路，查到后会列在这里。"),
+                GuideAlternative(GuideTargetIds.PICK_EMPTY, "暂无可选线路", "这里会说明当前不能选线的原因，有「重新查询」时可再查一次。"),
+            ),
         ),
         GuideStep(
             id = "device-3",
             targetId = GuideTargetIds.PICK_SELECTED,
-            title = "已经选好一条",
-            textPhone = "从实际候选中选择线路；延迟标签会区分服务器 HTTPS 探测和设备往返时间。",
+            title = "当前选中的线路",
+            textPhone = "勾选的是当前线路，延迟标签会注明测的是服务器还是设备。",
             scene = GuideScene.PICK_ROUTE,
+            skipWhile = setOf(GuideTargetIds.PICK_LOADING, GuideTargetIds.PICK_EMPTY),
         ),
         GuideStep(
             id = "device-4",
             targetId = GuideTargetIds.PICK_CONNECT,
             title = "连接",
-            textPhone = "确认连接后查询对方并等待批准，收到真实首帧后进入远控画面。",
+            textPhone = "选好可用线路后，在这里确认并发起连接。",
             scene = GuideScene.PICK_ROUTE,
         ),
         GuideStep(
@@ -254,7 +271,8 @@ private val TOURS: Map<GuideScreen, List<GuideStep>> = mapOf(
             targetId = GuideTargetIds.DEVICE_MORE,
             title = "更多",
             textPhone = "设备 ID 和它绑定的账号在这里看。",
-            textDesktop = "刷新和设备详情在这里，其他操作会说明当前支持情况。",
+            textDesktop = "刷新和设备详情在这里。",
+            alternatives = listOf(GuideAlternative(GuideTargetIds.DEVICE_MORE_RENAME, "更多", "刷新、重命名和设备详情在这里。")),
         ),
     ),
     GuideScreen.ALL_DEVICES to listOf(
@@ -271,7 +289,7 @@ private val TOURS: Map<GuideScreen, List<GuideStep>> = mapOf(
             id = "servers-1",
             targetId = GuideTargetIds.SERVERS_DEFAULT,
             title = "默认线路",
-            textPhone = "这里显示当前选择的线路与测量值，连接前会核对目标设备和线路有效期。",
+            textPhone = "选择设备后可在这里看到可用线路和测量值，连接前会核对目标和线路有效期。",
             requiresSigned = true,
         ),
         GuideStep(
@@ -346,6 +364,7 @@ private val TOURS: Map<GuideScreen, List<GuideStep>> = mapOf(
             targetId = GuideTargetIds.ASSIST_HOST,
             title = "让对方远控你",
             textPhone = "把本机的设备 ID 和账号来源告诉对方，收到请求后核对对方身份并批准。",
+            requiresSigned = true,
             replacedByTailscaleOnly = true,
         ),
         GuideStep(
@@ -353,6 +372,7 @@ private val TOURS: Map<GuideScreen, List<GuideStep>> = mapOf(
             targetId = GuideTargetIds.ASSIST_REFRESH,
             title = "连接批准",
             textPhone = "每次连接都需要明确批准，可在待处理请求中核对并拒绝陌生请求。",
+            requiresSigned = true,
             replacedByTailscaleOnly = true,
         ),
         GuideStep(
@@ -360,6 +380,7 @@ private val TOURS: Map<GuideScreen, List<GuideStep>> = mapOf(
             targetId = GuideTargetIds.ASSIST_TOGGLE,
             title = "总开关",
             textPhone = "关掉后停止接收新的远控请求；已有会话需要单独停止。",
+            requiresSigned = true,
             replacedByTailscaleOnly = true,
         ),
         GuideStep(
@@ -405,7 +426,7 @@ private val TOURS: Map<GuideScreen, List<GuideStep>> = mapOf(
             id = "me-4",
             targetId = GuideTargetIds.ME_SCAN,
             title = "扫一扫",
-            textPhone = "扫描服务器凭证后先预览地址和证书指纹，核对可信来源再保存。",
+            textPhone = "扫描服务器登录码后，先预览服务器名称和地址，确认后再核对证书指纹。",
         ),
         GuideStep(
             id = "me-5",
@@ -454,7 +475,7 @@ private val TOURS: Map<GuideScreen, List<GuideStep>> = mapOf(
             id = "session-6",
             targetId = GuideTargetIds.CC_MIN,
             title = "最小化到后台",
-            textPhone = "最小化后会话继续保留，可从当前会话入口返回远控画面。",
+            textPhone = "最小化控制窗口不会断开远控，可从任务栏恢复窗口。",
             scene = GuideScene.CONTROL_CENTER,
             side = GuideSide.LEFT,
         ),
@@ -483,7 +504,7 @@ fun guideStepsFor(
     isPhone: Boolean,
     signed: Boolean,
     tailscaleOnly: Boolean = false,
-): List<GuideStep> = TOURS[screen].orEmpty().filter { step ->
+): List<GuideStep> = if (screen == GuideScreen.WELCOME && signed) emptyList() else TOURS[screen].orEmpty().filter { step ->
     (step.requiresSigned == null || step.requiresSigned == signed) &&
         (!step.tailscaleOnly || tailscaleOnly) &&
         !(tailscaleOnly && step.replacedByTailscaleOnly)
@@ -513,9 +534,10 @@ class GuideRegistry(
     fun isSeen(screen: GuideScreen): Boolean = screen.key in seenKeys
 
     fun markSeen(screens: Collection<GuideScreen>) {
-        if (screens.isEmpty()) return
-        seenKeys = seenKeys + screens.map { it.key }
-        store.write(seenKeys)
+        val next = seenKeys + screens.map { it.key }
+        if (next == seenKeys) return
+        seenKeys = next
+        store.write(next)
     }
 
     fun resetAll() {

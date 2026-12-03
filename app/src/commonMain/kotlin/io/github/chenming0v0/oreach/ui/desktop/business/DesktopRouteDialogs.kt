@@ -47,16 +47,19 @@ import io.github.chenming0v0.oreach.ui.theme.*
 
 /* —— 默认线路 —— */
 @Composable
-internal fun RouteContent(model: DesktopModel, m: RouteModal) {
-    val c = OreachTheme.colors
-    val lines = model.lines()
+internal fun ColumnScope.RouteContent(model: DesktopModel, m: RouteModal) {
+    val snapshot = model.snapshot
+    val lines = model.lines().filter { it.ok }
     val cur = model.currentLine()
     val auto = model.isAuto()
     val best = model.autoLine()
     DialogTitle("默认线路")
     DialogDesc("连接设备时默认走这条，连接前还能临时换", 4.dp)
-    Column(Modifier.fillMaxWidth()) {
+    val profiles = snapshot.account.profiles
+    val serverReadings = snapshot.serverProbeReadings()
+    DDialogBody {
         RouteAutoRow(model, selected = auto, best = best, guideId = GuideTargetIds.ROUTE_AUTO)
+        if (lines.isNotEmpty()) snapshot.connection.selectedDevice?.let { DialogDesc("设备候选 · ${it.name}", 0.dp) }
         RouteGroup("官方服务器", if (model.officialLoggedIn) model.officialAccount else "", GuideTargetIds.ROUTE_OFFICIAL) {
             if (model.officialLoggedIn) {
                 lines.filter { it.src == "official" }.forEach { l -> RouteLineRow(model, l, selected = !auto && cur?.id == l.id, inUse = auto && cur?.id == l.id) }
@@ -66,9 +69,13 @@ internal fun RouteContent(model: DesktopModel, m: RouteModal) {
         }
         RouteGroup("我的服务器", if (model.servers.isEmpty()) "" else "${model.servers.size} 台", GuideTargetIds.ROUTE_SERVER) {
             if (model.servers.isEmpty()) {
-                RouteLoginPrompt("还没有服务器", "粘贴 TUI 输出的两项凭证即可添加", "添加") { model.openModal(AddServerModal()) }
+                RouteLoginPrompt("还没有服务器", "粘贴 TUI 输出的两项凭证即可添加", "添加", icon = "plus") { model.openModal(AddServerModal()) }
             } else {
-                lines.filter { it.src == "server" }.forEach { l -> RouteLineRow(model, l, selected = !auto && cur?.id == l.id, inUse = auto && cur?.id == l.id) }
+                val serverLines = lines.filter { it.src == "server" }
+                serverLines.forEach { line -> RouteLineRow(model, line, selected = !auto && cur?.id == line.id, inUse = auto && cur?.id == line.id) }
+                model.servers.filterNot { server -> serverLines.any { it.serverId == server.id } }.forEach { server ->
+                    DialogRow(server.name, if (server.loggedIn) "暂无可用线路" else "未登录", flexibleKey = true)
+                }
             }
         }
         RouteGroup("Tailscale", if (model.tsLoggedIn) model.tsName else "", GuideTargetIds.ROUTE_TS) {
@@ -78,13 +85,21 @@ internal fun RouteContent(model: DesktopModel, m: RouteModal) {
                 RouteLoginPrompt("未登录", "登录后可选点对点直连或 DERP 中转", "去登录") { model.openModal(LoginTsModal()) }
             }
         }
+        if (lines.isEmpty()) DialogDesc(defaultRouteEmptyReason(model.identities().isNotEmpty()), 0.dp)
+        RouteGroup("服务器 HTTPS 测速", "") {
+            if (serverReadings.isEmpty()) DialogDesc("重新测速只测到服务器的耗时", 0.dp)
+            else serverReadings.forEach { (name, reading) -> DialogRow(name, reading, flexibleKey = true) }
+        }
+        ErrText(m.error)
     }
-    val target = model.snapshot.connection.selectedDevice
-    if (lines.isEmpty()) DialogDesc(if (model.snapshot.connection.routesBusy) "正在查询目标线路…" else "先在设备页选择目标并查询线路", 0.dp)
-    ErrText(model.snapshot.connection.routeNotice?.message ?: model.snapshot.connection.notice?.message)
     BtnRow {
-        DSecondaryButton(if (m.busy) "测速中…" else "测设备 RTT", Modifier.weight(1f), enabled = !m.busy && target != null) {
-            target?.let { model.submit(m, UiAction.MeasureDevice(it)) }
+        DSecondaryButton(if (m.measuring) "测速中…" else "重新测速", Modifier.weight(1f), enabled = !m.measuring && profiles.isNotEmpty()) {
+            m.measuring = true
+            m.error = null
+            model.perform(UiAction.MeasureServers) { result ->
+                m.measuring = false
+                m.error = (result as? UiResult.Unavailable)?.reason
+            }
         }
         DPrimaryButton("完成", Modifier.weight(1f)) { model.closeModal() }
     }
@@ -93,12 +108,14 @@ internal fun RouteContent(model: DesktopModel, m: RouteModal) {
 @Composable
 internal fun RouteGroup(title: String, right: String, guideId: String? = null, content: @Composable ColumnScope.() -> Unit) {
     val c = OreachTheme.colors
-    Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        DTxt(title, color = c.onSurface2, size = 12.5.sp, weight = FontWeight.Medium)
-        Spacer(Modifier.weight(1f))
-        DTxt(right, color = c.onSurface2, size = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Column(Modifier.fillMaxWidth().then(if (guideId != null) Modifier.guide(guideId) else Modifier)) {
+        Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            DTxt(title, color = c.onSurface2, size = 12.5.sp, weight = FontWeight.Medium)
+            Spacer(Modifier.weight(1f))
+            DTxt(right, color = c.onSurface2, size = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        content()
     }
-    Column(Modifier.fillMaxWidth().then(if (guideId != null) Modifier.guide(guideId) else Modifier), content = content)
 }
 
 @Composable
@@ -156,20 +173,22 @@ fun RouteLineRow(model: DesktopModel, l: DesktopLine, selected: Boolean, inUse: 
                 DTxt(
                     if (l.offline) "${model.hostOf(l.serverId?.let { model.serverOf(it)?.url } ?: "")} · 离线" else l.sub,
                     modifier = Modifier.padding(top = 2.dp),
-                    color = if (selected) c.primary else c.onSurface2, size = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (selected) c.primary else c.onSurface2, size = 12.5.sp,
                 )
             }
-            DTxt(l.latencyLabel, color = c.onSurface2, size = 12.sp)
+            DRouteReading(model, l)
             if (selected) DIcon("check", 20.dp, c.primary, 2.2f)
         }
     }
 }
 
 @Composable
-internal fun RouteLoginPrompt(title: String, sub: String, link: String, onClick: () -> Unit) {
+internal fun RouteLoginPrompt(title: String, sub: String, link: String, icon: String = "srv", onClick: () -> Unit) {
     val c = OreachTheme.colors
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 24.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Box(Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(c.off)) {}
+        Box(Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(c.off), contentAlignment = Alignment.Center) {
+            DIcon(icon, 14.dp, Color.White, 2.2f)
+        }
         Column(Modifier.weight(1f)) {
             DTxt(title, size = 16.sp, weight = FontWeight.Medium)
             DTxt(sub, modifier = Modifier.padding(top = 2.dp), color = c.onSurface2, size = 12.5.sp)

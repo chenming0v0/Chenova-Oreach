@@ -13,9 +13,14 @@ import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
@@ -36,6 +41,17 @@ object PrototypeCrop {
     const val route = 0.62f
 }
 
+internal fun Modifier.prototypeQuickLaunchOutline(color: Color) = drawBehind {
+    val stroke = 1.5.dp.toPx()
+    drawRoundRect(
+        color = color,
+        topLeft = Offset(stroke / 2, stroke / 2),
+        size = Size(size.width - stroke, size.height - stroke),
+        cornerRadius = CornerRadius(22.dp.toPx() - stroke / 2),
+        style = Stroke(stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 2.dp.toPx()))),
+    )
+}
+
 @Composable
 fun PrototypeArtwork(
     portrait: Boolean,
@@ -50,8 +66,9 @@ fun PrototypeArtwork(
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop,
             alignment = BiasAlignment(0f, positionY * 2f - 1f),
+            colorFilter = if (dim) ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.45f) }) else null,
         )
-        if (dim) Box(Modifier.matchParentSize().background(Color(0x66000000)))
+        if (dim) Box(Modifier.matchParentSize().background(Color(0x47000000)))
     }
 }
 

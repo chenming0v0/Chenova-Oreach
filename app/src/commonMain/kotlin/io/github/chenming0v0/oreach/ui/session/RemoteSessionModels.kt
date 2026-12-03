@@ -43,7 +43,10 @@ data class RemotePath(
     val label: String,
     val source: RemoteSource,
     val relayable: Boolean = false,
-)
+    val confirmedTransportLabel: String? = null,
+) {
+    internal val operationSubtitle: String get() = "${source.label} · ${confirmedTransportLabel ?: "等待实际路径"}"
+}
 
 enum class RemoteQualityMode(val label: String) {
     PRESET("预设画质"),
@@ -67,6 +70,7 @@ data class RemoteSessionInfo(
     val resolution: String? = null,
     val hardNat: Boolean = false,
     val streamConfiguration: io.github.chenming0v0.oreach.domain.StreamConfigurationState? = null,
+    val nextLineId: String? = null,
 ) {
     val currentLatency: Int?
         get() = latencyMs
@@ -74,6 +78,11 @@ data class RemoteSessionInfo(
     val qualityLabel: String
         get() = if (qualityMode == RemoteQualityMode.CUSTOM) bitrateMbps?.let { "$it Mbps" } ?: "未提供配置" else quality ?: "未提供配置"
 }
+
+internal fun RemoteSessionInfo.routeMarks(line: RemoteLine): String = listOfNotNull(
+    "当前在用".takeIf { line.id == lineId },
+    (if (line.ok && !line.offline) "下次已选" else "下次候选已失效").takeIf { line.id == nextLineId },
+).joinToString(" · ")
 
 enum class RemotePanelPage(val title: String) {
     MAIN(""),
@@ -139,12 +148,23 @@ class RemoteSessionState(
     val soundOn get() = (runtime.volumePercent ?: 0) > 0
     var panelOpen by mutableStateOf(false)
     var page by mutableStateOf(RemotePanelPage.MAIN)
+    internal var panelBackwards by mutableStateOf(false)
+        private set
     var lineReturnPage by mutableStateOf(RemotePanelPage.MAIN)
     var keyboardTab by mutableStateOf<RemoteKeyboardTab?>(null)
+    var lastKeyboardTab by mutableStateOf(RemoteKeyboardTab.PC)
+    internal var imeDraft by mutableStateOf("")
+        private set
+    private var imeDraftRevision = 0
+    internal var imeSending by mutableStateOf(false)
+        private set
+    internal var exitConfirmOpen by mutableStateOf(false)
+    internal var nextBitrateDraft by mutableStateOf<io.github.chenming0v0.oreach.domain.StreamPreference?>(null)
     var keyboardPage by mutableStateOf(0)
     var comboMode by mutableStateOf(false)
     var modifiers by mutableStateOf<List<String>>(emptyList())
     var touchMode by mutableStateOf(TouchMode.POINTER)
+    private var touchModeChosen = false
     var showMouseButtons by mutableStateOf(true)
     var tabletMode by mutableStateOf(false)
     var virtualMouse by mutableStateOf(true)
@@ -163,6 +183,10 @@ class RemoteSessionState(
 
     /** 同一会话内回填；换会话须创建新的state，防止旧统计和按键跨目标沿用。 */
     fun update(info: RemoteSessionInfo, runtime: RemoteRuntimeState, statistics: RemoteStatistics, actions: RemoteSessionActions = this.actions) {
+        if (runtime.fullscreen && !this.runtime.fullscreen) {
+            closePanel()
+            keyboardTab = null
+        }
         this.info = info
         this.runtime = runtime
         this.statistics = statistics
@@ -171,10 +195,18 @@ class RemoteSessionState(
         if (runtime.ended || runtime.error != null) stopRequested = false
     }
 
-    fun openPanel(target: RemotePanelPage = RemotePanelPage.MAIN) { panelOpen = true; page = target; keyboardTab = null }
+    fun openPanel(target: RemotePanelPage = RemotePanelPage.MAIN) { panelBackwards = false; panelOpen = true; page = target; keyboardTab = null }
     fun closePanel() { panelOpen = false }
-    fun navigate(target: RemotePanelPage) {
+    internal fun updateDefaultTouchMode(pointerAvailable: Boolean) {
+        if (!touchModeChosen) touchMode = if (pointerAvailable) TouchMode.POINTER else TouchMode.TOUCH
+    }
+    internal fun selectTouchMode(mode: TouchMode) {
+        touchModeChosen = true
+        touchMode = mode
+    }
+    fun navigate(target: RemotePanelPage, backward: Boolean = false) {
         if (target == RemotePanelPage.LINE && page != RemotePanelPage.LINE) lineReturnPage = page
+        panelBackwards = backward
         page = target
     }
     fun backFromPage(): RemotePanelPage = when (page) {
@@ -184,6 +216,24 @@ class RemoteSessionState(
     }
     fun unavailable(label: String) { notice = "$label：当前平台不可用" }
     fun clearNotice() { notice = null }
+    internal fun editImeDraft(value: String) {
+        if (imeDraft != value) {
+            imeDraftRevision++
+            imeDraft = value
+        }
+    }
+    internal fun sendImeDraft(onRejected: () -> Unit) {
+        val send = actions.submitTypedText ?: return
+        val submitted = imeDraft
+        if (!canControl || minimized || runtime.inputSuspended || runtime.pictureInPicture || imeSending || submitted.isEmpty()) return
+        val revision = imeDraftRevision
+        imeSending = true
+        send(submitted) { accepted ->
+            if (accepted && imeDraftRevision == revision) editImeDraft("")
+            imeSending = false
+            if (!accepted) onRejected()
+        }
+    }
     fun requestStop() { if (!stopRequested) { stopRequested = true; actions.stop() } }
     fun requestMinimize() { actions.minimize?.invoke() ?: unavailable("最小化") }
     fun requestRestore() { actions.restore?.invoke() ?: unavailable("恢复") }
@@ -197,7 +247,11 @@ class RemoteSessionState(
         callback(enable)
     }
     fun toggleMic() = unavailable("麦克风")
-    fun toggleFullscreen() { actions.setFullscreen?.invoke(!fullscreen) ?: unavailable("全屏") }
+    fun toggleFullscreen() {
+        val setFullscreen = actions.setFullscreen ?: return unavailable("全屏")
+        if (!fullscreen) closePanel()
+        setFullscreen(!fullscreen)
+    }
     fun togglePref(pref: RemotePref) = unavailable(pref.label)
     fun switchLine(line: RemoteLine): String? {
         if (!line.ok || line.offline) return "该线路当前不可用"
@@ -213,6 +267,7 @@ class RemoteSessionState(
         callback(value)
     }
     fun applyCurrentStream() {
+        if (nextBitrateDraft != null) return
         val configuration = info.streamConfiguration ?: return unavailable("当前流配置")
         val callback = actions.changeCurrentStream ?: return unavailable("当前流切换")
         if (configuration.currentStreamRetired || configuration.currentChange?.pending == true) return
@@ -246,6 +301,8 @@ class RemoteControlCenterState {
     var expanded by mutableStateOf(false)
     var section by mutableStateOf<ControlSection?>(null)
     var keyboardOpen by mutableStateOf(false)
+
+    fun close() { section = null; expanded = false }
 }
 
 @Composable

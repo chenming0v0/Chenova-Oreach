@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.ui.desktop
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
@@ -8,6 +14,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,10 +34,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.chenming0v0.oreach.domain.TAILSCALE_IDENTITY
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
 import io.github.chenming0v0.oreach.ui.theme.*
 import io.github.chenming0v0.oreach.ui.integration.*
@@ -59,37 +68,40 @@ fun DevicePage(model: DesktopModel, d: DesktopDevice) {
                 Box(Modifier.size(7.dp).clip(CircleShape).background(if (on) c.good else c.off))
                 DTxt(if (on) "在线" else "离线", color = if (on) c.good else c.onSurface2, size = 13.sp, weight = FontWeight.Medium)
             }
-            DTxt(d.name, modifier = Modifier.weight(1f), size = 28.sp, weight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Box(Modifier.guide(GuideTargetIds.DEVICE_MORE).desktopAnchor(model, DesktopPopoverKind.DeviceMenu, d.id)) {
-                DIconButton("more", onClick = { model.openPopover(DesktopPopoverKind.DeviceMenu, d.id) }, iconSize = 22.dp, tint = c.onSurface)
+            DTxt(d.name, modifier = Modifier.weight(1f, fill = false).semantics { heading() }, size = 28.sp, weight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val moreGuide = if (d.profileId != null && d.profileId != TAILSCALE_IDENTITY) GuideTargetIds.DEVICE_MORE_RENAME else GuideTargetIds.DEVICE_MORE
+            Box(Modifier.guide(moreGuide).desktopAnchor(model, DesktopPopoverKind.DeviceMenu, d.id)) {
+                DIconButton("more", onClick = { model.openPopover(DesktopPopoverKind.DeviceMenu, d.id) }, iconSize = 22.dp, tint = c.onSurface, label = "更多")
             }
         }
         Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            DTxt(d.did, modifier = Modifier.weight(1f), color = c.onSurface2, size = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            DeviceTags(model, d)
+            DeviceTags(model, d, showCount = true)
         }
         if (mine) ControlledBar(model, d)
-        Column(Modifier.fillMaxWidth().prototypeEnter(1, PrototypeEnter.Push, d.id).clip(RoundedCornerShape(18.dp)).background(c.surface)) {
+        Column(Modifier.fillMaxWidth().prototypeEnter(1, PrototypeEnter.Page, d.id).clip(RoundedCornerShape(18.dp)).background(c.surface)) {
             ScreenCard(model, d, mine)
-            Row(Modifier.fillMaxWidth().guide(GuideTargetIds.DEVICE_TOOLS).padding(horizontal = 6.dp, vertical = 4.dp)) {
-                val tools: List<Triple<String, String, String>> = if (phone) {
-                    listOf(Triple("files", "folder", "文件传输"), Triple("view", "play", "观看模式"))
-                } else if (mine) {
-                    listOf(Triple("files", "folder", "文件传输"), Triple("term", "terminal", "终端"), Triple("restart", "restart", "重启"), Triple("port", "port", "端口映射"))
-                } else {
-                    listOf(Triple("files", "folder", "文件传输"), Triple("view", "play", "观看模式"), Triple("term", "terminal", "终端"), Triple("port", "port", "端口映射"))
-                }
-                tools.forEachIndexed { index, (key, icon, label) ->
-                    if (index > 0) {
-                        Box(Modifier.padding(top = 16.dp, bottom = 16.dp).width(1.dp).height(18.dp).background(c.divider))
+            BoxWithConstraints(Modifier.fillMaxWidth().guide(GuideTargetIds.DEVICE_TOOLS).padding(horizontal = 6.dp, vertical = 4.dp)) {
+                val compact = maxWidth < 460.dp
+                val stacked = maxWidth < 350.dp
+                Row(Modifier.fillMaxWidth()) {
+                    val tools = if (phone) {
+                        listOf(Triple("files", "folder", "文件传输"), Triple("view", "play", "观看模式"))
+                    } else if (mine) {
+                        listOf(Triple("files", "folder", "文件传输"), Triple("term", "terminal", "终端"), Triple("restart", "restart", "重启"), Triple("port", "port", "端口映射"))
+                    } else {
+                        listOf(Triple("files", "folder", "文件传输"), Triple("view", "play", "观看模式"), Triple("term", "terminal", "终端"), Triple("port", "port", "端口映射"))
                     }
-                    ToolButton(key, icon, label, Modifier.weight(1f), enabled = on) {
-                        if (key == "view") model.openModal(ConnectRouteModal(d.id, key, null)) else model.unsupported(label)
+                    tools.forEachIndexed { index, (key, icon, label) ->
+                        if (index > 0) Box(Modifier.align(Alignment.CenterVertically).size(1.dp, 18.dp).background(c.divider))
+                        ToolButton(icon, label, Modifier.weight(1f), on, compact, stacked) {
+                            if (key == "view") model.connectFromDetail(d, key) else model.unsupported(label)
+                        }
                     }
-                }
-                Box(Modifier.padding(top = 16.dp, bottom = 16.dp).width(1.dp).height(18.dp).background(c.divider))
-                DHoverBox(Modifier.width(56.dp).height(50.dp), onClick = { model.openModal(ToolsModal(d.id)) }) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { DIcon("grid", 19.dp, c.onSurface, 1.7f) }
+                    Box(Modifier.align(Alignment.CenterVertically).size(1.dp, 18.dp).background(c.divider))
+                    DHoverBox(Modifier.width(if (compact) 36.dp else 56.dp).height(50.dp).semantics { contentDescription = "更多工具" },
+                        onClick = { model.openModal(ToolsModal(d.id)) }) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { DIcon("grid", 19.dp, c.onSurface, 1.7f) }
+                    }
                 }
             }
         }
@@ -104,26 +116,24 @@ private fun ScreenCard(model: DesktopModel, d: DesktopDevice, mine: Boolean) {
     val hovered by source.collectIsHoveredAsState()
     val on = d.online
     val connectable = on && !d.noShare && !mine
+    val duration = if (LocalPrototypeMotion.current.reduced) 0 else 200
+    val zoom by animateFloatAsState(if (hovered && connectable && duration > 0) 1.045f else 1f, tween(duration), label = "device-preview")
+    val shade by animateFloatAsState(if (hovered || !connectable) 1f else 0f, tween(duration), label = "device-controls")
     Box(
         Modifier
             .fillMaxWidth()
             .aspectRatio(16f / 9f)
             .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
             .then(if (connectable) Modifier.guide(GuideTargetIds.DEVICE_CONNECT) else Modifier)
+            .then(if (connectable) Modifier.semantics { contentDescription = "进入桌面" } else Modifier)
             .hoverable(source)
-            .clickable {
-                when {
-                    mine -> model.restoreSession()
-                    !on -> model.showToast("设备离线，暂时连不上")
-                    d.noShare -> model.showToast("该设备没有允许屏幕共享")
-                    else -> model.openModal(ConnectRouteModal(d.id, "control", model.defaultPick(d)))
-                }
-            },
+            .clickable { if (mine) model.restoreSession() else model.connectFromDetail(d, "control") },
     ) {
-        DArt(Modifier.fillMaxWidth().aspectRatio(16f / 9f), portrait = d.os == "android", shot = d.shot, dim = !on)
+        DArt(Modifier.fillMaxWidth().aspectRatio(16f / 9f).graphicsLayer { scaleX = zoom; scaleY = zoom },
+            portrait = d.os == "android", shot = d.shot, dim = !on)
         val show = hovered || mine || !on || d.noShare
-        if (show) {
-            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color(0x59000000)), contentAlignment = Alignment.Center) {
+        if (show || shade > 0f) {
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).graphicsLayer { alpha = shade }.background(Color(0x59000000)), contentAlignment = Alignment.Center) {
                 when {
                     mine -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         DIcon("cast", 40.dp, Color.White, 1.5f)
@@ -134,7 +144,10 @@ private fun ScreenCard(model: DesktopModel, d: DesktopDevice, mine: Boolean) {
                     }
                     d.noShare -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         DIcon("info", 18.dp, Color.White, 1.8f)
-                        DTxt("该设备没有允许屏幕共享", color = Color.White, size = 15.sp)
+                        DTxt(
+                            if (on) "该设备当前不接收远程协助请求" else "目录记录为不接收远程协助",
+                            color = Color.White, size = 15.sp,
+                        )
                     }
                     !on -> DTxt("设备离线", color = Color.White, size = 15.sp)
                     else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -147,18 +160,36 @@ private fun ScreenCard(model: DesktopModel, d: DesktopDevice, mine: Boolean) {
     }
 }
 
+internal fun DesktopModel.connectFromDetail(device: DesktopDevice, mode: String) {
+    when {
+        !device.online -> showToast("设备离线，暂时连不上")
+        device.noShare -> showToast("该设备当前不接收远程协助请求")
+        else -> openModal(ConnectRouteModal(device.id, mode, defaultPick(device)))
+    }
+}
+
 @Composable
-private fun ToolButton(key: String, icon: String, label: String, modifier: Modifier, enabled: Boolean, onClick: () -> Unit) {
+private fun ToolButton(icon: String, label: String, modifier: Modifier, enabled: Boolean, compact: Boolean, stacked: Boolean,
+    onClick: () -> Unit) {
     val c = OreachTheme.colors
     DHoverBox(
         modifier.height(50.dp),
         enabled = enabled,
-        onClick = if (enabled) onClick else null,
+        onClick = onClick,
     ) {
-        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-            DIcon(icon, 19.dp, if (enabled) c.onSurface else c.onSurface3, 1.7f)
-            Spacer(Modifier.width(8.dp))
-            DTxt(label, color = if (enabled) c.onSurface else c.onSurface3, size = 14.5.sp, maxLines = 1)
+        val tint = if (enabled) c.onSurface else c.onSurface3
+        if (stacked) {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                DIcon(icon, 16.dp, tint, 1.7f)
+                Spacer(Modifier.height(3.dp))
+                DTxt(label, color = tint, size = 12.sp, maxLines = 1)
+            }
+        } else {
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                DIcon(icon, if (compact) 17.dp else 19.dp, tint, 1.7f)
+                Spacer(Modifier.width(if (compact) 5.dp else 8.dp))
+                DTxt(label, color = tint, size = if (compact) 13.sp else 14.5.sp, maxLines = 1)
+            }
         }
     }
 }
@@ -253,14 +284,16 @@ private fun QuickLaunch(model: DesktopModel, d: DesktopDevice) {
             Modifier
                 .fillMaxWidth()
                 .height(200.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(c.surface)
+                .clip(RoundedCornerShape(22.dp))
+                .prototypeQuickLaunchOutline(c.onSurface3)
                 .clickable { model.openModal(AppsModal(d.id)) },
             contentAlignment = Alignment.Center,
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                DIcon("plus", 26.dp, c.onSurface2, 1.8f)
-                DTxt("添加应用", color = c.onSurface2, size = 13.sp, modifier = Modifier.padding(top = 8.dp))
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(56.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
+                    DIcon("plus", 26.dp, c.onSurface, 1.8f)
+                }
+                DTxt("添加应用", size = 15.sp)
             }
         }
     } else {

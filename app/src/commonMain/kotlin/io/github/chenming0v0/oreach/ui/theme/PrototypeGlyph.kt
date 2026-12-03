@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.ui.theme
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -85,4 +92,14 @@ fun PrototypeGlyph(name: String, size: Dp, tint: Color, strokeWidth: Float = 1.8
             contentScale = ContentScale.Fit,
         )
     }
+}
+
+@Composable
+internal fun PrototypeRefreshMark(tint: Color) {
+    val angle = if (LocalPrototypeMotion.current.reduced) null else {
+        rememberInfiniteTransition(label = "refresh-mark").animateFloat(
+            0f, 360f, infiniteRepeatable(tween(1000, easing = LinearEasing)), label = "refresh-angle",
+        )
+    }
+    PrototypeGlyph("refresh", 22.dp, tint, 2f, Modifier.graphicsLayer { rotationZ = angle?.value ?: 0f })
 }

@@ -8,6 +8,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -51,7 +53,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -61,6 +65,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -83,6 +88,7 @@ import io.github.chenming0v0.oreach.ui.theme.PrototypeCrop
 import io.github.chenming0v0.oreach.ui.theme.prototypePress
 import io.github.chenming0v0.oreach.ui.theme.PrototypeSwitch
 import io.github.chenming0v0.oreach.ui.theme.OreachMotion
+import io.github.chenming0v0.oreach.ui.theme.LocalPrototypeMotion
 import io.github.chenming0v0.oreach.ui.theme.OreachRadius
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 
@@ -130,10 +136,11 @@ fun DHoverBox(
     enabled: Boolean = true,
     selectedColor: Color = OreachTheme.colors.surface,
     onClick: (() -> Unit)? = null,
+    interactionSource: MutableInteractionSource? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val palette = desktopPalette()
-    val source = remember { MutableInteractionSource() }
+    val source = interactionSource ?: remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
     val pressed by source.collectIsPressedAsState()
     val target = when {
@@ -162,14 +169,22 @@ fun DSurfaceRow(
     hover: Color = OreachTheme.colors.surfacePressed,
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
+    liftOnHover: Boolean = false,
     content: @Composable RowScope.() -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
     val pressed by source.collectIsPressedAsState()
     val bg by animateColorAsState(if (!enabled) base else if (pressed) hover else if (hovered) hover else base, tween(OreachMotion.fastMs), label = "row")
+    val lift by animateFloatAsState(if (liftOnHover && hovered && enabled && !LocalPrototypeMotion.current.reduced) 1f else 0f,
+        tween(OreachMotion.fastMs), label = "row-lift")
     Row(
         modifier
+            .then(if (liftOnHover) Modifier.graphicsLayer {
+                translationY = -2.dp.toPx() * lift
+                shadowElevation = 10.dp.toPx() * lift
+                this.shape = shape
+            } else Modifier)
             .clip(shape)
             .background(bg)
             .hoverable(source, enabled)
@@ -218,6 +233,8 @@ fun DSecondaryButton(
     modifier: Modifier = Modifier,
     height: Dp = 50.dp,
     enabled: Boolean = true,
+    leadingIcon: String? = null,
+    danger: Boolean = false,
     onClick: () -> Unit,
 ) {
     val currentEnabled = rememberUpdatedState(enabled)
@@ -228,11 +245,15 @@ fun DSecondaryButton(
         modifier.desktopButtonSemantics(currentEnabled, currentAction).prototypePress(source, enabled, OreachMotion.buttonScale)
             .height(height)
             .clip(RoundedCornerShape(OreachRadius.button))
-            .background(c.surface3)
+            .background(if (danger) c.poor.copy(alpha = 0.14f) else c.surface3)
             .clickable(source, null, enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        DTxt(text, color = if (enabled) c.onSurface else c.onSurface3, size = 16.sp, weight = FontWeight.Medium)
+        val textColor = if (!enabled) c.onSurface3 else if (danger) c.poor else c.onSurface
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            leadingIcon?.let { DIcon(it, 17.dp, textColor, 1.8f) }
+            DTxt(text, color = textColor, size = 16.sp, weight = FontWeight.Medium)
+        }
     }
 }
 
@@ -264,6 +285,7 @@ fun DIconButton(
     size: Dp = 34.dp,
     iconSize: Dp = 20.dp,
     tint: Color = OreachTheme.colors.onSurface,
+    label: String? = null,
 ) {
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
@@ -274,7 +296,8 @@ fun DIconButton(
     Box(
         Modifier.size(size).prototypePress(source, enabled = onClick != null, scale = OreachMotion.iconScale)
             .clip(RoundedCornerShape(10.dp)).background(bg).hoverable(source, onClick != null)
-            .then(if (onClick != null) Modifier.clickable(source, null, onClick = onClick) else Modifier),
+            .then(if (onClick != null) Modifier.clickable(source, null, role = Role.Button, onClick = onClick) else Modifier)
+            .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier),
         contentAlignment = Alignment.Center,
     ) { DIcon(icon, iconSize, tint) }
 }
@@ -323,10 +346,24 @@ fun DLatency(model: DesktopModel, line: DesktopLine, size: TextUnit = 13.5.sp, m
     val color = when (level) {
         "good" -> c.good; "fair" -> c.fair; "poor" -> c.poor; else -> c.off
     }
+    val label = when {
+        off -> "超时"
+        measuring -> "测速中"
+        ms == null -> "待测速"
+        else -> "$ms ms"
+    }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         DBars(level, color)
-        DTxt(if (off) "超时" else if (measuring) "测速中" else "${ms} ms", color = color, size = size, weight = FontWeight.Medium, maxLines = 1)
+        DTxt(label, color = color, size = size, weight = FontWeight.Medium, maxLines = 1)
     }
+}
+
+@Composable
+internal fun DRouteReading(model: DesktopModel, line: DesktopLine) {
+    if (line.ok && line.base != null) Column(horizontalAlignment = Alignment.End) {
+        DLatency(model, line)
+        DTxt(line.latencyLabel.substringBeforeLast(" · "), color = OreachTheme.colors.onSurface2, size = 11.sp)
+    } else DTxt(line.latencyLabel, color = OreachTheme.colors.onSurface2, size = 12.sp)
 }
 
 @Composable
@@ -358,7 +395,7 @@ fun DTextField(
     password: Boolean = false,
     mono: Boolean = false,
     singleLine: Boolean = true,
-    background: Color = OreachTheme.colors.surface3,
+    background: Color = OreachTheme.colors.let { if (it.isDark) it.surface3 else it.surface2 },
 ) {
     val c = OreachTheme.colors
     val source = remember { MutableInteractionSource() }
@@ -452,12 +489,12 @@ fun DFingerprint(fp: String, modifier: Modifier = Modifier) {
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(OreachTheme.colors.surface3)
+            .background(OreachTheme.colors.let { if (it.isDark) it.surface3 else it.surface2 })
             .padding(horizontal = 12.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         groups.chunked(4).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 26.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 row.forEach { g ->
                     DTxt(g, modifier = Modifier.padding(horizontal = 7.dp), size = 14.5.sp, family = FontFamily.Monospace, color = OreachTheme.colors.onSurface)
                 }
@@ -514,15 +551,16 @@ fun DToast(message: String) {
 }
 
 @Composable
-fun DPageColumn(content: @Composable ColumnScope.() -> Unit) {
-    Box(Modifier.fillMaxSize()) {
+fun DPageColumn(scroll: androidx.compose.foundation.ScrollState = rememberScrollState(), content: @Composable ColumnScope.() -> Unit) {
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        val inset = ((maxWidth - 380.dp) / 2f).coerceIn(12.dp, 44.dp)
         Column(
             Modifier
                 .widthIn(max = 908.dp)
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
-                .verticalScroll(rememberScrollState())
-                .padding(start = 44.dp, end = 44.dp, top = 4.dp, bottom = 44.dp),
+                .verticalScroll(scroll)
+                .padding(start = inset, end = inset, top = 4.dp, bottom = 44.dp),
             content = content,
         )
     }
@@ -537,7 +575,8 @@ fun DPageTitle(title: String, modifier: Modifier = Modifier, desktopStyle: Boole
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        DTxt(title, size = if (desktopStyle) 28.sp else 30.sp, weight = FontWeight.Bold, lineHeight = if (desktopStyle) 38.sp else 43.5.sp)
+        DTxt(title, modifier = Modifier.semantics { heading() }, size = if (desktopStyle) 28.sp else 30.sp,
+            weight = FontWeight.Bold, lineHeight = if (desktopStyle) 38.sp else 43.5.sp)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), content = right)
     }
 }

@@ -16,12 +16,25 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -36,7 +49,11 @@ fun PhoneDevicesPage(state: PhoneUiState) {
     val c = OreachTheme.colors
     val all = state.visibleDevices()
     val filterLabel = state.filters.firstOrNull { it.first == state.filter }?.second ?: "全部设备"
-    PhonePageColumn {
+    val scroll = androidx.compose.foundation.rememberScrollState()
+    LoadDevicePages(state.snapshot, state.actions, scroll, state.tab == PhoneTab.Devices && state.detailId == null) { source ->
+        when (state.filter) { "all" -> true; "server" -> source.startsWith("server:"); else -> source == state.filter }
+    }
+    PhonePageColumn(scroll) {
         LargeTitle("可控设备") {
             if (all.isNotEmpty()) {
                 Box(Modifier.guide(GuideTargetIds.HOME_FILTER)) { PillButton(filterLabel, "devices", onClick = { state.push(PhoneModal.FilterPick()) }) }
@@ -62,20 +79,6 @@ fun PhoneDevicesPage(state: PhoneUiState) {
             }
         }
         ErrorText(state.snapshot.account.notice?.message ?: state.actionError)
-        if (state.identities().isNotEmpty()) {
-            if (all.isNotEmpty()) {
-                PhoneButton("刷新设备", Modifier.fillMaxWidth().padding(top = 14.dp), primary = false, enabled = !state.snapshot.account.busy) {
-                    state.perform(UiAction.RefreshAccounts)
-                }
-            }
-            state.snapshot.account.profiles.forEach { profile ->
-                if (state.snapshot.account.servers[profile.id]?.nextCursor != null) {
-                    PhoneButton("加载更多 · ${profile.name}", Modifier.fillMaxWidth().padding(top = 8.dp), primary = false, enabled = !state.snapshot.account.busy) {
-                        state.perform(UiAction.MoreDevices(profile.id))
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -84,7 +87,7 @@ private fun EmptyDeviceHero(state: PhoneUiState) {
     val signedIn = state.identities().isNotEmpty()
     BoxWithConstraints(Modifier.fillMaxWidth().height(470.dp).clip(RoundedCornerShape(26.dp))) {
         val imageWidth = maxWidth
-        PortraitThumb(Modifier.fillMaxSize(), positionY = PrototypeCrop.empty)
+        PortraitThumb(Modifier.fillMaxSize().prototypeSlowZoom(), positionY = PrototypeCrop.empty)
         Box(
             Modifier.align(Alignment.BottomCenter).padding(14.dp).fillMaxWidth()
                 .clip(RoundedCornerShape(20.dp))
@@ -102,23 +105,19 @@ private fun EmptyDeviceHero(state: PhoneUiState) {
                     lineHeightStyle = phoneEmptyGlassLineHeight), Color.White, maxLines = 1)
                 Spacer(Modifier.height(8.dp))
                 PText(
-                    if (signedIn) "设备列表暂时为空，可刷新或检查其他设备的登录状态。" else "登录后，你名下的设备会出现在这里。",
+                    "登录后，你名下的设备会出现在这里。",
                     PhoneType.small.copy(lineHeight = 22.275.sp, lineHeightStyle = phoneEmptyGlassLineHeight),
                     Color.White.copy(alpha = 0.8f),
                     textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(14.dp))
                 PhoneButton(
-                    if (signedIn) "刷新设备" else "去登录",
-                    Modifier.fillMaxWidth().height(46.dp).guide(GuideTargetIds.WELCOME_LOGIN),
+                    "去登录",
+                    Modifier.fillMaxWidth().height(46.dp).then(if (!signedIn) Modifier.guide(GuideTargetIds.WELCOME_LOGIN) else Modifier),
                     primary = false,
-                    enabled = !signedIn || !state.snapshot.account.busy,
                     background = Color.White,
                     textColor = Color(0xFF0D1D55),
-                    onClick = {
-                        if (signedIn) state.perform(UiAction.RefreshAccounts)
-                        else state.push(PhoneModal.LoginPick())
-                    },
+                    onClick = { state.push(PhoneModal.LoginPick()) },
                 )
             }
         }
@@ -171,16 +170,7 @@ private fun DeviceCard(state: PhoneUiState, device: PhoneDevice, index: Int, gui
                     DeviceThumb(device, Modifier.fillMaxSize())
                 }
                 if (device.online) {
-                    Row(
-                        Modifier.align(Alignment.TopStart).padding(8.dp).height(21.dp)
-                            .clip(RoundedCornerShape(11.dp)).background(Color.Black.copy(alpha = 0.5f))
-                            .padding(start = 6.dp, end = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Box(Modifier.size(7.dp).clip(RoundedCornerShape(4.dp)).background(if (controlled) c.primary else Color(0xFF3EE07F)))
-                        PText(if (controlled) "连接中" else "在线", PhoneType.micro, Color.White, maxLines = 1)
-                    }
+                    DeviceOnlineBadge(device, controlled)
                 }
             }
             Row(
@@ -225,3 +215,25 @@ private fun DeviceCard(state: PhoneUiState, device: PhoneDevice, index: Int, gui
     }
 }
 
+@Composable
+private fun DeviceOnlineBadge(device: PhoneDevice, controlled: Boolean) {
+    val c = OreachTheme.colors
+    var badgeSize by remember { mutableStateOf(IntSize.Zero) }
+    Box(Modifier.fillMaxSize()) {
+        if (badgeSize.width > 0) {
+            Box(Modifier.fillMaxSize().drawWithCache {
+                val inset = 8.dp.toPx()
+                val mask = Path().apply {
+                    addRoundRect(RoundRect(Rect(inset, inset, inset + badgeSize.width, inset + badgeSize.height), CornerRadius(11.dp.toPx())))
+                }
+                onDrawWithContent { clipPath(mask) { this@onDrawWithContent.drawContent() } }
+            }) { DeviceThumb(device, Modifier.fillMaxSize().blur(8.dp)) }
+        }
+        Row(Modifier.align(Alignment.TopStart).padding(8.dp).onSizeChanged { badgeSize = it }.height(21.dp)
+            .clip(RoundedCornerShape(11.dp)).background(Color.Black.copy(alpha = 0.5f)).padding(start = 6.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Box(Modifier.size(7.dp).clip(RoundedCornerShape(4.dp)).background(if (controlled) c.primary else Color(0xFF3EE07F)))
+            PText(if (controlled) "连接中" else "在线", PhoneType.micro, Color.White, maxLines = 1)
+        }
+    }
+}

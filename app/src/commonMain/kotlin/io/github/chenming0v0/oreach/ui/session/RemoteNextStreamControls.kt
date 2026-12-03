@@ -5,18 +5,21 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.domain.StreamConfigurationPolicy
+import kotlin.math.ln
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 @Composable
-internal fun NextStreamHint(state: RemoteSessionState) {
-    BasicText("保存用于下次连接，实时帧率见画面统计", style = TextStyle(fontSize = 12.sp, color = RemotePalette.white55))
+internal fun NextStreamHint(state: RemoteSessionState, muted: Color = RemotePalette.white55) {
+    BasicText("保存用于下次连接，实时帧率见画面统计", style = TextStyle(fontSize = 12.sp, color = muted))
     val config = state.info.streamConfiguration ?: return
     if (!config.capability.canConfigureNextStart || config.capability.modes.isEmpty()) {
-        BasicText(config.capability.reason, style = TextStyle(fontSize = 12.sp, color = RemotePalette.white55))
+        BasicText(config.capability.reason, style = TextStyle(fontSize = 12.sp, color = muted))
     }
 }
 
@@ -55,19 +58,36 @@ internal fun PhoneNextStreamControls(state: RemoteSessionState) {
         )
         BasicText("原画需要 30 Mbps，超出当前 20 Mbps 上限", style = TextStyle(fontSize = 11.sp, color = RemotePalette.white55))
     } else NextStreamBitrate(state)
+    val estimate = state.nextBitrateDraft ?: config.nextPreference
+    val megabytes = (estimate.bitrateKbps * 60 / 8000f).roundToInt()
+    BasicText("${if (state.nextBitrateDraft == null) "按下次连接配置" else "按下次连接草稿"}估算约 $megabytes MB/分钟",
+        Modifier.padding(top = 8.dp), style = TextStyle(fontSize = 11.5.sp, color = RemotePalette.white55))
     CurrentStreamControls(state)
 }
 
 @Composable
-internal fun NextStreamBitrate(state: RemoteSessionState) {
+internal fun NextStreamBitrate(state: RemoteSessionState, muted: Color = RemotePalette.white55) {
     val config = state.info.streamConfiguration ?: return
-    val minimum = (maxOf(config.capability.minBitrateKbps, StreamConfigurationPolicy.minBitrateKbps) + 999) / 1000
+    val minimum = ((maxOf(config.capability.minBitrateKbps, StreamConfigurationPolicy.minBitrateKbps) + 999) / 1000).coerceAtLeast(1)
     val maximum = minOf(config.capability.maxBitrateKbps, StreamConfigurationPolicy.maxBitrateKbps) / 1000
     val available = state.actions.saveNextStream != null && minimum < maximum && config.capability.supports(config.nextPreference.mode)
+    val displayed = state.nextBitrateDraft ?: config.nextPreference
+    val ratio = maxOf(minimum + 1, maximum).toFloat() / minimum
+    fun position(mbps: Float): Float = (ln(mbps.coerceAtLeast(minimum.toFloat()) / minimum) / ln(ratio)).coerceIn(0f, 1f)
+    val bitrate = displayed.bitrateKbps / 1000f
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        BasicText("下次连接码率：${config.nextPreference.bitrateKbps / 1000} Mbps", style = TextStyle(fontSize = 12.sp, color = RemotePalette.white55))
-        OreachSlider(value = config.nextPreference.bitrateKbps / 1000f,
-            onValueChange = { state.saveNextBitrate(it.roundToInt()) }, modifier = Modifier.fillMaxWidth(),
-            valueRange = minimum.toFloat()..maxOf(minimum + 1, maximum).toFloat(), enabled = available)
+        BasicText("下次连接码率${if (state.nextBitrateDraft != null) "（草稿）" else ""}：${displayed.bitrateKbps / 1000} Mbps",
+            style = TextStyle(fontSize = 12.sp, color = muted))
+        OreachSlider(value = position(bitrate), valueRange = 0f..1f, enabled = available,
+            label = "下次连接码率", valueLabel = "${displayed.bitrateKbps / 1000} Mbps",
+            adjustWithKey = { direction -> position(bitrate + direction) },
+            onValueChange = { progress ->
+                val base = state.nextBitrateDraft ?: config.nextPreference
+                state.nextBitrateDraft = base.copy(bitrateKbps = (minimum * ratio.pow(progress)).roundToInt() * 1000, qualityPreset = null)
+            }, onValueChangeFinished = { finished ->
+                val draft = state.nextBitrateDraft
+                state.nextBitrateDraft = null
+                if (finished && draft != null && draft != state.info.streamConfiguration?.nextPreference) state.saveNextStream(draft)
+            })
     }
 }

@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package io.github.chenming0v0.oreach.ui.guide
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,9 +16,11 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -26,76 +33,78 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.dialog
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.ui.session.rememberLoopFraction
 import io.github.chenming0v0.oreach.ui.session.SinkBox
+import io.github.chenming0v0.oreach.ui.theme.LocalPrototypeMotion
+import io.github.chenming0v0.oreach.ui.theme.OreachMotion
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 import kotlinx.coroutines.delay
-import kotlin.math.max
-import kotlin.math.min
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
-
-/**
- * 引导控件登记表。界面把每个可圈住的控件用 [guideTarget] 注册进来，
- * 引导按 id 找到它当前的位置；滚动、换页后重新注册即可。
- */
-@Stable
-class GuideTargets {
-    private val rects = mutableStateMapOf<String, Rect>()
-
-    fun put(id: String, rect: Rect) {
-        rects[id] = rect
-    }
-
-    fun remove(id: String) {
-        rects.remove(id)
-    }
-
-    fun get(id: String): Rect? = rects[id]
-
-    fun clear() {
-        rects.clear()
-    }
-}
-
-fun Modifier.guideTarget(targets: GuideTargets, id: String): Modifier = onGloballyPositioned { coords ->
-    targets.put(id, coords.boundsInRoot())
-}
 
 /** 重看入口：清空已读后马上从当前界面播起；当前界面没有可播的，回主页。 */
 @Stable
 class GuideController {
     internal var replayRequest by mutableStateOf(0)
         private set
+    private var lastReplay = 0
+    internal var skipAction by mutableStateOf<(() -> Unit)?>(null)
+    val active get() = skipAction != null
 
     fun replay() {
         replayRequest++
+    }
+
+    internal fun takeReplay(): Boolean {
+        if (lastReplay == replayRequest) return false
+        lastReplay = replayRequest
+        return true
+    }
+
+    fun skip(): Boolean {
+        val skip = skipAction ?: return false
+        skip()
+        return true
     }
 }
 
@@ -103,9 +112,21 @@ class GuideController {
 fun rememberGuideController(): GuideController = remember { GuideController() }
 
 private data class GuideSession(
-    val base: GuideScreen,
+    val pageKey: Any?,
+    val signed: Boolean,
+    val tailscaleOnly: Boolean,
     val tours: List<GuideScreen>,
     val steps: List<GuideStep>,
+)
+
+private data class GuidePaintFrame(
+    val step: GuideStep,
+    val spot: Rect,
+    val radiusPx: Float,
+    val side: GuideSide?,
+    val index: Int,
+    val total: Int,
+    val late: Boolean,
 )
 
 /**
@@ -128,204 +149,239 @@ fun GuideHost(
     controller: GuideController? = null,
     onScene: (GuideScene?) -> Unit = {},
     onReplayFallback: () -> Unit = {},
+    pageKey: Any? = screen,
+    canStart: Boolean = true,
+    ownsScene: Boolean = true,
+    onKeepScene: () -> Unit = {},
 ) {
     var session by remember { mutableStateOf<GuideSession?>(null) }
     var index by remember { mutableStateOf(0) }
     var direction by remember { mutableStateOf(1) }
     var origin by remember { mutableStateOf(Offset.Zero) }
-    var bubbleW by remember { mutableStateOf(0) }
-    var bubbleH by remember { mutableStateOf(0) }
-    var bubbleReady by remember { mutableStateOf(false) }
     var overlaySize by remember { mutableStateOf(Size.Zero) }
-    var sceneOpen by remember { mutableStateOf(false) }
+    var scene by remember { mutableStateOf<GuideScene?>(null) }
+    var shown by remember { mutableStateOf(false) }
+    var sceneChanged by remember { mutableStateOf(false) }
+    var lastFrame by remember { mutableStateOf<GuidePaintFrame?>(null) }
+    val changeScene by rememberUpdatedState(onScene)
+    val keepOpen by rememberUpdatedState(onKeepScene)
+    val replayFallback by rememberUpdatedState(onReplayFallback)
 
-    fun setScene(scene: GuideScene?) {
-        if (scene != null) {
-            onScene(scene)
-            sceneOpen = true
-        } else if (sceneOpen) {
-            onScene(null)
-            sceneOpen = false
-        }
+    fun setScene(next: GuideScene?) {
+        sceneChanged = scene != next && next != null
+        if (scene == next) return
+        scene = next
+        changeScene(next)
     }
 
     fun stop(markSeen: Boolean, keepScene: Boolean = false) {
         val current = session ?: return
         session = null
+        controller?.skipAction = null
+        if (keepScene && scene != null) {
+            scene = null
+            keepOpen()
+        } else setScene(null)
         if (markSeen) registry.markSeen(current.tours)
-        if (!keepScene) setScene(null)
     }
 
     fun moveTo(next: Int) {
         val current = session ?: return
-        val previous = current.steps.getOrNull(index)
         index = next
-        val step = current.steps[next]
-        if (previous?.scene != step.scene) {
-            setScene(null)
-            setScene(step.scene)
-        }
+        setScene(current.steps[next].scene)
     }
 
-    fun advance(stepDirection: Int, markOnEnd: Boolean = true) {
+    fun missing(step: GuideStep): Boolean = step.scene != null && step.scene == scene &&
+        step.skipWhile.any { targets[it] != null } && targets.find(step) == null
+
+    fun advance(stepDirection: Int) {
         val current = session ?: return
         val from = current.steps.getOrNull(index) ?: return
-        direction = stepDirection
-        // 先让 moveTo 打开场景，布局登记目标后再决定是否跳过。
-        val next = index + stepDirection
-        if (next !in current.steps.indices) {
-            stop(markSeen = markOnEnd && stepDirection > 0, keepScene = from.keep)
+        var next = index + stepDirection
+        val skipped = mutableSetOf<String>()
+        while (next in current.steps.indices && missing(current.steps[next])) {
+            skipped += current.steps[next].id
+            next += stepDirection
+        }
+        if (next < 0) return
+        if (next > current.steps.lastIndex) {
+            stop(markSeen = true, keepScene = from.keep)
             return
+        }
+        direction = stepDirection
+        if (skipped.isNotEmpty()) {
+            session = current.copy(steps = current.steps.filterNot { it.id in skipped })
+            next = current.steps.take(next).count { it.id !in skipped }
         }
         moveTo(next)
     }
 
-    fun start(force: Boolean) {
-        if (!enabled) {
-            if (force) onReplayFallback()
+    fun dropStep() {
+        val current = session ?: return
+        val remaining = current.steps.filterIndexed { position, _ -> position != index }
+        if (remaining.isEmpty() || direction > 0 && index >= remaining.size) {
+            stop(markSeen = shown)
             return
         }
-        val plan = guidePlanFor(screen, isPhone)
-        val tours = plan.filter { force || !registry.isSeen(it) }
-        val built = tours.mapNotNull { tourScreen ->
-            val tourSteps = guideStepsFor(tourScreen, isPhone, signed, tailscaleOnly)
-            if (tourSteps.isEmpty()) return@mapNotNull null
-            val first = tourSteps.first()
-            if (first.need && targets.get(first.targetId) == null) return@mapNotNull null
-            tourScreen to tourSteps
+        session = current.copy(steps = remaining)
+        moveTo((index + if (direction < 0) -1 else 0).coerceAtLeast(0))
+    }
+
+    fun plan(): GuideSession? {
+        if (!enabled || !canStart) return null
+        val tours = guidePlanFor(screen, isPhone).filterNot(registry::isSeen).mapNotNull { tour ->
+            val steps = guideStepsFor(tour, isPhone, signed, tailscaleOnly)
+            if (steps.any { it.need && targets.find(it) == null }) return@mapNotNull null
+            val existing = steps.filter { it.scene != null || targets.find(it) != null }
+            if (existing.isEmpty() || existing.first().scene != null) null else tour to existing
         }
-        val steps = built.flatMap { it.second }
-        val first = steps.firstOrNull()
-        if (first == null) {
-            if (force) onReplayFallback()
-            return
-        }
+        if (tours.isEmpty()) return null
+        return GuideSession(pageKey, signed, tailscaleOnly, tours.map { it.first }, tours.flatMap { it.second })
+    }
+
+    fun start(ready: GuideSession) {
+        if (session != null) return
         index = 0
         direction = 1
-        session = GuideSession(screen, built.map { it.first }, steps)
-        setScene(first.scene)
-    }
-
-    LaunchedEffect(screen, enabled, signed, tailscaleOnly) {
-        session = null
-        setScene(null)
-        if (!enabled || registry.isSeen(screen)) return@LaunchedEffect
-        delay(700)
-        if (!registry.isSeen(screen)) start(force = false)
-    }
-
-    LaunchedEffect(controller?.replayRequest) {
-        val request = controller?.replayRequest ?: 0
-        if (request == 0) return@LaunchedEffect
-        registry.resetAll()
-        session = null
-        setScene(null)
-        start(force = true)
-    }
-
-    DisposableEffect(screen) {
-        onDispose {
-            if (session != null) {
-                session = null
-                setScene(null)
-            }
-        }
+        shown = false
+        lastFrame = null
+        session = ready
+        controller?.skipAction = { stop(markSeen = true) }
+        setScene(ready.steps.first().scene)
     }
 
     val active = session
+    val valid = active != null && enabled && active.pageKey == pageKey && active.signed == signed &&
+        active.tailscaleOnly == tailscaleOnly && (scene == null || ownsScene) &&
+        active.steps.none { it.need && targets.find(it) == null }
+    LaunchedEffect(active, valid) {
+        if (active != null && !valid && active === session) stop(markSeen = false)
+    }
+
+    val candidate = if (active == null) plan() else null
+    val latestPlan by rememberUpdatedState { plan() }
+    val replay = controller?.replayRequest
+    LaunchedEffect(candidate, replay) {
+        if (candidate == null) return@LaunchedEffect
+        delay(700)
+        latestPlan()?.let(::start)
+    }
+    LaunchedEffect(controller, replay) {
+        if (controller?.takeReplay() != true) return@LaunchedEffect
+        stop(markSeen = false)
+        registry.resetAll()
+        val wanted = latestPlan()
+        if (wanted != null) start(wanted) else replayFallback()
+    }
+
+    DisposableEffect(registry, controller) { onDispose { stop(markSeen = false) } }
+
     val step = active?.steps?.getOrNull(index)
-
-    LaunchedEffect(active, index) {
-        bubbleReady = false
-        bubbleW = 0
-        bubbleH = 0
-        if (step == null) return@LaunchedEffect
-        delay(if (step.scene != null) 400 else 120)
-        bubbleReady = true
+    val match = step?.let(targets::find)
+    val anchor = match?.second
+    val absent = step?.let(::missing) == true
+    var located by remember(step, anchor?.requester, anchor?.bounds != null) { mutableStateOf(false) }
+    LaunchedEffect(active, step, valid, anchor?.requester, anchor?.bounds != null, absent) {
+        if (step == null || !valid) return@LaunchedEffect
+        if (absent) { dropStep(); return@LaunchedEffect }
+        val registered = anchor ?: withTimeoutOrNull(500L) {
+            snapshotFlow { targets.find(step)?.second }.filterNotNull().first()
+        }
+        if (registered?.clipped == true) withTimeoutOrNull(450L) { registered.requester.bringIntoView() }
+        val visible = withTimeoutOrNull(150L) { snapshotFlow { targets.find(step)?.second?.bounds }.filterNotNull().first() }
+        if (session !== active) return@LaunchedEffect
+        if (visible == null) dropStep() else located = true
     }
-
-    val rawRect = step?.let { targets.get(it.targetId) }
-    LaunchedEffect(active, index, rawRect) {
-        if (step == null || rawRect != null) return@LaunchedEffect
-        delay(1400)
-        if (targets.get(step.targetId) == null) advance(direction, markOnEnd = false)
-    }
-
-    if (active == null || step == null) return
 
     val density = LocalDensity.current
-    val pad = with(density) { 6.dp.toPx() }
-    val spotTarget = rawRect?.let { rect ->
+    val reduced = LocalPrototypeMotion.current.reduced
+    val method = match?.first in setOf(GuideTargetIds.LOGIN_OFFICIAL, GuideTargetIds.LOGIN_SERVER, GuideTargetIds.LOGIN_TS)
+    val pad = if (anchor?.clipped == true || scene != null && !method) 0f else with(density) { 6.dp.toPx() }
+    val outlineInset = with(density) { 2.dp.toPx() }
+    val spotTarget = anchor?.bounds?.takeIf { located }?.let { rect ->
+        val maxX = (overlaySize.width - outlineInset).coerceAtLeast(outlineInset)
+        val maxY = (overlaySize.height - outlineInset).coerceAtLeast(outlineInset)
         Rect(
-            left = max(rect.left - origin.x - pad, 0f),
-            top = max(rect.top - origin.y - pad, 0f),
-            right = rect.right - origin.x + pad,
-            bottom = rect.bottom - origin.y + pad,
-        )
+            left = (rect.left - origin.x - pad).coerceIn(outlineInset, maxX),
+            top = (rect.top - origin.y - pad).coerceIn(outlineInset, maxY),
+            right = (rect.right - origin.x + pad).coerceIn(outlineInset, maxX),
+            bottom = (rect.bottom - origin.y + pad).coerceIn(outlineInset, maxY),
+        ).takeIf { it.width > 0f && it.height > 0f }
     }
-
-    val spotLeft by animateFloatAsState(
-        spotTarget?.left ?: 0f,
-        spring(dampingRatio = 0.78f, stiffness = 190f),
-        label = "guide-left",
+    val latestFrame = if (valid && active != null && step != null && spotTarget != null) {
+        val counted = active.steps.filterNot { it != step && missing(it) }
+        val targetRadius = when {
+            method -> 18.dp
+            match?.first == GuideTargetIds.WELCOME_LOGIN -> 15.dp
+            match?.first == GuideTargetIds.SHELL_DEVICES || match?.first == GuideTargetIds.SHELL_ACTIONS -> 0.dp
+            else -> 12.dp
+        }
+        GuidePaintFrame(match?.first?.let(step::forTarget) ?: step, spotTarget, with(density) { targetRadius.toPx() } + pad,
+            step.side, counted.indexOf(step), counted.size, sceneChanged)
+    } else null
+    if (latestFrame != null) SideEffect {
+        lastFrame = latestFrame
+        shown = true
+    }
+    val frame = latestFrame ?: lastFrame
+    val entering = valid && frame != null
+    val opacity by animateFloatAsState(
+        if (entering) 1f else 0f, if (reduced) snap() else tween(if (entering) 350 else 240, easing = OreachMotion.out),
+        label = "guide-opacity",
     )
-    val spotTop by animateFloatAsState(
-        spotTarget?.top ?: 0f,
-        spring(dampingRatio = 0.78f, stiffness = 190f),
-        label = "guide-top",
-    )
-    val spotW by animateFloatAsState(
-        spotTarget?.width ?: 0f,
-        spring(dampingRatio = 0.78f, stiffness = 190f),
-        label = "guide-width",
-    )
-    val spotH by animateFloatAsState(
-        spotTarget?.height ?: 0f,
-        spring(dampingRatio = 0.78f, stiffness = 190f),
-        label = "guide-height",
-    )
-    val pulse = rememberLoopFraction(1800)
-    val colors = OreachTheme.colors
-    val scrimColor = if (colors.isDark) Color(0xB804060C) else Color(0x8F0E1422)
-    val spotShape = RoundedCornerShape(14.dp)
+    if (!valid && opacity == 0f) return
 
     Box(
         modifier = modifier
-            .onGloballyPositioned { origin = it.boundsInRoot().topLeft }
+            .onGloballyPositioned { origin = it.positionInRoot() }
             .onSizeChanged { overlaySize = Size(it.width.toFloat(), it.height.toFloat()) }
-            .pointerInput(Unit) { detectTapGestures { } },
+            .then(if (valid) Modifier.pointerInput(Unit) { detectTapGestures { } } else Modifier.clearAndSetSemantics {})
+            .graphicsLayer { alpha = opacity.coerceIn(0f, 1f) },
     ) {
-        Canvas(Modifier.fillMaxSize()) {
-            if (spotTarget == null) {
-                drawRect(scrimColor)
-            } else {
-                val l = spotLeft
-                val t = spotTop
-                val r = l + spotW
-                val b = t + spotH
-                drawRect(scrimColor, Offset.Zero, Size(size.width, t.coerceAtLeast(0f)))
-                drawRect(
-                    scrimColor,
-                    Offset(0f, b),
-                    Size(size.width, (size.height - b).coerceAtLeast(0f)),
-                )
-                drawRect(scrimColor, Offset(0f, t), Size(l.coerceAtLeast(0f), (b - t).coerceAtLeast(0f)))
-                drawRect(
-                    scrimColor,
-                    Offset(r, t),
-                    Size((size.width - r).coerceAtLeast(0f), (b - t).coerceAtLeast(0f)),
-                )
+        if (frame != null) {
+            val aim = frame.spot
+            val interactive = latestFrame != null
+            val spotlightEntry = remember(reduced) { Animatable(if (reduced) 1f else 0f) }
+            LaunchedEffect(spotlightEntry) {
+                if (!reduced) spotlightEntry.animateTo(1f, tween(700, easing = OreachMotion.spring))
+            }
+            val trackFirstAnchor = frame.index == 0 && (spotlightEntry.isRunning || spotlightEntry.value == 0f)
+            val movement = if (reduced || trackFirstAnchor) snap<Float>() else spring<Float>(dampingRatio = 0.78f, stiffness = 190f)
+            val colors = OreachTheme.colors
+            val scrimColor = if (colors.isDark) Color(0xB804060C) else Color(0x8F0E1422)
+            val animatedRadius by animateFloatAsState(frame.radiusPx, movement, label = "guide-radius")
+            val radius = if (trackFirstAnchor) frame.radiusPx else animatedRadius
+            val spotShape = RoundedCornerShape(with(density) { radius.coerceAtLeast(0f).toDp() })
+            val left by animateFloatAsState(aim.left, movement, label = "guide-left")
+            val top by animateFloatAsState(aim.top, movement, label = "guide-top")
+            val width by animateFloatAsState(aim.width, movement, label = "guide-width")
+            val height by animateFloatAsState(aim.height, movement, label = "guide-height")
+            val spotLeft = if (trackFirstAnchor) aim.left else left
+            val spotTop = if (trackFirstAnchor) aim.top else top
+            val spotW = if (trackFirstAnchor) aim.width else width.coerceAtLeast(0f)
+            val spotH = if (trackFirstAnchor) aim.height else height.coerceAtLeast(0f)
+            val pulse = if (reduced) 0f else rememberLoopFraction(1800)
+            val spotlightScale = 2.4f - 1.4f * spotlightEntry.value
+            val spotlightAlpha = spotlightEntry.value.coerceIn(0f, 1f)
+            Canvas(Modifier.fillMaxSize()) {
+                val scaledWidth = spotW * spotlightScale
+                val scaledHeight = spotH * spotlightScale
+                val hole = Rect(Offset(spotLeft + (spotW - scaledWidth) / 2f, spotTop + (spotH - scaledHeight) / 2f),
+                    Size(scaledWidth, scaledHeight))
+                val corner = CornerRadius(radius.coerceIn(0f, minOf(spotW, spotH) / 2f) * spotlightScale)
+                drawPath(Path().apply {
+                    fillType = PathFillType.EvenOdd
+                    addRect(Rect(Offset.Zero, size))
+                    addRoundRect(RoundRect(hole, corner))
+                }, scrimColor.copy(alpha = scrimColor.alpha * spotlightAlpha))
                 drawRoundRect(
-                    color = colors.primary,
-                    topLeft = Offset(l, t),
-                    size = Size(spotW, spotH),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(14.dp.toPx()),
-                    style = Stroke(width = 2.dp.toPx()),
+                    color = colors.primary.copy(alpha = spotlightAlpha),
+                    topLeft = hole.topLeft,
+                    size = hole.size,
+                    cornerRadius = corner,
+                    style = Stroke(width = 2.dp.toPx() * spotlightScale),
                 )
             }
-        }
-
-        if (spotTarget != null) {
             Box(
                 modifier = Modifier
                     .offset { IntOffset(spotLeft.roundToInt(), spotTop.roundToInt()) }
@@ -333,23 +389,28 @@ fun GuideHost(
                         with(density) { spotW.toDp() },
                         with(density) { spotH.toDp() },
                     )
-                    .pointerInput(index) {
-                        detectTapGestures { advance(1) }
-                    },
+                    .then(if (interactive) Modifier.pointerInput(frame.step.id, index) { detectTapGestures { advance(1) } } else Modifier),
             ) {
                 Box(
                     Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            scaleX = 1f + 0.1f * pulse
-                            scaleY = 1f + 0.1f * pulse
-                            alpha = 0.9f * (1f - pulse)
+                            scaleX = spotlightScale * (1f + 0.1f * pulse)
+                            scaleY = scaleX
+                            alpha = if (reduced) 0f else spotlightAlpha * 0.9f * (1f - pulse)
                         }
                         .border(2.dp, colors.primary, spotShape),
                 )
             }
 
-            if (bubbleReady) {
+            val entry = remember(frame.step.id, frame.step.targetId) { Animatable(if (reduced) 1f else 0f) }
+            var bubbleW by remember(entry) { mutableStateOf(0) }
+            var bubbleH by remember(entry) { mutableStateOf(0) }
+            LaunchedEffect(entry, reduced) {
+                if (reduced) entry.snapTo(1f)
+                else entry.animateTo(1f, tween(500, if (frame.late) 400 else 120, OreachMotion.spring))
+            }
+            if (entry.value > 0f) {
                 val widthPx = with(density) { 312.dp.toPx() }
                 val bubbleWidth = if (bubbleW in 1..widthPx.toInt()) bubbleW.toFloat() else widthPx
                 val bubbleHeight = if (bubbleH > 0) bubbleH.toFloat() else with(density) { 132.dp.toPx() }
@@ -359,30 +420,29 @@ fun GuideHost(
                     bubbleH = bubbleHeight,
                     screenW = overlaySize.width,
                     screenH = overlaySize.height,
-                    preferred = step.side,
+                    preferred = frame.side,
                 )
                 GuideBubble(
-                    step = step,
+                    step = frame.step,
                     isPhone = isPhone,
-                    index = index,
-                    total = active.steps.size,
+                    index = frame.index,
+                    total = frame.total,
                     spot = Rect(spotLeft, spotTop, spotLeft + spotW, spotTop + spotH),
                     position = placement.first,
                     side = placement.second,
                     bubbleW = bubbleWidth,
                     bubbleH = bubbleHeight,
+                    interactive = interactive,
                     onMeasure = { w, h ->
                         bubbleW = w
                         bubbleH = h
                     },
-                    onBack = { if (index > 0) advance(-1) },
+                    onBack = { advance(-1) },
                     onSkip = { stop(markSeen = true) },
-                    onNext = {
-                        if (index == active.steps.size - 1) {
-                            stop(markSeen = true, keepScene = step.keep)
-                        } else {
-                            advance(1)
-                        }
+                    onNext = { advance(1) },
+                    modifier = Modifier.graphicsLayer {
+                        alpha = entry.value.coerceIn(0f, 1f)
+                        translationY = 16.dp.toPx() * (1f - entry.value)
                     },
                 )
             }
@@ -448,18 +508,22 @@ private fun GuideBubble(
     side: GuideSide,
     bubbleW: Float,
     bubbleH: Float,
+    interactive: Boolean,
     onMeasure: (Int, Int) -> Unit,
     onBack: () -> Unit,
     onSkip: () -> Unit,
     onNext: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = OreachTheme.colors
     val last = index == total - 1
     Box(
         modifier = Modifier
             .offset { IntOffset(position.x.roundToInt(), position.y.roundToInt()) }
+            .then(modifier)
             .widthIn(max = 312.dp)
             .onSizeChanged { onMeasure(it.width, it.height) }
+            .then(if (interactive) Modifier.semantics { dialog(); contentDescription = "引导" } else Modifier.clearAndSetSemantics {})
             .background(colors.dialog, RoundedCornerShape(20.dp))
             .border(1.dp, colors.divider, RoundedCornerShape(20.dp)),
     ) {
@@ -500,24 +564,25 @@ private fun GuideBubble(
                     .background(colors.dialog),
             )
         }
-        Column(
-            Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
-        ) {
+        val text = step.text(isPhone)
+        val breakAt = when (step.id) { "welcome-1" -> "就行，"; "shell-1" -> "在线，"; else -> null }
+        val width = if (breakAt == null) Modifier.width(IntrinsicSize.Max) else Modifier.width(312.dp)
+        Column(width.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp)) {
             BasicText(
                 step.title,
                 style = TextStyle(fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurface),
             )
             Spacer(Modifier.height(4.dp))
             BasicText(
-                step.text(isPhone),
-                style = TextStyle(fontSize = 13.5.sp, lineHeight = 21.sp, color = colors.onSurface.copy(alpha = 0.72f)),
+                if (breakAt == null) text else text.replace(breakAt, "$breakAt\n"),
+                style = TextStyle(fontSize = 13.5.sp, lineHeight = 21.sp, lineBreak = LineBreak.Paragraph, color = colors.onSurface.copy(alpha = 0.72f)),
             )
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (!last) {
                     SinkText(
                         text = "跳过",
-                        onClick = onSkip,
+                        onClick = onSkip.takeIf { interactive },
                         modifier = Modifier.height(32.dp),
                         color = colors.onSurface2,
                     )
@@ -525,8 +590,8 @@ private fun GuideBubble(
                 Spacer(Modifier.weight(1f))
                 if (index > 0) {
                     SinkBox(
-                        onClick = onBack,
-                        modifier = Modifier.size(32.dp),
+                        onClick = onBack.takeIf { interactive },
+                        modifier = Modifier.size(32.dp).then(if (interactive) Modifier.semantics { contentDescription = "上一步" } else Modifier),
                         shape = CircleShape,
                         color = colors.surface3,
                     ) {
@@ -537,14 +602,14 @@ private fun GuideBubble(
                     Spacer(Modifier.width(6.dp))
                 }
                 SinkBox(
-                    onClick = onNext,
+                    onClick = onNext.takeIf { interactive },
                     modifier = Modifier.height(32.dp),
                     shape = RoundedCornerShape(16.dp),
                     color = colors.primary,
                     pressedScale = 0.93f,
                 ) {
                     Row(
-                        Modifier.padding(horizontal = 14.dp),
+                        Modifier.fillMaxHeight().padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         BasicText(
@@ -568,14 +633,14 @@ private fun GuideBubble(
 @Composable
 private fun SinkText(
     text: String,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     color: Color,
 ) {
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
-            .clickable(role = Role.Button, onClick = onClick)
+            .then(if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick))
             .padding(horizontal = 4.dp),
         contentAlignment = Alignment.Center,
     ) {

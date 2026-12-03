@@ -6,7 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.background
@@ -34,6 +34,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
@@ -49,6 +52,7 @@ import io.github.chenming0v0.oreach.ui.integration.*
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
 import io.github.chenming0v0.oreach.ui.guide.GuideTargets
 import io.github.chenming0v0.oreach.ui.guide.SecretGuideSeenStore
+import io.github.chenming0v0.oreach.ui.guide.rememberGuideController
 import io.github.chenming0v0.oreach.ui.guide.rememberGuideRegistry
 import io.github.chenming0v0.oreach.ui.scan.LocalScanCamera
 import io.github.chenming0v0.oreach.ui.scan.ScanCameraContent
@@ -58,6 +62,9 @@ import io.github.chenming0v0.oreach.domain.MediaPlatformPort
 import io.github.chenming0v0.oreach.domain.MediaUiState
 import io.github.chenming0v0.oreach.ui.MediaContent
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
+import io.github.chenming0v0.oreach.ui.theme.LocalPrototypeMotion
+import io.github.chenming0v0.oreach.ui.theme.PrototypeEnter
+import io.github.chenming0v0.oreach.ui.theme.prototypeEnter
 import kotlinx.coroutines.delay
 
 @Composable
@@ -73,6 +80,7 @@ fun PhoneApp(
     back: PhoneBackController? = null,
     mounts: UiMounts = UiMounts(),
     scanner: ScanCameraContent? = null,
+    onWindowAppearance: ((Boolean, Color) -> Unit)? = null,
 ) {
     val runtime = rememberUiRuntime(engine, secrets, officialServer, localDevice, mediaPlatform)
     val scope = rememberCoroutineScope()
@@ -83,19 +91,34 @@ fun PhoneApp(
     val guideStore = remember(secrets) { SecretGuideSeenStore(secrets) }
     val guideRegistry = rememberGuideRegistry(guideStore)
     val guideTargets = remember(runtime) { GuideTargets() }
+    val guideController = rememberGuideController()
     SideEffect { state.systemDark = systemDark; state.applySnapshot(snapshot) }
     OreachTheme(dark = state.dark) {
+        val fullscreen = state.session != null || state.top() is PhoneModal.Scan
+        val background = if (fullscreen) Color.Black else OreachTheme.colors.bg
+        SideEffect { onWindowAppearance?.invoke(fullscreen || state.dark, background) }
         CompositionLocalProvider(LocalPhoneGuideTargets provides guideTargets, LocalScanCamera provides scanner) {
-        PhoneShell(state, snapshot.media, mediaContent,
-            onGuide = onGuide ?: { guideReplay++; Unit }, onScan = onScan, back = back,
-            sessionContent = { mounts.phoneSession(UiSessionMount(snapshot, runtime, mediaContent, state::closeSession)) },
-            guideContent = {
-                if (mounts.phoneGuide != null) mounts.phoneGuide.invoke(UiGuideMount(snapshot,
-                    state.detailId?.let { "device:$it" } ?: state.tab.name, guideReplay) { screen ->
-                    PhoneTab.entries.firstOrNull { it.name == screen }?.let(state::selectTab)
-                        ?: screen.removePrefix("device:").takeIf { screen.startsWith("device:") }?.let(state::openDevice)
-                }) else PhoneGuideHost(state, guideRegistry, guideTargets, guideReplay)
-            })
+            PhoneShell(state, snapshot.media, mediaContent,
+                onGuide = onGuide ?: {
+                    if (mounts.phoneGuide != null) guideReplay += 1 else {
+                        state.closeAll()
+                        state.selectTab(PhoneTab.Devices)
+                        guideController.replay()
+                    }
+                },
+                onScan = onScan, back = back,
+                guideBack = guideController::skip,
+                sessionContent = {
+                    mounts.phoneSession(UiSessionMount(snapshot, runtime, mediaContent, state::closeSession,
+                        guideRegistry = guideRegistry, guideUnobstructed = state.top() == null))
+                },
+                guideContent = {
+                    if (mounts.phoneGuide != null) mounts.phoneGuide.invoke(UiGuideMount(snapshot,
+                        state.detailId?.let { "device:$it" } ?: state.tab.name, guideReplay) { screen ->
+                        PhoneTab.entries.firstOrNull { it.name == screen }?.let(state::selectTab)
+                            ?: screen.removePrefix("device:").takeIf { screen.startsWith("device:") }?.let(state::openDevice)
+                    }) else PhoneGuideHost(state, guideRegistry, guideTargets, guideController)
+                })
         }
     }
 }
@@ -110,14 +133,17 @@ fun PhoneShell(
     back: PhoneBackController? = null,
     sessionContent: (@Composable () -> Unit)? = null,
     guideContent: (@Composable () -> Unit)? = null,
+    guideBack: (() -> Boolean)? = null,
 ) {
     val c = OreachTheme.colors
+    val pageStates = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     DisposableEffect(back) { onDispose { back?.handler = null } }
     SideEffect {
         back?.handler = {
             when {
-                state.session != null -> { state.closeSession(); true }
+                state.session == null && guideBack?.invoke() == true -> true
                 state.top() != null -> { state.pop(); true }
+                state.session != null -> back?.sessionHandler?.invoke() ?: run { state.closeSession(); true }
                 state.detailId != null -> { state.closeDetail(); true }
                 else -> false
             }
@@ -125,34 +151,48 @@ fun PhoneShell(
     }
     Box(Modifier.fillMaxSize().background(c.bg)) {
         if (state.session != null) {
-            if (sessionContent != null) sessionContent() else PhoneSessionScreen(state, mediaState, mediaContent)
+            CompositionLocalProvider(LocalPhoneBack provides back) {
+                if (sessionContent != null) sessionContent() else PhoneSessionScreen(state, mediaState, mediaContent)
+            }
         } else {
-            Column(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f).fillMaxWidth()) {
+            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.weight(1f).widthIn(max = 792.dp).fillMaxWidth()) {
                     val detailId = state.detailId
                     val viewKey = if (detailId != null) "device:$detailId" else state.tab.name
+                    val reduced = LocalPrototypeMotion.current.reduced
                     AnimatedContent(
                         targetState = viewKey,
                         transitionSpec = {
                             val intoDetail = targetState.startsWith("device:") && !initialState.startsWith("device:")
                             val fromDetail = !targetState.startsWith("device:") && initialState.startsWith("device:")
                             when {
+                                reduced -> fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                                 intoDetail -> (slideInHorizontally(tween(380)) { it / 5 } + fadeIn(tween(260))) togetherWith fadeOut(tween(160))
-                                fromDetail -> fadeIn(tween(260)) togetherWith (slideOutHorizontally(tween(380)) { it / 5 } + fadeOut(tween(160)))
-                                else -> fadeIn(tween(260)) togetherWith fadeOut(tween(150))
+                                fromDetail -> (slideInHorizontally(tween(380)) { -it / 5 } + fadeIn(tween(260))) togetherWith fadeOut(tween(160))
+                                else -> (slideInVertically(tween(320)) { it / 22 } + fadeIn(tween(240))) togetherWith fadeOut(tween(150))
                             }
                         },
                         label = "phone-page",
                     ) { key ->
-                        when {
-                            key.startsWith("device:") -> {
-                                val device = state.devices.firstOrNull { it.id == key.removePrefix("device:") }
-                                if (device != null) PhoneDevicePage(state, device)
+                        val activeTargets = if (key == viewKey) LocalPhoneGuideTargets.current else null
+                        CompositionLocalProvider(LocalPhoneGuideTargets provides activeTargets) {
+                            pageStates.SaveableStateProvider(key) {
+                                when {
+                                    key.startsWith("device:") -> {
+                                        val device = state.devices.firstOrNull { it.id == key.removePrefix("device:") }
+                                        if (device != null) PhoneDevicePage(state, device)
+                                        else if (key == viewKey && state.detailId != null) {
+                                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                                PText("正在更新设备…", PhoneType.body, c.onSurface2)
+                                            }
+                                        }
+                                    }
+                                    key == PhoneTab.Devices.name -> PhoneDevicesPage(state)
+                                    key == PhoneTab.Assist.name -> PhoneAssistPage(state)
+                                    key == PhoneTab.Servers.name -> PhoneServersPage(state)
+                                    else -> PhoneMinePage(state, onGuide, onScan)
+                                }
                             }
-                            key == PhoneTab.Devices.name -> PhoneDevicesPage(state)
-                            key == PhoneTab.Assist.name -> PhoneAssistPage(state)
-                            key == PhoneTab.Servers.name -> PhoneServersPage(state)
-                            else -> PhoneMinePage(state, onGuide, onScan)
                         }
                     }
                 }
@@ -187,8 +227,12 @@ fun PhoneShell(
 @Composable
 private fun PhoneNavigation(state: PhoneUiState) {
     val c = OreachTheme.colors
+    var visitedTab by remember { mutableStateOf(state.tab) }
+    var tabChange by remember { mutableStateOf(0) }
+    SideEffect { if (visitedTab != state.tab) { visitedTab = state.tab; tabChange++ } }
     Row(
         Modifier.fillMaxWidth().height(80.dp).background(c.nav)
+            .semantics { isTraversalGroup = true; contentDescription = "底部导航" }
             .drawBehind { drawLine(c.divider, start = androidx.compose.ui.geometry.Offset(0f, 0f), end = androidx.compose.ui.geometry.Offset(size.width, 0f), strokeWidth = 1.dp.toPx()) }
             .padding(start = 8.dp, end = 8.dp, top = 7.dp, bottom = 20.dp),
     ) {
@@ -207,7 +251,8 @@ private fun PhoneNavigation(state: PhoneUiState) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    PhoneIcon(tab.icon, 26.dp, if (active) c.primary else c.onSurface2, if (active) 2f else 1.7f)
+                    val iconMotion = if (active && tabChange > 0) Modifier.prototypeEnter(kind = PrototypeEnter.Pop, sequenceKey = tabChange) else Modifier
+                    Box(iconMotion) { PhoneIcon(tab.icon, 26.dp, if (active) c.primary else c.onSurface2, if (active) 2f else 1.7f) }
                     Spacer(Modifier.height(4.dp))
                     PText(
                         tab.label,

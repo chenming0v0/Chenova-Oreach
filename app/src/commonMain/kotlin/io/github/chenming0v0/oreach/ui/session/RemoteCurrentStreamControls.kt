@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
@@ -13,18 +14,18 @@ import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.domain.*
 
 @Composable
-internal fun CurrentStreamControls(state: RemoteSessionState) {
+internal fun CurrentStreamControls(state: RemoteSessionState, text: Color = RemotePalette.white, muted: Color = RemotePalette.white55) {
     val config = state.info.streamConfiguration ?: return
     val change = config.currentChange
     if (state.actions.changeCurrentStream == null && change == null) return
-    val enabled = state.actions.changeCurrentStream != null && !config.currentStreamRetired && change?.pending != true
+    val enabled = state.nextBitrateDraft == null && state.actions.changeCurrentStream != null && !config.currentStreamRetired && change?.pending != true
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         BasicText("将此配置应用到当前流", Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button) {
             state.applyCurrentStream()
         }.padding(vertical = 10.dp), style = TextStyle(fontSize = 13.sp,
-            color = if (enabled) RemotePalette.white else RemotePalette.white55))
+            color = if (enabled) text else muted))
         currentStreamLabel(config)?.let {
-            BasicText(it, style = TextStyle(fontSize = 12.sp, color = RemotePalette.white55))
+            BasicText(it, style = TextStyle(fontSize = 12.sp, color = muted))
         }
     }
 }

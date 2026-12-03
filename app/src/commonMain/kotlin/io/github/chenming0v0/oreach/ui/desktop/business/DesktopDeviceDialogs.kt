@@ -28,6 +28,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -52,7 +57,8 @@ internal fun DeviceInfoContent(model: DesktopModel, m: DeviceInfoModal) {
     val d = model.device(m.deviceId) ?: return
     DialogTitle(d.name)
     DialogDesc("${when (d.os) { "win" -> "Windows"; "android" -> "Android"; else -> "系统未知" }} · ${if (d.online) "在线" else (d.seen ?: "离线")}")
-    CopyValue(model, "设备 ID", d.did)
+    val address = model.snapshot.tailnetAddress(d.did, d.profileId)
+    DialogRow(if (address == null) "设备 ID" else "Tailnet IP", address ?: d.did)
     DTxt("绑定账号 ${d.via.size}", modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 6.dp), color = c.onSurface2, size = 12.5.sp, weight = FontWeight.Medium)
     model.boundKeys(d).forEach { key ->
         Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -63,9 +69,6 @@ internal fun DeviceInfoContent(model: DesktopModel, m: DeviceInfoModal) {
             }
             DTxt(if (model.srcOk(key)) model.accountName(key) else "未登录", color = if (model.srcOk(key)) c.onSurface else c.onSurface2, size = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-    }
-    if (model.snapshot.deviceRevocationTarget(d.id) != null) {
-        PopoverItem("trash", "删除设备", danger = true) { model.removeDevice(d.id) }
     }
     BtnRow {
         if (d.profileId != null && d.profileId != TAILSCALE_IDENTITY) DSecondaryButton("重命名", Modifier.weight(1f)) {
@@ -95,7 +98,7 @@ internal fun RenameContent(model: DesktopModel, m: RenameModal) {
 
 /* —— 更多工具 —— */
 @Composable
-internal fun ToolsContent(model: DesktopModel, m: ToolsModal) {
+internal fun ColumnScope.ToolsContent(model: DesktopModel, m: ToolsModal) {
     val c = OreachTheme.colors
     val d = model.device(m.deviceId) ?: return
     DialogTitle("更多工具")
@@ -105,14 +108,20 @@ internal fun ToolsContent(model: DesktopModel, m: ToolsModal) {
         Triple("port", "port", "端口映射"), Triple("view", "play", "观看模式"), Triple("wake", "power", "远程开机"),
         Triple("shutdown", "power", "关机"),
     )
-    Column(Modifier.fillMaxWidth()) {
-        tools.forEach { (key, icon, label) ->
+    DDialogBody {
+        tools.forEachIndexed { index, (key, icon, label) ->
+            if (index > 0) DDivider(Modifier.padding(start = 18.dp))
             val enabled = if (key == "wake") !d.online else d.online
-            DHoverBox(Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(8.dp), enabled = enabled, onClick = if (enabled) {
+            val disabledSemantics = if (enabled) Modifier else Modifier.semantics {
+                role = Role.Button
+                contentDescription = label
+                disabled()
+            }
+            DHoverBox(Modifier.fillMaxWidth().height(66.dp).then(disabledSemantics), shape = RoundedCornerShape(8.dp), enabled = enabled, onClick = if (enabled) {
                 {
                     if (key == "view") {
                         model.dismiss(m)
-                        model.openModal(ConnectRouteModal(d.id, "view", null))
+                        model.connectFromDetail(d, "view")
                     } else model.submit(m, UiAction.Unsupported(label))
                 }
             } else null) {
@@ -125,6 +134,8 @@ internal fun ToolsContent(model: DesktopModel, m: ToolsModal) {
             }
         }
     }
+    ErrText(m.error)
+    if (m.busy) DialogDesc("正在处理…", 0.dp)
     BtnRow { DSecondaryButton("关闭", Modifier.weight(1f)) { model.closeModal() } }
 }
 

@@ -14,7 +14,7 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
 
 /** 页面项与列表项错峰不同；页面所属组以同一个导航 key 控制重播。 */
-enum class PrototypeEnter { Page, ListItem, Push, Back, DialogItem, Popup }
+enum class PrototypeEnter { Page, ListItem, Push, Back, DialogItem, Popup, Rail, Bottom, Window, Pop }
 
 fun Modifier.prototypeEnter(index: Int = 0, kind: PrototypeEnter = PrototypeEnter.Page, sequenceKey: Any? = Unit): Modifier = composed {
     val reduced = LocalPrototypeMotion.current.reduced
@@ -24,13 +24,14 @@ fun Modifier.prototypeEnter(index: Int = 0, kind: PrototypeEnter = PrototypeEnte
         PrototypeEnter.ListItem, PrototypeEnter.Push, PrototypeEnter.Back -> OreachMotion.detailMs
         PrototypeEnter.DialogItem -> OreachMotion.dialogItemMs
         PrototypeEnter.Popup -> OreachMotion.popupMs
+        PrototypeEnter.Rail, PrototypeEnter.Bottom, PrototypeEnter.Window, PrototypeEnter.Pop -> OreachMotion.detailMs
     }
     val delay = when (kind) {
         PrototypeEnter.Page -> index * OreachMotion.pageStaggerMs
         PrototypeEnter.ListItem -> listOf(0, 60, 110, 160, 200)[index.coerceIn(0, 4)]
         PrototypeEnter.Push, PrototypeEnter.Back -> index * OreachMotion.detailStaggerMs
         PrototypeEnter.DialogItem -> index.coerceIn(0, 5) * OreachMotion.dialogStaggerMs
-        PrototypeEnter.Popup -> 0
+        PrototypeEnter.Popup, PrototypeEnter.Rail, PrototypeEnter.Bottom, PrototypeEnter.Window, PrototypeEnter.Pop -> 0
     }
     LaunchedEffect(value, reduced) {
         if (reduced) value.snapTo(1f)
@@ -42,12 +43,18 @@ fun Modifier.prototypeEnter(index: Int = 0, kind: PrototypeEnter = PrototypeEnte
         translationX = when (kind) {
             PrototypeEnter.Push -> 48f * density * (1f - progress)
             PrototypeEnter.Back -> -40f * density * (1f - progress)
+            PrototypeEnter.Rail -> size.width * (1f - progress)
             else -> 0f
         }
-        translationY = if (kind in listOf(PrototypeEnter.Page, PrototypeEnter.ListItem, PrototypeEnter.DialogItem)) 16f * density * (1f - progress) else 0f
+        translationY = when (kind) {
+            PrototypeEnter.Page, PrototypeEnter.ListItem, PrototypeEnter.DialogItem -> 16f * density * (1f - progress)
+            PrototypeEnter.Bottom -> size.height * (1f - progress)
+            else -> 0f
+        }
         val initial = when (kind) {
-            PrototypeEnter.Popup -> .94f
-            PrototypeEnter.Push, PrototypeEnter.Back -> 1f
+            PrototypeEnter.Popup, PrototypeEnter.Window -> .94f
+            PrototypeEnter.Pop -> .72f
+            PrototypeEnter.Push, PrototypeEnter.Back, PrototypeEnter.Rail, PrototypeEnter.Bottom -> 1f
             else -> .985f
         }
         scaleX = initial + (1f - initial) * progress

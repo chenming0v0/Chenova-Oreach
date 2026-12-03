@@ -2,6 +2,7 @@
 package io.github.chenming0v0.oreach.ui.phone
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,12 +45,14 @@ internal fun SettingsModal(state: PhoneUiState) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 PText("外观", PhoneType.body, modifier = Modifier.weight(1f))
-                Row(Modifier.width(220.dp).clip(RoundedCornerShape(12.dp)).background(c.surface3).padding(3.dp)) {
-                    listOf(ThemeMode.Light, ThemeMode.Dark, ThemeMode.System).forEach { mode ->
+                Row(Modifier.width(150.dp).background(c.surface3, RoundedCornerShape(12.dp)).padding(3.dp)) {
+                    listOf(ThemeMode.Light, ThemeMode.Dark).forEach { mode ->
                         val text = mode.label
-                        val selected = state.snapshot.theme == mode
+                        val selected = state.dark == (mode == ThemeMode.Dark)
                         Pressable(
-                            Modifier.weight(1f).height(28.dp).clip(RoundedCornerShape(9.dp))
+                            Modifier.weight(1f).height(28.dp)
+                                .then(if (selected) Modifier.prototypeSegmentGlow() else Modifier)
+                                .clip(RoundedCornerShape(9.dp))
                                 .background(if (selected) c.primary else Color.Transparent),
                             scale = 0.97f,
                             onClick = { state.perform(UiAction.SetTheme(mode)) },
@@ -61,27 +64,34 @@ internal fun SettingsModal(state: PhoneUiState) {
                     }
                 }
             }
-            PhoneRow(
-                title = "「我的」页显示",
-                onClick = { state.push(PhoneModal.DisplayPick()) },
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { state.push(PhoneModal.DisplayPick()) }.padding(horizontal = 24.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                PText("「我的」页显示", PhoneType.body, modifier = Modifier.weight(1f))
                 PText(label, PhoneType.label, c.onSurface2)
                 ChevronRight()
             }
-            DialogRow("线路测速", "按需测量，显示实际结果")
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 24.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PText("开机自启", PhoneType.body, modifier = Modifier.weight(1f))
-                DialogLink("当前不可用") { state.perform(UiAction.Unsupported("开机自启")) }
-            }
-            DialogRow("版本", "$APP_VERSION · AGPL-3.0")
+            SettingsInfo("线路测速", "按需测量，显示实际结果")
+            SettingsInfo("开机自启", "当前不可用")
+            SettingsInfo("版本", "$APP_VERSION · AGPL-3.0")
             ErrorText(state.snapshot.preferenceError ?: state.actionError)
         }
         DialogButtons {
             PhoneButton("关闭", Modifier.weight(1f), primary = false) { state.pop() }
         }
+    }
+}
+
+@Composable
+private fun SettingsInfo(label: String, value: String) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 24.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        PText(label, PhoneType.body, modifier = Modifier.weight(1f))
+        PText(value, PhoneType.label, OreachTheme.colors.onSurface2)
     }
 }
 

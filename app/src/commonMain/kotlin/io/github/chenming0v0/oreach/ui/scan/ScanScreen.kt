@@ -1,16 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.ui.scan
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -20,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.ui.session.Glyph
 import io.github.chenming0v0.oreach.ui.session.SinkBox
+import io.github.chenming0v0.oreach.ui.theme.LocalPrototypeMotion
 
 /** 识别结果由宿主传入；仅在用户确认后继续，不用计时器生成成功。 */
 @Composable
@@ -36,22 +45,36 @@ fun ScanScreen(
     onUnavailableTool: (String) -> Unit = {},
 ) {
     val tools = LocalScanTools.current
-    Box(Modifier.fillMaxSize().background(Brush.radialGradient(
-        listOf(Color(0xFF1D2434), Color(0xFF0B0D13), Color(0xFF050609)),
-        center = Offset(540f, 520f), radius = 1300f,
-    ))) {
+    val reduced = LocalPrototypeMotion.current.reduced
+    val entrance = remember(reduced) { Animatable(if (reduced) 1f else 0f) }
+    LaunchedEffect(entrance) { if (!reduced) entrance.animateTo(1f, tween(300)) }
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = entrance.value }.drawBehind {
+        val center = Offset(size.width * .5f, size.height * .4f)
+        val radius = size.height * .7f
+        val stretch = size.width * 1.2f / radius
+        scale(scaleX = stretch, scaleY = 1f, pivot = center) {
+            drawRect(
+                Brush.radialGradient(0f to Color(0xFF1D2434), .6f to Color(0xFF0B0D13), 1f to Color(0xFF050609), center = center, radius = radius),
+                topLeft = Offset(center.x * (1f - 1f / stretch), 0f),
+                size = Size(size.width / stretch, size.height),
+            )
+        }
+    }) {
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
                 BasicText("扫一扫", style = TextStyle(fontSize = 17.sp, color = Color.White))
-                SinkBox(onClick = onClose, modifier = Modifier.align(Alignment.CenterStart).padding(start = 8.dp).size(40.dp),
+                SinkBox(onClick = onClose, modifier = Modifier.align(Alignment.CenterStart).padding(start = 8.dp).size(40.dp)
+                    .semantics { contentDescription = "返回" },
                     shape = CircleShape, color = Color.Transparent) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Glyph("chev-l", 26.dp, Color.White, 2f) }
                 }
             }
             Spacer(Modifier.height(84.dp))
             ScanViewfinder(result != null, cameraContent)
-            BasicText("服务器登录码、电脑上的登录码都能扫", Modifier.padding(top = 28.dp),
-                style = TextStyle(fontSize = 13.5.sp, color = Color.White.copy(alpha = .72f)))
+            if (result == null) {
+                BasicText("将服务器登录码放入框内", Modifier.padding(top = 28.dp),
+                    style = TextStyle(fontSize = 13.5.sp, color = Color.White.copy(alpha = .72f)))
+            }
             notice?.let {
                 BasicText(it, Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
                     style = TextStyle(fontSize = 13.sp, color = Color.White.copy(alpha = .8f), textAlign = TextAlign.Center))

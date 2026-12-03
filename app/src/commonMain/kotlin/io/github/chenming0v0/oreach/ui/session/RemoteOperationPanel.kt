@@ -33,13 +33,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.domain.StreamConfigurationPolicy
+import io.github.chenming0v0.oreach.ui.theme.PrototypeEnter
+import io.github.chenming0v0.oreach.ui.theme.prototypeEnter
 import io.github.chenming0v0.oreach.ui.keymap.KeymapPanelRows
 import io.github.chenming0v0.oreach.ui.keymap.KeymapSettingsPage
 import io.github.chenming0v0.oreach.ui.keymap.KeymapState
@@ -62,18 +68,27 @@ fun RemoteOperationPanel(
     onEditKeymap: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val pageMotion = Modifier.prototypeEnter(kind = if (state.panelBackwards) PrototypeEnter.Back else PrototypeEnter.Push, sequenceKey = state.page)
+    val topInset = when (state.page) {
+        RemotePanelPage.MAIN -> 12.dp
+        RemotePanelPage.PERIPH, RemotePanelPage.MORE, RemotePanelPage.PIP, RemotePanelPage.SYS -> 10.dp
+        else -> 0.dp
+    }
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(RemotePalette.panel)
-            .border(1.dp, Color.White.copy(alpha = 0.07f)),
+            .drawBehind {
+                drawRect(Color.White.copy(alpha = 0.07f), size = Size(1.dp.toPx(), size.height))
+            },
     ) {
         state.notice?.let { BasicText(it, Modifier.padding(8.dp), style = TextStyle(fontSize = 12.sp, color = RemotePalette.orange)) }
         if (state.page != RemotePanelPage.MAIN) {
             Box(Modifier.fillMaxWidth().height(46.dp)) {
                 SinkBox(
                     onClick = onBack,
-                    modifier = Modifier.align(Alignment.CenterStart).padding(start = 6.dp).size(32.dp),
+                    modifier = Modifier.align(Alignment.CenterStart).padding(start = 6.dp).size(32.dp)
+                        .semantics { contentDescription = "返回" },
                     shape = RoundedCornerShape(10.dp),
                     color = Color.Transparent,
                 ) {
@@ -91,8 +106,7 @@ fun RemoteOperationPanel(
         if (state.page == RemotePanelPage.KEYMAP_SETTINGS) {
             KeymapSettingsPage(
                 state = keymap,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                onDone = { state.navigate(RemotePanelPage.MAIN) },
+                modifier = Modifier.weight(1f).fillMaxWidth().then(pageMotion),
                 surfaceOptionsAvailable = state.actions.pinchZoomAvailable,
                 hapticsAvailable = state.actions.haptic != null,
             )
@@ -102,8 +116,9 @@ fun RemoteOperationPanel(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(start = 12.dp, end = 12.dp, top = if (state.page == RemotePanelPage.MAIN) 12.dp else 0.dp, bottom = 18.dp),
+                .then(pageMotion)
+                .verticalScroll(androidx.compose.runtime.key(state.page) { rememberScrollState() })
+                .padding(start = 12.dp, end = 12.dp, top = topInset, bottom = 18.dp),
         ) {
             when (state.page) {
                 RemotePanelPage.MAIN -> MainPage(
@@ -125,7 +140,7 @@ fun RemoteOperationPanel(
                     onToast = onToast,
                     onStartOperationGuide = onStartOperationGuide,
                 )
-                RemotePanelPage.PIP -> PipPage(state = state, onMinimize = onMinimize)
+                RemotePanelPage.PIP -> PipPage(state = state)
                 RemotePanelPage.HIDE_BAR -> HideBarPage(state = state)
                 RemotePanelPage.SYS -> SystemPage(
                     state = state,
@@ -184,20 +199,23 @@ private fun MainPage(
         ) {
             SourceSquare(sourceColor(path.source), size = 26.dp, iconSize = 15.dp)
             Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BasicText(
+                        path.name,
+                        modifier = Modifier.weight(1f),
+                        style = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, color = Color.White),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    LatencyInline(state.statistics.roundTripMs)
+                }
                 BasicText(
-                    path.name,
-                    style = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, color = Color.White),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                BasicText(
-                    path.label,
+                    path.operationSubtitle,
                     style = TextStyle(fontSize = 11.5.sp, lineHeight = 17.sp, color = Color.White.copy(alpha = 0.55f)),
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            LatencyInline(state.statistics.roundTripMs)
             Glyph("chev-r", 16.dp, Color.White.copy(alpha = 0.4f), 2f)
         }
     }
@@ -208,23 +226,28 @@ private fun MainPage(
             state = keymap,
             onEdit = onEditKeymap,
             onSettings = { onNavigate(RemotePanelPage.KEYMAP_SETTINGS) },
+            onToggle = {
+                keymap.toggle()
+                val hide = keymap.on && state.hideBar != HideBarMode.NEVER
+                if (hide) state.closePanel()
+                onToast(if (keymap.on) "已启用按键映射 · ${keymap.name}${if (hide) "，工具条收在右上角" else ""}" else "已关闭按键映射")
+            },
         )
     }
     Spacer(Modifier.height(10.dp))
     PanelCard {
         Column {
-            Box(Modifier.padding(10.dp)) {
+            Box(Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) {
                 OreachSegmented(
                     options = listOf(SegmentOption("屏幕触控"), SegmentOption("鼠标指针")),
                     selectedIndex = if (state.touchMode == TouchMode.TOUCH) 0 else 1,
                     enabled = state.actions.touchModeAvailable,
                     onSelect = {
-                        state.touchMode = if (it == 0) TouchMode.TOUCH else TouchMode.POINTER
+                        state.selectTouchMode(if (it == 0) TouchMode.TOUCH else TouchMode.POINTER)
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            OreachDivider()
             if (state.touchMode == TouchMode.POINTER) {
                 ToggleRow(
                     label = "显示鼠标按键",
@@ -288,9 +311,10 @@ private fun QuickTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Glyph(icon, 24.dp, Color.White, 1.8f)
+        val ink = if (enabled) Color.White else Color.White.copy(alpha = 0.55f)
+        Glyph(icon, 24.dp, ink, 1.8f)
         Spacer(Modifier.height(5.dp))
-        BasicText(if (enabled) label else "$label · 不可用", style = TextStyle(fontSize = 10.sp, color = if (enabled) Color.White else Color.Gray))
+        BasicText(label, style = TextStyle(fontSize = 10.sp, color = ink), maxLines = 1)
     }
 }
 
@@ -299,18 +323,12 @@ private fun LinePage(state: RemoteSessionState, onToast: (String) -> Unit) {
     val path = state.info.path
     if (state.actions.selectNextLine == null) CapabilityHint("线路设置")
     BasicText(
-        "现在经 ${path.name}（${path.label}），选择仅用于下次连接；当前线路保持不变。",
+        if (state.info.lines.isEmpty()) "现在经 ${path.name}（${path.label}）连接，暂无可选线路。"
+        else "现在经 ${path.name}（${path.label}）连接；选线仅用于下次连接。",
         modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 10.dp),
         style = TextStyle(fontSize = 12.sp, lineHeight = 19.sp, color = Color.White.copy(alpha = 0.55f)),
     )
-    if (state.info.lines.isEmpty()) {
-        BasicText(
-            "这次经 ${path.name}（${path.label}）连接，暂无可选线路。",
-            modifier = Modifier.padding(6.dp),
-            style = TextStyle(fontSize = 12.sp, lineHeight = 19.sp, color = Color.White.copy(alpha = 0.55f)),
-        )
-        return
-    }
+    if (state.info.lines.isEmpty()) return
     PanelCard {
         Column {
             state.info.lines.forEachIndexed { index, line ->
@@ -339,9 +357,10 @@ private fun LinePage(state: RemoteSessionState, onToast: (String) -> Unit) {
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (line.sub.isNotEmpty()) {
+                        val description = listOf(line.sub, state.info.routeMarks(line)).filter { it.isNotBlank() }.joinToString(" · ")
+                        if (description.isNotEmpty()) {
                             BasicText(
-                                line.sub,
+                                description,
                                 style = TextStyle(fontSize = 11.5.sp, color = Color.White.copy(alpha = 0.55f)),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -448,6 +467,9 @@ private fun LegacyStreamControls(state: RemoteSessionState) {
                     modifier = Modifier.fillMaxWidth(),
                     valueRange = 0f..100f,
                     enabled = state.actions.setBitrate != null,
+                    label = "码率",
+                    valueLabel = state.info.bitrateMbps?.let { "$it Mbps" },
+                    adjustWithKey = { direction -> remoteBitratePosition((state.info.bitrateMbps ?: 2).toFloat() + direction) },
                 )
             }
         }
@@ -476,16 +498,17 @@ private fun PeripheralPage(state: RemoteSessionState) {
         Column {
             ToggleRow(
                 icon = "mic",
-                label = "麦克风 · 当前不可用",
+                label = "麦克风",
+                desc = "当前会话不支持麦克风",
                 checked = state.micOn,
                 onChange = {}, enabled = false,
             )
             OreachDivider()
             ToggleRow(
                 label = "在「操作」顶部快捷栏显示",
-                desc = "开启后可以在顶部快捷栏直接开关麦克风",
+                desc = "当前会话不支持麦克风",
                 checked = state.micInQuickBar,
-                onChange = { state.micInQuickBar = it },
+                onChange = {}, enabled = false,
             )
         }
     }
@@ -508,7 +531,11 @@ private fun MorePage(
     }
     Spacer(Modifier.height(10.dp))
     val relayable = false
-    val why = "当前不支持会话内改走中转，请在下次连接前选择线路"
+    val why = when (state.info.path.source) {
+        RemoteSource.OFFICIAL -> "官方线路不提供中转，换到自有服务器线路才行"
+        RemoteSource.TAILSCALE -> "Tailscale 的中转由网络状态决定，当前会话无法手动切换"
+        RemoteSource.SERVER -> "当前不支持会话内改走中转，请在下次连接前选择线路"
+    }
     PanelCard {
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).padding(horizontal = 14.dp, vertical = 8.dp),
@@ -523,6 +550,7 @@ private fun MorePage(
             OreachSwitch(
                 checked = state.info.relay,
                 onCheckedChange = {},
+                modifier = Modifier.semantics { contentDescription = "改走中转" },
                 enabled = relayable,
             )
         }
@@ -535,7 +563,11 @@ private fun MorePage(
             RemoteValueRow(
                 "hide",
                 "自动隐藏工具栏",
-                state.hideBar.label,
+                when (state.hideBar) {
+                    HideBarMode.KEYMAP -> "按键映射启用时"
+                    HideBarMode.NEVER -> "不隐藏"
+                    HideBarMode.ALL -> "全局"
+                },
                 onClick = { onNavigate(RemotePanelPage.HIDE_BAR) },
             )
             OreachDivider()
@@ -547,12 +579,10 @@ private fun MorePage(
 }
 
 @Composable
-private fun PipPage(state: RemoteSessionState, onMinimize: () -> Unit) {
+private fun PipPage(state: RemoteSessionState) {
     PanelCard {
         Column {
-            RemoteValueRow("pip", "进入小窗模式", if (state.actions.enterPip == null) "当前不可用" else null, onClick = state::requestPip, enabled = state.actions.enterPip != null)
-            OreachDivider()
-            RemoteValueRow("min", "最小化到后台", if (state.actions.minimize == null) "当前不可用" else null, onClick = onMinimize, enabled = state.actions.minimize != null)
+            RemoteValueRow("pip", "进入小窗模式", if (state.actions.enterPip == null) "当前不可用" else null, onClick = state::requestPip, enabled = state.actions.enterPip != null, chevron = false)
             OreachDivider()
             ToggleRow(
                 icon = "desk",
@@ -596,18 +626,19 @@ private fun SystemPage(
     input: RemoteInputController,
     onConfirmPower: (Boolean) -> Unit,
 ) {
+    val keyboardEnabled = input.enabled && state.actions.keyboardAvailable
     PanelCard {
         Column {
-            RemoteValueRow("lock", "锁定桌面", onClick = { input.chord("Win+L") }, enabled = input.enabled)
+            RemoteValueRow("lock", "锁定桌面", onClick = { input.chord("Win+L") }, enabled = keyboardEnabled, chevron = false)
             OreachDivider()
-            RemoteValueRow("restart", "重启电脑", onClick = { onConfirmPower(true) }, enabled = state.canControl && state.actions.power != null)
+            RemoteValueRow("restart", "重启电脑", onClick = { onConfirmPower(true) }, enabled = state.canControl && state.actions.power != null, chevron = false)
             OreachDivider()
-            RemoteValueRow("power", "关机", onClick = { onConfirmPower(false) }, enabled = state.canControl && state.actions.power != null)
+            RemoteValueRow("power", "关机", onClick = { onConfirmPower(false) }, enabled = state.canControl && state.actions.power != null, chevron = false)
         }
     }
     Spacer(Modifier.height(10.dp))
     PanelCard {
-        RemoteValueRow("chart", "任务管理器", onClick = { input.chord("Ctrl+Shift+Esc") }, enabled = input.enabled)
+        RemoteValueRow("chart", "任务管理器", onClick = { input.chord("Ctrl+Shift+Esc") }, enabled = keyboardEnabled, chevron = false)
     }
 }
 

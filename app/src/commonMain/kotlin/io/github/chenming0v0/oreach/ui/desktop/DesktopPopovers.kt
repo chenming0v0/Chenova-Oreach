@@ -4,6 +4,7 @@ package io.github.chenming0v0.oreach.ui.desktop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,7 +21,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -44,7 +47,7 @@ fun DesktopPopoverHost(model: DesktopModel) {
     val pop = model.popover ?: return
     if (pop.kind == DesktopPopoverKind.ControlCenter) {
         Box(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().clickable { model.popover = null })
+            Box(Modifier.fillMaxSize().pointerInput(pop) { detectTapGestures { model.popover = null } })
             ControlCenterPopover(model)
         }
         return
@@ -60,7 +63,7 @@ fun DesktopPopoverHost(model: DesktopModel) {
         LaunchedEffect(anchor, viewport) {
             if (anchor.bottom <= 0 || anchor.top >= viewport.height || anchor.right <= 0 || anchor.left >= viewport.width) model.popover = null
         }
-        Box(Modifier.fillMaxSize().clickable { model.popover = null })
+        Box(Modifier.fillMaxSize().pointerInput(pop) { detectTapGestures { model.popover = null } })
         val position = desktopMenuPosition(anchor, size, viewport, gap, margin, pop.kind == DesktopPopoverKind.DeviceMenu)
         val width = if (pop.kind in listOf(DesktopPopoverKind.Menu, DesktopPopoverKind.DeviceMenu)) 200.dp else 300.dp
         Column(
@@ -68,8 +71,10 @@ fun DesktopPopoverHost(model: DesktopModel) {
                 .heightIn(max = (maxHeight - 16.dp).coerceAtLeast(0.dp))
                 .onSizeChanged { size = it }.alpha(if (size == IntSize.Zero) 0f else 1f)
                 .prototypeEnter(kind = PrototypeEnter.Popup, sequenceKey = pop)
+                .shadow(if (c.isDark) 26.dp else 16.dp, RoundedCornerShape(14.dp))
                 .clip(RoundedCornerShape(14.dp)).background(c.dialog)
-                .border(1.dp, c.divider, RoundedCornerShape(14.dp)).clickable { }
+                .border(1.dp, c.divider, RoundedCornerShape(14.dp))
+                .pointerInput(pop) { detectTapGestures { } }
                 .verticalScroll(rememberScrollState()).padding(6.dp),
         ) {
             when (pop.kind) {
@@ -139,7 +144,7 @@ private fun PopSep() {
 private fun ScreenMenu(model: DesktopModel) {
     val c = OreachTheme.colors
     val phones = model.visibleDevices().filter { it.os == "android" }
-    PopHead("手机作副屏", "副屏连接当前尚未接入")
+    PopHead("手机作副屏", "同账号的手机和平板可作为触控副屏，此功能尚未接入。")
     if (phones.isEmpty()) {
         PopEmpty("登录后会列出你的手机和平板")
     } else {
@@ -159,7 +164,7 @@ private fun ScreenMenu(model: DesktopModel) {
         }
     }
     PopSep()
-    PopoverItem("window", "布局方向") { model.unsupported("副屏布局") }
+    PopoverItem("window", "布局方向") { model.popover = null; model.unsupported("副屏布局") }
 }
 
 @Composable
@@ -170,7 +175,7 @@ private fun ScreenDeviceRow(model: DesktopModel, d: DesktopDevice, online: Boole
         shape = RoundedCornerShape(9.dp),
         enabled = online,
         onClick = if (online) {
-            { model.unsupported("手机作副屏") }
+            { model.popover = null; model.unsupported("手机作副屏") }
         } else null,
     ) {
         Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -224,7 +229,7 @@ private fun AccountMenu(model: DesktopModel) {
     PopoverItem("swap", "显示哪个身份", if (model.displayKey == null) "自动" else model.shownIdentity()?.name, guideId = GuideTargetIds.ACCOUNT_DISPLAY) { model.openModal(DisplayModal()) }
     PopoverItem("route", "线路与登录") { model.popover = null; model.view = DesktopView.Servers }
     PopSep()
-    PopoverItem("logout", "退出全部登录", danger = true) { model.logoutAll() }
+    PopoverItem("logout", "退出全部登录", danger = true) { model.popover = null; model.logoutAll() }
 }
 
 @Composable
@@ -240,6 +245,7 @@ private fun MainMenu(model: DesktopModel) {
     )
     items.forEach { (icon, label, action) ->
         PopoverItem(icon, label) {
+            model.popover = null
             when (action) {
                 "add" -> model.openModal(HowAddModal())
                 "licenses" -> model.openModal(LicensesModal())
@@ -255,6 +261,7 @@ private fun MainMenu(model: DesktopModel) {
 private fun DeviceMenu(model: DesktopModel, deviceId: String?) {
     val d = model.device(deviceId) ?: return
     PopoverItem("refresh", "刷新") {
+        model.popover = null
         model.perform(UiAction.RefreshAccounts) { result ->
             if (result !is UiResult.Unavailable) model.savedDevice(d.id)?.let { model.perform(UiAction.Discover(it)) }
         }

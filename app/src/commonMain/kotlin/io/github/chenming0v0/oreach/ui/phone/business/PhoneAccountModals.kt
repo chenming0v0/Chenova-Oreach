@@ -31,14 +31,15 @@ internal fun AccountModal(state: PhoneUiState) {
     val ids = state.identities()
     val shown = state.shownIdentity()
     BusinessDialog(onDismiss = { state.pop() }) {
-        DialogTitle("我的账号")
-        DialogDesc("「我的」页默认按 官方服务器 > 自有服务器 > Tailscale 显示")
+        DialogTitle("我的账号", compact = true)
+        DialogDesc("「我的」页默认按 官方服务器 > 自有服务器 > Tailscale 显示", bottomPadding = 12.dp)
         DialogBody {
             DialogSection("已登录 ${ids.size}")
             Column(Modifier.guide(GuideTargetIds.ACCOUNT_ROWS)) {
-            ids.forEach { identity ->
+            ids.forEachIndexed { index, identity ->
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 24.dp, vertical = 8.dp),
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp).prototypeEnter(index, PrototypeEnter.DialogItem, identity.key)
+                        .padding(horizontal = 24.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -54,12 +55,13 @@ internal fun AccountModal(state: PhoneUiState) {
                 }
             }
             }
-            PhonePasswordRow(state)
             ModalStatus(state, modal)
             PhoneRow(
                 title = "在「我的」页显示",
                 onClick = { state.push(PhoneModal.DisplayPick()) },
-                modifier = Modifier.padding(top = 4.dp).guide(GuideTargetIds.ACCOUNT_DISPLAY),
+                modifier = Modifier.guide(GuideTargetIds.ACCOUNT_DISPLAY),
+                contentStart = 24.dp,
+                contentEnd = 20.dp,
             ) {
                 PText(
                     if (state.display == "auto" || ids.none { it.key == state.display }) "自动" else shown?.name.orEmpty(),
@@ -68,7 +70,7 @@ internal fun AccountModal(state: PhoneUiState) {
                 ChevronRight()
             }
         }
-        DialogButtons {
+        DialogButtons(top = 12.dp) {
             PhoneButton("管理登录", Modifier.weight(1f), primary = false) {
                 state.closeAll()
                 state.selectTab(PhoneTab.Servers)
@@ -76,9 +78,12 @@ internal fun AccountModal(state: PhoneUiState) {
             PhoneButton("完成", Modifier.weight(1f)) { state.pop() }
         }
         Box(Modifier.fillMaxWidth().padding(top = 14.dp), contentAlignment = Alignment.Center) {
-            DialogLink("退出全部登录", c.poor) {
+            DialogLink("退出全部登录", c.poor, compact = true) {
                 state.submit(modal, UiAction.LogoutAll) {
-                    if (state.identities().isEmpty()) state.closeAll() else modal.error = "仍有账号未退出，请检查错误后重试"
+                    if (state.identities().isEmpty()) {
+                        state.closeAll()
+                        state.toast("已退出全部登录")
+                    } else modal.error = "仍有账号未退出，请检查错误后重试"
                 }
             }
         }

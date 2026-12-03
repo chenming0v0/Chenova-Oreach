@@ -69,17 +69,36 @@ class UiContractTest {
         assertEquals("a", value.savedDevice(value.projectDevices().first().key)?.profileId)
     }
 
+    @Test fun routeCardReadsTheRawRelayPathAndKeepsUnknownTransportUnconfirmed() {
+        val relay = ConnectionRoute("candidate-a", "自建服务器", RouteSource.SelfHosted, "relay-quic", true, "可连接")
+        val unknown = relay.copy(id = "candidate-b", path = "unknown")
+        val state = UiSnapshot(connection = ConnectionState(routes = RouteSelection(listOf(relay, unknown))))
+        assertEquals("中继 · 端到端加密", state.routeSummaryFor(relay.id, "server:home"))
+        assertEquals("连接路径待确认", state.routeSummaryFor(unknown.id, "server:home"))
+    }
+
     @Test fun serverLatencyIsLabeledAndExpiredOrOtherDeviceSamplesAreNotReused() {
         val sample = LatencySample(LatencyTarget.Server, "https://a.example", 1_000_000, 12.4)
-        val route = ConnectionRoute("actual", "服务", RouteSource.SelfHosted, "direct-quic", true, "", "a", "peer", sample,
+        val route = ConnectionRoute("actual", "服务", RouteSource.SelfHosted, "direct-quic", true, "可连接 · 30 秒内有效", "a", "peer", sample,
             1_030_000, SessionPurpose.RemoteControl.wire)
         val state = UiSnapshot(connection = ConnectionState(routeTarget = "peer", routes = RouteSelection(listOf(route))), nowMillis = 1_001_000)
         assertTrue(state.projectLines().single().latencyLabel.contains("HTTPS"))
         assertEquals(12, state.projectLines().single().milliseconds)
-        assertNull(state.copy(nowMillis = 1_040_000).projectLines().single().milliseconds)
-        assertFalse(state.copy(nowMillis = 1_040_000).projectLines().single().usable)
+        assertEquals("点对点直连 · 可连接 · 30 秒内有效", state.phoneLines().single().sub)
+        assertEquals(state.phoneLines().single().sub, state.desktopLines().single().sub)
+        val atExpiry = state.copy(nowMillis = 1_030_000)
+        assertNull(atExpiry.projectLines().single().milliseconds)
+        assertFalse(atExpiry.projectLines().single().usable)
+        assertEquals("已过期", atExpiry.projectLines().single().latencyLabel)
+        assertEquals("点对点直连", atExpiry.phoneLines().single().sub)
+        assertEquals(atExpiry.phoneLines().single().sub, atExpiry.desktopLines().single().sub)
         val wrong = route.copy(latency = sample.copy(target = LatencyTarget.Device, targetId = "previous-peer"))
         assertNull(state.copy(connection = state.connection.copy(routes = RouteSelection(listOf(wrong)))).projectLines().single().milliseconds)
+        val timeout = route.copy(available = false, expiresAt = null, unavailableCode = "timeout")
+        val unavailable = state.copy(connection = state.connection.copy(routes = RouteSelection(listOf(timeout)))).projectLines().single()
+        assertFalse(unavailable.usable)
+        assertNull(unavailable.milliseconds)
+        assertEquals("超时", unavailable.latencyLabel)
     }
 
     @Test fun viewModeKeepsRealFirstFrameButBlocksNativeInputAndPhoneRetainsMode() = runTest {

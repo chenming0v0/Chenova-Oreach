@@ -15,6 +15,7 @@ import io.github.chenming0v0.oreach.EnginePort
 import io.github.chenming0v0.oreach.SecretStore
 import io.github.chenming0v0.oreach.domain.*
 import io.github.chenming0v0.oreach.ui.MediaContent
+import io.github.chenming0v0.oreach.ui.guide.GuideRegistry
 
 @Composable
 fun rememberUiRuntime(engine: EnginePort, secrets: SecretStore, officialServer: ServerProfile? = null,
@@ -28,7 +29,14 @@ fun rememberUiRuntime(engine: EnginePort, secrets: SecretStore, officialServer: 
     return runtime
 }
 
-data class UiSessionMount(val snapshot: UiSnapshot, val actions: UiActions, val mediaContent: MediaContent?, val onStop: () -> Unit)
+data class UiSessionMount(
+    val snapshot: UiSnapshot,
+    val actions: UiActions,
+    val mediaContent: MediaContent?,
+    val onStop: () -> Unit,
+    val guideRegistry: GuideRegistry? = null,
+    val guideUnobstructed: Boolean = true,
+)
 data class UiGuideMount(val snapshot: UiSnapshot, val screen: String, val replay: Int, val navigate: (String) -> Unit)
 
 /** 正式会话默认挂载完整远控根；预览仍可显式覆盖同一兼容槽。 */

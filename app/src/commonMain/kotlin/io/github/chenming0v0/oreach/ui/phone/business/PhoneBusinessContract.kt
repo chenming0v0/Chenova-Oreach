@@ -10,8 +10,8 @@ internal fun DeviceMode.uiMode() = if (this == DeviceMode.View) UiSessionMode.Vi
 /** 使用真实选中目标及来源；同一设备 ID 在两个 profile 中不能共用候选。 */
 internal fun UiSnapshot.phoneRoutesFor(device: SavedDevice): List<ConnectionRoute> {
     if (connection.routesBusy || connection.selectedDevice?.trustKey != device.trustKey || connection.routeTarget != device.id) return emptyList()
-    return connection.routes.routes.filter { route -> route.targetDeviceId == device.id &&
-        route.grant == SessionPurpose.RemoteControl.wire &&
+    return connection.routes.routes.filter { route -> route.targetDeviceId == device.id && route.source != RouteSource.Direct &&
+        (route.grant == SessionPurpose.RemoteControl.wire || !route.available) &&
         if (route.source == RouteSource.Tailscale) device.profileId == TAILSCALE_IDENTITY else route.profileId == device.profileId }
 }
 

@@ -57,6 +57,25 @@ class CurrentStreamInputQueueTest {
         assertEquals(listOf<UiAction>(UiAction.Stop), f.actions); assertTrue(f.batches.isEmpty())
     }
 
+    @Test fun typedTextRequiresFullReceiptInTheCurrentStreamEpoch() = runTest {
+        val fixture = Fixture()
+        val bridge = UiRemoteInputBridge(fixture, fixture.stream.authorization.sessionId, 1uL, fixture.stream.target, this,
+            { fixture.presentation }, { fail(it) })
+        val receipts = mutableListOf<Boolean>()
+        bridge.submitText("旧草稿") { receipts.add(it) }
+        fixture.inputBarrier.resume(fixture.inputBarrier.pause(fixture.stream.target))
+        runCurrent()
+        assertEquals(listOf(false), receipts)
+        assertTrue(fixture.batches.isEmpty())
+
+        bridge.submitText("重试草稿") { receipts.add(it) }
+        runCurrent()
+        assertEquals(listOf(false, true), receipts)
+        val event = fixture.batches.single().getValue("events").jsonArray.single().jsonObject
+        assertEquals("重试草稿", event.getValue("text").jsonPrimitive.content)
+        bridge.close(); bridge.join()
+    }
+
     @Test fun freshEpochClearsOldModifiersAndStaleInputsDoNotStopMedia() = runTest {
         val f = Fixture(); val stale = f.action("CTRL")
         assertIs<UiResult.Completed>(f.sender.send(stale))

@@ -14,9 +14,14 @@ internal fun UiSnapshot.remoteInfo(): RemoteSessionInfo {
         else -> RemoteSource.SERVER
     }
     val peer = connection.authenticatedPeer?.device?.takeIf { it.id == auth.peerDeviceId && it.profileId == auth.profileId }
+    val transportLabel = when (connection.activePath.takeIf { connection.activeRouteId == auth.routeId }) {
+        "direct", "direct-quic" -> "打洞直连"
+        "relay", "relay-quic" -> "中转"
+        else -> null
+    }
     return RemoteSessionInfo(peer?.name ?: auth.tailnet?.peerName ?: auth.peerDeviceId, auth.peerDeviceId,
         RemotePath(current?.name ?: connection.activeRouteName ?: source.label,
-            connection.activePath ?: current?.path ?: "等待实际路径", source),
+            connection.activePath ?: current?.path ?: "等待实际路径", source, confirmedTransportLabel = transportLabel),
         lines = connection.routes.routes.filter { it.targetDeviceId == auth.peerDeviceId && it.grant == SessionPurpose.RemoteControl.wire }.map { route ->
             val samples = listOfNotNull(route.latency, account.servers[route.profileId]?.latency,
                 connection.latency?.takeIf { it.routeId == route.id && it.sessionId == auth.sessionId },
@@ -30,14 +35,14 @@ internal fun UiSnapshot.remoteInfo(): RemoteSessionInfo {
                 sample.milliseconds == null -> RemoteMeasurementState.WAITING
                 else -> RemoteMeasurementState.READY
             }
-            RemoteLine(route.id, route.name, route.reason,
+            RemoteLine(route.id, route.name, if (route.available && route.expiresAt?.let { it <= nowMillis } == true) "候选已过期" else route.reason,
                 sample?.milliseconds?.takeIf { status == RemoteMeasurementState.READY }?.roundToInt(),
                 when (route.source) { RouteSource.Tailscale -> RemoteSource.TAILSCALE; RouteSource.Official -> RemoteSource.OFFICIAL; else -> RemoteSource.SERVER },
                 ok = route.usableAt(nowMillis), offline = !route.available,
                 latencyTarget = if (sample?.target == LatencyTarget.Device) RemoteLatencyTarget.DEVICE else RemoteLatencyTarget.SERVER,
                 measurementState = status)
         }, lineId = auth.routeId, relay = connection.activePath == "relay",
-        streamConfiguration = media.streamConfiguration)
+        streamConfiguration = media.streamConfiguration, nextLineId = connection.routes.selectedId)
 }
 internal fun UiSnapshot.remoteRuntime(presentation: UiRemotePresentation, elapsedSeconds: Long): RemoteRuntimeState = RemoteRuntimeState(
     active = streaming, watchOnly = !inputAllowed,

@@ -16,7 +16,8 @@ internal fun rememberWindowsRemotePlatform(port: WindowsMediaPlatformPort, windo
             UiRemotePresentation(size = current?.size, input = current?.input ?: UiRemoteInputCapabilities(),
                 minimized = window.isMinimized,
                 minimize = { window.isMinimized = true }, restore = { window.isMinimized = false },
-                maximize = { window.placement = if (window.placement == WindowPlacement.Maximized) WindowPlacement.Floating else WindowPlacement.Maximized })
+                maximize = { window.placement = if (window.placement == WindowPlacement.Maximized) WindowPlacement.Floating else WindowPlacement.Maximized },
+                windowMaximized = window.placement == WindowPlacement.Maximized)
         },
     )
 }

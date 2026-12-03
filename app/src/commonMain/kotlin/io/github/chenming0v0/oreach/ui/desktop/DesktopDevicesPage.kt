@@ -4,6 +4,7 @@ package io.github.chenming0v0.oreach.ui.desktop
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -20,11 +22,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -52,7 +56,9 @@ fun DeviceTags(model: DesktopModel, device: DesktopDevice, showCount: Boolean = 
 fun AllDevicesPage(model: DesktopModel) {
     val c = OreachTheme.colors
     val devs = model.visibleDevices()
-    DPageColumn {
+    val scroll = androidx.compose.foundation.rememberScrollState()
+    LoadDevicePages(model.snapshot, model.actions, scroll, model.view == DesktopView.All)
+    DPageColumn(scroll) {
         DPageTitle("全部设备", desktopStyle = true)
         if (devs.isEmpty()) {
             EmptyHero(model)
@@ -79,29 +85,27 @@ fun AllDevicesPage(model: DesktopModel) {
                     )
                     DSmallButton("如何添加设备") { model.openModal(HowAddModal()) }
                 }
-                DIconButton("close", onClick = { model.bannerVisible = false }, iconSize = 18.dp, tint = c.onSurface2)
+                DIconButton("close", onClick = { model.bannerVisible = false }, iconSize = 18.dp, tint = c.onSurface2, label = "关闭")
             }
         }
         val pcs = devs.filter { it.os == "win" }
         val phones = devs.filter { it.os == "android" }
-        val firstRowId = (pcs.firstOrNull() ?: phones.firstOrNull() ?: devs.firstOrNull())?.id
+        val other = devs.filter { it.os !in listOf("win", "android") }
+        val firstRowId = listOf("all-pc" to pcs, "all-phone" to phones, "all-other" to other)
+            .firstNotNullOfOrNull { (group, devices) -> devices.firstOrNull()?.id?.takeUnless { model.isGroupCollapsed(group) } }
         DeviceGroup(model, "all-pc", "电脑 ${pcs.size + 1}") {
             LocalRow(model)
-            pcs.forEachIndexed { index, d -> DeviceRow(model, d, guideId = if (index == 0) GuideTargetIds.ALL_DEVICE_ROW else null) }
+            pcs.forEachIndexed { index, device -> DeviceRow(model, device, index, if (device.id == firstRowId) GuideTargetIds.ALL_DEVICE_ROW else null) }
         }
         if (phones.isNotEmpty()) {
             DeviceGroup(model, "all-phone", "手机与平板 ${phones.size}") {
-                phones.forEach { d ->
-                    DeviceRow(model, d, guideId = if (d.id == firstRowId) GuideTargetIds.ALL_DEVICE_ROW else null)
+                phones.forEachIndexed { index, device ->
+                    DeviceRow(model, device, index, if (device.id == firstRowId) GuideTargetIds.ALL_DEVICE_ROW else null)
                 }
             }
         }
-        val other = devs.filter { it.os !in listOf("win", "android") }
         if (other.isNotEmpty()) DeviceGroup(model, "all-other", "其他设备 ${other.size}") {
-            other.forEach { DeviceRow(model, it, guideId = if (it.id == firstRowId) GuideTargetIds.ALL_DEVICE_ROW else null) }
-        }
-        model.snapshot.account.servers.forEach { (profile, server) ->
-            if (server.nextCursor != null) DSmallButton("加载更多设备") { model.perform(UiAction.MoreDevices(profile)) }
+            other.forEachIndexed { index, device -> DeviceRow(model, device, index, if (device.id == firstRowId) GuideTargetIds.ALL_DEVICE_ROW else null) }
         }
     }
 }
@@ -148,21 +152,22 @@ private fun LocalRow(model: DesktopModel) {
             Modifier.clip(RoundedCornerShape(6.dp)).background(c.primary.copy(alpha = 0.16f)).padding(horizontal = 7.dp, vertical = 2.dp),
         ) { DTxt("本机", color = c.primary, size = 11.5.sp, weight = FontWeight.Medium) }
         Spacer(Modifier.weight(1f))
-        DTxt(if (model.local.online) "引擎已就绪" else "引擎未就绪", color = if (model.local.online) c.good else c.onSurface2, size = 13.sp)
+        DTxt(if (model.local.online) "在线" else "离线", color = if (model.local.online) c.good else c.onSurface2, size = 13.sp)
         Spacer(Modifier.width(18.dp))
     }
 }
 
 @Composable
-private fun DeviceRow(model: DesktopModel, d: DesktopDevice, guideId: String? = null) {
+private fun DeviceRow(model: DesktopModel, d: DesktopDevice, index: Int, guideId: String? = null) {
     val c = OreachTheme.colors
     val controlled = model.controllers(d).isNotEmpty()
     DSurfaceRow(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 60.dp)
-            .prototypeEnter(kind = PrototypeEnter.ListItem, sequenceKey = d.id)
+            .prototypeEnter(index, PrototypeEnter.ListItem, d.id)
             .then(if (guideId != null) Modifier.guide(guideId) else Modifier),
+        liftOnHover = true,
         onClick = {
             model.popover = null
             model.openDevice(d.id)
@@ -184,7 +189,7 @@ private fun DeviceRow(model: DesktopModel, d: DesktopDevice, guideId: String? = 
                 size = 13.sp, maxLines = 1,
             )
             Spacer(Modifier.width(6.dp))
-            DIconButton("info", onClick = { model.openModal(DeviceInfoModal(d.id)) }, iconSize = 20.dp, tint = c.onSurface)
+            DIconButton("info", onClick = { model.openModal(DeviceInfoModal(d.id)) }, iconSize = 20.dp, tint = c.onSurface, label = "设备详情")
             Spacer(Modifier.width(2.dp))
             DIcon("chev-r", 18.dp, c.onSurface3, 1.8f)
         }
@@ -207,6 +212,7 @@ fun OsSquare(os: String, online: Boolean, size: androidx.compose.ui.unit.Dp) {
 
 @Composable
 private fun EmptyHero(model: DesktopModel) {
+    val signedIn = model.identities().isNotEmpty()
     BoxWithConstraints(
         Modifier
             .fillMaxWidth()
@@ -214,7 +220,7 @@ private fun EmptyHero(model: DesktopModel) {
             .clip(RoundedCornerShape(26.dp)),
     ) {
             val imageWidth = maxWidth
-            DArt(Modifier.fillMaxWidth().height(450.dp), portrait = false, positionY = PrototypeCrop.empty)
+            DArt(Modifier.fillMaxWidth().height(450.dp).prototypeSlowZoom(), portrait = false, positionY = PrototypeCrop.empty)
             Box(
                 Modifier
                     .align(Alignment.BottomEnd)
@@ -232,7 +238,7 @@ private fun EmptyHero(model: DesktopModel) {
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     DTxt("还没有可控设备", color = Color.White, size = 20.sp, weight = FontWeight.SemiBold, lineHeight = 27.sp)
                     DTxt(
-                        if (model.identities().isEmpty()) "登录后，你名下的设备会出现在这里。" else "设备列表暂时为空，可刷新或检查其他设备的登录状态。",
+                        "登录后，你名下的设备会出现在这里。",
                         modifier = Modifier.padding(top = 8.dp, bottom = 14.dp),
                         color = Color(0xCCFFFFFF), size = 13.5.sp, lineHeight = 22.275.sp, align = androidx.compose.ui.text.style.TextAlign.Center,
                     )
@@ -240,12 +246,12 @@ private fun EmptyHero(model: DesktopModel) {
                         Modifier
                             .fillMaxWidth()
                             .height(46.dp)
-                            .guide(GuideTargetIds.WELCOME_LOGIN)
+                            .then(if (!signedIn) Modifier.guide(GuideTargetIds.WELCOME_LOGIN) else Modifier)
                             .clip(RoundedCornerShape(16.dp))
                             .background(Color.White)
-                            .clickable { if (model.identities().isEmpty()) model.openModal(LoginPickModal()) else model.perform(UiAction.RefreshAccounts) },
+                            .clickable { model.openModal(LoginPickModal()) },
                         contentAlignment = Alignment.Center,
-                    ) { DTxt(if (model.identities().isEmpty()) "去登录" else "刷新设备", color = Color(0xFF0D1D55), size = 16.sp, weight = FontWeight.Medium) }
+                    ) { DTxt("去登录", color = Color(0xFF0D1D55), size = 16.sp, weight = FontWeight.Medium) }
                 }
             }
         }
@@ -256,7 +262,26 @@ fun FavoritesPage(model: DesktopModel) {
     val c = OreachTheme.colors
     DPageColumn {
         DPageTitle("收藏设备") {
-            DSecondaryButton("添加收藏设备", Modifier.width(150.dp).height(36.dp), height = 36.dp, onClick = { model.openModal(FavNewModal()) })
+            val shape = RoundedCornerShape(12.dp)
+            val interaction = remember { MutableInteractionSource() }
+            DHoverBox(
+                Modifier
+                    .prototypePress(interaction, scale = 0.97f)
+                    .height(36.dp)
+                    .background(c.surface3, shape),
+                shape = shape,
+                onClick = { model.openModal(FavNewModal()) },
+                interactionSource = interaction,
+            ) {
+                Row(
+                    Modifier.fillMaxHeight().padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    DIcon("plus", 16.dp, c.onSurface, 2f)
+                    DTxt("添加收藏设备", size = 14.sp, weight = FontWeight.Medium)
+                }
+            }
         }
         if (model.favorites.isEmpty()) {
             DTxt("还没有收藏设备", modifier = Modifier.fillMaxWidth().padding(top = 60.dp), color = c.onSurface2, size = 13.sp, align = androidx.compose.ui.text.style.TextAlign.Center)
@@ -270,9 +295,11 @@ fun FavoritesPage(model: DesktopModel) {
                                 contentAlignment = Alignment.Center,
                             ) { DIcon("star", 17.dp, Color.White, 2f) }
                             Spacer(Modifier.width(12.dp))
-                            DTxt(fav.name, size = 15.5.sp, weight = FontWeight.Medium)
-                            Spacer(Modifier.weight(1f))
-                            DTxt(model.savedDevice(fav.id)?.id.orEmpty(), color = c.onSurface2, size = 14.sp, modifier = Modifier.padding(end = 16.dp))
+                            DTxt(fav.name, modifier = Modifier.weight(1f), size = 15.5.sp, weight = FontWeight.Medium,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            DTxt(model.savedDevice(fav.id)?.id.orEmpty(),
+                                modifier = Modifier.weight(2f).padding(start = 10.dp, end = 16.dp),
+                                color = c.onSurface2, size = 14.sp, align = TextAlign.End)
                             Box(
                                 Modifier
                                     .height(36.dp)
@@ -284,7 +311,8 @@ fun FavoritesPage(model: DesktopModel) {
                                     .padding(horizontal = 16.dp),
                                 contentAlignment = Alignment.Center,
                             ) { DTxt("连接", color = c.onPrimary, size = 14.sp, weight = FontWeight.Medium) }
-                            DIconButton("trash", onClick = { model.toggleFavorite(fav.id) }, iconSize = 18.dp, tint = c.onSurface2)
+                            DIconButton("trash", onClick = { model.toggleFavorite(fav.id) }, iconSize = 18.dp,
+                                tint = c.onSurface2, label = "取消收藏")
                         }
                     }
                 }

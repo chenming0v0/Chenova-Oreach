@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,11 +49,14 @@ import io.github.chenming0v0.oreach.ui.theme.*
 @Composable
 fun DesktopModalHost(model: DesktopModel) {
     val m = model.modals.lastOrNull() ?: return
+    val fixed = m is LoginOfficialModal || m is LoginPickModal || m is LoginTsModal || m is OfficialDetailModal ||
+        m is TsDetailModal || m is AddServerModal || m is ServerDetailModal || m is AccountModal ||
+        m is RouteModal || m is DisplayModal || m is ConnectRouteModal || m is ToolsModal
     key(m) {
         PrototypeModal(visible = m.visible, onDismiss = { model.closeModal() },
             onHidden = { model.finishModal(m) }, desktop = true,
-            wide = m is RouteModal || m is ConnectRouteModal || m is ConnectModal || m is AssistModal) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            wide = m is RouteModal || m is ConnectRouteModal || m is AssistModal) {
+            Column(Modifier.fillMaxWidth().then(if (fixed) Modifier else Modifier.verticalScroll(rememberScrollState()))) {
                 when (m) {
                     is LoginPickModal -> LoginPickContent(model)
                     is LoginOfficialModal -> LoginOfficialContent(model, m)
@@ -81,16 +85,35 @@ fun DesktopModalHost(model: DesktopModel) {
                     is AssistModal -> AssistContent(model, m)
                     is ApprovalsModal -> ApprovalsContent(model, m)
                 }
-                ErrText(m.error)
-                if (m.busy) DialogDesc("正在处理…", 0.dp)
+                if (!fixed) {
+                    ErrText(m.error)
+                    if (m.busy) DialogDesc("正在处理…", 0.dp)
+                }
             }
         }
     }
 }
 
 @Composable
-fun DialogTitle(text: String) {
-    DTxt(text, modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 6.dp), size = 18.sp, weight = FontWeight.SemiBold, align = TextAlign.Center)
+internal fun ColumnScope.DDialogBody(content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()), content = content)
+}
+
+@Composable
+internal fun DDialogLink(text: String, onClick: () -> Unit) {
+    DTxt(text, color = OreachTheme.colors.primary, size = 14.sp,
+        modifier = Modifier.padding(horizontal = 24.dp, vertical = 7.dp).clickable(onClick = onClick))
+}
+
+@Composable
+fun DialogTitle(text: String, accessory: (@Composable () -> Unit)? = null) {
+    ReportPrototypeModalTitle(text)
+    val inset = if (accessory == null) 24.dp else 52.dp
+    Box(Modifier.fillMaxWidth()) {
+        DTxt(text, modifier = Modifier.fillMaxWidth().padding(start = inset, end = inset, bottom = 6.dp),
+            size = 18.sp, weight = FontWeight.SemiBold, align = TextAlign.Center)
+        if (accessory != null) Box(Modifier.align(Alignment.TopEnd).padding(end = 18.dp)) { accessory() }
+    }
 }
 
 @Composable
@@ -134,11 +157,21 @@ fun BtnRow(content: @Composable RowScope.() -> Unit) {
 }
 
 @Composable
-fun DialogRow(k: String, v: String) {
+fun DialogRow(k: String, v: String, mono: Boolean = false, description: String? = null, flexibleKey: Boolean = false) {
     val c = OreachTheme.colors
-    Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        DTxt(k, modifier = Modifier.width(72.dp), color = c.onSurface2, size = 14.sp)
-        DTxt(v, modifier = Modifier.weight(1f), size = 15.sp, overflow = TextOverflow.Ellipsis)
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 24.dp, vertical = 8.dp),
+        verticalAlignment = if (description == null) Alignment.CenterVertically else Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        DTxt(k, modifier = if (flexibleKey) Modifier.weight(1f) else Modifier.width(72.dp), color = c.onSurface2, size = 14.sp)
+        val family = if (mono) FontFamily.Monospace else FontFamily.SansSerif
+        if (description == null) {
+            DTxt(v, modifier = if (flexibleKey) Modifier else Modifier.weight(1f), size = 15.sp, overflow = TextOverflow.Ellipsis, family = family)
+        } else {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                DTxt(v, size = 15.sp, family = family)
+                DTxt(description, color = c.onSurface2, size = 12.5.sp)
+            }
+        }
     }
 }
 
@@ -174,10 +207,10 @@ internal fun MethodRow(
             .padding(horizontal = 24.dp, vertical = 5.dp)
             .then(if (guideId != null) Modifier.guide(guideId) else Modifier),
         shape = RoundedCornerShape(18.dp),
-        selectedColor = c.surface3,
+        selectedColor = if (c.isDark) c.surface3 else c.surface2,
         onClick = onClick,
     ) {
-        Row(Modifier.fillMaxSize().background(c.surface3).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxSize().background(if (c.isDark) c.surface3 else c.surface2).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(color), contentAlignment = Alignment.Center) {
                 DIcon(icon, 18.dp, Color.White, 2f)
             }
@@ -193,32 +226,37 @@ internal fun MethodRow(
 
 /* —— 显示身份 —— */
 @Composable
-private fun DisplayContent(model: DesktopModel, m: DisplayModal) {
+private fun ColumnScope.DisplayContent(model: DesktopModel, m: DisplayModal) {
     val c = OreachTheme.colors
     val ids = model.identities()
     val auto = ids.firstOrNull()
     val value = if (model.displayKey != null && ids.any { it.key == model.displayKey }) model.displayKey else null
     DialogTitle("「我的」页显示")
     DialogDesc("登录多个身份时，选择头部显示哪一个")
-    Column(Modifier.fillMaxWidth()) {
+    DDialogBody {
         DisplayOption("自动", "官方服务器 > 自有服务器 > Tailscale" + (auto?.let { "（现在是 ${it.name}）" } ?: ""), null, value == null, c.primary) {
-            model.submit(m, UiAction.PinIdentity(null)) { model.dismiss(m) }
+            model.submit(m, UiAction.PinIdentity(null))
         }
-        ids.forEach { id ->
+        ids.forEachIndexed { index, id ->
             val color = when (id.kind) { "official" -> c.srcOfficial; "server" -> c.srcServer; else -> c.srcTs }
-            DisplayOption("${id.label} · ${id.name}", "", id.kind, value == id.key, color) {
-                model.submit(m, UiAction.PinIdentity(id.key)) { model.dismiss(m) }
+            DisplayOption("${id.label} · ${id.name}", "", id.kind, value == id.key, color,
+                Modifier.prototypeEnter(index + 1, PrototypeEnter.DialogItem, id.key)) {
+                model.submit(m, UiAction.PinIdentity(id.key))
             }
         }
+        ErrText(m.error)
     }
     BtnRow { DSecondaryButton("确定", Modifier.weight(1f)) { model.closeModal() } }
 }
 
 @Composable
-private fun DisplayOption(title: String, sub: String, kind: String?, selected: Boolean, color: Color, onClick: () -> Unit) {
+private fun DisplayOption(title: String, sub: String, kind: String?, selected: Boolean, color: Color,
+    modifier: Modifier = Modifier.prototypeEnter(kind = PrototypeEnter.DialogItem), onClick: () -> Unit) {
     val c = OreachTheme.colors
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).background(if (selected) c.primary.copy(alpha = 0.12f) else Color.Transparent).padding(horizontal = 24.dp, vertical = 12.dp),
+        modifier.fillMaxWidth().heightIn(min = 62.dp).clickable(onClick = onClick)
+            .background(if (selected) c.primary.copy(alpha = if (c.isDark) 0.16f else 0.10f) else Color.Transparent)
+            .padding(horizontal = 24.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -227,9 +265,10 @@ private fun DisplayOption(title: String, sub: String, kind: String?, selected: B
         }
         Column(Modifier.weight(1f)) {
             DTxt(title, color = if (selected) c.primary else c.onSurface, size = 16.sp, weight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (sub.isNotEmpty()) DTxt(sub, modifier = Modifier.padding(top = 2.dp), color = c.onSurface2, size = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (sub.isNotEmpty()) DTxt(sub, modifier = Modifier.padding(top = 2.dp), color = if (selected) c.primary else c.onSurface2,
+                size = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (selected) DIcon("check", 20.dp, c.primary, 2.2f)
+        Box(Modifier.size(20.dp)) { if (selected) DIcon("check", 20.dp, c.primary, 2.2f) }
     }
 }
 

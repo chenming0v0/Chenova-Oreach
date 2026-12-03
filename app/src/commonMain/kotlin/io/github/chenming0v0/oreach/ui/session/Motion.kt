@@ -72,7 +72,7 @@ fun rememberPressScale(
 /** 按下缩小、松手回弹的容器；用于所有可点的小卡片。 */
 @Composable
 fun SinkBox(
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     pressedScale: Float = 0.93f,
@@ -90,12 +90,9 @@ fun SinkBox(
             }
             .clip(shape)
             .background(color)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                enabled = enabled,
-                onClick = onClick,
-            ),
+            .then(if (onClick == null) Modifier else Modifier.clickable(
+                interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick,
+            )),
         content = content,
     )
 }

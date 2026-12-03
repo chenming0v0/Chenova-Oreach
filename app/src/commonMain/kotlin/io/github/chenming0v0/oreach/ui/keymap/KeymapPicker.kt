@@ -2,8 +2,10 @@
 package io.github.chenming0v0.oreach.ui.keymap
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,6 +26,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -32,10 +35,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,6 +50,12 @@ import io.github.chenming0v0.oreach.ui.session.OreachSegmented
 import io.github.chenming0v0.oreach.ui.session.RemotePalette
 import io.github.chenming0v0.oreach.ui.session.SegmentOption
 import io.github.chenming0v0.oreach.ui.session.SinkBox
+import io.github.chenming0v0.oreach.ui.session.rememberLoopFraction
+import io.github.chenming0v0.oreach.ui.theme.LocalPrototypeMotion
+import io.github.chenming0v0.oreach.ui.theme.OreachMotion
+import io.github.chenming0v0.oreach.ui.theme.PrototypeEnter
+import io.github.chenming0v0.oreach.ui.theme.prototypeEnter
+import io.github.chenming0v0.oreach.ui.theme.rememberPrototypeIndicator
 
 @Composable
 internal fun KeymapPickPage(
@@ -51,19 +63,18 @@ internal fun KeymapPickPage(
     onToast: (String) -> Unit,
 ) {
     val combo = state.pick == KeymapPick.COMBO
-    Box(Modifier.fillMaxSize().background(RemotePalette.page)) {
+    Box(Modifier.fillMaxSize().prototypeEnter(kind = PrototypeEnter.Bottom, sequenceKey = state.pick).background(RemotePalette.page)) {
         Column(Modifier.fillMaxSize()) {
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(44.dp)
                     .background(RemotePalette.pageHead)
                     .padding(horizontal = 30.dp),
-                verticalAlignment = Alignment.CenterVertically,
             ) {
                 SinkBox(
                     onClick = { state.enterPick(null) },
-                    modifier = Modifier.size(32.dp),
+                    modifier = Modifier.align(Alignment.CenterStart).size(32.dp).semantics { contentDescription = "返回" },
                     shape = RoundedCornerShape(10.dp),
                     color = Color.Transparent,
                 ) {
@@ -71,7 +82,7 @@ internal fun KeymapPickPage(
                         Glyph("chev-l", 22.dp, Color.White, 2f)
                     }
                 }
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                Box(Modifier.align(Alignment.Center).padding(horizontal = if (combo) 110.dp else 34.dp), contentAlignment = Alignment.Center) {
                     BasicText(
                         text = if (combo) {
                             buildAnnotatedString {
@@ -90,15 +101,13 @@ internal fun KeymapPickPage(
                     )
                 }
                 if (combo) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.align(Alignment.CenterEnd), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SmallAction("清空") { state.combo = emptyList() }
                         SmallAction("保存", primary = true, enabled = state.combo.size >= 2) {
                             val added = state.addCombo()
                             if (added != null) onToast("已添加组合键「${added.label}」")
                         }
                     }
-                } else {
-                    Spacer(Modifier.width(32.dp))
                 }
             }
             if (combo) ComboSlots(state)
@@ -123,14 +132,12 @@ internal fun SmallAction(
     SinkBox(
         onClick = { if (enabled) onClick() },
         enabled = enabled,
-        modifier = Modifier.height(30.dp),
+        modifier = Modifier.height(30.dp).graphicsLayer { alpha = if (enabled) 1f else 0.35f },
         shape = RoundedCornerShape(10.dp),
         color = if (primary) RemotePalette.blue else Color.White.copy(alpha = 0.1f),
     ) {
         Box(
-            Modifier
-                .padding(horizontal = 16.dp)
-                .graphicsLayer { alpha = if (enabled) 1f else 0.35f },
+            Modifier.padding(horizontal = 16.dp),
             contentAlignment = Alignment.Center,
         ) {
             BasicText(label, style = TextStyle(fontSize = 13.sp, color = Color.White))
@@ -146,23 +153,36 @@ private fun ComboSlots(state: KeymapState) {
             .fillMaxWidth()
             .height(58.dp)
             .background(Color(0xFF19191C)),
-        horizontalArrangement = Arrangement.Center,
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         repeat(count) { index ->
             if (index > 0) {
                 BasicText(
                     "+",
-                    modifier = Modifier.padding(horizontal = 6.dp),
-                    style = TextStyle(fontSize = 18.sp, color = Color.White.copy(alpha = 0.5f)),
+                    modifier = Modifier.width(16.dp),
+                    style = TextStyle(fontSize = 18.sp, color = Color.White.copy(alpha = 0.5f), textAlign = TextAlign.Center),
                 )
             }
-            val filled = index < state.combo.size
+            val keyLabel = state.combo.getOrNull(index)
+            val filled = keyLabel != null
             val next = index == state.combo.size
+            val motion = LocalPrototypeMotion.current
+            val breath = if (next && !motion.reduced) {
+                val fraction = rememberLoopFraction(1600)
+                1f - .45f * OreachMotion.inOut.transform(2f * minOf(fraction, 1f - fraction))
+            } else 1f
+            val entry = remember(keyLabel, motion.reduced) { Animatable(if (filled && !motion.reduced) 0f else 1f) }
+            LaunchedEffect(entry) { if (entry.value < 1f) entry.animateTo(1f, tween(450, easing = OreachMotion.bounce)) }
             Box(
                 modifier = Modifier
                     .widthIn(min = 70.dp)
                     .height(36.dp)
+                    .graphicsLayer {
+                        alpha = breath * entry.value.coerceIn(0f, 1f)
+                        scaleX = .4f + .6f * entry.value
+                        scaleY = scaleX
+                    }
                     .clip(RoundedCornerShape(10.dp))
                     .background(
                         if (filled) RemotePalette.blue else {
@@ -171,7 +191,7 @@ private fun ComboSlots(state: KeymapState) {
                     )
                     .then(
                         if (next) {
-                            Modifier.border(1.5.dp, RemotePalette.blue, RoundedCornerShape(10.dp))
+                            Modifier.keymapDashedOutline(RemotePalette.blue, 10.dp)
                         } else {
                             Modifier
                         },
@@ -180,11 +200,11 @@ private fun ComboSlots(state: KeymapState) {
                 contentAlignment = Alignment.Center,
             ) {
                 BasicText(
-                    if (filled) state.combo[index] else if (next) "请添加" else "",
+                    keyLabel ?: "请添加",
                     style = TextStyle(
                         fontSize = 13.sp,
                         fontWeight = if (filled) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (filled) Color.White else Color.White.copy(alpha = 0.8f),
+                        color = if (filled) Color.White else Color.White.copy(alpha = if (next) 0.8f else 0.4f),
                     ),
                 )
             }
@@ -199,19 +219,20 @@ private fun PickTabs(state: KeymapState, combo: Boolean) {
     } else {
         listOf(KeymapTab.MAIN to "主键盘", KeymapTab.MOUSE to "鼠标按键与轮盘", KeymapTab.FN to "功能键")
     }
-    Row(
+    val indicator = rememberPrototypeIndicator()
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(36.dp)
+            .height(32.dp)
             .background(Color(0xFF19191C))
             .padding(horizontal = 40.dp),
-        horizontalArrangement = Arrangement.spacedBy(26.dp),
     ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) {
         tabs.forEach { (tab, label) ->
             val on = state.tab == tab
             Box(
-                modifier = Modifier
-                    .height(36.dp)
+                modifier = indicator.anchor(tab)
+                    .height(32.dp)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -226,17 +247,11 @@ private fun PickTabs(state: KeymapState, combo: Boolean) {
                         color = if (on) RemotePalette.blue else Color.White.copy(alpha = 0.62f),
                     ),
                 )
-                if (on) {
-                    Box(
-                        Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .height(2.5.dp)
-                            .background(RemotePalette.blue, RoundedCornerShape(2.dp)),
-                    )
-                }
             }
         }
+        }
+        indicator.Track(state.tab, RemotePalette.blue, 2.5.dp, Modifier.align(Alignment.BottomStart),
+            motion = tween(620, easing = OreachMotion.spring))
     }
 }
 
@@ -366,6 +381,9 @@ private fun FullKeyboardBoard(
                 onSelect = { state.side = if (it == 0) KeymapSide.CTRL else KeymapSide.NUM },
                 modifier = Modifier.fillMaxWidth(),
                 mini = true,
+                itemHeight = 35.dp,
+                trackColor = Color(0xFF242426),
+                indicatorMotion = tween(620, easing = OreachMotion.spring),
             )
             val rows = if (state.side == KeymapSide.CTRL) sideCtrlRows else sideNumRows
             rows.forEach { row ->
@@ -468,10 +486,11 @@ private fun MouseBoard(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                row.forEach { item ->
+                row.forEachIndexed { index, item ->
                     TileButton(
                         modifier = Modifier.weight(1f),
                         title = item.text,
+                        stagger = index,
                         onClick = {
                             if (combo) {
                                 addComboPart(state, item.text.removePrefix("鼠标"), onToast)
@@ -526,10 +545,11 @@ private fun FnBoard(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            items.forEach { (icon, label) ->
+            items.forEachIndexed { index, (icon, label) ->
                 TileButton(
                     modifier = Modifier.weight(1f),
                     title = label,
+                    stagger = index,
                     onClick = {
                         state.addKey(KeymapKeyType.FN, label, icon)
                         onToast("已添加「$label」，拖到合适的位置")
@@ -553,6 +573,7 @@ private fun TileButton(
     title: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    stagger: Int = 0,
     content: @Composable () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -565,6 +586,7 @@ private fun TileButton(
     Box(
         modifier = modifier
             .height(92.dp)
+            .prototypeEnter(stagger, PrototypeEnter.ListItem, title)
             .clip(RoundedCornerShape(14.dp))
             .background(bg)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),

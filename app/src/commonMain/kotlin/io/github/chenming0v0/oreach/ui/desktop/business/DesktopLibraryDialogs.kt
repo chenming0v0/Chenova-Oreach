@@ -12,16 +12,17 @@ import io.github.chenming0v0.oreach.ui.integration.*
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 
 @Composable
-internal fun ProfileChoice(model: DesktopModel, selected: String?, onSelect: (String) -> Unit) {
+internal fun ProfileChoice(model: DesktopModel, selected: String?, includeTailnet: Boolean = true, onSelect: (String) -> Unit) {
     DialogDesc("选择设备所在的账号", 4.dp)
-    model.snapshot.orderedIdentities().forEach { identity ->
+    val identities = model.snapshot.orderedIdentities().filter { includeTailnet || it.source != IdentitySource.Tailscale }
+    identities.forEach { identity ->
         Row(Modifier.fillMaxWidth().clickable { onSelect(identity.id) }.padding(horizontal = 24.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             DCheck(selected == identity.id)
             DTxt("${identity.sourceName} · ${identity.username}", size = 14.sp)
         }
     }
-    if (model.identities().isEmpty()) BtnRow {
+    if (identities.isEmpty()) BtnRow {
         DPrimaryButton("登录", Modifier.weight(1f)) { model.openModal(LoginPickModal()) }
     }
 }

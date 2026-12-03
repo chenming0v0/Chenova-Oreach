@@ -33,9 +33,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -43,6 +52,9 @@ import io.github.chenming0v0.oreach.ui.keymap.KeymapEditOverlay
 import io.github.chenming0v0.oreach.ui.keymap.KeymapLayer
 import io.github.chenming0v0.oreach.ui.keymap.KeymapState
 import io.github.chenming0v0.oreach.ui.keymap.MouseGlyph
+import io.github.chenming0v0.oreach.ui.phone.BindPhoneSessionBack
+import io.github.chenming0v0.oreach.ui.theme.PrototypeEnter
+import io.github.chenming0v0.oreach.ui.theme.prototypeEnter
 
 /**
  * 手机横屏远控画面。
@@ -58,24 +70,51 @@ fun PhoneRemoteScreen(
     modifier: Modifier = Modifier,
     onToast: (String) -> Unit = {},
     guideSeen: Boolean = true,
-    onGuideDone: () -> Unit = {},
+    guideReady: Boolean = true,
+    onGuideShown: () -> Unit = {},
 ) {
     var guideStep by remember { mutableStateOf(0) }
+    var operationBounds by remember { mutableStateOf<Rect?>(null) }
     var powerConfirm by remember { mutableStateOf<Boolean?>(null) }
     val pip = state.runtime.pictureInPicture
-    val input = rememberRemoteInput(state) { state.runtime.inputSuspended || pip || keymap.edit || guideStep != 0 || powerConfirm != null }
+    val input = rememberRemoteInput(state) {
+        state.runtime.inputSuspended || pip || keymap.edit || guideStep != 0 || powerConfirm != null || state.exitConfirmOpen
+    }
     val onExit = { input.releaseAll(); state.requestStop() }
     val onMinimize = { input.releaseAll(); state.requestMinimize() }
+    val closeKeyboard = { input.releaseAll(); state.modifiers = emptyList(); state.keyboardTab = null }
+    BindPhoneSessionBack {
+        when {
+            pip -> false
+            state.exitConfirmOpen -> { state.exitConfirmOpen = false; true }
+            powerConfirm != null -> { powerConfirm = null; true }
+            state.stopRequested || state.runtime.stopping -> true
+            guideStep != 0 -> { guideStep = 0; true }
+            state.keyboardTab != null -> { closeKeyboard(); true }
+            keymap.pick != null -> { keymap.enterPick(null); true }
+            keymap.edit -> { keymap.cancelEdit(); true }
+            state.panelOpen && state.page != RemotePanelPage.MAIN -> { state.navigate(state.backFromPage(), backward = true); true }
+            state.panelOpen -> { state.closePanel(); true }
+            else -> { input.releaseAll(); state.exitConfirmOpen = true; true }
+        }
+    }
     val focused = LocalWindowInfo.current.isWindowFocused
     LaunchedEffect(state.canControl, state.minimized, focused, state.runtime.inputSuspended, pip) {
         if (state.runtime.inputSuspended || pip) {
             input.releaseAll()
-            state.closePanel(); state.keyboardTab = null
+            state.closePanel(); state.keyboardTab = null; state.exitConfirmOpen = false
         }
         if (!state.canControl || state.minimized || !focused || state.runtime.inputSuspended || pip) { state.rightButtonMode = false; state.modifiers = emptyList() }
     }
-    LaunchedEffect(guideSeen, state.watchOnly) {
-        if (!guideSeen && !state.watchOnly) {
+    val canShowGuide = guideReady && !pip && !state.minimized && !state.fullscreen &&
+        !state.runtime.inputSuspended && !state.stopRequested && state.runtime.error == null && !state.runtime.stopping &&
+        !state.exitConfirmOpen && powerConfirm == null
+    LaunchedEffect(canShowGuide, guideSeen, state.watchOnly) {
+        if (!canShowGuide) {
+            guideStep = 0
+        } else if (!guideSeen && !state.watchOnly && guideStep == 0 && !keymap.edit) {
+            closeKeyboard()
+            state.closePanel()
             guideStep = 1
         }
     }
@@ -84,6 +123,7 @@ fun PhoneRemoteScreen(
     val barHidden = state.hideBar == HideBarMode.ALL ||
         (state.hideBar == HideBarMode.KEYMAP && keymap.on)
     val railWidth = if (state.fullscreen || pip) 0.dp else 72.dp
+    val operationTarget = if (guideStep == 0) Modifier else Modifier.onGloballyPositioned { operationBounds = it.boundsInRoot() }
 
     Box(modifier.fillMaxSize().background(Color.Black)) {
         Box(
@@ -96,8 +136,9 @@ fun PhoneRemoteScreen(
                 state = state,
                 keymap = keymap,
                 guideStep = guideStep,
-                modalOpen = powerConfirm != null,
+                modalOpen = powerConfirm != null || state.exitConfirmOpen,
                 input = input,
+                onToast = onToast,
                 mediaContent = mediaContent,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -108,7 +149,7 @@ fun PhoneRemoteScreen(
                 state.fullscreen -> {
                     RemoteFullscreenHandle(
                         onClick = { state.toggleFullscreen() },
-                        modifier = Modifier.align(Alignment.CenterEnd),
+                        modifier = Modifier.align(Alignment.CenterEnd).then(operationTarget),
                     )
                 }
                 keyboardOpen || editOverlay -> Unit
@@ -130,7 +171,11 @@ fun PhoneRemoteScreen(
                         onKeyboard = {
                             input.releaseAll()
                             state.closePanel()
-                            if (input.enabled && state.keyboardTab == null) state.keyboardTab = RemoteKeyboardTab.PC
+                            if (state.keyboardTab == null) state.keyboardTab = when {
+                                !state.actions.keyboardAvailable -> RemoteKeyboardTab.IME
+                                !state.actions.textAvailable && state.lastKeyboardTab == RemoteKeyboardTab.IME -> RemoteKeyboardTab.PC
+                                else -> state.lastKeyboardTab
+                            }
                         },
                         onShowDesktop = {
                             input.chord("Win+D")
@@ -139,6 +184,9 @@ fun PhoneRemoteScreen(
                             input.chord("Win+Tab")
                         },
                         modifier = Modifier.align(Alignment.CenterEnd),
+                        opsModifier = operationTarget,
+                        keyboardEnabled = input.enabled && (state.actions.keyboardAvailable || state.actions.textAvailable),
+                        shortcutsEnabled = input.enabled && state.actions.keyboardAvailable,
                     )
                 }
             }
@@ -159,15 +207,15 @@ fun PhoneRemoteScreen(
                         state = state,
                         keymap = keymap,
                         onNavigate = { state.navigate(it) },
-                        onBack = { state.navigate(state.backFromPage()) },
+                        onBack = { state.navigate(state.backFromPage(), backward = true) },
                         input = input,
                         onToast = onToast,
                         onMinimize = onMinimize,
-                        onExit = onExit,
+                        onExit = { input.releaseAll(); state.exitConfirmOpen = true },
                         onConfirmPower = { restart -> if (state.canControl && state.actions.power != null) powerConfirm = restart },
                         onStartOperationGuide = {
                             state.closePanel()
-                            guideStep = 1
+                            if (canShowGuide) { input.releaseAll(); guideStep = 1 }
                         },
                         onEditKeymap = {
                             state.closePanel()
@@ -179,7 +227,8 @@ fun PhoneRemoteScreen(
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
                             .width(300.dp)
-                            .fillMaxHeight(),
+                            .fillMaxHeight()
+                            .prototypeEnter(kind = PrototypeEnter.Rail),
                     )
                 }
             }
@@ -188,11 +237,13 @@ fun PhoneRemoteScreen(
                 RemoteKeyboardPanel(
                     state = state,
                     input = input,
-                    onClose = { state.keyboardTab = null },
+                    onClose = closeKeyboard,
+                    onToast = onToast,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
-                        .fillMaxHeight(0.74f),
+                        .fillMaxHeight(0.74f)
+                        .prototypeEnter(kind = PrototypeEnter.Bottom),
                 )
             }
 
@@ -202,14 +253,13 @@ fun PhoneRemoteScreen(
                 modifier = Modifier.fillMaxSize(),
             )
 
-            if (guideStep != 0) {
+            if (guideStep != 0 && canShowGuide) {
+                if (guideStep == 1) LaunchedEffect(Unit) { onGuideShown() }
                 OperationGuide(
                     step = guideStep,
+                    operationBounds = operationBounds,
                     onStep = { guideStep = it },
-                    onDone = {
-                        guideStep = 0
-                        onGuideDone()
-                    },
+                    onDone = { guideStep = 0 },
                 )
             }
 
@@ -240,6 +290,7 @@ fun PhoneRemoteScreen(
                     },
                 )
             }
+            RemoteExitSheet(state, onExit)
         }
     }
 }
@@ -281,6 +332,7 @@ private fun PhoneStage(
     guideStep: Int,
     modalOpen: Boolean,
     input: RemoteInputController,
+    onToast: (String) -> Unit,
     mediaContent: @Composable (Modifier, RemoteSurfaceOptions) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -312,13 +364,14 @@ private fun PhoneStage(
                 state = state,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(start = 26.dp, top = 26.dp),
+                    .padding(start = 26.dp, top = 26.dp)
+                    .prototypeEnter(2),
                 compact = true,
                 withBackground = false,
             )
             ZoneStrip(
-                onSecondaryRightMode = { state.rightButtonMode = it && state.canControl && state.actions.rightButtonAvailable },
-                onUnavailable = { state.unavailable("快捷操作键") },
+                onSecondaryRightMode = { state.rightButtonMode = it && input.enabled && state.actions.rightButtonAvailable },
+                onUnavailable = { onToast("快捷操作键：敬请期待") },
             )
         }
     }
@@ -345,24 +398,27 @@ private fun RemoteDesk(
             KeymapLayer(
                 state = keymap, input = input,
                 onFunction = { when (it) {
-                    io.github.chenming0v0.oreach.ui.keymap.KeymapFunction.KEYBOARD -> state.keyboardTab = RemoteKeyboardTab.PC
+                    io.github.chenming0v0.oreach.ui.keymap.KeymapFunction.KEYBOARD -> state.keyboardTab = state.lastKeyboardTab
                     io.github.chenming0v0.oreach.ui.keymap.KeymapFunction.HIDE_KEYS -> { input.releaseAll(); keymap.toggle() }
                 } },
                 modifier = Modifier.fillMaxSize(), pointerCaptured = state.runtime.pointerCaptured,
                 onHaptic = state.actions.haptic,
             )
-            val showMouse = state.canControl && !keymap.on &&
+            val showMouse = state.canControl && !keymap.on && !state.panelOpen && state.keyboardTab == null && !modalOpen &&
                 (if (state.touchMode == TouchMode.POINTER) state.showMouseButtons else state.virtualMouse)
             if (showMouse) Row(
-                Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 34.dp),
+                Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 34.dp).prototypeEnter(1),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                MouseButton("L", if (state.rightButtonMode) RemoteMouseButton.RIGHT else RemoteMouseButton.LEFT, input)
-                MouseButton("R", RemoteMouseButton.RIGHT, input)
-                WheelCluster(input)
+                if (state.actions.mouseButtonsAvailable) {
+                    MouseButton("L", if (state.rightButtonMode) RemoteMouseButton.RIGHT else RemoteMouseButton.LEFT, input)
+                    MouseButton("R", RemoteMouseButton.RIGHT, input)
+                }
+                if (state.actions.wheelAvailable) WheelCluster(input)
             }
             if (state.watchOnly) Badge("仅观看 · 不会操作对方", Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 32.dp))
-            if (state.rightButtonMode) Badge("右键模式 · 松手恢复", Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 32.dp))
+            if (state.rightButtonMode) Badge("右键模式 · 松手恢复",
+                Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 32.dp), Color(0xFF245BB3))
             if (state.actions.input == null && !state.watchOnly) Badge("虚拟输入当前不可用", Modifier.align(Alignment.TopCenter).padding(top = 14.dp))
         }
     }
@@ -370,8 +426,14 @@ private fun RemoteDesk(
 
 @Composable
 private fun MouseButton(side: String, button: RemoteMouseButton, input: RemoteInputController) {
+    val buttons = listOf(RemoteButton.Mouse(button))
     Box(Modifier.size(46.dp).background(Color(0x8C24242A), CircleShape)
-        .remotePress(input, listOf(RemoteButton.Mouse(button)))
+        .semantics {
+            role = Role.Button
+            contentDescription = if (side == "L") "鼠标左键" else "鼠标右键"
+            if (input.enabled) onClick { input.tap(buttons); true } else disabled()
+        }
+        .remotePress(input, buttons)
         .border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape), contentAlignment = Alignment.Center) {
         MouseGlyph(side = side, size = 24.dp, tint = Color.White)
     }
@@ -391,7 +453,8 @@ private fun WheelCluster(input: RemoteInputController) {
     ) {
         SinkBox(
             onClick = { input.scroll(vertical = 120) },
-            modifier = Modifier.width(28.dp).height(26.dp),
+            enabled = input.enabled,
+            modifier = Modifier.width(28.dp).height(26.dp).semantics { contentDescription = "向上滚动" },
             shape = RoundedCornerShape(13.dp),
             color = Color.Transparent,
         ) {
@@ -402,7 +465,8 @@ private fun WheelCluster(input: RemoteInputController) {
         Box(Modifier.size(7.dp).background(RemotePalette.blue, CircleShape))
         SinkBox(
             onClick = { input.scroll(vertical = -120) },
-            modifier = Modifier.width(28.dp).height(26.dp),
+            enabled = input.enabled,
+            modifier = Modifier.width(28.dp).height(26.dp).semantics { contentDescription = "向下滚动" },
             shape = RoundedCornerShape(13.dp),
             color = Color.Transparent,
         ) {

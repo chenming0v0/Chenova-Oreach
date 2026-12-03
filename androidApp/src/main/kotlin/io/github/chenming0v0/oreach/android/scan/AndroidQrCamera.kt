@@ -19,7 +19,7 @@ import io.github.chenming0v0.oreach.ui.scan.LocalScanTools
 
 /** 相机与选图结果共用当前页面回调；结果仍由共享层预览确认。 */
 @Composable
-fun AndroidQrCamera(activity: ComponentActivity, modifier: Modifier, onResult: (String) -> Unit, onError: (String) -> Unit) {
+fun AndroidQrCamera(activity: ComponentActivity, modifier: Modifier, onResult: (String) -> Unit, onError: (String?) -> Unit) {
     val latestResult by rememberUpdatedState(onResult)
     val latestError by rememberUpdatedState(onError)
     val tools = LocalScanTools.current as? AndroidScanTools ?: rememberAndroidScanTools(activity)
@@ -30,9 +30,16 @@ fun AndroidQrCamera(activity: ComponentActivity, modifier: Modifier, onResult: (
     }
     fun hasPermission() = ContextCompat.checkSelfPermission(activity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
     var granted by remember(activity) { mutableStateOf(hasPermission()) }
+    var deniedNotice by remember(activity) { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         granted = allowed
-        if (!allowed) latestError("没有相机权限，允许后就能扫码，也可以从相册选择图片")
+        if (!allowed) {
+            deniedNotice = true
+            latestError("没有相机权限，允许后就能扫码，也可以从相册选择图片")
+        }
+    }
+    LaunchedEffect(granted, deniedNotice) {
+        if (granted && deniedNotice) { deniedNotice = false; latestError(null) }
     }
     DisposableEffect(activity) {
         val observer = LifecycleEventObserver { _, event ->

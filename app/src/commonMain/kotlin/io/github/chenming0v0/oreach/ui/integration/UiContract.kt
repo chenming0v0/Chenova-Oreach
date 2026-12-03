@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 /** Accepted只表示操作已交给真实store；连接成功必须观察媒体首帧。 */
 sealed interface UiResult {
     data class Accepted(val message: String = "请求已提交") : UiResult
-    data class Completed(val message: String) : UiResult
+    data class Completed(val message: String, val inputEcho: String? = null) : UiResult
     data class Unavailable(val reason: String) : UiResult
 }
 
@@ -36,8 +36,10 @@ sealed interface UiAction {
     data class LoginTailscaleKey(val key: String) : UiAction
     data object LogoutTailscale : UiAction
     data class Discover(val device: SavedDevice, val port: String = "") : UiAction
+    data class CancelDiscovery(val deviceKey: String) : UiAction
     data class SelectRoute(val routeId: String?) : UiAction
     data class MeasureServer(val profileId: String) : UiAction
+    data object MeasureServers : UiAction
     data class MeasureDevice(val device: SavedDevice) : UiAction
     data class Listen(val profileId: String, val enabled: Boolean) : UiAction
     data class ListenTailnet(val enabled: Boolean, val port: String = TAILNET_MEDIA_PORT.toString()) : UiAction

@@ -2,7 +2,8 @@
 package io.github.chenming0v0.oreach.ui.scan
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -51,6 +52,11 @@ import io.github.chenming0v0.oreach.ui.session.SinkBox
 import io.github.chenming0v0.oreach.ui.session.SourceSquare
 import io.github.chenming0v0.oreach.ui.session.rememberLoopFraction
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
+import io.github.chenming0v0.oreach.ui.theme.LocalPrototypeMotion
+import io.github.chenming0v0.oreach.ui.theme.OreachMotion
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.dialog
+import androidx.compose.ui.semantics.semantics
 
 @Composable
 internal fun ScanSheet(
@@ -61,11 +67,12 @@ internal fun ScanSheet(
     onCancel: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    var appeared by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { appeared = true }
+    val reduced = LocalPrototypeMotion.current.reduced
+    var appeared by remember(reduced) { mutableStateOf(reduced) }
+    LaunchedEffect(reduced) { appeared = true }
     val appear by animateFloatAsState(
         targetValue = if (appeared) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = 260f),
+        animationSpec = if (reduced) snap() else tween(OreachMotion.sheetMs, easing = OreachMotion.spring),
         label = "scan-sheet",
     )
     val canLogin = result !is ScanResult.Desktop || loggedInName != null
@@ -74,9 +81,10 @@ internal fun ScanSheet(
             .padding(horizontal = 12.dp)
             .padding(bottom = 18.dp)
             .fillMaxWidth()
+            .semantics { dialog(); contentDescription = "扫描结果" }
             .graphicsLayer {
-                translationY = (1f - appear) * 60.dp.toPx()
-                alpha = 0.35f + 0.65f * appear
+                translationY = (1f - appear) * 46.dp.toPx()
+                alpha = appear.coerceIn(0f, 1f)
             }
             .clip(RoundedCornerShape(30.dp))
             .background(OreachTheme.colors.dialog)
@@ -143,7 +151,7 @@ private fun ResultRow(icon: String, color: Color, title: String, sub: String) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(OreachTheme.colors.surface2)
+            .background(OreachTheme.colors.let { if (it.isDark) it.surface3 else it.surface2 })
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -180,7 +188,7 @@ private fun SheetButton(
         color = if (primary) OreachTheme.colors.primary else OreachTheme.colors.surface3,
         pressedScale = 0.97f,
     ) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             BasicText(
                 label,
                 style = TextStyle(

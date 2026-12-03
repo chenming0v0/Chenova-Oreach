@@ -48,7 +48,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -76,11 +78,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.ui.theme.PrototypeGlyph
+import io.github.chenming0v0.oreach.ui.theme.PrototypeRefreshMark
 import io.github.chenming0v0.oreach.ui.theme.PrototypeArtwork
 import io.github.chenming0v0.oreach.ui.theme.PrototypeAvatar
 import io.github.chenming0v0.oreach.ui.theme.PrototypeCrop
 import io.github.chenming0v0.oreach.ui.theme.PrototypeRouteBackground
 import io.github.chenming0v0.oreach.ui.theme.PrototypeModal
+import io.github.chenming0v0.oreach.ui.theme.ReportPrototypeModalTitle
 import io.github.chenming0v0.oreach.ui.theme.prototypePress
 import io.github.chenming0v0.oreach.ui.theme.OreachColors
 import io.github.chenming0v0.oreach.ui.theme.PrototypeSwitch
@@ -306,13 +310,14 @@ fun PhoneMiniButton(text: String, onClick: () -> Unit) {
 }
 
 @Composable
-fun PhoneIconButton(icon: String, size: Dp = 34.dp, iconSize: Dp = 20.dp, tint: Color? = null, onClick: () -> Unit) {
+fun PhoneIconButton(icon: String, size: Dp = 34.dp, iconSize: Dp = 20.dp, tint: Color? = null, label: String? = null, onClick: () -> Unit) {
     val c = OreachTheme.colors
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     Box(
         Modifier.size(size).prototypePress(interaction, scale = OreachMotion.iconScale).clip(CircleShape).background(if (pressed) c.surfacePressed else Color.Transparent)
-            .clickable(interaction, null, onClick = onClick),
+            .clickable(interaction, null, role = Role.Button, onClick = onClick)
+            .then(if (label == null) Modifier else Modifier.semantics { contentDescription = label }),
         contentAlignment = Alignment.Center,
     ) {
         PhoneIcon(icon, iconSize, tint ?: c.onSurface2, 1.8f)
@@ -320,8 +325,9 @@ fun PhoneIconButton(icon: String, size: Dp = 34.dp, iconSize: Dp = 20.dp, tint: 
 }
 
 @Composable
-fun PhoneSwitch(on: Boolean, onToggle: () -> Unit, enabled: Boolean = true) {
-    PrototypeSwitch(on, onChange = { onToggle() }, enabled = enabled)
+fun PhoneSwitch(on: Boolean, onToggle: () -> Unit, enabled: Boolean = true, label: String? = null) {
+    PrototypeSwitch(on, onChange = { onToggle() }, enabled = enabled,
+        modifier = if (label == null) Modifier else Modifier.semantics { contentDescription = label })
 }
 
 /* ------------------------------------------------------------------ */
@@ -349,6 +355,10 @@ fun PhoneRow(
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
     divider: Boolean = false,
+    contentStart: Dp = 18.dp,
+    contentEnd: Dp = 16.dp,
+    verticalPadding: Dp = 14.dp,
+    subSuffix: String? = null,
     end: @Composable RowScope.() -> Unit = {},
 ) {
     val c = OreachTheme.colors
@@ -359,7 +369,7 @@ fun PhoneRow(
                 .drawBehind {
                     if (divider) drawRect(c.divider, Offset(62.dp.toPx(), 0f), Size(size.width - 62.dp.toPx(), 1.dp.toPx()))
                 }
-                .padding(start = 18.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
+                .padding(start = contentStart, end = contentEnd, top = verticalPadding, bottom = verticalPadding),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -373,7 +383,14 @@ fun PhoneRow(
                 PText(title, PhoneType.rowTitle, if (enabled) c.onSurface else c.onSurface3, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (sub != null) {
                     Spacer(Modifier.height(3.dp))
-                    PText(sub, PhoneType.small.copy(fontSize = 13.sp, lineHeight = 18.sp), c.onSurface2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val subStyle = PhoneType.small.copy(fontSize = 13.sp, lineHeight = 18.sp)
+                    if (subSuffix == null) {
+                        PText(sub, subStyle, c.onSurface2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    } else Row {
+                        PText(sub, subStyle, c.onSurface2, modifier = Modifier.weight(1f, fill = false),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        PText(" · $subSuffix", subStyle, c.onSurface2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
             end()
@@ -389,10 +406,10 @@ fun PhoneRow(
 internal fun phonePageHorizontalPadding(width: Dp): Dp = maxOf(16.dp, (width - 760.dp) / 2f)
 
 @Composable
-fun PhonePageColumn(content: @Composable ColumnScope.() -> Unit) {
+fun PhonePageColumn(scroll: androidx.compose.foundation.ScrollState = rememberScrollState(), content: @Composable ColumnScope.() -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            Modifier.fillMaxSize().verticalScroll(scroll)
                 .padding(horizontal = phonePageHorizontalPadding(maxWidth))
                 .padding(bottom = 28.dp),
             content = content,
@@ -407,7 +424,7 @@ fun LargeTitle(title: String, modifier: Modifier = Modifier, end: @Composable Ro
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        PText(title, PhoneType.largeTitle, maxLines = 1)
+        PText(title, PhoneType.largeTitle, modifier = Modifier.semantics { heading() }, maxLines = 1)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), content = end)
     }
 }
@@ -486,7 +503,7 @@ fun PhoneTextField(
         decorationBox = { inner ->
             Box(
                 Modifier.fillMaxSize().clip(shape)
-                    .background(background ?: c.surface3)
+                    .background(background ?: if (c.isDark) c.surface3 else c.surface2)
                     .border(1.5.dp, if (focused) c.primary else Color.Transparent, shape)
                     .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.CenterStart,
@@ -518,15 +535,22 @@ fun PhoneDialog(wide: Boolean = false, onDismiss: () -> Unit, content: @Composab
 }
 
 @Composable
-fun DialogTitle(text: String) {
-    PText(text, PhoneType.dialogTitle, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp).padding(top = 0.dp), textAlign = TextAlign.Center)
+fun DialogTitle(text: String, compact: Boolean = false, accessory: (@Composable () -> Unit)? = null) {
+    ReportPrototypeModalTitle(text)
+    val inset = if (accessory == null) 24.dp else 52.dp
+    Box(Modifier.fillMaxWidth()) {
+        PText(text, PhoneType.dialogTitle, modifier = Modifier.fillMaxWidth()
+            .padding(start = inset, end = inset, top = if (compact) 0.dp else 6.dp, bottom = 6.dp),
+            textAlign = TextAlign.Center)
+        if (accessory != null) Box(Modifier.align(Alignment.TopEnd).padding(end = 18.dp)) { accessory() }
+    }
 }
 
 @Composable
-fun DialogDesc(text: String, modifier: Modifier = Modifier) {
+fun DialogDesc(text: String, modifier: Modifier = Modifier, bottomPadding: Dp = 16.dp) {
     PText(
         text, PhoneType.small, OreachTheme.colors.onSurface2,
-        modifier = modifier.fillMaxWidth().padding(start = 28.dp, end = 28.dp, top = 4.dp, bottom = 16.dp),
+        modifier = modifier.fillMaxWidth().padding(start = 28.dp, end = 28.dp, top = 4.dp, bottom = bottomPadding),
         textAlign = TextAlign.Center,
     )
 }
@@ -538,18 +562,23 @@ fun DialogSection(text: String) {
 }
 
 @Composable
-fun DialogRow(key: String, value: String, modifier: Modifier = Modifier, mono: Boolean = false, end: (@Composable RowScope.() -> Unit)? = null) {
+fun DialogRow(key: String, value: String, modifier: Modifier = Modifier, mono: Boolean = false,
+    description: String? = null, flexibleKey: Boolean = false, end: (@Composable RowScope.() -> Unit)? = null) {
     val c = OreachTheme.colors
     Row(
         modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 24.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = if (description == null) Alignment.CenterVertically else Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        PText(key, PhoneType.label, c.onSurface2, Modifier.width(72.dp))
-        if (mono) {
-            PText(value, PhoneType.mono, modifier = Modifier.weight(1f))
+        PText(key, PhoneType.label, c.onSurface2, if (flexibleKey) Modifier.weight(1f) else Modifier.width(72.dp))
+        val style = if (mono) PhoneType.mono else PhoneType.body
+        if (description == null) {
+            PText(value, style, modifier = if (flexibleKey) Modifier else Modifier.weight(1f))
         } else {
-            PText(value, PhoneType.body, modifier = Modifier.weight(1f))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                PText(value, style)
+                PText(description, PhoneType.small, c.onSurface2)
+            }
         }
         if (end != null) end()
     }
@@ -561,19 +590,20 @@ fun ColumnScope.DialogBody(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-fun DialogButtons(content: @Composable RowScope.() -> Unit) {
+fun DialogButtons(top: Dp = 16.dp, content: @Composable RowScope.() -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 16.dp),
+        Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = top),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         content = content,
     )
 }
 
 @Composable
-fun DialogLink(text: String, color: Color? = null, onClick: () -> Unit) {
+fun DialogLink(text: String, color: Color? = null, compact: Boolean = false, onClick: () -> Unit) {
     Pressable(Modifier, onClick = onClick) {
-        Box(Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) {
-            PText(text, PhoneType.body, color ?: OreachTheme.colors.primary)
+        Box(Modifier.padding(horizontal = 6.dp, vertical = if (compact) 0.dp else 4.dp)) {
+            val type = if (compact) PhoneType.body.copy(fontSize = 14.sp, lineHeight = 18.sp) else PhoneType.body
+            PText(text, type, color ?: OreachTheme.colors.primary)
         }
     }
 }
@@ -597,13 +627,14 @@ fun DialogSteps(current: Int) {
 fun FingerprintBox(groups: List<String>) {
     val rows = groups.chunked(4)
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 10.dp)
-            .clip(RoundedCornerShape(16.dp)).background(OreachTheme.colors.surface3)
+        Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 2.dp, bottom = 10.dp)
+            .clip(RoundedCornerShape(16.dp)).background(OreachTheme.colors.let { if (it.isDark) it.surface3 else it.surface2 })
             .padding(horizontal = 12.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         rows.forEach { row ->
-            Row(horizontalArrangement = Arrangement.Center) {
+            Row(Modifier.heightIn(min = 26.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 row.forEach { group ->
                     PText(group, PhoneType.monoLarge, modifier = Modifier.padding(horizontal = 7.dp), maxLines = 1)
                 }
@@ -636,16 +667,17 @@ fun Spinner(color: Color, size: Dp = 22.dp) {
 }
 
 @Composable
-fun WaitingBox(text: String, color: Color? = null, sub: String? = null) {
+fun WaitingBox(text: String, color: Color? = null, sub: String? = null, refreshMark: Boolean = false) {
     val c = OreachTheme.colors
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 6.dp)
-            .clip(RoundedCornerShape(18.dp)).background(c.surface3)
+            .clip(RoundedCornerShape(18.dp)).background(if (c.isDark) c.surface3 else c.surface2)
             .padding(horizontal = 16.dp, vertical = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Spinner(color ?: c.primary)
+        if (refreshMark) PrototypeRefreshMark(color ?: c.primary)
+        else Spinner(color ?: c.primary)
         Column(Modifier.weight(1f)) {
             PText(text, PhoneType.bodyTight, c.onSurface)
             if (sub != null) {
@@ -731,13 +763,13 @@ fun PortraitThumb(modifier: Modifier = Modifier, positionY: Float = PrototypeCro
 }
 
 @Composable
-fun DeviceThumb(device: PhoneDevice, modifier: Modifier = Modifier, positionY: Float = PrototypeCrop.thumbnail) {
+fun DeviceThumb(device: PhoneDevice, modifier: Modifier = Modifier, positionY: Float = PrototypeCrop.thumbnail, dim: Boolean = false) {
     Box(modifier.clip(RoundedCornerShape(0.dp))) {
         when {
             device.shot -> DesktopThumb(Modifier.fillMaxSize())
-            device.os == DeviceOs.Windows -> LandscapeThumb(Modifier.fillMaxSize(), positionY)
-            else -> PortraitThumb(Modifier.fillMaxSize(), positionY)
+            else -> PrototypeArtwork(device.os != DeviceOs.Windows, Modifier.fillMaxSize(), positionY, dim)
         }
+        if (dim && device.shot) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.30f)))
     }
 }
 

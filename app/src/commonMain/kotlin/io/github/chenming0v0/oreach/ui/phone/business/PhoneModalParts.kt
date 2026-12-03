@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 
@@ -35,16 +36,16 @@ import io.github.chenming0v0.oreach.ui.integration.*
 import io.github.chenming0v0.oreach.ui.theme.*
 
 @Composable
-internal fun MethodRow(kind: SourceKind, title: String, sub: String, icon: String = kind.icon, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun MethodRow(kind: SourceKind, title: String, sub: String, icon: String = kind.icon, modifier: Modifier = Modifier, verticalPadding: Dp = 14.dp, onClick: () -> Unit) {
     val c = OreachTheme.colors
     Pressable(
-        modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 10.dp)
-            .clip(RoundedCornerShape(18.dp)).background(c.surface3),
+        Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 10.dp).then(modifier)
+            .clip(RoundedCornerShape(18.dp)).background(if (c.isDark) c.surface3 else c.surface2),
         scale = 0.93f,
         onClick = onClick,
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = verticalPadding),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -150,12 +151,10 @@ internal fun LineOption(
             ) {
                 PhoneIcon(line.src.icon, 14.dp, Color.White, 2.2f)
             }
-            Column(
-                Modifier.weight(1f).then(if (enabled) Modifier else Modifier.graphicsLayerAlpha(0.45f)),
-            ) {
+            Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     PText(
-                        line.name, PhoneType.rowTitle, if (selected) c.primary else c.onSurface,
+                        line.name, PhoneType.rowTitle, if (selected) c.primary else if (enabled) c.onSurface else c.onSurface3,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                     )
                     if (tag != null) {
@@ -166,10 +165,14 @@ internal fun LineOption(
                 PText(
                     line.sub,
                     PhoneType.caption, if (selected) c.primary else c.onSurface2,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-            PText(line.latencyLabel, PhoneType.caption, c.onSurface2, Modifier.widthIn(max = 112.dp))
+            if (line.base != null && enabled) {
+                Column(horizontalAlignment = Alignment.End) {
+                    PhoneLatency(line.base, state.level(line.base), offline = false, measuring = false)
+                    PText(line.latencyLabel.substringBeforeLast(" · "), PhoneType.micro, c.onSurface2, Modifier.widthIn(max = 112.dp))
+                }
+            } else PText(line.latencyLabel, PhoneType.caption, c.onSurface2, Modifier.widthIn(max = 112.dp))
             Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
                 if (selected) PhoneIcon("check", 20.dp, c.primary, 2.2f)
             }
@@ -192,7 +195,7 @@ internal fun ActionOption(icon: String, title: String, sub: String, link: String
             }
             Column(Modifier.weight(1f)) {
                 PText(title, PhoneType.rowTitle, maxLines = 1)
-                PText(sub, PhoneType.caption, c.onSurface2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                PText(sub, PhoneType.caption, c.onSurface2)
             }
             PText(link, PhoneType.label, c.primary, maxLines = 1)
         }

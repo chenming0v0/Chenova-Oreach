@@ -12,6 +12,7 @@ data class ConnectionRoute(
     val id: String, val name: String, val source: RouteSource, val path: String, val available: Boolean, val reason: String,
     val profileId: String? = null, val targetDeviceId: String? = null, val latency: LatencySample? = null,
     val expiresAt: Long? = null, val grant: String? = null,
+    val unavailableCode: String? = null,
 ) {
     fun usableAt(now: Long) = available && (expiresAt == null || expiresAt > now)
 }

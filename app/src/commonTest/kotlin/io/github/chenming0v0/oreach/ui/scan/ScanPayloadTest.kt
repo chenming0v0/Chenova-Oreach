@@ -12,7 +12,15 @@ class ScanPayloadTest {
         val result = parseScanServerCode("服务器 URL: https://HOST.example:443/\r\n证书 DER SHA-256: $fingerprint\r\n")
         assertEquals("https://host.example", result.url)
         assertEquals(fingerprint, result.fingerprint)
-        assertEquals("host.example", result.name)
+        assertEquals("host", result.name)
+    }
+
+    @Test fun longAddressKeepsOriginAndUsesFirstLabelAsDefaultName() {
+        val longOrigin = "https://oreach-gateway-multiregion-prod.remote-access.control-platform.east.example.invalid:8443"
+        val result = parseScanServerCode("服务器 URL: $longOrigin\n证书 DER SHA-256: $fingerprint")
+        assertEquals("oreach-gateway-multiregion-prod", result.name)
+        assertEquals(longOrigin, result.url)
+        assertEquals(fingerprint, result.fingerprint)
     }
 
     @Test fun publicJsonKeepsNameAndNormalizesCertificateFingerprint() {

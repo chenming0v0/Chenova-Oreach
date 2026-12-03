@@ -6,17 +6,21 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -34,7 +38,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var noticeRow: LinearLayout
     private val applicationState get() = application as OreachApplication
     private lateinit var pipWindow: io.github.chenming0v0.oreach.android.media.AndroidPipWindow
-    private lateinit var rootView: LinearLayout
+    private lateinit var rootView: FrameLayout
     private var pictureInPicture = false
     private var noticeVisible = false
 
@@ -55,20 +59,37 @@ class MainActivity : ComponentActivity() {
             }
             override fun shutdown() = applicationState.sessions.shutdown()
         }
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val root = FrameLayout(this)
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         rootView = root
-        noticeRow = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
-        noticeView = TextView(this).apply { setPadding(24, 12, 24, 8) }
+        val density = resources.displayMetrics.density
+        noticeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xF0242424.toInt())
+                cornerRadius = 18f * density
+            }
+        }
+        noticeView = TextView(this).apply {
+            setTextColor(android.graphics.Color.WHITE)
+            setPadding((16 * density).toInt(), (12 * density).toInt(), (16 * density).toInt(), 0)
+        }
         noticeRow.addView(noticeView)
-        noticeRow.addView(Button(this).apply {
+        val noticeActions = LinearLayout(this).apply { gravity = Gravity.END }
+        noticeActions.addView(Button(this).apply {
             setText(R.string.app_settings)
             setOnClickListener {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
             }
         })
-        root.addView(noticeRow)
+        noticeActions.addView(Button(this).apply {
+            text = "关闭"
+            setOnClickListener { noticeVisible = false; noticeRow.visibility = View.GONE }
+        })
+        noticeRow.addView(noticeActions)
         captureControls = io.github.chenming0v0.oreach.android.media.AndroidCaptureControls(this, applicationState.media, permissions, ::showNotice)
-        root.addView(captureControls.view)
+        content.addView(captureControls.view)
         val phoneBack = PhoneBackController()
         val shared = ComposeView(this).apply {
             setContent {
@@ -91,11 +112,22 @@ class MainActivity : ComponentActivity() {
                         scanner = { modifier, onResult, onError ->
                             io.github.chenming0v0.oreach.android.scan.AndroidQrCamera(this@MainActivity, modifier, onResult, onError)
                         },
+                        onWindowAppearance = { dark, background ->
+                            root.setBackgroundColor(background.toArgb())
+                            WindowCompat.getInsetsController(window, root).apply {
+                                isAppearanceLightStatusBars = !dark
+                                isAppearanceLightNavigationBars = !dark
+                            }
+                        },
                     )
                 }
             }
         }
-        root.addView(shared, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        content.addView(shared, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        root.addView(noticeRow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
+            leftMargin = (16 * density).toInt(); rightMargin = leftMargin; bottomMargin = (84 * density).toInt()
+        })
         setContentView(root)
         onBackPressedDispatcher.addCallback(this) {
             if (phoneBack.handler?.invoke() != true) {

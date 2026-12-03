@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.ui.keymap
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,10 +36,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.chenming0v0.oreach.ui.theme.LocalPrototypeMotion
+import io.github.chenming0v0.oreach.ui.theme.OreachMotion
 import io.github.chenming0v0.oreach.ui.session.Glyph
 import io.github.chenming0v0.oreach.ui.session.OreachConfirmDialog
 import io.github.chenming0v0.oreach.ui.session.OreachDivider
@@ -55,6 +63,7 @@ fun KeymapPanelRows(
     state: KeymapState,
     onEdit: () -> Unit,
     onSettings: () -> Unit,
+    onToggle: () -> Unit = state::toggle,
 ) {
     Column {
         KeymapActionRow(
@@ -64,14 +73,15 @@ fun KeymapPanelRows(
         ) {
             OreachSwitch(
                 checked = state.on,
-                onCheckedChange = { state.toggle() },
+                onCheckedChange = { onToggle() },
+                modifier = Modifier.semantics { contentDescription = "启用按键映射" },
             )
         }
         if (state.on) {
             OreachDivider()
             KeymapActionRow(icon = "pencil", label = "编辑键位", onClick = onEdit)
             OreachDivider()
-            KeymapActionRow(icon = "sliders", label = "其他设置", onClick = { state.beginEdit(); onSettings() })
+            KeymapActionRow(icon = "sliders", label = "其他设置", onClick = onSettings)
         }
     }
 }
@@ -154,12 +164,21 @@ private fun KeymapEditBar(
 ) {
     val scope = rememberCoroutineScope()
     var confirmClear by remember { mutableStateOf(false) }
+    val reduced = LocalPrototypeMotion.current.reduced
+    val entry = remember(reduced) { Animatable(if (reduced) 1f else 0f) }
+    LaunchedEffect(entry) { if (!reduced) entry.animateTo(1f, tween(550, easing = OreachMotion.spring)) }
     Box(Modifier.fillMaxSize()) {
         if (!state.barUp) {
             Row(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = 10.dp)
+                    .graphicsLayer {
+                        translationY = (-24).dp.toPx() * (1f - entry.value)
+                        scaleX = .96f + .04f * entry.value
+                        scaleY = scaleX
+                        alpha = entry.value.coerceIn(0f, 1f)
+                    }
                     .clip(RoundedCornerShape(16.dp))
                     .background(Color(0xDB1E1E22))
                     .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(16.dp))
@@ -174,7 +193,7 @@ private fun KeymapEditBar(
                     color = Color.Transparent,
                 ) {
                     Row(
-                        Modifier.padding(horizontal = 8.dp),
+                        Modifier.fillMaxHeight().padding(horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
@@ -206,7 +225,7 @@ private fun KeymapEditBar(
                     shape = RoundedCornerShape(10.dp),
                     color = RemotePalette.blue,
                 ) {
-                    Box(Modifier.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxHeight().padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
                         BasicText(
                             "保存",
                             style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
@@ -221,6 +240,7 @@ private fun KeymapEditBar(
                 .align(Alignment.TopCenter)
                 .padding(top = if (state.barUp) 0.dp else 56.dp)
                 .size(44.dp, 22.dp)
+                .semantics { contentDescription = if (state.barUp) "展开编辑工具栏" else "收起编辑工具栏" }
                 .clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))
                 .background(Color(0xC71E1E22))
                 .clickable(
@@ -268,7 +288,7 @@ private fun KeymapBarTool(label: String, icon: String? = null, onClick: () -> Un
         color = Color.White.copy(alpha = 0.08f),
     ) {
         Row(
-            Modifier.padding(horizontal = 11.dp),
+            Modifier.fillMaxHeight().padding(horizontal = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -288,7 +308,6 @@ private fun BarSeparator() {
 fun KeymapSettingsPage(
     state: KeymapState,
     modifier: Modifier = Modifier,
-    onDone: () -> Unit = {},
     surfaceOptionsAvailable: Boolean = false,
     hapticsAvailable: Boolean = false,
 ) {
@@ -299,13 +318,6 @@ fun KeymapSettingsPage(
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 18.dp),
         ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val scope = rememberCoroutineScope()
-                SmallAction("取消", enabled = !state.saving) { state.cancelEdit(); onDone() }
-                SmallAction("保存", primary = true, enabled = !state.saving) { scope.launch { if (state.saveEdit()) onDone() } }
-            }
-            state.saveError?.let { BasicText(it, style = TextStyle(color = RemotePalette.red)) }
-            BasicText("以下更改在保存后保留；3D控制需远端捕获鼠标", style = TextStyle(fontSize = 12.sp, color = RemotePalette.white55))
             RemoteSectionTitle("基础设置")
             PanelCard {
                 Column {
@@ -335,9 +347,6 @@ fun KeymapSettingsPage(
                 }
             }
         }
-        if (state.saving) Box(Modifier.fillMaxSize().background(Color(0x88000000)).clickable { }, contentAlignment = Alignment.Center) {
-            BasicText("正在保存键位…", style = TextStyle(color = Color.White))
-        }
     }
 }
 
@@ -346,6 +355,7 @@ private fun SliderRow(
     label: String,
     value: Float,
     range: ClosedFloatingPointRange<Float>,
+    enabled: Boolean = true,
     onChange: (Float) -> Unit,
 ) {
     Row(
@@ -358,6 +368,8 @@ private fun SliderRow(
             onValueChange = onChange,
             modifier = Modifier.width(118.dp),
             valueRange = range,
+            enabled = enabled,
+            label = label,
         )
     }
 }
@@ -422,10 +434,10 @@ private fun Keymap3DPage(
                         Box(Modifier.padding(10.dp)) {
                             OreachSegmented(
                                 options = listOf(
-                                    SegmentOption("跟随鼠标移动"),
-                                    SegmentOption("左键按住拖拽"),
-                                    SegmentOption("右键按住拖拽"),
-                                    SegmentOption("中键按住拖拽"),
+                                    SegmentOption("跟随鼠标移动", enabled = v.on),
+                                    SegmentOption("左键按住拖拽", enabled = v.on),
+                                    SegmentOption("右键按住拖拽", enabled = v.on),
+                                    SegmentOption("中键按住拖拽", enabled = v.on),
                                 ),
                                 selectedIndex = listOf("follow", "left", "right", "mid").indexOf(v.mode).coerceAtLeast(0),
                                 onSelect = { index ->
@@ -445,7 +457,7 @@ private fun Keymap3DPage(
                             Spacer(Modifier.width(12.dp))
                             BasicText("控制区域", modifier = Modifier.weight(1f), style = TextStyle(fontSize = 14.sp, color = Color.White))
                             OreachSegmented(
-                                options = listOf(SegmentOption("全屏"), SegmentOption("右半屏")),
+                                options = listOf(SegmentOption("全屏", enabled = v.on), SegmentOption("右半屏", enabled = v.on)),
                                 selectedIndex = if (v.area == "full") 0 else 1,
                                 onSelect = { index ->
                                     state.set3d { d -> d.copy(area = if (index == 0) "full" else "right") }
@@ -454,11 +466,11 @@ private fun Keymap3DPage(
                                 mini = true,
                             )
                         }
-                        SliderRow("X 轴灵敏度", v.x.toFloat(), 0f..100f) {
+                        SliderRow("X 轴灵敏度", v.x.toFloat(), 0f..100f, enabled = v.on) {
                             state.set3d { d -> d.copy(x = it.toInt()) }
                         }
                         OreachDivider()
-                        SliderRow("Y 轴灵敏度", v.y.toFloat(), 0f..100f) {
+                        SliderRow("Y 轴灵敏度", v.y.toFloat(), 0f..100f, enabled = v.on) {
                             state.set3d { d -> d.copy(y = it.toInt()) }
                         }
                     }
@@ -513,7 +525,8 @@ fun ToggleRow(
                 BasicText(it, style = TextStyle(fontSize = 11.5.sp, lineHeight = 17.sp, color = Color.White.copy(alpha = 0.55f)))
             }
         }
-        OreachSwitch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+        OreachSwitch(checked = checked, onCheckedChange = onChange, enabled = enabled,
+            modifier = Modifier.semantics { contentDescription = label })
     }
 }
 

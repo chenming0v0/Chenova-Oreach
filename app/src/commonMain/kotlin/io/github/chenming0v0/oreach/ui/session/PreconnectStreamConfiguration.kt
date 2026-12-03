@@ -75,7 +75,7 @@ private fun PreconnectBitrate(state: PreconnectStreamConfigurationState, enabled
     val reason = state.reason(preference.copy(bitrateKbps = draft.roundToInt() * 1000, qualityPreset = null))
     BasicText("自定义偏好：${draft.roundToInt()} Mbps", style = OreachTheme.type.label.copy(color = c.onSurface))
     OreachSlider(draft, { draft = it }, valueRange = 2f..20f, enabled = enabled,
-        activeColor = c.primary, trackColor = c.surface3)
+        activeColor = c.primary, trackColor = c.surface3, label = "码率", valueLabel = "${draft.roundToInt()} Mbps")
     reason?.let { BasicText(it, style = OreachTheme.type.caption.copy(color = c.poor)) }
     PreconnectButton("保存码率", enabled && reason == null) { state.saveBitrate(draft.roundToInt()) }
 }

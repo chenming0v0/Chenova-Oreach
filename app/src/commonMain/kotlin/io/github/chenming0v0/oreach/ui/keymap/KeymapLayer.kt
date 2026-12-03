@@ -2,13 +2,16 @@
 package io.github.chenming0v0.oreach.ui.keymap
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -28,15 +32,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -47,6 +58,8 @@ import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.ui.session.*
 import io.github.chenming0v0.oreach.ui.session.Glyph
 import io.github.chenming0v0.oreach.ui.session.RemotePalette
+import io.github.chenming0v0.oreach.ui.theme.LocalPrototypeMotion
+import io.github.chenming0v0.oreach.ui.theme.OreachMotion
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -65,11 +78,11 @@ fun KeymapLayer(
         val density = LocalDensity.current
         val widthPx = with(density) { maxWidth.toPx() }
         val heightPx = with(density) { maxHeight.toPx() }
-        if (state.edit) Box(Modifier.fillMaxSize().clickable { state.select(null) })
+        if (state.edit) Box(Modifier.fillMaxSize().pointerInput(state) { detectTapGestures { state.select(null) } })
         if (!state.edit && state.v3d.on && pointerCaptured == true && input.enabled) {
             KeymapViewControl(state, input, widthPx, heightPx)
         }
-        if (!hidden) state.keys.forEach { mapped -> key(mapped.id) {
+        if (!hidden) state.keys.forEachIndexed { index, mapped -> key(mapped.id) {
             val factor = 1f + state.scale / 200f
             val w = keyWidth(mapped) * factor
             val h = keyHeight(mapped) * factor
@@ -77,6 +90,11 @@ fun KeymapLayer(
             val hPx = with(density) { h.toPx() }
             var pressed by remember { mutableStateOf(false) }
             var drag by remember { mutableStateOf(Offset.Zero) }
+            val reduced = LocalPrototypeMotion.current.reduced
+            val intro = remember(reduced) { Animatable(if (reduced || state.edit) 1f else 0f) }
+            LaunchedEffect(intro) {
+                if (intro.value < 1f) intro.animateTo(1f, tween(500, delayMillis = index % 3 * 40, easing = OreachMotion.spring))
+            }
             Box(
                 Modifier.offset { IntOffset((mapped.x / 100f * widthPx - wPx / 2f).roundToInt(), (mapped.y / 100f * heightPx - hPx / 2f).roundToInt()) }
                     .size(w, h)
@@ -124,12 +142,25 @@ fun KeymapLayer(
                         }
                     },
             ) {
-                KeymapKeyView(mapped, state, pressed, drag, 1f)
-                if (state.edit && state.selectedId == mapped.id) Box(
-                    Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-6).dp).size(24.dp)
-                        .background(RemotePalette.red, CircleShape).clickable { state.deleteKey(mapped.id) },
-                    contentAlignment = Alignment.Center,
-                ) { Glyph("close", 11.dp, Color.White, 3f) }
+                KeymapKeyView(mapped, state, pressed, drag, intro.value)
+                if (state.edit && state.selectedId == mapped.id) {
+                    val joystick = mapped.type == KeymapKeyType.JOY
+                    val entry = remember(reduced) { Animatable(if (reduced) 1f else 0f) }
+                    LaunchedEffect(entry) { if (!reduced) entry.animateTo(1f, tween(400, easing = OreachMotion.spring)) }
+                    Box(
+                        Modifier.align(Alignment.TopEnd)
+                            .offset(x = if (joystick) (-8).dp else 6.dp, y = if (joystick) 8.dp else (-6).dp).size(20.dp)
+                            .graphicsLayer {
+                                scaleX = .4f + .6f * entry.value
+                                scaleY = scaleX
+                                alpha = entry.value.coerceIn(0f, 1f)
+                            }
+                            .shadow(3.dp, CircleShape)
+                            .background(RemotePalette.red, CircleShape).semantics { contentDescription = "删除" }
+                            .clickable(role = Role.Button) { state.deleteKey(mapped.id) },
+                        contentAlignment = Alignment.Center,
+                    ) { Glyph("close", 11.dp, Color.White, 3f) }
+                }
             }
         } }
     }
@@ -195,12 +226,16 @@ private fun KeymapKeyView(
         label = "km-press",
     )
     val selected = state.edit && state.selectedId == key.id
-    val baseScale = 1f
     val wide = key.type == KeymapKeyType.KEY && key.label.length >= 5
     val shape = when {
         wide -> RoundedCornerShape(20.dp)
         key.type == KeymapKeyType.WHEEL -> RoundedCornerShape(14.dp)
         else -> CircleShape
+    }
+    val corner = when {
+        wide -> 20.dp
+        key.type == KeymapKeyType.WHEEL -> 14.dp
+        else -> null
     }
     val borderColor = when {
         selected -> RemotePalette.blue
@@ -216,15 +251,16 @@ private fun KeymapKeyView(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
-                scaleX = baseScale * pressScale * intro
-                scaleY = baseScale * pressScale * intro
+                scaleX = pressScale * (.3f + .7f * intro)
+                scaleY = scaleX
                 translationX = dragOffset.x
                 translationY = dragOffset.y
-                alpha = (state.alpha / 100f).coerceIn(0.2f, 1f)
+                alpha = (state.alpha / 100f).coerceIn(0.2f, 1f) * intro.coerceIn(0f, 1f)
+                if (selected) compositingStrategy = CompositingStrategy.ModulateAlpha
             }
             .background(background, shape)
-            .border(1.5.dp, borderColor, shape)
-            .then(if (selected) Modifier.drawGlow() else Modifier),
+            .then(if (state.edit && !selected) Modifier.keymapDashedOutline(borderColor, corner) else Modifier.border(1.5.dp, borderColor, shape))
+            .then(if (selected) Modifier.drawGlow(corner) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         when (key.type) {
@@ -242,18 +278,32 @@ private fun KeymapKeyView(
                 size = 24.dp,
                 tint = Color.White,
             )
-            KeymapKeyType.JOY -> JoypadGlyph(label = key.label, pressed = pressed)
+            KeymapKeyType.JOY -> JoypadGlyph(label = key.label, pressed = pressed, outline = !state.edit)
             KeymapKeyType.FN -> Glyph(key.icon ?: "apps", 18.dp, Color.White, 1.8f)
         }
 
     }
 }
 
-private fun Modifier.drawGlow(): Modifier = this.drawBehind {
-    drawCircle(
-        color = RemotePalette.blue.copy(alpha = 0.28f),
-        radius = size.minDimension / 2f + 4.dp.toPx(),
-        style = Stroke(width = 4.dp.toPx()),
+internal fun Modifier.keymapDashedOutline(tint: Color, corner: Dp? = null): Modifier = drawWithCache {
+    val stroke = 1.5.dp.toPx()
+    val radius = (corner?.toPx() ?: size.minDimension / 2f) - stroke / 2f
+    val style = Stroke(stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx())))
+    onDrawBehind {
+        drawRoundRect(tint, Offset(stroke / 2f, stroke / 2f), Size(size.width - stroke, size.height - stroke),
+            CornerRadius(radius), style = style)
+    }
+}
+
+private fun Modifier.drawGlow(corner: Dp?): Modifier = drawBehind {
+    val spread = 4.dp.toPx()
+    val radius = corner?.toPx() ?: size.minDimension / 2f
+    drawRoundRect(
+        color = RemotePalette.blue.copy(alpha = 0.3f),
+        topLeft = Offset(-spread / 2f, -spread / 2f),
+        size = Size(size.width + spread, size.height + spread),
+        cornerRadius = CornerRadius(radius + spread / 2f),
+        style = Stroke(width = spread),
     )
 }
 
@@ -336,7 +386,7 @@ fun MouseGlyph(
 }
 
 @Composable
-private fun JoypadGlyph(label: String, pressed: Boolean) {
+private fun JoypadGlyph(label: String, pressed: Boolean, outline: Boolean) {
     val directions = if (label == "WASD") listOf("W", "A", "S", "D") else listOf("↑", "←", "↓", "→")
     val knobOffset by animateFloatAsState(
         if (pressed) 1f else 0f,
@@ -352,7 +402,7 @@ private fun JoypadGlyph(label: String, pressed: Boolean) {
                 ),
                 radius = this.size.minDimension / 2f,
             )
-            drawCircle(
+            if (outline) drawCircle(
                 color = RemotePalette.white40,
                 radius = this.size.minDimension / 2f - 1.dp.toPx(),
                 style = Stroke(width = 1.5.dp.toPx()),

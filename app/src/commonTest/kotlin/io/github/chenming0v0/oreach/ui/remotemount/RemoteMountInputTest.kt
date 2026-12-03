@@ -120,4 +120,35 @@ class RemoteMountInputTest {
         assertIs<UiResult.Unavailable>(send.await())
         assertEquals(0, actions.stops); assertEquals(1, actions.engine.requests.size)
     }
+    @Test fun lateTypedTextReceiptCannotClearDraftAfterTargetReplacement() = runTest {
+        val actions = Actions()
+        val delivery = CompletableDeferred<Unit>()
+        actions.engine.pause = delivery
+        val bridge = UiRemoteInputBridge(actions, "session", auth.generation, target, this, { config }) { fail(it) }
+        val receipts = mutableListOf<Boolean>()
+        bridge.submitText("迟到的文本") { receipts.add(it) }
+        runCurrent()
+        assertEquals(1, actions.engine.requests.size)
+        actions.state.value = ready.copy(media = ready.media.copy(target = MediaTarget(11u, 8u)))
+        delivery.complete(Unit)
+        bridge.close(); bridge.join()
+        assertEquals(listOf(false), receipts)
+    }
+
+    @Test fun workerCancellationRejectsBothInFlightAndQueuedDrafts() = runTest {
+        val actions = Actions()
+        actions.engine.pause = CompletableDeferred()
+        val workerOwner = Job(coroutineContext[Job])
+        val bridge = UiRemoteInputBridge(actions, "session", auth.generation, target,
+            CoroutineScope(coroutineContext + workerOwner), { config }) { fail(it) }
+        val receipts = mutableListOf<Pair<String, Boolean>>()
+        bridge.submitText("已派送") { receipts.add("已派送" to it) }
+        runCurrent()
+        assertEquals(1, actions.engine.requests.size)
+        bridge.submitText("未派送") { receipts.add("未派送" to it) }
+        workerOwner.cancelAndJoin()
+        assertEquals(mapOf("已派送" to false, "未派送" to false), receipts.toMap())
+        assertEquals(2, receipts.size)
+        assertEquals(1, actions.engine.requests.size)
+    }
 }

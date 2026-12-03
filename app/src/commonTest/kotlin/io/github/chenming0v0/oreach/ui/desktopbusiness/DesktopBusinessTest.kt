@@ -162,7 +162,7 @@ class DesktopBusinessTest {
         assertFalse(model.snapshot.inputAllowed)
     }
 
-    @Test fun cancellingRouteDiscoverySendsStopAndKeepsExitUntilHidden() = runTest {
+    @Test fun cancellingRouteDiscoveryTargetsOnlyThePickerAndKeepsExitUntilHidden() = runTest {
         val actions = Actions(ready())
         val model = DesktopModel(this, actions)
         val modal = ConnectRouteModal(target.trustKey, "control", null, target)
@@ -171,7 +171,7 @@ class DesktopBusinessTest {
         assertIs<UiAction.Discover>(actions.calls.single())
         model.closeModal()
         runCurrent()
-        assertEquals(UiAction.Stop, actions.calls.last())
+        assertEquals(listOf<UiAction>(UiAction.Discover(target), UiAction.CancelDiscovery(target.trustKey)), actions.calls)
         assertTrue(modal in model.modals)
         model.finishModal(modal)
         assertTrue(model.modals.isEmpty())

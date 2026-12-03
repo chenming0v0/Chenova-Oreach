@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.ui.integration.*
 import io.github.chenming0v0.oreach.domain.*
@@ -40,7 +42,7 @@ fun PhoneAssistPage(state: PhoneUiState) {
             Modifier.fillMaxWidth().prototypeEnter(0, PrototypeEnter.Page, state.tab).clip(RoundedCornerShape(24.dp)).background(c.surface)
                 .padding(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 20.dp),
         ) {
-            PText("远控伙伴设备", PhoneType.dialogTitle.copy(fontSize = 19.sp))
+            PText("远控伙伴设备", PhoneType.dialogTitle.copy(fontSize = 19.sp), modifier = Modifier.semantics { heading() })
             Spacer(Modifier.height(10.dp))
             PText("输入伙伴设备 ID，选择来源并请求对方批准", PhoneType.bodyTight, c.onSurface2)
             Spacer(Modifier.height(20.dp))
@@ -79,18 +81,22 @@ fun PhoneAssistPage(state: PhoneUiState) {
                 .padding(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 20.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                PText("允许远控本机", PhoneType.dialogTitle.copy(fontSize = 19.sp), modifier = Modifier.weight(1f))
+                PText("允许远控本机", PhoneType.dialogTitle.copy(fontSize = 19.sp), modifier = Modifier.weight(1f).semantics { heading() })
                 if (home != null) {
                     Box(Modifier.guide(GuideTargetIds.ASSIST_TOGGLE)) {
-                        PhoneSwitch(state.host.allow, onToggle = { host?.let { state.perform(UiAction.Listen(it.profileId, !state.host.allow)) } }, enabled = !state.snapshot.account.busy)
+                        PhoneSwitch(state.host.allow, onToggle = { host?.let { state.perform(UiAction.Listen(it.profileId, !state.host.allow)) } },
+                            enabled = !state.snapshot.account.busy, label = "允许远控本机")
                     }
                 }
             }
             if (home == null) {
                 Spacer(Modifier.height(12.dp))
                 PText(
-                    if (state.tsLoggedIn && state.identities().all { it.kind == SourceKind.Tailscale }) "只登录 Tailscale 时没有控制面设备 ID，可在我的设备中连接伙伴。"
-                    else "登录并注册本机后，可接收伙伴请求并明确批准。",
+                    when {
+                        !signed -> "登录后即可在本机接收远程协助请求。"
+                        state.identities().all { it.kind == SourceKind.Tailscale } -> "只登录 Tailscale 时没有设备 ID，需要官方账号或自己的服务器来分配。"
+                        else -> "本机尚未登记，请查看服务器状态。"
+                    },
                     PhoneType.small, c.onSurface2, Modifier.guide(GuideTargetIds.ASSIST_TS_ONLY),
                 )
             } else {
@@ -103,7 +109,7 @@ fun PhoneAssistPage(state: PhoneUiState) {
                         label = "本机设备 ID",
                         value = state.host.id,
                     ) {
-                        PhoneIconButton("copy", size = 34.dp, iconSize = 20.dp) {
+                        PhoneIconButton("copy", size = 34.dp, iconSize = 20.dp, label = "复制设备 ID") {
                             state.snapshot.phoneHostCopy()?.let { id ->
                                 clipboard.setText(AnnotatedString(id))
                                 state.toast("设备 ID 已复制")
@@ -111,17 +117,10 @@ fun PhoneAssistPage(state: PhoneUiState) {
                         }
                     }
                     RowDivider()
-                    HostRow(
-                        label = "批准方式",
-                        value = "由对方明确批准",
-                    ) {
-                        Box(Modifier.guide(GuideTargetIds.ASSIST_REFRESH)) {
-                            PhoneIconButton("refresh", size = 34.dp, iconSize = 20.dp) { state.refreshHostCode() }
-                        }
-                    }
+                    HostRow(label = "批准方式", value = "由本机批准") {}
                 }
                 PText(
-                    if (state.host.allow) "设备 ID 由 $home 分配，监听剩余 ${((host?.listeningUntil ?: 0) - state.snapshot.nowMillis / 1000).coerceAtLeast(0)} 秒。" else "监听已关闭，开启后接收新的协助请求。",
+                    if (state.host.allow) "设备 ID 由 $home 分配，收到协助请求后在本机批准。" else "开启后才能接收新的协助请求。",
                     PhoneType.caption,
                     c.onSurface2,
                     Modifier.padding(top = 12.dp),
@@ -131,12 +130,15 @@ fun PhoneAssistPage(state: PhoneUiState) {
         ErrorText(state.snapshot.account.notice?.message ?: host?.notice?.message ?: state.actionError)
         if (state.tsLoggedIn) PhoneCard(Modifier.padding(top = 16.dp).prototypeEnter(2)) {
             PhoneRow("允许 Tailnet 伙伴请求远控", sub = state.snapshot.tailnetApproval.address ?: "同一 Tailnet 内明确审批") {
-                PhoneSwitch(state.snapshot.tailnetApproval.listening, enabled = !state.snapshot.tailnetApproval.busy,
+                PhoneSwitch(state.snapshot.tailnetApproval.listening, enabled = !state.snapshot.tailnetApproval.busy, label = "允许 Tailnet 伙伴请求远控",
                     onToggle = { state.perform(UiAction.ListenTailnet(!state.snapshot.tailnetApproval.listening)) })
             }
             ErrorText(state.snapshot.tailnetApproval.notice?.message)
         }
-        PhoneButton("查看协助请求", Modifier.fillMaxWidth().padding(top = 16.dp).prototypeEnter(3), primary = false) { state.push(PhoneModal.Approvals()) }
+        if (signed || state.snapshot.tailnetApproval.listening) {
+            PhoneButton("查看协助请求", Modifier.fillMaxWidth().padding(top = 16.dp).prototypeEnter(3)
+                .guide(GuideTargetIds.ASSIST_REFRESH), primary = false) { state.push(PhoneModal.Approvals()) }
+        }
     }
 }
 

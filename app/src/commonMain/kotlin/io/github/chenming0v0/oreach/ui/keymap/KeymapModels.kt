@@ -72,6 +72,7 @@ class KeymapState(
     initial: KeymapProfile = KeymapProfile(),
     val storage: KeymapStorage? = null,
     val profileId: String = "default",
+    private val sessionOnly: Boolean = false,
 ) {
     var on by mutableStateOf(false)
     var name by mutableStateOf("默认方案")
@@ -162,12 +163,12 @@ class KeymapState(
     suspend fun saveEdit(): Boolean {
         if (!edit || saving) return false
         val target = storage
-        if (target == null) { saveError = "尚未接入键位存储"; return false }
+        if (target == null && !sessionOnly) { saveError = "尚未接入键位存储"; return false }
         val written = profile()
         saving = true
         saveError = null
         try {
-            target.save(profileId, written)
+            target?.save(profileId, written)
             snapshot = written
             if (profile() == written) { edit = false; selectedId = null; pick = null }
             return true
