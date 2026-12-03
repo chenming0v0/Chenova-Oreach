@@ -50,6 +50,7 @@ data class DesktopDevice(
     val did: String,
     val seen: String? = null,
     val profileId: String? = null,
+    val local: Boolean = false, val assistanceUnknown: Boolean = false,
 )
 
 data class DesktopLine(
@@ -510,7 +511,7 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
         val shown = visibleDevices().firstOrNull { it.id == id }
         if (shown != null) {
             view = DesktopView.Device(id)
-            if (shown.online && !shown.noShare && !snapshot.media.retainsResources) perform(UiAction.Discover(device), announce = false)
+            if (!shown.local && shown.online && !shown.noShare && !snapshot.media.retainsResources) perform(UiAction.Discover(device), announce = false)
         } else openModal(ConnectRouteModal(id, "control", null, device))
     }
     fun openModal(m: DesktopModal) {

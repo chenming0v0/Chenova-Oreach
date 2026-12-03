@@ -50,6 +50,7 @@ data class PhoneDevice(
     val natHard: Boolean = false,
     val profileId: String? = null,
     val platform: String = "unknown",
+    val local: Boolean = false, val assistanceUnknown: Boolean = false,
 )
 
 data class PhoneServer(
@@ -377,7 +378,7 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
     fun openDevice(id: String) {
         if (devices.none { it.id == id }) return
         detailId = id
-        resolveDevice(id)?.let { if (!snapshot.media.retainsResources) perform(UiAction.Discover(it)) }
+        resolveDevice(id)?.let { if (!snapshot.isLocalDevice(it) && !snapshot.media.retainsResources) perform(UiAction.Discover(it)) }
     }
     fun closeDetail() { detailId = null }
     fun push(modal: PhoneModal) {

@@ -181,7 +181,22 @@ impl Pair {
                 };
             Some((find(&h, &c)?, find(&c, &h)?))
         });
+        assert_eq!(
+            request(&host, "tailscale", json!({"op":"snapshot"}))["self"]["id"],
+            client_peer
+        );
+        assert_eq!(
+            request(&client, "tailscale", json!({"op":"snapshot"}))["self"]["id"],
+            host_peer
+        );
+        assert_eq!(
+            request(&host, "tailnet_media", json!({"op":"sessions"}))["listening"],
+            false
+        );
         let listener = request(&host, "tailnet_media", json!({"op":"listen","port":0}));
+        let status = request(&host, "tailnet_media", json!({"op":"sessions"}));
+        assert_eq!(status["listening"], true);
+        assert_eq!(status["address"], listener["address"]);
         let port = listener["address"]
             .as_str()
             .unwrap()

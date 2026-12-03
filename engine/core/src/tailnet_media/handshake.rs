@@ -209,7 +209,13 @@ pub(crate) fn client(
                         5000,
                         Some(entry.channel.token()),
                     )
-                    .map_err(super::wire::error)?,
+                    .map_err(|error| match error.code.as_str() {
+                        "io" | "timeout" | "closed" => Error::new(
+                            "tailnet_service_unreachable",
+                            "无法连接对端远程协助服务，请确认对端已开启监听且Tailnet允许此连接",
+                        ),
+                        _ => super::wire::error(error),
+                    })?,
                 StreamControlProfile::Legacy,
             )
         };

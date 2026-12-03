@@ -363,7 +363,18 @@ impl Service {
     }
     pub(crate) fn list(&self) -> Value {
         let entries: Vec<_> = self.entries.lock().unwrap().values().cloned().collect();
-        json!({"source":"tailscale", "sessions":entries.iter().map(|e| e.view()).collect::<Vec<_>>()})
+        let owner = self.listener.lock().unwrap();
+        let address = owner
+            .as_ref()
+            .filter(|owner| {
+                !self.closed.load(Ordering::Acquire)
+                    && !self.stopping.load(Ordering::Acquire)
+                    && !owner.stopped.load(Ordering::Acquire)
+                    && owner.runtime.generation.load(Ordering::Acquire) == owner.generation
+            })
+            .map(|owner| owner.listener.local_address.clone());
+        json!({"source":"tailscale", "listening":address.is_some(), "address":address,
+            "sessions":entries.iter().map(|e| e.view()).collect::<Vec<_>>()})
     }
     pub(crate) fn cancel_all(&self) {
         let entries: Vec<_> = self.entries.lock().unwrap().values().cloned().collect();

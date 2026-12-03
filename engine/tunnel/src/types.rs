@@ -16,6 +16,13 @@ pub struct Snapshot {
     pub backend_state: String,
     pub local_addresses: Vec<String>,
     pub peers: Vec<Peer>,
+    #[serde(default, rename = "self", skip_serializing_if = "Option::is_none")]
+    pub self_node: Option<LocalNode>,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct LocalNode {
+    pub id: String,
+    pub name: String,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Peer {

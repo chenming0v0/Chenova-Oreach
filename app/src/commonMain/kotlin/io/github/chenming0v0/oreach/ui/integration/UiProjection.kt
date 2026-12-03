@@ -5,7 +5,8 @@ import io.github.chenming0v0.oreach.domain.*
 import kotlin.math.roundToInt
 
 data class UiDevice(val key: String, val device: SavedDevice, val platform: String,
-    val online: Boolean, val accepting: Boolean, val sourceKey: String)
+    val online: Boolean, val accepting: Boolean?, val sourceKey: String,
+    val local: Boolean = false, val sourceKeys: List<String> = listOf(sourceKey))
 
 data class UiLine(val route: ConnectionRoute, val sourceKey: String, val source: String,
     val milliseconds: Int?, val latencyLabel: String, val usable: Boolean, val expired: Boolean,
@@ -21,13 +22,22 @@ fun UiSnapshot.sourceKey(profileId: String?): String = when {
 fun UiSnapshot.projectDevices(): List<UiDevice> = buildList {
     account.devices.forEach { device ->
         val saved = SavedDevice(device.id, device.name, device.profileId)
-        add(UiDevice(saved.trustKey, saved, device.platform, device.onlineAt(nowMillis / 1000), device.acceptingSessions,
-            sourceKey(device.profileId)))
+        val local = isLocalDevice(saved)
+        add(UiDevice(saved.trustKey, saved, device.platform, device.onlineAt(nowMillis / 1000) || (local && tailscale.loggedIn), device.acceptingSessions,
+            sourceKey(device.profileId), local, if (local) (listOf(sourceKey(device.profileId)) + localSourceKeys()).distinct() else listOf(sourceKey(device.profileId))))
     }
-    if (tailscale.loggedIn) tailscale.peers.forEach { peer ->
+    if (tailscale.loggedIn && none { it.local }) {
+        val id = tailscale.selfId ?: connection.info?.deviceId
+        if (id != null) {
+            val saved = SavedDevice(id, account.localDevice?.name ?: tailscale.selfName ?: "本机", TAILSCALE_IDENTITY)
+            add(UiDevice(saved.trustKey, saved, account.localDevice?.platform ?: "unknown", true,
+                tailnetApproval.listening, "ts", local = true, sourceKeys = localSourceKeys()))
+        }
+    }
+    if (tailscale.loggedIn) tailscale.peers.filter { it.id != tailscale.selfId }.forEach { peer ->
         val saved = SavedDevice(peer.id, peer.name, TAILSCALE_IDENTITY)
         // TS快照未提供操作系统和共享许可，不根据名字猜测。
-        add(UiDevice(saved.trustKey, saved, "unknown", peer.online, true, "ts"))
+        add(UiDevice(saved.trustKey, saved, "unknown", peer.online, null, "ts"))
     }
 }
 

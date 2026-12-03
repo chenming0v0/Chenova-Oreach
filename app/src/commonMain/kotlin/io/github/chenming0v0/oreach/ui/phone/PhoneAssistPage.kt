@@ -135,7 +135,7 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
         if (state.tsLoggedIn) PhoneCard(Modifier.padding(top = 16.dp).prototypeEnter(2)) {
             PhoneRow("允许 Tailnet 伙伴请求远控", sub = state.snapshot.tailnetApproval.address ?: "同一 Tailnet 内明确审批") {
                 PhoneSwitch(state.snapshot.tailnetApproval.listening, enabled = !state.snapshot.tailnetApproval.busy, label = "允许 Tailnet 伙伴请求远控",
-                    onToggle = { state.perform(UiAction.ListenTailnet(!state.snapshot.tailnetApproval.listening)) })
+                    onToggle = { state.perform(UiAction.ListenTailnet(!state.snapshot.tailnetApproval.listening && !state.snapshot.tailnetApproval.stopping)) })
             }
             ErrorText(state.snapshot.tailnetApproval.notice?.message)
         }

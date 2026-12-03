@@ -4,7 +4,7 @@ on:
   push:
     branches: [dev, main, codex/stream-tailnet-cloud]
   pull_request:
-    branches: [main]
+    branches: [main, dev]
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,6 +26,7 @@ env:
   TSNET_FORCE_LOGIN: ''
 jobs:
   tailnet-stream:
+    if: github.event_name != 'pull_request' || github.base_ref == 'main' || github.head_ref == 'codex/tailscale-device-readiness'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -41,7 +42,12 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           if [ "$EVENT" = pull_request ]; then
-            test "$BASE" = main && test "$HEAD" = dev && test "$HEAD_REPO" = "$REPO"
+            test "$HEAD_REPO" = "$REPO"
+            if [ "$BASE" = main ]; then
+              test "$HEAD" = dev
+            else
+              test "$BASE" = dev && test "$HEAD" = codex/tailscale-device-readiness
+            fi
           else
             test "$REF" = refs/heads/dev || test "$REF" = refs/heads/main || test "$REF" = refs/heads/codex/stream-tailnet-cloud
           fi

@@ -46,7 +46,11 @@ class TailnetApprovalStore(private val engine: EnginePort, private val connectio
         val confirmation = mutable.value.confirmation?.takeIf { selected ->
             entries.any { sameDecision(selected, it) && it.canDecide(nowMillis() / 1000) }
         }
-        mutable.value = mutable.value.copy(sessions = entries, confirmation = confirmation, notice = operationNotice)
+        // 旧版引擎未返回监听状态时保留兼容；新版以实际监听线程为准。
+        val listening = if ("listening" in response) response.flag("listening") else mutable.value.listening
+        val address = if (!listening) null else if ("listening" in response) response.requiredText("address") else mutable.value.address
+        mutable.value = mutable.value.copy(sessions = entries, confirmation = confirmation, notice = operationNotice,
+            listening = listening, address = address)
     }
 
     fun listen(port: String = TAILNET_MEDIA_PORT.toString()) = act { ticket ->

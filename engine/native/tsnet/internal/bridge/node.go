@@ -181,6 +181,7 @@ func (n *node) snapshot(ctx context.Context) (Snapshot, error) {
 	out.LoggedIn = st.BackendState == "Running" && st.Self != nil && len(st.TailscaleIPs) > 0 && !st.Self.Expired
 	if out.LoggedIn {
 		out.LoginURL = ""
+		out.Self = &LocalNode{ID: string(st.Self.ID), Name: st.Self.HostName}
 		user := st.User[st.Self.UserID]
 		out.DisplayName = user.DisplayName
 		if out.DisplayName == "" {

@@ -44,6 +44,7 @@ fun DeviceTags(model: DesktopModel, device: DesktopDevice, showCount: Boolean = 
     val c = OreachTheme.colors
     val keys = device.via.filter { model.srcOk(it) }.distinct()
     val tags: @Composable () -> Unit = {
+        if (device.local) DTag("本机", c.primary)
         keys.forEach { key ->
             val (label, color) = when (key) {
                 "official" -> "官方" to c.srcOfficial
@@ -60,7 +61,7 @@ fun DeviceTags(model: DesktopModel, device: DesktopDevice, showCount: Boolean = 
             verticalArrangement = Arrangement.spacedBy(6.dp),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            DTxt("绑定了 ${device.via.size} 个账号", color = c.onSurface2, size = 13.sp, maxLines = 1)
+            DTxt("已接入 ${device.via.size} 个来源", color = c.onSurface2, size = 13.sp, maxLines = 1)
             tags()
         }
     } else {
@@ -124,8 +125,9 @@ fun AllDevicesPage(model: DesktopModel) {
         val other = devs.filter { it.os !in listOf("win", "android") }
         val firstRowId = listOf("all-pc" to pcs, "all-phone" to phones, "all-other" to other)
             .firstNotNullOfOrNull { (group, devices) -> devices.firstOrNull()?.id?.takeUnless { model.isGroupCollapsed(group) } }
-        DeviceGroup(model, "all-pc", "电脑 ${pcs.size + 1}") {
-            LocalRow(model)
+        val showLocalRow = devs.none { it.local }
+        DeviceGroup(model, "all-pc", "电脑 ${pcs.size + if (showLocalRow) 1 else 0}") {
+            if (showLocalRow) LocalRow(model)
             pcs.forEachIndexed { index, device -> DeviceRow(model, device, index, if (device.id == firstRowId) GuideTargetIds.ALL_DEVICE_ROW else null) }
         }
         if (phones.isNotEmpty()) {
@@ -183,7 +185,7 @@ private fun LocalRow(model: DesktopModel) {
             Modifier.clip(RoundedCornerShape(6.dp)).background(c.primary.copy(alpha = 0.16f)).padding(horizontal = 7.dp, vertical = 2.dp),
         ) { DTxt("本机", color = c.primary, size = 11.5.sp, weight = FontWeight.Medium) }
         Spacer(Modifier.weight(1f))
-        DTxt(if (model.local.online) "在线" else "离线", color = if (model.local.online) c.good else c.onSurface2, size = 13.sp)
+        DTxt(if (model.local.online) "本机运行中" else "引擎未就绪", color = if (model.local.online) c.good else c.onSurface2, size = 13.sp)
         Spacer(Modifier.width(18.dp))
     }
 }

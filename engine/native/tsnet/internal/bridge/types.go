@@ -89,13 +89,19 @@ type HandleResult struct {
 	Handle       uint64 `json:"handle"`
 	LocalAddress string `json:"local_address,omitempty"`
 }
+type LocalNode struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 type Snapshot struct {
-	LoggedIn       bool     `json:"logged_in"`
-	DisplayName    string   `json:"display_name"`
-	LoginURL       string   `json:"login_url"`
-	BackendState   string   `json:"backend_state"`
-	LocalAddresses []string `json:"local_addresses"`
-	Peers          []Peer   `json:"peers"`
+	Self           *LocalNode `json:"self,omitempty"`
+	LoggedIn       bool       `json:"logged_in"`
+	DisplayName    string     `json:"display_name"`
+	LoginURL       string     `json:"login_url"`
+	BackendState   string     `json:"backend_state"`
+	LocalAddresses []string   `json:"local_addresses"`
+	Peers          []Peer     `json:"peers"`
 }
 type Peer struct {
 	ID        string   `json:"id"`

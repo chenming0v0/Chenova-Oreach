@@ -67,7 +67,7 @@ class EvidenceTests(unittest.TestCase):
                         if isinstance(n, ast.Assign) and any(
                             isinstance(t, ast.Name) and t.id == 'REQUIRED' for t in n.targets))
         self.assertEqual({key: len(value) for key, value in required.items()}, {
-            'tailnet_media_consent': 4, 'tailnet_media_control': 1,
+            'tailnet_media_consent': 5, 'tailnet_media_control': 1,
             'tailnet_media_faults': 5, 'tailnet_media_transport': 2,
         })
         for names in required.values():
