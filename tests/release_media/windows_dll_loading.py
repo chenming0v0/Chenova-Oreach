@@ -136,13 +136,18 @@ if __name__ == '__main__':
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
     if args.mode == 'legacy':
-        try:
-            ctypes.WinDLL(str(args.library), winmode=0)
-        except OSError as error:
-            if error.winerror != 126:
-                raise
-            print('旧加载方式复现 WinError 126：依赖目录没有进入搜索范围')
-        else:
+        # ctypes 的 DLL 构造器会重写找不到模块的异常；直接保留 Win32 返回码。
+        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        kernel.LoadLibraryExW.argtypes = [ctypes.c_wchar_p, ctypes.c_void_p, ctypes.c_uint32]
+        kernel.LoadLibraryExW.restype = ctypes.c_void_p
+        kernel.FreeLibrary.argtypes = [ctypes.c_void_p]
+        handle = kernel.LoadLibraryExW(str(args.library), None, 0)
+        code = ctypes.get_last_error()
+        if handle:
+            kernel.FreeLibrary(handle)
             raise ValueError('旧加载方式未复现，检查依赖是否被预加载或环境污染')
+        if code != 126:
+            raise ctypes.WinError(code)
+        print('旧加载方式复现 WinError 126：依赖目录没有进入搜索范围')
     else:
         {'prepare': prepare, 'native': native, 'application': application}[args.mode](args.work.resolve())
