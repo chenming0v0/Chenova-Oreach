@@ -34,6 +34,7 @@ class AccountStore(
     private val deviceRepository = LocalDeviceRepository(secrets)
     private val control = AccountControl(engine)
     private val backend = BackendClient(engine)
+    private val officialQr = OfficialQrRemote(backend, officialServer)
     private val mutable = MutableStateFlow(AccountState())
     private var restorationPending = true
     private var tailscaleVerified = false
@@ -184,6 +185,37 @@ class AccountStore(
         val response = backend.request(profile, "POST", "/v0/auth/login", body = buildJsonObject {
             put("username", username.trim()); put("password", password)
         })
+        acceptLogin(profile, response, password)
+    }
+
+    internal suspend fun beginOfficialQrLogin(): OfficialQrChallenge = officialQr.begin(
+        (mutable.value.localDevice?.name ?: localDevice?.name ?: "Windows 电脑").take(64),
+    )
+
+    internal suspend fun previewOfficialQrLogin(requestId: String): OfficialQrPreview =
+        officialQr.preview(requestId, officialAccountToken())
+
+    internal suspend fun approveOfficialQrLogin(preview: OfficialQrPreview) =
+        officialQr.approve(preview, officialAccountToken())
+
+    internal suspend fun pollOfficialQrLogin(challenge: OfficialQrChallenge): Boolean {
+        val response = officialQr.poll(challenge) ?: return false
+        val profile = officialQr.profile()
+        withContext(NonCancellable) { acceptLogin(profile, response, password = null) }
+        return true
+    }
+
+    internal suspend fun cancelOfficialQrLogin(challenge: OfficialQrChallenge) = officialQr.cancel(challenge)
+
+    private suspend fun officialAccountToken(): String {
+        val profile = officialQr.profile()
+        if (mutable.value.identities.none { it.id == profile.id && it.validAt(nowMillis() / 1000) }) {
+            throw InputFailure("unauthorized")
+        }
+        return stored { repository.token(profile) } ?: throw InputFailure("unauthorized")
+    }
+
+    private suspend fun acceptLogin(profile: ServerProfile, response: JsonObject, password: String?) {
         val token = response.requiredText("access_token")
         if (response.requiredText("token_type") != "Bearer") throw InputFailure("invalid_response")
         val expiresAt = response.integer("expires_at") ?: throw InputFailure("invalid_response")
@@ -195,7 +227,7 @@ class AccountStore(
             repository.saveToken(profile, token)
             repository.saveExpiry(profile, expiresAt)
             repository.saveLoginTime(profile, identity.lastLoginAt)
-            repository.savePassword(profile, password)
+            if (password == null) repository.clearPassword(profile) else repository.savePassword(profile, password)
         }
         accept(identity)
         mutable.value = mutable.value.copy(passwordDisplayRevision = mutable.value.passwordDisplayRevision + 1)

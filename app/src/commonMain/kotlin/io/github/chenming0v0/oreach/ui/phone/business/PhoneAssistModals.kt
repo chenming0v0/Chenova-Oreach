@@ -51,6 +51,7 @@ internal fun FavoritesModal(state: PhoneUiState) = DeviceLibraryModal(state, fav
 private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
     val modal = LocalPhoneModal.current.modal
     val entries = if (favorites) state.snapshot.library.devices.filter { it.favorite } else state.snapshot.recentDevices()
+    val favoritesById = if (favorites) entries.groupBy(SavedDevice::id) else emptyMap()
     val catalog = state.snapshot.projectDevices().associateBy { it.key }
     val identities = state.snapshot.orderedIdentities().filter { it.source != IdentitySource.Tailscale }
     val favoritesModal = modal as? PhoneModal.Favorites
@@ -61,7 +62,9 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
     val favoriteSources = if (favoritesModal != null && input.length >= 6) {
         identities.filter { identity -> entries.none { it.profileId == identity.id && it.id == input } }
     } else emptyList()
-    val singleSource = favoriteSources.singleOrNull()?.takeIf { identities.size == 1 }
+    val singleSource = favoriteSources.singleOrNull()?.takeIf {
+        identities.size == 1 && (currentProfileId == null || it.id == currentProfileId)
+    }
     val selectedSource = singleSource ?: favoriteSources.firstOrNull { it.id == currentProfileId }
     val candidate = selectedSource?.let { state.snapshot.phoneAssistTarget(input, it.id) }
     val pickingSource = showSourcePicker || selectedSource == null
@@ -78,10 +81,6 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
         if (favorites && !editingFavorite) DialogDesc("点一下把设备 ID 填进远程协助")
         else Spacer(Modifier.height(6.dp))
         if (editingFavorite && favoritesModal != null) DialogBody {
-            val summary = if (input.length > 16) "${input.take(8)}…${input.takeLast(6)}" else input
-            PText("设备 ID · $summary", PhoneType.caption, OreachTheme.colors.onSurface2,
-                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
             when {
                 favoriteSources.isEmpty() -> Footnote("当前没有可收藏的账号", Modifier.fillMaxWidth(), center = true)
                 pickingSource -> {
@@ -124,7 +123,8 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
                 key(device.trustKey) {
                     val owned = catalog[device.trustKey]
                     val subtitle = if (!favorites && owned != null) "我的设备" else device.id
-                    val source = if (favorites) null else device.recentPath ?: state.snapshot.phoneSourceLabel(device.profileId)
+                    val source = if (favorites) state.favoriteSourceLabel(device, favoritesById[device.id].orEmpty())
+                    else device.recentPath ?: state.snapshot.phoneSourceLabel(device.profileId)
                     val colors = OreachTheme.colors
                     val iconBg = if (favorites) Color(0xFFF5A524) else colors.surface3
                     val iconTint = if (favorites) Color.White else colors.onSurface
@@ -139,15 +139,19 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
                         divider = index > 0,
                         onClick = {
                             state.pop()
-                            if (!favorites && owned != null) {
-                                state.selectTab(PhoneTab.Devices)
-                                state.openDevice(owned.key)
-                            }
-                            else if (device.profileId == TAILSCALE_IDENTITY) state.toast("Tailnet 设备请在我的设备中连接")
-                            else if (identities.none { it.id == device.profileId }) state.toast("请先登录设备所属的账号")
-                            else {
-                                state.partnerId = device.id
-                                state.assistProfileId = device.profileId
+                            when {
+                                !favorites && owned != null -> {
+                                    state.selectTab(PhoneTab.Devices)
+                                    state.openDevice(owned.key)
+                                }
+                                device.profileId == TAILSCALE_IDENTITY -> state.toast("Tailnet 设备请在我的设备中连接")
+                                else -> {
+                                    state.partnerId = device.id
+                                    state.assistProfileId = device.profileId
+                                    if (identities.none { it.id == device.profileId }) {
+                                        state.toast("已填入设备 ID，请登录原账号或选择可用来源")
+                                    }
+                                }
                             }
                         }) {
                         if (favorites) PhoneIconButton("trash", label = "取消收藏") { state.submit(modal, UiAction.ToggleFavorite(device)) }
@@ -156,6 +160,12 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
                 }
             }
             ModalStatus(state, modal)
+        }
+        if (editingFavorite || favoriteSources.isNotEmpty()) {
+            val summary = if (input.length > 16) "${input.take(8)}…${input.takeLast(6)}" else input
+            PText("设备 ID · $summary", PhoneType.caption, OreachTheme.colors.onSurface2,
+                Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 8.dp),
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         DialogButtons {
             if (editingFavorite) {
@@ -166,7 +176,7 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
                     }
                 }
             } else if (favoriteSources.isNotEmpty()) {
-                val otherAccount = selectedSource == null && identities.any { it.id == currentProfileId }
+                val otherAccount = selectedSource == null && currentProfileId != null
                 PhoneButton(if (otherAccount) "收藏到其他账号" else "收藏当前设备",
                     Modifier.weight(1f), primary = false, enabled = !modal.pending) {
                     if (singleSource != null && candidate != null) state.submit(modal, UiAction.ToggleFavorite(candidate))
@@ -179,4 +189,14 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
             PhoneButton("关闭", Modifier.weight(1f), primary = !editingFavorite && favoriteSources.isNotEmpty(), onClick = state::pop)
         }
     }
+}
+
+private fun PhoneUiState.favoriteSourceLabel(device: SavedDevice, sameId: List<SavedDevice>): String? {
+    if (sameId.size < 2) return null
+    val label = snapshot.phoneSourceLabel(device.profileId)
+    val sameName = sameId.any { it.profileId != device.profileId && snapshot.phoneSourceLabel(it.profileId) == label }
+    if (device.profileId == TAILSCALE_IDENTITY || !sameName) return label
+    return snapshot.account.profiles.firstOrNull { it.id == device.profileId }?.let { hostOf(it.url) }
+        ?: device.profileId?.let { "来源账号不可用（$it）" }
+        ?: "未记录来源"
 }

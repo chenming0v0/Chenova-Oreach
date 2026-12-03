@@ -19,7 +19,7 @@ async function connectTailnetFixture(page) {
   const keyField = field(page, 'Auth Key');
   await clickSemantic(page, keyField);
   await expect(page.locator('.compose-backing-field')).toBeFocused();
-  await page.keyboard.type(authKey);
+  await page.keyboard.insertText(authKey);
   const mask = '•'.repeat(authKey.length);
   await expect.poll(async () => await keyField.textContent() === mask,
     { message: 'Auth Key 应已接收完整输入并遮蔽' }).toBe(true);

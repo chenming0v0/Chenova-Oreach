@@ -1,7 +1,7 @@
 name: UI parity cloud evidence
 on:
   push:
-    branches: [codex/ui-parity-fix]
+    branches: [codex/ui-parity-fix, codex/ui-parity-official-qr]
   workflow_dispatch:
 
 permissions:
@@ -12,6 +12,22 @@ env:
   SHARD_TOTAL: '8'
 
 jobs:
+  windows-qr-codec:
+    name: Windows QR codec round trip
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Test production QR encoding and ZXing decoding
+        shell: pwsh
+        run: ./.github/ui-parity/test-windows-qr.ps1
+
   build:
     name: Build shared UI once
     runs-on: ubuntu-24.04

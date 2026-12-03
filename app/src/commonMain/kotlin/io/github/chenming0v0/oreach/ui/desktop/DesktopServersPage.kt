@@ -231,8 +231,10 @@ private fun LoginRow(model: DesktopModel, kind: String, divider: Boolean = false
 @Composable
 private fun ServerRow(model: DesktopModel, s: DesktopServer, divider: Boolean) {
     val c = OreachTheme.colors
+    val now = model.snapshot.nowMillis
     val sample = model.snapshot.account.servers[s.id]?.latency
-    val milliseconds = sample?.takeIf { it.reachable && !it.stale(model.snapshot.nowMillis) }?.milliseconds?.roundToInt()
+    val freshSample = sample?.takeUnless { it.stale(now) }
+    val milliseconds = freshSample?.takeIf { it.reachable }?.milliseconds?.roundToInt()
     val state = when {
         !s.loggedIn -> "未登录"
         !s.online -> "离线"
@@ -258,13 +260,16 @@ private fun ServerRow(model: DesktopModel, s: DesktopServer, divider: Boolean) {
             Spacer(Modifier.width(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (s.loggedIn) {
-                    if (milliseconds != null || !s.online) {
-                        val level = model.level(milliseconds.takeIf { s.online })
+                    if (milliseconds != null) {
+                        val level = model.level(milliseconds)
                         val color = when (level) { "good" -> c.good; "fair" -> c.fair; "poor" -> c.poor; else -> c.off }
                         DBars(level, color)
-                        DTxt(if (!s.online) "超时" else "$milliseconds ms", color = color, size = 13.sp)
-                        if (s.online) DTxt("HTTPS", color = c.onSurface2, size = 10.sp)
-                    } else DTxt(sample?.label(model.snapshot.nowMillis) ?: "待测速", color = c.onSurface2, size = 12.sp)
+                        DTxt("$milliseconds ms", color = color, size = 13.sp)
+                        DTxt("HTTPS", color = c.onSurface2, size = 10.sp)
+                    } else {
+                        if (freshSample?.reachable == false) DBars("off", c.off)
+                        DTxt(sample?.label(now) ?: "待测速", color = c.onSurface2, size = 12.sp)
+                    }
                 } else {
                     ServerLoginLabel()
                 }

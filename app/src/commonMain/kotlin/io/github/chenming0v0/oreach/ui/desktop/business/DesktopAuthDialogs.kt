@@ -33,12 +33,24 @@ internal fun ColumnScope.LoginPickContent(model: DesktopModel) {
 @Composable
 internal fun ColumnScope.LoginOfficialContent(model: DesktopModel, m: LoginOfficialModal) {
     val profile = model.snapshot.account.profiles.firstOrNull { it.source == IdentitySource.Official }
+    val qrLogin = LocalOfficialQrLogin.current
+    val encoder = LocalDesktopQrEncoder.current
+    var showQr by remember(m) { mutableStateOf(false) }
+    if (showQr && qrLogin != null && encoder != null) {
+        DesktopQrLoginContent(qrLogin, encoder, onBack = { showQr = false }) {
+            if (m.visible) { model.completeLogin(m); model.showToast("已扫码登录官方服务器") }
+        }
+        return
+    }
     DialogTitle("登录官方服务器")
     DialogDesc("永不收费的公益后端，只做打洞，不提供中转。", 10.dp)
     DDialogBody {
         DialogField("账号", m.account, { if (!m.busy) m.account = it }, "用户名")
         DialogField("密码", m.password, { if (!m.busy) m.password = it }, "密码", password = true)
         ErrText(m.error ?: if (profile == null) "当前构建未配置官方服务器" else null)
+        if (profile != null && qrLogin != null && encoder != null) DDialogLink("手机扫码登录") {
+            if (!m.busy) { m.password = ""; showQr = true }
+        }
     }
     BtnRow {
         DSecondaryButton("取消", Modifier.weight(1f)) { model.closeModal() }

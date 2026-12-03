@@ -206,12 +206,13 @@ sealed class PhoneModal {
         val path: ConnectPath,
         val lineId: String?,
         val natHard: Boolean,
+        pathHint: String? = null,
     ) : PhoneModal() {
         var cancelling by mutableStateOf(false)
         var stage by mutableStateOf(0)
         var fail by mutableStateOf(false)
         var done by mutableStateOf(false)
-        var relay by mutableStateOf(false)
+        internal var pathHint by mutableStateOf(pathHint)
     }
 
     class Assist(val partnerId: String) : PhoneModal() {
@@ -351,7 +352,7 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
             val stage = value.connectionStage()
             it.stage = if (value.connectionFailure()) maxOf(it.stage, stage) else stage
             it.fail = it.fail || value.connectionFailure(); it.done = value.streaming
-            if (value.connection.activeRouteId == it.lineId) it.relay = it.relay || value.connection.activePath?.contains("relay", ignoreCase = true) == true
+            value.connection.confirmedConnectionPathHint(it.lineId)?.let { hint -> it.pathHint = hint }
             if (it.cancelling) {
                 val failure = value.connection.notice?.message ?: value.media.notice?.message
                 if (failure != null && !value.connection.busy && !value.media.stopBusy) {
@@ -501,8 +502,10 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
         if (mode !in listOf(DeviceMode.Control, DeviceMode.View)) { unavailable(mode.label); return }
         val device = deviceId?.let(::resolveDevice)
         if (device == null || line == null || !snapshot.phoneCanConnect(device, line.id)) { unavailable("请查询并确认目标的真实线路"); return }
-        val isRelay = snapshot.connection.routes.routes.firstOrNull { it.id == line.id }?.path?.contains("relay", ignoreCase = true) == true
-        val modal = PhoneModal.Connect(targetName, deviceId, partnerId, mode, routeForLine(line), line.id, false).apply { relay = isRelay }
+        val modal = PhoneModal.Connect(
+            targetName, deviceId, partnerId, mode, routeForLine(line), line.id, false,
+            pathHint = snapshot.connection.selectedConnectionPathHint(line.id),
+        )
         push(modal)
         perform(UiAction.Connect(device, line.id, if (mode == DeviceMode.View) UiSessionMode.View else UiSessionMode.Control, true)) {
             if (it is UiResult.Unavailable) { modal.fail = true; modal.error = it.reason }

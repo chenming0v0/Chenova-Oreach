@@ -360,10 +360,20 @@ fun DLatency(model: DesktopModel, line: DesktopLine, size: TextUnit = 13.5.sp, m
 
 @Composable
 internal fun DRouteReading(model: DesktopModel, line: DesktopLine) {
-    if (line.ok && line.base != null) Column(horizontalAlignment = Alignment.End) {
-        DLatency(model, line)
-        DTxt(line.latencyLabel.substringBeforeLast(" · "), color = OreachTheme.colors.onSurface2, size = 11.sp)
-    } else DTxt(line.latencyLabel, color = OreachTheme.colors.onSurface2, size = 12.sp)
+    val c = OreachTheme.colors
+    if (line.ok && line.base != null) {
+        Column(horizontalAlignment = Alignment.End) {
+            DLatency(model, line)
+            DTxt(line.latencyLabel.substringBeforeLast(" · "), color = c.onSurface2, size = 11.sp)
+        }
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+            when (line.latencyLabel.substringAfterLast(" · ")) {
+                "离线", "超时", "不可达" -> DBars("off", c.off)
+            }
+            DTxt(line.latencyLabel, color = c.onSurface2, size = 12.sp)
+        }
+    }
 }
 
 @Composable

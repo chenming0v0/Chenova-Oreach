@@ -67,6 +67,8 @@ test('compact desktop fills the partner, clears recent and removes a favorite', 
   const reference = await openLibrary(page, context, compact);
   const removeRecent = control(page, '删除');
   await expect(removeRecent).toHaveCount(2);
+  // 先露出末条记录，滚动后首条删除按钮也能避开演示水印。
+  await reveal(page, removeRecent.last());
   await reveal(page, removeRecent.first());
   await capturePair(page, reference, info, 'compact-library-recent', 'library-recent', scope);
   await clickSemantic(page, page.getByText(partnerId, { exact: true }), false);

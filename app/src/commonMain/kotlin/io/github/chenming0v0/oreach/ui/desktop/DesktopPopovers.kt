@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -204,15 +205,31 @@ private fun AccountMenu(model: DesktopModel) {
     val c = OreachTheme.colors
     val id = model.shownIdentity()
     if (id == null) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 10.dp, top = 10.dp, end = 10.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             DCatAvatar(40.dp, empty = true)
             Column {
                 DTxt("未登录", size = 15.sp, weight = FontWeight.SemiBold)
                 DTxt("登录后会列出你的设备", color = c.onSurface2, size = 12.5.sp)
             }
         }
-        Box(Modifier.padding(horizontal = 4.dp, vertical = 6.dp)) {
-            DPrimaryButton("登录", Modifier.fillMaxWidth(), height = 40.dp) { model.openModal(LoginPickModal()) }
+        val onLogin = { model.openModal(LoginPickModal()) }
+        val source = remember { MutableInteractionSource() }
+        Box(
+            Modifier.fillMaxWidth()
+                .padding(start = 4.dp, top = 6.dp, end = 4.dp, bottom = 4.dp)
+                .desktopButtonSemantics(rememberUpdatedState(true), rememberUpdatedState(onLogin))
+                .prototypePress(source, true, OreachMotion.buttonScale)
+                .height(40.dp)
+                .clip(RoundedCornerShape(OreachRadius.button))
+                .background(c.primary)
+                .clickable(source, null, onClick = onLogin),
+            contentAlignment = Alignment.Center,
+        ) {
+            DTxt("登录", color = c.onPrimary, size = 14.5.sp, weight = FontWeight.Medium)
         }
         return
     }

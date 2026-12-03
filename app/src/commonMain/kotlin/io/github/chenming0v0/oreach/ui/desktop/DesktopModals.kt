@@ -255,7 +255,7 @@ private fun DisplayOption(title: String, sub: String, kind: String?, selected: B
     val c = OreachTheme.colors
     Row(
         modifier.fillMaxWidth().heightIn(min = 62.dp).clickable(onClick = onClick)
-            .background(if (selected) c.primary.copy(alpha = if (c.isDark) 0.16f else 0.10f) else Color.Transparent)
+            .background(if (selected) c.primary.copy(alpha = if (c.isDark) 0.18f else 0.12f) else Color.Transparent)
             .padding(horizontal = 24.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),

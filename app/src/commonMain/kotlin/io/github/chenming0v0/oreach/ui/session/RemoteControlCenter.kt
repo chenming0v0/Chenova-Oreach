@@ -59,10 +59,14 @@ import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
 import io.github.chenming0v0.oreach.ui.guide.GuideTargets
 import io.github.chenming0v0.oreach.ui.guide.guideTarget
 import io.github.chenming0v0.oreach.ui.keymap.KeymapState
+import io.github.chenming0v0.oreach.ui.theme.OreachColors
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 import io.github.chenming0v0.oreach.ui.theme.PrototypeEnter
 import io.github.chenming0v0.oreach.ui.theme.prototypeEnter
 import kotlinx.coroutines.delay
+
+private val OreachColors.controlMenuSecondary: Color
+    get() = if (isDark) onSurface2 else onSurface.copy(alpha = 0.72f)
 
 /**
  * 桌面远控窗口的控制中心。放在窗口最上层，内部自带点击空白关闭的遮罩。
@@ -90,7 +94,7 @@ fun RemoteControlCenter(
     LaunchedEffect(outsideMenus, ui.section) {
         if (outsideMenus && ui.section != null) {
             delay(140)
-            if (state.nextBitrateDraft == null) ui.section = null
+            if (!state.nextBitrateDragging) ui.section = null
         }
     }
     var origin by remember { mutableStateOf(Offset.Zero) }
@@ -151,7 +155,7 @@ private fun ControlMainMenu(
     guideTargets: GuideTargets?,
     modifier: Modifier,
 ) {
-    val hoverAction: (ControlSection?) -> Unit = { section -> if (state.nextBitrateDraft == null) ui.section = section }
+    val hoverAction: (ControlSection?) -> Unit = { section -> if (!state.nextBitrateDragging) ui.section = section }
     Column(modifier) {
         ControlSection.entries.forEach { section ->
             val end = when (section) {
@@ -254,7 +258,7 @@ private fun ControlMenuRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        val tint = if (danger) colors.poor else if (enabled) colors.onSurface else colors.onSurface2
+        val tint = if (danger) colors.poor else if (enabled) colors.onSurface else colors.controlMenuSecondary
         Glyph(icon, 18.dp, tint, 1.7f)
         BasicText(
             if (enabled) label else "$label · 不可用",
@@ -270,7 +274,7 @@ private fun ControlMenuRow(
             BasicText(
                 end,
                 modifier = Modifier.widthIn(max = 77.dp),
-                style = TextStyle(fontSize = 12.5.sp, color = colors.onSurface2),
+                style = TextStyle(fontSize = 12.5.sp, color = colors.controlMenuSecondary),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -293,7 +297,7 @@ private fun ControlSubmenu(
     Column(modifier) {
         when (section) {
             ControlSection.ROUTE -> RouteSubmenu(state, onToast, onPick)
-            ControlSection.QUALITY -> QualitySubmenu(state, onPick)
+            ControlSection.QUALITY -> QualitySubmenu(state, onToast, onPick)
             ControlSection.WINDOW -> WindowSubmenu(state, onPick)
             ControlSection.SOUND -> SoundSubmenu(state)
             ControlSection.SECURITY -> SecuritySubmenu(state)
@@ -312,7 +316,7 @@ private fun ControlSubmenu(
 @Composable
 private fun RouteSubmenu(state: RemoteSessionState, onToast: (String) -> Unit, onPick: (() -> Unit) -> Unit) {
     val lines = state.info.lines
-    val muted = OreachTheme.colors.onSurface2
+    val muted = OreachTheme.colors.controlMenuSecondary
     if (lines.isEmpty()) {
         BasicText(
             "这次经 ${state.info.path.name}（${state.info.path.label}）连接，暂无可选线路",
@@ -340,9 +344,9 @@ private fun RouteSubmenu(state: RemoteSessionState, onToast: (String) -> Unit, o
 }
 
 @Composable
-private fun QualitySubmenu(state: RemoteSessionState, onPick: (() -> Unit) -> Unit) {
-    if (state.info.streamConfiguration != null) { NextQualitySubmenu(state, onPick); return }
-    BasicText("以下为配置值，实时数据见画面统计", style = TextStyle(fontSize = 12.sp, color = OreachTheme.colors.onSurface2))
+private fun QualitySubmenu(state: RemoteSessionState, onToast: (String) -> Unit, onPick: (() -> Unit) -> Unit) {
+    if (state.info.streamConfiguration != null) { NextQualitySubmenu(state, onToast, onPick); return }
+    BasicText("以下为配置值，实时数据见画面统计", style = TextStyle(fontSize = 12.sp, color = OreachTheme.colors.controlMenuSecondary))
     val presets = listOf("自动（高清）", "原画", "超清", "高清")
     val custom = state.info.qualityMode == RemoteQualityMode.CUSTOM
     presets.forEach { quality ->
@@ -359,7 +363,7 @@ private fun QualitySubmenu(state: RemoteSessionState, onPick: (() -> Unit) -> Un
         onClick = { state.setBitrate(state.info.bitrateMbps ?: 2) }, enabled = state.actions.setBitrate != null,
     )
     Box(Modifier.padding(start = 36.dp, end = 10.dp, bottom = 10.dp)) {
-        OreachSlider(
+        RemoteSessionSlider(
             value = remoteBitratePosition((state.info.bitrateMbps ?: 2).toFloat()),
             onValueChange = { state.setBitrate(remoteBitrateFromPosition(it)) },
             modifier = Modifier.fillMaxWidth(),
@@ -380,26 +384,30 @@ private fun QualitySubmenu(state: RemoteSessionState, onPick: (() -> Unit) -> Un
 }
 
 @Composable
-private fun NextQualitySubmenu(state: RemoteSessionState, onPick: (() -> Unit) -> Unit) {
+private fun NextQualitySubmenu(state: RemoteSessionState, onToast: (String) -> Unit, onPick: (() -> Unit) -> Unit) {
     val config = state.info.streamConfiguration ?: return
     val available = state.actions.saveNextStream != null
-    val muted = OreachTheme.colors.onSurface2
+    val colors = OreachTheme.colors
+    val muted = colors.controlMenuSecondary
+    val editingBitrate = state.nextBitrateDraft != null
     val next = state.nextBitrateDraft ?: config.nextPreference
     NextStreamHint(state, muted)
     remoteNextQualityChoices(config, available).forEach { quality ->
         PopCheckRow(label = quality.value, checked = next.qualityPreset == quality.value,
-            end = if (quality.enabled) null else "不可用", enabled = quality.enabled,
+            end = if (quality.enabled) null else "不可用", enabled = quality.enabled, locked = editingBitrate,
             onClick = { onPick { state.saveNextQuality(quality.value) } })
     }
     BasicText("原画需要 30 Mbps，超出当前 20 Mbps 上限", style = TextStyle(fontSize = 11.sp, color = muted))
-    Box(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp)) { NextStreamBitrate(state, muted) }
+    Box(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp)) {
+        NextStreamBitrate(state, muted, inControlCenter = true, onRejected = onToast)
+    }
     PopSeparator()
     remoteNextFpsChoices(config, available).asReversed().forEach { fps ->
         PopCheckRow(label = "${fps.value} 帧", checked = next.fps == fps.value,
-            end = if (fps.enabled) null else "未确认", enabled = fps.enabled,
+            end = if (fps.enabled) null else "未确认", enabled = fps.enabled, locked = editingBitrate,
             onClick = { onPick { state.saveNextFps(fps.value) } })
     }
-    CurrentStreamControls(state, OreachTheme.colors.onSurface, muted)
+    CurrentStreamControls(state, colors.onSurface, muted)
 }
 
 @Composable
@@ -417,7 +425,9 @@ private fun WindowSubmenu(state: RemoteSessionState, onPick: (() -> Unit) -> Uni
 @Composable
 private fun SoundSubmenu(state: RemoteSessionState) {
     val colors = OreachTheme.colors
-    if (state.actions.setVolume == null) CapabilityHint("音量")
+    val available = state.actions.setVolume != null
+    if (!available) BasicText("音量：当前平台不可用", Modifier.padding(6.dp),
+        style = TextStyle(fontSize = 12.sp, color = colors.controlMenuSecondary))
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -425,9 +435,9 @@ private fun SoundSubmenu(state: RemoteSessionState) {
     ) {
         Glyph("volume", 16.dp, colors.onSurface, 1.7f)
         BasicText("音量", style = TextStyle(fontSize = 14.sp, color = colors.onSurface))
-        OreachSlider(
+        RemoteSessionSlider(
             value = state.volume,
-            onValueChange = { state.setVolume(it.toInt()) }, enabled = state.actions.setVolume != null,
+            onValueChange = { state.setVolume(it.toInt()) }, enabled = available,
             modifier = Modifier.weight(1f),
             label = "音量",
             valueLabel = state.runtime.volumePercent?.let { "$it%" },
@@ -435,7 +445,7 @@ private fun SoundSubmenu(state: RemoteSessionState) {
         )
         BasicText(
             state.runtime.volumePercent?.let { "$it%" } ?: "未提供",
-            style = TextStyle(fontSize = 12.5.sp, color = colors.onSurface2),
+            style = TextStyle(fontSize = 12.5.sp, color = colors.controlMenuSecondary),
         )
     }
 }
@@ -537,9 +547,11 @@ private fun PopCheckRow(
     end: String? = null,
     sub: String? = null,
     enabled: Boolean = true,
+    locked: Boolean = false,
     onClick: () -> Unit,
 ) {
     val colors = OreachTheme.colors
+    val actionable = enabled && !locked
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     Row(
@@ -547,12 +559,12 @@ private fun PopCheckRow(
             .fillMaxWidth()
             .height(if (sub != null) 52.dp else 38.dp)
             .clip(RoundedCornerShape(9.dp))
-            .background(if (hovered && enabled) colors.surface2 else Color.Transparent)
-            .hoverable(interaction, enabled)
+            .background(if (hovered && actionable) colors.surface2 else Color.Transparent)
+            .hoverable(interaction, actionable)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
-                enabled = enabled,
+                enabled = actionable,
                 onClick = onClick,
             )
             .padding(horizontal = 10.dp),
@@ -565,13 +577,13 @@ private fun PopCheckRow(
         Column(Modifier.weight(1f)) {
             BasicText(
                 if (enabled || sub != null) label else "$label · 不可用",
-                style = TextStyle(fontSize = 14.sp, color = if (enabled) colors.onSurface else colors.onSurface2),
+                style = TextStyle(fontSize = 14.sp, color = if (actionable) colors.onSurface else colors.controlMenuSecondary),
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            sub?.let { BasicText(it, style = TextStyle(fontSize = 11.sp, color = colors.onSurface2), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            sub?.let { BasicText(it, style = TextStyle(fontSize = 11.sp, color = colors.controlMenuSecondary), maxLines = 2, overflow = TextOverflow.Ellipsis) }
         }
         end?.let {
-            BasicText(it, Modifier.widthIn(max = 86.dp), style = TextStyle(fontSize = 12.sp, color = colors.onSurface2),
+            BasicText(it, Modifier.widthIn(max = 86.dp), style = TextStyle(fontSize = 12.sp, color = colors.controlMenuSecondary),
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }

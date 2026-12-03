@@ -55,9 +55,12 @@ internal fun readRoutes(value: JsonObject, target: String, profiles: List<Server
             val measurementTarget = when (measurement.requiredText("target")) {
                 "server" -> LatencyTarget.Server; "device" -> LatencyTarget.Device; else -> throw InputFailure("invalid_response")
             }
-            val id = measurement.requiredText("target_id")
-            if ((measurementTarget == LatencyTarget.Server && id != profile?.url) ||
-                (measurementTarget == LatencyTarget.Device && id != target)) throw InputFailure("source_mismatch")
+            val expectedId = if (measurementTarget == LatencyTarget.Server) profile?.url else target
+            // 自建中继的未测样本可以省略目标，显式提供的目标仍须匹配。
+            val id = if (measurement.text("measurement_state") == "unmeasured" && "target_id" !in measurement) {
+                expectedId?.takeIf { it.isNotBlank() } ?: throw InputFailure("invalid_response")
+            } else measurement.requiredText("target_id")
+            if (id != expectedId) throw InputFailure("source_mismatch")
             readMeasurement(measurement, measurementTarget, id)
         }
         ConnectionRoute(if (available) route.requiredText("route_id") else "unavailable:$index:${profileId.orEmpty()}",

@@ -217,12 +217,12 @@ class ConnectModal(
     stage: Int = 0,
     fail: Boolean = false,
     done: Boolean = false,
-    relay: Boolean = false,
+    pathHint: String? = null,
 ) : DesktopModal() {
     var stage by mutableStateOf(stage)
     var fail by mutableStateOf(fail)
     var done by mutableStateOf(done)
-    var relay by mutableStateOf(relay)
+    internal var pathHint by mutableStateOf(pathHint)
     var failure by mutableStateOf<String?>(null)
 }
 class DeviceInfoModal(val deviceId: String) : DesktopModal()
@@ -415,7 +415,12 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
         if (!initialViewResolved && value.account.loaded && !value.account.busy) {
             val visible = visibleDevices()
             val first = visible.firstOrNull { it.online } ?: visible.firstOrNull()
+            val engineInfo = value.connection.info
+            val tailnetSettled = value.tailscale.initialized || value.tailscale.notice != null ||
+                (engineInfo != null && engineInfo.capabilities["tailscale"] != true)
+            val accountsSettled = value.account.storedProfileIds.all { it in value.account.servers }
             if (first != null) view = DesktopView.Device(first.id)
+            else if (accountsSettled && tailnetSettled) view = DesktopView.All
         }
         modals.filterIsInstance<ConnectRouteModal>().filter { it.visible && it.requested && !it.selectionInitialized }.forEach { picker ->
             if (!value.connection.routesBusy && value.connection.selectedDevice?.trustKey == picker.deviceId) {
@@ -592,8 +597,11 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
         val desktop = device(d.trustKey)
         if (desktop == null || reachable(desktop).none { it.id == line.id }) { unsupported("所选线路已失效，请刷新并确认"); return }
         modals.filterIsInstance<ConnectRouteModal>().forEach { dismiss(it) }
-        val relay = snapshot.connection.routes.routes.firstOrNull { it.id == line.id }?.path?.contains("relay", ignoreCase = true) == true
-        val m = ConnectModal(target, line.id, mode, pathOf(line), relay = relay); modals += m
+        val m = ConnectModal(
+            target, line.id, mode, pathOf(line),
+            pathHint = snapshot.connection.selectedConnectionPathHint(line.id),
+        )
+        modals += m
         m.operation = perform(UiAction.Connect(d, line.id, if (mode == "view") UiSessionMode.View else UiSessionMode.Control, true)) {
             if (it is UiResult.Unavailable) { m.fail = true; m.failure = it.reason }
             else {
@@ -608,7 +616,7 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
         m.stage = if (snapshot.connectionFailure()) maxOf(m.stage, stage) else stage
         m.failure = snapshot.media.notice?.message ?: snapshot.connection.notice?.message ?: m.failure
         m.fail = m.fail || snapshot.connectionFailure()
-        if (snapshot.connection.activeRouteId == m.lineId) m.relay = m.relay || snapshot.connection.activePath?.contains("relay", ignoreCase = true) == true
+        snapshot.connection.confirmedConnectionPathHint(m.lineId)?.let { m.pathHint = it }
         val auth = snapshot.media.authorization
         m.done = snapshot.streaming && auth?.routeId == m.lineId && sessionTargetMatches(snapshot, m.target.deviceId)
     }

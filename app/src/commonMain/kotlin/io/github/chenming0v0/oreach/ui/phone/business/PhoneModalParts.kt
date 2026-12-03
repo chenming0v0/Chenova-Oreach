@@ -172,7 +172,14 @@ internal fun LineOption(
                     PhoneLatency(line.base, state.level(line.base), offline = false, measuring = false)
                     PText(line.latencyLabel.substringBeforeLast(" · "), PhoneType.micro, c.onSurface2, Modifier.widthIn(max = 112.dp))
                 }
-            } else PText(line.latencyLabel, PhoneType.caption, c.onSurface2, Modifier.widthIn(max = 112.dp))
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    when (line.latencyLabel.substringAfterLast(" · ")) {
+                        "离线", "超时", "不可达" -> SignalBars("off", c.off)
+                    }
+                    PText(line.latencyLabel, PhoneType.caption, c.onSurface2, Modifier.widthIn(max = 112.dp))
+                }
+            }
             Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
                 if (selected) PhoneIcon("check", 20.dp, c.primary, 2.2f)
             }

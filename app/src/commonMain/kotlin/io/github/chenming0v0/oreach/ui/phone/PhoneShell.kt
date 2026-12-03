@@ -2,7 +2,9 @@
 package io.github.chenming0v0.oreach.ui.phone
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -160,19 +162,19 @@ fun PhoneShell(
                     val detailId = state.detailId
                     val viewKey = if (detailId != null) "device:$detailId" else state.tab.name
                     val reduced = LocalPrototypeMotion.current.reduced
-                    AnimatedContent(
-                        targetState = viewKey,
+                    val pageTransition = updateTransition(viewKey, label = "phone-page")
+                    pageTransition.AnimatedContent(
                         transitionSpec = {
                             val intoDetail = targetState.startsWith("device:") && !initialState.startsWith("device:")
                             val fromDetail = !targetState.startsWith("device:") && initialState.startsWith("device:")
                             when {
                                 reduced -> fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                                 intoDetail -> (slideInHorizontally(tween(380)) { it / 5 } + fadeIn(tween(260))) togetherWith fadeOut(tween(160))
+                                fromDetail && targetState == PhoneTab.Devices.name -> EnterTransition.None togetherWith fadeOut(tween(160))
                                 fromDetail -> (slideInHorizontally(tween(380)) { -it / 5 } + fadeIn(tween(260))) togetherWith fadeOut(tween(160))
                                 else -> (slideInVertically(tween(320)) { it / 22 } + fadeIn(tween(240))) togetherWith fadeOut(tween(150))
                             }
                         },
-                        label = "phone-page",
                     ) { key ->
                         val activeTargets = if (key == viewKey) LocalPhoneGuideTargets.current else null
                         CompositionLocalProvider(LocalPhoneGuideTargets provides activeTargets) {
@@ -187,7 +189,10 @@ fun PhoneShell(
                                             }
                                         }
                                     }
-                                    key == PhoneTab.Devices.name -> PhoneDevicesPage(state)
+                                    key == PhoneTab.Devices.name -> PhoneDevicesPage(
+                                        state,
+                                        enterFromDetail = key == viewKey && pageTransition.currentState.startsWith("device:"),
+                                    )
                                     key == PhoneTab.Assist.name -> PhoneAssistPage(state)
                                     key == PhoneTab.Servers.name -> PhoneServersPage(state)
                                     else -> PhoneMinePage(state, onGuide, onScan)

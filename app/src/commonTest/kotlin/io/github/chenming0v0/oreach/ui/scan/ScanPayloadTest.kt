@@ -4,6 +4,8 @@ package io.github.chenming0v0.oreach.ui.scan
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertIs
+import kotlin.test.assertNull
 
 class ScanPayloadTest {
     private val fingerprint = "abcdef01".repeat(8)
@@ -35,6 +37,15 @@ class ScanPayloadTest {
             """{"url":"https://relay.example","fingerprint":"1234"}""").forEach { value ->
             assertFails { parseScanServerCode(value) }
         }
+    }
+
+    @Test fun desktopLoginCodeCarriesOnlyTheOfficialRequestId() {
+        val id = "ab".repeat(16)
+        val code = "ornova://desktop-login/$id"
+        assertEquals(id, assertIs<ScanResult.Desktop>(parseScanResult(code)).code.requestId)
+        assertIs<ScanResult.Server>(parseScanResult("服务器 URL: https://host.example\n证书 DER SHA-256: $fingerprint"))
+        listOf("$code?origin=https://other.example", "$code/approve", "$code#claim", "https://other.example/$id",
+            "ornova://desktop-login/" + "0".repeat(32)).forEach { assertNull(parseScanResult(it)) }
     }
 
     @Test fun rejectsHttpPathAndCredentialsInUrl() {

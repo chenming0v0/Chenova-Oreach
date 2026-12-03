@@ -4,9 +4,11 @@ package io.github.chenming0v0.oreach.ui.phone
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -30,9 +32,16 @@ import io.github.chenming0v0.oreach.ui.theme.*
 
 @Composable
 fun PhoneAssistPage(state: PhoneUiState) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val shortViewport = maxHeight < 370.dp
+        PhoneAssistContent(state, shortViewport, sideBySide = shortViewport && maxWidth >= 500.dp)
+    }
+}
+
+@Composable
+private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, sideBySide: Boolean) {
     val c = OreachTheme.colors
     val signed = state.identities().isNotEmpty()
-    val ready = state.partnerId.isNotBlank()
     val home = state.hostHome()
     val host = state.snapshot.hostProfile()
     val clipboard = LocalClipboardManager.current
@@ -40,14 +49,14 @@ fun PhoneAssistPage(state: PhoneUiState) {
         LargeTitle("远程协助")
         Column(
             Modifier.fillMaxWidth().prototypeEnter(0, PrototypeEnter.Page, state.tab).clip(RoundedCornerShape(24.dp)).background(c.surface)
-                .padding(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 20.dp),
+                .padding(start = 22.dp, end = 22.dp, top = if (shortViewport) 16.dp else 24.dp, bottom = 20.dp),
         ) {
             PText("远控伙伴设备", PhoneType.dialogTitle.copy(fontSize = 19.sp), modifier = Modifier.semantics { heading() })
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(if (shortViewport) 6.dp else 10.dp))
             PText("输入伙伴设备 ID，选择来源并请求对方批准", PhoneType.bodyTight, c.onSurface2)
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(if (shortViewport) 10.dp else 20.dp))
             PText("伙伴的设备 ID", PhoneType.label, c.onSurface2)
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(if (shortViewport) 6.dp else 8.dp))
             PhoneTextField(
                 value = state.partnerId,
                 onValueChange = { state.partnerId = it },
@@ -55,24 +64,19 @@ fun PhoneAssistPage(state: PhoneUiState) {
                 modifier = Modifier.guide(GuideTargetIds.ASSIST_FIELD),
                 background = c.surface2,
             )
-            Spacer(Modifier.height(18.dp))
-            if (signed) {
-                PhoneButton("开始远控", Modifier.fillMaxWidth(), enabled = ready) {
-                    state.startAssistLookup(state.partnerId)
+            Spacer(Modifier.height(if (shortViewport) 10.dp else 18.dp))
+            if (sideBySide) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AssistStartButton(state, signed, Modifier.weight(1f))
+                    AssistHistoryLinks(state, Modifier)
                 }
             } else {
-                PhoneButton("登录后开始远控", Modifier.fillMaxWidth()) {
-                    state.push(PhoneModal.LoginPick())
-                }
-            }
-            Row(
-                Modifier.fillMaxWidth().padding(top = 12.dp).guide(GuideTargetIds.ASSIST_RECENT),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                DialogLink("最近连接") { state.push(PhoneModal.Recent()) }
-                Box(Modifier.padding(horizontal = 11.dp).width(1.dp).height(16.dp).background(c.onSurface3.copy(alpha = 0.5f)))
-                DialogLink("收藏设备") { state.push(PhoneModal.Favorites()) }
+                AssistStartButton(state, signed, Modifier.fillMaxWidth())
+                AssistHistoryLinks(state, Modifier.fillMaxWidth().padding(top = if (shortViewport) 6.dp else 12.dp))
             }
         }
 
@@ -139,6 +143,39 @@ fun PhoneAssistPage(state: PhoneUiState) {
             PhoneButton("查看协助请求", Modifier.fillMaxWidth().padding(top = 16.dp).prototypeEnter(3)
                 .guide(GuideTargetIds.ASSIST_REFRESH), primary = false) { state.push(PhoneModal.Approvals()) }
         }
+    }
+}
+
+@Composable
+private fun AssistStartButton(state: PhoneUiState, signed: Boolean, modifier: Modifier) {
+    if (!signed) {
+        PhoneButton("登录后开始远控", modifier) { state.push(PhoneModal.LoginPick()) }
+        return
+    }
+    PhoneButton("开始远控", modifier, enabled = state.partnerId.isNotBlank()) {
+        val id = state.partnerId.trim()
+        val savedProfileId = state.assistProfileId
+        // 旧记录的来源失效后，必须重新选择，避免同一 ID 被默认归到另一个账号。
+        val needsSourceChoice = if (savedProfileId != null) {
+            state.snapshot.orderedIdentities().none { it.id == savedProfileId && it.source != IdentitySource.Tailscale }
+        } else {
+            state.snapshot.library.devices.any { it.id == id && it.profileId == null }
+        }
+        if (needsSourceChoice) state.push(PhoneModal.Assist(id)) else state.startAssistLookup(id)
+    }
+}
+
+@Composable
+private fun AssistHistoryLinks(state: PhoneUiState, modifier: Modifier) {
+    Row(
+        modifier.guide(GuideTargetIds.ASSIST_RECENT),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DialogLink("最近连接") { state.push(PhoneModal.Recent()) }
+        Box(Modifier.padding(horizontal = 11.dp).width(1.dp).height(16.dp)
+            .background(OreachTheme.colors.onSurface3.copy(alpha = 0.5f)))
+        DialogLink("收藏设备") { state.push(PhoneModal.Favorites()) }
     }
 }
 

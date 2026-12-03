@@ -300,11 +300,14 @@ private fun DesktopSidebar(model: DesktopModel, width: Dp) {
             }
             SideSection(model, "servers", "server", "服务器") {
                 val cur = model.currentLine()
+                val stackStatus = width < 224.dp
                 Box {
                     SideItem(
                         model, DesktopView.Servers, "route", "线路与登录",
                         selected = model.view == DesktopView.Servers,
+                        leadNoDot = stackStatus,
                         guideId = GuideTargetIds.SHELL_SERVERS,
+                        endBelowLabel = stackStatus,
                         end = {
                             if (cur != null) DLatency(model, cur, 12.sp)
                             else DTxt(when {
@@ -321,7 +324,10 @@ private fun DesktopSidebar(model: DesktopModel, width: Dp) {
                     Modifier.fillMaxWidth().height(40.dp),
                     onClick = { model.openModal(AddServerModal()) },
                 ) {
-                    Row(Modifier.fillMaxSize().padding(start = 20.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.fillMaxSize().padding(start = if (stackStatus) 6.dp else 20.dp, end = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Box(Modifier.width(22.dp), contentAlignment = Alignment.Center) { DIcon("plus", 18.dp, c.primary, 1.8f) }
                         Spacer(Modifier.width(8.dp))
                         DTxt("添加服务器", size = 14.5.sp, maxLines = 1)
@@ -433,6 +439,7 @@ private fun SideItem(
     selected: Boolean,
     leadNoDot: Boolean = false,
     guideId: String? = null,
+    endBelowLabel: Boolean = false,
     end: @Composable () -> Unit = {},
 ) {
     val c = OreachTheme.colors
@@ -441,7 +448,7 @@ private fun SideItem(
     DHoverBox(
         Modifier
             .fillMaxWidth()
-            .height(40.dp)
+            .height(if (endBelowLabel) 48.dp else 40.dp)
             .then(if (guideId != null) Modifier.guide(guideId) else Modifier),
         shape = RoundedCornerShape(10.dp),
         selected = selected,
@@ -461,8 +468,11 @@ private fun SideItem(
                 DIcon(icon, 18.dp, c.primary, 1.8f)
             }
             Spacer(Modifier.width(8.dp))
-            DTxt(label, modifier = Modifier.weight(1f), size = 14.5.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            end()
+            Column(Modifier.weight(1f)) {
+                DTxt(label, size = 14.5.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                if (endBelowLabel) end()
+            }
+            if (!endBelowLabel) end()
         }
     }
 }

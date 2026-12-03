@@ -6,7 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.chenming0v0.oreach.ui.scan.ScanTools
-import io.github.chenming0v0.oreach.ui.scan.parseScanServerCode
+import io.github.chenming0v0.oreach.ui.scan.parseScanResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -159,7 +159,7 @@ internal class AndroidScanTools(
 
     private fun deliver(session: ScanSession, raw: String) {
         // 三参回调没有确认返回值；复用同一解析器，仅决定是否为结果预览停相机。
-        session.awaitingConfirmation = runCatching { parseScanServerCode(raw) }.isSuccess
+        session.awaitingConfirmation = parseScanResult(raw) != null
         if (session.awaitingConfirmation) syncCamera()
         session.onResult(raw)
     }

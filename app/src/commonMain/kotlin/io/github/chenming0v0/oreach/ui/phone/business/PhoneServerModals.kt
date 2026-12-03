@@ -67,7 +67,7 @@ internal fun AddServerModal(state: PhoneUiState, modal: PhoneModal.AddServer) {
                 when (modal.step) {
                     1 -> importPhoneServer(modal, clipboard.getText()?.text)
                     2 -> { modal.step = 1; modal.error = null }
-                    else -> state.pop()
+                    else -> { state.pop(); state.toast("服务器配置已保存") }
                 }
             }
             PhoneButton(when (modal.step) { 1 -> "下一步"; 2 -> "信任并保存"; else -> "登录" }, Modifier.weight(1f), enabled = !modal.pending) {

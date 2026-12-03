@@ -32,6 +32,7 @@ class UiRuntime(
     val library = DeviceLibrary(secrets, scope)
     private val preferences = ThemePreferences(secrets)
     internal val accountGate = Mutex()
+    internal val officialQrLogin = officialServer?.let { UiOfficialQrLogin(this) }
     internal val tunnelGate = Mutex()
     internal val connectionGate = Mutex()
     private val preferenceGate = Mutex()

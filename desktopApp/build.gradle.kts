@@ -34,6 +34,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
     implementation("net.java.dev.jna:jna:5.19.1")
     implementation("net.java.dev.jna:jna-platform:5.19.1")
+    implementation("com.google.zxing:core:3.5.3")
 }
 
 // 云端先收集实际运行依赖，再将许可清单纳入安装器和便携镜像。
