@@ -203,7 +203,7 @@ private fun DesktopTitleBar(model: DesktopModel, dragArea: @Composable (@Composa
                 Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Image(
-                        painter = painterResource(Res.drawable.oreach_logo),
+                        painter = painterResource(Res.drawable.oreach_logo_brand),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                         contentScale = ContentScale.Fit,

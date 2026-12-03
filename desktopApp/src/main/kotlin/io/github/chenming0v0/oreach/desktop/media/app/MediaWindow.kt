@@ -16,7 +16,7 @@ import top.yukonga.miuix.kmp.theme.darkColorScheme
 internal fun MediaWindow(controller: MediaSessionController, configurationError: String?, onClosed: () -> Unit) {
     val scope = rememberCoroutineScope()
     Window(title = "辰夕易达 · 远程画面", state = rememberWindowState(width = 1440.dp, height = 900.dp),
-        icon = painterResource(Res.drawable.oreach_logo),
+        icon = painterResource(Res.drawable.oreach_logo_brand),
         onCloseRequest = {
             scope.launch { try { controller.stop(); onClosed() } catch (e: Exception) { controller.fail(e) } }
         }) {

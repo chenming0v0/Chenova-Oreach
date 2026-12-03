@@ -114,7 +114,7 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
                 onCloseRequest = closeWindow,
                 undecorated = true,
                 title = "辰夕易达 · $DISPLAY_VERSION",
-                icon = painterResource(Res.drawable.oreach_logo),
+                icon = painterResource(Res.drawable.oreach_logo_brand),
                 state = windowState,
             ) {
                 Box(Modifier.fillMaxSize().drawWithContent {
