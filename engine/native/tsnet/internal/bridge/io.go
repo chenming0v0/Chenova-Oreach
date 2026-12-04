@@ -18,7 +18,8 @@ type resource struct {
 	udp       bool
 	readGate  chan struct{}
 	writeGate chan struct{}
-	accepted  chan net.Conn
+	accepted  chan *resource
+	tcpPeer   string
 	done      chan struct{}
 	once      sync.Once
 	// 仅在 writeGate 内访问；FIN成功后拒绝后续写入并允许重复半关闭。
@@ -121,6 +122,9 @@ func (r *Runtime) dial(ctx context.Context, n *node, req Request) (HandleResult,
 	s := newResource(n)
 	s.conn = conn
 	s.udp = req.Network == "udp"
+	if !s.udp {
+		s.tcpPeer = netip.AddrPortFrom(ip, req.Port).String()
+	}
 	if err = ctx.Err(); err != nil {
 		s.Close()
 		return HandleResult{}, err
@@ -172,7 +176,7 @@ func (r *Runtime) listen(ctx context.Context, n *node, req Request) (HandleResul
 		return HandleResult{}, err
 	}
 	if s.listener != nil {
-		s.accepted = make(chan net.Conn)
+		s.accepted = make(chan *resource)
 	}
 	result, err := r.register(n, s, epoch)
 	if err != nil {
@@ -187,10 +191,19 @@ func (r *Runtime) listen(ctx context.Context, n *node, req Request) (HandleResul
 				if err != nil {
 					return
 				}
-				select {
-				case s.accepted <- c:
-				case <-s.done:
+				// TCP 的对端地址在接入时固定；netstack 关闭后可能不再返回它。
+				peer := c.RemoteAddr()
+				if peer == nil {
 					c.Close()
+					continue
+				}
+				next := newResource(n)
+				next.conn = c
+				next.tcpPeer = peer.String()
+				select {
+				case s.accepted <- next:
+				case <-s.done:
+					next.Close()
 					return
 				}
 			}
@@ -215,12 +228,10 @@ func (r *Runtime) accept(ctx context.Context, id uint64) (HandleResult, error) {
 		return HandleResult{}, ctx.Err()
 	case <-s.done:
 		return HandleResult{}, fail("closed")
-	case c, ok := <-s.accepted:
+	case next, ok := <-s.accepted:
 		if !ok {
 			return HandleResult{}, fail("closed")
 		}
-		next := newResource(s.node)
-		next.conn = c
 		if ctx.Err() != nil {
 			next.Close()
 			return HandleResult{}, ctx.Err()
@@ -294,7 +305,11 @@ func (r *Runtime) Read(id uint64, buf []byte, ms int, cancelID uint64) (count in
 		count, addr, err = s.packet.ReadFrom(target)
 	} else {
 		count, err = s.conn.Read(target)
-		addr = s.conn.RemoteAddr()
+		if s.udp {
+			addr = s.conn.RemoteAddr()
+		} else {
+			from = s.tcpPeer
+		}
 	}
 	if ctx.Err() != nil && count == 0 {
 		err = ctx.Err()

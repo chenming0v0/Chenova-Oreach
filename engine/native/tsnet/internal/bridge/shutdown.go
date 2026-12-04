@@ -39,7 +39,8 @@ func (r *Runtime) ShutdownWrite(id uint64, ms int, cancelID uint64) error {
 	}
 	// 固定gVisor实现直接调用Endpoint.Shutdown(ShutdownWrite)，不等待对端ACK。
 	// 预算与取消覆盖排队；提交FIN后成功返回，不将已提交操作改报取消。
-	if err = conn.CloseWrite(); err != nil {
+	// 对端提前完成关闭时，写方向已经结束。
+	if err = conn.CloseWrite(); err != nil && conn.RemoteAddr() != nil {
 		return err
 	}
 	s.writeClosed = true
