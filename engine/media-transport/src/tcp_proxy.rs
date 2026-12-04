@@ -90,6 +90,10 @@ fn report(
             Transport::Tailnet(_) => state.check().is_err(),
         };
         if !session_closed && matches!(err.code, Code::Cancelled | Code::TransportClosed) {
+            // HTTP 和 HTTPS 按请求建立短连接，单次请求关闭不影响已授权媒体。
+            if matches!(channel, MediaChannel::Http | MediaChannel::Https) {
+                return;
+            }
             // 对端先回收旧连接时，本端尚可能处于 drain；交给 manager 的代次窗口判断。
             state
                 .stream
