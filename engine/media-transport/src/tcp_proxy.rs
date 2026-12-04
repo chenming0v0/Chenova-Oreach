@@ -356,8 +356,12 @@ fn bridge(
                 match rx.read() {
                     Ok(Some(bytes)) => write_local(state, epoch, &abort, &mut writer, &bytes)?,
                     Ok(None) => {
-                        writer.shutdown(Shutdown::Write).map_err(io_error)?;
-                        return Ok(());
+                        return match writer.shutdown(Shutdown::Write) {
+                            Ok(()) => Ok(()),
+                            // 对端已结束发送，本地连接也可能已被关闭。
+                            Err(err) if err.kind() == std::io::ErrorKind::NotConnected => Ok(()),
+                            Err(err) => Err(io_error(err)),
+                        };
                     }
                     Err(err) if err.code == Code::Timeout => {}
                     Err(err) => return Err(err),
