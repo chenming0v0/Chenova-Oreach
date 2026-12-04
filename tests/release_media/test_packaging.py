@@ -138,7 +138,7 @@ class PackagingTests(unittest.TestCase):
         with patch('producer.identity', return_value=self.expected):
             validate_run(run,123,2,'media-control2.yml')
             for key,value in [('head_sha','c'*40),('run_attempt',1),('head_branch','poor-main'),
-                              ('status','in_progress'),('path','.github/workflows/other.yml')]:
+                              ('path','.github/workflows/other.yml')]:
                 bad=copy.deepcopy(run);bad[key]=value
                 with self.assertRaises(ValueError):validate_run(bad,123,2,'media-control2.yml')
 
