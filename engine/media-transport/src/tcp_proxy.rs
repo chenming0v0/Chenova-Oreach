@@ -90,6 +90,10 @@ fn report(
             Transport::Tailnet(_) => state.check().is_err(),
         };
         if !session_closed && matches!(err.code, Code::Cancelled | Code::TransportClosed) {
+            // HTTP 和 HTTPS 按请求建立短连接，单次请求关闭不影响已授权媒体。
+            if matches!(channel, MediaChannel::Http | MediaChannel::Https) {
+                return;
+            }
             // 对端先回收旧连接时，本端尚可能处于 drain；交给 manager 的代次窗口判断。
             state
                 .stream
@@ -356,8 +360,12 @@ fn bridge(
                 match rx.read() {
                     Ok(Some(bytes)) => write_local(state, epoch, &abort, &mut writer, &bytes)?,
                     Ok(None) => {
-                        writer.shutdown(Shutdown::Write).map_err(io_error)?;
-                        return Ok(());
+                        return match writer.shutdown(Shutdown::Write) {
+                            Ok(()) => Ok(()),
+                            // 对端已结束发送，本地连接也可能已被关闭。
+                            Err(err) if err.kind() == std::io::ErrorKind::NotConnected => Ok(()),
+                            Err(err) => Err(io_error(err)),
+                        };
                     }
                     Err(err) if err.code == Code::Timeout => {}
                     Err(err) => return Err(err),
