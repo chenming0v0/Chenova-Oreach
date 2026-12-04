@@ -245,9 +245,15 @@ impl WindowsAssembly {
     }
     pub(super) fn cancel(&self, id: u64) -> Result<(), EngineError> {
         let job = self.current(id)?;
+        if job.released.load(Ordering::Acquire) {
+            return Ok(());
+        }
         job.cancel();
         let session = {
             let mut view = job.view.lock().unwrap();
+            if job.released.load(Ordering::Acquire) {
+                return Ok(());
+            }
             view.phase = Phase::Stopping;
             view.session_id.clone()
         };

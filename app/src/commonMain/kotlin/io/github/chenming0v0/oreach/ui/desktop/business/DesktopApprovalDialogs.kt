@@ -23,22 +23,24 @@ internal fun ApprovalsContent(model: DesktopModel, m: ApprovalsModal) {
     val approval = state.approval
     val tsApproval = state.tailnetApproval
     DialogTitle("远程协助请求")
-    DialogDesc("核对请求方身份后明确批准")
+    DialogDesc("核对请求方身份后接受连接")
     if (incoming.isEmpty() && tailnet.isEmpty()) DialogDesc("暂无请求")
     incoming.forEach { session ->
         DialogRow("请求方", session.initiator.deviceId)
         DialogRow("服务器", state.account.profiles.firstOrNull { it.id == session.profileId }?.name ?: session.profileId)
         DialogRow("状态", session.stateLabel)
-        if (approval.confirmation == session) {
+        if (session.state == "pending") {
             DialogRow("公钥", session.initiator.publicKey)
-            BtnRow {
-                DSecondaryButton("返回", Modifier.weight(1f)) { model.submit(m, UiAction.CancelApproval) }
-                DPrimaryButton("确认批准", Modifier.weight(1f), enabled = !m.busy && !approval.busy) { model.submit(m, UiAction.ConfirmApproval) }
-            }
-        } else BtnRow {
+            DialogRow("请求权限", if (session.grant == "media_session") "远程控制" else "连接诊断")
+        }
+        BtnRow {
             if (session.state == "pending") {
                 DSecondaryButton("拒绝", Modifier.weight(1f), enabled = !m.busy && !approval.busy) { model.submit(m, UiAction.Reject(session)) }
-                DPrimaryButton("核对并批准", Modifier.weight(1f), enabled = !m.busy && !approval.busy) { model.submit(m, UiAction.RequestApproval(session)) }
+                DPrimaryButton("接受", Modifier.weight(1f), enabled = !m.busy && !approval.busy && state.connection.canStart &&
+                    state.account.controls[session.profileId]?.listeningAt(now) == true &&
+                    !state.media.retainsResources && (session.grant != "media_session" || state.media.platform.hostAvailable)) {
+                    model.submit(m, UiAction.Approve(session))
+                }
             } else DSecondaryButton("结束会话", Modifier.weight(1f), enabled = !m.busy && !approval.busy) {
                 if (state.media.authorization?.sessionId == session.id) model.submit(m, UiAction.Stop)
                 else model.submit(m, UiAction.CloseApproval(session))
@@ -48,16 +50,14 @@ internal fun ApprovalsContent(model: DesktopModel, m: ApprovalsModal) {
     tailnet.forEach { session ->
         DialogRow("Tailscale", session.peerName)
         DialogRow("状态", session.label)
-        if (tsApproval.confirmation == session) {
-            DialogRow("伙伴地址", session.identity?.peerIp.orEmpty())
-            BtnRow {
-                DSecondaryButton("返回", Modifier.weight(1f)) { model.submit(m, UiAction.CancelTailnetApproval) }
-                DPrimaryButton("确认批准", Modifier.weight(1f), enabled = !m.busy && !tsApproval.busy) { model.submit(m, UiAction.ConfirmTailnetApproval) }
-            }
-        } else BtnRow {
+        if (session.canDecide(now)) DialogRow("伙伴地址", session.identity?.peerIp.orEmpty())
+        BtnRow {
             if (session.canDecide(now)) {
                 DSecondaryButton("拒绝", Modifier.weight(1f), enabled = !m.busy && !tsApproval.busy) { model.submit(m, UiAction.RejectTailnet(session)) }
-                DPrimaryButton("核对并批准", Modifier.weight(1f), enabled = !m.busy && !tsApproval.busy) { model.submit(m, UiAction.RequestTailnetApproval(session)) }
+                DPrimaryButton("接受远控", Modifier.weight(1f), enabled = !m.busy && tsApproval.listening && !tsApproval.stopping &&
+                    state.connection.canStart && !state.media.retainsResources && state.media.platform.hostAvailable) {
+                    model.submit(m, UiAction.ApproveTailnet(session))
+                }
             } else DSecondaryButton("结束会话", Modifier.weight(1f), enabled = !m.busy && !tsApproval.busy) { model.submit(m, UiAction.CloseTailnet(session)) }
         }
     }

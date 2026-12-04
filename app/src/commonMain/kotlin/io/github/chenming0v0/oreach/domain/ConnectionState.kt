@@ -111,7 +111,7 @@ internal fun ConnectionState.withStatus(json: JsonObject): ConnectionState {
         activeRouteId = json.text("route_id"), activeProfileId = json.text("profile_id"),
         activeSource = json.text("source"), activePath = json.text("path"),
         controlSessionId = json.text("control_session_id") ?: if (connected) json.text("session_id") else null,
-        activity = if (json.text("status") == "awaiting_approval") if (purpose == SessionPurpose.RemoteControl) "等待伙伴明确批准远程控制" else "等待伙伴明确批准诊断连接" else null,
+        activity = if (json.text("status") == "awaiting_approval") if (purpose == SessionPurpose.RemoteControl) "等待被控端接受远程控制" else "等待伙伴明确批准诊断连接" else null,
         peerDeviceId = peer,
         sessionId = session,
         authenticatedPeer = if (verified != null && sameSession && verified.publicKey == authenticatedPeer?.publicKey)

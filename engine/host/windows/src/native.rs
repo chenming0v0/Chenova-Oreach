@@ -6,7 +6,7 @@ use std::{
     fs::File,
     mem::{size_of, size_of_val, zeroed},
     os::windows::{ffi::OsStrExt, io::FromRawHandle},
-    path::Path,
+    path::{Component, Path, Prefix},
     ptr::{null, null_mut},
 };
 use windows_sys::Win32::{
@@ -19,6 +19,22 @@ use windows_sys::Win32::{
 pub(crate) fn wide(value: impl AsRef<OsStr>) -> Vec<u16> {
     value.as_ref().encode_wide().chain(Some(0)).collect()
 }
+fn sunshine_working_directory(path: &Path) -> Vec<u16> {
+    let units = wide(path);
+    // D3DCompileFromFile 无法在扩展路径下查找着色器的相对 include。
+    match path.components().next() {
+        Some(Component::Prefix(prefix)) => match prefix.kind() {
+            Prefix::VerbatimDisk(_) => units[4..].to_vec(),
+            Prefix::VerbatimUNC(..) => [b'\\' as u16; 2]
+                .into_iter()
+                .chain(units.into_iter().skip(8))
+                .collect(),
+            _ => units,
+        },
+        _ => units,
+    }
+}
+
 pub(crate) struct Handle(pub HANDLE);
 // 句柄只通过线程安全的内核操作共享；关闭由唯一所有者的 Drop 完成。
 unsafe impl Send for Handle {}
@@ -160,7 +176,7 @@ impl Child {
                 executable.display(),
                 config.display()
             ));
-            let cwd = wide(executable.parent().unwrap());
+            let cwd = sunshine_working_directory(executable.parent().unwrap());
             let mut environment: Vec<(std::ffi::OsString, std::ffi::OsString)> =
                 std::env::vars_os()
                     .filter(|(k, _)| {

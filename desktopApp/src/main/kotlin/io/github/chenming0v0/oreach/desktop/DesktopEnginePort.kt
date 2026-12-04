@@ -19,6 +19,8 @@ internal class DesktopEnginePort private constructor(
     private var closing = false
     private var closed = false
     private var calls = 0
+    override var tailscaleConfigured: Boolean = false
+        private set
     var platformNotices: List<String> = emptyList()
         private set
     var officialServer: io.github.chenming0v0.oreach.domain.ServerProfile? = null
@@ -73,6 +75,7 @@ internal class DesktopEnginePort private constructor(
                         val setup = DesktopPlatformConfiguration.configure(native, library, paths)
                         port.platformNotices = setup.notices
                         port.officialServer = setup.officialServer
+                        port.tailscaleConfigured = setup.tailscaleConfigured
                         port.mediaConfigurationError = runCatching {
                             native.configurePlatformWindows(
                                 DesktopPlatformConfiguration.installRoot(library).toString(), paths.data.toRealPath().toString(),

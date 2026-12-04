@@ -10,7 +10,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.put
 import kotlin.time.Clock
 
-data class ApprovalState(val confirmation: ControlSession? = null, val busy: Boolean = false, val notice: Notice? = null)
+data class ApprovalState(val busy: Boolean = false, val notice: Notice? = null)
 
 class ControlSessionStore(engine: EnginePort, private val connections: ConnectionStore, private val scope: CoroutineScope,
     private val nowMillis: () -> Long = { Clock.System.now().toEpochMilliseconds() }) {
@@ -19,33 +19,14 @@ class ControlSessionStore(engine: EnginePort, private val connections: Connectio
     private val mutable = MutableStateFlow(ApprovalState())
     val state = mutable.asStateFlow()
 
-    fun updateAccount(value: AccountState) {
-        account = value
-        val pending = mutable.value.confirmation ?: return
-        if (runCatching { requireCurrent(pending, decision = true) }.isFailure) {
-            mutable.value = mutable.value.copy(confirmation = null, notice = noticeForCode("state_conflict"))
-        }
-    }
+    fun updateAccount(value: AccountState) { account = value }
 
-    fun requestApproval(session: ControlSession) {
+    fun approve(session: ControlSession) {
         try {
-            val profile = requireCurrent(session, decision = true)
-            if (!profile.listeningAt(nowMillis() / 1000)) throw InputFailure("permission_denied")
-            if (!connections.canApprove(session) || session.wireVersion != "ornova/0.2") throw InputFailure("unsupported")
-            mutable.value = mutable.value.copy(confirmation = session, notice = null)
+            if (mutable.value.busy) throw InputFailure("invalid_state")
+            connections.acceptControl(requireCurrent(session, decision = true), session)
+            mutable.value = mutable.value.copy(notice = null)
         } catch (error: Exception) { mutable.value = mutable.value.copy(notice = noticeFor(error)) }
-    }
-
-    fun cancelApproval() { mutable.value = mutable.value.copy(confirmation = null) }
-
-    fun confirmApproval() {
-        val session = mutable.value.confirmation ?: return
-        try {
-            val profile = requireCurrent(session, decision = true)
-            if (!profile.listeningAt(nowMillis() / 1000)) throw InputFailure("permission_denied")
-            connections.acceptControl(profile, session)
-            mutable.value = mutable.value.copy(confirmation = null)
-        } catch (error: Exception) { mutable.value = mutable.value.copy(confirmation = null, notice = noticeFor(error)) }
     }
 
     fun reject(session: ControlSession) = act {

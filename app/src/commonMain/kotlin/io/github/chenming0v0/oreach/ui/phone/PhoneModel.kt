@@ -420,9 +420,7 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
             }
             return
         }
-        if (modal is PhoneModal.Approvals) {
-            perform(UiAction.CancelApproval); perform(UiAction.CancelTailnetApproval)
-        }
+
         clearPhoneSecrets(modal)
         invalidatePasswords()
         modal.closing = true
@@ -497,7 +495,7 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
     }
     fun removeServer(id: String) { perform(UiAction.RemoveProfile(id)) }
     fun routeForLine(line: PhoneLine): ConnectPath = ConnectPath(line.name, line.src.label, line.src,
-        listOf("查询真实线路", "等待伙伴批准", "媒体授权与画面准备", "首帧已呈现"), false, "")
+        listOf("查询线路", "等待被控端接受", "准备远程画面", "画面已连接"), false, "")
     fun startConnect(targetName: String, deviceId: String?, partnerId: String? = null, mode: DeviceMode,
         line: PhoneLine? = null, path: ConnectPath? = null, natHard: Boolean = false) {
         if (mode !in listOf(DeviceMode.Control, DeviceMode.View)) { unavailable(mode.label); return }

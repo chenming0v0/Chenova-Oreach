@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.ui
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -16,18 +13,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.chenming0v0.oreach.domain.*
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 
 /** 平台在稳定位置挂载真实Canvas/Surface；窗口与权限对象始终由平台port持有。 */
 typealias MediaContent = @Composable (MediaUiState, Modifier) -> Unit
 
 @Composable
 internal fun MediaRequestCard(state: ConnectionState, store: ConnectionStore, draft: ConnectionDraft, media: MediaUiState, now: Long) {
-    var confirmation by remember { mutableStateOf<ConnectionRoute?>(null) }
     val route = state.routes.effective(draft.targetDeviceId.trim(), now)
-    LaunchedEffect(route?.id, state.routeTarget, state.phase) {
-        if (confirmation?.id != route?.id || state.phase != LinkPhase.Idle) confirmation = null
-    }
     Section("远程控制伙伴设备") {
         Input("伙伴的设备 ID", draft.targetDeviceId, { draft.targetDeviceId = it; store.invalidateRoutes() },
             enabled = !state.busy && state.selectedDevice == null && !media.retainsResources)
@@ -38,7 +30,7 @@ internal fun MediaRequestCard(state: ConnectionState, store: ConnectionStore, dr
         state.deviceChoices.forEach { device ->
             Action("选择 ${device.name} · ${device.profileId}", enabled = !state.busy) { store.selectDevice(device) }
         }
-        Hint("先选择真实线路，再向伙伴申请画面、声音与输入控制。对方批准后，还需完成系统权限和媒体配对。")
+        Hint("选择线路后点击连接，等待被控端接受。")
         if (!media.platform.clientAvailable) Hint(media.platform.clientReason)
         if (state.phase == LinkPhase.Failed && !media.retainsResources) Action("清理失败连接并重新申请") { store.disconnect() }
         Action(if (state.routesBusy) "正在查询媒体线路" else "查询 / 刷新远控线路",
@@ -50,25 +42,10 @@ internal fun MediaRequestCard(state: ConnectionState, store: ConnectionStore, dr
             Input("TS 媒体批准端口", draft.tailnetMediaPort, { draft.tailnetMediaPort = it; store.invalidateRoutes() }, enabled = !state.busy && !media.retainsResources)
             Hint("使用真实 Tailnet 身份申请；伙伴需在远程协助页开启同端口监听并明确批准。默认端口 $TAILNET_MEDIA_PORT。")
         }
-        Action("请求远程控制", primary = true, enabled = state.canStart && !media.retainsResources && media.platform.clientAvailable &&
-            state.routeTarget == draft.targetDeviceId.trim() && route?.grant == SessionPurpose.RemoteControl.wire) { confirmation = route }
-    }
-    OverlayDialog(show = confirmation != null, title = "确认请求远程控制", onDismissRequest = { confirmation = null }) {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            confirmation?.let { selected ->
-                Text(if (selected.source == RouteSource.Tailscale) selected.name else state.selectedDevice?.name ?: selected.name)
-                SelectableValue(if (selected.source == RouteSource.Tailscale) "Tailnet stable peer ID" else "伙伴设备", selected.targetDeviceId.orEmpty())
-                Hint("线路：${selected.name} · ${selected.source.label}")
-                Hint("请求查看远程画面、播放可用声音，并通过已授权输入操作设备。伙伴可拒绝或随时停止。")
-                val valid = state.canStart && !media.retainsResources && route?.id == selected.id &&
-                    selected.targetDeviceId == draft.targetDeviceId.trim() && selected.usableAt(kotlin.time.Clock.System.now().toEpochMilliseconds())
-                Action("确认并发送远控请求", primary = true, enabled = valid) {
-                    store.connectTarget(selected.targetDeviceId.orEmpty(), SessionPurpose.RemoteControl, userConfirmed = true, expectedRouteId = selected.id)
-                    confirmation = null
-                }
-                if (!valid) Hint("设备或线路已变化，请关闭后重新选线。")
-                Action("取消") { confirmation = null }
-            }
+        Action("连接", primary = true, enabled = state.canStart && !media.retainsResources && media.platform.clientAvailable &&
+            state.routeTarget == draft.targetDeviceId.trim() && route?.grant == SessionPurpose.RemoteControl.wire) {
+            val selected = route ?: return@Action
+            store.connectTarget(draft.targetDeviceId.trim(), SessionPurpose.RemoteControl, userConfirmed = true, expectedRouteId = selected.id)
         }
     }
 }

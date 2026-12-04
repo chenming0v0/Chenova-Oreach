@@ -90,7 +90,7 @@ internal fun MediaUiState.snapshot(value: JsonObject, observedAt: TimeMark = Tim
     val next = copy(phase = if (stopping && phase != MediaPhase.Closed) MediaPhase.Stopping else phase,
         wireMediaId = context.mediaNumber("wire_media_id", true),
         firstFrame = presented, framesPresented = frames, audioFramesPlayed = stats.mediaNumber("audio_frames_played"),
-        notice = failure?.text("code")?.let(::noticeForCode) ?: notice)
+        notice = notice ?: failure?.text("code")?.let(::noticeForCode))
     return next.copy(presentedFrameRate = next.samplePresentationRate(stats, observedAt))
 }
 

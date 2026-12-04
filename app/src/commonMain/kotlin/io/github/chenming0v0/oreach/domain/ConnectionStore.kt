@@ -108,7 +108,7 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
         try {
             val status = connectionStatus()
             if (ticket == generation && mutable.value.phase == LinkPhase.Connecting && status.text("status") == "awaiting_approval") {
-                mutable.value = mutable.value.copy(activity = if (mutable.value.purpose == SessionPurpose.RemoteControl) "等待伙伴批准远程控制" else "等待伙伴批准诊断连接", controlSessionId = status.text("control_session_id"))
+                mutable.value = mutable.value.copy(activity = if (mutable.value.purpose == SessionPurpose.RemoteControl) "等待被控端接受远程控制" else "等待伙伴批准诊断连接", controlSessionId = status.text("control_session_id"))
             }
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (_: Exception) { /* 连接请求负责报告最终错误。 */ }
@@ -331,7 +331,8 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
         if (purpose == SessionPurpose.RemoteControl && (session.target.deviceId != mutable.value.info?.deviceId ||
             session.target.publicKey != mutable.value.info?.publicKey)) throw InputFailure("identity_changed")
         val device = SavedDevice(session.initiator.deviceId, session.initiator.deviceId, profile.profileId)
-        runOperation(if (purpose == SessionPurpose.RemoteControl) "正在批准远程控制并等待加密握手" else "正在批准诊断请求并等待加密握手", LinkPhase.Connecting) {
+        if (purpose == SessionPurpose.RemoteControl) media?.prepareNextStart()
+        runOperation(if (purpose == SessionPurpose.RemoteControl) "正在接受远程控制请求" else "正在接受诊断请求", LinkPhase.Connecting) {
             val context = prepareAttempt(device)
             if (context.expectedPublicKey != null && context.expectedPublicKey != session.initiator.publicKey) throw InputFailure("identity_changed")
             // 本次明确确认的公钥也约束随后 status 报告的认证身份。
@@ -356,7 +357,8 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
 
     internal fun acceptTailnet(session: TailnetMediaSession) {
         if (!canApproveTailnet() || !session.canDecide(nowMillis() / 1000)) throw InputFailure("permission_denied")
-        runOperation("正在确认Tailnet媒体请求", LinkPhase.Connecting) {
+        media?.prepareNextStart()
+        runOperation("正在接受 Tailscale 远程控制请求", LinkPhase.Connecting) {
             attempt = null
             tailnetAttempt = TailnetMediaAttempt(session.routeId, session.peerId, MediaRole.Host, session)
             mutable.value = mutable.value.copy(purpose = SessionPurpose.RemoteControl, tailnetSession = session,
@@ -380,8 +382,14 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
         val context = tailnetAttempt ?: throw InputFailure("authorization_denied")
         val view = context.read(value)
         if (view.terminal) media?.stop()
-        else if (view.status == "media_authorized") (media ?: throw InputFailure("unsupported")).authorized(view.authorization())
+        else if (view.status == "media_authorized") handoffMedia(current, view.authorization())
         return current.withTailnet(view)
+    }
+
+    private fun handoffMedia(current: ConnectionState, authorization: MediaAuthorization) {
+        // 轮询和续租可能重复返回同一授权，媒体失败回收时也不能用旧授权再次启动。
+        if (current.mediaAuthorization?.copy(expiresAt = authorization.expiresAt) != authorization)
+            (media ?: throw InputFailure("unsupported")).authorized(authorization)
     }
 
     private suspend fun closeConnection() {
@@ -502,7 +510,7 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
                 expectedProfileId = context?.expectedProfileId ?: if (mediaAuthorized) json.text("profile_id") else null)
             result.mediaAuthorization?.let { authorization ->
                 if (authorization.expiresAt <= nowMillis() / 1000) throw InputFailure("session_expired")
-                (media ?: throw InputFailure("unsupported")).authorized(authorization)
+                handoffMedia(current, authorization)
             }
             val remembered = trust?.read(device) == peer.publicKey
             return result.copy(authenticatedPeer = peer.copy(device = device, remembered = remembered,

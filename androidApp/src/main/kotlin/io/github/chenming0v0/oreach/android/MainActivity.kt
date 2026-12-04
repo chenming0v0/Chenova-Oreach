@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity() {
         applicationState.mediaPort.pip.attach(pipWindow)
         permissions = SessionPermissions(this, ::showNotice)
         val platformEngine = object : EnginePort {
+            override val tailscaleConfigured = true
             override suspend fun request(operation: String, payload: String): String {
                 if (requiresLocalNetwork(operation, payload)) permissions.requireNetworkPermission()
                 if (operation in setOf("listen", "connect")) permissions.requestSessionNotification()

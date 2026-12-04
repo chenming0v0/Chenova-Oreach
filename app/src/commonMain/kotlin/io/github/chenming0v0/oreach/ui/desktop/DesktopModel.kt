@@ -535,7 +535,7 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
             is AddServerModal -> m.pwd = ""
             is ServerDetailModal -> m.password = ""
             is AssistModal -> { m.code = ""; m.key = "" }
-            is ApprovalsModal -> { perform(UiAction.CancelApproval, false); perform(UiAction.CancelTailnetApproval, false) }
+
             else -> Unit
         }
         if (stop) when (m) {
@@ -589,7 +589,7 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     fun unsupported(feature: String) { perform(UiAction.Unsupported(feature)) }
     fun fmtId(id: String): String = id
     fun pathOf(l: DesktopLine): PathInfo = PathInfo(l.name, keyLabel(l.src), l.src,
-        listOf("查询真实线路", "等待伙伴批准", "媒体授权与画面准备", "首帧已呈现"), false, "")
+        listOf("查询线路", "等待被控端接受", "准备远程画面", "画面已连接"), false, "")
     fun startConnect(target: ConnectTarget, line: DesktopLine?, mode: String, path: PathInfo? = null) {
         if (modals.any { it is ConnectModal && it.visible }) return
         if (mode !in listOf("control", "view")) { unsupported("此连接模式"); return }

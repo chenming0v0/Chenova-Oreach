@@ -42,9 +42,9 @@ class TailnetApprovalTest {
         inbox.updateTailscale(tsTunnel()); inbox.listen(); runCurrent()
         assertTrue(inbox.state.value.listening)
         h.engine.sessions[TS_SESSION] = tsView(role = "host", route = "host-local-route")
-        inbox.refresh(); runCurrent(); inbox.requestApproval(inbox.state.value.sessions.single())
+        inbox.refresh(); runCurrent()
         assertFalse(h.engine.calls.any { it.second.text("op") == "accept" })
-        inbox.confirmApproval(); runCurrent()
+        inbox.approve(inbox.state.value.sessions.single()); runCurrent()
         val accept = h.engine.calls.single { it.second.text("op") == "accept" }
         assertEquals("tailnet_media", accept.first); assertEquals(TS_PEER, accept.second.text("expected_peer_id"))
         assertEquals(1L, accept.second.integer("expected_revision")); assertTrue(accept.second.flag("user_confirmed"))
@@ -57,22 +57,24 @@ class TailnetApprovalTest {
         assertEquals(MediaPhase.PreparingHost, h.media.state.value.phase); assertFalse(h.media.state.value.firstFrame)
         assertFalse(h.engine.calls.any { it.first == "control_plane" })
     }
-    @Test fun changedRevisionAndTerminalRefreshCloseOldConfirmation() = runTest {
+    @Test fun changedRevisionAndTerminalRefreshInvalidateOldRequest() = runTest {
         val h = tailnetHarness(); val inbox = TailnetApprovalStore(h.engine, h.links, this, { h.now })
         inbox.updateTailscale(tsTunnel()); inbox.listen(); runCurrent()
         h.engine.sessions[TS_SESSION] = tsView(role = "host"); inbox.refresh(); runCurrent()
-        inbox.requestApproval(inbox.state.value.sessions.single()); assertNotNull(inbox.state.value.confirmation)
+        val oldRequest = inbox.state.value.sessions.single()
         h.engine.sessions[TS_SESSION] = tsView("expired", "host", revision = 2u); inbox.refresh(); runCurrent()
-        assertNull(inbox.state.value.confirmation); inbox.confirmApproval(); runCurrent()
+        inbox.approve(oldRequest); runCurrent()
+        assertEquals("stale_generation", inbox.state.value.notice?.code)
         assertFalse(h.engine.calls.any { it.second.text("op") == "accept" })
     }
-    @Test fun expiredConfirmationCannotSubmitAccept() = runTest {
+    @Test fun expiredRequestCannotBeAccepted() = runTest {
         val h = tailnetHarness(); val inbox = TailnetApprovalStore(h.engine, h.links, this, { h.now })
         inbox.updateTailscale(tsTunnel()); inbox.listen(); runCurrent()
         h.engine.sessions[TS_SESSION] = tsView(role = "host"); inbox.refresh(); runCurrent()
-        inbox.requestApproval(inbox.state.value.sessions.single()); h.now = 1_060_001
-        inbox.confirmApproval(); runCurrent()
-        assertNull(inbox.state.value.confirmation); assertFalse(h.engine.calls.any { it.second.text("op") == "accept" })
+        h.now = 1_061_000
+        inbox.approve(inbox.state.value.sessions.single()); runCurrent()
+        assertEquals("stale_generation", inbox.state.value.notice?.code)
+        assertFalse(h.engine.calls.any { it.second.text("op") == "accept" })
     }
     @Test fun rejectUsesRealTailnetFieldsAndRemainsTerminal() = runTest {
         val h = tailnetHarness(); val inbox = TailnetApprovalStore(h.engine, h.links, this, { h.now })
@@ -82,16 +84,16 @@ class TailnetApprovalTest {
         val request = h.engine.calls.single { it.second.text("op") == "reject" }.second
         assertEquals(setOf("op", "session_id", "expected_revision", "expected_peer_id"), request.keys)
         assertEquals("rejected", inbox.state.value.sessions.single().state)
-        inbox.requestApproval(inbox.state.value.sessions.single()); assertNull(inbox.state.value.confirmation)
+        inbox.approve(inbox.state.value.sessions.single()); assertEquals("stale_generation", inbox.state.value.notice?.code)
         assertTrue(h.port.starts.isEmpty())
     }
-    @Test fun oldInboxReadAfterLogoutCannotRestoreListenerOrConfirmation() = runTest {
+    @Test fun oldInboxReadAfterLogoutCannotRestoreListenerOrRequests() = runTest {
         val h = tailnetHarness(); val inbox = TailnetApprovalStore(h.engine, h.links, this, { h.now })
         inbox.updateTailscale(tsTunnel()); inbox.listen(); runCurrent()
         h.engine.sessions[TS_SESSION] = tsView(role = "host"); h.engine.listWait = CompletableDeferred()
         inbox.refresh(); runCurrent(); inbox.updateTailscale(tsTunnel().copy(loggedIn = false))
         h.engine.listWait!!.complete(Unit); runCurrent()
-        assertFalse(inbox.state.value.listening); assertTrue(inbox.state.value.sessions.isEmpty()); assertNull(inbox.state.value.confirmation)
+        assertFalse(inbox.state.value.listening); assertTrue(inbox.state.value.sessions.isEmpty())
     }
     @Test fun stopBusyKeepsListenerOwnerStateUntilRetry() = runTest {
         val h = tailnetHarness(); val inbox = TailnetApprovalStore(h.engine, h.links, this, { h.now })

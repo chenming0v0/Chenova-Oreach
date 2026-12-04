@@ -3,6 +3,7 @@ package io.github.chenming0v0.oreach
 
 /** 平台负责后台调用原生引擎、传播真实异常及应用级资源释放。 */
 interface EnginePort {
+    val tailscaleConfigured: Boolean get() = false
     suspend fun request(operation: String, payload: String = "{}"): String
     fun shutdown()
 }
