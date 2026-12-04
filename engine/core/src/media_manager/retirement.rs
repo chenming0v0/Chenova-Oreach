@@ -6,7 +6,9 @@ impl MediaManager {
     /// 仅取消匹配的认证会话；后台manager负责活动媒体的stop/join，失败保留重试状态。
     pub fn revoke_session(&self, session_id: &str) {
         let auth = self.inner.auth.lock().unwrap().clone();
-        let Some(auth) = auth.filter(|a| a.lease.descriptor().id == session_id) else {
+        let Some(auth) = auth.filter(|a| {
+            a.lease.descriptor().id == session_id && !a.retired.load(Ordering::Acquire)
+        }) else {
             return;
         };
         auth.guard.cancel();
@@ -32,6 +34,10 @@ impl MediaManager {
         }
         if let Some(previous) = retiring.take() {
             let _ = previous.join();
+        }
+        // 已完成的回收不能重新制造一个 busy 状态。
+        if auth.retired.load(Ordering::Acquire) {
+            return;
         }
         *retiring = std::thread::Builder::new()
             .name("oreach-media-retire".into())
