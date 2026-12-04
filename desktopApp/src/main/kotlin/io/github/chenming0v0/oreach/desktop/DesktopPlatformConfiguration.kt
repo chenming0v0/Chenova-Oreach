@@ -14,7 +14,7 @@ import java.nio.file.attribute.AclEntryType
 import java.nio.file.attribute.AclFileAttributeView
 import kotlinx.serialization.json.*
 
-internal data class DesktopPlatformSetup(val notices: List<String>, val officialServer: ServerProfile?)
+internal data class DesktopPlatformSetup(val notices: List<String>, val officialServer: ServerProfile?, val tailscaleConfigured: Boolean)
 internal object DesktopPlatformConfiguration {
     fun installRoot(library: Path): Path {
         val configured = System.getProperty("oreach.install.root")
@@ -30,6 +30,7 @@ internal object DesktopPlatformConfiguration {
     fun configure(native: Engine, library: Path, paths: DesktopPaths): DesktopPlatformSetup {
         val notices = mutableListOf<String>()
         var official: ServerProfile? = null
+        var tailscaleConfigured = false
         runCatching {
             val root = installRoot(library)
             val config = root.resolve("resources/oreach-platform.json")
@@ -50,9 +51,10 @@ internal object DesktopPlatformConfiguration {
                 val state = privateDirectory(paths.data.resolve("tailscale"))
                 native.configurePlatformTailscale(dll.toString(), state.toString(), "oreach-windows",
                     tailscale["control_url"]?.takeUnless { it is JsonNull }?.jsonPrimitive?.content)
+                tailscaleConfigured = true
             }
         }.onFailure { notices += "服务初始化失败：${DesktopDiagnostics.message(it)}" }
-        return DesktopPlatformSetup(notices, official)
+        return DesktopPlatformSetup(notices, official, tailscaleConfigured)
     }
     private fun privateDirectory(path: Path): Path {
         Files.createDirectories(path)

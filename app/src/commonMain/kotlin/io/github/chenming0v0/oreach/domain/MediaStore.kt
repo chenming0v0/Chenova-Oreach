@@ -159,7 +159,7 @@ class MediaStore(private val engine: EnginePort, private val scope: CoroutineSco
             if (mutable.value.authorization != auth) return@withLock
             mutable.value = mutable.value.snapshot(snapshot)
             val page = call("media.events", buildJsonObject {
-                put("schema_version", 1); put("after_seq", JsonPrimitive(after)); put("max", 128)
+                put("schema_version", 1); put("after_seq", JsonPrimitive(after)); put("max", 64)
             })
             if (mutable.value.authorization != auth) return@withLock
             page.mediaVersion()

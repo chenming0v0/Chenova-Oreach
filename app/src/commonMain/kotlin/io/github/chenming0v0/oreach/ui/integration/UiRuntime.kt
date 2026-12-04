@@ -66,7 +66,9 @@ class UiRuntime(
             }
             launch {
                 val ready = connections.state.first { it.info != null || it.notice != null }
-                if (ready.info?.capabilities?.get("tailscale") == true) tunnelOperation { tunnels.initialize() }
+                // 未初始化时引擎的 tailscale 能力为 false，平台配置仍可用来启动节点。
+                if (ready.info != null && (engine.tailscaleConfigured || ready.info.capabilities["tailscale"] == true))
+                    tunnelOperation { if (!tunnels.state.value.initialized) tunnels.initialize() }
             }
             launch { library.load().join() }
             launch {

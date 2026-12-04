@@ -18,6 +18,15 @@ struct Network {
     socket: oreach_tunnel::Socket,
     peer: Mutex<Option<String>>,
 }
+fn lost_local_datagram(error: &std::io::Error) -> bool {
+    // Sunshine 在 RTSP 建流时才绑定 UDP 端口。对此前数据报返回的 ICMP 不结束会话。
+    would_block(error)
+        || matches!(
+            error.kind(),
+            std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionRefused
+        )
+}
+
 pub(crate) fn start(
     state: Arc<RouteState>,
     epoch: Arc<StreamRouteEpoch>,
@@ -76,7 +85,7 @@ fn start_channel(
                             .push(buffer[..len].to_vec(), &route.counters);
                     }
                 }
-                Err(err) if would_block(&err) => {}
+                Err(err) if lost_local_datagram(&err) => {}
                 Err(err) => {
                     route.fail(io_error(err));
                     break;
@@ -108,7 +117,7 @@ fn start_channel(
                 Ok(n) if n == packet.bytes.len() => {
                     route.counters.forwarded[index(channel)].fetch_add(1, Ordering::Relaxed);
                 }
-                Err(err) if would_block(&err) => {
+                Err(err) if lost_local_datagram(&err) => {
                     route.counters.dropped[index(channel)].fetch_add(1, Ordering::Relaxed);
                 }
                 Err(err) => {

@@ -59,7 +59,11 @@ internal class MediaTestEngine : EnginePort {
             "disconnect" -> { connectWait?.complete(Unit); """{"status":"idle"}""".also { status = it } }
             "control_plane" -> acceptReply ?: controlSessionJson("accepted", 2, request.text("expected_grant") ?: "diagnostic_echo").toString()
             "media.snapshot" -> snapshot.toString()
-            "media.events" -> events
+            "media.events" -> {
+                val max = request.integer("max") ?: 0
+                if (max !in 1L..64L) throw InputFailure("invalid_input")
+                events
+            }
             "media.stop" -> { if (stopBusy) error("busy"); snapshot = mediaSnapshot("closed", role = snapshot.text("role") ?: "client"); MEDIA_ACCEPTED }
             else -> error("unsupported")
         }

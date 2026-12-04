@@ -124,7 +124,7 @@ internal class MediaSessionController(
             val active = target
             if (active != null) {
                 val events = jsonObject(backend.request("media.events", buildJsonObject {
-                    put("schema_version", 1); put("after_seq", JsonPrimitive(observation.after)); put("max", 128)
+                    put("schema_version", 1); put("after_seq", JsonPrimitive(observation.after)); put("max", 64)
                 }.toString()))
                 observation = observation.events(events, active)
                 // 每轮读取当前snapshot，同时覆盖事件gap与Closed终态保留。
