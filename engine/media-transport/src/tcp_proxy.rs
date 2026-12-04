@@ -13,7 +13,10 @@ use ornova::{MediaRecvStream, MediaSendStream, MediaStream};
 use std::{
     io::{Read, Write},
     net::{Shutdown, TcpListener, TcpStream},
-    sync::{atomic::Ordering, Arc},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
     time::{Duration, Instant},
 };
 
@@ -360,6 +363,8 @@ fn bridge(
     let _route_hook = epoch.stop.hook(move || cancel.cancel());
     let mut writer = local.try_clone().map_err(io_error)?;
     let upload_abort = abort.clone();
+    let is_tailnet = matches!(&tx, SendHalf::Tailnet(_));
+    let send_closed = AtomicBool::new(false);
     std::thread::scope(|scope| {
         let upload = scope.spawn(|| {
             let result = (|| {
@@ -375,17 +380,33 @@ fn bridge(
                 }
                 Err(error(Code::Cancelled, "TCP复制已取消"))
             })();
-            if result.is_err() {
-                upload_abort.cancel();
+            if let Err(err) = &result {
+                if is_tailnet && err.code == Code::TransportClosed {
+                    // 写端可能先关闭，仍要把对端已经送出的应答交给本机。
+                    send_closed.store(true, Ordering::Release);
+                } else {
+                    upload_abort.cancel();
+                }
             }
             result
         });
+        let mut received = !pending.is_empty();
+        let mut drain_deadline = None;
         let download = (|| {
             write_local(state, epoch, &abort, &mut writer, &pending)?;
             while !abort.is_set() {
                 epoch.check(state)?;
+                if send_closed.load(Ordering::Acquire)
+                    && Instant::now()
+                        >= *drain_deadline.get_or_insert_with(|| Instant::now() + IO_BUDGET)
+                {
+                    return Err(error(Code::TransportClosed, "TCP写端关闭后未完成应答"));
+                }
                 match rx.read() {
-                    Ok(Some(bytes)) => write_local(state, epoch, &abort, &mut writer, &bytes)?,
+                    Ok(Some(bytes)) => {
+                        write_local(state, epoch, &abort, &mut writer, &bytes)?;
+                        received |= !bytes.is_empty();
+                    }
                     Ok(None) => {
                         return match writer.shutdown(Shutdown::Write) {
                             Ok(()) => Ok(()),
@@ -406,6 +427,9 @@ fn bridge(
         let uploaded = upload
             .join()
             .unwrap_or_else(|_| Err(error(Code::Internal, "TCP复制线程异常")));
+        if send_closed.load(Ordering::Acquire) && received && download.is_ok() {
+            return Ok(());
+        }
         // 一方向FIN成功不取消另一方向；取消另一线程不能覆盖真正的复制错误。
         if download
             .as_ref()
