@@ -40,7 +40,7 @@ gh workflow run release-media-control2.yml --repo chenming0v0/Chenova-Oreach --r
 
 ## 输入与最终布局
 
-`producer.py`通过GitHub API核对仓库、工作流路径、dev/main、完整SHA、run/attempt、完成状态和实际job结果；通过确切artifact ID下载，并验证GitHub提供的SHA256摘要。消费当前producer已有名字与ZIP，无需修改media workflow的构建接口：
+`producer.py`通过GitHub API核对仓库、工作流路径、dev/main、完整SHA、run/attempt和实际job结果；通过确切artifact ID下载，并验证GitHub提供的SHA256摘要。必需job成功后即可取包，不等待整场run结束：
 
 - `media-native-clients-RUN-ATTEMPT/media-release-clients-complete.zip`
 - `media-windows-sunshine-RUN-ATTEMPT/media-release-windows-complete.zip`

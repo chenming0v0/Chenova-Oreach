@@ -50,13 +50,13 @@ def validate_run(run, run_id, attempt, workflow, ancestor=False):
         unchanged_native_inputs(run['head_sha'], expected['source_sha'])
         expected['source_sha'] = run['head_sha']
     if (str(run['id']) != expected['run_id'] or str(run['run_attempt']) != expected['run_attempt']
-            or run['head_sha'] != expected['source_sha'] or run['status'] != 'completed'
+            or run['head_sha'] != expected['source_sha']
             or run['repository']['full_name'] != expected['repository']
             or run.get('head_repository', {}).get('full_name') != expected['repository']
             or run['head_branch'] not in ('dev', 'main')
             or run['path'].split('@')[0] != '.github/workflows/' + workflow
             or run['event'] not in ('push', 'workflow_dispatch')):
-        raise ValueError('producer仓库/SHA/分支/workflow/attempt/完成状态不符')
+        raise ValueError('producer仓库/SHA/分支/workflow/attempt不符')
     return expected
 
 
