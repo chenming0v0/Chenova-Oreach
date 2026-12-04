@@ -404,7 +404,7 @@ dependencies = ["libloading", "serde", "serde_json", "zeroize"]
 
 [[package]]
 name = "ornova"
-version = "0.2.0-control2.1"
+version = "0.1.0-control2.1"
 dependencies = ["base64 0.22.1", "crc32fast", "ed25519-dalek", "pkcs8", "quinn", "rand_core 0.6.4", "rcgen", "rustls", "serde", "serde_json", "sha2", "time", "tokio", "x509-parser", "zeroize"]
 
 [[package]]
