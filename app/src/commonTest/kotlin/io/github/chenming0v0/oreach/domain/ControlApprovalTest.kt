@@ -37,7 +37,7 @@ class ControlApprovalTest {
         override fun shutdown() = Unit
     }
 
-    @Test fun confirmationBindsProfileRevisionPeerAndDiagnosticPermission() = runTest {
+    @Test fun oneClickBindsProfileRevisionPeerAndDiagnosticPermission() = runTest {
         val engine = Engine(); val secrets = UiTestSecrets(); val dispatcher = StandardTestDispatcher(testScheduler)
         val connections = ConnectionStore(engine, this, secrets, dispatcher, { 1_000_000 })
         connections.reload(); runCurrent()
@@ -45,9 +45,8 @@ class ControlApprovalTest {
         val account = controlAccount(JsonArray(listOf(controlSessionJson())))
         val session = account.controls.values.single().sessions.single()
         store.updateAccount(account); connections.updateRoutes(account)
-        store.requestApproval(session); runCurrent()
         assertFalse(engine.calls.any { it.second.text("op") == "accept" })
-        store.confirmApproval(); runCurrent()
+        store.approve(session); runCurrent()
         val request = engine.calls.single { it.second.text("op") == "accept" }.second
         assertEquals("home", request.text("profile_id")); assertEquals(CONTROL_SESSION, request.text("session_id"))
         assertEquals(1L, request.integer("expected_revision")); assertTrue(request.flag("user_confirmed"))
@@ -67,8 +66,8 @@ class ControlApprovalTest {
             connections.reload(); runCurrent()
             val store = ControlSessionStore(engine, connections, this, { 1_000_000 })
             val account = controlAccount(JsonArray(listOf(controlSessionJson())))
-            store.updateAccount(account); store.requestApproval(account.controls.values.single().sessions.single())
-            store.confirmApproval(); runCurrent(); engine.status = wrong
+            store.updateAccount(account); store.approve(account.controls.values.single().sessions.single())
+            runCurrent(); engine.status = wrong
             connections.reload(); runCurrent()
             assertEquals("source_mismatch", connections.state.value.notice?.code)
             assertNull(connections.state.value.authenticatedPeer)
@@ -76,38 +75,38 @@ class ControlApprovalTest {
         }
     }
 
-    @Test fun changedRevisionOrLoggedOutProfileInvalidatesOpenConfirmation() = runTest {
-        val engine = Engine(); val connections = ConnectionStore(engine, this)
+    @Test fun changedRevisionOrLoggedOutProfileCannotApprove() = runTest {
+        val engine = Engine(); val connections = ConnectionStore(engine, this, nowMillis = { 1_000_000 })
         val store = ControlSessionStore(engine, connections, this, { 1_000_000 })
         val account = controlAccount(JsonArray(listOf(controlSessionJson())))
         val session = account.controls.values.single().sessions.single()
-        store.updateAccount(account); store.requestApproval(session)
         store.updateAccount(controlAccount(JsonArray(listOf(controlSessionJson("rejected", 2)))))
-        assertNull(store.state.value.confirmation)
-        store.confirmApproval(); runCurrent()
-        store.updateAccount(account); store.requestApproval(session); store.updateAccount(AccountState())
-        assertNull(store.state.value.confirmation)
+        store.approve(session); runCurrent()
+        assertEquals("state_conflict", store.state.value.notice?.code)
+        store.updateAccount(AccountState()); store.approve(session); runCurrent()
+        assertEquals("unauthorized", store.state.value.notice?.code)
         assertFalse(engine.calls.any { it.second.text("op") == "accept" })
     }
 
     @Test fun foreignProfileMediaGrantAndClosedListeningWindowCannotBeApproved() = runTest {
-        val engine = Engine(); val connections = ConnectionStore(engine, this)
+        val engine = Engine(); val connections = ConnectionStore(engine, this, nowMillis = { 1_000_000 })
+        connections.reload(); runCurrent()
         val store = ControlSessionStore(engine, connections, this, { 1_000_000 })
         val account = controlAccount(JsonArray(listOf(controlSessionJson(grant = "media_session"))))
         val session = account.controls.values.single().sessions.single()
-        store.updateAccount(account); store.requestApproval(session)
+        store.updateAccount(account); store.approve(session)
         assertEquals("unsupported", store.state.value.notice?.code)
-        store.requestApproval(session.copy(profileId = "another"))
+        store.approve(session.copy(profileId = "another"))
         assertEquals("unauthorized", store.state.value.notice?.code)
         val profile = account.controls.values.single().copy(listeningUntil = 999)
         store.updateAccount(account.copy(controls = mapOf("home" to profile)))
-        store.requestApproval(session)
+        store.approve(session)
         assertEquals("permission_denied", store.state.value.notice?.code)
         assertFalse(engine.calls.any { it.second.text("op") == "accept" })
     }
 
     @Test fun rejectAndCloseUseSessionProfileEvenWhenAnotherAccountIsSelected() = runTest {
-        val engine = Engine(); val connections = ConnectionStore(engine, this)
+        val engine = Engine(); val connections = ConnectionStore(engine, this, nowMillis = { 1_000_000 })
         val store = ControlSessionStore(engine, connections, this, { 1_000_000 })
         val account = controlAccount(JsonArray(listOf(controlSessionJson()))).copy(selectedId = "another")
         val session = account.controls.values.single().sessions.single()
@@ -124,7 +123,7 @@ class ControlApprovalTest {
         connections.reload(); runCurrent()
         val store = ControlSessionStore(engine, connections, this, { 1_000_000 })
         val account = controlAccount(JsonArray(listOf(controlSessionJson())))
-        store.updateAccount(account); store.requestApproval(account.controls.values.single().sessions.single()); store.confirmApproval(); runCurrent()
+        store.updateAccount(account); store.approve(account.controls.values.single().sessions.single()); runCurrent()
         assertEquals("identity_changed", connections.state.value.notice?.code)
         assertFalse(engine.calls.any { it.second.text("op") == "accept" })
         assertEquals(PEER_KEY_B, connections.state.value.pairingConflict?.publicKey)

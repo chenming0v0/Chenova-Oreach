@@ -73,11 +73,11 @@ class TailnetListenFeedbackTest {
         val current = inbox.state.value.sessions.single()
         inbox.reject(current.copy(revision = requireNotNull(current.revision) + 1u)); runCurrent()
         assertEquals("stale_generation", inbox.state.value.notice?.code)
-        inbox.requestApproval(current)
+        inbox.approve(current); runCurrent()
         assertNull(inbox.state.value.notice)
         inbox.refresh(); runCurrent()
         assertNull(inbox.state.value.notice)
-        assertNotNull(inbox.state.value.confirmation)
+        assertEquals("accepted", h.links.state.value.tailnetSession?.state)
     }
 
     @Test fun nativeListenFailureIsReturnedInsteadOfRequestSubmitted() = runTest {

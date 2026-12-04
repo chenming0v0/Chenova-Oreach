@@ -170,10 +170,10 @@ class PreconnectStreamRuntimeTest {
             h.releaseBusy = true
             h.connect(); h.approve()
             assertTrue(h.snapshot.media.retainsResources); assertFalse(h.snapshot.media.stopBusy)
-            assertEquals("busy", h.snapshot.media.notice?.code)
+            assertEquals("unsupported", h.snapshot.media.notice?.code)
             val retained = h.config
             assertIs<UiResult.Unavailable>(h.runtime.dispatch(valid))
-            assertEquals("busy", h.runtime.media.state.value.notice?.code)
+            assertEquals("unsupported", h.runtime.media.state.value.notice?.code)
             assertEquals(retained, h.config)
             h.releaseBusy = false
             h.runtime.dispatch(UiAction.Stop); runCurrent()

@@ -109,20 +109,17 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
             }
         }
     }
-    is UiAction.RequestApproval -> { approvals.updateAccount(accounts.state.value); approvals.requestApproval(action.session); approvalResult() }
-    UiAction.ConfirmApproval -> {
-        if (approvals.state.value.confirmation == null) UiResult.Unavailable("没有待确认的批准")
-        else { sessionMode = UiSessionMode.Control; approvals.confirmApproval(); approvalResult() }
+    is UiAction.Approve -> connectionGate.withLock {
+        approvals.updateAccount(accounts.state.value)
+        approvals.approve(action.session)
+        approvalResult().also { if (it is UiResult.Accepted) sessionMode = UiSessionMode.Control }
     }
-    UiAction.CancelApproval -> { approvals.cancelApproval(); UiResult.Completed("已取消批准") }
     is UiAction.Reject -> { approvals.reject(action.session); UiResult.Accepted() }
     is UiAction.CloseApproval -> { approvals.close(action.session); UiResult.Accepted() }
-    is UiAction.RequestTailnetApproval -> { tailnetApprovals.requestApproval(action.session); tailnetApprovalResult() }
-    UiAction.ConfirmTailnetApproval -> {
-        if (tailnetApprovals.state.value.confirmation == null) UiResult.Unavailable("没有待确认的批准")
-        else { sessionMode = UiSessionMode.Control; tailnetApprovals.confirmApproval(); tailnetApprovalResult() }
+    is UiAction.ApproveTailnet -> connectionGate.withLock {
+        tailnetApprovals.approve(action.session)
+        tailnetApprovalResult().also { if (it is UiResult.Accepted) sessionMode = UiSessionMode.Control }
     }
-    UiAction.CancelTailnetApproval -> { tailnetApprovals.cancelApproval(); UiResult.Completed("已取消批准") }
     is UiAction.RejectTailnet -> { tailnetApprovals.reject(action.session); UiResult.Accepted() }
     is UiAction.CloseTailnet -> { tailnetApprovals.cancel(action.session); UiResult.Accepted() }
     is UiAction.Connect -> connectionGate.withLock {
@@ -143,7 +140,7 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
                 sessionMode = action.mode
                 connections.selectRoute(route.id)
                 connections.connectTarget(action.device.id, SessionPurpose.RemoteControl, true, route.id)
-                connections.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Accepted("正在请求伙伴批准远控")
+                connections.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Accepted("已发起连接，等待被控端接受")
             }
         }
     }

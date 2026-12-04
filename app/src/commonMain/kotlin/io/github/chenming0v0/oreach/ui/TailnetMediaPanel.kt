@@ -1,21 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.ui
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import io.github.chenming0v0.oreach.domain.*
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 
 @Composable
 internal fun TailnetMediaPanel(tunnel: TailscaleState, state: TailnetApprovalState, store: TailnetApprovalStore,
@@ -44,8 +36,9 @@ internal fun TailnetMediaPanel(tunnel: TailscaleState, state: TailnetApprovalSta
                 SelectableValue("媒体申请会话", session.sessionId)
                 session.expiresAt?.let { Hint("当前批准期限剩余 ${(it - now / 1000).coerceAtLeast(0)} 秒") }
                 if (session.canDecide(now / 1000)) {
-                    Action("核对 Tailnet 伙伴并批准", enabled = canAccept && state.listening && !state.stopping && !state.busy,
-                        primary = true) { store.requestApproval(session) }
+                    session.identity?.let { SelectableValue("伙伴地址", it.peerIp) }
+                    Action("接受远控", enabled = canAccept && state.listening && !state.stopping && !state.busy,
+                        primary = true) { store.approve(session) }
                     Action("拒绝 Tailnet 请求", enabled = state.listening && !state.stopping && !state.busy) { store.reject(session) }
                 }
                 if (!session.terminal) Action("取消此 Tailnet 会话", enabled = !state.busy) { store.cancel(session) }
@@ -54,20 +47,5 @@ internal fun TailnetMediaPanel(tunnel: TailscaleState, state: TailnetApprovalSta
             if (state.sessions.isEmpty()) Hint("暂无 Tailnet 媒体请求")
         }
         NoticeCard(state.notice)
-    }
-    OverlayDialog(show = state.confirmation != null, title = "确认 Tailnet 屏幕共享", onDismissRequest = store::cancelApproval) {
-        Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            state.confirmation?.let { session ->
-                Text(session.peerName)
-                SelectableValue("Tailnet stable peer ID", session.peerId)
-                SelectableValue("本次媒体会话", session.sessionId)
-                Hint("来源：真实 Tailnet · 请求版本 ${session.revision}")
-                Hint("允许此伙伴查看本机画面、接收可用声音并通过已授权输入控制本机。系统屏幕共享权限还会单独确认，可随时停止。")
-                Hint("申请剩余 ${((session.expiresAt ?: 0) - now / 1000).coerceAtLeast(0)} 秒")
-                Action("确认伙伴身份并允许共享", primary = true, enabled = canAccept && !state.busy &&
-                    state.listening && !state.stopping && session.canDecide(now / 1000)) { store.confirmApproval() }
-                Action("返回核对") { store.cancelApproval() }
-            }
-        }
     }
 }

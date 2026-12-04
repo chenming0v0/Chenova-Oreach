@@ -43,14 +43,10 @@ sealed interface UiAction {
     data class MeasureDevice(val device: SavedDevice) : UiAction
     data class Listen(val profileId: String, val enabled: Boolean) : UiAction
     data class ListenTailnet(val enabled: Boolean, val port: String = TAILNET_MEDIA_PORT.toString()) : UiAction
-    data class RequestApproval(val session: ControlSession) : UiAction
-    data object ConfirmApproval : UiAction
-    data object CancelApproval : UiAction
+    data class Approve(val session: ControlSession) : UiAction
     data class Reject(val session: ControlSession) : UiAction
     data class CloseApproval(val session: ControlSession) : UiAction
-    data class RequestTailnetApproval(val session: TailnetMediaSession) : UiAction
-    data object ConfirmTailnetApproval : UiAction
-    data object CancelTailnetApproval : UiAction
+    data class ApproveTailnet(val session: TailnetMediaSession) : UiAction
     data class RejectTailnet(val session: TailnetMediaSession) : UiAction
     data class CloseTailnet(val session: TailnetMediaSession) : UiAction
     /** 传入当前展示的真实route_id；不重新选线或自动刷新后偷偷替换它。 */

@@ -29,7 +29,7 @@ def verify_manifest(path, abi, debug):
     expected_id = "io.github.chenming0v0.oreach.control2" + (".debug" if debug else "")
     require(manifest.get("package") == expected_id, "applicationId 不符合契约")
     require(manifest.get(ANDROID + "versionName") == "0.2.0-control2.1", "versionName 不符合契约")
-    require(manifest.get(ANDROID + "versionCode") == "3", "versionCode 不符合契约")
+    require(manifest.get(ANDROID + "versionCode") == "4", "versionCode 不符合契约")
     sdk = manifest.find("uses-sdk")
     require(sdk is not None, "缺少 SDK 声明")
     require(sdk.get(ANDROID + "minSdkVersion") == "24", "minSdk 必须为 24")

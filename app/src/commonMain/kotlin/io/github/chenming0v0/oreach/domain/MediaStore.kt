@@ -209,8 +209,11 @@ class MediaStore(private val engine: EnginePort, private val scope: CoroutineSco
         } }
     }
     private fun fail(error: Throwable) {
-        mutable.value = mutable.value.copy(notice = noticeFor(error),
-            phase = if (mutable.value.stopping) MediaPhase.Stopping else mutable.value.phase)
+        val current = mutable.value
+        // 自动回收时保留导致连接失败的原始错误，避免被稍后的 busy 覆盖。
+        if (current.stopping && current.notice != null) return
+        mutable.value = current.copy(notice = noticeFor(error),
+            phase = if (current.stopping) MediaPhase.Stopping else current.phase)
     }
     private suspend fun call(operation: String, payload: JsonObject = buildJsonObject {}) = parseObject(engine.request(operation, payload.toString()))
 }

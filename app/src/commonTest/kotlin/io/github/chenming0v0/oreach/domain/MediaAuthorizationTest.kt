@@ -33,10 +33,9 @@ class MediaAuthorizationTest {
         val sessions = ControlSessionStore(engine, links, this, { 1_000_000 })
         val account = controlAccount(JsonArray(listOf(controlSessionJson(grant = "media_session"))))
         val session = account.controls.values.single().sessions.single()
-        sessions.updateAccount(account); sessions.requestApproval(session)
-        assertEquals(session, sessions.state.value.confirmation)
+        sessions.updateAccount(account)
         assertFalse(engine.calls.any { it.second.text("op") == "accept" })
-        sessions.confirmApproval(); runCurrent()
+        sessions.approve(session); runCurrent()
         val request = engine.calls.single { it.second.text("op") == "accept" }.second
         assertEquals("media_session", request.text("expected_grant")); assertEquals(PEER_KEY_A, request.text("expected_peer_public_key"))
         assertEquals(1L, request.integer("expected_revision")); assertTrue(request.flag("user_confirmed"))
@@ -68,8 +67,7 @@ class MediaAuthorizationTest {
             links.reload(); runCurrent()
             val sessions = ControlSessionStore(engine, links, this, { 1_000_000 })
             val account = controlAccount(JsonArray(listOf(controlSessionJson(grant = "media_session"))))
-            sessions.updateAccount(account); sessions.requestApproval(account.controls.values.single().sessions.single())
-            sessions.confirmApproval(); runCurrent()
+            sessions.updateAccount(account); sessions.approve(account.controls.values.single().sessions.single()); runCurrent()
             assertEquals("invalid_response", links.state.value.notice?.code)
             assertTrue(port.starts.isEmpty()); assertEquals("disconnect", engine.calls.last().first)
         }

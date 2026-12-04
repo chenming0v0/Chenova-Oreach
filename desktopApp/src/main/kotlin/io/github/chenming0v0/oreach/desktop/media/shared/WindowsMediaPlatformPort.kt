@@ -39,6 +39,7 @@ internal class WindowsMediaPlatformPort(
     private var loadFailure: String? = null
     private var owner: Owner? = null
     private var attached = true
+    private var shuttingDown = false
     private var terminated = false
     private var manual = false
     private var detachedCleanup: Job? = null
@@ -332,6 +333,7 @@ internal class WindowsMediaPlatformPort(
     override fun onUiDetached(authorization: MediaAuthorization?) {
         if (terminated) return
         applicationScope.launch(dispatcher) {
+            if (shuttingDown) return@launch
             if (authorization != null && owner != null && owner?.authorization != authorization) return@launch
             attached = false; availability()
             if (detachedCleanup?.isActive == true) return@launch
@@ -346,20 +348,23 @@ internal class WindowsMediaPlatformPort(
     }
     private suspend fun retire() {
         val auth = owner?.authorization
-        supervisorScope {
+        val disconnected = supervisorScope {
             val interrupt = async { auth?.let { interrupt(it) } }
             val disconnect = async { check(jsonObject(backend.request("disconnect", "{}")).text("status") == "idle") }
-            val first = runCatching { interrupt.await() }
-            val second = runCatching { disconnect.await() }
-            first.getOrThrow(); second.getOrThrow()
+            // release 会再次中断媒体。控制连接未确认断开时也先释放本机画面。
+            runCatching { interrupt.await() }
+            runCatching { disconnect.await() }
         }
+        currentCoroutineContext().ensureActive()
         auth?.let { release(it) }
+        disconnected.getOrThrow()
     }
     suspend fun shutdown() = withContext(dispatcher) {
         if (terminated) return@withContext
+        shuttingDown = true
         attached = false; availability()
+        detachedCleanup?.cancelAndJoin()
         retire()
         terminated = true
-        detachedCleanup?.cancelAndJoin()
     }
 }

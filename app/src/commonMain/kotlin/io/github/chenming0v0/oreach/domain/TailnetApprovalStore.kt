@@ -15,7 +15,7 @@ import kotlin.time.Clock
 
 data class TailnetApprovalState(
     val listening: Boolean = false, val address: String? = null, val stopping: Boolean = false,
-    val sessions: List<TailnetMediaSession> = emptyList(), val confirmation: TailnetMediaSession? = null,
+    val sessions: List<TailnetMediaSession> = emptyList(),
     val busy: Boolean = false, val notice: Notice? = null,
 )
 
@@ -43,13 +43,11 @@ class TailnetApprovalStore(private val engine: EnginePort, private val connectio
         }
         if (entries.map { it.sessionId }.distinct().size != entries.size) throw InputFailure("invalid_response")
         entries.forEach { next -> mutable.value.sessions.firstOrNull { it.sessionId == next.sessionId }?.requireSuccessor(next) }
-        val confirmation = mutable.value.confirmation?.takeIf { selected ->
-            entries.any { sameDecision(selected, it) && it.canDecide(nowMillis() / 1000) }
-        }
+
         // 旧版引擎未返回监听状态时保留兼容；新版以实际监听线程为准。
         val listening = if ("listening" in response) response.flag("listening") else mutable.value.listening
         val address = if (!listening) null else if ("listening" in response) response.requiredText("address") else mutable.value.address
-        mutable.value = mutable.value.copy(sessions = entries, confirmation = confirmation, notice = operationNotice,
+        mutable.value = mutable.value.copy(sessions = entries, notice = operationNotice,
             listening = listening, address = address)
     }
 
@@ -70,7 +68,7 @@ class TailnetApprovalStore(private val engine: EnginePort, private val connectio
     }
 
     fun stop() = act { ticket ->
-        mutable.value = mutable.value.copy(stopping = true, confirmation = null)
+        mutable.value = mutable.value.copy(stopping = true)
         if (connections.state.value.activeSource == "tailscale" && connections.state.value.tailnetSession?.terminal == false)
             connections.disconnect()
         val response = call(buildJsonObject { put("op", "stop") })
@@ -79,24 +77,17 @@ class TailnetApprovalStore(private val engine: EnginePort, private val connectio
         mutable.value = mutable.value.copy(listening = false, address = null, stopping = false)
     }
 
-    fun requestApproval(session: TailnetMediaSession) {
-        operationNotice = null
-        try {
+    fun approve(session: TailnetMediaSession) {
+        operationNotice = try {
             requireCurrent(session)
-            if (!connections.canApproveTailnet()) throw InputFailure("busy")
-            mutable.value = mutable.value.copy(confirmation = session, notice = null)
-        } catch (error: Exception) { mutable.value = mutable.value.copy(notice = noticeFor(error)) }
-    }
-    fun cancelApproval() { mutable.value = mutable.value.copy(confirmation = null) }
-    fun confirmApproval() {
-        val session = mutable.value.confirmation ?: return
-        try { requireCurrent(session); connections.acceptTailnet(session)
-        } catch (error: Exception) { mutable.value = mutable.value.copy(notice = noticeFor(error))
-        } finally { mutable.value = mutable.value.copy(confirmation = null) }
+            connections.acceptTailnet(session)
+            null
+        } catch (error: Exception) { noticeFor(error) }
+        mutable.value = mutable.value.copy(notice = operationNotice)
     }
 
     fun reject(session: TailnetMediaSession) = act { ticket ->
-        requireCurrent(session, allowBusy = true)
+        requireCurrent(session)
         val response = readTailnetMediaSession(call(session.decisionPayload(accept = false)))
         if (ticket != generation) return@act
         session.requireSuccessor(response)
@@ -106,7 +97,7 @@ class TailnetApprovalStore(private val engine: EnginePort, private val connectio
 
     fun cancel(session: TailnetMediaSession) {
         if (connections.state.value.tailnetSession?.sessionId == session.sessionId) {
-            connections.disconnect(); cancelApproval(); return
+            connections.disconnect(); return
         }
         act { ticket ->
             val response = readTailnetMediaSession(call(buildJsonObject { put("op", "cancel"); put("session_id", session.sessionId) }))
@@ -117,8 +108,8 @@ class TailnetApprovalStore(private val engine: EnginePort, private val connectio
         }
     }
 
-    private fun requireCurrent(session: TailnetMediaSession, allowBusy: Boolean = false) {
-        if (!tunnel.loggedIn || !mutable.value.listening || mutable.value.stopping || (!allowBusy && mutable.value.busy))
+    private fun requireCurrent(session: TailnetMediaSession) {
+        if (!tunnel.loggedIn || !mutable.value.listening || mutable.value.stopping)
             throw InputFailure("permission_denied")
         val current = mutable.value.sessions.firstOrNull { it.sessionId == session.sessionId } ?: throw InputFailure("not_found")
         if (!sameDecision(session, current) || !current.canDecide(nowMillis() / 1000)) throw InputFailure("stale_generation")
@@ -127,8 +118,7 @@ class TailnetApprovalStore(private val engine: EnginePort, private val connectio
         runCatching { a.requireSameBinding(b) }.isSuccess && a.revision == b.revision && b.state == "pending"
 
     private fun replace(session: TailnetMediaSession) {
-        mutable.value = mutable.value.copy(sessions = mutable.value.sessions.map { if (it.sessionId == session.sessionId) session else it },
-            confirmation = mutable.value.confirmation?.takeUnless { it.sessionId == session.sessionId })
+        mutable.value = mutable.value.copy(sessions = mutable.value.sessions.map { if (it.sessionId == session.sessionId) session else it })
     }
     private fun act(clearFeedback: Boolean = true, block: suspend (Int) -> Unit) {
         if (!tunnel.loggedIn || mutable.value.busy) return
@@ -139,7 +129,7 @@ class TailnetApprovalStore(private val engine: EnginePort, private val connectio
             try { block(ticket)
             } catch (cancelled: CancellationException) { throw cancelled
             } catch (error: Exception) {
-                if (ticket == generation) mutable.value = mutable.value.copy(confirmation = null, notice = noticeFor(error))
+                if (ticket == generation) mutable.value = mutable.value.copy(notice = noticeFor(error))
             } finally {
                 if (ticket == generation) {
                     if (clearFeedback) operationNotice = mutable.value.notice
