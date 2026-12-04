@@ -162,12 +162,24 @@ class PackagingTests(unittest.TestCase):
                    repository={'full_name':self.expected['repository']},
                    head_repository={'full_name':self.expected['repository']},head_branch='dev',
                    path='.github/workflows/media-control2.yml',event='push')
-        ahead=dict(status='ahead',files=[{'filename':'scripts/release_media/preview.py'}])
+        ahead=dict(status='ahead', files=[
+            {'filename': 'scripts/release_media/preview.py'},
+            {'filename': 'engine/media-transport/src/tcp_proxy.rs'},
+        ])
         with patch('producer.identity', side_effect=lambda *a: dict(self.expected)):
             with self.assertRaises(ValueError):validate_run(run,123,2,'media-control2.yml')
             with patch('producer.api', return_value=ahead):
                 self.assertEqual(validate_run(run,123,2,'media-control2.yml',ancestor=True)['source_sha'],'c'*40)
-            for bad in (dict(ahead,status='diverged'),dict(ahead,files=[{'filename':'engine/ffi/src/lib.rs'}])):
+            for bad in (
+                dict(ahead, status='diverged'),
+                dict(ahead, files=[{'filename': 'engine/ffi/src/lib.rs'}]),
+                dict(ahead, files=[{'filename': 'engine/media-transport/Cargo.toml'}]),
+                dict(ahead, files=[{'filename': 'engine/media-transport/src/adapter.c'}]),
+                dict(ahead, files=[{
+                    'filename': 'engine/media-transport/src/renamed.rs',
+                    'previous_filename': 'engine/ffi/src/lib.rs',
+                }]),
+            ):
                 with patch('producer.api', return_value=bad):
                     with self.assertRaises(ValueError):validate_run(run,123,2,'media-control2.yml',ancestor=True)
 

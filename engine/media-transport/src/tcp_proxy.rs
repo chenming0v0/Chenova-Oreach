@@ -139,12 +139,28 @@ fn connect(
             bridge_quic(state, epoch, local, stream, Vec::new())
         }
         Transport::Tailnet(binding) => {
-            let socket = binding.dial(channel, state, &epoch.stop)?;
-            let closer = socket.clone();
-            let _hook = epoch.stop.hook(move || {
-                let _ = closer.close();
-            });
-            tailnet::write_all(&socket, &header)?;
+            let open = || {
+                epoch.check(state)?;
+                let socket = binding.dial(channel, state, &epoch.stop)?;
+                let closer = socket.clone();
+                let hook = epoch.stop.hook(move || {
+                    let _ = closer.close();
+                });
+                if let Err(error) = tailnet::write_all(&socket, &header) {
+                    let _ = socket.close();
+                    return Err(error);
+                }
+                Ok((socket, hook))
+            };
+            // 只在传入本机业务字节前重试，避免把已发送的请求重放到另一条连接。
+            let (socket, _hook) = match open() {
+                Err(err)
+                    if matches!(err.code, Code::Timeout | Code::Io | Code::TransportClosed) =>
+                {
+                    open()?
+                }
+                result => result?,
+            };
             bridge_tailnet(state, epoch, local, socket, binding.clone(), Vec::new())
         }
     }
@@ -201,7 +217,18 @@ pub(crate) fn accept_tailnet(
             let Transport::Tailnet(binding) = &*worker.transport else {
                 unreachable!()
             };
-            let (header, pending) = tailnet::header(&socket, binding, worker.stream.profile)?;
+            let (header, pending) = match tailnet::header(&socket, binding, worker.stream.profile) {
+                // 还没有绑定到媒体会话的连接可以被发送端丢弃并重拨。
+                Err(err)
+                    if matches!(
+                        err.code,
+                        Code::Cancelled | Code::Timeout | Code::TransportClosed | Code::Io
+                    ) =>
+                {
+                    return Ok(())
+                }
+                result => result?,
+            };
             // 旧头只结束这条旧连接，不能连接本地 host 或触发新 epoch 的会话错误。
             if header.revision != current.key.revision {
                 return Ok(());
