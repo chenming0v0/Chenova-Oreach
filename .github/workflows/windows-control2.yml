@@ -13,6 +13,9 @@ on:
       preview:
         type: boolean
         default: false
+      virtual_display_run:
+        type: string
+        default: ''
   workflow_dispatch:
     inputs:
       producer_run:
@@ -28,6 +31,10 @@ on:
         description: 只出带preview标记的试用包；可用未审核依赖锁，不能晋级
         type: boolean
         default: false
+      virtual_display_run:
+        description: 同源码 SHA 的已签名虚拟显示资源 run ID
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -90,6 +97,23 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Verify the source of signed virtual display resources
+        if: inputs.virtual_display_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VDD_RUN: ${{ inputs.virtual_display_run }}
+        run: |
+          if ($env:VDD_RUN -notmatch '^[0-9]+$') { throw '虚拟显示资源 run ID 无效' }
+          $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:VDD_RUN" | ConvertFrom-Json
+          if ($LASTEXITCODE -or $run.head_sha -cne $env:GITHUB_SHA -or $run.conclusion -cne 'success') { throw '虚拟显示资源必须来自当前源码 SHA 的成功运行' }
+      - name: Download signed virtual display resources
+        if: inputs.virtual_display_run != ''
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.virtual_display_run }}
+          name: oreach-vdd-signed-${{ github.sha }}
+          path: build/release-vdd
       - name: Fetch strictly bound native producer
         env:
           GH_TOKEN: ${{ github.token }}
@@ -175,7 +199,9 @@ jobs:
           } finally { Pop-Location }
           git archive --format=zip --output=dist/Chenova-Oreach-v0.1.0-control2.1-source.zip HEAD
           if ($LASTEXITCODE -ne 0) { throw '源码归档失败' }
-          python -B scripts/windows-stage.py --metadata "$env:RUNNER_TEMP/windows-cargo-metadata.json" --incoming build/release-incoming --work build/release-native --tsnet build/release-tsnet --official-origin "$env:OFFICIAL_ORIGIN"
+          $stageArgs = @('--metadata', "$env:RUNNER_TEMP/windows-cargo-metadata.json", '--incoming', 'build/release-incoming', '--work', 'build/release-native', '--tsnet', 'build/release-tsnet', '--official-origin', $env:OFFICIAL_ORIGIN)
+          if (Test-Path build/release-vdd) { $stageArgs += @('--virtual-display-assets', 'build/release-vdd') }
+          python -B scripts/windows-stage.py @stageArgs
           if ($LASTEXITCODE -ne 0) { throw 'DLL/绑定/许可暂存失败' }
       - name: Compile shared UI checks and collect JVM dependencies
         id: shared
@@ -233,6 +259,11 @@ jobs:
       - name: Package EXE installer
         if: ${{ !inputs.preview }}
         run: |
+          $image = 'desktopApp/build/compose/binaries/main/app/ChenovaOreachControl2'
+          if (Test-Path "$image/app/resources/media/virtual-display/asset-hashes.json") {
+            python -B scripts/windows-vdd-installer.py --image $image --jdk "$env:JAVA_HOME" --work "$env:RUNNER_TEMP/oreach-vdd-installer" --output desktopApp/build/compose/binaries/main/exe
+            if ($LASTEXITCODE) { throw '内置虚拟显示组件的整机安装器构建失败' }
+          } else {
           # 对应源码已移出运行镜像，安装镜像回到WiX/CAB的2GB上限以内；
           # 预览只交付已验证的便携ZIP，安装器门槛仍由正式构建执行。
           ./gradlew.bat --no-daemon --stacktrace '-Pcompose.preserve.working.dir=true' :desktopApp:packageExe
@@ -245,6 +276,7 @@ jobs:
               Get-ChildItem desktopApp/build/compose/logs -Filter '*.txt' -Recurse | ForEach-Object { Get-Content $_.FullName }
             }
             throw '桌面编译或打包失败；已收集详细 jpackage 日志'
+          }
           }
           $installers = @(Get-ChildItem desktopApp/build/compose/binaries/main/exe -Filter '*.exe' -File)
           if ($installers.Count -ne 1) { throw '需要唯一 EXE 安装器' }

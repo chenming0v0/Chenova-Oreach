@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use super::admin::ElevatedProcess;
+use super::admin::AdminProcess;
 use super::{failure, Package};
 use crate::EngineError;
 use oreach_media_api::MediaErrorCode;
@@ -129,7 +129,7 @@ fn connect_pipe(
         thread::sleep(Duration::from_millis(25));
     }
 }
-fn wait_process(process: &mut ElevatedProcess, timeout: Duration) -> Result<bool, EngineError> {
+fn wait_process(process: &mut AdminProcess, timeout: Duration) -> Result<bool, EngineError> {
     let deadline = Instant::now() + timeout;
     loop {
         if process.try_wait()?.is_some() {
@@ -143,7 +143,7 @@ fn wait_process(process: &mut ElevatedProcess, timeout: Duration) -> Result<bool
 }
 
 struct Protocol {
-    child: Mutex<ElevatedProcess>,
+    child: Mutex<AdminProcess>,
     input: Mutex<std::fs::File>,
     responses: Mutex<Receiver<Result<String, String>>>,
 }

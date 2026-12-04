@@ -117,7 +117,12 @@ if (!(Test-Path -LiteralPath $installer)) {
     Write-Warning '预览构建没有 EXE 安装器；安装态验收只由正式构建执行。'
     return
 }
-$installRoot = Join-Path $testRoot 'Installed Oreach'
+$withVirtualDisplay = Test-Path -LiteralPath (Join-Path $ImageRoot 'app/resources/media/virtual-display/asset-hashes.json')
+$vddRegistry = 'HKLM:\SOFTWARE\Chenova\Oreach\VirtualDisplay'
+$installRoot = if ($withVirtualDisplay) { Join-Path $env:ProgramFiles 'ChenovaOreachControl2' } else { Join-Path $testRoot 'Installed Oreach' }
+if ($withVirtualDisplay -and ((Test-Path -LiteralPath $installRoot) -or (Test-Path -LiteralPath $vddRegistry))) {
+    throw '虚拟显示安装验收需要干净的整机安装目录'
+}
 $installLog = Join-Path $checks 'install.log'
 $uninstallLog = Join-Path $checks 'uninstall.log'
 function Invoke-Installer([string]$Arguments) {
@@ -133,7 +138,9 @@ function Invoke-Installer([string]$Arguments) {
 }
 
 # 参数依据 OpenJDK 21 的 WindowsHelper.createExePackageHandlers。
-$installCode = Invoke-Installer "/qn /norestart INSTALLDIR=`"$installRoot`" /L*v `"$installLog`""
+$installArgs = "/qn /norestart /L*v `"$installLog`""
+if (!$withVirtualDisplay) { $installArgs += " INSTALLDIR=`"$installRoot`"" }
+$installCode = Invoke-Installer $installArgs
 $uninstallCode = $null
 try {
     if (!(Test-Path -LiteralPath (Join-Path $installRoot 'ChenovaOreachControl2.exe'))) {
@@ -144,14 +151,30 @@ try {
     python -B scripts/windows-verify.py image $installRoot
     if ($LASTEXITCODE) { throw '安装后的媒体材料校验失败' }
     Invoke-Launcher $installRoot '--self-test' 'installed-self-test.json'
+    if ($withVirtualDisplay) {
+        $provision = Get-ItemPropertyValue -LiteralPath $vddRegistry -Name InstallRoot
+        if ($provision.TrimEnd('\') -ine $installRoot) { throw '安装器没有登记虚拟显示组件' }
+        $source = Join-Path $installRoot 'app/resources/media/virtual-display/official-driver/MttVDD.inf'
+        $expected = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
+        $drivers = @(Get-WindowsDriver -Online -All | Where-Object { [IO.Path]::GetFileName($_.OriginalFileName) -ieq 'MttVDD.inf' })
+        if (!($drivers | Where-Object { (Get-FileHash -LiteralPath $_.OriginalFileName -Algorithm SHA256).Hash -eq $expected })) {
+            throw '固定的虚拟显示驱动没有预装到 Windows 驱动库'
+        }
+        $test = Get-Content -LiteralPath (Join-Path $checks 'installed-self-test.json') -Raw | ConvertFrom-Json
+        if ($test.superScreenReady -ne $true) { throw '客户端启动时没有准备好超级屏' }
+    }
 } finally {
     $uninstallCode = Invoke-Installer "uninstall /qn /norestart /L*v `"$uninstallLog`""
 }
 if (Test-Path -LiteralPath (Join-Path $installRoot 'ChenovaOreachControl2.exe')) { throw '卸载后启动器仍存在' }
+if ($withVirtualDisplay -and (Get-ItemPropertyValue -LiteralPath $vddRegistry -Name InstallRoot -ErrorAction SilentlyContinue)) {
+    throw '卸载后仍登记虚拟显示组件'
+}
 @{
     installed = $true
     uninstalled = $true
     installExitCode = $installCode
     uninstallExitCode = $uninstallCode
+    virtualDisplayProvisioned = $withVirtualDisplay
     signatureStatus = (Get-AuthenticodeSignature -LiteralPath $installer).Status.ToString()
 } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $checks 'installer.json') -Encoding utf8

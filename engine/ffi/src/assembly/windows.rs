@@ -109,6 +109,7 @@ pub(crate) struct WindowsAssembly {
     pub(super) secrets: Arc<super::control_plane::windows::ScopedSecrets>,
     sink_factory: Arc<WindowsSinkFactory>,
     virtual_display: Mutex<Option<VirtualDisplayOwner>>,
+    super_screen_prepared: std::sync::atomic::AtomicBool,
 }
 impl WindowsAssembly {
     pub fn new(
@@ -185,6 +186,7 @@ impl WindowsAssembly {
             secrets,
             sink_factory: factory,
             virtual_display: Mutex::new(None),
+            super_screen_prepared: Default::default(),
         });
         host.set_super_screen_controller(Arc::new(WindowsSuperScreen(Arc::downgrade(&assembly))));
         Ok(assembly)
@@ -238,14 +240,29 @@ impl WindowsAssembly {
     }
 
     pub(super) fn super_screen_available(&self) -> bool {
-        VirtualDisplayPackage::new(&self.paths.root, &self.paths.data)
-            .is_ok_and(|package| package.driver_is_ready())
+        self.super_screen_prepared
+            .load(std::sync::atomic::Ordering::Acquire)
+            && VirtualDisplayPackage::new(&self.paths.root, &self.paths.data)
+                .is_ok_and(|package| package.driver_is_ready())
     }
 
-    pub(super) fn virtual_display_assets_available(&self) -> bool {
-        VirtualDisplayPackage::new(&self.paths.root, &self.paths.data)
-            .and_then(|package| package.verify_driver())
-            .is_ok()
+    pub(super) fn prepare_super_screen(&self) -> Result<bool, EngineError> {
+        use std::sync::atomic::Ordering;
+        let _cleanup = self.cleanup.lock().unwrap();
+        if self.super_screen_available() {
+            return Ok(true);
+        }
+        if self.job.lock().unwrap().is_some() {
+            return Ok(false);
+        }
+        let package = VirtualDisplayPackage::new(&self.paths.root, &self.paths.data)?;
+        if !package.driver_is_ready() {
+            return Ok(false);
+        }
+        package.verify_driver()?;
+        package.recover()?;
+        self.super_screen_prepared.store(true, Ordering::Release);
+        Ok(true)
     }
 
     pub(super) fn start_headless_super_screen(
@@ -308,10 +325,15 @@ impl WindowsAssembly {
             ));
         }
         let package = VirtualDisplayPackage::new(&self.paths.root, &self.paths.data)?;
-        if super_screen && !package.driver_is_ready() {
+        if super_screen
+            && (!self
+                .super_screen_prepared
+                .load(std::sync::atomic::Ordering::Acquire)
+                || !package.driver_is_ready())
+        {
             return Err(error(
                 MediaErrorCode::PermissionRequired,
-                "请先设置虚拟显示驱动并以管理员身份运行被控端",
+                "当前被控端的超级屏未在安装和启动时完成准备",
             ));
         }
         {

@@ -5,9 +5,10 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use oreach_media_api::MediaErrorCode;
 use std::{
     ffi::c_void,
-    os::windows::{ffi::OsStrExt, process::CommandExt},
+    os::windows::{ffi::OsStringExt, process::CommandExt},
     path::{Path, PathBuf},
-    process::Command,
+    process::{Child, Command, Stdio},
+    time::{Duration, Instant},
 };
 
 const INF_SHA256: &str = "550d211fe481e74dfe3f9d724ed78be48b3a9113405965d683d9373e8d672f5d";
@@ -37,37 +38,11 @@ pub(super) fn is_elevated() -> bool {
     }
 }
 
-#[repr(C)]
-struct ShellExecuteInfoW {
-    cb_size: u32,
-    mask: u32,
-    hwnd: *mut c_void,
-    verb: *const u16,
-    file: *const u16,
-    parameters: *const u16,
-    directory: *const u16,
-    show: i32,
-    instance: *mut c_void,
-    id_list: *mut c_void,
-    class: *const u16,
-    class_key: *mut c_void,
-    hot_key: u32,
-    icon: *mut c_void,
-    process: *mut c_void,
-}
-#[link(name = "shell32")]
-extern "system" {
-    fn ShellExecuteExW(info: *mut ShellExecuteInfoW) -> i32;
-}
 #[link(name = "kernel32")]
 extern "system" {
     fn GetCurrentProcess() -> *mut c_void;
-    fn WaitForSingleObject(handle: *mut c_void, milliseconds: u32) -> u32;
-    fn GetExitCodeProcess(handle: *mut c_void, code: *mut u32) -> i32;
-    fn GetProcessId(handle: *mut c_void) -> u32;
+    fn GetSystemWindowsDirectoryW(buffer: *mut u16, size: u32) -> u32;
     fn CloseHandle(handle: *mut c_void) -> i32;
-    fn GetLastError() -> u32;
-    fn TerminateProcess(handle: *mut c_void, exit_code: u32) -> i32;
 }
 #[link(name = "advapi32")]
 extern "system" {
@@ -79,62 +54,38 @@ extern "system" {
         length: u32,
         used: *mut u32,
     ) -> i32;
+    fn RegGetValueW(
+        key: *mut c_void,
+        subkey: *const u16,
+        value: *const u16,
+        flags: u32,
+        kind: *mut u32,
+        data: *mut c_void,
+        size: *mut u32,
+    ) -> i32;
 }
 
-pub(super) struct ElevatedProcess {
-    handle: *mut c_void,
-    finished: bool,
-}
-unsafe impl Send for ElevatedProcess {}
-impl ElevatedProcess {
+pub(super) struct AdminProcess(Child);
+impl AdminProcess {
     pub(super) fn process_id(&self) -> u32 {
-        unsafe { GetProcessId(self.handle) }
+        self.0.id()
     }
     pub(super) fn try_wait(&mut self) -> Result<Option<u32>, EngineError> {
-        if self.finished {
-            return Ok(Some(0));
-        }
-        unsafe {
-            match WaitForSingleObject(self.handle, 0) {
-                258 => Ok(None),
-                0 => {
-                    let mut code = 1;
-                    if GetExitCodeProcess(self.handle, &mut code) == 0 {
-                        return Err(failure(
-                            MediaErrorCode::Io,
-                            "无法读取副屏管理员 helper 退出码",
-                        ));
-                    }
-                    self.finished = true;
-                    Ok(Some(code))
-                }
-                _ => Err(failure(
-                    MediaErrorCode::Io,
-                    "无法检查副屏管理员 helper 进程",
-                )),
-            }
-        }
+        self.0
+            .try_wait()
+            .map(|status| status.map(|exit| exit.code().unwrap_or(1) as u32))
+            .map_err(|_| failure(MediaErrorCode::Io, "无法检查虚拟显示组件的退出状态"))
     }
     pub(super) fn kill(&mut self) -> Result<(), EngineError> {
-        if self.finished {
-            return Ok(());
-        }
-        unsafe {
-            if TerminateProcess(self.handle, 1) == 0 && WaitForSingleObject(self.handle, 0) != 0 {
-                return Err(failure(MediaErrorCode::Io, "无法终止副屏管理员 helper"));
-            }
+        if self.try_wait()?.is_none() && self.0.kill().is_err() && self.try_wait()?.is_none() {
+            return Err(failure(MediaErrorCode::Io, "无法终止虚拟显示组件"));
         }
         Ok(())
     }
 }
-impl Drop for ElevatedProcess {
+impl Drop for AdminProcess {
     fn drop(&mut self) {
-        if !self.finished {
-            let _ = self.kill();
-        }
-        unsafe {
-            CloseHandle(self.handle);
-        }
+        let _ = self.kill();
     }
 }
 
@@ -147,7 +98,7 @@ impl Package {
         height: u32,
         hz: u32,
         super_screen: bool,
-    ) -> Result<ElevatedProcess, EngineError> {
+    ) -> Result<AdminProcess, EngineError> {
         if !pipe_name
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-')
@@ -182,7 +133,7 @@ impl Package {
             "$child.WaitForExit(); $stderr.Wait(); exit $child.ExitCode"
         ), helper = helper, state = state, pipe = pipe, mode = if super_screen { "super" } else { "lease" }, width = width, height = height, hz = hz);
         let powershell = system_root()?.join("System32/WindowsPowerShell/v1.0/powershell.exe");
-        spawn_elevated(
+        spawn_inherited(
             &powershell,
             &[
                 "-NoProfile".into(),
@@ -207,7 +158,7 @@ impl Package {
             "Start-Sleep -Milliseconds 100 }} while((Get-Date) -lt $deadline); exit $code"
         ), helper = helper, state = state);
         let powershell = system_root()?.join("System32/WindowsPowerShell/v1.0/powershell.exe");
-        let result = elevated(
+        let result = run_inherited(
             &powershell,
             &[
                 "-NoProfile".into(),
@@ -215,6 +166,7 @@ impl Package {
                 "-EncodedCommand".into(),
                 encode_powershell(&script).into(),
             ],
+            Duration::from_secs(35),
         )?;
         if result == 0 && !restore.exists() {
             Ok(())
@@ -268,7 +220,7 @@ impl Package {
             .map_err(|_| failure(MediaErrorCode::Unsupported, "官方副屏 INF 文件缺失"))?;
         let script = install_script(&self.driver, &inf)?;
         let powershell = system_root()?.join("System32/WindowsPowerShell/v1.0/powershell.exe");
-        let result = elevated(
+        let result = run_inherited(
             &powershell,
             &[
                 "-NoProfile".into(),
@@ -276,10 +228,9 @@ impl Package {
                 "-EncodedCommand".into(),
                 encode_powershell(&script).into(),
             ],
+            Duration::from_secs(120),
         )?;
         if result == 0 {
-            std::fs::write(self.private.join("driver-ready"), INF_SHA256)
-                .map_err(|_| failure(MediaErrorCode::Io, "无法保存虚拟显示驱动的安装状态"))?;
             Ok(())
         } else {
             Err(failure(
@@ -314,7 +265,7 @@ impl Package {
             "if($left.Count){{exit 55}}; exit 0"
         ), INF_SHA256 = INF_SHA256, DLL_SHA256 = DLL_SHA256);
         let powershell = system_root()?.join("System32/WindowsPowerShell/v1.0/powershell.exe");
-        let result = elevated(
+        let result = run_inherited(
             &powershell,
             &[
                 "-NoProfile".into(),
@@ -322,9 +273,9 @@ impl Package {
                 "-Command".into(),
                 script.into(),
             ],
+            Duration::from_secs(120),
         )?;
         if result == 0 {
-            let _ = std::fs::remove_file(self.private.join("driver-ready"));
             Ok(())
         } else {
             Err(failure(
@@ -339,8 +290,9 @@ impl Package {
             && self.helper.is_file()
             && self.asset_root.join("asset-hashes.json").is_file()
             && self.driver.is_dir()
-            && std::fs::read_to_string(self.private.join("driver-ready"))
-                .is_ok_and(|inf| inf == INF_SHA256)
+            && provisioned_install_root()
+                .and_then(|root| root.join("app").canonicalize().ok())
+                .is_some_and(|root| root == self.install_root)
     }
 }
 
@@ -452,98 +404,81 @@ fn encode_powershell(script: &str) -> String {
     STANDARD.encode(bytes)
 }
 fn system_root() -> Result<PathBuf, EngineError> {
-    std::env::var_os("SystemRoot")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .ok_or_else(|| failure(MediaErrorCode::Io, "Windows 系统目录不可用"))
-}
-fn wide(value: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
-    value.as_ref().encode_wide().chain(Some(0)).collect()
-}
-fn quote(value: &std::ffi::OsStr) -> Result<String, EngineError> {
-    let text = value
-        .to_str()
-        .ok_or_else(|| failure(MediaErrorCode::InvalidInput, "管理员参数必须是 Unicode"))?;
-    let mut result = String::from("\"");
-    let mut slashes = 0;
-    for ch in text.chars() {
-        if ch == '\\' {
-            slashes += 1;
-            continue;
-        }
-        if ch == '"' {
-            result.push_str(&"\\".repeat(slashes * 2 + 1));
-            result.push(ch);
-        } else {
-            result.push_str(&"\\".repeat(slashes));
-            result.push(ch);
-        }
-        slashes = 0;
+    let mut buffer = [0u16; 260];
+    let length =
+        unsafe { GetSystemWindowsDirectoryW(buffer.as_mut_ptr(), buffer.len() as u32) } as usize;
+    if length == 0 || length >= buffer.len() {
+        return Err(failure(MediaErrorCode::Io, "Windows 系统目录不可用"));
     }
-    result.push_str(&"\\".repeat(slashes * 2));
-    result.push('"');
-    Ok(result)
+    Ok(PathBuf::from(std::ffi::OsString::from_wide(
+        &buffer[..length],
+    )))
 }
-fn elevated(file: &Path, args: &[std::ffi::OsString]) -> Result<u32, EngineError> {
-    let mut child = spawn_elevated(file, args)?;
-    loop {
+
+fn wide(value: &str) -> Vec<u16> {
+    value.encode_utf16().chain(Some(0)).collect()
+}
+
+fn provisioned_install_root() -> Option<PathBuf> {
+    const HKEY_LOCAL_MACHINE: *mut c_void = -2147483646isize as *mut c_void;
+    const REG_SZ_WOW64: u32 = 0x00010002;
+    let key = wide(r"SOFTWARE\Chenova\Oreach\VirtualDisplay");
+    let value = wide("InstallRoot");
+    let mut buffer = vec![0u16; 32768];
+    let mut size = (buffer.len() * std::mem::size_of::<u16>()) as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            key.as_ptr(),
+            value.as_ptr(),
+            REG_SZ_WOW64,
+            std::ptr::null_mut(),
+            buffer.as_mut_ptr().cast(),
+            &mut size,
+        )
+    };
+    if status != 0 {
+        return None;
+    }
+    let end = buffer.iter().position(|value| *value == 0)?;
+    let path = PathBuf::from(std::ffi::OsString::from_wide(&buffer[..end]));
+    if !path.is_absolute() {
+        return None;
+    }
+    path.canonicalize().ok()
+}
+
+fn run_inherited(
+    file: &Path,
+    args: &[std::ffi::OsString],
+    timeout: Duration,
+) -> Result<u32, EngineError> {
+    let mut child = spawn_inherited(file, args)?;
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
         if let Some(code) = child.try_wait()? {
             return Ok(code);
         }
-        std::thread::sleep(std::time::Duration::from_millis(25));
+        std::thread::sleep(Duration::from_millis(25));
     }
+    Err(failure(MediaErrorCode::Timeout, "虚拟显示组件操作超时"))
 }
-fn spawn_elevated(
-    file: &Path,
-    args: &[std::ffi::OsString],
-) -> Result<ElevatedProcess, EngineError> {
-    let file = file
-        .canonicalize()
-        .map_err(|_| failure(MediaErrorCode::Io, "Windows 管理工具缺失"))?;
-    let parameters = args
-        .iter()
-        .map(|arg| quote(arg))
-        .collect::<Result<Vec<_>, _>>()?
-        .join(" ");
-    let verb = wide("runas");
-    let file_w = wide(file.as_os_str());
-    let params_w = wide(parameters);
-    let directory_w = wide(
-        file.parent()
-            .unwrap_or_else(|| Path::new("C:/Windows/System32")),
-    );
-    let mut info = ShellExecuteInfoW {
-        cb_size: std::mem::size_of::<ShellExecuteInfoW>() as u32,
-        mask: 0x00000040,
-        hwnd: std::ptr::null_mut(),
-        verb: verb.as_ptr(),
-        file: file_w.as_ptr(),
-        parameters: params_w.as_ptr(),
-        directory: directory_w.as_ptr(),
-        show: 0,
-        instance: std::ptr::null_mut(),
-        id_list: std::ptr::null_mut(),
-        class: std::ptr::null(),
-        class_key: std::ptr::null_mut(),
-        hot_key: 0,
-        icon: std::ptr::null_mut(),
-        process: std::ptr::null_mut(),
-    };
-    unsafe {
-        if ShellExecuteExW(&mut info) == 0 {
-            let code = GetLastError();
-            return Err(if code == 1223 {
-                failure(MediaErrorCode::Cancelled, "你取消了 Windows 管理员操作")
-            } else {
-                failure(
-                    MediaErrorCode::PermissionDenied,
-                    "Windows 未启动经确认的管理员操作",
-                )
-            });
-        }
-        Ok(ElevatedProcess {
-            handle: info.process,
-            finished: false,
-        })
+
+fn spawn_inherited(file: &Path, args: &[std::ffi::OsString]) -> Result<AdminProcess, EngineError> {
+    // 只继承客户端启动时取得的权限。远控期间绝不打开 Windows 安全桌面。
+    if !is_elevated() {
+        return Err(failure(
+            MediaErrorCode::PermissionRequired,
+            "虚拟显示组件须在客户端启动时取得管理员权限",
+        ));
     }
+    Command::new(file)
+        .args(args)
+        .creation_flags(0x08000000)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(AdminProcess)
+        .map_err(|_| failure(MediaErrorCode::Io, "无法启动虚拟显示组件"))
 }

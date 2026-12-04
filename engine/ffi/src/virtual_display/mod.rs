@@ -20,6 +20,7 @@ pub(super) fn failure(code: MediaErrorCode, detail: &str) -> EngineError {
 
 #[derive(Clone)]
 pub(super) struct Package {
+    install_root: PathBuf,
     asset_root: PathBuf,
     helper: PathBuf,
     driver: PathBuf,
@@ -47,6 +48,7 @@ impl Package {
             ));
         }
         Ok(Self {
+            install_root: root,
             helper: asset_root.join("oreach-vdd.exe"),
             driver: asset_root.join("official-driver"),
             asset_root,

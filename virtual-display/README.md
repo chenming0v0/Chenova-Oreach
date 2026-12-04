@@ -63,6 +63,8 @@ gh workflow run virtual-display-control2.yml --repo chenming0v0/Chenova-Oreach -
 
 ## 后续装配
 
-Windows 被控端安装驱动并以管理员身份启动后，已认证的账号设备会话可从控制端「显示」页启用超级屏，或切回普通显示器。缺少活动输出时，同类会话可在采集前启动超级屏。超级屏把本次虚拟输出设为唯一活动显示器；结束或切回普通显示器时，恢复本次会话前记录的布局。实际安装、显示模式和客户端首帧由设备验收确认。
+内置虚拟显示资源的 Windows 安装器按整机安装，自动把固定的签名驱动暂存到 Windows 驱动库。安装后的启动器在打开客户端时由 Windows 请求管理员权限。客户端启动时检查安装登记、文件签名并尝试恢复上一次留下的显示布局。连接期间的虚拟显示 helper 继承客户端权限，切屏和恢复不请求提权。
 
-预览包可给 `scripts/windows-stage.py` 传入 `--virtual-display-assets <目录>`。目录须包含由发布方签名的 `oreach-vdd.exe` 和固定的 `official-driver/`，暂存会验证 Windows 签名和官方驱动成员哈希。正式发行仍由 `production_installable` 控制。
+就绪后，已认证的账号设备会话可从控制端「显示」页启用超级屏或切回普通显示器。缺少活动输出时，同类会话可在采集前启动超级屏。超级屏把本次虚拟输出设为唯一活动显示器，结束或切回普通显示器时恢复会话前记录的布局。实际安装、显示模式和客户端首帧由设备验收确认。
+
+打包工作流的 `virtual_display_run` 接收同源码 SHA 的 `oreach-vdd-signed-<SHA>` 产物。产物包含发布方签名的 `oreach-vdd.exe` 和固定的 `official-driver/`，暂存会验证 Windows 签名和官方驱动成员哈希。正式发行仍由 `production_installable` 控制。便携镜像没有整机安装登记，只开放普通远控。

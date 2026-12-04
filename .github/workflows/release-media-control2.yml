@@ -21,6 +21,10 @@ on:
         description: producer run attempt
         type: string
         default: '1'
+      virtual_display_run:
+        description: Windows 内置虚拟显示时填写同源码 SHA 的已签名资源 run ID
+        type: string
+        default: ''
       candidate_run:
         description: promote模式必填，本工作流已构建候选的run ID
         type: string
@@ -77,6 +81,7 @@ jobs:
       preview: ${{ inputs.mode == 'preview' }}
       producer_run: ${{ inputs.producer_run }}
       producer_attempt: ${{ inputs.producer_attempt }}
+      virtual_display_run: ${{ inputs.virtual_display_run }}
     secrets: inherit
   android:
     needs: policy

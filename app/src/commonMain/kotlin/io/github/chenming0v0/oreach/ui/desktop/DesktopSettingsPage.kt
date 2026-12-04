@@ -29,8 +29,7 @@ import io.github.chenming0v0.oreach.ui.integration.*
 import io.github.chenming0v0.oreach.domain.ThemeMode
 import io.github.chenming0v0.oreach.domain.APP_VERSION
 
-data class DesktopVirtualDisplaySetup(val canInstall: Boolean, val busy: Boolean, val status: String, val install: () -> Unit)
-val LocalDesktopVirtualDisplaySetup = staticCompositionLocalOf<DesktopVirtualDisplaySetup?> { null }
+val LocalDesktopVirtualDisplayStatus = staticCompositionLocalOf<String?> { null }
 
 @Composable
 fun SettingsPage(model: DesktopModel) {
@@ -60,10 +59,8 @@ fun SettingsPage(model: DesktopModel) {
                         "登录 Windows 后自动启动")
                     SystemSettingRow(model.systemSettings, DesktopSystemSetting.PreventSleep, "bolt", "防止电脑休眠",
                         "休眠后无法被远控，建议开启")
-                    LocalDesktopVirtualDisplaySetup.current?.let { setup ->
-                        SettingRow("image", "超级屏驱动", setup.status, trailing = {
-                            if (setup.canInstall && !setup.busy) DSmallButton("安装驱动", onClick = setup.install)
-                        })
+                    LocalDesktopVirtualDisplayStatus.current?.let { status ->
+                        SettingRow("image", "超级屏", status)
                     }
                     SettingRow("refresh", "自动更新", "空闲时自动更新，不打扰正在进行的远控", unavailable = true)
                     SettingRow("image", "外观", null, trailing = { ThemeSegment(model) })

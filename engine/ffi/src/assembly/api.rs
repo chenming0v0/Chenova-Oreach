@@ -369,15 +369,14 @@ impl Engine {
             false
         }
     }
-    pub fn media_virtual_display_assets_available(&self) -> bool {
+    pub fn media_super_screen_prepare(&self) -> Result<bool, EngineError> {
         #[cfg(windows)]
         {
-            self.windows_assembly()
-                .is_ok_and(|assembly| assembly.virtual_display_assets_available())
+            self.windows_assembly()?.prepare_super_screen()
         }
         #[cfg(not(windows))]
         {
-            false
+            Ok(false)
         }
     }
     pub fn media_super_screen_start_headless(
