@@ -59,6 +59,7 @@ internal class SharedMediaFixture(scope: TestScope) {
         var startedOptions = ""
         var stereoCapture = true
         var displaySize: Pair<Int, Int>? = null
+        var displaysJson = """[{"display_id":"real-display","name":"Runner Display","virtual_display":false},{"display_id":"virtual-display","name":"Virtual Display Driver","virtual_display":true}]"""
         override suspend fun setVolume(authorizationId: ULong, target: MediaTarget, percent: Int) {
             calls += "volume:$authorizationId:$percent"; volumeCalls += target to percent
         }
@@ -94,7 +95,7 @@ internal class SharedMediaFixture(scope: TestScope) {
                 capabilityFailure?.let { error(it) }
             }
             return when (operation) {
-                "media.capabilities" -> """{"schema_version":1,"client":{"compiled":true,"available":$clientAvailable,"codecs":${JsonArray(clientCodecs)},"audio":{"playback":$playback,"modes":["muted","stereo"]}},"host":{"available":$hostAvailable,"reason":$hostReason,"audio":{"system_capture":true,"modes":["muted","stereo"]},"displays":[{"display_id":"real-display","name":"Runner Display"}]}}"""
+                "media.capabilities" -> """{"schema_version":1,"client":{"compiled":true,"available":$clientAvailable,"codecs":${JsonArray(clientCodecs)},"audio":{"playback":$playback,"modes":["muted","stereo"]}},"host":{"available":$hostAvailable,"reason":$hostReason,"audio":{"system_capture":true,"modes":["muted","stereo"]},"displays":$displaysJson}}"""
                 "disconnect" -> """{"status":"idle"}"""
                 "media.stop" -> accepted
                 "media.snapshot" -> """{"schema_version":1,"context":{"media_id":${target.mediaId},"generation":${target.generation},"session_id":"${currentAuth.sessionId}","wire_media_id":27},"role":"${if (currentAuth.role == MediaRole.Client) "client" else "host"}","phase":"${if (stopBusy) "stopping" else "closed"}","operation":{"kind":"stop","state":"${if (stopBusy) "failed" else "succeeded"}"}}"""
