@@ -15,6 +15,28 @@ const DLL_SHA256: &str = "c9ca837f57a98fbd43bc416a7f535a95843626e7759eaf85cf0cd7
 const CAT_SHA256: &str = "08a0093fc9b2e32b287a6f8a77ca4de0a31830d29fc33d2b13a918dc859468f6";
 const SIGNER_SHA256: &str = "69dfd3e1cbd49f039463edfe4c0d876c1dc7fdcd3aef08700a41355dc6c15fdb";
 
+pub(super) fn is_elevated() -> bool {
+    const TOKEN_QUERY: u32 = 0x0008;
+    const TOKEN_ELEVATION: u32 = 20;
+    unsafe {
+        let mut token = std::ptr::null_mut();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
+            return false;
+        }
+        let mut elevated = 0u32;
+        let mut size = 0;
+        let ok = GetTokenInformation(
+            token,
+            TOKEN_ELEVATION,
+            (&mut elevated as *mut u32).cast(),
+            std::mem::size_of::<u32>() as u32,
+            &mut size,
+        ) != 0;
+        CloseHandle(token);
+        ok && elevated != 0
+    }
+}
+
 #[repr(C)]
 struct ShellExecuteInfoW {
     cb_size: u32,
@@ -39,12 +61,24 @@ extern "system" {
 }
 #[link(name = "kernel32")]
 extern "system" {
+    fn GetCurrentProcess() -> *mut c_void;
     fn WaitForSingleObject(handle: *mut c_void, milliseconds: u32) -> u32;
     fn GetExitCodeProcess(handle: *mut c_void, code: *mut u32) -> i32;
     fn GetProcessId(handle: *mut c_void) -> u32;
     fn CloseHandle(handle: *mut c_void) -> i32;
     fn GetLastError() -> u32;
     fn TerminateProcess(handle: *mut c_void, exit_code: u32) -> i32;
+}
+#[link(name = "advapi32")]
+extern "system" {
+    fn OpenProcessToken(process: *mut c_void, access: u32, token: *mut *mut c_void) -> i32;
+    fn GetTokenInformation(
+        token: *mut c_void,
+        class: u32,
+        value: *mut c_void,
+        length: u32,
+        used: *mut u32,
+    ) -> i32;
 }
 
 pub(super) struct ElevatedProcess {
@@ -112,6 +146,7 @@ impl Package {
         width: u32,
         height: u32,
         hz: u32,
+        super_screen: bool,
     ) -> Result<ElevatedProcess, EngineError> {
         if !pipe_name
             .bytes()
@@ -135,7 +170,7 @@ impl Package {
         let script = format!(concat!(
             "$ErrorActionPreference='Stop'; $exe={helper}; $state={state}; $pipeName={pipe}; ",
             "$psi=New-Object Diagnostics.ProcessStartInfo; $psi.FileName=$exe; ",
-            "$q='\"'+$state+'\"'; $psi.Arguments='lease '+$q+' {width} {height} {hz}'; ",
+            "$q='\"'+$state+'\"'; $mode='{mode}'; $psi.Arguments=$mode+' '+$q+' {width} {height} {hz}'; ",
             "$psi.UseShellExecute=$false; $psi.CreateNoWindow=$true; $psi.RedirectStandardInput=$true; ",
             "$psi.RedirectStandardOutput=$true; $psi.RedirectStandardError=$true; ",
             "$pipe=[IO.Pipes.NamedPipeClientStream]::new('.', $pipeName, [IO.Pipes.PipeDirection]::InOut); ",
@@ -145,7 +180,7 @@ impl Package {
             "$child.StandardInput.Close(); $fromChild.Wait(); ",
             "}} finally {{ $pipe.Dispose(); try{{$toChild.Wait(1000)}}catch{{}} }}; ",
             "$child.WaitForExit(); $stderr.Wait(); exit $child.ExitCode"
-        ), helper = helper, state = state, pipe = pipe, width = width, height = height, hz = hz);
+        ), helper = helper, state = state, pipe = pipe, mode = if super_screen { "super" } else { "lease" }, width = width, height = height, hz = hz);
         let powershell = system_root()?.join("System32/WindowsPowerShell/v1.0/powershell.exe");
         spawn_elevated(
             &powershell,
@@ -167,9 +202,9 @@ impl Package {
         let state = ps_string(&restore.parent().unwrap_or(&self.private))?;
         let script = format!(concat!(
             "$ErrorActionPreference='Stop'; $exe={helper}; $state={state}; $deadline=(Get-Date).AddSeconds(30); ",
-            "do {{ $p=Start-Process -FilePath $exe -ArgumentList @('recover',$state) -Wait -PassThru -NoNewWindow; ",
-            "if($p.ExitCode -eq 0 -and !(Test-Path -LiteralPath (Join-Path $state 'restore.bin'))){{exit 0}}; ",
-            "Start-Sleep -Milliseconds 100 }} while((Get-Date) -lt $deadline); exit $p.ExitCode"
+            "do {{ & $exe 'recover' $state; $code=$LASTEXITCODE; ",
+            "if($code -eq 0 -and !(Test-Path -LiteralPath (Join-Path $state 'restore.bin'))){{exit 0}}; ",
+            "Start-Sleep -Milliseconds 100 }} while((Get-Date) -lt $deadline); exit $code"
         ), helper = helper, state = state);
         let powershell = system_root()?.join("System32/WindowsPowerShell/v1.0/powershell.exe");
         let result = elevated(
@@ -243,6 +278,8 @@ impl Package {
             ],
         )?;
         if result == 0 {
+            std::fs::write(self.private.join("driver-ready"), INF_SHA256)
+                .map_err(|_| failure(MediaErrorCode::Io, "无法保存虚拟显示驱动的安装状态"))?;
             Ok(())
         } else {
             Err(failure(
@@ -287,6 +324,7 @@ impl Package {
             ],
         )?;
         if result == 0 {
+            let _ = std::fs::remove_file(self.private.join("driver-ready"));
             Ok(())
         } else {
             Err(failure(
@@ -294,6 +332,15 @@ impl Package {
                 "没有找到唯一匹配的签名驱动包，或 Windows 拒绝卸载；保留现有设备和包",
             ))
         }
+    }
+
+    pub(in crate::assembly) fn driver_is_ready(&self) -> bool {
+        is_elevated()
+            && self.helper.is_file()
+            && self.asset_root.join("asset-hashes.json").is_file()
+            && self.driver.is_dir()
+            && std::fs::read_to_string(self.private.join("driver-ready"))
+                .is_ok_and(|inf| inf == INF_SHA256)
     }
 }
 
@@ -388,7 +435,7 @@ fn install_script(driver: &Path, inf: &Path) -> Result<String, EngineError> {
         "$sha=New-Object Security.Cryptography.SHA256Managed; $signer=([BitConverter]::ToString($sha.ComputeHash($cat.SignerCertificate.RawData))).Replace('-','').ToLowerInvariant(); $sha.Dispose(); ",
         "if($signer -ne '{SIGNER_SHA256}'){{exit 44}}; ",
         "$pnputil=Join-Path $env:SystemRoot 'System32/pnputil.exe'; ",
-        "$p=Start-Process -FilePath $pnputil -ArgumentList @('/add-driver',$inf,'/install') -Wait -PassThru -NoNewWindow; exit $p.ExitCode"
+        "& $pnputil '/add-driver' $inf '/install'; exit $LASTEXITCODE"
     ), driver = driver, inf = inf, INF_SHA256 = INF_SHA256, DLL_SHA256 = DLL_SHA256,
         CAT_SHA256 = CAT_SHA256, SIGNER_SHA256 = SIGNER_SHA256))
 }

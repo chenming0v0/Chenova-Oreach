@@ -41,6 +41,8 @@ import io.github.chenming0v0.oreach.ui.theme.oreachBrandLogoPainter
 import io.github.chenming0v0.oreach.OreachApp
 import io.github.chenming0v0.oreach.ui.desktop.DesktopRoot
 import io.github.chenming0v0.oreach.ui.desktop.DesktopSystemSettingsPort
+import io.github.chenming0v0.oreach.ui.desktop.DesktopVirtualDisplaySetup
+import io.github.chenming0v0.oreach.ui.desktop.LocalDesktopVirtualDisplaySetup
 import io.github.chenming0v0.oreach.desktop.settings.createWindowsSystemSettings
 import java.awt.Rectangle
 import java.awt.Robot
@@ -76,9 +78,19 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
             val media = remember { MediaSessionController(NativeMediaBackend(engine), engine.nativeLibrary, scope) }
             var showMedia by remember { mutableStateOf(false) }
             var closeError by remember { mutableStateOf<String?>(null) }
-            var driverStatus by remember { mutableStateOf<String?>(null) }
+            var driverStatus by remember { mutableStateOf("正在检查超级屏组件…") }
+            var driverAvailable by remember { mutableStateOf(false) }
+            var driverBusy by remember { mutableStateOf(false) }
             var closing by remember { mutableStateOf(false) }
             LaunchedEffect(platform) { platform.load() }
+            LaunchedEffect(engine) {
+                driverAvailable = runCatching { engine.virtualDisplayAssetsAvailable() }.getOrDefault(false)
+                driverStatus = when {
+                    !driverAvailable -> "此安装包未提供已签名的超级屏组件"
+                    runCatching { engine.superScreenReady() }.getOrDefault(false) -> "已就绪，账号设备连接可使用超级屏"
+                    else -> "安装驱动后，以管理员身份启动被控端以启用超级屏"
+                }
+            }
             if (showMedia) MediaWindow(media, engine.mediaConfigurationError) {
                 scope.launch { platform.useManual(false); showMedia = false }
             }
@@ -124,6 +136,22 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
                     androidx.compose.runtime.CompositionLocalProvider(
                         LocalUiRemotePlatform provides remotePlatform,
                         io.github.chenming0v0.oreach.ui.desktop.LocalDesktopQrEncoder provides ::encodeWindowsLoginQr,
+                        LocalDesktopVirtualDisplaySetup provides DesktopVirtualDisplaySetup(driverAvailable, driverBusy, driverStatus) {
+                            if (!driverBusy) scope.launch {
+                                driverBusy = true
+                                driverStatus = "正在安装超级屏驱动…"
+                                try {
+                                    engine.manageVirtualDisplayDriver(install = true)
+                                    platform.load()
+                                    driverStatus = if (engine.superScreenReady()) "已就绪，账号设备连接可使用超级屏"
+                                        else "已安装，请以管理员身份重新启动被控端"
+                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                    throw cancelled
+                                } catch (error: Exception) {
+                                    driverStatus = DesktopDiagnostics.message(error)
+                                } finally { driverBusy = false }
+                            }
+                        },
                     ) {
                         DesktopRoot(engine, secrets, officialServer = engine.officialServer,
                             localDevice = LocalDevice((System.getenv("COMPUTERNAME") ?: "Windows").take(64), "windows"),

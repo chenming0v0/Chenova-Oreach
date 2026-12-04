@@ -290,6 +290,7 @@ mod app {
                             value["from_stream_revision"].clone(),
                         )?,
                         options: serde_json::from_value(value["options"].clone())?,
+                        display_id: None,
                     };
                     let host = host.clone();
                     let lease = lease.clone();

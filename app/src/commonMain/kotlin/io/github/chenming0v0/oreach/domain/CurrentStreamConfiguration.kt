@@ -13,7 +13,7 @@ data class CurrentStreamKey(
     }
 }
 
-data class CurrentStreamSubmission(val key: CurrentStreamKey, val options: CurrentStreamOptions)
+data class CurrentStreamSubmission(val key: CurrentStreamKey, val options: CurrentStreamOptions, val displayId: String? = null)
 
 interface CurrentStreamTransport {
     suspend fun request(operation: String, payload: String): String
@@ -36,6 +36,7 @@ data class CurrentStreamAttachment(
     internal val highestAllocatedRevision: ULong = streamRevision,
     internal val lastAppliedObservation: CurrentStreamObservation? = null,
     internal val requests: Map<String, CurrentStreamSubmission> = emptyMap(),
+    val displays: SessionDisplays? = null,
 )
 
 data class CurrentStreamChange(val submission: CurrentStreamSubmission, val status: CurrentStreamStatus? = null,

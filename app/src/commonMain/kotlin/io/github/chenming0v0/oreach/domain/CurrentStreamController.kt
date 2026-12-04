@@ -19,6 +19,7 @@ class CurrentStreamConfigurationController(
     private val requestId: () -> String = { Random.nextBytes(16).joinToString("") { it.toUByte().toString(16).padStart(2, '0') } },
     private val timeoutMillis: Long = 60_000,
     private val pollMillis: Long = 100,
+    private val onDisplayChanged: suspend (MediaTarget, SessionDisplay) -> Unit = { _, _ -> },
 ) : StreamConfigurationPort {
     override val streamConfiguration = owner.streamConfiguration
     private val barrier = CurrentStreamInputBarrier(owner)
@@ -27,17 +28,48 @@ class CurrentStreamConfigurationController(
 
     override suspend fun saveNextStart(value: StreamPreference): StreamChangeResult = owner.saveNextStart(value)
 
-    override suspend fun changeCurrent(target: MediaTarget, value: StreamPreference): StreamChangeResult {
+    override suspend fun changeCurrent(target: MediaTarget, value: StreamPreference): StreamChangeResult =
+        change(target, value, null)
+
+    override suspend fun changeDisplay(target: MediaTarget, id: String): StreamChangeResult =
+        change(target, null, id)
+
+    suspend fun loadDisplays(target: MediaTarget) {
+        if (!enabled) return
+        val attempt = streamConfiguration.value.currentStream?.takeIf { it.target == target }?.attempt ?: return
+        try {
+            repeat(5) { index ->
+                if (streamConfiguration.value.currentStream?.attempt != attempt || streamConfiguration.value.currentStreamRetired) return
+                readDisplays(attempt, target)?.let {
+                    owner.publishDisplays(attempt, target, it)
+                    return
+                }
+                if (index < 4) delay(150)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // 旧版引擎没有显示器清单入口。
+        }
+    }
+
+    private suspend fun readDisplays(attempt: StreamAttemptKey, target: MediaTarget): SessionDisplays? =
+        SessionDisplays.parse(transport.request(CurrentStreamRequests.displayListOperation, CurrentStreamRequests.status(attempt, target)))
+
+    private suspend fun change(target: MediaTarget, value: StreamPreference?, displayId: String?): StreamChangeResult {
         if (!enabled) return StreamChangeResult.Unsupported("当前平台尚未开放当前流切换，可保存用于下次连接")
         val before = streamConfiguration.value
         val attached = before.currentStream
             ?: return StreamChangeResult.Unsupported("当前流尚未取得可切换的会话信息")
         if (before.currentStreamRetired || attached.target != target || before.currentChange?.pending == true)
             return StreamChangeResult.Failed("当前流已变化或已有切换请求")
-        StreamConfigurationPolicy.validateForStart(value, before.capability)?.let { return StreamChangeResult.Unsupported(it) }
-        val options = attached.options?.changed(value)
-            ?: return StreamChangeResult.Unsupported("当前流缺少完整启动参数")
-        val frozen = CurrentStreamSubmission(CurrentStreamKey(attached.attempt, target, requestId(), attached.streamRevision, null), options)
+        if (displayId != null && attached.displays?.canSelect(displayId) != true)
+            return StreamChangeResult.Unsupported("所选显示器当前不可用")
+        if (value != null) StreamConfigurationPolicy.validateForStart(value, before.capability)?.let { return StreamChangeResult.Unsupported(it) }
+        val currentOptions = attached.options ?: return StreamChangeResult.Unsupported("当前流缺少完整启动参数")
+        val options = if (value == null) currentOptions else currentOptions.changed(value)
+            ?: return StreamChangeResult.Unsupported("无法应用当前画质配置")
+        val frozen = CurrentStreamSubmission(CurrentStreamKey(attached.attempt, target, requestId(), attached.streamRevision, null), options, displayId)
         if (!changeGate.tryLock()) return StreamChangeResult.Failed("已有流切换请求正在处理")
         var submission: CurrentStreamSubmission? = null
         var paused: InputPauseToken? = null
@@ -53,7 +85,7 @@ class CurrentStreamConfigurationController(
                 if (!capability.capability.canChangeCurrent) return@withTimeoutOrNull StreamChangeResult.Unsupported(
                     capability.capability.reason ?: "本次批准未开放当前流切换")
                 check(capability.streamRevision == frozen.key.fromStreamRevision && capability.currentStreamUsable) { "当前流代次已变化" }
-                submission = owner.beginChange(target, value, frozen.key.requestId, attached)
+                submission = owner.beginChange(target, value, frozen.key.requestId, attached, displayId)
                 check(submission == frozen) { "等待能力期间当前流已变化" }
                 paused = barrier.pause(target)
                 check(owns(frozen.key) && !streamConfiguration.value.currentStreamRetired) { "当前流已停止" }
@@ -61,11 +93,21 @@ class CurrentStreamConfigurationController(
                 releaseInput(target)
                 check(owns(frozen.key) && !streamConfiguration.value.currentStreamRetired) { "释放输入期间当前流已停止" }
                 changeSent = true
-                var raw = transport.request(CurrentStreamRequests.changeOperation, CurrentStreamRequests.change(frozen))
+                var raw = if (displayId == null) {
+                    transport.request(CurrentStreamRequests.changeOperation, CurrentStreamRequests.change(frozen))
+                } else {
+                    transport.request(CurrentStreamRequests.displayChangeOperation, CurrentStreamRequests.displayChange(frozen))
+                }
                 while (true) {
                     val status = CurrentStreamStatus.parse(raw, frozen)
                     check(owner.observeChange(frozen.key, status)) { "流切换回复已过期或回执不匹配" }
                     if (status.outcome != CurrentStreamOutcome.Pending) {
+                        if (displayId != null && status.outcome == CurrentStreamOutcome.Applied) {
+                            val displays = readDisplays(frozen.key.attempt, target)
+                            check(displays?.selectedId == displayId && owns(frozen.key)) { "未取得已切换的显示器" }
+                            onDisplayChanged(target, requireNotNull(displays).active)
+                            check(owner.publishDisplays(frozen.key.attempt, target, displays)) { "切屏后会话已失效" }
+                        }
                         if (status.currentStreamUsable) barrier.resume(requireNotNull(paused))
                         else stopOriginal(frozen.key)
                         return@withTimeoutOrNull StreamChangeResult.Current(status.result())

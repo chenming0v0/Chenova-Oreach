@@ -29,7 +29,7 @@ def verify(root, run_id, sha, attempt):
         raise ValueError('device test failed')
     cases = {c.get('case'): c.get('status') for c in device['cases'] if 'case' in c}
     for name in ['normal-create-extend', 'crash-create-extend', 'supported-resize-and-unsupported-rejection',
-                 'normal-remove-restore', 'crash-remove-restore']:
+                 'normal-remove-restore', 'crash-remove-restore', 'super-remove-restore']:
         if cases.get(name) != 'passed':
             raise ValueError('missing actual case: ' + name)
     pixels = next((c for c in device['cases'] if c.get('dxgi_desktop_pixels') == 'passed'), None)

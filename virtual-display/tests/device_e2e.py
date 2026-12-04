@@ -20,10 +20,10 @@ def guard():
 
 
 class Lease:
-    def __init__(self, helper, state, log):
+    def __init__(self, helper, state, log, mode='lease'):
         self.file = log.open('w', encoding='utf8')
         self.queue = queue.Queue()
-        self.process = subprocess.Popen([str(helper), 'lease', str(state), '800', '600', '30'],
+        self.process = subprocess.Popen([str(helper), mode, str(state), '800', '600', '30'],
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.file,
                                         text=True, encoding='utf8')
         def read():
@@ -110,6 +110,23 @@ def run(args):
                 call([str(args.helper), 'recover', str(out / 'private-state')], 'recover')
             restored(before, scenario + '-restored')
             report['cases'].append({'case': scenario + '-remove-restore', 'status': 'passed'})
+
+        super_screen = Lease(args.helper, out / 'private-state', out / 'super-helper.log', mode='super')
+        try:
+            active = super_screen.response()
+            if active.get('state') != 'active' or active.get('mode') != 'super_screen':
+                raise RuntimeError(str(active))
+            only_display, = listing('super-active')
+            identity = only_display['monitor_device_path']
+            if identity != active['display']['monitor_device_path'] or any(
+                    physical['monitor_device_path'] == identity for physical in before):
+                raise RuntimeError('super screen did not replace the prior active outputs')
+            if (only_display['x'], only_display['y']) != (0, 0):
+                raise RuntimeError('super screen is not at the desktop origin')
+        finally:
+            super_screen.finish()
+        restored(before, 'super-restored')
+        report['cases'].append({'case': 'super-remove-restore', 'status': 'passed', 'actual': active})
         report['state'] = 'passed'
     except Exception as error:
         report['error'] = str(error)

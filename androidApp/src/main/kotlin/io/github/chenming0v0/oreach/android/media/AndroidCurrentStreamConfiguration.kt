@@ -9,8 +9,9 @@ internal class AndroidCurrentStreamConfiguration(
     private val owner: StreamConfigurationOwner,
     private val transport: CurrentStreamTransport,
     enabled: Boolean = false,
+    onDisplayChanged: suspend (MediaTarget, SessionDisplay) -> Unit = { _, _ -> },
 ) {
-    val controller = CurrentStreamConfigurationController(owner, transport, enabled = enabled)
+    val controller = CurrentStreamConfigurationController(owner, transport, enabled = enabled, onDisplayChanged = onDisplayChanged)
     private data class Initial(val attempt: StreamAttemptKey, val options: CurrentStreamOptions)
     @Volatile private var initial: Initial? = null
     @Volatile private var queried: StreamAttemptKey? = null
@@ -34,8 +35,10 @@ internal class AndroidCurrentStreamConfiguration(
         }
         if (status.sessionId != attempt.key.sessionId || status.target != target ||
             status.phase != CurrentStreamPhase.Stable || !status.currentStreamUsable || initial !== saved) return
-        if (owner.attachCurrent(attempt.key, target, status.streamRevision))
+        if (owner.attachCurrent(attempt.key, target, status.streamRevision)) {
             owner.bindCurrentOptions(attempt.key, saved.options)
+            controller.loadDisplays(target)
+        }
     }
     fun retainsPresentation(target: MediaTarget): Boolean {
         val state = owner.streamConfiguration.value

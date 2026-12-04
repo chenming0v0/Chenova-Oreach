@@ -154,6 +154,7 @@ pub(in crate::assembly) struct Lease {
     protocol: Arc<Protocol>,
     interrupted: AtomicBool,
     display_id: Mutex<Option<String>>,
+    super_screen: bool,
 }
 impl Lease {
     pub(in crate::assembly) fn start(
@@ -161,6 +162,7 @@ impl Lease {
         width: u32,
         height: u32,
         hz: u32,
+        super_screen: bool,
         mut check: impl FnMut() -> Result<(), EngineError>,
     ) -> Result<Self, EngineError> {
         if !(800..=1280).contains(&width)
@@ -178,7 +180,8 @@ impl Lease {
         check()?;
         let pipe_name = pipe_name()?;
         let output = create_pipe(&pipe_name)?;
-        let mut child = package.start_lease_broker(&helper, &pipe_name, width, height, hz)?;
+        let mut child =
+            package.start_lease_broker(&helper, &pipe_name, width, height, hz, super_screen)?;
         let expected_pid = child.process_id();
         if let Err(error) = connect_pipe(output.as_raw_handle() as HANDLE, expected_pid, &mut check)
         {
@@ -205,6 +208,7 @@ impl Lease {
             }),
             interrupted: AtomicBool::new(false),
             display_id: Mutex::new(None),
+            super_screen,
         })
     }
     pub(in crate::assembly) fn active_display_id(&self) -> Result<String, EngineError> {
@@ -238,6 +242,19 @@ impl Lease {
                 "副屏 helper 没有确认真实活动显示器",
             ));
         }
+        let expected_mode = if self.super_screen {
+            "super_screen"
+        } else {
+            "extended_display"
+        };
+        if (self.super_screen || response.get("mode").is_some())
+            && response.get("mode").and_then(Value::as_str) != Some(expected_mode)
+        {
+            return Err(failure(
+                MediaErrorCode::CaptureUnavailable,
+                "helper 返回的显示模式与请求不匹配",
+            ));
+        }
         let display_id = response
             .get("display")
             .and_then(|v| v.get("display_id"))
@@ -262,6 +279,9 @@ impl Lease {
         }
         *self.display_id.lock().unwrap() = Some(display_id.clone());
         Ok(display_id)
+    }
+    pub(in crate::assembly) fn is_super_screen(&self) -> bool {
+        self.super_screen
     }
     pub(in crate::assembly) fn interrupt(&self) {
         self.interrupted.store(true, Ordering::Release);

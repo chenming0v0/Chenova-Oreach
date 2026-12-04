@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,6 +28,9 @@ import io.github.chenming0v0.oreach.ui.theme.*
 import io.github.chenming0v0.oreach.ui.integration.*
 import io.github.chenming0v0.oreach.domain.ThemeMode
 import io.github.chenming0v0.oreach.domain.APP_VERSION
+
+data class DesktopVirtualDisplaySetup(val canInstall: Boolean, val busy: Boolean, val status: String, val install: () -> Unit)
+val LocalDesktopVirtualDisplaySetup = staticCompositionLocalOf<DesktopVirtualDisplaySetup?> { null }
 
 @Composable
 fun SettingsPage(model: DesktopModel) {
@@ -56,6 +60,11 @@ fun SettingsPage(model: DesktopModel) {
                         "登录 Windows 后自动启动")
                     SystemSettingRow(model.systemSettings, DesktopSystemSetting.PreventSleep, "bolt", "防止电脑休眠",
                         "休眠后无法被远控，建议开启")
+                    LocalDesktopVirtualDisplaySetup.current?.let { setup ->
+                        SettingRow("image", "超级屏驱动", setup.status, trailing = {
+                            if (setup.canInstall && !setup.busy) DSmallButton("安装驱动", onClick = setup.install)
+                        })
+                    }
                     SettingRow("refresh", "自动更新", "空闲时自动更新，不打扰正在进行的远控", unavailable = true)
                     SettingRow("image", "外观", null, trailing = { ThemeSegment(model) })
                     val shown = model.shownIdentity()

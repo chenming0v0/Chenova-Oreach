@@ -13,3 +13,10 @@ internal fun defaultHostDisplayId(capabilities: JsonObject): String {
         check(it.isNotBlank()) { "capture_unavailable: 显示器标识为空。" }
     }
 }
+
+internal fun hasNoWindowsDisplay(capabilities: JsonObject): Boolean {
+    val host = capabilities["host"] as? JsonObject ?: return false
+    val reason = host["reason"] as? JsonObject ?: return false
+    return reason["code"] == JsonPrimitive("capture_unavailable") &&
+        (host["displays"] as? JsonArray)?.isEmpty() == true
+}

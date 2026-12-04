@@ -19,16 +19,18 @@ internal object CurrentStreamState {
         return state.copy(currentStream = attached.copy(options = options))
     }
 
-    fun begin(state: StreamConfigurationState, target: MediaTarget, value: StreamPreference, requestId: String):
+    fun begin(state: StreamConfigurationState, target: MediaTarget, value: StreamPreference?, requestId: String, displayId: String?):
         Pair<StreamConfigurationState, CurrentStreamSubmission>? {
         val attached = state.currentStream ?: return null
         if (!live(state) || attached.target != target || !currentStreamRequestId(requestId)) return null
-        val options = attached.options?.changed(value) ?: return null
+        val currentOptions = attached.options ?: return null
+        val options = if (value == null) currentOptions else currentOptions.changed(value) ?: return null
+        if (displayId != null && attached.displays?.canSelect(displayId) != true) return null
         // 同ID先按完整内容查重；已完成请求不会因新的stream revision而重新分配。
-        attached.requests[requestId]?.let { return if (it.options == options) state to it else null }
+        attached.requests[requestId]?.let { return if (it.options == options && it.displayId == displayId) state to it else null }
         if (state.currentChange?.pending == true || attached.requests.size >= 256 || attached.highestAllocatedRevision == ULong.MAX_VALUE) return null
         val key = CurrentStreamKey(attached.attempt, target, requestId, attached.streamRevision, null)
-        val submission = CurrentStreamSubmission(key, options)
+        val submission = CurrentStreamSubmission(key, options, displayId)
         return state.copy(currentStream = attached.copy(requests = attached.requests + (requestId to submission)),
             currentChange = CurrentStreamChange(submission)) to submission
     }

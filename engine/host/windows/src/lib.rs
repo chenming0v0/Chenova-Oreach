@@ -21,6 +21,8 @@ mod worker;
 
 pub use config::{HostPaths, SUNSHINE_REVISION};
 pub use display::{enumerate_displays, set_virtual_display_id, HostDisplay};
+mod display_switch;
+pub use display_switch::SuperScreenController;
 use oreach_media_api::*;
 #[cfg(windows)]
 pub use worker::WindowsHost;

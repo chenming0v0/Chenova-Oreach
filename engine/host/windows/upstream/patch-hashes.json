@@ -5,7 +5,7 @@
   },
   "src/display_device.cpp": {
     "before": "de05966aee30ce06ce578d05d2d1d1768230e90f2fae4ce8745c3a2c7ab97d4d",
-    "after": "e3e515bfac72d438b7159a3dc628cca4ff60b1b540a4842876e1b265e8c43879"
+    "after": "dfffb28ab4768984a22eb036b52e2adefeefd43f2ddc73de909f9b8240ec6294"
   },
   "src/httpcommon.cpp": {
     "before": "3248c7633bcff8c5982b77dfb802bafec7d116dac912dd96a2c889f5cb655bd9",
@@ -33,11 +33,11 @@
   },
   "src/oreach_stream_change.cpp": {
     "before": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "after": "82e862f1af117588be0b8f900ee9263d2c2e5ec40f2f31157e8a7b11d2bafe03"
+    "after": "9b86ce0880a63a4deb53ff0b54cc228e7046164675be299ae8d0ae0425400615"
   },
   "src/oreach_stream_change.h": {
     "before": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "after": "df6f7486e2fb9f88cd349c131ded19bc9aafc025c2bec3338d0cba3db317b0c5"
+    "after": "24de13f482a93ae07630640b2d16ac00f0d9de1f7af092e7a53db37009e21ce4"
   },
   "src/oreach_stream_modes.h": {
     "before": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",

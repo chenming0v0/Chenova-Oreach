@@ -13,7 +13,11 @@ use std::{
 };
 
 impl MediaManager {
-    fn stream_target(&self, session: &str, target: &MediaTarget) -> MediaResult<Arc<Running>> {
+    pub(super) fn stream_target(
+        &self,
+        session: &str,
+        target: &MediaTarget,
+    ) -> MediaResult<Arc<Running>> {
         let run = self.target(target.media_id, target.generation)?;
         if run.context.session_id != session {
             return Err(failure(
@@ -80,9 +84,14 @@ impl MediaManager {
     pub(crate) fn request_stream_change(
         &self,
         request: StreamChangeRequestV2,
+        display_id: Option<String>,
     ) -> MediaResult<StreamStatusV2> {
         let run = self.stream_target(&request.session_id, &request.target)?;
         let capability = run.stream_capability();
+        let display_allowed = display_id.as_ref().is_none_or(|id| {
+            run.peer_displays()
+                .is_some_and(|catalog| catalog.allows(id))
+        });
         let caps = run.adapters.client.as_ref().map(|c| c.capabilities());
         let mut state = run.state.lock().unwrap();
         // 先确认目标，再幂等查找，最后才比较 revision。
@@ -92,7 +101,7 @@ impl MediaManager {
             .iter()
             .find(|r| r.request.request_id == request.request_id)
         {
-            return Ok(if old.request == request {
+            return Ok(if old.request == request && old.display_id == display_id {
                 view(old, &state, capability)
             } else {
                 rejection(
@@ -116,6 +125,8 @@ impl MediaManager {
             Some(StreamErrorCodeV2::InvalidState)
         } else if !capability.can_change_current {
             capability.reason
+        } else if !display_allowed {
+            Some(StreamErrorCodeV2::UnsupportedOptionChange)
         } else if state
             .stream
             .options
@@ -155,7 +166,7 @@ impl MediaManager {
                 state
                     .stream
                     .records
-                    .push(record(&run, request, status.clone(), key));
+                    .push(record(&run, request, status.clone(), key, display_id));
             }
             return Ok(status);
         }
@@ -195,7 +206,7 @@ impl MediaManager {
         state
             .stream
             .records
-            .push(record(&run, request, status.clone(), key));
+            .push(record(&run, request, status.clone(), key, display_id));
         state.stream.active = Some(index);
         Ok(status)
     }
@@ -205,10 +216,13 @@ pub(crate) fn record(
     request: StreamChangeRequestV2,
     status: StreamStatusV2,
     key: StreamKey,
+    display_id: Option<String>,
 ) -> Record {
     let now = Instant::now();
     Record {
         request,
+        display_id,
+        changed_display: None,
         status,
         key,
         operation_id: OperationId(super::next_id()),

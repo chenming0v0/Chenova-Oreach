@@ -9,6 +9,7 @@ Snapshot query(UINT flags) {
     for (int retry = 0; retry < 8; ++retry) {
         UINT np = 0, nm = 0;
         check(GetDisplayConfigBufferSizes(flags, &np, &nm), "display_sizes");
+        if (np == 0) return {};
         Snapshot s; s.paths.resize(np); s.modes.resize(nm);
         LONG rc = QueryDisplayConfig(flags, &np, s.paths.data(), &nm, s.modes.data(), nullptr);
         if (rc == ERROR_INSUFFICIENT_BUFFER) continue;
@@ -105,7 +106,7 @@ void apply(const Snapshot& s) {
     check(SetDisplayConfig(static_cast<UINT>(paths.size()), paths.data(), static_cast<UINT>(modes.size()), modes.data(), flags | SDC_VALIDATE), "validate_topology");
     check(SetDisplayConfig(static_cast<UINT>(paths.size()), paths.data(), static_cast<UINT>(modes.size()), modes.data(), flags | SDC_APPLY), "apply_topology");
 }
-Display extend(const Snapshot& original, DISPLAYCONFIG_PATH_INFO p, UINT width, UINT height, UINT hz) {
+Display extend(const Snapshot& original, DISPLAYCONFIG_PATH_INFO p, UINT width, UINT height, UINT hz, bool super_screen) {
     require(width >= 640 && width <= 7680 && height >= 480 && height <= 4320 && hz >= 24 && hz <= 240, "mode_range");
     auto name = gdi_name(p); bool supported = false;
     for (DWORD i = 0;; ++i) {
@@ -115,11 +116,14 @@ Display extend(const Snapshot& original, DISPLAYCONFIG_PATH_INFO p, UINT width, 
     }
     require(supported, "mode_not_supported");
     LONG right = 0;
-    for (auto& d : displays(original)) {
-        require(!same_luid(d.path.sourceInfo.adapterId, p.sourceInfo.adapterId) || d.path.sourceInfo.id != p.sourceInfo.id, "clone_source_rejected");
-        right = std::max(right, d.mode.position.x + static_cast<LONG>(d.mode.width));
+    if (!super_screen) {
+        for (auto& d : displays(original)) {
+            require(!same_luid(d.path.sourceInfo.adapterId, p.sourceInfo.adapterId) || d.path.sourceInfo.id != p.sourceInfo.id, "clone_source_rejected");
+            right = std::max(right, d.mode.position.x + static_cast<LONG>(d.mode.width));
+        }
     }
-    Snapshot next = original;
+    // 独占拓扑只提交新输出，原路径和模式完整保存在恢复日志中。
+    Snapshot next = super_screen ? Snapshot{} : original;
     DISPLAYCONFIG_MODE_INFO m{};
     m.infoType = DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE; m.id = p.sourceInfo.id; m.adapterId = p.sourceInfo.adapterId;
     m.sourceMode = {width, height, DISPLAYCONFIG_PIXELFORMAT_32BPP, {right, 0}};
@@ -130,7 +134,11 @@ Display extend(const Snapshot& original, DISPLAYCONFIG_PATH_INFO p, UINT width, 
     p.targetInfo.refreshRate = {hz, 1}; p.targetInfo.scanLineOrdering = DISPLAYCONFIG_SCANLINE_ORDERING_PROGRESSIVE;
     next.paths.push_back(p); apply(next);
     auto after = query(); auto target = monitor_name(p);
-    require(same_existing(original, after, target), "existing_display_changed");
+    if (super_screen) {
+        require(after.paths.size() == 1, "super_screen_topology");
+    } else {
+        require(same_existing(original, after, target), "existing_display_changed");
+    }
     for (const auto& d : displays(after)) if (d.monitor == target) {
         require(d.mode.width == width && d.mode.height == height && d.mode.position.x == right && d.mode.position.y == 0 &&
             d.path.targetInfo.refreshRate.Denominator &&

@@ -149,6 +149,20 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
             }
             Unit
         }) else null,
+        changeDisplay = if (canPresent && snapshot.media.streamConfiguration.currentStream?.displays != null &&
+            !snapshot.media.streamConfiguration.currentStreamRetired) ({ id ->
+            val target = snapshot.media.target
+            if (target != null) scope.launch {
+                val current = currentMount.value
+                if (current.snapshot.media.authorization != auth || current.snapshot.media.target != target) return@launch
+                val result = current.actions.dispatch(UiAction.ChangeRemoteDisplay(target, id))
+                if (currentMount.value.snapshot.media.target == target) showToast(when (result) {
+                    is UiResult.Completed -> result.message
+                    is UiResult.Accepted -> result.message
+                    is UiResult.Unavailable -> result.reason
+                })
+            }
+        }) else null,
         minimize = presentation.minimize, restore = presentation.restore, maximize = presentation.maximize,
         enterPip = presentation.enterPip?.takeIf { canPresent && !snapshot.media.stopBusy }?.let { enter ->
             {

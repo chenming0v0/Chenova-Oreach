@@ -23,6 +23,7 @@ internal class CurrentStreamControllerFixture {
     var tamper: (String) -> String = { it }
     var lastChange: String? = null
     var revision = 1
+    var displayList: String = "null"
     private var requestCounter = 0
     val transport = object : CurrentStreamTransport {
         override suspend fun request(operation: String, payload: String): String {
@@ -32,6 +33,13 @@ internal class CurrentStreamControllerFixture {
                 "media.stream.status" -> if (json(payload)["request_id"] == JsonNull) capability() else response(requireNotNull(lastChange))
                 "media.input" -> """{"schema_version":1,"accepted_count":${if (acceptRelease) 1 else 0}}"""
                 "media.stream.change" -> { lastChange = payload; beforeChange(); response(payload) }
+                "media.display.list" -> displayList
+                "media.display.change" -> {
+                    val stream = json(payload).getValue("stream").toString()
+                    lastChange = stream
+                    beforeChange()
+                    response(stream)
+                }
                 "media.stop" -> """{"schema_version":1,"accepted":true}"""
                 else -> error(operation)
             }
@@ -48,8 +56,10 @@ internal class CurrentStreamControllerFixture {
         assertTrue(owner.attachCurrent(start.key, target, 1uL))
         assertTrue(owner.bindCurrentOptions(start.key, initial))
     }
-    fun controller(timeoutMillis: Long = 1000) = CurrentStreamConfigurationController(owner, transport, enabled = true,
-        requestId = { (++requestCounter).toString(16).padStart(32, '0') }, timeoutMillis = timeoutMillis, pollMillis = 10)
+    fun controller(timeoutMillis: Long = 1000, onDisplayChanged: suspend (MediaTarget, SessionDisplay) -> Unit = { _, _ -> }) =
+        CurrentStreamConfigurationController(owner, transport, enabled = true,
+            requestId = { (++requestCounter).toString(16).padStart(32, '0') }, timeoutMillis = timeoutMillis, pollMillis = 10,
+            onDisplayChanged = onDisplayChanged)
 
     private fun capability(): String = patch(CurrentStreamContractFixtures.unsupported,
         "request_id" to JsonNull, "outcome" to JsonPrimitive("idle"), "from_stream_revision" to JsonNull,

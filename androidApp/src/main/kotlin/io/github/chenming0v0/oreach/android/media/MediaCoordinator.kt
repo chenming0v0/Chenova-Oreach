@@ -49,7 +49,13 @@ class MediaCoordinator(
                 "media.stop" -> productionInput.serialized { native.request(operation, payload) }
                 else -> native.request(operation, payload)
             }
-        }, enabled = true)
+        }, enabled = true, onDisplayChanged = { target, display ->
+            mutable.update { current ->
+                check(current.mediaId.toULong() == target.mediaId && current.generation.toULong() == target.generation &&
+                    current.active && current.phase != "stopping")
+                current.copy(remoteWidth = display.width, remoteHeight = display.height)
+            }
+        })
     @Volatile private var streamAttempt: StreamStartAttempt? = null
     val objects = PlatformObjects(native)
     private val gate = Mutex()

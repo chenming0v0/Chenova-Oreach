@@ -41,6 +41,8 @@ internal class DesktopEnginePort private constructor(
     internal suspend fun manageVirtualDisplayDriver(install: Boolean) = mediaCall {
         if (install) it.mediaVirtualDisplayDriverInstall(true) else it.mediaVirtualDisplayDriverUninstall(true)
     }
+    internal suspend fun virtualDisplayAssetsAvailable(): Boolean = mediaCall { it.mediaVirtualDisplayAssetsAvailable() }
+    internal suspend fun superScreenReady(): Boolean = mediaCall { it.mediaSuperScreenAvailable() }
     override fun shutdown() = synchronized(shutdownGate) shutdown@{
         synchronized(monitor) { if (closed) return@shutdown; closing = true }
         // 先唤醒并join原生工作；失败保留绑定对象和HWND，下一次关闭可重试。

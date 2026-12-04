@@ -18,6 +18,7 @@
 oreach-vdd.exe list
 oreach-vdd.exe modes \\.\DISPLAY4
 oreach-vdd.exe lease C:\PrivateAppData\virtual-display 800 600 30
+oreach-vdd.exe super C:\PrivateAppData\virtual-display 1280 720 30
 oreach-vdd.exe recover C:\PrivateAppData\virtual-display
 ```
 
@@ -62,4 +63,6 @@ gh workflow run virtual-display-control2.yml --repo chenming0v0/Chenova-Oreach -
 
 ## 后续装配
 
-详见 `docs/INTEGRATION.md`。本组件尚未接入 engine/UI，也没有手机端流媒体与输入端到端证据。任务84的原始云端失败日志在 `父仓.local/control2-ci/vdd-audit-task84/`；主代理提交修复后再 dispatch。修复交付未执行 Git 写入。
+Windows 被控端安装驱动并以管理员身份启动后，已认证的账号设备会话可从控制端「显示」页启用超级屏，或切回普通显示器。缺少活动输出时，同类会话可在采集前启动超级屏。超级屏把本次虚拟输出设为唯一活动显示器；结束或切回普通显示器时，恢复本次会话前记录的布局。实际安装、显示模式和客户端首帧由设备验收确认。
+
+预览包可给 `scripts/windows-stage.py` 传入 `--virtual-display-assets <目录>`。目录须包含由发布方签名的 `oreach-vdd.exe` 和固定的 `official-driver/`，暂存会验证 Windows 签名和官方驱动成员哈希。正式发行仍由 `production_installable` 控制。

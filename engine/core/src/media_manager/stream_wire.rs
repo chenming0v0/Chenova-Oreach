@@ -22,6 +22,16 @@ impl Features {
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct DisplayCatalogFrame {
+    pub schema: String,
+    pub version: StreamSchemaVersion,
+    pub session_id: String,
+    pub generation: Generation,
+    pub wire_media_id: WireMediaId,
+    pub catalog: StreamDisplayCatalog,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Envelope {
     pub schema: String,
     pub version: StreamSchemaVersion,
@@ -44,6 +54,8 @@ pub(crate) enum ResultStatus {
 pub(crate) enum Body {
     Prepare {
         options: StreamOptions,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        display_id: Option<String>,
     },
     Ready {
         permit_id: StreamRequestId,
@@ -58,6 +70,8 @@ pub(crate) enum Body {
         permit_id: StreamRequestId,
         old_host_joined: bool,
         route_revision: StreamRevision,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        display: Option<DisplayInfo>,
     },
     Receipt {
         permit_id: StreamRequestId,
@@ -163,12 +177,16 @@ pub(crate) fn decode(bytes: &[u8], profile: StreamControlProfile) -> MediaResult
             let features: Features = serde_json::from_slice(bytes).map_err(|_| invalid())?;
             Ok(ControlMessage::Features(features))
         }
+        Some("oreach.media.displays") => {
+            let frame = serde_json::from_slice(bytes).map_err(|_| invalid())?;
+            Ok(ControlMessage::Displays(frame))
+        }
         Some("oreach.stream-control") => {
             let message: Envelope = serde_json::from_slice(bytes).map_err(|_| invalid())?;
             if message.to_stream_revision <= message.from_stream_revision {
                 return Err(invalid());
             }
-            if let Body::Prepare { options } = &message.body {
+            if let Body::Prepare { options, .. } = &message.body {
                 options.validate()?;
             }
             Ok(ControlMessage::Stream(message))

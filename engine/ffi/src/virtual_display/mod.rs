@@ -135,6 +135,15 @@ impl Package {
         hz: u32,
         check: impl FnMut() -> Result<(), EngineError>,
     ) -> Result<process::Lease, EngineError> {
-        process::Lease::start(self.clone(), width, height, hz, check)
+        process::Lease::start(self.clone(), width, height, hz, false, check)
+    }
+    pub(super) fn start_super_screen(
+        &self,
+        width: u32,
+        height: u32,
+        hz: u32,
+        check: impl FnMut() -> Result<(), EngineError>,
+    ) -> Result<process::Lease, EngineError> {
+        process::Lease::start(self.clone(), width, height, hz, true, check)
     }
 }
