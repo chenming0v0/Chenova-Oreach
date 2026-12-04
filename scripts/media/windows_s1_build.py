@@ -46,7 +46,7 @@ def run(args):
                 '--', 'generate', '--library', f'target/{target}/release/oreach_engine.dll', '--language', 'kotlin',
                 '--config', 'ffi/uniffi-desktop.toml', '--out-dir', '../desktopApp/build/generated/uniffi/kotlin', '--no-format'], cwd=ROOT / 'engine')
         (ROOT / 'dist').mkdir(exist_ok=True)
-        execute('source', ['git', 'archive', '--format=zip', '--output=dist/Chenova-Oreach-v0.1.0-control2.1-source.zip', 'HEAD'])
+        execute('source', ['git', 'archive', '--format=zip', '--output=dist/Chenova-Oreach-v0.2.0-control2.1-source.zip', 'HEAD'])
         # S1 是 dev 的同 run 调试运行包，不发布；首轮 bootstrap 快照同样经过真实验签，这里允许它。
         execute('stage', [*python, ROOT / 'scripts/windows-stage.py', '--metadata', metadata, '--incoming', args.incoming,
                          '--work', ROOT / 'build/s1-native', '--tsnet', ROOT / 'build/s1-tsnet', '--allow-bootstrap-lock'])

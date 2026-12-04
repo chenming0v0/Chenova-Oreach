@@ -30,7 +30,7 @@ def main():
         if path.suffix == ".py":
             ast.parse(text, filename=str(path))
     manifest = tomllib.loads((ENGINE / "Cargo.toml").read_text(encoding="utf-8"))
-    assert manifest["workspace"]["package"]["version"] == "0.1.0-control2.1"
+    assert manifest["workspace"]["package"]["version"] == "0.2.0-control2.1"
     for member in manifest["workspace"]["members"]:
         assert (ENGINE / member / "Cargo.toml").is_file()
     for platform in ["desktop", "android"]:

@@ -184,9 +184,9 @@ jobs:
           python3 -B scripts/android-release-media.py verify --apk "$APK" --abi "$ABI" "${options[@]}" \
             --manifest dist/AndroidManifest.xml --output dist/apk-verification.json
           if [[ "$VARIANT" == release ]]; then
-            cp "$APK" dist/Chenova-Oreach-v0.1.0-control2.1-android-arm64.apk
+            cp "$APK" dist/Chenova-Oreach-v0.2.0-control2.1-android-arm64.apk
           else
-            cp "$APK" dist/Chenova-Oreach-v0.1.0-control2.1-android-x86_64-debug.apk
+            cp "$APK" dist/Chenova-Oreach-v0.2.0-control2.1-android-x86_64-debug.apk
             cp androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk dist/androidApp-debug-androidTest.apk
           fi
           cp LICENSE dist/LICENSE
@@ -195,12 +195,12 @@ jobs:
           cargo +1.100.1 --version > dist/cargo-version.txt
           rustc +1.100.1 -vV > dist/rust-version.txt
           bash ./gradlew --version > dist/gradle-version.txt
-          git archive --format=zip --output=dist/Chenova-Oreach-v0.1.0-control2.1-source.zip HEAD
+          git archive --format=zip --output=dist/Chenova-Oreach-v0.2.0-control2.1-source.zip HEAD
           python3 -B scripts/release_media/candidate.py android --dist dist --abi "$ABI"
           python3 androidApp/ci/record-build.py
       - name: Archive complete release distribution
         if: matrix.variant == 'release'
-        run: python3 scripts/package-cloud.py dist release-upload --name oreach-android-dist.zip --asset Chenova-Oreach-v0.1.0-control2.1-android-arm64.apk
+        run: python3 scripts/package-cloud.py dist release-upload --name oreach-android-dist.zip --asset Chenova-Oreach-v0.2.0-control2.1-android-arm64.apk
       - name: Export preview APK
         if: matrix.variant == 'release' && inputs.preview
         run: python3 -B scripts/release_media/preview.py --dist dist --producer build/release-incoming/producer.json --output preview-upload

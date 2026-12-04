@@ -1,4 +1,4 @@
-Chenova Oreach Control2 0.1.0-control2.1
+Chenova Oreach Control2 0.2.0-control2.1
 Copyright (c) 2026 chenming0v0
 
 本项目自有代码采用 AGPL-3.0-only，完整许可随包位于 licenses/AGPL-3.0.txt。

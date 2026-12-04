@@ -1,4 +1,4 @@
-# Oreach 原生引擎 0.1.0-control2.1
+# Oreach 原生引擎 0.2.0-control2.1
 
 本版提供手动邀请的 Ornova QUIC v1/TLS 1.3 认证诊断通道、PKCS#8 身份恢复和 HTTPS 控制 API 客户端。实际编译、联网测试及绑定生成统一在 `engine-control2.yml` 执行。
 

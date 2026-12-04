@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 set -euo pipefail
 mkdir -p dist
-adb install -r inputs/Chenova-Oreach-v0.1.0-control2.1-android-x86_64-debug.apk
+adb install -r inputs/Chenova-Oreach-v0.2.0-control2.1-android-x86_64-debug.apk
 adb install -r inputs/androidApp-debug-androidTest.apk
 APP=io.github.chenming0v0.oreach.control2.debug
 TEST=io.github.chenming0v0.oreach.android.AndroidSmokeTest

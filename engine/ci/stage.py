@@ -12,7 +12,7 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[2]
 ENGINE = ROOT / "engine"
-VERSION = "0.1.0-control2.1"
+VERSION = "0.2.0-control2.1"
 
 
 def copy(source, destination):

@@ -44,7 +44,7 @@ class AndroidSmokeTest {
     fun nativeIdentitySurvivesEngineRestart() = runBlocking {
         val first = NativeEnginePort(app.secrets)
         val info = first.request("info", "{}")
-        assertEquals("0.1.0-control2.1", field(info, "version"))
+        assertEquals("0.2.0-control2.1", field(info, "version"))
         assertEquals("ornova/0.2", field(info, "protocol"))
         assertNotNull(Json.parseToJsonElement(info).jsonObject["capabilities"])
         first.close()

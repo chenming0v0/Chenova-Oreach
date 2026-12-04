@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 [package]
 name = "oreach-android-media"
-version = "0.1.0-control2.1"
+version = "0.2.0-control2.1"
 edition = "2021"
 rust-version = "1.100.1"
 license = "AGPL-3.0-only"

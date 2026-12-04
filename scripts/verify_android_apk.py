@@ -28,8 +28,8 @@ def verify_manifest(path, abi, debug):
     manifest = ET.parse(path).getroot()
     expected_id = "io.github.chenming0v0.oreach.control2" + (".debug" if debug else "")
     require(manifest.get("package") == expected_id, "applicationId 不符合契约")
-    require(manifest.get(ANDROID + "versionName") == "0.1.0-control2.1", "versionName 不符合契约")
-    require(manifest.get(ANDROID + "versionCode") == "1", "versionCode 不符合契约")
+    require(manifest.get(ANDROID + "versionName") == "0.2.0-control2.1", "versionName 不符合契约")
+    require(manifest.get(ANDROID + "versionCode") == "2", "versionCode 不符合契约")
     sdk = manifest.find("uses-sdk")
     require(sdk is not None, "缺少 SDK 声明")
     require(sdk.get(ANDROID + "minSdkVersion") == "24", "minSdk 必须为 24")
@@ -62,7 +62,7 @@ def verify_manifest(path, abi, debug):
                   if item.get(ANDROID + "name") == "io.github.chenming0v0.oreach.android.MainActivity"]
     require(len(activities) == 1 and activities[0].get(ANDROID + "exported") == "true", "启动 Activity 配置错误")
     require(debug or abi == "arm64-v8a", "release 仅允许 arm64-v8a")
-    return {"application_id": expected_id, "version": "0.1.0-control2.1", "min_sdk": 24, "target_sdk": 37}
+    return {"application_id": expected_id, "version": "0.2.0-control2.1", "min_sdk": 24, "target_sdk": 37}
 
 
 def verify_elf(data, name, abi):

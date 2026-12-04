@@ -40,7 +40,7 @@ def run():
             raise RuntimeError("绑定监听进程未返回邀请")
         offer = json.loads(line)
         info = call(engine, "info")
-        assert info["version"] == "0.1.0-control2.1"
+        assert info["version"] == "0.2.0-control2.1"
         assert info["protocol"] == "ornova/0.2"
         connection = call(engine, "connect", {"invite": offer["invite"]})
         assert connection["status"] == "connected"

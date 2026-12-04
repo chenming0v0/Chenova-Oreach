@@ -1201,7 +1201,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "oreach-android-media"
-version = "0.1.0-control2.1"
+version = "0.2.0-control2.1"
 dependencies = [
  "libloading",
  "oreach-media-api",
@@ -1211,14 +1211,14 @@ dependencies = [
 
 [[package]]
 name = "oreach-bindgen"
-version = "0.1.0-control2.1"
+version = "0.2.0-control2.1"
 dependencies = [
  "uniffi",
 ]
 
 [[package]]
 name = "oreach-core"
-version = "0.1.0-control2.1"
+version = "0.2.0-control2.1"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -1242,7 +1242,7 @@ dependencies = [
 
 [[package]]
 name = "oreach-ffi"
-version = "0.1.0-control2.1"
+version = "0.2.0-control2.1"
 dependencies = [
  "base64 0.22.1",
  "jni",
@@ -1266,7 +1266,7 @@ dependencies = [
 
 [[package]]
 name = "oreach-host-android"
-version = "0.1.0-control2.1"
+version = "0.2.0-control2.1"
 dependencies = [
  "oreach-media-api",
  "serde",
@@ -1276,7 +1276,7 @@ dependencies = [
 
 [[package]]
 name = "oreach-host-windows"
-version = "0.1.0-control2.1"
+version = "0.2.0-control2.1"
 dependencies = [
  "base64 0.22.1",
  "futures-channel",
@@ -1291,7 +1291,7 @@ dependencies = [
 
 [[package]]
 name = "oreach-media-api"
-version = "0.1.0-control2.1"
+version = "0.2.0-control2.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -1300,7 +1300,7 @@ dependencies = [
 
 [[package]]
 name = "oreach-media-client"
-version = "0.1.0-control2.1"
+version = "0.2.0-control2.1"
 dependencies = [
  "libloading",
  "oreach-media-api",
@@ -1313,7 +1313,7 @@ dependencies = [
 
 [[package]]
 name = "oreach-media-transport"
-version = "0.1.0-control2.1"
+version = "0.2.0-control2.1"
 dependencies = [
  "oreach-media-api",
  "oreach-tunnel",
@@ -1323,7 +1323,7 @@ dependencies = [
 
 [[package]]
 name = "oreach-mini-backend"
-version = "0.1.0-control2.1"
+version = "0.2.0-control2.1"
 dependencies = [
  "base64 0.22.1",
  "ornova",
@@ -1334,7 +1334,7 @@ dependencies = [
 
 [[package]]
 name = "oreach-tunnel"
-version = "0.1.0-control2.1"
+version = "0.2.0-control2.1"
 dependencies = [
  "libloading",
  "serde",
@@ -1344,7 +1344,7 @@ dependencies = [
 
 [[package]]
 name = "oreach-windows-media"
-version = "0.1.0-control2.1"
+version = "0.2.0-control2.1"
 dependencies = [
  "libloading",
  "oreach-media-api",
@@ -1354,7 +1354,7 @@ dependencies = [
 
 [[package]]
 name = "ornova"
-version = "0.1.0-control2.1"
+version = "0.2.0-control2.1"
 source = "git+https://github.com/chenming0v0/Chenova-Ornova?rev=73d5bd3d1b03d756addfb58aeb238d81abfdf8dd#73d5bd3d1b03d756addfb58aeb238d81abfdf8dd"
 dependencies = [
  "async-trait",

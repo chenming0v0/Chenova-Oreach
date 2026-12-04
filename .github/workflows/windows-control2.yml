@@ -173,7 +173,7 @@ jobs:
             cargo +1.100.1 run --locked --release -p oreach-bindgen --target x86_64-pc-windows-msvc -- generate --library target/x86_64-pc-windows-msvc/release/oreach_engine.dll --language kotlin --config ffi/uniffi-desktop.toml --out-dir ../desktopApp/build/generated/uniffi/kotlin --no-format
             if ($LASTEXITCODE -ne 0) { throw 'UniFFI Kotlin 生成失败' }
           } finally { Pop-Location }
-          git archive --format=zip --output=dist/Chenova-Oreach-v0.1.0-control2.1-source.zip HEAD
+          git archive --format=zip --output=dist/Chenova-Oreach-v0.2.0-control2.1-source.zip HEAD
           if ($LASTEXITCODE -ne 0) { throw '源码归档失败' }
           python -B scripts/windows-stage.py --metadata "$env:RUNNER_TEMP/windows-cargo-metadata.json" --incoming build/release-incoming --work build/release-native --tsnet build/release-tsnet --official-origin "$env:OFFICIAL_ORIGIN"
           if ($LASTEXITCODE -ne 0) { throw 'DLL/绑定/许可暂存失败' }
@@ -248,7 +248,7 @@ jobs:
           }
           $installers = @(Get-ChildItem desktopApp/build/compose/binaries/main/exe -Filter '*.exe' -File)
           if ($installers.Count -ne 1) { throw '需要唯一 EXE 安装器' }
-          Copy-Item $installers[0].FullName dist/Chenova-Oreach-v0.1.0-control2.1-windows-x64-setup.exe
+          Copy-Item $installers[0].FullName dist/Chenova-Oreach-v0.2.0-control2.1-windows-x64-setup.exe
       - name: Verify bundled runtime, real engine, relocation, UI and installer
         id: smoke
         run: |
@@ -265,7 +265,7 @@ jobs:
       - name: Archive complete cloud distribution
         if: ${{ !inputs.preview }}
         run: |
-          python scripts/package-cloud.py dist release-upload --name oreach-windows-dist.zip --asset Chenova-Oreach-v0.1.0-control2.1-windows-x64-setup.exe --asset Chenova-Oreach-v0.1.0-control2.1-windows-x64-portable.zip --asset Chenova-Oreach-v0.1.0-control2.1-source.zip --asset Chenova-Oreach-v0.1.0-control2.1-native-sources.zip
+          python scripts/package-cloud.py dist release-upload --name oreach-windows-dist.zip --asset Chenova-Oreach-v0.2.0-control2.1-windows-x64-setup.exe --asset Chenova-Oreach-v0.2.0-control2.1-windows-x64-portable.zip --asset Chenova-Oreach-v0.2.0-control2.1-source.zip --asset Chenova-Oreach-v0.2.0-control2.1-native-sources.zip
           if ($LASTEXITCODE -ne 0) { throw '完整发布归档生成失败' }
       - name: Export preview installers
         if: inputs.preview
