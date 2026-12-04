@@ -78,7 +78,7 @@ python -B scripts/windows-verify.py image $ImageRoot
 if ($LASTEXITCODE) { throw '原始镜像媒体材料校验失败' }
 Assert-Runtime $ImageRoot
 Invoke-Launcher $ImageRoot '--self-test' 'image-self-test.json'
-$portable = Join-Path $Dist 'Chenova-Oreach-v0.1.0-control2.1-windows-x64-portable.zip'
+$portable = Join-Path $Dist 'Chenova-Oreach-v0.2.0-control2.1-windows-x64-portable.zip'
 # 英文Runner的ANSI代码页无法表示中文，启动器会找不到jvm；这里改用该代码页可表示的非ASCII路径，
 # 中文安装路径需在中文系统上单独验收。
 $relocated = Join-Path $testRoot 'Oreach Relocated Ågård (portable)'
@@ -112,7 +112,7 @@ try {
 }
 Invoke-Launcher $portableRoot '--self-test' 'restored-media-dependency.json'
 
-$installer = Join-Path $Dist 'Chenova-Oreach-v0.1.0-control2.1-windows-x64-setup.exe'
+$installer = Join-Path $Dist 'Chenova-Oreach-v0.2.0-control2.1-windows-x64-setup.exe'
 if (!(Test-Path -LiteralPath $installer)) {
     Write-Warning '预览构建没有 EXE 安装器；安装态验收只由正式构建执行。'
     return

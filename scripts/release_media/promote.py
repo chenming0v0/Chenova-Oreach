@@ -55,7 +55,7 @@ def run(candidate_run, candidate_attempt, evidence_run, evidence_attempt, output
         match_identity(candidate, candidate_identity)
         if candidate.get('status') != 'candidate' or candidate.get('platform') != platform:
             raise ValueError('不是对应平台的完整候选包')
-        prefix = 'Chenova-Oreach-v0.1.0-control2.1'
+        prefix = 'Chenova-Oreach-v0.2.0-control2.1'
         mandatory = ({prefix + '-android-arm64.apk'} if platform == 'android' else
                      {prefix + '-windows-x64-setup.exe', prefix + '-windows-x64-portable.zip'})
         if set(candidate['assets']) != mandatory:

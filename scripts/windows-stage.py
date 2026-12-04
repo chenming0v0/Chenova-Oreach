@@ -50,9 +50,9 @@ def main():
     copy_unique(REPO / 'LICENSE', licenses / 'AGPL-3.0.txt')
     copy_unique(REPO / 'desktopApp/distribution/NOTICE.txt', resources / 'common/NOTICE.txt')
     copy_unique(REPO / 'NOTICE.media.md', resources / 'common/NOTICE.media.md')
-    copy_unique(rust / 'rust-sources.zip', REPO / 'dist/Chenova-Oreach-v0.1.0-control2.1-native-sources.zip')
+    copy_unique(rust / 'rust-sources.zip', REPO / 'dist/Chenova-Oreach-v0.2.0-control2.1-native-sources.zip')
     copy_unique(REPO / 'engine/Cargo.lock', REPO / 'dist/Cargo.lock')
-    copy_unique(REPO / 'dist/Chenova-Oreach-v0.1.0-control2.1-source.zip', resources / 'common/media-compliance/oreach-source.zip')
+    copy_unique(REPO / 'dist/Chenova-Oreach-v0.2.0-control2.1-source.zip', resources / 'common/media-compliance/oreach-source.zip')
     write_release_identity(resources)
     if not preview():
         # 对应源码移出运行镜像，随发行目录按完整集合交付；预览包不发布对应源码。

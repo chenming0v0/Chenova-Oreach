@@ -10,7 +10,7 @@ plugins {
 }
 allprojects {
     group = "io.github.chenming0v0.oreach"
-    version = "0.1.0-control2.1"
+    version = "0.2.0-control2.1"
 }
 tasks.wrapper {
     gradleVersion = "9.7.0"

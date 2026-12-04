@@ -13,7 +13,7 @@ ornova = [p["source"] for p in metadata["packages"] if p["name"] == "ornova"]
 if len(ornova) != 1 or not re.search(r"#[0-9a-f]{40}$", ornova[0] or ""):
     raise SystemExit("Expected one resolved Ornova git revision.")
 data = {
-    "version": "0.1.0-control2.1", "abi": os.environ["ABI"], "variant": os.environ["VARIANT"],
+    "version": "0.2.0-control2.1", "abi": os.environ["ABI"], "variant": os.environ["VARIANT"],
     "source_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
     "event_sha": os.environ["GITHUB_SHA"], "ornova_source": ornova[0],
     "run_url": f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",

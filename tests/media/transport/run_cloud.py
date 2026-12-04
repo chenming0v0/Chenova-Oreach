@@ -92,7 +92,7 @@ def main() -> None:
 members = ["engine/media-transport", "engine/media-api", "engine/tunnel", "tests/media/transport", "ornova"]
 resolver = "2"
 [workspace.package]
-version = "0.1.0-control2.1"
+version = "0.2.0-control2.1"
 edition = "2021"
 rust-version = "1.100.1"
 license = "AGPL-3.0-only"

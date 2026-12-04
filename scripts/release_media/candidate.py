@@ -20,7 +20,7 @@ def verify_and_zip_sources(ledger, materials, output):
 
 
 def record(platform, dist, abi=None, installer=True):
-    prefix = 'Chenova-Oreach-v0.1.0-control2.1'
+    prefix = 'Chenova-Oreach-v0.2.0-control2.1'
     if platform == 'android':
         name = prefix + ('-android-arm64.apk' if abi == 'arm64-v8a' else '-android-x86_64-debug.apk')
         assets = [name]

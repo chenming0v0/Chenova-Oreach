@@ -99,8 +99,8 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Exe)
             packageName = "ChenovaOreachControl2"
-            packageVersion = "0.1.0"
-            description = "Chenova Oreach 0.1.0-control2.1 Remote Desktop"
+            packageVersion = "0.2.0"
+            description = "Chenova Oreach 0.2.0-control2.1 Remote Desktop"
             vendor = "chenming0v0"
             includeAllModules = true
             licenseFile.set(rootProject.layout.projectDirectory.file("LICENSE"))

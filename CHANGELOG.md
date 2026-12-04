@@ -2,6 +2,15 @@
 
 遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.2.0-control2.1-beta.1] - 2026-12-04
+
+### Fixed
+- Windows 被控端连接时自动共享主显示器；找不到主显示器时回退到第一块活动显示器。
+- 单显示器连接不再弹出共享显示器选择框。
+
+### Notes
+- 超级屏底层实验资产继续保留，工作流和发行包不将其视为可用功能。
+
 ## [Unreleased]
 
 ### Added

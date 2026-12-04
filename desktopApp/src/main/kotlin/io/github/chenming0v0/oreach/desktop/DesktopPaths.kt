@@ -4,7 +4,7 @@ package io.github.chenming0v0.oreach.desktop
 import java.nio.file.Files
 import java.nio.file.Path
 
-internal const val DISPLAY_VERSION = "0.1.0-control2.1"
+internal const val DISPLAY_VERSION = "0.2.0-control2.1"
 
 internal data class DesktopPaths(val data: Path) {
     val secrets: Path = data.resolve("secrets")
