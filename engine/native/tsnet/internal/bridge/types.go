@@ -7,6 +7,8 @@ import (
 	"errors"
 	"net"
 	"time"
+
+	"gvisor.dev/gvisor/pkg/tcpip"
 )
 
 const (
@@ -57,6 +59,12 @@ func publicError(err error) *Failure {
 	var ne net.Error
 	if errors.As(err, &ne) && ne.Timeout() {
 		return fail("timeout")
+	}
+	// gonet 将 TCP 的底层错误包装为 net.OpError，内部仅保留错误文本。
+	var op *net.OpError
+	if errors.As(err, &op) && op.Net == "tcp" && op.Op == "write" &&
+		op.Err.Error() == (&tcpip.ErrClosedForSend{}).String() {
+		return fail("write_closed")
 	}
 	// 上游错误可能携带认证 URL 或用户路径，禁止原样跨 ABI 输出。
 	return fail("io")
