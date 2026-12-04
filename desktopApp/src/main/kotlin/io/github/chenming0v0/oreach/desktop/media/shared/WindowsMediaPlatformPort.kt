@@ -21,7 +21,12 @@ import kotlinx.serialization.json.*
 import javax.swing.JOptionPane
 
 /** 用户本次选择的实际显示输出；虚拟副屏仍由 engine helper 返回真实 displayId。 */
-internal data class HostDisplayChoice(val displayId: String, val label: String, val virtual: Boolean) {
+internal data class HostDisplayChoice(
+    val displayId: String,
+    val label: String,
+    val virtual: Boolean,
+    val installedVirtual: Boolean = false,
+) {
     override fun toString() = label
 }
 
@@ -200,8 +205,10 @@ internal class WindowsMediaPlatformPort(
                 stereoSupported(requireNotNull(offer), auth)
             requireNotNull(current.stream).options(requireNotNull(offer), auth, local, current.audioEnabled)
         } else {
-            val choice = hostDisplayChooser(hostDisplayChoices(requireNotNull(capabilities)))
-                ?: error("cancelled: 已取消显示器选择。")
+            val choices = hostDisplayChoices(requireNotNull(capabilities))
+            val availableDisplays = choices.filterNot { it.virtual }
+            val choice = if (availableDisplays.size == 1) availableDisplays.single()
+                else hostDisplayChooser(choices) ?: error("cancelled: 已取消显示器选择。")
             current.virtualDisplay = choice.virtual
             val displayId = if (choice.virtual) {
                 withContext(Dispatchers.IO) { backend.startVirtualDisplay(requireNotNull(current.id), 1280u, 720u, 30u) }
@@ -351,8 +358,11 @@ internal class WindowsMediaPlatformPort(
         val displays = host.getValue("displays").jsonArray.map { value ->
             val display = value.jsonObject
             val id = requireNotNull(display.text("display_id"))
-            HostDisplayChoice(id, display.text("name")?.let { "$it · $id" } ?: id, virtual = false)
-        }
+            val virtual = display["virtual_display"] == JsonPrimitive(true)
+            val name = display.text("name")?.let { "$it · $id" } ?: id
+            HostDisplayChoice(id, if (virtual) "已安装虚拟显示器 · $name" else name,
+                virtual = false, installedVirtual = virtual)
+        }.sortedBy { it.installedVirtual }
         return displays + HostDisplayChoice("virtual", "创建受控虚拟副屏 · 1280×720 @30 Hz", virtual = true)
     }
     private fun controllable(target: MediaTarget): Owner = requireNotNull(owner).also {

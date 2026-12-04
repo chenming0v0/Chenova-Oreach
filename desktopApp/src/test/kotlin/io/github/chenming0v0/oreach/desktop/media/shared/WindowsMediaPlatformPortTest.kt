@@ -166,10 +166,40 @@ class WindowsMediaPlatformPortTest {
     @Test fun hostExplicitlySelectsPhysicalDisplayWithoutCreatingHelper() = runTest {
         val f = SharedMediaFixture(this)
         val port = WindowsMediaPlatformPort(f.backend, SharedSurfaceFactory { _, _, _, _, _ -> error("host must not create a client surface") },
-            backgroundScope, StandardTestDispatcher(testScheduler), hostDisplayChooser = { choices -> choices.single { !it.virtual } })
+            backgroundScope, StandardTestDispatcher(testScheduler), hostDisplayChooser = { choices -> choices.single { it.displayId == "real-display" } })
         port.load(); port.start(f.auth.copy(role = MediaRole.Host))
         assertFalse(f.calls.any { it.startsWith("virtual-display:") })
         assertTrue(f.backend.startedOptions.contains("real-display"))
+        port.release(f.auth.copy(role = MediaRole.Host))
+    }
+
+    @Test fun hostListsPhysicalDisplayBeforeExistingVirtualDisplayAndCreationOption() = runTest {
+        val f = SharedMediaFixture(this)
+        var choices: List<HostDisplayChoice>? = null
+        val port = WindowsMediaPlatformPort(f.backend, SharedSurfaceFactory { _, _, _, _, _ -> error("host must not create a client surface") },
+            backgroundScope, StandardTestDispatcher(testScheduler), hostDisplayChooser = { available ->
+                choices = available
+                available.first()
+            })
+        port.load(); port.start(f.auth.copy(role = MediaRole.Host))
+        assertEquals(listOf("real-display", "virtual-display", "virtual"), choices!!.map { it.displayId })
+        assertFalse(choices!![0].virtual)
+        assertTrue(choices!![1].installedVirtual)
+        assertFalse(choices!![1].virtual)
+        assertTrue(choices!![1].label.startsWith("已安装虚拟显示器"))
+        assertTrue(choices!![2].label.startsWith("创建受控虚拟副屏"))
+        assertTrue(f.backend.startedOptions.contains("real-display"))
+        port.release(f.auth.copy(role = MediaRole.Host))
+    }
+
+    @Test fun hostUsesOnlyAvailableDisplayWithoutShowingChooser() = runTest {
+        val f = SharedMediaFixture(this)
+        f.backend.displaysJson = """[{"display_id":"virtual-display","name":"Virtual Display Driver","virtual_display":false}]"""
+        val port = WindowsMediaPlatformPort(f.backend, SharedSurfaceFactory { _, _, _, _, _ -> error("host must not create a client surface") },
+            backgroundScope, StandardTestDispatcher(testScheduler), hostDisplayChooser = { error("single display must not prompt") })
+        port.load(); port.start(f.auth.copy(role = MediaRole.Host))
+        assertTrue(f.backend.startedOptions.contains("virtual-display"))
+        assertFalse(f.calls.any { it.startsWith("virtual-display:") })
         port.release(f.auth.copy(role = MediaRole.Host))
     }
     @Test fun hostUsesApprovedRouteWithoutCanvasOrManualInvitation() = runTest {
