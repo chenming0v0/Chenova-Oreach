@@ -1,0 +1,35 @@
+--- a/engine/media-transport/src/quic.rs
++++ b/engine/media-transport/src/quic.rs
+@@ -17,6 +17,10 @@
+     closing: Mutex<()>,
+ }
+ impl Quic {
++    pub fn from_owned_session(session: MediaSession) -> Self {
++        Self { session, stop: Arc::new(Stop::default()), jobs: Jobs::default(), closing: Mutex::new(()) }
++    }
++
+     pub fn new(session: MediaSession) -> MediaResult<(Self, MediaAcceptor, MediaDatagrams)> {
+         let accept = session.take_acceptor().map_err(ornova_error)?;
+         let packets = session.take_datagrams().map_err(ornova_error)?;
+--- a/engine/media-transport/src/route.rs
++++ b/engine/media-transport/src/route.rs
+@@ -44,6 +44,19 @@
+     mtu: MtuPlan,
+ }
+ impl GameStreamProxy {
++    /// 管理器已分离可信媒体控制流；消费剩余唯一入站流和DATAGRAM读者。
++    pub fn new_quic_readers(
++        session: ornova::MediaSession, lease: Arc<SessionLease>, requirements: DatagramRequirements,
++        accept: ornova::MediaAcceptor, packets: ornova::MediaDatagrams,
++    ) -> MediaResult<Self> {
++        lease.validate()?;
++        let mtu = requirements.negotiate(session.max_datagram_size().map_err(ornova_error)?)?;
++        let registry = Arc::new(Registry::default());
++        let quic = Quic::from_owned_session(session);
++        quic.start(accept, packets, Arc::downgrade(&registry))?;
++        Ok(Self { transport: Arc::new(Transport::Quic(quic)), registry, lease, mtu })
++    }
++
+     /// 独占此session的媒体acceptor与DATAGRAM reader；控制流须由管理器另行分发。
+     pub fn new_quic(
+         session: ornova::MediaSession,

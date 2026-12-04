@@ -1,0 +1,76 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "Oreach virtual-display source and official-package audit",
+  "documentNamespace": "https://github.com/chenming0v0/Chenova-Oreach/virtual-display/task77/b07c8cc80c95042a8b5a1a97e67c8e4a51ab8c10",
+  "creationInfo": {
+    "created": "2026-11-29T13:02:45Z",
+    "creators": [
+      "Tool: Oreach-task77-source-audit"
+    ]
+  },
+  "packages": [
+    {
+      "SPDXID": "SPDXRef-Helper",
+      "name": "oreach-virtual-display-helper",
+      "versionInfo": "task77",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseDeclared": "AGPL-3.0-only",
+      "licenseConcluded": "AGPL-3.0-only",
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-DriverSource",
+      "name": "VirtualDrivers-Virtual-Display-Driver",
+      "versionInfo": "b07c8cc80c95042a8b5a1a97e67c8e4a51ab8c10",
+      "downloadLocation": "https://codeload.github.com/VirtualDrivers/Virtual-Display-Driver/zip/b07c8cc80c95042a8b5a1a97e67c8e4a51ab8c10",
+      "filesAnalyzed": false,
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "79014dbead15e385a99d69a0d4982a65561e753f453c64e323a89549744b6781"
+        }
+      ],
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "NOASSERTION",
+      "licenseComments": "Microsoft sample copyright retained; preserve MS-PL notice pending provenance clarification.",
+      "copyrightText": "Copyright (c) 2024 Virtual Display; Copyright (c) Microsoft Corporation"
+    },
+    {
+      "SPDXID": "SPDXRef-OfficialPackage",
+      "name": "Signed-Driver-v24.12.24-x64.zip",
+      "versionInfo": "11.30.4.434",
+      "downloadLocation": "https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/24.12.24/Signed-Driver-v24.12.24-x64.zip",
+      "filesAnalyzed": false,
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "f93e7ce3d640c83c419b1b72d2c83b2d8e34d83e8b7ba11f3328a40d2da82fa4"
+        }
+      ],
+      "licenseDeclared": "NOASSERTION",
+      "licenseConcluded": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "comment": "Official release association only; exact reproducible source correspondence, Windows trust and install pending."
+    }
+  ],
+  "relationships": [
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Helper"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-DriverSource"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-OfficialPackage"
+    }
+  ]
+}

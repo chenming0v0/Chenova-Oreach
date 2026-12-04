@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-only
+file(WRITE "${OUTPUT}" "// 从保持原字节的 Moonlight shader 生成。\n#include \"path.h\"\n#include <cstring>\n")
+foreach(NAME d3d11_vertex d3d11_overlay_pixel d3d11_yuv420_pixel d3d11_ayuv_pixel d3d11_y410_pixel)
+    file(READ "${SHADERS}/${NAME}.fxc" BYTES HEX)
+    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," BYTES "${BYTES}")
+    file(APPEND "${OUTPUT}" "static const unsigned char ${NAME}[]={${BYTES}};\n")
+endforeach()
+file(APPEND "${OUTPUT}" "QByteArray Path::readDataFile(const char* name) {\n")
+foreach(NAME d3d11_vertex d3d11_overlay_pixel d3d11_yuv420_pixel d3d11_ayuv_pixel d3d11_y410_pixel)
+    file(APPEND "${OUTPUT}" "if(std::strcmp(name,\"${NAME}.fxc\")==0)return QByteArray(reinterpret_cast<const char*>(${NAME}),sizeof(${NAME}));\n")
+endforeach()
+file(APPEND "${OUTPUT}" "return {};\n}\n")

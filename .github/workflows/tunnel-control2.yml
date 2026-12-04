@@ -1,0 +1,160 @@
+name: Control2 embedded Tailscale tunnel
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+
+concurrency:
+  group: tunnel-control2-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  PYTHONUTF8: '1'
+  PYTHONIOENCODING: utf-8
+  GOTOOLCHAIN: local
+  GOFLAGS: -mod=readonly -tags=ts_omit_logtail
+  TS_NO_LOGS_NO_SUPPORT: 'true'
+  TS_AUTHKEY: ''
+  TS_AUTH_KEY: ''
+  TS_CLIENT_SECRET: ''
+  TSNET_FORCE_LOGIN: ''
+jobs:
+  branch-policy:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require supported branch and same-repository PR
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            test "$BASE" = main && test "$HEAD" = dev && test "$HEAD_REPO" = "$REPO"
+          else
+            test "$REF" = refs/heads/dev || test "$REF" = refs/heads/main
+          fi
+  linux-tests:
+    needs: branch-policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: engine/native/tsnet
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00
+        with:
+          go-version: '1.27.1'
+          cache-dependency-path: engine/native/tsnet/go.sum
+      - name: Verify formatting and fixed dependencies
+        run: |
+          python3 ci/static_check.py
+          test -z "$(gofmt -l main.go internal/bridge/*.go)"
+          go mod download tailscale.com
+          go mod verify
+      - name: Official testcontrol and two embedded nodes with race checks
+        run: |
+          mkdir -p dist
+          set -o pipefail
+          go test -race -count=1 -timeout=8m -json ./internal/bridge | tee dist/test-results.jsonl
+      - name: Build and verify C ABI
+        run: |
+          CGO_ENABLED=1 go build -trimpath -buildvcs=false -buildmode=c-shared -o dist/liboreach_tsnet.so .
+          python3 ci/smoke_abi.py dist/liboreach_tsnet.so
+      - name: Validate isolated Rust wrapper against actual library
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          python3 ci/prepare_rust.py "$RUNNER_TEMP/tunnel-rust"
+          OREACH_TSNET_TEST_LIBRARY="$PWD/dist/liboreach_tsnet.so" cargo +1.100.1 test --features native-tests --manifest-path "$RUNNER_TEMP/tunnel-rust/Cargo.toml"
+          cp "$RUNNER_TEMP/tunnel-rust/Cargo.lock" dist/Rust-Cargo.lock
+      - name: Package source, licenses and checksum evidence
+        run: python3 ci/package.py dist "$RUNNER_TEMP/tunnel-rust"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: tunnel-linux-evidence-${{ github.sha }}
+          path: engine/native/tsnet/dist/
+          if-no-files-found: error
+  windows-x64:
+    needs: linux-tests
+    runs-on: windows-2022
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+        working-directory: engine/native/tsnet
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00
+        with:
+          go-version: '1.27.1'
+          cache-dependency-path: engine/native/tsnet/go.sum
+      - name: Install verified LLVM-MinGW 20240619
+        run: python ci/windows_toolchain.py
+      - name: Build c-shared DLL using MinGW C ABI
+        run: |
+          go mod download tailscale.com
+          mkdir -p dist
+          CGO_ENABLED=1 GOOS=windows GOARCH=amd64 go build -trimpath -buildvcs=false -buildmode=c-shared -o dist/oreach_tsnet.dll .
+          python ci/smoke_abi.py dist/oreach_tsnet.dll
+      - name: Verify MSVC Rust loads MinGW C ABI
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          python ci/prepare_rust.py "$RUNNER_TEMP/tunnel-rust"
+          OREACH_TSNET_TEST_LIBRARY="$(cygpath -w "$PWD/dist/oreach_tsnet.dll")" cargo +1.100.1 test --features native-tests --manifest-path "$RUNNER_TEMP/tunnel-rust/Cargo.toml" --target x86_64-pc-windows-msvc
+          cp "$RUNNER_TEMP/tunnel-rust/Cargo.lock" dist/Rust-Cargo.lock
+      - name: Package source and licenses
+        run: python ci/package.py dist "$RUNNER_TEMP/tunnel-rust"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: tunnel-windows-x64-${{ github.sha }}
+          path: engine/native/tsnet/dist/
+          if-no-files-found: error
+  android-arm64:
+    needs: linux-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: engine/native/tsnet
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00
+        with:
+          go-version: '1.27.1'
+          cache-dependency-path: engine/native/tsnet/go.sum
+      - name: Install fixed NDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"'
+      - name: Build Android arm64 with 16KB ELF alignment
+        run: |
+          export CC="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang"
+          go mod download tailscale.com
+          mkdir -p dist/arm64-v8a
+          CGO_ENABLED=1 GOOS=android GOARCH=arm64 go build -trimpath -buildvcs=false -buildmode=c-shared -ldflags='-extldflags=-Wl,-z,max-page-size=16384,-z,common-page-size=16384,-soname,liboreach_tsnet.so' -o dist/arm64-v8a/liboreach_tsnet.so .
+          python3 ci/check_elf.py dist/arm64-v8a/liboreach_tsnet.so
+          "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -lW dist/arm64-v8a/liboreach_tsnet.so > dist/elf-load-segments.txt
+      - name: Cross-check Rust Android adapter
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --target aarch64-linux-android
+          python3 ci/prepare_rust.py "$RUNNER_TEMP/tunnel-rust"
+          cargo +1.100.1 check --manifest-path "$RUNNER_TEMP/tunnel-rust/Cargo.toml" --target aarch64-linux-android
+          cp "$RUNNER_TEMP/tunnel-rust/Cargo.lock" dist/Rust-Cargo.lock
+      - name: Package source and licenses
+        run: python3 ci/package.py dist "$RUNNER_TEMP/tunnel-rust"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: tunnel-android-arm64-${{ github.sha }}
+          path: engine/native/tsnet/dist/
+          if-no-files-found: error

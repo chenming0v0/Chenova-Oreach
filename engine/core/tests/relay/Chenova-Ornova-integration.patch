@@ -1,0 +1,34 @@
+--- a/impl/Cargo.toml
++++ b/impl/Cargo.toml
+@@ -16,6 +16,11 @@
+ path = "src/bin/ornova.rs"
+ 
+ [dependencies]
++turn = "=0.17.3"
++webrtc-util = "=0.17.3"
++async-trait = "=0.1.92"
++# 上游debug可输出原始STUN响应，发布和调试构建均禁用debug/trace。
++log = { version = "=0.4.35", features = ["max_level_info", "release_max_level_info"] }
+ base64 = "=0.22.1"
+ crc32fast = "=1.4.2"
+ ed25519-dalek = { version = "=2.2.0", features = ["rand_core", "pkcs8", "pem"] }
+@@ -31,3 +36,7 @@
+ tokio = { version = "=1.54.1", features = ["rt", "net", "time", "sync", "macros"] }
+ x509-parser = { version = "=0.18.1", default-features = false }
+ time = "=0.3.55"
++
++[[test]]
++name = "relay_turn"
++path = "tests/relay/turn.rs"
+--- a/impl/src/invite.rs
++++ b/impl/src/invite.rs
+@@ -223,7 +223,8 @@
+         self.peer_trust()?;
+         VerifyingKey::from_bytes(&self.responder).map_err(|_| Error::InvalidInput)?;
+         for (index, candidate) in self.candidates.iter().enumerate() {
+-            if !matches!(candidate.kind.as_str(), "host" | "srflx")
++            if !matches!(candidate.kind.as_str(), "host" | "srflx" | "relay")
++                || (candidate.kind == "relay" && (self.grant != Grant::MediaSession || self.auth_mode != "mtls" || !candidate.ip.is_ipv4()))
+                 || candidate.family != if candidate.ip.is_ipv4() { 4 } else { 6 }
+                 || !valid_address(candidate.address())
+                 || self.candidates[..index]

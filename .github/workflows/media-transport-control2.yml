@@ -1,0 +1,123 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Control2 six-channel media transport
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: media-transport-control2-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  PYTHONUTF8: '1'
+  PYTHONIOENCODING: utf-8
+  PYTHONDONTWRITEBYTECODE: '1'
+  GOTOOLCHAIN: local
+  GOFLAGS: -mod=readonly -tags=ts_omit_logtail
+  CGO_ENABLED: '1'
+  CC: gcc-13
+  TS_NO_LOGS_NO_SUPPORT: 'true'
+  TS_AUTHKEY: ''
+  TS_AUTH_KEY: ''
+  TS_CLIENT_SECRET: ''
+  TSNET_FORCE_LOGIN: ''
+jobs:
+  branch-policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require dev/main and same-repository dev to main PR
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            test "$BASE" = main && test "$HEAD" = dev && test "$HEAD_REPO" = "$REPO"
+          else
+            test "$REF" = refs/heads/dev || test "$REF" = refs/heads/main || test "$REF" = refs/heads/codex/production-packet-bounds
+          fi
+  transport:
+    needs: branch-policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        route: [quic, tailnet]
+    env:
+      OREACH_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - name: Checkout exact Oreach event source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ env.OREACH_SOURCE_SHA }}
+          path: Chenova-Oreach
+          persist-credentials: false
+      - name: Checkout fixed Ornova media transport
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: chenming0v0/Chenova-Ornova
+          ref: b48125bf327183d352675bf034823ddd6eb9312f
+          path: Chenova-Ornova
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.8'
+      - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00
+        with:
+          go-version: '1.27.1'
+          cache: false
+      - name: Install fixed Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal
+      - name: Check static ABI and cloud contracts
+        run: |
+          python -B Chenova-Oreach/engine/native/tsnet/ci/static_check.py
+          python -B Chenova-Oreach/tests/media/transport/static_check.py
+          python -B Chenova-Oreach/tests/media/transport/test_cloud_evidence.py
+          python -B Chenova-Oreach/tests/media/protocol/mtu/test_evidence.py
+      - name: Run complete real transport suite
+        env:
+          ROUTE: ${{ matrix.route }}
+        run: |
+          python -B "$GITHUB_WORKSPACE/Chenova-Oreach/tests/media/transport/run_cloud.py" \
+            --source "$GITHUB_WORKSPACE" --work "$RUNNER_TEMP/media63-$ROUTE" \
+            --route "$ROUTE" --oreach-sha "$OREACH_SOURCE_SHA"
+      - name: Archive sources, locks, BUILD-INFO, logs and SHA256
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: media-transport-${{ matrix.route }}-${{ env.OREACH_SOURCE_SHA }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/media63-${{ matrix.route }}/evidence/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Package successful transport record for Release
+        if: success()
+        env:
+          ROUTE: ${{ matrix.route }}
+        run: |
+          python - <<'PYTHON'
+          import os, pathlib, zipfile
+          route = os.environ['ROUTE']
+          root = pathlib.Path(os.environ['RUNNER_TEMP']) / ('media63-' + route) / 'evidence'
+          output = root.parent / 'release'
+          output.mkdir()
+          with zipfile.ZipFile(output / ('oreach-transport-' + route + '.zip'), 'w', zipfile.ZIP_DEFLATED) as archive:
+              for path in sorted(root.rglob('*')):
+                  if path.is_file():
+                      archive.write(path, path.relative_to(root).as_posix())
+          PYTHON
+      - name: Upload transport Release asset
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: media-transport-release-${{ matrix.route }}-${{ env.OREACH_SOURCE_SHA }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/media63-${{ matrix.route }}/release/
+          if-no-files-found: error
+          compression-level: 0

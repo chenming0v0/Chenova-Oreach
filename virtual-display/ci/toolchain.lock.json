@@ -1,0 +1,35 @@
+{
+  "packages": [
+    {
+      "id": "microsoft.windows.wdk.x64",
+      "version": "10.0.26100.2454",
+      "url": "https://api.nuget.org/v3-flatcontainer/microsoft.windows.wdk.x64/10.0.26100.2454/microsoft.windows.wdk.x64.10.0.26100.2454.nupkg",
+      "sha256": "9c4a31b01583599560e38d206e4401a64423b84d7ae2661dc7222a6b8e419d2b",
+      "licenses": {
+        "LICENSE.txt": "7f416d858bf2fa914cf35f84f83fcc04edcde94e08222f31ed77331ae273f2ba"
+      },
+      "license_url": "https://www.nuget.org/packages/Microsoft.Windows.WDK.x64/10.0.26100.2454/License",
+      "redistribute_toolchain": false
+    },
+    {
+      "id": "microsoft.windows.sdk.cpp",
+      "version": "10.0.26100.2454",
+      "url": "https://api.nuget.org/v3-flatcontainer/microsoft.windows.sdk.cpp/10.0.26100.2454/microsoft.windows.sdk.cpp.10.0.26100.2454.nupkg",
+      "sha256": "e1ada25d24444ac62fd7cb33894d7a7827ec4fa55a22956d0c1e51c2a66f7462",
+      "licenses": {
+        "c/Include/10.0.26100.0/cppwinrt/LICENSE.txt": "f60485948865406bbc0998b4062b1280887d3083304d69ba1dbd5fcc8c24f59c"
+      },
+      "license_url": "https://aka.ms/WinSDKLicenseURL",
+      "redistribute_toolchain": false
+    },
+    {
+      "id": "microsoft.windows.sdk.cpp.x64",
+      "version": "10.0.26100.2454",
+      "url": "https://api.nuget.org/v3-flatcontainer/microsoft.windows.sdk.cpp.x64/10.0.26100.2454/microsoft.windows.sdk.cpp.x64.10.0.26100.2454.nupkg",
+      "sha256": "8a5390763fbe8bbcbbeb8e9d1c46b196d36dd8d5c13a6eadc8113ff043bce0a8",
+      "licenses": {},
+      "license_url": "https://aka.ms/WinSDKLicenseURL",
+      "redistribute_toolchain": false
+    }
+  ]
+}

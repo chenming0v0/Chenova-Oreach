@@ -1,0 +1,56 @@
+[package]
+name = "oreach-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+oreach-media-api = { path = "../media-api" }
+oreach-media-transport = { path = "../media-transport" }
+ornova.workspace = true
+ed25519-dalek = { version = "=2.2.0", features = ["pkcs8", "pem", "zeroize"] }
+oreach-mini-backend = { path = "../mini-backend" }
+oreach-tunnel = { path = "../tunnel" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+base64.workspace = true
+zeroize.workspace = true
+rand_core.workspace = true
+sha2.workspace = true
+reqwest.workspace = true
+tokio = { workspace = true, features = ["sync", "macros"] }
+rustls.workspace = true
+webpki-roots.workspace = true
+
+[dev-dependencies]
+rcgen.workspace = true
+
+[[test]]
+name = "media_manager_lifecycle"
+path = "../../tests/media/manager/lifecycle.rs"
+
+[[test]]
+name = "media_manager_pairing"
+path = "../../tests/media/manager/pairing.rs"
+
+[[test]]
+name = "media_stream_change"
+path = "../../tests/media/manager/stream_change.rs"
+
+[[test]]
+name = "media_stream_wire"
+path = "../../tests/media/manager/stream_wire.rs"
+
+[[test]]
+name = "tailnet_media_transport"
+path = "../../tests/media/transport/tailnet_media_consent.rs"
+
+[[test]]
+name = "relay_control_plane"
+path = "tests/relay/control_plane.rs"
+
+[[test]]
+name = "media_stream_ack_evidence"
+path = "../../tests/media/manager/stream_ack_evidence.rs"

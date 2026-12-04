@@ -1,0 +1,25 @@
+{
+  "kind": "static_only",
+  "status": "passed",
+  "python_asts": [
+    "ci/acceptance.py",
+    "ci/audit-pe.py",
+    "ci/check-static.py",
+    "ci/inputs.py",
+    "ci/seal.py",
+    "ci/toolchain.py",
+    "tests/device_e2e.py"
+  ],
+  "cases": [
+    "complete_source_hashes",
+    "json_parse",
+    "lf_own_source",
+    "corrupt_hash_rejected",
+    "path_traversal_rejected",
+    "helper_mechanism_review",
+    "no_suppressed_workflow_failures"
+  ],
+  "compiled": false,
+  "windows_runtime": "not_run",
+  "cloud_run": "not_dispatched"
+}

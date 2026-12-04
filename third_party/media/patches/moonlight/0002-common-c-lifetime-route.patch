@@ -1,0 +1,154 @@
+# SPDX-License-Identifier: GPL-3.0-only
+--- a/moonlight-common-c/src/Connection.c
++++ b/moonlight-common-c/src/Connection.c
+@@ -5,6 +5,8 @@
+ static atomic_bool alreadyTerminated;
+ static PLT_THREAD terminationCallbackThread;
+ static int terminationCallbackErrorCode;
++static bool terminationThreadCreated;
++extern int oreach_moonlight_cancelled(void);
+ 
+ // Common globals
+ char* RemoteAddrString;
+@@ -129,6 +131,10 @@
+         // Nothing to do
+         stage--;
+     }
++    if (terminationThreadCreated) {
++        PltJoinThread(&terminationCallbackThread);
++        terminationThreadCreated = false;
++    }
+     if (stage == STAGE_PLATFORM_INIT) {
+         Limelog("Cleaning up platform...");
+         cleanupPlatform();
+@@ -179,8 +185,7 @@
+         LC_ASSERT(err == 0);
+     }
+ 
+-    // Detach the thread since we never wait on it
+-    PltDetachThread(&terminationCallbackThread);
++    terminationThreadCreated = (err == 0);
+ }
+ 
+ static bool parseRtspPortNumberFromUrl(const char* rtspSessionUrl, uint16_t* port)
+@@ -284,7 +289,8 @@
+     }
+ 
+     alreadyTerminated = false;
+-    ConnectionInterrupted = false;
++    ConnectionInterrupted = oreach_moonlight_cancelled() != 0;
++    if (ConnectionInterrupted) { err = -1; goto Cleanup; }
+     
+     // Validate the audio configuration
+     if (MAGIC_BYTE_FROM_AUDIO_CONFIG(StreamConfig.audioConfiguration) != 0xCA ||
+--- a/moonlight-common-c/src/PlatformSockets.c
++++ b/moonlight-common-c/src/PlatformSockets.c
+@@ -92,6 +92,19 @@
+ #endif
+ }
+ 
++extern int oreach_moonlight_cancelled(void);
++extern unsigned short oreach_moonlight_map_port(unsigned short port, int udp);
++int pollSocketsInterruptible(struct pollfd* fds, int count, int timeoutMs) {
++    int remaining = timeoutMs;
++    do {
++        if (oreach_moonlight_cancelled()) { SetLastSocketError(EINTR); return -1; }
++        int slice = remaining < 50 ? remaining : 50;
++        int result = pollSockets(fds, count, slice);
++        if (result != 0) return result;
++        remaining -= slice;
++    } while (remaining > 0);
++    return 0;
++}
+ int pollSockets(struct pollfd* pollFds, int pollFdsCount, int timeoutMs) {
+ #if defined(LC_WINDOWS) && !defined(NXDK)
+     // We could have used WSAPoll() but it has some nasty bugs
+@@ -511,7 +524,7 @@
+ 
+     // Start connection
+     memcpy(&addr, dstaddr, addrlen);
+-    SET_PORT(&addr, port);
++    SET_PORT(&addr, oreach_moonlight_map_port(port, 0));
+     err = connect(s, (struct sockaddr*) &addr, addrlen);
+     if (err < 0) {
+         err = (int)LastSocketError();
+@@ -523,7 +536,7 @@
+     // Wait for the connection to complete or the timeout to elapse
+     pfd.fd = s;
+     pfd.events = POLLOUT;
+-    err = pollSockets(&pfd, 1, timeoutSec * 1000);
++    err = pollSocketsInterruptible(&pfd, 1, timeoutSec * 1000);
+     if (err < 0) {
+         // pollSockets() failed
+         err = LastSocketError();
+@@ -588,7 +601,7 @@
+     }
+ 
+     memcpy(&connAddr, targetAddr, targetAddrLen);
+-    SET_PORT(&connAddr, targetPort);
++    SET_PORT(&connAddr, oreach_moonlight_map_port(targetPort, 1));
+ 
+     if (connect(udpSocket, (struct sockaddr*)&connAddr, targetAddrLen) < 0) {
+         int err = LastSocketError();
+--- a/moonlight-common-c/src/PlatformSockets.h
++++ b/moonlight-common-c/src/PlatformSockets.h
+@@ -147,3 +147,6 @@
+ 
+ int initializePlatformSockets(void);
+ void cleanupPlatformSockets(void);
++
++int pollSocketsInterruptible(struct pollfd* fds, int count, int timeoutMs);
++unsigned short oreach_moonlight_map_port(unsigned short port, int udp);
+--- a/moonlight-common-c/src/VideoStream.c
++++ b/moonlight-common-c/src/VideoStream.c
+@@ -59,7 +59,7 @@
+     LC_ASSERT(VideoPortNumber != 0);
+ 
+     memcpy(&saddr, &RemoteAddr, sizeof(saddr));
+-    SET_PORT(&saddr, VideoPortNumber);
++    SET_PORT(&saddr, oreach_moonlight_map_port(VideoPortNumber, 1));
+ 
+     // We do not check for errors here. Socket errors will be handled
+     // on the read-side in ReceiveThreadProc(). This avoids potential
+--- a/moonlight-common-c/src/AudioStream.c
++++ b/moonlight-common-c/src/AudioStream.c
+@@ -42,7 +42,7 @@
+     LC_ASSERT(AudioPortNumber != 0);
+ 
+     memcpy(&saddr, &RemoteAddr, sizeof(saddr));
+-    SET_PORT(&saddr, AudioPortNumber);
++    SET_PORT(&saddr, oreach_moonlight_map_port(AudioPortNumber, 1));
+ 
+     // We do not check for errors here. Socket errors will be handled
+     // on the read-side in ReceiveThreadProc(). This avoids potential
+--- a/moonlight-common-c/src/ControlStream.c
++++ b/moonlight-common-c/src/ControlStream.c
+@@ -1992,7 +1992,7 @@
+ #endif
+ 
+         enet_address_set_address(&remoteAddress, (struct sockaddr *)&RemoteAddr, AddrLen);
+-        enet_address_set_port(&remoteAddress, ControlPortNumber);
++        enet_address_set_port(&remoteAddress, oreach_moonlight_map_port(ControlPortNumber, 1));
+ 
+         // Create a client
+         client = enet_host_create(RemoteAddr.ss_family,
+--- a/moonlight-common-c/src/RtspConnection.c
++++ b/moonlight-common-c/src/RtspConnection.c
+@@ -467,7 +467,7 @@
+ 
+         pfd.fd = sock;
+         pfd.events = POLLIN;
+-        err = pollSockets(&pfd, 1, RTSP_RECEIVE_TIMEOUT_SEC * 1000);
++        err = pollSocketsInterruptible(&pfd, 1, RTSP_RECEIVE_TIMEOUT_SEC * 1000);
+         if (err == 0) {
+             *error = ETIMEDOUT;
+             Limelog("RTSP request timed out\n");
+@@ -1015,7 +1015,7 @@
+         ENetEvent event;
+ 
+         enet_address_set_address(&address, (struct sockaddr *)&RemoteAddr, AddrLen);
+-        enet_address_set_port(&address, RtspPortNumber);
++        enet_address_set_port(&address, oreach_moonlight_map_port(RtspPortNumber, 1));
+ 
+         // Create a client that can use 1 outgoing connection and 1 channel
+         client = enet_host_create(RemoteAddr.ss_family, NULL, 1, 1, 0, 0);

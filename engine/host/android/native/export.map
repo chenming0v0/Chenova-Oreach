@@ -1,0 +1,15 @@
+OREACH_ANDROID_HOST_1 {
+  global:
+    oreach_media_android_host_capabilities_v1;
+    oreach_media_android_host_create_v1;
+    oreach_media_android_host_prepare_v1;
+    oreach_media_android_host_snapshot_v1;
+    oreach_media_android_host_arm_pairing_v1;
+    oreach_media_android_host_submit_pairing_pin_v1;
+    oreach_media_android_host_cancel_pairing_v1;
+    oreach_media_android_host_interrupt_v1;
+    oreach_media_android_host_stop_v1;
+    oreach_media_android_host_destroy_v1;
+    oreach_android_host_stream_command_v2;
+  local: *;
+};

@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "installer": {
+    "version": "5.5.0.20241111",
+    "release": "https://github.com/tesseract-ocr/tesseract/releases/tag/5.5.0",
+    "url": "https://github.com/tesseract-ocr/tesseract/releases/download/5.5.0/tesseract-ocr-w64-setup-5.5.0.20241111.exe",
+    "size": 21381872,
+    "sha256": "f3fc4236425b690c8be756f35793f77394ee004be0a6460a440c754d892f68bc",
+    "license": "Apache-2.0",
+    "source_url": "https://codeload.github.com/tesseract-ocr/tesseract/tar.gz/refs/tags/5.5.0",
+    "source_size": 1905018,
+    "source_sha256": "f2fb34ca035b6d087a42875a35a7a5c4155fa9979c6132365b1e5a28ebc3fc11",
+    "license_member": "tesseract-5.5.0/LICENSE",
+    "license_sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+  },
+  "leptonica": {
+    "version": "1.85.0",
+    "source_url": "https://codeload.github.com/DanBloomberg/leptonica/tar.gz/refs/tags/1.85.0",
+    "source_size": 13685574,
+    "source_sha256": "c01376bce0379d4ea4bc2ec5d5cbddaa49e2f06f88242619ab8c059e21adf233",
+    "license_member": "leptonica-1.85.0/leptonica-license.txt",
+    "license_sha256": "87829abb5bbb00b55a107365da89e9a33f86c4250169e5a1e5588505be7d5806",
+    "license": "BSD-2-Clause"
+  },
+  "english_model": {
+    "repository": "https://github.com/tesseract-ocr/tessdata_fast",
+    "revision": "87416418657359cb625c412a48b6e1d6d41c29bd",
+    "url": "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/eng.traineddata",
+    "size": 4113088,
+    "sha256": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
+    "license_member": "LICENSE",
+    "license_url": "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/LICENSE",
+    "license_size": 11358,
+    "license_sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "license": "Apache-2.0"
+  }
+}

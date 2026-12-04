@@ -1,0 +1,86 @@
+{
+  "cmake/compile_definitions/windows.cmake": {
+    "before": "901d0279b8665a5fbe1db7181147cb1b4b41071cf539755363a58ba894b81237",
+    "after": "74f251dfb0375f1b63a987efd130e09d9a986c76c2f38dbbcb754aacbbb34ea0"
+  },
+  "src/display_device.cpp": {
+    "before": "de05966aee30ce06ce578d05d2d1d1768230e90f2fae4ce8745c3a2c7ab97d4d",
+    "after": "e3e515bfac72d438b7159a3dc628cca4ff60b1b540a4842876e1b265e8c43879"
+  },
+  "src/httpcommon.cpp": {
+    "before": "3248c7633bcff8c5982b77dfb802bafec7d116dac912dd96a2c889f5cb655bd9",
+    "after": "4eb3a647956b0a636d23443e6eba30f316d9c6bf46fd3bb194e441c19115bf7d"
+  },
+  "src/main.cpp": {
+    "before": "ea9293a16864571b6535bb04383790ccf15ba07edd93366ae57683d177c1fbcb",
+    "after": "992c5939772c905971bbf53559e6696db9477ab76e806b6da203aa6d65af4e90"
+  },
+  "src/nvenc/nvenc_base.cpp": {
+    "before": "03e2d36d12ad2946517408511aba12114382b6672f078165dfb89bf873f07534",
+    "after": "3a29d81c91e5b2b3e460c1d27f9a959de95b7b71c9252ec30efc5eb443cfbb3d"
+  },
+  "src/nvenc/nvenc_encoder.h": {
+    "before": "77c1e92ac4f60772e074b3f80fabd65cabf6dc4b04e3b49ef2413b472ce2b2a3",
+    "after": "f5da025d2cbd37e33b54d56a66254c9f83aeb00f3ca608f56d854950acc373d7"
+  },
+  "src/nvhttp.cpp": {
+    "before": "2314a216e7a16fa4cb9a0bc319aa2cffad72ebca349b38fb1022d86fd1898321",
+    "after": "0a58bb0ed9f36e97f7c1455d71572d4f1a6be098994f6ac0f6bd3bf14ea464b5"
+  },
+  "src/oreach_encode_observation.h": {
+    "before": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "after": "f1c0c3b4def7a58d850c891e54552a8152e8fb816fb128cbb9bd67f06f97ab6b"
+  },
+  "src/oreach_stream_change.cpp": {
+    "before": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "after": "82e862f1af117588be0b8f900ee9263d2c2e5ec40f2f31157e8a7b11d2bafe03"
+  },
+  "src/oreach_stream_change.h": {
+    "before": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "after": "df6f7486e2fb9f88cd349c131ded19bc9aafc025c2bec3338d0cba3db317b0c5"
+  },
+  "src/oreach_stream_modes.h": {
+    "before": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "after": "72f3edbf66b20cf410d6df629e8c7798e7df468d8f9c68f353971eb341959e5e"
+  },
+  "src/platform/common.h": {
+    "before": "41c316a197fe32c28f63a34bbc8f8ddb14b6e39f81eef961bd3d252130d10192",
+    "after": "d0563f0b4df2fee4b00aa4d72f0ed8409cc66b8cf94136e9be8e041ff0f340b1"
+  },
+  "src/platform/windows/display_base.cpp": {
+    "before": "1f47e5d33959030d260b1e58120278869b9749a14138e8fd82ff906ddeaf3a99",
+    "after": "d0f5a7643a133bd729814e38ceeb23021f23abec584eab2de31944f8b0c0263c"
+  },
+  "src/platform/windows/misc.cpp": {
+    "before": "8266cb823fb2683ff8e99432541a882b66f1cc5c2bdd918c0f71f0b5cc2adbe7",
+    "after": "472ee06f9362bebb141f4c9a2c9e10fe1a2aaae5e36ec7eead73b2686aaa211c"
+  },
+  "src/platform/windows/oreach.manifest": {
+    "before": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "after": "ffe1aab4057f65f9fc31cd8b45d25aa49f4e1ca7ccc329e5441279811f706f48"
+  },
+  "src/platform/windows/windows.rc": {
+    "before": "27afaa6de4f9a57649f9a55854ea5631821ebbe12c3cf4c082149398c4808e3c",
+    "after": "646294379cf7ef7dde244535d1bb50c41783abb935255cfba056dabc80e09a78"
+  },
+  "src/rtsp.cpp": {
+    "before": "1c1096a9d10c45a95aeed21b7f0c4f9c5db747a2d8b148f0a02a5c9eaa1d32b7",
+    "after": "85dab3ab98aaa1e6c5fb8d9a3202c025770cefe5370da3116eaee5fb65e1f4f2"
+  },
+  "src/stream.cpp": {
+    "before": "271d98e8c0492b17c91b6a0ae5a854d115cd0073bb7146e33657e88ab0e2d7ee",
+    "after": "0913fb517f00a8edac9d0ec17f959372274c8acecec60a74f4f39d0995f31760"
+  },
+  "src/stream.h": {
+    "before": "8b0090386ada644f9546d427c58e22cd8f256c161cd4232e9b06b79f933ecca0",
+    "after": "3b20bc5d5318314c79d52d57c30a9b3f498f5c5361f6f62377054b9fab17b741"
+  },
+  "src/video.cpp": {
+    "before": "a96e7192c670d938bccd01b66d540774cf9002eab08c7b4d9d436f607776db3c",
+    "after": "282f1870afaf409b1d198312341c1455c6434c282d806d3db5b3138d786b42eb"
+  },
+  "src/video.h": {
+    "before": "ff845b9a6116946cab7bf93b47f8a7e3bd7d2476ef71aabc1c51d2cabc07954d",
+    "after": "73697d2d6c59ce711949012567c954a5c5de304204099bcef727a69592025303"
+  }
+}

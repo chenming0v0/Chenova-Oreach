@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name="io.github.chenming0v0.oreach.android.media.CloudMediaRouteActivity" android:exported="false" />
+        <activity android:name="io.github.chenming0v0.oreach.android.media.CloudMediaFixtureActivity" android:exported="false" />
+        <provider android:name="io.github.chenming0v0.oreach.media.client.DecoderInitializationProvider"
+            android:authorities="${applicationId}.moonlight-decoder-init"
+            android:exported="false" android:initOrder="100" />
+    </application>
+</manifest>

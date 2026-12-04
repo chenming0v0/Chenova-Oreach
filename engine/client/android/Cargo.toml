@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+[package]
+name = "oreach-android-media"
+version = "0.2.0-control2.1"
+edition = "2021"
+rust-version = "1.100.1"
+license = "AGPL-3.0-only"
+repository = "https://github.com/chenming0v0/Chenova-Oreach"
+
+[dependencies]
+oreach-media-api = { path = "../../media-api" }
+oreach-media-client = { path = "../../media-client" }
+libloading = "=0.8.9"
+serde_json = "=1.0.154"

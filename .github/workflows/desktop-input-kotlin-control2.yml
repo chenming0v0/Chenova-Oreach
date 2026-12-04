@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Desktop input Kotlin control2
+on:
+  push:
+    branches: [dev, main, codex/desktop-input-kotlin-cloud]
+    paths:
+      - '.github/workflows/desktop-input-kotlin-control2.yml'
+      - 'tests/media/windows-client/kotlin/**'
+      - 'desktopApp/src/main/kotlin/io/github/chenming0v0/oreach/desktop/media/client/**'
+      - 'desktopApp/src/test/kotlin/io/github/chenming0v0/oreach/desktop/media/client/DesktopInputQueueTest.kt'
+      - 'desktopApp/src/test/kotlin/io/github/chenming0v0/oreach/desktop/media/client/DesktopInputMapperTest.kt'
+      - 'app/src/commonMain/kotlin/io/github/chenming0v0/oreach/domain/**'
+      - 'app/src/commonMain/kotlin/io/github/chenming0v0/oreach/EnginePort.kt'
+      - 'gradle/wrapper/**'
+      - 'gradlew'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: desktop-input-kotlin-control2-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  input-kotlin:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Require exact allowed branch
+        shell: bash
+        run: |
+          case "$GITHUB_REF" in
+            refs/heads/dev|refs/heads/main|refs/heads/codex/desktop-input-kotlin-cloud) ;;
+            *) echo '当前分支不允许运行桌面输入回归'; exit 1 ;;
+          esac
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Compile actual client and shared sources and execute input queue and mapper tests
+        shell: bash
+        run: xvfb-run -a python3 -B tests/media/windows-client/kotlin/cloud_run.py --output "$RUNNER_TEMP/desktop-input-kotlin"
+      - name: Preserve full command logs and JUnit XML
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: desktop-input-kotlin-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/desktop-input-kotlin/
+          if-no-files-found: error

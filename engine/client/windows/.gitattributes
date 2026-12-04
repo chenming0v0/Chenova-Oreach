@@ -1,0 +1,2 @@
+# 上游字节原样保留，包括原文件末尾的空行。
+vendor/** -text whitespace=-blank-at-eof

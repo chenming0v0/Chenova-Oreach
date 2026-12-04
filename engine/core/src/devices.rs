@@ -1,0 +1,281 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+use crate::{
+    control_plane::{self, transport::Selection},
+    Engine, Error, Result,
+};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::sync::atomic::AtomicBool;
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+enum Input {
+    Register {
+        source: control_plane::Source,
+        token: Option<String>,
+        username: Option<String>,
+        password: Option<String>,
+        display_name: String,
+        platform: String,
+    },
+    Status {
+        profile_id: String,
+    },
+    List {
+        profile_id: String,
+        cursor: Option<String>,
+    },
+    Listen {
+        profile_id: String,
+        listen_window_seconds: u64,
+    },
+    StopListening {
+        profile_id: String,
+    },
+    Sessions {
+        profile_id: String,
+    },
+    Accept {
+        profile_id: String,
+        session_id: String,
+        expected_revision: u64,
+        #[serde(default)]
+        expected_grant: control_plane::SessionGrant,
+        #[serde(default)]
+        relay: bool,
+        expected_peer_public_key: String,
+        user_confirmed: bool,
+        idempotency_key: String,
+        bind_addr: Option<String>,
+        advertise_addr: Option<String>,
+    },
+    Reject {
+        profile_id: String,
+        session_id: String,
+        expected_revision: u64,
+        idempotency_key: String,
+    },
+    Close {
+        profile_id: String,
+        session_id: String,
+        reason: String,
+    },
+    Logout {
+        profile_id: String,
+    },
+    Revoke {
+        profile_id: String,
+        device_id: String,
+    },
+}
+impl Engine {
+    pub(crate) fn devices(&self, payload: &str) -> Result<Value> {
+        let input: Input = crate::parse(payload)?;
+        match input {
+            Input::Register {
+                source,
+                token,
+                username,
+                password,
+                display_name,
+                platform,
+            } => self.control.register(
+                &self.identity,
+                control_plane::profile::Registration {
+                    source,
+                    token,
+                    username,
+                    password,
+                    display_name,
+                    platform,
+                },
+            ),
+            Input::Status { profile_id } => Ok(self.control.get(&profile_id)?.public()),
+            Input::List { profile_id, cursor } => {
+                let p = self.control.get(&profile_id)?;
+                p.api(
+                    "GET",
+                    &control_plane::polling::page_path("/v0/devices", cursor.as_deref()),
+                    None,
+                    None,
+                )
+            }
+            Input::Listen {
+                profile_id,
+                listen_window_seconds,
+            } => self
+                .control
+                .get(&profile_id)?
+                .listen_window(listen_window_seconds),
+            Input::StopListening { profile_id } => self.control.get(&profile_id)?.stop_listening(),
+            Input::Sessions { profile_id } => {
+                let p = self.control.get(&profile_id)?;
+                Ok(json!({"items":p.public()["sessions"]}))
+            }
+            Input::Accept {
+                profile_id,
+                session_id,
+                expected_revision,
+                expected_grant,
+                expected_peer_public_key,
+                relay,
+                user_confirmed,
+                idempotency_key,
+                bind_addr,
+                advertise_addr,
+            } => {
+                if !user_confirmed {
+                    return Err(Error::new("permission_denied", "批准会话需要用户明确确认"));
+                }
+                let key = control_plane::decode::<32>(&expected_peer_public_key)?;
+                let p = self.control.get(&profile_id)?;
+                let value = p.decide(
+                    &session_id,
+                    expected_revision,
+                    true,
+                    idempotency_key,
+                    Some(&expected_peer_public_key),
+                    expected_grant,
+                )?;
+                if p.active_session.lock().map_err(|_| Error::io())?.as_deref() == Some(&session_id)
+                {
+                    return Ok(value);
+                }
+                let selection = Selection {
+                    profile: p,
+                    relay,
+                    target_device_id: control_plane::text(&value["initiator"], "device_id")?.into(),
+                    expected_key: key,
+                    grant: expected_grant,
+                    route_id: control_plane::random_id()?,
+                    session_id: Some(session_id),
+                    bind_addr: bind_addr.unwrap_or_else(crate::default_bind),
+                    advertise_addr,
+                };
+                if let Err(error) = self.start_control(selection, false) {
+                    let p = self.control.get(&profile_id)?;
+                    let _ = p.close_session(
+                        value["session_id"].as_str().unwrap_or_default(),
+                        "connect_failed",
+                    );
+                    return Err(error);
+                }
+                Ok(value)
+            }
+            Input::Reject {
+                profile_id,
+                session_id,
+                expected_revision,
+                idempotency_key,
+            } => self.control.get(&profile_id)?.decide(
+                &session_id,
+                expected_revision,
+                false,
+                idempotency_key,
+                None,
+                control_plane::SessionGrant::DiagnosticEcho,
+            ),
+            Input::Close {
+                profile_id,
+                session_id,
+                reason,
+            } => self
+                .control
+                .get(&profile_id)?
+                .close_session(&session_id, &reason),
+            Input::Logout { profile_id } => self.control.logout(&profile_id),
+            Input::Revoke {
+                profile_id,
+                device_id,
+            } => {
+                control_plane::hex_bytes::<32>(&device_id)?;
+                let p = self.control.get(&profile_id)?;
+                if p.device["device_id"] == device_id {
+                    return self.control.revoke_self(&profile_id);
+                } else {
+                    let reference = self.authenticated.lock().map_err(|_| Error::io())?.clone();
+                    if reference.as_ref().is_some_and(|r| {
+                        r.peer_device_id() == device_id
+                            && r.profile.upgrade().is_some_and(|q| q.epoch == p.epoch)
+                    }) {
+                        p.cancel_transport();
+                    }
+                }
+                p.source.request(
+                    "DELETE",
+                    &format!("/v0/devices/{device_id}"),
+                    Some(&p.account_token),
+                    None,
+                    None,
+                    &AtomicBool::new(false),
+                    None,
+                )?;
+                Ok(json!({"revoked":true}))
+            }
+        }
+    }
+    pub(crate) fn start_control(&self, selection: Selection, wait: bool) -> Result<Value> {
+        let media = if selection.grant == control_plane::SessionGrant::MediaSession {
+            Some(self.media_manager()?)
+        } else {
+            None
+        };
+        let (result, cancel, transport_cancel) = {
+            let mut worker = self.active()?;
+            if selection.session_id.is_some()
+                && *selection
+                    .profile
+                    .active_session
+                    .lock()
+                    .map_err(|_| Error::io())?
+                    == selection.session_id
+                && worker
+                    .as_ref()
+                    .is_some_and(|w| !w.cancel.load(std::sync::atomic::Ordering::Acquire))
+            {
+                return Ok(json!({"status":"connecting"}));
+            }
+            self.connection_epoch
+                .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+            self.tunnel.cancel();
+            Self::stop(&mut worker)?;
+            self.clear_tunnel_socket();
+            let (started, result) = control_plane::transport::start(
+                self.identity.clone(),
+                selection,
+                self.snapshot.clone(),
+                self.authenticated.clone(),
+                media,
+                self.media_transport.clone(),
+            )?;
+            let cancel = started.cancel.clone();
+            let transport_cancel = started.transport_cancel.clone();
+            *worker = Some(started);
+            (result, cancel, transport_cancel)
+        };
+        if !wait {
+            return Ok(json!({"status":"connecting"}));
+        }
+        let connected = match result.recv_timeout(std::time::Duration::from_secs(85)) {
+            Ok(value) => value?,
+            Err(_) => {
+                cancel.store(true, std::sync::atomic::Ordering::Release);
+                transport_cancel.cancel();
+                if let Ok(mut worker) = self.active() {
+                    if worker
+                        .as_ref()
+                        .is_some_and(|w| std::sync::Arc::ptr_eq(&w.cancel, &cancel))
+                    {
+                        let _ = Self::stop(&mut worker);
+                    }
+                }
+                return Err(Error::timeout());
+            }
+        };
+        let _worker = self.active()?;
+        if self.status() != connected {
+            return Err(Error::new("cancelled", "连接已取消"));
+        }
+        Ok(connected)
+    }
+}

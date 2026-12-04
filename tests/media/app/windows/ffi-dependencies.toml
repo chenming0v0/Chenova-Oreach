@@ -1,0 +1,8 @@
+# 合并到engine/ffi/Cargo.toml；由主代理统一更新根workspace/lock及生成UniFFI绑定。
+[target.'cfg(windows)'.dependencies]
+base64.workspace = true
+oreach-media-client = { path = "../media-client" }
+oreach-media-transport = { path = "../media-transport" }
+oreach-windows-media = { path = "../client/windows" }
+oreach-host-windows = { path = "../host/windows" }
+tokio = { workspace = true, features = ["sync"] }

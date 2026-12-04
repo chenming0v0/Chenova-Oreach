@@ -1,0 +1,17 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.png binary
+*.jar binary
+*.zip binary
+*.apk binary
+*.exe binary
+
+# 上游许可按原始字节存档，SHA 校验包含原始行尾。
+licenses/media/upstream/** -text
+licenses/media/npm-supplement/** -text
+
+# 补丁上下文及第三方许可保留锁定原字节。
+third_party/media/patches/**/*.patch -text whitespace=-blank-at-eol
+licenses/media/upstream/** whitespace=-blank-at-eol
+# 交接补丁中的空白上下文行属于patch格式，保留其原始字节。
+tests/media/manager/*.patch -text whitespace=-blank-at-eol

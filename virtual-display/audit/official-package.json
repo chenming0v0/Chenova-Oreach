@@ -1,0 +1,66 @@
+{
+  "audited_on": "2026-11-29",
+  "method": "Python raw ZIP/PE/CMS certificate extraction only; no binary loaded",
+  "archive_sha256": "f93e7ce3d640c83c419b1b72d2c83b2d8e34d83e8b7ba11f3328a40d2da82fa4",
+  "files": [
+    {
+      "file": "mttvdd.cat",
+      "sha256": "08a0093fc9b2e32b287a6f8a77ca4de0a31830d29fc33d2b13a918dc859468f6",
+      "embedded_certificates": [
+        {
+          "subject": "CN=GlobalSign Code Signing Root R45,O=GlobalSign nv-sa,C=BE",
+          "issuer": "CN=GlobalSign Code Signing Root R45,O=GlobalSign nv-sa,C=BE",
+          "sha256": "7b9d553e1c92cb6e8803e137f4f287d4363757f5d44b37d52f9fca22fb97df86",
+          "not_before": "2020-03-18 00:00:00+00:00",
+          "not_after": "2045-03-18 00:00:00+00:00"
+        },
+        {
+          "subject": "CN=GlobalSign GCC R45 CodeSigning CA 2020,O=GlobalSign nv-sa,C=BE",
+          "issuer": "CN=GlobalSign Code Signing Root R45,O=GlobalSign nv-sa,C=BE",
+          "sha256": "1d577890a6f07bfbf7cd7c30f9ec0ca935dba846f9f02ba8b77ace6ba4f767a3",
+          "not_before": "2024-06-19 03:25:11+00:00",
+          "not_after": "2038-07-28 00:00:00+00:00"
+        },
+        {
+          "subject": "CN=SignPath Foundation,O=SignPath Foundation,L=Lewes,ST=Delaware,C=US",
+          "issuer": "CN=GlobalSign GCC R45 CodeSigning CA 2020,O=GlobalSign nv-sa,C=BE",
+          "sha256": "69dfd3e1cbd49f039463edfe4c0d876c1dc7fdcd3aef08700a41355dc6c15fdb",
+          "not_before": "2024-12-17 11:24:26+00:00",
+          "not_after": "2027-09-07 17:23:55+00:00"
+        }
+      ]
+    },
+    {
+      "file": "MttVDD.dll",
+      "sha256": "c9ca837f57a98fbd43bc416a7f535a95843626e7759eaf85cf0cd7ce334dbb05",
+      "embedded_certificates": [
+        {
+          "subject": "CN=GlobalSign Code Signing Root R45,O=GlobalSign nv-sa,C=BE",
+          "issuer": "CN=GlobalSign Code Signing Root R45,O=GlobalSign nv-sa,C=BE",
+          "sha256": "7b9d553e1c92cb6e8803e137f4f287d4363757f5d44b37d52f9fca22fb97df86",
+          "not_before": "2020-03-18 00:00:00+00:00",
+          "not_after": "2045-03-18 00:00:00+00:00"
+        },
+        {
+          "subject": "CN=GlobalSign GCC R45 CodeSigning CA 2020,O=GlobalSign nv-sa,C=BE",
+          "issuer": "CN=GlobalSign Code Signing Root R45,O=GlobalSign nv-sa,C=BE",
+          "sha256": "1d577890a6f07bfbf7cd7c30f9ec0ca935dba846f9f02ba8b77ace6ba4f767a3",
+          "not_before": "2024-06-19 03:25:11+00:00",
+          "not_after": "2038-07-28 00:00:00+00:00"
+        },
+        {
+          "subject": "CN=SignPath Foundation,O=SignPath Foundation,L=Lewes,ST=Delaware,C=US",
+          "issuer": "CN=GlobalSign GCC R45 CodeSigning CA 2020,O=GlobalSign nv-sa,C=BE",
+          "sha256": "69dfd3e1cbd49f039463edfe4c0d876c1dc7fdcd3aef08700a41355dc6c15fdb",
+          "not_before": "2024-12-17 11:24:26+00:00",
+          "not_after": "2027-09-07 17:23:55+00:00"
+        }
+      ]
+    }
+  ],
+  "windows_trust_chain": "not_run",
+  "catalog_membership": "not_run",
+  "kernel_signing_policy": "not_run",
+  "device_installation": "not_run",
+  "production_installable": false
+}

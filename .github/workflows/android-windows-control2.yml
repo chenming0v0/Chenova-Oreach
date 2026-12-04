@@ -1,0 +1,257 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Android Windows Control2
+on:
+  workflow_dispatch:
+    inputs:
+      producer_run:
+        description: 同提交的 media-control2 producer run id（提供 Windows host 与 Android APK）
+        type: string
+        required: true
+      base:
+        description: 受控 host 六通道基端口
+        type: string
+        default: '48989'
+permissions:
+  contents: read
+  actions: read
+env:
+  PYTHONUTF8: '1'
+  PYTHONIOENCODING: utf-8
+  PYTHONDONTWRITEBYTECODE: '1'
+concurrency:
+  group: android-windows-control2-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  branch-policy:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require control2 branch
+        env:
+          REF: ${{ github.ref_name }}
+        run: '[[ "$REF" == dev || "$REF" == main ]]'
+  producer:
+    needs: branch-policy
+    runs-on: ubuntu-24.04
+    outputs:
+      sha: ${{ steps.identity.outputs.sha }}
+      attempt: ${{ steps.identity.outputs.attempt }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Resolve producer run to this commit and require its artifacts
+        id: identity
+        env:
+          PRODUCER_RUN: ${{ inputs.producer_run }}
+          CONSUMER_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PRODUCER_RUN")
+          status=$(jq -r .status <<<"$run")
+          if [[ "$status" != completed ]]; then
+            echo "producer run 尚未完成：$status" >&2
+            exit 1
+          fi
+          attempt=$(jq -r .run_attempt <<<"$run")
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PRODUCER_RUN/attempts/$attempt" --jq .head_sha)
+          if [[ "$sha" != "$CONSUMER_SHA" ]]; then
+            echo "producer head_sha 与本次提交不一致：$sha != $CONSUMER_SHA" >&2
+            exit 1
+          fi
+          artifacts=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$PRODUCER_RUN/artifacts")
+          for name in "media-native-clients-$PRODUCER_RUN-$attempt" \
+                      "media-windows-sunshine-$PRODUCER_RUN-$attempt" \
+                      "media-host-tools-$PRODUCER_RUN-$attempt" \
+                      "media-android-client-$PRODUCER_RUN-$attempt"; do
+            if ! jq -e --arg name "$name" '.artifacts[] | select(.name == $name and .expired == false)' \
+                <<<"$artifacts" > /dev/null; then
+              echo "缺少 producer 产物：$name" >&2
+              exit 1
+            fi
+          done
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "attempt=$attempt" >> "$GITHUB_OUTPUT"
+  windows-host-contract:
+    needs: [branch-policy, producer]
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env:
+      PYTHONPATH: ${{ github.workspace }}/scripts/media
+      PRODUCER_RUN: ${{ inputs.producer_run }}
+      PRODUCER_ATTEMPT: ${{ needs.producer.outputs.attempt }}
+      PRODUCER_SHA: ${{ needs.producer.outputs.sha }}
+      BASE_PORT: ${{ inputs.base }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download same-commit client bundle from producer
+        uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.producer_run }}
+          github-token: ${{ github.token }}
+          pattern: media-native-clients-${{ inputs.producer_run }}-${{ needs.producer.outputs.attempt }}
+          path: build/incoming/clients
+          merge-multiple: true
+      - name: Download same-commit Sunshine bundle from producer
+        uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.producer_run }}
+          github-token: ${{ github.token }}
+          name: media-windows-sunshine-${{ inputs.producer_run }}-${{ needs.producer.outputs.attempt }}
+          path: build/incoming/sunshine
+      - name: Download same-commit host tools from producer
+        uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.producer_run }}
+          github-token: ${{ github.token }}
+          name: media-host-tools-${{ inputs.producer_run }}-${{ needs.producer.outputs.attempt }}
+          path: build/incoming/tools
+      - name: Verify producer identity and stage controlled host layout
+        shell: pwsh
+        run: |
+          python -B tests/media/android-client/producer_bundle.py stage --incoming build/incoming --output build/staged --producer-sha "$env:PRODUCER_SHA" --producer-run "$env:PRODUCER_RUN" --producer-attempt "$env:PRODUCER_ATTEMPT"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Verify offer contract unit tests
+        shell: pwsh
+        run: |
+          python -B tests/media/android-client/test_windows_host_offer.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Install fixed cloud Python test tooling
+        shell: pwsh
+        run: |
+          python -B -c "from pathlib import Path; from cloud_tools import prepare; prepare(Path('build/host-tooling'))"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Require a real interactive Windows desktop
+        shell: pwsh
+        run: |
+          @'
+          import json
+          import sys
+          sys.path.insert(0, 'scripts/media/hosted_desktop')
+          from desktop import desktop_snapshot
+          snapshot = desktop_snapshot()
+          print(json.dumps(snapshot))
+          if snapshot.get('session_id') == 0 or not snapshot.get('user_interactive'):
+              raise SystemExit('云端 Windows 没有可交互桌面')
+          '@ | python -B -
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Run real Windows host lifecycle and OS protocol input
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:GITHUB_WORKSPACE 'build/android-windows-offer'
+          New-Item -ItemType Directory -Force $root | Out-Null
+          $install = Join-Path $env:GITHUB_WORKSPACE 'build/staged/install'
+          $harness = Join-Path $env:GITHUB_WORKSPACE 'build/staged/tools/windows-host-harness.exe'
+          $osWindow = Join-Path $env:GITHUB_WORKSPACE 'build/staged/tools/oreach-host-os-window.exe'
+          $library = Join-Path $env:GITHUB_WORKSPACE 'build/staged/clients/native/oreach_media_client.dll'
+          $env:CI = 'true'
+          $env:PATH = (Join-Path $env:GITHUB_WORKSPACE 'build/staged/clients/native') + ';' + $env:PATH
+          python -B tests/media/windows-host/run_lifecycle.py --harness $harness --install $install --output (Join-Path $root 'host-lifecycle') --base $env:BASE_PORT
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tests/media/windows-host/run_protocol_os.py --harness $harness --install $install --library $library --window $osWindow --output (Join-Path $root 'host-protocol-os') --base $env:BASE_PORT
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Freeze the real host offer used by the Android start contract
+        shell: pwsh
+        run: |
+          python -B tests/media/android-client/windows_host_offer.py --lifecycle (Join-Path $env:GITHUB_WORKSPACE 'build/android-windows-offer/host-lifecycle/lifecycle.json') --protocol-os (Join-Path $env:GITHUB_WORKSPACE 'build/android-windows-offer/host-protocol-os/protocol-os.json') --base $env:BASE_PORT --producer-sha $env:PRODUCER_SHA --producer-run $env:PRODUCER_RUN --producer-attempt $env:PRODUCER_ATTEMPT --output (Join-Path $env:GITHUB_WORKSPACE 'build/android-windows-offer/windows-host-offer.json')
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-windows-offer-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/android-windows-offer/
+          if-no-files-found: error
+          retention-days: 30
+  android-offer-conformance:
+    needs: [branch-policy, producer, windows-host-contract]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      MEDIA_APP_APK: build/incoming/android-client/androidApp/build/outputs/apk/debug/androidApp-debug.apk
+      MEDIA_TEST_APK: build/incoming/android-client/androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk
+      WINDOWS_OFFER_JSON: build/windows-offer/windows-host-offer.json
+      MEDIA_EVIDENCE: build/media-evidence/android-windows-offer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download real host offer from this run
+        uses: actions/download-artifact@v4
+        with:
+          name: android-windows-offer-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/windows-offer
+      - name: Download same-commit Android APKs from producer
+        uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.producer_run }}
+          github-token: ${{ github.token }}
+          name: media-android-client-${{ inputs.producer_run }}-${{ needs.producer.outputs.attempt }}
+          path: build/incoming/android-client
+      - name: Require producer APKs from this exact source commit
+        env:
+          PRODUCER_RUN: ${{ inputs.producer_run }}
+          PRODUCER_ATTEMPT: ${{ needs.producer.outputs.attempt }}
+        run: |
+          set -euo pipefail
+          test -s "$MEDIA_APP_APK"
+          test -s "$MEDIA_TEST_APK"
+          python3 -B - <<'PY'
+          import json, os
+          from pathlib import Path
+          info = json.loads(Path('build/incoming/android-client/build/media-evidence/android-client/BUILD-INFO.json').read_text(encoding='utf-8-sig'))
+          expected = {'source_sha': os.environ['GITHUB_SHA'], 'run_id': os.environ['PRODUCER_RUN'],
+                      'run_attempt': os.environ['PRODUCER_ATTEMPT']}
+          for key, value in expected.items():
+              if str(info.get(key)) != value:
+                  raise SystemExit(f'producer APK 身份不匹配: {key}')
+          print(json.dumps({'producer_status': info.get('status'), **expected}))
+          PY
+          sha256sum "$MEDIA_APP_APK" "$MEDIA_TEST_APK" | tee build/windows-offer/apk-SHA256SUMS
+      - name: Enable cloud KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -e /dev/kvm
+      - name: Run production start and input contract on the real host offer
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: bash tests/media/android-client/cloud_windows_offer.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-windows-conformance-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/media-evidence/android-windows-offer/
+            build/windows-offer/windows-host-offer.json
+          if-no-files-found: error
+          retention-days: 30
+  android-windows-gate:
+    if: always()
+    needs: [branch-policy, producer, windows-host-contract, android-offer-conformance]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Report exact Android-to-Windows verification scope
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          results = json.loads(os.environ['RESULTS'])
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as out:
+              out.write('## 安卓控 Windows 云端验证\n\n')
+              for name, record in results.items():
+                  out.write(f'- {name}: {record["result"]}\n')
+              out.write('\n本验证只覆盖：同一提交的真实 Windows 被控端对外协商/配对/流配置，'
+                        '以及正式 Android APK 对该 offer 的启动配置、输入映射和 IME 合同。'
+                        '未覆盖：AVD 与 Windows 之间的实时视频/音频/输入传输、真实 Tailscale/QUIC 路径和真机触摸注入。\n')
+          if any(record['result'] != 'success' for record in results.values()):
+              sys.exit('安卓控 Windows 云端验证未完成')
+          PY

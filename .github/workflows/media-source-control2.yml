@@ -1,0 +1,220 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Media Source Control2
+on:
+  workflow_call:
+    inputs:
+      windows:
+        type: boolean
+        default: true
+      expanded_lock:
+        type: string
+        default: ''
+  workflow_dispatch:
+    inputs:
+      windows:
+        description: 构建 Windows Sunshine 内部子进程
+        type: boolean
+        default: true
+      expanded_lock:
+        description: 已审核的仓库相对 expanded lock 路径（空值首次云端采集）
+        type: string
+        default: ''
+  push:
+    branches: [dev, main]
+    paths:
+      - third_party/media/**
+      - scripts/media/**
+      - engine/host/windows/upstream/**
+      - tests/media/protocol/prepare_sources.py
+      - tests/media/protocol/dependencies.json
+      - tests/media/protocol/mtu/**
+      - licenses/media/**
+      - NOTICE.media.md
+      - tests/media/build/**
+      - .github/workflows/media-source-control2.yml
+  pull_request:
+    branches: [main]
+    paths:
+      - third_party/media/**
+      - scripts/media/**
+      - engine/host/windows/upstream/**
+      - tests/media/protocol/prepare_sources.py
+      - tests/media/protocol/dependencies.json
+      - tests/media/protocol/mtu/**
+      - licenses/media/**
+      - NOTICE.media.md
+      - tests/media/build/**
+      - .github/workflows/media-source-control2.yml
+permissions:
+  contents: read
+env:
+  PYTHONUTF8: "1"
+  PYTHONIOENCODING: utf-8
+concurrency:
+  group: media-source-control2-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  source-license:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Enforce control2 branch policy
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref_name }}
+          HEAD: ${{ github.head_ref }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          if [[ "$EVENT" == pull_request ]]; then
+            [[ "$HEAD" == dev && "$HEAD_REPOSITORY" == "$REPOSITORY" ]]
+          else
+            [[ "$REF" == dev || "$REF" == main ]]
+          fi
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Static archive and patch regressions
+        run: |
+          python -B tests/media/build/test_foundation.py
+          python -B tests/media/build/test_integration.py
+          python -B tests/media/build/test_cloud_fixes.py
+          python -B tests/media/build/test_spdx_coverage.py
+          python -B tests/media/build/test_jcodec_sources.py
+          python -B scripts/media/jcodec_sources.py
+      - name: Fetch immutable source trees and licenses
+        run: python -B scripts/media/fetch_sources.py --lock third_party/media/upstreams.lock.json --output build/media-sources --verify --locked
+      - name: Package full corresponding sources
+        run: python -B scripts/media/package_sources.py --lock third_party/media/upstreams.lock.json --sources build/media-sources --output build/media-release-source --zstd
+      - name: Upload source and license evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: media-source-license-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/media-release-source/
+          include-hidden-files: true
+          if-no-files-found: error
+          compression-level: 0
+  protocol-mtu:
+    needs: source-license
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify packet source and capture evidence rejection
+        run: python -B tests/media/protocol/mtu/test_evidence.py
+      - name: Measure actual fixed Opus and ENet packet limits
+        env:
+          CMAKE_POLICY_VERSION_MINIMUM: '3.5'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake libssl-dev
+          python -B scripts/media/protocol_mtu.py --work build/media-protocol-mtu --cache build/media-download-cache
+      - name: Preserve actual MTU measurements on success or failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: media-protocol-mtu-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/media-protocol-mtu/BUILD-INFO.json
+            build/media-protocol-mtu/sources/source-ledger.json
+            build/media-protocol-mtu/evidence/*.json
+            build/media-protocol-mtu/evidence/*.log
+          if-no-files-found: error
+  windows-sunshine:
+    needs: source-license
+    if: inputs.windows || !contains(toJSON(inputs), '"windows"')
+    runs-on: windows-2022
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: msys2 {0}
+    env:
+      MSYS2_PATH_TYPE: inherit
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Set up official upstream UCRT64 dependencies
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
+        with:
+          msystem: UCRT64
+          update: true
+          path-type: inherit
+          install: >-
+            git
+            patch
+            zstd
+            mingw-w64-ucrt-x86_64-boost
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-cppwinrt
+            mingw-w64-ucrt-x86_64-curl-winssl
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-miniupnpc
+            mingw-w64-ucrt-x86_64-nlohmann-json
+            mingw-w64-ucrt-x86_64-onevpl
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-opus
+            mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-MinHook
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+      - name: Verify official signatures and reject tampered or untrusted payloads
+        run: |
+          set -euo pipefail
+          export OREACH_MSYS2_BASH="$(cygpath -am /usr/bin/bash.exe)"
+          python -B tests/media/build/test_msys_signatures.py --output build/media-signature-regression
+      - name: Build, audit, and package Sunshine
+        env:
+          EXPANDED_LOCK: ${{ inputs.expanded_lock }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ -n "$EXPANDED_LOCK" ]]; then
+            args+=(--expanded-lock "$EXPANDED_LOCK")
+          fi
+          export OREACH_MSYS2_BASH="$(cygpath -am /usr/bin/bash.exe)"
+          python -B scripts/media/build.py --target windows-x64 --profile release "${args[@]}"
+      - name: Upload complete Windows bundle including hidden files
+        uses: actions/upload-artifact@v4
+        with:
+          name: media-windows-sunshine-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/media-release-windows-complete.zip
+          include-hidden-files: true
+          if-no-files-found: error
+          compression-level: 0
+      - name: Preserve real signature regression evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: media-source-signatures-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/media-signature-regression/
+          if-no-files-found: error
+      - name: Preserve failed-run build diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: media-windows-failure-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/media-windows/logs/
+            build/media-windows/dependencies/*/expanded-lock.json
+            build/media-windows/dependencies/*/observed-packages.json
+            build/media-windows/dependencies/*/signature-logs/
+            build/media-windows/sunshine-build/CMakeCache.txt
+            build/media-windows/sunshine-build/compile_commands.json
+          include-hidden-files: true
+          if-no-files-found: warn

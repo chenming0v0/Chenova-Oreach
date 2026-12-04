@@ -1,0 +1,34 @@
+{
+  "prototype": "MoFo-Remote(3)",
+  "assets": [
+    {
+      "source": "task-mx1ein9d4g31c-04.png",
+      "resource": "app/src/commonMain/composeResources/drawable/prototype_portrait.png",
+      "sha256": "6d90dd147a3e74611263f4b827663a2577354fd584d90eacd9e72a4a21ce0a4a",
+      "bytes": 2539743
+    },
+    {
+      "source": "1795940967_f90e9d9a63530dd32ee08c7b.png",
+      "resource": "app/src/commonMain/composeResources/drawable/prototype_landscape.png",
+      "sha256": "837c5200a44d68e55382c3c84cfa1af634f04fa2dae292cb2e19076da36a73f9",
+      "bytes": 3213410
+    },
+    {
+      "source": "task-mx1kxrmmjf0eq.png",
+      "resource": "app/src/commonMain/composeResources/drawable/prototype_avatar.png",
+      "sha256": "7f578e811333b30f9de3eb1069bd20712f394643d48307bb48052a9712049a3e",
+      "bytes": 2814647
+    },
+    {
+      "source": "android-white.png",
+      "resource": "app/src/commonMain/composeResources/drawable/prototype_android_mask.png",
+      "sha256": "b912e62ef5bfd40f13224f25065991032436e5d9424e0427a0819fb784a08219",
+      "bytes": 3028
+    }
+  ],
+  "sources": {
+    "icons.js": "dab31f3a1a458191377eec859f38d05f37a8eb70b704dc479df122043de18aac",
+    "motion.css": "7d986108c824701ccc22d8daad09a76cf30b680d4906dc174cb38ae04ccab2c2",
+    "tokens.css": "b125d1a566315e81a767153a70c8eebc193b626d3fa00260b7bdc609614f094c"
+  }
+}

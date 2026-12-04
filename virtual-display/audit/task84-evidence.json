@@ -1,0 +1,50 @@
+{
+  "kind": "historical_cloud_failure_evidence",
+  "local_directory": ".local\\control2-ci\\vdd-audit-task84",
+  "runs": [
+    "https://github.com/chenming0v0/Chenova-Oreach/actions/runs/46266005059",
+    "https://github.com/chenming0v0/Chenova-Oreach/actions/runs/46265999771"
+  ],
+  "files": {
+    "evidence-rejection.json": {
+      "sha256": "d52ffa1dd300dd07fb93b814df312ca9bc5146bc6e29bcf0f8ab552590339a0f",
+      "bytes": 369
+    },
+    "microsoft-docs-20261129.zip": {
+      "sha256": "a75965e3080213416e80b8479ed3102b778f801817c9753ccdfc9684d43da4f0",
+      "bytes": 12722
+    },
+    "run46265999771.json": {
+      "sha256": "52820719fe7970567f577f25572b34c1d2155a5b94b7350c269e05049f150c7f",
+      "bytes": 7673
+    },
+    "run46265999771.log": {
+      "sha256": "f00870c3ddff0768c46fd649cb0b0b491edcfd3884a444d36032496f84eca3ea",
+      "bytes": 101630
+    },
+    "run46266005059-driver-raw.zip": {
+      "sha256": "d58197f3bb4f6533dd2d29e206352544bd68ca7fcc15212416c370741a70b83d",
+      "bytes": 658632
+    },
+    "run46266005059.json": {
+      "sha256": "4bff4b7eccc8cbc8a6764c42f69d65d2cca22e4c2fb9da73a9d902a1bae25ba9",
+      "bytes": 7681
+    },
+    "run46266005059.log": {
+      "sha256": "afe15bab19eae5bce428e657a6253112e088187c382ed449abd01bc32fc4b7ee",
+      "bytes": 105972
+    },
+    "sdk-library-audit.json": {
+      "sha256": "b3bdcc41fb104f521babc2d03b5b4b8c2daf3e7bd5529468ea7031ba85b7bb2a",
+      "bytes": 629
+    },
+    "SHA256SUMS.json": {
+      "sha256": "e9f5fefad8036e2eabbe24a791329c798f3aa3869385a49082cd9e5d3df7d57e",
+      "bytes": 862
+    },
+    "static-review.json": {
+      "sha256": "a235911609a1687cef3d04e33a9576838b4c22342148da444b1bef56c8f45e90",
+      "bytes": 416
+    }
+  }
+}

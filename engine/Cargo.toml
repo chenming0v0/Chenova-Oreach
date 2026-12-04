@@ -1,0 +1,37 @@
+[workspace]
+members = [
+    "core", "ffi", "mini-backend", "tunnel", "bindings", "media-api",
+    "media-client", "media-transport", "client/windows", "client/android",
+    "host/windows", "host/android",
+]
+default-members = ["ffi"]
+resolver = "2"
+
+[workspace.package]
+version = "0.2.0-control2.1"
+edition = "2021"
+rust-version = "1.100.1"
+license = "AGPL-3.0-only"
+repository = "https://github.com/chenming0v0/Chenova-Oreach"
+
+[workspace.dependencies]
+ornova = { git = "https://github.com/chenming0v0/Chenova-Ornova", rev = "73d5bd3d1b03d756addfb58aeb238d81abfdf8dd" }
+async-trait = "=0.1.92"
+uniffi = "=0.33.0"
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
+thiserror = "=2.0.21"
+base64 = "=0.22.1"
+zeroize = "=1.8.2"
+rand_core = { version = "=0.6.4", features = ["getrandom"] }
+sha2 = "=0.10.9"
+reqwest = { version = "=0.12.28", default-features = false, features = ["json", "rustls-tls-webpki-roots"] }
+rustls = { version = "=0.23.46", default-features = false, features = ["std", "ring", "tls12"] }
+tokio = { version = "=1.54.1", features = ["rt", "net", "time"] }
+webpki-roots = "=1.0.4"
+rcgen = { version = "=0.14.10", default-features = false, features = ["ring", "pem", "crypto"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"

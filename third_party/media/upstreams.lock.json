@@ -1,0 +1,2670 @@
+{
+  "schema": 1,
+  "baseline": "control2-task68",
+  "packages": [
+    {
+      "id": "sunshine",
+      "repository": "https://github.com/SunshineStream/Sunshine",
+      "revision": "738edb646494753fed1a4e4155389ae8e6e11fba",
+      "upstream_ref": "738edb646494753fed1a4e4155389ae8e6e11fba",
+      "archive_url": "https://codeload.github.com/SunshineStream/Sunshine/tar.gz/738edb646494753fed1a4e4155389ae8e6e11fba",
+      "archive_sha256": "c87d9ef6bf52c0948b510beed3db379d2dad7f3fcea1a4218b4b40079dfd66bb",
+      "license": "GPL-3.0-only",
+      "source_subdir": "sunshine",
+      "gitlinks": [
+        {
+          "path": "packaging/linux/flatpak/deps/flatpak-builder-tools",
+          "revision": "9d86d336a39b9af38b86f114b6ce5820fe260f91",
+          "repository": "https://github.com/flatpak/flatpak-builder-tools.git",
+          "excluded_reason": "Not used by the Windows Sunshine configuration (docs/tests/platform-specific support disabled)"
+        },
+        {
+          "path": "third-party/dockle",
+          "revision": "13ef435901c2db762dc859a66272fe3460385c20",
+          "repository": "https://github.com/LizardByte/dockle.git",
+          "excluded_reason": "Not used by the Windows Sunshine configuration (docs/tests/platform-specific support disabled)"
+        },
+        {
+          "path": "third-party/lizardbyte-common",
+          "revision": "f9d91e1d29b7473f58e43acde4579da4e56c4abe",
+          "repository": "https://github.com/LizardByte/lizardbyte-common.git",
+          "package": "lizardbyte-common-f9d91e1d29"
+        }
+      ],
+      "patch_series": [
+        {
+          "path": "scripts/media/patches/sunshine-internal-portable.patch",
+          "sha256": "43c927f19e8eda912af6d15e794f69d0d04f8a3dab3ba5f6ea0204bece73b0d1",
+          "reason": "Internal portable child-process bundle does not use or download WiX"
+        },
+        {
+          "path": "engine/host/windows/upstream/0001-oreach-controlled-host.patch",
+          "sha256": "ec90a93fd0c9b9631e30dbf4deae8d6da785f097cb1dcb5e2b1c93ef06697582",
+          "application": "controlled-host",
+          "reason": "Task52 controlled process, pairing, private state, display and UTF-8 integration"
+        }
+      ],
+      "build_options": {
+        "BUILD_DOCS": false,
+        "BUILD_TESTS": false,
+        "SUNSHINE_ENABLE_TRAY": false,
+        "SUNSHINE_USE_STATIC_QT": false,
+        "NPM_OFFLINE": true
+      },
+      "required_files": [
+        "CMakeLists.txt"
+      ],
+      "cpm_name": "sunshine",
+      "license_files": [
+        "LICENSE",
+        "NOTICE"
+      ]
+    },
+    {
+      "id": "lizardbyte-common-f9d91e1d29",
+      "repository": "https://github.com/LizardByte/lizardbyte-common",
+      "revision": "f9d91e1d29b7473f58e43acde4579da4e56c4abe",
+      "upstream_ref": "f9d91e1d29b7473f58e43acde4579da4e56c4abe",
+      "archive_url": "https://codeload.github.com/LizardByte/lizardbyte-common/tar.gz/f9d91e1d29b7473f58e43acde4579da4e56c4abe",
+      "archive_sha256": "b85d29c3df62d2297863ab506dffc631ecc60620f12435a3112f20cb9770028c",
+      "license": "MIT",
+      "source_subdir": "lizardbyte-common-f9d91e1d29",
+      "gitlinks": [
+        {
+          "path": "third-party/doxyconfig",
+          "revision": "b87f7e4e1dcd8a31c9a550cd7702b7420d89efac",
+          "repository": "https://github.com/LizardByte/doxyconfig.git",
+          "excluded_reason": "Not used by the Windows Sunshine configuration (docs/tests/platform-specific support disabled)"
+        },
+        {
+          "path": "third-party/googletest",
+          "revision": "f8d7d77c06936315286eb55f8de22cd23c188571",
+          "repository": "https://github.com/google/googletest.git",
+          "excluded_reason": "Not used by the Windows Sunshine configuration (docs/tests/platform-specific support disabled)"
+        }
+      ],
+      "patch_series": [],
+      "build_options": {},
+      "required_files": [
+        "CMakeLists.txt"
+      ],
+      "cpm_name": null,
+      "license_files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "moonlight-common-c",
+      "repository": "https://github.com/moonlight-stream/moonlight-common-c",
+      "revision": "b618ef257573b49d779ed8bf47ff1f46deca7154",
+      "upstream_ref": "b618ef257573b49d779ed8bf47ff1f46deca7154",
+      "archive_url": "https://codeload.github.com/moonlight-stream/moonlight-common-c/tar.gz/b618ef257573b49d779ed8bf47ff1f46deca7154",
+      "archive_sha256": "fc32098cbffec8a5c8b01c13a434692ef563d177c647e8ca2dd02de39b833ca4",
+      "license": "GPL-3.0-only",
+      "source_subdir": "moonlight-common-c",
+      "gitlinks": [
+        {
+          "path": "enet",
+          "revision": "98dbb897ac4a7208038e0782cddedf89dcf0723a",
+          "repository": "https://github.com/cgutman/enet.git",
+          "package": "enet-98dbb897ac"
+        },
+        {
+          "path": "nanors",
+          "revision": "a9b1636f9c98dbfdd0daeaf6982ccd24d1c30f29",
+          "repository": "https://github.com/sleepybishop/nanors.git",
+          "package": "nanors-a9b1636f9c"
+        }
+      ],
+      "patch_series": [],
+      "build_options": {},
+      "required_files": [
+        "CMakeLists.txt"
+      ],
+      "cpm_name": null,
+      "license_files": [
+        "LICENSE.txt"
+      ]
+    },
+    {
+      "id": "enet-98dbb897ac",
+      "repository": "https://github.com/cgutman/enet",
+      "revision": "98dbb897ac4a7208038e0782cddedf89dcf0723a",
+      "upstream_ref": "98dbb897ac4a7208038e0782cddedf89dcf0723a",
+      "archive_url": "https://codeload.github.com/cgutman/enet/tar.gz/98dbb897ac4a7208038e0782cddedf89dcf0723a",
+      "archive_sha256": "3ae998c53eeaf5a4ff50076174764afa493f3517eb6aab7b1f2f0e29d8c58477",
+      "license": "MIT",
+      "source_subdir": "enet-98dbb897ac",
+      "gitlinks": [],
+      "patch_series": [],
+      "build_options": {},
+      "required_files": [
+        "CMakeLists.txt"
+      ],
+      "cpm_name": null,
+      "license_files": [
+        "LICENSE",
+        "docs/license.dox"
+      ]
+    },
+    {
+      "id": "nanors-a9b1636f9c",
+      "repository": "https://github.com/sleepybishop/nanors",
+      "revision": "a9b1636f9c98dbfdd0daeaf6982ccd24d1c30f29",
+      "upstream_ref": "a9b1636f9c98dbfdd0daeaf6982ccd24d1c30f29",
+      "archive_url": "https://codeload.github.com/sleepybishop/nanors/tar.gz/a9b1636f9c98dbfdd0daeaf6982ccd24d1c30f29",
+      "archive_sha256": "cb12a4598d5a99f6bcc4633b684fdac7a87c7d627a81d986080840c63fd2db0f",
+      "license": "MIT",
+      "source_subdir": "nanors-a9b1636f9c",
+      "gitlinks": [],
+      "patch_series": [],
+      "build_options": {},
+      "required_files": [
+        "Makefile"
+      ],
+      "cpm_name": null,
+      "license_files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "moonlight-embedded",
+      "repository": "https://github.com/moonlight-stream/moonlight-embedded",
+      "revision": "33142e58ebd576085a076f4ce24881d20b3c4ef5",
+      "upstream_ref": "33142e58ebd576085a076f4ce24881d20b3c4ef5",
+      "archive_url": "https://codeload.github.com/moonlight-stream/moonlight-embedded/tar.gz/33142e58ebd576085a076f4ce24881d20b3c4ef5",
+      "archive_sha256": "7f3c9b385f72390c459e04a209d8bbae5ed71e1b22b80dd1044d4405af5a5039",
+      "license": "GPL-3.0-or-later",
+      "source_subdir": "moonlight-embedded",
+      "gitlinks": [
+        {
+          "path": "third_party/SDL_GameControllerDB",
+          "revision": "cbfc87488e446c446d5b5ded1d99a0df2273d499",
+          "repository": "https://github.com/gabomdq/SDL_GameControllerDB.git",
+          "excluded_reason": "Only libgamestream is consumed; original common-c is superseded by b618ef257573b49d779ed8bf47ff1f46deca7154"
+        },
+        {
+          "path": "third_party/moonlight-common-c",
+          "revision": "e44e4290ed19de4812dad0ac11211832598a6a34",
+          "repository": "https://github.com/moonlight-stream/moonlight-common-c.git",
+          "excluded_reason": "Only libgamestream is consumed; original common-c is superseded by b618ef257573b49d779ed8bf47ff1f46deca7154"
+        }
+      ],
+      "patch_series": [],
+      "build_options": {},
+      "required_files": [
+        "CMakeLists.txt"
+      ],
+      "cpm_name": null,
+      "license_files": [
+        "LICENSE",
+        "third_party/h264bitstream/LICENSE"
+      ]
+    },
+    {
+      "id": "build-deps",
+      "repository": "https://github.com/LizardByte/build-deps",
+      "revision": "d0ac5ef4b7673a8d8d2b03981ab5226cbf25810c",
+      "upstream_ref": "d0ac5ef4b7673a8d8d2b03981ab5226cbf25810c",
+      "archive_url": "https://codeload.github.com/LizardByte/build-deps/tar.gz/d0ac5ef4b7673a8d8d2b03981ab5226cbf25810c",
+      "archive_sha256": "54f1a3e1103f7da364d1ded146b402748de70c30187ba653b2e7f7c7540cb304",
+      "license": "MIT",
+      "source_subdir": "build-deps",
+      "gitlinks": [
+        {
+          "path": "third-party/FFmpeg/AMF",
+          "revision": "57ee0cfb0e1a08d9041f77435653794c1b012be0",
+          "repository": "https://github.com/GPUOpen-LibrariesAndSDKs/AMF.git",
+          "package": "amf-57ee0cfb0e"
+        },
+        {
+          "path": "third-party/FFmpeg/FFmpeg",
+          "revision": "946fcce07b6dcd0331c8cc609192aeff5e1924f8",
+          "repository": "https://github.com/FFmpeg/FFmpeg.git",
+          "package": "ffmpeg-946fcce07b"
+        },
+        {
+          "path": "third-party/FFmpeg/SVT-AV1",
+          "revision": "9292ec8e32bce26f781f277ec8739b53426c4300",
+          "repository": "https://github.com/LizardByte-infrastructure/SVT-AV1.git",
+          "package": "svt-av1-9292ec8e32"
+        },
+        {
+          "path": "third-party/FFmpeg/Vulkan-Headers",
+          "revision": "c46850864f4661461b0f6cb9922c058ffea4915e",
+          "repository": "https://github.com/KhronosGroup/Vulkan-Headers.git",
+          "package": "vulkan-headers-c46850864f"
+        },
+        {
+          "path": "third-party/FFmpeg/Vulkan-Loader",
+          "revision": "f866657ff687a36d767cd7783bab800e31ebafaa",
+          "repository": "https://github.com/KhronosGroup/Vulkan-Loader.git",
+          "package": "vulkan-loader-f866657ff6"
+        },
+        {
+          "path": "third-party/FFmpeg/x264",
+          "revision": "b35605ace3ddf7c1a5d67a2eb553f034aef41d55",
+          "repository": "https://github.com/LizardByte-infrastructure/x264.git",
+          "package": "x264-b35605ace3"
+        },
+        {
+          "path": "third-party/FFmpeg/x265_git",
+          "revision": "1d117bed4747758b51bd2c124d738527e30392cb",
+          "repository": "https://github.com/LizardByte-infrastructure/x265_git.git",
+          "package": "x265_git-1d117bed47"
+        }
+      ],
+      "patch_series": [],
+      "build_options": {},
+      "required_files": [
+        "CMakeLists.txt"
+      ],
+      "cpm_name": "build_deps",
+      "license_files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "amf-57ee0cfb0e",
+      "repository": "https://github.com/GPUOpen-LibrariesAndSDKs/AMF",
+      "revision": "57ee0cfb0e1a08d9041f77435653794c1b012be0",
+      "upstream_ref": "57ee0cfb0e1a08d9041f77435653794c1b012be0",
+      "archive_url": null,
+      "archive_sha256": null,
+      "license": "MIT",
+      "source_subdir": "amf-57ee0cfb0e",
+      "gitlinks": [],
+      "patch_series": [],
+      "build_options": {},
+      "required_files": [
+        "amf/public/include/core/Factory.h",
+        "LICENSE.txt"
+      ],
+      "cpm_name": null,
+      "files": [
+        {
+          "path": "LICENSE.txt",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/LICENSE.txt",
+          "sha256": "eb297397aaa455b5668ab67d216b83828466152dab123fa92384c6ec16b74170",
+          "git_blob_sha1": "7e6e2140915b281143e056ff88c941f7d31d64c2"
+        },
+        {
+          "path": "README.md",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/README.md",
+          "sha256": "3016e27a4089889866ba248e0f1037cd2c52717e49435a5041be289762e34b90",
+          "git_blob_sha1": "c0ba23138bd4621b7bfb715d94078c2bf9bed2bf"
+        },
+        {
+          "path": "amf/public/include/components/AMFXInput.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/AMFXInput.h",
+          "sha256": "d1944fb5ba936062a83deb4ba1f5b912a576052cb28946b9d0b2e71afcdd3ffa",
+          "git_blob_sha1": "92685ad750dcf2962f8c8bffb125bf5c4c4d111d"
+        },
+        {
+          "path": "amf/public/include/components/Ambisonic2SRenderer.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/Ambisonic2SRenderer.h",
+          "sha256": "27770ae77d2f7a16eca9ab1f8b9ce87cf0c0350425b950bdd39189c2c91a519a",
+          "git_blob_sha1": "63ac79770626cf7945cc4ccea3779c5930090869"
+        },
+        {
+          "path": "amf/public/include/components/AudioCapture.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/AudioCapture.h",
+          "sha256": "05a9ebc32217e69b6c4659f4744dbda9e5a2792f3e56bc1bcf61c15dcfd46cab",
+          "git_blob_sha1": "af5b4287689dd8265a5bc4d6191a052c2d21687d"
+        },
+        {
+          "path": "amf/public/include/components/Capture.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/Capture.h",
+          "sha256": "ea2f707d4dc4775d53d678f92cbf896055022826d5a8462f754335be9a762ef8",
+          "git_blob_sha1": "e0192d95401e705caa66a1a99b2af7345ee661ff"
+        },
+        {
+          "path": "amf/public/include/components/ChromaKey.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/ChromaKey.h",
+          "sha256": "a3a89490d44adaffc2fa2cccc14313f8f65e5af7a6431d89d85bd80e36c628a1",
+          "git_blob_sha1": "82b3516f38b2723ddf2a1faed8952edf18248a1c"
+        },
+        {
+          "path": "amf/public/include/components/ColorSpace.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/ColorSpace.h",
+          "sha256": "5f6757244c6aac90c613e42e34a94cad2b8fb60c790768ac1e998573e2685a13",
+          "git_blob_sha1": "1c3189c3e423bc6cd3eb8a6ce6ddc5c1f5b4496d"
+        },
+        {
+          "path": "amf/public/include/components/Component.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/Component.h",
+          "sha256": "4dda42a6e17247a0ce20803e500a869adb36fb33aedda8d314dd9fcbac499ef4",
+          "git_blob_sha1": "20a0a0959ce800e7e9c033cb83994a953d0b1498"
+        },
+        {
+          "path": "amf/public/include/components/ComponentCaps.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/ComponentCaps.h",
+          "sha256": "2479eb2a6174a1b63552c509abac1b701eddcab5a5eac5a7f4d9f40274d588b4",
+          "git_blob_sha1": "48197670dac9d464dbedaf1e6418fcba51117f9b"
+        },
+        {
+          "path": "amf/public/include/components/CursorCapture.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/CursorCapture.h",
+          "sha256": "7c22337ff313320bd7fe20ef0fb00756735012367a5daa7c621725030f578863",
+          "git_blob_sha1": "e21c169098b7ea2cf50acf0105711b7579fcb430"
+        },
+        {
+          "path": "amf/public/include/components/DisplayCapture.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/DisplayCapture.h",
+          "sha256": "aa09b9fde31d2d7da3d38590e1f38022e74796a2b6d2c6449b23f6f728815baf",
+          "git_blob_sha1": "6e3971e479aacd52d6228bc69c125bd84585b2e8"
+        },
+        {
+          "path": "amf/public/include/components/FFMPEGAudioConverter.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/FFMPEGAudioConverter.h",
+          "sha256": "9dde7e850c8bdecda82b0cee1b331294f6cc91b32b1d1504344a023cd4dda8af",
+          "git_blob_sha1": "5ce79cab608fbc88f8bf80806765658d7215ecdb"
+        },
+        {
+          "path": "amf/public/include/components/FFMPEGAudioDecoder.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/FFMPEGAudioDecoder.h",
+          "sha256": "92f50d789bc18d5ebd143b2925e124594a89110eef7efaa8189eb063bf2f3aa8",
+          "git_blob_sha1": "e0c324c6b9c9d9b868ec52f1ff6eedb1d2301dea"
+        },
+        {
+          "path": "amf/public/include/components/FFMPEGAudioEncoder.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/FFMPEGAudioEncoder.h",
+          "sha256": "2493067de9b3f540ffaae8a6466e57ef75af4772f037a81785b11ee9511029f5",
+          "git_blob_sha1": "872080b1931958cb365f386bfd247988b87d6892"
+        },
+        {
+          "path": "amf/public/include/components/FFMPEGComponents.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/FFMPEGComponents.h",
+          "sha256": "87a9ae9480c3af6210b1282d1768e36673fcc1ef4970afa6edaa74481cf0831b",
+          "git_blob_sha1": "a3fbaff2b01d4d6c5bbf7ad4f885dc70f555022f"
+        },
+        {
+          "path": "amf/public/include/components/FFMPEGEncoderAV1.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/FFMPEGEncoderAV1.h",
+          "sha256": "5d64b7d2d50ca17ba601885dcdb51bb16ef4dccf88323437967e8524f26194bc",
+          "git_blob_sha1": "0e5e3f06d69699ba92311229eac8e72a8da526fa"
+        },
+        {
+          "path": "amf/public/include/components/FFMPEGEncoderH264.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/FFMPEGEncoderH264.h",
+          "sha256": "3dae38db05bc55af525000c28559ff76625e0cddc2ad2c4c2af52eab69e915bc",
+          "git_blob_sha1": "ef5e74629a61b069a784b366df928b618ad8ad07"
+        },
+        {
+          "path": "amf/public/include/components/FFMPEGEncoderHEVC.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/FFMPEGEncoderHEVC.h",
+          "sha256": "3ad5cc5d3284b253a671499efa29c7a46b83a6e6373aad7142c7adcbfae31875",
+          "git_blob_sha1": "a5fec4f23c519a38073e0644e3412c6c52de5397"
+        },
+        {
+          "path": "amf/public/include/components/FFMPEGFileDemuxer.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/FFMPEGFileDemuxer.h",
+          "sha256": "be992e14086b04e2a7b5503471a6c262c58fda163c45ad6d00f8e425d9f4a820",
+          "git_blob_sha1": "60fd2934a91bbaf14c1676869c2367c77032c0d0"
+        },
+        {
+          "path": "amf/public/include/components/FFMPEGFileMuxer.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/FFMPEGFileMuxer.h",
+          "sha256": "3fefbe1aa7aaa4c000a97efb2e5ba26dc87ec15d11b07ceb0f43c768a1d589a2",
+          "git_blob_sha1": "a44676095e68bf7c0321fdece869ba80058af5aa"
+        },
+        {
+          "path": "amf/public/include/components/FFMPEGVideoDecoder.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/FFMPEGVideoDecoder.h",
+          "sha256": "297b0ab2291baeb44f30f03ffbf791a5603289ab34f625d60a33150f2be1f7b6",
+          "git_blob_sha1": "c844145d814c422ab31d8eb1738574f8e3cdc130"
+        },
+        {
+          "path": "amf/public/include/components/FRC.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/FRC.h",
+          "sha256": "5779e08444fa55c2cf91ccc655a012d17110f1b8336f197eabf0b8fef755b0ea",
+          "git_blob_sha1": "921c330c250f36505998581a03680ad2e72f6237"
+        },
+        {
+          "path": "amf/public/include/components/HQScaler.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/HQScaler.h",
+          "sha256": "714bd1aff002d4df5f2d468efdd487a5aeb46437b7b036abaaa286d953c55d13",
+          "git_blob_sha1": "ad72c16b7bab7ac41d4ab384c2dfc9fadecf05e6"
+        },
+        {
+          "path": "amf/public/include/components/MediaSource.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/MediaSource.h",
+          "sha256": "c4e168d29e3f7d9318435958c3c784ad4c497159a617bd7a5598a2951b1b15f6",
+          "git_blob_sha1": "1afdb6745ef69b2e36a7efc6c60145e6047a78df"
+        },
+        {
+          "path": "amf/public/include/components/PreAnalysis.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/PreAnalysis.h",
+          "sha256": "801a197f578104c4481d21f68c3dd6ea8fbe2f9774424277499c5de70d213662",
+          "git_blob_sha1": "cf4de6522406c013ca2e02ea18547a6f560913d9"
+        },
+        {
+          "path": "amf/public/include/components/PreProcessing.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/PreProcessing.h",
+          "sha256": "5a01d71e128cf8bcaa4945fe76d9aad0156c409df3b25616a75645ef15972dc3",
+          "git_blob_sha1": "ab59d826b7155e44f27b8e2aab81df29e527805b"
+        },
+        {
+          "path": "amf/public/include/components/SupportedCodecs.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/SupportedCodecs.h",
+          "sha256": "550900e56c8254bf9c42d1b1d6538a390f7f7d3bf4826ee385b019585cb6cd22",
+          "git_blob_sha1": "efdd9705371bc349d73e13ecd4839ff0768a2787"
+        },
+        {
+          "path": "amf/public/include/components/VQEnhancer.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/VQEnhancer.h",
+          "sha256": "146e7cd35acc846f6b75b696bbe13a5d790f885bc23d9913e7de66f515da789b",
+          "git_blob_sha1": "6d3468ab80a5b7707516bd2f1cf8f426215dfff4"
+        },
+        {
+          "path": "amf/public/include/components/VideoCapture.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/VideoCapture.h",
+          "sha256": "08f0162a631833f847d1b4b751e41e28b147a79ed19545b43631222d22e74507",
+          "git_blob_sha1": "db0f6c0b23fc0fe75111c02a2cc8ad8f643b1505"
+        },
+        {
+          "path": "amf/public/include/components/VideoConverter.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/VideoConverter.h",
+          "sha256": "86267b7d5d40f482c1a0468e1be6786df21096274be710cea1f88c960a40441d",
+          "git_blob_sha1": "f6d9b112e3bcb88afb1dcf8cfced3bcea395a0f6"
+        },
+        {
+          "path": "amf/public/include/components/VideoDecoderUVD.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/VideoDecoderUVD.h",
+          "sha256": "ca4ef379b6026c81189cc5a78ae90ca2055ac3a5cde2d7b4981908a058907ae4",
+          "git_blob_sha1": "9ac8c9a8fabd50e0ccbcdd892acca3bb1f3fb1d4"
+        },
+        {
+          "path": "amf/public/include/components/VideoEncoderAV1.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/VideoEncoderAV1.h",
+          "sha256": "f30779504b71f4e093c12f810c42f334b2fa4531515dda8c5f1aa70998ff8aba",
+          "git_blob_sha1": "c0117d2bd5bdd02ae2b2d978d142836b9c94cbb3"
+        },
+        {
+          "path": "amf/public/include/components/VideoEncoderHEVC.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/VideoEncoderHEVC.h",
+          "sha256": "a7f0463d583c442ee305840e324d74f8228accb82142f134a1f80cbf34a2e49c",
+          "git_blob_sha1": "b9fe0175867f36a4310ed92f14d98704307fe277"
+        },
+        {
+          "path": "amf/public/include/components/VideoEncoderVCE.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/VideoEncoderVCE.h",
+          "sha256": "142c76911e8870a0bddd30cb568a7c8bafa9887f0c81bbda0439ce3a07357e9c",
+          "git_blob_sha1": "5bce3ddde563347e0d378b40efb378e8dafbde0e"
+        },
+        {
+          "path": "amf/public/include/components/VideoStitch.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/VideoStitch.h",
+          "sha256": "9bc2d8477d67693b0cd4d433fbc6a5812277190f67be5f188f0206b463f256ec",
+          "git_blob_sha1": "0ae2af5275e7615f8bf7a84f04603ca04ff960e5"
+        },
+        {
+          "path": "amf/public/include/components/ZCamLiveStream.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/components/ZCamLiveStream.h",
+          "sha256": "3c6e6515a8fec111eb1847e349124a8c66c1e78be2d148bc0b8f85b9d9994e2d",
+          "git_blob_sha1": "7f4a6bbee8a2ed4ecf91313513d4ba032b4ca5f7"
+        },
+        {
+          "path": "amf/public/include/core/AudioBuffer.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/core/AudioBuffer.h",
+          "sha256": "74b4bbc22c66520c233f258dba0642c3f4de66ae02d16201c3e224f9238b5d5d",
+          "git_blob_sha1": "34f8adcf12889595894bc699351ea5956d946dea"
+        },
+        {
+          "path": "amf/public/include/core/Buffer.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/core/Buffer.h",
+          "sha256": "3e52733b46e168f1b0118381df1ce17eed17353ca89b39c77394f59e254aef67",
+          "git_blob_sha1": "c9d55d12f21bbfb93c8395ad4b9afe17db687457"
+        },
+        {
+          "path": "amf/public/include/core/Compute.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/core/Compute.h",
+          "sha256": "2d8c675431ab1697303b492c8ac94921aaa8fb6e1dae24166b4b9dca0874fbc3",
+          "git_blob_sha1": "b457e04553bd66a0cb2dd6f740769fda840ad782"
+        },
+        {
+          "path": "amf/public/include/core/ComputeFactory.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/core/ComputeFactory.h",
+          "sha256": "50acf69fb670bc6cf093384d1b698bf9e44cda8dd49e02ef24eacfb86ad8ccae",
+          "git_blob_sha1": "e335ee31c0dec4c729fa80744a803b8b20edf1e9"
+        },
+        {
+          "path": "amf/public/include/core/Context.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/core/Context.h",
+          "sha256": "3fea2ed1b3ea85146757f156124e4fbc48dbe51a1f08b13e67cf667a60d98f90",
+          "git_blob_sha1": "c6094fd57a3ad0a46020e45304bdda2b0256339f"
+        },
+        {
+          "path": "amf/public/include/core/CurrentTime.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/core/CurrentTime.h",
+          "sha256": "76d16ba57d48ae9e457f3d904698a1e7c625007ac8887db9bcecdb90fd36d835",
+          "git_blob_sha1": "c8a559ad9d8b84453ecf935f370b5de33bd812c0"
+        },
+        {
+          "path": "amf/public/include/core/D3D12AMF.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/core/D3D12AMF.h",
+          "sha256": "f05771305598b534e1efa0dd28825267ea87418c477b198e373f6764d060c666",
+          "git_blob_sha1": "7ad2d74f121d0386ef26e96638c596b71caebf52"
+        },
+        {
+          "path": "amf/public/include/core/Data.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/core/Data.h",
+          "sha256": "eaac4d80dd3215638c70f8a4ca01791d26d9df77586f665a772bb51907a8035b",
+          "git_blob_sha1": "7067606b51aee5ed783537e0a5ffe9e1fe01bfbb"
+        },
+        {
+          "path": "amf/public/include/core/Debug.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/core/Debug.h",
+          "sha256": "56666589bf6ad20c6286a048da751c2d7722f70c73d962ee3c205a6d709b6aff",
+          "git_blob_sha1": "40610b01ce3a276e90f39771939036e344c64d19"
+        },
+        {
+          "path": "amf/public/include/core/Dump.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/core/Dump.h",
+          "sha256": "ad84b703ef040e2073031f14dcc40b5de7872de882c412df3543b69dbc38ae13",
+          "git_blob_sha1": "3c3aabea8a2568e38261bccee43eb49b3db2622e"
+        },
+        {
+          "path": "amf/public/include/core/Factory.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/core/Factory.h",
+          "sha256": "644814e97dd359f08d66a73748b60262149b106d28423c31b573cecb4be57979",
+          "git_blob_sha1": "a9f32f5762f38dfe9b169d3b5e00bfada7d08fb1"
+        },
+        {
+          "path": "amf/public/include/core/Interface.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/core/Interface.h",
+          "sha256": "304f6d6077e9b0733859d44a5e43a343ae374c8fe72c7d79741c0aca89c21162",
+          "git_blob_sha1": "96117f0e80bfa8a81dfc229e588320d961890db3"
+        },
+        {
+          "path": "amf/public/include/core/Plane.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/core/Plane.h",
+          "sha256": "5ad5165e9de2afcfc2da828e8704c838b1f82e8ead7422fbcfc32c758672e1f3",
+          "git_blob_sha1": "6d3e9f946e9c40dc5fc8e67357a0d657d144705b"
+        },
+        {
+          "path": "amf/public/include/core/Platform.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/core/Platform.h",
+          "sha256": "c060dc2466d0d886d1a09e5fea891aa3bc2efd08dc8d5ef59faa4d0a7f42abd4",
+          "git_blob_sha1": "06b9fdf56569cdb1d7ee52d9d0121ecf83dbfb72"
+        },
+        {
+          "path": "amf/public/include/core/PropertyStorage.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/core/PropertyStorage.h",
+          "sha256": "0059b787e78cd7c4e57212ccaab56ad7e17e9474a31337da0eac5b2d056a5dd8",
+          "git_blob_sha1": "9fb87bec0273de9965796ca6e0aa4df1176dcf80"
+        },
+        {
+          "path": "amf/public/include/core/PropertyStorageEx.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/core/PropertyStorageEx.h",
+          "sha256": "8e2f86af773360c2a7572eb157e7ebf017b7c87db9f4b672ef7644567bf6b890",
+          "git_blob_sha1": "068074e354700f19c74e4d5f8c15831f64267fe2"
+        },
+        {
+          "path": "amf/public/include/core/Result.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/core/Result.h",
+          "sha256": "a469ff33875484b5762199da757819056ff4a7535bfdcec1f4cf2ffc403b98f2",
+          "git_blob_sha1": "350b72f65b7a54d1275c50f959b141e0346c4dc3"
+        },
+        {
+          "path": "amf/public/include/core/Surface.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/core/Surface.h",
+          "sha256": "262cfecd26ac501e12251e7cd6131e40d312f57f49c1b19aed797440da007f63",
+          "git_blob_sha1": "39da7d8beadccc0fc415ba8499bd5f78d3ffd633"
+        },
+        {
+          "path": "amf/public/include/core/Trace.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/core/Trace.h",
+          "sha256": "ae8c5fee671f02b90d3ccab312cfa6f74424351f070a7dd4ed7aba437fd55c30",
+          "git_blob_sha1": "69b80739487b03739742537773644e42180df6ff"
+        },
+        {
+          "path": "amf/public/include/core/Variant.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/core/Variant.h",
+          "sha256": "be4e3db8f1c11b737e22367b8d16b170bfd9a178fdcd912d63f4a1b18e5f7ae1",
+          "git_blob_sha1": "2583c119c19b40b1e1e11ec9bbd7b75a8fa13e27"
+        },
+        {
+          "path": "amf/public/include/core/Version.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/core/Version.h",
+          "sha256": "6af458e256d2af9a9eee4c9930d55d28d1cacf6e0f4102f1ccc03720f697ea48",
+          "git_blob_sha1": "9fd3d7a3400549dd0fd58aff3377bb5cb31653ad"
+        },
+        {
+          "path": "amf/public/include/core/VulkanAMF.h",
+          "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/AMF/57ee0cfb0e1a08d9041f77435653794c1b012be0/amf/public/include/core/VulkanAMF.h",
+          "sha256": "a7cd8455fb5dd1b7a09bb4a770235d4cde7cf9549a0c6604dc5300e0c5e6ba4e",
+          "git_blob_sha1": "1de8bb62722164f3002ebe48fd32b8a4815603f8"
+        }
+      ],
+      "source_kind": "git-files",
+      "source_manifest_sha256": "f788b1a7343e2da77c73623d8485f1254813369947974ff43c5f555d7c73a50a",
+      "license_files": [
+        "LICENSE.txt"
+      ],
+      "selection_reason": "build-deps cmake/ffmpeg/amf.cmake consumes only LICENSE.txt and amf/public/include; historical third-party binaries excluded"
+    },
+    {
+      "id": "ffmpeg-946fcce07b",
+      "repository": "https://github.com/FFmpeg/FFmpeg",
+      "revision": "946fcce07b6dcd0331c8cc609192aeff5e1924f8",
+      "upstream_ref": "946fcce07b6dcd0331c8cc609192aeff5e1924f8",
+      "archive_url": "https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/946fcce07b6dcd0331c8cc609192aeff5e1924f8",
+      "archive_sha256": "0aa2b1de2a5698b20a23e93d539a9a8e82ca0117496c5bdf05d198805f42bb3b",
+      "license": "GPL-2.0-or-later",
+      "source_subdir": "ffmpeg-946fcce07b",
+      "gitlinks": [],
+      "patch_series": [],
+      "build_options": {
+        "client_shared": true,
+        "client_gpl": true,
+        "client_libx264": true,
+        "client_autodetect": false,
+        "client_decoders": [
+          "h264",
+          "pcm_s16le"
+        ],
+        "client_fixture_tools": [
+          "ffmpeg",
+          "ffprobe"
+        ],
+        "sunshine": "pinned-build-deps-prepared-archive"
+      },
+      "required_files": [
+        "configure"
+      ],
+      "cpm_name": null,
+      "license_files": [
+        "COPYING.GPLv2",
+        "COPYING.GPLv3",
+        "COPYING.LGPLv2.1",
+        "COPYING.LGPLv3",
+        "LICENSE.md"
+      ]
+    },
+    {
+      "id": "svt-av1-9292ec8e32",
+      "repository": "https://github.com/LizardByte-infrastructure/SVT-AV1",
+      "revision": "9292ec8e32bce26f781f277ec8739b53426c4300",
+      "upstream_ref": "9292ec8e32bce26f781f277ec8739b53426c4300",
+      "archive_url": "https://codeload.github.com/LizardByte-infrastructure/SVT-AV1/tar.gz/9292ec8e32bce26f781f277ec8739b53426c4300",
+      "archive_sha256": "bf7e53dd132ff423d611af86f58bdc6dc18a2b3456f572097a5386ec8f83cc95",
+      "license": "BSD-3-Clause-Clear AND BSD-2-Clause",
+      "source_subdir": "svt-av1-9292ec8e32",
+      "gitlinks": [],
+      "patch_series": [],
+      "build_options": {},
+      "required_files": [
+        "CMakeLists.txt"
+      ],
+      "cpm_name": null,
+      "license_files": [
+        "LICENSE-BSD2.md",
+        "LICENSE.md",
+        "third_party/fastfeat/LICENSE",
+        "third_party/safestringlib/LICENSE"
+      ]
+    },
+    {
+      "id": "vulkan-headers-c46850864f",
+      "repository": "https://github.com/KhronosGroup/Vulkan-Headers",
+      "revision": "c46850864f4661461b0f6cb9922c058ffea4915e",
+      "upstream_ref": "c46850864f4661461b0f6cb9922c058ffea4915e",
+      "archive_url": "https://codeload.github.com/KhronosGroup/Vulkan-Headers/tar.gz/c46850864f4661461b0f6cb9922c058ffea4915e",
+      "archive_sha256": "539ff8eaa4abf22fddbd98225c68a0c5ddb940075a4048c8b7f5d04449070a4e",
+      "license": "Apache-2.0 OR MIT",
+      "source_subdir": "vulkan-headers-c46850864f",
+      "gitlinks": [],
+      "patch_series": [],
+      "build_options": {},
+      "required_files": [
+        "CMakeLists.txt"
+      ],
+      "cpm_name": null,
+      "license_files": [
+        "LICENSE.md",
+        "LICENSES/Apache-2.0.txt",
+        "LICENSES/MIT.txt"
+      ]
+    },
+    {
+      "id": "vulkan-loader-f866657ff6",
+      "repository": "https://github.com/KhronosGroup/Vulkan-Loader",
+      "revision": "f866657ff687a36d767cd7783bab800e31ebafaa",
+      "upstream_ref": "f866657ff687a36d767cd7783bab800e31ebafaa",
+      "archive_url": "https://codeload.github.com/KhronosGroup/Vulkan-Loader/tar.gz/f866657ff687a36d767cd7783bab800e31ebafaa",
+      "archive_sha256": "02937f07f3ed02f5b8b7c7f8e11ada912bf76cee9d0440428cbd0cd00aba4f0b",
+      "license": "Apache-2.0 AND MIT",
+      "source_subdir": "vulkan-loader-f866657ff6",
+      "gitlinks": [],
+      "patch_series": [],
+      "build_options": {},
+      "required_files": [
+        "CMakeLists.txt"
+      ],
+      "cpm_name": null,
+      "license_files": [
+        "LICENSE.txt"
+      ]
+    },
+    {
+      "id": "x264-b35605ace3",
+      "repository": "https://github.com/LizardByte-infrastructure/x264",
+      "revision": "b35605ace3ddf7c1a5d67a2eb553f034aef41d55",
+      "upstream_ref": "b35605ace3ddf7c1a5d67a2eb553f034aef41d55",
+      "archive_url": "https://codeload.github.com/LizardByte-infrastructure/x264/tar.gz/b35605ace3ddf7c1a5d67a2eb553f034aef41d55",
+      "archive_sha256": "cd71a7515b0e9a012e1ac9b1f8415bebcaf6fc97d4db32286642ac4c0fbe24f9",
+      "license": "GPL-2.0-or-later",
+      "source_subdir": "x264-b35605ace3",
+      "gitlinks": [],
+      "patch_series": [],
+      "build_options": {
+        "client_fixture_static": true,
+        "client_fixture_cli": false,
+        "client_fixture_asm": false
+      },
+      "required_files": [
+        "configure"
+      ],
+      "cpm_name": null,
+      "license_files": [
+        "COPYING"
+      ]
+    },
+    {
+      "id": "x265_git-1d117bed47",
+      "repository": "https://github.com/LizardByte-infrastructure/x265_git",
+      "revision": "1d117bed4747758b51bd2c124d738527e30392cb",
+      "upstream_ref": "1d117bed4747758b51bd2c124d738527e30392cb",
+      "archive_url": "https://codeload.github.com/LizardByte-infrastructure/x265_git/tar.gz/1d117bed4747758b51bd2c124d738527e30392cb",
+      "archive_sha256": "2fc3a96c2423db101f29b714d3551f1126a35c94dc5f5160633c70d482d1af6d",
+      "license": "GPL-2.0-or-later",
+      "source_subdir": "x265_git-1d117bed47",
+      "gitlinks": [],
+      "patch_series": [],
+      "build_options": {},
+      "required_files": [
+        "COPYING"
+      ],
+      "cpm_name": null,
+      "license_files": [
+        "COPYING",
+        "source/dynamicHDR10/LICENSE.txt"
+      ]
+    },
+    {
+      "id": "libdisplaydevice",
+      "repository": "https://github.com/LizardByte/libdisplaydevice",
+      "revision": "a2afc0430d44223c25a2ebc598000f78b338aa52",
+      "upstream_ref": "v2026.1008.124543",
+      "archive_url": "https://codeload.github.com/LizardByte/libdisplaydevice/tar.gz/a2afc0430d44223c25a2ebc598000f78b338aa52",
+      "archive_sha256": "91fd39e946aa876640527ea9e44c2892726764b430d182e7f8f5f4ee0df63a06",
+      "license": "MIT",
+      "source_subdir": "libdisplaydevice",
+      "gitlinks": [
+        {
+          "path": "third-party/dockle",
+          "revision": "c1304a7ccabf41c9ab53579289174d7bf820b895",
+          "repository": "https://github.com/LizardByte/dockle.git",
+          "excluded_reason": "Not used by the Windows Sunshine configuration (docs/tests/platform-specific support disabled)"
+        },
+        {
+          "path": "third-party/lizardbyte-common",
+          "revision": "f9d91e1d29b7473f58e43acde4579da4e56c4abe",
+          "repository": "https://github.com/LizardByte/lizardbyte-common.git",
+          "excluded_reason": "Not used by the Windows Sunshine configuration (docs/tests/platform-specific support disabled)"
+        }
+      ],
+      "patch_series": [],
+      "build_options": {},
+      "required_files": [
+        "CMakeLists.txt"
+      ],
+      "cpm_name": "libdisplaydevice",
+      "license_files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "libvirtualhid",
+      "repository": "https://github.com/LizardByte/libvirtualhid",
+      "revision": "dd8153df338c6fb399ea4a048fa97b4c536f12a0",
+      "upstream_ref": "dd8153df338c6fb399ea4a048fa97b4c536f12a0",
+      "archive_url": "https://codeload.github.com/LizardByte/libvirtualhid/tar.gz/dd8153df338c6fb399ea4a048fa97b4c536f12a0",
+      "archive_sha256": "ac92e8929bb696bf055beae36223be887e7c9ff0e577753b5aa5a0d368868ffd",
+      "license": "MIT",
+      "source_subdir": "libvirtualhid",
+      "gitlinks": [
+        {
+          "path": "third-party/dockle",
+          "revision": "13ef435901c2db762dc859a66272fe3460385c20",
+          "repository": "https://github.com/LizardByte/dockle.git",
+          "excluded_reason": "Not used by the Windows Sunshine configuration (docs/tests/platform-specific support disabled)"
+        },
+        {
+          "path": "third-party/lizardbyte-common",
+          "revision": "f9d91e1d29b7473f58e43acde4579da4e56c4abe",
+          "repository": "https://github.com/LizardByte/lizardbyte-common.git",
+          "package": "lizardbyte-common-f9d91e1d29"
+        }
+      ],
+      "patch_series": [
+        {
+          "path": "scripts/media/patches/libvirtualhid-mit-input.patch",
+          "sha256": "aab9d299cc4f36b4af6a0d2f2728d1f10f02cd22b7fdf0494894d4eb812eba46",
+          "reason": "Use upstream SendInput and unavailable license API; disable driver path and remove SAL headers"
+        }
+      ],
+      "build_options": {
+        "LIBVIRTUALHID_BUILD_WINDOWS_DRIVER": false,
+        "LIBVIRTUALHID_BUILD_WINDOWS_BROKER": false,
+        "LIBVIRTUALHID_BUILD_MACOS_BROKER": false,
+        "LIBVIRTUALHID_BUILD_TOOLS": false,
+        "LIBVIRTUALHID_INSTALL": false
+      },
+      "required_files": [
+        "CMakeLists.txt"
+      ],
+      "cpm_name": "libvirtualhid",
+      "license_files": [
+        "LICENSES/MIT.md",
+        "LICENSES/HIDMaestro-MIT.md",
+        "LICENSES/license-map.md"
+      ]
+    },
+    {
+      "id": "sunshine-common-c",
+      "repository": "https://github.com/moonlight-stream/moonlight-common-c",
+      "revision": "b4ee1cea3d19e13c0b37c26585e6b1ee174effcb",
+      "upstream_ref": "b4ee1cea3d19e13c0b37c26585e6b1ee174effcb",
+      "archive_url": "https://codeload.github.com/moonlight-stream/moonlight-common-c/tar.gz/b4ee1cea3d19e13c0b37c26585e6b1ee174effcb",
+      "archive_sha256": "93103b6a7453b0e1ee1af1baf09ff59d34859b62f96469bdebf12e6d3c84b285",
+      "license": "GPL-3.0-only",
+      "source_subdir": "sunshine-common-c",
+      "gitlinks": [
+        {
+          "path": "enet",
+          "revision": "98dbb897ac4a7208038e0782cddedf89dcf0723a",
+          "repository": "https://github.com/cgutman/enet.git",
+          "package": "enet-98dbb897ac"
+        },
+        {
+          "path": "nanors",
+          "revision": "a9b1636f9c98dbfdd0daeaf6982ccd24d1c30f29",
+          "repository": "https://github.com/sleepybishop/nanors.git",
+          "package": "nanors-a9b1636f9c"
+        }
+      ],
+      "patch_series": [],
+      "build_options": {},
+      "required_files": [
+        "CMakeLists.txt"
+      ],
+      "cpm_name": "moonlight-common-c",
+      "license_files": [
+        "LICENSE.txt"
+      ]
+    },
+    {
+      "id": "simple-web-server",
+      "repository": "https://github.com/LizardByte-infrastructure/Simple-Web-Server",
+      "revision": "546895a93a29062bb178367b46c7afb72da9881e",
+      "upstream_ref": "546895a93a29062bb178367b46c7afb72da9881e",
+      "archive_url": "https://codeload.github.com/LizardByte-infrastructure/Simple-Web-Server/tar.gz/546895a93a29062bb178367b46c7afb72da9881e",
+      "archive_sha256": "de46eeceb87f6d8ff30a494ed9d3b915844a179b32067f8347ee854a07fd3c8c",
+      "license": "MIT",
+      "source_subdir": "simple-web-server",
+      "gitlinks": [],
+      "patch_series": [],
+      "build_options": {},
+      "required_files": [
+        "CMakeLists.txt"
+      ],
+      "cpm_name": "simple_web_server",
+      "license_files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "nvapi",
+      "repository": "https://github.com/NVIDIA/nvapi",
+      "revision": "51e5aae4bc40c3ccd3fb7d4dfd94256e7bfc496e",
+      "upstream_ref": "51e5aae4bc40c3ccd3fb7d4dfd94256e7bfc496e",
+      "archive_url": "https://codeload.github.com/NVIDIA/nvapi/tar.gz/51e5aae4bc40c3ccd3fb7d4dfd94256e7bfc496e",
+      "archive_sha256": "8231f0c4ddd2473e34d891bc4a627f02cb7d01a43c5e69ed8670c85e00a89cdc",
+      "license": "MIT",
+      "source_subdir": "nvapi",
+      "gitlinks": [],
+      "patch_series": [],
+      "build_options": {},
+      "required_files": [
+        "README.md"
+      ],
+      "cpm_name": "nvapi",
+      "license_files": [
+        "License.txt"
+      ]
+    },
+    {
+      "id": "vigemclient",
+      "repository": "https://github.com/LizardByte/Virtual-Gamepad-Emulation-Client",
+      "revision": "8d71f6740ffff4671cdadbca255ce528e3cd3fef",
+      "upstream_ref": "8d71f6740ffff4671cdadbca255ce528e3cd3fef",
+      "archive_url": "https://codeload.github.com/LizardByte/Virtual-Gamepad-Emulation-Client/tar.gz/8d71f6740ffff4671cdadbca255ce528e3cd3fef",
+      "archive_sha256": "27907cba8c017de220b66e036ed04a39f5eacb9182846700047420aef2f5cd0e",
+      "license": "MIT",
+      "source_subdir": "vigemclient",
+      "gitlinks": [],
+      "patch_series": [],
+      "build_options": {},
+      "required_files": [
+        "CMakeLists.txt"
+      ],
+      "cpm_name": "vigemclient",
+      "license_files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "nv-codec-11",
+      "repository": "https://github.com/FFmpeg/nv-codec-headers",
+      "revision": "625b3199e94db49e3bb0dc797fc4cffbf7115d81",
+      "upstream_ref": "n11.0.10.3",
+      "archive_url": "https://codeload.github.com/FFmpeg/nv-codec-headers/tar.gz/625b3199e94db49e3bb0dc797fc4cffbf7115d81",
+      "archive_sha256": "7f45d3e0afd1fc57edc76c414246354258fe2a5a0c6c6c97e499ed3bc267443b",
+      "license": "MIT",
+      "source_subdir": "nv-codec-11",
+      "gitlinks": [],
+      "patch_series": [],
+      "build_options": {},
+      "required_files": [
+        "Makefile"
+      ],
+      "cpm_name": "nv_codec_headers_11",
+      "license_files": [
+        "include/ffnvcodec/dynlink_cuda.h",
+        "include/ffnvcodec/dynlink_cuviddec.h",
+        "include/ffnvcodec/dynlink_loader.h",
+        "include/ffnvcodec/dynlink_nvcuvid.h",
+        "include/ffnvcodec/nvEncodeAPI.h"
+      ]
+    },
+    {
+      "id": "nv-codec-12",
+      "repository": "https://github.com/FFmpeg/nv-codec-headers",
+      "revision": "956b49b0d3a19465e8eb997b7e39c548ad9dd4b2",
+      "upstream_ref": "n12.0.16.2",
+      "archive_url": "https://codeload.github.com/FFmpeg/nv-codec-headers/tar.gz/956b49b0d3a19465e8eb997b7e39c548ad9dd4b2",
+      "archive_sha256": "6461271a1032ee9f0c1b5e83c8dd14aec643aa0a5b555b123b031fbc3c75a1ae",
+      "license": "MIT",
+      "source_subdir": "nv-codec-12",
+      "gitlinks": [],
+      "patch_series": [],
+      "build_options": {},
+      "required_files": [
+        "Makefile"
+      ],
+      "cpm_name": "nv_codec_headers_12",
+      "license_files": [
+        "include/ffnvcodec/dynlink_cuda.h",
+        "include/ffnvcodec/dynlink_cuviddec.h",
+        "include/ffnvcodec/dynlink_loader.h",
+        "include/ffnvcodec/dynlink_nvcuvid.h",
+        "include/ffnvcodec/nvEncodeAPI.h"
+      ]
+    },
+    {
+      "id": "nv-codec-13",
+      "repository": "https://github.com/FFmpeg/nv-codec-headers",
+      "revision": "88fee5c37318c991a8762d423530f91681e32e3a",
+      "upstream_ref": "n13.0.19.1",
+      "archive_url": "https://codeload.github.com/FFmpeg/nv-codec-headers/tar.gz/88fee5c37318c991a8762d423530f91681e32e3a",
+      "archive_sha256": "a5f838f82e6208505102c2ce257673288846b18092f1f66368340b1338cd93f4",
+      "license": "MIT",
+      "source_subdir": "nv-codec-13",
+      "gitlinks": [],
+      "patch_series": [],
+      "build_options": {},
+      "required_files": [
+        "Makefile"
+      ],
+      "cpm_name": "nv_codec_headers_13",
+      "license_files": [
+        "include/ffnvcodec/dynlink_cuda.h",
+        "include/ffnvcodec/dynlink_cuviddec.h",
+        "include/ffnvcodec/dynlink_loader.h",
+        "include/ffnvcodec/dynlink_nvcuvid.h",
+        "include/ffnvcodec/nvEncodeAPI.h"
+      ]
+    },
+    {
+      "id": "nv-codec-13-1",
+      "repository": "https://github.com/FFmpeg/nv-codec-headers",
+      "revision": "0a6fba9a2820628b8103464f4c8753ee05838baa",
+      "upstream_ref": "n13.1.15.0",
+      "archive_url": "https://codeload.github.com/FFmpeg/nv-codec-headers/tar.gz/0a6fba9a2820628b8103464f4c8753ee05838baa",
+      "archive_sha256": "1d2070546de622fd6074a99d4b283e727988b7c3624ef85f97b88962264314d2",
+      "license": "MIT",
+      "source_subdir": "nv-codec-13-1",
+      "gitlinks": [],
+      "patch_series": [],
+      "build_options": {},
+      "required_files": [
+        "Makefile"
+      ],
+      "cpm_name": "nv_codec_headers_13_1",
+      "license_files": [
+        "include/ffnvcodec/dynlink_cuda.h",
+        "include/ffnvcodec/dynlink_cuviddec.h",
+        "include/ffnvcodec/dynlink_loader.h",
+        "include/ffnvcodec/dynlink_nvcuvid.h",
+        "include/ffnvcodec/nvEncodeAPI.h"
+      ]
+    },
+    {
+      "id": "sdl2",
+      "repository": "https://github.com/libsdl-org/SDL",
+      "revision": "5d249570393f7a37e037abf22cd6012a4cc56a71",
+      "upstream_ref": "5d249570393f7a37e037abf22cd6012a4cc56a71",
+      "archive_url": "https://codeload.github.com/libsdl-org/SDL/tar.gz/5d249570393f7a37e037abf22cd6012a4cc56a71",
+      "archive_sha256": "10f1194f8d2e4a73ca1c7c553b3189d0b68ab9ef3544e8d2a268e4429456b373",
+      "license": "Zlib",
+      "source_subdir": "sdl2",
+      "gitlinks": [],
+      "patch_series": [],
+      "build_options": {
+        "SDL_SHARED": true,
+        "SDL_STATIC": false,
+        "SDL_TEST": false,
+        "SDL_TESTS": false
+      },
+      "required_files": [
+        "CMakeLists.txt"
+      ],
+      "cpm_name": null,
+      "license_files": [
+        "LICENSE.txt",
+        "src/hidapi/LICENSE-bsd.txt",
+        "src/hidapi/LICENSE-gpl3.txt",
+        "src/hidapi/LICENSE-orig.txt",
+        "src/hidapi/LICENSE.txt",
+        "test/COPYING",
+        "visualtest/COPYING.txt"
+      ]
+    },
+    {
+      "id": "openssl",
+      "repository": "https://github.com/openssl/openssl",
+      "revision": "c1eeb9406b6142148f267594197d853403d10208",
+      "upstream_ref": "c1eeb9406b6142148f267594197d853403d10208",
+      "archive_url": "https://codeload.github.com/openssl/openssl/tar.gz/c1eeb9406b6142148f267594197d853403d10208",
+      "archive_sha256": "4309c87a7ccb6bd73e1f89f73575d21d49ba924d950925bec48821855f372fbc",
+      "license": "Apache-2.0",
+      "source_subdir": "openssl",
+      "gitlinks": [
+        {
+          "path": "cloudflare-quiche",
+          "revision": "7ab6a55cfe471267d61e4d28ba43d41defcd87e0",
+          "repository": "https://github.com/cloudflare/quiche",
+          "excluded_reason": "Not used by the Windows Sunshine configuration (docs/tests/platform-specific support disabled)"
+        },
+        {
+          "path": "fuzz/corpora",
+          "revision": "ce771805c094d098c25a218bc8e9f7344eccbc5a",
+          "repository": "https://github.com/openssl/fuzz-corpora",
+          "excluded_reason": "Not used by the Windows Sunshine configuration (docs/tests/platform-specific support disabled)"
+        },
+        {
+          "path": "gost-engine",
+          "revision": "74b1f4fddbc2d6de969815b1992ddc1ae7c643fe",
+          "repository": "https://github.com/gost-engine/engine",
+          "excluded_reason": "Not used by the Windows Sunshine configuration (docs/tests/platform-specific support disabled)"
+        },
+        {
+          "path": "krb5",
+          "revision": "784c38f50e70a739400cdd3f2620bac2e2788e6c",
+          "repository": "https://github.com/krb5/krb5",
+          "excluded_reason": "Not used by the Windows Sunshine configuration (docs/tests/platform-specific support disabled)"
+        },
+        {
+          "path": "oqs-provider",
+          "revision": "7bc597c04b534ddea9b6654481deb31ded8e1bbc",
+          "repository": "https://github.com/open-quantum-safe/oqs-provider.git",
+          "excluded_reason": "Not used by the Windows Sunshine configuration (docs/tests/platform-specific support disabled)"
+        },
+        {
+          "path": "pkcs11-provider",
+          "revision": "898b1079d95453dc5d0f378dd15a75b99252caf3",
+          "repository": "https://github.com/latchset/pkcs11-provider.git",
+          "excluded_reason": "Not used by the Windows Sunshine configuration (docs/tests/platform-specific support disabled)"
+        },
+        {
+          "path": "pyca-cryptography",
+          "revision": "7e33b0e7739d633c77b8c478620167f693ed13f4",
+          "repository": "https://github.com/pyca/cryptography.git",
+          "excluded_reason": "Not used by the Windows Sunshine configuration (docs/tests/platform-specific support disabled)"
+        },
+        {
+          "path": "python-ecdsa",
+          "revision": "4096fa01715929e08b97e73f3173aee9d57f2a3f",
+          "repository": "https://github.com/tlsfuzzer/python-ecdsa",
+          "excluded_reason": "Not used by the Windows Sunshine configuration (docs/tests/platform-specific support disabled)"
+        },
+        {
+          "path": "tlsfuzzer",
+          "revision": "61f45d9701294fd87ef92d2a7e3dfb076653a562",
+          "repository": "https://github.com/tlsfuzzer/tlsfuzzer",
+          "excluded_reason": "Not used by the Windows Sunshine configuration (docs/tests/platform-specific support disabled)"
+        },
+        {
+          "path": "tlslite-ng",
+          "revision": "77ef321dde1a9e6bcf94d73c80f8789a770d8031",
+          "repository": "https://github.com/tlsfuzzer/tlslite-ng",
+          "excluded_reason": "Not used by the Windows Sunshine configuration (docs/tests/platform-specific support disabled)"
+        },
+        {
+          "path": "wycheproof",
+          "revision": "2196000605e45d91097147c9c71f26b72af58003",
+          "repository": "https://github.com/google/wycheproof",
+          "excluded_reason": "Not used by the Windows Sunshine configuration (docs/tests/platform-specific support disabled)"
+        }
+      ],
+      "patch_series": [],
+      "build_options": {
+        "shared": false,
+        "module": false,
+        "engine": false,
+        "zlib": false,
+        "tests": false,
+        "windows_target": "mingw64",
+        "android_targets": [
+          "android-arm64",
+          "android-x86_64"
+        ],
+        "android_api": 24
+      },
+      "required_files": [
+        "README.md"
+      ],
+      "cpm_name": null,
+      "license_files": [
+        "LICENSE.txt"
+      ],
+      "gitmodules_export_ignored": true
+    },
+    {
+      "id": "opus",
+      "repository": "https://github.com/xiph/opus",
+      "revision": "22244de5a79bd1d6d623c32e72bf1954b56235be",
+      "upstream_ref": "22244de5a79bd1d6d623c32e72bf1954b56235be",
+      "archive_url": "https://codeload.github.com/xiph/opus/tar.gz/22244de5a79bd1d6d623c32e72bf1954b56235be",
+      "archive_sha256": "3267aa969b2b26542417f57819a5bc25d5079355300307dd2dddc7c704aed418",
+      "license": "BSD-3-Clause",
+      "source_subdir": "opus",
+      "gitlinks": [],
+      "patch_series": [],
+      "build_options": {
+        "windows_shared": true,
+        "android_shared": false,
+        "OPUS_BUILD_TESTING": false,
+        "OPUS_BUILD_PROGRAMS": false
+      },
+      "required_files": [
+        "CMakeLists.txt"
+      ],
+      "cpm_name": null,
+      "license_files": [
+        "COPYING",
+        "LICENSE_PLEASE_READ.txt"
+      ]
+    },
+    {
+      "id": "expat",
+      "repository": "https://github.com/libexpat/libexpat",
+      "revision": "4575e52f83e0d6d7bd24939eab8952bbc7bc358f",
+      "upstream_ref": "4575e52f83e0d6d7bd24939eab8952bbc7bc358f",
+      "archive_url": "https://codeload.github.com/libexpat/libexpat/tar.gz/4575e52f83e0d6d7bd24939eab8952bbc7bc358f",
+      "archive_sha256": "a069e49bc99608dd7791dd5393697c1499e21c002cf43af4449714e76f8e7c53",
+      "license": "MIT",
+      "source_subdir": "expat",
+      "gitlinks": [],
+      "patch_series": [],
+      "build_options": {
+        "EXPAT_SHARED_LIBS": false,
+        "EXPAT_BUILD_TESTS": false,
+        "EXPAT_BUILD_DOCS": false,
+        "EXPAT_BUILD_TOOLS": false
+      },
+      "required_files": [
+        "COPYING"
+      ],
+      "cpm_name": null,
+      "license_files": [
+        "COPYING",
+        "expat/COPYING"
+      ]
+    },
+    {
+      "id": "curl",
+      "repository": "https://github.com/curl/curl",
+      "revision": "11b991232fbcaa88e2b1faecac224416b0001e35",
+      "upstream_ref": "11b991232fbcaa88e2b1faecac224416b0001e35",
+      "archive_url": "https://codeload.github.com/curl/curl/tar.gz/11b991232fbcaa88e2b1faecac224416b0001e35",
+      "archive_sha256": "9786d3fba271f407a3edb5586615a502ccce866d357082e7115284ee58b29c0a",
+      "license": "curl",
+      "source_subdir": "curl",
+      "gitlinks": [],
+      "patch_series": [],
+      "build_options": {
+        "BUILD_SHARED_LIBS": false,
+        "BUILD_STATIC_LIBS": true,
+        "CURL_USE_OPENSSL": true,
+        "CURL_USE_SCHANNEL": false,
+        "HTTP_ONLY": true,
+        "BUILD_TESTING": false
+      },
+      "required_files": [
+        "CMakeLists.txt"
+      ],
+      "cpm_name": null,
+      "license_files": [
+        "COPYING"
+      ]
+    },
+    {
+      "id": "dav1d",
+      "repository": "https://github.com/videolan/dav1d",
+      "revision": "54706fc6bc0cdecab7e9593974a4039cc038fca7",
+      "upstream_ref": "1.5.4",
+      "archive_url": "https://codeload.github.com/videolan/dav1d/tar.gz/54706fc6bc0cdecab7e9593974a4039cc038fca7",
+      "archive_sha256": "9edb11a2108b375cc58370354e705feebc93430bb780130363815c1e1ac0c250",
+      "license": "BSD-2-Clause",
+      "source_subdir": "dav1d",
+      "gitlinks": [],
+      "patch_series": [],
+      "build_options": {},
+      "required_files": [
+        "README.md"
+      ],
+      "cpm_name": null,
+      "license_files": [
+        "COPYING"
+      ]
+    },
+    {
+      "id": "npm-napi-rs",
+      "repository": "https://github.com/napi-rs/napi-rs",
+      "revision": "4fff029f67693d08be0ff16818eb9ead2637a99e",
+      "archive_url": "https://codeload.github.com/napi-rs/napi-rs/tar.gz/4fff029f67693d08be0ff16818eb9ead2637a99e",
+      "archive_sha256": "d3e74a46a8bb1c70e6f19f750964eb0e9f41f4e48a23cb03783ca6736bf5094d",
+      "license": "MIT",
+      "source_subdir": "npm-napi-rs",
+      "gitlinks": [],
+      "patch_series": [],
+      "build_options": {},
+      "required_files": [
+        "LICENSE"
+      ],
+      "license_files": [
+        "LICENSE"
+      ],
+      "cpm_name": null
+    },
+    {
+      "id": "npm-vue-devtools",
+      "repository": "https://github.com/vuejs/vue-devtools",
+      "revision": "df6ab6bb7791a7a525a97990de73b3ea5e9a1941",
+      "archive_url": "https://codeload.github.com/vuejs/vue-devtools/tar.gz/df6ab6bb7791a7a525a97990de73b3ea5e9a1941",
+      "archive_sha256": "8b7e887ba0841353365b1dba5c595a65f95d166a7b23368ca0376da2a10df667",
+      "license": "MIT",
+      "source_subdir": "npm-vue-devtools",
+      "gitlinks": [],
+      "patch_series": [],
+      "build_options": {},
+      "required_files": [
+        "LICENSE"
+      ],
+      "license_files": [
+        "LICENSE"
+      ],
+      "cpm_name": null
+    },
+    {
+      "id": "npm-rolldown",
+      "repository": "https://github.com/rolldown/rolldown",
+      "revision": "b9c75ddc8bd50f2c1a4c7be0b548bdab5cba85ab",
+      "archive_url": "https://codeload.github.com/rolldown/rolldown/tar.gz/b9c75ddc8bd50f2c1a4c7be0b548bdab5cba85ab",
+      "archive_sha256": "43b03063f86d0010194ac9d77d40e39c5c819839b5066758f1ee5f37fc38b549",
+      "license": "MIT",
+      "source_subdir": "npm-rolldown",
+      "gitlinks": [
+        {
+          "path": "rollup",
+          "revision": "7879c65994dd591d287b177b8d0b88d7d76c2a49",
+          "repository": "https://github.com/rollup/rollup.git",
+          "excluded_reason": "Upstream source/license evidence for prebuilt npm tooling; submodules are not compiled by Oreach"
+        },
+        {
+          "path": "test262",
+          "revision": "0b4e0812022b18236b5276d2804948fdd9f71603",
+          "repository": "https://github.com/tc39/test262.git",
+          "excluded_reason": "Upstream source/license evidence for prebuilt npm tooling; submodules are not compiled by Oreach"
+        }
+      ],
+      "patch_series": [],
+      "build_options": {},
+      "required_files": [
+        "LICENSE"
+      ],
+      "license_files": [
+        "LICENSE"
+      ],
+      "cpm_name": null
+    },
+    {
+      "id": "nlohmann-json",
+      "revision": "9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03",
+      "archive_url": "https://codeload.github.com/nlohmann/json/tar.gz/9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03",
+      "archive_sha256": "0dbc5e40a01ff142e7e68c03e85247a4dcede2f592d12d3677dee3664d17975a",
+      "license": "MIT",
+      "source_subdir": "nlohmann-json",
+      "repository": "https://github.com/nlohmann/json",
+      "upstream_ref": "9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03",
+      "gitlinks": [],
+      "patch_series": [],
+      "build_options": {
+        "JSON_BuildTests": false
+      },
+      "required_files": [
+        "CMakeLists.txt",
+        "include/nlohmann/json.hpp"
+      ],
+      "cpm_name": null,
+      "license_files": [
+        "LICENSE.MIT"
+      ]
+    },
+    {
+      "id": "boost",
+      "revision": "afdfa32505af73e3d208144b3f623f0096cb62b6",
+      "repository": "https://github.com/boostorg/boost",
+      "upstream_ref": "boost-1.92.0",
+      "source_kind": "release-archive",
+      "archive_url": "https://github.com/boostorg/boost/releases/download/boost-1.92.0/boost-1.92.0-cmake.tar.gz",
+      "archive_sha256": "f51707c27359a0df0cac1beada86de31bb5eed5e8285592dadec384df99c2984",
+      "source_subdir": "boost",
+      "license": "BSL-1.0",
+      "license_files": [
+        "LICENSE_1_0.txt"
+      ],
+      "required_files": [
+        "CMakeLists.txt",
+        "libs/log/src/core.cpp",
+        "libs/asio/include/boost/asio.hpp",
+        "tools/cmake/include/BoostRoot.cmake"
+      ],
+      "gitlinks": [
+        {
+          "path": "libs/system",
+          "repository": "https://github.com/boostorg/system",
+          "revision": "bc7c00fa67501ceadfde8e920835502340e8b899",
+          "bundled": true
+        },
+        {
+          "path": "libs/multi_array",
+          "repository": "https://github.com/boostorg/multi_array",
+          "revision": "a31951fd81aaf02530f3819681b0b79250cde79f",
+          "bundled": true
+        },
+        {
+          "path": "libs/math",
+          "repository": "https://github.com/boostorg/math",
+          "revision": "f12be767c04d9499aaa6f88b22d5f1b464c1c27a",
+          "bundled": true
+        },
+        {
+          "path": "libs/smart_ptr",
+          "repository": "https://github.com/boostorg/smart_ptr",
+          "revision": "6e945160d788b8efdfc49ba4af1f8797cacd7c97",
+          "bundled": true
+        },
+        {
+          "path": "libs/parameter",
+          "repository": "https://github.com/boostorg/parameter",
+          "revision": "9984eff746f0ceb7b553ff89699d0405a3bfa896",
+          "bundled": true
+        },
+        {
+          "path": "libs/algorithm",
+          "repository": "https://github.com/boostorg/algorithm",
+          "revision": "fd1cf19c0f84c483b3310c34fd600fe8b2725ccc",
+          "bundled": true
+        },
+        {
+          "path": "libs/any",
+          "repository": "https://github.com/boostorg/any",
+          "revision": "3312581e774129462e06bbdc752b919dca37e85c",
+          "bundled": true
+        },
+        {
+          "path": "libs/concept_check",
+          "repository": "https://github.com/boostorg/concept_check",
+          "revision": "235e54ebf23be678045e0eeae90f47ca0e2c95ce",
+          "bundled": true
+        },
+        {
+          "path": "libs/python",
+          "repository": "https://github.com/boostorg/python",
+          "revision": "ed1e5e9be00558ffe1196ab72eb0053e0e27d0c4",
+          "bundled": true
+        },
+        {
+          "path": "libs/tti",
+          "repository": "https://github.com/boostorg/tti",
+          "revision": "03734c54a51b6372ac3296d2fe5103b7360bcd3f",
+          "bundled": true
+        },
+        {
+          "path": "libs/functional",
+          "repository": "https://github.com/boostorg/functional",
+          "revision": "6a573e4b8333ee63ee62ce95558c3667348db233",
+          "bundled": true
+        },
+        {
+          "path": "libs/config",
+          "repository": "https://github.com/boostorg/config",
+          "revision": "115e718e0fd72329e69fc776dac99811385d6f77",
+          "bundled": true
+        },
+        {
+          "path": "libs/log",
+          "repository": "https://github.com/boostorg/log",
+          "revision": "f0d196ee03609d8cea8448bc4ad5889d52d9e4a0",
+          "bundled": true
+        },
+        {
+          "path": "libs/interprocess",
+          "repository": "https://github.com/boostorg/interprocess",
+          "revision": "79d5b935c51b302cefbcf8c8182fd584d586b39a",
+          "bundled": true
+        },
+        {
+          "path": "libs/exception",
+          "repository": "https://github.com/boostorg/exception",
+          "revision": "afcb28d8f2517eda7b6b2cba1cd8b6dc3bbaf0d9",
+          "bundled": true
+        },
+        {
+          "path": "libs/foreach",
+          "repository": "https://github.com/boostorg/foreach",
+          "revision": "904451bb8b094b426a69fbf33825c06677f2835f",
+          "bundled": true
+        },
+        {
+          "path": "libs/spirit",
+          "repository": "https://github.com/boostorg/spirit",
+          "revision": "64be6b02c5713cd175fbd2463e812cdcc8fc5941",
+          "bundled": true
+        },
+        {
+          "path": "libs/io",
+          "repository": "https://github.com/boostorg/io",
+          "revision": "342e4c6d10d586058818daa84201a2d301357a53",
+          "bundled": true
+        },
+        {
+          "path": "libs/units",
+          "repository": "https://github.com/boostorg/units",
+          "revision": "f39b667d7803a6428d869c0087d92128b1212685",
+          "bundled": true
+        },
+        {
+          "path": "libs/preprocessor",
+          "repository": "https://github.com/boostorg/preprocessor",
+          "revision": "cd1b1bd03900b68505822cfa25cb16851bd6caf1",
+          "bundled": true
+        },
+        {
+          "path": "libs/format",
+          "repository": "https://github.com/boostorg/format",
+          "revision": "66075102416bc5d0f8e0bd151a19013dadbf94ce",
+          "bundled": true
+        },
+        {
+          "path": "libs/xpressive",
+          "repository": "https://github.com/boostorg/xpressive",
+          "revision": "09002924ba85a6f4c82a3260915c4ef535a8f60d",
+          "bundled": true
+        },
+        {
+          "path": "libs/integer",
+          "repository": "https://github.com/boostorg/integer",
+          "revision": "e513075061f125c631a420e8960e0c606bd4b810",
+          "bundled": true
+        },
+        {
+          "path": "libs/thread",
+          "repository": "https://github.com/boostorg/thread",
+          "revision": "608459ab7c50092f6d91dbbe48caf349ec16ed3b",
+          "bundled": true
+        },
+        {
+          "path": "libs/tokenizer",
+          "repository": "https://github.com/boostorg/tokenizer",
+          "revision": "743082f58e964e7cef353a9678edaae055691ca0",
+          "bundled": true
+        },
+        {
+          "path": "libs/timer",
+          "repository": "https://github.com/boostorg/timer",
+          "revision": "b7f65f09a0975f26cb294eebd8b17e91a5beff3f",
+          "bundled": true
+        },
+        {
+          "path": "tools/inspect",
+          "repository": "https://github.com/boostorg/inspect",
+          "revision": "f3ea836d848291c4b75321b1cc3680614b12795e",
+          "bundled": true
+        },
+        {
+          "path": "tools/boostbook",
+          "repository": "https://github.com/boostorg/boostbook",
+          "revision": "ba221096aa0c371446eccb809d0b5c32e430df80",
+          "bundled": true
+        },
+        {
+          "path": "libs/regex",
+          "repository": "https://github.com/boostorg/regex",
+          "revision": "7760ef2a61d643c1770026f0392b440bdfb5687d",
+          "bundled": true
+        },
+        {
+          "path": "libs/crc",
+          "repository": "https://github.com/boostorg/crc",
+          "revision": "d547322aa734b37901fa79e7b5e71040d698ce69",
+          "bundled": true
+        },
+        {
+          "path": "libs/random",
+          "repository": "https://github.com/boostorg/random",
+          "revision": "08e70454559a1a58beed788dafa1631cdf9473ba",
+          "bundled": true
+        },
+        {
+          "path": "libs/serialization",
+          "repository": "https://github.com/boostorg/serialization",
+          "revision": "91c265be640294fbac4190b5084f9570f06f72ba",
+          "bundled": true
+        },
+        {
+          "path": "libs/test",
+          "repository": "https://github.com/boostorg/test",
+          "revision": "380722343f4edbda1bfb00c92836986d48297dd3",
+          "bundled": true
+        },
+        {
+          "path": "libs/date_time",
+          "repository": "https://github.com/boostorg/date_time",
+          "revision": "6248d64ed94916e446c83a038e8c8208ebb262ee",
+          "bundled": true
+        },
+        {
+          "path": "libs/logic",
+          "repository": "https://github.com/boostorg/logic",
+          "revision": "9b8703a2d6623405323b892f1d126a6b17ca1651",
+          "bundled": true
+        },
+        {
+          "path": "libs/graph",
+          "repository": "https://github.com/boostorg/graph",
+          "revision": "fc5dac2c552f945846449fd123a9b8335d5c063a",
+          "bundled": true
+        },
+        {
+          "path": "libs/numeric/conversion",
+          "repository": "https://github.com/boostorg/numeric_conversion",
+          "revision": "d1b479f7a4aa54d8ffb93d8dc4ee0c24670210d8",
+          "bundled": true
+        },
+        {
+          "path": "libs/lambda",
+          "repository": "https://github.com/boostorg/lambda",
+          "revision": "a14036e312ffadfd65cb333b15602d2b3ab45ff3",
+          "bundled": true
+        },
+        {
+          "path": "libs/mpl",
+          "repository": "https://github.com/boostorg/mpl",
+          "revision": "9d1f81ffeb055ea1ce0d96370bf07c40a2843878",
+          "bundled": true
+        },
+        {
+          "path": "libs/typeof",
+          "repository": "https://github.com/boostorg/typeof",
+          "revision": "06748a1d65182a2dacfb9e0aa5dfc6230353b66d",
+          "bundled": true
+        },
+        {
+          "path": "libs/tuple",
+          "repository": "https://github.com/boostorg/tuple",
+          "revision": "704830d883825357a83e49a2aed2a07e734a74bb",
+          "bundled": true
+        },
+        {
+          "path": "libs/utility",
+          "repository": "https://github.com/boostorg/utility",
+          "revision": "8679ac0f1f769fa8d705a1d2329afb5fb6a1eaf2",
+          "bundled": true
+        },
+        {
+          "path": "libs/dynamic_bitset",
+          "repository": "https://github.com/boostorg/dynamic_bitset",
+          "revision": "b2c17416ea930e8b6b8eb6f891970a3fd29bd134",
+          "bundled": true
+        },
+        {
+          "path": "libs/assign",
+          "repository": "https://github.com/boostorg/assign",
+          "revision": "ed938773ebdaf8cec5aba034be3d22ab20f6f2d3",
+          "bundled": true
+        },
+        {
+          "path": "libs/filesystem",
+          "repository": "https://github.com/boostorg/filesystem",
+          "revision": "d73863751bf0570fc82f1b49246f909cea61083b",
+          "bundled": true
+        },
+        {
+          "path": "libs/function",
+          "repository": "https://github.com/boostorg/function",
+          "revision": "18650af5175ea247aebc60ff12db1b477123d5dc",
+          "bundled": true
+        },
+        {
+          "path": "libs/conversion",
+          "repository": "https://github.com/boostorg/conversion",
+          "revision": "71b14ad1dae1d2be91ad310007c749ca93dc2e72",
+          "bundled": true
+        },
+        {
+          "path": "libs/optional",
+          "repository": "https://github.com/boostorg/optional",
+          "revision": "c0648f5f2d7b7d8e59c6e2c1d203f34c7aec129e",
+          "bundled": true
+        },
+        {
+          "path": "libs/property_tree",
+          "repository": "https://github.com/boostorg/property_tree",
+          "revision": "7a7b02b09d38c542ff84d10c14eafdabc21105f1",
+          "bundled": true
+        },
+        {
+          "path": "libs/bimap",
+          "repository": "https://github.com/boostorg/bimap",
+          "revision": "705a7ca7f49f197a803134ade3a8c64473617a24",
+          "bundled": true
+        },
+        {
+          "path": "libs/variant",
+          "repository": "https://github.com/boostorg/variant",
+          "revision": "e8cb128f997ff639cb678adfcb4a9e14ad9d84e1",
+          "bundled": true
+        },
+        {
+          "path": "libs/array",
+          "repository": "https://github.com/boostorg/array",
+          "revision": "3df3aafd1924084d46988590bd94cf4c1b362859",
+          "bundled": true
+        },
+        {
+          "path": "libs/iostreams",
+          "repository": "https://github.com/boostorg/iostreams",
+          "revision": "dacdb3db57e9f372ad575f02a45b5efb439d8889",
+          "bundled": true
+        },
+        {
+          "path": "libs/multi_index",
+          "repository": "https://github.com/boostorg/multi_index",
+          "revision": "b6a0722f11cd96bf5f12809efe9ae6b46fe0b5b6",
+          "bundled": true
+        },
+        {
+          "path": "tools/bcp",
+          "repository": "https://github.com/boostorg/bcp",
+          "revision": "2bb48d28b1fb96320f2d72a9299f1e5e4d41d31d",
+          "bundled": true
+        },
+        {
+          "path": "libs/ptr_container",
+          "repository": "https://github.com/boostorg/ptr_container",
+          "revision": "43d147a4bd1c05a0e669698e2f6137e94eccfe32",
+          "bundled": true
+        },
+        {
+          "path": "libs/statechart",
+          "repository": "https://github.com/boostorg/statechart",
+          "revision": "e930707f777489543a03114e5fcc3213876e0ed5",
+          "bundled": true
+        },
+        {
+          "path": "libs/static_assert",
+          "repository": "https://github.com/boostorg/static_assert",
+          "revision": "858097c08ebb53faaf1fba3201c0a76a96e49584",
+          "bundled": true
+        },
+        {
+          "path": "libs/range",
+          "repository": "https://github.com/boostorg/range",
+          "revision": "7481e429b023655a6e77799d5f2cf4788145d494",
+          "bundled": true
+        },
+        {
+          "path": "libs/rational",
+          "repository": "https://github.com/boostorg/rational",
+          "revision": "421b19c3eaa3fc8019b435faeb02666ad929493b",
+          "bundled": true
+        },
+        {
+          "path": "libs/iterator",
+          "repository": "https://github.com/boostorg/iterator",
+          "revision": "031662886357f9172b448604d11127f629efbc0b",
+          "bundled": true
+        },
+        {
+          "path": "tools/build",
+          "repository": "https://github.com/boostorg/build",
+          "revision": "05b6b638b54e1f013fb8b281f5020e337be31363",
+          "bundled": true
+        },
+        {
+          "path": "tools/quickbook",
+          "repository": "https://github.com/boostorg/quickbook",
+          "revision": "0dc2921ec2afceee1d83af42baa5bd985d20e8f5",
+          "bundled": true
+        },
+        {
+          "path": "libs/graph_parallel",
+          "repository": "https://github.com/boostorg/graph_parallel",
+          "revision": "f91d58beb1b685005ee15899c8bce8b025cb7e85",
+          "bundled": true
+        },
+        {
+          "path": "libs/property_map",
+          "repository": "https://github.com/boostorg/property_map",
+          "revision": "e50f16089854fe0a987f8b10d65c19e69021ff78",
+          "bundled": true
+        },
+        {
+          "path": "libs/program_options",
+          "repository": "https://github.com/boostorg/program_options",
+          "revision": "ae25c112b7032d288df90be95e10876ece30bee3",
+          "bundled": true
+        },
+        {
+          "path": "libs/detail",
+          "repository": "https://github.com/boostorg/detail",
+          "revision": "965826dc374165d71530d9814ecd5f4628365522",
+          "bundled": true
+        },
+        {
+          "path": "libs/numeric/interval",
+          "repository": "https://github.com/boostorg/interval",
+          "revision": "2939307e2797fda9df945ab25ab5d6b258d776d4",
+          "bundled": true
+        },
+        {
+          "path": "libs/numeric/ublas",
+          "repository": "https://github.com/boostorg/ublas",
+          "revision": "1e660d66d2bcc6e7afddbb0d0c91507f4c252bf1",
+          "bundled": true
+        },
+        {
+          "path": "libs/wave",
+          "repository": "https://github.com/boostorg/wave",
+          "revision": "240769e26ccc5e0e667bc7387fc62223a837828d",
+          "bundled": true
+        },
+        {
+          "path": "libs/type_traits",
+          "repository": "https://github.com/boostorg/type_traits",
+          "revision": "e6275ccf01c9cf8775ef0cb6188bd58f3b167a0f",
+          "bundled": true
+        },
+        {
+          "path": "libs/bind",
+          "repository": "https://github.com/boostorg/bind",
+          "revision": "8cc29fc19db49e791743c821821e201b46ab9c66",
+          "bundled": true
+        },
+        {
+          "path": "libs/pool",
+          "repository": "https://github.com/boostorg/pool",
+          "revision": "740c8076f9d02f0216e8f3dbb15d2fd80f67d7f4",
+          "bundled": true
+        },
+        {
+          "path": "libs/proto",
+          "repository": "https://github.com/boostorg/proto",
+          "revision": "ecdc3411943314c0082d76c128141dab24a9cbc5",
+          "bundled": true
+        },
+        {
+          "path": "libs/fusion",
+          "repository": "https://github.com/boostorg/fusion",
+          "revision": "017a8399fd62e81cf11ecea8c4063d055088458e",
+          "bundled": true
+        },
+        {
+          "path": "libs/function_types",
+          "repository": "https://github.com/boostorg/function_types",
+          "revision": "e454e797fbd2e1df704306e8ef70836e8bcb71ae",
+          "bundled": true
+        },
+        {
+          "path": "libs/gil",
+          "repository": "https://github.com/boostorg/gil",
+          "revision": "8420c6c4e949087df84f2748419cf53fa2f49c9b",
+          "bundled": true
+        },
+        {
+          "path": "libs/intrusive",
+          "repository": "https://github.com/boostorg/intrusive",
+          "revision": "b089da5af88981d6e87392680b0b68fd30be0b12",
+          "bundled": true
+        },
+        {
+          "path": "libs/asio",
+          "repository": "https://github.com/boostorg/asio",
+          "revision": "4fa4abee89a62fdeeccac2585caece625f40647e",
+          "bundled": true
+        },
+        {
+          "path": "libs/uuid",
+          "repository": "https://github.com/boostorg/uuid",
+          "revision": "9c5f195bcdb5d85a857831e22bd182589c3374d0",
+          "bundled": true
+        },
+        {
+          "path": "tools/litre",
+          "repository": "https://github.com/boostorg/litre",
+          "revision": "564d4d8d30b7e03ac5e25d78e14d2c19fa321c83",
+          "bundled": true
+        },
+        {
+          "path": "libs/circular_buffer",
+          "repository": "https://github.com/boostorg/circular_buffer",
+          "revision": "5d8bebb7614157768d49372618ebbe3049375820",
+          "bundled": true
+        },
+        {
+          "path": "libs/mpi",
+          "repository": "https://github.com/boostorg/mpi",
+          "revision": "536921fe649e4a712bc266f472602c0a1d185236",
+          "bundled": true
+        },
+        {
+          "path": "libs/unordered",
+          "repository": "https://github.com/boostorg/unordered",
+          "revision": "636164f1357cf217374313820a457c31b50fcfc7",
+          "bundled": true
+        },
+        {
+          "path": "libs/signals2",
+          "repository": "https://github.com/boostorg/signals2",
+          "revision": "e9fc828dd873cc1939a976ad39a585fa57f6c0ff",
+          "bundled": true
+        },
+        {
+          "path": "libs/accumulators",
+          "repository": "https://github.com/boostorg/accumulators",
+          "revision": "6bd97b3843f3488af28c18aa9d0f06275b6c6c75",
+          "bundled": true
+        },
+        {
+          "path": "libs/atomic",
+          "repository": "https://github.com/boostorg/atomic",
+          "revision": "84dccb548a7d8353c8ae4021aa7903bc94f80e0b",
+          "bundled": true
+        },
+        {
+          "path": "libs/scope_exit",
+          "repository": "https://github.com/boostorg/scope_exit",
+          "revision": "60baaae454b2da887a31cf939e22015b6263c9e4",
+          "bundled": true
+        },
+        {
+          "path": "libs/flyweight",
+          "repository": "https://github.com/boostorg/flyweight",
+          "revision": "fcd6671d978652a7debe9e2530021b047d50ae41",
+          "bundled": true
+        },
+        {
+          "path": "libs/icl",
+          "repository": "https://github.com/boostorg/icl",
+          "revision": "7de3f55655984e22f843238f7bd795fea3a5e08d",
+          "bundled": true
+        },
+        {
+          "path": "libs/predef",
+          "repository": "https://github.com/boostorg/predef",
+          "revision": "e1211a4ca467bb6512e99025772ca25afa8d6159",
+          "bundled": true
+        },
+        {
+          "path": "libs/chrono",
+          "repository": "https://github.com/boostorg/chrono",
+          "revision": "1207f5b403459f3fa2900252edcde9051f904d22",
+          "bundled": true
+        },
+        {
+          "path": "libs/polygon",
+          "repository": "https://github.com/boostorg/polygon",
+          "revision": "8ba35b57c1436c4b36f7544aadd78c2b24acc7db",
+          "bundled": true
+        },
+        {
+          "path": "libs/msm",
+          "repository": "https://github.com/boostorg/msm",
+          "revision": "56d843170ef32cdab1471c467431d9cecbc0b073",
+          "bundled": true
+        },
+        {
+          "path": "libs/heap",
+          "repository": "https://github.com/boostorg/heap",
+          "revision": "a43cc4b7e7dfa51b4f1c163f3bf29cd785047bd1",
+          "bundled": true
+        },
+        {
+          "path": "libs/coroutine",
+          "repository": "https://github.com/boostorg/coroutine",
+          "revision": "8b09bf7d0e8a13d1ef59aaff02a84d42acb034f3",
+          "bundled": true
+        },
+        {
+          "path": "libs/coroutine2",
+          "repository": "https://github.com/boostorg/coroutine2",
+          "revision": "a19f882791820f30c145663848f8bfd882815ef6",
+          "bundled": true
+        },
+        {
+          "path": "libs/ratio",
+          "repository": "https://github.com/boostorg/ratio",
+          "revision": "6eceadad2eb04f00b8cae5e400f7bee34c2d501f",
+          "bundled": true
+        },
+        {
+          "path": "libs/numeric/odeint",
+          "repository": "https://github.com/boostorg/odeint",
+          "revision": "485a46baa908df8569756ae80d72b0861427788c",
+          "bundled": true
+        },
+        {
+          "path": "libs/geometry",
+          "repository": "https://github.com/boostorg/geometry",
+          "revision": "90c27ef0bf9d1700f553b85f890f43461eced529",
+          "bundled": true
+        },
+        {
+          "path": "libs/phoenix",
+          "repository": "https://github.com/boostorg/phoenix",
+          "revision": "8913607a3788cb82d48ed461ea59c919b7bad3df",
+          "bundled": true
+        },
+        {
+          "path": "libs/move",
+          "repository": "https://github.com/boostorg/move",
+          "revision": "b1ecb39a75ed2de17c23c46a005ac79f59a528ca",
+          "bundled": true
+        },
+        {
+          "path": "libs/locale",
+          "repository": "https://github.com/boostorg/locale",
+          "revision": "94f4d99619e54e11dbb3117bad7af0cca76fd51c",
+          "bundled": true
+        },
+        {
+          "path": "tools/auto_index",
+          "repository": "https://github.com/boostorg/auto_index",
+          "revision": "91e2f15b8b1e7d609b8398286833cb9847984ecc",
+          "bundled": true
+        },
+        {
+          "path": "libs/container",
+          "repository": "https://github.com/boostorg/container",
+          "revision": "f74270de43714edccf17b33eca454348d47402b7",
+          "bundled": true
+        },
+        {
+          "path": "libs/local_function",
+          "repository": "https://github.com/boostorg/local_function",
+          "revision": "258aeaa6c1a9618c02ca4e4af2890e70833035f0",
+          "bundled": true
+        },
+        {
+          "path": "libs/context",
+          "repository": "https://github.com/boostorg/context",
+          "revision": "cc1b9e02cd530d6607becc984e1e5bfa4f7b3600",
+          "bundled": true
+        },
+        {
+          "path": "libs/type_erasure",
+          "repository": "https://github.com/boostorg/type_erasure",
+          "revision": "5281f14d3cb59f978c8cb6cbb90ce92dde4e3e13",
+          "bundled": true
+        },
+        {
+          "path": "libs/multiprecision",
+          "repository": "https://github.com/boostorg/multiprecision",
+          "revision": "ce3db86f748eb78f01cd4893295c1aed6520b381",
+          "bundled": true
+        },
+        {
+          "path": "libs/lockfree",
+          "repository": "https://github.com/boostorg/lockfree",
+          "revision": "9a06cd191f3226d4b77a1bc304df991ab470246f",
+          "bundled": true
+        },
+        {
+          "path": "libs/assert",
+          "repository": "https://github.com/boostorg/assert",
+          "revision": "fc2a476cc7d9f42b65ec104e90d24bfd6290efdc",
+          "bundled": true
+        },
+        {
+          "path": "libs/align",
+          "repository": "https://github.com/boostorg/align",
+          "revision": "440281d63d1c0b7c7fde63ded67b4860b57d5756",
+          "bundled": true
+        },
+        {
+          "path": "libs/type_index",
+          "repository": "https://github.com/boostorg/type_index",
+          "revision": "af648a10037497055d6f0823e22cf7e394e38458",
+          "bundled": true
+        },
+        {
+          "path": "libs/core",
+          "repository": "https://github.com/boostorg/core",
+          "revision": "a90a31934fe8bcb6e6be6dfea77b80492c7b6c81",
+          "bundled": true
+        },
+        {
+          "path": "libs/throw_exception",
+          "repository": "https://github.com/boostorg/throw_exception",
+          "revision": "0924b53b40d1da33301f94fb97518f5a7df31e9b",
+          "bundled": true
+        },
+        {
+          "path": "libs/winapi",
+          "repository": "https://github.com/boostorg/winapi",
+          "revision": "094612ee33a8dce960cd075537266fdb4788d059",
+          "bundled": true
+        },
+        {
+          "path": "tools/boostdep",
+          "repository": "https://github.com/boostorg/boostdep",
+          "revision": "fbc2fc704e0153f45e1f4c4a4f16e01119dd2479",
+          "bundled": true
+        },
+        {
+          "path": "libs/lexical_cast",
+          "repository": "https://github.com/boostorg/lexical_cast",
+          "revision": "35d8af6ce21fa7a163b68a2fb27437d3fb737232",
+          "bundled": true
+        },
+        {
+          "path": "libs/sort",
+          "repository": "https://github.com/boostorg/sort",
+          "revision": "48c424bee18ee2d886f83571cc592f0319b501e3",
+          "bundled": true
+        },
+        {
+          "path": "libs/convert",
+          "repository": "https://github.com/boostorg/convert",
+          "revision": "6dd61f248aba9e895346bc1c3bacc2ad007bcc9c",
+          "bundled": true
+        },
+        {
+          "path": "libs/endian",
+          "repository": "https://github.com/boostorg/endian",
+          "revision": "4bffdf3defc2836409e72622066a40d8396088ae",
+          "bundled": true
+        },
+        {
+          "path": "libs/vmd",
+          "repository": "https://github.com/boostorg/vmd",
+          "revision": "34cad2c1a574d445812c7c2432d3a5a5c843b412",
+          "bundled": true
+        },
+        {
+          "path": "libs/dll",
+          "repository": "https://github.com/boostorg/dll",
+          "revision": "de905f331abdfac9aabe895b2bbbf1fbca71a002",
+          "bundled": true
+        },
+        {
+          "path": "libs/compute",
+          "repository": "https://github.com/boostorg/compute",
+          "revision": "763f995ed15661701a6ade23159c31747711ed31",
+          "bundled": true
+        },
+        {
+          "path": "libs/hana",
+          "repository": "https://github.com/boostorg/hana",
+          "revision": "bc49ee25638e59d977edff5737b4e6bf12c1e5ea",
+          "bundled": true
+        },
+        {
+          "path": "libs/metaparse",
+          "repository": "https://github.com/boostorg/metaparse",
+          "revision": "5a7d50bda78dc7a2ef667a3b10ddef05f26c0256",
+          "bundled": true
+        },
+        {
+          "path": "libs/qvm",
+          "repository": "https://github.com/boostorg/qvm",
+          "revision": "2e574dd16f812b99423ad20fa72b3738ff053390",
+          "bundled": true
+        },
+        {
+          "path": "libs/fiber",
+          "repository": "https://github.com/boostorg/fiber",
+          "revision": "159c5c2ee465f1c0fe2eaded6a15881db3ad76d7",
+          "bundled": true
+        },
+        {
+          "path": "libs/process",
+          "repository": "https://github.com/boostorg/process",
+          "revision": "696b785c77352491ebe0e7c4a8dc348bbc9d5d53",
+          "bundled": true
+        },
+        {
+          "path": "libs/stacktrace",
+          "repository": "https://github.com/boostorg/stacktrace",
+          "revision": "4f8cabb87fb35044d5df44ae44cbf57904c65189",
+          "bundled": true
+        },
+        {
+          "path": "libs/poly_collection",
+          "repository": "https://github.com/boostorg/poly_collection",
+          "revision": "8adeacb3f4ad35379391e2f85ea74e2d42d71b8a",
+          "bundled": true
+        },
+        {
+          "path": "libs/beast",
+          "repository": "https://github.com/boostorg/beast",
+          "revision": "7c1e061f91e2ef542217b76286c314d006c0c8fc",
+          "bundled": true
+        },
+        {
+          "path": "libs/mp11",
+          "repository": "https://github.com/boostorg/mp11",
+          "revision": "c3eba6ac6be2e21af33a1b2ec97634cd01bcc447",
+          "bundled": true
+        },
+        {
+          "path": "libs/callable_traits",
+          "repository": "https://github.com/boostorg/callable_traits",
+          "revision": "2a56a3a2496cdb66496f844db55085dd992d5e49",
+          "bundled": true
+        },
+        {
+          "path": "libs/contract",
+          "repository": "https://github.com/boostorg/contract",
+          "revision": "723fe65e41c1c942e6b7637c3bdc72e283d7beca",
+          "bundled": true
+        },
+        {
+          "path": "tools/check_build",
+          "repository": "https://github.com/boostorg/check_build",
+          "revision": "092f1f300410bee1495c0b8f27d61ac32bc16c42",
+          "bundled": true
+        },
+        {
+          "path": "libs/container_hash",
+          "repository": "https://github.com/boostorg/container_hash",
+          "revision": "2698b43803c012601e6bb1a6116e83767b97986c",
+          "bundled": true
+        },
+        {
+          "path": "libs/hof",
+          "repository": "https://github.com/boostorg/hof",
+          "revision": "63ac019fca325038bfb4f56db17fbb281d2b5f49",
+          "bundled": true
+        },
+        {
+          "path": "libs/yap",
+          "repository": "https://github.com/boostorg/yap",
+          "revision": "2d44666933c2993c992a3fc348776ba62cafad6b",
+          "bundled": true
+        },
+        {
+          "path": "libs/safe_numerics",
+          "repository": "https://github.com/boostorg/safe_numerics",
+          "revision": "777e0be5ec763d0333a717c5e421a4f7c5e5bdc9",
+          "bundled": true
+        },
+        {
+          "path": "libs/parameter_python",
+          "repository": "https://github.com/boostorg/parameter_python",
+          "revision": "1f7f9ce9930119f0dda7dcd5e1ec3b5ed7c6b091",
+          "bundled": true
+        },
+        {
+          "path": "libs/headers",
+          "repository": "https://github.com/boostorg/headers",
+          "revision": "95930ca8f5d144fe345a2ad7a2a7728b8c3e5cd5",
+          "bundled": true
+        },
+        {
+          "path": "tools/boost_install",
+          "repository": "https://github.com/boostorg/boost_install",
+          "revision": "c437e5c2fce37ccb06a18b04af0159a74fbbc840",
+          "bundled": true
+        },
+        {
+          "path": "libs/outcome",
+          "repository": "https://github.com/boostorg/outcome",
+          "revision": "8580f7690fae0f99e408c32faf50a51949a08043",
+          "bundled": true
+        },
+        {
+          "path": "libs/histogram",
+          "repository": "https://github.com/boostorg/histogram",
+          "revision": "5e9b7b162e8a2801b77ccf199dedea88fa44325c",
+          "bundled": true
+        },
+        {
+          "path": "libs/variant2",
+          "repository": "https://github.com/boostorg/variant2",
+          "revision": "dde1a3ac91d6986bae27b7f740689804d56cff61",
+          "bundled": true
+        },
+        {
+          "path": "libs/nowide",
+          "repository": "https://github.com/boostorg/nowide",
+          "revision": "e45509e57f2c2b2afa08b6df538d6933fac60fcd",
+          "bundled": true
+        },
+        {
+          "path": "tools/docca",
+          "repository": "https://github.com/boostorg/docca",
+          "revision": "d623250efcb8857aa4ddc68cc40d145fb5e3159f",
+          "bundled": true
+        },
+        {
+          "path": "tools/cmake",
+          "repository": "https://github.com/boostorg/cmake",
+          "revision": "7bce8efdc57134dc86e70ac3cd914e390a6cf30d",
+          "bundled": true
+        },
+        {
+          "path": "libs/static_string",
+          "repository": "https://github.com/boostorg/static_string",
+          "revision": "2ff9d3535e853f4913e85e7fea28f84b04ea5d81",
+          "bundled": true
+        },
+        {
+          "path": "libs/stl_interfaces",
+          "repository": "https://github.com/boostorg/stl_interfaces",
+          "revision": "48375e95648bed776a2f6d34148185daf2cdce96",
+          "bundled": true
+        },
+        {
+          "path": "more",
+          "repository": "https://github.com/boostorg/more",
+          "revision": "fa746533edb93ad4d064f0bc16cc39a71f85a2aa",
+          "bundled": true
+        },
+        {
+          "path": "libs/leaf",
+          "repository": "https://github.com/boostorg/leaf",
+          "revision": "e8fe60e0cc48a559199c3a2cac64ec8579dc6a67",
+          "bundled": true
+        },
+        {
+          "path": "libs/json",
+          "repository": "https://github.com/boostorg/json",
+          "revision": "c57359dff379f278d7d5f8fa332d3dea684ba5fa",
+          "bundled": true
+        },
+        {
+          "path": "libs/pfr",
+          "repository": "https://github.com/boostorg/pfr",
+          "revision": "401385c240027423acbb1eb6dea2abe0043db5aa",
+          "bundled": true
+        },
+        {
+          "path": "libs/describe",
+          "repository": "https://github.com/boostorg/describe",
+          "revision": "5e7b4b84c8d105093687b940a45ac22df47b1ab4",
+          "bundled": true
+        },
+        {
+          "path": "libs/lambda2",
+          "repository": "https://github.com/boostorg/lambda2",
+          "revision": "dda22ab8ee70bc67d89841ce9365d6913620ceda",
+          "bundled": true
+        },
+        {
+          "path": "libs/property_map_parallel",
+          "repository": "https://github.com/boostorg/property_map_parallel",
+          "revision": "d63b8a0153f622f30a480bf24a48983cc8a6f0fc",
+          "bundled": true
+        },
+        {
+          "path": "libs/url",
+          "repository": "https://github.com/boostorg/url",
+          "revision": "a34f3a4a1a0e695f679453af71dfc050a59170e6",
+          "bundled": true
+        },
+        {
+          "path": "libs/mysql",
+          "repository": "https://github.com/boostorg/mysql",
+          "revision": "466675d89aaac199118c5ff65676fc9a552ce273",
+          "bundled": true
+        },
+        {
+          "path": "libs/compat",
+          "repository": "https://github.com/boostorg/compat",
+          "revision": "349fb928b5ef800d1b8544cb4c382c39ecde0b3c",
+          "bundled": true
+        },
+        {
+          "path": "libs/redis",
+          "repository": "https://github.com/boostorg/redis",
+          "revision": "5770217136a1fac160afc77a2de99e0384b12767",
+          "bundled": true
+        },
+        {
+          "path": "libs/cobalt",
+          "repository": "https://github.com/boostorg/cobalt",
+          "revision": "8b1cecba91d0e868ee0947b40fb04e3594680297",
+          "bundled": true
+        },
+        {
+          "path": "libs/charconv",
+          "repository": "https://github.com/boostorg/charconv",
+          "revision": "4475d6550fafc6dca45b333dccaf45d96d1cb196",
+          "bundled": true
+        },
+        {
+          "path": "libs/scope",
+          "repository": "https://github.com/boostorg/scope",
+          "revision": "c979d5e11b43cc36d5d5b8883e5b8a243478794f",
+          "bundled": true
+        },
+        {
+          "path": "tools/boostlook",
+          "repository": "https://github.com/boostorg/boostlook",
+          "revision": "abb11f37cf476c3771e1df7e783fc568d702aa9c",
+          "bundled": true
+        },
+        {
+          "path": "libs/parser",
+          "repository": "https://github.com/boostorg/parser",
+          "revision": "202b991f982f0d27e5f0f2a93acabc9dad7c8288",
+          "bundled": true
+        },
+        {
+          "path": "libs/mqtt5",
+          "repository": "https://github.com/boostorg/mqtt5",
+          "revision": "0e08e614a4c00e35e7bcf7b9d0f9009712fb4d34",
+          "bundled": true
+        },
+        {
+          "path": "libs/hash2",
+          "repository": "https://github.com/boostorg/hash2",
+          "revision": "8663d080190ec3128947c1f7e61d15bafcd9c775",
+          "bundled": true
+        },
+        {
+          "path": "libs/bloom",
+          "repository": "https://github.com/boostorg/bloom",
+          "revision": "0909b9955e2dc02a0356351a2dfb567d4d5af772",
+          "bundled": true
+        },
+        {
+          "path": "libs/openmethod",
+          "repository": "https://github.com/boostorg/openmethod",
+          "revision": "79b6f7ff73876267f094aced56e681495fa42e73",
+          "bundled": true
+        },
+        {
+          "path": "libs/decimal",
+          "repository": "https://github.com/boostorg/decimal",
+          "revision": "58c7cca6b0a7d80884428315d80de3ac7254d396",
+          "bundled": true
+        }
+      ],
+      "patch_series": [],
+      "build_options": {
+        "BUILD_SHARED_LIBS": false,
+        "CMAKE_POSITION_INDEPENDENT_CODE": true,
+        "BOOST_INCLUDE_LIBRARIES": "log;filesystem;thread;chrono;atomic;date_time;asio;process;property_tree;format;endian;uuid"
+      },
+      "cpm_name": null
+    },
+    {
+      "id": "jcodec",
+      "repository": "https://github.com/jcodec/jcodec",
+      "revision": "05b2e96dc7970fff12b7226ed057d77c39b6b7ae",
+      "upstream_ref": "05b2e96dc7970fff12b7226ed057d77c39b6b7ae",
+      "archive_url": "https://codeload.github.com/jcodec/jcodec/tar.gz/05b2e96dc7970fff12b7226ed057d77c39b6b7ae",
+      "archive_sha256": "fef83d65f3d236c143d71552b91fa6860d4bf8c81d6df12916d02ea55a00d121",
+      "license": "BSD-2-Clause AND Apache-2.0",
+      "source_subdir": "jcodec",
+      "version": "0.2.5",
+      "gitlinks": [],
+      "license_files": [
+        "LICENSE",
+        "src/main/java/org/jcodec/common/Preconditions.java",
+        "src/main/java/org/jcodec/common/StringUtils.java",
+        "src/test/java/org/jcodec/HexDump.java"
+      ],
+      "required_files": [
+        "pom.xml",
+        "README.md",
+        "src/main/java/org/jcodec/codecs/h264/H264Utils.java",
+        "src/main/java/org/jcodec/codecs/h264/io/model/SeqParameterSet.java",
+        "src/main/java/org/jcodec/codecs/h264/io/model/VUIParameters.java"
+      ],
+      "patch_series": [],
+      "build_options": {},
+      "cpm_name": null,
+      "maven": {
+        "coordinates": "org.jcodec:jcodec:0.2.5",
+        "pom": {
+          "url": "https://repo.maven.apache.org/maven2/org/jcodec/jcodec/0.2.5/jcodec-0.2.5.pom",
+          "sha256": "30f132c786d253a720acbc773fa800a4dfb23c8eb9bf7690bbbcc6aa33d4ee8a"
+        },
+        "sources": {
+          "url": "https://repo.maven.apache.org/maven2/org/jcodec/jcodec/0.2.5/jcodec-0.2.5-sources.jar",
+          "sha256": "9945efa92e16b3fbe8eb8bf37f00be53fa0adb52d09ac978a0744ca2ef3697db"
+        },
+        "binary": {
+          "url": "https://repo.maven.apache.org/maven2/org/jcodec/jcodec/0.2.5/jcodec-0.2.5.jar",
+          "sha256": "890329dad124e8b739c1d6602a59a53c8a474daddff265c2561e21c498496c81"
+        },
+        "revision_evidence": {
+          "entry": "git.properties",
+          "property": "git.commit.id.abbrev",
+          "value": "05b2e96"
+        },
+        "java_source_count": 708,
+        "upstream_pom_version": "0.2.4-SNAPSHOT",
+        "revision_note": "官方无0.2.5 tag；revision来自Maven发布JAR构建记录，全部708份Java与sources.jar逐字节一致。上游POM与发布POM仅版本号不同。"
+      },
+      "license_text_refs": [
+        {
+          "license": "Apache-2.0",
+          "package": "vulkan-headers-c46850864f",
+          "path": "LICENSES/Apache-2.0.txt",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        }
+      ]
+    }
+  ],
+  "references": [
+    {
+      "repository": "https://github.com/moonlight-stream/moonlight-qt",
+      "revision": "a85f933ed0bcdefd47e70719a3b8d2f98b840897",
+      "role": "reference-only"
+    },
+    {
+      "repository": "https://github.com/moonlight-stream/moonlight-android",
+      "revision": "b48494cb96bff23d8886c4775cc4f39a1075495d",
+      "role": "reference-only"
+    }
+  ],
+  "windows": {
+    "ffmpeg": {
+      "url": "https://github.com/LizardByte/build-deps/releases/download/v2026.1017.131201/Windows-AMD64-ffmpeg.tar.gz",
+      "sha256": "5e644e2446ceb6c243eefb88788eadcad454a73f30410f1107c036bf2ad86916",
+      "source_package": "build-deps"
+    },
+    "msystem": "UCRT64",
+    "upstream_workflow": ".github/workflows/ci-windows.yml"
+  },
+  "distribution_excludes": {
+    "libvirtualhid": [
+      "src/platform/windows/driver",
+      "src/platform/windows/broker",
+      "src/platform/macos/broker",
+      "src/platform/windows/shared/lvh_windows_broker_config.hpp",
+      "src/platform/windows/shared/lvh_windows_github_actions_evaluation.hpp",
+      "src/platform/shared/lvh_broker_license_policy.hpp",
+      "src/platform/windows/shared/keyboard_protocol.hpp",
+      "src/platform/windows/shared/mouse_protocol.hpp",
+      "src/platform/windows/shared/vhf_input_report_queue.hpp",
+      "src/platform/windows/shared/vhf_report_response.hpp",
+      "tests/unit/test_windows_vhf_input_report_queue.cpp"
+    ]
+  },
+  "npm_license_sources": [
+    {
+      "name": "@napi-rs/wasm-runtime",
+      "version": "1.2.6",
+      "package": "npm-napi-rs"
+    },
+    {
+      "name": "@vue/devtools-api",
+      "version": "6.6.4",
+      "package": "npm-vue-devtools"
+    },
+    {
+      "name_prefix": "@rolldown/binding-",
+      "version": "1.2.19",
+      "package": "npm-rolldown"
+    }
+  ],
+  "integration_files": [
+    {
+      "path": "engine/host/windows/upstream/apply_patch.py",
+      "sha256": "1e63783b6d309fab17b89de7089f8062bb6bfd0d32b9502092a30a0014374a76"
+    },
+    {
+      "path": "engine/host/windows/upstream/patch-hashes.json",
+      "sha256": "42ebcbe701e569cc3c83d06f908424e2ef53e0f81e919545610997c5ddd9ca45"
+    },
+    {
+      "path": "engine/host/windows/upstream/stage.py",
+      "sha256": "8c9f9e463edc77baa281390d6476d9abb53bc82cf9ee33cf403919c203ba7122"
+    },
+    {
+      "path": "engine/host/windows/upstream/0001-oreach-controlled-host.patch",
+      "sha256": "ec90a93fd0c9b9631e30dbf4deae8d6da785f097cb1dcb5e2b1c93ef06697582"
+    },
+    {
+      "path": "tests/media/protocol/prepare_sources.py",
+      "sha256": "ca18532543233f0e76432fd641efe563b48a75ebc7112d1909fa1eb42b124f99"
+    },
+    {
+      "path": "tests/media/protocol/dependencies.json",
+      "sha256": "a6ad78fa375aee707363698fd0cd37c398882e383123d1a3de792ec52cb4156b"
+    },
+    {
+      "path": "third_party/media/patches/moonlight/series",
+      "sha256": "9969b429adceb7e21c4cef35a3d0cb62c302fa0e2c8321c19bdcc5a11bf64ffb"
+    },
+    {
+      "path": "third_party/media/patches/moonlight/0001-embedded-identity-pinning.patch",
+      "sha256": "63c74cc20415508d8fb74d70bb1a2b014a4985a22eb52dfc77a17a7f1e85b01f",
+      "target": "sources/moonlight-embedded",
+      "source_revision": "33142e58ebd576085a076f4ce24881d20b3c4ef5",
+      "component": "moonlight-embedded",
+      "license": "GPL-3.0-only",
+      "source_license": "GPL-3.0-or-later"
+    },
+    {
+      "path": "third_party/media/patches/moonlight/0002-common-c-lifetime-route.patch",
+      "sha256": "6b666e10e7bca04220608cd4417ed7a25d7546f19b1ff04829ce9482cb08a1a1",
+      "target": "sources/moonlight-common-c",
+      "source_revision": "b618ef257573b49d779ed8bf47ff1f46deca7154",
+      "component": "moonlight-common-c",
+      "license": "GPL-3.0-only",
+      "source_license": "GPL-3.0-only"
+    },
+    {
+      "path": "engine/host/android/stage_upstream.py",
+      "sha256": "64f1078511fdbcf7d66ed54d82979833f8c33a5642ba035469db441fef919c34"
+    },
+    {
+      "path": "engine/host/android/upstream-hashes.json",
+      "sha256": "3caf9cff77e1d2934f12a6ba41656a69d6157df39674054fcc9f308e029b0fe1"
+    },
+    {
+      "path": "engine/host/android/native/source-manifest.cmake",
+      "sha256": "ca894311281bbd6f6535c630a06544ff98504bdb165400155909002d23a875ed"
+    },
+    {
+      "path": "engine/host/android/native/export.map",
+      "sha256": "c46eb9565aa24566e9ef32fc92e6a8c7208e804fa1b05745d9d48d5a9dd5ef6f"
+    },
+    {
+      "path": "third_party/media/patches/sunshine-android/series",
+      "sha256": "8861f30b7dc4de73df0dcdaefe3151731841d96c6d5b541d9254092eb7fe4e5a"
+    },
+    {
+      "path": "third_party/media/patches/sunshine-android/0001-android-platform-lifecycle.patch",
+      "sha256": "4ee6b29fe4c7df6b9cd7d976ba04398aff0aad918e08344af865ee2e6f5cbc1c",
+      "target": "prepared/sunshine-android-base",
+      "source_revision": "738edb646494753fed1a4e4155389ae8e6e11fba",
+      "component": "sunshine",
+      "license": "GPL-3.0-only",
+      "source_license": "GPL-3.0-only"
+    },
+    {
+      "path": "third_party/media/patches/sunshine-android/0002-stream-rtsp-dependency.patch",
+      "sha256": "4c5a03d716d33311ffcf04b18be274529d7b555bcf01137b534376f0f39ff511",
+      "target": "prepared/sunshine-android-base",
+      "source_revision": "738edb646494753fed1a4e4155389ae8e6e11fba",
+      "component": "sunshine",
+      "license": "GPL-3.0-only",
+      "source_license": "GPL-3.0-only"
+    }
+  ],
+  "android_host": {
+    "ndk": "28.2.13676358",
+    "api": 24,
+    "abis": [
+      "arm64-v8a",
+      "x86_64"
+    ],
+    "sunshine_base": "prepared/sunshine-android-base",
+    "patch_series": "third_party/media/patches/sunshine-android/series",
+    "static_pic_dependencies": [
+      "boost",
+      "openssl",
+      "curl",
+      "opus",
+      "enet-98dbb897ac"
+    ],
+    "header_dependencies": [
+      "nlohmann-json",
+      "ffmpeg-946fcce07b",
+      "simple-web-server"
+    ],
+    "core_sources": "engine/host/android/native/source-manifest.cmake"
+  }
+}

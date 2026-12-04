@@ -1,0 +1,51 @@
+[package]
+name = "oreach-ffi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "oreach_engine"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+oreach-media-api = { path = "../media-api" }
+oreach-tunnel = { path = "../tunnel" }
+serde_json.workspace = true
+zeroize.workspace = true
+rand_core.workspace = true
+oreach-core = { path = "../core" }
+uniffi.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+base64.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "=0.21.1"
+base64.workspace = true
+oreach-media-client = { path = "../media-client" }
+oreach-media-transport = { path = "../media-transport" }
+oreach-android-media = { path = "../client/android" }
+oreach-host-android = { path = "../host/android" }
+tokio = { workspace = true, features = ["sync"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+oreach-host-windows = { path = "../host/windows" }
+oreach-media-transport = { path = "../media-transport" }
+ornova.workspace = true
+tokio = { workspace = true, features = ["sync", "macros"] }
+
+[[test]]
+name = "media_manager_windows_host"
+path = "../../tests/media/manager/real_windows_host.rs"
+
+[target.'cfg(windows)'.dependencies]
+base64.workspace = true
+oreach-media-client = { path = "../media-client" }
+oreach-media-transport = { path = "../media-transport" }
+oreach-windows-media = { path = "../client/windows" }
+oreach-host-windows = { path = "../host/windows" }
+tokio = { workspace = true, features = ["sync"] }

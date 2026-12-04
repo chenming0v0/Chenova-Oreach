@@ -14,3 +14,10 @@ engine/ffi/generated/
 # 系统
 Thumbs.db
 .DS_Store
+
+# Python
+__pycache__/
+*.py[cod]
+
+# 本地构建证据与私有任务数据
+.local/

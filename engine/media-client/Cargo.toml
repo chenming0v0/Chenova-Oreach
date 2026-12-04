@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+[package]
+name = "oreach-media-client"
+version = "0.2.0-control2.1"
+edition = "2021"
+rust-version = "1.100.1"
+license = "AGPL-3.0-only"
+repository = "https://github.com/chenming0v0/Chenova-Oreach"
+
+[dependencies]
+oreach-media-api = { path = "../media-api" }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
+zeroize = "=1.8.2"
+rand_core = { version = "=0.6.4", features = ["getrandom"] }
+libloading = "=0.8.9"
+tokio = { version = "=1.54.1", features = ["rt", "time", "sync", "macros"] }
+
+[[test]]
+name = "native_loading"
+path = "../../tests/media/protocol/native_loading.rs"
+
+[[test]]
+name = "stream_restart"
+path = "../../tests/media/protocol/cached_restart.rs"

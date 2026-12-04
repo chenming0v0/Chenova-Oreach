@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<resources>
+    <string name="app_name">辰夕易达·对照预览</string>
+    <string name="session_channel">设备控制通道</string>
+    <string name="session_title">辰夕易达控制通道</string>
+    <string name="session_active">连接或等待设备中，点此返回应用</string>
+    <string name="disconnect">断开</string>
+    <string name="app_settings">权限设置</string>
+</resources>

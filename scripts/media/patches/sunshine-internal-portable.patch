@@ -1,0 +1,8 @@
+--- a/cmake/packaging/windows_wix.cmake
++++ b/cmake/packaging/windows_wix.cmake
+@@ -1,3 +1,5 @@
++# Oreach 内部子进程只生成便携资源包，跳过 WiX 工具下载。
++return()
+ # WIX Packaging
+ # see options at: https://cmake.org/cmake/help/latest/cpack_gen/wix.html
+ 

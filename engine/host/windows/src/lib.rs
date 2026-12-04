@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+#![cfg(windows)]
+#[cfg(windows)]
+mod audio;
+mod config;
+mod display;
+mod encoder;
+mod error;
+#[cfg(windows)]
+mod native;
+mod observation;
+mod pairing;
+#[cfg(windows)]
+mod ports;
+#[cfg(windows)]
+mod process;
+mod stream_change;
+mod stream_modes;
+#[cfg(windows)]
+mod worker;
+
+pub use config::{HostPaths, SUNSHINE_REVISION};
+pub use display::{enumerate_displays, set_virtual_display_id, HostDisplay};
+use oreach_media_api::*;
+#[cfg(windows)]
+pub use worker::WindowsHost;
+
+pub(crate) fn input_capabilities(enabled: bool) -> InputCapabilities {
+    InputCapabilities {
+        relative_mouse: enabled,
+        absolute_mouse: enabled,
+        mouse_buttons: enabled,
+        scroll: enabled,
+        raw_keyboard: enabled,
+        text: enabled,
+        touch: false,
+        tap: false,
+        drag: enabled,
+        global_back: false,
+        global_home: false,
+        requires_accessibility: false,
+    }
+}
+pub(crate) fn audio_capabilities() -> AudioCapabilities {
+    audio::probe().unwrap_or_else(|_| audio::muted_capabilities())
+}
+pub(crate) fn codec(encoder: &encoder::SelectedEncoder) -> CodecCapability {
+    CodecCapability {
+        codec: VideoCodec::H264,
+        max_width: 1280,
+        max_height: 720,
+        max_fps: encoder.max_fps(),
+        bit_depths: vec![8],
+        hdr: false,
+        // 冻结接口只有 bool；未知后端不宣称硬编，诊断中保留 None。
+        hardware: encoder.hardware().unwrap_or(false),
+        implementation: encoder.implementation().into(),
+    }
+}

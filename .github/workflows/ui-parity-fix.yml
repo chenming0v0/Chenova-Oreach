@@ -1,0 +1,273 @@
+name: UI parity cloud evidence
+on:
+  push:
+    branches: [codex/ui-parity-fix, codex/ui-parity-official-qr]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PREVIEW_BASE_SHA: 4e97b20dea7edca5799431a733cb6201f9bbd423
+  SHARD_TOTAL: '8'
+
+jobs:
+  windows-qr-codec:
+    name: Windows QR codec round trip
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Test production QR encoding and ZXing decoding
+        shell: pwsh
+        run: ./.github/ui-parity/test-windows-qr.ps1
+
+  build:
+    name: Build shared UI once
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+        working-directory: preview/design-preview
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: chenming0v0/MoFo-Remote
+          ref: ${{ env.PREVIEW_BASE_SHA }}
+          path: preview
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: preview/Chenova-Oreach
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.14.0'
+          cache: npm
+          cache-dependency-path: preview/design-preview/qa/package-lock.json
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+      - name: Bind source and install cloud fixtures
+        run: bash ../Chenova-Oreach/.github/ui-parity/prepare-cloud.sh
+      - name: Build the shared Compose application
+        run: |
+          bash ./gradlew --no-daemon --stacktrace wasmJsBrowserDistribution collectPreviewDependencies \
+            2>&1 | tee build/diagnostics/build.log
+      - name: Stage the immutable preview
+        run: |
+          python3 -B scripts/package_preview.py stage
+          python3 -B - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          path = Path('build/dist/wasmJs/productionExecutable/BUILD-INFO.json')
+          info = json.loads(path.read_text(encoding='utf-8'))
+          assert info['oreach_commit'] == info['oreach_gitlink'] == os.environ['GITHUB_SHA']
+          info['preview_base_commit'] = os.environ['PREVIEW_BASE_SHA']
+          info['qa'] = {'scope': 'browser demo fixtures', 'visual_review': 'pending', 'real_media_evidence': False}
+          info.pop('shared_ui_contract')
+          path.write_text(json.dumps(info, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+          PY
+      - name: Inventory all cases and package the shared browser payload
+        run: |
+          npm ci --prefix qa --no-audit --no-fund
+          (cd qa && PLAYWRIGHT_JSON_OUTPUT_NAME=../build/diagnostics/expected-tests.json \
+            npx --no-install playwright test 'parity-.*\.spec\.mjs' --fully-parallel --list --reporter=json)
+          tar --exclude=qa/node_modules --exclude=qa/test-results --exclude=qa/playwright-report \
+            -czf "$RUNNER_TEMP/ui-parity-runtime.tgz" \
+            build/dist/wasmJs/productionExecutable qa scripts/serve.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ui-parity-runtime-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ui-parity-runtime.tgz
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+      - name: Upload build evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-parity-build-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: |
+            preview/design-preview/build/diagnostics/
+            preview/design-preview/build/dist/wasmJs/productionExecutable/BUILD-INFO.json
+          retention-days: 14
+          if-no-files-found: error
+
+  screenshots:
+    name: Screenshots ${{ matrix.shard }}/8
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    defaults:
+      run:
+        shell: bash
+        working-directory: preview/design-preview/qa
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-parity-runtime-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ui-parity-runtime
+      - name: Restore the same compiled preview on each runner
+        working-directory: ${{ github.workspace }}
+        run: |
+          mkdir -p preview/design-preview
+          tar -xzf "$RUNNER_TEMP/ui-parity-runtime/ui-parity-runtime.tgz" -C preview/design-preview
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.14.0'
+          cache: npm
+          cache-dependency-path: preview/design-preview/qa/package-lock.json
+      - name: Install pinned Chromium
+        run: |
+          npm ci --no-audit --no-fund
+          npx --no-install playwright install --with-deps chromium
+      - name: Capture this shard with two browser workers
+        env:
+          PLAYWRIGHT_BLOB_OUTPUT_DIR: blob-report
+        run: |
+          npx --no-install playwright test 'parity-.*\.spec\.mjs' \
+            --fully-parallel --workers=2 --shard=${{ matrix.shard }}/${{ env.SHARD_TOTAL }} --reporter=list,blob
+      - name: Upload independent shard evidence even on failure
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-parity-shard-${{ matrix.shard }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: |
+            preview/design-preview/qa/test-results/
+            preview/design-preview/qa/blob-report/
+          retention-days: 14
+          if-no-files-found: error
+
+  shared-tests:
+    name: Shared Compose and domain tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+        working-directory: preview/design-preview
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: chenming0v0/MoFo-Remote
+          ref: ${{ env.PREVIEW_BASE_SHA }}
+          path: preview
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: preview/Chenova-Oreach
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.14.0'
+          cache: npm
+          cache-dependency-path: preview/design-preview/qa/package-lock.json
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Bind the same source and fixtures
+        run: |
+          bash ../Chenova-Oreach/.github/ui-parity/prepare-cloud.sh
+          cp build/diagnostics/shared-source-before.json build/diagnostics/shared-tests-source.json
+      - name: Install pinned Chromium for shared tests
+        working-directory: preview/design-preview/qa
+        run: |
+          npm ci --no-audit --no-fund
+          npx --no-install playwright install --with-deps chromium
+          node --input-type=module -e "import { chromium } from '@playwright/test'; console.log('CHROME_BIN=' + chromium.executablePath());" >> "$GITHUB_ENV"
+      - name: Run shared tests independently of screenshots
+        run: |
+          test -x "$CHROME_BIN"
+          bash ./gradlew --no-daemon --stacktrace wasmJsBrowserTest 2>&1 | tee build/diagnostics/shared-tests.log
+      - name: Upload shared test evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-parity-shared-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: |
+            preview/design-preview/build/diagnostics/shared-tests.log
+            preview/design-preview/build/diagnostics/shared-tests-source.json
+            preview/design-preview/build/reports/
+            preview/design-preview/build/test-results/
+          retention-days: 14
+          if-no-files-found: error
+
+  evidence:
+    name: Merge screenshots and verify complete coverage
+    needs: [build, screenshots, shared-tests]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-parity-runtime-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ui-parity-runtime
+      - name: Restore report tools
+        run: |
+          mkdir -p preview/design-preview
+          tar -xzf "$RUNNER_TEMP/ui-parity-runtime/ui-parity-runtime.tgz" -C preview/design-preview
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ui-parity-shard-*-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: incoming/shards
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-parity-build-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: evidence/build
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-parity-shared-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: evidence/build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.14.0'
+      - name: Collect shards without overwriting test evidence
+        run: python3 -B .github/ui-parity/merge-evidence.py collect incoming/shards evidence
+      - name: Merge the browser reports
+        working-directory: preview/design-preview/qa
+        run: |
+          npm ci --no-audit --no-fund
+          npx --no-install playwright merge-reports --config=merge.config.mjs ../../../evidence/qa/blob-report
+          cp test-results/results.json ../../../evidence/qa/test-results/results.json
+          cp -R playwright-report ../../../evidence/qa/
+      - name: Verify every scheduled case and source identity
+        env:
+          SCREENSHOTS_RESULT: ${{ needs.screenshots.result }}
+          SHARED_TESTS_RESULT: ${{ needs.shared-tests.result }}
+        run: python3 -B .github/ui-parity/merge-evidence.py verify incoming/shards evidence
+      - name: Upload unified cloud evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-parity-evidence-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: evidence/
+          retention-days: 14
+          if-no-files-found: error

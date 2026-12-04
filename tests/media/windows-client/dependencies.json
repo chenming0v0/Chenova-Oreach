@@ -1,0 +1,120 @@
+{
+  "native_packages": [
+    {
+      "id": "ffmpeg-946fcce07b",
+      "repository": "https://github.com/FFmpeg/FFmpeg",
+      "revision": "946fcce07b6dcd0331c8cc609192aeff5e1924f8",
+      "upstream_ref": "946fcce07b6dcd0331c8cc609192aeff5e1924f8",
+      "archive_url": "https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/946fcce07b6dcd0331c8cc609192aeff5e1924f8",
+      "archive_sha256": "0aa2b1de2a5698b20a23e93d539a9a8e82ca0117496c5bdf05d198805f42bb3b",
+      "license": "GPL-2.0-or-later",
+      "source_subdir": "ffmpeg-946fcce07b",
+      "gitlinks": [],
+      "patch_series": [],
+      "build_options": {},
+      "required_files": [
+        "configure"
+      ],
+      "cpm_name": null,
+      "license_files": [
+        "COPYING.GPLv2",
+        "COPYING.GPLv3",
+        "COPYING.LGPLv2.1",
+        "COPYING.LGPLv3",
+        "LICENSE.md"
+      ]
+    },
+    {
+      "id": "sdl2",
+      "repository": "https://github.com/libsdl-org/SDL",
+      "revision": "5d249570393f7a37e037abf22cd6012a4cc56a71",
+      "upstream_ref": "5d249570393f7a37e037abf22cd6012a4cc56a71",
+      "archive_url": "https://codeload.github.com/libsdl-org/SDL/tar.gz/5d249570393f7a37e037abf22cd6012a4cc56a71",
+      "archive_sha256": "10f1194f8d2e4a73ca1c7c553b3189d0b68ab9ef3544e8d2a268e4429456b373",
+      "license": "Zlib",
+      "source_subdir": "sdl2",
+      "gitlinks": [],
+      "patch_series": [],
+      "build_options": {},
+      "required_files": [
+        "CMakeLists.txt"
+      ],
+      "cpm_name": null,
+      "license_files": [
+        "LICENSE.txt",
+        "src/hidapi/LICENSE-bsd.txt",
+        "src/hidapi/LICENSE-gpl3.txt",
+        "src/hidapi/LICENSE-orig.txt",
+        "src/hidapi/LICENSE.txt",
+        "test/COPYING",
+        "visualtest/COPYING.txt"
+      ]
+    },
+    {
+      "id": "opus",
+      "repository": "https://github.com/xiph/opus",
+      "revision": "22244de5a79bd1d6d623c32e72bf1954b56235be",
+      "upstream_ref": "22244de5a79bd1d6d623c32e72bf1954b56235be",
+      "archive_url": "https://codeload.github.com/xiph/opus/tar.gz/22244de5a79bd1d6d623c32e72bf1954b56235be",
+      "archive_sha256": "3267aa969b2b26542417f57819a5bc25d5079355300307dd2dddc7c704aed418",
+      "license": "BSD-3-Clause",
+      "source_subdir": "opus",
+      "gitlinks": [],
+      "patch_series": [],
+      "build_options": {},
+      "required_files": [
+        "CMakeLists.txt"
+      ],
+      "cpm_name": null,
+      "license_files": [
+        "COPYING",
+        "LICENSE_PLEASE_READ.txt"
+      ]
+    }
+  ],
+  "windows_ffmpeg_archive": {
+    "url": "https://github.com/LizardByte/build-deps/releases/download/v2026.1017.131201/Windows-AMD64-ffmpeg.tar.gz",
+    "sha256": "5e644e2446ceb6c243eefb88788eadcad454a73f30410f1107c036bf2ad86916",
+    "source_package": "build-deps"
+  },
+  "cloud_tools": [
+    "Windows x64 MSYS2 UCRT64 GCC/G++",
+    "CMake >=3.24",
+    "Ninja",
+    "pkg-config",
+    "Python >=3.11",
+    "Rust MSVC 1.100.1",
+    "JDK 21",
+    "repository Gradle wrapper",
+    "FFmpeg CLI with libx264/lavfi",
+    "Tesseract CLI for live render-target OCR"
+  ],
+  "kotlin": {
+    "kotlin": "2.4.21",
+    "compose": "1.12.2",
+    "coroutines-swing": "1.11.0",
+    "serialization-json": "1.13.0",
+    "jna": "5.19.1",
+    "jna-platform": "5.19.1"
+  },
+  "moonlight_decoder": {
+    "revision": "a85f933ed0bcdefd47e70719a3b8d2f98b840897",
+    "archive_sha256": "71a912104daf4c9a35ec85dfb40f0af215051d9c229f4cb0d3d45fc35a405cc7",
+    "vendored": true,
+    "qt_runtime": false,
+    "shader_runtime_files": false,
+    "additional_system_libraries": [
+      "d3d9",
+      "dxva2",
+      "dwmapi",
+      "gdi32",
+      "ole32"
+    ],
+    "required_windows_interfaces": [
+      "ID3D11Device5",
+      "ID3D11DeviceContext4",
+      "IDXGISwapChain4"
+    ],
+    "source_manifest": "engine/client/windows/sources.json"
+  }
+}

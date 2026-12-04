@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Stream contract control2
+on:
+  push:
+    branches: [dev]
+    paths:
+      - engine/media-api/**
+      - .github/workflows/stream-contract-control2.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: stream-contract-control2-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  contract:
+    if: github.repository == 'chenming0v0/Chenova-Oreach' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_TERM_COLOR: never
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install exact contract toolchain
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt
+          python -m pip install jsonschema==4.26.0
+      - name: Verify both contract generations and formatting
+        run: |
+          mkdir -p build/stream-contract-evidence
+          cargo +1.100.1 fmt --manifest-path engine/Cargo.toml -p oreach-media-api -- --check 2>&1 | tee build/stream-contract-evidence/rustfmt.log
+          python -B engine/media-api/tools/generate_models.py --check
+          python -B engine/media-api/tools/generate_abi.py --check
+          python -B engine/media-api/tools/check_contract.py 2>&1 | tee build/stream-contract-evidence/v1-schema.log
+          python -B engine/media-api/tools/generate_stream_models.py --check
+          python -B engine/media-api/tools/check_stream_contract.py 2>&1 | tee build/stream-contract-evidence/v2-schema.log
+      - name: Execute original and stream v2 Rust contracts
+        id: tests
+        run: |
+          set +e
+          cargo +1.100.1 test --manifest-path engine/Cargo.toml --locked -p oreach-media-api --all-targets 2>&1 | tee build/stream-contract-evidence/rust-tests.log
+          test_rc=${PIPESTATUS[0]}
+          printf '%s\n' "$test_rc" > build/stream-contract-evidence/test-exit-code.txt
+          exit "$test_rc"
+      - name: Bind exact source and preserve actual test results
+        if: always()
+        env:
+          TEST_OUTCOME: ${{ steps.tests.outcome }}
+        run: python -B engine/media-api/tools/cloud_contract_evidence.py
+      - name: Preserve contract evidence including failures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stream-contract-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/stream-contract-evidence/
+          if-no-files-found: error
+          retention-days: 14

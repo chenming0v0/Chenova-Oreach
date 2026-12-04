@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package io.github.chenming0v0.oreach.domain
+
+import kotlinx.coroutines.flow.StateFlow
+
+/** 应用内部偏好；不会向冻结的 v1 请求增加字段。码率单位为 kbps。 */
+data class StreamPreference(
+    val revision: Long = 0, val width: Int = 1280, val height: Int = 720,
+    val fps: Int = 30, val bitrateKbps: Int = 8000, val qualityPreset: String? = "高清",
+) {
+    val mode get() = StreamMode(width, height, fps)
+}
+
+data class StreamMode(val width: Int, val height: Int, val fps: Int)
+
+/** 自动档码率随帧率按上游公式重算；固定预设与自定义码率原样保留。 */
+fun StreamPreference.withFps(fps: Int): StreamPreference =
+    if (qualityPreset == StreamConfigurationPolicy.autoQuality)
+        copy(fps = fps, bitrateKbps = StreamConfigurationPolicy.defaultBitrateKbps(StreamMode(width, height, fps)))
+    else copy(fps = fps)
+enum class StreamModeEvidenceLevel { DeviceDeclared, ConfigureAccepted, LegacyOfferEnvelope }
+
+/** 来源属于本次授权/平台 owner；声明或配置接受都不表示实测吞吐。 */
+data class StreamModeEvidence(
+    val mode: StreamMode, val codecImplementation: String, val role: MediaRole,
+    val level: StreamModeEvidenceLevel, val owner: String, val observedAtMillis: Long,
+    val unsupportedReason: String? = null,
+)
+
+data class StreamConfigurationCapability(
+    val modes: List<StreamModeEvidence> = emptyList(),
+    val minBitrateKbps: Int = 2000, val maxBitrateKbps: Int = 20000,
+    val bitrateSource: String = "产品网络预算策略",
+    val canConfigureNextStart: Boolean = false, val canChangeCurrent: Boolean = false,
+    val reason: String = "当前平台尚未接入流配置",
+) {
+    fun supports(mode: StreamMode): Boolean = listOf(MediaRole.Host, MediaRole.Client).all { role ->
+        modes.any { it.role == role && it.mode == mode && it.unsupportedReason == null }
+    }
+}
+
+data class StreamAttemptKey(
+    val sessionId: String, val authorizationGeneration: ULong,
+    val attemptRevision: Long, val target: MediaTarget? = null,
+)
+
+enum class StreamConfigurationPhase { Idle, Starting, Submitted, StreamingUnconfirmed, Confirmed, Failed, Closed }
+
+/** 每个实际值自带来源，避免把请求参数冒充远端编码器或解码器回执。 */
+data class ObservedStreamValue<T>(val value: T, val source: String, val observedAtMillis: Long)
+data class ConfirmedStream(
+    val attempt: StreamAttemptKey,
+    val encodedWidth: ObservedStreamValue<Int>? = null,
+    val encodedHeight: ObservedStreamValue<Int>? = null,
+    val encoderTargetFps: ObservedStreamValue<Int>? = null,
+    val encoderTargetBitrateKbps: ObservedStreamValue<Int>? = null,
+    val decodedWidth: ObservedStreamValue<Int>? = null,
+    val decodedHeight: ObservedStreamValue<Int>? = null,
+    val encoderName: ObservedStreamValue<String>? = null,
+    val decoderName: ObservedStreamValue<String>? = null,
+)
+
+data class StreamConfigurationState(
+    val nextPreference: StreamPreference = StreamPreference(),
+    val submittedPreference: StreamPreference? = null,
+    val attempt: StreamAttemptKey? = null,
+    val phase: StreamConfigurationPhase = StreamConfigurationPhase.Idle,
+    val capability: StreamConfigurationCapability = StreamConfigurationCapability(),
+    val confirmed: ConfirmedStream? = null, val error: String? = null,
+    val currentStream: CurrentStreamAttachment? = null,
+    val currentChange: CurrentStreamChange? = null,
+    val currentStreamRetired: Boolean = false,
+)
+
+sealed interface StreamChangeResult {
+    data class SavedForNextStart(val revision: Long) : StreamChangeResult
+    data class Unsupported(val reason: String) : StreamChangeResult
+    data class Failed(val reason: String) : StreamChangeResult
+    data class Current(val result: CurrentStreamChangeResult) : StreamChangeResult
+}
+
+interface StreamConfigurationPort {
+    val streamConfiguration: StateFlow<StreamConfigurationState>
+    val inputBarrier: MediaInputBarrier? get() = null
+    suspend fun saveNextStart(value: StreamPreference): StreamChangeResult
+    suspend fun changeCurrent(target: MediaTarget, value: StreamPreference): StreamChangeResult
+}
+
+data class StreamStartAttempt(val key: StreamAttemptKey, val preference: StreamPreference)

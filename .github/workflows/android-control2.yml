@@ -1,0 +1,317 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Android control2
+on:
+  workflow_call:
+    inputs:
+      producer_run:
+        type: string
+        required: true
+      producer_attempt:
+        type: string
+        required: true
+      preview:
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      producer_run:
+        description: 同源码SHA的Media Native Control2完整producer run ID
+        type: string
+        required: true
+      producer_attempt:
+        description: producer run attempt（不得填写其他SHA的旧构建）
+        type: string
+        required: true
+        default: '1'
+      preview:
+        description: 只出带preview标记的试用包；可用未审核依赖锁，不能晋级
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  actions: read
+env:
+  OREACH_RELEASE_PREVIEW: ${{ inputs.preview && '1' || '0' }}
+concurrency:
+  group: android-control2-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  branch-policy:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Enforce control2 branch policy
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref_name }}
+          HEAD: ${{ github.head_ref }}
+          BASE: ${{ github.base_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [[ "$EVENT" == pull_request ]]; then
+            [[ "$HEAD" == dev && "$BASE" == main && "$HEAD_REPO" == "$REPO" ]]
+          else
+            [[ "$REF" == dev || "$REF" == main ]]
+          fi
+  build:
+    name: build (${{ matrix.variant }}, ${{ matrix.abi }})
+    needs: branch-policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: release
+            abi: arm64-v8a
+          - variant: debug
+            abi: x86_64
+    env:
+      ABI: ${{ matrix.abi }}
+      OREACH_ANDROID_HOST_LIB_DIR: ${{ github.workspace }}/androidApp/build/generated/jniLibs/${{ matrix.abi }}
+      CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS: -C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-soname,liboreach_engine.so
+      CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS: -C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-soname,liboreach_engine.so
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch strictly bound native producer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRODUCER_RUN: ${{ inputs.producer_run }}
+          PRODUCER_ATTEMPT: ${{ inputs.producer_attempt }}
+        run: |
+          python3 -B scripts/release_media/producer.py --run "$PRODUCER_RUN" --attempt "$PRODUCER_ATTEMPT" --kind "$ABI" --output build/release-incoming
+          python3 -B scripts/android-release-media.py stage --incoming build/release-incoming --work build/release-native --abi "$ABI"
+      - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00
+        with:
+          go-version: '1.27.1'
+          cache-dependency-path: engine/native/tsnet/go.sum
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Require fixed preview signing credentials
+        if: matrix.variant == 'release'
+        env:
+          KEYSTORE_B64: ${{ secrets.CONTROL2_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.CONTROL2_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.CONTROL2_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.CONTROL2_KEY_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import base64, os
+          from pathlib import Path
+          keys = ('KEYSTORE_B64', 'KEYSTORE_PASSWORD', 'KEY_ALIAS', 'KEY_PASSWORD')
+          if any(not os.environ.get(key) for key in keys):
+              raise SystemExit('Release requires all four CONTROL2 signing secrets; no debug signing fallback.')
+          target = Path(os.environ['RUNNER_TEMP']) / 'control2-preview.keystore'
+          content = base64.b64decode(os.environ['KEYSTORE_B64'], validate=True)
+          if not content:
+              raise SystemExit('Signing keystore is empty.')
+          target.write_bytes(content)
+          target.chmod(0o600)
+          PY
+      - name: Install locked SDK and Rust tools
+        run: |
+          sdkmanager 'platform-tools' 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup target add --toolchain 1.100.1 aarch64-linux-android x86_64-linux-android
+          cargo +1.100.1 install cargo-ndk --version 4.1.2 --locked
+      - name: Build current embedded tsnet and complete corresponding sources
+        run: python3 -B scripts/release_media/tsnet.py --target "$ABI" --ndk "$ANDROID_NDK_HOME" --output build/release-tsnet
+      - name: Resolve workspace lock and build native engine
+        env:
+          ABI: ${{ matrix.abi }}
+          VARIANT: ${{ matrix.variant }}
+        working-directory: engine
+        run: |
+          mkdir -p ../dist
+          test -f Cargo.lock || { echo '正式媒体发布需要已审核Cargo.lock' >&2; exit 1; }
+          cargo +1.100.1 ndk -t "$ABI" --platform 24 \
+            -o "$GITHUB_WORKSPACE/androidApp/build/generated/jniLibs" \
+            build --release --locked -p oreach-ffi --lib
+          cargo +1.100.1 run --locked -p oreach-bindgen -- \
+            generate "$GITHUB_WORKSPACE/androidApp/build/generated/jniLibs/$ABI/liboreach_engine.so" \
+            --language kotlin --config ffi/uniffi-android.toml \
+            --out-dir "$GITHUB_WORKSPACE/androidApp/build/generated/uniffi/kotlin" --no-format
+          cp Cargo.lock ../dist/Cargo.lock
+          cargo +1.100.1 metadata --locked --format-version 1 > ../dist/cargo-metadata.json
+      - name: Validate generated production bindings and stage APK source assets
+        run: |
+          git archive --format=zip --output=build/release-media/oreach-source.zip HEAD
+          python3 -B scripts/android-release-media.py prepare --tsnet build/release-tsnet --metadata dist/cargo-metadata.json --abi "$ABI"
+      - name: Build signed arm64 release
+        if: matrix.variant == 'release'
+        env:
+          OFFICIAL_ORIGIN: ${{ vars.OREACH_OFFICIAL_ORIGIN || 'https://p2p.chenl.ing' }}
+          CONTROL2_KEYSTORE_PATH: ${{ runner.temp }}/control2-preview.keystore
+          CONTROL2_KEYSTORE_PASSWORD: ${{ secrets.CONTROL2_KEYSTORE_PASSWORD }}
+          CONTROL2_KEY_ALIAS: ${{ secrets.CONTROL2_KEY_ALIAS }}
+          CONTROL2_KEY_PASSWORD: ${{ secrets.CONTROL2_KEY_PASSWORD }}
+        run: bash ./gradlew --no-daemon -I scripts/release_media/android.init.gradle -PandroidAbis=arm64-v8a "-PoreachOfficialOrigin=$OFFICIAL_ORIGIN" :androidApp:assembleRelease :androidApp:lintRelease
+      - name: Build emulator app and instrumentation
+        if: matrix.variant == 'debug'
+        env:
+          OFFICIAL_ORIGIN: ${{ vars.OREACH_OFFICIAL_ORIGIN || 'https://p2p.chenl.ing' }}
+        run: bash ./gradlew --no-daemon -I scripts/release_media/android.init.gradle -PandroidAbis=x86_64 -PmediaInstrumentation=true "-PoreachOfficialOrigin=$OFFICIAL_ORIGIN" :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest :androidApp:lintDebug
+      - name: Verify final APK and collect distribution
+        env:
+          ABI: ${{ matrix.abi }}
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          APK="androidApp/build/outputs/apk/$VARIANT/androidApp-$VARIANT.apk"
+          BT="$ANDROID_HOME/build-tools/37.0.0"
+          "$BT/apksigner" verify --verbose --print-certs "$APK" > dist/apksigner.txt
+          "$BT/zipalign" -c -P 16 -v 4 "$APK" > dist/zipalign.txt
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$APK" > dist/AndroidManifest.xml
+          moonlight_options=(--debug)
+          if [[ "$VARIANT" == release ]]; then
+            moonlight_options=(--mapping androidApp/build/outputs/mapping/release/mapping.txt)
+          fi
+          python3 -B scripts/media/check_moonlight_apk.py --manifest dist/AndroidManifest.xml \
+            --apk "$APK" "${moonlight_options[@]}" --output dist/moonlight-apk.json
+          options=()
+          if [[ "$VARIANT" == debug ]]; then options+=(--debug); fi
+          python3 -B scripts/android-release-media.py verify --apk "$APK" --abi "$ABI" "${options[@]}" \
+            --manifest dist/AndroidManifest.xml --output dist/apk-verification.json
+          if [[ "$VARIANT" == release ]]; then
+            cp "$APK" dist/Chenova-Oreach-v0.2.0-control2.1-android-arm64.apk
+          else
+            cp "$APK" dist/Chenova-Oreach-v0.2.0-control2.1-android-x86_64-debug.apk
+            cp androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk dist/androidApp-debug-androidTest.apk
+          fi
+          cp LICENSE dist/LICENSE
+          cp androidApp/build/reports/lint-results-*.html dist/
+          java -version 2> dist/java-version.txt
+          cargo +1.100.1 --version > dist/cargo-version.txt
+          rustc +1.100.1 -vV > dist/rust-version.txt
+          bash ./gradlew --version > dist/gradle-version.txt
+          git archive --format=zip --output=dist/Chenova-Oreach-v0.2.0-control2.1-source.zip HEAD
+          python3 -B scripts/release_media/candidate.py android --dist dist --abi "$ABI"
+          python3 androidApp/ci/record-build.py
+      - name: Archive complete release distribution
+        if: matrix.variant == 'release'
+        run: python3 scripts/package-cloud.py dist release-upload --name oreach-android-dist.zip --asset Chenova-Oreach-v0.2.0-control2.1-android-arm64.apk
+      - name: Export preview APK
+        if: matrix.variant == 'release' && inputs.preview
+        run: python3 -B scripts/release_media/preview.py --dist dist --producer build/release-incoming/producer.json --output preview-upload
+      - name: Upload preview APK
+        if: matrix.variant == 'release' && inputs.preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: oreach-preview-android-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: preview-upload/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - name: Upload cloud release assets
+        if: matrix.variant == 'release' && !inputs.preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: media-android-candidate-assets-${{ github.run_id }}-${{ github.run_attempt }}
+          path: release-upload/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - name: Keep R8 mapping for failed verification
+        if: failure() && matrix.variant == 'release'
+        run: |
+          mkdir -p dist
+          cp androidApp/build/outputs/mapping/release/mapping.txt dist/mapping.txt || true
+      - name: Remove temporary signing key
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          (Path(os.environ['RUNNER_TEMP']) / 'control2-preview.keystore').unlink(missing_ok=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: media-android-${{ inputs.preview && 'preview' || 'candidate' }}-${{ matrix.variant }}-${{ matrix.abi }}-${{ github.run_id }}
+          path: dist/
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+  emulator-smoke:
+    name: emulator-smoke (${{ matrix.api }}, ${{ matrix.target }}, ${{ matrix.pages }})
+    needs: build
+    if: ${{ !inputs.preview }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: '24'
+            target: google_apis
+            pages: '4096'
+            ram: '1024M'
+            boot_timeout: 600
+          - api: '37.0'
+            target: google_apis_ps16k
+            pages: '16384'
+            ram: '4096M'
+            boot_timeout: 1500
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: actions/download-artifact@v4
+        with:
+          name: media-android-${{ inputs.preview && 'preview' || 'candidate' }}-debug-x86_64-${{ github.run_id }}
+          path: inputs
+      - name: Check downloaded artifact hashes
+        working-directory: inputs
+        run: sha256sum -c SHA256SUMS
+      - name: Enable KVM access
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run native and platform smoke on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          arch: x86_64
+          ram-size: ${{ matrix.ram }}
+          emulator-boot-timeout: ${{ matrix.boot_timeout }}
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: python3 -B scripts/android-release-smoke.py --pages '${{ matrix.pages }}'
+      - name: Collect smoke evidence
+        if: always()
+        env:
+          API: ${{ matrix.api }}
+          PAGES: ${{ matrix.pages }}
+        run: |
+          mkdir -p dist
+          cp inputs/build-info.json dist/apk-build-info.json
+          python3 androidApp/ci/record-smoke.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: media-android-smoke-api${{ matrix.api }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14

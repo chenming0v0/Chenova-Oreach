@@ -39,6 +39,6 @@ virtual-display/       # 手机作副屏：虚拟显示器驱动（Windows 侧�
 
 ## 许可
 
-AGPL-3.0。对上游 GPL 代码（Moonlight / Sunshine）的修改依据 GPLv3 第 13 条以 AGPLv3 对外授权，保留全部上游版权声明。
+自有代码使用 AGPL-3.0；Moonlight / Sunshine 的 GPLv3 代码及其修改继续保留 GPLv3。依两种许可第 13 条组合分发时，组合程序遵守 AGPLv3 的网络源码提供要求，保留全部上游版权声明及对应源码。
 
 不接受外部 PR；不接受捐赠与赞助；本项目不会被收购。

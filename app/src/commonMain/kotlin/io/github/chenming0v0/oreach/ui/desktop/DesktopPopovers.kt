@@ -1,0 +1,293 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package io.github.chenming0v0.oreach.ui.desktop
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.chenming0v0.oreach.ui.theme.*
+import io.github.chenming0v0.oreach.ui.integration.*
+import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
+import io.github.chenming0v0.oreach.domain.TAILSCALE_IDENTITY
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.draw.alpha
+
+@Composable
+fun DesktopPopoverHost(model: DesktopModel) {
+    val pop = model.popover ?: return
+    if (pop.kind == DesktopPopoverKind.ControlCenter) {
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().pointerInput(pop) { detectTapGestures { model.popover = null } })
+            ControlCenterPopover(model)
+        }
+        return
+    }
+    val anchor = model.anchors[DesktopAnchorKey(pop.kind, pop.deviceId)]?.translate(-model.surfaceOrigin) ?: return
+    val c = OreachTheme.colors
+    val density = LocalDensity.current
+    var size by remember(pop) { mutableStateOf(IntSize.Zero) }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val viewport = with(density) { IntSize(maxWidth.roundToPx(), maxHeight.roundToPx()) }
+        val margin = with(density) { 8.dp.roundToPx() }
+        val gap = with(density) { 6.dp.roundToPx() }
+        LaunchedEffect(anchor, viewport) {
+            if (anchor.bottom <= 0 || anchor.top >= viewport.height || anchor.right <= 0 || anchor.left >= viewport.width) model.popover = null
+        }
+        Box(Modifier.fillMaxSize().pointerInput(pop) { detectTapGestures { model.popover = null } })
+        val position = desktopMenuPosition(anchor, size, viewport, gap, margin, pop.kind == DesktopPopoverKind.DeviceMenu)
+        val width = if (pop.kind in listOf(DesktopPopoverKind.Menu, DesktopPopoverKind.DeviceMenu)) 200.dp else 300.dp
+        Column(
+            Modifier.offset { position }.width(width.coerceAtMost((maxWidth - 16.dp).coerceAtLeast(0.dp)))
+                .heightIn(max = (maxHeight - 16.dp).coerceAtLeast(0.dp))
+                .onSizeChanged { size = it }.alpha(if (size == IntSize.Zero) 0f else 1f)
+                .prototypeEnter(kind = PrototypeEnter.Popup, sequenceKey = pop)
+                .shadow(if (c.isDark) 26.dp else 16.dp, RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(14.dp)).background(c.dialog)
+                .border(1.dp, c.divider, RoundedCornerShape(14.dp))
+                .pointerInput(pop) { detectTapGestures { } }
+                .verticalScroll(rememberScrollState()).padding(6.dp),
+        ) {
+            when (pop.kind) {
+                DesktopPopoverKind.Screen -> ScreenMenu(model)
+                DesktopPopoverKind.Notice -> NoticeMenu(model)
+                DesktopPopoverKind.Account -> AccountMenu(model)
+                DesktopPopoverKind.Menu -> MainMenu(model)
+                DesktopPopoverKind.DeviceMenu -> DeviceMenu(model, pop.deviceId)
+                DesktopPopoverKind.ControlCenter -> Unit
+            }
+        }
+    }
+}
+
+typealias ColumnScopeLike = androidx.compose.foundation.layout.ColumnScope
+
+@Composable
+fun PopoverItem(
+    icon: String,
+    label: String,
+    end: String? = null,
+    danger: Boolean = false,
+    enabled: Boolean = true,
+    guideId: String? = null,
+    onClick: () -> Unit,
+) {
+    val c = OreachTheme.colors
+    DHoverBox(
+        Modifier.fillMaxWidth().height(38.dp).then(if (guideId != null) Modifier.guide(guideId) else Modifier),
+        shape = RoundedCornerShape(9.dp),
+        enabled = enabled,
+        onClick = if (enabled) onClick else null,
+    ) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DIcon(icon, 18.dp, if (!enabled) c.onSurface3 else if (danger) c.poor else c.onSurface, 1.7f)
+            DTxt(label, modifier = Modifier.weight(1f), color = if (!enabled) c.onSurface3 else if (danger) c.poor else c.onSurface, size = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (end != null) DTxt(end, color = c.onSurface2, size = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun PopHead(title: String, desc: String? = null) {
+    val c = OreachTheme.colors
+    Column(Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 6.dp)) {
+        DTxt(title, size = 15.sp, weight = FontWeight.SemiBold)
+        if (desc != null) DTxt(desc, modifier = Modifier.padding(top = 4.dp), color = c.onSurface2, size = 12.5.sp)
+    }
+}
+
+@Composable
+private fun PopSection(text: String) {
+    DTxt(text, modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 4.dp), color = OreachTheme.colors.onSurface2, size = 12.sp)
+}
+
+@Composable
+private fun PopEmpty(text: String) {
+    DTxt(text, modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 10.dp), color = OreachTheme.colors.onSurface2, size = 13.sp)
+}
+
+@Composable
+private fun PopSep() {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp).height(1.dp).background(OreachTheme.colors.divider))
+}
+
+@Composable
+private fun ScreenMenu(model: DesktopModel) {
+    val c = OreachTheme.colors
+    val phones = model.visibleDevices().filter { it.os == "android" }
+    PopHead("手机作副屏", "同账号的手机和平板可作为触控副屏，此功能尚未接入。")
+    if (phones.isEmpty()) {
+        PopEmpty("登录后会列出你的手机和平板")
+    } else {
+        val online = phones.filter { it.online }
+        val offline = phones.filter { !it.online }
+        PopSection("在线设备")
+        if (online.isNotEmpty()) {
+            online.forEach { d -> ScreenDeviceRow(model, d, true) }
+        } else {
+            PopEmpty("暂无")
+        }
+        PopSection("其他设备")
+        if (offline.isNotEmpty()) {
+            offline.forEach { d -> ScreenDeviceRow(model, d, false) }
+        } else {
+            PopEmpty("暂无")
+        }
+    }
+    PopSep()
+    PopoverItem("window", "布局方向") { model.popover = null; model.unsupported("副屏布局") }
+}
+
+@Composable
+private fun ScreenDeviceRow(model: DesktopModel, d: DesktopDevice, online: Boolean) {
+    val c = OreachTheme.colors
+    DHoverBox(
+        Modifier.fillMaxWidth().height(38.dp),
+        shape = RoundedCornerShape(9.dp),
+        enabled = online,
+        onClick = if (online) {
+            { model.popover = null; model.unsupported("手机作副屏") }
+        } else null,
+    ) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DIcon("android", 18.dp, if (online) c.onSurface else c.onSurface3, 1.8f)
+            DTxt(d.name, modifier = Modifier.weight(1f), color = if (online) c.onSurface else c.onSurface3, size = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            DTxt(if (online) "在线" else "离线", color = c.onSurface2, size = 12.5.sp)
+        }
+    }
+}
+
+@Composable
+private fun NoticeMenu(model: DesktopModel) {
+    PopHead("通知")
+    PopoverItem("shield", "远程协助请求", "${model.pendingCount()}") { model.openModal(ApprovalsModal()) }
+    val state = model.snapshot
+    val notices = listOfNotNull(state.account.notice?.message, state.tailscale.notice?.message,
+        state.approval.notice?.message, state.tailnetApproval.notice?.message, state.media.notice?.message,
+        state.connection.routeNotice?.message, state.connection.notice?.message, state.preferenceError)
+        .plus(state.account.servers.values.mapNotNull { it.notice?.message }).distinct()
+    notices.forEach { PopEmpty(it) }
+    if (notices.isEmpty() && model.pendingCount() == 0) PopEmpty("暂无新通知")
+}
+
+@Composable
+private fun AccountMenu(model: DesktopModel) {
+    val c = OreachTheme.colors
+    val id = model.shownIdentity()
+    if (id == null) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 10.dp, top = 10.dp, end = 10.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            DCatAvatar(40.dp, empty = true)
+            Column {
+                DTxt("未登录", size = 15.sp, weight = FontWeight.SemiBold)
+                DTxt("登录后会列出你的设备", color = c.onSurface2, size = 12.5.sp)
+            }
+        }
+        val onLogin = { model.openModal(LoginPickModal()) }
+        val source = remember { MutableInteractionSource() }
+        Box(
+            Modifier.fillMaxWidth()
+                .padding(start = 4.dp, top = 6.dp, end = 4.dp, bottom = 4.dp)
+                .desktopButtonSemantics(rememberUpdatedState(true), rememberUpdatedState(onLogin))
+                .prototypePress(source, true, OreachMotion.buttonScale)
+                .height(40.dp)
+                .clip(RoundedCornerShape(OreachRadius.button))
+                .background(c.primary)
+                .clickable(source, null, onClick = onLogin),
+            contentAlignment = Alignment.Center,
+        ) {
+            DTxt("登录", color = c.onPrimary, size = 14.5.sp, weight = FontWeight.Medium)
+        }
+        return
+    }
+    val ring = when (id.kind) { "official" -> c.srcOfficial; "server" -> c.srcServer; else -> c.srcTs }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        DCatAvatar(40.dp, ring)
+        Column(Modifier.weight(1f)) {
+            DTxt(id.name, size = 15.sp, weight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Box(Modifier.padding(top = 4.dp)) { DTag(id.label, ring) }
+        }
+    }
+    PopSep()
+    PopoverItem("me", "我的账号", "已登录 ${model.identities().size}") { model.openModal(AccountModal()) }
+    PopoverItem("swap", "显示哪个身份", if (model.displayKey == null) "自动" else model.shownIdentity()?.name, guideId = GuideTargetIds.ACCOUNT_DISPLAY) { model.openModal(DisplayModal()) }
+    PopoverItem("route", "线路与登录") { model.popover = null; model.view = DesktopView.Servers }
+    PopSep()
+    PopoverItem("logout", "退出全部登录", danger = true) { model.popover = null; model.logoutAll() }
+}
+
+@Composable
+private fun MainMenu(model: DesktopModel) {
+    val items = listOf(
+        Triple("file", "已接收文件", "stub"),
+        Triple("mail", "消息中心", "stub"),
+        Triple("help", "帮助与反馈", "stub"),
+        Triple("hand", "新手引导", "guide"),
+        Triple("devices", "如何添加设备", "add"),
+        Triple("code", "开源与许可", "licenses"),
+        Triple("refresh", "检查更新", "update"),
+    )
+    items.forEach { (icon, label, action) ->
+        PopoverItem(icon, label) {
+            model.popover = null
+            when (action) {
+                "add" -> model.openModal(HowAddModal())
+                "licenses" -> model.openModal(LicensesModal())
+                "update" -> model.unsupported("检查更新")
+                "guide" -> model.replayGuides()
+                else -> model.unsupported(label)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeviceMenu(model: DesktopModel, deviceId: String?) {
+    val d = model.device(deviceId) ?: return
+    PopoverItem("refresh", "刷新") {
+        model.popover = null
+        model.perform(UiAction.RefreshAccounts) { result ->
+            if (result !is UiResult.Unavailable) model.savedDevice(d.id)?.let { model.perform(UiAction.Discover(it)) }
+        }
+    }
+    PopoverItem("info", "设备详情") { model.openModal(DeviceInfoModal(d.id)) }
+    PopoverItem("pencil", "重命名", enabled = d.profileId != null && d.profileId != TAILSCALE_IDENTITY) {
+        model.openModal(RenameModal(d.profileId, d.did, d.name))
+    }
+    PopoverItem("trash", "删除设备", danger = true, enabled = model.snapshot.deviceRevocationTarget(d.id) != null) {
+        model.removeDevice(d.id)
+    }
+}

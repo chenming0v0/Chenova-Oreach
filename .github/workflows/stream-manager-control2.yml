@@ -1,0 +1,99 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Current stream manager control2
+on:
+  push:
+    branches: [dev, codex/stream-core-cloud, codex/stream-ack-cloud]
+    paths:
+      - 'engine/core/**'
+      - 'engine/media-api/**'
+      - 'engine/Cargo.toml'
+      - 'engine/Cargo.lock'
+      - 'tests/media/manager/**'
+      - 'tests/media/windows-host/*stream_change*.py'
+      - '.github/workflows/stream-manager-control2.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: stream-manager-control2-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  manager:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Require approved source branch
+        env:
+          REF: ${{ github.ref_name }}
+        run: '[[ "$REF" == dev || "$REF" == codex/stream-core-cloud || "$REF" == codex/stream-ack-cloud ]]'
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install fixed Rust
+        run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt
+      - name: Verify committed format and source
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p build/stream-manager-evidence
+          python -B engine/ci/check_static.py
+          python -B tests/media/manager/check_static.py
+          # ACK 分支仅消费396平台依赖；这些依赖的格式由435负责，原分支保留全工作区门禁。
+          format_scope=(--all)
+          if [[ "$GITHUB_REF_NAME" == codex/stream-ack-cloud ]]; then
+            format_scope=(-p oreach-core -p oreach-media-api)
+          fi
+          format_status=0
+          cargo +1.100.1 fmt --manifest-path engine/Cargo.toml "${format_scope[@]}" --check 2>&1 | tee build/stream-manager-evidence/format.log || format_status=$?
+          if [[ "$format_status" != 0 ]]; then
+            cargo +1.100.1 fmt --manifest-path engine/Cargo.toml "${format_scope[@]}"
+            git diff -- '*.rs' > build/stream-manager-evidence/rustfmt.diff
+            python - <<'PYFMT'
+          import hashlib, json, os
+          from pathlib import Path
+          root = Path('build/stream-manager-evidence')
+          record = {key: os.environ[key] for key in ['GITHUB_SHA', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT']}
+          record['rustfmt_diff_sha256'] = hashlib.sha256((root / 'rustfmt.diff').read_bytes()).hexdigest()
+          (root / 'format-review.json').write_text(json.dumps(record, indent=2) + '\n')
+          PYFMT
+            exit "$format_status"
+          fi
+      - name: Run actual stream contract and manager tests
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo +1.100.1 test --manifest-path engine/Cargo.toml --locked -p oreach-media-api --test stream_v2 -- --test-threads=1 2>&1 | tee build/stream-manager-evidence/contract.log
+          cargo +1.100.1 test --manifest-path engine/Cargo.toml --locked -p oreach-core --test media_stream_change --test media_stream_wire -- --skip tailnet_server_first_profile_and_revocation_at_stream_stages --test-threads=1 2>&1 | tee build/stream-manager-evidence/manager.log
+          cargo +1.100.1 test --manifest-path engine/Cargo.toml --locked -p oreach-core --test media_manager_lifecycle --test media_manager_pairing -- --test-threads=1 2>&1 | tee build/stream-manager-evidence/legacy-manager.log
+      - name: Run authenticated ACK capture and failure regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          export OREACH_ACK_TEST_DIRECTORY="$PWD/build/stream-manager-evidence/default-disabled"
+          env -u OREACH_STREAM_ACK_DIR cargo +1.100.1 test --manifest-path engine/Cargo.toml --locked -p oreach-core --test media_stream_ack_evidence default_disabled_reader_receives_without_writing -- --exact --test-threads=1 2>&1 | tee build/stream-manager-evidence/ack.log
+          export OREACH_STREAM_ACK_SOURCE_SHA="$GITHUB_SHA"
+          export OREACH_STREAM_ACK_RUN_ID="$GITHUB_RUN_ID"
+          export OREACH_STREAM_ACK_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT"
+          export OREACH_STREAM_ACK_DIR="$PWD/build/stream-manager-evidence/ack"
+          mkdir -p "$OREACH_STREAM_ACK_DIR"
+          cargo +1.100.1 test --manifest-path engine/Cargo.toml --locked -p oreach-core --test media_stream_ack_evidence -- --skip default_disabled_reader_receives_without_writing --skip writer_open_failure_does_not_change_media_results --test-threads=1 2>&1 | tee -a build/stream-manager-evidence/ack.log
+          export OREACH_STREAM_ACK_DIR="$PWD/build/stream-manager-evidence/not-a-directory"
+          echo '定向文件创建失败夹具' > "$OREACH_STREAM_ACK_DIR"
+          cargo +1.100.1 test --manifest-path engine/Cargo.toml --locked -p oreach-core --test media_stream_ack_evidence writer_open_failure_does_not_change_media_results -- --exact --test-threads=1 2>&1 | tee -a build/stream-manager-evidence/ack.log
+          unset OREACH_STREAM_ACK_DIR
+          export OREACH_ACK_TEST_DIRECTORY="$PWD/build/stream-manager-evidence/ack-writer-faults"
+          cargo +1.100.1 test --manifest-path engine/Cargo.toml --locked -p oreach-core --lib media::manager::stream_ack_evidence::tests:: -- --test-threads=1 2>&1 | tee build/stream-manager-evidence/ack-writer.log
+          python -B tests/media/windows-host/test_stream_change_evidence.py -v 2>&1 | tee build/stream-manager-evidence/ack-verifier.log
+      - name: Bind source and exact executed methods
+        if: always()
+        run: python -B tests/media/manager/cloud_stream_evidence.py build/stream-manager-evidence
+      - name: Upload actual results and failure diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: stream-manager-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/stream-manager-evidence/
+          if-no-files-found: error

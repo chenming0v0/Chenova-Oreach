@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "repository": "https://github.com/VirtualDrivers/Virtual-Display-Driver",
+  "tag": "24.12.24",
+  "revision": "b07c8cc80c95042a8b5a1a97e67c8e4a51ab8c10",
+  "source": {
+    "url": "https://codeload.github.com/VirtualDrivers/Virtual-Display-Driver/zip/b07c8cc80c95042a8b5a1a97e67c8e4a51ab8c10",
+    "sha256": "79014dbead15e385a99d69a0d4982a65561e753f453c64e323a89549744b6781",
+    "vendored_archive": "upstream/virtual-display-driver-b07c8cc.zip",
+    "files_manifest": "upstream/files.sha256.json",
+    "gitlinks": []
+  },
+  "license": {
+    "declared_spdx": "MIT",
+    "concluded_spdx": "NOASSERTION",
+    "notice": "Driver.cpp retains Microsoft copyright; Microsoft sample provenance/license clarification remains a redistribution gate. Preserve MIT and Microsoft MS-PL notices."
+  },
+  "package": {
+    "url": "https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/24.12.24/Signed-Driver-v24.12.24-x64.zip",
+    "sha256": "f93e7ce3d640c83c419b1b72d2c83b2d8e34d83e8b7ba11f3328a40d2da82fa4",
+    "architecture": "amd64",
+    "driver_version": "11.30.4.434",
+    "files": {
+      "mttvdd.cat": "08a0093fc9b2e32b287a6f8a77ca4de0a31830d29fc33d2b13a918dc859468f6",
+      "MttVDD.dll": "c9ca837f57a98fbd43bc416a7f535a95843626e7759eaf85cf0cd7ce334dbb05",
+      "MttVDD.inf": "550d211fe481e74dfe3f9d724ed78be48b3a9113405965d683d9373e8d672f5d",
+      "vdd_settings.xml": "edb2501d6d5da17f66d15d4b97a6f4a3f0d8963165ac4a6a6259d95118288020"
+    },
+    "signer_certificate_sha256": "69dfd3e1cbd49f039463edfe4c0d876c1dc7fdcd3aef08700a41355dc6c15fdb",
+    "signer_subject": "CN=SignPath Foundation,O=SignPath Foundation,L=Lewes,ST=Delaware,C=US",
+    "correspondence": "Official release-tag association; signed binary reproducibility is not established",
+    "production_installable": false
+  },
+  "build": {
+    "windows_sdk": "10.0.26100.0",
+    "nuget_version": "10.0.26100.2454",
+    "configuration": "Release",
+    "platform": "x64",
+    "sign_mode": "Off"
+  },
+  "hardware_id": "MttVDD",
+  "enumerator": "OreachVdd77",
+  "supported_platforms": [
+    "windows-x64"
+  ],
+  "production_release_gate": "blocked_pending_license_correspondence_windows_signature_and_device_evidence"
+}

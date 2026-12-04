@@ -1,0 +1,19 @@
+{
+  "url": "https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip",
+  "sha256": "bc44e8974191a5a2427d6c979e2dab08dbb09925f3f435dfa2f0ba3e45b6eb90",
+  "size": 1324680,
+  "license": "VB-Audio donationware; temporary evaluation",
+  "license_url": "https://vb-audio.com/Services/licensing.htm",
+  "installer": "VBCABLE_Setup_x64.exe",
+  "installer_signer_thumbprint": "A77952D93229D0EC36E2543081EEA7D125732B9C",
+  "catalog": "vbaudio_cable64_win10.cat",
+  "catalog_signer_thumbprint": "6022340C9F4CB00307DF8DB036D392ADAC766212",
+  "inf": "vbMmeCable64_win10.inf",
+  "driver": "vbaudio_cable64_win10.sys",
+  "silent_arguments": [
+    "-i",
+    "-h"
+  ],
+  "silent_arguments_source": "https://forum.vb-audio.com/viewtopic.php?t=1766",
+  "vendor_recommends_reboot": true
+}

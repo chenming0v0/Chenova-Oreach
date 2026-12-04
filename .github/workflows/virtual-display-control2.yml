@@ -1,0 +1,146 @@
+name: Virtual display control2
+on:
+  push:
+    branches: [dev, main]
+    paths: ['virtual-display/**', '.github/workflows/virtual-display-control2.yml']
+  pull_request:
+    branches: [main]
+    paths: ['virtual-display/**', '.github/workflows/virtual-display-control2.yml']
+  workflow_dispatch:
+    inputs:
+      device_test:
+        description: 'Run actual install/extend/pixels/restore on GitHub-hosted Windows'
+        type: boolean
+        default: false
+      device_image:
+        description: 托管设备镜像，必须保留签名与启动策略验收
+        type: choice
+        options: [windows-2025, windows-2022]
+        default: windows-2025
+permissions:
+  contents: read
+concurrency:
+  group: virtual-display-control2-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  helper:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Prepare complete fixed source and original official package
+        shell: pwsh
+        run: python virtual-display/ci/inputs.py --output '${{ runner.temp }}/vdd77-helper'
+      - name: Build standalone native helper and desktop pixel fixture
+        shell: pwsh
+        run: ./virtual-display/ci/build.ps1 -Target helper -Output '${{ runner.temp }}/vdd77-helper'
+      - name: Seal evidence including failures
+        if: always()
+        shell: pwsh
+        run: python virtual-display/ci/seal.py '${{ runner.temp }}/vdd77-helper'
+      - name: Preserve helper, source, license and logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: vdd77-helper-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/vdd77-helper/**
+            !${{ runner.temp }}/vdd77-helper/helper-build/**
+            !${{ runner.temp }}/vdd77-helper/source/**
+          if-no-files-found: error
+  driver:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Prepare complete fixed source and original official package
+        shell: pwsh
+        run: python virtual-display/ci/inputs.py --output '${{ runner.temp }}/vdd77-driver'
+      - name: Build upstream driver without signing
+        shell: pwsh
+        run: ./virtual-display/ci/build.ps1 -Target driver -Output '${{ runner.temp }}/vdd77-driver'
+      - name: Verify official signature and catalog even after reconstruction failure
+        if: always()
+        shell: pwsh
+        run: ./virtual-display/ci/verify-package.ps1 -Root '${{ runner.temp }}/vdd77-driver' -KitRoot '${{ runner.temp }}/vdd77-driver/tools'
+      - name: Seal evidence including failures
+        if: always()
+        shell: pwsh
+        run: python virtual-display/ci/seal.py '${{ runner.temp }}/vdd77-driver'
+      - name: Preserve unsigned build, official package, signatures and complete source
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: vdd77-driver-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/vdd77-driver/**
+            !${{ runner.temp }}/vdd77-driver/tools/**
+            !${{ runner.temp }}/vdd77-driver/driver-build/**
+            !${{ runner.temp }}/vdd77-driver/source/**
+          if-no-files-found: error
+  device:
+    if: ${{ inputs.device_test }}
+    needs: [helper, driver]
+    runs-on: ${{ inputs.device_image }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: vdd77-helper-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/vdd77-device/helper
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: vdd77-driver-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/vdd77-device/driver
+      - name: Install signed package and test actual desktop lifecycle
+        shell: pwsh
+        run: >-
+          ./virtual-display/ci/install-test.ps1
+          -InputRoot '${{ runner.temp }}/vdd77-device/driver'
+          -HelperRoot '${{ runner.temp }}/vdd77-device/helper'
+          -Output '${{ runner.temp }}/vdd77-device/evidence'
+      - name: Seal actual device evidence
+        if: always()
+        shell: pwsh
+        run: python virtual-display/ci/seal.py '${{ runner.temp }}/vdd77-device/evidence'
+      - name: Preserve actual installation and desktop evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: vdd77-device-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/vdd77-device/evidence/**
+          if-no-files-found: error
+  acceptance:
+    if: always()
+    needs: [helper, driver, device]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: ${{ needs.device.result == 'success' }}
+        with:
+          name: vdd77-device-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence
+      - name: Require actual device evidence for acceptance
+        if: always()
+        env:
+          HELPER: ${{ needs.helper.result }}
+          DRIVER: ${{ needs.driver.result }}
+          DEVICE: ${{ needs.device.result }}
+          REQUESTED: ${{ inputs.device_test }}
+        run: python virtual-display/ci/acceptance.py --evidence evidence --output acceptance.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: vdd77-acceptance-${{ github.run_id }}-${{ github.run_attempt }}
+          path: acceptance.json
+          if-no-files-found: error

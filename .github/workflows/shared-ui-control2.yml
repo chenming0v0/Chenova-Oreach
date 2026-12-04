@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Shared UI control2
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: shared-ui-control2-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  branch-policy:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Enforce isolated branch policy
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref_name }}
+          HEAD: ${{ github.head_ref }}
+          SOURCE_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [[ "$EVENT" == pull_request ]]; then
+            [[ "$HEAD" == dev && "$SOURCE_REPO" == "$REPO" ]]
+          else
+            [[ "$REF" == dev || "$REF" == main ]]
+          fi
+  shared-ui:
+    needs: branch-policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify prototype geometry and source assets
+        run: python -B scripts/ui/test_prototype_assets.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install shared Android SDK
+        run: sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0'
+      - name: Compile shared UI and run state tests
+        run: bash ./gradlew --no-daemon --stacktrace :app:desktopTest
+      - name: Upload actual shared test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shared-ui-test-results
+          path: |
+            app/build/reports/
+            app/build/test-results/
+          if-no-files-found: warn

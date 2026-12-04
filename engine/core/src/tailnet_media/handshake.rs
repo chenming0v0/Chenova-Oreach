@@ -1,0 +1,318 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+use super::{
+    identity::Identity,
+    protocol::*,
+    service::{self, Entry, Service},
+    session::{Phase, Session},
+    wire::{Channel, Reader},
+};
+use crate::{media::MediaManager, tunnel::Runtime, Error, Result};
+use oreach_media_api::{Generation, MediaRole, SchemaVersion, StreamControlProfile};
+use serde_json::json;
+use std::{
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+fn epoch(runtime: &Runtime, generation: u64) -> String {
+    format!("{}:{generation}", runtime.epoch)
+}
+fn context_matches(message: Message, context: &Context, ready: bool) -> Result<()> {
+    let matched = match message {
+        Message::Confirm { context: c } if !ready => c == *context,
+        Message::Ready { context: c } if ready => c == *context,
+        Message::Reject { code } => return Err(Error::new(&code, "对端拒绝了媒体申请")),
+        _ => false,
+    };
+    if matched {
+        Ok(())
+    } else {
+        Err(Error::new("stale_generation", "媒体确认会话不符"))
+    }
+}
+pub(crate) fn host(
+    service: Arc<Service>,
+    runtime: Arc<Runtime>,
+    generation: u64,
+    channel: Arc<Channel>,
+    manager: MediaManager,
+    profile: StreamControlProfile,
+) {
+    let mut installed: Option<Arc<Session>> = None;
+    let result = (|| -> Result<(Arc<Session>, Reader)> {
+        let mut reader = Reader::new(channel.clone());
+        if profile == StreamControlProfile::StreamV2 {
+            super::bootstrap::host(&channel, &mut reader, runtime.clone(), generation)?;
+        }
+        let message: Message = reader.receive(Duration::from_secs(5))?;
+        let Message::Request {
+            schema_version: _,
+            session_id,
+            client_epoch,
+            requested_grant,
+        } = message
+        else {
+            return Err(Error::invalid("首条消息必须是媒体申请"));
+        };
+        if requested_grant != "media_session"
+            || !valid_id(&session_id)
+            || client_epoch.is_empty()
+            || client_epoch.len() > 128
+        {
+            return Err(Error::new("permission_denied", "媒体用途或申请标识无效"));
+        }
+        let identity = Identity::from_source(
+            runtime.clone(),
+            generation,
+            &channel.socket()?.local_address,
+            reader.source.ok_or_else(Error::unavailable)?,
+        )?;
+        let context = Context {
+            schema_version: SchemaVersion,
+            session_id: session_id.clone(),
+            client_epoch,
+            host_epoch: epoch(&runtime, generation),
+            generation: Generation(std::num::NonZeroU64::new(1).unwrap()),
+            max_datagram_size: DATAGRAM_CAP,
+        };
+        let session = Session::new(
+            context.clone(),
+            identity,
+            channel.clone(),
+            MediaRole::Host,
+            random_id()?,
+            profile,
+        );
+        let entry = Arc::new(Entry {
+            channel: channel.clone(),
+            session: Mutex::new(Some(session.clone())),
+            initial: Mutex::new(json!({})),
+        });
+        service.insert(&session_id, entry)?;
+        installed = Some(session.clone());
+        channel.send(&Message::Pending {
+            context: context.clone(),
+        })?;
+        let mut refresh = Instant::now();
+        loop {
+            match session.phase() {
+                Phase::Accepted => break,
+                Phase::Rejected => {
+                    return Err(Error::new("authorization_denied", "本机拒绝媒体申请"))
+                }
+                _ => session.check()?,
+            }
+            if Instant::now() >= refresh {
+                session.refresh_identity()?;
+                refresh = Instant::now() + Duration::from_millis(500);
+            }
+            // 读取EOF能及时撤销待批准申请；批准前不接受offer或其他业务帧。
+            match reader.receive::<Message>(Duration::from_millis(100)) {
+                Err(e) if e.code == "timeout" => {}
+                Err(e) => return Err(e),
+                Ok(_) => return Err(Error::new("permission_denied", "批准前收到额外业务消息")),
+            }
+        }
+        session.refresh_identity()?;
+        channel.send(&Message::Accept {
+            context: context.clone(),
+        })?;
+        context_matches(reader.receive(Duration::from_secs(5))?, &context, false)?;
+        session.refresh_identity()?;
+        session.activate()?;
+        channel.send(&Message::Ready { context })?;
+        Ok((session, reader))
+    })();
+    match result {
+        Ok((session, reader)) => {
+            if let Err(e) = service::install(&session, reader, &manager) {
+                session.fail(&e);
+                manager.revoke_session(&session.context.session_id);
+            } else {
+                service::maintain(session, manager);
+            }
+        }
+        Err(e) => {
+            let _ = channel.send(&Message::Reject {
+                code: e.code.clone(),
+            });
+            if let Some(session) = installed {
+                session.fail(&e);
+            }
+            channel.cancel();
+        }
+    }
+}
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn client(
+    _service: Arc<Service>,
+    runtime: Arc<Runtime>,
+    generation: u64,
+    peer: String,
+    port: u16,
+    route_id: String,
+    id: String,
+    entry: Arc<Entry>,
+    manager: MediaManager,
+) {
+    let result = (|| -> Result<(Arc<Session>, Reader)> {
+        runtime.check()?;
+        if runtime
+            .generation
+            .load(std::sync::atomic::Ordering::Acquire)
+            != generation
+        {
+            return Err(Error::new("identity_changed", "选线登录代次已失效"));
+        }
+        let state = runtime.snapshot()?;
+        let target = state
+            .peers
+            .iter()
+            .find(|p| p.id == peer && p.online)
+            .ok_or_else(|| Error::new("route_unavailable", "Tailnet对端已失效"))?;
+        if !state.logged_in {
+            return Err(Error::new("unauthorized", "Tailscale未登录"));
+        }
+        let ip = target
+            .addresses
+            .iter()
+            .find(|ip| ip.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_ipv4()))
+            .or(target.addresses.first())
+            .ok_or_else(Error::unavailable)?;
+        // 只有默认媒体端口探测独立 v2 listener；连接失败之前没有发送应用字节。
+        let v2 = if port == DEFAULT_PORT {
+            runtime
+                .node
+                .dial(
+                    "tcp",
+                    &peer,
+                    Some(ip),
+                    super::bootstrap::STREAM_PORT,
+                    2000,
+                    Some(entry.channel.token()),
+                )
+                .ok()
+        } else {
+            None
+        };
+        let (socket, profile) = if let Some(socket) = v2 {
+            (socket, StreamControlProfile::StreamV2)
+        } else {
+            (
+                runtime
+                    .node
+                    .dial(
+                        "tcp",
+                        &peer,
+                        Some(ip),
+                        port,
+                        5000,
+                        Some(entry.channel.token()),
+                    )
+                    .map_err(|error| match error.code.as_str() {
+                        "io" | "timeout" | "closed" => Error::new(
+                            "tailnet_service_unreachable",
+                            "无法连接对端远程协助服务，请确认对端已开启监听且Tailnet允许此连接",
+                        ),
+                        _ => super::wire::error(error),
+                    })?,
+                StreamControlProfile::Legacy,
+            )
+        };
+        entry.channel.install(socket)?;
+        let mut reader = Reader::new(entry.channel.clone());
+        if profile == StreamControlProfile::StreamV2 {
+            super::bootstrap::client(
+                &entry.channel,
+                &mut reader,
+                runtime.clone(),
+                generation,
+                &peer,
+            )?;
+        }
+        entry.channel.send(&Message::Request {
+            schema_version: SchemaVersion,
+            session_id: id.clone(),
+            client_epoch: epoch(&runtime, generation),
+            requested_grant: "media_session".into(),
+        })?;
+        let context = match reader.receive(Duration::from_secs(5))? {
+            Message::Pending { context } => context,
+            Message::Reject { code } => return Err(Error::new(&code, "对端拒绝媒体申请")),
+            _ => return Err(Error::invalid("缺少待审批响应")),
+        };
+        if context.session_id != id
+            || context.client_epoch != epoch(&runtime, generation)
+            || context.host_epoch.is_empty()
+            || context.host_epoch.len() > 128
+            || context.generation.0.get() != 1
+            || context.max_datagram_size != DATAGRAM_CAP
+        {
+            return Err(Error::new("stale_generation", "申请响应会话或登录代次不符"));
+        }
+        let identity = Identity::from_source(
+            runtime,
+            generation,
+            &entry.channel.socket()?.local_address,
+            reader.source.ok_or_else(Error::unavailable)?,
+        )?;
+        if identity.peer_id != peer {
+            return Err(Error::new("identity_changed", "连接源不是选定peer"));
+        }
+        let session = Session::new(
+            context.clone(),
+            identity,
+            entry.channel.clone(),
+            MediaRole::Client,
+            route_id,
+            profile,
+        );
+        *entry.session.lock().unwrap() = Some(session.clone());
+        let mut refresh = Instant::now();
+        loop {
+            session.check()?;
+            if Instant::now() >= refresh {
+                session.refresh_identity()?;
+                refresh = Instant::now() + Duration::from_millis(500);
+            }
+            match reader.receive::<Message>(Duration::from_millis(100)) {
+                Err(e) if e.code == "timeout" => continue,
+                Err(e) => return Err(e),
+                Ok(Message::Accept { context: c }) if c == context => break,
+                Ok(Message::Reject { code }) => {
+                    session.terminate(Phase::Rejected);
+                    return Err(Error::new(&code, "对端拒绝媒体申请"));
+                }
+                _ => return Err(Error::new("stale_generation", "批准不属于本次申请")),
+            }
+        }
+        session.refresh_identity()?;
+        entry.channel.send(&Message::Confirm {
+            context: context.clone(),
+        })?;
+        context_matches(reader.receive(Duration::from_secs(5))?, &context, true)?;
+        session.activate()?;
+        Ok((session, reader))
+    })();
+    match result {
+        Ok((session, reader)) => {
+            if let Err(e) = service::install(&session, reader, &manager) {
+                session.fail(&e);
+                manager.revoke_session(&session.context.session_id);
+                entry.initial.lock().unwrap()["error"] = json!(e.code);
+            } else {
+                service::maintain(session, manager);
+            }
+        }
+        Err(e) => {
+            if let Some(session) = entry.session.lock().unwrap().as_ref() {
+                session.fail(&e);
+            }
+            entry.channel.cancel();
+            let mut initial = entry.initial.lock().unwrap();
+            initial["state"] = json!("closed");
+            initial["status"] = json!("media_terminated");
+            initial["error"] = json!(e.code);
+        }
+    }
+}

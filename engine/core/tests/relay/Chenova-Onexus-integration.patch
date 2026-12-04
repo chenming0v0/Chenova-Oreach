@@ -1,0 +1,290 @@
+--- a/server/Cargo.toml
++++ b/server/Cargo.toml
+@@ -31,3 +31,6 @@
+ stun.workspace = true
+ webrtc-util.workspace = true
+ async-trait.workspace = true
++
++quinn = { version = "=0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
++log = { version = "=0.4.35", features = ["max_level_info", "release_max_level_info"] }
+--- a/server/src/api/sessions.rs
++++ b/server/src/api/sessions.rs
+@@ -278,7 +278,7 @@
+             &["kind", "transport", "address", "port", "expires_at"],
+             &[],
+         )?;
+-        input::choice(candidate, "kind", &["host", "srflx"])?;
++        input::choice(candidate, "kind", &["host", "srflx", "relay"])?;
+         input::choice(candidate, "transport", &["udp"])?;
+         let address = input::string(candidate, "address")?;
+         if address.len() > 45 || address.parse::<std::net::IpAddr>().is_err() {
+--- a/cf-edge/src/types.ts
++++ b/cf-edge/src/types.ts
+@@ -13,6 +13,6 @@
+ export interface DeviceRow { device_id: string; account_id: string; public_key: string; fingerprint: string; display_name: string; platform: string; created_at: number; revoked_at: number | null; lease_expires_at: number; listening_until: number; polling_until: number; pruned_through: string }
+ export interface IdentityInput { algorithm: "Ed25519"; public_key: string }
+ export interface DeviceTransportIdentity { profile:"quic-v1-x509/1"; root_certificate_der:string; root_certificate_sha256:string; server_name:string }
+-export interface Candidate { kind: "host" | "srflx"; transport: "udp"; address: string; port: number; expires_at: number }
++export interface Candidate { kind: "host" | "srflx" | "relay"; transport: "udp"; address: string; port: number; expires_at: number }
+ export type SessionGrant = "diagnostic_echo" | "media_session";
+ export interface SessionRow { coordination_expires_at:number|null; media_lease_max_expires_at:number|null; initiator_lease_expires_at:number|null; target_lease_expires_at:number|null; initiator_lease_generation:number; target_lease_generation:number; requested_grant: SessionGrant; session_id: string; account_id: string; initiator_id: string; target_id: string; state: string; revision: number; created_at: number; expires_at: number; terminal_at: number | null; context_id: string | null; admission_secret: string | null; admission_expires_at: number | null; close_reason: string | null; initiator_key: string; initiator_fingerprint: string; target_key: string; target_fingerprint: string; initiator_generation: number; target_generation: number; initiator_candidates: string; target_candidates: string; initiator_body_hash: string | null; target_body_hash: string | null; initiator_receipt: number; target_receipt: number; initiator_transport_identity:string|null; target_transport_identity:string|null }
+--- a/server/src/relay/mod.rs
++++ b/server/src/relay/mod.rs
+@@ -2,6 +2,7 @@
+ pub mod config;
+ pub mod policy;
+ mod socket;
++mod udp;
+ 
+ use crate::{
+     DeployResult, crypto,
+@@ -296,6 +297,7 @@
+     json!({"enabled":enabled,"protocol":"turn","transport":"udp","realm":"onexus",
+         "urls":if enabled { vec![relay.unwrap().url()] } else { vec![] },
+         "credential_ttl_seconds":60,"allocation_lifetime_seconds":600,"authorization_check_seconds":2,
++        "max_peer_udp_payload":1452,"dont_fragment":enabled,
+         "max_allocations_per_device":2,"max_allocations_per_account":20,"max_allocations":128,
+         "bytes_per_second_per_device":relay.map_or(4_000_000,|r|r.bytes_per_second),
+         "packets_per_second_per_device":relay.map_or(8000,|r|r.packets_per_second),
+--- a/cf-edge/src/relay.ts
++++ b/cf-edge/src/relay.ts
+@@ -8,6 +8,7 @@
+ export async function relayConfig(_c:Context) {
+   return json({enabled:false,protocol:"turn",transport:"udp",realm:"onexus",urls:[],
+     credential_ttl_seconds:60,allocation_lifetime_seconds:600,authorization_check_seconds:2,
++    max_peer_udp_payload:1452,dont_fragment:false,
+     max_allocations_per_device:2,max_allocations_per_account:20,max_allocations:128,
+     bytes_per_second_per_device:4000000,packets_per_second_per_device:8000,
+     account_rate_multiplier:4,peer_policy:"public_ipv4_only"});
+--- a/openapi.yaml
++++ b/openapi.yaml
+@@ -2599,6 +2599,7 @@
+           enum:
+           - host
+           - srflx
++          - relay
+         transport:
+           type: string
+           enum:
+@@ -2611,7 +2612,7 @@
+           - type: string
+             format: ipv6
+             maxLength: 45
+-          description: IP 字面量，禁止 DNS、URL 和带 scope ID 的地址；srflx 为客户端经 STUN 探测后自报，HTTP 服务不宣称已验证。
++          description: IP 字面量，禁止 DNS、URL 和带 scope ID 的地址；srflx 为客户端经 STUN 探测后自报；relay 为标准 TURN Allocate 返回的 relayed address，仅作候选、不构成媒体授权或服务器信任。HTTP 服务不宣称已验证。
+         port:
+           type: integer
+           minimum: 1
+@@ -3513,6 +3514,8 @@
+       - account_rate_multiplier
+       - peer_policy
+       - enabled
++      - max_peer_udp_payload
++      - dont_fragment
+       - urls
+       - bytes_per_second_per_device
+       - packets_per_second_per_device
+@@ -3550,6 +3553,13 @@
+         peer_policy:
+           type: string
+           const: public_ipv4_only
++        max_peer_udp_payload:
++          type: integer
++          const: 1452
++          description: TURN解封后的peer UDP负载上限，包括完整QUIC包。
++        dont_fragment:
++          type: boolean
++          description: enabled=true时全部监听与分配UDP出口已禁止IP分片；绑定失败不得宣告能力。
+         enabled:
+           type: boolean
+         urls:
+@@ -3567,6 +3577,8 @@
+           maximum: 50000
+       examples:
+       - enabled: false
++        max_peer_udp_payload: 1452
++        dont_fragment: false
+         protocol: turn
+         transport: udp
+         realm: onexus
+@@ -3581,7 +3593,7 @@
+         packets_per_second_per_device: 8000
+         account_rate_multiplier: 4
+         peer_policy: public_ipv4_only
+-      description: 自建实例已成功绑定的标准TURN配置。分配默认600秒，可按标准Refresh续期，但所有数据包仍受媒体会话当前共同期限和撤销约束；凭据60秒内可建立新分配，已建立分配不因该准入窗口结束而断开。UDP负载最大1400字节，每设备双向合计令牌桶（突发容量为1秒速率），账号总速率为设备4倍；超额及私网/回环/链路本地/组播/保留目标直接丢弃。CF固定enabled=false。 旧Limits.relay_allocation_ttl_seconds固定60为预留合同值；标准TURN分配使用此处allocation_lifetime_seconds及协议响应。
++      description: 自建实例已成功绑定的标准TURN配置。分配默认600秒，可按标准Refresh续期，但所有数据包仍受媒体会话当前共同期限和撤销约束；凭据60秒内可建立新分配，已建立分配不因该准入窗口结束而断开。peer UDP负载最大1452字节（含QUIC封装）；ChannelData为4+按4字节对齐后的QUIC包，最大1456字节；IPv4 Send Indication最大1496字节、Data Indication最大1488字节。各UDP出口禁用IP分片，正式媒体在通道绑定后经QUIC PMTU确认容量，每设备双向合计令牌桶（突发容量为1秒速率），账号总速率为设备4倍；超额及私网/回环/链路本地/组播/保留目标直接丢弃。CF固定enabled=false。 旧Limits.relay_allocation_ttl_seconds固定60为预留合同值；标准TURN分配使用此处allocation_lifetime_seconds及协议响应。
+     RelayRegistryEntry:
+       type: object
+       additionalProperties: false
+@@ -3745,7 +3757,11 @@
+   - udp
+   address_families:
+   - ipv4
+-  max_payload_bytes: 1400
++  max_payload_bytes: 1452
++  max_channel_udp_payload_bytes: 1456
++  max_send_indication_udp_payload_bytes: 1496
++  max_data_indication_udp_payload_bytes: 1488
++  dont_fragment: true
+   even_port_reservation: false
+   credentials_are_media_authorization: false
+   client_integration: Oreach媒体端接入独立验收
+--- a/server/src/relay/socket.rs
++++ b/server/src/relay/socket.rs
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: AGPL-3.0-only
+ use super::{
+     Grant, Runtime,
++    udp::Native,
+     policy::{self, Bucket, Quotas, Slot},
+ };
+ use async_trait::async_trait;
+@@ -11,7 +12,7 @@
+     time::{Duration, Instant},
+ };
+ use stun::{attributes::*, message::*};
+-use tokio::{net::UdpSocket, sync::Notify};
++use tokio::sync::Notify;
+ use turn::{
+     proto::{chandata::ChannelData, peeraddr::PeerAddress},
+     relay::RelayAddressGenerator,
+@@ -26,7 +27,7 @@
+ }
+ 
+ pub struct Listener {
+-    socket: UdpSocket,
++    socket: Arc<Native>,
+     runtime: Weak<Runtime>,
+     global: Mutex<Bucket>,
+     control: Mutex<HashMap<IpAddr, (Bucket, Instant)>>,
+@@ -34,7 +35,7 @@
+ impl Listener {
+     pub async fn bind(runtime: &Arc<Runtime>) -> std::io::Result<Self> {
+         Ok(Self {
+-            socket: UdpSocket::bind(runtime.config.bind).await?,
++            socket: Native::bind(runtime.config.bind).await?,
+             runtime: Arc::downgrade(runtime),
+             global: Mutex::new(Bucket::new(100_000_000, 100_000)),
+             control: Mutex::new(HashMap::new()),
+@@ -184,7 +185,7 @@
+             Quotas::reserve(&runtime.quotas, &grant.device, &grant.account).ok_or_else(fail)?;
+         let mut selected = None;
+         for port in runtime.config.min_port..=runtime.config.max_port {
+-            if let Ok(sock) = UdpSocket::bind(SocketAddr::new(runtime.config.bind.ip(), port)).await
++            if let Ok(sock) = Native::bind(SocketAddr::new(runtime.config.bind.ip(), port)).await
+             {
+                 selected = Some(sock);
+                 break;
+@@ -199,7 +200,7 @@
+             socket.local_addr()?.port(),
+         );
+         let conn = RelaySocket {
+-            socket: Mutex::new(Some(Arc::new(socket))),
++            socket: Mutex::new(Some(socket)),
+             grant: grant.clone(),
+             slot: Mutex::new(Some(slot)),
+             closed: Notify::new(),
+@@ -222,7 +223,7 @@
+     }
+ }
+ struct RelaySocket {
+-    socket: Mutex<Option<Arc<UdpSocket>>>,
++    socket: Mutex<Option<Arc<Native>>>,
+     grant: Arc<Grant>,
+     slot: Mutex<Option<Slot>>,
+     closed: Notify,
+@@ -232,7 +233,7 @@
+     max_port: u16,
+ }
+ impl RelaySocket {
+-    fn socket(&self) -> Result<Arc<UdpSocket>> {
++    fn socket(&self) -> Result<Arc<Native>> {
+         self.socket.lock().unwrap().clone().ok_or_else(closed)
+     }
+     fn peer(&self, addr: SocketAddr) -> bool {
+@@ -267,13 +268,13 @@
+                     Err(e) => return Err(e.into()),
+                 },
+             };
+-            if n <= 1400 && self.peer(peer) && self.grant.traffic(n) {
++            if n <= 1452 && self.peer(peer) && self.grant.traffic(n) {
+                 return Ok((n, peer));
+             }
+         }
+     }
+     async fn send_to(&self, buf: &[u8], target: SocketAddr) -> Result<usize> {
+-        if buf.len() > 1400 || !self.peer(target) || !self.grant.traffic(buf.len()) {
++        if buf.len() > 1452 || !self.peer(target) || !self.grant.traffic(buf.len()) {
+             return Ok(buf.len());
+         }
+         Ok(self.socket()?.send_to(buf, target).await?)
+--- /dev/null
++++ b/server/src/relay/udp.rs
+@@ -0,0 +1,50 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++use quinn::{AsyncUdpSocket, Runtime, udp::{RecvMeta, Transmit}};
++use std::{collections::VecDeque, future::poll_fn, io::{self, IoSliceMut}, net::{SocketAddr, UdpSocket}, sync::Arc};
++use tokio::sync::Mutex;
++
++pub(super) struct Native {
++    socket: Arc<dyn AsyncUdpSocket>,
++    pending: Mutex<VecDeque<(Vec<u8>, SocketAddr)>>,
++}
++impl Native {
++    pub async fn bind(address: SocketAddr) -> io::Result<Arc<Self>> {
++        let socket = UdpSocket::bind(address)?;
++        socket.set_nonblocking(true)?;
++        let socket = quinn::TokioRuntime.wrap_udp_socket(socket)?;
++        if socket.may_fragment() { return Err(io::Error::new(io::ErrorKind::Unsupported, "TURN UDP requires DF")); }
++        Ok(Arc::new(Self { socket, pending: Mutex::new(VecDeque::new()) }))
++    }
++    pub fn local_addr(&self) -> io::Result<SocketAddr> { self.socket.local_addr() }
++    pub async fn recv_from(&self, buf: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
++        let mut pending = self.pending.lock().await;
++        loop {
++            if let Some((packet, peer)) = pending.pop_front() {
++                if packet.len() > buf.len() { continue; }
++                buf[..packet.len()].copy_from_slice(&packet);
++                return Ok((packet.len(), peer));
++            }
++            let mut bytes = vec![0;65536]; let mut meta = [RecvMeta::default()];
++            poll_fn(|cx|self.socket.poll_recv(cx,&mut [IoSliceMut::new(&mut bytes)],&mut meta)).await?;
++            let m = meta[0];
++            if m.stride == 0 {
++                if m.len == 0 {
++                    // 零字节UDP数据报合法，交由TURN上层编码。
++                    pending.push_back((Vec::new(), m.addr));
++                }
++                continue;
++            }
++            pending.extend(bytes[..m.len].chunks(m.stride).map(|p| (p.to_vec(), m.addr)));
++        }
++    }
++    pub async fn send_to(&self, bytes: &[u8], peer: SocketAddr) -> io::Result<usize> {
++        let mut poller = self.socket.clone().create_io_poller();
++        loop {
++            match self.socket.try_send(&Transmit { destination:peer,contents:bytes,ecn:None,segment_size:None,src_ip:None }) {
++                Ok(())=>return Ok(bytes.len()),
++                Err(e) if e.kind()==io::ErrorKind::WouldBlock=>poll_fn(|cx|poller.as_mut().poll_writable(cx)).await?,
++                Err(e)=>return Err(e),
++            }
++        }
++    }
++}
+--- a/scripts/verify_openapi.py
++++ b/scripts/verify_openapi.py
+@@ -85,3 +85,14 @@
+ def verify_relay(spec):
+     schemas = spec["components"]["schemas"]
++    assert schemas["Candidate"]["properties"]["kind"]["enum"] == ["host", "srflx", "relay"]
++    relay = schemas["RelayConfiguration"]
++    assert {"max_peer_udp_payload", "dont_fragment"} <= set(relay["required"])
++    assert relay["properties"]["max_peer_udp_payload"]["const"] == 1452
++    assert relay["properties"]["dont_fragment"]["type"] == "boolean"
++    turn = spec["x-turn-policy"]
++    assert turn["max_payload_bytes"] == 1452
++    assert turn["max_channel_udp_payload_bytes"] == 1456
++    assert turn["max_send_indication_udp_payload_bytes"] == 1496
++    assert turn["max_data_indication_udp_payload_bytes"] == 1488
++    assert turn["dont_fragment"] is True
+     assert schemas["Limits"]["properties"]["relay_allocation_ttl_seconds"]["const"] == 60

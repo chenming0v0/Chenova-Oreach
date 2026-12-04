@@ -1,0 +1,585 @@
+# SPDX-License-Identifier: GPL-3.0-only
+--- a/src/nvhttp.cpp
++++ b/src/nvhttp.cpp
+@@ -25,7 +25,11 @@
+ 
+ // local includes
+ #include "config.h"
++#ifdef OREACH_ANDROID_HOST
++#include "android_hooks.h"
++#else
+ #include "display_device.h"
++#endif
+ #include "file_handler.h"
+ #include "globals.h"
+ #include "httpcommon.h"
+@@ -33,11 +37,28 @@
+ #include "network.h"
+ #include "nvhttp.h"
+ #include "platform/common.h"
++#ifdef OREACH_ANDROID_HOST
++#include "apps_android.h"
++#else
+ #include "process.h"
++#endif
+ #include "rtsp.h"
+ #include "string_hash.h"
++#ifdef OREACH_ANDROID_HOST
++// Android 服务状态由本地事件回调报告。
++#else
+ #include "system_tray.h"
++#endif
+ #include "utility.h"
++#ifdef OREACH_ANDROID_HOST
++#define OREACH_HOST_APPS oreach::android_host::apps
++#define OREACH_HOST_REVERT oreach::android_host::revert_display
++#define OREACH_HOST_REFRESH oreach::android_host::refresh_apps
++#else
++#define OREACH_HOST_APPS proc::proc
++#define OREACH_HOST_REVERT display_device::revert_configuration
++#define OREACH_HOST_REFRESH proc::refresh
++#endif
+ #include "uuid.h"
+ #include "video.h"
+ 
+@@ -378,6 +399,9 @@
+     if (!fs::exists(config::nvhttp.file_state)) {
+       BOOST_LOG(info) << "File "sv << config::nvhttp.file_state << " doesn't exist"sv;
+       http::unique_id = uuid_util::uuid_t::generate().string();
++#ifdef OREACH_ANDROID_HOST
++      save_state();
++#endif
+       return;
+     }
+ 
+@@ -394,6 +418,9 @@
+     if (!unique_id_p) {
+       // This file doesn't contain moonlight credentials
+       http::unique_id = uuid_util::uuid_t::generate().string();
++#ifdef OREACH_ANDROID_HOST
++      save_state();
++#endif
+       return;
+     }
+     http::unique_id = std::move(*unique_id_p);
+@@ -707,7 +734,11 @@
+     expire_pair_sessions_unlocked(std::chrono::steady_clock::now());
+ 
+     const auto sess_it = std::ranges::find_if(map_id_sess, [&](const auto &entry) {
++      #ifdef OREACH_ANDROID_HOST
++      return entry.second.async_insert_pin.id == pairing_id;
++#else
+       return entry.second.last_phase == PAIR_PHASE::NONE && entry.second.async_insert_pin.id == pairing_id;
++#endif
+     });
+     if (sess_it == map_id_sess.end()) {
+       return false;
+@@ -1108,6 +1139,13 @@
+ 
+     const auto phrase_it = args.find("phrase");
+     if (phrase_it != std::end(args) && phrase_it->second == "getservercert"sv) {
++#ifdef OREACH_ANDROID_HOST
++      if (!oreach::android_host::pairing_allowed(uniqID)) {
++        tree.put("root.<xmlattr>.status_code", 403);
++        tree.put("root.<xmlattr>.status_message", "No authorized pairing attempt");
++        return;
++      }
++#endif
+       if (start_pairing_session<T>(response, request, args, tree, uniqID)) {
+         fg.disable();
+       }
+@@ -1308,7 +1346,7 @@
+       tree.put("root.ExternalIP", config::nvhttp.external_ip);
+     }
+ 
+-    auto current_appid = proc::proc.running();
++    auto current_appid = OREACH_HOST_APPS.running();
+     tree.put("root.PairStatus", pair_status);
+     tree.put("root.currentgame", current_appid);
+     tree.put("root.state", current_appid > 0 ? "SUNSHINE_SERVER_BUSY" : "SUNSHINE_SERVER_FREE");
+@@ -1342,7 +1380,7 @@
+    */
+   void applist(resp_https_t response, req_https_t request) {
+     print_req<SunshineHTTPS>(request);
+-    proc::refresh(config::stream.file_apps);
++    OREACH_HOST_REFRESH(config::stream.file_apps);
+ 
+     pt::ptree tree;
+ 
+@@ -1358,7 +1396,7 @@
+ 
+     apps.put("<xmlattr>.status_code", 200);
+ 
+-    for (auto &proc : proc::proc.get_apps()) {
++    for (auto &proc : OREACH_HOST_APPS.get_apps()) {
+       pt::ptree app;
+ 
+       app.put("IsHdrSupported"s, video::active_hevc_mode >= 3 ? 1 : 0);
+@@ -1393,7 +1431,7 @@
+       response->close_connection_after_response = true;
+ 
+       if (revert_display_configuration) {
+-        display_device::revert_configuration();
++        OREACH_HOST_REVERT();
+       }
+     });
+ 
+@@ -1412,8 +1450,15 @@
+     }
+ 
+     auto appid = util::from_view(get_arg(args, "appid"));
+-
+-    auto current_appid = proc::proc.running();
++#ifdef OREACH_ANDROID_HOST
++    if (appid != oreach::android_host::screen_app_id) {
++      tree.put("root.<xmlattr>.status_code", 404);
++      tree.put("root.gamesession", 0);
++      return;
++    }
++#endif
++
++    auto current_appid = OREACH_HOST_APPS.running();
+     if (current_appid > 0) {
+       tree.put("root.resume", 0);
+       tree.put("root.<xmlattr>.status_code", 400);
+@@ -1432,7 +1477,17 @@
+       // We want to prepare display only if there are no active sessions at
+       // the moment. This should be done before probing encoders as it could
+       // change the active displays.
++#ifdef OREACH_ANDROID_HOST
++      if (!oreach::android_host::prepare_display(*launch_session)) {
++        tree.put("root.<xmlattr>.status_code", 503);
++        tree.put("root.<xmlattr>.status_message", "Android capture unavailable or unsupported stream mode");
++        tree.put("root.gamesession", 0);
++        tree.put("root.resume", 0);
++        return;
++      }
++#else
+       display_device::configure_display(config::video, *launch_session);
++#endif
+ 
+       // Probe encoders again before streaming to ensure our chosen
+       // encoder matches the active GPU (which could have changed
+@@ -1459,7 +1514,7 @@
+     }
+ 
+     if (appid > 0) {
+-      auto err = proc::proc.execute((int) appid, launch_session);
++      auto err = OREACH_HOST_APPS.execute((int) appid, launch_session);
+       if (err) {
+         tree.put("root.<xmlattr>.status_code", err);
+         tree.put("root.<xmlattr>.status_message", "Failed to start the specified application");
+@@ -1510,7 +1565,7 @@
+       response->close_connection_after_response = true;
+     });
+ 
+-    auto current_appid = proc::proc.running();
++    auto current_appid = OREACH_HOST_APPS.running();
+     if (current_appid == 0) {
+       tree.put("root.resume", 0);
+       tree.put("root.<xmlattr>.status_code", 503);
+@@ -1544,7 +1599,17 @@
+       // We want to prepare display only if there are no active sessions at
+       // the moment. This should be done before probing encoders as it could
+       // change the active displays.
++#ifdef OREACH_ANDROID_HOST
++      if (!oreach::android_host::prepare_display(*launch_session)) {
++        tree.put("root.<xmlattr>.status_code", 503);
++        tree.put("root.<xmlattr>.status_message", "Android capture unavailable or unsupported stream mode");
++        tree.put("root.gamesession", 0);
++        tree.put("root.resume", 0);
++        return;
++      }
++#else
+       display_device::configure_display(config::video, *launch_session);
++#endif
+ 
+       // Probe encoders again before streaming to ensure our chosen
+       // encoder matches the active GPU (which could have changed
+@@ -1608,12 +1673,12 @@
+ 
+     rtsp_stream::terminate_sessions();
+ 
+-    if (proc::proc.running() > 0) {
+-      proc::proc.terminate();
+-    }
+-
+-    // The config needs to be reverted regardless of whether "proc::proc.terminate()" was called or not.
+-    display_device::revert_configuration();
++    if (OREACH_HOST_APPS.running() > 0) {
++      OREACH_HOST_APPS.terminate();
++    }
++
++    // The config needs to be reverted regardless of whether "OREACH_HOST_APPS.terminate()" was called or not.
++    OREACH_HOST_REVERT();
+   }
+ 
+   /**
+@@ -1626,7 +1691,7 @@
+     print_req<SunshineHTTPS>(request);
+ 
+     auto args = request->parse_query_string();
+-    auto app_image = proc::proc.get_app_image((int) util::from_view(get_arg(args, "appid")));
++    auto app_image = OREACH_HOST_APPS.get_app_image((int) util::from_view(get_arg(args, "appid")));
+ 
+     std::ifstream in(app_image, std::ios::binary);
+     SimpleWeb::CaseInsensitiveMultimap headers;
+@@ -1657,12 +1722,22 @@
+     auto port_https = net::map_port(PORT_HTTPS);
+     auto address_family = net::af_from_enum_string(config::sunshine.address_family);
+ 
++#ifdef OREACH_ANDROID_HOST
++    // 上一次所有 HTTP 和 PIN 工作线程已 join，清除进程级缓存再读同一私有 state。
++    client_root = {};
++    http::unique_id.clear();
++    cert_chain.clear();
++    map_id_sess.clear();
++#endif
+     bool clean_slate = config::sunshine.flags[config::flag::FRESH_STATE];
+ 
+     if (!clean_slate) {
+       load_state();
+     }
+ 
++#ifdef OREACH_ANDROID_HOST
++    if (http::unique_id.empty()) { shutdown_event->raise(true); return; }
++#endif
+     auto pkey = file_handler::read_file(config::nvhttp.pkey.c_str());
+     auto cert = file_handler::read_file(config::nvhttp.cert.c_str());
+     setup(pkey, cert);
+@@ -1769,7 +1844,11 @@
+       try {
+         std::string name = "nvhttp::" + std::to_string(web_server->config.port);
+         platf::set_thread_name(name);
++#ifdef OREACH_ANDROID_HOST
++        web_server->start([&](unsigned short port) { oreach::android_host::listener_ready(port); });
++#else
+         web_server->start();
++#endif
+       } catch (boost::system::system_error &err) {
+         // It's possible the exception gets thrown after calling http_server->stop() from a different thread
+         if (shutdown_event->peek()) {
+--- a/src/stream.cpp
++++ b/src/stream.cpp
+@@ -22,18 +22,39 @@
+ 
+ // local includes
+ #include "config.h"
++#ifdef OREACH_ANDROID_HOST
++#include "android_hooks.h"
++#else
+ #include "display_device.h"
++#endif
+ #include "globals.h"
+ #include "input.h"
+ #include "logging.h"
+ #include "network.h"
+ #include "platform/common.h"
++#ifdef OREACH_ANDROID_HOST
++#include "apps_android.h"
++#else
+ #include "process.h"
++#endif
+ #include "stream.h"
+ #include "sync.h"
++#ifdef OREACH_ANDROID_HOST
++// Android 服务状态由本地事件回调报告。
++#else
+ #include "system_tray.h"
++#endif
+ #include "thread_safe.h"
+ #include "utility.h"
++#ifdef OREACH_ANDROID_HOST
++#define OREACH_HOST_APPS oreach::android_host::apps
++#define OREACH_HOST_REVERT oreach::android_host::revert_display
++#define OREACH_HOST_REFRESH oreach::android_host::refresh_apps
++#else
++#define OREACH_HOST_APPS proc::proc
++#define OREACH_HOST_REVERT display_device::revert_configuration
++#define OREACH_HOST_REFRESH proc::refresh
++#endif
+ 
+ constexpr int IDX_START_A = 0;  ///< Control-stream message index for the first stream-start packet.
+ constexpr int IDX_START_B = 1;  ///< Control-stream message index for the second stream-start packet.
+@@ -642,6 +663,11 @@
+   void end_broadcast(broadcast_ctx_t &ctx);
+ 
+   static auto broadcast = safe::make_shared<broadcast_ctx_t>(start_broadcast, end_broadcast);
++#ifdef OREACH_ANDROID_HOST
++  static decltype(broadcast)::ptr_t android_broadcast;
++  bool android_start_broadcast() { android_broadcast = broadcast.ref(); return bool(android_broadcast); }
++  void android_stop_broadcast() { android_broadcast = {}; }
++#endif
+ 
+   /**
+    * @brief Parse a control message from an ENet packet.
+@@ -1401,11 +1427,14 @@
+         })
+       }
+ 
++#ifndef OREACH_ANDROID_HOST
+       // Don't break until any pending sessions either expire or connect
+-      if (proc::proc.running() == 0 && !has_session_awaiting_peer) {
++      if (OREACH_HOST_APPS.running() == 0 && !has_session_awaiting_peer) {
+         BOOST_LOG(info) << "Process terminated"sv;
+         break;
+       }
++
++#endif
+ 
+       server->iterate(150ms);
+     }
+@@ -2298,7 +2327,11 @@
+       auto task = []() {
+         BOOST_LOG(fatal) << "Hang detected! Session failed to terminate in 10 seconds."sv;
+         logging::log_flush();
++#ifdef OREACH_ANDROID_HOST
++        oreach::android_host::session_hang();
++#else
+         lifetime::debug_trap();
++#endif
+       };
+       auto force_kill = task_pool.pushDelayed(task, 10s).task_id;
+       auto fg = util::fail_guard([&force_kill]() {
+@@ -2319,9 +2352,9 @@
+       // If this is the last session, invoke the platform callbacks
+       if (--running_sessions == 0) {
+         bool revert_display_config {config::video.dd.config_revert_on_disconnect};
+-        if (proc::proc.running()) {
++        if (OREACH_HOST_APPS.running()) {
+ #if defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
+-          system_tray::update_tray_pausing(proc::proc.get_last_run_app_name());
++          system_tray::update_tray_pausing(OREACH_HOST_APPS.get_last_run_app_name());
+ #endif
+         } else {
+           // We have no app running and also no clients anymore.
+@@ -2330,7 +2363,7 @@
+         }
+ 
+         if (revert_display_config) {
+-          display_device::revert_configuration();
++          OREACH_HOST_REVERT();
+         }
+ 
+         platf::streaming_will_stop();
+@@ -2377,7 +2410,7 @@
+       if (++running_sessions == 1) {
+         platf::streaming_will_start();
+ #if defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
+-        system_tray::update_tray_playing(proc::proc.get_last_run_app_name());
++        system_tray::update_tray_playing(OREACH_HOST_APPS.get_last_run_app_name());
+ #endif
+       }
+ 
+--- a/src/httpcommon.cpp
++++ b/src/httpcommon.cpp
+@@ -27,7 +27,11 @@
+ #include "network.h"
+ #include "nvhttp.h"
+ #include "platform/common.h"
++#ifdef OREACH_ANDROID_HOST
++// Android 不启动桌面子进程。
++#else
+ #include "process.h"
++#endif
+ #include "rtsp.h"
+ #include "utility.h"
+ #include "uuid.h"
+--- a/src/input.cpp
++++ b/src/input.cpp
+@@ -34,7 +34,11 @@
+ #include "input.h"
+ #include "logging.h"
+ #include "platform/common.h"
++#ifdef OREACH_ANDROID_HOST
++#include "android_hooks.h"
++#else
+ #include "platform/virtualhid_input.h"
++#endif
+ #include "thread_pool.h"
+ #include "utility.h"
+ 
+@@ -2463,6 +2467,12 @@
+         state.inputs.swap(inputs);
+       }
+       destroy_gamepads(inputs);
++#ifdef OREACH_ANDROID_HOST
++      key_press_repeat_id = nullptr;
++      key_press.clear();
++      mouse_press.fill(0);
++      gamepadMask.reset();
++#endif
+       platf_input.reset();
+     }
+   };
+@@ -2493,9 +2503,13 @@
+         key_press_repeat_id = nullptr;
+         reset_mouse_buttons();
+         reset_keyboard_keys();
++#ifdef OREACH_ANDROID_HOST
++        oreach::android_host::release_input();
++#else
+         auto &context = platf::virtualhid::get_input_context(platf_input);
+         context.refresh_keyboard();
+         context.refresh_mouse();
++#endif
+       }
+     });
+   }
+@@ -2528,12 +2542,15 @@
+       });
+     }
+ 
++#ifndef OREACH_ANDROID_HOST
+     // Workaround to ensure new frames will be captured when a client connects
+     task_pool.pushDelayed([]() {
+       platf::move_mouse(platf_input, 1, 1);
+       platf::move_mouse(platf_input, -1, -1);
+     },
+                           100ms);
++
++#endif
+ 
+     return input;
+   }
+--- a/src/rtsp.cpp
++++ b/src/rtsp.cpp
+@@ -33,6 +33,9 @@
+ #include "stream.h"
+ #include "sync.h"
+ #include "video.h"
++#ifdef OREACH_ANDROID_HOST
++#include "android_hooks.h"
++#endif
+ 
+ namespace asio = boost::asio;
+ 
+@@ -706,7 +709,14 @@
+     std::shared_ptr<socket_t> next_socket;
+   };
+ 
++#ifdef OREACH_ANDROID_HOST
++  static std::unique_ptr<rtsp_server_t> android_server = std::make_unique<rtsp_server_t>();
++  // HTTP、RTSP 和 session 线程结束后才可调用，销毁未完成的 Asio handler。
++  void android_reset_server() { android_server = std::make_unique<rtsp_server_t>(); }
++#define server (*android_server)
++#else
+   rtsp_server_t server {};  ///< Singleton RTSP server used by GameStream launch sessions.
++#endif
+ 
+   /**
+    * @brief Queue a launch session until the RTSP client connects.
+@@ -928,7 +938,11 @@
+       ss << "a=fmtp:97 surround-params="sv << session.surround_params << std::endl;
+     }
+ 
++#ifdef OREACH_ANDROID_HOST
++    for (int x = 0; x < 2; ++x) {
++#else
+     for (int x = 0; x < audio::MAX_STREAM_CONFIG; ++x) {
++#endif
+       auto &stream_config = audio::stream_configs[x];
+       std::array<std::uint8_t, platf::speaker::MAX_SPEAKERS> mapping;
+ 
+@@ -1242,6 +1256,12 @@
+       config.monitor.bitrate = (int) configuredBitrateKbps;
+     }
+ 
++#ifdef OREACH_ANDROID_HOST
++    if (rtsp_server->session_count() != 0 || !oreach::android_host::accept_stream(config.monitor, config.audio)) {
++      respond(sock, session, nullptr, 400, "Unsupported Android stream configuration", req->sequenceNumber, {});
++      return;
++    }
++#endif
+     if (config.monitor.videoFormat == video::format_hevc && video::active_hevc_mode == 1) {
+       BOOST_LOG(warning) << "HEVC is disabled, yet the client requested HEVC"sv;
+ 
+@@ -1337,6 +1357,9 @@
+       return;
+     }
+ 
++#ifdef OREACH_ANDROID_HOST
++    oreach::android_host::listener_ready(net::map_port(rtsp_stream::RTSP_SETUP_PORT));
++#endif
+     std::jthread rtsp_thread {[&shutdown_event] {
+       platf::set_thread_name("rtsp::handler");
+       auto broadcast_shutdown_event = mail::man->event<bool>(mail::broadcast_shutdown);
+--- a/src/thread_pool.h
++++ b/src/thread_pool.h
+@@ -6,6 +6,9 @@
+ 
+ // standard includes
+ #include <thread>
++#ifdef OREACH_ANDROID_HOST
++#include <atomic>
++#endif
+ 
+ // local includes
+ #include "platform/common.h"
+@@ -28,7 +31,11 @@
+     std::condition_variable _cv;
+     std::mutex _lock;
+ 
++#ifdef OREACH_ANDROID_HOST
++    std::atomic_bool _continue;
++#else
+     bool _continue;
++#endif
+ 
+   public:
+     ThreadPool():
+@@ -107,6 +114,19 @@
+      *
+      * @param threads Number of worker threads to start.
+      */
++#ifdef OREACH_ANDROID_HOST
++    void android_clear_joined() {
++      decltype(_tasks) discarded_tasks;
++      decltype(_timer_tasks) discarded_timers;
++      {
++        std::scoped_lock lock(_lock, _task_mutex);
++        discarded_tasks.swap(_tasks);
++        discarded_timers.swap(_timer_tasks);
++        _thread.clear();
++      }
++      // 捕获的 input 对象析构可能取消其他定时任务，必须在锁外释放。
++    }
++#endif
+     void start(int threads) {
+       _continue = true;
+ 
+--- a/src/logging.cpp
++++ b/src/logging.cpp
+@@ -52,6 +52,9 @@
+ BOOST_LOG_ATTRIBUTE_KEYWORD(severity, "Severity", int)
+ 
+ namespace logging {
++#ifdef OREACH_ANDROID_HOST
++  static boost::shared_ptr<boost::log::sinks::sink> android_log_sink;
++#endif
+   deinit_t::~deinit_t() {
+     deinit();
+   }
+@@ -60,6 +63,10 @@
+     log_flush();
+     bl::core::get()->remove_sink(sink);
+     sink.reset();
++#ifdef OREACH_ANDROID_HOST
++    if (android_log_sink) bl::core::get()->remove_sink(android_log_sink);
++    android_log_sink.reset();
++#endif
+   }
+ 
+   /**
+@@ -192,7 +199,11 @@
+ 
+ #ifdef __ANDROID__
+     auto android_sink = boost::make_shared<sinks::synchronous_sink<android_sink_backend>>();
++    android_sink->set_filter(severity >= min_log_level);
+     bl::core::get()->add_sink(android_sink);
++#ifdef OREACH_ANDROID_HOST
++    android_log_sink = android_sink;
++#endif
+ #endif
+     return std::make_unique<deinit_t>();
+   }
