@@ -28,8 +28,7 @@ internal class SharedMediaFixture(scope: TestScope) {
         scope.backgroundScope.coroutineContext + SupervisorJob(scope.backgroundScope.coroutineContext[Job]))
     val port = WindowsMediaPlatformPort(backend, SharedSurfaceFactory { _, _, stop, _, failure ->
         calls += "create-surface"; surface.stop = stop; surface.failure = failure; surface.disposed = false; surface
-    }, applicationScope, StandardTestDispatcher(scope.testScheduler),
-        hostDisplayChooser = { choices -> choices.firstOrNull { !it.virtual } })
+    }, applicationScope, StandardTestDispatcher(scope.testScheduler))
     val accepted get() = """{"schema_version":1,"operation_id":5,"media_id":${target.mediaId},"generation":${target.generation}}"""
     val target get() = MediaTarget(backend.mediaId, backend.currentAuth.generation)
     suspend fun start(role: MediaRole = MediaRole.Client): String { port.load(); return port.start(auth.copy(role = role)) }
