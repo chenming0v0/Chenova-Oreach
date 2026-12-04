@@ -35,11 +35,13 @@ NATIVE_EXEMPT = ('engine/native/tsnet/',)
 def unchanged_native_inputs(producer_sha, current_sha):
     """预览可复用祖先SHA的原生包，前提是两者之间没有改动原生构建输入。"""
     compare = api(f'compare/{producer_sha}...{current_sha}')
-    files = [item['filename'] for item in compare.get('files', [])]
+    files = compare.get('files', [])
     if compare.get('status') != 'ahead' or len(files) >= 300:
         raise ValueError('producer SHA不是当前源码的祖先，或差异过大无法核对')
-    changed = [name for name in files
-               if name.startswith(NATIVE_INPUTS) and not name.startswith(NATIVE_EXEMPT)]
+    # 原生归档的 C/C++ 组件不使用 Rust 媒体转发实现；两端打包都会从当前提交重建 Rust 引擎。
+    changed = [name for item in files for name in (item['filename'], item.get('previous_filename'))
+               if name and name.startswith(NATIVE_INPUTS) and not name.startswith(NATIVE_EXEMPT)
+               and not (name.startswith('engine/media-transport/src/') and name.endswith('.rs'))]
     if changed:
         raise ValueError('producer之后原生构建输入有改动，需重新生成原生包：' + ', '.join(changed[:5]))
 
