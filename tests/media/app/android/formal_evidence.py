@@ -12,8 +12,7 @@ CLIENT_STEPS = ('assist_opened', 'target_entered', 'lookup_opened', 'source_sele
                 'routes_requested', 'route_selected', 'connect_confirmed', 'panel_opened',
                 'panel_closed', 'keyboard_opened', 'ime_selected', 'text_sent',
                 'keyboard_closed', 'stop_panel_opened', 'stop_clicked')
-HOST_STEPS = ('assist_opened', 'listen_enabled', 'requests_opened', 'approval_reviewed',
-              'approval_confirmed', 'approval_closed')
+HOST_STEPS = ('assist_opened', 'host_ready', 'session_joined')
 
 
 def source_manifest(root, source_sha, app_apk, test_apk):
@@ -33,7 +32,7 @@ def source_manifest(root, source_sha, app_apk, test_apk):
                  'app/src/commonMain/kotlin/io/github/chenming0v0/oreach/ui/phone/PhoneModel.kt',
                  'app/src/commonMain/kotlin/io/github/chenming0v0/oreach/ui/phone/business/PhoneAssistModals.kt',
                  'app/src/commonMain/kotlin/io/github/chenming0v0/oreach/ui/phone/business/PhoneRouteModals.kt',
-                 'app/src/commonMain/kotlin/io/github/chenming0v0/oreach/ui/phone/business/PhoneApprovalModal.kt',
+                 'androidApp/src/main/kotlin/io/github/chenming0v0/oreach/android/media/AndroidCaptureControls.kt',
                  'tests/media/app/android/cloud_pair.py', 'tests/media/app/android/formal_evidence.py',
                  '.github/workflows/media-control2.yml'):
         files.add(root / name)
@@ -121,7 +120,8 @@ def validate_archives(host_path, client_path, attempts):
             require(consent['capture_width'] == consent['display_width'] > 0 and
                     consent['capture_height'] == consent['display_height'] > 0, 'host display geometry mismatch')
             ordered_steps(h['ui'], HOST_STEPS); ordered_steps(c['ui'], CLIENT_STEPS)
-            require(any(op['operation'] == 'accept' for op in h['ui']['operations']), 'no actual UI approval')
+            require(any(op['operation'] == 'join_same_account' and op.get('session_id') == h['context']['session_id']
+                        for op in h['ui']['operations']), 'host did not automatically join this session')
             operations = c['ui']['operations']
             require(any(op['operation'] == 'connect' for op in operations), 'no actual UI connect')
             require(any(route['route_id'] == c['context']['route_id'] and route['profile_id'] == 'media75' and

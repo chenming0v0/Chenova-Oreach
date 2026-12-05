@@ -165,6 +165,8 @@ class PackagingTests(unittest.TestCase):
         ahead=dict(status='ahead', files=[
             {'filename': 'scripts/release_media/preview.py'},
             {'filename': 'engine/media-transport/src/tcp_proxy.rs'},
+            {'filename': 'engine/core/src/devices.rs'},
+            {'filename': 'engine/tunnel/src/types.rs'},
         ])
         with patch('producer.identity', side_effect=lambda *a: dict(self.expected)):
             with self.assertRaises(ValueError):validate_run(run,123,2,'media-control2.yml')
@@ -173,6 +175,8 @@ class PackagingTests(unittest.TestCase):
             for bad in (
                 dict(ahead, status='diverged'),
                 dict(ahead, files=[{'filename': 'engine/ffi/src/lib.rs'}]),
+                dict(ahead, files=[{'filename': 'engine/core/build.rs'}]),
+                dict(ahead, files=[{'filename': 'engine/core/src/adapter.c'}]),
                 dict(ahead, files=[{'filename': 'engine/media-transport/Cargo.toml'}]),
                 dict(ahead, files=[{'filename': 'engine/media-transport/src/adapter.c'}]),
                 dict(ahead, files=[{

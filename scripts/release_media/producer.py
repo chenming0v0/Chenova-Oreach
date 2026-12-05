@@ -30,6 +30,8 @@ NATIVE_INPUTS = ('engine/', 'scripts/media/', 'third_party/media/', 'licenses/me
 # tsnet 由各消费端在自身checkout中从当前源码重建并覆盖，producer原生产物不含它，
 # 因此它不应挡住“原生输入未变”的祖先producer复用判断。
 NATIVE_EXEMPT = ('engine/native/tsnet/',)
+# 两端的预览打包都会从当前源码重新编译这些 Rust 模块，归档只复用独立的 C/C++ 组件。
+REBUILT_RUST_SOURCES = ('engine/core/src/', 'engine/tunnel/src/', 'engine/media-transport/src/')
 
 
 def unchanged_native_inputs(producer_sha, current_sha):
@@ -38,10 +40,9 @@ def unchanged_native_inputs(producer_sha, current_sha):
     files = compare.get('files', [])
     if compare.get('status') != 'ahead' or len(files) >= 300:
         raise ValueError('producer SHA不是当前源码的祖先，或差异过大无法核对')
-    # 原生归档的 C/C++ 组件不使用 Rust 媒体转发实现；两端打包都会从当前提交重建 Rust 引擎。
     changed = [name for item in files for name in (item['filename'], item.get('previous_filename'))
                if name and name.startswith(NATIVE_INPUTS) and not name.startswith(NATIVE_EXEMPT)
-               and not (name.startswith('engine/media-transport/src/') and name.endswith('.rs'))]
+               and not (name.endswith('.rs') and name.startswith(REBUILT_RUST_SOURCES))]
     if changed:
         raise ValueError('producer之后原生构建输入有改动，需重新生成原生包：' + ', '.join(changed[:5]))
 

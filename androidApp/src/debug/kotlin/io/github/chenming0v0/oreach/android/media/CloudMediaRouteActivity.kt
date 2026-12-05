@@ -20,7 +20,7 @@ import io.github.chenming0v0.oreach.domain.LocalDevice
 import org.json.JSONObject
 import java.io.File
 
-/** 仅debug云端夹具：四导航/选线/审批/媒体均为生产实现，只指定双AVD的网络接口。 */
+/** 仅debug云端夹具：四导航、选线、会话和媒体均使用生产实现，只指定双AVD的网络接口。 */
 class CloudMediaRouteActivity : ComponentActivity() {
     private lateinit var permissions: SessionPermissions
     private lateinit var controls: LegacyCaptureControls
@@ -38,7 +38,7 @@ class CloudMediaRouteActivity : ComponentActivity() {
                 if (requiresLocalNetwork(operation, payload)) permissions.requireNetworkPermission()
                 if (operation == "connect") permissions.requestSessionNotification()
                 val request = JSONObject(payload)
-                if (operation == "connect" || operation == "control_plane" && request.optString("op") == "accept") {
+                if (operation == "connect" || operation == "control_plane" && request.optString("op") in setOf("accept", "join_same_account")) {
                     request.put("bind_addr", requireNotNull(intent.getStringExtra("bindAddress")))
                     request.put("advertise_addr", requireNotNull(intent.getStringExtra("advertiseAddress")))
                 }

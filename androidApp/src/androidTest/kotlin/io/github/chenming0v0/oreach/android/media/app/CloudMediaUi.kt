@@ -110,37 +110,31 @@ internal class CloudMediaUi(val formal: Boolean = false) : AutoCloseable {
     }
     fun tap(tag: String) { find(tag).click() }
     fun fill(tag: String, text: String) { find(tag).text = text }
+    fun awaitAutomaticHostReady() {
+        await("同账号设备注册并自动上线", 15_000) {
+            val status = runBlocking { JSONObject(app.native.request("control_plane", """{"op":"status","profile_id":"media75"}""")) }
+            status.getLong("listening_until") > System.currentTimeMillis() / 1000
+        }
+    }
     fun connect(host: Boolean, peer: String, target: String? = null, ready: (() -> Unit)? = null) {
         await("真实Android平台入口", 15_000) { app.mediaPort.state.value.clientAvailable && app.mediaPort.state.value.hostAvailable }
         if (formal) formalUi.connect(host, peer, target, ready)
         else if (host) {
-            tapText("开启两分钟协助窗口")
+            awaitAutomaticHostReady()
             ready?.invoke()
-            await("真实控制面待批准请求") {
-                val values = runBlocking { JSONObject(app.native.request("control_plane", """{"op":"sessions","profile_id":"media75"}""")) }.getJSONArray("items")
-                (0 until values.length()).any { index ->
-                    val value = values.getJSONObject(index)
-                    value.optString("state") == "pending" && value.getString("requested_grant") == "media_session" &&
-                        value.getJSONObject("initiator").getJSONObject("identity_key").getString("public_key") == peer
-                }
-            }
-            tapText("刷新注册与会话状态")
-            tapText("核对并批准")
-            tapText("确认身份并批准")
         } else {
             val field = requireNotNull(device.wait(Until.findObject(By.clazz("android.widget.EditText")), 5000))
             field.text = requireNotNull(target)
             hideKeyboardWithoutLeavingActivity()
             tapText("查询 / 刷新远控线路")
-            tapText("请求远程控制", timeoutMs = 15_000, evidenceName = "request-control")
-            tapText("确认并发送远控请求", scroll = false)
+            tapText("连接", timeoutMs = 15_000, evidenceName = "request-control")
         }
         allowRuntimePermissions()
-        await("批准后的真实伙伴身份") {
+        await("远控会话的真实伙伴身份") {
             val auth = app.media.state.value.authorization
             if (auth == null) false else {
-                check(auth.peerPublicKey == peer && auth.profileId == "media75") { "已批准伙伴身份不匹配" }
-                check(auth.generation > 0uL && auth.sessionId.isNotBlank()) { "批准缺少会话或代次" }
+                check(auth.peerPublicKey == peer && auth.profileId == "media75") { "远控会话伙伴身份不匹配" }
+                check(auth.generation > 0uL && auth.sessionId.isNotBlank()) { "远控授权缺少会话或代次" }
                 check((auth.role == io.github.chenming0v0.oreach.domain.MediaRole.Host) == host) { "媒体角色不匹配" }
                 true
             }
