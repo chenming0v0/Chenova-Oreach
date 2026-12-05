@@ -52,6 +52,7 @@ class ClientInputMapper(private val sendBatch: (String) -> Unit) {
     private var dragging = false
     private var mouseButtons = 0
     private var held = false
+    private val heldKeys = mutableSetOf<Pair<Int, Int>>()
     private var scrollIds: Pair<Int, Int>? = null
     private var scrollLastX = 0f
     private var scrollLastY = 0f
@@ -89,6 +90,7 @@ class ClientInputMapper(private val sendBatch: (String) -> Unit) {
             sendBatch(JSONObject().put("schema_version", 1).put("media_id", mediaId).put("generation", generation)
                 .put("events", JSONArray().put(event("release_all"))).toString())
         }
+        heldKeys.clear()
         pointers.clear(); primary = -1; dragging = false; mouseButtons = 0; held = false
         scrollIds = null; scrollLastX = 0f; scrollLastY = 0f; scrollDistance = 0f; gestureIgnored = false
     }
@@ -264,16 +266,42 @@ class ClientInputMapper(private val sendBatch: (String) -> Unit) {
             .put("vertical", (e.getAxisValue(MotionEvent.AXIS_VSCROLL) * 120).roundToInt().coerceIn(-32768, 32767)))
         emit(batch); return batch.isNotEmpty()
     }
+    fun deviceRemoved(deviceId: Int) {
+        // 蓝牙断开时系统可能不会再派发抬键。
+        if (heldKeys.any { it.first == deviceId }) releaseAll()
+    }
+
+    fun textKey(event: KeyEvent): Boolean {
+        if (!ready || !textMode || !capabilities.text || event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) return false
+        if (event.action == KeyEvent.ACTION_MULTIPLE && event.keyCode == KeyEvent.KEYCODE_UNKNOWN) {
+            return event.characters?.let(::text) == true
+        }
+        if (event.action == KeyEvent.ACTION_UP && (event.deviceId to event.keyCode) in heldKeys) return false
+        if (!event.isPrintingKey && event.keyCode != KeyEvent.KEYCODE_SPACE) return false
+        val point = event.unicodeChar
+        if (point !in 1..Character.MAX_CODE_POINT) return false
+        return when (event.action) {
+            KeyEvent.ACTION_DOWN -> text(String(Character.toChars(point)))
+            KeyEvent.ACTION_UP -> true
+            else -> false
+        }
+    }
+
     fun key(e: KeyEvent): Boolean {
         if (!ready || !capabilities.rawKeyboard) return false
         if (e.action !in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) return false
-        if (textMode && !e.isCtrlPressed && !e.isAltPressed && (e.isPrintingKey || e.keyCode == KeyEvent.KEYCODE_SPACE)) return false
+        val source = e.deviceId to e.keyCode
+        if (textMode && source !in heldKeys && !e.isCtrlPressed && !e.isAltPressed && !e.isMetaPressed &&
+            (e.isPrintingKey || e.keyCode == KeyEvent.KEYCODE_SPACE)) return false
         if (e.keyCode == KeyEvent.KEYCODE_BACK && !capabilities.globalBack) return false
         if (e.keyCode == KeyEvent.KEYCODE_HOME && !capabilities.globalHome) return false
         val vk = ClientKeyMap.virtualKey(e.keyCode) ?: return false
         val mods = (if (e.isShiftPressed) 1 else 0) or (if (e.isCtrlPressed) 2 else 0) or
             (if (e.isAltPressed) 4 else 0) or (if (e.isMetaPressed) 8 else 0)
-        if (e.action == KeyEvent.ACTION_DOWN) held = true
+        if (e.action == KeyEvent.ACTION_DOWN) {
+            heldKeys.add(source)
+            held = true
+        } else heldKeys.remove(source)
         emit(listOf(event("key").put("virtual_key", vk).put("action", if (e.action == KeyEvent.ACTION_DOWN) "down" else "up")
             .put("modifiers", mods).put("extended", ClientKeyMap.extended(e.keyCode)).put("non_normalized", true)))
         return true

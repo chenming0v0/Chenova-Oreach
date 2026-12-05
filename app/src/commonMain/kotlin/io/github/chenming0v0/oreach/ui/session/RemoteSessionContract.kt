@@ -26,6 +26,7 @@ data class RemoteRuntimeState(
     val error: String? = null,
     val pictureInPicture: Boolean = false,
     val inputSuspended: Boolean = false,
+    val physicalKeyboardNames: List<String>? = null,
 )
 
 /** 非空回调才表示能力可用；提交请求后由宿主回填结果，不能在回调里伪造成功。 */
@@ -60,6 +61,7 @@ data class RemoteSessionActions(
     val wheelAvailable: Boolean = input != null,
     val submitTypedText: ((String, (Boolean) -> Unit) -> Unit)? = null,
     val displayOptionsAvailable: Boolean = false,
+    val directImeAvailable: Boolean = false,
 )
 
 /** 原生内容必须遵守输入闸门；原生触摸和鼠标只由一个适配器发送。
@@ -87,12 +89,14 @@ data class RemoteSurfaceOptions(
     val systemKeys: Boolean = false,
     val displayMode: RemoteDisplayMode = RemoteDisplayMode.FIT,
     val avoidDisplayCutout: Boolean = true,
+    val nativeKeyboardEnabled: Boolean = nativePointerEnabled,
+    val imeShowRequest: Int = 0,
 )
 
 /** 只关闭输入和缩放，不改变媒体内容的挂载身份。 */
 internal fun RemoteSurfaceOptions.forPresentation(runtime: RemoteRuntimeState): RemoteSurfaceOptions =
     if (runtime.pictureInPicture || runtime.inputSuspended) copy(
-        nativePointerEnabled = false, independentPointerEnabled = false, pointerCaptureRequested = false,
+        nativePointerEnabled = false, nativeKeyboardEnabled = false, independentPointerEnabled = false, pointerCaptureRequested = false,
         rightButtonMode = false, pinchZoom = false, textInput = false,
         relativeMouse = false, textMode = false, systemKeys = false,
         displayMode = RemoteDisplayMode.FIT, avoidDisplayCutout = false,

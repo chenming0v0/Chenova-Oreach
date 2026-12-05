@@ -59,7 +59,7 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
                     val session = pipSession()
                     verifiedPip.value = session?.takeIf(::pipAuthorized)
                     mutable.update { it.copy(permissionHint = value.failure ?: value.detail.takeIf { value.active },
-                        inputAvailable = !value.host && (input.absoluteMouse || input.relativeMouse || input.text || input.touch),
+                        inputAvailable = !value.host && (input.absoluteMouse || input.relativeMouse || input.rawKeyboard || input.text || input.touch),
                         inputEnabled = coordinator.inputEnabled && value.phase == "streaming" && pipInput?.second != true,
                         volumeAvailable = volume != null, volume = volume ?: 100) }
                 }

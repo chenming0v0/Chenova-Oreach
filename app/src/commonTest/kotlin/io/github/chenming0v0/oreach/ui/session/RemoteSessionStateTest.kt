@@ -30,6 +30,48 @@ class RemoteSessionStateTest {
         state.switchLine(line); state.switchLine(line.copy(id = "offline", offline = true))
         assertEquals(listOf("next"), requests); assertEquals("当前线路", state.info.path.name)
     }
+    @Test fun phoneKeyboardRoutesDirectTextAndDraftExclusively() {
+        val actions = RemoteSessionActions(stop = {}, input = {}, directImeAvailable = true, submitTypedText = { _, _ -> })
+        val state = RemoteSessionState(info, actions, RemoteRuntimeState(active = true, watchOnly = false))
+        state.openPanel(RemotePanelPage.PERIPH)
+        state.openPhoneKeyboard()
+        assertFalse(state.panelOpen)
+        assertEquals(RemoteKeyboardTab.IME, state.keyboardTab)
+        fun options() = remoteSurfaceOptions(state, focused = true, keyboardPanelOpen = true)
+        assertTrue(options().textInput)
+        assertFalse(options().nativePointerEnabled)
+        assertFalse(options().nativeKeyboardEnabled)
+        val request = options().imeShowRequest
+        state.openPhoneKeyboard(RemoteKeyboardTab.IME)
+        assertTrue(options().imeShowRequest > request)
+        assertFalse(remoteSurfaceOptions(state, focused = true, blocked = true).textInput)
+        assertFalse(options().forPresentation(RemoteRuntimeState(pictureInPicture = true)).textInput)
+        state.openPhoneKeyboard(RemoteKeyboardTab.DRAFT)
+        assertFalse(options().textInput)
+        state.openPhoneKeyboard(RemoteKeyboardTab.PC)
+        assertFalse(options().textInput)
+    }
+
+    @Test fun keyboardEntryFollowsHostCapabilitiesAndWatchPermission() {
+        val rawOnly = RemoteSessionActions(stop = {}, input = {}, textAvailable = false, directImeAvailable = true)
+        val state = RemoteSessionState(info, rawOnly, RemoteRuntimeState(active = true, watchOnly = false))
+        state.openPhoneKeyboard()
+        assertEquals(RemoteKeyboardTab.PC, state.keyboardTab)
+        assertTrue(remoteSurfaceOptions(state, true, pointerOwnedByKeymap = true).nativeKeyboardEnabled)
+        val names = listOf("USB Keyboard")
+        state.update(info, state.runtime.copy(watchOnly = true, physicalKeyboardNames = names), RemoteStatistics())
+        state.openPanel(RemotePanelPage.PERIPH)
+        state.openPhoneKeyboard()
+        assertNull(state.keyboardTab)
+        assertEquals(names, state.runtime.physicalKeyboardNames)
+        assertFalse(remoteSurfaceOptions(state, true).nativeKeyboardEnabled)
+        val textOnly = rawOnly.copy(keyboardAvailable = false, textAvailable = true, submitTypedText = { _, _ -> })
+        state.update(info, state.runtime.copy(watchOnly = false), RemoteStatistics(), textOnly)
+        state.openPhoneKeyboard()
+        assertEquals(RemoteKeyboardTab.IME, state.keyboardTab)
+        assertEquals(listOf(RemoteKeyboardTab.IME, RemoteKeyboardTab.DRAFT), state.phoneKeyboardTabs)
+    }
+
     @Test fun imeDraftClearsOnlyAfterAcceptanceWithoutOverwritingNewTyping() {
         val delivered = mutableListOf<String>()
         var confirm: ((Boolean) -> Unit)? = null

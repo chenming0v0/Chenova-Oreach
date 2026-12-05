@@ -72,6 +72,20 @@ class ClientInputMapperTest {
         } finally { event.recycle() }
     }
 
+    @Test fun unpluggingKeyboardWithCtrlHeldReleasesInput() {
+        val batches = mutableListOf<JSONObject>()
+        val mapper = ClientInputMapper { batches.add(JSONObject(it)) }
+        mapper.capabilities = ClientInputMapper.Capabilities(false, false, false, false, true, false, false)
+        mapper.session(7, 3, true); mapper.focus(true)
+        val ctrl = KeyEvent(0L, 0L, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_CTRL_LEFT, 0, KeyEvent.META_CTRL_ON, 17, 0)
+        assertTrue(mapper.key(ctrl))
+        mapper.deviceRemoved(23)
+        assertEquals(1, batches.size)
+        mapper.deviceRemoved(17)
+        mapper.deviceRemoved(17)
+        assertEquals(listOf("key", "release_all"), batches.map { it.getJSONArray("events").getJSONObject(0).getString("kind") })
+    }
+
     @Test fun letterboxMouseFallbackFocusAndIme() {
         val batches = mutableListOf<JSONObject>()
         val mapper = ClientInputMapper { batches.add(JSONObject(it)) }

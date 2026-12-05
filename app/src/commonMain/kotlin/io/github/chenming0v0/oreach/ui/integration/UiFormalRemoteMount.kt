@@ -111,6 +111,7 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
         input = presentationInput.takeIf { canSendInput },
         keyboardAvailable = presentation.input.keyboard,
         textAvailable = presentation.input.text,
+        directImeAvailable = presentation.directImeAvailable,
         mouseButtonsAvailable = presentation.input.mouseButtons,
         wheelAvailable = presentation.input.scroll,
         submitTypedText = if (canSendInput && presentation.input.text) ({ value, onAccepted ->

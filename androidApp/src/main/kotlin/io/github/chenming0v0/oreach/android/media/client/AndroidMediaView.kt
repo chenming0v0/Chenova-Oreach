@@ -13,7 +13,6 @@ import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
-import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
@@ -60,6 +59,9 @@ class AndroidMediaView internal constructor(
     private var captureAttempted = false
     private var captureFocusEligible = false
     private var directTextInput = false
+    private var imeShowRequest = 0
+    private var imeConnection: RemoteImeConnection? = null
+    private var physicalKeyboardActive = false
     internal val nullPointerIcon: PointerIcon by lazy { PointerIcon.getSystemIcon(context, PointerIcon.TYPE_NULL) }
     internal val defaultPointerIcon: PointerIcon by lazy { PointerIcon.getSystemIcon(context, PointerIcon.TYPE_DEFAULT) }
 
@@ -174,33 +176,37 @@ class AndroidMediaView internal constructor(
     }
 
     /** 实体键盘/手柄键直接进入正式输入通道；host未声明的键（如未开放的BACK）交回系统。 */
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) {
-            // 输入法直连模式下来自实体键盘的可打印字符应作为UTF-8文本，而不是被key()丢弃。
-            if (input.textMode && event.isPrintingKey && event.unicodeChar != 0 &&
-                !event.isCtrlPressed && !event.isAltPressed) {
-                if (event.action == KeyEvent.ACTION_DOWN) input.text(String(Character.toChars(event.unicodeChar)))
-                return true
-            }
-            if (input.key(event)) return true
-        }
-        return super.dispatchKeyEvent(event)
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        input.textKey(event) || input.key(event) || super.dispatchKeyEvent(event)
+
+    internal fun setPhysicalKeyboardActive(enabled: Boolean) {
+        if (physicalKeyboardActive == enabled) return
+        physicalKeyboardActive = enabled
+        if (enabled && !hasFocus()) requestFocus()
     }
 
-    /** 打开/关闭系统输入法直连：只在host声明text能力时生效；由正式会话的输入法页触发。 */
-    internal fun setDirectTextInput(enabled: Boolean) {
+    internal fun setDirectTextInput(enabled: Boolean, showRequest: Int = 0) {
         val value = enabled && input.capabilities.text
-        if (directTextInput == value) return
+        val changed = directTextInput != value
+        if (!changed && (!value || imeShowRequest == showRequest)) return
         directTextInput = value
-        input.textMode = value
+        imeShowRequest = showRequest
         val manager = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        if (changed) {
+            imeConnection?.retire()
+            imeConnection = null
+            input.textMode = value
+        }
         if (value) {
             requestFocus()
+            // 同一个画面从非编辑态切入时，系统可能仍缓存着之前的空连接。
+            if (changed) manager.restartInput(this)
             post {
-                if (directTextInput && isAttachedToWindow) manager.showSoftInput(this, 0)
+                if (directTextInput && isAttachedToWindow && isFocused && hasWindowFocus()) manager.showSoftInput(this, 0)
             }
-        } else {
+        } else if (isFocused && manager.isActive(this)) {
             manager.hideSoftInputFromWindow(windowToken, 0)
+            manager.restartInput(this)
         }
     }
 
@@ -344,6 +350,8 @@ class AndroidMediaView internal constructor(
     }
 
     override fun onDetachedFromWindow() {
+        imeConnection?.retire()
+        imeConnection = null
         resetPointerGesture()
         input.focus(false)
         captureFocusEligible = false
@@ -382,32 +390,8 @@ class AndroidMediaView internal constructor(
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         if (!onCheckIsTextEditor()) return null
         outAttrs.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-        outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_ACTION_NONE
-        return object : BaseInputConnection(this, true) {
-            override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
-                if (text == null) return false
-                val accepted = text.isEmpty() || input.text(text)
-                if (accepted) editable?.clear()
-                return accepted
-            }
-            override fun finishComposingText(): Boolean {
-                val text = editable?.toString().orEmpty()
-                if (text.isNotEmpty() && !input.text(text)) return false
-                editable?.clear(); return true
-            }
-            override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
-                if (beforeLength !in 0..32 || afterLength !in 0..32) return false
-                if (!editable.isNullOrEmpty()) return super.deleteSurroundingText(beforeLength, afterLength)
-                repeat(beforeLength) { if (!input.imeKey(KeyEvent.KEYCODE_DEL)) return false }
-                repeat(afterLength) { if (!input.imeKey(KeyEvent.KEYCODE_FORWARD_DEL)) return false }
-                return true
-            }
-            override fun sendKeyEvent(event: KeyEvent): Boolean {
-                if (event.isPrintingKey && event.unicodeChar != 0) {
-                    return event.action != KeyEvent.ACTION_DOWN || input.text(String(Character.toChars(event.unicodeChar)))
-                }
-                return input.key(event)
-            }
-        }
+        outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_ACTION_NONE
+        imeConnection?.retire()
+        return RemoteImeConnection(this, input).also { imeConnection = it }
     }
 }

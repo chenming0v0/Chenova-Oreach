@@ -66,6 +66,7 @@ fun RemoteOperationPanel(
     onExit: () -> Unit,
     onConfirmPower: (restart: Boolean) -> Unit,
     onStartOperationGuide: () -> Unit,
+    onOpenKeyboard: () -> Unit,
     onEditKeymap: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -134,7 +135,7 @@ fun RemoteOperationPanel(
                 )
                 RemotePanelPage.LINE -> LinePage(state = state, onToast = onToast)
                 RemotePanelPage.DISPLAY -> DisplayPage(state = state)
-                RemotePanelPage.PERIPH -> PeripheralPage(state = state)
+                RemotePanelPage.PERIPH -> PeripheralPage(state, input.enabled && state.phoneKeyboardTabs.isNotEmpty(), onOpenKeyboard)
                 RemotePanelPage.MORE -> MorePage(
                     state = state,
                     onNavigate = onNavigate,
@@ -515,12 +516,23 @@ private fun LegacyStreamControls(state: RemoteSessionState) {
 }
 
 @Composable
-private fun PeripheralPage(state: RemoteSessionState) {
+private fun PeripheralPage(state: RemoteSessionState, keyboardEnabled: Boolean, onOpenKeyboard: () -> Unit) {
+    val keyboards = state.runtime.physicalKeyboardNames
+    val connection = when {
+        keyboards == null -> "正在读取设备"
+        keyboards.isEmpty() -> "未连接实体键盘"
+        else -> "已连接 · ${keyboards.joinToString("、")}"
+    }
     PanelCard {
         Column {
             RemoteValueRow("gamepad", "手柄", "状态未提供")
             OreachDivider()
-            RemoteValueRow("keyboard", "键盘", "状态未提供")
+            RemoteValueRow("keyboard", "键盘", connection, onClick = onOpenKeyboard.takeIf { keyboardEnabled },
+                description = when {
+                    state.watchOnly -> "当前仅观看"
+                    keyboardEnabled -> "打开屏幕键盘"
+                    else -> "当前会话未开放键盘输入"
+                })
             OreachDivider()
             RemoteValueRow("mouse", "鼠标", "状态未提供")
         }
