@@ -10,6 +10,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.time.Clock
 
+private const val STATS_OPACITY_KEY = "ui-stats-opacity-percent"
+
 /** 每个根入口只装配一次；生命周期任务与动作任务分别拥有可取消的scope。 */
 class UiRuntime(
     private val engine: EnginePort,
@@ -198,6 +200,14 @@ class UiRuntime(
         publish()
         result.notice?.let { UiResult.Unavailable(it.message) }
             ?: if (result.loginUrl != null) UiResult.Accepted("请在浏览器完成 Tailscale 授权") else UiResult.Completed("Tailscale 状态已更新")
+    }
+
+    internal suspend fun loadStatsOpacity(): Int? = preferenceGate.withLock {
+        withContext(Dispatchers.Default) { secrets.read(STATS_OPACITY_KEY)?.toIntOrNull()?.takeIf { it in 0..100 } }
+    }
+
+    internal suspend fun saveStatsOpacity(percent: Int) = preferenceGate.withLock {
+        withContext(Dispatchers.Default) { secrets.write(STATS_OPACITY_KEY, percent.toString()) }
     }
 
     internal suspend fun saveTheme(mode: ThemeMode): UiResult = preferenceGate.withLock {

@@ -213,7 +213,7 @@ private fun formatOneDecimal(value: Float): String {
     return "${tenths / 10}.${tenths % 10}"
 }
 
-/** 右下角性能数据：线路、帧率、码率、延迟、丢包、分辨率。 */
+/** 会话画面上的线路、帧率、码率、延迟、丢包和分辨率。 */
 @Composable
 fun RemotePerformanceStats(
     state: RemoteSessionState,
@@ -225,6 +225,7 @@ fun RemotePerformanceStats(
     BasicText(
         text,
         modifier = modifier
+            .graphicsLayer { alpha = state.statsOpacityPercent(compact) / 100f }
             .then(
                 if (withBackground) {
                     Modifier
@@ -239,7 +240,7 @@ fun RemotePerformanceStats(
             fontSize = if (compact) 10.5.sp else 12.sp,
             lineHeight = if (compact) 17.sp else 19.sp,
             fontFamily = FontFamily.Monospace,
-            color = if (compact) Color.White.copy(alpha = 0.8f) else Color(0xFFE5E7EB),
+            color = if (compact) Color.White else Color(0xFFE5E7EB),
         ),
     )
 }
