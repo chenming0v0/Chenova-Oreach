@@ -36,13 +36,13 @@ class StreamConfigurationSourceTests(unittest.TestCase):
         self.assertIn('if (!handedOff) { stream?.failed(error); stream?.closed() }', start)
         self.assertEqual(text.count('StreamConfigurationOwner()'), 1)
         self.assertIn('streamConfigurationPort: StreamConfigurationPort get() = currentStream.port', text)
-        self.assertIn('WindowsCurrentStreamConfiguration(streamConfiguration, backend, enabled = true)', text)
+        self.assertIn('WindowsCurrentStreamConfiguration(streamConfiguration, backend, enabled = true, onDisplayChanged = ::updateDisplay)', text)
 
     def test_real_options_use_frozen_preference_and_common_json_serializer(self):
         helper = source(SHARED + 'WindowsStreamConfiguration.kt')
-        self.assert_order(helper, 'WindowsStreamCapabilities.read(', 'owner.capabilities(attempt.key, capability)',
-                          'StreamConfigurationPolicy.validateForStart(attempt.preference, capability)',
-                          'clientOptions(attempt.preference, audioEnabled)')
+        self.assert_order(helper, 'WindowsStreamCapabilities.read(', 'StreamConfigurationPolicy.resolve(attempt.preference, display, capability)', 'owner.capabilities(attempt.key, capability, display)',
+                          'StreamConfigurationPolicy.validateForStart(resolved, capability)',
+                          'clientOptions(resolved, audioEnabled)')
         self.assertNotIn('nextPreference', helper)
         mapping = source(SHARED + 'SharedMediaBackend.kt')
         self.assertIn('StreamConfigurationPolicy.options(preference, audioEnabled)', mapping)
@@ -65,7 +65,7 @@ class StreamConfigurationSourceTests(unittest.TestCase):
         self.assertEqual(start.count('backend.start(id, options, surfaceId)'), 1)
         self.assert_order(start, 'backend.takeover(auth)', 'surface.ready()', 'backend.authorization(id)',
                           'backend.offer()', 'checkRunning(current)',
-                          'backend.request("media.capabilities",', 'checkRunning(current)',
+                          'localCapabilities()', 'checkRunning(current)',
                           'clientAudio["playback"] == JsonPrimitive(true)',
                           'stereoSupported(requireNotNull(offer), auth)',
                           'current.stream).options(requireNotNull(offer), auth, local, current.audioEnabled)',
@@ -92,14 +92,14 @@ class StreamConfigurationSourceTests(unittest.TestCase):
         self.assertIn('client["available"] != JsonPrimitive(true)', text)
         self.assertEqual(text.count('StreamModeEvidenceLevel.LegacyOfferEnvelope'), 2)
         self.assertIn('moonlight-ffmpeg-h264-auto-config-v2', text)
-        self.assertIn('clientReason == null && clientCodec?.text("implementation") == configProbeImplementation', text)
+        self.assertIn('clientReason == null && clientCodec?.text("implementation") in setOf(configProbeImplementation, displayProbeImplementation)', text)
         self.assertIn('StreamModeEvidenceLevel.ConfigureAccepted else StreamModeEvidenceLevel.LegacyOfferEnvelope', text)
         self.assertIn('maximum in configuredFrameRates', text)
         self.assertIn('mode.fps > requireNotNull(maximum)', text)
-        self.assertIn('clientCodecs.size != 1', text)
+        self.assertIn('legacyCodecs.size != 1', text)
         self.assertNotIn('DeviceDeclared', text)
         self.assertNotIn('getValue("hardware")', text)
-        self.assertIn('StreamConfigurationPolicy.modes.flatMap', text)
+        self.assertIn('flatMap(StreamConfigurationPolicy::modesFor)', text)
 
     def test_accepted_and_presented_never_create_confirmation_or_reopen_stopped_attempt(self):
         text = source(SHARED + 'WindowsMediaPlatformPort.kt')
@@ -146,13 +146,13 @@ class StreamConfigurationSourceTests(unittest.TestCase):
 
     def test_native_sources_bind_host_probe_and_keep_client_default_envelope(self):
         host = source('engine/host/windows/src/lib.rs')
-        for value in ('max_width: 1280', 'max_height: 720', 'max_fps: encoder.max_fps()', 'bit_depths: vec![8]', 'hdr: false'):
+        for value in ('max_width,', 'max_height,', 'max_fps,', 'bit_depths: vec![8]', 'hdr: false'):
             self.assertIn(value, host)
         modes = source('engine/host/windows/src/stream_modes.rs')
-        self.assertIn('.take_while(|(_, t)| t.accepted)', modes)
-        self.assertIn('self.encoder.clone().with_max_fps(max_fps)', modes)
-        self.assertIn('max_fps: 30', source('engine/host/windows/src/encoder.rs'))
-        self.assertIn('max_stream_resolution = 1280x720', source('engine/host/windows/src/config.rs'))
+        self.assertIn('.take_while(|rate| self.tuples[&(width, height, *rate)].accepted)', modes)
+        self.assertIn('encoder.modes.push((width, height, maximum))', modes)
+        self.assertIn('modes: Vec::new()', source('engine/host/windows/src/encoder.rs'))
+        self.assertNotIn('max_stream_resolution = 1280x720', source('engine/host/windows/src/config.rs'))
         native = source('engine/client/windows/native/capabilities.cpp')
         probe = source('engine/client/windows/native/mode_probe.cpp')
         header = source('engine/client/windows/native/mode_probe.h')
@@ -165,7 +165,7 @@ class StreamConfigurationSourceTests(unittest.TestCase):
         self.assertIn('params.frameRate = mode.fps', session)
         self.assertIn('initialized && pull_ready && cleanup_completed && reason.empty()', header)
         self.assertIn('moonlight-ffmpeg-h264-auto-config-v2', header)
-        self.assertIn('std::to_string(cached.max_fps())', native)
+        self.assertIn('std::to_string(probe.max_fps())', native)
         self.assertIn('row.mode.fps != expected.fps || !row.configured()) break;', probe)
         self.assertNotIn('INT_MAX', native)
         self.assertNotIn('VDS_FORCE_SOFTWARE', probe + session)

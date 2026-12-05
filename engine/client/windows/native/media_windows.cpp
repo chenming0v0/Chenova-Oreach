@@ -113,3 +113,11 @@ EXPORT oreach_media_windows_sinks_capabilities_v1(oreach_media_buffer_v1* output
         output(output_json, capabilities(!owners.empty()));
     });
 }
+
+EXPORT oreach_windows_sinks_capabilities_for_size_v1(uint32_t width, uint32_t height, oreach_media_buffer_v1* output_json, oreach_media_error_v1* error) {
+    return boundary(error, [&] {
+        require(width && width <= 8192 && height && height <= 8192, -2, 1, "Invalid display size");
+        std::lock_guard lock(owners_mutex);
+        output(output_json, capabilities(!owners.empty(), int(width), int(height)));
+    });
+}

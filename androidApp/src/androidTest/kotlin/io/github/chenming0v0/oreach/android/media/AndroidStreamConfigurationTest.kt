@@ -34,7 +34,7 @@ class AndroidStreamConfigurationTest {
         assertFalse(value.getBoolean("hdr")); assertEquals("muted", value.getString("audio")); assertEquals(1024, value.getInt("packet_size"))
     }
     @Test fun savedNextDoesNotChangeFrozenFourteenMbpsStart() = runBlocking {
-        val platform = AndroidStreamConfiguration({ local(listOf(30)).toString() }, { 10 })
+        val platform = AndroidStreamConfiguration({ _, _ -> local(listOf(30)).toString() }, { 10 })
         val owner = platform.owner
         assertTrue(owner.saveNextStart(StreamPreference(bitrateKbps = 14000, qualityPreset = "超清")) is StreamChangeResult.SavedForNextStart)
         val attempt = owner.begin(auth())
@@ -48,6 +48,19 @@ class AndroidStreamConfigurationTest {
         assertTrue(owner.changeCurrent(target, StreamPreference()) is StreamChangeResult.Unsupported)
         assertEquals(before, owner.streamConfiguration.value); assertNull(before.confirmed)
     }
+    @Test fun reported1080pDisplayReachesAndroidStartOptions() {
+        val platform = AndroidStreamConfiguration({ width, height -> JSONArray().put(JSONObject()
+            .put("width", width).put("height", height).put("fps", 30).put("supported", true)).toString() })
+        val attempt = platform.owner.begin(auth())
+        val host = offer(Triple(1280, 720, 60), Triple(1920, 1080, 60))
+            .put("display", JSONObject().put("width", 1920).put("height", 1080))
+        val resolved = platform.validate(attempt, host)
+        val options = JSONObject(streamOptions(resolved, true))
+        assertEquals(1920, options.getInt("width"))
+        assertEquals(1080, options.getInt("height"))
+        assertEquals(resolved, platform.owner.streamConfiguration.value.submittedPreference)
+    }
+
     @Test fun remoteCapabilitiesCannotCombineDimensionsAndFps() {
         val platform = AndroidStreamConfiguration()
         val attempt = platform.owner.begin(auth())
@@ -57,7 +70,7 @@ class AndroidStreamConfigurationTest {
         assertTrue(capability.supports(StreamMode(1280, 720, 60)))
     }
     @Test fun highModeRequiresExactLocalEvidence() = runBlocking {
-        val platform = AndroidStreamConfiguration({ local(listOf(30, 60)).toString() }, { 10 })
+        val platform = AndroidStreamConfiguration({ _, _ -> local(listOf(30, 60)).toString() }, { 10 })
         platform.owner.saveNextStart(StreamPreference(fps = 120))
         val attempt = platform.owner.begin(auth())
         assertNotNull(runCatching { platform.validate(attempt, offer(Triple(1280, 720, 144))) }.exceptionOrNull())
@@ -67,7 +80,7 @@ class AndroidStreamConfigurationTest {
         assertTrue(capability.modes.filter { it.role == MediaRole.Client }.all { it.level == StreamModeEvidenceLevel.DeviceDeclared })
     }
     @Test fun staleOfferAndCallbackCannotAffectNewAttempt() {
-        val platform = AndroidStreamConfiguration({ local(listOf(30)).toString() })
+        val platform = AndroidStreamConfiguration({ _, _ -> local(listOf(30)).toString() })
         val first = platform.owner.begin(auth())
         platform.owner.failed(first.key, "失败"); platform.owner.closed(first.key)
         val next = platform.owner.begin(auth(2u))
@@ -84,7 +97,7 @@ class AndroidStreamConfigurationTest {
         }
     }
     @Test fun actualDecoderQueryReturnsOneImplementationAndFiniteModes() {
-        val modes = JSONArray(MoonlightCapabilities.modeEvidence())
+        val modes = JSONArray(MoonlightCapabilities.modeEvidence(1280, 720))
         assertEquals(5, modes.length())
         val names = (0 until modes.length()).map { modes.getJSONObject(it).getString("implementation") }.toSet()
         assertEquals(1, names.size)

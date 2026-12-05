@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.android.media.host
 
+import io.github.chenming0v0.oreach.domain.StreamResolution
 import android.os.Looper
 import android.view.Surface
 import io.github.chenming0v0.oreach.media.host.EncoderBridge
@@ -58,15 +59,22 @@ internal class CaptureStreamConfiguration(
     private fun checkAuthorized() = check(authorized()) { "capture_revoked: 录屏会话已停止" }
     private fun background() = check(Looper.myLooper() != Looper.getMainLooper()) { "编码配置必须在媒体管理线程执行" }
 
-    @Synchronized fun bootstrap(nativeHandle: Long): Installed {
+    @Synchronized fun bootstrap(nativeHandle: Long, size: StreamResolution = StreamResolution.compatibility): Installed {
         background(); checkAuthorized(); check(installed == null)
         handle = nativeHandle
         val codec = EncoderBridge(handle)
         pending = codec
-        codec.configure(EncoderSelection.DEFAULT_WIDTH, EncoderSelection.DEFAULT_HEIGHT,
-            EncoderSelection.DEFAULT_FPS, EncoderSelection.DEFAULT_BITRATE_KBPS, null)
+        var actual = size
+        try {
+            codec.configure(size.width, size.height, EncoderSelection.DEFAULT_FPS, EncoderSelection.DEFAULT_BITRATE_KBPS, null)
+        } catch (failure: IllegalStateException) {
+            if (size == StreamResolution.compatibility) throw failure
+            checkAuthorized()
+            actual = StreamResolution.compatibility
+            codec.configure(actual.width, actual.height, EncoderSelection.DEFAULT_FPS, EncoderSelection.DEFAULT_BITRATE_KBPS, null)
+        }
         checkAuthorized()
-        return Installed(1, EncoderSelection.DEFAULT_WIDTH, EncoderSelection.DEFAULT_HEIGHT,
+        return Installed(1, actual.width, actual.height,
             EncoderSelection.DEFAULT_FPS, EncoderSelection.DEFAULT_BITRATE_KBPS, codec).also { installed = it; pending = null }
     }
 

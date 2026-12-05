@@ -186,7 +186,9 @@ async fn run(
     restart: Option<RestartState>,
 ) -> MediaResult<MediaSessionId> {
     s.validate()?;
-    let caps = inner.factory.capabilities();
+    let caps = inner
+        .factory
+        .capabilities_for_size(r.options.width, r.options.height);
     if !caps.available
         || !caps.codecs.iter().any(|c| {
             c.codec == r.options.codec
@@ -496,7 +498,10 @@ impl MoonlightClient {
 
 impl ClientBackend for MoonlightClient {
     fn capabilities(&self) -> RoleCapabilities {
-        let mut c = self.inner.factory.capabilities();
+        self.capabilities_for_size(1280, 720)
+    }
+    fn capabilities_for_size(&self, width: u32, height: u32) -> RoleCapabilities {
+        let mut c = self.inner.factory.capabilities_for_size(width, height);
         c.max_sessions = 1;
         c
     }

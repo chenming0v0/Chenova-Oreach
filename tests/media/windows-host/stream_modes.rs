@@ -56,6 +56,28 @@ fn complete_round_is_atomic_and_holes_shrink_v1() {
     assert!(m.failed());
 }
 #[test]
+fn display_and_compatibility_sizes_keep_their_own_frame_rates() {
+    let mut modes = StreamModes::default();
+    let mut start = begin(1);
+    start["count"] = json!(10);
+    feed(&mut modes, start);
+    for fps in RATES {
+        feed(&mut modes, tuple(1, fps, true));
+        let mut native = tuple(1, fps, fps <= 60);
+        native["width"] = json!(1920);
+        native["height"] = json!(1080);
+        feed(&mut modes, native);
+    }
+    let mut finish = end(1);
+    finish["count"] = json!(10);
+    feed(&mut modes, finish);
+    assert_eq!(
+        modes.ready().unwrap().modes,
+        [(1280, 720, 144), (1920, 1080, 60)]
+    );
+}
+
+#[test]
 fn missing_duplicate_mismatch_future_and_reordered_end_fail_closed() {
     for case in 0..8 {
         let mut m = StreamModes::default();

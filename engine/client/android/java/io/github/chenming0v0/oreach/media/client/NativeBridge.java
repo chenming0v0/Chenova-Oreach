@@ -42,6 +42,7 @@ public final class NativeBridge implements DecoderEvents {
     }
     public static void initialize() { /* 类初始化完成后 JNI 缓存已登记。 */ }
     public static String capabilities() throws Exception { return MoonlightCapabilities.capabilities(); }
+    public static String capabilities(int width, int height) throws Exception { return MoonlightCapabilities.capabilities(width, height); }
     public static native void detachSurface(Surface surface);
     private static native void nativeEvent(long owner, int kind, int status, long frame, long pts, long timeUs, long value, String payload);
     public void options(String codec, boolean isMuted) { forcedCodec = codec; muted = isMuted; }

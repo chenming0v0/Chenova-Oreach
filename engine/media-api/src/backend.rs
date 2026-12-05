@@ -160,6 +160,9 @@ pub struct ClientStart {
 }
 pub trait ClientBackend: Send + Sync {
     fn capabilities(&self) -> RoleCapabilities;
+    fn capabilities_for_size(&self, _width: u32, _height: u32) -> RoleCapabilities {
+        self.capabilities()
+    }
     /// 调用前已分配 media_id；返回同一 ID，不表示实际呈现。
     fn start(
         &self,

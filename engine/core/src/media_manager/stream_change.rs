@@ -92,7 +92,11 @@ impl MediaManager {
             run.peer_displays()
                 .is_some_and(|catalog| catalog.allows(id))
         });
-        let caps = run.adapters.client.as_ref().map(|c| c.capabilities());
+        let caps = run
+            .adapters
+            .client
+            .as_ref()
+            .map(|c| c.capabilities_for_size(request.options.width, request.options.height));
         let mut state = run.state.lock().unwrap();
         // 先确认目标，再幂等查找，最后才比较 revision。
         if let Some(old) = state
@@ -355,8 +359,8 @@ fn view(record: &Record, state: &RunState, mut capability: StreamCapabilityV2) -
 }
 
 pub(crate) fn supported_host_options(options: &StreamOptions) -> bool {
-    options.width == 1280
-        && options.height == 720
+    (1..=8192).contains(&options.width)
+        && (1..=8192).contains(&options.height)
         && [30, 60, 90, 120, 144].contains(&options.fps)
         && (2000..=500000).contains(&options.bitrate_kbps)
         && options.codec == VideoCodec::H264

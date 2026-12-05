@@ -37,7 +37,7 @@ internal fun PreconnectStreamConfiguration(
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {
                 BasicText("画质设置 · 下次连接", style = type.body.copy(color = c.onSurface))
-                BasicText("当前偏好：720p · ${preference.fps} 帧 · ${preference.bitrateKbps / 1000} Mbps",
+                BasicText("当前偏好：跟随被控端 · ${preference.fps} 帧 · ${preference.bitrateKbps / 1000} Mbps",
                     style = type.caption.copy(color = c.onSurface2))
             }
             BasicText(if (expanded) "收起" else "展开", style = type.label.copy(color = c.primary))
@@ -55,7 +55,7 @@ internal fun PreconnectStreamConfiguration(
             if (state.capability != null) BasicText("灰色选项不满足本次双方能力或网络预算。", style = type.caption.copy(color = c.onSurface2))
         }
         if (failed || expanded) {
-            PreconnectButton("恢复默认：720p · 30 帧 · 8 Mbps", editable, onClick = state::restoreDefaults)
+            PreconnectButton("恢复默认：跟随被控端 · 30 帧 · 8 Mbps", editable, onClick = state::restoreDefaults)
             BasicText("恢复后请重新选线并连接。", style = type.caption.copy(color = c.onSurface2))
         }
         if (state.busy) BasicText("正在保存下次连接偏好…", style = type.caption.copy(color = c.onSurface2))

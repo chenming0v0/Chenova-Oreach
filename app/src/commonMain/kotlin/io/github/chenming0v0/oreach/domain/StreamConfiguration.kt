@@ -5,13 +5,24 @@ import kotlinx.coroutines.flow.StateFlow
 
 /** 应用内部偏好；不会向冻结的 v1 请求增加字段。码率单位为 kbps。 */
 data class StreamPreference(
-    val revision: Long = 0, val width: Int = 1280, val height: Int = 720,
+    val revision: Long = 0, val width: Int = StreamResolution.compatibility.width, val height: Int = StreamResolution.compatibility.height,
     val fps: Int = 30, val bitrateKbps: Int = 8000, val qualityPreset: String? = "高清",
 ) {
     val mode get() = StreamMode(width, height, fps)
 }
 
 data class StreamMode(val width: Int, val height: Int, val fps: Int)
+
+data class StreamResolution(val width: Int, val height: Int) {
+    val valid get() = width in 1..8192 && height in 1..8192
+
+    companion object {
+        val compatibility = StreamResolution(1280, 720)
+    }
+}
+
+fun StreamPreference.atResolution(size: StreamResolution): StreamPreference =
+    copy(width = size.width, height = size.height).withFps(fps)
 
 /** 自动档码率随帧率按上游公式重算；固定预设与自定义码率原样保留。 */
 fun StreamPreference.withFps(fps: Int): StreamPreference =

@@ -152,7 +152,7 @@ impl PrivateConfig {
             "lan_encryption_mode = 2\nwan_encryption_mode = 2\n",
             "file_state = {}\ncert = {}\npkey = {}\ncredentials_file = {}\nfile_apps = {}\nlog_path = {}\n",
             "capture = ddx\noutput_name = {}\nhevc_mode = 1\nav1_mode = 1\n",
-            "sw_preset = ultrafast\nsw_tune = zerolatency\nmax_stream_resolution = 1280x720\n",
+            "sw_preset = ultrafast\nsw_tune = zerolatency\n",
             "dd_configuration_option = disabled\nstream_audio = {}\ninstall_steam_audio_drivers = disabled\n",
             "mouse = {}\nkeyboard = {}\ncontroller = disabled\nnative_pen_touch = disabled\n",
             "nvenc_opengl_vulkan_on_dxgi = disabled\nnvenc_latency_over_power = disabled\n"

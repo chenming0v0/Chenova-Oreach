@@ -32,9 +32,10 @@ class EncoderSelectionTests(unittest.TestCase):
         self.assertNotIn('encoder', values)
         for key, value in {'capture': 'ddx', 'hevc_mode': '1', 'av1_mode': '1',
                            'sw_preset': 'ultrafast', 'sw_tune': 'zerolatency',
-                           'max_stream_resolution': '1280x720', 'min_log_level': 'info'}.items():
+                           'min_log_level': 'info'}.items():
             self.assertEqual(values[key], value)
-        self.assertIn('max_fps: 30', source('encoder.rs'))
+        self.assertNotIn('max_stream_resolution', values)
+        self.assertIn('modes: Vec::new()', source('encoder.rs'))
 
     def test_known_backend_mapping_and_unknown_are_preserved(self):
         body = source('encoder.rs').split('let hardware = match name {', 1)[1].split('};', 1)[0]

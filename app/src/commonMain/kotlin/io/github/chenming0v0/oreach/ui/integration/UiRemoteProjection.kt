@@ -57,7 +57,7 @@ internal fun UiSnapshot.remoteRuntime(presentation: UiRemotePresentation, elapse
     elapsedSeconds = elapsedSeconds, pointerCaptured = presentation.pointerCaptured.takeIf { presentation.size != null && presentation.input.relativePointer },
     error = media.notice?.message,
 )
-/** 显示器尺寸与解码分辨率分别展示；码率及 RTT 均来自当前媒体流。 */
+/** 显示器尺寸用于标注是否跟随被控端，统计保留实际接收尺寸；码率及 RTT 均来自当前媒体流。 */
 internal fun UiSnapshot.remoteStatistics(): RemoteStatistics {
     val telemetry = media.currentTelemetry()
     val playing = telemetry?.takeIf { media.canPresent && !media.stopBusy }

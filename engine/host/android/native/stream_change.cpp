@@ -65,14 +65,11 @@ void context(Host &h,const Json &q) {
 void validate_options(Host &h,const Json &o) {
   keys(o,{"width","height","fps","bitrate_kbps","codec","bit_depth","hdr","audio","packet_size"});
   int fps=o.at("fps").get<int>();
-  require(o.at("width")==1280 && o.at("height")==720 && (fps==30||fps==60||fps==90||fps==120||fps==144) &&
+  require(supported_mode(h, o.at("width").get<int>(), o.at("height").get<int>(), fps) &&
     o.at("codec")=="h264" && o.at("bit_depth")==8 && o.at("hdr")==false &&
     o.at("audio")==h.request.at("options").at("audio") &&
     o.at("bitrate_kbps").get<int>()>=2000 && o.at("bitrate_kbps").get<int>()<=500000,-3,9,"Unsupported stream options");
   require(!h.stream.initial_options.is_null() && o.at("packet_size")==h.stream.initial_options.at("packet_size"),-3,9,"Packet size cannot change");
-  bool supported=false;
-  for(const auto &c:h.capabilities.at("codecs"))if(c.at("codec")=="h264" && fps<=c.at("max_fps").get<int>())supported=true;
-  require(supported,-3,9,"Stream mode unavailable");
 }
 void same_transaction(const StreamLedger &s,const Json &q) {
   require(!s.transaction.is_null(),-8,9,"No stream transaction");

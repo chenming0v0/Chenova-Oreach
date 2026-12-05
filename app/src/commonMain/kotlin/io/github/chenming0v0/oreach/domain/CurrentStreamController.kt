@@ -65,10 +65,19 @@ class CurrentStreamConfigurationController(
             return StreamChangeResult.Failed("当前流已变化或已有切换请求")
         if (displayId != null && attached.displays?.canSelect(displayId) != true)
             return StreamChangeResult.Unsupported("所选显示器当前不可用")
-        if (value != null) StreamConfigurationPolicy.validateForStart(value, before.capability)?.let { return StreamChangeResult.Unsupported(it) }
         val currentOptions = attached.options ?: return StreamChangeResult.Unsupported("当前流缺少完整启动参数")
-        val options = if (value == null) currentOptions else currentOptions.changed(value)
-            ?: return StreamChangeResult.Unsupported("无法应用当前画质配置")
+        value?.let { StreamConfigurationPolicy.validate(it) }?.let { return StreamChangeResult.Unsupported(it) }
+        val display = if (displayId == null) attached.displays?.active else attached.displays?.displays?.find { it.id == displayId }
+        val size = when {
+            display != null -> StreamResolution(display.width, display.height)
+            displayId == SessionDisplays.SuperScreenId -> StreamResolution.compatibility
+            else -> StreamResolution(currentOptions.width, currentOptions.height)
+        }
+        val preference = value ?: StreamPreference(fps = currentOptions.fps, bitrateKbps = currentOptions.bitrateKbps.toInt(),
+            qualityPreset = attached.qualityPreset)
+        val resolved = StreamConfigurationPolicy.resolve(preference, size, before.capability)
+        StreamConfigurationPolicy.validateForStart(resolved, before.capability)?.let { return StreamChangeResult.Unsupported(it) }
+        val options = currentOptions.changed(resolved) ?: return StreamChangeResult.Unsupported("无法应用当前画质配置")
         val frozen = CurrentStreamSubmission(CurrentStreamKey(attached.attempt, target, requestId(), attached.streamRevision, null), options, displayId)
         if (!changeGate.tryLock()) return StreamChangeResult.Failed("已有流切换请求正在处理")
         var submission: CurrentStreamSubmission? = null
@@ -85,7 +94,7 @@ class CurrentStreamConfigurationController(
                 if (!capability.capability.canChangeCurrent) return@withTimeoutOrNull StreamChangeResult.Unsupported(
                     capability.capability.reason ?: "当前会话不支持流切换")
                 check(capability.streamRevision == frozen.key.fromStreamRevision && capability.currentStreamUsable) { "当前流代次已变化" }
-                submission = owner.beginChange(target, value, frozen.key.requestId, attached, displayId)
+                submission = owner.beginChange(target, resolved, frozen.key.requestId, attached, displayId)
                 check(submission == frozen) { "等待能力期间当前流已变化" }
                 paused = barrier.pause(target)
                 check(owns(frozen.key) && !streamConfiguration.value.currentStreamRetired) { "当前流已停止" }

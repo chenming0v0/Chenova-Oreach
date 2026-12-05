@@ -413,10 +413,16 @@ private fun DisplayPage(state: RemoteSessionState) {
                 }
             }
             OreachDivider()
-            RemoteValueRow(null, "屏幕分辨率", displays?.active?.let { "${it.width} × ${it.height}" }
-                ?: state.info.display?.let { "${it.width} × ${it.height}" } ?: "读取中", enabled = false)
-            OreachDivider()
-            RemoteValueRow(null, "视频分辨率", state.statistics.resolution ?: "等待视频帧", enabled = false)
+            val screen = displays?.active?.let { "${it.width} × ${it.height}" }
+                ?: state.info.display?.let { "${it.width} × ${it.height}" }
+            val received = state.statistics.resolution
+            val resolution = when {
+                received == null -> screen?.let { "被控端 $it，等待画面" } ?: "正在读取"
+                received == screen -> "跟随被控端（$screen）"
+                screen != null -> "$received（被控端 $screen）"
+                else -> received
+            }
+            RemoteValueRow(null, "分辨率", resolution, enabled = false)
             OreachDivider()
             RemoteValueRow(null, "系统缩放", state.info.display?.let { "${it.scalePercent}%" } ?: "读取中", enabled = false)
             OreachDivider()

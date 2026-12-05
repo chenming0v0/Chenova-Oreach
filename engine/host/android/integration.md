@@ -118,7 +118,7 @@ TLS 校验回调在客户端证书匹配当前会话时发送 verified。输出 
 
 ## 当前能力与用户界面
 
-- 一进程一活动host、一条流；默认1280×720/30/8000kbps，有限候选为同分辨率30/60/90/120/144，按最终成功编码器精确设备声明及源刷新率发布连续包络；H264 Baseline、8bit SDR、BT709 limited（client colorspace=Rec.709、range=limited，即encoderCscMode=2）、Surface encoder。HEVC/AV1/HDR/4:4:4/参考帧失效/多路流不发布。
+- 一进程一活动host、一条流；默认跟随被控屏，初始为 30fps/8000kbps。被控屏原始尺寸和 1280×720 兼容尺寸分别探测 30/60/90/120/144fps，按最终成功编码器精确设备声明及源刷新率发布连续包络；H264 Baseline、8bit SDR、BT709 limited（client colorspace=Rec.709、range=limited，即encoderCscMode=2）、Surface encoder。HEVC/AV1/HDR/4:4:4/参考帧失效/多路流不发布。
 - 开始前真实枚举、configure/start MediaCodec。输出支持 Annex B、avcC 指定长度封装和独立SPS/PPS，按IDR的PPS/SPS id匹配；不猜未知视频封装。
 - 系统播放音频仅API29+，48k stereo，Opus 5/10/20ms；源应用不允许捕获会得到静音。muted使用零PCM协议保活，statistics.audio_source=`none`、audio_frames_captured=0。
 - 无障碍提供相对/绝对鼠标→单指触摸、左键tap/drag、滚动、ESC返回、LWIN主页、普通编辑节点文本替换。raw keyboard、密码字段、手柄、笔、原生多点触摸不支持；上游pen/touch共享位保持0。

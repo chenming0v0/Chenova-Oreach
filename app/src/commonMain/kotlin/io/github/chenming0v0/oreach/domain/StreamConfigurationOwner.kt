@@ -77,8 +77,13 @@ class StreamConfigurationOwner(secrets: SecretStore? = null) : StreamConfigurati
     }
 
     /** 精确交集在真实 offer 与本机能力到齐之后设置；调用者随后验证冻结偏好。 */
-    fun capabilities(key: StreamAttemptKey, value: StreamConfigurationCapability): Boolean = update(key) { current ->
-        if (current.phase != StreamConfigurationPhase.Starting) null else current.copy(capability = value.copy(canChangeCurrent = false))
+    fun capabilities(key: StreamAttemptKey, value: StreamConfigurationCapability, display: StreamResolution? = null): Boolean = update(key) { current ->
+        val submitted = current.submittedPreference
+        if (current.phase != StreamConfigurationPhase.Starting || submitted == null) null else current.copy(
+            capability = value.copy(canChangeCurrent = false),
+            submittedPreference = StreamConfigurationPolicy.resolve(submitted, display, value),
+            nextPreference = StreamConfigurationPolicy.resolve(current.nextPreference, display, value),
+        )
     }
 
     fun submitted(key: StreamAttemptKey, target: MediaTarget): Boolean = update(key) { current ->
@@ -123,7 +128,11 @@ class StreamConfigurationOwner(secrets: SecretStore? = null) : StreamConfigurati
 
     fun publishDisplays(key: StreamAttemptKey, target: MediaTarget, displays: SessionDisplays): Boolean = update(key) { state ->
         val stream = state.currentStream ?: return@update null
-        if (state.currentStreamRetired || stream.target != target) null else state.copy(currentStream = stream.copy(displays = displays))
+        if (state.currentStreamRetired || stream.target != target) null else state.copy(
+            currentStream = stream.copy(displays = displays),
+            nextPreference = StreamConfigurationPolicy.resolve(state.nextPreference,
+                StreamResolution(displays.active.width, displays.active.height), state.capability),
+        )
     }
 
     fun observeChange(key: CurrentStreamKey, status: CurrentStreamStatus): Boolean = update(key.attempt) {

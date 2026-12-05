@@ -106,7 +106,8 @@ class HostCaptureBridge internal constructor(
         handle = nativeHandle; media = mediaId; generation = newGeneration
         check(isAuthorized()) { "录屏授权与媒体上下文不匹配" }
         audioRequested = systemAudio
-        val initial = stream.bootstrap(handle)
+        val size = CapturePreparation.encoderForDisplay(displayWidth, displayHeight).first
+        val initial = stream.bootstrap(handle, size)
         val codec = initial.encoder
         bootstrapEncoderInstance = codec.instanceId()
         trace.record("bootstrap", stream.observation())
@@ -147,7 +148,7 @@ class HostCaptureBridge internal constructor(
                     else -> "not_requested"
                 }))
                 .put(JSONObject().put("name", "accessibility").put("state", if (inputAvailable) "granted" else "required")))
-            put("codecs", JSONArray().put(EncoderSelection.envelope(codec.codecInfo(), sourceRefreshRate)))
+            put("codecs", EncoderSelection.envelopes(codec.codecInfo(), initial.width, initial.height, sourceRefreshRate))
             put("input", input.capabilities(inputAvailable))
             put("audio", JSONObject().put("playback", false).put("system_capture", audio != null)
                 .put("modes", JSONArray().put("muted").apply { if (audio != null) put("stereo") })
@@ -192,7 +193,7 @@ class HostCaptureBridge internal constructor(
         put("bootstrap_encoder_instance", bootstrapEncoderInstance)
         put("stream", stream.observation())
         stream.installed?.let { current ->
-            put("mode_evidence", EncoderSelection.modes(current.encoder.codecInfo(), sourceRefreshRate, current.fps))
+            put("mode_evidence", EncoderSelection.modes(current.encoder.codecInfo(), current.width, current.height, sourceRefreshRate, current.fps))
         }
     }.toString()
     @Synchronized fun configureStream(width: Int, height: Int, fps: Int, encoderBitrateKbps: Int): String {

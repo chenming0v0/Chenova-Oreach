@@ -38,6 +38,20 @@ class WindowsStreamConfigurationTest {
         assertEquals(StreamConfigurationPhase.Closed, state(f).phase)
     }
 
+    @Test fun nativeHostAndDecoderSubmitTheSelectedDisplayResolution() = runTest {
+        val f = SharedMediaFixture(this)
+        f.backend.displaySize = 1920 to 1080
+        f.backend.hostCodecs = listOf(streamCodec(), streamCodec(1920, 1080, 60))
+        f.backend.clientCodecs = listOf(streamCodec(implementation = "moonlight-ffmpeg-h264-auto-config-v2"),
+            streamCodec(1920, 1080, 60, "moonlight-ffmpeg-h264-display-config-v1"))
+        f.start()
+        val options = jsonObject(f.backend.submittedOptions.single())
+        assertEquals(1920, options.getValue("width").jsonPrimitive.int)
+        assertEquals(1080, options.getValue("height").jsonPrimitive.int)
+        assertEquals(StreamMode(1920, 1080, 30), state(f).submittedPreference?.mode)
+        f.port.release(f.auth)
+    }
+
     @Test fun currentHostRejectsEveryHigherCandidateBeforeNativeStart() = runTest {
         for (fps in listOf(60, 90, 120, 144)) {
             val f = SharedMediaFixture(this)
