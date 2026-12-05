@@ -38,7 +38,8 @@ fun availableRoutes(account: AccountState, info: EngineInfo?, deviceLatency: Lat
     account.profiles.forEach { p ->
         add(ConnectionRoute("server:${p.id}", p.name,
             if (p.source == IdentitySource.Official) RouteSource.Official else RouteSource.SelfHosted, p.url, false,
-            if (account.identities.none { it.id == p.id && it.validAt(account.now) }) "未登录，前往服务器页登录"
+            if (p.source == IdentitySource.Official && account.officialStatus != null) account.officialStatus.orEmpty()
+            else if (account.identities.none { it.id == p.id && it.validAt(account.now) }) "未登录，前往服务器页登录"
             else if (account.controls[p.id]?.usableAt(account.now) != true) "本机尚未注册，请查看服务器提示"
             else "已注册；输入目标后向引擎查询线路", p.id))
     }

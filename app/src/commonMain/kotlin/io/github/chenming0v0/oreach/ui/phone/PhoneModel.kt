@@ -254,16 +254,16 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
         set(value) { unavailable("开机自启") }
     // 兼容旧页面字段；认证状态只从store读取，旧赋值不能伪造登录。
     var officialLoggedIn: Boolean
-        get() = snapshot.orderedIdentities().any { it.source == IdentitySource.Official }
+        get() = snapshot.account.officialIdentity != null || snapshot.account.officialStored
         set(value) { if (!value) logoutOfficial() else unavailable("请使用账号登录动作") }
     var officialAccount: String
-        get() = snapshot.orderedIdentities().firstOrNull { it.source == IdentitySource.Official }?.username.orEmpty()
+        get() = snapshot.account.officialIdentity?.username.orEmpty()
         set(value) { }
     var tsLoggedIn: Boolean
         get() = snapshot.tailscale.loggedIn
         set(value) { if (!value) logoutTailscale() else unavailable("请使用 Tailscale 授权动作") }
     val tsName get() = snapshot.tailscale.displayName
-    val tsTailnet get() = snapshot.tailscale.backendState
+    val tsTailnet get() = if (snapshot.tailscale.reconnecting) "正在重连" else snapshot.tailscale.backendState
     val tsMachine get() = snapshot.account.localDevice?.name.orEmpty()
     /** 服务器列表只读投影；配置变更统一交给 SaveProfile。 */
     val servers: List<PhoneServer> get() = snapshot.phoneServers()
@@ -410,15 +410,6 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
             }
             return
         }
-        if (modal is PhoneModal.LoginTs && modal.waiting && !tsLoggedIn) {
-            if (modal.pending) return
-            submit(modal, UiAction.LogoutTailscale) {
-                if (!tsLoggedIn) { clearPhoneSecrets(modal); modal.closing = true }
-                else modal.error = "Tailnet 授权尚未取消，请重试退出"
-            }
-            return
-        }
-
         clearPhoneSecrets(modal)
         invalidatePasswords()
         modal.closing = true
@@ -470,7 +461,7 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
         else -> servers.any { "server:${it.id}" == key && it.loggedIn } }
     fun visibleDevices(): List<PhoneDevice> = devices
     fun matchFilter(device: PhoneDevice): Boolean = filter == "all" || device.via.any { it == filter || filter == "server" && it.startsWith("server:") }
-    fun accountName(key: String): String = snapshot.orderedIdentities().firstOrNull { snapshot.sourceKey(it.id) == key }?.username.orEmpty()
+    fun accountName(key: String): String = snapshot.account.identities.firstOrNull { it.rememberedAt(snapshot.nowMillis / 1000) && snapshot.sourceKey(it.id) == key }?.username.orEmpty()
     fun hostOf(url: String): String = url.removePrefix("https://").removePrefix("http://").substringBefore("/")
     fun latOf(line: PhoneLine?): Int? = line?.base
     fun level(ms: Int?): String = when { ms == null -> "off"; ms <= 60 -> "good"; ms <= 120 -> "fair"; else -> "poor" }

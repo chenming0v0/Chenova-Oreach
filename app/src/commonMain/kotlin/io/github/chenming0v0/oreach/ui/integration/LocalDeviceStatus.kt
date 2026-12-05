@@ -19,6 +19,7 @@ fun UiSnapshot.localSourceKeys(): List<String> = buildList {
 }.distinct()
 
 fun UiSnapshot.localTailnetStatus(): String = when {
+    tailscale.reconnecting -> "TS 正在重连"
     tailscale.notice != null -> tailscale.notice.message
     !tailscale.loggedIn -> "TS 未联网 · ${tailscale.backendState}"
     tailnetHost.notice != null -> tailnetHost.notice.message

@@ -184,7 +184,7 @@ impl Routes {
                 let supplied = source.token.take().map(Zeroizing::new);
                 if supplied
                     .as_ref()
-                    .is_some_and(|t| t.as_str() != p.account_token.as_str())
+                    .is_some_and(|t| t.as_str() != p.account_token().as_str())
                 {
                     return Err(Error::new("unauthorized", "线路凭据不属于已登记账号"));
                 }
@@ -202,7 +202,7 @@ impl Routes {
                 let account = p.source.request(
                     "GET",
                     "/v0/account",
-                    Some(&p.account_token),
+                    Some(&p.account_token()),
                     None,
                     None,
                     &p.cancel,

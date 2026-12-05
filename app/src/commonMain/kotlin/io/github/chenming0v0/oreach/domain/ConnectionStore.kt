@@ -124,13 +124,14 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
         else current.routes.routes.map { route ->
             val valid = when (route.source) {
                 RouteSource.Official, RouteSource.SelfHosted -> route.profileId?.let { account.controls[it] }?.usableAt(nowMillis() / 1000) == true &&
-                    account.identities.any { it.id == route.profileId && it.validAt(nowMillis() / 1000) }
+                    account.routeAllowed(route.profileId, nowMillis() / 1000)
                 RouteSource.Tailscale -> tailscale.ready
                 RouteSource.Direct -> true
             }
             when {
                 valid -> route.copy(sourceUnavailableReason = null)
                 route.source == RouteSource.Tailscale && tailscale.reconnecting -> route.copy(sourceUnavailableReason = "Tailscale 正在重连")
+                route.source == RouteSource.Official && account.officialStatus != null -> route.copy(sourceUnavailableReason = account.officialStatus)
                 else -> route.copy(available = false, sourceUnavailableReason = null, reason = "来源暂不可用，请刷新线路")
             }
         }
@@ -139,7 +140,7 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
         val profileId = attempt?.expectedProfileId ?: attempt?.device?.profileId
         if (attempt?.purpose == SessionPurpose.RemoteControl && profileId != null &&
             (account.controls[profileId]?.usableAt(nowMillis() / 1000) != true ||
-                account.identities.none { it.id == profileId && it.validAt(nowMillis() / 1000) })) disconnect()
+                account.identities.none { it.id == profileId && it.rememberedAt(nowMillis() / 1000) })) disconnect()
     }
 
     fun selectRoute(id: String?) {

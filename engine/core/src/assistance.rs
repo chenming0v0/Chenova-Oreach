@@ -25,7 +25,7 @@ impl Engine {
         let current = profile.source.request(
             "GET",
             "/v0/account",
-            Some(&profile.account_token),
+            Some(&profile.account_token()),
             None,
             None,
             &profile.cancel,

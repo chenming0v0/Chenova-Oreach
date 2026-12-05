@@ -151,7 +151,8 @@ internal fun OfficialDetailModal(state: PhoneUiState) {
         DialogTitle("官方服务器")
         DialogDesc("公益后端 · 永不收费")
         DialogBody {
-            DialogRow("账号", state.officialAccount.ifEmpty { "未登录" })
+            DialogRow("账号", state.officialAccount.ifEmpty { "正在验证" })
+            state.snapshot.account.officialStatus?.let { DialogRow("状态", it) }
             DialogRow("线路", state.lines().filter { it.src == SourceKind.Official }.joinToString(" / ") { it.name }.ifEmpty { "选择设备后查询" })
             DialogRow("提供", "账号、信令、打洞判定，不提供中继")
             ModalStatus(state, modal)
@@ -187,9 +188,9 @@ internal fun LoginTsModal(state: PhoneUiState, modal: PhoneModal.LoginTs) {
                 diagnostics?.record("tailscale.browser.open.failed\n${it.stackTraceToString()}")
             }
     }
-    LaunchedEffect(modal.waiting, tunnel.loginUrl, tunnel.loggedIn, modal.pending) {
+    LaunchedEffect(modal.waiting, tunnel.loginUrl, tunnel.ready, modal.pending) {
         if (modal.waiting && !modal.closing) {
-            if (tunnel.loggedIn && !modal.pending) { state.finishLogin(modal); state.toast("已接入 Tailnet") }
+            if (tunnel.ready && !modal.pending) { state.finishLogin(modal); state.toast("已接入 Tailnet") }
             else tunnel.loginUrl?.let { url -> if (openedUrl != url) { openedUrl = url; openLogin(url) } }
         }
     }
@@ -236,7 +237,7 @@ internal fun LoginTsModal(state: PhoneUiState, modal: PhoneModal.LoginTs) {
             }
         }
         DialogButtons {
-            PhoneButton("取消", Modifier.weight(1f), primary = false, enabled = !modal.waiting || !modal.pending, onClick = state::pop)
+            PhoneButton(if (modal.waiting) "关闭" else "取消", Modifier.weight(1f), primary = false, onClick = state::pop)
             if (!modal.waiting && modal.keyMode) PhoneButton("登录", Modifier.weight(1f), enabled = !modal.pending) {
                 if (modal.key.isBlank()) modal.error = "请填写 Auth Key"
                 else state.submit(modal, UiAction.LoginTailscaleKey(modal.key.trim())) {

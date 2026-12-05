@@ -95,7 +95,7 @@ class MediaStore(private val engine: EnginePort, private val scope: CoroutineSco
         if (!account.loaded || auth.source == MediaAuthorizationSource.Tailscale) return
         val profile = account.controls[auth.profileId]
         val session = profile?.sessions?.firstOrNull { it.id == auth.sessionId }
-        if (account.identities.none { it.id == auth.profileId && it.validAt(account.now) } || profile?.usableAt(account.now) != true ||
+        if (account.identities.none { it.id == auth.profileId && it.rememberedAt(account.now) } || profile?.usableAt(account.now) != true ||
             (session != null && (!session.activeAt(account.now) || session.grant != SessionPurpose.RemoteControl.wire))) stop()
     }
 

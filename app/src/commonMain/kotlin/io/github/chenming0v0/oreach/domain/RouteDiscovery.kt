@@ -12,7 +12,7 @@ internal class RouteDiscovery(private val engine: EnginePort) {
         if (target.isBlank() || target.length > 128 || (port != null && port !in 1..65535) || network !in listOf("tcp", "udp"))
             throw InputFailure("invalid_input")
         val profiles = account.profiles.filter { p -> account.controls[p.id]?.usableAt(account.now) == true &&
-            account.identities.any { it.id == p.id && it.validAt(account.now) } }
+            account.routeAllowed(p.id, account.now) }
         val response = parseObject(engine.request("routes", buildJsonObject {
             put("target_device_id", target); put("sources", JsonArray(profiles.map { it.controlSource() }))
             put("include_tailscale", tailscale.ready)

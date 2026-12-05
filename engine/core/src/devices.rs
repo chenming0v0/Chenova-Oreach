@@ -82,6 +82,7 @@ enum Input {
     },
     Logout {
         profile_id: String,
+        refresh_token: Option<String>,
     },
     Revoke {
         profile_id: String,
@@ -284,7 +285,10 @@ impl Engine {
                 .control
                 .get(&profile_id)?
                 .close_session(&session_id, &reason),
-            Input::Logout { profile_id } => self.control.logout(&profile_id),
+            Input::Logout {
+                profile_id,
+                refresh_token,
+            } => self.control.logout(&profile_id, refresh_token),
             Input::Revoke {
                 profile_id,
                 device_id,
@@ -305,7 +309,7 @@ impl Engine {
                 p.source.request(
                     "DELETE",
                     &format!("/v0/devices/{device_id}"),
-                    Some(&p.account_token),
+                    Some(&p.account_token()),
                     None,
                     None,
                     &AtomicBool::new(false),
