@@ -232,9 +232,10 @@ func (r *Runtime) accept(ctx context.Context, id uint64) (HandleResult, error) {
 		if !ok {
 			return HandleResult{}, fail("closed")
 		}
-		if ctx.Err() != nil {
+		// 连接已经从监听队列交接，轮询到期不能将其丢弃；调用方主动取消仍须关闭连接。
+		if err := ctx.Err(); err == context.Canceled {
 			next.Close()
-			return HandleResult{}, ctx.Err()
+			return HandleResult{}, err
 		}
 		return r.register(s.node, next, epoch)
 	}
