@@ -218,6 +218,30 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
         }
     }
 
+    suspend fun issueAssistCode(profileId: String): AssistCode {
+        val reply = call("control_plane", buildJsonObject { put("op", "issue_assist_code"); put("profile_id", profileId) })
+        val code = reply.requiredText("verification_code")
+        val expires = reply.integer("expires_at") ?: throw InputFailure("invalid_response")
+        if (!Regex("[0-9A-Z]{10}").matches(code) || expires <= nowMillis() / 1000) throw InputFailure("invalid_response")
+        return AssistCode(code, expires)
+    }
+
+    fun connectAssist(profileId: String, account: String, code: String, routeProfileId: String?) {
+        if (!mutable.value.canStart || media?.available(MediaRole.Client) != true || media.state.value.retainsResources) throw InputFailure("invalid_state")
+        if (!Regex("[a-z0-9_]{3,32}").matches(account) || !Regex("[0-9A-Z]{10}").matches(code)) throw InputFailure("invalid_input")
+        val purpose = SessionPurpose.RemoteControl
+        media.prepareNextStart()
+        runOperation("正在建立远程协助", LinkPhase.Connecting) {
+            attempt = prepareAttempt(null).copy(expectedProfileId = profileId, purpose = purpose, mediaRole = MediaRole.Client)
+            val reply = call("control_plane", buildJsonObject {
+                put("op", "connect_assist"); put("profile_id", profileId); put("target_account", account); put("verification_code", code)
+                put("idempotency_key", decisionKey())
+                routeProfileId?.let { put("route_profile_id", it) }
+            })
+            checkedStatus(mutable.value.copy(purpose = purpose), reply, requireConnected = true)
+        }
+    }
+
     fun clearTargetLatency() {
         targetGeneration++
         mutable.value = mutable.value.copy(latency = null, rttMs = null, probeReply = null,

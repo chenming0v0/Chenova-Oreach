@@ -26,20 +26,24 @@ pub(super) fn fetch(
     }
     p.check()?;
     let configuration = p.api_cancel("GET", "/v0/relay/config", None, None, cancel)?;
-    let server = configuration_server(&configuration)?;
     let id = text(session, "session_id")?;
-    let mut response = SecretResponse(p.api_cancel(
+    let response = p.api_cancel(
         "PUT",
         &format!("/v0/sessions/{id}/relay"),
         Some(serde_json::json!({"expected_grant":"media_session"})),
         None,
         cancel,
-    )?);
+    )?;
     p.check()?;
+    parse(response,&configuration,session,text(&p.device,"device_id")?,clock)
+}
+pub(in crate::control_plane) fn parse(raw:Value,configuration:&Value,session:&Value,device:&str,clock:ServerClock)->Result<TurnConfig>{
+    let server=configuration_server(configuration)?;
+    let mut response=SecretResponse(raw);
     validate(
         &response.0,
         session,
-        text(&p.device, "device_id")?,
+        device,
         clock.upper(),
     )?;
     if response.0["urls"] != configuration["urls"] || response.0["realm"] != configuration["realm"]
@@ -71,7 +75,7 @@ fn secret(v: &mut Value, key: &str) -> Result<Zeroizing<String>> {
         _ => Err(Error::new("invalid_response", "TURN凭据字段无效")),
     }
 }
-pub(super) fn configuration_server(v: &Value) -> Result<SocketAddr> {
+pub(in crate::control_plane) fn configuration_server(v: &Value) -> Result<SocketAddr> {
     if v["enabled"] != true
         || v["protocol"] != "turn"
         || v["transport"] != "udp"

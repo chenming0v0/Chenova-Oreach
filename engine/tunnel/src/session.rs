@@ -11,6 +11,8 @@ pub struct TunnelEngine {
     native: Arc<Native>,
 }
 impl TunnelEngine {
+    pub fn assist_key(&self)->Result<(crate::AssistLink,String),Error>{crate::AssistLink::key(self.native.clone())}
+    pub fn assist_listen(&self,peer:&str,port:u16)->Result<(crate::AssistLink,String,std::net::SocketAddr),Error>{crate::AssistLink::listen(self.native.clone(),peer,port)}
     pub fn network_update(&self, state: &crate::NetworkState) -> Result<(), Error> {
         let mut req = Request::new("network_update", 0, 0, 0);
         req.network_state = Some(state);

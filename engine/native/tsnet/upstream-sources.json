@@ -1,44 +1,39 @@
 {
-  "tailscale_version": "v1.104.1",
-  "go_version": "1.27.1",
+  "tailscale_version": "v1.105.0-pre.0.20261118173401-6a92f86aceb2",
+  "go_version": "1.27.4",
   "rust_crate_version_checked": "0.7.1",
   "verification": "source-inspection-only",
   "sources": [
     {
-      "url": "https://raw.githubusercontent.com/tailscale/tailscale/v1.104.1/tsnet/tsnet.go",
-      "sha256": "33cbbdde2afc71fd1ae92dcad811604d81d56b2b23906ce8c1dc06f2bc0bbaf7"
+      "url": "https://raw.githubusercontent.com/tailscale/tailscale/6a92f86aceb2/tsnet/tsnet.go"
     },
     {
-      "url": "https://raw.githubusercontent.com/tailscale/tailscale/v1.104.1/client/local/local.go",
-      "sha256": "a6b80d8b6462a6cede147625773060e1b19cab12cea309642523f6754234bb72"
+      "url": "https://raw.githubusercontent.com/tailscale/tailscale/6a92f86aceb2/client/local/local.go"
     },
     {
-      "url": "https://raw.githubusercontent.com/tailscale/tailscale/v1.104.1/ipn/ipnstate/ipnstate.go",
-      "sha256": "429e7916044729d11b20e20dc47af5ad6c5b4f66437464710ac1d4667d3e787a"
+      "url": "https://raw.githubusercontent.com/tailscale/tailscale/6a92f86aceb2/ipn/ipnstate/ipnstate.go"
     },
     {
-      "url": "https://raw.githubusercontent.com/tailscale/tailscale/v1.104.1/net/netmon/state.go",
-      "sha256": "a5ab1a2390cd069c9f4f27066437535ce9ddd68f282a78d74afa8713f23618f6"
+      "url": "https://raw.githubusercontent.com/tailscale/tailscale/6a92f86aceb2/net/netmon/state.go"
     },
     {
-      "url": "https://raw.githubusercontent.com/tailscale/tailscale/v1.104.1/cmd/tailscale/cli/up.go",
-      "sha256": "182455a9ce7f6a0ccb40bd07ae8b4c0c448edaaed1d63e2453dc034a096a9b96"
+      "url": "https://raw.githubusercontent.com/tailscale/tailscale/6a92f86aceb2/cmd/tailscale/cli/up.go"
     },
     {
-      "url": "https://raw.githubusercontent.com/tailscale/tailscale/v1.104.1/go.mod",
-      "sha256": "2b33219e6719b71387e0829efbb2e71605ffb4b0aadf5ef66dceb354751c5f33"
+      "url": "https://raw.githubusercontent.com/tailscale/tailscale/6a92f86aceb2/go.mod"
     },
     {
-      "url": "https://raw.githubusercontent.com/tailscale/tailscale/v1.104.1/tstest/integration/testcontrol/testcontrol.go",
-      "sha256": "bee7bb82f8d38ed3ec8391251591bdfb27db1e8f8a512e7b4265042d0849cbf6"
+      "url": "https://raw.githubusercontent.com/tailscale/tailscale/6a92f86aceb2/tstest/integration/testcontrol/testcontrol.go"
     },
     {
-      "url": "https://raw.githubusercontent.com/tailscale/tailscale/v1.104.1/wgengine/netstack/netstack.go",
-      "sha256": "2eafcead8f32d3b58755aa6982eedeebb0fd152439e1dd498edc152cc5751d1f"
+      "url": "https://raw.githubusercontent.com/tailscale/tailscale/6a92f86aceb2/wgengine/netstack/netstack.go"
     },
     {
-      "url": "https://raw.githubusercontent.com/google/gvisor/a6f909f08a72/pkg/tcpip/adapters/gonet/gonet.go",
-      "sha256": "700235f948cc7e363057e61ebf7d5186ea9fbfcc08d5abdea3b03f16879e809d"
+      "url": "https://raw.githubusercontent.com/google/gvisor/a6f909f08a72/pkg/tcpip/adapters/gonet/gonet.go"
+    },
+    {
+      "url": "https://github.com/tailscale/tailcat/tree/v0.8.0"
     }
-  ]
+  ],
+  "tailcat_version": "v0.8.0"
 }

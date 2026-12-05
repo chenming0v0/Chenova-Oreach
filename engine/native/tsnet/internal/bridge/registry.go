@@ -151,6 +151,13 @@ func (r *Runtime) JSON(input []byte) []byte {
 }
 func (r *Runtime) Call(req Request) (any, error) {
 	switch req.Op {
+	case "assist_key", "assist_listen", "assist_connect":
+		ctx, cancel, err := r.context(req)
+		if err != nil {
+			return nil, err
+		}
+		defer cancel()
+		return r.assist(ctx, req)
 	case "network_update":
 		if req.NetworkState == nil {
 			return nil, fail("invalid_request")

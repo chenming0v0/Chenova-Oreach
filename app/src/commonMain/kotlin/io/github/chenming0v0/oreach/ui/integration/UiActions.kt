@@ -59,6 +59,19 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
         if (ready is UiResult.Unavailable) ready else tunnelOperation { tunnels.loginAuthKey(action.key) }
     }
     UiAction.LogoutTailscale -> tunnelOperation { tunnels.logout() }
+    is UiAction.IssueAssistCode -> connectionGate.withLock {
+        val profile = accounts.state.value.controls[action.profileId]
+        if (profile?.listeningAt(clock() / 1000) != true || !media.available(MediaRole.Host)) UiResult.Unavailable("本机被控尚未就绪")
+        else UiResult.Completed("验证码已生成", assistCode = connections.issueAssistCode(action.profileId))
+    }
+    is UiAction.ConnectAssist -> connectionGate.withLock {
+        if (accounts.state.value.controls[action.profileId]?.usableAt(clock() / 1000) != true) UiResult.Unavailable("请先登录主账号")
+        else {
+            sessionMode = UiSessionMode.Control
+            connections.connectAssist(action.profileId, action.account.trim(), action.code.trim().uppercase(), action.routeProfileId)
+            UiResult.Accepted("正在建立远程协助")
+        }
+    }
     is UiAction.Discover -> discover(action.device, action.port)
     is UiAction.CancelDiscovery -> connectionGate.withLock {
         val state = connections.state.value

@@ -125,3 +125,14 @@ fun UiSnapshot.hostProfile(): ControlProfile? = account.controls.values.filter {
     .sortedWith(compareBy<ControlProfile> { it.source.ordinal }.thenByDescending { profile ->
         account.identities.firstOrNull { it.id == profile.profileId }?.lastLoginAt ?: 0
     }).firstOrNull()
+
+internal data class AssistRouteOption(val id: String?, val label: String)
+
+internal fun UiSnapshot.assistRoutes(main: String): List<AssistRouteOption> = buildList {
+    for (identity in orderedIdentities().filter { it.source == IdentitySource.SelfHosted && it.id != main }) {
+        if (account.controls[identity.id]?.usableAt(nowMillis / 1000) == true) add(AssistRouteOption(identity.id, identity.sourceName))
+    }
+    add(AssistRouteOption(null, "主服务直连"))
+    if (account.controls[main]?.source == IdentitySource.SelfHosted) add(AssistRouteOption(main, "当前自建服务器"))
+    add(AssistRouteOption("tailscale", "临时 Tailscale"))
+}

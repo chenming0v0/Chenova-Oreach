@@ -27,6 +27,8 @@ internal class LocalDeviceRepository(private val secrets: SecretStore) {
     }.toString())
 }
 
+data class AssistCode(val code: String, val expiresAt: Long)
+
 data class SessionPeer(val deviceId: String, val publicKey: String)
 
 data class ControlSession(

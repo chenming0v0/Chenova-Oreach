@@ -14,6 +14,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import io.github.chenming0v0.oreach.domain.AssistCode
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +49,13 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
     val signed = state.identities().isNotEmpty()
     val home = state.hostHome()
     val host = state.snapshot.hostProfile()
+    val mainProfile = host
+    val assistRoutes = mainProfile?.let { state.snapshot.assistRoutes(it.profileId) }.orEmpty()
+    var selectedLine by remember(mainProfile?.profileId) { mutableStateOf(assistRoutes.firstOrNull()?.id) }
+    val activeLine = assistRoutes.firstOrNull { it.id == selectedLine } ?: assistRoutes.firstOrNull()
+    var helperAccount by remember(mainProfile?.profileId) { mutableStateOf("") }
+    var verification by remember(mainProfile?.profileId) { mutableStateOf("") }
+    var localCode by remember(mainProfile?.profileId) { mutableStateOf<AssistCode?>(null) }
     val clipboard = LocalClipboardManager.current
     PhonePageColumn {
         LargeTitle("远程协助")
@@ -122,6 +134,28 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
                     c.onSurface2,
                     Modifier.padding(top = 12.dp),
                 )
+            }
+        }
+        mainProfile?.let { profile ->
+            PhoneCard(Modifier.fillMaxWidth().padding(top = 16.dp)) {
+                PText("跨账号协助", PhoneType.dialogTitle)
+                PhoneTextField(helperAccount, { helperAccount = it }, placeholder = "对方账号")
+                PhoneTextField(verification, { verification = it }, placeholder = "对方设备的验证码")
+                activeLine?.let { line ->
+                    PhoneButton("线路 · ${line.label}", Modifier.fillMaxWidth(), primary = false) { selectedLine = assistRoutes[(assistRoutes.indexOf(line) + 1) % assistRoutes.size].id }
+                }
+                PhoneButton("开始协助", Modifier.fillMaxWidth(), enabled = helperAccount.isNotBlank() && verification.trim().length == 10) {
+                    state.perform(UiAction.ConnectAssist(profile.profileId, helperAccount, verification, activeLine?.id)) { result ->
+                        if (result is UiResult.Accepted) verification = ""
+                    }
+                }
+                PhoneButton("生成本机协助验证码", Modifier.fillMaxWidth(), primary = false) {
+                    state.perform(UiAction.IssueAssistCode(profile.profileId)) { result -> localCode = (result as? UiResult.Completed)?.assistCode }
+                }
+                localCode?.takeIf { it.expiresAt > state.snapshot.nowMillis / 1000 }?.let { code ->
+                    val username = state.snapshot.orderedIdentities().find { it.id == profile.profileId }?.username.orEmpty()
+                    PText("$username  ${code.code}", PhoneType.bodyTight)
+                }
             }
         }
         ErrorText(state.snapshot.account.notice?.message ?: host?.notice?.message ?: state.actionError)

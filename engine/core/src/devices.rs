@@ -34,6 +34,8 @@ enum Input {
     StopListening {
         profile_id: String,
     },
+    IssueAssistCode { profile_id: String },
+    ConnectAssist { profile_id: String, target_account: String, verification_code: String, idempotency_key: String, route_profile_id:Option<String> },
     Sessions {
         profile_id: String,
     },
@@ -120,6 +122,39 @@ impl Engine {
                 .get(&profile_id)?
                 .listen_window(listen_window_seconds),
             Input::StopListening { profile_id } => self.control.get(&profile_id)?.stop_listening(),
+            Input::IssueAssistCode { profile_id } => {
+                let p = self.control.get(&profile_id)?;
+                if !self.media_ready(true) || !p.same_account_host { return Err(Error::new("unsupported","本机被控尚未就绪")); }
+                let mut local = p.assist_invitation.lock().map_err(|_| Error::io())?;
+                let value = p.api("POST", &format!("/v0/devices/{}/assist_code", self.identity.device_id()),Some(json!({})),None)?;
+                let challenge = control_plane::text(&value,"challenge_id")?;
+                control_plane::hex_bytes::<16>(challenge)?;
+                *local = Some((challenge.to_owned(),control_plane::number(&value,"expires_at")?));
+                Ok(value)
+            }
+            Input::ConnectAssist { profile_id, target_account, verification_code, idempotency_key,route_profile_id } => {
+                if !self.media_ready(false) { return Err(Error::new("unsupported","本机媒体控制端尚未就绪")); }
+                let p = self.control.get(&profile_id)?;
+                control_plane::hex_bytes::<16>(&idempotency_key)?;
+                let temporary_ts=route_profile_id.as_deref()==Some("tailscale");
+                let provider=route_profile_id.filter(|_|!temporary_ts).map(|key|self.control.get(&key)).transpose()?;
+                let ts=if temporary_ts {Some(self.tunnel.assist_engine()?.assist_key().map_err(|e|Error::new(&e.code,&e.message))?)}else{None};
+                let mut body=json!({"target_account":target_account,"verification_code":verification_code,"wire_version":ornova::PROTOCOL,"requested_grant":"media_session"});
+                if let Some((_,key))=&ts{body["route_kind"]=json!("tailcat");body["route_client_key"]=json!(key);}
+                if let Some(provider)=&provider {body["route_kind"]=json!("sponsored");body["route_audience"]=json!(provider.instance);}
+                let value = p.mutation("POST","/v0/sessions",body,Some(idempotency_key),&p.cancel)?;
+                let grant = control_plane::SessionGrant::MediaSession;
+                grant.check(&value)?;
+                if value["initiator"]["device_id"] != self.identity.device_id() || value["state"] != "accepted" || value["assist_challenge_id"].as_str().is_none() {
+                    return Err(Error::new("permission_denied","服务器返回了不匹配的协助授权"));
+                }
+                control_plane::polling::store_session(&p,value.clone())?;
+                let id = control_plane::text(&value,"session_id")?.to_owned();
+                let owner=match provider.map(|provider|control_plane::sponsored::Owner::acquire(provider,&p,&value)).transpose(){Ok(v)=>v,Err(e)=>{let _=p.close_session(&id,"connect_failed");return Err(e);}};
+                let result = self.start_control(Selection {tailcat:ts.map(|(link,_)|control_plane::tailcat::Endpoint::Client(link)),owner:owner.map(std::sync::Arc::new),profile:p.clone(),relay:false,target_device_id:control_plane::text(&value["target"],"device_id")?.into(),expected_key:control_plane::decode(control_plane::text(&value["target"]["identity_key"],"public_key")?)?,grant,route_id:control_plane::random_id()?,session_id:Some(id.clone()),is_host:false,bind_addr:crate::default_bind(),advertise_addr:None},true);
+                if result.is_err() { let _ = p.close_session(&id,"connect_failed"); }
+                result
+            }
             Input::Sessions { profile_id } => {
                 let p = self.control.get(&profile_id)?;
                 Ok(json!({"items":p.public()["sessions"]}))
@@ -161,6 +196,9 @@ impl Engine {
                     grant: expected_grant,
                     route_id: control_plane::random_id()?,
                     session_id: Some(session_id),
+                    is_host: true,
+                    owner:None,
+                    tailcat:None,
                     bind_addr: bind_addr.unwrap_or_else(crate::default_bind),
                     advertise_addr,
                 };
@@ -199,6 +237,9 @@ impl Engine {
                     grant: control_plane::SessionGrant::MediaSession,
                     route_id: control_plane::random_id()?,
                     session_id: Some(session_id.clone()),
+                    is_host: true,
+                    owner:None,
+                    tailcat:if value["route_kind"]=="tailcat" {Some(control_plane::tailcat::Endpoint::Host(self.tunnel.assist_engine()?))}else{None},
                     bind_addr: bind_addr.unwrap_or_else(crate::default_bind),
                     advertise_addr,
                 };

@@ -1,6 +1,9 @@
 # Oreach 进程内 tsnet
 
-通过官方 Tailscale v1.104.1 提供持久身份、登录、peer 状态、peer disco ping、TCP/UDP 用户态拨号及监听。Go 运行时固定 1.27.1。C ABI 版本为 1，头文件位于 `include/oreach_tsnet.h`；Rust 入口为 `engine/tunnel` 的 `TunnelEngine`。
+通过官方 Tailscale v1.105.0-pre.0.20261118173401-6a92f86aceb2 提供持久身份、登录、peer 状态、peer disco ping、TCP/UDP 用户态拨号及监听。Go 运行时固定 1.27.4。C ABI 版本为 1，头文件位于 `include/oreach_tsnet.h`；Rust 入口为 `engine/tunnel` 的 `TunnelEngine`。
+
+
+临时跨账号线路使用 Tailcat v0.8.0。通过端侧生成的节点公钥和主账号会话交换地址，独立运行 WireGuard 和 DERP。持久 tsnet 配置与临时句柄分开。
 
 ## 构建与验收
 
@@ -57,7 +60,7 @@ NetworkState：`{default_interface,default_gateway,interfaces:[{index,mtu,name,u
 - `oreach_tsnet_shutdown_write(handle,timeout_ms,cancel_id)`为ABI v1追加符号，返回相同IO envelope（成功count=0/from为空），字符串仍须free。Rust接口为`Socket::shutdown_write(&self, timeout_ms: u32, cancel: Option<&Cancellation>) -> Result<(), Error>`。直接调用官方`gonet.TCPConn.CloseWrite()`发送FIN，读方向继续；不等待对端ACK。成功后重复调用幂等，后续write返回`write_closed`。UDP返回`unsupported`。
 - 一个资源最多并发一读一写；shutdown_write与write串行，排队包含在同一个超时预算内。取消在提交FIN前生效；已经提交FIN则返回成功。close/stop/logout会唤醒IO、FIN排队和accept；已移除句柄返回`invalid_handle`。监听器最多保留一个未交付的accept连接。
 - 原6个C ABI入口、ABI版本1与JSON字段保持兼容。Rust可加载缺少新符号的旧库，只有调用shutdown_write时返回`unsupported`；完整媒体FIN门禁必须使用本次构建的新库。
-- 真实listen冲突返回稳定`address_in_use`，媒体适配器映射`PortInUse`。固定Tailscale v1.104.1的TCP注册表和UDP Bind丢失错误类型，因此只在本次listen失败处精确匹配上游格式与实际地址参数；普通IO不映射成冲突。
+- 真实listen冲突返回稳定`address_in_use`，媒体适配器映射`PortInUse`。固定Tailscale v1.105.0-pre.0.20261118173401-6a92f86aceb2的TCP注册表和UDP Bind丢失错误类型，因此只在本次listen失败处精确匹配上游格式与实际地址参数；普通IO不映射成冲突。
 - 句柄总上限 4096；Rust RAII 回收句柄，Node stop/logout 同时回收所有子句柄。显式 close 后 Rust clone 同样失效。
 
 集成补丁、验证状态与来源依据详见根仓报告 `control2/reports/42-tunnel-implementation.md`。

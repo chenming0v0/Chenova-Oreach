@@ -87,6 +87,10 @@ impl Tunnel {
         *self.trusted.lock().map_err(|_| Error::io())? = Some((path, config));
         Ok(())
     }
+    pub(crate) fn assist_engine(&self)->Result<TunnelEngine>{
+        let path=self.trusted.lock().map_err(|_|Error::io())?.as_ref().map(|(path,_)|path.clone()).ok_or_else(||Error::new("unsupported","缺少平台配置的 Tailscale 运行库"))?;
+        TunnelEngine::load(path).map_err(error)
+    }
     pub fn ready(&self) -> bool {
         self.runtime().is_ok()
     }

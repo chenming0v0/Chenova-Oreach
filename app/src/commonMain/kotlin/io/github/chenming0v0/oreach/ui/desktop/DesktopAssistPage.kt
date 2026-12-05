@@ -17,6 +17,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import io.github.chenming0v0.oreach.domain.AssistCode
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
@@ -46,6 +51,13 @@ fun AssistPage(model: DesktopModel) {
     val signed = model.identities().isNotEmpty()
     val tailscaleOnly = signed && model.tsLoggedIn && !model.officialLoggedIn && model.servers.none { it.loggedIn }
     val ready = model.partnerId.isNotBlank() && !tailscaleOnly
+    val mainProfile = model.snapshot.hostProfile()
+    val assistRoutes = mainProfile?.let { model.snapshot.assistRoutes(it.profileId) }.orEmpty()
+    var selectedLine by remember(mainProfile?.profileId) { mutableStateOf(assistRoutes.firstOrNull()?.id) }
+    val activeLine = assistRoutes.firstOrNull { it.id == selectedLine } ?: assistRoutes.firstOrNull()
+    var helperAccount by remember(mainProfile?.profileId) { mutableStateOf("") }
+    var verification by remember(mainProfile?.profileId) { mutableStateOf("") }
+    var localCode by remember(mainProfile?.profileId) { mutableStateOf<AssistCode?>(null) }
     val clipboard = LocalClipboardManager.current
     val home = model.hostHome()
     val recentChips = model.recent
@@ -80,6 +92,15 @@ fun AssistPage(model: DesktopModel) {
                             val id = model.host.id
                             if (id.isNotBlank()) runCatching { clipboard.setText(AnnotatedString(id)) }
                                 .onSuccess { model.showToast("设备 ID 已复制") }.onFailure { model.showToast("剪贴板写入失败") }
+                        }
+                    }
+                    mainProfile?.let { profile ->
+                        DSmallButton("生成本机协助验证码") {
+                            model.perform(UiAction.IssueAssistCode(profile.profileId)) { result -> localCode = (result as? UiResult.Completed)?.assistCode }
+                        }
+                        localCode?.takeIf { it.expiresAt > model.snapshot.nowMillis / 1000 }?.let { code ->
+                            val username = model.snapshot.orderedIdentities().find { it.id == profile.profileId }?.username.orEmpty()
+                            HostRow("协助账号与设备验证码", "$username  ${code.code}", trailing = {})
                         }
                     }
                     DTxt(if (model.host.allow) "设备 ID 由 $home 分配，同账号可直接连接。" else "正在准备本机连接。",
@@ -120,6 +141,19 @@ fun AssistPage(model: DesktopModel) {
                         }
                     } else {
                         DPrimaryButton("登录后连接", Modifier.width(120.dp), height = 50.dp) { model.openModal(LoginPickModal()) }
+                    }
+                }
+                mainProfile?.let { profile ->
+                    DTxt("跨账号协助", modifier = Modifier.padding(top = 16.dp), size = 14.sp)
+                    DTextField(helperAccount, { helperAccount = it }, Modifier.fillMaxWidth(), placeholder = "对方账号")
+                    DTextField(verification, { verification = it }, Modifier.fillMaxWidth(), placeholder = "对方设备的验证码")
+                    activeLine?.let { line ->
+                        DSmallButton("线路 · ${line.label}") { selectedLine = assistRoutes[(assistRoutes.indexOf(line) + 1) % assistRoutes.size].id }
+                    }
+                    DPrimaryButton("开始协助", enabled = helperAccount.isNotBlank() && verification.trim().length == 10) {
+                        model.perform(UiAction.ConnectAssist(profile.profileId, helperAccount, verification, activeLine?.id)) { result ->
+                            if (result is UiResult.Accepted) verification = ""
+                        }
                     }
                 }
                 Column(Modifier.fillMaxWidth().guide(GuideTargetIds.ASSIST_RECENT)) {

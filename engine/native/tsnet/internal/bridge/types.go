@@ -76,6 +76,7 @@ type Config struct {
 	ControlURL string `json:"control_url,omitempty"`
 }
 type Request struct {
+	Address      string        `json:"address,omitempty"`
 	NetworkState *NetworkState `json:"network_state,omitempty"`
 	Op           string        `json:"op"`
 	Handle       uint64        `json:"handle,omitempty"`

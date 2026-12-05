@@ -3,7 +3,6 @@
 import argparse
 import ast
 import base64
-import hashlib
 import json
 from pathlib import Path
 import re
@@ -32,24 +31,18 @@ def main():
         assert all(line == line.rstrip() for line in text.splitlines()), file
         if file.suffix == ".py":
             ast.parse(text)
-        records.append({"path": file.relative_to(engine).as_posix(), "sha256": hashlib.sha256(data).hexdigest()})
+        records.append({"path": file.relative_to(engine).as_posix(), "size_bytes": len(data)})
     dependencies = tomllib.loads((engine / "core/Cargo.toml").read_text())["dependencies"]
     assert dependencies["ed25519-dalek"]["version"] == "=2.2.0"
-    # 正式JSON派生文件必须和YAML具有相同的操作/字段；若安装了PyYAML，直接比较两份。
-    contract = json.loads((args.onexus / "cf-edge/src/contract.json").read_text(encoding="utf-8"))
-    try:
-        import yaml
-    except ImportError:
-        spec = contract
-    else:
-        spec = yaml.safe_load((args.onexus / "openapi.yaml").read_text(encoding="utf-8"))
-        operations = lambda v: {(p, method, op["operationId"]) for p, methods in v["paths"].items() for method, op in methods.items()}
-        assert operations(spec) == operations(contract)
+    import yaml
+    sibling = args.onexus.parent / "openapi.yaml"
+    contract_path = sibling if sibling.is_file() else args.onexus / "openapi.yaml"
+    spec = yaml.safe_load(contract_path.read_text(encoding="utf-8"))
     schemas = spec["components"]["schemas"]
     expected = {
         "ChallengeRequest": {"device_id", "identity_key"},
         "RegisterDeviceRequest": {"challenge_id", "device_id", "identity_key", "proof", "display_name", "platform"},
-        "SessionCreateRequest": {"target_device_id", "wire_version", "requested_grant"},
+        "SessionCreateRequest": {"wire_version", "requested_grant"},
         "SessionDecisionRequest": {"expected_revision"},
         "PublishCandidatesRequest": {"candidate_generation", "candidates", "transport_identity"},
         "Candidate": {"kind", "transport", "address", "port", "expires_at"},

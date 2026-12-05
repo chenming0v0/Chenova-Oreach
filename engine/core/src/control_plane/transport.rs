@@ -22,6 +22,9 @@ pub(crate) struct Selection {
     pub grant: SessionGrant,
     pub route_id: String,
     pub session_id: Option<String>,
+    pub is_host: bool,
+    pub tailcat:Option<super::tailcat::Endpoint>,
+    pub owner:Option<Arc<super::sponsored::Owner>>,
     pub bind_addr: String,
     pub advertise_addr: Option<String>,
 }
@@ -54,7 +57,8 @@ pub(crate) fn start(
     let join = std::thread::Builder::new()
         .name("oreach-coordination".into())
         .spawn(move || {
-            let outcome = establish(&identity, &selection, &signal, &transport_signal, &snapshot);
+            let mut tailcat_link=None;
+            let outcome = establish(&mut tailcat_link,&identity, &selection, &signal, &transport_signal, &snapshot);
             match outcome {
                 Ok((transport, authorization, relay))
                     if !signal.load(Ordering::Acquire) && p.check().is_ok() =>
@@ -231,6 +235,7 @@ fn request_punch_grant(
 }
 
 fn establish(
+    tailcat_link:&mut Option<oreach_tunnel::AssistLink>,
     identity: &Identity,
     s: &Selection,
     cancel: &Arc<AtomicBool>,
@@ -241,8 +246,20 @@ fn establish(
     SessionAuthorization,
     Option<super::relay::Lifetime>,
 )> {
+    let mut host_admitted=false;
+    establish_path(tailcat_link,identity,s,cancel,transport_cancel,snapshot,&mut host_admitted).or_else(|error| {
+        if (s.is_host && !host_admitted) || cancel.load(Ordering::Acquire) || !matches!(error.code.as_str(),"timeout"|"punch_timeout"|"handshake_timeout"|"unavailable"|"io") {return Err(error);}
+        let Some(id)=&s.session_id else{return Err(error);};
+        let path=format!("/v0/sessions/{id}");
+        let current=s.profile.api_cancel("GET",&path,None,None,cancel)?;
+        if current["route_kind"]!="sponsored" || current["state"]!="accepted" {return Err(error);}
+        s.profile.api_cancel("POST",&format!("{path}/fallback"),Some(json!({})),None,cancel)?;
+        establish_path(tailcat_link,identity,s,cancel,transport_cancel,snapshot,&mut host_admitted)
+    })
+}
+fn establish_path(tailcat_link:&mut Option<oreach_tunnel::AssistLink>,identity:&Identity,s:&Selection,cancel:&Arc<AtomicBool>,transport_cancel:&CancelHandle,snapshot:&session::Snapshot,host_admitted:&mut bool)->Result<(DirectSession,SessionAuthorization,Option<super::relay::Lifetime>)>{
     let p = &s.profile;
-    let target = s.session_id.is_some();
+    let target = s.is_host;
     if s.relay && s.grant != SessionGrant::MediaSession {
         return Err(Error::new("permission_denied", "诊断不可选择媒体中继"));
     }
@@ -278,7 +295,7 @@ fn establish(
     };
     let id = text(&value, "session_id")?.to_owned();
     *p.active_session.lock().map_err(|_| Error::io())? = Some(id.clone());
-    if target {
+    if target && !*host_admitted {
         if s.session_id.as_deref() != Some(id.as_str()) {
             return Err(Error::new("permission_denied", "批准会话ID与返回值不一致"));
         }
@@ -288,6 +305,7 @@ fn establish(
             .get_mut(&id)
             .ok_or_else(|| Error::new("permission_denied", "没有本机明确批准的会话"))?
             .consume(&value, s.expected_key, s.grant)?;
+        *host_admitted=true;
     }
     session::publish(
         snapshot,
@@ -319,9 +337,19 @@ fn establish(
     let accepted_expiry = material::coordination_expiry(&value)?;
     // 已接受后的候选和握手阶段同样接受邮箱终态取消。
     p.established.store(true, Ordering::Release);
-    let mut relay = if s.relay {
+    while value["route_kind"]=="sponsored" && value["route_offer"].is_null() {
+        if Instant::now()>=deadline{return Err(Error::timeout());}
+        pause(cancel,p,Duration::from_millis(300))?;
+        value=p.api_cancel("GET",&format!("/v0/sessions/{id}"),None,None,cancel)?;
+        material::validate(&value,identity,target,&s.expected_key,s.grant,clock.upper())?;
+    }
+    let sponsored=value["route_kind"]=="sponsored";
+    let use_relay=s.relay || value["route_relay"]==true;
+    let generation=if sponsored && use_relay {2}else{1};
+    let mut relay = if use_relay {
         Some(super::relay::prepare(
             p.clone(),
+            identity,
             &value,
             clock,
             cancel,
@@ -331,14 +359,29 @@ fn establish(
         None
     };
     let mut socket = None;
-    let candidates = if let Some(prepared) = &relay {
+    let mut tunnel_peer=None;
+    let candidates = if value["route_kind"]=="tailcat" {
+        let endpoint=s.tailcat.as_ref().ok_or_else(||Error::new("unsupported","临时 TS 线路不可用"))?;
+        let udp=std::net::UdpSocket::bind((std::net::Ipv4Addr::LOCALHOST,0)).map_err(|_|Error::io())?;
+        let port=udp.local_addr().map_err(|_|Error::io())?.port();
+        let (link,local)=endpoint.open(p,&id,&value,port,cancel)?;
+        *tailcat_link=Some(link); tunnel_peer=Some(local);socket=Some(udp);
+        vec![json!({"kind":"host","transport":"udp","address":"127.0.0.1","port":port,"expires_at":(clock.lower()+55).min(accepted_expiry)})]
+    } else if let Some(prepared) = &relay {
         vec![super::relay::candidate(prepared, &value, clock)?]
     } else {
         let (udp, addr) = material::socket(&s.bind_addr, s.advertise_addr.as_deref())?;
         let session_expiry = accepted_expiry.min(number(&value, "expires_at")?);
-        let mut gathered =
-            super::candidates::gather(p, &udp, addr, session_expiry, clock.lower(), cancel)?;
-        if super::candidates::punch_enabled(s.grant, s.relay, &capabilities) {
+        let mut gathered = if sponsored { vec![json!({"kind":"host","transport":"udp","address":addr.ip().to_string(),"port":addr.port(),"expires_at":session_expiry.min(clock.lower()+55)})] } else { super::candidates::gather(p, &udp, addr, session_expiry, clock.lower(), cancel)? };
+        if sponsored {
+            if let Ok(server)=super::sponsored::stun(&value["route_offer"],cancel) {
+                if let Ok(mapped)=ornova::stun::discover(&udp,server,Duration::from_millis(350)) {
+                    if !gathered.iter().any(|item|item["address"]==mapped.ip().to_string() && item["port"]==mapped.port()) {
+                        if gathered.len()<8 {gathered.push(json!({"kind":"srflx","transport":"udp","address":mapped.ip().to_string(),"port":mapped.port(),"expires_at":session_expiry.min(clock.lower()+55)}));}
+                    }
+                }
+            }
+        } else if super::candidates::punch_enabled(s.grant, use_relay, &capabilities) {
             if let Some(grant) =
                 request_punch_grant(p, &id, &value, clock, cancel, transport_cancel)?
             {
@@ -369,7 +412,7 @@ fn establish(
         socket = Some(udp);
         gathered
     };
-    let body = json!({"candidate_generation":1,"candidates":candidates,"transport_identity":identity.transport_identity().map_err(oreach_mini_backend::failure)?});
+    let body = json!({"candidate_generation":generation,"candidates":candidates,"transport_identity":identity.transport_identity().map_err(oreach_mini_backend::failure)?});
     let receipt = p.mutation(
         "PUT",
         &format!("/v0/sessions/{id}/candidates"),
@@ -377,10 +420,10 @@ fn establish(
         None,
         cancel,
     )?;
-    if receipt["session_id"] != id || receipt["candidate_generation"] != 1 {
+    if receipt["session_id"] != id || receipt["candidate_generation"] != generation {
         return Err(Error::new("invalid_response", "候选发布回执不匹配"));
     }
-    let material = loop {
+    let mut material = loop {
         p.check()?;
         value = p.api_cancel("GET", &format!("/v0/sessions/{id}"), None, None, cancel)?;
         if value["session_id"] != id {
@@ -397,8 +440,9 @@ fn establish(
         if material::coordination_expiry(&value)? != accepted_expiry {
             return Err(Error::new("permission_denied", "已批准协调截止发生变化"));
         }
+        if sponsored && !use_relay && value["route_relay"]==true {return Err(Error::timeout());}
         if let Some(material) =
-            material::materials_for_path(&value, s.grant, clock.upper(), s.relay)?
+            material::materials_for_path(&value, s.grant, clock.upper(), use_relay)?
         {
             break material;
         }
@@ -409,6 +453,11 @@ fn establish(
     };
     if cancel.load(Ordering::Acquire) {
         return Err(Error::new("cancelled", "连接已取消"));
+    }
+    if let Some(local)=tunnel_peer {
+        // 公钥与准入仍来自主服务。隧道地址由本机已连接的 Tailcat 句柄给出。
+        material.initiator_candidates=vec![local];
+        material.approved.responder_candidates=vec![ornova::invite::Candidate{kind:"host".into(),family:4,ip:local.ip(),port:local.port()}];
     }
     let authorization = SessionAuthorization::new(&value, !target, s.grant, clock)?;
     super::wipe_json(&mut value);
