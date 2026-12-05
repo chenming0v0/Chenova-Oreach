@@ -705,6 +705,9 @@ impl Worker {
         Ok(())
     }
     fn cleanup(&mut self) -> MediaResult<()> {
+        if let Some(session) = &self.session {
+            crate::diagnostics::snapshot("cleanup_begin", session);
+        }
         self.shared.control.lock().unwrap().ready = None;
         // 即使路由 close 报错也先停止输入来源；保留 session 和 busy 以便再次 stop。
         let route_result = self.close_route();
@@ -723,6 +726,9 @@ impl Worker {
         Ok(())
     }
     fn restart(&mut self) -> MediaResult<()> {
+        if let Some(session) = &self.session {
+            crate::diagnostics::snapshot("restart_begin", session);
+        }
         self.shared.control.lock().unwrap().stream_ready = false;
         self.shared.control.lock().unwrap().ready = None;
         let route_result = self.close_route();
@@ -791,10 +797,26 @@ impl Worker {
         };
         let health = self
             .check(&session.request.lease, Some(&session.operation), false)
-            .and_then(|_| session.process.alive())
-            .and_then(|_| native::normal_desktop())
-            .and(display_result)
-            .and(capture_result);
+            .inspect_err(|error| crate::diagnostics::failure("authorization", error, session))
+            .and_then(|_| {
+                session
+                    .process
+                    .alive()
+                    .inspect_err(|error| crate::diagnostics::failure("process", error, session))
+            })
+            .and_then(|_| {
+                native::normal_desktop()
+                    .inspect_err(|error| crate::diagnostics::failure("desktop", error, session))
+            })
+            .and_then(|_| {
+                display_result
+                    .inspect_err(|error| crate::diagnostics::failure("display", error, session))
+            })
+            .and_then(|_| {
+                capture_result.inspect_err(|error| {
+                    crate::diagnostics::failure("capture_or_stream", error, session)
+                })
+            });
         if let Err(error) = health {
             self.emit(BackendEvent::Error(error));
             self.emit(BackendEvent::StopRequested(StopReason::Failed));
@@ -846,6 +868,7 @@ impl Worker {
         }
         let session = self.session.as_mut().unwrap();
         if disconnected > session.disconnected {
+            crate::diagnostics::snapshot("peer_disconnected", session);
             session.disconnected = disconnected;
             self.emit(BackendEvent::StopRequested(StopReason::PeerClosed));
             self.shared.control.lock().unwrap().stop = true;

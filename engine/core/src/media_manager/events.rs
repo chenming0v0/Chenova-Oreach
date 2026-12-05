@@ -74,6 +74,15 @@ impl Running {
         journal.queue.push_back(item);
     }
     pub fn phase(&self, phase: MediaPhase) {
+        session_log::record(
+            "engine",
+            "media.phase",
+            &format!(
+                "media_id={} generation={} role={:?} phase={:?}",
+                self.context.media_id.0, self.context.generation.0, self.role, phase
+            ),
+            phase == MediaPhase::Closed,
+        );
         {
             let mut state = self.state.lock().unwrap();
             if matches!(
@@ -118,6 +127,10 @@ impl Running {
         self.publish(MediaEventKind::OperationCompleted { operation: op });
     }
     pub fn error(&self, mut error: MediaError) {
+        session_log::record("engine", "media.error", &format!(
+            "media_id={} generation={} role={:?} code={:?} stage={:?} upstream_code={:?} retryable={}",
+            self.context.media_id.0, self.context.generation.0, self.role,
+            error.code, error.stage, error.upstream_code, error.retryable), true);
         error.detail = error.detail.chars().take(512).collect();
         self.state.lock().unwrap().snapshot.error = Some(error.clone());
         self.publish(MediaEventKind::Error { error });

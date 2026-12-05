@@ -206,6 +206,11 @@ impl Running {
             };
             state.operations.insert(id, op.clone());
             state.snapshot.operation = op;
+            session_log::record("engine", "media.stop_requested", &format!(
+                "media_id={} generation={} role={:?} reason={:?} prior_phase={:?} frames={} error_code={:?} error_stage={:?} upstream_code={:?}",
+                self.context.media_id.0, self.context.generation.0, self.role, reason, state.snapshot.phase,
+                state.snapshot.statistics.frames_presented, state.snapshot.error.as_ref().map(|e| e.code),
+                state.snapshot.error.as_ref().map(|e| e.stage), state.snapshot.error.as_ref().and_then(|e| e.upstream_code)), true);
             state.stop = Some((id, reason));
             state.snapshot.phase = MediaPhase::Stopping;
             state.stream.stop();

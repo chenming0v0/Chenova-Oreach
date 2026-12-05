@@ -8,6 +8,7 @@ mod input;
 pub mod native;
 mod pairing;
 mod requests;
+pub mod session_log;
 mod stream_backend;
 mod stream_primitives;
 mod stream_v2;

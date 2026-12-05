@@ -4,11 +4,13 @@
 mod audio;
 mod config;
 mod display;
+mod diagnostics;
 mod encoder;
 mod error;
 #[cfg(windows)]
 mod native;
 mod observation;
+mod output_summary;
 mod pairing;
 #[cfg(windows)]
 mod ports;
