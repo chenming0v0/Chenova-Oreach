@@ -55,7 +55,7 @@ class StreamConfigurationSourceTests(unittest.TestCase):
         self.assertIn('put("audio", if (audioEnabled) "stereo" else "muted")', policy)
         self.assertIn('"超清" to 14000', policy)
         self.assertIn('"原画" to 30000', policy)
-        self.assertIn('maxBitrateKbps = 20000', policy)
+        self.assertIn('maxBitrateKbps = 500000', policy)
         self.assertNotIn('coerceIn', helper + mapping)
 
     def test_fresh_local_caps_audio_and_single_authorized_start_remain_connected(self):

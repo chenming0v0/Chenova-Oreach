@@ -50,7 +50,6 @@ internal fun PreconnectStreamConfiguration(
             else {
                 PreconnectChoices(state.qualityChoices(), preference.qualityPreset, editable,
                     { "$it\n${(StreamConfigurationPolicy.bitrateKbps(it, preference.mode) ?: 0) / 1000} Mbps" }, state::saveQuality)
-                BasicText("原画需要 30 Mbps，超出当前 20 Mbps 上限。", style = type.caption.copy(color = c.onSurface2))
             }
             if (state.capability != null) BasicText("灰色选项不满足本次双方能力或网络预算。", style = type.caption.copy(color = c.onSurface2))
         }
@@ -74,7 +73,8 @@ private fun PreconnectBitrate(state: PreconnectStreamConfigurationState, enabled
     val c = OreachTheme.colors
     val reason = state.reason(preference.copy(bitrateKbps = draft.roundToInt() * 1000, qualityPreset = null))
     BasicText("自定义偏好：${draft.roundToInt()} Mbps", style = OreachTheme.type.label.copy(color = c.onSurface))
-    OreachSlider(draft, { draft = it }, valueRange = 2f..20f, enabled = enabled,
+    val range = StreamConfigurationPolicy.bitrateRangeMbps
+    OreachSlider(draft, { draft = it }, valueRange = range.first.toFloat()..range.last.toFloat(), enabled = enabled,
         activeColor = c.primary, trackColor = c.surface3, label = "码率", valueLabel = "${draft.roundToInt()} Mbps")
     reason?.let { BasicText(it, style = OreachTheme.type.caption.copy(color = c.poor)) }
     PreconnectButton("保存码率", enabled && reason == null) { state.saveBitrate(draft.roundToInt()) }

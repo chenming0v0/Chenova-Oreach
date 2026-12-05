@@ -344,7 +344,7 @@ pub(crate) fn supported_host_options(options: &StreamOptions) -> bool {
     options.width == 1280
         && options.height == 720
         && [30, 60, 90, 120, 144].contains(&options.fps)
-        && (2000..=20000).contains(&options.bitrate_kbps)
+        && (2000..=500000).contains(&options.bitrate_kbps)
         && options.codec == VideoCodec::H264
         && options.bit_depth == 8
         && !options.hdr

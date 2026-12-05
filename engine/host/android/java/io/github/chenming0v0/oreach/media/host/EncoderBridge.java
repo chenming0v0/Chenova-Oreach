@@ -113,7 +113,7 @@ public final class EncoderBridge implements AutoCloseable {
     public void setBitrate(int bps) {
         synchronized (codecLock) {
             if (!running.get() || failure != null) throw new IllegalStateException("编码器不可用", failure);
-            if (bps <= 0 || bps > 20_000_000 || !EncoderSelection.supports(selected, width, height, fps, bps))
+            if (bps <= 0 || bps > EncoderSelection.MAX_BITRATE_BPS || !EncoderSelection.supports(selected, width, height, fps, bps))
                 throw new IllegalArgumentException("编码目标码率超出实际编码器范围");
             Bundle values = new Bundle(); values.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, bps);
             codec.setParameters(values);

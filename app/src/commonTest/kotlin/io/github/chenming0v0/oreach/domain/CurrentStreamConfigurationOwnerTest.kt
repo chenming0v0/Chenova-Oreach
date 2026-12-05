@@ -29,10 +29,11 @@ class CurrentStreamConfigurationOwnerTest {
         assertTrue(f.owner.bindCurrentOptions(f.start.key, original))
         assertTrue(f.owner.bindCurrentOptions(f.start.key, original))
         assertFalse(f.owner.bindCurrentOptions(f.start.key, original.copy(audio = "stereo")))
-        val submission = requireNotNull(f.owner.beginChange(f.target, selected, requestId))
+        val maximum = selected.copy(bitrateKbps = 500000, qualityPreset = null)
+        val submission = requireNotNull(f.owner.beginChange(f.target, maximum, requestId))
         assertEquals("muted", submission.options.audio)
         assertEquals(768, submission.options.packetSize)
-        assertEquals(14000u, submission.options.bitrateKbps)
+        assertEquals(500000u, submission.options.bitrateKbps)
         assertFalse(f.owner.bindCurrentOptions(f.start.key, original))
     }
 
@@ -65,7 +66,7 @@ class CurrentStreamConfigurationOwnerTest {
     @Test fun invalidSelectionOrUnsupportedInitialCodecCannotCreateATransaction() {
         val f = Fixture()
         assertNull(f.owner.beginChange(f.target, selected.copy(fps = 59), requestId))
-        assertNull(f.owner.beginChange(f.target, selected.copy(bitrateKbps = 30000), requestId))
+        assertNull(f.owner.beginChange(f.target, selected.copy(bitrateKbps = 500001, qualityPreset = null), requestId))
         assertNull(f.owner.beginChange(f.target, selected, "A".repeat(32)))
         assertNull(f.state.currentChange)
         val hevc = Fixture(bind = false)

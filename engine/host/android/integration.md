@@ -133,7 +133,7 @@ R8 保持 JNI 使用的类与方法名：
 
 ## 首次协商配置与证据（352）
 
-客户端 `AndroidMediaPort.start` 在首次异步等待前调用公共 `StreamConfigurationOwner.begin`；Coordinator 在可信offer和上游默认decoder精确模式交集通过后，使用公共policy序列化冻结偏好。网络预算为2000–20000kbps，默认8000；下次偏好和本次提交相互独立。OperationAccepted只进入Submitted，实际呈现进入StreamingUnconfirmed，v1没有远端参数回执时confirmed为空。`changeCurrent`返回Unsupported，保留当前Surface及会话。
+客户端 `AndroidMediaPort.start` 在首次异步等待前调用公共 `StreamConfigurationOwner.begin`；Coordinator 在可信offer和上游默认decoder精确模式交集通过后，使用公共policy序列化冻结偏好。网络预算为2000–500000kbps，默认8000；下次偏好和本次提交相互独立。OperationAccepted只进入Submitted，实际呈现进入StreamingUnconfirmed，v1没有远端参数回执时confirmed为空。`changeCurrent`返回Unsupported，保留当前Surface及会话。
 
 `EncoderSelection`共用H264 Surface/Baseline、尺寸/率、对齐、码率范围检查；快速capabilities不创建codec。prepare在媒体管理线程启动默认720p30，唯一创建VD，并以最终成功实例的MediaCodecInfo公布能力。其他帧率为DeviceDeclared，只有实际configure/start成功的当前tuple为ConfigureAccepted，首IDR由已安装实例的读取另外观察。高于30需要API29公开Surface帧率限制和当前源刷新率；不同模式有空洞时包络停止扩展。高帧率吞吐仍需云端真机测量。
 

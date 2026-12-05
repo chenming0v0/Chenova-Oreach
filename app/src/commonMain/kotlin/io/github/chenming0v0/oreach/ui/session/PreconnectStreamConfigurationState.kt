@@ -68,7 +68,7 @@ internal class PreconnectStreamConfigurationState(
         save(preference.copy(bitrateKbps = bitrate, qualityPreset = name))
     }
     fun saveBitrate(mbps: Int) {
-        if (mbps !in 2..20) { error = "网络码率须为 2–20 Mbps"; return }
+        if (mbps !in StreamConfigurationPolicy.bitrateRangeMbps) { error = StreamConfigurationPolicy.bitrateRangeMessage; return }
         save(preference.copy(bitrateKbps = mbps * 1000, qualityPreset = null))
     }
     fun restoreDefaults() = save(StreamPreference(revision = preference.revision), defaults = true)

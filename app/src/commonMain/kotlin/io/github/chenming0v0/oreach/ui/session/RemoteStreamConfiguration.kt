@@ -33,6 +33,6 @@ internal fun RemoteSessionState.saveNextQuality(name: String) {
     saveNextStream(preference.copy(bitrateKbps = bitrate, qualityPreset = name))
 }
 internal fun RemoteSessionState.saveNextBitrate(mbps: Int) {
-    if (mbps !in 2..20) return unavailable("码率须为 2–20 Mbps")
+    if (mbps !in StreamConfigurationPolicy.bitrateRangeMbps) return unavailable(StreamConfigurationPolicy.bitrateRangeMessage)
     info.streamConfiguration?.nextPreference?.let { saveNextStream(it.copy(bitrateKbps = mbps * 1000, qualityPreset = null)) }
 }

@@ -52,7 +52,7 @@ prepare 校验活动显示、普通输入桌面、资源/构建标记与实际�
 
 ## 启动配置与自动解码边界
 
-正式 Windows 客户端在首次等待前冻结共享偏好，以本次可信 offer 和本机 decoder 能力核验后提交真实 ClientStart。默认为 1280×720@30/8000kbps，超清为 14000kbps；2000–20000kbps 是客户端网络预算策略。Sunshine 根据 FEC、音频和开销计算编码目标，客户端不会把请求预算回填为已确认的编码目标。保存偏好仅对下次连接生效。
+正式 Windows 客户端在首次等待前冻结共享偏好，以本次可信 offer 和本机 decoder 能力核验后提交真实 ClientStart。默认为 1280×720@30/8000kbps，超清为 14000kbps；2000–500000kbps 是客户端网络预算策略。Sunshine 根据 FEC、音频和开销计算编码目标，客户端不会把请求预算回填为已确认的编码目标。保存偏好仅对下次连接生效。
 
 客户端正式装配使用 Moonlight VDS_AUTO，尝试硬件并保留软件回退；默认音量为 0，native_input=false。AUTO 请求、GPU 名称和能力 hardware 字段均不等于实际选中硬解，须由同 session 的 AVHWDeviceContext/adapter 和帧证明。OperationAccepted 与首帧分别表示已提交和开始呈现，不能充当远端编码参数回执。
 
