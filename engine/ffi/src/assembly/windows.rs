@@ -121,6 +121,17 @@ impl WindowsAssembly {
         secrets: Box<dyn PlatformMediaSecrets>,
     ) -> Result<Arc<Self>, EngineError> {
         let paths = Paths::new(root, data, engine)?;
+        // 诊断版默认记录底层退出路径；目录失败不能阻止正常使用。
+        let _ = session_log::configure(&paths.data.join("diagnostics"));
+        session_log::record(
+            "engine",
+            "windows.configured",
+            &format!(
+                "build={}",
+                option_env!("OREACH_DIAGNOSTIC_BUILD").unwrap_or("development")
+            ),
+            true,
+        );
         let routes = Arc::new(RouteSlot::default());
         let factory = Arc::new(unsafe {
             WindowsSinkFactory {

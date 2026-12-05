@@ -106,7 +106,8 @@ pub trait HostBackend: Send + Sync {
         request: PairPrepare,
         operation: OperationContext,
     ) -> MediaFuture<'_, ()>;
-    /// 等待实际 pending/无换行提示后提交；成功仅说明提交，完成以密码验证结果为准。
+    /// 等待实际 pending/无换行提示后提交；已有身份的完成消息可直接结束等待。
+    /// 等待期间必须能处理完成与停止；最终验证结果以 PairingVerified 事件为准。
     fn submit_pairing_pin(
         &self,
         lease: Arc<SessionLease>,

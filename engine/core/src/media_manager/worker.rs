@@ -82,8 +82,19 @@ async fn drive(
             ));
             let _ = run.request_stop(StopReason::Failed);
         }
-        if run.auth.lease.validate().is_err() && !run.signal.is_cancelled() {
-            let _ = run.request_stop(StopReason::TransportLost);
+        if let Err(error) = run.auth.lease.validate() {
+            if !run.signal.is_cancelled() {
+                session_log::record(
+                    "engine",
+                    "media.lease_invalid",
+                    &format!(
+                        "media_id={} code={:?} stage={:?}",
+                        run.context.media_id.0, error.code, error.stage
+                    ),
+                    true,
+                );
+                let _ = run.request_stop(StopReason::TransportLost);
+            }
         }
         let lost = {
             run.state

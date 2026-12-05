@@ -39,8 +39,8 @@ pub(super) struct Control {
     pub(super) context: Option<MediaContext>,
     pub(super) stop: bool,
     pub(super) restart: bool,
-    ready: Option<HostPrepared>,
-    attempt: Option<AttemptKey>,
+    pub(super) ready: Option<HostPrepared>,
+    pub(super) attempt: Option<AttemptKey>,
     pub(super) route: Option<Arc<RouteLease>>,
     pid: Option<u32>,
     pub(super) observation: Option<Arc<Mutex<crate::observation::Observation>>>,
@@ -57,7 +57,7 @@ pub(super) struct Session {
     pub(super) operation: OperationContext,
     config: PrivateConfig,
     pub(super) process: SunshineProcess,
-    pairing: Pairing,
+    pub(super) pairing: Pairing,
     active: u64,
     disconnected: u64,
     audio: AudioCapabilities,
@@ -92,6 +92,7 @@ impl WindowsHost {
                     routes,
                     shared: actor_shared,
                     session: None,
+                    pending_pin: None,
                 }
                 .run(receive);
             })
@@ -360,6 +361,7 @@ pub(super) struct Worker {
     routes: Arc<dyn GameStreamRoute>,
     pub(super) shared: Arc<Shared>,
     pub(super) session: Option<Session>,
+    pub(super) pending_pin: Option<crate::pairing_worker::PendingPin>,
 }
 impl Worker {
     pub(super) fn check(
@@ -395,22 +397,7 @@ impl Worker {
                     let _ = reply.send(self.arm(lease, attempt, request, operation));
                 }
                 Ok(Command::Pin(lease, request, operation, reply)) => {
-                    let result = self.pin(&lease, &request, &operation);
-                    // 无效/旧 PIN 不得破坏正在工作的另一个 attempt。
-                    if result.as_ref().err().is_some_and(|e| {
-                        matches!(
-                            e.code,
-                            MediaErrorCode::Cancelled
-                                | MediaErrorCode::Timeout
-                                | MediaErrorCode::Io
-                                | MediaErrorCode::Unauthorized
-                                | MediaErrorCode::TransportClosed
-                                | MediaErrorCode::PairingAmbiguous
-                        )
-                    }) {
-                        self.shared.control.lock().unwrap().restart = true;
-                    }
-                    let _ = reply.send(result);
+                    self.begin_pin(lease, request, operation, reply);
                 }
                 Ok(Command::Completed(lease, message, reply)) => {
                     let _ = reply.send(self.completed(&lease, message));
@@ -436,6 +423,7 @@ impl Worker {
                 }
                 Err(mpsc::TryRecvError::Empty) => self.shared.wake.wait(Duration::from_millis(25)),
             }
+            self.poll_pin();
             self.maintenance();
         }
     }
@@ -563,166 +551,6 @@ impl Worker {
         }
         Ok(())
     }
-    fn arm(
-        &mut self,
-        lease: Arc<SessionLease>,
-        attempt: AttemptKey,
-        request: PairPrepare,
-        operation: OperationContext,
-    ) -> MediaResult<()> {
-        self.authorize(&lease)?;
-        self.check(&lease, Some(&operation), true)?;
-        let mut control = self.shared.control.lock().unwrap();
-        if control.ready.is_none() || control.restart || control.stop {
-            return Err(fail(
-                MediaErrorCode::Busy,
-                MediaStage::Pairing,
-                "host 正在恢复或停止",
-            ));
-        }
-        let route = control.route.as_ref().ok_or_else(|| {
-            fail(
-                MediaErrorCode::InvalidState,
-                MediaStage::Route,
-                "配对前必须绑定已授权 host route",
-            )
-        })?;
-        route.validate()?;
-        let session = self.session.as_mut().unwrap();
-        if attempt.media_id != session.request.context.media_id
-            || attempt.generation != session.request.context.generation
-        {
-            return Err(fail(
-                MediaErrorCode::StaleGeneration,
-                MediaStage::Pairing,
-                "attempt 不属于当前 host",
-            ));
-        }
-        let prompts = session.process.observation.lock().unwrap().prompts;
-        // 每轮只允许一个提示；成功重试也需要新的受控进程，不能消费残留提示。
-        if prompts != 0 {
-            return Err(fail(
-                MediaErrorCode::PairingAmbiguous,
-                MediaStage::Pairing,
-                "配对前出现未关联 PIN 提示，请停止并重新准备 host",
-            ));
-        }
-        session
-            .pairing
-            .arm(attempt.clone(), request, prompts, operation.cancellation)?;
-        control.attempt = Some(attempt);
-        Ok(())
-    }
-    fn pin(
-        &mut self,
-        lease: &SessionLease,
-        request: &PairingPin,
-        operation: &OperationContext,
-    ) -> MediaResult<()> {
-        self.authorize(lease)?;
-        self.session.as_ref().unwrap().pairing.check_pin(request)?;
-        loop {
-            self.check(lease, Some(operation), true)?;
-            let session = self.session.as_ref().unwrap();
-            session.process.alive()?;
-            let attempt = session.pairing.check_pin(request)?;
-            if attempt.cancellation.is_cancelled() {
-                return Err(cancelled());
-            }
-            if Instant::now() >= attempt.deadline {
-                return Err(fail(
-                    MediaErrorCode::Timeout,
-                    MediaStage::Pairing,
-                    "等待真实 PIN 提示超时",
-                ));
-            }
-            let prompts = session.process.observation.lock().unwrap().prompts;
-            if prompts > attempt.prompt_before + 1 {
-                return Err(fail(
-                    MediaErrorCode::PairingAmbiguous,
-                    MediaStage::Pairing,
-                    "同时出现多个 PIN 提示",
-                ));
-            }
-            if prompts == attempt.prompt_before + 1 {
-                if session
-                    .process
-                    .observation
-                    .lock()
-                    .unwrap()
-                    .pending_client
-                    .as_deref()
-                    != Some(attempt.request.client_unique_id.as_str())
-                {
-                    return Err(fail(
-                        MediaErrorCode::PairingAmbiguous,
-                        MediaStage::Pairing,
-                        "上游 PIN 提示的客户端不属于当前已授权 attempt",
-                    ));
-                }
-                // 与取消入口使用同一短锁；核验租约后仅写五字节，绝不在此锁中等待提示。
-                let control = self.shared.control.lock().unwrap();
-                if control.stop || control.restart {
-                    return Err(cancelled());
-                }
-                lease.validate()?;
-                self.session.as_ref().unwrap().request.lease.validate()?;
-                if operation.cancellation.is_cancelled() {
-                    return Err(cancelled());
-                }
-                control.route.as_ref().ok_or_else(cancelled)?.validate()?;
-                let session = self.session.as_mut().unwrap();
-                session.process.submit(&request.pin)?;
-                session.pairing.current.as_mut().unwrap().submitted = true;
-                drop(control);
-                self.emit(BackendEvent::PairingSubmitted {
-                    attempt_id: request.attempt_id.clone(),
-                });
-                return Ok(());
-            }
-            self.shared.wake.wait(Duration::from_millis(25));
-        }
-    }
-    fn completed(&mut self, lease: &SessionLease, message: PairingMessage) -> MediaResult<()> {
-        self.authorize(lease)?;
-        self.check(lease, None, true)?;
-        let session = self.session.as_mut().unwrap();
-        let attempt = session.pairing.current.as_ref().ok_or_else(|| {
-            fail(
-                MediaErrorCode::InvalidState,
-                MediaStage::Pairing,
-                "没有当前配对",
-            )
-        })?;
-        message.validate_for(lease, &session.request.context, &attempt.key.attempt_id)?;
-        if !attempt.submitted {
-            return Err(fail(
-                MediaErrorCode::InvalidState,
-                MediaStage::Pairing,
-                "尚未向上游提交 PIN",
-            ));
-        }
-        let PairingPayload::Completed { success, error } = message.payload else {
-            return Err(fail(
-                MediaErrorCode::InvalidInput,
-                MediaStage::Pairing,
-                "要求 pair.completed 消息",
-            ));
-        };
-        let result = if success { Ok(()) } else { Err(error.unwrap()) };
-        let attempt_id = attempt.key.attempt_id.clone();
-        session.pairing.current.take();
-        {
-            let mut control = self.shared.control.lock().unwrap();
-            control.attempt = None;
-            if !success {
-                control.restart = true;
-                control.ready = None;
-            }
-        }
-        self.emit(BackendEvent::PairingVerified { attempt_id, result });
-        Ok(())
-    }
     fn close_route(&self) -> MediaResult<()> {
         let route = self.shared.control.lock().unwrap().route.clone();
         if let Some(route) = route {
@@ -733,6 +561,10 @@ impl Worker {
         Ok(())
     }
     fn cleanup(&mut self) -> MediaResult<()> {
+        self.finish_pending_pin(Err(cancelled()));
+        if let Some(session) = &self.session {
+            crate::diagnostics::snapshot("cleanup_begin", session);
+        }
         self.shared.control.lock().unwrap().ready = None;
         // 即使路由 close 报错也先停止输入来源；保留 session 和 busy 以便再次 stop。
         let route_result = self.close_route();
@@ -752,6 +584,10 @@ impl Worker {
         Ok(())
     }
     fn restart(&mut self) -> MediaResult<()> {
+        self.finish_pending_pin(Err(cancelled()));
+        if let Some(session) = &self.session {
+            crate::diagnostics::snapshot("restart_begin", session);
+        }
         self.shared.control.lock().unwrap().stream_ready = false;
         self.shared.control.lock().unwrap().ready = None;
         let route_result = self.close_route();
@@ -820,10 +656,26 @@ impl Worker {
         };
         let health = self
             .check(&session.request.lease, Some(&session.operation), false)
-            .and_then(|_| session.process.alive())
-            .and_then(|_| native::normal_desktop())
-            .and(display_result)
-            .and(capture_result);
+            .inspect_err(|error| crate::diagnostics::failure("authorization", error, session))
+            .and_then(|_| {
+                session
+                    .process
+                    .alive()
+                    .inspect_err(|error| crate::diagnostics::failure("process", error, session))
+            })
+            .and_then(|_| {
+                native::normal_desktop()
+                    .inspect_err(|error| crate::diagnostics::failure("desktop", error, session))
+            })
+            .and_then(|_| {
+                display_result
+                    .inspect_err(|error| crate::diagnostics::failure("display", error, session))
+            })
+            .and_then(|_| {
+                capture_result.inspect_err(|error| {
+                    crate::diagnostics::failure("capture_or_stream", error, session)
+                })
+            });
         if let Err(error) = health {
             self.emit(BackendEvent::Error(error));
             self.emit(BackendEvent::StopRequested(StopReason::Failed));
@@ -875,6 +727,7 @@ impl Worker {
         }
         let session = self.session.as_mut().unwrap();
         if disconnected > session.disconnected {
+            crate::diagnostics::snapshot("peer_disconnected", session);
             session.disconnected = disconnected;
             self.emit(BackendEvent::StopRequested(StopReason::PeerClosed));
             self.shared.control.lock().unwrap().stop = true;
