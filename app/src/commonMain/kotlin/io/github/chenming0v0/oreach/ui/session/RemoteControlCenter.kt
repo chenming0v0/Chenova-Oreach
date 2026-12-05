@@ -65,7 +65,7 @@ import io.github.chenming0v0.oreach.ui.theme.PrototypeEnter
 import io.github.chenming0v0.oreach.ui.theme.prototypeEnter
 import kotlinx.coroutines.delay
 
-private val OreachColors.controlMenuSecondary: Color
+internal val OreachColors.controlMenuSecondary: Color
     get() = if (isDark) onSurface2 else onSurface.copy(alpha = 0.72f)
 
 /**
@@ -94,7 +94,7 @@ fun RemoteControlCenter(
     LaunchedEffect(outsideMenus, ui.section) {
         if (outsideMenus && ui.section != null) {
             delay(140)
-            if (!state.nextBitrateDragging) ui.section = null
+            if (!state.keepControlSubmenuOpen) ui.section = null
         }
     }
     var origin by remember { mutableStateOf(Offset.Zero) }
@@ -155,7 +155,7 @@ private fun ControlMainMenu(
     guideTargets: GuideTargets?,
     modifier: Modifier,
 ) {
-    val hoverAction: (ControlSection?) -> Unit = { section -> if (!state.nextBitrateDragging) ui.section = section }
+    val hoverAction: (ControlSection?) -> Unit = { section -> if (!state.keepControlSubmenuOpen) ui.section = section }
     Column(modifier) {
         ControlSection.entries.forEach { section ->
             val end = when (section) {
@@ -419,6 +419,8 @@ private fun WindowSubmenu(state: RemoteSessionState, onPick: (() -> Unit) -> Uni
             enabled = if (mode == "小窗模式") state.actions.enterPip != null else state.actions.setViewMode != null,
         )
     }
+    PopSeparator()
+    StatsOpacityControl(state, inControlCenter = true)
 }
 
 @Composable
