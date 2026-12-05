@@ -11,7 +11,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-/** 只操作正式 PhoneApp 的公开文案和无障碍节点；不调用业务 dispatch。 */
+/** 操作正式 PhoneApp 的公开节点，文本走原生 InputConnection；不调用业务 dispatch。 */
 internal class FormalPhoneUi(private val ui: CloudMediaUi) {
     private var steps = JSONArray()
     fun reset() { steps = JSONArray() }
@@ -85,11 +85,22 @@ internal class FormalPhoneUi(private val ui: CloudMediaUi) {
         }
     }
     fun sendText(text: String) {
-        tap("键盘", "keyboard_opened"); tap("编辑后发送", "ime_selected")
-        val field = requireNotNull(ui.device.wait(Until.findObject(By.clazz("android.widget.EditText")), 5000))
-        field.text = text
-        ui.hideKeyboardWithoutLeavingActivity()
-        tap("发送", "text_sent"); tap("收起", "keyboard_closed")
+        tap("键盘", "keyboard_opened"); tap("输入法", "ime_selected")
+        ui.await("正式输入法直连已就绪", 5000) {
+            var ready = false
+            requireNotNull(ui.scenario).onActivity {
+                ready = RenderedMarker.media(it.window.decorView)?.onCheckIsTextEditor() == true
+            }
+            ready
+        }
+        requireNotNull(ui.scenario).onActivity {
+            val view = requireNotNull(RenderedMarker.media(it.window.decorView))
+            val editor = requireNotNull(view.onCreateInputConnection(android.view.inputmethod.EditorInfo()))
+            check(editor.commitText(text, 1)) { "正式输入法未接受文本" }
+        }
+        record("text_sent")
+        clicked(requireNotNull(ui.device.wait(Until.findObject(By.desc("收起键盘")), 5000)))
+        record("keyboard_closed")
     }
     fun snapshot(): JSONObject {
         var value = JSONObject()
