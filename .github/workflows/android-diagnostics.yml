@@ -43,7 +43,7 @@ jobs:
           BASE_RELEASE: ${{ inputs.base_release || 'v0.2.0-control2.1-beta.3.4' }}
         run: |
           mkdir -p build/beta-inputs
-          gh run download 47510159380 --repo "$GITHUB_REPOSITORY" -n media-source-license-47510159380-1 -p 'media-sources.tar.zst' -D build/beta-inputs
+          gh run download 47510159380 --repo "$GITHUB_REPOSITORY" -n media-source-license-47510159380-1 -D build/beta-inputs
           tar --zstd -xf build/beta-inputs/media-sources.tar.zst -C build/beta-inputs media-sources/upstream media-sources/prepared
           python3 scripts/release_media/beta_native.py android
           gh release download "$BASE_RELEASE" -R chenming0v0/MoFo-Remote -p '*-android-arm64.apk' -D "$RUNNER_TEMP/base-apk"

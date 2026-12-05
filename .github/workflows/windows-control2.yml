@@ -39,15 +39,17 @@ jobs:
         with:
           workspaces: engine
           key: windows-diagnostic
+      - name: Prepare Android SDK for shared Gradle configuration
+        shell: pwsh
+        run: sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0'
       - name: Prepare source and portable runtime
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0'
           rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-msvc
           mkdir -p build/beta-inputs
-          gh run download 47510159380 --repo "$GITHUB_REPOSITORY" -n media-source-license-47510159380-1 -p 'media-sources.tar.zst' -D build/beta-inputs
+          gh run download 47510159380 --repo "$GITHUB_REPOSITORY" -n media-source-license-47510159380-1 -D build/beta-inputs
           gh release download v0.2.0-control2.1-beta.3.6 -R chenming0v0/MoFo-Remote -p '*-windows-x64-portable.zip' -D build/baseline
       - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
         with:
