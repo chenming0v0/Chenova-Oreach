@@ -12,14 +12,16 @@ import java.util.zip.ZipOutputStream
 
 /** 同步落盘，崩溃时不依赖仍未执行的协程；滚动文件限制磁盘占用。 */
 internal class DiagnosticFiles(private val directory: File, private val limit: Long = 2 * 1024 * 1024) {
-    private val active get() = File(directory, "events.log")
-    private val previous get() = File(directory, "events-previous.log")
+
     private val timestamp = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSZ", Locale.ROOT)
 
     @Synchronized fun hasLogs(): Boolean = directory.listFiles()?.any { it.isFile && it.length() > 0 } == true
 
     @Synchronized fun append(event: String, durable: Boolean = false) {
         directory.mkdirs()
+        val name = if (event.startsWith("remote.")) "remote-session" else "events"
+        val active = File(directory, "$name.log")
+        val previous = File(directory, "$name-previous.log")
         if (active.length() >= limit) {
             check(!previous.exists() || previous.delete()) { "无法轮转旧日志" }
             check(active.renameTo(previous)) { "无法轮转当前日志" }

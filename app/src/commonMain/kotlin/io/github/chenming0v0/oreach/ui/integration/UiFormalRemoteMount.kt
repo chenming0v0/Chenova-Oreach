@@ -102,8 +102,12 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
             if (!blocked || event is RemoteInputEvent.Button && !event.down) bridge.input(event)
         }
     }
+    val diagnostics = LocalUiDiagnostics.current
     val actions = RemoteSessionActions(
-        stop = { bridge.submit(UiAction.Stop) },
+        stop = {
+            diagnostics?.record("remote.stop_requested origin=controls")
+            bridge.submit(UiAction.Stop)
+        },
         input = presentationInput.takeIf { canSendInput },
         keyboardAvailable = presentation.input.keyboard,
         textAvailable = presentation.input.text,

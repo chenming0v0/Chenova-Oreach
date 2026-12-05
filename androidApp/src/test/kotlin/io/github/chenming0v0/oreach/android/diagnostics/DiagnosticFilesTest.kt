@@ -38,6 +38,37 @@ class DiagnosticFilesTest {
         assertTrue(output.contains("Auth.kt:42"))
     }
 
+    @Test fun remoteTimelineKeepsFirstFrameAndClosureThroughLogcatRotation() {
+        val root = Files.createTempDirectory("oreach-remote-log").toFile()
+        try {
+            val files = DiagnosticFiles(root, limit = 300)
+            val log = RemoteConnectionLog(files::append)
+            val connect = requireNotNull(log.begin("connect", "{}"))
+            log.completed(connect, """{"status":"media_pending","source":"tailscale","peer_id":"peer-private"}""")
+            val poll = requireNotNull(log.begin("tailnet_media", """{"op":"get"}"""))
+            repeat(3) { log.completed(poll, """{"status":"media_authorized","state":"active"}""") }
+            files.append("remote.media.first_frame session=1")
+            repeat(10) { files.append("logcat " + "x".repeat(120)) }
+            log.completed(poll, """{"status":"media_terminated","state":"closed","error":{"code":"transport_closed","detail":"secret detail"}}""")
+            val output = ByteArrayOutputStream()
+            DiagnosticFiles(root).export(output, "build=test")
+            val entries = linkedMapOf<String, String>()
+            ZipInputStream(output.toByteArray().inputStream()).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    entries[entry.name] = zip.readBytes().toString(Charsets.UTF_8)
+                }
+            }
+            val timeline = listOfNotNull(entries["remote-session-previous.log"], entries["remote-session.log"]).joinToString("\n")
+            assertTrue(timeline.contains("remote.connect.begin"))
+            assertTrue(timeline.contains("remote.media.first_frame"))
+            assertTrue(timeline.contains("state=closed code=transport_closed"))
+            assertEquals(1, timeline.lineSequence().count { it.contains("status=media_authorized") })
+            assertFalse(timeline.contains("peer-private"))
+            assertFalse(timeline.contains("secret detail"))
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun rotationKeepsBoundedCurrentAndPreviousLogs() {
         val root = Files.createTempDirectory("oreach-log-rotation").toFile()
         try {

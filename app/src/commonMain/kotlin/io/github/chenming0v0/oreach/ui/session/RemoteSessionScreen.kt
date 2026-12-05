@@ -336,44 +336,40 @@ private fun PhoneStage(
     mediaContent: @Composable (Modifier, RemoteSurfaceOptions) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier) {
-        Row(
-            modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = if (state.fullscreen) Arrangement.Center else Arrangement.End,
-        ) {
-            Box(
-                Modifier
-                    .then(if (state.runtime.pictureInPicture) Modifier.fillMaxSize()
-                        else Modifier.fillMaxHeight().aspectRatio(16f / 9f))
-                    .clipToBounds()
-                    .background(Color(0xFF0B1230)),
-            ) {
-                RemoteDesk(
-                    state = state,
-                    keymap = keymap,
-                    input = input,
-                    guideStep = guideStep,
-                    modalOpen = modalOpen,
-                    mediaContent = mediaContent,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-        }
-        if (!state.fullscreen && !state.runtime.pictureInPicture) {
-            RemotePerformanceStats(
-                state = state,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(start = 26.dp, top = 26.dp)
-                    .prototypeEnter(2),
-                compact = true,
-                withBackground = false,
-            )
-            ZoneStrip(
+    val pip = state.runtime.pictureInPicture
+    val showOverlays = !state.fullscreen && !pip
+    Row(modifier) {
+        Box(Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
+            if (showOverlays) ZoneStrip(
                 onSecondaryRightMode = { state.rightButtonMode = it && input.enabled && state.actions.rightButtonAvailable },
                 onUnavailable = { onToast("快捷操作键：敬请期待") },
             )
         }
+        Box(
+            Modifier
+                .then(if (pip) Modifier.fillMaxSize() else Modifier.fillMaxHeight().aspectRatio(16f / 9f))
+                .clipToBounds()
+                .background(Color(0xFF0B1230)),
+        ) {
+            RemoteDesk(
+                state = state,
+                keymap = keymap,
+                input = input,
+                guideStep = guideStep,
+                modalOpen = modalOpen,
+                mediaContent = mediaContent,
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (showOverlays) RemotePerformanceStats(
+                state = state,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(12.dp)
+                    .prototypeEnter(2),
+                compact = true,
+            )
+        }
+        Spacer(Modifier.weight(1f))
     }
 }
 

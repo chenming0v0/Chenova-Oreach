@@ -104,16 +104,17 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
             !current.canStart || media.state.value.retainsResources -> UiResult.Unavailable("当前连接尚未停止或线路仍在查询")
             !media.available(MediaRole.Client) -> UiResult.Unavailable(media.state.value.platform.clientReason)
             current.selectedDevice?.trustKey != action.device.trustKey || current.routeTarget != action.device.id -> UiResult.Unavailable("目标已变化，请重新查询并确认线路")
-            route == null || route.expiresAt == null || !route.usableAt(clock()) || route.targetDeviceId != action.device.id -> UiResult.Unavailable("所选线路已失效，请重新确认")
+            route == null || route.expiresAt == null || !route.available || route.targetDeviceId != action.device.id -> UiResult.Unavailable("所选线路已失效，请重新确认")
             route.source != RouteSource.Tailscale && route.profileId != action.device.profileId -> UiResult.Unavailable("线路与目标账号来源不一致")
             route.source == RouteSource.Tailscale && action.device.profileId != TAILSCALE_IDENTITY -> UiResult.Unavailable("请选择 Tailscale 来源的目标")
             route.grant != SessionPurpose.RemoteControl.wire || route.source == RouteSource.Direct -> UiResult.Unavailable("所选线路未授权远程控制，请重新查询")
+            !route.usableAt(clock()) -> noticeForCode("route_expired").let { UiResult.Unavailable(it.message, it.code) }
             else -> {
                 media.prepareNextStart()
                 sessionMode = action.mode
                 connections.selectRoute(route.id)
                 connections.connectTarget(action.device.id, SessionPurpose.RemoteControl, true, route.id)
-                connections.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Accepted("正在建立设备连接")
+                connections.state.value.notice?.let { UiResult.Unavailable(it.message, it.code) } ?: UiResult.Accepted("正在建立设备连接")
             }
         }
     }

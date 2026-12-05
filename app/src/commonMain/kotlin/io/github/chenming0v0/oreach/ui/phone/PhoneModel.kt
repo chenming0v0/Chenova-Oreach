@@ -187,6 +187,8 @@ sealed class PhoneModal {
     }
     class ConnectRoute(val deviceId: String, val mode: DeviceMode, initialPick: String?) : PhoneModal() {
         var pick by mutableStateOf(initialPick)
+        internal var refreshedExpiredRouteId: String? = null
+        internal var queryAfterRelease = false
     }
     class DeviceInfo(val deviceId: String) : PhoneModal()
     class RenameDevice(val profileId: String?, val deviceId: String, name: String) : PhoneModal() {
@@ -340,7 +342,8 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
         modals.filterIsInstance<PhoneModal.ConnectRoute>().forEach { picker ->
             if (picker.pick == null && !value.connection.routesBusy) picker.pick = defaultPick(picker.deviceId)
         }
-        val connect = modals.lastOrNull() as? PhoneModal.Connect
+        (top() as? PhoneModal.ConnectRoute)?.let(::refreshExpiredConnectRoutes)
+        val connect = top() as? PhoneModal.Connect
         connect?.let {
             val stage = value.connectionStage()
             it.stage = if (value.connectionFailure()) maxOf(it.stage, stage) else stage
@@ -380,7 +383,8 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
             modal.pick = null
             resolveDevice(modal.deviceId)?.let { device ->
                 val sameDiscovery = snapshot.connection.routesBusy && snapshot.connection.selectedDevice?.trustKey == device.trustKey
-                if (!snapshot.media.retainsResources && !sameDiscovery) submit(modal, UiAction.Discover(device))
+                modal.queryAfterRelease = snapshot.media.retainsResources
+                if (!modal.queryAfterRelease && !sameDiscovery) queryConnectRoutes(modal, device)
             }
         }
     }
@@ -488,20 +492,53 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
     fun removeServer(id: String) { perform(UiAction.RemoveProfile(id)) }
     fun routeForLine(line: PhoneLine): ConnectPath = ConnectPath(line.name, line.src.label, line.src,
         listOf("查询线路", "建立加密连接", "准备远程画面", "画面已连接"), false, "")
+    internal fun queryConnectRoutes(modal: PhoneModal.ConnectRoute, device: SavedDevice) {
+        if (top() !== modal || modal.closing || modal.pending) return
+        modal.pick = null
+        submit(modal, UiAction.Discover(device))
+    }
+
+    private fun refreshExpiredConnectRoutes(modal: PhoneModal.ConnectRoute) {
+        if (actions == null || modal.closing || modal.pending || snapshot.media.retainsResources || !snapshot.connection.canStart) return
+        val device = resolveDevice(modal.deviceId) ?: return
+        if (modal.queryAfterRelease) {
+            modal.queryAfterRelease = false
+            queryConnectRoutes(modal, device)
+            return
+        }
+        val candidates = snapshot.phoneRoutesFor(device).filter { it.available && it.expiresAt != null }
+        if (candidates.any { it.usableAt(snapshot.nowMillis) }) return
+        val expired = candidates.firstOrNull() ?: return
+        if (modal.refreshedExpiredRouteId == expired.id) return
+        modal.refreshedExpiredRouteId = expired.id
+        queryConnectRoutes(modal, device)
+    }
+
     fun startConnect(targetName: String, deviceId: String?, partnerId: String? = null, mode: DeviceMode,
         line: PhoneLine? = null, path: ConnectPath? = null, natHard: Boolean = false) {
         if (mode !in listOf(DeviceMode.Control, DeviceMode.View)) { unavailable(mode.label); return }
         val device = deviceId?.let(::resolveDevice)
         if (device == null || line == null || !snapshot.phoneCanConnect(device, line.id)) { unavailable("请查询并确认目标的真实线路"); return }
+        val picker = (top() as? PhoneModal.ConnectRoute)?.takeIf { it.deviceId == device.trustKey }
         val modal = PhoneModal.Connect(
             targetName, deviceId, partnerId, mode, routeForLine(line), line.id, false,
             pathHint = snapshot.connection.selectedConnectionPathHint(line.id),
         )
         push(modal)
         perform(UiAction.Connect(device, line.id, if (mode == DeviceMode.View) UiSessionMode.View else UiSessionMode.Control, true)) {
-            if (it is UiResult.Unavailable) { modal.fail = true; modal.error = it.reason }
-            // 动作排队期间的重组可能投影旧失败；以本次 Connect 返回后的实际状态为准。
-            else modal.fail = snapshot.connectionFailure()
+            if (it is UiResult.Unavailable) {
+                if (it.code == "route_expired" && picker != null && top() === modal && !modal.cancelling && !modal.closing) {
+                    finishDismiss(modal)
+                    picker.refreshedExpiredRouteId = line.id
+                    queryConnectRoutes(picker, device)
+                } else {
+                    modal.fail = true
+                    modal.error = it.reason
+                }
+            } else {
+                // 动作排队期间的重组可能投影旧失败；以本次 Connect 返回后的实际状态为准。
+                modal.fail = snapshot.connectionFailure()
+            }
         }
     }
     fun enterSession(modal: PhoneModal.Connect) { if (snapshot.liveClient) applySnapshot(snapshot) }

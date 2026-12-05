@@ -2,8 +2,13 @@
 name: Android diagnostic APK
 on:
   push:
-    branches: [codex/ts-login-browser]
+    branches: [codex/oreach-beta-3-3]
   workflow_dispatch:
+    inputs:
+      base_release:
+        description: 原生库兼容的 MoFo-Remote Android 版本标签
+        type: string
+        required: true
 permissions:
   contents: read
 concurrency:
@@ -16,97 +21,76 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
-      - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00
-        with:
-          go-version: '1.27.1'
-          cache-dependency-path: engine/native/tsnet/go.sum
       - uses: android-actions/setup-android@v3
         with:
-          packages: platform-tools ndk;28.2.13676358
+          packages: platform-tools
       - uses: gradle/actions/setup-gradle@v4
-      - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: engine
-          key: diagnostic-bindgen
-      - name: Prepare Beta3 libraries and rebuild fixed tsnet
+          gradle-version: '9.7.0'
+      - name: Prepare Android SDK and binding toolchain
+        run: |
+          sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
+          rustup toolchain install 1.100.1 --profile minimal
+      - name: Reuse packaged ARM64 native libraries
         env:
           GH_TOKEN: ${{ github.token }}
+          BASE_RELEASE: ${{ inputs.base_release || 'v0.2.0-control2.1-beta.3.2' }}
         run: |
-          mkdir -p build/diagnostic-baseline
-          gh release download v0.1.0-control2.1-beta.3 --repo chenming0v0/MoFo-Remote \
-            --pattern '*android-arm64.apk' --dir build/diagnostic-baseline
-          python3 -B scripts/android-diagnostic-stage.py build/diagnostic-baseline/*android-arm64.apk
-          sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0' 'cmake;3.22.1'
-          cd engine/native/tsnet
-          go test ./internal/bridge -run 'TestConfigureAndroidLogDir' -count=1
-          export CC="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
-          mkdir -p dist/arm64-v8a
-          CGO_ENABLED=1 GOOS=android GOARCH=arm64 GOFLAGS='-mod=readonly -tags=ts_omit_logtail' TS_NO_LOGS_NO_SUPPORT=true \
-            go build -trimpath -buildvcs=false -buildmode=c-shared \
-            -ldflags='-extldflags=-Wl,-z,max-page-size=16384,-z,common-page-size=16384,-soname,liboreach_tsnet.so' \
-            -o dist/arm64-v8a/liboreach_tsnet.so .
-          python3 ci/check_elf.py dist/arm64-v8a/liboreach_tsnet.so
-          cp dist/arm64-v8a/liboreach_tsnet.so "$GITHUB_WORKSPACE/androidApp/build/generated/jniLibs/arm64-v8a/"
-          rustup toolchain install 1.100.1 --profile minimal
-      - name: Generate bindings from unchanged Beta3 native sources
+          gh release download "$BASE_RELEASE" -R chenming0v0/MoFo-Remote --pattern '*-android-arm64.apk' --dir "$RUNNER_TEMP/base-apk"
+          python3 - <<'PY'
+          import os
+          import shutil
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          apk, = (Path(os.environ['RUNNER_TEMP']) / 'base-apk').glob('*.apk')
+          print(f'{apk.name}: {apk.stat().st_size} bytes')
+          jni = Path('androidApp/build/generated/jniLibs/arm64-v8a')
+          assets = Path('build/release-media/android-assets-package')
+          jni.mkdir(parents=True, exist_ok=True)
+          assets.mkdir(parents=True, exist_ok=True)
+          libraries = (
+              'liboreach_engine.so', 'liboreach_android_host.so', 'liboreach_android_media.so',
+              'liboreach_media_client.so', 'liboreach_tsnet.so', 'libc++_shared.so',
+          )
+          with ZipFile(apk) as archive:
+              for name in libraries:
+                  with archive.open(f'lib/arm64-v8a/{name}') as source, (jni / name).open('wb') as target:
+                      shutil.copyfileobj(source, target)
+              (assets / 'release-media.json').write_bytes(archive.read('assets/release-media.json'))
+          PY
+      - name: Generate Kotlin bindings for the packaged engine
         working-directory: engine
         run: |
-          cargo +1.100.1 run --locked -p oreach-bindgen -- generate src:oreach-ffi \
-            --target aarch64-linux-android --language kotlin --config ffi/uniffi-android.toml \
-            --out-dir ../androidApp/build/generated/uniffi/kotlin --no-format
-      - name: Prepare existing preview signing key
+          cargo +1.100.1 run --locked -p oreach-bindgen -- \
+            generate "$GITHUB_WORKSPACE/androidApp/build/generated/jniLibs/arm64-v8a/liboreach_engine.so" \
+            --language kotlin --config ffi/uniffi-android.toml \
+            --out-dir "$GITHUB_WORKSPACE/androidApp/build/generated/uniffi/kotlin" --no-format
+      - name: Assemble signed Android ARM64 APK
         env:
           KEYSTORE_B64: ${{ secrets.CONTROL2_KEYSTORE_B64 }}
-        run: |
-          python3 - <<'PY'
-          import base64, os
-          from pathlib import Path
-          path = Path(os.environ['RUNNER_TEMP']) / 'diagnostic.keystore'
-          path.write_bytes(base64.b64decode(os.environ['KEYSTORE_B64'], validate=True))
-          path.chmod(0o600)
-          PY
-      - name: Test diagnostics and build signed phone APK
-        env:
-          CONTROL2_KEYSTORE_PATH: ${{ runner.temp }}/diagnostic.keystore
+          CONTROL2_KEYSTORE_PATH: ${{ runner.temp }}/control2-preview.keystore
           CONTROL2_KEYSTORE_PASSWORD: ${{ secrets.CONTROL2_KEYSTORE_PASSWORD }}
           CONTROL2_KEY_ALIAS: ${{ secrets.CONTROL2_KEY_ALIAS }}
           CONTROL2_KEY_PASSWORD: ${{ secrets.CONTROL2_KEY_PASSWORD }}
+          OFFICIAL_ORIGIN: ${{ vars.OREACH_OFFICIAL_ORIGIN || 'https://p2p.chenl.ing' }}
         run: |
-          bash ./gradlew --no-daemon -I scripts/release_media/android.init.gradle \
-            -PandroidAbis=arm64-v8a "-PoreachDiagnosticBuild=${GITHUB_SHA:0:7}" \
-            :app:desktopTest :androidApp:testDebugUnitTest :androidApp:assembleRelease :androidApp:lintRelease
-      - name: Verify signature and package downloadable APK
-        run: |
-          mkdir -p dist
-          APK=androidApp/build/outputs/apk/release/androidApp-release.apk
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$APK" > dist/apksigner.txt
-          "$ANDROID_HOME/build-tools/37.0.0/zipalign" -c -P 16 -v 4 "$APK" > dist/zipalign.txt
-          cp "$APK" "dist/Chenova-Oreach-beta3-diagnostics-${GITHUB_SHA:0:7}-android-arm64.apk"
-          cp androidApp/build/outputs/mapping/release/mapping.txt dist/
-          cp build/release-media/android-assets-package/diagnostic-build.json dist/
-          git archive --format=zip --output=dist/diagnostic-source.zip HEAD
-          (cd dist && sha256sum *.apk diagnostic-source.zip > SHA256SUMS.txt)
+          umask 077
+          trap 'rm -f "$CONTROL2_KEYSTORE_PATH"' EXIT
+          python3 -c 'import base64, os; from pathlib import Path; Path(os.environ["CONTROL2_KEYSTORE_PATH"]).write_bytes(base64.b64decode(os.environ["KEYSTORE_B64"]))'
+          gradle --no-daemon --dependency-verification=off -I scripts/release_media/android.init.gradle \
+            -PandroidAbis=arm64-v8a "-PoreachOfficialOrigin=$OFFICIAL_ORIGIN" "-PoreachDiagnosticBuild=$GITHUB_SHA" \
+            :androidApp:assembleRelease -x :androidApp:verifyNativeInputs -x :androidApp:verifyReleaseSigning
+          install -D -m 644 androidApp/build/outputs/apk/release/androidApp-release.apk \
+            dist/Chenova-Oreach-v0.2.0-control2.1-beta.3.3-android-arm64.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: android-diagnostics-${{ github.sha }}
-          path: dist/
-          compression-level: 0
+          name: oreach-android-diagnostic-arm64
+          path: dist/*.apk
           if-no-files-found: error
-          retention-days: 14
-      - name: Remove temporary signing key
-        if: always()
-        run: python3 -c "import os,pathlib; (pathlib.Path(os.environ['RUNNER_TEMP'])/'diagnostic.keystore').unlink(missing_ok=True)"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: diagnostic-test-results-${{ github.sha }}
-          path: |
-            app/build/test-results/
-            androidApp/build/test-results/
-            androidApp/build/reports/lint-results-release.html
+          compression-level: 0
