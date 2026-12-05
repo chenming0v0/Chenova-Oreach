@@ -2,7 +2,6 @@
 """把固定上游 CPM 声明重定向到已验证本地树，保留 download-only 语义。"""
 from pathlib import Path
 import re
-from archive_io import sha256
 from source_lock import dump
 
 DOWNLOAD_ONLY = {'build-deps', 'sunshine-common-c', 'nvapi', 'vigemclient',
@@ -14,7 +13,7 @@ def prepare_cpm(lock, source_root, logs):
     seen, changes = set(), []
     for component in ['sunshine', 'build-deps']:
         path = source_root / component / 'package-lock.cmake'
-        before = sha256(path)
+        before = path.stat().st_size
         text = path.read_text(encoding='utf-8')
         def replace(match):
             name = match.group(1)
@@ -33,7 +32,7 @@ def prepare_cpm(lock, source_root, logs):
         path.write_text(changed, encoding='utf-8', newline='\n')
         saved = logs / (component + '-package-lock.cmake')
         saved.write_text(changed, encoding='utf-8', newline='\n')
-        changes.append({'component': component, 'before_sha256': before, 'after_sha256': sha256(path)})
+        changes.append({'component': component, 'before_bytes': before, 'after_bytes': path.stat().st_size})
     if seen != set(selected):
         raise ValueError(f'缺少固定 CPM 声明：{set(selected) - seen}')
     dump(logs / 'cpm-local-sources.json', {'changes': changes, 'packages': sorted(seen)})

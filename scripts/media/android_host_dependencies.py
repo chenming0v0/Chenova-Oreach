@@ -6,7 +6,7 @@ from provenance import build_info, checksum_directory
 from source_lock import dump
 
 
-def build_host_dependencies(deps):
+def compile_host_dependencies(deps):
     if not deps.abi or not deps.ndk:
         raise ValueError('Android host依赖需要固定NDK工具链')
     deps.cmake('boost', deps.sources / 'boost', [
@@ -20,6 +20,10 @@ def build_host_dependencies(deps):
     shutil.copy2(deps.prefix / 'lib/static/libenet.a', deps.prefix / 'lib/libenet.a')
     deps.cmake('nlohmann-json', deps.sources / 'nlohmann-json', ['-DJSON_BuildTests=OFF', '-DJSON_Install=ON'])
     ffmpeg_headers(deps)
+
+
+def build_host_dependencies(deps):
+    compile_host_dependencies(deps)
     for name in ('lib/libenet.a', 'lib/libopus.a', 'lib/libssl.a', 'lib/libcrypto.a', 'lib/libcurl.a',
                  'lib/libboost_log.a', 'include/libavutil/avconfig.h', 'include/libavcodec/avcodec.h'):
         if not (deps.prefix / name).is_file():
