@@ -2,7 +2,7 @@
 name: Android diagnostic APK
 on:
   push:
-    branches: [codex/oreach-beta-3-3]
+    branches: [codex/oreach-beta-3-4]
   workflow_dispatch:
     inputs:
       base_release:
@@ -35,18 +35,18 @@ jobs:
       - name: Prepare Android SDK and binding toolchain
         run: |
           sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
-          rustup toolchain install 1.100.1 --profile minimal
-      - name: Reuse packaged ARM64 native libraries
+          rustup toolchain install 1.100.1 --profile minimal --target aarch64-linux-android
+      - name: Reuse packaged ARM64 platform libraries
         env:
           GH_TOKEN: ${{ github.token }}
-          BASE_RELEASE: ${{ inputs.base_release || 'v0.2.0-control2.1-beta.3.2' }}
+          BASE_RELEASE: ${{ inputs.base_release || 'v0.2.0-control2.1-beta.3.3' }}
         run: |
           gh release download "$BASE_RELEASE" -R chenming0v0/MoFo-Remote --pattern '*-android-arm64.apk' --dir "$RUNNER_TEMP/base-apk"
           python3 - <<'PY'
           import os
           import shutil
+          import json
           from pathlib import Path
-          from struct import pack_into, unpack_from
           from zipfile import ZipFile
 
           apk, = (Path(os.environ['RUNNER_TEMP']) / 'base-apk').glob('*.apk')
@@ -56,7 +56,7 @@ jobs:
           jni.mkdir(parents=True, exist_ok=True)
           assets.mkdir(parents=True, exist_ok=True)
           libraries = (
-              'liboreach_engine.so', 'liboreach_android_host.so', 'liboreach_android_media.so',
+              'liboreach_android_host.so', 'liboreach_android_media.so',
               'liboreach_media_client.so', 'liboreach_tsnet.so', 'libc++_shared.so',
           )
           with ZipFile(apk) as archive:
@@ -65,26 +65,31 @@ jobs:
                       shutil.copyfileobj(source, target)
               (assets / 'release-media.json').write_bytes(archive.read('assets/release-media.json'))
 
-          # UniFFI 0.33 只读取 SHT_SYMTAB，APK 裁剪后仍保留动态导出的元数据。
-          # 仅在 ARM64 ELF 的生成器副本中把动态符号表标记为普通符号表。
-          elf = bytearray((jni / 'liboreach_engine.so').read_bytes())
-          section_start, = unpack_from('<Q', elf, 40)
-          entry_size, entry_count = unpack_from('<HH', elf, 58)
-          headers = range(section_start, section_start + entry_size * entry_count, entry_size)
-          section_types = {unpack_from('<I', elf, header + 4)[0]: header for header in headers}
-          if 2 not in section_types:
-              pack_into('<I', elf, section_types[11] + 4, 2)
-          bindgen_input = Path(os.environ['RUNNER_TEMP']) / 'uniffi-input'
-          bindgen_input.mkdir()
-          (bindgen_input / 'liboreach_engine.so').write_bytes(elf)
+          (assets / 'diagnostic-build.json').write_text(json.dumps({
+              'kind': 'android-diagnostic', 'source': os.environ['GITHUB_SHA'],
+              'baseline_release': os.environ['BASE_RELEASE'], 'baseline_apk_bytes': apk.stat().st_size,
+              'rebuilt_libraries': ['liboreach_engine.so'], 'reused_libraries': list(libraries),
+          }, indent=2) + '\n', encoding='utf-8')
           PY
-      - name: Generate Kotlin bindings for the packaged engine
+      - name: Build ARM64 engine and generate matching Kotlin bindings
         working-directory: engine
+        env:
+          CARGO_PROFILE_RELEASE_STRIP: none
+          CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS: '-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384 -C link-arg=-Wl,-soname,liboreach_engine.so'
         run: |
+          NDK_BIN="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_BIN/aarch64-linux-android24-clang"
+          export CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android24-clang"
+          export CXX_aarch64_linux_android="$NDK_BIN/aarch64-linux-android24-clang++"
+          export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
+          export OREACH_ANDROID_HOST_LIB_DIR="$GITHUB_WORKSPACE/androidApp/build/generated/jniLibs/arm64-v8a"
+          cargo +1.100.1 build --locked --release --target aarch64-linux-android -p oreach-ffi --lib
           cargo +1.100.1 run --locked -p oreach-bindgen -- \
-            generate "$RUNNER_TEMP/uniffi-input/liboreach_engine.so" \
+            generate target/aarch64-linux-android/release/liboreach_engine.so \
             --language kotlin --config ffi/uniffi-android.toml \
             --out-dir "$GITHUB_WORKSPACE/androidApp/build/generated/uniffi/kotlin" --no-format
+          install -m 644 target/aarch64-linux-android/release/liboreach_engine.so "$OREACH_ANDROID_HOST_LIB_DIR/liboreach_engine.so"
+          "$NDK_BIN/llvm-strip" --strip-unneeded "$OREACH_ANDROID_HOST_LIB_DIR/liboreach_engine.so"
       - name: Assemble signed Android ARM64 APK
         env:
           KEYSTORE_B64: ${{ secrets.CONTROL2_KEYSTORE_B64 }}
@@ -101,7 +106,7 @@ jobs:
             -PandroidAbis=arm64-v8a "-PoreachOfficialOrigin=$OFFICIAL_ORIGIN" "-PoreachDiagnosticBuild=$GITHUB_SHA" \
             :androidApp:assembleRelease -x :androidApp:verifyNativeInputs -x :androidApp:verifyReleaseSigning
           install -D -m 644 androidApp/build/outputs/apk/release/androidApp-release.apk \
-            dist/Chenova-Oreach-v0.2.0-control2.1-beta.3.3-android-arm64.apk
+            dist/Chenova-Oreach-v0.2.0-control2.1-beta.3.4-android-arm64.apk
       - uses: actions/upload-artifact@v4
         with:
           name: oreach-android-diagnostic-arm64
