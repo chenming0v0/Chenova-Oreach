@@ -128,7 +128,7 @@ fun RemoteKeyboardPanel(
             val indicator = rememberPrototypeIndicator()
             Box(Modifier.align(Alignment.Center)) {
             Row(horizontalArrangement = Arrangement.spacedBy(60.dp)) {
-                RemoteKeyboardTab.entries.forEach { tab ->
+                listOf(RemoteKeyboardTab.IME, RemoteKeyboardTab.SHORTCUTS, RemoteKeyboardTab.PC).forEach { tab ->
                     val on = keyboardTab == tab
                     Box(
                         modifier = indicator.anchor(tab)
@@ -182,7 +182,7 @@ fun RemoteKeyboardPanel(
                 .prototypeEnter(kind = PrototypeEnter.Page, sequenceKey = keyboardTab to keyboardPage),
         ) {
             when (keyboardTab) {
-                RemoteKeyboardTab.IME -> ImeKeyboard(state, input, textEnabled, keyboardEnabled, onClose, onToast)
+                RemoteKeyboardTab.IME, RemoteKeyboardTab.DRAFT -> ImeKeyboard(state, input, textEnabled, keyboardEnabled, onClose, onToast)
                 RemoteKeyboardTab.SHORTCUTS -> ShortcutKeyboard(keyboardEnabled, onKey = input::chord, onEdit = { onToast("快捷键编辑暂未开放") })
                 RemoteKeyboardTab.PC -> PcKeyboard(state, input, keyboardEnabled)
                 null -> Unit
@@ -374,9 +374,9 @@ private fun RowScope.ImeFunctionKey(
 }
 
 @Composable
-private fun ShortcutKeyboard(enabled: Boolean, onKey: (String) -> Unit, onEdit: () -> Unit) {
+internal fun ShortcutKeyboard(enabled: Boolean, onKey: (String) -> Unit, onEdit: (() -> Unit)? = null) {
     val cells = buildList {
-        add(ShortcutCell("编辑", "编辑快捷键", true, null))
+        if (onEdit != null) add(ShortcutCell("编辑", "编辑快捷键", true, null))
         shortcutItems.forEach { (key, desc) -> add(ShortcutCell(key, desc, false, key)) }
     }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -391,7 +391,7 @@ private fun ShortcutKeyboard(enabled: Boolean, onKey: (String) -> Unit, onEdit: 
                         modifier = Modifier.weight(1f),
                         enabled = enabled || cell.edit,
                         onClick = {
-                            if (cell.edit) onEdit() else cell.key?.let(onKey)
+                            if (cell.edit) onEdit?.invoke() else cell.key?.let(onKey)
                         },
                     )
                 }
@@ -464,7 +464,7 @@ private fun ShortcutTile(
 }
 
 @Composable
-private fun PcKeyboard(state: RemoteSessionState, input: RemoteInputController, enabled: Boolean) {
+internal fun PcKeyboard(state: RemoteSessionState, input: RemoteInputController, enabled: Boolean) {
     val modifiers = listOf("Ctrl", "Shift", "Alt", "Win")
     val rows = if (state.keyboardPage == 0) pcFirstPage else pcSecondPage
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -583,7 +583,7 @@ private fun PcComboKey(
 }
 
 @Composable
-private fun PcKeycap(
+internal fun PcKeycap(
     label: String?,
     modifier: Modifier,
     highlighted: Boolean = false,

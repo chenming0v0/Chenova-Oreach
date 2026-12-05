@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -83,6 +84,7 @@ fun PhoneRemoteScreen(
     val onExit = { input.releaseAll(); state.requestStop() }
     val onMinimize = { input.releaseAll(); state.requestMinimize() }
     val closeKeyboard = { input.releaseAll(); state.modifiers = emptyList(); state.keyboardTab = null }
+    val openKeyboard = { if (input.enabled) { input.releaseAll(); state.openPhoneKeyboard() } }
     BindPhoneSessionBack {
         when {
             pip -> false
@@ -119,29 +121,34 @@ fun PhoneRemoteScreen(
         }
     }
     val keyboardOpen = state.keyboardTab != null
+    val keyboardTabs = state.phoneKeyboardTabs
+    LaunchedEffect(state.keyboardTab, keyboardTabs, state.canControl, state.minimized) {
+        val tab = state.keyboardTab ?: return@LaunchedEffect
+        if (!state.canControl || state.minimized || keyboardTabs.isEmpty()) closeKeyboard()
+        else if (tab !in keyboardTabs) { input.releaseAll(); state.openPhoneKeyboard() }
+    }
     val editOverlay = keymap.edit
     val barHidden = state.hideBar == HideBarMode.ALL ||
         (state.hideBar == HideBarMode.KEYMAP && keymap.on)
-    val railWidth = if (state.fullscreen || pip) 0.dp else 72.dp
+    val compactKeyboard = !pip && (state.keyboardTab == RemoteKeyboardTab.IME || state.keyboardTab == RemoteKeyboardTab.DRAFT)
+    val railWidth = if (state.fullscreen || pip || keyboardOpen) 0.dp else 72.dp
     val operationTarget = if (guideStep == 0) Modifier else Modifier.onGloballyPositioned { operationBounds = it.boundsInRoot() }
 
-    Box(modifier.fillMaxSize().background(Color.Black)) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .padding(end = railWidth)
-                .clipToBounds(),
-        ) {
-            PhoneStage(
-                state = state,
-                keymap = keymap,
-                guideStep = guideStep,
-                modalOpen = powerConfirm != null || state.exitConfirmOpen,
-                input = input,
-                onToast = onToast,
-                mediaContent = mediaContent,
-                modifier = Modifier.fillMaxSize(),
-            )
+    Box(modifier.fillMaxSize().background(Color.Black).then(if (compactKeyboard) Modifier.imePadding() else Modifier)) {
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxWidth().padding(end = railWidth).clipToBounds()) {
+                PhoneStage(
+                    state = state,
+                    keymap = keymap,
+                    guideStep = guideStep,
+                    modalOpen = powerConfirm != null || state.exitConfirmOpen,
+                    input = input,
+                    onToast = onToast,
+                    mediaContent = mediaContent,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            if (compactKeyboard) PhoneKeyboardPanel(state, input, closeKeyboard, onToast, Modifier.fillMaxWidth())
         }
 
         if (!pip) {
@@ -168,15 +175,7 @@ fun PhoneRemoteScreen(
                             input.releaseAll()
                             if (state.panelOpen) state.closePanel() else state.openPanel(RemotePanelPage.MAIN)
                         },
-                        onKeyboard = {
-                            input.releaseAll()
-                            state.closePanel()
-                            if (state.keyboardTab == null) state.keyboardTab = when {
-                                !state.actions.keyboardAvailable -> RemoteKeyboardTab.IME
-                                !state.actions.textAvailable && state.lastKeyboardTab == RemoteKeyboardTab.IME -> RemoteKeyboardTab.PC
-                                else -> state.lastKeyboardTab
-                            }
-                        },
+                        onKeyboard = openKeyboard,
                         onShowDesktop = {
                             input.chord("Win+D")
                         },
@@ -185,7 +184,7 @@ fun PhoneRemoteScreen(
                         },
                         modifier = Modifier.align(Alignment.CenterEnd),
                         opsModifier = operationTarget,
-                        keyboardEnabled = input.enabled && (state.actions.keyboardAvailable || state.actions.textAvailable),
+                        keyboardEnabled = input.enabled && keyboardTabs.isNotEmpty(),
                         shortcutsEnabled = input.enabled && state.actions.keyboardAvailable,
                     )
                 }
@@ -217,6 +216,7 @@ fun PhoneRemoteScreen(
                             state.closePanel()
                             if (canShowGuide) { input.releaseAll(); guideStep = 1 }
                         },
+                        onOpenKeyboard = openKeyboard,
                         onEditKeymap = {
                             state.closePanel()
                             state.keyboardTab = null
@@ -233,8 +233,8 @@ fun PhoneRemoteScreen(
                 }
             }
 
-            if (keyboardOpen) {
-                RemoteKeyboardPanel(
+            if (keyboardOpen && !compactKeyboard) {
+                PhoneKeyboardPanel(
                     state = state,
                     input = input,
                     onClose = closeKeyboard,
@@ -389,7 +389,8 @@ private fun RemoteDesk(
 ) {
     val view3d = input.enabled && keymap.on && !keymap.edit && keymap.v3d.on && state.runtime.pointerCaptured == true
     val options = remoteSurfaceOptions(state, LocalWindowInfo.current.isWindowFocused,
-        blocked = keymap.edit || guideStep != 0 || modalOpen || state.panelOpen || state.keyboardTab != null,
+        blocked = keymap.edit || guideStep != 0 || modalOpen || state.panelOpen,
+        keyboardPanelOpen = state.keyboardTab != null,
         pointerOwnedByKeymap = view3d, pinchZoom = keymap.pinchZoom,
         pointerCaptureRequested = input.enabled && keymap.on && !keymap.edit && keymap.v3d.on).forPresentation(state.runtime)
     Box(modifier) {
@@ -398,7 +399,9 @@ private fun RemoteDesk(
             KeymapLayer(
                 state = keymap, input = input,
                 onFunction = { when (it) {
-                    io.github.chenming0v0.oreach.ui.keymap.KeymapFunction.KEYBOARD -> state.keyboardTab = state.lastKeyboardTab
+                    io.github.chenming0v0.oreach.ui.keymap.KeymapFunction.KEYBOARD -> if (input.enabled) {
+                        input.releaseAll(); state.openPhoneKeyboard()
+                    }
                     io.github.chenming0v0.oreach.ui.keymap.KeymapFunction.HIDE_KEYS -> { input.releaseAll(); keymap.toggle() }
                 } },
                 modifier = Modifier.fillMaxSize(), pointerCaptured = state.runtime.pointerCaptured,

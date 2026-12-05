@@ -23,8 +23,11 @@ internal class AndroidPointerCaptureState {
 @Composable
 fun rememberAndroidRemotePlatform(port: AndroidMediaPort): UiRemotePlatform = remember(port) {
     val pointerCapture = AndroidPointerCaptureState()
+    val physicalKeyboards = mutableStateOf<List<String>?>(null)
     UiRemotePlatform(
-        content = { shared, modifier, options -> AndroidMediaContent(port, shared, modifier, options, pointerCapture) },
+        content = { shared, modifier, options ->
+            AndroidMediaContent(port, shared, modifier, options, pointerCapture) { physicalKeyboards.value = it }
+        },
         presentation = { shared ->
             val local by port.coordinator.state.collectAsState()
             val pointerCaptured by pointerCapture.state.collectAsState()
@@ -45,6 +48,8 @@ fun rememberAndroidRemotePlatform(port: AndroidMediaPort): UiRemotePlatform = re
                     pinchZoomAvailable = size != null,
                     displayOptionsAvailable = size != null,
                     pointerCaptured = pointerCaptured,
+                    directImeAvailable = true,
+                    physicalKeyboardNames = physicalKeyboards.value,
                     pictureInPicture = pip.active && pip.session?.authorization == shared.authorization && pip.session?.target == shared.target,
                     inputSuspended = pip.inputBlocked,
                     enterPip = port.pip.action(shared),

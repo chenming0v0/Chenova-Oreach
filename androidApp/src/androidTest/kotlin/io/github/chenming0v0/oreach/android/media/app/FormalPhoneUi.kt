@@ -85,7 +85,7 @@ internal class FormalPhoneUi(private val ui: CloudMediaUi) {
         }
     }
     fun sendText(text: String) {
-        tap("键盘", "keyboard_opened"); tap("输入法", "ime_selected")
+        tap("键盘", "keyboard_opened"); tap("编辑后发送", "ime_selected")
         val field = requireNotNull(ui.device.wait(Until.findObject(By.clazz("android.widget.EditText")), 5000))
         field.text = text
         ui.hideKeyboardWithoutLeavingActivity()

@@ -625,6 +625,7 @@ fun RemoteValueRow(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     chevron: Boolean = onClick != null,
+    description: String? = null,
 ) {
     Row(
         modifier = modifier
@@ -649,6 +650,9 @@ fun RemoteValueRow(
                     color = if (enabled) Color.White else Color.White.copy(alpha = 0.5f),
                 ),
             )
+            description?.let {
+                BasicText(it, style = TextStyle(fontSize = 12.sp, color = Color.White.copy(alpha = 0.6f)))
+            }
         }
         value?.let {
             BasicText(

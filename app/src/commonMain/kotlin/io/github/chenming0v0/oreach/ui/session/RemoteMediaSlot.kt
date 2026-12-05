@@ -12,21 +12,28 @@ fun remoteSurfaceOptions(
     pointerOwnedByKeymap: Boolean = false,
     pinchZoom: Boolean = false,
     pointerCaptureRequested: Boolean = false,
-): RemoteSurfaceOptions = RemoteSurfaceOptions(
-    nativePointerEnabled = state.canControl && !state.minimized && focused && !blocked && !pointerOwnedByKeymap,
-    touchMode = state.touchMode,
-    tabletMode = state.tabletMode && state.actions.tabletModeAvailable,
-    rightButtonMode = state.rightButtonMode && state.actions.rightButtonAvailable,
-    pinchZoom = pinchZoom && state.actions.pinchZoomAvailable && !state.minimized,
-    independentPointerEnabled = state.canControl && !state.minimized && !blocked && !pointerOwnedByKeymap,
-    pointerCaptureRequested = pointerCaptureRequested && state.canControl && !state.minimized && focused && !blocked,
-    textInput = state.keyboardTab == RemoteKeyboardTab.IME && state.canControl && !state.minimized &&
-        focused && !pointerOwnedByKeymap,
-    relativeMouse = state.relativeMouse && state.canControl && !state.minimized && !blocked,
-    textMode = state.textMode && state.canControl && !state.minimized && !blocked,
-    systemKeys = state.systemKeys && state.canControl && !state.minimized && !blocked,
-    displayMode = state.displayMode, avoidDisplayCutout = state.notchAdaptive,
-)
+    keyboardPanelOpen: Boolean = false,
+): RemoteSurfaceOptions {
+    val canSend = state.canControl && !state.minimized && !blocked
+    val stageInput = canSend && !keyboardPanelOpen
+    return RemoteSurfaceOptions(
+        nativePointerEnabled = stageInput && focused && !pointerOwnedByKeymap,
+        nativeKeyboardEnabled = stageInput && focused,
+        touchMode = state.touchMode,
+        tabletMode = state.tabletMode && state.actions.tabletModeAvailable,
+        rightButtonMode = state.rightButtonMode && state.actions.rightButtonAvailable,
+        pinchZoom = pinchZoom && state.actions.pinchZoomAvailable && !state.minimized,
+        independentPointerEnabled = stageInput && !pointerOwnedByKeymap,
+        pointerCaptureRequested = pointerCaptureRequested && stageInput && focused,
+        textInput = canSend && focused && state.keyboardTab == RemoteKeyboardTab.IME &&
+            state.actions.directImeAvailable && state.actions.textAvailable,
+        imeShowRequest = state.imeShowRequest,
+        relativeMouse = state.relativeMouse && stageInput,
+        textMode = state.textMode && stageInput,
+        systemKeys = state.systemKeys && stageInput,
+        displayMode = state.displayMode, avoidDisplayCutout = state.notchAdaptive,
+    )
+}
 
 @Composable
 internal fun RemoteMediaSlot(

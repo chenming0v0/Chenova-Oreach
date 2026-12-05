@@ -104,6 +104,7 @@ enum class RemoteKeyboardTab(val label: String) {
     IME("输入法"),
     SHORTCUTS("快捷键"),
     PC("电脑键盘"),
+    DRAFT("编辑后发送"),
 }
 
 enum class TouchMode(val label: String) {
@@ -162,7 +163,16 @@ class RemoteSessionState(
         private set
     var lineReturnPage by mutableStateOf(RemotePanelPage.MAIN)
     var keyboardTab by mutableStateOf<RemoteKeyboardTab?>(null)
-    var lastKeyboardTab by mutableStateOf(RemoteKeyboardTab.PC)
+    var lastKeyboardTab by mutableStateOf(RemoteKeyboardTab.IME)
+    var imeShowRequest by mutableStateOf(0)
+        private set
+    val phoneKeyboardTabs get() = RemoteKeyboardTab.entries.filter { tab ->
+        when (tab) {
+            RemoteKeyboardTab.IME -> actions.textAvailable && actions.directImeAvailable
+            RemoteKeyboardTab.DRAFT -> actions.textAvailable && actions.submitTypedText != null
+            RemoteKeyboardTab.PC, RemoteKeyboardTab.SHORTCUTS -> actions.keyboardAvailable
+        }
+    }
     internal var imeDraft by mutableStateOf("")
         private set
     private var imeDraftRevision = 0
@@ -255,6 +265,18 @@ class RemoteSessionState(
     }
     fun unavailable(label: String) { notice = "$label：当前平台不可用" }
     fun clearNotice() { notice = null }
+    fun openPhoneKeyboard(preferred: RemoteKeyboardTab = lastKeyboardTab) {
+        if (!canControl || minimized || runtime.inputSuspended || runtime.pictureInPicture) return
+        val tabs = phoneKeyboardTabs
+        val fallback = if (actions.keyboardAvailable) RemoteKeyboardTab.PC else tabs.firstOrNull()
+        val tab = preferred.takeIf { it in tabs } ?: fallback ?: return
+        closePanel()
+        modifiers = emptyList()
+        keyboardTab = tab
+        lastKeyboardTab = tab
+        if (tab == RemoteKeyboardTab.IME) imeShowRequest++
+    }
+
     internal fun editImeDraft(value: String) {
         if (imeDraft != value) {
             imeDraftRevision++
