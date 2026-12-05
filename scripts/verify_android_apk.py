@@ -12,6 +12,8 @@ import zipfile
 from pathlib import Path
 
 ANDROID = "{http://schemas.android.com/apk/res/android}"
+VERSION_NAME = "0.2.0-control2.1-beta.3.2"
+VERSION_CODE = "6"
 SYSTEM_LIBRARIES = {
     "libc.so", "libm.so", "libdl.so", "liblog.so", "libandroid.so", "libz.so",
     "libjnigraphics.so", "libEGL.so", "libGLESv2.so", "libGLESv3.so", "libOpenSLES.so",
@@ -28,8 +30,8 @@ def verify_manifest(path, abi, debug):
     manifest = ET.parse(path).getroot()
     expected_id = "io.github.chenming0v0.oreach.control2" + (".debug" if debug else "")
     require(manifest.get("package") == expected_id, "applicationId 不符合契约")
-    require(manifest.get(ANDROID + "versionName") == "0.2.0-control2.1-beta.3.1", "versionName 不符合契约")
-    require(manifest.get(ANDROID + "versionCode") == "5", "versionCode 不符合契约")
+    require(manifest.get(ANDROID + "versionName") == VERSION_NAME, "versionName 不符合契约")
+    require(manifest.get(ANDROID + "versionCode") == VERSION_CODE, "versionCode 不符合契约")
     sdk = manifest.find("uses-sdk")
     require(sdk is not None, "缺少 SDK 声明")
     require(sdk.get(ANDROID + "minSdkVersion") == "24", "minSdk 必须为 24")
@@ -62,7 +64,7 @@ def verify_manifest(path, abi, debug):
                   if item.get(ANDROID + "name") == "io.github.chenming0v0.oreach.android.MainActivity"]
     require(len(activities) == 1 and activities[0].get(ANDROID + "exported") == "true", "启动 Activity 配置错误")
     require(debug or abi == "arm64-v8a", "release 仅允许 arm64-v8a")
-    return {"application_id": expected_id, "version": "0.2.0-control2.1-beta.3.1", "min_sdk": 24, "target_sdk": 37}
+    return {"application_id": expected_id, "version": VERSION_NAME, "min_sdk": 24, "target_sdk": 37}
 
 
 def verify_elf(data, name, abi):
