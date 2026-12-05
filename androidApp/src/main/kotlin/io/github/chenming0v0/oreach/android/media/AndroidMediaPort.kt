@@ -45,6 +45,7 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
         coordinator.scope.launch(Dispatchers.Main.immediate) { verifiedPip.collect { pip.refresh() } }
         coordinator.scope.launch {
             try {
+                coordinator.streamConfiguration.owner.restorePreferences()
                 bindings.configure(); configured = true
                 mutable.update { it.copy(clientAvailable = true, hostAvailable = true, clientReason = "", hostReason = "") }
             } catch (failure: Exception) { mutable.update { it.copy(clientReason = failure.message.orEmpty(), hostReason = failure.message.orEmpty()) } }

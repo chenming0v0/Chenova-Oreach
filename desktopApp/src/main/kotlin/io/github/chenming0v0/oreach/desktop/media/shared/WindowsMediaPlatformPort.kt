@@ -26,10 +26,11 @@ internal class WindowsMediaPlatformPort(
     private val applicationScope: CoroutineScope,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Swing,
     private val configurationError: String? = null,
+    private val streamConfiguration: StreamConfigurationOwner = StreamConfigurationOwner(),
 ) : MediaPlatformPort {
     private val mutable = MutableStateFlow(MediaPlatformState(volume = 0))
     override val state = mutable.asStateFlow()
-    private val streamConfiguration = StreamConfigurationOwner()
+
     private val currentStream = WindowsCurrentStreamConfiguration(streamConfiguration, backend, enabled = true, onDisplayChanged = ::updateDisplay)
     override val streamConfigurationPort: StreamConfigurationPort get() = currentStream.port
     private val remoteMutable = MutableStateFlow<RemoteDisplay?>(null)
@@ -72,6 +73,7 @@ internal class WindowsMediaPlatformPort(
 
     suspend fun load() = withContext(dispatcher) {
         try {
+            streamConfiguration.restorePreferences()
             check(configurationError == null) { configurationError.orEmpty() }
             val local = localCapabilities()
             headlessHostAvailable = hasNoWindowsDisplay(local) && backend.superScreenAvailable()

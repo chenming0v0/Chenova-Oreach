@@ -31,7 +31,7 @@ class RemoteStreamConfigurationTest {
             bitrateKbps = StreamConfigurationPolicy.defaultBitrateKbps(StreamMode(1280, 720, 30))))
         assertEquals(listOf(30, 120), remoteNextFpsChoices(config, true).filter { it.enabled }.map { it.value })
         val sent = mutableListOf<StreamPreference>()
-        val state = RemoteSessionState(info(config), RemoteSessionActions(stop = {}, saveNextStream = { sent.add(it) }))
+        val state = RemoteSessionState(info(config), RemoteSessionActions(stop = {}, saveNextStream = { value, _ -> sent.add(value) }))
         state.saveNextFps(120)
         assertEquals(11059, sent.single().bitrateKbps)
         assertEquals(120, sent.single().fps)
@@ -43,7 +43,7 @@ class RemoteStreamConfigurationTest {
         assertEquals(listOf("自动", "高清", "超清", "原画"), choices.filter { it.enabled }.map { it.value })
         assertNull(choices.single { it.value == "原画" }.reason)
         val sent = mutableListOf<StreamPreference>()
-        val state = RemoteSessionState(info(), RemoteSessionActions(stop = {}, saveNextStream = { sent.add(it) }))
+        val state = RemoteSessionState(info(), RemoteSessionActions(stop = {}, saveNextStream = { value, _ -> sent.add(value) }))
         state.saveNextQuality("原画")
         state.saveNextBitrate(500)
         assertEquals(listOf(30000, 500000), sent.map { it.bitrateKbps })
@@ -59,7 +59,7 @@ class RemoteStreamConfigurationTest {
         val sent = mutableListOf<StreamPreference>()
         var currentWrites = 0
         val original = info(configuration(120)).copy(fps = 30, bitrateMbps = 8)
-        val state = RemoteSessionState(original, RemoteSessionActions(stop = {}, saveNextStream = { sent.add(it) },
+        val state = RemoteSessionState(original, RemoteSessionActions(stop = {}, saveNextStream = { value, _ -> sent.add(value) },
             setFps = { currentWrites++ }, setBitrate = { currentWrites++ }, setQuality = { currentWrites++ }))
         state.saveNextFps(120)
         state.saveNextQuality("超清")
@@ -76,7 +76,7 @@ class RemoteStreamConfigurationTest {
     @Test fun unavailableModesAndOutOfRangeBudgetDoNotStopOrSubmit() {
         var stopped = 0
         val sent = mutableListOf<StreamPreference>()
-        val state = RemoteSessionState(info(), RemoteSessionActions(stop = { stopped++ }, saveNextStream = { sent.add(it) }))
+        val state = RemoteSessionState(info(), RemoteSessionActions(stop = { stopped++ }, saveNextStream = { value, _ -> sent.add(value) }))
         state.saveNextFps(120); state.saveNextBitrate(501)
         assertTrue(sent.isEmpty()); assertEquals(0, stopped); assertFalse(state.stopRequested)
     }
@@ -100,7 +100,7 @@ class RemoteStreamConfigurationTest {
 
     @Test fun confirmedStoreProjectionIsRequiredBeforeCheckmarkChanges() {
         val original = info()
-        val state = RemoteSessionState(original, RemoteSessionActions(stop = {}, saveNextStream = {}))
+        val state = RemoteSessionState(original, RemoteSessionActions(stop = {}, saveNextStream = { _, _ -> }))
         state.saveNextQuality("超清")
         assertEquals("高清", state.info.streamConfiguration?.nextPreference?.qualityPreset)
         val saved = original.copy(streamConfiguration = configuration().copy(nextPreference = StreamPreference(
