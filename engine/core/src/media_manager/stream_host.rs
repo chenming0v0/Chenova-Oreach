@@ -18,7 +18,11 @@ pub(crate) fn incoming(run: &Running, message: Envelope) {
     }
     let capability = run.stream_capability();
     let mut state = run.state.lock().unwrap();
-    if let Body::Prepare { options } = &message.body {
+    if let Body::Prepare {
+        options,
+        display_id,
+    } = &message.body
+    {
         if run.role != MediaRole::Host {
             return;
         }
@@ -35,7 +39,10 @@ pub(crate) fn incoming(run: &Running, message: Envelope) {
                 r.key.revision,
                 message.body.clone(),
             );
-            if !message.same_transaction(&original) || r.request.options != *options {
+            if !message.same_transaction(&original)
+                || r.request.options != *options
+                || r.display_id != *display_id
+            {
                 let mut response = message;
                 response.body = Body::Rejected {
                     code: StreamErrorCodeV2::RequestConflict,
@@ -61,6 +68,8 @@ pub(crate) fn incoming(run: &Running, message: Envelope) {
             Some(StreamErrorCodeV2::StaleRevision)
         } else if !capability.can_change_current {
             capability.reason
+        } else if display_id.is_some() && !run.peer_supports_display_switch() {
+            Some(StreamErrorCodeV2::UnsupportedOptionChange)
         } else if state.stop.is_some() || state.route.as_ref().is_none_or(|r| r.validate().is_err())
         {
             Some(StreamErrorCodeV2::SessionStopping)
@@ -86,13 +95,14 @@ pub(crate) fn incoming(run: &Running, message: Envelope) {
                 revision: message.to_stream_revision,
             };
             let status = rejection(run, &state, &request, capability, code);
+            let display_id = display_id.clone();
             let mut response = message;
             response.body = Body::Rejected {
                 code,
                 detail: "host当前不能准备流切换".into(),
             };
             if state.stream.records.len() < STREAM_CHANGE_MAX_REQUESTS {
-                let mut saved = record(run, request, status, key);
+                let mut saved = record(run, request, status, key, display_id);
                 saved.replies.push(response.clone());
                 state.stream.records.push(saved);
             }
@@ -131,7 +141,10 @@ pub(crate) fn incoming(run: &Running, message: Envelope) {
             revision: message.to_stream_revision,
         };
         let index = state.stream.records.len();
-        state.stream.records.push(record(run, request, status, key));
+        state
+            .stream
+            .records
+            .push(record(run, request, status, key, display_id.clone()));
         state.stream.active = Some(index);
         state.stream.next_revision = message.to_stream_revision.get().saturating_add(1);
         return;
@@ -249,6 +262,7 @@ pub(crate) async fn run(run: Arc<Running>, index: usize) -> MediaResult<()> {
             key: r.key.clone(),
             from_revision: r.request.expected_stream_revision,
             options: r.request.options.clone(),
+            display_id: r.display_id.clone(),
         }
     };
     if !super::stream_change::supported_host_options(&prepare.options)
@@ -382,7 +396,12 @@ pub(crate) async fn run(run: Arc<Running>, index: usize) -> MediaResult<()> {
             "准备窗口已撤销或超时",
         ));
     }
-    phase(&run, index, StreamPhaseV2::Committing, 10)?;
+    phase(
+        &run,
+        index,
+        StreamPhaseV2::Committing,
+        if prepare.display_id.is_some() { 35 } else { 10 },
+    )?;
     {
         let mut state = run.state.lock().unwrap();
         if state.stop.is_some() {
@@ -445,6 +464,7 @@ pub(crate) async fn run(run: Arc<Running>, index: usize) -> MediaResult<()> {
             permit_id: permit.permit_id.clone(),
             old_host_joined: true,
             route_revision: permit.key.revision,
+            display: joined.display().cloned(),
         },
     )
     .await?;

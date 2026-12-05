@@ -91,6 +91,7 @@ fn prepare(s: &mut StreamState, from: u64, to: u64) -> StreamPermit {
         },
         from_revision: nz(from),
         options: options(if to == 2 { 14000 } else { 8000 }),
+        display_id: None,
     })
     .unwrap()
 }

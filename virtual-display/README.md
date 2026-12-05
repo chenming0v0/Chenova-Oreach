@@ -18,6 +18,7 @@
 oreach-vdd.exe list
 oreach-vdd.exe modes \\.\DISPLAY4
 oreach-vdd.exe lease C:\PrivateAppData\virtual-display 800 600 30
+oreach-vdd.exe super C:\PrivateAppData\virtual-display 1280 720 30
 oreach-vdd.exe recover C:\PrivateAppData\virtual-display
 ```
 
@@ -62,4 +63,8 @@ gh workflow run virtual-display-control2.yml --repo chenming0v0/Chenova-Oreach -
 
 ## 后续装配
 
-详见 `docs/INTEGRATION.md`。本组件尚未接入 engine/UI，也没有手机端流媒体与输入端到端证据。任务84的原始云端失败日志在 `父仓.local/control2-ci/vdd-audit-task84/`；主代理提交修复后再 dispatch。修复交付未执行 Git 写入。
+内置虚拟显示资源的 Windows 安装器按整机安装，自动把固定的签名驱动暂存到 Windows 驱动库。安装后的启动器在打开客户端时由 Windows 请求管理员权限。客户端启动时检查安装登记、文件签名并尝试恢复上一次留下的显示布局。连接期间的虚拟显示 helper 继承客户端权限，切屏和恢复不请求提权。
+
+就绪后，已认证的账号设备会话可从控制端「显示」页启用超级屏或切回普通显示器。缺少活动输出时，同类会话可在采集前启动超级屏。超级屏把本次虚拟输出设为唯一活动显示器，结束或切回普通显示器时恢复会话前记录的布局。实际安装、显示模式和客户端首帧由设备验收确认。
+
+准备包含签名资源的预览版时，用 `scripts/windows-stage.py --virtual-display-assets <目录>` 暂存 `oreach-vdd.exe` 和 `official-driver/`，再用 `scripts/windows-vdd-installer.py` 从应用镜像生成整机安装器。正式再分发遵循 `source-manifest.json` 中的 `production_installable`。便携版没有整机安装登记，只开放普通远控。

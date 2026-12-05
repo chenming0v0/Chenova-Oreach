@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.domain.StreamConfigurationPolicy
+import io.github.chenming0v0.oreach.domain.SessionDisplays
 import io.github.chenming0v0.oreach.ui.theme.PrototypeEnter
 import io.github.chenming0v0.oreach.ui.theme.prototypeEnter
 import io.github.chenming0v0.oreach.ui.keymap.KeymapPanelRows
@@ -379,11 +380,13 @@ private fun LinePage(state: RemoteSessionState, onToast: (String) -> Unit) {
 
 @Composable
 private fun DisplayPage(state: RemoteSessionState) {
-    if (state.info.streamConfiguration != null) PhoneNextStreamControls(state) else LegacyStreamControls(state)
-    RemoteSectionTitle("当前显示屏")
+    val config = state.info.streamConfiguration
+    if (config != null) PhoneNextStreamControls(state) else LegacyStreamControls(state)
+    RemoteSectionTitle("多显示屏")
     PanelCard {
         Column {
-            Row(
+            val displays = config?.currentStream?.displays
+            if (displays == null) Row(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -396,9 +399,20 @@ private fun DisplayPage(state: RemoteSessionState) {
                 Spacer(Modifier.width(12.dp))
                 BasicText(state.info.display?.let { it.name + if (it.virtual) "（虚拟显示屏）" else "" }
                     ?: "正在读取显示屏信息", style = TextStyle(fontSize = 14.sp, color = Color.White))
+            } else {
+                val changeDisplay = state.actions.changeDisplay.takeIf { config.currentChange?.pending != true }
+                displays.displays.forEachIndexed { index, display ->
+                    if (index > 0) OreachDivider()
+                    DisplayChoice("显示屏 ${index + 1} · ${display.name}", display.id, displays.selectedId, changeDisplay)
+                }
+                if (displays.superScreenAvailable) {
+                    if (displays.displays.isNotEmpty()) OreachDivider()
+                    DisplayChoice("超级屏", SessionDisplays.SuperScreenId, displays.selectedId, changeDisplay)
+                }
             }
             OreachDivider()
-            RemoteValueRow(null, "屏幕分辨率", state.info.display?.let { "${it.width} × ${it.height}" } ?: "读取中", enabled = false)
+            RemoteValueRow(null, "屏幕分辨率", displays?.active?.let { "${it.width} × ${it.height}" }
+                ?: state.info.display?.let { "${it.width} × ${it.height}" } ?: "读取中", enabled = false)
             OreachDivider()
             RemoteValueRow(null, "视频分辨率", state.statistics.resolution ?: "等待视频帧", enabled = false)
             OreachDivider()
@@ -421,6 +435,14 @@ private fun DisplayPage(state: RemoteSessionState) {
             onChange = { state.notchAdaptive = it }, enabled = state.actions.displayOptionsAvailable,
         )
     }
+}
+
+@Composable
+private fun DisplayChoice(label: String, id: String, selected: String, change: ((String) -> Unit)?) {
+    val isSelected = id == selected
+    RemoteValueRow(null, label, if (isSelected) "当前" else null,
+        onClick = change?.takeUnless { isSelected }?.let { select -> { select(id) } },
+        enabled = isSelected || change != null)
 }
 
 @Composable

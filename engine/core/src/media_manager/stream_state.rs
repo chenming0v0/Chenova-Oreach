@@ -13,6 +13,8 @@ use std::{
 
 pub(crate) struct Record {
     pub request: StreamChangeRequestV2,
+    pub display_id: Option<String>,
+    pub changed_display: Option<DisplayInfo>,
     pub status: StreamStatusV2,
     pub key: StreamKey,
     pub epoch: u64,

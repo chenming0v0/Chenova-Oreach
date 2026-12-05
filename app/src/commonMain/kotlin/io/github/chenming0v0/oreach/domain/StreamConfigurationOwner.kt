@@ -73,14 +73,19 @@ class StreamConfigurationOwner : StreamConfigurationPort {
         CurrentStreamState.bindOptions(it, key, options)
     }
 
-    fun beginChange(target: MediaTarget, value: StreamPreference, requestId: String,
-        expected: CurrentStreamAttachment? = null): CurrentStreamSubmission? {
+    fun beginChange(target: MediaTarget, value: StreamPreference?, requestId: String,
+        expected: CurrentStreamAttachment? = null, displayId: String? = null): CurrentStreamSubmission? {
         while (true) {
             val current = mutable.value
             if (expected != null && current.currentStream != expected) return null
-            val (next, submission) = CurrentStreamState.begin(current, target, value, requestId) ?: return null
+            val (next, submission) = CurrentStreamState.begin(current, target, value, requestId, displayId) ?: return null
             if (mutable.compareAndSet(current, next)) return submission
         }
+    }
+
+    fun publishDisplays(key: StreamAttemptKey, target: MediaTarget, displays: SessionDisplays): Boolean = update(key) { state ->
+        val stream = state.currentStream ?: return@update null
+        if (state.currentStreamRetired || stream.target != target) null else state.copy(currentStream = stream.copy(displays = displays))
     }
 
     fun observeChange(key: CurrentStreamKey, status: CurrentStreamStatus): Boolean = update(key.attempt) {

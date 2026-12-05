@@ -53,6 +53,7 @@ data class RemoteSessionActions(
     val pinchZoomAvailable: Boolean = surfaceOptionsAvailable,
     val saveNextStream: ((io.github.chenming0v0.oreach.domain.StreamPreference) -> Unit)? = null,
     val changeCurrentStream: ((io.github.chenming0v0.oreach.domain.StreamPreference) -> Unit)? = null,
+    val changeDisplay: ((String) -> Unit)? = null,
     val keyboardAvailable: Boolean = input != null,
     val textAvailable: Boolean = input != null,
     val mouseButtonsAvailable: Boolean = input != null,
