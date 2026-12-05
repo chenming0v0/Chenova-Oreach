@@ -53,7 +53,7 @@ internal fun MediaPanel(controller: MediaSessionController, configurationError: 
                     MediaButton(if (reveal) "隐藏邀请" else "查看并复制邀请", "media-show-invite") { reveal = !reveal }
                     if (reveal) SelectionContainer { Text(invite, modifier = Modifier.testTag("media-invite-value")) }
                 }
-                if (controller.observation.phase == "pairing") Text("正在通过本次授权通道完成 PIN 配对，请稍候。")
+                if (controller.observation.phase == "pairing") Text("正在验证本次会话的媒体证书。")
                 controller.notice?.let { Text(it, modifier = Modifier.testTag("media-error"), color = MiuixTheme.colorScheme.error) }
                 controller.observation.error?.let { Text(it, color = MiuixTheme.colorScheme.error) }
                 MediaButton(if (controller.stopping) "正在回收…" else "取消连接 / 停止并重试", "media-stop", controller.canStop && !controller.stopping) {

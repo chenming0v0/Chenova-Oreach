@@ -51,7 +51,7 @@ def verify_native(record, expected):
     if record.get('status') != 'passed' or record.get('kind') != 'real-native-cached-restart':
         raise ValueError('真实 native/HTTPS 缓存重启尚未通过')
     checks = record.get('checks', {})
-    if set(checks) != CHECKS or record.get('pin_submissions') != 1:
+    if set(checks) != CHECKS or record.get('pin_submissions') != 0:
         raise ValueError('必须执行一次 PIN、双重启和全部六项检查')
     for name in ('one_pair_two_new_native_restarts', 'all_five_missing_cache_entries_fail_without_writes'):
         if checks[name] is not True:
@@ -79,5 +79,5 @@ def verify_native(record, expected):
         raise ValueError('三次启动必须使用不同 native 句柄')
     if record.get('cleanup') != {'client_closed': True, 'host_exited': True, 'host_reader_joined': True}:
         raise ValueError('native 或 host 未完成回收')
-    return {'checks': sorted(CHECKS), 'streams': 3, 'pin_submissions': 1,
+    return {'checks': sorted(CHECKS), 'streams': 3, 'pin_submissions': 0,
             'platform_decode_present': False, 'manager_route_epoch': False}

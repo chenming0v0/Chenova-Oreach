@@ -285,13 +285,20 @@ async fn run(
     if restart.is_some() {
         blocking(s.clone(), |client| client.revalidate_pairing()).await?;
     } else {
-        let request = pairing::request(&s.context, identity.clone())?;
-        let pairing_result:MediaResult<()> = async {
-            tokio::select! {
-                result=tokio::time::timeout(std::time::Duration::from_secs(30),pairing::arm(inner.control.as_ref(),s.lease.clone(),&s.context,&request,s.cancel.clone()))=>result.map_err(|_|ffi::failure(MediaErrorCode::Timeout,MediaStage::Pairing,"等待pair.armed超时"))??,
-                _=s.cancel.wait()=>return Err(ffi::failure(MediaErrorCode::PairingCancelled,MediaStage::Pairing,"配对已取消")),
-            }
-            s.validate()?;let pair_request=request.clone();blocking(s.clone(),move|client|client.pair(&pair_request)).await
+        let attempt = pairing::attempt(&s.context)?;
+        let client_certificate = blocking(s.clone(), |client| client.certificate()).await?;
+        let prepare = PairPrepare {
+            client_unique_id: identity.clone(),
+            client_name: "Oreach".into(),
+            client_certificate,
+        };
+        let pairing_result: MediaResult<()> = async {
+            let server_certificate = tokio::select! {
+                result = tokio::time::timeout(std::time::Duration::from_secs(30), pairing::arm(inner.control.as_ref(), s.lease.clone(), &s.context, &attempt, prepare, s.cancel.clone())) => result.map_err(|_| ffi::failure(MediaErrorCode::Timeout, MediaStage::Pairing, "等待主机证书超时"))??,
+                _ = s.cancel.wait() => return Err(ffi::failure(MediaErrorCode::Cancelled, MediaStage::Pairing, "连接已取消")),
+            };
+            let request = NativePairRequest { schema_version: SchemaVersion, attempt: attempt.clone(), client_unique_id: identity.clone(), server_certificate };
+            blocking(s.clone(), move |client| client.authenticate(&request)).await
         }.await;
         let payload = if s.cancel.is_cancelled() {
             PairingPayload::Cancel {
@@ -307,7 +314,7 @@ async fn run(
             std::time::Duration::from_secs(5),
             inner.control.send(
                 s.lease.clone(),
-                pairing::message(&s.context, &request.attempt, payload),
+                pairing::message(&s.context, &attempt, payload),
             ),
         )
         .await

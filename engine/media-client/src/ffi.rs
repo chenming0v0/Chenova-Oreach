@@ -133,7 +133,8 @@ pub struct NativeLibrary {
     _library: Library,
     create: Create,
     configure: Configure,
-    pair: JsonCall,
+    certificate: List,
+    authenticate: JsonCall,
     revalidate_pairing: Option<Simple>,
     launch: JsonCall,
     list: List,
@@ -191,7 +192,8 @@ impl NativeLibrary {
         Ok(Arc::new(Self {
             create: symbol(&library, b"oreach_media_client_create_v1\0")?,
             configure: symbol(&library, b"oreach_media_client_configure_v1\0")?,
-            pair: symbol(&library, b"oreach_media_client_pair_v1\0")?,
+            certificate: symbol(&library, b"oreach_media_client_certificate_v1\0")?,
+            authenticate: symbol(&library, b"oreach_media_client_authenticate_v1\0")?,
             revalidate_pairing: library
                 .get::<Simple>(b"oreach_media_client_revalidate_pairing_v2\0")
                 .ok()
@@ -283,8 +285,28 @@ impl NativeClient {
             )
         })
     }
-    pub fn pair(&self, r: &NativePairRequest) -> MediaResult<()> {
-        self.json(r, self.library.pair)
+    pub fn certificate(&self) -> MediaResult<String> {
+        let mut data = vec![0; 16384];
+        let mut out = buffer(&mut data);
+        checked(|e| unsafe { (self.library.certificate)(self.handle, &mut out, e) })?;
+        if out.written == 0 || out.written > data.len() as u64 {
+            return Err(failure(
+                MediaErrorCode::InvalidInput,
+                MediaStage::Authorization,
+                "客户端证书长度无效",
+            ));
+        }
+        data.truncate(out.written as usize);
+        String::from_utf8(data).map_err(|_| {
+            failure(
+                MediaErrorCode::InvalidInput,
+                MediaStage::Authorization,
+                "客户端证书编码无效",
+            )
+        })
+    }
+    pub fn authenticate(&self, r: &NativePairRequest) -> MediaResult<()> {
+        self.json(r, self.library.authenticate)
     }
     pub fn revalidate_pairing(&self) -> MediaResult<()> {
         let revalidate = self.library.revalidate_pairing.ok_or_else(|| {

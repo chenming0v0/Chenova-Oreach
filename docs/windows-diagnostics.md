@@ -12,7 +12,7 @@ Windows 宿主记录远控会话的首次断线原因，以及已认证客户端
 - `tailnet.log`：每五秒保活状态和首次终止原因。授权终态直接落盘，不依赖界面轮询。
 - `host.log`：宿主输出分类、进程启动/退出、退出码、停止/强制终止以及健康检查来源。
 
-`host.handshake_completed` 记录成功结果、`pin_submitted` 与 `cached_identity`。已有身份重连应记录 `success=true pin_submitted=false cached_identity=true`；失败时保留原始错误，停止后不会留下等待任务。
+`host.handshake_completed` 记录媒体会话标识、代次、握手结果以及 `method=session_certificate`。重连成功时会清除本轮等待，失败原因保存在宿主诊断中。
 
 三类日志各保留当前和上一份，每份约 2 MiB，总占用约 12 MiB。`unix_ms` 是 Unix 毫秒，可与手机日志时间对齐；`pid` 为当前应用进程，`host_pid` 为本次 Sunshine 进程。宿主健康检查的 `source` 区分授权、进程、桌面、显示、采集或流状态。停止前保留采集失败标志、模式失败原因和断连计数。
 

@@ -22,6 +22,7 @@ pub(crate) struct Selection {
     pub grant: SessionGrant,
     pub route_id: String,
     pub session_id: Option<String>,
+    pub initiator: bool,
     pub bind_addr: String,
     pub advertise_addr: Option<String>,
 }
@@ -242,7 +243,7 @@ fn establish(
     Option<super::relay::Lifetime>,
 )> {
     let p = &s.profile;
-    let target = s.session_id.is_some();
+    let target = !s.initiator;
     if s.relay && s.grant != SessionGrant::MediaSession {
         return Err(Error::new("permission_denied", "诊断不可选择媒体中继"));
     }

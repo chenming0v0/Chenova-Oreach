@@ -182,7 +182,7 @@ impl HostBackend for Host {
         attempt: AttemptKey,
         request: PairPrepare,
         operation: OperationContext,
-    ) -> MediaFuture<'_, ()> {
+    ) -> MediaFuture<'_, String> {
         Box::pin(async move {
             self.job()?.check_media()?;
             {
@@ -195,14 +195,6 @@ impl HostBackend for Host {
                 .arm_pairing(lease, attempt, request, operation)
                 .await
         })
-    }
-    fn submit_pairing_pin(
-        &self,
-        lease: Arc<SessionLease>,
-        request: PairingPin,
-        operation: OperationContext,
-    ) -> MediaFuture<'_, ()> {
-        self.native.submit_pairing_pin(lease, request, operation)
     }
     fn cancel_pairing(&self, attempt: &AttemptKey) -> MediaResult<()> {
         self.native.cancel_pairing(attempt)

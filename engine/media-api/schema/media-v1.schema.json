@@ -47,11 +47,6 @@
       "type": "integer",
       "const": 1
     },
-    "SecretPin": {
-      "type": "string",
-      "pattern": "^[0-9]{4}$",
-      "writeOnly": true
-    },
     "MediaRole": {
       "type": "string",
       "enum": [
@@ -1309,43 +1304,13 @@
         }
       }
     },
-    "PairingPin": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "schema_version",
-        "media_id",
-        "generation",
-        "attempt_id",
-        "pin"
-      ],
-      "properties": {
-        "schema_version": {
-          "$ref": "#/$defs/SchemaVersion"
-        },
-        "media_id": {
-          "$ref": "#/$defs/MediaSessionId"
-        },
-        "generation": {
-          "$ref": "#/$defs/Generation"
-        },
-        "attempt_id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "pin": {
-          "$ref": "#/$defs/SecretPin"
-        }
-      }
-    },
     "PairPrepare": {
       "type": "object",
       "additionalProperties": false,
       "required": [
         "client_unique_id",
         "client_name",
-        "pin"
+        "client_certificate"
       ],
       "properties": {
         "client_unique_id": {
@@ -1358,8 +1323,10 @@
           "minLength": 1,
           "maxLength": 128
         },
-        "pin": {
-          "$ref": "#/$defs/SecretPin"
+        "client_certificate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384
         }
       }
     },
@@ -1385,11 +1352,17 @@
           "type": "object",
           "additionalProperties": false,
           "required": [
-            "kind"
+            "kind",
+            "server_certificate"
           ],
           "properties": {
             "kind": {
               "const": "armed"
+            },
+            "server_certificate": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 16384
             }
           }
         },
@@ -2379,8 +2352,7 @@
         "schema_version",
         "attempt",
         "client_unique_id",
-        "client_name",
-        "pin"
+        "server_certificate"
       ],
       "properties": {
         "schema_version": {
@@ -2392,11 +2364,10 @@
         "client_unique_id": {
           "type": "string"
         },
-        "client_name": {
-          "type": "string"
-        },
-        "pin": {
-          "$ref": "#/$defs/SecretPin"
+        "server_certificate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384
         }
       }
     },
@@ -2555,7 +2526,6 @@
             "InputBatchRequest",
             "InputAccepted",
             "AttemptKey",
-            "PairingPin",
             "PairPrepare",
             "PairingPayload",
             "PairingMessage",
@@ -3178,22 +3148,6 @@
             "properties": {
               "value": {
                 "$ref": "#/$defs/AttemptKey"
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "type": {
-                "const": "PairingPin"
-              }
-            }
-          },
-          "then": {
-            "properties": {
-              "value": {
-                "$ref": "#/$defs/PairingPin"
               }
             }
           }

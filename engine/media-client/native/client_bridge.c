@@ -33,13 +33,13 @@ static void cached_identity(Client& c) {
 }
 static void ensure_server(Client& c,bool cached=false) {
     if(c.initialized) return;
-    if(cached) cached_identity(c); else init_identity(c);
+    if(cached) cached_identity(c); else if(c.certificate.data.empty()) init_identity(c);
     init_http();
     int rc=gs_init(&c.server,const_cast<char*>(c.url_address.c_str()),c.config["endpoint"]["base_port"].get<uint16_t>(),nullptr,0,true);
     upstream(c,rc,6,"读取GameStream serverinfo失败");
     require(c.server.serverInfo.serverInfoAppVersion && c.server.serverMajorVersion==7,-3,9,"当前客户端只接受GameStream 7协议");
-    // HTTPS中的已配对状态才可信；无固定证书时必须重新走完整配对。
-    c.server.paired=c.server.paired&&!c.server_der.data.empty(); c.paired=c.server.paired;
+    // 仅接受由本次授权通道或同会话缓存固定的 HTTPS 证书。
+    c.server.paired=c.server.paired&&(!c.candidate_der.data.empty()||!c.server_der.data.empty()); c.paired=c.server.paired;
     c.initialized=true;
 }
 struct OperationDeadline { Client& c; explicit OperationDeadline(Client& c):c(c) { begin(c); } ~OperationDeadline() { end(c); } };
@@ -63,24 +63,29 @@ OM_EXPORT int32_t OREACH_MEDIA_CALL oreach_media_client_configure_v1(uint64_t id
         c->video=*video; c->audio=*audio; c->configured=true;
     });
 }
-OM_EXPORT int32_t OREACH_MEDIA_CALL oreach_media_client_pair_v1(uint64_t id,const oreach_media_bytes_v1* json,oreach_media_error_v1* error) {
+OM_EXPORT int32_t OREACH_MEDIA_CALL oreach_media_client_certificate_v1(uint64_t id,oreach_media_buffer_v1* output,oreach_media_error_v1* error) {
+    int copied=0;
+    int status=om::boundary(error,[&]{
+        auto c=om::lookup(id); std::lock_guard lock(c->control); om::state(*c,!c->initialized&&!c->launched);
+        om::require(om::valid(output)&&(!output->capacity||output->data),-2,6,"证书缓冲区无效");
+        om::init_identity(*c);
+        copied=om::copy_buffer(output,c->certificate.data.data(),c->certificate.data.size());
+    });
+    return status?status:copied;
+}
+OM_EXPORT int32_t OREACH_MEDIA_CALL oreach_media_client_authenticate_v1(uint64_t id,const oreach_media_bytes_v1* json,oreach_media_error_v1* error) {
     return om::boundary(error,[&]{
-        auto c=om::lookup(id); std::lock_guard<std::mutex> lock(c->control); om::state(*c,!c->launched);
-        auto r=om::parse(json); om::keys(r,{"schema_version","attempt","client_unique_id","client_name","pin"}); om::version(r);
-        om::keys(r["attempt"],{"media_id","generation","attempt_id"});
-        om::require(om::number(r["attempt"],"media_id",1,UINT64_MAX)==c->context.media_id && om::number(r["attempt"],"generation",1,UINT64_MAX)==c->context.generation,-6,6,"配对attempt不属于本会话");
-        om::string(r["attempt"],"attempt_id",128); om::string(r,"client_name",128);
-        om::require(om::string(r,"client_unique_id",16)==c->unique_id,-2,6,"配对客户端标识不一致");
-        std::string pin=om::string(r,"pin",4); om::require(pin.size()==4,-2,6,"PIN必须为四位数字");
-        for(auto ch:pin) om::require(ch>='0'&&ch<='9',-2,6,"PIN必须为四位数字");
-        struct Wipe { std::string& pin; Json& r; ~Wipe(){ OPENSSL_cleanse(pin.data(),pin.size()); auto& p=r["pin"].get_ref<std::string&>(); OPENSSL_cleanse(p.data(),p.size()); } } wipe{pin,r};
+        auto c=om::lookup(id); std::lock_guard lock(c->control); om::state(*c,!c->initialized&&!c->launched);
+        auto r=om::parse(json); om::keys(r,{"schema_version","attempt","client_unique_id","server_certificate"}); om::version(r);
+        const auto &a=r.at("attempt"); om::keys(a,{"media_id","generation","attempt_id"});
+        om::require(a.at("media_id")==c->context.media_id && a.at("generation")==c->context.generation && r.at("client_unique_id")==c->unique_id,-6,6,"证书不属于当前会话");
+        om::string(a,"attempt_id",128);
+        const auto pem=om::string(r,"server_certificate",16384);
+        om::require(oreach_gs_candidate(pem.c_str())==GS_OK,-19,6,"主机证书与会话指纹不符");
         om::OperationDeadline deadline(*c); om::ensure_server(*c);
-        int rc=0;
-        if(!c->paired) rc=gs_pair(&c->server,pin.data());
-        Json attempt={{"schema_version",1},{"attempt",r["attempt"]}};
-        int code=rc?(c->transport_error?c->transport_error.load():OREACH_MEDIA_PAIRING_FAILED):0;
-        om::emit(*c,OREACH_MEDIA_EVENT_PAIRING_VERIFIED,&attempt,code);
-        om::upstream(*c,rc,6,"上游配对验证失败"); om::cancelled(*c,6); c->paired=true;
+        om::require(c->paired,-5,6,"主机未接受当前客户端证书");
+        om::require(oreach_gs_commit_candidate()==GS_OK,-26,6,"保存已验证的主机证书失败");
+        Json receipt={{"schema_version",1},{"attempt",a}}; om::emit(*c,OREACH_MEDIA_EVENT_PAIRING_VERIFIED,&receipt);
     });
 }
 OM_EXPORT int32_t OREACH_MEDIA_CALL oreach_media_client_revalidate_pairing_v2(uint64_t id,oreach_media_error_v1* error) {

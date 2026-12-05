@@ -14,7 +14,7 @@
 2. `ProjectionService` 先进入 `mediaProjection` 前台服务，再消费授权 Intent、取得 MediaProjection、注册 callback，调用 `onAuthorized(HostCaptureBridge)`。
 3. registry 用 `oreach_media_register_capture_v1` 登记 bridge 的 JavaVM/GlobalRef，kind=`OREACH_MEDIA_PLATFORM_ANDROID_CAPTURE`。registration 的 retain/release 由 registry owner 实现；bridge 本身不 DeleteGlobalRef。
 4. 将 CaptureId 填入 `HostOptions`，调用 `HostBackend.prepare`。Rust acquire pin 后调用 native prepare；prepare 实际 configure/start 编码器、建立一次 VirtualDisplay，并绑定 GameStream 的三个 TCP 和三个 UDP 端口，才返回 `HostPrepared`。
-5. 01 配对先 `arm_pairing`，待返回 armed 才允许 client 发 getservercert；随后提交同 attempt/PIN。pending 关联来自固定上游 `get_pending_pairings()`，保留密码验证结果事件。
+5. 主机通过认证控制通道登记本次客户端证书，返回主机公开证书。客户端通过双向 TLS 验证服务器，并请求应用列表。
 6. 用户停止、系统 onStop、断连、租约撤销进入统一 stop；先使 CaptureId 失效，再后台 interrupt/stop/join，最后释放 pin。pin 引用保证旧回调完成前 Java 对象仍活着。UI 仅在 join 成功后显示 Closed。
 
 `ProjectionService.Callbacks` 必须实现四个方法：
@@ -92,14 +92,13 @@ R8 保持 JNI 使用的类与方法名：
 | `create_v1` | 复制事件表，返回登记句柄 |
 | `prepare_v1` | `NativeHostPrepare` JSON + capture binding；后台阻塞至真实 listener-ready |
 | `snapshot_v1` | `HostPrepared` JSON；未 ready 返回 invalid_state |
-| `arm_pairing_v1` | `NativeHostArm`，登记attempt后立即返回；watcher等待pending |
-| `submit_pairing_pin_v1` | `PairingPin`，后台等待上游密码握手；不能在HTTP线程调用 |
-| `cancel_pairing_v1` | `NativeAttemptRequest`；不取prepare/PIN串行锁，可立即打断 |
+| `authorize_certificate_v1` | `NativeHostArm`，将客户端公开证书绑定到当前会话 |
+| `cancel_pairing_v1` | `NativeAttemptRequest`；立即撤销本次客户端证书授权 |
 | `interrupt_v1` | 立即拒绝新输入、唤醒mail和配对等待 |
 | `stop_v1` | 后台join listener/session/task/drain与系统资源，成功才可释放pin |
 | `destroy_v1` | 停止后删除句柄；重复使用返回stale_handle |
 
-配对事件只在真实 `nvhttp::pin` 返回后发 verified；提交事件不能当作握手完成。输出 offer 的 app_id=null、app_name=`Android Screen`，客户端通过真实 applist 得到 `124658286`。
+TLS 校验回调在客户端证书匹配当前会话时发送 verified。输出 offer 的 app_id=null、app_name=`Android Screen`，客户端通过真实 applist 得到 `124658286`。
 
 ## JNI 方法与线程
 

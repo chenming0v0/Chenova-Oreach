@@ -51,7 +51,6 @@ Env::~Env() { if (attached_) vm_->DetachCurrentThread(); }
 void Env::check() const {
   if (env_->ExceptionCheck()) { env_->ExceptionClear(); throw Failure(-25, 4, "Android platform bridge failed"); }
 }
-PairAttempt::~PairAttempt() { if (!pin.empty()) OPENSSL_cleanse(pin.data(), pin.size()); }
 jmethodID Host::method(JNIEnv *env, const char *name, const char *sig) {
   auto cls = env->GetObjectClass(bridge);
   auto id = cls ? env->GetMethodID(cls, name, sig) : nullptr;

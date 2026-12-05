@@ -80,9 +80,8 @@ model('input', 'InputBatchRequest', {'schema_version':'SchemaVersion','media_id'
 model('input', 'InputAccepted', {'schema_version':'SchemaVersion','accepted_count':'u32'})
 
 model('pairing', 'AttemptKey', {'media_id':'MediaSessionId','generation':'Generation','attempt_id':f('String',minLength=1,maxLength=128)})
-model('pairing', 'PairingPin', {'schema_version':'SchemaVersion','media_id':'MediaSessionId','generation':'Generation','attempt_id':f('String',minLength=1,maxLength=128),'pin':'SecretPin'})
-model('pairing', 'PairPrepare', {'client_unique_id':f('String',minLength=1,maxLength=128),'client_name':f('String',minLength=1,maxLength=128),'pin':'SecretPin'})
-tagged('pairing', 'PairingPayload', {'Prepare':{'request':'PairPrepare'},'Armed':{},'Completed':{'success':'bool','error':'Option<MediaError>'},'Cancel':{'reason':'StopReason'}}, tag='kind')
+model('pairing', 'PairPrepare', {'client_unique_id':f('String',minLength=1,maxLength=128),'client_name':f('String',minLength=1,maxLength=128),'client_certificate':f('String',minLength=1,maxLength=16384)})
+tagged('pairing', 'PairingPayload', {'Prepare':{'request':'PairPrepare'},'Armed':{'server_certificate':f('String',minLength=1,maxLength=16384)},'Completed':{'success':'bool','error':'Option<MediaError>'},'Cancel':{'reason':'StopReason'}}, tag='kind')
 model('pairing', 'PairingMessage', {'schema_version':'SchemaVersion','session_id':'String','media_id':'WireMediaId','generation':'Generation','attempt_id':f('String',minLength=1,maxLength=128),'payload':'PairingPayload'})
 
 enum('events', 'MediaPhase', 'Idle AwaitingPermission PreparingHost Pairing Negotiating WaitingForFrame Streaming HostActive Stopping Closed')
@@ -113,7 +112,7 @@ model('requests', 'OperationReceipt', {'schema_version':'SchemaVersion','operati
 model('requests', 'RequestFailure', {'schema_version':'SchemaVersion','error':'MediaError'})
 # 原生低频配置与业务请求共享字段定义，密钥只通过安全存储回调传递。
 model('requests', 'NativeClientConfiguration', {'schema_version':'SchemaVersion','context':'MediaContext','endpoint':'LocalGameStreamEndpoint','offer':'MediaOffer','options':'StreamOptions','client_unique_id':'String','secret_namespace':'String'})
-model('requests', 'NativePairRequest', {'schema_version':'SchemaVersion','attempt':'AttemptKey','client_unique_id':'String','client_name':'String','pin':'SecretPin'})
+model('requests', 'NativePairRequest', {'schema_version':'SchemaVersion','attempt':'AttemptKey','client_unique_id':'String','server_certificate':f('String',minLength=1,maxLength=16384)})
 model('requests', 'ListAppsResponse', {'schema_version':'SchemaVersion','apps':'Vec<Application>'})
 model('requests', 'NativeLaunchRequest', {'schema_version':'SchemaVersion','app':'Application','resume':'bool'})
 model('requests', 'NativeHostPrepare', {'schema_version':'SchemaVersion','context':'MediaContext','endpoint':'LocalGameStreamEndpoint','options':'HostOptions','private_state_dir':f('String',minLength=1)})
@@ -142,13 +141,12 @@ DERIVE = '#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]\n'
 def generate():
     defs = {name:{'type':'integer','minimum':1,'maximum':18446744073709551615} for name in IDS}
     defs['SchemaVersion']={'type':'integer','const':1}
-    defs['SecretPin']={'type':'string','pattern':'^[0-9]{4}$','writeOnly':True}
     files={}
     for group,names in GROUPS.items():
         text = PREAMBLE
         if group=='types':
             # 手写原语与生成模型分离，避免覆盖校验逻辑。
-            text += 'pub use crate::validation::{SchemaVersion, SecretPin};\n\n'
+            text += 'pub use crate::validation::SchemaVersion;\n\n'
             for name in IDS:
                 text += f'#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]\n#[serde(transparent)]\n#[repr(transparent)]\npub struct {name}(pub std::num::NonZeroU64);\n\n'
         for name in names:

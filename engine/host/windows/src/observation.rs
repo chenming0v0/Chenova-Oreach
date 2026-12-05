@@ -3,12 +3,9 @@ use crate::{encoder::SelectedEncoder, error::fail};
 use oreach_media_api::*;
 use std::{collections::VecDeque, fs::File, io::Write};
 
-const PIN_PROMPT: &[u8] = b"Please insert pin: ";
-
-/// 提示按字节匹配；日志只保留明确允许的诊断，禁止转存请求或凭据原文。
+/// 日志只保留明确允许的诊断，禁止转存请求或凭据原文。
 #[derive(Default)]
 pub(crate) struct Observation {
-    pub prompts: u64,
     pub encoder: Option<SelectedEncoder>,
     pub modes: crate::stream_modes::StreamModes,
     pub capture_failed: bool,
@@ -20,7 +17,6 @@ pub(crate) struct Observation {
     pub integration3: bool,
     pub stream: crate::stream_change::StreamState,
     pub stream_log: Option<File>,
-    pub pending_client: Option<String>,
     pub diagnostics: VecDeque<String>,
 }
 impl Observation {
@@ -52,25 +48,12 @@ impl Observation {
 }
 #[derive(Default)]
 pub(crate) struct Scanner {
-    matched: usize,
     line: Vec<u8>,
     overflow: bool,
 }
 impl Scanner {
     pub fn feed(&mut self, bytes: &[u8], stdout: bool, out: &mut Observation) {
         for &byte in bytes {
-            if stdout {
-                if byte == PIN_PROMPT[self.matched] {
-                    self.matched += 1;
-                } else {
-                    self.matched = usize::from(byte == PIN_PROMPT[0]);
-                }
-                if self.matched == PIN_PROMPT.len() {
-                    out.prompts += 1;
-                    self.matched = 0;
-                    self.line.clear();
-                }
-            }
             if byte == b'\n' {
                 if !self.overflow {
                     Self::line(&self.line, stdout, out);
@@ -132,16 +115,6 @@ impl Scanner {
         }
         if stdout && message == "OREACH_HOST_INTEGRATION_V2" {
             out.integration = true;
-        }
-        if let Some(json) = message.strip_prefix("OREACH_PAIR_PENDING_V1 ") {
-            out.pending_client = serde_json::from_str::<serde_json::Value>(json)
-                .ok()
-                .and_then(|v| {
-                    v["client_unique_id"]
-                        .as_str()
-                        .filter(|s| s.chars().count() <= 128)
-                        .map(str::to_owned)
-                });
         }
         if stdout && out.integration {
             out.modes.feed(message);
@@ -237,25 +210,14 @@ mod tests {
     }
 
     #[test]
-    fn recognizes_every_prompt_split_without_newline() {
-        for split in 0..=PIN_PROMPT.len() {
-            let mut parser = Scanner::default();
-            let mut out = Observation::default();
-            parser.feed(&PIN_PROMPT[..split], true, &mut out);
-            parser.feed(&PIN_PROMPT[split..], true, &mut out);
-            assert_eq!(out.prompts, 1);
-        }
-    }
-    #[test]
     fn stderr_and_secret_lines_never_submit_or_escape() {
         let mut parser = Scanner::default();
         let mut out = Observation::default();
         parser.feed(
-            b"Please insert pin: \nrikey=secret pin=1234\n",
+            b"rikey=secret\n",
             false,
             &mut out,
         );
-        assert_eq!(out.prompts, 0);
         assert!(out.diagnostics.is_empty());
         parser.feed(
             b"[time]: Info: Found H.264 encoder: libx264 [software]\n",

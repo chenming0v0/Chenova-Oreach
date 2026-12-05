@@ -438,7 +438,7 @@ impl HostBackend for AndroidHostBackend {
         attempt: AttemptKey,
         request: PairPrepare,
         operation: OperationContext,
-    ) -> MediaFuture<'_, ()> {
+    ) -> MediaFuture<'_, String> {
         let inner = self.inner.clone();
         worker::run(move || {
             lease.validate()?;
@@ -478,67 +478,20 @@ impl HostBackend for AndroidHostBackend {
                     request,
                 },
                 |j, e| unsafe {
-                    abi::oreach_media_android_host_arm_pairing_v1(
+                    abi::oreach_media_android_host_authorize_certificate_v1(
                         inner.handle.load(Ordering::Acquire),
                         j,
                         e,
                     )
                 },
-            )
-        })
-    }
-    fn submit_pairing_pin(
-        &self,
-        lease: Arc<SessionLease>,
-        request: PairingPin,
-        operation: OperationContext,
-    ) -> MediaFuture<'_, ()> {
-        let inner = self.inner.clone();
-        worker::run(move || {
-            lease.validate()?;
-            request.validate()?;
-            let _control = inner.control.lock().unwrap();
-            let active = inner.active.lock().unwrap();
-            let state = active.as_ref().ok_or_else(|| {
+            )?;
+            std::fs::read_to_string(inner.state_dir.join("host-cert.pem")).map_err(|_| {
                 native::error(
-                    MediaErrorCode::InvalidState,
-                    MediaStage::Pairing,
-                    "host 未准备",
+                    MediaErrorCode::Io,
+                    MediaStage::Authorization,
+                    "读取主机证书失败",
                 )
-            })?;
-            state.context.validate_for(&lease)?;
-            if request.media_id != state.context.media_id
-                || request.generation != state.context.generation
-            {
-                return Err(native::error(
-                    MediaErrorCode::StaleGeneration,
-                    MediaStage::Pairing,
-                    "旧配对请求",
-                ));
-            }
-            let state_context = state.context.clone();
-            drop(active);
-            let watch = Arc::new((Mutex::new(false), Condvar::new()));
-            let waiter = Self::watch(
-                inner.handle.load(Ordering::Acquire),
-                state_context,
-                lease.clone(),
-                operation,
-                Arc::new(AtomicBool::new(false)),
-                watch.clone(),
-            );
-            let result = native::json_call(&request, |j, e| unsafe {
-                abi::oreach_media_android_host_submit_pairing_pin_v1(
-                    inner.handle.load(Ordering::Acquire),
-                    j,
-                    e,
-                )
-            });
-            *watch.0.lock().unwrap() = true;
-            watch.1.notify_all();
-            let _ = waiter.join();
-            result?;
-            lease.validate()
+            })
         })
     }
     fn cancel_pairing(&self, attempt: &AttemptKey) -> MediaResult<()> {

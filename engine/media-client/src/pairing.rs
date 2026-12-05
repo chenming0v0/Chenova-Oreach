@@ -42,29 +42,11 @@ pub(crate) fn unique_id(store: &dyn PairingSecretStore) -> MediaResult<String> {
     store.write(key, id.as_bytes())?;
     Ok(id)
 }
-pub(crate) fn request(context: &MediaContext, unique_id: String) -> MediaResult<NativePairRequest> {
-    let mut random = [0; 4];
-    OsRng
-        .try_fill_bytes(&mut random)
-        .map_err(|_| failure(MediaErrorCode::Io, MediaStage::Pairing, "系统随机源不可用"))?;
-    // 拒绝采样避免四位 PIN 的模偏差。
-    let mut value = u32::from_le_bytes(random);
-    while value >= u32::MAX - u32::MAX % 10000 {
-        OsRng
-            .try_fill_bytes(&mut random)
-            .map_err(|_| failure(MediaErrorCode::Io, MediaStage::Pairing, "系统随机源不可用"))?;
-        value = u32::from_le_bytes(random);
-    }
-    Ok(NativePairRequest {
-        schema_version: SchemaVersion,
-        attempt: AttemptKey {
-            media_id: context.media_id,
-            generation: context.generation,
-            attempt_id: random_hex(16)?,
-        },
-        client_unique_id: unique_id,
-        client_name: "Oreach".into(),
-        pin: SecretPin::new(format!("{:04}", value % 10000))?,
+pub(crate) fn attempt(context: &MediaContext) -> MediaResult<AttemptKey> {
+    Ok(AttemptKey {
+        media_id: context.media_id,
+        generation: context.generation,
+        attempt_id: random_hex(16)?,
     })
 }
 pub(crate) fn message(
@@ -85,23 +67,19 @@ pub(crate) async fn arm(
     control: &dyn PairingControl,
     lease: Arc<SessionLease>,
     context: &MediaContext,
-    request: &NativePairRequest,
+    attempt: &AttemptKey,
+    prepare: PairPrepare,
     cancellation: Arc<dyn Cancellation>,
-) -> MediaResult<()> {
+) -> MediaResult<String> {
     lease.validate()?;
-    request.attempt.validate()?;
-    let prepare = PairPrepare {
-        client_unique_id: request.client_unique_id.clone(),
-        client_name: request.client_name.clone(),
-        pin: request.pin.clone(),
-    };
+    attempt.validate()?;
     prepare.validate()?;
     control
         .send(
             lease.clone(),
             message(
                 context,
-                &request.attempt,
+                attempt,
                 PairingPayload::Prepare { request: prepare },
             ),
         )
@@ -110,13 +88,13 @@ pub(crate) async fn arm(
         .recv(
             lease.clone(),
             context.clone(),
-            request.attempt.attempt_id.clone(),
+            attempt.attempt_id.clone(),
             cancellation,
         )
         .await?;
-    response.validate_for(&lease, context, &request.attempt.attempt_id)?;
+    response.validate_for(&lease, context, &attempt.attempt_id)?;
     match response.payload {
-        PairingPayload::Armed {} => Ok(()),
+        PairingPayload::Armed { server_certificate } => Ok(server_certificate),
         PairingPayload::Cancel { .. } => Err(failure(
             MediaErrorCode::PairingCancelled,
             MediaStage::Pairing,

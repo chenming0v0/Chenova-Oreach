@@ -26,14 +26,14 @@
 | `PlatformToken` | Engine通过本地UniFFI getter发给壳的非零查表令牌；不是指针，不传网络。不得接受远端JSON注册对象。 |
 | `OperationId` | 本机单调分配；接收异步请求时即记录。停止/取消不能复用其他操作的ID。 |
 
-`SessionLease::validate()`检查连接存活、业务授权、peer和generation；每次路由打开、本机host PIN提交、启动和输入前调用。`RouteResource::validate()`核对对应route的活跃状态和上下文。租约不能通过复制DTO“恢复”；认证session终结会撤销其全部媒体租约。
+`SessionLease::validate()`检查连接存活、业务授权、peer和generation；每次路由打开、主机证书授权、启动和输入前调用。`RouteResource::validate()`核对对应route的活跃状态和上下文。租约不能通过复制DTO“恢复”；认证session终结会撤销其全部媒体租约。
 
 开始操作不持有Engine全局锁等待网络、系统授权或 `LiStartConnection`。Android Mutex/Windows synchronized只覆盖取实例/关闭状态。`OperationContext`提供独立`Cancellation`与事件投递器。cancel必须唤醒HTTP、配对、队列和连接等待；仅轮询一个永远不会唤醒任务的布尔值不满足合同。丢弃future不等于取消或join。
 
 ### host、client和停止
 
 - `HostBackend::prepare(HostPrepare, OperationContext)`消费已批准的lease、完整endpoint和`HostOptions`。Android capture_id必须对应当前已授权桥。实际监听可用、显示/采集能力确认后返回`HostPrepared`并允许管理器发HostReady；进程存在不是Ready条件。
-- `ClientBackend::start(ClientStart, OperationContext)`消费`Arc<RouteLease>`、offer、stream options和有效SurfaceId；执行完整配对/应用确认/launch/建流。成功返回预分配的同一media_id。01构造器注入`PairingControl`、安全存储、平台sink factory；这些依赖不成为远端请求字段。
+- `ClientBackend::start(ClientStart, OperationContext)`消费`Arc<RouteLease>`、offer、stream options和有效SurfaceId；执行证书验证/应用确认/launch/建流。成功返回预分配的同一media_id。01构造器注入`PairingControl`、安全存储、平台sink factory；这些依赖不成为远端请求字段。
 - 单进程client最多1个活跃common-c连接，包括starting/stopping期间；第二个返回busy。v1单活动角色，切换角色先完整Closed。host只能有一个待配对attempt。能力未实现时compiled=false/available=false，不创建假成功后端。
 - `interrupt`快速、可与start并发；打断HTTP和配对，在common-c连接进行中调用`LiInterruptConnection`。不得排在同一串行start调用后。stop在管理线程发取消并等待start退出，再执行`LiStopConnection`、停止sink、cleanup/join。
 - 停止顺序：停止接收输入并释放已按键/按钮/触摸 → cancel/interrupt → 等待start → LiStopConnection → sink线程和回调结束 → 释放platform pin → close route → host进程/Projection停止并join → Closed。配对故障时可先取消route解除网络等待，最后仍必须join。
@@ -43,15 +43,15 @@
 
 `MediaCapabilities`分别报告host/client的compiled、available、reason、permissions、max_sessions、codecs、input、audio、displays；compiled是构建事实，available包括当前权限和设备可用性。CodecCapability填写实际实现名称、最大尺寸/fps、色深、HDR、硬件能力。InputCapabilities区分原始键盘、文本、相对/绝对鼠标、touch/tap/drag、返回/主页与无障碍需求。AudioCapabilities区分播放/系统捕获；没有音频权限不冒充已采集声音。
 
-`MediaOffer`只由已授权业务通道发送，role固定host、protocol固定gamestream。包含base_port、实际host证书DER的SHA-256小写64位hex、显示几何、codec/input/audio能力。证书指纹绑定本次预期host；配对后仍须完成GameStream挑战/签名验证并精确固定完整DER，不能以offer指纹替代密码验证。
+`MediaOffer`只由已授权业务通道发送，role固定host、protocol固定gamestream。包含base_port、实际host证书DER的SHA-256小写64位hex、显示几何、codec/input/audio能力。证书指纹绑定本次预期主机，客户端通过双向 TLS 验证完整 DER。
 
-**首次配对的app_id时序**：applist可能要求已配对HTTPS。初始`AppSelection.app_id=null`且app_name为host配置的唯一应用名（Desktop或Android Screen）；禁止猜1。完成配对后01读取真实applist，按唯一app_name匹配，若offer已有app_id则同时匹配ID和名字；缺失/歧义返回app_not_found。发布ApplicationSelected，随后launch只接受`Application`（app_id非空非零）。snapshot.selected_app保存实际结果。后续offer可填已确认app_id。
+**首次连接的app_id时序**：applist可能要求双向认证 HTTPS。初始`AppSelection.app_id=null`且app_name为host配置的唯一应用名（Desktop或Android Screen）；禁止猜1。完成认证后01读取真实applist，按唯一app_name匹配，若offer已有app_id则同时匹配ID和名字；缺失/歧义返回app_not_found。发布ApplicationSelected，随后launch只接受`Application`（app_id非空非零）。snapshot.selected_app保存实际结果。后续offer可填已确认app_id。
 
 六路固定映射，`ChannelPorts::from_base`提供构造；base B范围6..65514：
 
 | 通道 | wire编号 | 端口 | 承载 |
 |---|---:|---:|---|
-| http | 0 | B | TCP；serverinfo/pair |
+| http | 0 | B | TCP；serverinfo |
 | https | 1 | B−5 | TCP；透明TLS/applist/launch |
 | rtsp | 2 | B+21 | TCP；透明RTSP |
 | video | 3 | B+9 | UDP；完整RTP/ping |
@@ -69,17 +69,12 @@ B+1管理Web UI不在合同内，禁止转发。LocalGameStreamEndpoint含loopba
 
 35→02精确需求：已mTLS验证且业务同意的session登记、generation撤销通知、独占媒体控制流、open_bi/accept_bi、单消费者DATAGRAM分发、send_datagram/max_datagram_size、可唤醒取消/close。适配实际35 API，不建立第二套QUIC身份或安全握手。
 
-## 4. 配对固定时序
+## 4. 会话证书验证
 
-`PairingMessage`包含schema_version/session_id/wire media_id/generation/attempt_id/payload。payload.kind为prepare/armed/completed/cancel，对应业务名pair.prepare/armed/completed/cancel。控制流采用u32大端长度 + UTF-8 JSON，单消息最大64KiB；每条流一个读取者。管理器按context/attempt分发邮箱，01通过PairingControl.recv读取本attempt邮箱，不能直接与管理器竞争底层recv。
-
-1. client预分配本机media_id、operation_id，将host offer的wire ID映射到本机context，生成不复用attempt_id和四位ASCII SecretPin。
-2. client发送prepare（client_unique_id、client_name、pin）。host验证当前lease、映射和唯一attempt；保存PIN，调用`arm_pairing`建立stdout/pending监听并返回。**arm不能等getservercert出现**；host随即回armed。
-3. client收到匹配的armed后才执行上游getservercert。host后台调用`submit_pairing_pin`，等待无换行stdin提示（Windows）或唯一pending pairing_id（Android），对本attempt提交一次PIN。
-4. submit返回只表示PIN提交已完成；Android上游pin调用若等待完整握手则必须在后台线程执行。client继续上游挑战/签名验证，精确匹配offer指纹和已固定DER，才写安全存储并发completed。host只有上游验证证据或经授权client的completed才能发布配对完成，不能由stdin写入成功推断。
-5. cancel、超时、lease失效令attempt立即不可用。Windows等待stdin期间取消后须关闭route并重启受控host、复用持久state、清空旧提示/PIN，再接下一attempt。Android取消关联的上游pairing_id并关闭连接；多个pending返回pairing_ambiguous，不按不可信设备名猜选。取消入口不等待持锁的pin后台线程。
-
-`PairingPin`是本机media_id版本（media.pair和HostBackend消费），管理器负责与当前attempt、generation和lease关联后转换到wire消息。`media.pair`只补交当前attempt的PIN，不自动建立新attempt。SecretPin Debug隐藏，Drop清零；序列化会包含PIN，调用方使用Zeroizing请求缓冲，日志不得记录完整JSON。client唯一ID一次随机生成持久化，不能每次配对改变。
+1. 客户端从本机安全存储加载或生成媒体身份。它将公开证书随 `prepare` 发送到已授权控制通道，消息绑定当前 session、wire media ID、generation 和 attempt ID。
+2. 主机核对租约与通道，只授权该客户端证书，并通过 `armed` 回复自己的公开证书。
+3. 客户端核对主机证书与已认证 offer 中的指纹，通过双向 TLS 请求 `serverinfo`。证书不匹配时终止连接。验证成功后缓存主机证书，发送 `completed`，读取应用列表并启动媒体。
+4. 会话结束时主机撤销该客户端的授权。同会话内重启媒体流使用已验证的证书及现有租约。
 
 安全存储key固定命名空间`gamestream/v1/<peer_device_id>/`，相对条目`client_unique_id`、`client_certificate_pem`、`client_private_key_pem`、`server_certificate_der`；设备级client唯一ID使用`gamestream/v1/local/client_unique_id`。server_certificate_der仅在上游验证成功后写入。与Ornova身份及Onexus服务器pin独立。私钥使用DPAPI/Keystore；C回调两次读由调用方分配并清零内存。host state目录是本机私有绝对路径，Android NativeHostPrepare.private_state_dir不可来自网络。
 
@@ -91,8 +86,7 @@ B+1管理Web UI不在合同内，禁止转发。LocalGameStreamEndpoint含loopba
 |---|---|---|
 | media.capabilities | VersionRequest | MediaCapabilities，读取立即返回 |
 | media.host.prepare | HostPrepareRequest | OperationAccepted，预分配media/operation，后台prepare |
-| media.client.start | ClientStartRequest | OperationAccepted，后台完整配对/建流 |
-| media.pair | PairingPin | OperationAccepted，当前attempt提交操作 |
+| media.client.start | ClientStartRequest | OperationAccepted，后台证书验证/建流 |
 | media.input | InputBatchRequest | InputAccepted，只代表队列接受 |
 | media.snapshot | MediaTarget | MediaSnapshot，读取立即返回 |
 | media.events | EventsRequest | EventsResponse，有界批次，立即返回 |
@@ -136,7 +130,7 @@ Android返回/主页分别映射VK_ESCAPE(0x1B)/VK_LWIN(0x5B)的down+up，经Sun
 
 - 初始化所有顶层及嵌套结构的header，保留字段为0；输出结构也由调用方先设置header。表中所有回调必须非NULL，即便静音时audio回调仍需安全接受协议保活并不记录真实播放。
 - 句柄为非零u64模块登记号，不是地址；destroy成功后失效。模块只能销毁自己分配的对象。out_handle/out_id/out_pin失败写0，不转移资源。
-- `Bytes`是只读借用（data/len）；len=0允许NULL，非零必须有效。字符串是UTF-8、无尾NUL。pin/私钥缓冲用完清零。JSON不超过64KiB。
+- `Bytes`是只读借用（data/len）；len=0允许NULL，非零必须有效。字符串是UTF-8、无尾NUL。私钥缓冲用完清零。JSON不超过64KiB。
 - `Buffer`由调用方分配；capacity是字节数，written返回实际/所需字节数，**不含NUL**。不足返回BUFFER_TOO_SMALL，设置所需written，不写部分结果；传NULL/capacity=0可查长度。成功written≤capacity。不得由被调用方分配后让另一运行库free。
 - SecretStore.read缺key返回NOT_FOUND，remove缺key幂等OK；读写回调只接收完整命名空间key，写入持久化成功后才返回OK。
 - Error由调用方提供，可传NULL；detail是嵌套Buffer。失败总是返回主错误码，同时尽力复制脱敏文案；错误文案容量不足不覆盖主错误码，detail.written仍填所需长度。code与返回码一致；upstream_code仅has_upstream_code=1时有效；stage用头文件常量。OK清零code/has_upstream_code/detail.written。
@@ -149,7 +143,8 @@ Android返回/主页分别映射VK_ESCAPE(0x1B)/VK_LWIN(0x5B)的down+up，经Sun
 |---|---|
 | client_create | Events+SecretStore → handle；只创建对象，不占用全局活动流、不联网。 |
 | client_configure | NativeClientConfiguration+VideoSink+AudioSink；校验context/route/codec，预留全局common-c活动名额，busy不可进入部分配置。secret_namespace必须与预期peer匹配。 |
-| client_pair | NativePairRequest；只在管理器收到armed后调用，后台完整上游配对/验证/持久化。已配对时先校验固定证书；换证书返回certificate_changed，不能静默覆盖。 |
+| client_certificate | 读取当前客户端的公开证书。 |
+| client_authenticate | 使用 `NativePairRequest.server_certificate` 验证本次连接的主机。 |
 | client_list_apps | 返回ListAppsResponse JSON；首次调用获取并缓存列表，长度查询/重试读取同一快照，避免一次列表变动导致无限扩容。 |
 | client_launch | NativeLaunchRequest；app来自真实列表，使用configure中的options。内部生成并保留本次rikey/IV，同一份用于launch和LiStartConnection，附LiGetLaunchUrlQueryParameters。输出sessionUrl0留在对象内。 |
 | client_start | 单管理线程调用LiStartConnection；可以阻塞。成功发ConnectionStarted，返回不发FirstFramePresented。 |
@@ -201,7 +196,7 @@ AudioFormat保留Opus sample_rate/channels/streams/coupled_streams/samples_per_f
 
 `android_host_create(events)` → `prepare(NativeHostPrepare,capture binding)` → `snapshot`返回HostPrepared JSON。prepare校验capture/显示/系统音频授权并完成实际服务可用性后返回；snapshot仅读取已准备状态，未准备返回invalid_state。private_state_dir为本机私有绝对目录，供稳定证书/配对state使用。
 
-arm_pairing输入NativeHostArm，记录attempt+PIN并启动pending监听后返回；submit_pairing_pin输入PairingPin，实际等待匹配pending后调用nvhttp::pin。cancel_pairing输入NativeAttemptRequest，可与submit并发，唤醒/取消上游pairing_id；interrupt可与prepare/submit并发。stop终止所有session和Projection/编码/输入线程并join；destroy只接受已停止对象。06实现Sunshine平台hooks，继续上游媒体/输入/配对，不通过公共头另造媒体协议。Windows host由03直接实现Rust HostBackend、管理受控Sunshine子进程，不另要求同进程host C库。
+`android_host_authorize_certificate` 接受 `NativeHostArm`，绑定本会话的客户端证书。`cancel_pairing`、`interrupt` 或 `stop` 撤销绑定，停止时回收采集和输入资源。
 
 ### 7.6 平台登记（最终ffi owner）
 
@@ -216,7 +211,7 @@ arm_pairing输入NativeHostArm，记录attempt+PIN并启动pending监听后返�
 
 ## 8. 验证与后续接线
 
-Rust serde负责字段、枚举、版本、非零ID和PIN结构校验；各入口还必须调用提供的validate/validate_for方法检查跨字段语义。schema的能力输出约束由产生能力的后端负责，不能将JSON成功反序列化等同业务授权。
+Rust serde负责字段、枚举、版本、非零 ID 和证书消息结构校验；各入口还必须调用提供的validate/validate_for方法检查跨字段语义。schema的能力输出约束由产生能力的后端负责，不能将JSON成功反序列化等同业务授权。
 
 本机允许的只读验证（check_contract.py需要jsonschema；可用`--dependency-path`指向已有依赖目录）：
 

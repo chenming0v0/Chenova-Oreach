@@ -254,7 +254,7 @@ class MediaCoordinator(
         val target = MediaTarget(operation.getString("media_id").toULong(), operation.getString("generation").toULong())
         mutable.update { it.copy(mediaId = target.mediaId.toLong(), generation = target.generation.toLong(),
             phase = if (host) "preparing_host" else "pairing",
-            detail = if (notices.isEmpty()) "正在准备媒体并执行配对。" else "$notices 正在准备媒体并执行配对。") }
+            detail = if (notices.isEmpty()) "正在准备加密媒体连接。" else "$notices 正在准备加密媒体连接。") }
         diagnostics.record("remote.media.started session=$sessionSerial role=${if (host) "host" else "client"}")
         accepted.complete(raw)
         if (!host) {

@@ -243,7 +243,7 @@ internal class WindowsMediaPlatformPort(
         current.stream?.retireCurrent()
         current.attachment?.cancel()
         current.stopping = true; current.canControl = false; current.interrupted.complete(Unit)
-        mutable.value = mutable.value.copy(inputEnabled = false, pairingPin = null, pairingSessionId = null, pairingAttemptId = null)
+        mutable.value = mutable.value.copy(inputEnabled = false)
         // 两条取消独立运行；输入失败不阻止原生唤醒配对/offer/start。
         supervisorScope {
             val native = async { current.id?.let { backend.cancel(it) } }

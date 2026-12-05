@@ -125,3 +125,7 @@ fun UiSnapshot.hostProfile(): ControlProfile? = account.controls.values.filter {
     .sortedWith(compareBy<ControlProfile> { it.source.ordinal }.thenByDescending { profile ->
         account.identities.firstOrNull { it.id == profile.profileId }?.lastLoginAt ?: 0
     }).firstOrNull()
+
+fun UiSnapshot.assistanceProfiles() = orderedIdentities().filter {
+    it.source != IdentitySource.Tailscale && account.controls[it.id]?.usableAt(nowMillis / 1000) == true
+}
