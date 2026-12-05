@@ -38,7 +38,8 @@ class PhoneVideoOverlayTest {
             CompositionLocalProvider(LocalPrototypeMotion provides PrototypeMotionSettings(reduced = true)) {
                 OreachTheme(dark = true, popupHost = false) {
                     PhoneRemoteScreen(state, remember { KeymapState() }, mediaContent = { modifier, options ->
-                        SideEffect { options.onVideoBoundsChanged?.invoke(video) }
+                        val displayed = video
+                        SideEffect { options.onVideoBoundsChanged?.invoke(displayed) }
                         Box(modifier.testTag("media").background(Color.Gray))
                     })
                 }
