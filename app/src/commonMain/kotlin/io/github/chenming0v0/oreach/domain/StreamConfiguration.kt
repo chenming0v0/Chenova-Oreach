@@ -29,7 +29,8 @@ data class StreamModeEvidence(
 
 data class StreamConfigurationCapability(
     val modes: List<StreamModeEvidence> = emptyList(),
-    val minBitrateKbps: Int = 2000, val maxBitrateKbps: Int = 20000,
+    val minBitrateKbps: Int = StreamConfigurationPolicy.minBitrateKbps,
+    val maxBitrateKbps: Int = StreamConfigurationPolicy.maxBitrateKbps,
     val bitrateSource: String = "产品网络预算策略",
     val canConfigureNextStart: Boolean = false, val canChangeCurrent: Boolean = false,
     val reason: String = "当前平台尚未接入流配置",

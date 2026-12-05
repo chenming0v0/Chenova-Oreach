@@ -110,7 +110,7 @@ impl StreamModes {
             && options.codec == oreach_media_api::VideoCodec::H264
             && options.bit_depth == 8
             && !options.hdr
-            && (2000..=20000).contains(&options.bitrate_kbps)
+            && (2000..=500000).contains(&options.bitrate_kbps)
             && self.table.as_ref().is_some_and(|t| {
                 RATES
                     .iter()

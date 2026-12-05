@@ -397,7 +397,6 @@ private fun NextQualitySubmenu(state: RemoteSessionState, onToast: (String) -> U
             end = if (quality.enabled) null else "不可用", enabled = quality.enabled, locked = editingBitrate,
             onClick = { onPick { state.saveNextQuality(quality.value) } })
     }
-    BasicText("原画需要 30 Mbps，超出当前 20 Mbps 上限", style = TextStyle(fontSize = 11.sp, color = muted))
     Box(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp)) {
         NextStreamBitrate(state, muted, inControlCenter = true, onRejected = onToast)
     }

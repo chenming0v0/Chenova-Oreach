@@ -38,14 +38,21 @@ class RemoteStreamConfigurationTest {
         assertEquals(StreamConfigurationPolicy.autoQuality, sent.single().qualityPreset)
     }
 
-    @Test fun originalQualityIsUnavailableInsteadOfClampedTo20Mbps() {
+    @Test fun originalQualityAndMaximumBudgetAreAvailableWithoutClamping() {
         val choices = remoteNextQualityChoices(configuration(), true)
-        assertEquals(listOf("自动", "高清", "超清"), choices.filter { it.enabled }.map { it.value })
-        assertNotNull(choices.single { it.value == "原画" }.reason)
+        assertEquals(listOf("自动", "高清", "超清", "原画"), choices.filter { it.enabled }.map { it.value })
+        assertNull(choices.single { it.value == "原画" }.reason)
         val sent = mutableListOf<StreamPreference>()
         val state = RemoteSessionState(info(), RemoteSessionActions(stop = {}, saveNextStream = { sent.add(it) }))
         state.saveNextQuality("原画")
-        assertTrue(sent.isEmpty()); assertNotNull(state.notice)
+        state.saveNextBitrate(500)
+        assertEquals(listOf(30000, 500000), sent.map { it.bitrateKbps })
+        assertEquals("原画", sent[0].qualityPreset); assertNull(sent[1].qualityPreset)
+        state.editNextBitrate(500000)
+        assertEquals(500000, state.nextBitrateDraft?.bitrateKbps)
+        assertNull(state.finishNextBitrate(true))
+        assertEquals(500000, sent.last().bitrateKbps)
+        assertNull(state.notice)
     }
 
     @Test fun selectionsSaveNextPreferenceWithoutChangingCurrentOrInventingConfirmation() {
@@ -70,7 +77,7 @@ class RemoteStreamConfigurationTest {
         var stopped = 0
         val sent = mutableListOf<StreamPreference>()
         val state = RemoteSessionState(info(), RemoteSessionActions(stop = { stopped++ }, saveNextStream = { sent.add(it) }))
-        state.saveNextFps(120); state.saveNextBitrate(500)
+        state.saveNextFps(120); state.saveNextBitrate(501)
         assertTrue(sent.isEmpty()); assertEquals(0, stopped); assertFalse(state.stopRequested)
     }
 

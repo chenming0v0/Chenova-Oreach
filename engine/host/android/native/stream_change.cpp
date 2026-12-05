@@ -48,7 +48,7 @@ Json positive(const Json &j,const char *name) {
   if(v.is_number_unsigned() && v.get<uint64_t>()>0)return v;
   if(v.is_number_integer() && v.get<int64_t>()>0)return v;
   // MediaFormat可能返回float，只有精确整数才适合本合同的目标参数。
-  if(v.is_number_float()) { double x=v.get<double>();if(x>0 && x<=20000000 && std::floor(x)==x)return uint64_t(x); }
+  if(v.is_number_float()) { double x=v.get<double>();if(x>0 && x<=500000000 && std::floor(x)==x)return uint64_t(x); }
   return nullptr;
 }
 Json response(const Json &q,const StreamLedger &s,const char *status,Json observation=nullptr) {
@@ -68,7 +68,7 @@ void validate_options(Host &h,const Json &o) {
   require(o.at("width")==1280 && o.at("height")==720 && (fps==30||fps==60||fps==90||fps==120||fps==144) &&
     o.at("codec")=="h264" && o.at("bit_depth")==8 && o.at("hdr")==false &&
     o.at("audio")==h.request.at("options").at("audio") &&
-    o.at("bitrate_kbps").get<int>()>=2000 && o.at("bitrate_kbps").get<int>()<=20000,-3,9,"Unsupported stream options");
+    o.at("bitrate_kbps").get<int>()>=2000 && o.at("bitrate_kbps").get<int>()<=500000,-3,9,"Unsupported stream options");
   require(!h.stream.initial_options.is_null() && o.at("packet_size")==h.stream.initial_options.at("packet_size"),-3,9,"Packet size cannot change");
   bool supported=false;
   for(const auto &c:h.capabilities.at("codecs"))if(c.at("codec")=="h264" && fps<=c.at("max_fps").get<int>())supported=true;
@@ -117,7 +117,7 @@ bool accept_stream_v2(const video::config_t &v,const audio::config_t &a,
   auto h=active_host();if(!h)return false;
   {
     std::lock_guard lock(h->stream_mutex);
-    if(!stream_launch(*h,launch) || budget<2000 || budget>20000)return false;
+    if(!stream_launch(*h,launch) || budget<2000 || budget>500000)return false;
     if(h->stream_accepted && (h->stream.options.at("bitrate_kbps")!=budget ||
         h->stream.options.at("packet_size")!=packet_size))return false;
     h->stream.rtsp_budget=budget;

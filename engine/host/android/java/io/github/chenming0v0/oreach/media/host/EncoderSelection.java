@@ -12,6 +12,8 @@ import org.json.JSONObject;
 /** 声明查询与真实 configure 共用精确 H264/Surface/Baseline 校验。 */
 public final class EncoderSelection {
     public static final int DEFAULT_WIDTH = 1280, DEFAULT_HEIGHT = 720, DEFAULT_FPS = 30, DEFAULT_BITRATE_KBPS = 8000;
+    public static final int MAX_BITRATE_KBPS = 500000;
+    public static final int MAX_BITRATE_BPS = MAX_BITRATE_KBPS * 1000;
     private static final int[] FRAME_RATES = {30, 60, 90, 120, 144};
 
     public static boolean supports(MediaCodecInfo info, int width, int height, int fps, int bitrateBps) {
@@ -30,7 +32,7 @@ public final class EncoderSelection {
     }
     public static int bitrateBps(int kbps) {
         // Sunshine 已扣除 FEC/音频/开销，编码目标可低于客户端 2000kbps 网络预算下限。
-        if (kbps <= 0 || kbps > 20000) throw new IllegalArgumentException("编码目标码率须在 1–20000 kbps 内");
+        if (kbps <= 0 || kbps > MAX_BITRATE_KBPS) throw new IllegalArgumentException("编码目标码率须在 1–" + MAX_BITRATE_KBPS + " kbps 内");
         return Math.multiplyExact(kbps, 1000);
     }
     public static List<MediaCodecInfo> candidates(int width, int height, int fps, int bitrateBps, String requiredName) {

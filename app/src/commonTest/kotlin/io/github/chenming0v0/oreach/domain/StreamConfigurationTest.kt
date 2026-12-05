@@ -20,9 +20,19 @@ class StreamConfigurationTest {
         assertNull(StreamConfigurationPolicy.validate(high))
         assertEquals(14000L, parseObject(StreamConfigurationPolicy.options(high, false)).integer("bitrate_kbps"))
         assertNotNull(StreamConfigurationPolicy.validate(high.copy(bitrateKbps = 14)))
-        assertNotNull(StreamConfigurationPolicy.validate(high.copy(bitrateKbps = 30000, qualityPreset = "原画")))
+        assertNull(StreamConfigurationPolicy.validate(high.copy(bitrateKbps = 30000, qualityPreset = "原画")))
         assertNotNull(StreamConfigurationPolicy.validate(high.copy(qualityPreset = "高清")))
-        assertFailsWith<IllegalArgumentException> { StreamConfigurationPolicy.options(high.copy(bitrateKbps = 20001), false) }
+        for (kbps in listOf(2000, 20000, 20001, 30000, 100000, 500000)) {
+            val custom = high.copy(bitrateKbps = kbps, qualityPreset = null)
+            assertNull(StreamConfigurationPolicy.validate(custom))
+            assertNull(StreamConfigurationPolicy.validateForStart(custom, capability(custom.mode)))
+            assertEquals(kbps.toLong(), parseObject(StreamConfigurationPolicy.options(custom, false)).integer("bitrate_kbps"))
+        }
+        for (kbps in listOf(1999, 500001)) {
+            assertFailsWith<IllegalArgumentException> {
+                StreamConfigurationPolicy.options(high.copy(bitrateKbps = kbps, qualityPreset = null), false)
+            }
+        }
     }
 
     @Test fun automaticBitrateFollowsUpstreamDefaultFormulaAtEveryRate() {
