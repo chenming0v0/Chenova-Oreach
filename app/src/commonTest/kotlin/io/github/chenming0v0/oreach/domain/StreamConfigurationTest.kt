@@ -15,6 +15,21 @@ class StreamConfigurationTest {
         assertEquals("stereo", parseObject(StreamConfigurationPolicy.options(StreamPreference(), true)).text("audio"))
     }
 
+    @Test fun saved720pFollowsEachHostAndKeepsManualBitrate() {
+        val saved = StreamPreference(fps = 60, bitrateKbps = 12345, qualityPreset = null)
+        val fallback = capability(saved.mode)
+        for (size in listOf(StreamResolution(1920, 1080), StreamResolution(2560, 1440), StreamResolution(1080, 2400))) {
+            val native = saved.atResolution(size)
+            val caps = capability(native.mode).let { it.copy(modes = it.modes + fallback.modes) }
+            assertEquals(native, StreamConfigurationPolicy.resolve(saved, size, caps))
+            assertEquals(saved, StreamConfigurationPolicy.resolve(native, size, fallback))
+        }
+        val uhd = StreamResolution(3840, 2160)
+        val auto = StreamPreference(fps = 144, qualityPreset = "自动").atResolution(uhd)
+        assertEquals(119439, auto.bitrateKbps)
+        assertNull(StreamConfigurationPolicy.validate(auto))
+    }
+
     @Test fun qualityAndBitrateHaveOneConversionWithoutSilentClamping() {
         val high = StreamPreference(bitrateKbps = 14 * 1000, qualityPreset = "超清")
         assertNull(StreamConfigurationPolicy.validate(high))

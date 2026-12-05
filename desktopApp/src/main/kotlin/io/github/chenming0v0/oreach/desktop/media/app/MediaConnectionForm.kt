@@ -28,7 +28,7 @@ internal fun MediaConnectionForm(controller: MediaSessionController, configured:
         MediaField("对方的设备身份公钥", peer, "media-peer-key", editable) { peer = it; confirmed = false }
         if (role == PlatformMediaRole.CLIENT) {
             MediaField("对方提供的媒体邀请", invitation, "media-invitation", editable, secret = true) { invitation = it; confirmed = false }
-            Text("画面：1280 × 720 · 30 帧 · H.264")
+            Text("画面：跟随被控端 · 30 帧 · H.264")
         } else {
             MediaField("伙伴可访问的本机 IP", advertise, "media-advertise", editable) { advertise = it; confirmed = false }
             caps?.get("displays")?.jsonArray?.forEach { item ->
@@ -48,9 +48,6 @@ internal fun MediaConnectionForm(controller: MediaSessionController, configured:
                 put("audio", if (audio) "stereo" else "muted")
                 if (role == PlatformMediaRole.HOST) {
                     put("display_id", displayId); put("capture_id", JsonNull); put("allow_input", allowInput)
-                } else {
-                    put("width", 1280); put("height", 720); put("fps", 30); put("bitrate_kbps", 8000)
-                    put("codec", "h264"); put("bit_depth", 8); put("hdr", false); put("packet_size", 1024)
                 }
             }.toString()
             controller.begin(role, peer, confirmed, invitation, advertise, options)

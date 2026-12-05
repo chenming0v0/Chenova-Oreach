@@ -302,6 +302,7 @@ impl MediaManager {
     }
     pub fn capabilities(&self) -> MediaCapabilities {
         let a = self.inner.adapters.lock().unwrap().clone();
+        let offer = self.received_offer().ok();
         MediaCapabilities {
             schema_version: SchemaVersion,
             host: a
@@ -312,7 +313,40 @@ impl MediaManager {
             client: a
                 .client
                 .as_ref()
-                .map(|b| b.capabilities())
+                .map(|b| {
+                    let Some(offer) = &offer else {
+                        return b.capabilities();
+                    };
+                    let mut caps = b.capabilities();
+                    let mut sizes = std::collections::BTreeSet::from([(1280, 720)]);
+                    for c in offer
+                        .codecs
+                        .iter()
+                        .filter(|c| c.codec == VideoCodec::H264)
+                        .take(65)
+                    {
+                        let size = (c.max_width, c.max_height);
+                        if !(1..=8192).contains(&size.0)
+                            || !(1..=8192).contains(&size.1)
+                            || !sizes.insert(size)
+                        {
+                            continue;
+                        }
+                        let actual = b.capabilities_for_size(size.0, size.1);
+                        if actual.available {
+                            if !caps.available {
+                                caps = actual;
+                            } else {
+                                for codec in actual.codecs {
+                                    if !caps.codecs.contains(&codec) {
+                                        caps.codecs.push(codec);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    caps
+                })
                 .unwrap_or_else(super::dependencies::unavailable),
             routes: if a.route.is_some() {
                 a.route_kinds

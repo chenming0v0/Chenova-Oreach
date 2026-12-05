@@ -57,9 +57,9 @@ bool probe_audio() {
 }
 }
 
-DecoderProbe probe_decoder_modes() {
+DecoderProbe probe_decoder_modes(int width, int height) {
     DecoderProbe result;
-    for (size_t i = 0; i < decoder_probe_modes.size(); ++i) result.modes[i].mode = decoder_probe_modes[i];
+    for (size_t i = 0; i < result.modes.size(); ++i) result.modes[i].mode = {width, height, decoder_probe_modes[i].fps};
     // 上游 SDL renderer 会 Pump/Flush 窗口事件，不能借用其它线程已有的 SDL 子系统。
     if (SDL_WasInit(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_AUDIO)) {
         result.reason = "sdl_resources_in_use";
@@ -84,7 +84,7 @@ DecoderProbe probe_decoder_modes() {
             return result;
         }
         for (size_t i = 0; i < decoder_probe_modes.size(); ++i) {
-            result.modes[i] = configure_decoder_mode(window.get(), decoder_probe_modes[i]);
+            result.modes[i] = configure_decoder_mode(window.get(), result.modes[i].mode);
         }
         result.reason = result.modes.front().configured() ? "" : result.modes.front().reason;
     }
@@ -129,7 +129,7 @@ int DecoderProbe::max_fps() const {
     for (size_t i = 0; i < modes.size(); ++i) {
         const auto& row = modes[i];
         const auto& expected = decoder_probe_modes[i];
-        if (row.mode.width != expected.width || row.mode.height != expected.height ||
+        if (row.mode.width != modes.front().mode.width || row.mode.height != modes.front().mode.height ||
             row.mode.fps != expected.fps || !row.configured()) break;
         accepted = row.mode.fps;
     }

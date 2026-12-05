@@ -2,7 +2,7 @@
 package io.github.chenming0v0.oreach.desktop.media.shared
 
 import io.github.chenming0v0.oreach.domain.*
-import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.*
 
 /** 只连接本次不可变 attempt；配置状态与版本全部由公共 owner 维护。 */
 internal class WindowsStreamConfiguration(
@@ -15,14 +15,18 @@ internal class WindowsStreamConfiguration(
     fun options(offer: String, authorization: MediaAuthorization, local: JsonObject, audioEnabled: Boolean): String {
         stage = "流配置校验"
         val capability = WindowsStreamCapabilities.read(offer, authorization, local, attempt.key)
-        check(owner.capabilities(attempt.key, capability)) { "本次流配置已失效。" }
-        StreamConfigurationPolicy.validateForStart(attempt.preference, capability)?.let { reason ->
-            val details = capability.modes.filter { it.mode == attempt.preference.mode }
+        val display = (checkedHostOffer(offer, authorization)["display"] as? JsonObject)?.let {
+            StreamResolution(it.getValue("width").jsonPrimitive.int, it.getValue("height").jsonPrimitive.int)
+        }
+        val resolved = StreamConfigurationPolicy.resolve(attempt.preference, display, capability)
+        check(owner.capabilities(attempt.key, capability, display)) { "本次流配置已失效。" }
+        StreamConfigurationPolicy.validateForStart(resolved, capability)?.let { reason ->
+            val details = capability.modes.filter { it.mode == resolved.mode }
                 .mapNotNull { it.unsupportedReason }.distinct().joinToString("；")
             error("unsupported: $reason${if (details.isEmpty()) "" else "；$details"}")
         }
         stage = "原生启动"
-        return clientOptions(attempt.preference, audioEnabled).also { initialOptions = CurrentStreamOptions.parse(it) }
+        return clientOptions(resolved, audioEnabled).also { initialOptions = CurrentStreamOptions.parse(it) }
     }
 
     fun currentStatusRequest(target: MediaTarget): String = CurrentStreamRequests.status(attempt.key, target)

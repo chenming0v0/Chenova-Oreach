@@ -5,7 +5,7 @@ import kotlinx.serialization.json.*
 import kotlin.test.*
 
 /** 仅用于控制器合同测试；所有回执是显式测试夹具，不是设备运行证据。 */
-internal class CurrentStreamControllerFixture {
+internal class CurrentStreamControllerFixture(extraModes: List<StreamMode> = emptyList()) {
     val applied = CurrentStreamStatus.parse(CurrentStreamContractFixtures.applied)
     val target = applied.target
     val authorization = MediaAuthorization("route", "profile", applied.sessionId, "peer", "key", MediaRole.Client, 1uL, 9999)
@@ -46,8 +46,8 @@ internal class CurrentStreamControllerFixture {
         }
     }
     init {
-        val modes = listOf(MediaRole.Host, MediaRole.Client).flatMap { role -> listOf(30, 60).map { fps ->
-            StreamModeEvidence(StreamMode(1280, 720, fps), "fixture", role,
+        val modes = listOf(MediaRole.Host, MediaRole.Client).flatMap { role -> (listOf(30, 60).map { StreamMode(1280, 720, it) } + extraModes).map { mode ->
+            StreamModeEvidence(mode, "fixture", role,
                 StreamModeEvidenceLevel.ConfigureAccepted, "fixture-owner", 1)
         } }
         assertTrue(owner.capabilities(start.key, StreamConfigurationCapability(modes = modes, canConfigureNextStart = true)))
@@ -78,14 +78,22 @@ internal class CurrentStreamControllerFixture {
         if (!pending) {
             val host = observed.getValue("host").jsonObject.toMutableMap()
             host["session_serial"] = JsonPrimitive(to)
-            val budget = request.getValue("options").jsonObject.getValue("bitrate_kbps").jsonPrimitive.int
+            val options = request.getValue("options").jsonObject
+            val dimensions = options.filterKeys { it == "width" || it == "height" }
+            val budget = options.getValue("bitrate_kbps").jsonPrimitive.int
             val encoderKbps = budget - 2200
             host["rtsp_budget_kbps"] = JsonPrimitive(budget)
             host["rtsp_encoder_bitrate_kbps"] = JsonPrimitive(encoderKbps)
             for (key in listOf("accepted", "actual")) {
-                host[key] = JsonObject(host.getValue(key).jsonObject + ("encoder_bitrate_bps" to JsonPrimitive(encoderKbps * 1000)))
+                host[key] = JsonObject(host.getValue(key).jsonObject + dimensions + ("encoder_bitrate_bps" to JsonPrimitive(encoderKbps * 1000)))
             }
             observed["host"] = JsonObject(host)
+            val decoder = observed.getValue("decoder").jsonObject.toMutableMap()
+            for ((axis, pixels) in dimensions) {
+                decoder["coded_$axis"] = pixels
+                decoder["visible_$axis"] = pixels
+            }
+            observed["decoder"] = JsonObject(decoder)
             for (key in listOf("decoder", "first_presented")) {
                 observed[key] = JsonObject(observed.getValue(key).jsonObject + ("sink_instance" to JsonPrimitive(to + 10)))
             }

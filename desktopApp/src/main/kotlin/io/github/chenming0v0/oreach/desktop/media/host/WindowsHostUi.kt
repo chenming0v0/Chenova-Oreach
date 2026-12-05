@@ -34,7 +34,7 @@ fun WindowsHostUi(
     ) {
         HostText("允许 ${state.peerName} 查看 ${state.displayName}")
         HostText("允许键鼠控制后，对方也能操作任务管理器等管理员窗口。锁屏或进入 UAC 安全桌面会结束共享。")
-        HostText(if (state.audioEnabled) "当前使用 720p H.264 和立体声，帧率以本次连接协商结果为准。" else "当前使用 720p H.264，帧率以本次连接协商结果为准，声音关闭。")
+        HostText(if (state.audioEnabled) "当前使用 H.264 和立体声，分辨率默认跟随被控端，帧率以本次连接协商结果为准。" else "当前使用 H.264，分辨率默认跟随被控端，帧率以本次连接协商结果为准，声音关闭。")
         Row(
             Modifier.sizeIn(minHeight = 48.dp).toggleable(
                 value = state.allowInput, enabled = state.canAccept,

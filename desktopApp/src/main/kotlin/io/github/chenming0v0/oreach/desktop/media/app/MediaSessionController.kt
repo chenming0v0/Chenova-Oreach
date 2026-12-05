@@ -4,6 +4,10 @@ package io.github.chenming0v0.oreach.desktop.media.app
 import androidx.compose.runtime.*
 import io.github.chenming0v0.oreach.desktop.DesktopDiagnostics
 import io.github.chenming0v0.oreach.domain.MediaInputBarrier
+import io.github.chenming0v0.oreach.domain.StreamConfigurationPolicy
+import io.github.chenming0v0.oreach.domain.StreamPreference
+import io.github.chenming0v0.oreach.domain.StreamResolution
+import io.github.chenming0v0.oreach.desktop.media.shared.WindowsStreamCapabilities
 import io.github.chenming0v0.oreach.desktop.media.client.*
 import io.github.chenming0v0.oreach.ffi.MediaAuthorizationPhase
 import io.github.chenming0v0.oreach.ffi.MediaAuthorizationView
@@ -94,9 +98,14 @@ internal class MediaSessionController(
     private suspend fun prepareCanvas() {
         val offer = jsonObject(backend.offer())
         check(offer.text("session_id") == authorization?.sessionId) { "收到的画面邀请不属于本次批准。" }
-        val options = jsonObject(selectedOptions)
-        width = options.getValue("width").jsonPrimitive.int
-        height = options.getValue("height").jsonPrimitive.int
+        val display = offer.getValue("display").jsonObject
+        width = display.getValue("width").jsonPrimitive.int
+        height = display.getValue("height").jsonPrimitive.int
+        val local = jsonObject(backend.request("media.capabilities", "{\"schema_version\":1}"))
+        val capability = WindowsStreamCapabilities.fromOffer(offer, local, requireNotNull(authorization?.sessionId), System.currentTimeMillis())
+        val preference = StreamConfigurationPolicy.resolve(StreamPreference(), StreamResolution(width, height), capability)
+        StreamConfigurationPolicy.validateForStart(preference, capability)?.let { error(it) }
+        selectedOptions = StreamConfigurationPolicy.options(preference, jsonObject(selectedOptions).text("audio") == "stereo")
         val registry = DesktopMediaRegistry(library, backend.token().toLong())
         lifecycle = DesktopMediaLifecycle(registry, ::stopAndAwaitClosed,
             { id -> scope.launch { try { start(id.toULong()) } catch (e: Exception) { fail(e) } } }, ::fail)

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::{
-    audio_capabilities, codec,
+    audio_capabilities, codecs,
     config::{HostPaths, PrivateConfig},
     display,
     error::{cancelled, fail, io},
@@ -170,7 +170,7 @@ impl WindowsHost {
         let seen = control.observation.as_ref()?.lock().unwrap();
         let encoder = seen.ready_encoder().ok()??;
         let mut ready = control.ready.clone()?;
-        ready.offer.codecs = vec![codec(&encoder)];
+        ready.offer.codecs = codecs(&encoder);
         Some(ready)
     }
     /// 本机诊断不包含客户端证书或完整日志；供云端生命周期证据采集。
@@ -500,7 +500,7 @@ impl Worker {
                     app_name: "Desktop".into(),
                 },
                 display,
-                codecs: vec![codec(&encoder)],
+                codecs: codecs(&encoder),
                 input: input_capabilities(session.request.options.allow_input),
                 audio: session.audio.clone(),
             },

@@ -5,7 +5,7 @@
 pub(crate) struct SelectedEncoder {
     implementation: String,
     hardware: Option<bool>,
-    max_fps: u32,
+    pub modes: Vec<(u32, u32, u32)>,
 }
 impl SelectedEncoder {
     pub fn from_probe(name: &str) -> Option<Self> {
@@ -32,15 +32,11 @@ impl SelectedEncoder {
         Some(Self {
             implementation: name.into(),
             hardware,
-            max_fps: 30,
+            modes: Vec::new(),
         })
     }
-    pub fn with_max_fps(mut self, max_fps: u32) -> Self {
-        self.max_fps = max_fps;
-        self
-    }
     pub fn max_fps(&self) -> u32 {
-        self.max_fps
+        self.modes.iter().map(|mode| mode.2).max().unwrap_or(0)
     }
     pub fn implementation(&self) -> &str {
         &self.implementation
@@ -66,15 +62,16 @@ mod tests {
             ("h264_future [nvenc]", None),
             ("h264_nvenc [software]", None),
         ] {
-            let selected = SelectedEncoder::from_probe(name).unwrap();
-            let capability = crate::codec(&selected);
+            let mut selected = SelectedEncoder::from_probe(name).unwrap();
+            selected.modes.push((1920, 1080, 60));
+            let capability = &crate::codecs(&selected)[0];
             assert_eq!(selected.hardware(), hardware);
             assert_eq!(capability.implementation, name);
             assert_eq!(capability.hardware, hardware.unwrap_or(false));
             assert_eq!(capability.codec, oreach_media_api::VideoCodec::H264);
-            assert_eq!(capability.max_width, 1280);
-            assert_eq!(capability.max_height, 720);
-            assert_eq!(capability.max_fps, 30);
+            assert_eq!(capability.max_width, 1920);
+            assert_eq!(capability.max_height, 1080);
+            assert_eq!(capability.max_fps, 60);
             assert_eq!(capability.bit_depths, vec![8]);
             assert!(!capability.hdr);
         }

@@ -29,6 +29,9 @@ def run(args):
             ready = host.prepare()
             snapshot = host.command('snapshot')['result']
             table = check_snapshot(snapshot)
+            # 此套回归专测 720p 兼容档，按该尺寸的帧率评估结果。
+            table = dict(table, max_fps=next((c['max_fps'] for c in ready['offer']['codecs']
+                if (c['max_width'], c['max_height']) == (1280, 720)), 0))
             pid = snapshot['diagnostics']['pid']
             if pid == previous_pid or table['round'] != 1 or snapshot['diagnostics']['stream_modes']['stream'] is not None:
                 raise AssertionError('重启没有清除旧进程/轮次/配置证据')

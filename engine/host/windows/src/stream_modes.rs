@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::encoder::SelectedEncoder;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 pub(crate) const RATES: [u32; 5] = [30, 60, 90, 120, 144];
@@ -19,19 +20,24 @@ pub(crate) struct ModeTable {
     output: String,
     adapter: String,
     encoder: SelectedEncoder,
-    tuples: [Tuple; 5],
+    tuples: BTreeMap<(u32, u32, u32), Tuple>,
 }
 impl ModeTable {
     pub fn selected(&self) -> SelectedEncoder {
-        // v1 只有上限包络：遇到第一个未验证产品档位即停止，不能跨洞取最大值。
-        let max_fps = RATES
-            .iter()
-            .zip(&self.tuples)
-            .take_while(|(_, t)| t.accepted)
-            .map(|(fps, _)| *fps)
-            .last()
-            .unwrap_or(0);
-        self.encoder.clone().with_max_fps(max_fps)
+        // 每种尺寸单独发布连续通过的帧率，避免把一块屏的能力套到另一块屏。
+        let mut encoder = self.encoder.clone();
+        for &(width, height, fps) in self.tuples.keys() {
+            if fps == RATES[0] {
+                let maximum = RATES
+                    .into_iter()
+                    .take_while(|rate| self.tuples[&(width, height, *rate)].accepted)
+                    .last();
+                if let Some(maximum) = maximum {
+                    encoder.modes.push((width, height, maximum));
+                }
+            }
+        }
+        encoder
     }
     fn matches(&self, value: &Value) -> bool {
         value["output"] == self.output
@@ -43,8 +49,8 @@ impl ModeTable {
             "implementation":self.encoder.implementation(), "hardware":self.encoder.hardware(),
             "hardware_reason":if self.encoder.hardware().is_none() { Some("固定后端映射未知") } else { None },
             "max_fps":self.selected().max_fps(), "level":"configure_and_idr",
-            "tuples":RATES.iter().zip(&self.tuples).map(|(fps,t)| json!({
-                "width":1280,"height":720,"fps":fps,"bit_depth":8,"hdr":false,
+            "tuples":self.tuples.iter().map(|(&(width,height,fps),t)| json!({
+                "width":width,"height":height,"fps":fps,"bit_depth":8,"hdr":false,
                 "accepted":t.accepted,"stage":t.stage,"bitrate_bps":t.bitrate_bps
             })).collect::<Vec<_>>()})
     }
@@ -53,7 +59,8 @@ struct Pending {
     round: u64,
     output: String,
     identity: Option<(String, SelectedEncoder)>,
-    tuples: [Option<Tuple>; 5],
+    count: usize,
+    tuples: BTreeMap<(u32, u32, u32), Tuple>,
     started: Instant,
 }
 #[derive(Default)]
@@ -105,17 +112,14 @@ impl StreamModes {
     pub fn supports_options(&self, options: &oreach_media_api::StreamOptions) -> bool {
         !self.retired
             && !self.failed()
-            && options.width == 1280
-            && options.height == 720
             && options.codec == oreach_media_api::VideoCodec::H264
             && options.bit_depth == 8
             && !options.hdr
             && (2000..=500000).contains(&options.bitrate_kbps)
             && self.table.as_ref().is_some_and(|t| {
-                RATES
-                    .iter()
-                    .position(|r| *r == options.fps)
-                    .is_some_and(|i| t.tuples[i].accepted)
+                t.tuples
+                    .get(&(options.width, options.height, options.fps))
+                    .is_some_and(|t| t.accepted)
             })
     }
     pub fn matches_receipt(&self, receipt: &oreach_media_api::HostStreamReceiptV2) -> bool {
@@ -188,7 +192,9 @@ impl StreamModes {
             Some("begin") => {
                 if round <= self.latest_round
                     || !keys(v, &["event", "round", "output", "count"], &[])
-                    || v["count"] != 5
+                    || !v["count"]
+                        .as_u64()
+                        .is_some_and(|n| (5..=325).contains(&n) && n % 5 == 0)
                     || output(v).is_none()
                 {
                     return false;
@@ -202,7 +208,8 @@ impl StreamModes {
                     round,
                     output: output(v).unwrap().into(),
                     identity: None,
-                    tuples: std::array::from_fn(|_| None),
+                    count: v["count"].as_u64().unwrap() as usize,
+                    tuples: BTreeMap::new(),
                     started: Instant::now(),
                 });
                 true
@@ -251,7 +258,11 @@ impl StreamModes {
                 let Some(p) = &mut self.pending else {
                     return false;
                 };
-                if round != p.round || v["output"] != p.output || p.tuples[index].is_some() {
+                if round != p.round
+                    || v["output"] != p.output
+                    || p.tuples.contains_key(&index)
+                    || p.tuples.len() >= p.count
+                {
                     return false;
                 }
                 if let Some((previous_adapter, previous_encoder)) = &p.identity {
@@ -263,11 +274,14 @@ impl StreamModes {
                 } else if !adapter.is_empty() {
                     p.identity = Some((adapter.into(), encoder));
                 }
-                p.tuples[index] = Some(Tuple {
-                    accepted,
-                    stage: stage.into(),
-                    bitrate_bps: bitrate,
-                });
+                p.tuples.insert(
+                    index,
+                    Tuple {
+                        accepted,
+                        stage: stage.into(),
+                        bitrate_bps: bitrate,
+                    },
+                );
                 true
             }
             Some("end") => {
@@ -277,7 +291,6 @@ impl StreamModes {
                     &[IDENTITY],
                 ) || v["complete"] != true
                     || v["baseline"] != true
-                    || v["count"] != 5
                 {
                     return false;
                 }
@@ -292,8 +305,17 @@ impl StreamModes {
                     || v["output"] != p.output
                     || v["adapter"] != adapter
                     || selected(v).as_ref() != Some(&encoder)
-                    || p.tuples.iter().any(Option::is_none)
-                    || !p.tuples[0].as_ref().is_some_and(|t| t.accepted)
+                    || v["count"].as_u64() != Some(p.count as u64)
+                    || p.tuples.len() != p.count
+                    || p.tuples.keys().any(|&(w, h, _)| {
+                        RATES
+                            .iter()
+                            .any(|fps| !p.tuples.contains_key(&(w, h, *fps)))
+                    })
+                    || !p
+                        .tuples
+                        .iter()
+                        .any(|(&(_, _, fps), t)| fps == RATES[0] && t.accepted)
                 {
                     return false;
                 }
@@ -302,7 +324,7 @@ impl StreamModes {
                     output: p.output,
                     adapter,
                     encoder,
-                    tuples: p.tuples.map(Option::unwrap),
+                    tuples: p.tuples,
                 });
                 true
             }
@@ -360,8 +382,8 @@ impl StreamModes {
                     return false;
                 };
                 if !table.matches(v)
-                    || !table.tuples[index].accepted
-                    || v["fps_num"].as_u64() != Some(u64::from(RATES[index]) * den)
+                    || !table.tuples.get(&index).is_some_and(|t| t.accepted)
+                    || v["fps_num"].as_u64() != Some(u64::from(index.2) * den)
                     || !v["bitrate_bps"].as_u64().is_some_and(|b| b > 0)
                 {
                     return false;
@@ -407,13 +429,18 @@ fn selected(v: &Value) -> Option<SelectedEncoder> {
         v["backend"].as_str()?
     ))
 }
-fn tuple_index(v: &Value) -> Option<usize> {
-    if v["width"] != 1280 || v["height"] != 720 || v["bit_depth"] != 8 || v["hdr"] != false {
+fn tuple_index(v: &Value) -> Option<(u32, u32, u32)> {
+    let dimension = |key: &str| {
+        v[key]
+            .as_u64()
+            .filter(|n| (1..=8192).contains(n))
+            .map(|n| n as u32)
+    };
+    let fps = u32::try_from(v["fps"].as_u64()?).ok()?;
+    if v["bit_depth"] != 8 || v["hdr"] != false || !RATES.contains(&fps) {
         return None;
     }
-    RATES
-        .iter()
-        .position(|fps| v["fps"].as_u64() == Some(u64::from(*fps)))
+    Some((dimension("width")?, dimension("height")?, fps))
 }
 
 #[cfg(test)]

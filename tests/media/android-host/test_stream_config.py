@@ -33,10 +33,10 @@ class StreamConfigurationContractTest(unittest.TestCase):
     def test_start_uses_validated_frozen_preference_and_real_acceptance(self):
         text = source(APP + 'MediaCoordinator.kt')
         ordered(self, text, 'JSONObject(bindings.offer())', 'streamConfiguration.validate',
-                'streamOptions(requireNotNull(streamAttempt).preference, audio)',
+                'streamOptions(preference, audio)',
                 'currentStreamConfiguration.submitted', 'bindings.startMedia')
         ordered(self, text, 'val operation = JSONObject(raw)', 'mediaId = target.mediaId', 'accepted.complete(raw)', 'owner.submitted')
-        self.assertIn('stats.getLong("frames_presented") > 0', text)
+        self.assertIn('phase == "streaming" && presented > 0', text)
         self.assertIn('!stats.isNull("last_presented_monotonic_us")', text)
         self.assertIn('poll(ticket, attempt)', text)
         self.assertIn('StreamConfigurationPolicy.options(preference, audio)', source(APP + 'MediaState.kt'))
@@ -55,7 +55,7 @@ class StreamConfigurationContractTest(unittest.TestCase):
         text = source(CLIENT + 'MoonlightCapabilities.java')
         self.assertIn('findProbableSafeDecoder', text)
         self.assertIn('{30, 60, 90, 120, 144}', text)
-        self.assertIn('if (!supports(info, 1280, 720, candidate)) break;', text)
+        self.assertIn('if (!supports(info, width, height, candidate)) break;', text)
         setup = source(CLIENT + 'MoonlightDecoder.java')
         ordered(self, setup, 'MoonlightAccess.avc(renderer)', 'MoonlightCapabilities.supports(selected', 'renderer.setup(', 'MoonlightAccess.codec(renderer).getCodecInfo()', 'MoonlightCapabilities.supports(actual')
 

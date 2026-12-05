@@ -40,8 +40,11 @@ unsafe impl Send for AndroidSinks {}
 unsafe impl Sync for AndroidSinks {}
 impl NativeSinkFactory for AndroidSinkFactory {
     fn capabilities(&self) -> RoleCapabilities {
+        self.capabilities_for_size(1280, 720)
+    }
+    fn capabilities_for_size(&self, width: u32, height: u32) -> RoleCapabilities {
         self.library
-            .capabilities()
+            .capabilities_for_size(width, height)
             .unwrap_or_else(|reason| RoleCapabilities {
                 compiled: true,
                 available: false,

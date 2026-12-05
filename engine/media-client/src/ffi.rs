@@ -237,6 +237,9 @@ pub unsafe trait NativeSinkOwner: Send + Sync {
 }
 pub trait NativeSinkFactory: Send + Sync {
     fn capabilities(&self) -> RoleCapabilities;
+    fn capabilities_for_size(&self, _width: u32, _height: u32) -> RoleCapabilities {
+        self.capabilities()
+    }
     /// 接收真实 SurfaceId；实现必须通过本进程 registry acquire，不能把 ID 强转为指针。
     fn create(
         &self,

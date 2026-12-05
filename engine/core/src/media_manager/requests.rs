@@ -96,7 +96,11 @@ impl MediaManager {
                     ));
                 }
                 let a = self.inner.adapters.lock().unwrap().clone();
-                let caps = a.client.as_ref().ok_or_else(unsupported)?.capabilities();
+                let caps = a
+                    .client
+                    .as_ref()
+                    .ok_or_else(unsupported)?
+                    .capabilities_for_size(r.options.width, r.options.height);
                 available(&caps)?;
                 if a.route.is_none() || !a.route_kinds.contains(&auth.kind) {
                     return Err(unsupported());

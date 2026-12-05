@@ -49,25 +49,25 @@ def verify_sources(root):
             'wake_.wait_for(lock,timeout', 'waiting_for_frame_ && !stopped_ && !interrupt_ && !pending_')
     assert 'VDS_FORCE_SOFTWARE' not in session and 'getDecoderMaxResolution' not in probe + caps + session
     assert 'submitDecodeUnit(' not in session and '.submit(' not in session
-    require(probe, 'row.mode.width != expected.width', 'row.mode.height != expected.height',
+    require(probe, 'row.mode.width != modes.front().mode.width', 'row.mode.height != modes.front().mode.height',
             'row.mode.fps != expected.fps || !row.configured()) break;', 'if (!reason.empty()) return 0;',
             'if (!row.hardware) return false;', 'if (MoonlightBridge::active())', 'moonlight_bridge_in_use')
     require(probe, 'using ProbeWindow = std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)>',
             'if (initialized_) SDL_QuitSubSystem(flags_)', 'if (id) SDL_CloseAudioDevice(id)',
             'using OpusDecoder = std::unique_ptr<OpusMSDecoder', 'av_log_set_level(log_level_)',
             'SDL_ResetHint(SDL_HINT_RENDER_DIRECT3D_THREADSAFE)', 'SDL_WINDOW_HIDDEN')
-    body = probe.split('DecoderProbe probe_decoder_modes()', 1)[1].split('std::wstring decoder_probe_environment()', 1)[0]
+    body = probe.split('DecoderProbe probe_decoder_modes(int width, int height)', 1)[1].split('std::wstring decoder_probe_environment()', 1)[0]
     assert body.index('SDL_WasInit(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_AUDIO)') < body.index('SDL_SetMainReady()')
     assert body.index('SdlSubsystem video') < body.index('ProbeWindow window') < body.index('configure_decoder_mode(window.get()') < body.index('probe_audio()')
     assert 'std::async' not in body and 'std::thread' not in body
     require(read('native/media_windows.cpp'), 'std::lock_guard lock(owners_mutex);',
             'output(output_json, capabilities(!owners.empty()))', 'require(owners.empty()')
-    require(caps, 'if (active) cache.refresh_after_active = true;\n    else refresh(cache);',
+    require(caps, 'if (active) cache.refresh_after_active = true;\n    else refresh(cache, width, height);',
             '!cache.refresh_after_active && cache.checked && environment == cache.environment && now - cache.checked < 5000000',
-            'std::async(std::launch::async, probe_decoder_modes).get()',
+            'std::async(std::launch::async, probe_decoder_modes, width, height).get()',
             'decoder_probe_environment() != environment', 'desktop_output_changed_during_probe',
             'next = DecoderProbe{}', 'cache.probe = std::move(next)', 'capability_probe_exception',
-            'quote(decoder_probe_implementation)', 'cached.hardware()', 'std::to_string(cached.max_fps())', '"[]"')
+            'quote(implementation)', 'probe.hardware()', 'std::to_string(probe.max_fps())', '"[]"')
     assert 'INT_MAX' not in caps
     assert re.search(r'^    cache\.probe = std::move\(next\);$', caps, re.MULTILINE), '失败必须无条件替换缓存'
     require(probe, 'EnumDisplayDevicesW(nullptr', 'EnumDisplaySettingsExW', 'EDD_GET_DEVICE_INTERFACE_NAME',
@@ -101,7 +101,7 @@ def verify_sources(root):
             'codec.text("implementation") != "moonlight-ffmpeg-h264"')
     require(shared, 'StreamModeEvidenceLevel.ConfigureAccepted', 'clientReason == null',
             'maximum in configuredFrameRates', 'mode.fps > requireNotNull(maximum)',
-            'clientCodecs.size != 1', 'setOf(30, 60, 90, 120, 144)')
+            'legacyCodecs.size != 1', 'setOf(30, 60, 90, 120, 144)')
     tests = root / 'tests/media/windows-client'
     require((tests / 'CMakeLists.txt').read_text(encoding='utf-8'), 'add_subdirectory(mode_probe)')
     require((tests / 'mode_probe/CMakeLists.txt').read_text(encoding='utf-8'),

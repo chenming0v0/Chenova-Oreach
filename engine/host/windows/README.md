@@ -1,6 +1,6 @@
 # 随包 Windows Sunshine host
 
-`WindowsHost` 实现冻结 `oreach_media_api::HostBackend`，构造注入本机 `HostPaths` 与 `Arc<dyn GameStreamRoute>`。H.264 固定1280×720、8-bit SDR，默认30fps；30/60/90/120/144逐档以实际配置与IDR探测生成保守能力，固定 Sunshine 自动选择可用硬件编码器并保留软件回退；静音或经 WASAPI loopback 初始化确认的 Stereo。音视频、加密和输入协议均由固定 Sunshine 实现。
+`WindowsHost` 实现冻结 `oreach_media_api::HostBackend`，构造注入本机 `HostPaths` 与 `Arc<dyn GameStreamRoute>`。H.264 8-bit SDR 默认跟随所选显示器的像素尺寸，默认 30fps。30/60/90/120/144逐档以实际配置与IDR探测生成保守能力，固定 Sunshine 自动选择可用硬件编码器并保留软件回退；静音或经 WASAPI loopback 初始化确认的 Stereo。音视频、加密和输入协议均由固定 Sunshine 实现。
 
 ## 管理器装配
 
@@ -52,10 +52,10 @@ prepare 校验活动显示、普通输入桌面、资源/构建标记与实际�
 
 ## 启动配置与自动解码边界
 
-正式 Windows 客户端在首次等待前冻结共享偏好，以本次可信 offer 和本机 decoder 能力核验后提交真实 ClientStart。默认为 1280×720@30/8000kbps，超清为 14000kbps；2000–500000kbps 是客户端网络预算策略。Sunshine 根据 FEC、音频和开销计算编码目标，客户端不会把请求预算回填为已确认的编码目标。保存偏好仅对下次连接生效。
+正式 Windows 客户端在首次等待前冻结共享偏好，以本次可信 offer 和本机 decoder 能力核验后提交真实 ClientStart。默认跟随被控屏，使用 30fps 和 8000kbps，超清为 14000kbps；2000–500000kbps 是客户端网络预算策略。Sunshine 根据 FEC、音频和开销计算编码目标，客户端不会把请求预算回填为已确认的编码目标。保存偏好仅对下次连接生效。
 
 客户端正式装配使用 Moonlight VDS_AUTO，尝试硬件并保留软件回退；默认音量为 0，native_input=false。AUTO 请求、GPU 名称和能力 hardware 字段均不等于实际选中硬解，须由同 session 的 AVHWDeviceContext/adapter 和帧证明。OperationAccepted 与首帧分别表示已提交和开始呈现，不能充当远端编码参数回执。
 
-PrivateConfig 的 1280×720 上限保持。受控 integration2 在最终编码器上逐档创建编码会话并验证IDR；v1上限只覆盖从30起连续通过的候选，实际流另记录编码器采用参数。详细合同见 upstream/STREAM-MODES.md。固定 Sunshine 原1080p60自检和客户端 INT_MAX 均不提供高帧率性能证据；Windows 客户端高模式仍需自身精确decoder证据。当前会话修改返回 Unsupported，同批准动态切换依赖 S1 的认证控制交易和 manager 生命周期支持。
+Sunshine 逐个探测活动显示器的原始尺寸和 1280×720 兼容档。每个尺寸只公布从 30fps 起连续通过编码及 IDR 验证的帧率。控制端按所选显示器和本机解码能力协商，回执与统计保留实际尺寸。
 
 云端命令、配置测试必需类、生命周期 runner、真实 OS 窗口和媒体闭环接入方法见 `tests/media/windows-host/README.md`。

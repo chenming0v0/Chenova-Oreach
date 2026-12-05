@@ -3,8 +3,8 @@
 #[cfg(windows)]
 mod audio;
 mod config;
-mod display;
 mod diagnostics;
+mod display;
 mod encoder;
 mod error;
 #[cfg(windows)]
@@ -49,16 +49,20 @@ pub(crate) fn input_capabilities(enabled: bool) -> InputCapabilities {
 pub(crate) fn audio_capabilities() -> AudioCapabilities {
     audio::probe().unwrap_or_else(|_| audio::muted_capabilities())
 }
-pub(crate) fn codec(encoder: &encoder::SelectedEncoder) -> CodecCapability {
-    CodecCapability {
-        codec: VideoCodec::H264,
-        max_width: 1280,
-        max_height: 720,
-        max_fps: encoder.max_fps(),
-        bit_depths: vec![8],
-        hdr: false,
-        // 冻结接口只有 bool；未知后端不宣称硬编，诊断中保留 None。
-        hardware: encoder.hardware().unwrap_or(false),
-        implementation: encoder.implementation().into(),
-    }
+pub(crate) fn codecs(encoder: &encoder::SelectedEncoder) -> Vec<CodecCapability> {
+    encoder
+        .modes
+        .iter()
+        .map(|&(max_width, max_height, max_fps)| CodecCapability {
+            codec: VideoCodec::H264,
+            max_width,
+            max_height,
+            max_fps,
+            bit_depths: vec![8],
+            hdr: false,
+            // 冻结接口只有 bool；未知后端不宣称硬编，诊断中保留 None。
+            hardware: encoder.hardware().unwrap_or(false),
+            implementation: encoder.implementation().into(),
+        })
+        .collect()
 }

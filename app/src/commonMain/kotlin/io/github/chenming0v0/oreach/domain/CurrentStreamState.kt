@@ -15,8 +15,9 @@ internal object CurrentStreamState {
         val attached = state.currentStream ?: return null
         if (!live(state) || !matches(state.attempt, key) || state.currentChange != null) return null
         if (attached.options != null) return state.takeIf { attached.options == options }
-        if (state.submittedPreference?.let { options.matches(it) } != true) return null
-        return state.copy(currentStream = attached.copy(options = options))
+        val submitted = state.submittedPreference ?: return null
+        if (!options.matches(submitted)) return null
+        return state.copy(currentStream = attached.copy(options = options, qualityPreset = submitted.qualityPreset))
     }
 
     fun begin(state: StreamConfigurationState, target: MediaTarget, value: StreamPreference?, requestId: String, displayId: String?):
@@ -32,7 +33,7 @@ internal object CurrentStreamState {
         val key = CurrentStreamKey(attached.attempt, target, requestId, attached.streamRevision, null)
         val submission = CurrentStreamSubmission(key, options, displayId)
         return state.copy(currentStream = attached.copy(requests = attached.requests + (requestId to submission)),
-            currentChange = CurrentStreamChange(submission)) to submission
+            currentChange = CurrentStreamChange(submission, qualityPreset = if (value == null) attached.qualityPreset else value.qualityPreset)) to submission
     }
 
     fun observe(state: StreamConfigurationState, key: CurrentStreamKey, status: CurrentStreamStatus): StreamConfigurationState? {
@@ -54,6 +55,7 @@ internal object CurrentStreamState {
         return state.copy(currentStream = attached.copy(
             streamRevision = if (applied) requireNotNull(to) else attached.streamRevision,
             options = if (applied) status.requested else attached.options,
+            qualityPreset = if (applied) change.qualityPreset else attached.qualityPreset,
             lastAppliedObservation = if (applied) status.observed else attached.lastAppliedObservation,
             highestAllocatedRevision = maxOf(attached.highestAllocatedRevision, to ?: attached.highestAllocatedRevision)),
             currentChange = change.copy(status = status), currentStreamRetired = retired)

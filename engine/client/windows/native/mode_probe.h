@@ -30,7 +30,7 @@ struct DecoderProbe {
     bool available() const { return max_fps() != 0; }
 };
 // 调用者持有 sink owners_mutex；仅在无 owner 时创建独占 SDL 资源。
-DecoderProbe probe_decoder_modes();
+DecoderProbe probe_decoder_modes(int width = 1280, int height = 720);
 // 不初始化 SDL/解码器；空值表示当前输出身份不可确认。
 std::wstring decoder_probe_environment();
 std::string decoder_probe_diagnostic(const DecoderProbe& probe, uint64_t probe_id);
