@@ -47,7 +47,11 @@ class AndroidMediaView internal constructor(
     val surfaceView = SurfaceView(context)
     private var remoteWidth = 1280
     private var remoteHeight = 720
+    private var inputWidth = 1280
+    private var inputHeight = 720
+    private var inputGeometryDirty = true
     private val viewport = VideoViewportTransform()
+    private var avoidDisplayCutout = true
     private var pinchZoomEnabled = false
     private var pinchIds: Pair<Int, Int>? = null
     private var pinchAnchor: VideoViewportTransform.PinchAnchor? = null
@@ -69,10 +73,32 @@ class AndroidMediaView internal constructor(
         addView(surfaceView); surfaceView.holder.addCallback(this)
     }
 
-    fun videoGeometry(width: Int, height: Int) {
-        require(width in 1..32767 && height in 1..32767)
-        if (remoteWidth == width && remoteHeight == height) return
-        remoteWidth = width; remoteHeight = height; requestLayout()
+    fun videoGeometry(width: Int, height: Int, referenceWidth: Int = width, referenceHeight: Int = height) {
+        require(width in 1..32767 && height in 1..32767 && referenceWidth in 1..32767 && referenceHeight in 1..32767)
+        if (remoteWidth == width && remoteHeight == height && inputWidth == referenceWidth && inputHeight == referenceHeight) return
+        remoteWidth = width; remoteHeight = height
+        inputWidth = referenceWidth; inputHeight = referenceHeight
+        inputGeometryDirty = true
+        input.releaseAll(); requestLayout()
+    }
+
+    fun setDisplayOptions(mode: io.github.chenming0v0.oreach.ui.session.RemoteDisplayMode, avoidCutout: Boolean) {
+        if (viewport.mode == mode && avoidDisplayCutout == avoidCutout) return
+        viewport.mode = mode; avoidDisplayCutout = avoidCutout
+        clearPinchGesture(); input.releaseAll(); viewport.reset(); requestLayout()
+    }
+
+    private fun updateSafeArea(): Boolean {
+        val insets = if (avoidDisplayCutout) androidx.core.view.ViewCompat.getRootWindowInsets(this)
+            ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.displayCutout()) else null
+        val position = IntArray(2); getLocationInWindow(position)
+        val left = maxOf(0, (insets?.left ?: 0) - position[0])
+        val top = maxOf(0, (insets?.top ?: 0) - position[1])
+        val right = maxOf(0, (insets?.right ?: 0) - (rootView.width - position[0] - width))
+        val bottom = maxOf(0, (insets?.bottom ?: 0) - (rootView.height - position[1] - height))
+        val changed = paddingLeft != left || paddingTop != top || paddingRight != right || paddingBottom != bottom
+        if (changed) setPadding(left, top, right, bottom)
+        return changed
     }
 
     fun setPinchZoomEnabled(enabled: Boolean) {
@@ -100,13 +126,15 @@ class AndroidMediaView internal constructor(
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        val geometryChanged = viewport.configure(width, height, remoteWidth, remoteHeight)
+        val safeAreaChanged = updateSafeArea()
+        val geometryChanged = viewport.configure(width - paddingLeft - paddingRight, height - paddingTop - paddingBottom, remoteWidth, remoteHeight)
         val base = viewport.baseRect()
         if (!base.isEmpty) {
-            surfaceView.layout(base.left.toInt(), base.top.toInt(), base.right.toInt(), base.bottom.toInt())
-            surfaceView.pivotX = width / 2f - base.left
-            surfaceView.pivotY = height / 2f - base.top
-            applyViewport(releaseInput = geometryChanged)
+            surfaceView.layout(base.left.toInt() + paddingLeft, base.top.toInt() + paddingTop,
+                base.right.toInt() + paddingLeft, base.bottom.toInt() + paddingTop)
+            surfaceView.pivotX = (width - paddingLeft - paddingRight) / 2f - base.left
+            surfaceView.pivotY = (height - paddingTop - paddingBottom) / 2f - base.top
+            applyViewport(releaseInput = geometryChanged || safeAreaChanged)
         }
     }
 
@@ -117,9 +145,11 @@ class AndroidMediaView internal constructor(
         surfaceView.scaleY = viewport.zoom
         surfaceView.translationX = viewport.panX
         surfaceView.translationY = viewport.panY
-        val displayed = viewport.displayRect()
-        if (releaseInput) input.geometry(displayed, remoteWidth, remoteHeight)
-        else input.transformedGeometry(displayed)
+        val displayed = viewport.displayRect().apply { offset(paddingLeft.toFloat(), paddingTop.toFloat()) }
+        if (releaseInput || inputGeometryDirty) {
+            input.geometry(displayed, inputWidth, inputHeight)
+            inputGeometryDirty = false
+        } else input.transformedGeometry(displayed)
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
@@ -196,7 +226,7 @@ class AndroidMediaView internal constructor(
                 if (event.pointerCount >= 2) {
                     input.releaseAll()
                     val first = event.getPointerId(0); val second = event.getPointerId(1)
-                    val anchor = viewport.beginPinch(event.getX(0), event.getY(0), event.getX(1), event.getY(1))
+                    val anchor = viewport.beginPinch(event.getX(0) - paddingLeft, event.getY(0) - paddingTop, event.getX(1) - paddingLeft, event.getY(1) - paddingTop)
                     if (anchor == null) ignorePointersUntilUp = true
                     else { pinchIds = first to second; pinchAnchor = anchor }
                     return true
@@ -211,7 +241,7 @@ class AndroidMediaView internal constructor(
                     input.releaseAll(); clearPinchGesture(); ignorePointersUntilUp = true
                     return true
                 }
-                if (viewport.updatePinch(anchor, event.getX(first), event.getY(first), event.getX(second), event.getY(second))) {
+                if (viewport.updatePinch(anchor, event.getX(first) - paddingLeft, event.getY(first) - paddingTop, event.getX(second) - paddingLeft, event.getY(second) - paddingTop)) {
                     applyViewport(releaseInput = false)
                 }
                 return true

@@ -26,13 +26,16 @@ class TailscaleStore(private val engine: EnginePort, private val scope: Coroutin
     }
     fun logout() = snapshotOperation("logout")
 
-    fun ping(peerId: String) = act(invalidateIdentity = false) {
+    fun ping(peerId: String, ip: String? = null, timeoutMs: Int = 10_000) = act(invalidateIdentity = false) {
         if (!mutable.value.loggedIn || mutable.value.peers.none { it.id == peerId && it.online }) throw InputFailure("route_unavailable")
-        val response = try { call("ping") { put("peer_id", peerId); put("timeout_ms", 10_000) }
+        val response = try { call("ping") {
+            put("peer_id", peerId); put("timeout_ms", timeoutMs); ip?.let { put("ip", it) }
+        }
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (error: Exception) {
             mutable.value = mutable.value.copy(peers = mutable.value.peers.map {
-                if (it.id == peerId) it.copy(latency = LatencySample(LatencyTarget.Device, peerId, nowMillis(), reachable = false)) else it
+                if (it.id == peerId) it.copy(path = "unknown", targetIp = ip,
+                    latency = LatencySample(LatencyTarget.Device, peerId, nowMillis(), reachable = false)) else it
             })
             throw error
         }

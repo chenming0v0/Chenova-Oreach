@@ -34,6 +34,7 @@ data class UiRemotePresentation(
     val enterPip: (() -> Unit)? = null,
     val presentationNotice: String? = null,
     val windowMaximized: Boolean = false,
+    val displayOptionsAvailable: Boolean = false,
 )
 
 /** PiP 只投影窗口状态；观看权限和用户输入偏好仍由原会话决定。 */

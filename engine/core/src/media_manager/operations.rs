@@ -114,6 +114,10 @@ impl MediaManager {
                     operation: operation.clone(),
                     route: None,
                     selected_app: None,
+                    display: match &spec {
+                        StartSpec::Client(request) => Some(request.offer.display.clone()),
+                        StartSpec::Host(_) => None,
+                    },
                     statistics: super::events::empty_statistics(),
                     error: None,
                 },

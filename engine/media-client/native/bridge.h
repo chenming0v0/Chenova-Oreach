@@ -2,6 +2,7 @@
 #pragma once
 #include "oreach_media_v1.h"
 #include "oreach_upstream.h"
+#include "video_statistics.h"
 extern "C" {
 #include "client.h"
 #include "http.h"
@@ -77,6 +78,8 @@ struct Client {
     bool configured=false, initialized=false, paired=false, launched=false, resume=false, upstream_active=false;
     bool video_setup=false, audio_setup=false, video_clean=false, audio_clean=false;
     uint32_t last_frame=0; uint64_t frame_epoch=0;
+    VideoPacketStatistics video_packets;
+    uint64_t video_bytes=0, last_statistics_us=0; uint32_t video_width=0, video_height=0;
     std::array<uint8_t,512> pressed_keys{};
     std::array<uint8_t,6> pressed_buttons{};
     bool touched=false, fallback_touch=false;

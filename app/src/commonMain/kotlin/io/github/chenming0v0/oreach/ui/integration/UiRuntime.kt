@@ -58,6 +58,7 @@ class UiRuntime(
         observers = scope.launch {
             launch { connections.observe() }
             launch { media.observe() }
+            launch { observeRemoteTailnetPath() }
             launch {
                 accountOperation { accounts.load() }
                 connections.state.first { it.info != null || it.notice != null }

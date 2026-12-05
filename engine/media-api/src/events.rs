@@ -51,6 +51,20 @@ pub struct OperationSnapshot {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct ClientReceptionStatistics {
+    pub stream_instance: u64,
+    pub width: u32,
+    pub height: u32,
+    pub video_bytes: u64,
+    pub sample_monotonic_us: u64,
+    #[serde(deserialize_with = "crate::validation::required_option")]
+    pub round_trip_ms: Option<u32>,
+    #[serde(deserialize_with = "crate::validation::required_option")]
+    pub packet_loss_percent: Option<f32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct MediaStatistics {
     pub frames_received: u64,
     pub frames_decoded: u64,
@@ -72,6 +86,8 @@ pub struct MediaStatistics {
     pub encoder_name: Option<String>,
     #[serde(deserialize_with = "crate::validation::required_option")]
     pub audio_source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reception: Option<ClientReceptionStatistics>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -87,6 +103,8 @@ pub struct MediaSnapshot {
     pub route: Option<RouteDescriptor>,
     #[serde(deserialize_with = "crate::validation::required_option")]
     pub selected_app: Option<Application>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display: Option<DisplayInfo>,
     pub statistics: MediaStatistics,
     #[serde(deserialize_with = "crate::validation::required_option")]
     pub error: Option<MediaError>,

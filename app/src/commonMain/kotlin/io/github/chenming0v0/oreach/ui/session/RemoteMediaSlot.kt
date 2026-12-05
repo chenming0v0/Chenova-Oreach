@@ -25,6 +25,7 @@ fun remoteSurfaceOptions(
     relativeMouse = state.relativeMouse && state.canControl && !state.minimized && !blocked,
     textMode = state.textMode && state.canControl && !state.minimized && !blocked,
     systemKeys = state.systemKeys && state.canControl && !state.minimized && !blocked,
+    displayMode = state.displayMode, avoidDisplayCutout = state.notchAdaptive,
 )
 
 @Composable

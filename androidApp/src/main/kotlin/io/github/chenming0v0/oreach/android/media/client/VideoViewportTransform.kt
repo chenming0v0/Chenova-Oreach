@@ -14,6 +14,7 @@ internal class VideoViewportTransform {
         val sourceY: Float,
     )
 
+    var mode = io.github.chenming0v0.oreach.ui.session.RemoteDisplayMode.FIT
     private var viewportWidth = 0
     private var viewportHeight = 0
     private var videoWidth = 0
@@ -29,7 +30,11 @@ internal class VideoViewportTransform {
     fun configure(viewWidth: Int, viewHeight: Int, frameWidth: Int, frameHeight: Int): Boolean {
         require(frameWidth in 1..32767 && frameHeight in 1..32767)
         if (viewWidth <= 0 || viewHeight <= 0) return false
-        val scale = minOf(viewWidth.toFloat() / frameWidth, viewHeight.toFloat() / frameHeight)
+        val scale = when (mode) {
+            io.github.chenming0v0.oreach.ui.session.RemoteDisplayMode.FIT -> minOf(viewWidth.toFloat() / frameWidth, viewHeight.toFloat() / frameHeight)
+            io.github.chenming0v0.oreach.ui.session.RemoteDisplayMode.FILL -> maxOf(viewWidth.toFloat() / frameWidth, viewHeight.toFloat() / frameHeight)
+            io.github.chenming0v0.oreach.ui.session.RemoteDisplayMode.ACTUAL -> 1f
+        }
         val width = max(1, (frameWidth * scale).toInt())
         val height = max(1, (frameHeight * scale).toInt())
         val left = (viewWidth - width) / 2

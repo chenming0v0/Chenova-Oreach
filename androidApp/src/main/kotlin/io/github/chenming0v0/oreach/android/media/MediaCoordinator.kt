@@ -247,8 +247,11 @@ class MediaCoordinator(
         val raw = native.request("media.snapshot", target(state.mediaId, state.generation))
         if (cancelled) return
         val value = JSONObject(raw); val stats = value.getJSONObject("statistics")
+        val reception = stats.optJSONObject("reception")
         mutable.update { if (cancelled || it.mediaId != state.mediaId || it.generation != state.generation) it else it.copy(phase = value.getString("phase"), snapshot = raw,
             presented = stats.getLong("frames_presented"), audioPlayed = stats.getLong("audio_frames_played"),
+            videoWidth = reception?.optInt("width")?.takeIf { it in 1..32767 },
+            videoHeight = reception?.optInt("height")?.takeIf { it in 1..32767 },
             audioCaptured = stats.getLong("audio_frames_captured"), audioSource = stats.optString("audio_source", "none"),
             codec = (if (it.host) stats.optString("encoder_name") else stats.optString("decoder_name")),
             detail = value.optJSONObject("error")?.optString("detail") ?: it.detail) }

@@ -89,8 +89,9 @@ enum('events', 'MediaPhase', 'Idle AwaitingPermission PreparingHost Pairing Nego
 enum('events', 'OperationKind', 'HostPrepare ClientStart Pair Stop Cancel')
 enum('events', 'OperationState', 'Pending Succeeded Failed Cancelled')
 model('events', 'OperationSnapshot', {'operation_id':'OperationId','media_id':'MediaSessionId','generation':'Generation','kind':'OperationKind','state':'OperationState','error':'Option<MediaError>'})
-model('events', 'MediaStatistics', {'frames_received':'u64','frames_decoded':'u64','frames_presented':'u64','last_presented_pts_us':'Option<u64>','last_presented_monotonic_us':'Option<u64>','audio_packets_received':'u64','audio_frames_decoded':'u64','audio_frames_played':'u64','audio_frames_captured':'u64','video_packets_dropped':'u64','oversize_datagrams':'u64','video_queue_age_us':'u64','decoder_name':'Option<String>','encoder_name':'Option<String>','audio_source':'Option<String>'})
-model('events', 'MediaSnapshot', {'schema_version':'SchemaVersion','context':'MediaContext','role':'MediaRole','phase':'MediaPhase','last_seq':'u64','operation':'OperationSnapshot','route':'Option<RouteDescriptor>','selected_app':'Option<Application>','statistics':'MediaStatistics','error':'Option<MediaError>'})
+model('events', 'ClientReceptionStatistics', {'stream_instance':'u64','width':'u32','height':'u32','video_bytes':'u64','sample_monotonic_us':'u64','round_trip_ms':'Option<u32>','packet_loss_percent':'Option<f32>'})
+model('events', 'MediaStatistics', {'frames_received':'u64','frames_decoded':'u64','frames_presented':'u64','last_presented_pts_us':'Option<u64>','last_presented_monotonic_us':'Option<u64>','audio_packets_received':'u64','audio_frames_decoded':'u64','audio_frames_played':'u64','audio_frames_captured':'u64','video_packets_dropped':'u64','oversize_datagrams':'u64','video_queue_age_us':'u64','decoder_name':'Option<String>','encoder_name':'Option<String>','audio_source':'Option<String>','reception':'Option<ClientReceptionStatistics>'})
+model('events', 'MediaSnapshot', {'schema_version':'SchemaVersion','context':'MediaContext','role':'MediaRole','phase':'MediaPhase','last_seq':'u64','operation':'OperationSnapshot','route':'Option<RouteDescriptor>','selected_app':'Option<Application>','display':'Option<DisplayInfo>','statistics':'MediaStatistics','error':'Option<MediaError>'})
 tagged('events', 'MediaEventKind', {
  'PhaseChanged':{'phase':'MediaPhase'},'PermissionRequired':{'permissions':'Vec<PermissionCapability>'},
  'HostReady':{'offer':'MediaOffer'},'HostActive':{},'PairingArmed':{'attempt_id':'String'},'PairingCompleted':{'attempt_id':'String','success':'bool','error':'Option<MediaError>'},
@@ -157,11 +158,15 @@ def generate():
                 for field,spec in data.items():
                     ty,_=parts(spec)
                     # 默认的 Option 缺字段行为会与 schema 的必填 null 不一致。
-                    if ty.startswith('Option<'):
+                    if (name, field) in {('MediaStatistics', 'reception'), ('MediaSnapshot', 'display')}:
+                        text += '    #[serde(default, skip_serializing_if = "Option::is_none")]\n'
+                    elif ty.startswith('Option<'):
                         text += '    #[serde(deserialize_with = "crate::validation::required_option")]\n'
                     text += f'    pub {field}: {ty},\n'
                 text += '}\n\n'
                 defs[name]=object_schema(data)
+                for owner, field in [('MediaStatistics', 'reception'), ('MediaSnapshot', 'display')]:
+                    if name == owner: defs[name]['required'].remove(field)
             elif kind=='enum':
                 text += '#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]\n#[serde(rename_all = "snake_case")]\n' + f'pub enum {name} {{\n'
                 text += ''.join(f'    {v},\n' for v in data) + '}\n\n'

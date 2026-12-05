@@ -14,14 +14,16 @@ internal fun UiSnapshot.remoteInfo(): RemoteSessionInfo {
         else -> RemoteSource.SERVER
     }
     val peer = connection.authenticatedPeer?.device?.takeIf { it.id == auth.peerDeviceId && it.profileId == auth.profileId }
-    val transportLabel = when (connection.activePath.takeIf { connection.activeRouteId == auth.routeId }) {
+    val tailnetPath = remoteTailnetPath()
+    val transportLabel = if (source == RemoteSource.TAILSCALE) tailnetPath?.label else when (connection.activePath.takeIf { connection.activeRouteId == auth.routeId }) {
         "direct", "direct-quic" -> "打洞直连"
         "relay", "relay-quic" -> "中转"
         else -> null
     }
     return RemoteSessionInfo(peer?.name ?: auth.tailnet?.peerName ?: auth.peerDeviceId, auth.peerDeviceId,
         RemotePath(current?.name ?: connection.activeRouteName ?: source.label,
-            connection.activePath ?: current?.path ?: "等待实际路径", source, confirmedTransportLabel = transportLabel),
+            if (source == RemoteSource.TAILSCALE) tailnetPath?.label ?: "等待实际路径"
+            else connection.activePath ?: current?.path ?: "等待实际路径", source, confirmedTransportLabel = transportLabel),
         lines = connection.routes.routes.filter { it.targetDeviceId == auth.peerDeviceId && it.grant == SessionPurpose.RemoteControl.wire }.map { route ->
             val samples = listOfNotNull(route.latency, account.servers[route.profileId]?.latency,
                 connection.latency?.takeIf { it.routeId == route.id && it.sessionId == auth.sessionId },
@@ -41,8 +43,10 @@ internal fun UiSnapshot.remoteInfo(): RemoteSessionInfo {
                 ok = route.usableAt(nowMillis), offline = !route.available,
                 latencyTarget = if (sample?.target == LatencyTarget.Device) RemoteLatencyTarget.DEVICE else RemoteLatencyTarget.SERVER,
                 measurementState = status)
-        }, lineId = auth.routeId, relay = connection.activePath == "relay",
-        streamConfiguration = media.streamConfiguration, nextLineId = connection.routes.selectedId)
+        }, lineId = auth.routeId, relay = if (source == RemoteSource.TAILSCALE) tailnetPath?.relayed == true
+            else connection.activeRouteId == auth.routeId && connection.activePath in listOf("relay", "relay-quic"),
+        streamConfiguration = media.streamConfiguration, nextLineId = connection.routes.selectedId,
+        display = media.currentTelemetry()?.display)
 }
 internal fun UiSnapshot.remoteRuntime(presentation: UiRemotePresentation, elapsedSeconds: Long): RemoteRuntimeState = RemoteRuntimeState(
     active = streaming, watchOnly = !inputAllowed,
@@ -52,5 +56,14 @@ internal fun UiSnapshot.remoteRuntime(presentation: UiRemotePresentation, elapse
     elapsedSeconds = elapsedSeconds, pointerCaptured = presentation.pointerCaptured.takeIf { presentation.size != null && presentation.input.relativePointer },
     error = media.notice?.message,
 )
-/** FPS来自同媒体目标的实际呈现采样；其余缺失统计保持null，显示尺寸不冒充解码尺寸。 */
-internal fun UiSnapshot.remoteStatistics(): RemoteStatistics = RemoteStatistics(framesPerSecond = media.presentedFramesPerSecond())
+/** 显示器尺寸与解码分辨率分别展示；码率及 RTT 均来自当前媒体流。 */
+internal fun UiSnapshot.remoteStatistics(): RemoteStatistics {
+    val telemetry = media.currentTelemetry()
+    val playing = telemetry?.takeIf { media.canPresent && !media.stopBusy }
+    return RemoteStatistics(framesPerSecond = media.presentedFramesPerSecond(),
+        bitrateMbps = playing?.bitrateMbps, roundTripMs = playing?.roundTripMs,
+        packetLossPercent = playing?.packetLossPercent, resolution = playing?.resolution,
+        transport = telemetry?.transport?.let { transport ->
+            if (transport == "Tailscale") "$transport · ${remoteTailnetPath()?.label ?: "路径待确认"}" else transport
+        })
+}

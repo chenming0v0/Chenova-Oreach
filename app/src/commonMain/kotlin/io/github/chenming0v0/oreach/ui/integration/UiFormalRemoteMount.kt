@@ -160,6 +160,7 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
                 Unit
             }
         },
+        displayOptionsAvailable = presentation.displayOptionsAvailable,
         touchModeAvailable = presentation.touchModeAvailable, tabletModeAvailable = false,
         rightButtonAvailable = presentation.rightButtonAvailable, pinchZoomAvailable = presentation.pinchZoomAvailable,
     )

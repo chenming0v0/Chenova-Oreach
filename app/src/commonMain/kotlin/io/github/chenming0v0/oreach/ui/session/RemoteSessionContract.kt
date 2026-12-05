@@ -58,11 +58,14 @@ data class RemoteSessionActions(
     val mouseButtonsAvailable: Boolean = input != null,
     val wheelAvailable: Boolean = input != null,
     val submitTypedText: ((String, (Boolean) -> Unit) -> Unit)? = null,
+    val displayOptionsAvailable: Boolean = false,
 )
 
 /** 原生内容必须遵守输入闸门；原生触摸和鼠标只由一个适配器发送。
  * keymap 控制3D指针时，nativePointerEnabled=false，仍保留同一个Surface。
  */
+enum class RemoteDisplayMode(val label: String) { FIT("自适应"), FILL("填满画面"), ACTUAL("实际大小 1:1") }
+
 data class RemoteSurfaceOptions(
     val nativePointerEnabled: Boolean,
     val touchMode: TouchMode,
@@ -81,6 +84,8 @@ data class RemoteSurfaceOptions(
     val textMode: Boolean = false,
     /** 桌面系统快捷键抓取：仅由 Windows 低级键盘钩子消费 Win/Alt+Tab 等组合。 */
     val systemKeys: Boolean = false,
+    val displayMode: RemoteDisplayMode = RemoteDisplayMode.FIT,
+    val avoidDisplayCutout: Boolean = true,
 )
 
 /** 只关闭输入和缩放，不改变媒体内容的挂载身份。 */
@@ -89,6 +94,7 @@ internal fun RemoteSurfaceOptions.forPresentation(runtime: RemoteRuntimeState): 
         nativePointerEnabled = false, independentPointerEnabled = false, pointerCaptureRequested = false,
         rightButtonMode = false, pinchZoom = false, textInput = false,
         relativeMouse = false, textMode = false, systemKeys = false,
+        displayMode = RemoteDisplayMode.FIT, avoidDisplayCutout = false,
     ) else this
 
 fun remoteStatisticsLines(info: RemoteSessionInfo, runtime: RemoteRuntimeState, stats: RemoteStatistics): List<String> = listOf(
