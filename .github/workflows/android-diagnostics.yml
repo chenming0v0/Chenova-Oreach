@@ -46,6 +46,7 @@ jobs:
           import os
           import shutil
           from pathlib import Path
+          from struct import pack_into, unpack_from
           from zipfile import ZipFile
 
           apk, = (Path(os.environ['RUNNER_TEMP']) / 'base-apk').glob('*.apk')
@@ -63,12 +64,25 @@ jobs:
                   with archive.open(f'lib/arm64-v8a/{name}') as source, (jni / name).open('wb') as target:
                       shutil.copyfileobj(source, target)
               (assets / 'release-media.json').write_bytes(archive.read('assets/release-media.json'))
+
+          # UniFFI 0.33 只读取 SHT_SYMTAB，APK 裁剪后仍保留动态导出的元数据。
+          # 仅在 ARM64 ELF 的生成器副本中把动态符号表标记为普通符号表。
+          elf = bytearray((jni / 'liboreach_engine.so').read_bytes())
+          section_start, = unpack_from('<Q', elf, 40)
+          entry_size, entry_count = unpack_from('<HH', elf, 58)
+          headers = range(section_start, section_start + entry_size * entry_count, entry_size)
+          section_types = {unpack_from('<I', elf, header + 4)[0]: header for header in headers}
+          if 2 not in section_types:
+              pack_into('<I', elf, section_types[11] + 4, 2)
+          bindgen_input = Path(os.environ['RUNNER_TEMP']) / 'uniffi-input'
+          bindgen_input.mkdir()
+          (bindgen_input / 'liboreach_engine.so').write_bytes(elf)
           PY
       - name: Generate Kotlin bindings for the packaged engine
         working-directory: engine
         run: |
           cargo +1.100.1 run --locked -p oreach-bindgen -- \
-            generate "$GITHUB_WORKSPACE/androidApp/build/generated/jniLibs/arm64-v8a/liboreach_engine.so" \
+            generate "$RUNNER_TEMP/uniffi-input/liboreach_engine.so" \
             --language kotlin --config ffi/uniffi-android.toml \
             --out-dir "$GITHUB_WORKSPACE/androidApp/build/generated/uniffi/kotlin" --no-format
       - name: Assemble signed Android ARM64 APK
