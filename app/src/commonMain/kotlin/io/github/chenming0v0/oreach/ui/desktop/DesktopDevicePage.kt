@@ -119,7 +119,7 @@ private fun ScreenCard(model: DesktopModel, d: DesktopDevice, mine: Boolean) {
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
     val on = d.online
-    val connectable = on && !d.noShare && !mine
+    val connectable = on && !mine
     val duration = if (LocalPrototypeMotion.current.reduced) 0 else 200
     val zoom by animateFloatAsState(if (hovered && connectable && duration > 0) 1.045f else 1f, tween(duration), label = "device-preview")
     val shade by animateFloatAsState(if (hovered || !connectable) 1f else 0f, tween(duration), label = "device-controls")
@@ -135,7 +135,7 @@ private fun ScreenCard(model: DesktopModel, d: DesktopDevice, mine: Boolean) {
     ) {
         DArt(Modifier.fillMaxWidth().aspectRatio(16f / 9f).graphicsLayer { scaleX = zoom; scaleY = zoom },
             portrait = d.os == "android", shot = d.shot, dim = !on)
-        val show = hovered || mine || !on || d.noShare
+        val show = hovered || mine || !on
         if (show || shade > 0f) {
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).graphicsLayer { alpha = shade }.background(Color(0x59000000)), contentAlignment = Alignment.Center) {
                 when {
@@ -145,13 +145,6 @@ private fun ScreenCard(model: DesktopModel, d: DesktopDevice, mine: Boolean) {
                         Box(
                             Modifier.clip(RoundedCornerShape(16.dp)).background(c.primary).padding(horizontal = 20.dp, vertical = 10.dp),
                         ) { DTxt("显示远控窗口", color = Color.White, size = 15.sp, weight = FontWeight.Medium) }
-                    }
-                    d.noShare -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        DIcon("info", 18.dp, Color.White, 1.8f)
-                        DTxt(
-                            if (on) "该设备当前不接收远程协助请求" else "目录记录为不接收远程协助",
-                            color = Color.White, size = 15.sp,
-                        )
                     }
                     !on -> DTxt("设备离线", color = Color.White, size = 15.sp)
                     else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -168,7 +161,6 @@ internal fun DesktopModel.connectFromDetail(device: DesktopDevice, mode: String)
     when {
         device.local -> showToast("这是本机，请在另一台设备上发起远程协助")
         !device.online -> showToast("设备离线，暂时连不上")
-        device.noShare -> showToast("该设备当前不接收远程协助请求")
         else -> openModal(ConnectRouteModal(device.id, mode, defaultPick(device)))
     }
 }

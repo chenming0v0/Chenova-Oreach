@@ -83,7 +83,6 @@ fun DesktopModalHost(model: DesktopModel) {
                     is LicensesModal -> LicensesContent(model)
                     is ConfirmModal -> ConfirmContent(model, m)
                     is AssistModal -> AssistContent(model, m)
-                    is ApprovalsModal -> ApprovalsContent(model, m)
                 }
                 if (!fixed) {
                     ErrText(m.error)
@@ -282,7 +281,7 @@ private fun HowAddContent(model: DesktopModel) {
         listOf(
             "在另一台电脑或手机上安装辰夕易达",
             "登录同一个账号：官方账号、你自己的服务器或 Tailscale 都可以",
-            "打开“允许远控本机”，它就会出现在“我的设备”里",
+            "登录后，在“我的设备”里选择这台设备即可连接",
         ).forEachIndexed { i, text ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.size(22.dp).clip(RoundedCornerShape(11.dp)).background(c.good), contentAlignment = Alignment.Center) {

@@ -159,7 +159,7 @@ internal fun ColumnScope.ServerDetailContent(model: DesktopModel, m: ServerDetai
         DialogRow("地址", s.url)
         if (!pinReview) ServerStatus(model, s.id)
         DialogRow("证书指纹", model.fpGroups(s.fp).joinToString(" ").ifEmpty { "公共 CA 证书" }, mono = s.fp.isNotEmpty())
-        DialogRow("官方转交", "接受官方转交的穿透申请",
+        DialogRow("官方转交", "处理官方转交的穿透请求",
             description = "开启后，只登录官方账号的伙伴也能连过来；此功能暂不可用。")
         if (pinReview && profile != null) DesktopPinReview(model, profile)
         else ErrText(m.error)

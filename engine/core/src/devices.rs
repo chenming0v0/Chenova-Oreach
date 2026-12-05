@@ -17,6 +17,8 @@ enum Input {
         password: Option<String>,
         display_name: String,
         platform: String,
+        #[serde(default)]
+        same_account_host: bool,
     },
     Status {
         profile_id: String,
@@ -49,6 +51,12 @@ enum Input {
         bind_addr: Option<String>,
         advertise_addr: Option<String>,
     },
+    JoinSameAccount {
+        profile_id: String,
+        session_id: String,
+        expected_revision: u64,
+        expected_peer_public_key: String,
+    },
     Reject {
         profile_id: String,
         session_id: String,
@@ -79,6 +87,7 @@ impl Engine {
                 password,
                 display_name,
                 platform,
+                same_account_host,
             } => self.control.register(
                 &self.identity,
                 control_plane::profile::Registration {
@@ -88,6 +97,7 @@ impl Engine {
                     password,
                     display_name,
                     platform,
+                    same_account_host,
                 },
             ),
             Input::Status { profile_id } => Ok(self.control.get(&profile_id)?.public()),
@@ -158,6 +168,38 @@ impl Engine {
                         value["session_id"].as_str().unwrap_or_default(),
                         "connect_failed",
                     );
+                    return Err(error);
+                }
+                Ok(value)
+            }
+            Input::JoinSameAccount {
+                profile_id,
+                session_id,
+                expected_revision,
+                expected_peer_public_key,
+            } => {
+                if !self.media_ready(true) {
+                    return Err(Error::new("unsupported", "本机媒体共享尚未就绪"));
+                }
+                let profile = self.control.get(&profile_id)?;
+                let value = profile.authorize_same_account_host(
+                    &session_id,
+                    expected_revision,
+                    &expected_peer_public_key,
+                )?;
+                let selection = Selection {
+                    profile: profile.clone(),
+                    relay: false,
+                    target_device_id: control_plane::text(&value["initiator"], "device_id")?.into(),
+                    expected_key: control_plane::decode(&expected_peer_public_key)?,
+                    grant: control_plane::SessionGrant::MediaSession,
+                    route_id: control_plane::random_id()?,
+                    session_id: Some(session_id.clone()),
+                    bind_addr: crate::default_bind(),
+                    advertise_addr: None,
+                };
+                if let Err(error) = self.start_control(selection, false) {
+                    let _ = profile.close_session(&session_id, "connect_failed");
                     return Err(error);
                 }
                 Ok(value)

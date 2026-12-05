@@ -65,7 +65,7 @@ internal fun DevicesScreen(account: AccountState, accounts: AccountStore, connec
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(device.name)
                         Hint("${device.platform} · ${account.profiles.firstOrNull { it.id == device.profileId }?.name.orEmpty()}")
-                        Hint(if (online) if (device.acceptingSessions) "在线 · 正在接受连接" else "在线 · 未开启协助" else "离线")
+                        Hint(if (online) if (device.acceptingSessions) "在线 · 可直接连接" else "在线 · 远控尚未就绪" else "离线")
                     }
                     Text("›")
                 }

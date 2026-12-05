@@ -132,7 +132,7 @@ internal fun HowAddModal(state: PhoneUiState) {
     val steps = listOf(
         "在另一台电脑或手机上安装辰夕易达",
         "登录同一个账号：官方账号、你自己的服务器或 Tailscale 都可以",
-        "打开“允许远控本机”，收到请求后明确批准",
+        "两台设备登录同一账号，选择设备即可连接",
     )
     BusinessDialog(onDismiss = { state.pop() }) {
         DialogTitle("如何添加设备")

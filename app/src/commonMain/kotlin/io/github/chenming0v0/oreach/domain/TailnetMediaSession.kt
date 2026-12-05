@@ -18,10 +18,9 @@ data class TailnetMediaSession(
     val terminal: Boolean get() = state in listOf("rejected", "cancelled", "expired", "closed")
     val peerName: String get() = identity?.peerName ?: peerId
     val label: String get() = when (state) {
-        "connecting" -> "正在连接伙伴"; "pending" -> if (role == MediaRole.Host) "等待本机接受" else "等待被控端接受"
-        "accepted" -> "被控端已接受，正在建立连接"
+        "connecting", "pending", "accepted" -> "正在连接设备"
         "active" -> if (status == "media_authorized") "正在准备远程画面" else "正在登记媒体授权"
-        "rejected" -> "已拒绝"; "cancelled" -> "已取消"; "expired" -> "批准已过期"; else -> "会话已关闭"
+        "rejected" -> "已拒绝"; "cancelled" -> "已取消"; "expired" -> "连接已过期"; else -> "会话已关闭"
     }
     fun canDecide(nowSeconds: Long) = role == MediaRole.Host && state == "pending" &&
         status == "media_pending" && identity != null && revision != null && (expiresAt ?: 0) > nowSeconds

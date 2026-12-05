@@ -30,7 +30,6 @@ private fun PhoneModalContent(state: PhoneUiState, modal: PhoneModal) {
         is PhoneModal.LoginTs -> LoginTsModal(state, modal)
         is PhoneModal.TsDetail -> TsDetailModal(state)
         is PhoneModal.AddServer -> AddServerModal(state, modal)
-        is PhoneModal.Approvals -> ApprovalModal(state, modal)
         is PhoneModal.LoginServer -> LoginServerModal(state, modal)
         is PhoneModal.RegisterAccount -> RegisterAccountModal(state, modal)
         is PhoneModal.ServerDetail -> ServerDetailModal(state, modal)

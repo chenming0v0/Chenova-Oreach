@@ -59,7 +59,7 @@ internal fun noticeForCode(code: String): Notice = Notice(code, when (code) {
     "invalid_response" -> "引擎返回的数据不符合接口契约，请更新匹配的引擎。"
     "timeout" -> "请求超时，请检查双方网络、防火墙和邀请有效期后重试。"
     "unsupported" -> "当前引擎尚未实现这项能力。"
-    "permission_denied" -> "当前身份、授权窗口或平台可信配置不允许此操作。"
+    "permission_denied" -> "当前账号或系统权限不允许此操作。"
     "route_expired" -> "线路已过期，请刷新并重新选择。"
     "route_unavailable" -> "所选线路已不可用，请检查目标与账号并刷新。"
     "source_mismatch" -> "引擎线路来源与当前账号配置不一致，已阻止连接。"

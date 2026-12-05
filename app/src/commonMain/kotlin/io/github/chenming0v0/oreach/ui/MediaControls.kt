@@ -30,7 +30,7 @@ internal fun MediaRequestCard(state: ConnectionState, store: ConnectionStore, dr
         state.deviceChoices.forEach { device ->
             Action("选择 ${device.name} · ${device.profileId}", enabled = !state.busy) { store.selectDevice(device) }
         }
-        Hint("选择线路后点击连接，等待被控端接受。")
+        Hint("选择同账号设备和线路后连接。")
         if (!media.platform.clientAvailable) Hint(media.platform.clientReason)
         if (state.phase == LinkPhase.Failed && !media.retainsResources) Action("清理失败连接并重新申请") { store.disconnect() }
         Action(if (state.routesBusy) "正在查询媒体线路" else "查询 / 刷新远控线路",
@@ -39,8 +39,8 @@ internal fun MediaRequestCard(state: ConnectionState, store: ConnectionStore, dr
         }
         NoticeCard(state.routeNotice)
         if (state.selectedDevice?.profileId == TAILSCALE_IDENTITY || state.routes.routes.any { it.source == RouteSource.Tailscale }) {
-            Input("TS 媒体批准端口", draft.tailnetMediaPort, { draft.tailnetMediaPort = it; store.invalidateRoutes() }, enabled = !state.busy && !media.retainsResources)
-            Hint("使用真实 Tailnet 身份申请；伙伴需在远程协助页开启同端口监听并明确批准。默认端口 $TAILNET_MEDIA_PORT。")
+            Input("Tailscale 媒体端口", draft.tailnetMediaPort, { draft.tailnetMediaPort = it; store.invalidateRoutes() }, enabled = !state.busy && !media.retainsResources)
+            Hint("已登录的同账号设备通过 Tailscale 建立连接。默认端口 $TAILNET_MEDIA_PORT。")
         }
         Action("连接", primary = true, enabled = state.canStart && !media.retainsResources && media.platform.clientAvailable &&
             state.routeTarget == draft.targetDeviceId.trim() && route?.grant == SessionPurpose.RemoteControl.wire) {
@@ -102,22 +102,12 @@ internal fun MediaSessionPanel(state: MediaUiState, store: MediaStore, content: 
 }
 
 @Composable
-internal fun MediaNavigationStatus(connection: ConnectionState, connections: ConnectionStore, account: AccountState,
-    media: MediaUiState, tailnet: TailnetApprovalState, now: Long, onAssistance: () -> Unit) {
-    val pending = account.controls.values.sumOf { profile -> profile.sessions.count {
-        it.state == "pending" && it.grant == SessionPurpose.RemoteControl.wire && it.target.deviceId == profile.deviceId && it.activeAt(account.now)
-    } } + tailnet.sessions.count { it.canDecide(now / 1000) }
-    val requesting = connection.purpose == SessionPurpose.RemoteControl && connection.phase == LinkPhase.Connecting
-    if (pending == 0 && !requesting) return
+internal fun MediaNavigationStatus(connection: ConnectionState, connections: ConnectionStore,
+    media: MediaUiState, onAssistance: () -> Unit) {
+    if (connection.purpose != SessionPurpose.RemoteControl || connection.phase != LinkPhase.Connecting || media.retainsResources) return
     FeatureCard(onClick = onAssistance) {
-        if (pending > 0) {
-            Text("收到 $pending 个远控请求")
-            Action("核对伙伴身份与用途", onClick = onAssistance)
-        }
-        if (requesting && !media.retainsResources) {
-            Text("控制端 · 等待伙伴批准")
-            Hint(connection.activity ?: "正在建立加密授权，尚未开始传输画面。")
-            Action("取消远控申请") { connections.disconnect() }
-        }
+        Text("正在建立远程连接")
+        Hint(connection.activity ?: "正在准备远程画面。")
+        Action("取消连接") { connections.disconnect() }
     }
 }

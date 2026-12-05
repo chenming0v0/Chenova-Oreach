@@ -44,6 +44,7 @@ struct ListenerOwner {
     stream_listener: Option<oreach_tunnel::Listener>,
     runtime: Arc<Runtime>,
     generation: u64,
+    same_account_only: bool,
     stopped: Arc<AtomicBool>,
 }
 #[derive(Default)]
@@ -128,6 +129,7 @@ impl Service {
         runtime: Arc<Runtime>,
         port: u16,
         manager: MediaManager,
+        same_account_only: bool,
     ) -> Result<Value> {
         let _gate = self
             .gate
@@ -142,6 +144,7 @@ impl Service {
             if !owner.stopped.load(Ordering::Acquire)
                 && Arc::ptr_eq(&owner.runtime, &runtime)
                 && owner.generation == generation
+                && owner.same_account_only == same_account_only
             {
                 return Ok(
                     json!({"source":"tailscale","listening":true,"address":owner.listener.local_address}),
@@ -221,6 +224,7 @@ impl Service {
                                     work,
                                     peer_manager,
                                     oreach_media_api::StreamControlProfile::Legacy,
+                                    same_account_only,
                                 )
                             })
                             .is_err()
@@ -278,6 +282,7 @@ impl Service {
                                         work,
                                         peer_manager,
                                         oreach_media_api::StreamControlProfile::StreamV2,
+                                        same_account_only,
                                     )
                                 })
                                 .is_err()
@@ -304,6 +309,7 @@ impl Service {
             stream_listener,
             runtime,
             generation,
+            same_account_only,
             stopped,
         });
         Ok(

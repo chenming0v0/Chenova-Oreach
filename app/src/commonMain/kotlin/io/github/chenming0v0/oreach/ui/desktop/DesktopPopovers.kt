@@ -190,14 +190,13 @@ private fun ScreenDeviceRow(model: DesktopModel, d: DesktopDevice, online: Boole
 @Composable
 private fun NoticeMenu(model: DesktopModel) {
     PopHead("通知")
-    PopoverItem("shield", "远程协助请求", "${model.pendingCount()}") { model.openModal(ApprovalsModal()) }
     val state = model.snapshot
     val notices = listOfNotNull(state.account.notice?.message, state.tailscale.notice?.message,
-        state.approval.notice?.message, state.tailnetApproval.notice?.message, state.media.notice?.message,
+        state.tailnetHost.notice?.message, state.media.notice?.message,
         state.connection.routeNotice?.message, state.connection.notice?.message, state.preferenceError)
         .plus(state.account.servers.values.mapNotNull { it.notice?.message }).distinct()
     notices.forEach { PopEmpty(it) }
-    if (notices.isEmpty() && model.pendingCount() == 0) PopEmpty("暂无新通知")
+    if (notices.isEmpty()) PopEmpty("暂无新通知")
 }
 
 @Composable

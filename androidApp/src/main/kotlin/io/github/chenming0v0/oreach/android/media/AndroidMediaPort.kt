@@ -69,7 +69,7 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
         val held = synchronized(monitor) {
             check(configured) { "unsupported: Android媒体组件不可用" }
             check(owner == null) { "busy: 上次媒体资源尚未回收" }
-            check(interrupted != authorization) { "cancelled: 本次批准已被取消" }
+            check(interrupted != authorization) { "cancelled: 远控会话已取消" }
             val attempt = if (authorization.role == MediaRole.Client) coordinator.streamConfiguration.owner.begin(authorization) else null
             Owner(authorization, attempt).also { value ->
                 owner = value; revision++
@@ -246,7 +246,7 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
     }
     override suspend fun setVolume(target: MediaTarget, percent: Int) = withContext(Dispatchers.IO) {
         synchronized(monitor) {
-            val held = owner?.takeUnless { it.cancelled.get() } ?: error("cancelled: 本次批准已停止")
+            val held = owner?.takeUnless { it.cancelled.get() } ?: error("cancelled: 远控会话已停止")
             val applied = coordinator.playbackVolume.setVolume(held.auth, target, percent)
             check(currentVolume() == applied) { "cancelled: 调整音量时音频已停止" }
             mutable.update { it.copy(volumeAvailable = true, volume = applied) }

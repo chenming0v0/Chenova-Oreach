@@ -51,7 +51,7 @@ class CurrentStreamConfigurationController(
                     "当前流能力属于其他会话"
                 }
                 if (!capability.capability.canChangeCurrent) return@withTimeoutOrNull StreamChangeResult.Unsupported(
-                    capability.capability.reason ?: "本次批准未开放当前流切换")
+                    capability.capability.reason ?: "当前会话不支持流切换")
                 check(capability.streamRevision == frozen.key.fromStreamRevision && capability.currentStreamUsable) { "当前流代次已变化" }
                 submission = owner.beginChange(target, value, frozen.key.requestId, attached)
                 check(submission == frozen) { "等待能力期间当前流已变化" }

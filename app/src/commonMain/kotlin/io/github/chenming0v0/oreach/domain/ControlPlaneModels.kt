@@ -36,7 +36,7 @@ data class ControlSession(
 ) {
     fun activeAt(nowSeconds: Long) = state in listOf("pending", "accepted") && expiresAt > nowSeconds
     val stateLabel: String get() = when (state) {
-        "pending" -> "待审批"; "accepted" -> "已批准，等待连接"; "rejected" -> "已拒绝"
+        "pending", "accepted" -> "正在连接"; "rejected" -> "已拒绝"
         "closed" -> "已关闭"; "expired" -> "已过期"; else -> state
     }
 }

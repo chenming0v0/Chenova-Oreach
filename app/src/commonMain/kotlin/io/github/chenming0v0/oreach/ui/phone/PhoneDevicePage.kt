@@ -80,9 +80,6 @@ fun PhoneDevicePage(state: PhoneUiState, device: PhoneDevice) {
         }
         if (device.assistanceUnknown) PText(TAILNET_PEER_READINESS, PhoneType.caption, c.onSurface2,
             Modifier.padding(bottom = 12.dp))
-        if (device.noShare && (!device.online || device.os != DeviceOs.Windows)) {
-            DeviceAssistanceNotice(device.online)
-        }
         if (device.os == DeviceOs.Windows) WindowsDetail(state, device) else AndroidDetail(state, device)
     }
 }
@@ -140,26 +137,6 @@ private fun WindowsDetail(state: PhoneUiState, device: PhoneDevice) {
 }
 
 @Composable
-private fun DeviceAssistanceNotice(online: Boolean) {
-    val c = OreachTheme.colors
-    Row(
-        Modifier.fillMaxWidth().padding(bottom = 14.dp).clip(RoundedCornerShape(20.dp)).background(c.surface)
-            .padding(horizontal = 18.dp, vertical = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(Modifier.padding(top = 1.dp)) { PhoneIcon("info", 22.dp, c.primary, 2f) }
-        Column {
-            PText(if (online) "该设备当前不接收远程协助" else "目录记录为不接收远程协助", PhoneType.rowTitle)
-            Spacer(Modifier.height(6.dp))
-            PText(
-                if (online) "请在该设备的「远程协助」页开启「允许远控本机」。" else "设备离线，待重新上线后可查看远程协助状态。",
-                PhoneType.bodyTight, c.onSurface2,
-            )
-        }
-    }
-}
-
-@Composable
 private fun AndroidDetail(state: PhoneUiState, device: PhoneDevice) {
     val c = OreachTheme.colors
     Column(Modifier.fillMaxWidth().prototypeEnter(0, PrototypeEnter.Push, device.id).clip(RoundedCornerShape(22.dp)).background(c.surface)) {
@@ -181,7 +158,6 @@ private fun PhoneUiState.connectFromDetail(device: PhoneDevice, mode: DeviceMode
     when {
         device.local -> toast("这是本机，请在另一台设备上发起远程协助")
         !device.online -> toast("设备离线，暂时连不上")
-        device.noShare -> toast("该设备当前不接收远程协助请求")
         else -> push(PhoneModal.ConnectRoute(device.id, mode, defaultPick(device.id)))
     }
 }
@@ -196,31 +172,24 @@ private fun DeviceScreen(
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val powerScale by animateFloatAsState(if (pressed && !LocalPrototypeMotion.current.reduced) 0.90f else 1f, label = "device-power")
-    val actionLabel = when {
-        !device.online -> "设备离线"
-        device.noShare -> "该设备当前不接收远程协助请求"
-        else -> "连接"
-    }
+    val actionLabel = if (device.online) "连接" else "设备离线"
     Box(modifier.clip(RoundedCornerShape(0.dp)).semantics { contentDescription = actionLabel }
         .clickable(source, null, role = Role.Button, onClick = onConnect)) {
         DeviceThumb(device, Modifier.fillMaxSize(), positionY = PrototypeCrop.phoneDetail, dim = !device.online)
-        if (!device.noShare) {
-            Box(Modifier.align(Alignment.Center).size(100.dp)
-                .then(if (device.online) Modifier.guide(GuideTargetIds.DEVICE_CONNECT) else Modifier)
-                .graphicsLayer { scaleX = powerScale; scaleY = powerScale }, contentAlignment = Alignment.Center) {
-                Box(Modifier.size(100.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f)))
-                Box(
-                    Modifier.size(84.dp).shadow(14.dp, CircleShape, ambientColor = Color.Black, spotColor = Color.Black)
-                        .clip(CircleShape).background(Color.White.copy(alpha = if (device.online) 0.9f else 0.55f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    PhoneIcon("power", 34.dp, if (device.online) c.primary else c.off, 2.2f)
-                }
+        Box(Modifier.align(Alignment.Center).size(100.dp)
+            .then(if (device.online) Modifier.guide(GuideTargetIds.DEVICE_CONNECT) else Modifier)
+            .graphicsLayer { scaleX = powerScale; scaleY = powerScale }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(100.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f)))
+            Box(
+                Modifier.size(84.dp).shadow(14.dp, CircleShape, ambientColor = Color.Black, spotColor = Color.Black)
+                    .clip(CircleShape).background(Color.White.copy(alpha = if (device.online) 0.9f else 0.55f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                PhoneIcon("power", 34.dp, if (device.online) c.primary else c.off, 2.2f)
             }
         }
     }
 }
-
 
 @Composable
 private fun DetailAction(

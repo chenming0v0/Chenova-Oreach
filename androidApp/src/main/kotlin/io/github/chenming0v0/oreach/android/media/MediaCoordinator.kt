@@ -100,7 +100,7 @@ class MediaCoordinator(
             try {
                 productionInput.send(queued.ticket) {
                     val accepted = JSONObject(native.request("media.input", batch))
-                    check(accepted.getInt("accepted_count") == request.getJSONArray("events").length()) { "输入未被整批接受" }
+                    check(accepted.getInt("accepted_count") == request.getJSONArray("events").length()) { "输入未能完整发送" }
                 }
             } catch (failure: CancellationException) { throw failure } catch (failure: Exception) {
                 if (!cancelled && state.value.mediaId == current.mediaId && state.value.generation == current.generation) { fail(failure); stop() }
@@ -129,7 +129,7 @@ class MediaCoordinator(
     suspend fun begin(auth: MediaAuthorization, attempt: StreamStartAttempt? = null, isCancelled: () -> Boolean = { false }): String = withContext(Dispatchers.IO) {
         val result = gate.withLock {
             check(lease == null && capture == null) { "busy: 请先停止并回收上次会话" }
-            check(!isCancelled()) { "cancelled: 本次批准已撤销" }
+            check(!isCancelled()) { "cancelled: 远控会话已失效" }
             check((auth.role == MediaRole.Client) == (attempt != null)) { "缺少本次启动配置" }
             streamAttempt = attempt
             val ticket = epoch.get()
@@ -137,7 +137,7 @@ class MediaCoordinator(
             cancelled = false; audio = false; allowInput = false; captureNotice = null; inputNotice = null; productionInput.reset()
             accepted = CompletableDeferred()
             mutable.value = MediaUiState(authorization = auth, host = auth.role == MediaRole.Host, peer = auth.peerDeviceId,
-                phase = "authorizing", detail = "正在接管已批准的媒体线路")
+                phase = "authorizing", detail = "正在准备远控线路")
             try {
                 lease = native.retain()
                 bindings.configure()
@@ -153,7 +153,7 @@ class MediaCoordinator(
     }
     suspend fun configureCapture(expected: MediaAuthorization, systemAudio: Boolean, input: Boolean, audioPermissionDenied: Boolean = false) = withContext(Dispatchers.IO) { gate.withLock {
         check(state.value.authorization == expected && state.value.phase == "awaiting_permission" && !cancelled) { "cancelled: 录屏请求已失效" }
-        check(bindings.authorized(requireNotNull(authorization), 0, 0)) { "cancelled: 录屏批准已撤销" }
+        check(bindings.authorized(requireNotNull(authorization), 0, 0)) { "cancelled: 录屏会话已失效" }
         audio = systemAudio; allowInput = input
         captureNotice = if (audioPermissionDenied) "录音权限未授予，本次继续共享画面，系统音频静音。" else null
         if (captureNotice != null) mutable.update { it.copy(detail = captureNotice!!) }
@@ -175,7 +175,7 @@ class MediaCoordinator(
                 .put(JSONObject().put("kind", "release_all"))).toString()
             productionInput.release(inputTarget) {
                 val response = JSONObject(native.request("media.input", batch))
-                check(response.getInt("accepted_count") == 1) { "输入释放未被接受" }
+                check(response.getInt("accepted_count") == 1) { "无法释放输入状态" }
             }
         }
     }
@@ -199,7 +199,7 @@ class MediaCoordinator(
                             else mutable.update { it.copy(phase = "awaiting_surface", detail = "身份已验证，正在准备画面") }
                         }
                     }
-                    else -> if (state.value.mediaId == 0L) mutable.update { it.copy(phase = view.phase.name.lowercase(), detail = "等待对端确认和认证") }
+                    else -> if (state.value.mediaId == 0L) mutable.update { it.copy(phase = view.phase.name.lowercase(), detail = "正在与设备建立加密连接") }
                 }
                 if (state.value.mediaId != 0L) refreshSnapshot(attempt)
                 delay(250)
@@ -289,7 +289,7 @@ class MediaCoordinator(
         scope.launch {
             try { gate.withLock {
                 check(serial == sessionSerial && !cancelled && state.value.phase == "awaiting_permission") { "cancelled: 本次录屏授权已取消" }
-                check(bindings.authorized(requireNotNull(authorization), 0, 0)) { "cancelled: 录屏批准已撤销" }
+                check(bindings.authorized(requireNotNull(authorization), 0, 0)) { "cancelled: 录屏会话已失效" }
                 capture = bridge
                 val captureId = objects.capture(bridge)
                 mutable.update { it.copy(captureId = captureId) }

@@ -51,7 +51,7 @@ internal object WindowsStreamCapabilities {
             maxBitrateKbps = StreamConfigurationPolicy.maxBitrateKbps,
             bitrateSource = "产品网络预算策略；Sunshine 编码目标另按 FEC、音频及开销计算",
             canConfigureNextStart = true, canChangeCurrent = false,
-            reason = "按本次可信 offer 与本机能力核验；当前会话修改需要重新连接和新批准",
+            reason = "按当前连接与本机能力核验，重新连接后可应用新配置",
         )
     }
 
@@ -82,7 +82,7 @@ internal object WindowsStreamCapabilities {
                 codec["bit_depths"] == JsonArray(listOf(JsonPrimitive(8))) && codec["hdr"] == JsonPrimitive(false)
             if (!validEnvelope) return "本机配置探测包络无效，需重新读取受控 native 能力"
             if (mode.width != 1280 || mode.height != 720 || mode.fps !in configuredFrameRates || mode.fps > requireNotNull(maximum)) {
-                return "本机连续配置接受结果未覆盖该模式，需重新探测或选择已接受的档位"
+                return "本机尚未验证该模式，请重新探测或选择已验证的档位"
             }
             return null
         }

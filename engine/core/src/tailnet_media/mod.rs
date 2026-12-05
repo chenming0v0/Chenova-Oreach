@@ -69,6 +69,8 @@ impl Drop for TailnetMediaOwner {
 enum Input {
     Listen {
         port: Option<u16>,
+        #[serde(default)]
+        same_account_only: bool,
     },
     Sessions,
     Get {
@@ -80,6 +82,11 @@ enum Input {
         expected_peer_id: String,
         expected_grant: String,
         user_confirmed: bool,
+    },
+    JoinSameAccount {
+        session_id: String,
+        expected_revision: u64,
+        expected_peer_id: String,
     },
     Reject {
         session_id: String,
@@ -95,10 +102,14 @@ impl crate::Engine {
     pub(crate) fn tailnet_media_request(&self, payload: &str) -> Result<Value> {
         let input: Input = crate::parse(payload)?;
         match input {
-            Input::Listen { port } => self.tailnet_media.listen(
+            Input::Listen {
+                port,
+                same_account_only,
+            } => self.tailnet_media.listen(
                 self.tunnel.runtime()?,
                 port.unwrap_or(DEFAULT_PORT),
                 self.media_manager()?,
+                same_account_only,
             ),
             Input::Sessions => Ok(self.tailnet_media.list()),
             Input::Get { session_id } => Ok(self.tailnet_media.get(&session_id)?.view()),
@@ -112,13 +123,36 @@ impl crate::Engine {
                 if !user_confirmed || expected_grant != "media_session" {
                     return Err(Error::new("permission_denied", "必须明确同意媒体用途"));
                 }
-                self.tailnet_decide(&session_id, expected_revision, &expected_peer_id, true)
+                self.tailnet_decide(
+                    &session_id,
+                    expected_revision,
+                    &expected_peer_id,
+                    true,
+                    false,
+                )
             }
+            Input::JoinSameAccount {
+                session_id,
+                expected_revision,
+                expected_peer_id,
+            } => self.tailnet_decide(
+                &session_id,
+                expected_revision,
+                &expected_peer_id,
+                true,
+                true,
+            ),
             Input::Reject {
                 session_id,
                 expected_revision,
                 expected_peer_id,
-            } => self.tailnet_decide(&session_id, expected_revision, &expected_peer_id, false),
+            } => self.tailnet_decide(
+                &session_id,
+                expected_revision,
+                &expected_peer_id,
+                false,
+                false,
+            ),
             Input::Cancel { session_id } => {
                 let entry = self.tailnet_media.get(&session_id)?;
                 entry.cancel();
@@ -130,7 +164,14 @@ impl crate::Engine {
             }
         }
     }
-    fn tailnet_decide(&self, id: &str, revision: u64, peer: &str, accept: bool) -> Result<Value> {
+    fn tailnet_decide(
+        &self,
+        id: &str,
+        revision: u64,
+        peer: &str,
+        accept: bool,
+        same_account_only: bool,
+    ) -> Result<Value> {
         let entry = self.tailnet_media.get(id)?;
         let session = entry
             .session
@@ -138,6 +179,9 @@ impl crate::Engine {
             .unwrap()
             .clone()
             .ok_or_else(|| Error::new("invalid_state", "申请尚未进入审批"))?;
+        if same_account_only {
+            session.identity.require_same_account()?;
+        }
         session.refresh_identity()?;
         session.decide(revision, peer, accept)?;
         Ok(session.view())

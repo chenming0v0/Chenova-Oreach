@@ -95,33 +95,6 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
         }
         else -> UiResult.Unavailable("此设备当前没有可测量的加密会话；可刷新候选线路查看后端测量")
     }
-    is UiAction.Listen -> accountOperation { accounts.listen(action.profileId, action.enabled) }
-    is UiAction.ListenTailnet -> {
-        if (!tunnels.state.value.loggedIn) UiResult.Unavailable("请先登录 Tailscale")
-        else if (tailnetApprovals.state.value.busy) UiResult.Unavailable("正在处理 Tailscale 审批")
-        else {
-            if (action.enabled) tailnetApprovals.listen(action.port) else tailnetApprovals.stop()
-            val result = tailnetApprovals.state.first { !it.busy }
-            when {
-                result.notice != null -> UiResult.Unavailable(result.notice.message)
-                result.listening != action.enabled || result.stopping -> UiResult.Unavailable("Tailscale 监听状态已变化，请重试。")
-                else -> UiResult.Completed(if (action.enabled) "已开启 Tailscale 远程协助监听" else "已停止 Tailscale 远程协助监听")
-            }
-        }
-    }
-    is UiAction.Approve -> connectionGate.withLock {
-        approvals.updateAccount(accounts.state.value)
-        approvals.approve(action.session)
-        approvalResult().also { if (it is UiResult.Accepted) sessionMode = UiSessionMode.Control }
-    }
-    is UiAction.Reject -> { approvals.reject(action.session); UiResult.Accepted() }
-    is UiAction.CloseApproval -> { approvals.close(action.session); UiResult.Accepted() }
-    is UiAction.ApproveTailnet -> connectionGate.withLock {
-        tailnetApprovals.approve(action.session)
-        tailnetApprovalResult().also { if (it is UiResult.Accepted) sessionMode = UiSessionMode.Control }
-    }
-    is UiAction.RejectTailnet -> { tailnetApprovals.reject(action.session); UiResult.Accepted() }
-    is UiAction.CloseTailnet -> { tailnetApprovals.cancel(action.session); UiResult.Accepted() }
     is UiAction.Connect -> connectionGate.withLock {
         val current = connections.state.value
         val route = current.routes.routes.firstOrNull { it.id == action.routeId }
@@ -140,7 +113,7 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
                 sessionMode = action.mode
                 connections.selectRoute(route.id)
                 connections.connectTarget(action.device.id, SessionPurpose.RemoteControl, true, route.id)
-                connections.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Accepted("已发起连接，等待被控端接受")
+                connections.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Accepted("正在建立设备连接")
             }
         }
     }
@@ -205,6 +178,3 @@ private suspend fun UiRuntime.discover(device: SavedDevice, port: String): UiRes
     connections.discoverRoutes(device.id, port = port, purpose = SessionPurpose.RemoteControl)
     UiResult.Accepted("正在查询目标的真实候选线路")
 }
-
-private fun UiRuntime.approvalResult(): UiResult = approvals.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Accepted()
-private fun UiRuntime.tailnetApprovalResult(): UiResult = tailnetApprovals.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Accepted()

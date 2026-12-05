@@ -31,7 +31,7 @@ fun UiSnapshot.projectDevices(): List<UiDevice> = buildList {
         if (id != null) {
             val saved = SavedDevice(id, account.localDevice?.name ?: tailscale.selfName ?: "本机", TAILSCALE_IDENTITY)
             add(UiDevice(saved.trustKey, saved, account.localDevice?.platform ?: "unknown", true,
-                tailnetApproval.listening, "ts", local = true, sourceKeys = localSourceKeys()))
+                tailnetHost.listening && media.platform.hostAvailable, "ts", local = true, sourceKeys = localSourceKeys()))
         }
     }
     if (tailscale.loggedIn) tailscale.peers.filter { it.id != tailscale.selfId }.forEach { peer ->

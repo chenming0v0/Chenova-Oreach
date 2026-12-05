@@ -10,7 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.Lifecycle
 
-/** 在 Activity 创建时登记 launcher；request 必须来自可见页面的明确操作。 */
+/** 在 Activity 创建时登记 launcher；系统仅允许从可见页面打开授权。 */
 class ProjectionConsent(
     private val activity: ComponentActivity,
     private val callbacks: ProjectionService.Callbacks,

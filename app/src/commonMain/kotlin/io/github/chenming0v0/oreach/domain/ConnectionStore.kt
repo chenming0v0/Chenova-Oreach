@@ -108,7 +108,7 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
         try {
             val status = connectionStatus()
             if (ticket == generation && mutable.value.phase == LinkPhase.Connecting && status.text("status") == "awaiting_approval") {
-                mutable.value = mutable.value.copy(activity = if (mutable.value.purpose == SessionPurpose.RemoteControl) "等待被控端接受远程控制" else "等待伙伴批准诊断连接", controlSessionId = status.text("control_session_id"))
+                mutable.value = mutable.value.copy(activity = "正在与设备建立加密连接", controlSessionId = status.text("control_session_id"))
             }
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (_: Exception) { /* 连接请求负责报告最终错误。 */ }
@@ -322,9 +322,15 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
     fun canApprove(session: ControlSession): Boolean = session.grant == SessionPurpose.Diagnostic.wire ||
         (session.grant == SessionPurpose.RemoteControl.wire && media?.available(MediaRole.Host) == true)
 
-    fun acceptControl(profile: ControlProfile, session: ControlSession) {
+    internal fun joinSameAccount(profile: ControlProfile, session: ControlSession) = attachControl(profile, session, automatic = true)
+
+    fun acceptControl(profile: ControlProfile, session: ControlSession) = attachControl(profile, session, automatic = false)
+
+    private fun attachControl(profile: ControlProfile, session: ControlSession, automatic: Boolean) {
         if (!mutable.value.canStart || media?.state?.value?.retainsResources == true) throw InputFailure("invalid_state")
-        profile.requireSession(session, nowMillis() / 1000, decision = true)
+        profile.requireSession(session, nowMillis() / 1000, decision = !automatic)
+        if (automatic && (session.target.deviceId != profile.deviceId || session.state !in listOf("pending", "accepted") ||
+                session.grant != SessionPurpose.RemoteControl.wire)) throw InputFailure("authorization_denied")
         if (!profile.listeningAt(nowMillis() / 1000)) throw InputFailure("permission_denied")
         if (!canApprove(session) || session.wireVersion != "ornova/0.2") throw InputFailure("unsupported")
         val purpose = if (session.grant == SessionPurpose.RemoteControl.wire) SessionPurpose.RemoteControl else SessionPurpose.Diagnostic
@@ -332,17 +338,22 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
             session.target.publicKey != mutable.value.info?.publicKey)) throw InputFailure("identity_changed")
         val device = SavedDevice(session.initiator.deviceId, session.initiator.deviceId, profile.profileId)
         if (purpose == SessionPurpose.RemoteControl) media?.prepareNextStart()
-        runOperation(if (purpose == SessionPurpose.RemoteControl) "正在接受远程控制请求" else "正在接受诊断请求", LinkPhase.Connecting) {
+        runOperation("正在建立设备连接", LinkPhase.Connecting) {
             val context = prepareAttempt(device)
             if (context.expectedPublicKey != null && context.expectedPublicKey != session.initiator.publicKey) throw InputFailure("identity_changed")
             // 本次明确确认的公钥也约束随后 status 报告的认证身份。
             attempt = context.copy(confirmedPublicKey = session.initiator.publicKey, expectedSessionId = session.id, expectedProfileId = profile.profileId,
                 purpose = purpose, mediaRole = if (purpose == SessionPurpose.RemoteControl) MediaRole.Host else null)
-            val reply = call("control_plane", approvalPayload(session, decisionKey()))
+            val payload = if (automatic) buildJsonObject {
+                put("op", "join_same_account"); put("profile_id", session.profileId); put("session_id", session.id)
+                put("expected_revision", session.revision); put("expected_peer_public_key", session.initiator.publicKey)
+            } else approvalPayload(session, decisionKey())
+            val reply = call("control_plane", payload)
             val accepted = try { readControlSession(profile.profileId, reply) } catch (error: Exception) { call("disconnect"); throw error }
             if (accepted.id != session.id || accepted.state != "accepted" || accepted.initiator != session.initiator ||
                 accepted.target != session.target || accepted.grant != session.grant || accepted.wireVersion != session.wireVersion ||
-                accepted.revision <= session.revision || !accepted.activeAt(nowMillis() / 1000)) {
+                accepted.revision < session.revision || (session.state == "pending" && accepted.revision == session.revision) ||
+                !accepted.activeAt(nowMillis() / 1000)) {
                 call("disconnect"); throw InputFailure("invalid_response")
             }
             mutable.value.copy(phase = LinkPhase.Connecting, purpose = purpose, activeProfileId = profile.profileId, controlSessionId = session.id,
@@ -355,15 +366,26 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
 
     fun canApproveTailnet() = tailnetHostNotice() == null
 
-    internal fun acceptTailnet(session: TailnetMediaSession) {
-        if (!canApproveTailnet() || !session.canDecide(nowMillis() / 1000)) throw InputFailure("permission_denied")
+    internal fun joinSameAccountTailnet(session: TailnetMediaSession) = attachTailnet(session, automatic = true)
+
+    internal fun acceptTailnet(session: TailnetMediaSession) = attachTailnet(session, automatic = false)
+
+    private fun attachTailnet(session: TailnetMediaSession, automatic: Boolean) {
+        val ready = if (automatic) tailscaleContext.loggedIn && mutable.value.canStart &&
+            media?.available(MediaRole.Host) == true && !media.state.value.retainsResources else canApproveTailnet()
+        if (!ready || !session.canDecide(nowMillis() / 1000)) throw InputFailure("permission_denied")
         media?.prepareNextStart()
-        runOperation("正在接受 Tailscale 远程控制请求", LinkPhase.Connecting) {
+        runOperation("正在建立 Tailscale 连接", LinkPhase.Connecting) {
             attempt = null
             tailnetAttempt = TailnetMediaAttempt(session.routeId, session.peerId, MediaRole.Host, session)
             mutable.value = mutable.value.copy(purpose = SessionPurpose.RemoteControl, tailnetSession = session,
                 activeRouteName = session.peerName, activePath = "Tailscale")
-            val reply = call("tailnet_media", session.decisionPayload(accept = true))
+            val payload = if (automatic) buildJsonObject {
+                put("op", "join_same_account"); put("session_id", session.sessionId)
+                put("expected_revision", kotlinx.serialization.json.JsonPrimitive(requireNotNull(session.revision)))
+                put("expected_peer_id", session.peerId)
+            } else session.decisionPayload(accept = true)
+            val reply = call("tailnet_media", payload)
             coroutineContext.ensureActive()
             val result = checkedStatus(mutable.value, reply)
             if (result.tailnetSession?.state !in listOf("accepted", "active", "rejected", "cancelled", "expired", "closed")) {

@@ -66,7 +66,7 @@ class DesktopGuideScenes(private val model: DesktopModel) {
             GuideScene.PICK_ROUTE -> {
                 val id = (model.view as? DesktopView.Device)?.id ?: return
                 val d = model.device(id) ?: return
-                if (!d.online || d.noShare || model.isMineControlled(d)) return
+                if (!d.online || model.isMineControlled(d)) return
                 push(ConnectRouteModal(id, "control", model.defaultPick(d), guidePreview = true))
             }
             GuideScene.ROUTE -> push(RouteModal())

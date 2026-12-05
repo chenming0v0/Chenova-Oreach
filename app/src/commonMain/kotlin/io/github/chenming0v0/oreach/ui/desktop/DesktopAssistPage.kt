@@ -57,23 +57,15 @@ fun AssistPage(model: DesktopModel) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                 DTxt("本设备", Modifier.semantics { heading() }, size = 17.sp, weight = FontWeight.SemiBold)
                 Spacer(Modifier.weight(1f))
-                if (home != null) {
-                    DTxt("允许他人远程协助", color = c.onSurface2, size = 13.5.sp)
-                    Spacer(Modifier.width(10.dp))
-                    DSwitch(
-                        model.host.allow,
-                        onChange = { on -> model.host = model.host.copy(allow = on) },
-                        modifier = Modifier.guide(GuideTargetIds.ASSIST_TOGGLE).semantics { contentDescription = "允许他人远程协助" },
-                    )
-                }
+
             }
             DDivider()
             Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 14.dp, bottom = 16.dp)) {
                 if (home == null) {
                     DTxt(
-                        if (tailscaleOnly) "Tailscale 使用节点身份，可在下方开启监听。"
+                        if (tailscaleOnly) "登录同一 Tailscale 账号的设备可直接连接本机。"
                         else if (signed) "本机尚未注册，请查看服务器状态。"
-                        else "登录并允许远程协助后，可在本机批准对方的请求。",
+                        else "登录后，同账号的设备可直接连接本机。",
                         modifier = Modifier.guide(GuideTargetIds.ASSIST_TS_ONLY).padding(top = 12.dp),
                         color = c.onSurface2, size = 13.5.sp,
                     )
@@ -90,7 +82,7 @@ fun AssistPage(model: DesktopModel) {
                                 .onSuccess { model.showToast("设备 ID 已复制") }.onFailure { model.showToast("剪贴板写入失败") }
                         }
                     }
-                    DTxt(if (model.host.allow) "设备 ID 由 $home 分配，连接请求需在本机批准。" else "此账号的监听已关闭。",
+                    DTxt(if (model.host.allow) "设备 ID 由 $home 分配，同账号可直接连接。" else "正在准备本机连接。",
                         modifier = Modifier.padding(top = 12.dp), color = c.onSurface2, size = 12.5.sp)
                 }
             }
@@ -105,7 +97,7 @@ fun AssistPage(model: DesktopModel) {
         ) {
             Column(Modifier.padding(horizontal = 22.dp, vertical = 18.dp)) {
                 DTxt("远控伙伴设备", Modifier.semantics { heading() }, size = 17.sp, weight = FontWeight.SemiBold)
-                DTxt(if (tailscaleOnly) "仅登录 Tailscale 时，请从「全部设备」连接伙伴" else "选择伙伴所在账号，通过设备 ID 发起请求",
+                DTxt(if (tailscaleOnly) "仅登录 Tailscale 时，请从「全部设备」连接伙伴" else "选择账号来源后连接该账号下的设备",
                     modifier = Modifier.padding(top = 4.dp), color = c.onSurface2, size = 13.sp)
             }
             DDivider()
@@ -157,18 +149,7 @@ fun AssistPage(model: DesktopModel) {
                 }
             }
         }
-        if (signed || model.pendingCount() > 0) {
-            Column(Modifier.fillMaxWidth().padding(top = 16.dp).prototypeEnter(2)
-                .clip(RoundedCornerShape(18.dp)).background(c.surface).padding(horizontal = 22.dp, vertical = 16.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    DTxt("接收设置", Modifier.weight(1f), size = 17.sp, weight = FontWeight.SemiBold)
-                    DSmallButton("协助请求 · ${model.pendingCount()}", Modifier.guide(GuideTargetIds.ASSIST_REFRESH)) {
-                        model.openModal(ApprovalsModal())
-                    }
-                }
-                HostListening(model)
-            }
-        }
+
     }
 }
 
