@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -134,11 +133,12 @@ fun PhoneRemoteScreen(
     val editOverlay = keymap.edit
     val barHidden = state.hideBar == HideBarMode.ALL ||
         (state.hideBar == HideBarMode.KEYMAP && keymap.on)
-    val compactKeyboard = !pip && (state.keyboardTab == RemoteKeyboardTab.IME || state.keyboardTab == RemoteKeyboardTab.DRAFT)
+    val compactKeyboard = !pip && state.keyboardTab == RemoteKeyboardTab.IME
     val railVisible = !pip && !state.fullscreen && !keyboardOpen && !editOverlay && (!barHidden || state.panelOpen || guideStep != 0)
     val operationTarget = if (guideStep == 0) Modifier else Modifier.onGloballyPositioned { operationBounds = it.boundsInRoot() }
 
-    Box(modifier.fillMaxSize().background(Color.Black).then(if (compactKeyboard) Modifier.imePadding() else Modifier)) {
+    // Android 根视图统一避让输入法，媒体区和切换栏只使用剩余高度。
+    Box(modifier.fillMaxSize().background(Color.Black)) {
         Column(Modifier.fillMaxSize()) {
             PhoneStage(
                 state = state,
@@ -151,7 +151,7 @@ fun PhoneRemoteScreen(
                 mediaContent = mediaContent,
                 modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds(),
             )
-            if (compactKeyboard) PhoneKeyboardPanel(state, input, closeKeyboard, onToast, Modifier.fillMaxWidth())
+            if (compactKeyboard) PhoneKeyboardPanel(state, input, closeKeyboard, Modifier.fillMaxWidth())
         }
 
         if (!pip) {
@@ -241,7 +241,6 @@ fun PhoneRemoteScreen(
                     state = state,
                     input = input,
                     onClose = closeKeyboard,
-                    onToast = onToast,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()

@@ -104,7 +104,6 @@ enum class RemoteKeyboardTab(val label: String) {
     IME("输入法"),
     SHORTCUTS("快捷键"),
     PC("电脑键盘"),
-    DRAFT("编辑后发送"),
 }
 
 enum class TouchMode(val label: String) {
@@ -169,7 +168,6 @@ class RemoteSessionState(
     val phoneKeyboardTabs get() = RemoteKeyboardTab.entries.filter { tab ->
         when (tab) {
             RemoteKeyboardTab.IME -> actions.textAvailable && actions.directImeAvailable
-            RemoteKeyboardTab.DRAFT -> actions.textAvailable && actions.submitTypedText != null
             RemoteKeyboardTab.PC, RemoteKeyboardTab.SHORTCUTS -> actions.keyboardAvailable
         }
     }

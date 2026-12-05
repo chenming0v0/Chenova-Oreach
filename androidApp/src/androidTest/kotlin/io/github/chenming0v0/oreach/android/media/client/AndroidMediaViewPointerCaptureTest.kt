@@ -172,7 +172,9 @@ class AndroidMediaViewPointerCaptureTest {
                 view.setTouchMode(ClientInputMapper.TouchMode.DIRECT, pinchZoom = true)
                 assertEquals(1f, view.surfaceView.scaleX, 0f)
                 assertEquals(0f, view.surfaceView.translationX, 0f)
-                send(view, pointerEvent(10, 11, MotionEvent.ACTION_DOWN, pointers = listOf(TouchPointer(0, cx, cy))))
+                // 本地画面有默认水平偏移，点击真实画面中心应映射到远端中心。
+                val videoCenterX = (view.surfaceView.left + view.surfaceView.right) / 2f
+                send(view, pointerEvent(10, 11, MotionEvent.ACTION_DOWN, pointers = listOf(TouchPointer(0, videoCenterX, cy))))
                 val click = fixture.batches.last().getJSONArray("events")
                 assertEquals("mouse_absolute", click.getJSONObject(0).getString("kind"))
                 assertEquals(0.5, click.getJSONObject(0).getDouble("x"), 0.005)
@@ -186,6 +188,54 @@ class AndroidMediaViewPointerCaptureTest {
             scenario.onActivity { it.setContentView(FrameLayout(it)) }
             assertTrue("View退出后 Surface 未清理", fixture.surface.destroyed.await(10, TimeUnit.SECONDS))
             assertEquals(1, fixture.surface.destroyCount)
+        }
+    }
+
+    @Test fun horizontalShiftAndPipResetKeepTouchAndOverlayAligned() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val fixture = attach(scenario, CaptureDriver().apply { apiSupported = false })
+            val surface = fixture.surface.lastSurface
+            scenario.onActivity {
+                val view = fixture.view
+                var visible: androidx.compose.ui.unit.IntRect? = null
+                view.onVideoBoundsChanged = { visible = it }
+                for (mode in io.github.chenming0v0.oreach.ui.session.RemoteDisplayMode.entries) {
+                    for (offset in listOf(DEFAULT_VIDEO_HORIZONTAL_OFFSET_PX, 0, DEFAULT_VIDEO_HORIZONTAL_OFFSET_PX)) {
+                        view.setDisplayOptions(mode, avoidCutout = false, horizontalOffsetPx = offset)
+                        view.forceLayout()
+                        view.measure(
+                            android.view.View.MeasureSpec.makeMeasureSpec(view.width, android.view.View.MeasureSpec.EXACTLY),
+                            android.view.View.MeasureSpec.makeMeasureSpec(view.height, android.view.View.MeasureSpec.EXACTLY),
+                        )
+                        view.layout(view.left, view.top, view.right, view.bottom)
+                        val child = view.surfaceView
+                        val cx = (child.left + child.right) / 2f
+                        val cy = (child.top + child.bottom) / 2f
+                        assertEquals(view.width / 2f + offset, cx, 0.51f)
+                        assertEquals(1f, child.scaleX, 0f)
+                        assertEquals(0f, child.translationX, 0f)
+                        val expected = androidx.compose.ui.unit.IntRect(
+                            child.left.coerceIn(view.paddingLeft, view.width - view.paddingRight),
+                            child.top.coerceIn(view.paddingTop, view.height - view.paddingBottom),
+                            child.right.coerceIn(view.paddingLeft, view.width - view.paddingRight),
+                            child.bottom.coerceIn(view.paddingTop, view.height - view.paddingBottom),
+                        )
+                        assertEquals("FPS 浮层边界应跟随实际可见画面", expected, visible)
+                        fixture.batches.clear()
+                        send(view, pointerEvent(100, 101, MotionEvent.ACTION_DOWN,
+                            pointers = listOf(TouchPointer(0, cx, cy))))
+                        val mapped = fixture.batches.last().getJSONArray("events").getJSONObject(0)
+                        assertEquals("mouse_absolute", mapped.getString("kind"))
+                        assertEquals(0.5, mapped.getDouble("x"), 0.001)
+                        assertEquals(0.5, mapped.getDouble("y"), 0.001)
+                        send(view, pointerEvent(100, 102, MotionEvent.ACTION_UP,
+                            pointers = listOf(TouchPointer(0, cx, cy))))
+                    }
+                }
+                assertSame(surface, fixture.surface.lastSurface)
+                assertEquals(1, fixture.surface.createCount)
+                assertEquals(0, fixture.surface.destroyCount)
+            }
         }
     }
 

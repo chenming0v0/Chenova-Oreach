@@ -30,12 +30,13 @@ class RemoteSessionStateTest {
         state.switchLine(line); state.switchLine(line.copy(id = "offline", offline = true))
         assertEquals(listOf("next"), requests); assertEquals("当前线路", state.info.path.name)
     }
-    @Test fun phoneKeyboardRoutesDirectTextAndDraftExclusively() {
+    @Test fun phoneKeyboardRoutesDirectImeAndKeyPanelsExclusively() {
         val actions = RemoteSessionActions(stop = {}, input = {}, directImeAvailable = true, submitTypedText = { _, _ -> })
         val state = RemoteSessionState(info, actions, RemoteRuntimeState(active = true, watchOnly = false))
         state.openPanel(RemotePanelPage.PERIPH)
         state.openPhoneKeyboard()
         assertFalse(state.panelOpen)
+        assertEquals(listOf(RemoteKeyboardTab.IME, RemoteKeyboardTab.SHORTCUTS, RemoteKeyboardTab.PC), state.phoneKeyboardTabs)
         assertEquals(RemoteKeyboardTab.IME, state.keyboardTab)
         fun options() = remoteSurfaceOptions(state, focused = true, keyboardPanelOpen = true)
         assertTrue(options().textInput)
@@ -46,7 +47,7 @@ class RemoteSessionStateTest {
         assertTrue(options().imeShowRequest > request)
         assertFalse(remoteSurfaceOptions(state, focused = true, blocked = true).textInput)
         assertFalse(options().forPresentation(RemoteRuntimeState(pictureInPicture = true)).textInput)
-        state.openPhoneKeyboard(RemoteKeyboardTab.DRAFT)
+        state.openPhoneKeyboard(RemoteKeyboardTab.SHORTCUTS)
         assertFalse(options().textInput)
         state.openPhoneKeyboard(RemoteKeyboardTab.PC)
         assertFalse(options().textInput)
@@ -69,7 +70,7 @@ class RemoteSessionStateTest {
         state.update(info, state.runtime.copy(watchOnly = false), RemoteStatistics(), textOnly)
         state.openPhoneKeyboard()
         assertEquals(RemoteKeyboardTab.IME, state.keyboardTab)
-        assertEquals(listOf(RemoteKeyboardTab.IME, RemoteKeyboardTab.DRAFT), state.phoneKeyboardTabs)
+        assertEquals(listOf(RemoteKeyboardTab.IME), state.phoneKeyboardTabs)
     }
 
     @Test fun imeDraftClearsOnlyAfterAcceptanceWithoutOverwritingNewTyping() {

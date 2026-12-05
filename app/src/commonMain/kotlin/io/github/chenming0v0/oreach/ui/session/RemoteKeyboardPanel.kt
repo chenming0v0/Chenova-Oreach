@@ -182,7 +182,7 @@ fun RemoteKeyboardPanel(
                 .prototypeEnter(kind = PrototypeEnter.Page, sequenceKey = keyboardTab to keyboardPage),
         ) {
             when (keyboardTab) {
-                RemoteKeyboardTab.IME, RemoteKeyboardTab.DRAFT -> ImeKeyboard(state, input, textEnabled, keyboardEnabled, onClose, onToast)
+                RemoteKeyboardTab.IME -> ImeKeyboard(state, input, textEnabled, keyboardEnabled, onClose, onToast)
                 RemoteKeyboardTab.SHORTCUTS -> ShortcutKeyboard(keyboardEnabled, onKey = input::chord, onEdit = { onToast("快捷键编辑暂未开放") })
                 RemoteKeyboardTab.PC -> PcKeyboard(state, input, keyboardEnabled)
                 null -> Unit
