@@ -2,7 +2,10 @@
 use crate::{tunnel::Runtime, Error, Result};
 use std::{
     net::{IpAddr, SocketAddr},
-    sync::{atomic::Ordering, Arc},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
 };
 
 /// 只能从原生连接的LocalAddr/RemoteAddr和此Node的netmap产生。
@@ -13,6 +16,7 @@ pub(crate) struct Identity {
     pub peer_name: String,
     pub peer_ip: IpAddr,
     pub local_ip: IpAddr,
+    same_account_only: AtomicBool,
 }
 impl Identity {
     pub(crate) fn from_source(
@@ -44,6 +48,7 @@ impl Identity {
             peer_name: peer.name.clone(),
             peer_ip: source.ip(),
             local_ip: local.ip(),
+            same_account_only: AtomicBool::new(false),
         };
         identity.check_snapshot(&snapshot)?;
         Ok(identity)
@@ -57,25 +62,36 @@ impl Identity {
     }
     fn check_snapshot(&self, s: &oreach_tunnel::Snapshot) -> Result<()> {
         self.check_generation()?;
+        let peer = s.peers.iter().find(|p| {
+            p.id == self.peer_id
+                && p.online
+                && p.addresses
+                    .iter()
+                    .any(|a| a.parse::<IpAddr>().ok() == Some(self.peer_ip))
+        });
         if !s.logged_in
             || !s
                 .local_addresses
                 .iter()
                 .any(|a| a.parse::<IpAddr>().ok() == Some(self.local_ip))
-            || !s.peers.iter().any(|p| {
-                p.id == self.peer_id
-                    && p.online
-                    && p.addresses
-                        .iter()
-                        .any(|a| a.parse::<IpAddr>().ok() == Some(self.peer_ip))
-            })
+            || peer.is_none()
         {
             return Err(Error::new(
                 "identity_changed",
                 "已批准Tailnet节点或peer已失效",
             ));
         }
+        if self.same_account_only.load(Ordering::Acquire) && !peer.is_some_and(|p| p.same_account) {
+            return Err(Error::new(
+                "permission_denied",
+                "此线路仅支持同一 Tailscale 账号的设备",
+            ));
+        }
         Ok(())
+    }
+    pub(crate) fn require_same_account(&self) -> Result<()> {
+        self.same_account_only.store(true, Ordering::Release);
+        self.refresh()
     }
     pub(crate) fn refresh(&self) -> Result<()> {
         self.check_snapshot(&self.runtime.snapshot()?)

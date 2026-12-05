@@ -81,12 +81,12 @@ internal class TailnetTestEngine : EnginePort {
                     val result = getReply ?: sessions.getValue(request.requiredText("session_id"))
                     getWait?.await(); result.toString()
                 }
-                "accept", "reject", "cancel" -> {
+                "accept", "join_same_account", "reject", "cancel" -> {
                     if (request.text("op") == "cancel" && cancelBusy) error("busy")
                     val id = request.requiredText("session_id"); val before = sessions.getValue(id)
                     if (request.text("op") == "cancel" && readTailnetMediaSession(before).terminal) before.toString()
                     else {
-                        val next = when (request.text("op")) { "accept" -> "accepted"; "reject" -> "rejected"; else -> "cancelled" }
+                        val next = when (request.text("op")) { "accept", "join_same_account" -> "accepted"; "reject" -> "rejected"; else -> "cancelled" }
                         tsView(next, before.requiredText("role"), id, before.requiredText("route_id"),
                             revision = (before.text("revision")?.toULongOrNull() ?: 0uL) + 1uL).also { sessions[id] = it }.toString()
                     }

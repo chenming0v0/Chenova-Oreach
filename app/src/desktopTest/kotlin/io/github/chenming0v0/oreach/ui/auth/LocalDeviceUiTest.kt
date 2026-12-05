@@ -40,7 +40,7 @@ class LocalDeviceUiTest {
         override suspend fun dispatch(action: UiAction): UiResult { calls += action; return UiResult.Accepted() }
     }
 
-    @Test fun localDesktopShowsSourcesAndDispatchesExplicitListenerAction() {
+    @Test fun localDesktopShowsDirectConnectionStatusWithoutListenerControl() {
         val actions = Actions(snapshot())
         lateinit var model: DesktopModel
         compose.setContent {
@@ -48,13 +48,13 @@ class LocalDeviceUiTest {
             model = remember { DesktopModel(scope, actions).apply { applySnapshot(actions.state.value) } }
             OreachTheme { Box(Modifier.size(900.dp, 680.dp).background(OreachTheme.colors.bg)) { DevicePage(model, model.devices.single()) } }
         }
-        compose.onAllNodesWithText("官方", useUnmergedTree = true).assertCountEquals(2)
+        compose.onNodeWithText("官方", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("官方 · 正在准备连接").assertExists()
         compose.onNodeWithText("TS", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("本机", useUnmergedTree = true).assertExists()
-        compose.onNodeWithText("TS 已联网 · 尚未开启远程协助").assertExists()
-        compose.onNodeWithText("该设备当前不接收远程协助请求").assertDoesNotExist()
-        compose.onNodeWithContentDescription("允许 Tailscale 远程协助").performClick()
-        compose.runOnIdle { assertEquals(listOf(UiAction.ListenTailnet(true)), actions.calls) }
+        compose.onNodeWithText("TS 已联网 · 正在准备远控").assertExists()
+        compose.onNodeWithContentDescription("允许 Tailscale 远程协助").assertDoesNotExist()
+        compose.runOnIdle { assertTrue(actions.calls.isEmpty()) }
         val file = File("build/reports/device-readiness/desktop-local.png")
         file.parentFile.mkdirs()
         Image.makeFromBitmap(compose.onRoot().captureToImage().asSkiaBitmap()).use { image ->
@@ -71,7 +71,8 @@ class LocalDeviceUiTest {
             OreachTheme { Box(Modifier.size(400.dp, 800.dp).background(OreachTheme.colors.bg)) { PhoneDevicePage(state, state.devices.single()) } }
         }
         compose.onNodeWithText("本机 · 官方 · TS").assertExists()
-        compose.onNodeWithContentDescription("允许 Tailscale 远程协助").performClick()
-        compose.runOnIdle { assertEquals(listOf(UiAction.ListenTailnet(true)), actions.calls) }
+        compose.onNodeWithText("TS 已联网 · 正在准备远控").assertExists()
+        compose.onNodeWithContentDescription("允许 Tailscale 远程协助").assertDoesNotExist()
+        compose.runOnIdle { assertTrue(actions.calls.isEmpty()) }
     }
 }

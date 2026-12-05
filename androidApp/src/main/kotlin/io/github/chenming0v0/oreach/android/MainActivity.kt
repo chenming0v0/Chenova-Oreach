@@ -90,8 +90,7 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { noticeVisible = false; noticeRow.visibility = View.GONE }
         })
         noticeRow.addView(noticeActions)
-        captureControls = io.github.chenming0v0.oreach.android.media.AndroidCaptureControls(this, applicationState.media, permissions, ::showNotice)
-        content.addView(captureControls.view)
+        captureControls = io.github.chenming0v0.oreach.android.media.AndroidCaptureControls(this, applicationState.media, ::showNotice)
         val phoneBack = PhoneBackController()
         val shared = ComposeView(this).apply {
             setContent {

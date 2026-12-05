@@ -55,7 +55,7 @@ internal class CaptureStreamConfiguration(
         return configureInstalled(width, height, fps, encoderBitrateKbps, sourceRefreshRate)
     }
 
-    private fun checkAuthorized() = check(authorized()) { "capture_revoked: 录屏批准已停止" }
+    private fun checkAuthorized() = check(authorized()) { "capture_revoked: 录屏会话已停止" }
     private fun background() = check(Looper.myLooper() != Looper.getMainLooper()) { "编码配置必须在媒体管理线程执行" }
 
     @Synchronized fun bootstrap(nativeHandle: Long): Installed {
@@ -71,7 +71,7 @@ internal class CaptureStreamConfiguration(
     }
 
     @Synchronized fun configure(width: Int, height: Int, fps: Int, encoderBitrateKbps: Int, sourceRefreshRate: Float): String {
-        background(); checkAuthorized(); check(!accepted) { "本次 capture 已接受首条流配置" }
+        background(); checkAuthorized(); check(!accepted) { "本次录屏已应用初始画面配置" }
         return configureInstalled(width, height, fps, encoderBitrateKbps, sourceRefreshRate)
     }
 

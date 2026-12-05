@@ -29,10 +29,11 @@ class AccountStore(
     // 官方地址由可信发行配置注入，不凭服务器自报的 deployment_mode 升格。
     private val officialServer: ServerProfile? = null,
     private val localDevice: LocalDevice? = null,
+    sameAccountHost: Boolean = false,
 ) {
     private val repository = ProfileRepository(secrets)
     private val deviceRepository = LocalDeviceRepository(secrets)
-    private val control = AccountControl(engine)
+    private val control = AccountControl(engine, sameAccountHost)
     private val backend = BackendClient(engine)
     private val officialQr = OfficialQrRemote(backend, officialServer)
     private val mutable = MutableStateFlow(AccountState())
@@ -528,17 +529,6 @@ class AccountStore(
                 if (notice.code == "unauthorized") invalidate(profile.id, IdentityStatus.Expired)
             }
         }
-    }
-
-    fun listen(profileId: String, enabled: Boolean) = act {
-        val profile = mutable.value.profiles.firstOrNull { it.id == profileId } ?: throw InputFailure("invalid_input")
-        val reply = control.client.request(if (enabled) "listen" else "stop_listening", profileId) {
-            if (enabled) put("listen_window_seconds", 120)
-        }
-        val snapshot = control.sessions(profile)
-        mutable.value = mutable.value.copy(controls = mutable.value.controls + (profileId to snapshot),
-            message = if (reply.flag("update_pending")) "本地授权已更新，服务器租约等待下次续租同步。"
-            else if (enabled) "已开启两分钟审批窗口；收到请求后仍需明确批准。" else "已停止接受新的协助请求。")
     }
 
     fun revokeDevice(profileId: String, deviceId: String) = act {

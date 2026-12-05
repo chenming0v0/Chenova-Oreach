@@ -33,12 +33,12 @@ private fun UiSnapshot.displayDevices(): List<UiDevice> = projectDevices().sorte
 
 fun UiSnapshot.phoneDevices(): List<PhoneDevice> = displayDevices().map {
     PhoneDevice(it.key, it.device.name, if (it.platform == "android") DeviceOs.Android else DeviceOs.Windows,
-        it.online, noShare = it.accepting == false, via = it.sourceKeys, did = it.device.id,
+        it.online, via = it.sourceKeys, did = it.device.id,
         profileId = it.device.profileId, platform = it.platform, local = it.local, assistanceUnknown = it.accepting == null)
 }
 fun UiSnapshot.desktopDevices(): List<DesktopDevice> = displayDevices().map {
     DesktopDevice(it.key, it.device.name, when (it.platform) { "windows" -> "win"; "android" -> "android"; else -> "unknown" },
-        it.online, noShare = it.accepting == false, via = it.sourceKeys, did = it.device.id, profileId = it.device.profileId,
+        it.online, via = it.sourceKeys, did = it.device.id, profileId = it.device.profileId,
         local = it.local, assistanceUnknown = it.accepting == null)
 }
 private fun ConnectionRoute.optionDescription(expired: Boolean): String {

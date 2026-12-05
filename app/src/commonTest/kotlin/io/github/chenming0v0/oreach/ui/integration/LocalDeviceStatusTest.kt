@@ -30,7 +30,7 @@ class LocalDeviceStatusTest {
         val remote = devices.single { !it.local }
         assertEquals(listOf("ts"), remote.via)
         assertTrue(remote.assistanceUnknown)
-        assertFalse(remote.noShare)
+        assertTrue(remote.online)
         assertNull(snapshot.projectDevices().single { !it.local }.accepting)
         assertEquals("100.64.0.1", snapshot.tailnetAddress(local.did, local.profileId))
         assertEquals(local.via, snapshot.phoneDevices().single { it.local }.via)
@@ -50,9 +50,10 @@ class LocalDeviceStatusTest {
 
     @Test fun localStatusSeparatesNetworkAndListening() {
         val initial = snapshot()
-        assertContains(initial.localTailnetStatus(), "尚未开启")
-        assertContains(initial.copy(tailnetApproval = TailnetApprovalState(listening = true)).localTailnetStatus(), "正在接收")
-        assertContains(initial.copy(tailnetApproval = TailnetApprovalState(listening = true, stopping = true)).localTailnetStatus(), "正在停止")
+        assertContains(initial.localTailnetStatus(), "正在准备远控")
+        val ready = initial.copy(tailnetHost = TailnetHostState(listening = true),
+            media = MediaUiState(platform = MediaPlatformState(hostAvailable = true)))
+        assertContains(ready.localTailnetStatus(), "同账号可远控")
         assertContains(initial.copy(tailscale = TailscaleState()).localTailnetStatus(), "未联网")
     }
 

@@ -23,7 +23,7 @@ fun AssistContent(model: DesktopModel, m: AssistModal) {
     DialogTitle("查找伙伴设备")
     DialogDesc(m.id)
     ProfileChoice(model, m.profileId, includeTailnet = false) { m.profileId = it }
-    DialogDesc("连接需由伙伴在设备上批准。")
+    DialogDesc("选择设备所属账号后连接。")
     BtnRow {
         DSecondaryButton("取消", Modifier.weight(1f)) { model.closeModal() }
         DPrimaryButton("查找线路", Modifier.weight(1f)) {

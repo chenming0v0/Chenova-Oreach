@@ -60,6 +60,7 @@ pub(crate) struct Registration {
     pub password: Option<String>,
     pub display_name: String,
     pub platform: String,
+    pub same_account_host: bool,
 }
 pub(crate) struct State {
     pub lease: Value,
@@ -90,6 +91,7 @@ pub(crate) struct Profile {
     pub io: Mutex<()>,
     pub lease_io: Mutex<()>,
     pub desired_listen: AtomicU64,
+    pub same_account_host: bool,
     pub decisions: Mutex<HashMap<String, DecisionRecord>>,
     pub state: Mutex<State>,
     pub transport: Mutex<Option<TransportCancellation>>,
@@ -339,13 +341,18 @@ pub(super) fn register(
         io: Mutex::new(()),
         lease_io: Mutex::new(()),
         desired_listen: AtomicU64::new(0),
+        same_account_host: input.same_account_host,
         decisions: Mutex::new(HashMap::new()),
         decision_io: Mutex::new(()),
         state: Mutex::new(State {
             lease: json!({}),
             listening_until: 0,
             polling_until: 0,
-            heartbeat_at: Instant::now() + std::time::Duration::from_secs(30),
+            heartbeat_at: if input.same_account_host {
+                Instant::now()
+            } else {
+                Instant::now() + std::time::Duration::from_secs(30)
+            },
             poll_at: Instant::now(),
             cursor: None,
             recover_cursor: false,
@@ -359,7 +366,7 @@ pub(super) fn register(
         approved: Mutex::new(HashMap::new()),
         registry: Default::default(),
     });
-    // 初始离线；首次续租留给显式监听或首次会话，避免立即监听撞30秒业务限频。
+    // 回收同一设备旧进程留下的会话，再由当前进程续租。
     polling::recover_previous(&p)?;
     Ok(p)
 }

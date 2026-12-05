@@ -41,14 +41,6 @@ sealed interface UiAction {
     data class MeasureServer(val profileId: String) : UiAction
     data object MeasureServers : UiAction
     data class MeasureDevice(val device: SavedDevice) : UiAction
-    data class Listen(val profileId: String, val enabled: Boolean) : UiAction
-    data class ListenTailnet(val enabled: Boolean, val port: String = TAILNET_MEDIA_PORT.toString()) : UiAction
-    data class Approve(val session: ControlSession) : UiAction
-    data class Reject(val session: ControlSession) : UiAction
-    data class CloseApproval(val session: ControlSession) : UiAction
-    data class ApproveTailnet(val session: TailnetMediaSession) : UiAction
-    data class RejectTailnet(val session: TailnetMediaSession) : UiAction
-    data class CloseTailnet(val session: TailnetMediaSession) : UiAction
     /** 传入当前展示的真实route_id；不重新选线或自动刷新后偷偷替换它。 */
     data class Connect(val device: SavedDevice, val routeId: String, val mode: UiSessionMode,
         val userConfirmed: Boolean) : UiAction
@@ -88,8 +80,7 @@ data class UiSnapshot(
     val account: AccountState = AccountState(),
     val connection: ConnectionState = ConnectionState(),
     val tailscale: TailscaleState = TailscaleState(),
-    val approval: ApprovalState = ApprovalState(),
-    val tailnetApproval: TailnetApprovalState = TailnetApprovalState(),
+    val tailnetHost: TailnetHostState = TailnetHostState(),
     val media: MediaUiState = MediaUiState(),
     val library: DeviceLibraryState = DeviceLibraryState(),
     val theme: ThemeMode = ThemeMode.Dark,

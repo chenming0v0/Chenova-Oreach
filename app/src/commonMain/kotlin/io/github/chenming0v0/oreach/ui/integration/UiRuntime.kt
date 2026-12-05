@@ -25,10 +25,11 @@ class UiRuntime(
     internal val scope = CoroutineScope(parentScope.coroutineContext + owner)
     val media = MediaStore(engine, scope, mediaPlatform)
     val connections = ConnectionStore(engine, scope, secrets, nowMillis = clock, media = media)
-    val accounts = AccountStore(engine, secrets, scope, nowMillis = clock, officialServer = officialServer, localDevice = localDevice)
+    val accounts = AccountStore(engine, secrets, scope, nowMillis = clock, officialServer = officialServer,
+        localDevice = localDevice, sameAccountHost = mediaPlatform != null)
     val tunnels = TailscaleStore(engine, scope, clock)
-    val approvals = ControlSessionStore(engine, connections, scope, clock)
-    val tailnetApprovals = TailnetApprovalStore(engine, connections, scope, clock)
+    private val tailnetHost = TailnetHostStore(engine)
+    private val joinedSessions = mutableMapOf<Pair<String, String>, Long>()
     val library = DeviceLibrary(secrets, scope)
     private val preferences = ThemePreferences(secrets)
     internal val accountGate = Mutex()
@@ -50,7 +51,7 @@ class UiRuntime(
         val actual = media.state.value
         val visible = if (sessionMode == UiSessionMode.View) actual.copy(viewOnly = true, platform = actual.platform.copy(inputEnabled = false)) else actual
         mutable.value = UiSnapshot(accounts.state.value, connections.state.value, tunnels.state.value,
-            approvals.state.value, tailnetApprovals.state.value, visible, library.state.value, theme, sessionMode, clock(), preferenceError)
+            tailnetHost.state, visible, library.state.value, theme, sessionMode, clock(), preferenceError)
     }
 
     fun start() {
@@ -80,13 +81,12 @@ class UiRuntime(
             }
             launch { accounts.state.collect { account ->
                 connections.updateRoutes(account, tunnels.state.value)
-                approvals.updateAccount(account)
                 media.updateAccount(account)
                 publish()
             } }
             launch { tunnels.state.collect { tunnel ->
                 if (accounts.state.value.loaded && (tunnel.initialized || tunnel.notice != null)) accounts.updateTailscale(tunnel.identity)
-                tailnetApprovals.updateTailscale(tunnel)
+
                 connections.updateRoutes(accounts.state.value, tunnel)
                 publish()
             } }
@@ -104,8 +104,7 @@ class UiRuntime(
                     publish()
                 }
             }
-            launch { approvals.state.collect { publish() } }
-            launch { tailnetApprovals.state.collect { publish() } }
+
             launch { library.state.collect { publish() } }
             launch {
                 var recorded: String? = null
@@ -126,8 +125,48 @@ class UiRuntime(
             launch { while (isActive) { delay(5_000); accountOperation { accounts.expireIdentities() }; publish() } }
             launch { while (isActive) { delay(4_000); accountOperation { accounts.refreshControls() } } }
             launch { while (isActive) { delay(5_000); if (tunnels.state.value.initialized) tunnelOperation { tunnels.refresh() } } }
-            launch { while (isActive) { if (tunnels.state.value.loggedIn) tailnetApprovals.refresh(); delay(2_000) } }
+            launch {
+                while (isActive) {
+                    try { synchronizeSameAccountHosting() }
+                    catch (_: InputFailure) { /* 会话状态可能在启动前到期，下一轮读取新快照。 */ }
+                    delay(1_000)
+                }
+            }
         }
+    }
+
+    internal suspend fun synchronizeSameAccountHosting() {
+        tailnetHost.synchronize(tunnels.state.value.loggedIn, media.available(MediaRole.Host))
+        connectionGate.withLock {
+            if (!media.available(MediaRole.Host) || media.state.value.retainsResources || !connections.state.value.canStart) return@withLock
+            val now = clock() / 1000
+            joinedSessions.entries.removeAll { it.value <= now }
+            val account = accounts.state.value
+            val incoming = account.controls.values.asSequence()
+                .filter { profile -> profile.listeningAt(now) && account.identities.any { it.id == profile.profileId && it.validAt(now) } }
+                .flatMap { profile -> profile.sessions.asSequence().map { profile to it } }
+                .firstOrNull { (profile, session) ->
+                    session.target.deviceId == profile.deviceId && session.activeAt(now) &&
+                        session.target.publicKey == connections.state.value.info?.publicKey &&
+                        session.grant == SessionPurpose.RemoteControl.wire && session.wireVersion == "ornova/0.2" &&
+                        (profile.profileId to session.id) !in joinedSessions
+                }
+            if (incoming != null) {
+                val (profile, session) = incoming
+                sessionMode = UiSessionMode.Control
+                connections.joinSameAccount(profile, session)
+                joinedSessions[profile.profileId to session.id] = session.expiresAt
+            } else if (tunnels.state.value.loggedIn && tailnetHost.state.listening) {
+                tailnetHost.state.sessions.firstOrNull {
+                    it.canDecide(now) && (TAILSCALE_IDENTITY to it.sessionId) !in joinedSessions
+                }?.let { session ->
+                    sessionMode = UiSessionMode.Control
+                    connections.joinSameAccountTailnet(session)
+                    joinedSessions[TAILSCALE_IDENTITY to session.sessionId] = requireNotNull(session.expiresAt)
+                }
+            }
+        }
+        publish()
     }
 
     internal suspend fun accountOperation(block: () -> Unit): UiResult = accountGate.withLock {

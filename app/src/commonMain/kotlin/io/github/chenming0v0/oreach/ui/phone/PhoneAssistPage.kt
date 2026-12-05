@@ -53,7 +53,7 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
         ) {
             PText("远控伙伴设备", PhoneType.dialogTitle.copy(fontSize = 19.sp), modifier = Modifier.semantics { heading() })
             Spacer(Modifier.height(if (shortViewport) 6.dp else 10.dp))
-            PText("输入伙伴设备 ID，选择来源并请求对方批准", PhoneType.bodyTight, c.onSurface2)
+            PText("输入同账号设备 ID 并选择连接来源", PhoneType.bodyTight, c.onSurface2)
             Spacer(Modifier.height(if (shortViewport) 10.dp else 20.dp))
             PText("伙伴的设备 ID", PhoneType.label, c.onSurface2)
             Spacer(Modifier.height(if (shortViewport) 6.dp else 8.dp))
@@ -85,20 +85,15 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
                 .padding(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 20.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                PText("允许远控本机", PhoneType.dialogTitle.copy(fontSize = 19.sp), modifier = Modifier.weight(1f).semantics { heading() })
-                if (home != null) {
-                    Box(Modifier.guide(GuideTargetIds.ASSIST_TOGGLE)) {
-                        PhoneSwitch(state.host.allow, onToggle = { host?.let { state.perform(UiAction.Listen(it.profileId, !state.host.allow)) } },
-                            enabled = !state.snapshot.account.busy, label = "允许远控本机")
-                    }
-                }
+                PText("本机连接状态", PhoneType.dialogTitle.copy(fontSize = 19.sp), modifier = Modifier.weight(1f).semantics { heading() })
+
             }
             if (home == null) {
                 Spacer(Modifier.height(12.dp))
                 PText(
                     when {
-                        !signed -> "登录后即可在本机接收远程协助请求。"
-                        state.identities().all { it.kind == SourceKind.Tailscale } -> "只登录 Tailscale 时没有设备 ID，需要官方账号或自己的服务器来分配。"
+                        !signed -> "登录后，同账号设备可直接连接本机。"
+                        state.identities().all { it.kind == SourceKind.Tailscale } -> "同账号设备可从设备列表通过 Tailscale 连接本机。"
                         else -> "本机尚未登记，请查看服务器状态。"
                     },
                     PhoneType.small, c.onSurface2, Modifier.guide(GuideTargetIds.ASSIST_TS_ONLY),
@@ -120,11 +115,9 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
                             }
                         }
                     }
-                    RowDivider()
-                    HostRow(label = "批准方式", value = "由本机批准") {}
                 }
                 PText(
-                    if (state.host.allow) "设备 ID 由 $home 分配，收到协助请求后在本机批准。" else "开启后才能接收新的协助请求。",
+                    if (state.host.allow) "设备 ID 由 $home 分配，同账号可直接连接。" else "正在准备本机连接。",
                     PhoneType.caption,
                     c.onSurface2,
                     Modifier.padding(top = 12.dp),
@@ -133,15 +126,7 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
         }
         ErrorText(state.snapshot.account.notice?.message ?: host?.notice?.message ?: state.actionError)
         if (state.tsLoggedIn) PhoneCard(Modifier.padding(top = 16.dp).prototypeEnter(2)) {
-            PhoneRow("允许 Tailnet 伙伴请求远控", sub = state.snapshot.tailnetApproval.address ?: "同一 Tailnet 内明确审批") {
-                PhoneSwitch(state.snapshot.tailnetApproval.listening, enabled = !state.snapshot.tailnetApproval.busy, label = "允许 Tailnet 伙伴请求远控",
-                    onToggle = { state.perform(UiAction.ListenTailnet(!state.snapshot.tailnetApproval.listening && !state.snapshot.tailnetApproval.stopping)) })
-            }
-            ErrorText(state.snapshot.tailnetApproval.notice?.message)
-        }
-        if (signed || state.snapshot.tailnetApproval.listening) {
-            PhoneButton("查看协助请求", Modifier.fillMaxWidth().padding(top = 16.dp).prototypeEnter(3)
-                .guide(GuideTargetIds.ASSIST_REFRESH), primary = false) { state.push(PhoneModal.Approvals()) }
+            PText(state.snapshot.localTailnetStatus(), PhoneType.caption, c.onSurface2)
         }
     }
 }

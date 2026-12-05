@@ -139,6 +139,80 @@ impl Profile {
         }
         Ok(super::public_session(value))
     }
+    pub fn authorize_same_account_host(
+        &self,
+        id: &str,
+        revision: u64,
+        peer_key: &str,
+    ) -> Result<Value> {
+        let grant = super::SessionGrant::MediaSession;
+        self.check()?;
+        if !self.same_account_host {
+            return Err(Error::new(
+                "permission_denied",
+                "此设备的同账号远控尚未就绪",
+            ));
+        }
+        let value = self.session(id)?;
+        grant.check(&value)?;
+        if value["target"]["device_id"] != self.device["device_id"]
+            || value["target"]["identity_key"]["public_key"]
+                != self.device["identity_key"]["public_key"]
+            || value["initiator"]["identity_key"]["public_key"] != peer_key
+            || number(&value, "revision")? != revision
+            || number(&value, "expires_at")? <= now()?
+        {
+            return Err(Error::new("identity_changed", "远控会话身份或期限已变化"));
+        }
+        let peer_id = text(&value["initiator"], "device_id")?;
+        super::hex_bytes::<32>(peer_id)?;
+        if peer_id == text(&self.device, "device_id")? {
+            return Err(Error::new("permission_denied", "不能远控本机"));
+        }
+        // 此接口按账号授权，设备 ID 和公钥都必须与当前账号可见的设备记录匹配。
+        let peer = self.source.request(
+            "GET",
+            &format!("/v0/devices/{peer_id}"),
+            Some(&self.account_token),
+            None,
+            None,
+            &self.cancel,
+            None,
+        )?;
+        if peer["device_id"] != peer_id || peer["identity_key"]["public_key"] != peer_key {
+            return Err(Error::new(
+                "identity_changed",
+                "发起设备的账号归属或公钥已变化",
+            ));
+        }
+        if value["state"] == "pending" {
+            return self.decide(
+                id,
+                revision,
+                true,
+                super::random_id()?,
+                Some(peer_key),
+                grant,
+            );
+        }
+        if value["state"] != "accepted" || revision == 0 {
+            return Err(Error::new("state_conflict", "远控会话已结束"));
+        }
+        self.approved
+            .lock()
+            .map_err(|_| Error::io())?
+            .entry(id.into())
+            .or_insert(super::grant::LocalApproval {
+                session_id: id.into(),
+                pending_revision: 0,
+                accepted_revision: revision,
+                peer_key: super::decode(peer_key)?,
+                grant,
+                consumed: false,
+            });
+        Ok(super::public_session(value))
+    }
+
     pub fn close_session(&self, id: &str, reason: &str) -> Result<Value> {
         super::hex_bytes::<16>(id)?;
         if !["user_cancelled", "connect_failed", "coordination_complete"].contains(&reason) {

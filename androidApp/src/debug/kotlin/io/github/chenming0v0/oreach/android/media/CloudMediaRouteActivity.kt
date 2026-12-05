@@ -23,7 +23,7 @@ import java.io.File
 /** 仅debug云端夹具：四导航/选线/审批/媒体均为生产实现，只指定双AVD的网络接口。 */
 class CloudMediaRouteActivity : ComponentActivity() {
     private lateinit var permissions: SessionPermissions
-    private lateinit var controls: AndroidCaptureControls
+    private lateinit var controls: LegacyCaptureControls
     val formalObservation = CloudFormalObservation()
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,7 +50,7 @@ class CloudMediaRouteActivity : ComponentActivity() {
             }
             override fun shutdown() = app.sessions.shutdown()
         }
-        controls = AndroidCaptureControls(this, app.media, permissions) { }
+        controls = LegacyCaptureControls(this, app.media, permissions) { }
         val formal = intent.getStringExtra("uiRoot") == "PhoneApp"
         val back = PhoneBackController()
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(controls.view) }

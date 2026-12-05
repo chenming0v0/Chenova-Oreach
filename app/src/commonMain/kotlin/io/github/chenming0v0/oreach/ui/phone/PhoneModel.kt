@@ -43,7 +43,6 @@ data class PhoneDevice(
     val os: DeviceOs,
     val online: Boolean,
     val shot: Boolean = false,
-    val noShare: Boolean = false,
     val via: List<String>,
     val did: String,
     val seen: String? = null,
@@ -134,11 +133,8 @@ class PhoneBackController {
     internal var sessionHandler: (() -> Boolean)? = null
 }
 
-class HostState(private val profile: () -> ControlProfile? = { null }, private val now: () -> Long = { 0 },
-    private val listen: (Boolean) -> Unit = {}) {
-    var allow: Boolean
-        get() = profile()?.listeningAt(now() / 1000) == true
-        set(value) { listen(value) }
+class HostState(private val profile: () -> ControlProfile? = { null }, private val now: () -> Long = { 0 }) {
+    val allow: Boolean get() = profile()?.listeningAt(now() / 1000) == true
     val id: String get() = profile()?.deviceId.orEmpty()
     val code: String get() = ""
     var show by mutableStateOf(false)
@@ -148,7 +144,6 @@ sealed class PhoneModal {
     var closing by mutableStateOf(false)
     var pending by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
-    class Approvals : PhoneModal()
     class LoginServer(val profileId: String) : PhoneModal() {
         var account by mutableStateOf("")
         var password by mutableStateOf("")
@@ -282,10 +277,7 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
     var filter by mutableStateOf("all")
     val collapsed = mutableStateMapOf<String, Boolean>()
     var partnerId by mutableStateOf("")
-    val host = HostState({ snapshot.hostProfile() }, { snapshot.nowMillis }) { enabled ->
-        snapshot.hostProfile()?.let { perform(UiAction.Listen(it.profileId, enabled)) }
-            ?: unavailable("请先登录并注册本机")
-    }
+    val host = HostState({ snapshot.hostProfile() }, { snapshot.nowMillis })
     val recent get() = snapshot.library.devices.filter { it.lastConnectedAt != null }.map {
         RecentEntry(it.name, deviceId = it.trustKey, path = snapshot.sourceKey(it.profileId), whenText = "最近连接")
     }
@@ -495,7 +487,7 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
     }
     fun removeServer(id: String) { perform(UiAction.RemoveProfile(id)) }
     fun routeForLine(line: PhoneLine): ConnectPath = ConnectPath(line.name, line.src.label, line.src,
-        listOf("查询线路", "等待被控端接受", "准备远程画面", "画面已连接"), false, "")
+        listOf("查询线路", "建立加密连接", "准备远程画面", "画面已连接"), false, "")
     fun startConnect(targetName: String, deviceId: String?, partnerId: String? = null, mode: DeviceMode,
         line: PhoneLine? = null, path: ConnectPath? = null, natHard: Boolean = false) {
         if (mode !in listOf(DeviceMode.Control, DeviceMode.View)) { unavailable(mode.label); return }

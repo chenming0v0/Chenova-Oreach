@@ -19,12 +19,13 @@ internal class ControlPlaneClient(private val engine: EnginePort) {
             put("op", op); put("profile_id", profileId); fields()
         }.toString()))
 
-    suspend fun register(profile: ServerProfile, token: String, device: LocalDevice): ControlProfile {
+    suspend fun register(profile: ServerProfile, token: String, device: LocalDevice, sameAccountHost: Boolean): ControlProfile {
         device.checked()
         val info = readInfo(parseObject(engine.request("info")))
         val value = parseObject(engine.request("control_plane", buildJsonObject {
             put("op", "register"); put("source", profile.controlSource()); put("token", token)
             put("display_name", device.name); put("platform", device.platform)
+            if (sameAccountHost) put("same_account_host", true)
         }.toString()))
         return readControlProfile(profile, value).also {
             if (it.deviceId != info.deviceId) throw InputFailure("identity_changed")

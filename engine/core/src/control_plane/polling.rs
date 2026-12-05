@@ -52,7 +52,11 @@ pub(super) fn renew(p: &Profile) -> Result<Value> {
             );
         }
     }
-    let seconds = desired.saturating_sub(now()?).min(120);
+    let seconds = if p.same_account_host {
+        120
+    } else {
+        desired.saturating_sub(now()?).min(120)
+    };
     let body = if seconds > 0 {
         json!({"accepting_sessions":true,"listen_window_seconds":seconds})
     } else {
@@ -66,10 +70,20 @@ pub(super) fn renew(p: &Profile) -> Result<Value> {
     )?;
     let until = lease["listening_until"].as_u64().unwrap_or(0);
     let mut s = p.state.lock().map_err(|_| Error::io())?;
-    s.listening_until = until.min(p.desired_listen.load(Ordering::Acquire));
+    s.listening_until = if p.same_account_host {
+        until
+    } else {
+        until.min(p.desired_listen.load(Ordering::Acquire))
+    };
     s.polling_until = s.polling_until.max(until);
-    s.heartbeat_at = Instant::now()
-        + Duration::from_secs(number(&lease, "heartbeat_after_seconds")?.max(30) + 1);
+    let heartbeat = number(&lease, "heartbeat_after_seconds")?.max(30);
+    let delay = if p.same_account_host {
+        // 兼容旧服务的 120 秒有效期，按 30 秒节奏续租。
+        heartbeat
+    } else {
+        heartbeat + 1
+    };
+    s.heartbeat_at = Instant::now() + Duration::from_secs(delay);
     s.lease = lease.clone();
     s.error = None;
     Ok(lease)

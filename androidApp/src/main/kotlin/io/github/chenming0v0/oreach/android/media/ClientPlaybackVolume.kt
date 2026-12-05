@@ -67,7 +67,7 @@ internal class ClientPlaybackVolume(
     fun setVolume(auth: MediaAuthorization, target: MediaTarget, percent: Int): Int = synchronized(monitor) {
         require(percent in 0..100) { "音量必须在 0..100 之间" }
         val held = owner ?: error("unsupported: 本会话没有本地播放音频")
-        check(matches(held, auth, target)) { "stale_generation: 音频所属批准或媒体目标已变化" }
+        check(matches(held, auth, target)) { "stale_generation: 音频会话或媒体目标已变化" }
         val applied = held.audio.setVolume(percent)
         check(matches(held, auth, target) && held.audio.volumePercent() == applied) { "cancelled: 调整音量时会话已停止" }
         applied

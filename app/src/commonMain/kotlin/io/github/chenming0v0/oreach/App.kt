@@ -24,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.chenming0v0.oreach.ui.integration.*
 import io.github.chenming0v0.oreach.domain.TAILSCALE_IDENTITY
-import io.github.chenming0v0.oreach.ui.TailnetMediaPanel
 import io.github.chenming0v0.oreach.domain.MediaPlatformPort
 import io.github.chenming0v0.oreach.domain.MediaRole
 import io.github.chenming0v0.oreach.domain.SessionPurpose
@@ -32,7 +31,6 @@ import io.github.chenming0v0.oreach.ui.MediaContent
 import io.github.chenming0v0.oreach.ui.MediaSessionPanel
 import io.github.chenming0v0.oreach.ui.MediaNavigationStatus
 import io.github.chenming0v0.oreach.domain.LocalDevice
-import io.github.chenming0v0.oreach.ui.ControlSessionsPanel
 import io.github.chenming0v0.oreach.ui.TailscalePanel
 import io.github.chenming0v0.oreach.domain.SavedDevice
 import io.github.chenming0v0.oreach.domain.ServerProfile
@@ -70,12 +68,8 @@ fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerPr
     val connections = runtime.connections
     val accounts = runtime.accounts
     val tunnels = runtime.tunnels
-    val sessions = runtime.approvals
-    val tailnetApprovals = runtime.tailnetApprovals
     val library = runtime.library
     val tunnel = current.tailscale
-    val approval = current.approval
-    val tailnetApproval = current.tailnetApproval
     val connection = current.connection
     val account = current.account
     val saved = current.library
@@ -134,7 +128,7 @@ fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerPr
                         verticalArrangement = Arrangement.spacedBy(ComponentTokens.pageGap),
                     ) {
                         preferenceError?.let { Hint(it) }
-                        MediaNavigationStatus(connection, connections, account, mediaState, tailnetApproval, now) { destination = Destination.Assistance }
+                        MediaNavigationStatus(connection, connections, mediaState) { destination = Destination.Assistance }
                         MediaSessionPanel(mediaState, media, mediaContent)
                         when (destination) {
                             Destination.Devices -> DevicesScreen(account, accounts, connection, library, saved, now, onServers, onAssist, tunnel)
@@ -142,8 +136,6 @@ fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerPr
                                 RouteCard(connection, connections, now, onServers)
                                 ConnectScreen(connection, connections, connectionDraft, wide, mediaState, now)
                                 SavedDevices(saved, onSavedAssist)
-                                ControlSessionsPanel(account, accounts, approval, sessions, connection.canStart && !mediaState.retainsResources, now, media.available(MediaRole.Host))
-                                TailnetMediaPanel(tunnel, tailnetApproval, tailnetApprovals, connections.canApproveTailnet(), media.available(MediaRole.Host), now)
                                 HostScreen(connection, connections, connectionDraft)
                             }
                             Destination.Servers -> {

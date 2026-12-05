@@ -45,7 +45,6 @@ data class DesktopDevice(
     val online: Boolean,
     val shot: Boolean = false,
     val natHard: Boolean = false,
-    val noShare: Boolean = false,
     val via: List<String>,
     val did: String,
     val seen: String? = null,
@@ -193,7 +192,6 @@ class ServerDetailModal(val serverId: String) : DesktopModal() {
     var password by mutableStateOf("")
     var removing by mutableStateOf(false)
 }
-class ApprovalsModal : DesktopModal()
 class AccountModal : DesktopModal()
 class RouteModal(measuring: Boolean = false) : DesktopModal() {
     var measuring by mutableStateOf(measuring)
@@ -334,8 +332,6 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
             allow = profile?.listeningAt(snapshot.nowMillis / 1000) == true, id = profile?.deviceId.orEmpty(), show = hostShown) }
         set(value) {
             hostShown = value.show
-            if (value.allow != host.allow) snapshot.hostProfile()?.let { perform(UiAction.Listen(it.profileId, value.allow)) }
-                ?: unsupported("请先登录并注册本机")
         }
     val recent: List<RecentEntry> get() = snapshot.recentDevices().map {
         RecentEntry(it.name, deviceId = it.trustKey, path = snapshot.sourceKey(it.profileId), whenText = it.lastConnectedAt?.let(snapshot::recentTime).orEmpty())
@@ -511,7 +507,7 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
         val shown = visibleDevices().firstOrNull { it.id == id }
         if (shown != null) {
             view = DesktopView.Device(id)
-            if (!shown.local && shown.online && !shown.noShare && !snapshot.media.retainsResources) perform(UiAction.Discover(device), announce = false)
+            if (!shown.local && shown.online && !snapshot.media.retainsResources) perform(UiAction.Discover(device), announce = false)
         } else openModal(ConnectRouteModal(id, "control", null, device))
     }
     fun openModal(m: DesktopModal) {
@@ -582,14 +578,11 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
         discover(picker, reconnect = true)
     }
     fun toggleFavorite(key: String) { savedDevice(key)?.let { perform(UiAction.ToggleFavorite(it)) } }
-    fun pendingCount(): Int = snapshot.account.controls.values.sumOf { p -> p.sessions.count {
-        it.target.deviceId == p.deviceId && it.state == "pending" && it.activeAt(snapshot.nowMillis / 1000)
-    } } + snapshot.tailnetApproval.sessions.count { it.canDecide(snapshot.nowMillis / 1000) }
     fun showToast(msg: String) { toastMessage = msg; toastSeq++ }
     fun unsupported(feature: String) { perform(UiAction.Unsupported(feature)) }
     fun fmtId(id: String): String = id
     fun pathOf(l: DesktopLine): PathInfo = PathInfo(l.name, keyLabel(l.src), l.src,
-        listOf("查询线路", "等待被控端接受", "准备远程画面", "画面已连接"), false, "")
+        listOf("查询线路", "建立加密连接", "准备远程画面", "画面已连接"), false, "")
     fun startConnect(target: ConnectTarget, line: DesktopLine?, mode: String, path: PathInfo? = null) {
         if (modals.any { it is ConnectModal && it.visible }) return
         if (mode !in listOf("control", "view")) { unsupported("此连接模式"); return }

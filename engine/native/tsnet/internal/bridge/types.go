@@ -112,10 +112,11 @@ type Snapshot struct {
 	Peers          []Peer     `json:"peers"`
 }
 type Peer struct {
-	ID        string   `json:"id"`
-	Name      string   `json:"name"`
-	Addresses []string `json:"addresses"`
-	Online    bool     `json:"online"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Addresses   []string `json:"addresses"`
+	Online      bool     `json:"online"`
+	SameAccount bool     `json:"same_account"`
 	Measurement
 }
 type Measurement struct {

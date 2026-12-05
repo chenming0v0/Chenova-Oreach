@@ -37,6 +37,7 @@ pub(crate) fn host(
     channel: Arc<Channel>,
     manager: MediaManager,
     profile: StreamControlProfile,
+    same_account_only: bool,
 ) {
     let mut installed: Option<Arc<Session>> = None;
     let result = (|| -> Result<(Arc<Session>, Reader)> {
@@ -67,6 +68,9 @@ pub(crate) fn host(
             &channel.socket()?.local_address,
             reader.source.ok_or_else(Error::unavailable)?,
         )?;
+        if same_account_only {
+            identity.require_same_account()?;
+        }
         let context = Context {
             schema_version: SchemaVersion,
             session_id: session_id.clone(),

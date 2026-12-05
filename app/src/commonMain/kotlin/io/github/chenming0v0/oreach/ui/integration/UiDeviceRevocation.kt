@@ -16,7 +16,7 @@ data class UiDeviceRevocation(
     val key: String get() = SavedDevice(deviceId, name, profile.id).trustKey
     val isLocal: Boolean get() = deviceId == localDeviceId
     val impact: String get() = "将撤销此设备在该账号下的注册与授权会话，再次使用需要重新注册。" +
-        if (isLocal) "这是本机设备；撤销后将停止该来源的连接与审批，并暂停自动注册。" else ""
+        if (isLocal) "这是本机设备；撤销后将停止该来源的连接，并暂停自动注册。" else ""
 }
 
 internal const val DEVICE_REVOCATION_CHANGED = "设备或来源账号已变化，请关闭后重新选择"

@@ -30,6 +30,8 @@ pub struct Peer {
     pub name: String,
     pub addresses: Vec<String>,
     pub online: bool,
+    #[serde(default)]
+    pub same_account: bool,
     #[serde(flatten)]
     pub measurement: Measurement,
 }

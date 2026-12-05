@@ -204,7 +204,11 @@ func (n *node) snapshot(ctx context.Context) (Snapshot, error) {
 		if m.MeasuredAt != nil && time.Now().UnixMilli()-*m.MeasuredAt > 30000 {
 			m.MeasurementState = "stale"
 		}
-		peer := Peer{ID: id, Name: p.HostName, Online: p.Online, Addresses: []string{}, Measurement: m}
+		// 用控制面分配的真实用户 ID，不使用设备名、昵称或同一 Tailnet 作为归属证明。
+		sameAccount := out.LoggedIn && st.Self.UserID != 0 && p.UserID == st.Self.UserID &&
+			!p.Expired && p.AltSharerUserID == 0 &&
+			(st.Self.Tags == nil || st.Self.Tags.Len() == 0) && (p.Tags == nil || p.Tags.Len() == 0)
+		peer := Peer{ID: id, Name: p.HostName, Online: p.Online, SameAccount: sameAccount, Addresses: []string{}, Measurement: m}
 		for _, ip := range p.TailscaleIPs {
 			peer.Addresses = append(peer.Addresses, ip.String())
 		}

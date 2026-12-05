@@ -56,7 +56,7 @@ internal fun PreconnectStreamConfiguration(
         }
         if (failed || expanded) {
             PreconnectButton("恢复默认：720p · 30 帧 · 8 Mbps", editable, onClick = state::restoreDefaults)
-            BasicText("恢复后请重新选线并连接，仍需对端批准。", style = type.caption.copy(color = c.onSurface2))
+            BasicText("恢复后请重新选线并连接。", style = type.caption.copy(color = c.onSurface2))
         }
         if (state.busy) BasicText("正在保存下次连接偏好…", style = type.caption.copy(color = c.onSurface2))
         state.message?.let { BasicText(it, style = type.caption.copy(color = c.onSurface2)) }

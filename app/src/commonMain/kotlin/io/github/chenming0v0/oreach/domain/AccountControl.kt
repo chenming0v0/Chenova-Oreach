@@ -6,7 +6,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.put
 
 /** 注册与快照保持在独立模块，账号 store 负责串行更新和安全存储。 */
-internal class AccountControl(engine: EnginePort) {
+internal class AccountControl(engine: EnginePort, private val sameAccountHost: Boolean) {
     val client = ControlPlaneClient(engine)
 
     suspend fun ensure(profile: ServerProfile, token: String, identity: LoginIdentity, device: LocalDevice?, previous: ControlProfile?): ControlProfile {
@@ -14,7 +14,7 @@ internal class AccountControl(engine: EnginePort) {
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
         } catch (error: Exception) {
             if (previous != null || noticeFor(error).code != "unauthorized") throw error
-            client.register(profile, token, device ?: throw InputFailure("device_configuration"))
+            client.register(profile, token, device ?: throw InputFailure("device_configuration"), sameAccountHost)
         }
         if (!registered.registered || registered.accountId != identity.accountId) throw InputFailure("identity_changed")
         return registered
