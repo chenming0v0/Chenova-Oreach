@@ -128,7 +128,7 @@ class ClientInputMapperTest {
     @Test fun twoFingerScrollOnDirectTouchUsesWheelAndSuppressesTap() {
         val batches = mutableListOf<JSONObject>()
         val mapper = ClientInputMapper { batches.add(JSONObject(it)) }
-        // Windows host 当前 touch:false；直接触摸走绝对鼠标回退，两指应变成滚轮而不是第二根丢点。
+        // 旧主机只提供绝对鼠标时，双指移动仍可驱动滚轮。
         mapper.capabilities = ClientInputMapper.Capabilities(true, true, true, true, true, true, false)
         mapper.geometry(RectF(0f, 0f, 1000f, 600f), 1280, 720)
         mapper.session(9, 2, true); mapper.focus(true)

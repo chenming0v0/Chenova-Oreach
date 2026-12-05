@@ -308,7 +308,6 @@ private fun BarSeparator() {
 fun KeymapSettingsPage(
     state: KeymapState,
     modifier: Modifier = Modifier,
-    surfaceOptionsAvailable: Boolean = false,
     hapticsAvailable: Boolean = false,
 ) {
     Box(modifier.fillMaxSize()) {
@@ -326,14 +325,6 @@ fun KeymapSettingsPage(
                     SliderRow("按键放大", state.scale.toFloat(), 0f..100f) { state.scale = it.toInt() }
                     OreachDivider()
                     SliderRow("镜头灵敏度", state.sensitivity.toFloat(), 0f..100f) { state.sensitivity = it.toInt() }
-                    OreachDivider()
-                    Row(
-                        modifier = Modifier.fillMaxWidth().height(50.dp).padding(horizontal = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        BasicText(if (surfaceOptionsAvailable) "双指缩放" else "双指缩放 · 当前不可用", modifier = Modifier.weight(1f), style = TextStyle(fontSize = 14.sp, color = Color.White))
-                        OreachSwitch(checked = state.pinchZoom, onCheckedChange = { state.pinchZoom = it }, enabled = surfaceOptionsAvailable && !state.saving)
-                    }
                 }
             }
             RemoteSectionTitle("操作反馈")

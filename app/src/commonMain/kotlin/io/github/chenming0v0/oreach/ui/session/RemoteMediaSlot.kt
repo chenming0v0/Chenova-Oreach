@@ -10,7 +10,6 @@ fun remoteSurfaceOptions(
     focused: Boolean,
     blocked: Boolean = false,
     pointerOwnedByKeymap: Boolean = false,
-    pinchZoom: Boolean = false,
     pointerCaptureRequested: Boolean = false,
     keyboardPanelOpen: Boolean = false,
 ): RemoteSurfaceOptions {
@@ -22,7 +21,7 @@ fun remoteSurfaceOptions(
         touchMode = state.touchMode,
         tabletMode = state.tabletMode && state.actions.tabletModeAvailable,
         rightButtonMode = state.rightButtonMode && state.actions.rightButtonAvailable,
-        pinchZoom = pinchZoom && state.actions.pinchZoomAvailable && !state.minimized,
+        pinchZoom = state.touchMode == TouchMode.POINTER && state.actions.pinchZoomAvailable && !state.minimized,
         independentPointerEnabled = stageInput && !pointerOwnedByKeymap,
         pointerCaptureRequested = pointerCaptureRequested && stageInput && focused,
         textInput = canSend && focused && state.keyboardTab == RemoteKeyboardTab.IME &&

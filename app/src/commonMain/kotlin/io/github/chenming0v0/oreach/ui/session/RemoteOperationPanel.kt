@@ -109,7 +109,6 @@ fun RemoteOperationPanel(
             KeymapSettingsPage(
                 state = keymap,
                 modifier = Modifier.weight(1f).fillMaxWidth().then(pageMotion),
-                surfaceOptionsAvailable = state.actions.pinchZoomAvailable,
                 hapticsAvailable = state.actions.haptic != null,
             )
             return@Column
@@ -257,14 +256,15 @@ private fun MainPage(
                     onChange = { state.showMouseButtons = it },
                 )
             } else {
-                ToggleRow(
-                    label = "平板触控模式",
-                    desc = "支持多点触控，玩触屏版游戏时建议开启",
-                    enabled = state.actions.tabletModeAvailable,
-                    checked = state.tabletMode,
-                    onChange = { state.tabletMode = it },
-                )
-                OreachDivider()
+                if (state.actions.tabletModeAvailable) {
+                    ToggleRow(
+                        label = "平板触控模式",
+                        desc = "支持多点触控，玩触屏版游戏时建议开启",
+                        checked = state.tabletMode,
+                        onChange = { state.tabletMode = it },
+                    )
+                    OreachDivider()
+                }
                 ToggleRow(
                     label = "虚拟鼠标",
                     checked = state.virtualMouse,

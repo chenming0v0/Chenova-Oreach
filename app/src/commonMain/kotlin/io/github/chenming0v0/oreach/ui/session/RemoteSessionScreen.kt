@@ -379,12 +379,14 @@ private fun RemoteDesk(
     onVideoBoundsChanged: (IntRect?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val view3d = input.enabled && keymap.on && !keymap.edit && keymap.v3d.on && state.runtime.pointerCaptured == true
+    val captureForKeymap = state.touchMode == TouchMode.POINTER && input.enabled && keymap.on && !keymap.edit && keymap.v3d.on
+    val captured = state.runtime.pointerCaptured.takeIf { state.touchMode == TouchMode.POINTER }
+    val view3d = captureForKeymap && captured == true
     val options = remoteSurfaceOptions(state, LocalWindowInfo.current.isWindowFocused,
         blocked = keymap.edit || guideStep != 0 || modalOpen || state.panelOpen,
         keyboardPanelOpen = state.keyboardTab != null,
-        pointerOwnedByKeymap = view3d, pinchZoom = keymap.pinchZoom,
-        pointerCaptureRequested = input.enabled && keymap.on && !keymap.edit && keymap.v3d.on).forPresentation(state.runtime).copy(onVideoBoundsChanged = onVideoBoundsChanged)
+        pointerOwnedByKeymap = view3d,
+        pointerCaptureRequested = captureForKeymap).forPresentation(state.runtime).copy(onVideoBoundsChanged = onVideoBoundsChanged)
     Box(modifier) {
         RemoteMediaSlot(options, Modifier.fillMaxSize(), mediaContent)
         if (!state.runtime.pictureInPicture) {
@@ -396,7 +398,7 @@ private fun RemoteDesk(
                     }
                     io.github.chenming0v0.oreach.ui.keymap.KeymapFunction.HIDE_KEYS -> { input.releaseAll(); keymap.toggle() }
                 } },
-                modifier = Modifier.fillMaxSize(), pointerCaptured = state.runtime.pointerCaptured,
+                modifier = Modifier.fillMaxSize(), pointerCaptured = captured,
                 onHaptic = state.actions.haptic,
             )
             val showMouse = state.canControl && !keymap.on && !state.panelOpen && state.keyboardTab == null && !modalOpen &&

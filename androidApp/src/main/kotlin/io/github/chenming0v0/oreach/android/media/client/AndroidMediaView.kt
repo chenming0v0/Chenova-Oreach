@@ -12,6 +12,7 @@ import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
@@ -60,9 +61,9 @@ class AndroidMediaView internal constructor(
     private val viewport = VideoViewportTransform()
     private var avoidDisplayCutout = true
     private var pinchZoomEnabled = false
-    private var pinchIds: Pair<Int, Int>? = null
-    private var pinchAnchor: VideoViewportTransform.PinchAnchor? = null
-    private var ignorePointersUntilUp = false
+    private val pointerZoom = PointerZoomGesture(viewport, ViewConfiguration.get(context).scaledTouchSlop) {
+        applyViewport(releaseInput = false)
+    }
     private var captureRequested = false
     private var captureAttempted = false
     private var captureFocusEligible = false
@@ -95,7 +96,7 @@ class AndroidMediaView internal constructor(
     fun setDisplayOptions(mode: io.github.chenming0v0.oreach.ui.session.RemoteDisplayMode, avoidCutout: Boolean) {
         if (viewport.mode == mode && avoidDisplayCutout == avoidCutout) return
         viewport.mode = mode; avoidDisplayCutout = avoidCutout
-        clearPinchGesture(); input.releaseAll(); viewport.reset(); requestLayout()
+        pointerZoom.reset(); input.releaseAll(); viewport.reset(); requestLayout()
     }
 
     private fun updateSafeArea(): Boolean {
@@ -111,10 +112,12 @@ class AndroidMediaView internal constructor(
         return changed
     }
 
-    fun setPinchZoomEnabled(enabled: Boolean) {
+    fun setTouchMode(mode: ClientInputMapper.TouchMode, pinchZoom: Boolean) {
+        input.touchMode = mode
+        val enabled = mode == ClientInputMapper.TouchMode.TRACKPAD && pinchZoom
         if (pinchZoomEnabled == enabled) return
         pinchZoomEnabled = enabled
-        clearPinchGesture()
+        pointerZoom.reset()
         input.releaseAll()
         if (!enabled) {
             viewport.reset()
@@ -186,7 +189,7 @@ class AndroidMediaView internal constructor(
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
-        resetPointerGesture()
+        pointerZoom.reset()
         input.focus(false)
         captureAttempted = false
         releaseCapturedInput()
@@ -195,8 +198,16 @@ class AndroidMediaView internal constructor(
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) requestFocus()
-        if (!pinchZoomEnabled) return input.motion(event) || super.onTouchEvent(event)
-        return pinchMotion(event)
+        if (!pinchZoomEnabled || event.isFromSource(android.view.InputDevice.SOURCE_MOUSE)) {
+            return input.motion(event) || super.onTouchEvent(event)
+        }
+        if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            pointerZoom.reset()
+            cancelInputAndCapture()
+        } else if (!pointerZoom.consumes(event, paddingLeft, paddingTop)) {
+            input.motion(event)
+        }
+        return true
     }
 
     /** 实体键盘/手柄键直接进入正式输入通道；host未声明的键（如未开放的BACK）交回系统。 */
@@ -239,68 +250,6 @@ class AndroidMediaView internal constructor(
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
         pointerIcon = if (captured) nullPointerIcon else defaultPointerIcon
     }
-
-    private fun pinchMotion(event: MotionEvent): Boolean {
-        if (ignorePointersUntilUp) {
-            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
-                ignorePointersUntilUp = false
-            }
-            if (event.actionMasked == MotionEvent.ACTION_CANCEL) cancelInputAndCapture()
-            return true
-        }
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { input.motion(event); return true }
-            MotionEvent.ACTION_POINTER_DOWN -> {
-                val current = pinchIds
-                if (current != null) return true // 只接受最初的两指；其余触点不参与缩放或远端输入。
-                if (event.pointerCount >= 2) {
-                    input.releaseAll()
-                    val first = event.getPointerId(0); val second = event.getPointerId(1)
-                    val anchor = viewport.beginPinch(event.getX(0) - paddingLeft, event.getY(0) - paddingTop, event.getX(1) - paddingLeft, event.getY(1) - paddingTop)
-                    if (anchor == null) ignorePointersUntilUp = true
-                    else { pinchIds = first to second; pinchAnchor = anchor }
-                    return true
-                }
-            }
-            MotionEvent.ACTION_MOVE -> {
-                val ids = pinchIds ?: run { input.motion(event); return true }
-                val first = event.findPointerIndex(ids.first)
-                val second = event.findPointerIndex(ids.second)
-                val anchor = pinchAnchor
-                if (first < 0 || second < 0 || anchor == null) {
-                    input.releaseAll(); clearPinchGesture(); ignorePointersUntilUp = true
-                    return true
-                }
-                if (viewport.updatePinch(anchor, event.getX(first) - paddingLeft, event.getY(first) - paddingTop, event.getX(second) - paddingLeft, event.getY(second) - paddingTop)) {
-                    applyViewport(releaseInput = false)
-                }
-                return true
-            }
-            MotionEvent.ACTION_POINTER_UP -> {
-                val ids = pinchIds ?: run { input.motion(event); return true }
-                val lifted = event.getPointerId(event.actionIndex)
-                if (lifted == ids.first || lifted == ids.second) {
-                    clearPinchGesture()
-                    ignorePointersUntilUp = true
-                }
-                return true
-            }
-            MotionEvent.ACTION_UP -> {
-                if (pinchIds != null) clearPinchGesture()
-                input.motion(event)
-                return true
-            }
-            MotionEvent.ACTION_CANCEL -> {
-                clearPinchGesture(); cancelInputAndCapture()
-                return true
-            }
-        }
-        input.motion(event)
-        return true
-    }
-
-    private fun clearPinchGesture() { pinchIds = null; pinchAnchor = null }
-    private fun resetPointerGesture() { clearPinchGesture(); ignorePointersUntilUp = false }
 
     private fun cancelInputAndCapture() {
         input.releaseAll()
@@ -376,7 +325,7 @@ class AndroidMediaView internal constructor(
     override fun onDetachedFromWindow() {
         imeConnection?.retire()
         imeConnection = null
-        resetPointerGesture()
+        pointerZoom.reset()
         input.focus(false)
         captureFocusEligible = false
         releaseCapturedInput()
@@ -403,7 +352,7 @@ class AndroidMediaView internal constructor(
             captureFocusEligible = true
             reconcilePointerCapture()
         } else {
-            resetPointerGesture()
+            pointerZoom.reset()
             captureFocusEligible = false
             releaseCapturedInput()
         }
