@@ -2,7 +2,7 @@
 name: Android diagnostic APK
 on:
   push:
-    branches: [codex/beta-3-9-client]
+    branches: [codex/beta-3-10-client]
   workflow_dispatch:
 permissions:
   contents: read
@@ -88,7 +88,7 @@ jobs:
             -PandroidAbis=arm64-v8a "-PoreachOfficialOrigin=$OFFICIAL_ORIGIN" "-PoreachDiagnosticBuild=$GITHUB_SHA" \
             :androidApp:assembleRelease -x :androidApp:verifyNativeInputs -x :androidApp:verifyReleaseSigning
           install -D -m 644 androidApp/build/outputs/apk/release/androidApp-release.apk \
-            dist/Chenova-Oreach-v0.2.0-control2.1-beta.3.9-android-arm64.apk
+            dist/Chenova-Oreach-v0.2.0-control2.1-beta.3.10-android-arm64.apk
       - uses: actions/upload-artifact@v4
         with:
           name: oreach-android-diagnostic-arm64

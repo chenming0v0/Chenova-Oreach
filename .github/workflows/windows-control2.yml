@@ -2,7 +2,7 @@
 name: Windows Control2
 on:
   push:
-    branches: [codex/beta-3-9-windows-build]
+    branches: [codex/beta-3-10-client]
   workflow_dispatch:
 permissions:
   contents: read
@@ -95,7 +95,7 @@ jobs:
           cd ..
           gradle --no-daemon --dependency-verification=off :desktopApp:jar :app:desktopJar -x :desktopApp:verifyWindowsInputs
           python scripts/release_media/beta_package.py windows build/baseline/*.zip
-          git archive --format=zip --output=dist/Chenova-Oreach-v0.2.0-control2.1-beta.3.9-source.zip HEAD
+          git archive --format=zip --output=dist/Chenova-Oreach-v0.2.0-control2.1-beta.3.10-source.zip HEAD
       - uses: actions/upload-artifact@v4
         with:
           name: oreach-windows-beta-x64
