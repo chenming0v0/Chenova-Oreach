@@ -20,7 +20,7 @@ impl StreamChangeRequestV2 {
         self.options.width == 1280
             && self.options.height == 720
             && [30, 60, 90, 120, 144].contains(&self.options.fps)
-            && (2000..=20000).contains(&self.options.bitrate_kbps)
+            && (2000..=500000).contains(&self.options.bitrate_kbps)
             && self.options.codec == VideoCodec::H264
             && self.options.bit_depth == 8
             && !self.options.hdr

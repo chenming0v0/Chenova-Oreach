@@ -77,7 +77,7 @@ class AndroidStreamConfigurationTest {
     }
     @Test fun budgetsAndPresetMismatchRejectWithoutClamping() = runBlocking {
         val owner = StreamConfigurationOwner()
-        for (value in listOf(StreamPreference(bitrateKbps = 30000, qualityPreset = "原画"),
+        for (value in listOf(StreamPreference(bitrateKbps = 500001, qualityPreset = null),
             StreamPreference(bitrateKbps = 14000, qualityPreset = "高清"), StreamPreference(bitrateKbps = 1999, qualityPreset = null))) {
             assertTrue(owner.saveNextStart(value) is StreamChangeResult.Unsupported)
             assertEquals(StreamPreference(), owner.streamConfiguration.value.nextPreference)

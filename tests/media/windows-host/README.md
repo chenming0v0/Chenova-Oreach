@@ -32,7 +32,7 @@ Python 日志回放是独立合同模型，静态检查绑定实际配置、完�
 
 ## Windows 正式客户端启动配置
 
-正式入口在首次异步等待前冻结共享偏好及 revision，拿到本次可信 host offer 后重新读取本机 capabilities，再按同一 codec record 联合校验完整模式。默认仍是 H.264、1280×720@30、8000kbps、8-bit SDR、packet_size=1024；超清预设为 14000kbps，自定义网络预算为 2000–20000kbps，越限拒绝。音频取双方实际交集，初始播放音量保持 0。等待或播放期间保存返回 SavedForNextStart，仅供下一次新批准连接使用。
+正式入口在首次异步等待前冻结共享偏好及 revision，拿到本次可信 host offer 后重新读取本机 capabilities，再按同一 codec record 联合校验完整模式。默认仍是 H.264、1280×720@30、8000kbps、8-bit SDR、packet_size=1024；超清预设为 14000kbps，自定义网络预算为 2000–500000kbps，越限拒绝。音频取双方实际交集，初始播放音量保持 0。等待或播放期间保存返回 SavedForNextStart，仅供下一次新批准连接使用。
 
 Windows host 通过 integration2 的完整逐档探测发布连续通过的 720p 候选包络。客户端使用 Moonlight AUTO 逐候选初始化和真实后端诊断；当前来源 `moonlight-ffmpeg-h264-auto-sample-v1` 的固定720p60样本跳过目标帧率调度配置，因此客户端仍只开放默认720p30。旧 INT_MAX 来源同样只保留默认档；60/90/120/144 继续给出双方证据与拒绝原因。能力中的 hardware 与 GPU 名称不能替代当前 session 的实际硬解记录。
 

@@ -45,10 +45,12 @@ class SharedMediaMappingTest {
         assertEquals(JsonPrimitive(14000), jsonObject(clientOptions(high, true))["bitrate_kbps"])
         val custom = high.copy(bitrateKbps = 12345, qualityPreset = null)
         assertEquals(JsonPrimitive(12345), jsonObject(clientOptions(custom, false))["bitrate_kbps"])
-        for (invalid in listOf(high.copy(bitrateKbps = 14), high.copy(bitrateKbps = 30000, qualityPreset = "原画"),
+        for (invalid in listOf(high.copy(bitrateKbps = 14), high.copy(bitrateKbps = 500001, qualityPreset = null),
             high.copy(qualityPreset = "高清"))) {
             assertFailsWith<IllegalArgumentException> { clientOptions(invalid, true) }
         }
+        assertEquals(JsonPrimitive(30000), jsonObject(clientOptions(high.copy(bitrateKbps = 30000, qualityPreset = "原画"), false))["bitrate_kbps"])
+        assertEquals(JsonPrimitive(500000), jsonObject(clientOptions(custom.copy(bitrateKbps = 500000), false))["bitrate_kbps"])
         val auto = StreamPreference(qualityPreset = "自动",
             bitrateKbps = StreamConfigurationPolicy.defaultBitrateKbps(StreamMode(1280, 720, 30)))
         assertEquals(JsonPrimitive(2764), jsonObject(clientOptions(auto, true))["bitrate_kbps"])

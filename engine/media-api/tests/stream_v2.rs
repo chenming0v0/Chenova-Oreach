@@ -155,6 +155,16 @@ fn unsupported_options_do_not_change_the_original_start_contract() {
         serde_json::from_value(samples()[0]["value"].clone()).unwrap();
     assert!(request.supported_options(&request.options));
     let mut changed = request.clone();
+    for bitrate in [2000, 20000, 20001, 30000, 100000, 500000] {
+        changed.options.bitrate_kbps = bitrate;
+        changed.validate().unwrap();
+        assert!(changed.supported_options(&request.options));
+    }
+    for bitrate in [1999, 500001] {
+        changed.options.bitrate_kbps = bitrate;
+        assert!(!changed.supported_options(&request.options));
+    }
+    changed = request.clone();
     changed.options.audio = AudioMode::Muted;
     assert!(!changed.supported_options(&request.options));
     changed = request.clone();

@@ -25,7 +25,9 @@ class StreamConfigurationHostTest {
         assertEquals(Void.TYPE, bridge.getMethod("requestSyncFrame").returnType)
         assertEquals(14000000, EncoderSelection.bitrateBps(14000))
         assertEquals(1200000, EncoderSelection.bitrateBps(1200))
-        for (value in listOf(-1, 0, 20001, Int.MAX_VALUE))
+        assertEquals(30000000, EncoderSelection.bitrateBps(30000))
+        assertEquals(500000000, EncoderSelection.bitrateBps(500000))
+        for (value in listOf(-1, 0, 500001, Int.MAX_VALUE))
             assertNotNull(runCatching { EncoderSelection.bitrateBps(value) }.exceptionOrNull())
     }
     @Test fun deviceDeclarationUsesTheSameEncoderForEveryPublishedCandidate() {

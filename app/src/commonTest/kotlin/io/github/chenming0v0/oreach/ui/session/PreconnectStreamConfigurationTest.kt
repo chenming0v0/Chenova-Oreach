@@ -116,16 +116,25 @@ class PreconnectStreamConfigurationTest {
         }
     }
 
-    @Test fun originalQualityAndInvalidBudgetCannotDispatchOrSilentlyClamp() = runTest {
+    @Test fun originalQualityAndMaximumBudgetSaveWhileOutOfRangeCannotDispatch() = runTest {
         for (desktop in listOf(false, true)) {
             val actions = PreconnectTestActions()
             val editor = PreconnectTestBinding(this, desktop, actions).editor()
-            assertFalse(editor.qualityChoices().single { it.value == "原画" }.enabled)
-            editor.saveQuality("原画")
-            listOf(1, 21, 500).forEach(editor::saveBitrate)
-            runCurrent()
-            assertTrue(actions.calls.isEmpty()); assertNotNull(editor.error)
-            assertEquals(StreamPreference(), editor.preference)
+            assertTrue(editor.qualityChoices().single { it.value == "原画" }.enabled)
+            editor.saveQuality("原画"); runCurrent()
+            assertEquals(30000, editor.preference.bitrateKbps)
+            for (mbps in listOf(2, 21, 500)) {
+                editor.saveBitrate(mbps); runCurrent()
+                assertEquals(mbps * 1000, editor.preference.bitrateKbps)
+                assertNull(editor.preference.qualityPreset); assertNull(editor.error)
+            }
+            val saved = editor.preference
+            val calls = actions.calls.size
+            for (mbps in listOf(1, 501)) {
+                editor.saveBitrate(mbps); runCurrent()
+                assertEquals(calls, actions.calls.size); assertNotNull(editor.error)
+                assertEquals(saved, editor.preference)
+            }
         }
     }
 

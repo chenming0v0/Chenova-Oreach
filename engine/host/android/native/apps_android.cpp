@@ -50,7 +50,7 @@ bool accept_stream(const video::config_t &v,const audio::config_t &a) {
   auto h=active_host();if(!h||!h->ready||!h->authorized()||rtsp_stream::session_count()!=0)return false;
   if(v.videoFormat!=video::format_h264||v.encoderCscMode!=2||v.enableIntraRefresh!=0||v.dynamicRange!=0||v.chromaSamplingType!=0||
      a.channels!=2||a.flags[audio::config_t::CUSTOM_SURROUND_PARAMS]||(a.packetDuration!=5&&a.packetDuration!=10&&a.packetDuration!=20)||
-     v.bitrate<=0||v.bitrate>20000||!supported_mode(*h,v.width,v.height,v.framerate))return false;
+     v.bitrate<=0||v.bitrate>500000||!supported_mode(*h,v.width,v.height,v.framerate))return false;
   std::string permit;
   {
     std::lock_guard lock(h->stream_mutex);

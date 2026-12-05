@@ -24,7 +24,7 @@ class WindowsStreamConfigurationTest {
         assertTrue(caps.modes.all { it.owner.endsWith("session/1/7") && it.observedAtMillis == 1234L })
         assertTrue(caps.modes.all { it.level == StreamModeEvidenceLevel.LegacyOfferEnvelope })
         assertEquals(setOf(MediaRole.Client, MediaRole.Host), caps.modes.map { it.role }.toSet())
-        assertEquals(2000, caps.minBitrateKbps); assertEquals(20000, caps.maxBitrateKbps)
+        assertEquals(2000, caps.minBitrateKbps); assertEquals(500000, caps.maxBitrateKbps)
         assertFalse(caps.canChangeCurrent)
         f.start()
         assertEquals(StreamConfigurationPhase.Submitted, state(f).phase)
@@ -348,7 +348,7 @@ class WindowsStreamConfigurationTest {
         val stale = assertIs<StreamChangeResult.Unsupported>(configurations.changeCurrent(
             f.target.copy(mediaId = 99u), StreamPreference()))
         assertTrue(stale.reason.contains("失效"))
-        assertIs<StreamChangeResult.Unsupported>(configurations.saveNextStart(StreamPreference(bitrateKbps = 30000, qualityPreset = "原画")))
+        assertIs<StreamChangeResult.Unsupported>(configurations.saveNextStart(StreamPreference(bitrateKbps = 500001, qualityPreset = null)))
         assertEquals(before, state(f)); assertEquals(beforeCalls, f.calls)
         assertFalse(f.surface.disposed); assertTrue(f.surface.active())
         assertIs<StreamChangeResult.SavedForNextStart>(configurations.saveNextStart(
