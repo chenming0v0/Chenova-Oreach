@@ -65,7 +65,11 @@ cases = (ROOT / 'engine/core/tests/control_plane_media.rs').read_text()
 assert cases.count('#[test]') == cases.count('#[ignore') == 4
 for term in ('media_grant_offer', 'media_rejection', 'media_profile_logout', 'media_authorization_expires'):
     assert term in cases
-contract = json.loads((ROOT.parent / 'Chenova-Onexus/cf-edge/src/contract.json').read_text(encoding='utf-8'))
+import yaml
+contract_path = ROOT.parent / 'openapi.yaml'
+if not contract_path.is_file():
+    contract_path = ROOT.parent / 'Chenova-Onexus/openapi.yaml'
+contract = yaml.safe_load(contract_path.read_text(encoding='utf-8'))
 schemas = contract['components']['schemas']
 assert schemas['SessionGrant']['enum'] == ['diagnostic_echo', 'media_session']
 assert 'expected_grant' in schemas['SessionAcceptRequest']['properties']

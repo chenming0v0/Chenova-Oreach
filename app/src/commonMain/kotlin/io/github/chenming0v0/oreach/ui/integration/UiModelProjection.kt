@@ -44,6 +44,7 @@ fun UiSnapshot.desktopDevices(): List<DesktopDevice> = displayDevices().map {
 private fun ConnectionRoute.optionDescription(expired: Boolean): String {
     val transport = when {
         source != RouteSource.Tailscale -> when (path) {
+            "tailcat" -> "临时 Tailscale"
             "direct-quic", "direct" -> "点对点直连"
             "relay-quic", "relay" -> "服务器中转"
             else -> "连接路径待确认"

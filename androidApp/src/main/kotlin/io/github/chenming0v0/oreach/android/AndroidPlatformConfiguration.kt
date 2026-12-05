@@ -28,13 +28,12 @@ class AndroidPlatformConfiguration(private val context: Context) {
     val connectivityRestored = recovery.asSharedFlow()
     fun resume() { recovery.tryEmit(Unit) }
 
-    @Volatile private var tailscaleInitialized = false
-
     fun configure(engine: Engine) {
         officialServer?.let { engine.configurePlatformOfficial(it.url) }
-        val state = File(context.noBackupFilesDir, "tailscale").apply { check(isDirectory || mkdirs()) }
+        val state = File(context.noBackupFilesDir, "tailscale")
         engine.configurePlatformTailscale(AndroidNativePaths.tailscale(context),
             state.absolutePath, "oreach-${Build.MODEL}".replace(Regex("[^A-Za-z0-9-]"), "-").take(63), null)
+        engine.request("tailscale", JSONObject().put("op", "network_update").put("network_state", networkState()).toString())
     }
     /** initialize 的网络快照来自系统；不接受页面提供的库、目录或网络接口信息。 */
     fun payload(operation: String, payload: String): String {
@@ -45,19 +44,13 @@ class AndroidPlatformConfiguration(private val context: Context) {
         if (value.optString("op") == "initialize") value.put("network_state", networkState())
         return value.toString()
     }
-    fun completed(operation: String, payload: String) {
-        if (operation == "tailscale") when (JSONObject(payload).optString("op")) {
-            "initialize" -> tailscaleInitialized = true
-            "stop" -> tailscaleInitialized = false
-        }
-    }
     fun observe(native: NativeEnginePort) {
         connectivity.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) { update(); recovery.tryEmit(Unit) }
             override fun onLost(network: Network) = update()
             override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) = update()
             private fun update() {
-                if (tailscaleInitialized) scope.launch {
+                scope.launch {
                     runCatching { native.request("tailscale", JSONObject().put("op", "network_update")
                         .put("network_state", networkState()).toString()) }
                 }

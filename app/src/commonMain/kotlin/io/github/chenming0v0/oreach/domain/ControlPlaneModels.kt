@@ -27,12 +27,14 @@ internal class LocalDeviceRepository(private val secrets: SecretStore) {
     }.toString())
 }
 
+data class AssistCode(val code: String, val expiresAt: Long)
+
 data class SessionPeer(val deviceId: String, val publicKey: String)
 
 data class ControlSession(
     val profileId: String, val id: String, val revision: Long, val state: String,
     val initiator: SessionPeer, val target: SessionPeer, val grant: String,
-    val wireVersion: String, val expiresAt: Long, val closeReason: String? = null,
+    val wireVersion: String, val expiresAt: Long, val closeReason: String? = null, val assisted: Boolean = false,
 ) {
     fun activeAt(nowSeconds: Long) = state in listOf("pending", "accepted") && expiresAt > nowSeconds
     val stateLabel: String get() = when (state) {
@@ -69,7 +71,8 @@ internal fun readControlSession(profileId: String, value: JsonObject): ControlSe
     if (state !in listOf("pending", "accepted", "rejected", "closed", "expired")) throw InputFailure("invalid_response")
     return ControlSession(profileId, value.requiredText("session_id"), value.integer("revision")?.takeIf { it > 0 }
         ?: throw InputFailure("invalid_response"), state, peer("initiator"), peer("target"), value.requiredText("requested_grant"),
-        value.requiredText("wire_version"), value.integer("expires_at") ?: throw InputFailure("invalid_response"), value.text("close_reason"))
+        value.requiredText("wire_version"), value.integer("expires_at") ?: throw InputFailure("invalid_response"), value.text("close_reason"),
+        value.text("assist_challenge_id") != null)
 }
 
 internal fun readSessions(profileId: String, items: JsonArray): List<ControlSession> = items.map {

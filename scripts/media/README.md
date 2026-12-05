@@ -53,7 +53,7 @@ ca-certificates 的 MPL/版权声明取自其对应版本源码中的 `debian/co
 
 包内保留 prefix、对应源码/补丁/许可、host link map、CMakeCache、compile_commands、构建命令及全部 DSO 的 DT_NEEDED/16KiB 审计。host/client 共享同一 libc++；协议 DSO 隐藏其静态 C++ 实现，不跨边界交换 C++ 对象。JDK21 在云端执行 AVC 封装测试。
 
-`android-abi` 下载同次 x86_64 包，由 `android_stage.py` 校验后在 API34 AVD 执行真实 host/protocol ABI。`android-client` 额外使用 Rust1.100.1/cargo-ndk4.1.2 构建 engine、生成 UniFFI Kotlin，并用现有 tsnet Go1.27.1 固定模块图编译正式隧道库；SDK37/Build Tools37.0.0/CMake3.22.1 构建正式 debug 和 androidTest APK。APK 审计要求 engine、registry、tsnet、三类媒体库、唯一 libc++ 及测试 JNI/资源实际存在，并检查每个 ELF 和 zipalign。
+`android-abi` 下载同次 x86_64 包，由 `android_stage.py` 校验后在 API34 AVD 执行真实 host/protocol ABI。`android-client` 额外使用 Rust1.100.1/cargo-ndk4.1.2 构建 engine、生成 UniFFI Kotlin，并用现有 tsnet Go1.27.4 固定模块图编译正式隧道库；SDK37/Build Tools37.0.0/CMake3.22.1 构建正式 debug 和 androidTest APK。APK 审计要求 engine、registry、tsnet、三类媒体库、唯一 libc++ 及测试 JNI/资源实际存在，并检查每个 ELF 和 zipalign。
 
 App 的 Gradle/Java/Kotlin 源集由任务67提供；本目录只消费约定的 `androidApp/build/generated/{jniLibs,uniffi/kotlin,androidMediaTestJni,androidMediaTestAssets}`。客户端 instrumentation 执行任务55的生产 Surface/MediaCodec/AudioTrack 与输入映射用例，保存 PixelCopy、日志和计数；完整 MediaProjection/配对/系统声音/网络输入闭环仍按 host README 和主集成矩阵验收。
 

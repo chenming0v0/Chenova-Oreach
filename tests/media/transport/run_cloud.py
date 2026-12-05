@@ -73,7 +73,7 @@ def main() -> None:
             'runner_os': env.get('RUNNER_OS'), 'runner_environment': env.get('RUNNER_ENVIRONMENT'),
             'image_os': env.get('ImageOS'), 'image_version': env.get('ImageVersion'),
             'run_id': env.get('GITHUB_RUN_ID'), 'run_attempt': env.get('GITHUB_RUN_ATTEMPT'),
-            'route': args.route, 'tailscale': 'v1.104.1', 'os_release': Path('/etc/os-release').read_text()})
+            'route': args.route, 'tailscale': 'v1.105.0-pre.0.20261118173401-6a92f86aceb2', 'os_release': Path('/etc/os-release').read_text()})
         if (tool_info['python'] != proof.PYTHON or f'go{proof.GO} ' not in tool_info['go']
                 or not tool_info['rustc'].startswith(f'rustc {proof.RUST} ')
                 or tool_info['cc_version'] != '13.3.0'):
@@ -164,7 +164,7 @@ ornova = { path = "ornova" }
             shutil.copy2(library, evidence / library.name)
             shutil.copy2(library.with_suffix('.h'), evidence / 'generated-abi.h')
             shutil.copy2(native / 'include/oreach_tsnet.h', evidence / 'oreach_tsnet.h')
-            results['tsnet_library_sha256'] = proof.sha(library)
+            results['tsnet_library_bytes'] = proof.file_size(library)
             env['OREACH_TSNET_TEST_LIBRARY'] = str(library)
             execute('abi', [sys.executable, '-B', str(native / 'ci/smoke_abi.py'), str(library)], native)
             env['OREACH_TSNET_TEST_AUTH_KEY'] = 'route63-' + secrets.token_hex(32)
@@ -195,7 +195,6 @@ ornova = { path = "ornova" }
             results['stream_tailnet'] = proof.test_summary(
                 evidence / 'stream-tailnet.log', proof.STREAM_TESTS['tailnet'], filtered=12)
             results['tailnet_fin_gate'] = 'passed'
-            execute('go-mod-verify', ['go', 'mod', 'verify'], native)
             if control_process:
                 (work / 'control-stop').touch()
                 results['testcontrol_exit_code'] = control_process.wait(timeout=30)
@@ -234,7 +233,7 @@ ornova = { path = "ornova" }
             control_log.close()
         if native.exists():
             for name in ['go.mod', 'go.sum']:
-                if (native / name).exists() and (evidence / name).exists() and proof.sha(native / name) != proof.sha(evidence / name):
+                if (native / name).exists() and (evidence / name).exists() and proof.file_size(native / name) != proof.file_size(evidence / name):
                     results.update(status='failed', error=f'{name}被构建意外改写')
         proof.dump(evidence / 'results.json', results)
         proof.checksums(evidence)

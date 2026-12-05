@@ -14,6 +14,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import io.github.chenming0v0.oreach.domain.AssistCode
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +52,11 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
     val profiles = state.snapshot.assistanceProfiles()
     val source = profiles.firstOrNull { it.id == state.assistProfileId } ?: profiles.firstOrNull()
     val owner = profiles.firstOrNull { it.id == host?.profileId }
+    val routes = source?.let { state.snapshot.assistRoutes(it.id) }.orEmpty()
+    var selectedRoute by remember(source?.id) { mutableStateOf(routes.firstOrNull()?.id) }
+    val line = routes.firstOrNull { it.id == selectedRoute } ?: routes.firstOrNull()
+    var invite by remember(host?.profileId) { mutableStateOf<AssistCode?>(null) }
+    val activeCode = invite?.takeIf { it.expiresAt > state.snapshot.nowMillis / 1000 }?.code
     val clipboard = LocalClipboardManager.current
     PhonePageColumn {
         LargeTitle("远程协助")
@@ -61,6 +71,7 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
             if (profiles.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 profiles.forEach { identity -> DialogLink(if (identity.id == source?.id) "✓ ${identity.sourceName}" else identity.sourceName) { state.assistProfileId = identity.id } }
             }
+            line?.let { current -> DialogLink("线路 · ${current.label}") { selectedRoute = routes[(routes.indexOf(current) + 1) % routes.size].id } }
             PhoneTextField(value = state.partnerUsername, onValueChange = { state.partnerUsername = it }, placeholder = "伙伴的登录账号", background = c.surface2)
             PText("设备验证码", PhoneType.label, c.onSurface2)
             Spacer(Modifier.height(if (shortViewport) 6.dp else 8.dp))
@@ -78,11 +89,11 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    AssistStartButton(state, signed, Modifier.weight(1f))
+                    AssistStartButton(state, signed, line?.id, Modifier.weight(1f))
                     AssistHistoryLinks(state, Modifier)
                 }
             } else {
-                AssistStartButton(state, signed, Modifier.fillMaxWidth())
+                AssistStartButton(state, signed, line?.id, Modifier.fillMaxWidth())
                 AssistHistoryLinks(state, Modifier.fillMaxWidth().padding(top = if (shortViewport) 6.dp else 12.dp))
             }
         }
@@ -114,16 +125,19 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
                     HostRow("我的账号", owner?.username.orEmpty()) {}
                     HostRow(
                         label = "设备验证码",
-                        value = host?.verificationCode ?: "等待服务器登记",
+                        value = activeCode ?: "请生成协助验证码",
                     ) {
                         PhoneIconButton("copy", size = 34.dp, iconSize = 20.dp, label = "复制设备验证码") {
-                            host?.verificationCode?.let { id ->
+                            activeCode?.let { id ->
                                 clipboard.setText(AnnotatedString(id))
                                 state.toast("设备验证码已复制")
                             }
                         }
                     }
                 }
+                host?.let { profile -> DialogLink("生成本机协助验证码") {
+                    state.perform(UiAction.IssueAssistCode(profile.profileId)) { result -> invite = (result as? UiResult.Completed)?.assistCode }
+                } }
                 PText(
                     if (state.host.allow) "在 $home 登录同一账号可直接连接。" else "正在准备本机连接。",
                     PhoneType.caption,
@@ -140,7 +154,7 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
 }
 
 @Composable
-private fun AssistStartButton(state: PhoneUiState, signed: Boolean, modifier: Modifier) {
+private fun AssistStartButton(state: PhoneUiState, signed: Boolean, routeId: String?, modifier: Modifier) {
     if (!signed) {
         PhoneButton("登录后开始远控", modifier) { state.push(PhoneModal.LoginPick()) }
         return
@@ -152,7 +166,7 @@ private fun AssistStartButton(state: PhoneUiState, signed: Boolean, modifier: Mo
         return
     }
     PhoneButton("开始远控", modifier, enabled = state.partnerUsername.isNotBlank() && state.partnerDeviceCode.length == 10 && state.snapshot.connection.canStart) {
-        state.perform(UiAction.Assist(source.id, state.partnerUsername.trim(), state.partnerDeviceCode))
+        state.perform(UiAction.Assist(source.id, state.partnerUsername.trim(), state.partnerDeviceCode, routeId))
     }
 }
 

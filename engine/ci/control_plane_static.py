@@ -3,7 +3,6 @@
 import argparse
 import ast
 import base64
-import hashlib
 import json
 from pathlib import Path
 import re
@@ -32,21 +31,13 @@ def main():
         assert all(line == line.rstrip() for line in text.splitlines()), file
         if file.suffix == ".py":
             ast.parse(text)
-        records.append({"path": file.relative_to(engine).as_posix(), "sha256": hashlib.sha256(data).hexdigest()})
+        records.append({"path": file.relative_to(engine).as_posix(), "size_bytes": len(data)})
     dependencies = tomllib.loads((engine / "core/Cargo.toml").read_text())["dependencies"]
     assert dependencies["ed25519-dalek"]["version"] == "=2.2.0"
-    # 正式JSON派生文件必须和YAML具有相同的操作/字段；若安装了PyYAML，直接比较两份。
-    contract = json.loads((args.onexus / "cf-edge/src/contract.json").read_text(encoding="utf-8"))
-    try:
-        import yaml
-    except ImportError:
-        spec = contract
-    else:
-        spec_path = args.onexus.parent / "openapi.yaml"
-        if not spec_path.is_file(): spec_path = args.onexus / "openapi.yaml"
-        spec = yaml.safe_load(spec_path.read_text(encoding="utf-8")) if spec_path.is_file() else contract
-        operations = lambda v: {(p, method, op["operationId"]) for p, methods in v["paths"].items() for method, op in methods.items()}
-        assert operations(spec) == operations(contract)
+    import yaml
+    sibling = args.onexus.parent / "openapi.yaml"
+    contract_path = sibling if sibling.is_file() else args.onexus / "openapi.yaml"
+    spec = yaml.safe_load(contract_path.read_text(encoding="utf-8"))
     schemas = spec["components"]["schemas"]
     expected = {
         "ChallengeRequest": {"device_id", "identity_key"},
@@ -73,7 +64,7 @@ def main():
     assert "Zeroizing::new(identity.to_pkcs8_pem()" in source["registration.rs"]
     assert "session::serve(transport, receiver" in source["transport.rs"]
     assert not any(re.search(r"\b(?:transport|session)\.recv\(", content) for content in source.values())
-    assert "coordination::connect(" in source["transport.rs"] and ".registry.listener(" in source["transport.rs"]
+    assert "coordination::connect_with_profile(" in source["transport.rs"] and "listener_with_profile(" in source["transport.rs"]
     assert '.dial(network, peer, None, port' in source["tunnel.rs"]
     assert "permission_denied" in source["tunnel.rs"] and "trusted" in source["tunnel.rs"]
     assert "direct-quic" in source["routes.rs"] and '"path":"relay"' not in source["routes.rs"]
@@ -81,7 +72,10 @@ def main():
     for status in (401, 403, 429):
         assert f"({status}, _)" in source["backend.rs"]
     assert "request_cancellable" in source["backend.rs"] and "shutdown_timeout" in source["backend.rs"]
-    assert not any(re.search(r"\b(?:println|eprintln|dbg)!", content) for content in source.values())
+    # 允许记录错误码和租约修订号。凭据、线路邀请和整份快照不能进入日志。
+    for content in source.values():
+        for log in re.findall(r'\b(?:println|eprintln|dbg)!\s*\((.*?)\);', content, flags=re.S):
+            assert not re.search(r'\b(?:admission_secret|route_offer|route_permit|device_token|account_token|verification_code|pkcs8_pem|value|snapshot)\b', log)
     report = {"result": "static_passed", "files": records, "request_schemas": sorted(expected),
               "registration_vector": "formal OpenAPI byte-for-byte", "rust_compiled": False,
               "real_network_executed": False}

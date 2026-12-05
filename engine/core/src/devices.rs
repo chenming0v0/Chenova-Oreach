@@ -34,6 +34,9 @@ enum Input {
     StopListening {
         profile_id: String,
     },
+    IssueAssistCode {
+        profile_id: String,
+    },
     Sessions {
         profile_id: String,
     },
@@ -55,6 +58,8 @@ enum Input {
         profile_id: String,
         target_username: String,
         target_device_code: String,
+        route_profile_id: Option<String>,
+        idempotency_key: Option<String>,
     },
     JoinSameAccount {
         profile_id: String,
@@ -126,6 +131,26 @@ impl Engine {
                 .get(&profile_id)?
                 .listen_window(listen_window_seconds),
             Input::StopListening { profile_id } => self.control.get(&profile_id)?.stop_listening(),
+            Input::IssueAssistCode { profile_id } => {
+                let p = self.control.get(&profile_id)?;
+                if !self.media_ready(true) || !p.same_account_host {
+                    return Err(Error::new("unsupported", "本机被控尚未就绪"));
+                }
+                let mut local = p.assist_invitation.lock().map_err(|_| Error::io())?;
+                let value = p.api(
+                    "POST",
+                    &format!("/v0/devices/{}/assist_code", self.identity.device_id()),
+                    Some(json!({})),
+                    None,
+                )?;
+                let challenge = control_plane::text(&value, "challenge_id")?;
+                control_plane::hex_bytes::<16>(challenge)?;
+                *local = Some((
+                    challenge.to_owned(),
+                    control_plane::number(&value, "expires_at")?,
+                ));
+                Ok(value)
+            }
             Input::Sessions { profile_id } => {
                 let p = self.control.get(&profile_id)?;
                 Ok(json!({"items":p.public()["sessions"]}))
@@ -166,8 +191,10 @@ impl Engine {
                     expected_key: key,
                     grant: expected_grant,
                     route_id: control_plane::random_id()?,
-                    initiator: false,
                     session_id: Some(session_id),
+                    is_host: true,
+                    owner: None,
+                    tailcat: None,
                     bind_addr: bind_addr.unwrap_or_else(crate::default_bind),
                     advertise_addr,
                 };
@@ -185,7 +212,15 @@ impl Engine {
                 profile_id,
                 target_username,
                 target_device_code,
-            } => self.start_assistance(&profile_id, &target_username, &target_device_code),
+                route_profile_id,
+                idempotency_key,
+            } => self.start_assistance(
+                &profile_id,
+                &target_username,
+                &target_device_code,
+                route_profile_id.as_deref(),
+                idempotency_key,
+            ),
             Input::JoinSameAccount {
                 profile_id,
                 session_id,
@@ -210,8 +245,16 @@ impl Engine {
                     expected_key: control_plane::decode(&expected_peer_public_key)?,
                     grant: control_plane::SessionGrant::MediaSession,
                     route_id: control_plane::random_id()?,
-                    initiator: false,
                     session_id: Some(session_id.clone()),
+                    is_host: true,
+                    owner: None,
+                    tailcat: if value["route_kind"] == "tailcat" {
+                        Some(control_plane::tailcat::Endpoint::Host(
+                            self.tunnel.assist_engine()?,
+                        ))
+                    } else {
+                        None
+                    },
                     bind_addr: bind_addr.unwrap_or_else(crate::default_bind),
                     advertise_addr,
                 };

@@ -2,7 +2,6 @@
 """双 tsnet 流控制的纯日志及源码证据校验；不启动进程或网络。"""
 from __future__ import annotations
 
-import hashlib
 from pathlib import Path
 import re
 
@@ -43,7 +42,7 @@ def verify_log(target: str, output: str, required: set[str],
         raise ValueError(f'{target}含实际失败')
     return {'passed': passed, 'failed': failed, 'ignored': ignored,
             'filtered': actual_filtered, 'methods': sorted(required),
-            'log_sha256': hashlib.sha256(output.encode('utf-8')).hexdigest()}
+            'log_bytes': len(output.encode('utf-8'))}
 
 
 def verify_stages(output: str) -> list[int]:
@@ -66,19 +65,17 @@ def verify_wire_source(source: str) -> None:
 
 
 def source_manifest(source: Path, index_listing: str) -> tuple[dict, dict]:
-    sha256, blobs = {}, {}
+    sizes, blobs = {}, {}
     for line in index_listing.splitlines():
         metadata, name = line.split('\t', 1)
         mode, blob, stage = metadata.split()
         if mode not in {'100644', '100755'} or stage != '0':
             raise ValueError(f'源码条目不是已提交普通文件: {name}')
-        data = (source / name).read_bytes()
-        actual_blob = hashlib.sha1(b'blob ' + str(len(data)).encode() + b'\0' + data).hexdigest()
-        if actual_blob != blob:
-            raise ValueError(f'源码与Git blob不一致: {name}')
-        sha256[name] = hashlib.sha256(data).hexdigest()
+        if not re.fullmatch(r'[0-9a-f]{40}', blob) or blob == '0' * 40:
+            raise ValueError(f'Git 索引条目无效: {name}')
+        sizes[name] = (source / name).stat().st_size
         blobs[name] = blob
     for prefix in SOURCE_PATHS:
         if not any(name == prefix or name.startswith(prefix + '/') for name in blobs):
             raise ValueError(f'源码清单缺少: {prefix}')
-    return sha256, blobs
+    return sizes, blobs

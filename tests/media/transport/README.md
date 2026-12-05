@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # 任务57/63云端六通道传输验收
 
-独立工作流`.github/workflows/media-transport-control2.yml`只在GitHub hosted Ubuntu 24.04执行，矩阵包含完整QUIC和Tailnet。固定Rust 1.100.1、Go 1.27.1、Python 3.12.8、GCC 13.3.0；实际版本与runner镜像版本进入BUILD-INFO。禁止本机编译或运行这些测试。
+独立工作流`.github/workflows/media-transport-control2.yml`只在GitHub hosted Ubuntu 24.04执行，矩阵包含完整QUIC和Tailnet。固定Rust 1.100.1、Go 1.27.4、Python 3.12.8、GCC 13.3.0；实际版本与runner镜像版本进入BUILD-INFO。禁止本机编译或运行这些测试。
 
 ## 独立入口
 
@@ -19,7 +19,7 @@ python -B "$GITHUB_WORKSPACE/Chenova-Oreach/tests/media/transport/run_cloud.py" 
 
 入口固定工具版本，Tailnet任务始终构建本次原生库。`--include-ignored`执行所有云端用例（包括完整`tailnet_fin_contract_gate`），日志必须含各必测名称、零ignored、零filtered、非空passed。没有跳过FIN选项；只有真实测试成功才记录passed。另运行Go bridge全部真实testcontrol双节点及race测试、C ABI加载/释放检查。
 
-产物在`--work/evidence`：`source-revisions.json`、`sources.tar.gz`、逐文件`sources-sha256.json`、`Cargo.seed.lock`/实际`Cargo.lock`、`go.mod`/`go.sum`、`BUILD-INFO.json`、全部命令与编译/测试日志、`results.json`及`SHA256SUMS`；Tailnet另归档真实SO、两份ABI头、库SHA256和testcontrol退出码。临时认证key与节点身份目录不入归档。testcontrol/DERP/STUN使用官方实现，在CI内驱动两个实际tsnet Node。
+产物在`--work/evidence`：`source-revisions.json`、`sources.tar.gz`、逐文件`source-sizes.json`、`Cargo.seed.lock`/实际`Cargo.lock`、`go.mod`/`go.sum`、`BUILD-INFO.json`、全部命令与编译/测试日志、`results.json`及`SIZES.txt`；Tailnet另归档真实SO、两份ABI头、库大小和testcontrol退出码。临时认证key与节点身份目录不入归档。testcontrol/DERP/STUN使用官方实现，在CI内驱动两个实际tsnet Node。
 
 独立`Cargo.lock`基于固定Ornova锁及当前Oreach的libloading/windows-link条目，全部140个包的依赖边已静态检查。云端Cargo整理可达图后逐项核对registry版本/来源/checksum，出现未固定条目立即失败；所有编译和测试都使用`--locked`。本机不运行Cargo解析器。
 

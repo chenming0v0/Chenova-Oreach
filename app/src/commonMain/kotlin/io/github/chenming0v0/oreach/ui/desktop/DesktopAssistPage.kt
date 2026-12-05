@@ -17,6 +17,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import io.github.chenming0v0.oreach.domain.AssistCode
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
@@ -50,6 +55,11 @@ fun AssistPage(model: DesktopModel) {
     val ready = source != null && model.partnerUsername.isNotBlank() && model.partnerDeviceCode.length == 10 && model.snapshot.connection.canStart
     val local = model.snapshot.hostProfile()
     val owner = profiles.firstOrNull { it.id == local?.profileId }
+    val routes = source?.let { model.snapshot.assistRoutes(it.id) }.orEmpty()
+    var selectedRoute by remember(source?.id) { mutableStateOf(routes.firstOrNull()?.id) }
+    val line = routes.firstOrNull { it.id == selectedRoute } ?: routes.firstOrNull()
+    var invite by remember(local?.profileId) { mutableStateOf<AssistCode?>(null) }
+    val activeCode = invite?.takeIf { it.expiresAt > model.snapshot.nowMillis / 1000 }?.code
     val clipboard = LocalClipboardManager.current
     val home = model.hostHome()
     val recentChips = model.recent
@@ -79,14 +89,17 @@ fun AssistPage(model: DesktopModel) {
                         Column(Modifier.weight(1f).guide(GuideTargetIds.ASSIST_HOST)
                             .then(if (!model.host.allow) Modifier.alpha(0.4f) else Modifier)) {
                             HostRow("我的账号", owner?.username.orEmpty(), trailing = {})
-                            HostRow("设备验证码", local?.verificationCode ?: "等待服务器登记", wrapValue = true, trailing = {})
+                            HostRow("设备验证码", activeCode ?: "请生成协助验证码", wrapValue = true, trailing = {})
                         }
                         DSmallButton("复制设备验证码") {
-                            val id = local?.verificationCode.orEmpty()
+                            val id = activeCode.orEmpty()
                             if (id.isNotBlank()) runCatching { clipboard.setText(AnnotatedString(id)) }
                                 .onSuccess { model.showToast("设备验证码已复制") }.onFailure { model.showToast("剪贴板写入失败") }
                         }
                     }
+                    local?.let { profile -> DSmallButton("生成本机协助验证码") {
+                        model.perform(UiAction.IssueAssistCode(profile.profileId)) { result -> invite = (result as? UiResult.Completed)?.assistCode }
+                    } }
                     DTxt(if (model.host.allow) "在 $home 登录同一账号可直接连接。" else "正在准备本机连接。",
                         modifier = Modifier.padding(top = 12.dp), color = c.onSurface2, size = 12.5.sp)
                 }
@@ -108,6 +121,7 @@ fun AssistPage(model: DesktopModel) {
             DDivider()
             Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 20.dp)) {
                 if (profiles.size > 1) ProfileChoice(model, source?.id, includeTailnet = false) { model.assistProfileId = it }
+                line?.let { current -> DSmallButton("线路 · ${current.label}") { selectedRoute = routes[(routes.indexOf(current) + 1) % routes.size].id } }
                 DTextField(model.partnerUsername, { model.partnerUsername = it }, Modifier.widthIn(max = 452.dp).fillMaxWidth(), placeholder = "伙伴的登录账号", background = c.surface2)
                 DTxt("设备验证码", color = c.onSurface2, size = 14.sp, modifier = Modifier.padding(bottom = 8.dp))
                 Row(Modifier.widthIn(max = 452.dp).fillMaxWidth().guide(GuideTargetIds.ASSIST_FIELD),
@@ -123,7 +137,7 @@ fun AssistPage(model: DesktopModel) {
                         DPrimaryButton("去全部设备", Modifier.width(120.dp), height = 50.dp) { model.view = DesktopView.All }
                     } else if (signed) {
                         DPrimaryButton("连接", Modifier.width(120.dp), enabled = ready, height = 50.dp) {
-                            source?.let { model.perform(UiAction.Assist(it.id, model.partnerUsername.trim(), model.partnerDeviceCode)) }
+                            source?.let { model.perform(UiAction.Assist(it.id, model.partnerUsername.trim(), model.partnerDeviceCode, line?.id)) }
                         }
                     } else {
                         DPrimaryButton("登录后连接", Modifier.width(120.dp), height = 50.dp) { model.openModal(LoginPickModal()) }

@@ -26,22 +26,33 @@ pub(super) fn fetch(
     }
     p.check()?;
     let configuration = p.api_cancel("GET", "/v0/relay/config", None, None, cancel)?;
-    let server = configuration_server(&configuration)?;
     let id = text(session, "session_id")?;
-    let mut response = SecretResponse(p.api_cancel(
+    let response = p.api_cancel(
         "PUT",
         &format!("/v0/sessions/{id}/relay"),
         Some(serde_json::json!({"expected_grant":"media_session"})),
         None,
         cancel,
-    )?);
+    )?;
     p.check()?;
-    validate(
-        &response.0,
+    parse(
+        response,
+        &configuration,
         session,
         text(&p.device, "device_id")?,
-        clock.upper(),
-    )?;
+        clock,
+    )
+}
+pub(in crate::control_plane) fn parse(
+    raw: Value,
+    configuration: &Value,
+    session: &Value,
+    device: &str,
+    clock: ServerClock,
+) -> Result<TurnConfig> {
+    let server = configuration_server(configuration)?;
+    let mut response = SecretResponse(raw);
+    validate(&response.0, session, device, clock.upper())?;
     if response.0["urls"] != configuration["urls"] || response.0["realm"] != configuration["realm"]
     {
         return Err(Error::new(
@@ -49,8 +60,11 @@ pub(super) fn fetch(
             "TURN凭据与已验证实例配置不符",
         ));
     }
-    let credential_deadline = clock.deadline(number(&response.0, "credential_expires_at")?)?;
-    let session_deadline = clock.deadline(number(session, "expires_at")?)?;
+    let credential_deadline = clock.deadline(
+        number(&response.0, "credential_expires_at")?.min(number(session, "expires_at")?),
+    )?;
+    let session_deadline = clock
+        .deadline(number(session, "expires_at")?.min(number(&response.0, "session_expires_at")?))?;
     let username = secret(&mut response.0, "username")?;
     let password = secret(&mut response.0, "password")?;
     Ok(TurnConfig {
@@ -71,7 +85,7 @@ fn secret(v: &mut Value, key: &str) -> Result<Zeroizing<String>> {
         _ => Err(Error::new("invalid_response", "TURN凭据字段无效")),
     }
 }
-pub(super) fn configuration_server(v: &Value) -> Result<SocketAddr> {
+pub(in crate::control_plane) fn configuration_server(v: &Value) -> Result<SocketAddr> {
     if v["enabled"] != true
         || v["protocol"] != "turn"
         || v["transport"] != "udp"
@@ -122,7 +136,8 @@ pub(super) fn validate(v: &Value, session: &Value, device: &str, time: u64) -> R
         || v["session_id"] != session["session_id"]
         || v["device_id"] != device
         || v["requested_grant"] != "media_session"
-        || v["session_expires_at"] != session["expires_at"]
+        || (session["route_kind"] != "sponsored"
+            && v["session_expires_at"] != session["expires_at"])
         || v["refresh_after_seconds"] != 30
         || v["allocation_lifetime_seconds"] != 600
         || v["realm"] != "onexus"
@@ -139,7 +154,11 @@ pub(super) fn validate(v: &Value, session: &Value, device: &str, time: u64) -> R
         ));
     }
     let expires = number(v, "credential_expires_at")?;
-    if expires <= time || expires > time + 60 || expires > number(session, "expires_at")? {
+    if expires <= time
+        || expires > time + 60
+        || expires > number(v, "session_expires_at")?
+        || time >= number(session, "expires_at")?
+    {
         return Err(Error::new("session_expired", "TURN分配准入已到期"));
     }
     super::super::hex_bytes::<16>(text(v, "username")?)?;

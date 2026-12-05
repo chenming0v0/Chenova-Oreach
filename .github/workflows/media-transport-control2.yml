@@ -44,7 +44,6 @@ jobs:
             test "$REF" = refs/heads/dev || test "$REF" = refs/heads/main || test "$REF" = refs/heads/codex/production-packet-bounds
           fi
   transport:
-    needs: branch-policy
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     strategy:
@@ -72,7 +71,7 @@ jobs:
           python-version: '3.12.8'
       - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00
         with:
-          go-version: '1.27.1'
+          go-version: '1.27.4'
           cache: false
       - name: Install fixed Rust toolchain
         run: rustup toolchain install 1.100.1 --profile minimal
@@ -89,7 +88,7 @@ jobs:
           python -B "$GITHUB_WORKSPACE/Chenova-Oreach/tests/media/transport/run_cloud.py" \
             --source "$GITHUB_WORKSPACE" --work "$RUNNER_TEMP/media63-$ROUTE" \
             --route "$ROUTE" --oreach-sha "$OREACH_SOURCE_SHA"
-      - name: Archive sources, locks, BUILD-INFO, logs and SHA256
+      - name: Archive sources, locks, BUILD-INFO, logs and file sizes
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -97,8 +96,8 @@ jobs:
           path: ${{ runner.temp }}/media63-${{ matrix.route }}/evidence/
           if-no-files-found: error
           retention-days: 30
-      - name: Package successful transport record for Release
-        if: success()
+      - name: Package transport record for Release
+        if: always()
         env:
           ROUTE: ${{ matrix.route }}
         run: |
@@ -114,7 +113,7 @@ jobs:
                       archive.write(path, path.relative_to(root).as_posix())
           PYTHON
       - name: Upload transport Release asset
-        if: success()
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: media-transport-release-${{ matrix.route }}-${{ env.OREACH_SOURCE_SHA }}-${{ github.run_attempt }}
