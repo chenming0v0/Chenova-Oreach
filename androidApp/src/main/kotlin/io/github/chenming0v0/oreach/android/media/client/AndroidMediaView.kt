@@ -3,7 +3,6 @@ package io.github.chenming0v0.oreach.android.media.client
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.RectF
 import android.os.Build
 import android.text.InputType
 import android.view.KeyEvent
@@ -18,6 +17,8 @@ import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import androidx.annotation.RequiresApi
+import androidx.compose.ui.unit.IntRect
+import kotlin.math.roundToInt
 
 internal interface AndroidPointerCaptureDriver {
     fun supported(): Boolean
@@ -48,6 +49,13 @@ class AndroidMediaView internal constructor(
     private var remoteHeight = 720
     private var inputWidth = 1280
     private var inputHeight = 720
+    private var visibleVideoBounds: IntRect? = null
+    internal var onVideoBoundsChanged: ((IntRect?) -> Unit)? = null
+        set(value) {
+            if (field === value) return
+            field = value
+            value?.invoke(visibleVideoBounds)
+        }
     private var inputGeometryDirty = true
     private val viewport = VideoViewportTransform()
     private var avoidDisplayCutout = true
@@ -129,6 +137,11 @@ class AndroidMediaView internal constructor(
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         val safeAreaChanged = updateSafeArea()
+        if (width <= paddingLeft + paddingRight || height <= paddingTop + paddingBottom) {
+            visibleVideoBounds = null
+            onVideoBoundsChanged?.invoke(null)
+            return
+        }
         val geometryChanged = viewport.configure(width - paddingLeft - paddingRight, height - paddingTop - paddingBottom, remoteWidth, remoteHeight)
         val base = viewport.baseRect()
         if (!base.isEmpty) {
@@ -142,12 +155,23 @@ class AndroidMediaView internal constructor(
 
     private fun applyViewport(releaseInput: Boolean) {
         val base = viewport.baseRect()
-        if (base.isEmpty) return
+        if (base.isEmpty || width <= paddingLeft + paddingRight || height <= paddingTop + paddingBottom) return
         surfaceView.scaleX = viewport.zoom
         surfaceView.scaleY = viewport.zoom
         surfaceView.translationX = viewport.panX
         surfaceView.translationY = viewport.panY
         val displayed = viewport.displayRect().apply { offset(paddingLeft.toFloat(), paddingTop.toFloat()) }
+        // 与触控逆映射共用实际画面坐标，缩放、黑边和挖孔都会反映到浮层位置。
+        val visible = IntRect(
+            displayed.left.roundToInt().coerceIn(paddingLeft, width - paddingRight),
+            displayed.top.roundToInt().coerceIn(paddingTop, height - paddingBottom),
+            displayed.right.roundToInt().coerceIn(paddingLeft, width - paddingRight),
+            displayed.bottom.roundToInt().coerceIn(paddingTop, height - paddingBottom),
+        )
+        if (visibleVideoBounds != visible) {
+            visibleVideoBounds = visible
+            onVideoBoundsChanged?.invoke(visible)
+        }
         if (releaseInput || inputGeometryDirty) {
             input.geometry(displayed, inputWidth, inputHeight)
             inputGeometryDirty = false

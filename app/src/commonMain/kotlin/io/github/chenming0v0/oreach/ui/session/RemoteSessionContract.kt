@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.ui.session
 
+import androidx.compose.ui.unit.IntRect
+
 /** 仅放采样结果；null 表示尚无该项测量，不用配置推算。RTT 必须来自当前媒体目标。 */
 data class RemoteStatistics(
     val framesPerSecond: Float? = null,
@@ -91,6 +93,8 @@ data class RemoteSurfaceOptions(
     val avoidDisplayCutout: Boolean = true,
     val nativeKeyboardEnabled: Boolean = nativePointerEnabled,
     val imeShowRequest: Int = 0,
+    /** 原生画面在媒体视图内的可见像素区域，用来定位悬浮控件。 */
+    val onVideoBoundsChanged: ((IntRect?) -> Unit)? = null,
 )
 
 /** 只关闭输入和缩放，不改变媒体内容的挂载身份。 */

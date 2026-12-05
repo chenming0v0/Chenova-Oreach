@@ -29,6 +29,7 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
     @Volatile private var configured = false
     private val releaseGate = kotlinx.coroutines.sync.Mutex()
     @Volatile private var window: java.lang.ref.WeakReference<Window>? = null
+    private var remoteSessionWindow: java.lang.ref.WeakReference<Window>? = null
     private val mutable = MutableStateFlow(MediaPlatformState(clientReason = "正在加载Android媒体组件", hostReason = "正在加载Android媒体组件"))
     override val state = mutable.asStateFlow()
     override val streamConfigurationPort: StreamConfigurationPort = coordinator.currentStreamConfiguration.controller
@@ -114,7 +115,6 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
     private suspend fun releaseOwner(held: Owner) {
         withTimeout(20_000) { held.starting.join() }
         coordinator.stopAndAwait()
-        withContext(Dispatchers.Main.immediate) { window?.get()?.let { applyFullscreen(it, false) } }
         synchronized(monitor) { if (owner === held) {
             held.attempt?.let { coordinator.streamConfiguration.owner.closed(it.key) }
             owner = null; revision++
@@ -122,6 +122,7 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
             mutable.update { it.copy(clientAvailable = configured, hostAvailable = configured, clientReason = "", hostReason = "",
                 inputEnabled = false, fullscreen = false, volumeAvailable = false, volume = 100) }
         } }
+        withContext(Dispatchers.Main.immediate) { window?.get()?.let { applySessionSystemBars(it) } }
     }
     override fun onUiDetached(authorization: MediaAuthorization?) {
         val captured = synchronized(monitor) { (authorization ?: owner?.auth) to revision }
@@ -148,7 +149,13 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
         val attached = activity.window
         window = java.lang.ref.WeakReference(attached)
         mutable.update { it.copy(fullscreenAvailable = true) }
-        applyFullscreen(attached, mutable.value.fullscreen)
+        applySessionSystemBars(attached)
+    }
+    internal fun setRemoteSessionVisible(activity: ComponentActivity, visible: Boolean) {
+        val target = activity.window
+        if (visible) remoteSessionWindow = java.lang.ref.WeakReference(target)
+        else if (remoteSessionWindow?.get() === target) remoteSessionWindow = null
+        if (window?.get() === target) applySessionSystemBars(target)
     }
     fun detachWindow(activity: ComponentActivity) {
         val attached = window?.get()
@@ -157,6 +164,9 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
         applyFullscreen(activity.window, false)
         mutable.update { it.copy(fullscreenAvailable = false, fullscreen = false) }
     }
+    private fun applySessionSystemBars(target: Window, fullscreen: Boolean = mutable.value.fullscreen) =
+        applyFullscreen(target, fullscreen || remoteSessionWindow?.get() === target)
+
     private fun applyFullscreen(target: Window, enabled: Boolean) {
         val controller = WindowInsetsControllerCompat(target, target.decorView)
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -258,7 +268,7 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
     override suspend fun setFullscreen(target: MediaTarget, enabled: Boolean) = withContext(Dispatchers.Main.immediate) {
         checkTarget(target)
         val attached = window?.get() ?: error("unsupported: Activity窗口当前不可用")
-        applyFullscreen(attached, enabled)
+        applySessionSystemBars(attached, enabled)
         mutable.update { it.copy(fullscreen = enabled) }
     }
 }
