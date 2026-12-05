@@ -16,6 +16,8 @@ mod registration;
 mod relay;
 mod renewal;
 mod signaling;
+pub(crate) mod sponsored;
+pub(crate) mod tailcat;
 pub(crate) mod transport;
 use crate::{Error, Result};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
@@ -307,6 +309,8 @@ pub(crate) fn random_id() -> Result<String> {
 }
 pub(crate) fn public_session(mut v: Value) -> Value {
     if let Some(o) = v.as_object_mut() {
+        o.remove("route_offer");
+        o.remove("route_permit");
         o.remove("admission");
         o.remove("candidate_sets");
     }

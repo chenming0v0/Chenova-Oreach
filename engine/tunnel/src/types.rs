@@ -85,6 +85,8 @@ pub(crate) struct HandleResult {
 pub(crate) struct Request<'a> {
     pub op: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub address: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub network_state: Option<&'a crate::NetworkState>,
     pub handle: u64,
     pub timeout_ms: u32,
@@ -106,6 +108,7 @@ impl<'a> Request<'a> {
     pub fn new(op: &'a str, handle: u64, timeout_ms: u32, cancel_id: u64) -> Self {
         Self {
             network_state: None,
+            address: None,
             op,
             handle,
             timeout_ms,

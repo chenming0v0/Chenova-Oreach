@@ -196,7 +196,7 @@ fn tick(p: &Profile) -> Result<()> {
     s.error = None;
     Ok(())
 }
-pub(super) fn store_session(p: &Profile, v: Value) -> Result<()> {
+pub(crate) fn store_session(p: &Profile, v: Value) -> Result<()> {
     let id = text(&v, "session_id")?.to_owned();
     super::hex_bytes::<16>(&id)?;
     let local = text(&p.device, "device_id")?;

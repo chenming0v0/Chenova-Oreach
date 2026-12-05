@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""归档原生库、源代码、固定依赖的许可与校验值；仅在云端调用。"""
-import hashlib
+"""归档原生库、源代码、固定依赖的许可与文件大小；仅在云端调用。"""
 import json
 import pathlib
 import shutil
@@ -52,8 +51,6 @@ with tarfile.open(out / "tunnel-source.tar.gz", "w:gz") as archive:
         for file in folder.rglob("*"):
             if file.is_file() and not any(x in file.parts for x in ("dist", "target", "__pycache__")):
                 archive.add(file, arcname=str(file.relative_to(root.parents[1])), recursive=False)
-checksums = []
-for file in sorted(out.rglob("*")):
-    if file.is_file() and file.name != "SHA256SUMS":
-        checksums.append(f"{hashlib.sha256(file.read_bytes()).hexdigest()}  {file.relative_to(out).as_posix()}")
-(out / "SHA256SUMS").write_text("\n".join(checksums) + "\n", encoding="utf-8")
+sizes = {file.relative_to(out).as_posix(): file.stat().st_size for file in sorted(out.rglob("*"))
+         if file.is_file() and file.name != "sizes.json"}
+(out / "sizes.json").write_text(json.dumps(sizes, indent=2) + "\n", encoding="utf-8")

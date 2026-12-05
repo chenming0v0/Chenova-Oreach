@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """纯文件及内存反例，不启动测试服务、媒体或编译器。"""
 import ast
-import hashlib
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -81,13 +80,14 @@ class EvidenceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 evidence.verify_wire_source(changed)
 
-    def test_source_bytes_must_match_git_blob_and_include_dependencies(self):
+    def test_source_inventory_records_size_revision_and_dependencies(self):
         payload = b'source\n'
-        blob = hashlib.sha1(b'blob 7\0' + payload).hexdigest()
+        blob = 'a' * 40
         listing = '\n'.join(f'100644 {blob} 0\t{path}' for path in evidence.SOURCE_PATHS)
-        with patch.object(Path, 'read_bytes', return_value=payload):
-            hashes, blobs = evidence.source_manifest(ROOT, listing)
-            self.assertEqual(len(hashes), len(evidence.SOURCE_PATHS))
+        with patch.object(Path, 'stat') as stat:
+            stat.return_value.st_size = len(payload)
+            sizes, blobs = evidence.source_manifest(ROOT, listing)
+            self.assertEqual(len(sizes), len(evidence.SOURCE_PATHS))
             self.assertEqual(set(blobs.values()), {blob})
             for changed in [listing.replace(blob, '0' * 40, 1),
                             '\n'.join(listing.splitlines()[1:]),

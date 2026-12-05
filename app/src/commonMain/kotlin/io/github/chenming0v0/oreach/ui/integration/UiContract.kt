@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 /** Accepted只表示操作已交给真实store；连接成功必须观察媒体首帧。 */
 sealed interface UiResult {
     data class Accepted(val message: String = "请求已提交") : UiResult
-    data class Completed(val message: String, val inputEcho: String? = null) : UiResult
+    data class Completed(val message: String, val inputEcho: String? = null, val assistCode: AssistCode? = null) : UiResult
     data class Unavailable(val reason: String, val code: String? = null) : UiResult
 }
 
@@ -35,6 +35,7 @@ sealed interface UiAction {
     data object LoginTailscale : UiAction
     data class LoginTailscaleKey(val key: String) : UiAction
     data object LogoutTailscale : UiAction
+    data class IssueAssistCode(val profileId: String) : UiAction
     data class Discover(val device: SavedDevice, val port: String = "") : UiAction
     data class CancelDiscovery(val deviceKey: String) : UiAction
     data class SelectRoute(val routeId: String?) : UiAction
@@ -45,7 +46,7 @@ sealed interface UiAction {
     data class Connect(val device: SavedDevice, val routeId: String, val mode: UiSessionMode,
         val userConfirmed: Boolean) : UiAction
     data class ConnectDevice(val device: SavedDevice, val mode: UiSessionMode) : UiAction
-    class Assist(val profileId: String, val username: String, val deviceCode: String) : UiAction
+    class Assist(val profileId: String, val username: String, val deviceCode: String, val routeProfileId: String? = null) : UiAction
     data object Stop : UiAction
     /** 先停止并释放，再重新发现；调用者仍需确认新的限时线路。 */
     data class PrepareReconnect(val device: SavedDevice, val mode: UiSessionMode) : UiAction

@@ -159,7 +159,7 @@ impl Profile {
             || value["target"]["identity_key"]["public_key"]
                 != self.device["identity_key"]["public_key"]
             || value["initiator"]["identity_key"]["public_key"] != peer_key
-            || number(&value, "revision")? != revision
+            || number(&value, "revision")? < revision
             || number(&value, "expires_at")? <= now()?
         {
             return Err(Error::new("identity_changed", "远控会话身份或期限已变化"));
@@ -173,8 +173,19 @@ impl Profile {
         if ornova::identity::hex(&ornova::identity::device_id(&peer_bytes)) != peer_id {
             return Err(Error::new("identity_changed", "发起设备 ID 与公钥不符"));
         }
-        // 旧服务端没有协助授权标记，只能在本账号设备列表内自动接入。
-        if value["state"] != "accepted" || value["authorization_method"] != "account_device_code" {
+        if let Some(challenge) = value.get("assist_challenge_id") {
+            let mut invitation = self.assist_invitation.lock().map_err(|_| Error::io())?;
+            let time = now()?;
+            if value["state"] != "accepted"
+                || !invitation.as_ref().is_some_and(|(id, expiry)| {
+                    challenge.as_str() == Some(id.as_str()) && *expiry > time
+                })
+            {
+                return Err(Error::new("permission_denied", "设备没有发起这次协助邀请"));
+            }
+            invitation.take();
+        } else {
+            // 此接口按账号授权，设备 ID 和公钥都必须与当前账号可见的设备记录匹配。
             let peer = self.source.request(
                 "GET",
                 &format!("/v0/devices/{peer_id}"),

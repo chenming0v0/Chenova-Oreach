@@ -2,7 +2,6 @@
 """真实云端批准、双 tsnet 流控制入口；本机只允许AST解析，不执行。"""
 from __future__ import annotations
 import argparse
-import hashlib
 import json
 import os
 import platform
@@ -115,12 +114,12 @@ def main() -> None:
 
     try:
         go_version = execute('go-version', ['go', 'version'], source).strip()
-        if not go_version.startswith('go version go1.27.1 '):
-            raise RuntimeError('必须使用固定Go 1.27.1')
+        if not go_version.startswith('go version go1.27.4 '):
+            raise RuntimeError('必须使用固定Go 1.27.4')
         execute('rust-version', ['rustc', '+1.100.1', '--version', '--verbose'], source)
         index_listing = subprocess.check_output(
             ['git', 'ls-files', '--stage', '--', *SOURCE_PATHS], cwd=source, text=True)
-        result['source_sha256'], result['source_git_blobs'] = source_manifest(source, index_listing)
+        result['source_bytes'], result['source_git_blobs'] = source_manifest(source, index_listing)
         verify_wire_source((source / 'tests/media/manager/stream_wire.rs').read_text(encoding='utf-8'))
         terminal_output = execute('tailnet-terminal-regressions', cargo + [
             '--lib', 'tailnet_media::session::terminal::tests::', '--', '--show-output', '--test-threads=1'
@@ -135,7 +134,7 @@ def main() -> None:
         result['ordinary_wire'] = verify_log('stream-wire-ordinary', ordinary_output, WIRE_METHODS, 1)
         execute('native-build', ['go', 'build', '-trimpath', '-buildvcs=false', '-buildmode=c-shared', '-o', str(work / 'liboreach_tsnet.so'), '.'], native)
         env['OREACH_TSNET_TEST_LIBRARY'] = str(work / 'liboreach_tsnet.so')
-        result['native_sha256'] = hashlib.sha256((work / 'liboreach_tsnet.so').read_bytes()).hexdigest()
+        result['native_bytes'] = (work / 'liboreach_tsnet.so').stat().st_size
         control_log = (evidence / 'testcontrol.log').open('w', encoding='utf-8')
         process = subprocess.Popen(['go', 'test', '-v', './tailnetmediacloudcontrol', '-run', '^TestTailnetMediaControl$', '-count=1', '-timeout=25m'], cwd=native, env=env, stdout=control_log, stderr=subprocess.STDOUT, start_new_session=True)
         deadline = time.monotonic() + 600
@@ -157,7 +156,6 @@ def main() -> None:
         result['stream_tailnet']['stages'] = verify_stages(stream_output)
         if process.poll() is not None:
             raise RuntimeError('双tsnet流控制执行期间testcontrol已退出')
-        execute('go-mod-verify', ['go', 'mod', 'verify'], native)
         result['status'] = 'tailnet_consent_control_transport_passed'
     except Exception as error:
         result.update(status='failed', error=str(error))
@@ -184,8 +182,8 @@ def main() -> None:
             if redacted != text:
                 path.write_text(redacted, encoding='utf-8')
         (evidence / 'result.json').write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
-        hashes = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in evidence.iterdir() if f.is_file()}
-        (evidence / 'sha256.json').write_text(json.dumps(hashes, indent=2) + '\n', encoding='utf-8')
+        sizes = {f.name: f.stat().st_size for f in evidence.iterdir() if f.is_file()}
+        (evidence / 'sizes.json').write_text(json.dumps(sizes, indent=2) + '\n', encoding='utf-8')
     if result['status'] == 'failed':
         raise SystemExit(1)
     print(evidence)

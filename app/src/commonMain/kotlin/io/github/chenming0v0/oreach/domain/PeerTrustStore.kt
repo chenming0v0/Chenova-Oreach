@@ -56,6 +56,7 @@ internal data class PeerAttempt(
     val expectedProfileId: String? = null,
     val purpose: SessionPurpose = SessionPurpose.Diagnostic,
     val mediaRole: MediaRole? = null,
+    val temporary: Boolean = false,
 ) {
     fun payload(base: JsonObject): JsonObject = buildJsonObject {
         base.forEach { (key, value) -> put(key, value) }

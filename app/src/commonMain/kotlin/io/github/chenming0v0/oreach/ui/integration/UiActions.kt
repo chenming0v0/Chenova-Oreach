@@ -59,6 +59,11 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
         if (ready is UiResult.Unavailable) ready else tunnelOperation { tunnels.loginAuthKey(action.key) }
     }
     UiAction.LogoutTailscale -> tunnelOperation { tunnels.logout() }
+    is UiAction.IssueAssistCode -> connectionGate.withLock {
+        val profile = accounts.state.value.controls[action.profileId]
+        if (profile?.listeningAt(clock() / 1000) != true || !media.available(MediaRole.Host)) UiResult.Unavailable("本机被控尚未就绪")
+        else UiResult.Completed("验证码已生成", assistCode = connections.issueAssistCode(action.profileId))
+    }
     is UiAction.Discover -> discover(action.device, action.port)
     is UiAction.CancelDiscovery -> connectionGate.withLock {
         val state = connections.state.value
@@ -148,7 +153,7 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
             return@withLock UiResult.Unavailable("请填写对方的登录账号和十位设备验证码")
         sessionMode = UiSessionMode.Control
         media.prepareNextStart()
-        connections.assist(profile, action.username, action.deviceCode)
+        connections.assist(profile, action.username, action.deviceCode, action.routeProfileId)
         UiResult.Accepted("正在连接伙伴设备")
     }
     UiAction.Stop -> { connections.disconnect(); UiResult.Accepted("正在停止连接并释放媒体资源") }

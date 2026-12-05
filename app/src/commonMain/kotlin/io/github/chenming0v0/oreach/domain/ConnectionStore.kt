@@ -218,17 +218,26 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
         }
     }
 
-    internal fun assist(profile: ControlProfile, username: String, deviceCode: String) {
+    suspend fun issueAssistCode(profileId: String): AssistCode {
+        val reply = call("control_plane", buildJsonObject { put("op", "issue_assist_code"); put("profile_id", profileId) })
+        val code = reply.requiredText("verification_code")
+        val expires = reply.integer("expires_at") ?: throw InputFailure("invalid_response")
+        if (!Regex("[0-9A-Z]{10}").matches(code) || expires <= nowMillis() / 1000) throw InputFailure("invalid_response")
+        return AssistCode(code, expires)
+    }
+
+    internal fun assist(profile: ControlProfile, username: String, deviceCode: String, routeProfileId: String? = null) {
         selectDevice(null)
         runOperation("正在连接伙伴设备", LinkPhase.Connecting) {
             tailnetAttempt = null
             attempt = PeerAttempt(null, null, expectedProfileId = profile.profileId,
-                purpose = SessionPurpose.RemoteControl, mediaRole = MediaRole.Client)
+                purpose = SessionPurpose.RemoteControl, mediaRole = MediaRole.Client, temporary = true)
             mutable.value = mutable.value.copy(purpose = SessionPurpose.RemoteControl, activeProfileId = profile.profileId)
             val reply = try {
                 call("control_plane", buildJsonObject {
                     put("op", "assist"); put("profile_id", profile.profileId)
                     put("target_username", username); put("target_device_code", deviceCode)
+                    put("idempotency_key", decisionKey()); routeProfileId?.let { put("route_profile_id", it) }
                 })
             } catch (cancelled: CancellationException) { throw cancelled
             } catch (error: Exception) {
@@ -336,7 +345,7 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
             val context = prepareAttempt(device)
             if (context.expectedPublicKey != null && context.expectedPublicKey != session.initiator.publicKey) throw InputFailure("identity_changed")
             // 本次明确确认的公钥也约束随后 status 报告的认证身份。
-            attempt = context.copy(confirmedPublicKey = session.initiator.publicKey, expectedSessionId = session.id, expectedProfileId = profile.profileId,
+            attempt = context.copy(temporary = session.assisted, confirmedPublicKey = session.initiator.publicKey, expectedSessionId = session.id, expectedProfileId = profile.profileId,
                 purpose = purpose, mediaRole = if (purpose == SessionPurpose.RemoteControl) MediaRole.Host else null)
             val payload = if (automatic) buildJsonObject {
                 put("op", "join_same_account"); put("profile_id", session.profileId); put("session_id", session.id)
@@ -520,12 +529,12 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
             }
             if (result.mediaAuthorization?.let { it.expiresAt <= nowMillis() / 1000 } == true) throw InputFailure("session_expired")
             val authenticated = peer.copy(device = device)
-            if (pin == null) trust?.remember(authenticated)
+            if (pin == null && context?.temporary != true) trust?.remember(authenticated)
             attempt = (context ?: PeerAttempt(device, pin)).copy(device = device, expectedPublicKey = peer.publicKey,
                 expectedSessionId = context?.expectedSessionId ?: if (mediaAuthorized) peer.sessionId else null,
                 expectedProfileId = context?.expectedProfileId ?: if (mediaAuthorized) json.text("profile_id") else null)
             result.mediaAuthorization?.let { handoffMedia(current, it) }
-            return result.copy(authenticatedPeer = authenticated.copy(remembered = trust != null), identityConflict = null)
+            return result.copy(authenticatedPeer = authenticated.copy(remembered = trust != null && context?.temporary != true), identityConflict = null)
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (error: Exception) {
             // 数据不完整或身份不符时关闭原生会话，禁止留下无法核验的活动连接。

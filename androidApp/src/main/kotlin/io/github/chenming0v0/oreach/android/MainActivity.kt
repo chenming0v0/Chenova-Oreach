@@ -59,9 +59,7 @@ class MainActivity : ComponentActivity() {
                 if (requiresLocalNetwork(operation, payload)) permissions.requireNetworkPermission()
                 if (operation in setOf("listen", "connect")) permissions.requestSessionNotification()
                 val trusted = applicationState.platform.payload(operation, payload)
-                return applicationState.sessions.request(operation, trusted).also {
-                    applicationState.platform.completed(operation, payload)
-                }
+                return applicationState.sessions.request(operation, trusted)
             }
             override fun shutdown() = applicationState.sessions.shutdown()
         }

@@ -92,6 +92,7 @@ pub(crate) struct Profile {
     pub lease_io: Mutex<()>,
     pub desired_listen: AtomicU64,
     pub same_account_host: bool,
+    pub assist_invitation: Mutex<Option<(String, u64)>>,
     pub decisions: Mutex<HashMap<String, DecisionRecord>>,
     pub state: Mutex<State>,
     pub transport: Mutex<Option<TransportCancellation>>,
@@ -342,6 +343,7 @@ pub(super) fn register(
         lease_io: Mutex::new(()),
         desired_listen: AtomicU64::new(0),
         same_account_host: input.same_account_host,
+        assist_invitation: Mutex::new(None),
         decisions: Mutex::new(HashMap::new()),
         decision_io: Mutex::new(()),
         state: Mutex::new(State {
