@@ -56,6 +56,8 @@ enum Input {
         session_id: String,
         expected_revision: u64,
         expected_peer_public_key: String,
+        bind_addr: Option<String>,
+        advertise_addr: Option<String>,
     },
     Reject {
         profile_id: String,
@@ -177,6 +179,8 @@ impl Engine {
                 session_id,
                 expected_revision,
                 expected_peer_public_key,
+                bind_addr,
+                advertise_addr,
             } => {
                 if !self.media_ready(true) {
                     return Err(Error::new("unsupported", "本机媒体共享尚未就绪"));
@@ -195,8 +199,8 @@ impl Engine {
                     grant: control_plane::SessionGrant::MediaSession,
                     route_id: control_plane::random_id()?,
                     session_id: Some(session_id.clone()),
-                    bind_addr: crate::default_bind(),
-                    advertise_addr: None,
+                    bind_addr: bind_addr.unwrap_or_else(crate::default_bind),
+                    advertise_addr,
                 };
                 if let Err(error) = self.start_control(selection, false) {
                     let _ = profile.close_session(&session_id, "connect_failed");

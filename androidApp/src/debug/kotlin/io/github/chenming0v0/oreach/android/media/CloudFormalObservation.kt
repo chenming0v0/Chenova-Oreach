@@ -25,8 +25,11 @@ class CloudFormalObservation {
                     .put("grant", route.optString("grant")))
             }
             operations.put(JSONObject().put("operation", "routes").put("target_device_id", result.getString("target_device_id")).put("available", available))
-        } else if (operation == "connect" || operation == "control_plane" && request.optString("op") == "accept") {
-            operations.put(JSONObject().put("operation", if (operation == "connect") "connect" else "accept"))
+        } else if (operation == "connect") {
+            operations.put(JSONObject().put("operation", "connect"))
+        } else if (operation == "control_plane" && request.optString("op") == "join_same_account") {
+            operations.put(JSONObject().put("operation", "join_same_account")
+                .put("session_id", JSONObject(response).getString("session_id")))
         }
     }
     @Synchronized fun rootComposed() { composed = true }

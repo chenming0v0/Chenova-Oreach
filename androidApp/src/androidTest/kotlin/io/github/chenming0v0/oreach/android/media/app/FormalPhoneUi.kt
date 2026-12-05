@@ -6,7 +6,7 @@ import androidx.test.uiautomator.By
 import io.github.chenming0v0.oreach.android.media.host.CloudUiScroll
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
-import kotlinx.coroutines.runBlocking
+import io.github.chenming0v0.oreach.domain.MediaRole
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -56,32 +56,13 @@ internal class FormalPhoneUi(private val ui: CloudMediaUi) {
     }
     fun connect(host: Boolean, peer: String, target: String?, ready: (() -> Unit)?) {
         if (host) {
-            val label = requireNotNull(io.github.chenming0v0.oreach.android.media.host.CloudUiScroll.find(ui.device, ui.context.packageName, By.text("允许远控本机")))
-            var row = label
-            var switches = row.findObjects(By.checkable(true))
-            while (switches.isEmpty() && row.parent != null) {
-                row = requireNotNull(row.parent); switches = row.findObjects(By.checkable(true))
+            ui.awaitAutomaticHostReady()
+            record("host_ready"); ready?.invoke()
+            ui.await("同账号会话自动建立") {
+                val authorization = ui.app.media.state.value.authorization
+                authorization?.role == MediaRole.Host && authorization.peerPublicKey == peer
             }
-            check(switches.size == 1) { "正式监听行必须有且仅有一个开关" }
-            val toggle = switches.single()
-            if (!toggle.isChecked) clicked(toggle)
-            ui.await("正式监听实际生效", 15_000) {
-                val status = runBlocking { JSONObject(ui.app.native.request("control_plane", """{"op":"status","profile_id":"media75"}""")) }
-                status.getLong("listening_until") > System.currentTimeMillis() / 1000
-            }
-            record("listen_enabled"); ready?.invoke()
-            ui.await("正式控制面待批准请求") {
-                val sessions = runBlocking { JSONObject(ui.app.native.request("control_plane", """{"op":"sessions","profile_id":"media75"}""")) }.getJSONArray("items")
-                (0 until sessions.length()).any { index -> sessions.getJSONObject(index).let {
-                    it.optString("state") == "pending" && it.getString("requested_grant") == "media_session" &&
-                        it.getJSONObject("initiator").getJSONObject("identity_key").getString("public_key") == peer
-                } }
-            }
-            tap("查看协助请求", "requests_opened")
-            tap("核对并批准", "approval_reviewed")
-            tap("确认批准", "approval_confirmed")
-            ui.await("正式批准授权") { ui.app.media.state.value.authorization != null }
-            tap("关闭", "approval_closed")
+            record("session_joined")
         } else {
             val field = requireNotNull(ui.device.wait(Until.findObject(By.clazz("android.widget.EditText")), 5000))
             field.text = requireNotNull(target)

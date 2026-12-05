@@ -31,7 +31,8 @@ def documents(case):
         return {'root': 'PhoneApp', 'root_composed': True,
                 'surface_path': 'PhoneApp/UiPhoneRemoteMount/PhoneRemoteScreen/AndroidMediaContent',
                 'steps': [{'step': step, 'monotonic_ms': index} for index, step in enumerate(HOST_STEPS if host else CLIENT_STEPS[:7])],
-                'operations': [{'operation': 'accept' if host else 'connect'}, {'operation': 'routes', 'available': [
+                'operations': [({'operation': 'join_same_account', 'session_id': 'session-312'} if host else {'operation': 'connect'}),
+                               {'operation': 'routes', 'available': [
                     {'route_id': 'route-fixture', 'profile_id': 'media75', 'grant': 'media_session', 'target_device_id': 'host-device'}]}],
                 'surface_options': [{'session_id': 'session-312', 'generation': '3', 'native_input': not view_only}]}
     consent = {'sdk': 34, 'audio_requested': audio, 'audio_capture': audio, 'input_available': not view_only,
@@ -112,7 +113,7 @@ class VolumeEvidenceFixtures(unittest.TestCase):
 
     def test_rejects_false_volume_playback_and_cleanup_success(self):
         for change in ('unchanged_volume', 'stalled_audio', 'short_audio', 'wrong_sample_generation', 'wrong_sample_media',
-                       'release_not_revoked', 'surface_retained', 'volume_retained', 'host_ports_retained', 'missing_approval'):
+                       'release_not_revoked', 'surface_retained', 'volume_retained', 'host_ports_retained', 'missing_host_join'):
             with self.subTest(change=change):
                 docs = documents('realSessionVolumeControl')
                 host, client, _ = docs
@@ -125,7 +126,7 @@ class VolumeEvidenceFixtures(unittest.TestCase):
                 elif change == 'surface_retained': client['release']['surface_removed'] = False
                 elif change == 'volume_retained': client['release']['volume_available'] = True
                 elif change == 'host_ports_retained': host['stop']['ports_released'] = False
-                elif change == 'missing_approval': host['ui']['operations'] = []
+                elif change == 'missing_host_join': host['ui']['operations'] = []
                 with self.assertRaises(ValueError):
                     self.check_documents(docs, 'realSessionVolumeControl')
 

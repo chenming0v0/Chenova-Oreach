@@ -129,7 +129,7 @@ internal fun SessionPanel(state: ConnectionState, store: ConnectionStore, draft:
                 if (!peer.remembered) Action("核对并记住设备身份", enabled = !state.busy) { store.rememberPeer() }
             }
         }
-        if (state.phase == LinkPhase.Idle) Hint("选择伙伴设备并请求远程控制，或开启本机协助窗口等待伙伴。")
+        if (state.phase == LinkPhase.Idle) Hint("选择同账号设备，查询线路后即可连接。")
         if (state.canStop) Action(if (state.busy) "取消并关闭连接" else "断开 / 停止监听") { store.disconnect() }
         if (state.phase == LinkPhase.Stopping) Hint("正在等待原生请求结束并释放资源，请稍候。")
         Action("重新读取引擎状态", enabled = !state.busy) { store.reload() }

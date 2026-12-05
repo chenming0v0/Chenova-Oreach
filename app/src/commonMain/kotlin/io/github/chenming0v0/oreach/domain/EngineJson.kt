@@ -70,7 +70,7 @@ internal fun noticeForCode(code: String): Notice = Notice(code, when (code) {
     "duplicate_request" -> "这次申请已使用，请刷新线路并重新确认。"
     "transport_closed" -> "伙伴通路已关闭，请刷新线路后重新申请。"
     "not_found" -> "会话已不存在，请刷新当前请求。"
-    "device_offline" -> "目标未在线等待连接，请让伙伴开启协助窗口。"
+    "device_offline" -> "目标设备离线或正在准备远控，请稍后刷新线路。"
     "authorization_denied" -> "会话已拒绝、关闭或授权不匹配。"
     "invalid_state" -> "引擎正在处理上一项操作，请稍后重试。"
     "cancelled" -> "操作已取消。"

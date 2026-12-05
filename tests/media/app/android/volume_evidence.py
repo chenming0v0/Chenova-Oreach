@@ -60,8 +60,11 @@ def _ui(document, host):
     ui, ctx = document['ui'], document['context']
     ordered_steps(ui, HOST_STEPS if host else CLIENT_STEPS[:7])
     operations = ui['operations']
-    require(any(op['operation'] == ('accept' if host else 'connect') for op in operations), 'missing actual UI approval/connect')
-    if not host:
+    if host:
+        require(any(op['operation'] == 'join_same_account' and op.get('session_id') == ctx['session_id']
+                    for op in operations), 'host did not automatically join this session')
+    else:
+        require(any(op['operation'] == 'connect' for op in operations), 'missing actual UI connect')
         require(any(route['route_id'] == ctx['route_id'] and route['profile_id'] == ctx['profile_id'] and
                     route['grant'] == 'media_session' and route['target_device_id'] == ctx['peer_device_id']
                     for op in operations if op['operation'] == 'routes' for route in op['available']), 'route not discovered through UI')
