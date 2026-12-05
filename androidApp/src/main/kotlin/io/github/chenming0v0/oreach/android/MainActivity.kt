@@ -20,13 +20,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.chenming0v0.oreach.EnginePort
+import io.github.chenming0v0.oreach.android.media.AndroidSessionWindow
 import io.github.chenming0v0.oreach.android.permissions.SessionPermissions
 import io.github.chenming0v0.oreach.android.permissions.requiresLocalNetwork
 import io.github.chenming0v0.oreach.ui.integration.UiMounts
@@ -42,7 +41,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var noticeRow: LinearLayout
     private val applicationState get() = application as OreachApplication
     private lateinit var pipWindow: io.github.chenming0v0.oreach.android.media.AndroidPipWindow
-    private lateinit var rootView: FrameLayout
+    internal lateinit var sessionWindow: AndroidSessionWindow
+        private set
     private var pictureInPicture = false
     private var noticeVisible = false
 
@@ -66,7 +66,7 @@ class MainActivity : ComponentActivity() {
         }
         val root = FrameLayout(this)
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        rootView = root
+        sessionWindow = AndroidSessionWindow(window, root) { applicationState.mediaPort.state.value.fullscreen }
         val density = resources.displayMetrics.density
         noticeRow = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -97,13 +97,8 @@ class MainActivity : ComponentActivity() {
         val phoneBack = PhoneBackController()
         val phoneMounts = UiMounts(phoneSession = { mount ->
             DisposableEffect(Unit) {
-                val previousOrientation = requestedOrientation
-                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                applicationState.mediaPort.setRemoteSessionVisible(this@MainActivity, true)
-                onDispose {
-                    applicationState.mediaPort.setRemoteSessionVisible(this@MainActivity, false)
-                    if (!isFinishing && !isDestroyed) requestedOrientation = previousOrientation
-                }
+                val leave = enterRemoteSession()
+                onDispose { leave() }
             }
             UiPhoneRemoteMount(mount)
         })
@@ -155,16 +150,20 @@ class MainActivity : ComponentActivity() {
                 isEnabled = true
             }
         }
-        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
-            val bars = if (pictureInPicture) androidx.core.graphics.Insets.NONE
-                else insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-            WindowInsetsCompat.CONSUMED
-        }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 applicationState.sessions.notice.collect { message -> if (message != null) showNotice(message) }
             }
+        }
+    }
+
+    internal fun enterRemoteSession(): () -> Unit {
+        val previousOrientation = requestedOrientation
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        applicationState.mediaPort.setRemoteSessionVisible(sessionWindow, true)
+        return {
+            applicationState.mediaPort.setRemoteSessionVisible(sessionWindow, false)
+            if (!isFinishing && !isDestroyed) requestedOrientation = previousOrientation
         }
     }
 
@@ -178,20 +177,26 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         applicationState.diagnostics.record("activity.resume")
         applicationState.platform.resume()
-        applicationState.mediaPort.attachWindow(this)
+        applicationState.mediaPort.attachWindow(sessionWindow)
         applicationState.mediaPort.pip.resumed(pipWindow)
     }
 
     override fun onPause() {
         applicationState.diagnostics.record("activity.pause")
         applicationState.mediaPort.pip.paused(pipWindow)
-        if (!applicationState.mediaPort.pip.retainsWindow(pipWindow)) applicationState.mediaPort.detachWindow(this)
+        if (!applicationState.mediaPort.pip.retainsWindow(pipWindow)) applicationState.mediaPort.detachWindow(sessionWindow)
         super.onPause()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (::pipWindow.isInitialized) applicationState.mediaPort.pip.focusChanged(pipWindow, hasFocus)
+        if (hasFocus && ::sessionWindow.isInitialized) sessionWindow.restoreImmersiveBars()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::sessionWindow.isInitialized) sessionWindow.refresh()
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
@@ -199,7 +204,7 @@ class MainActivity : ComponentActivity() {
         pictureInPicture = isInPictureInPictureMode
         applicationState.mediaPort.pip.modeChanged(pipWindow, pictureInPicture)
         noticeRow.visibility = if (!pictureInPicture && noticeVisible) View.VISIBLE else View.GONE
-        ViewCompat.requestApplyInsets(rootView)
+        sessionWindow.pictureInPictureChanged(pictureInPicture)
     }
 
     override fun onStop() {
@@ -212,7 +217,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         applicationState.diagnostics.record("activity.destroy finishing=$isFinishing changingConfiguration=$isChangingConfigurations")
         applicationState.mediaPort.pip.destroyed(pipWindow)
-        applicationState.mediaPort.detachWindow(this)
+        applicationState.mediaPort.detachWindow(sessionWindow)
         captureControls.close()
         // 共享运行时的DisposableEffect把媒体与挂起连接回收交给Application所有者。
         permissions.close()
