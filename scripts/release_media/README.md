@@ -50,7 +50,7 @@ gh workflow run release-media-control2.yml --repo chenming0v0/Chenova-Oreach --r
 
 Windows `app/resources/native`包含当前构建引擎、两个客户端DLL、实际FFmpeg/SDL/Opus及其传递DLL、同次源码构建的tsnet。`app/resources/media/sunshine`包含真实Sunshine、assets/web、shaders、动态加载的zlib及受控host标记。`app/resources/oreach-platform.json`启用内嵌tsnet，官方origin读取可选仓库变量`OREACH_OFFICIAL_ORIGIN`。`media-compliance`随EXE和portable提供完整媒体源码ZIP、Rust/Go实际构建依赖对应源码、Oreach当前源码、SPDX、许可与生产run记录。JVM/JRE继续保留原许可流程。
 
-Android复用当前NDK28.2/API24双ABI媒体包，设置`OREACH_ANDROID_HOST_LIB_DIR`后构建engine，生成该SO的正式UniFFI；应用原有CMake构建同Engine registry的JNI shim。tsnet通过固定Go1.27.1、只读模块图和NDK API24编译器新构建，最终API24设备实际加载是硬门禁。`android.init.gradle`仅注入本目录生成的assets和`tests/release_media/android`测试源，未修改androidApp源码/Gradle。APK的`assets/media-compliance`包含媒体、Rust、Go和Oreach对应源码及许可；分发目录另有可独立下载的源码归档。
+Android复用当前NDK28.2/API24双ABI媒体包，设置`OREACH_ANDROID_HOST_LIB_DIR`后构建engine，生成该SO的正式UniFFI；应用原有CMake构建同Engine registry的JNI shim。tsnet通过固定Go1.27.4、只读模块图和NDK API24编译器新构建，最终API24设备实际加载是硬门禁。`android.init.gradle`仅注入本目录生成的assets和`tests/release_media/android`测试源，未修改androidApp源码/Gradle。APK的`assets/media-compliance`包含媒体、Rust、Go和Oreach对应源码及许可；分发目录另有可独立下载的源码归档。
 
 Android保留现有四个CONTROL2签名secret引用，不读取仓库secret内容、不输出密钥；release仍为arm64正式签名/R8。最终APK必须含engine、host、protocol、sink、tsnet、registry、唯一libc++和JNA，校验ELF64架构/全部DT_NEEDED/SONAME/真实C/JNI导出/16KiB LOAD及ZIP对齐。API24和API37 16KiB继续执行平台smoke，并新增最终APK全部生产库实际加载；这不替代首帧/声音/输入验收。
 

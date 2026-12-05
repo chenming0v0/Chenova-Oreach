@@ -70,7 +70,9 @@ pub(super) fn serve(
     let mut value = session::connected(&direct);
     value["route_id"] = json!(selection.route_id);
     value["source"] = json!(profile.source_kind);
-    value["path"] = json!(if selection.tailcat.is_some(){"tailcat"}else if direct.is_relay() {
+    value["path"] = json!(if selection.tailcat.is_some() {
+        "tailcat"
+    } else if direct.is_relay() {
         "relay-quic"
     } else {
         "direct-quic"
@@ -116,11 +118,7 @@ pub(super) fn serve(
             }
             value["status"] = json!("media_authorized");
             value["media_ready"] = json!(false);
-            value["role"] = json!(if !selection.is_host {
-                "client"
-            } else {
-                "host"
-            });
+            value["role"] = json!(if !selection.is_host { "client" } else { "host" });
             value["generation"] = json!(lease.descriptor().generation);
             *slot.lock().map_err(|_| Error::io())? = Some(reference.clone());
             profile.established.store(true, Ordering::Release);

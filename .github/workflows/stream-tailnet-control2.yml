@@ -61,7 +61,7 @@ jobs:
           python-version: '3.12.8'
       - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00
         with:
-          go-version: '1.27.1'
+          go-version: '1.27.4'
           cache: false
       - name: Install fixed Rust toolchain
         run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt
@@ -77,11 +77,11 @@ jobs:
             cargo +1.100.1 fmt --manifest-path engine/Cargo.toml -p oreach-core
             git diff -- '*.rs' > "$RUNNER_TEMP/stream-tailnet-preflight/rustfmt.diff"
             python - <<'PYFMT'
-          import hashlib, json, os
+          import json, os
           from pathlib import Path
           root = Path(os.environ['RUNNER_TEMP']) / 'stream-tailnet-preflight'
           record = {key: os.environ[key] for key in ['OREACH_SOURCE_SHA', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT']}
-          record['rustfmt_diff_sha256'] = hashlib.sha256((root / 'rustfmt.diff').read_bytes()).hexdigest()
+          record['rustfmt_diff_bytes'] = (root / 'rustfmt.diff').stat().st_size
           (root / 'format-review.json').write_text(json.dumps(record, indent=2) + '\n')
           PYFMT
             exit "$format_status"

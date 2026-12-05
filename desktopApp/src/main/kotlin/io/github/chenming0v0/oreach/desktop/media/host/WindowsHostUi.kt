@@ -47,7 +47,7 @@ fun WindowsHostUi(
             HostPermissionState.Phase.AwaitingConsent -> "等待你的授权"
             HostPermissionState.Phase.Preparing -> "正在准备屏幕共享"
             HostPermissionState.Phase.Ready -> "屏幕已就绪，等待对方连接"
-            HostPermissionState.Phase.Pairing -> "正在安全配对"
+            HostPermissionState.Phase.Pairing -> "正在验证媒体证书"
             HostPermissionState.Phase.Active -> "对方正在连接本机屏幕"
             HostPermissionState.Phase.Stopping -> "正在停止共享并释放输入"
             HostPermissionState.Phase.Closed -> "屏幕共享已结束"

@@ -28,7 +28,7 @@ internal fun SavedDevices(state: DeviceLibraryState, onTarget: (SavedDevice) -> 
         Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             val items = state.devices.filter { if (list == "收藏设备") it.favorite else it.lastConnectedAt != null }
             if (items.isEmpty()) Hint(if (list == "收藏设备") "还没有收藏设备，可在设备详情中收藏。" else "还没有成功连接记录。")
-            items.forEach { device -> Action("${device.name} · ${device.profileId?.let { "服务器 $it" } ?: "手动配对"}") { onTarget(device); list = null } }
+            items.forEach { device -> Action("${device.name} · ${device.profileId?.let { "服务器 $it" } ?: "手动邀请"}") { onTarget(device); list = null } }
             Hint("选择后使用该设备记录已记住的身份核验；重新连接需要伙伴提供新的有效邀请。")
             Action("关闭") { list = null }
         }

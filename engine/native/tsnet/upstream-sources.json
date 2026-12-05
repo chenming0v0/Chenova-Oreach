@@ -29,7 +29,7 @@
       "url": "https://raw.githubusercontent.com/tailscale/tailscale/6a92f86aceb2/wgengine/netstack/netstack.go"
     },
     {
-      "url": "https://raw.githubusercontent.com/google/gvisor/a6f909f08a72/pkg/tcpip/adapters/gonet/gonet.go"
+      "url": "https://raw.githubusercontent.com/google/gvisor/0303b2605d5e/pkg/tcpip/adapters/gonet/gonet.go"
     },
     {
       "url": "https://github.com/tailscale/tailcat/tree/v0.8.0"

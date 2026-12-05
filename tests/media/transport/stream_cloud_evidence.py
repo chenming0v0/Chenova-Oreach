@@ -2,7 +2,7 @@
 """保留424全部方法并登记438生产包预算；共用原严格日志和来源校验。"""
 from cloud_evidence import (
     GO, ORNOVA_SHA, PYTHON, RUST, archive, check_lock, checksums, dump,
-    output, sha, sources, test_summary,
+    output, file_size, sources, test_summary,
 )
 from cloud_evidence import STREAM_TESTS as BASE_TESTS
 

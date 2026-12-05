@@ -37,19 +37,13 @@ impl AttemptKey {
         Ok(())
     }
 }
-impl PairingPin {
-    pub fn validate(&self) -> MediaResult<()> {
-        AttemptKey {
-            media_id: self.media_id,
-            generation: self.generation,
-            attempt_id: self.attempt_id.clone(),
-        }
-        .validate()
-    }
-}
 impl PairPrepare {
     pub fn validate(&self) -> MediaResult<()> {
-        if !bounded(&self.client_unique_id, 128) || !bounded(&self.client_name, 128) {
+        if !bounded(&self.client_unique_id, 128)
+            || !bounded(&self.client_name, 128)
+            || self.client_certificate.is_empty()
+            || self.client_certificate.len() > 16384
+        {
             return Err(bad(MediaStage::Pairing, "配对客户端标识无效"));
         }
         Ok(())
@@ -81,6 +75,11 @@ impl PairingMessage {
         }
         match &self.payload {
             PairingPayload::Prepare { request } => request.validate(),
+            PairingPayload::Armed { server_certificate }
+                if server_certificate.is_empty() || server_certificate.len() > 16384 =>
+            {
+                Err(bad(MediaStage::Pairing, "主机证书长度无效"))
+            }
             PairingPayload::Completed { success, error } if *success == error.is_some() => {
                 Err(bad(MediaStage::Pairing, "配对完成结果与错误字段不一致"))
             }

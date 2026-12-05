@@ -23,8 +23,8 @@ pub(crate) struct Selection {
     pub route_id: String,
     pub session_id: Option<String>,
     pub is_host: bool,
-    pub tailcat:Option<super::tailcat::Endpoint>,
-    pub owner:Option<Arc<super::sponsored::Owner>>,
+    pub tailcat: Option<super::tailcat::Endpoint>,
+    pub owner: Option<Arc<super::sponsored::Owner>>,
     pub bind_addr: String,
     pub advertise_addr: Option<String>,
 }
@@ -57,8 +57,15 @@ pub(crate) fn start(
     let join = std::thread::Builder::new()
         .name("oreach-coordination".into())
         .spawn(move || {
-            let mut tailcat_link=None;
-            let outcome = establish(&mut tailcat_link,&identity, &selection, &signal, &transport_signal, &snapshot);
+            let mut tailcat_link = None;
+            let outcome = establish(
+                &mut tailcat_link,
+                &identity,
+                &selection,
+                &signal,
+                &transport_signal,
+                &snapshot,
+            );
             match outcome {
                 Ok((transport, authorization, relay))
                     if !signal.load(Ordering::Acquire) && p.check().is_ok() =>
@@ -87,6 +94,7 @@ pub(crate) fn start(
                     let _ = reply.send(Err(Error::new("cancelled", "连接已取消")));
                 }
                 Err(e) => {
+                    eprintln!("协调连接结束: {}", e.code);
                     if !signal.load(Ordering::Acquire) {
                         session::failed(&snapshot, &e);
                     }
@@ -235,7 +243,7 @@ fn request_punch_grant(
 }
 
 fn establish(
-    tailcat_link:&mut Option<oreach_tunnel::AssistLink>,
+    tailcat_link: &mut Option<oreach_tunnel::AssistLink>,
     identity: &Identity,
     s: &Selection,
     cancel: &Arc<AtomicBool>,
@@ -246,18 +254,65 @@ fn establish(
     SessionAuthorization,
     Option<super::relay::Lifetime>,
 )> {
-    let mut host_admitted=false;
-    establish_path(tailcat_link,identity,s,cancel,transport_cancel,snapshot,&mut host_admitted).or_else(|error| {
-        if (s.is_host && !host_admitted) || cancel.load(Ordering::Acquire) || !matches!(error.code.as_str(),"timeout"|"punch_timeout"|"handshake_timeout"|"unavailable"|"io") {return Err(error);}
-        let Some(id)=&s.session_id else{return Err(error);};
-        let path=format!("/v0/sessions/{id}");
-        let current=s.profile.api_cancel("GET",&path,None,None,cancel)?;
-        if current["route_kind"]!="sponsored" || current["state"]!="accepted" {return Err(error);}
-        s.profile.api_cancel("POST",&format!("{path}/fallback"),Some(json!({})),None,cancel)?;
-        establish_path(tailcat_link,identity,s,cancel,transport_cancel,snapshot,&mut host_admitted)
+    let mut host_admitted = false;
+    establish_path(
+        tailcat_link,
+        identity,
+        s,
+        cancel,
+        transport_cancel,
+        snapshot,
+        &mut host_admitted,
+    )
+    .or_else(|error| {
+        if (s.is_host && !host_admitted)
+            || cancel.load(Ordering::Acquire)
+            || !matches!(
+                error.code.as_str(),
+                "timeout" | "punch_timeout" | "handshake_timeout" | "unavailable" | "io"
+            )
+        {
+            return Err(error);
+        }
+        let Some(id) = &s.session_id else {
+            return Err(error);
+        };
+        let path = format!("/v0/sessions/{id}");
+        let current = s.profile.api_cancel("GET", &path, None, None, cancel)?;
+        if current["route_kind"] != "sponsored" || current["state"] != "accepted" {
+            return Err(error);
+        }
+        s.profile.api_cancel(
+            "POST",
+            &format!("{path}/fallback"),
+            Some(json!({})),
+            None,
+            cancel,
+        )?;
+        establish_path(
+            tailcat_link,
+            identity,
+            s,
+            cancel,
+            transport_cancel,
+            snapshot,
+            &mut host_admitted,
+        )
     })
 }
-fn establish_path(tailcat_link:&mut Option<oreach_tunnel::AssistLink>,identity:&Identity,s:&Selection,cancel:&Arc<AtomicBool>,transport_cancel:&CancelHandle,snapshot:&session::Snapshot,host_admitted:&mut bool)->Result<(DirectSession,SessionAuthorization,Option<super::relay::Lifetime>)>{
+fn establish_path(
+    tailcat_link: &mut Option<oreach_tunnel::AssistLink>,
+    identity: &Identity,
+    s: &Selection,
+    cancel: &Arc<AtomicBool>,
+    transport_cancel: &CancelHandle,
+    snapshot: &session::Snapshot,
+    host_admitted: &mut bool,
+) -> Result<(
+    DirectSession,
+    SessionAuthorization,
+    Option<super::relay::Lifetime>,
+)> {
     let p = &s.profile;
     let target = s.is_host;
     if s.relay && s.grant != SessionGrant::MediaSession {
@@ -305,7 +360,7 @@ fn establish_path(tailcat_link:&mut Option<oreach_tunnel::AssistLink>,identity:&
             .get_mut(&id)
             .ok_or_else(|| Error::new("permission_denied", "没有本机明确批准的会话"))?
             .consume(&value, s.expected_key, s.grant)?;
-        *host_admitted=true;
+        *host_admitted = true;
     }
     session::publish(
         snapshot,
@@ -337,15 +392,24 @@ fn establish_path(tailcat_link:&mut Option<oreach_tunnel::AssistLink>,identity:&
     let accepted_expiry = material::coordination_expiry(&value)?;
     // 已接受后的候选和握手阶段同样接受邮箱终态取消。
     p.established.store(true, Ordering::Release);
-    while value["route_kind"]=="sponsored" && value["route_offer"].is_null() {
-        if Instant::now()>=deadline{return Err(Error::timeout());}
-        pause(cancel,p,Duration::from_millis(300))?;
-        value=p.api_cancel("GET",&format!("/v0/sessions/{id}"),None,None,cancel)?;
-        material::validate(&value,identity,target,&s.expected_key,s.grant,clock.upper())?;
+    while value["route_kind"] == "sponsored" && value["route_offer"].is_null() {
+        if Instant::now() >= deadline {
+            return Err(Error::timeout());
+        }
+        pause(cancel, p, Duration::from_millis(300))?;
+        value = p.api_cancel("GET", &format!("/v0/sessions/{id}"), None, None, cancel)?;
+        material::validate(
+            &value,
+            identity,
+            target,
+            &s.expected_key,
+            s.grant,
+            clock.upper(),
+        )?;
     }
-    let sponsored=value["route_kind"]=="sponsored";
-    let use_relay=s.relay || value["route_relay"]==true;
-    let generation=if sponsored && use_relay {2}else{1};
+    let sponsored = value["route_kind"] == "sponsored";
+    let use_relay = s.relay || value["route_relay"] == true;
+    let generation = if sponsored && use_relay { 2 } else { 1 };
     let mut relay = if use_relay {
         Some(super::relay::prepare(
             p.clone(),
@@ -359,25 +423,44 @@ fn establish_path(tailcat_link:&mut Option<oreach_tunnel::AssistLink>,identity:&
         None
     };
     let mut socket = None;
-    let mut tunnel_peer=None;
-    let candidates = if value["route_kind"]=="tailcat" {
-        let endpoint=s.tailcat.as_ref().ok_or_else(||Error::new("unsupported","临时 TS 线路不可用"))?;
-        let udp=std::net::UdpSocket::bind((std::net::Ipv4Addr::LOCALHOST,0)).map_err(|_|Error::io())?;
-        let port=udp.local_addr().map_err(|_|Error::io())?.port();
-        let (link,local)=endpoint.open(p,&id,&value,port,cancel)?;
-        *tailcat_link=Some(link); tunnel_peer=Some(local);socket=Some(udp);
-        vec![json!({"kind":"host","transport":"udp","address":"127.0.0.1","port":port,"expires_at":(clock.lower()+55).min(accepted_expiry)})]
+    let mut tunnel_peer = None;
+    let candidates = if value["route_kind"] == "tailcat" {
+        let endpoint = s
+            .tailcat
+            .as_ref()
+            .ok_or_else(|| Error::new("unsupported", "临时 TS 线路不可用"))?;
+        let udp = std::net::UdpSocket::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+            .map_err(|_| Error::io())?;
+        let port = udp.local_addr().map_err(|_| Error::io())?.port();
+        let (link, local) = endpoint.open(p, &id, &value, port, cancel)?;
+        *tailcat_link = Some(link);
+        tunnel_peer = Some(local);
+        socket = Some(udp);
+        vec![
+            json!({"kind":"host","transport":"udp","address":"127.0.0.1","port":port,"expires_at":(clock.lower()+55).min(accepted_expiry)}),
+        ]
     } else if let Some(prepared) = &relay {
         vec![super::relay::candidate(prepared, &value, clock)?]
     } else {
         let (udp, addr) = material::socket(&s.bind_addr, s.advertise_addr.as_deref())?;
         let session_expiry = accepted_expiry.min(number(&value, "expires_at")?);
-        let mut gathered = if sponsored { vec![json!({"kind":"host","transport":"udp","address":addr.ip().to_string(),"port":addr.port(),"expires_at":session_expiry.min(clock.lower()+55)})] } else { super::candidates::gather(p, &udp, addr, session_expiry, clock.lower(), cancel)? };
+        let mut gathered = if sponsored {
+            vec![
+                json!({"kind":"host","transport":"udp","address":addr.ip().to_string(),"port":addr.port(),"expires_at":session_expiry.min(clock.lower()+55)}),
+            ]
+        } else {
+            super::candidates::gather(p, &udp, addr, session_expiry, clock.lower(), cancel)?
+        };
         if sponsored {
-            if let Ok(server)=super::sponsored::stun(&value["route_offer"],cancel) {
-                if let Ok(mapped)=ornova::stun::discover(&udp,server,Duration::from_millis(350)) {
-                    if !gathered.iter().any(|item|item["address"]==mapped.ip().to_string() && item["port"]==mapped.port()) {
-                        if gathered.len()<8 {gathered.push(json!({"kind":"srflx","transport":"udp","address":mapped.ip().to_string(),"port":mapped.port(),"expires_at":session_expiry.min(clock.lower()+55)}));}
+            if let Ok(server) = super::sponsored::stun(&value["route_offer"], cancel) {
+                if let Ok(mapped) = ornova::stun::discover(&udp, server, Duration::from_millis(350))
+                {
+                    if !gathered.iter().any(|item| {
+                        item["address"] == mapped.ip().to_string() && item["port"] == mapped.port()
+                    }) {
+                        if gathered.len() < 8 {
+                            gathered.push(json!({"kind":"srflx","transport":"udp","address":mapped.ip().to_string(),"port":mapped.port(),"expires_at":session_expiry.min(clock.lower()+55)}));
+                        }
                     }
                 }
             }
@@ -423,6 +506,11 @@ fn establish_path(tailcat_link:&mut Option<oreach_tunnel::AssistLink>,identity:&
     if receipt["session_id"] != id || receipt["candidate_generation"] != generation {
         return Err(Error::new("invalid_response", "候选发布回执不匹配"));
     }
+    let candidate_deadline = if sponsored && !use_relay {
+        Instant::now() + Duration::from_secs(10)
+    } else {
+        deadline
+    };
     let mut material = loop {
         p.check()?;
         value = p.api_cancel("GET", &format!("/v0/sessions/{id}"), None, None, cancel)?;
@@ -440,24 +528,31 @@ fn establish_path(tailcat_link:&mut Option<oreach_tunnel::AssistLink>,identity:&
         if material::coordination_expiry(&value)? != accepted_expiry {
             return Err(Error::new("permission_denied", "已批准协调截止发生变化"));
         }
-        if sponsored && !use_relay && value["route_relay"]==true {return Err(Error::timeout());}
+        if sponsored && !use_relay && value["route_relay"] == true {
+            return Err(Error::timeout());
+        }
         if let Some(material) =
             material::materials_for_path(&value, s.grant, clock.upper(), use_relay)?
         {
             break material;
         }
-        if Instant::now() >= deadline {
+        if Instant::now() >= candidate_deadline {
             return Err(Error::timeout());
         }
-        pause(cancel, p, Duration::from_secs(4))?;
+        pause(cancel, p, Duration::from_secs(1))?;
     };
     if cancel.load(Ordering::Acquire) {
         return Err(Error::new("cancelled", "连接已取消"));
     }
-    if let Some(local)=tunnel_peer {
+    if let Some(local) = tunnel_peer {
         // 公钥与准入仍来自主服务。隧道地址由本机已连接的 Tailcat 句柄给出。
-        material.initiator_candidates=vec![local];
-        material.approved.responder_candidates=vec![ornova::invite::Candidate{kind:"host".into(),family:4,ip:local.ip(),port:local.port()}];
+        material.initiator_candidates = vec![local];
+        material.approved.responder_candidates = vec![ornova::invite::Candidate {
+            kind: "host".into(),
+            family: 4,
+            ip: local.ip(),
+            port: local.port(),
+        }];
     }
     let authorization = SessionAuthorization::new(&value, !target, s.grant, clock)?;
     super::wipe_json(&mut value);

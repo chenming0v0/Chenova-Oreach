@@ -16,6 +16,7 @@ internal fun UiSnapshot.remoteInfo(): RemoteSessionInfo {
     val peer = connection.authenticatedPeer?.device?.takeIf { it.id == auth.peerDeviceId && it.profileId == auth.profileId }
     val tailnetPath = remoteTailnetPath()
     val transportLabel = if (source == RemoteSource.TAILSCALE) tailnetPath?.label else when (connection.activePath.takeIf { connection.activeRouteId == auth.routeId }) {
+        "tailcat" -> "临时 Tailscale"
         "direct", "direct-quic" -> "打洞直连"
         "relay", "relay-quic" -> "中转"
         else -> null

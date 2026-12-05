@@ -48,7 +48,7 @@ def check(dependencies=None, patched=None):
     symbols = sorted(set(re.findall(r'oreach_media_client_\w+_v1(?=\()', header)))
     for symbol in symbols:
         assert len(re.findall(r'OM_EXPORT int32_t OREACH_MEDIA_CALL '+symbol+r'\(', native)) == 1, symbol
-    assert len(symbols) == 11
+    assert len(symbols) == 12
     callbacks = (ROOT/'engine/media-client/native/callbacks.c').read_text()
     assert 'OREACH_MEDIA_EVENT_FRAME_PRESENTED' not in callbacks
     assert 'du->bufferList' in callbacks and 'au.size()==(size_t)du->fullLength' in callbacks
@@ -57,7 +57,7 @@ def check(dependencies=None, patched=None):
     assert 'CURLOPT_SSL_VERIFYPEER,1L' in http and 'CRYPTO_memcmp' in http
     assert 'CURLOPT_SSL_VERIFYPEER,0' not in http
     session = (ROOT/'engine/media-client/src/session.rs').read_text()
-    assert session.index('pairing::arm(') < session.index('client.pair(')
+    assert session.index('pairing::arm(') < session.index('client.authenticate(')
     assert 'client.launch(' in session and 'client.library.start' in session
     assert not any('register_surface_v1(' in p.read_text() for p in (ROOT/'engine/media-client').rglob('*.rs'))
     module = load('protocol_abi', ROOT/'tests/media/protocol/native_client.py')

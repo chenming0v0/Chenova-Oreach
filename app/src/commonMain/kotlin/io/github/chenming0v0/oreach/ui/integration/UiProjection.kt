@@ -84,6 +84,7 @@ internal fun UiSnapshot.routeSummaryFor(routeId: String, source: String): String
             "peer_relay" -> "Tailnet 节点中转 · WireGuard 加密"
             else -> "WireGuard 加密 · 路径待确认"
         }
+        path == "tailcat" -> "临时 Tailscale · 端到端加密"
         path == "relay-quic" || path == "relay" -> "中继 · 端到端加密"
         path == "direct-quic" || path == "direct" -> "打洞直连 · 端到端加密"
         else -> "连接路径待确认"
@@ -125,6 +126,10 @@ fun UiSnapshot.hostProfile(): ControlProfile? = account.controls.values.filter {
     .sortedWith(compareBy<ControlProfile> { it.source.ordinal }.thenByDescending { profile ->
         account.identities.firstOrNull { it.id == profile.profileId }?.lastLoginAt ?: 0
     }).firstOrNull()
+
+fun UiSnapshot.assistanceProfiles() = orderedIdentities().filter {
+    it.source != IdentitySource.Tailscale && account.controls[it.id]?.usableAt(nowMillis / 1000) == true
+}
 
 internal data class AssistRouteOption(val id: String?, val label: String)
 

@@ -299,7 +299,7 @@ class RemoteSessionState(
         return null
     }
     fun saveNextStream(value: StreamPreference) {
-        if (nextBitrateDraft == null) nextStreamSaver(value)?.invoke(value)
+        if (nextBitrateDraft == null) nextStreamSaver(value)?.invoke(value) {}
     }
 
     internal fun editNextBitrate(bitrateKbps: Int) {
@@ -327,12 +327,13 @@ class RemoteSessionState(
             return notice
         }
         clearNotice()
-        nextBitrateEdit = edit.copy(saving = true)
-        save(edit.preference)
+        val pending = edit.copy(saving = true)
+        nextBitrateEdit = pending
+        save(edit.preference) { if (nextBitrateEdit === pending) nextBitrateEdit = null }
         return null
     }
 
-    private fun nextStreamSaver(value: StreamPreference): ((StreamPreference) -> Unit)? {
+    private fun nextStreamSaver(value: StreamPreference): ((StreamPreference, () -> Unit) -> Unit)? {
         val configuration = info.streamConfiguration
         val save = actions.saveNextStream
         if (configuration == null || save == null) {

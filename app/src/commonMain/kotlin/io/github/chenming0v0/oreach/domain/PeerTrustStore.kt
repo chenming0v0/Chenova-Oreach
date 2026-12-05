@@ -25,7 +25,7 @@ internal class PeerTrustStore(private val secrets: SecretStore, private val disp
     suspend fun remember(peer: AuthenticatedPeer) = withContext(dispatcher) {
         val key = storageKey(peer.device)
         val previous = secrets.read(key)
-        if (previous != peer.replacesPublicKey && previous != peer.publicKey) throw InputFailure("identity_changed")
+        if (previous != null && previous != peer.publicKey) throw InputFailure("identity_changed")
         requirePeerPublicKey(peer.publicKey)
         coroutineContext.ensureActive()
         secrets.write(key, peer.publicKey)
@@ -44,20 +44,19 @@ data class AuthenticatedPeer(
     val publicKey: String,
     val sessionId: String,
     val remembered: Boolean = false,
-    val replacesPublicKey: String? = null,
 )
 
-data class PairingConflict(val device: SavedDevice, val publicKey: String)
+data class IdentityConflict(val device: SavedDevice, val publicKey: String)
 
 internal data class PeerAttempt(
     val device: SavedDevice?,
     val expectedPublicKey: String?,
-    val replacesPublicKey: String? = null,
     val confirmedPublicKey: String? = null,
     val expectedSessionId: String? = null,
     val expectedProfileId: String? = null,
     val purpose: SessionPurpose = SessionPurpose.Diagnostic,
     val mediaRole: MediaRole? = null,
+    val temporary: Boolean = false,
 ) {
     fun payload(base: JsonObject): JsonObject = buildJsonObject {
         base.forEach { (key, value) -> put(key, value) }

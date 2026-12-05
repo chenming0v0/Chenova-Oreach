@@ -108,7 +108,7 @@ impl<'a> Request<'a> {
     pub fn new(op: &'a str, handle: u64, timeout_ms: u32, cancel_id: u64) -> Self {
         Self {
             network_state: None,
-            address:None,
+            address: None,
             op,
             handle,
             timeout_ms,

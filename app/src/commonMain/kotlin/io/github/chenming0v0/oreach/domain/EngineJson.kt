@@ -26,7 +26,7 @@ data class Notice(val code: String, val message: String, val remoteCode: String?
 internal fun noticeFor(error: Throwable): Notice = noticeForCode(
     (error as? InputFailure)?.code ?: listOf(
         "tailnet_service_unreachable", "busy", "authorization_expired", "duplicate_request", "transport_closed", "not_found", "stale_generation", "surface_lost", "capture_revoked", "decoder_unavailable", "queue_full", "port_in_use",
-        "route_expired", "route_unavailable", "source_mismatch", "official_not_configured", "device_configuration",
+        "route_expired", "route_unavailable", "source_mismatch", "official_not_configured", "device_configuration", "assistance_credentials",
         "state_conflict", "session_expired", "device_offline", "authorization_denied", "network_not_initialized", "invalid_state", "cancelled",
         "identity_changed", "invitation_expired", "invalid_input", "invalid_response",
         "registration_closed", "registration_unavailable", "username_taken", "invite_invalid",
@@ -46,6 +46,7 @@ internal fun noticeForCode(code: String): Notice = Notice(code, when (code) {
     "port_in_use" -> "媒体端口被占用，请停止后重新申请连接。"
     "identity_changed" -> "对端身份与邀请不一致，请向对端重新核对邀请。"
     "invitation_expired" -> "邀请已过期，请让对端重新创建。"
+    "assistance_credentials" -> "对方账号或设备验证码不正确，请核对后重试。"
     "invalid_input" -> "输入格式不正确，请检查地址、邀请或账号信息。"
     "registration_username" -> "用户名须为 3–32 位小写英文字母、数字或下划线，例如 chenlin。"
     "registration_password_length" -> "密码须为 10–128 位。"

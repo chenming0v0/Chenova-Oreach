@@ -35,17 +35,24 @@ pub(super) fn fetch(
         cancel,
     )?;
     p.check()?;
-    parse(response,&configuration,session,text(&p.device,"device_id")?,clock)
-}
-pub(in crate::control_plane) fn parse(raw:Value,configuration:&Value,session:&Value,device:&str,clock:ServerClock)->Result<TurnConfig>{
-    let server=configuration_server(configuration)?;
-    let mut response=SecretResponse(raw);
-    validate(
-        &response.0,
+    parse(
+        response,
+        &configuration,
         session,
-        device,
-        clock.upper(),
-    )?;
+        text(&p.device, "device_id")?,
+        clock,
+    )
+}
+pub(in crate::control_plane) fn parse(
+    raw: Value,
+    configuration: &Value,
+    session: &Value,
+    device: &str,
+    clock: ServerClock,
+) -> Result<TurnConfig> {
+    let server = configuration_server(configuration)?;
+    let mut response = SecretResponse(raw);
+    validate(&response.0, session, device, clock.upper())?;
     if response.0["urls"] != configuration["urls"] || response.0["realm"] != configuration["realm"]
     {
         return Err(Error::new(
@@ -53,8 +60,11 @@ pub(in crate::control_plane) fn parse(raw:Value,configuration:&Value,session:&Va
             "TURN凭据与已验证实例配置不符",
         ));
     }
-    let credential_deadline = clock.deadline(number(&response.0, "credential_expires_at")?)?;
-    let session_deadline = clock.deadline(number(session, "expires_at")?)?;
+    let credential_deadline = clock.deadline(
+        number(&response.0, "credential_expires_at")?.min(number(session, "expires_at")?),
+    )?;
+    let session_deadline = clock
+        .deadline(number(session, "expires_at")?.min(number(&response.0, "session_expires_at")?))?;
     let username = secret(&mut response.0, "username")?;
     let password = secret(&mut response.0, "password")?;
     Ok(TurnConfig {
@@ -126,7 +136,8 @@ pub(super) fn validate(v: &Value, session: &Value, device: &str, time: u64) -> R
         || v["session_id"] != session["session_id"]
         || v["device_id"] != device
         || v["requested_grant"] != "media_session"
-        || v["session_expires_at"] != session["expires_at"]
+        || (session["route_kind"] != "sponsored"
+            && v["session_expires_at"] != session["expires_at"])
         || v["refresh_after_seconds"] != 30
         || v["allocation_lifetime_seconds"] != 600
         || v["realm"] != "onexus"
@@ -143,7 +154,11 @@ pub(super) fn validate(v: &Value, session: &Value, device: &str, time: u64) -> R
         ));
     }
     let expires = number(v, "credential_expires_at")?;
-    if expires <= time || expires > time + 60 || expires > number(session, "expires_at")? {
+    if expires <= time
+        || expires > time + 60
+        || expires > number(v, "session_expires_at")?
+        || time >= number(session, "expires_at")?
+    {
         return Err(Error::new("session_expired", "TURN分配准入已到期"));
     }
     super::super::hex_bytes::<16>(text(v, "username")?)?;

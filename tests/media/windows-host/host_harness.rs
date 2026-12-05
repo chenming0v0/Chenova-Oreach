@@ -226,19 +226,7 @@ mod app {
                         request,
                         operation(id),
                     ))
-                    .map(|_| json!({"armed":true}))
-                }
-                "pin" => {
-                    let request: PairingPin = serde_json::from_value(value["request"].take())?;
-                    let host = host.clone();
-                    let lease = lease.clone();
-                    let output = output.clone();
-                    let op = operation(id);
-                    jobs.push(thread::spawn(move || {
-                        let result = block_on(host.submit_pairing_pin(lease, request, op));
-                        send(&output, json!({"request_id":id,"submitted":result.is_ok(),"error":result.err()}));
-                    }));
-                    Ok(json!({"accepted":true}))
+                    .map(|certificate| json!({"armed":true, "server_certificate":certificate}))
                 }
                 "completed" => {
                     let message: PairingMessage = serde_json::from_value(value["message"].take())?;

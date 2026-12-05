@@ -16,6 +16,8 @@ use zeroize::Zeroizing;
 pub(crate) struct Tunnel {
     trusted: Mutex<Option<(PathBuf, Config)>>,
     state: Mutex<Option<Arc<Runtime>>>,
+    network: Mutex<Option<oreach_tunnel::NetworkState>>,
+    assist_library: Mutex<Option<TunnelEngine>>,
     initialize: Mutex<()>,
     closed: AtomicBool,
 }
@@ -87,9 +89,20 @@ impl Tunnel {
         *self.trusted.lock().map_err(|_| Error::io())? = Some((path, config));
         Ok(())
     }
-    pub(crate) fn assist_engine(&self)->Result<TunnelEngine>{
-        let path=self.trusted.lock().map_err(|_|Error::io())?.as_ref().map(|(path,_)|path.clone()).ok_or_else(||Error::new("unsupported","缺少平台配置的 Tailscale 运行库"))?;
-        TunnelEngine::load(path).map_err(error)
+    pub(crate) fn assist_engine(&self) -> Result<TunnelEngine> {
+        let path = self
+            .trusted
+            .lock()
+            .map_err(|_| Error::io())?
+            .as_ref()
+            .map(|(path, _)| path.clone())
+            .ok_or_else(|| Error::new("unsupported", "缺少平台配置的 Tailscale 运行库"))?;
+        let engine = TunnelEngine::load(path).map_err(error)?;
+        if let Some(state) = self.network.lock().map_err(|_| Error::io())?.as_ref() {
+            engine.network_update(state).map_err(error)?;
+        }
+        *self.assist_library.lock().map_err(|_| Error::io())? = Some(engine.clone());
+        Ok(engine)
     }
     pub fn ready(&self) -> bool {
         self.runtime().is_ok()
@@ -173,6 +186,21 @@ impl Tunnel {
             }
             return Ok(value);
         }
+        if let Input::NetworkUpdate { network_state } = input {
+            let network = network_state.into();
+            if let Ok(r) = self.runtime() {
+                r.engine.network_update(&network).map_err(error)?;
+            } else if let Some(engine) = self
+                .assist_library
+                .lock()
+                .map_err(|_| Error::io())?
+                .as_ref()
+            {
+                engine.network_update(&network).map_err(error)?;
+            }
+            *self.network.lock().map_err(|_| Error::io())? = Some(network);
+            return Ok(json!({}));
+        }
         let r = self.runtime()?;
         match input {
             Input::Initialize { .. } => unreachable!(),
@@ -237,12 +265,7 @@ impl Tunnel {
                 self.state.lock().map_err(|_| Error::io())?.take();
                 serde_json::to_value(result?).map_err(|_| Error::io())
             }
-            Input::NetworkUpdate { network_state } => {
-                r.engine
-                    .network_update(&network_state.into())
-                    .map_err(error)?;
-                Ok(json!({}))
-            }
+            Input::NetworkUpdate { .. } => unreachable!(),
         }
     }
     pub fn cancel(&self) {

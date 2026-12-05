@@ -27,9 +27,8 @@ pub(super) enum Command {
         AttemptKey,
         PairPrepare,
         OperationContext,
-        Reply<()>,
+        Reply<String>,
     ),
-    Pin(Arc<SessionLease>, PairingPin, OperationContext, Reply<()>),
     Completed(Arc<SessionLease>, PairingMessage, Reply<()>),
     Stop(MediaContext, Reply<()>),
     Shutdown,
@@ -92,7 +91,6 @@ impl WindowsHost {
                     routes,
                     shared: actor_shared,
                     session: None,
-                    pending_pin: None,
                 }
                 .run(receive);
             })
@@ -122,7 +120,7 @@ impl WindowsHost {
     ) -> MediaFuture<'_, HostPrepared> {
         <Self as HostBackend>::prepare(self, request, operation)
     }
-    /// 必须在发布 offer/允许 getservercert 前绑定当前 host route；取消会先关闭并 join 此路由。
+    /// 必须在发布 offer 前绑定当前 host route；取消会先关闭并 join 此路由。
     pub fn bind_route(&self, context: &MediaContext, route: Arc<RouteLease>) -> MediaResult<()> {
         route.validate()?;
         let mut control = self.shared.control.lock().unwrap();
@@ -155,7 +153,7 @@ impl WindowsHost {
         control.route = Some(route);
         Ok(())
     }
-    /// 接收经授权 client 的 completed；PIN 写入不会调用此入口或产生 verified。
+    /// 接收当前会话客户端的证书验证结果。
     pub fn pairing_completed(
         &self,
         lease: Arc<SessionLease>,
@@ -175,12 +173,11 @@ impl WindowsHost {
         ready.offer.codecs = vec![codec(&encoder)];
         Some(ready)
     }
-    /// 本机诊断不包含 PIN、客户端证书或完整日志；供云端生命周期证据采集。
+    /// 本机诊断不包含客户端证书或完整日志；供云端生命周期证据采集。
     pub fn diagnostics(&self) -> serde_json::Value {
         let control = self.shared.control.lock().unwrap();
         let seen = control.observation.as_ref().map(|v| v.lock().unwrap());
         serde_json::json!({"pid":control.pid, "restarting":control.restart, "stopping":control.stop,
-            "prompt_count":seen.as_ref().map(|v| v.prompts).unwrap_or(0),
             "encoder":seen.as_ref().and_then(|v| v.encoder.as_ref().map(|e| e.implementation())),
             "encoder_hardware":seen.as_ref().and_then(|v| v.encoder.as_ref().and_then(|e| e.hardware())),
             "stream_modes":seen.as_ref().map(|v| v.modes.diagnostics()),
@@ -295,16 +292,8 @@ impl HostBackend for WindowsHost {
         attempt: AttemptKey,
         request: PairPrepare,
         operation: OperationContext,
-    ) -> MediaFuture<'_, ()> {
+    ) -> MediaFuture<'_, String> {
         self.dispatch(|reply| Command::Arm(lease, attempt, request, operation, reply))
-    }
-    fn submit_pairing_pin(
-        &self,
-        lease: Arc<SessionLease>,
-        request: PairingPin,
-        operation: OperationContext,
-    ) -> MediaFuture<'_, ()> {
-        self.dispatch(|reply| Command::Pin(lease, request, operation, reply))
     }
     fn cancel_pairing(&self, attempt: &AttemptKey) -> MediaResult<()> {
         let mut control = self.shared.control.lock().unwrap();
@@ -361,7 +350,6 @@ pub(super) struct Worker {
     routes: Arc<dyn GameStreamRoute>,
     pub(super) shared: Arc<Shared>,
     pub(super) session: Option<Session>,
-    pub(super) pending_pin: Option<crate::pairing_worker::PendingPin>,
 }
 impl Worker {
     pub(super) fn check(
@@ -396,9 +384,6 @@ impl Worker {
                 Ok(Command::Arm(lease, attempt, request, operation, reply)) => {
                     let _ = reply.send(self.arm(lease, attempt, request, operation));
                 }
-                Ok(Command::Pin(lease, request, operation, reply)) => {
-                    self.begin_pin(lease, request, operation, reply);
-                }
                 Ok(Command::Completed(lease, message, reply)) => {
                     let _ = reply.send(self.completed(&lease, message));
                 }
@@ -423,7 +408,6 @@ impl Worker {
                 }
                 Err(mpsc::TryRecvError::Empty) => self.shared.wake.wait(Duration::from_millis(25)),
             }
-            self.poll_pin();
             self.maintenance();
         }
     }
@@ -551,6 +535,99 @@ impl Worker {
         }
         Ok(())
     }
+    fn arm(
+        &mut self,
+        lease: Arc<SessionLease>,
+        attempt: AttemptKey,
+        request: PairPrepare,
+        operation: OperationContext,
+    ) -> MediaResult<String> {
+        self.authorize(&lease)?;
+        self.check(&lease, Some(&operation), true)?;
+        let mut control = self.shared.control.lock().unwrap();
+        if control.ready.is_none() || control.restart || control.stop {
+            return Err(fail(
+                MediaErrorCode::Busy,
+                MediaStage::Pairing,
+                "host 正在恢复或停止",
+            ));
+        }
+        let route = control.route.as_ref().ok_or_else(|| {
+            fail(
+                MediaErrorCode::InvalidState,
+                MediaStage::Route,
+                "配对前必须绑定已授权 host route",
+            )
+        })?;
+        route.validate()?;
+        let session = self.session.as_mut().unwrap();
+        if attempt.media_id != session.request.context.media_id
+            || attempt.generation != session.request.context.generation
+        {
+            return Err(fail(
+                MediaErrorCode::StaleGeneration,
+                MediaStage::Pairing,
+                "attempt 不属于当前 host",
+            ));
+        }
+        attempt.validate()?;
+        request.validate()?;
+        if control.attempt.is_some() {
+            return Err(fail(
+                MediaErrorCode::Busy,
+                MediaStage::Authorization,
+                "当前会话已绑定客户端证书",
+            ));
+        }
+        session
+            .config
+            .authorize_client(&request.client_certificate)?;
+        let certificate = std::fs::read_to_string(&session.config.certificate)
+            .map_err(|e| io(MediaStage::Authorization, "读取主机证书失败", e))?;
+        session
+            .pairing
+            .arm(attempt.clone(), operation.cancellation)?;
+        control.attempt = Some(attempt);
+        Ok(certificate)
+    }
+    fn completed(&mut self, lease: &SessionLease, message: PairingMessage) -> MediaResult<()> {
+        self.authorize(lease)?;
+        self.check(lease, None, true)?;
+        let session = self.session.as_mut().unwrap();
+        let attempt = session.pairing.current.as_ref().ok_or_else(|| {
+            fail(
+                MediaErrorCode::InvalidState,
+                MediaStage::Pairing,
+                "没有当前配对",
+            )
+        })?;
+        message.validate_for(lease, &session.request.context, &attempt.key.attempt_id)?;
+        let PairingPayload::Completed { success, error } = message.payload else {
+            return Err(fail(
+                MediaErrorCode::InvalidInput,
+                MediaStage::Pairing,
+                "要求 pair.completed 消息",
+            ));
+        };
+        session_log::record(
+            "host", "host.handshake_completed",
+            &format!("media_id={} generation={} success={success} method=session_certificate",
+                session.request.context.media_id.0, session.request.context.generation.0), true,
+        );
+        let result = if success { Ok(()) } else { Err(error.unwrap()) };
+        let attempt_id = attempt.key.attempt_id.clone();
+        session.pairing.current.take();
+        {
+            let mut control = self.shared.control.lock().unwrap();
+            control.attempt = None;
+            if !success {
+                control.restart = true;
+                control.ready = None;
+            }
+        }
+        self.emit(BackendEvent::PairingVerified { attempt_id, result });
+        Ok(())
+    }
     fn close_route(&self) -> MediaResult<()> {
         let route = self.shared.control.lock().unwrap().route.clone();
         if let Some(route) = route {
@@ -561,7 +638,6 @@ impl Worker {
         Ok(())
     }
     fn cleanup(&mut self) -> MediaResult<()> {
-        self.finish_pending_pin(Err(cancelled()));
         if let Some(session) = &self.session {
             crate::diagnostics::snapshot("cleanup_begin", session);
         }
@@ -584,7 +660,6 @@ impl Worker {
         Ok(())
     }
     fn restart(&mut self) -> MediaResult<()> {
-        self.finish_pending_pin(Err(cancelled()));
         if let Some(session) = &self.session {
             crate::diagnostics::snapshot("restart_begin", session);
         }
@@ -595,6 +670,7 @@ impl Worker {
         let process_result = session.process.stop();
         route_result?;
         process_result?;
+        session.config.clear_client()?;
         session.pairing.current.take();
         session.active = 0;
         session.disconnected = 0;

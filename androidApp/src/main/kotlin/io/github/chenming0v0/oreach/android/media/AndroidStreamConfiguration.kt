@@ -10,8 +10,8 @@ import org.json.JSONObject
 internal class AndroidStreamConfiguration(
     private val decoderEvidence: () -> String = { MoonlightCapabilities.modeEvidence() },
     private val now: () -> Long = System::currentTimeMillis,
+    val owner: StreamConfigurationOwner = StreamConfigurationOwner(),
 ) {
-    val owner = StreamConfigurationOwner()
 
     fun validate(attempt: StreamStartAttempt, offer: JSONObject) {
         check(offer.getString("session_id") == attempt.key.sessionId &&

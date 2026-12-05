@@ -64,14 +64,6 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
         if (profile?.listeningAt(clock() / 1000) != true || !media.available(MediaRole.Host)) UiResult.Unavailable("本机被控尚未就绪")
         else UiResult.Completed("验证码已生成", assistCode = connections.issueAssistCode(action.profileId))
     }
-    is UiAction.ConnectAssist -> connectionGate.withLock {
-        if (accounts.state.value.controls[action.profileId]?.usableAt(clock() / 1000) != true) UiResult.Unavailable("请先登录主账号")
-        else {
-            sessionMode = UiSessionMode.Control
-            connections.connectAssist(action.profileId, action.account.trim(), action.code.trim().uppercase(), action.routeProfileId)
-            UiResult.Accepted("正在建立远程协助")
-        }
-    }
     is UiAction.Discover -> discover(action.device, action.port)
     is UiAction.CancelDiscovery -> connectionGate.withLock {
         val state = connections.state.value
@@ -108,6 +100,25 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
         }
         else -> UiResult.Unavailable("此设备当前没有可测量的加密会话；可刷新候选线路查看后端测量")
     }
+    is UiAction.ConnectDevice -> {
+        val selected = connectionGate.withLock {
+            val device = action.device
+            var current = connections.state.value
+            if (state.value.isLocalDevice(device) || media.state.value.retainsResources) return@withLock null
+            if (current.selectedDevice?.trustKey != device.trustKey || current.routeTarget != device.id ||
+                !current.routesBusy && current.routes.routes.none { current.canConnectRoute(device, it.id, clock()) }) {
+                if (current.busy) return@withLock null
+                connections.updateRoutes(accounts.state.value, tunnels.state.value)
+                connections.selectDevice(device)
+                connections.discoverRoutes(device.id, purpose = SessionPurpose.RemoteControl)
+            }
+            current = withTimeoutOrNull(30_000) { connections.state.first { !it.routesBusy } } ?: return@withLock null
+            val available = current.routes.routes.filter { current.canConnectRoute(device, it.id, clock()) }
+            available.firstOrNull { it.id == current.routes.selectedId } ?: available.firstOrNull { it.path != "relay-quic" } ?: available.firstOrNull()
+        }
+        if (selected == null) UiResult.Unavailable(connections.state.value.routeNotice?.message ?: "设备当前没有可用线路")
+        else execute(UiAction.Connect(action.device, selected.id, action.mode, true))
+    }
     is UiAction.Connect -> connectionGate.withLock {
         val current = connections.state.value
         val route = current.routes.routes.firstOrNull { it.id == action.routeId }
@@ -130,6 +141,20 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
                 connections.state.value.notice?.let { UiResult.Unavailable(it.message, it.code) } ?: UiResult.Accepted("正在建立设备连接")
             }
         }
+    }
+    is UiAction.Assist -> connectionGate.withLock {
+        val profile = accounts.state.value.controls[action.profileId]
+        if (profile == null || !profile.usableAt(clock() / 1000) || accounts.state.value.identities.none {
+                it.id == action.profileId && it.validAt(clock() / 1000)
+            }) return@withLock UiResult.Unavailable("请先登录伙伴所在的服务器")
+        if (!connections.state.value.canStart || media.state.value.retainsResources) return@withLock UiResult.Unavailable("请先结束当前连接")
+        if (!media.available(MediaRole.Client)) return@withLock UiResult.Unavailable(media.state.value.platform.clientReason)
+        if (!action.username.matches(Regex("[a-z0-9_]{3,32}")) || !action.deviceCode.matches(Regex("[A-Z0-9]{10}")))
+            return@withLock UiResult.Unavailable("请填写对方的登录账号和十位设备验证码")
+        sessionMode = UiSessionMode.Control
+        media.prepareNextStart()
+        connections.assist(profile, action.username, action.deviceCode, action.routeProfileId)
+        UiResult.Accepted("正在连接伙伴设备")
     }
     UiAction.Stop -> { connections.disconnect(); UiResult.Accepted("正在停止连接并释放媒体资源") }
     is UiAction.PrepareReconnect -> {

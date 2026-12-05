@@ -18,7 +18,7 @@ func listenError(err error, network string, address netip.AddrPort) error {
 	if errors.Is(err, syscall.EADDRINUSE) {
 		return fail("address_in_use")
 	}
-	// Tailscale v1.104.1的注册表/UDP Bind使用格式化字符串，丢失底层错误类型。
+	// Tailscale v1.105的注册表/UDP Bind使用格式化字符串，丢失底层错误类型。
 	// 精确匹配该固定版本及本次绑定参数，升级上游时由真实冲突回归约束。
 	registeredNetwork := network
 	if network == "udp" {

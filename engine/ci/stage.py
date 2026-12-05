@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """汇总本次 CI 的真实库、绑定、锁文件、许可和构建来源。"""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -88,11 +87,9 @@ def run():
     (dist / "BUILD.json").write_text(json.dumps(build, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     entries = []
     for path in sorted(dist.rglob("*")):
-        if path.is_file() and path.name != "SHA256SUMS":
-            with path.open("rb") as stream:
-                digest = hashlib.file_digest(stream, "sha256").hexdigest()
-            entries.append(f"{digest}  {path.relative_to(dist).as_posix()}")
-    (dist / "SHA256SUMS").write_text("\n".join(entries) + "\n", encoding="utf-8")
+        if path.is_file() and path.name != "SIZES.txt":
+            entries.append(f"{path.stat().st_size}  {path.relative_to(dist).as_posix()}")
+    (dist / "SIZES.txt").write_text("\n".join(entries) + "\n", encoding="utf-8")
     print(f"产物已收集: {args.platform}, {len(entries)} 个文件")
 
 

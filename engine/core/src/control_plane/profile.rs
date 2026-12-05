@@ -92,7 +92,7 @@ pub(crate) struct Profile {
     pub lease_io: Mutex<()>,
     pub desired_listen: AtomicU64,
     pub same_account_host: bool,
-    pub assist_invitation: Mutex<Option<(String,u64)>>,
+    pub assist_invitation: Mutex<Option<(String, u64)>>,
     pub decisions: Mutex<HashMap<String, DecisionRecord>>,
     pub state: Mutex<State>,
     pub transport: Mutex<Option<TransportCancellation>>,

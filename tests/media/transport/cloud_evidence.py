@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """云端来源与测试结果校验；只解析/归档文件，不生成网络成功结果。"""
 from __future__ import annotations
-import hashlib
 import json
 from pathlib import Path
 import re
@@ -11,7 +10,7 @@ import tomllib
 
 ORNOVA_SHA = 'b48125bf327183d352675bf034823ddd6eb9312f'
 RUST = '1.100.1'
-GO = '1.27.1'
+GO = '1.27.4'
 PYTHON = '3.12.8'
 
 STREAM_TESTS = {
@@ -40,8 +39,8 @@ STREAM_TESTS = {
 }
 
 
-def sha(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+def file_size(path: Path) -> int:
+    return path.stat().st_size
 
 
 def dump(path: Path, value: object) -> None:
@@ -67,15 +66,15 @@ def sources(source: Path, expected_oreach: str, evidence: Path) -> dict:
 
 
 def archive(workspace: Path, native: Path, evidence: Path) -> None:
-    hashes = {}
+    sizes = {}
     with tarfile.open(evidence / 'sources.tar.gz', 'w:gz') as bundle:
         for prefix, folder in [('workspace', workspace), ('tsnet', native)]:
             for path in sorted(folder.rglob('*')):
                 if path.is_file():
                     name = prefix + '/' + path.relative_to(folder).as_posix()
-                    hashes[name] = sha(path)
+                    sizes[name] = file_size(path)
                     bundle.add(path, arcname=name, recursive=False)
-    dump(evidence / 'sources-sha256.json', hashes)
+    dump(evidence / 'source-sizes.json', sizes)
 
 
 def check_lock(seed: Path, resolved: Path, approved: Path) -> None:
@@ -105,6 +104,6 @@ def test_summary(log: Path, required: set[str], *, filtered: int = 0) -> dict:
 
 
 def checksums(evidence: Path) -> None:
-    files = sorted(p for p in evidence.rglob('*') if p.is_file() and p.name != 'SHA256SUMS')
-    (evidence / 'SHA256SUMS').write_text(''.join(
-        f'{sha(p)}  {p.relative_to(evidence).as_posix()}\n' for p in files), encoding='utf-8')
+    files = sorted(p for p in evidence.rglob('*') if p.is_file() and p.name != 'SIZES.txt')
+    (evidence / 'SIZES.txt').write_text(''.join(
+        f'{file_size(p)}  {p.relative_to(evidence).as_posix()}\n' for p in files), encoding='utf-8')

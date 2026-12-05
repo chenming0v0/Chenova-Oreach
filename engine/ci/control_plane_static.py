@@ -64,7 +64,7 @@ def main():
     assert "Zeroizing::new(identity.to_pkcs8_pem()" in source["registration.rs"]
     assert "session::serve(transport, receiver" in source["transport.rs"]
     assert not any(re.search(r"\b(?:transport|session)\.recv\(", content) for content in source.values())
-    assert "coordination::connect(" in source["transport.rs"] and ".registry.listener(" in source["transport.rs"]
+    assert "coordination::connect_with_profile(" in source["transport.rs"] and "listener_with_profile(" in source["transport.rs"]
     assert '.dial(network, peer, None, port' in source["tunnel.rs"]
     assert "permission_denied" in source["tunnel.rs"] and "trusted" in source["tunnel.rs"]
     assert "direct-quic" in source["routes.rs"] and '"path":"relay"' not in source["routes.rs"]
@@ -72,7 +72,10 @@ def main():
     for status in (401, 403, 429):
         assert f"({status}, _)" in source["backend.rs"]
     assert "request_cancellable" in source["backend.rs"] and "shutdown_timeout" in source["backend.rs"]
-    assert not any(re.search(r"\b(?:println|eprintln|dbg)!", content) for content in source.values())
+    # 允许记录错误码和租约修订号。凭据、线路邀请和整份快照不能进入日志。
+    for content in source.values():
+        for log in re.findall(r'\b(?:println|eprintln|dbg)!\s*\((.*?)\);', content, flags=re.S):
+            assert not re.search(r'\b(?:admission_secret|route_offer|route_permit|device_token|account_token|verification_code|pkcs8_pem|value|snapshot)\b', log)
     report = {"result": "static_passed", "files": records, "request_schemas": sorted(expected),
               "registration_vector": "formal OpenAPI byte-for-byte", "rust_compiled": False,
               "real_network_executed": False}

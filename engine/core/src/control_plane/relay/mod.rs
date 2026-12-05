@@ -24,7 +24,7 @@ pub(super) struct Prepared {
 }
 pub(super) struct Lifetime {
     profile: Arc<Profile>,
-    sponsored:bool,
+    sponsored: bool,
     id: String,
     cancel: CancelHandle,
     lease: Option<AllocationLease>,
@@ -32,7 +32,9 @@ pub(super) struct Lifetime {
 impl Drop for Lifetime {
     fn drop(&mut self) {
         self.cancel.cancel();
-        if self.sponsored{return;}
+        if self.sponsored {
+            return;
+        }
         let p = self.profile.clone();
         let id = self.id.clone();
         // 本地数据已停止；远端撤销使用原profile设备token，不更新任何公开状态。
@@ -103,12 +105,16 @@ pub(super) fn prepare(
     }
     let mut lifetime = Lifetime {
         profile: p.clone(),
-        sponsored:session["route_kind"]=="sponsored",
+        sponsored: session["route_kind"] == "sponsored",
         id: text(session, "session_id")?.into(),
         cancel: signal.clone(),
         lease: None,
     };
-    let config = if session["route_kind"]=="sponsored" { super::sponsored::credentials(identity,session,clock,cancel)? }else{ credentials::fetch(&p, session, clock, cancel)? };
+    let config = if session["route_kind"] == "sponsored" {
+        super::sponsored::credentials(identity, session, clock, cancel)?
+    } else {
+        credentials::fetch(&p, session, clock, cancel)?
+    };
     let allocation = TurnAllocation::allocate(config, signal, Duration::from_secs(8))
         .map_err(oreach_mini_backend::failure)?;
     lifetime.lease = Some(allocation.lease());

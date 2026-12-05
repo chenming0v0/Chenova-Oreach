@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/tailscale/tailcat"
+	"tailscale.com/tailcfg"
 	"tailscale.com/types/key"
 	"tailscale.com/types/logger"
 )
@@ -177,38 +178,7 @@ func (r *Runtime) assist(ctx context.Context, req Request) (any, error) {
 		}
 		return assistResult{Handle: id, PublicKey: c.PublicKey().String()}, nil
 	case "assist_listen":
-		var peer key.NodePublic
-		if err := peer.UnmarshalText([]byte(req.PeerID)); err != nil || peer.IsZero() {
-			return nil, fail("invalid_request")
-		}
-		a := &assistLink{}
-		if err := a.bind(req.Port); err != nil {
-			return nil, err
-		}
-		s := &tailcat.Server{Logf: logger.Discard, AllowClient: func(k key.NodePublic) bool { return k == peer }}
-		s.OnUDP = func(port uint16) func(tailcat.ConnPacketConn) {
-			if port != assistPort {
-				return nil
-			}
-			return func(conn tailcat.ConnPacketConn) { a.incoming(conn, false) }
-		}
-		s.OnTCP = func(port uint16) func(net.Conn) {
-			if port != assistPort {
-				return nil
-			}
-			return func(conn net.Conn) { a.incoming(conn, true) }
-		}
-		a.server = s
-		if err := s.StartContext(ctx); err != nil {
-			a.Close()
-			return nil, err
-		}
-		id, err := r.add(0, a)
-		if err != nil {
-			a.Close()
-			return nil, err
-		}
-		return assistResult{Handle: id, Address: string(s.TailcatAddr()), Port: a.local.LocalAddr().(*net.UDPAddr).AddrPort().Port()}, nil
+		return r.listenAssist(ctx, req, nil)
 	default:
 		e, err := r.get(req.Handle)
 		if err != nil {
@@ -240,4 +210,39 @@ func (r *Runtime) assist(ctx context.Context, req Request) (any, error) {
 		go a.incoming(udp, false)
 		return assistResult{Handle: req.Handle, Port: a.local.LocalAddr().(*net.UDPAddr).AddrPort().Port()}, nil
 	}
+}
+
+func (r *Runtime) listenAssist(ctx context.Context, req Request, region *tailcfg.DERPRegion) (any, error) {
+	var peer key.NodePublic
+	if err := peer.UnmarshalText([]byte(req.PeerID)); err != nil || peer.IsZero() {
+		return nil, fail("invalid_request")
+	}
+	a := &assistLink{}
+	if err := a.bind(req.Port); err != nil {
+		return nil, err
+	}
+	s := &tailcat.Server{Region: region, Logf: logger.Discard, AllowClient: func(k key.NodePublic) bool { return k == peer }}
+	s.OnUDP = func(port uint16) func(tailcat.ConnPacketConn) {
+		if port != assistPort {
+			return nil
+		}
+		return func(conn tailcat.ConnPacketConn) { a.incoming(conn, false) }
+	}
+	s.OnTCP = func(port uint16) func(net.Conn) {
+		if port != assistPort {
+			return nil
+		}
+		return func(conn net.Conn) { a.incoming(conn, true) }
+	}
+	a.server = s
+	if err := s.StartContext(ctx); err != nil {
+		a.Close()
+		return nil, err
+	}
+	id, err := r.add(0, a)
+	if err != nil {
+		a.Close()
+		return nil, err
+	}
+	return assistResult{Handle: id, Address: string(s.TailcatAddr()), Port: a.local.LocalAddr().(*net.UDPAddr).AddrPort().Port()}, nil
 }

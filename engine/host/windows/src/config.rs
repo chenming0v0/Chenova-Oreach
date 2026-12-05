@@ -74,7 +74,8 @@ impl HostPaths {
             )
         })?;
         if value["revision"] != SUNSHINE_REVISION
-            || (value["integration"] != 2 && value["integration"] != 3)
+            || value["integration"] != 3
+            || value["session_certificate"] != true
         {
             return Err(fail(
                 MediaErrorCode::Unsupported,
@@ -133,6 +134,7 @@ impl PrivateConfig {
             .open(paths.private_state.join("owner.lock"))
             .map_err(|e| io(MediaStage::HostPrepare, "此应用的 host 状态目录已占用", e))?;
         let root = &paths.private_state;
+        clear_client(root)?;
         let file = root.join("sunshine.conf");
         let certificate = root.join("host-cert.pem");
         let state = root.join("sunshine-state.json");
@@ -196,8 +198,18 @@ impl PrivateConfig {
             })?;
         Ok(format!("{:x}", Sha256::digest(der)))
     }
+    pub fn authorize_client(&self, pem: &str) -> MediaResult<()> {
+        write_private(
+            &self.private.join("oreach-session-client.pem"),
+            pem.as_bytes(),
+        )
+    }
+    pub fn clear_client(&self) -> MediaResult<()> {
+        clear_client(&self.private)
+    }
     pub fn clear_temporary(&self) -> MediaResult<()> {
         for name in [
+            "oreach-session-client.pem",
             "sunshine.conf",
             "apps.json",
             "sunshine-private.log",
@@ -212,6 +224,13 @@ impl PrivateConfig {
             }
         }
         Ok(())
+    }
+}
+fn clear_client(root: &Path) -> MediaResult<()> {
+    match fs::remove_file(root.join("oreach-session-client.pem")) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(io(MediaStage::Authorization, "清理前次会话证书失败", e)),
     }
 }
 fn write_private(path: &Path, bytes: &[u8]) -> MediaResult<()> {

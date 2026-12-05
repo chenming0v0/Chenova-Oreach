@@ -280,31 +280,6 @@
     "direction": "response"
   },
   {
-    "name": "pair-request",
-    "type": "PairingPin",
-    "value": {
-      "schema_version": 1,
-      "media_id": 11,
-      "generation": 2,
-      "attempt_id": "attempt-example-1",
-      "pin": "1234"
-    },
-    "operation": "media.pair",
-    "direction": "request"
-  },
-  {
-    "name": "pair-response",
-    "type": "OperationAccepted",
-    "value": {
-      "schema_version": 1,
-      "operation_id": 22,
-      "media_id": 11,
-      "generation": 2
-    },
-    "operation": "media.pair",
-    "direction": "response"
-  },
-  {
     "name": "input-request",
     "type": "InputBatchRequest",
     "value": {
@@ -589,7 +564,7 @@
         "request": {
           "client_unique_id": "example-persistent-id",
           "client_name": "Oreach",
-          "pin": "1234"
+          "client_certificate": "test-client-public-certificate"
         }
       }
     }
@@ -604,7 +579,8 @@
       "generation": 2,
       "attempt_id": "attempt-example-1",
       "payload": {
-        "kind": "armed"
+        "kind": "armed",
+        "server_certificate": "test-host-public-certificate"
       }
     }
   },
@@ -776,8 +752,7 @@
         "attempt_id": "attempt-example-1"
       },
       "client_unique_id": "example-persistent-id",
-      "client_name": "Oreach",
-      "pin": "1234"
+      "server_certificate": "test-host-public-certificate"
     }
   },
   {
@@ -942,7 +917,7 @@
       "request": {
         "client_unique_id": "example-persistent-id",
         "client_name": "Oreach",
-        "pin": "1234"
+        "client_certificate": "test-client-public-certificate"
       }
     }
   },

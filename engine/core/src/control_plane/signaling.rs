@@ -159,7 +159,7 @@ impl Profile {
             || value["target"]["identity_key"]["public_key"]
                 != self.device["identity_key"]["public_key"]
             || value["initiator"]["identity_key"]["public_key"] != peer_key
-            || number(&value, "revision")? != revision
+            || number(&value, "revision")? < revision
             || number(&value, "expires_at")? <= now()?
         {
             return Err(Error::new("identity_changed", "远控会话身份或期限已变化"));
@@ -169,30 +169,38 @@ impl Profile {
         if peer_id == text(&self.device, "device_id")? {
             return Err(Error::new("permission_denied", "不能远控本机"));
         }
+        let peer_bytes = super::decode::<32>(peer_key)?;
+        if ornova::identity::hex(&ornova::identity::device_id(&peer_bytes)) != peer_id {
+            return Err(Error::new("identity_changed", "发起设备 ID 与公钥不符"));
+        }
         if let Some(challenge) = value.get("assist_challenge_id") {
             let mut invitation = self.assist_invitation.lock().map_err(|_| Error::io())?;
             let time = now()?;
-            if value["state"] != "accepted" || !invitation.as_ref().is_some_and(|(id,expiry)| challenge.as_str() == Some(id.as_str()) && *expiry > time) {
-                return Err(Error::new("permission_denied","设备没有发起这次协助邀请"));
+            if value["state"] != "accepted"
+                || !invitation.as_ref().is_some_and(|(id, expiry)| {
+                    challenge.as_str() == Some(id.as_str()) && *expiry > time
+                })
+            {
+                return Err(Error::new("permission_denied", "设备没有发起这次协助邀请"));
             }
             invitation.take();
         } else {
-        // 此接口按账号授权，设备 ID 和公钥都必须与当前账号可见的设备记录匹配。
-        let peer = self.source.request(
-            "GET",
-            &format!("/v0/devices/{peer_id}"),
-            Some(&self.account_token),
-            None,
-            None,
-            &self.cancel,
-            None,
-        )?;
-        if peer["device_id"] != peer_id || peer["identity_key"]["public_key"] != peer_key {
-            return Err(Error::new(
-                "identity_changed",
-                "发起设备的账号归属或公钥已变化",
-            ));
-        }
+            // 此接口按账号授权，设备 ID 和公钥都必须与当前账号可见的设备记录匹配。
+            let peer = self.source.request(
+                "GET",
+                &format!("/v0/devices/{peer_id}"),
+                Some(&self.account_token),
+                None,
+                None,
+                &self.cancel,
+                None,
+            )?;
+            if peer["device_id"] != peer_id || peer["identity_key"]["public_key"] != peer_key {
+                return Err(Error::new(
+                    "identity_changed",
+                    "发起设备的账号归属或公钥已变化",
+                ));
+            }
         }
         if value["state"] == "pending" {
             return self.decide(
@@ -215,7 +223,7 @@ impl Profile {
                 session_id: id.into(),
                 pending_revision: 0,
                 accepted_revision: revision,
-                peer_key: super::decode(peer_key)?,
+                peer_key: peer_bytes,
                 grant,
                 consumed: false,
             });

@@ -5,6 +5,7 @@ import io.github.chenming0v0.oreach.domain.MediaAuthorization
 import io.github.chenming0v0.oreach.domain.MediaRole
 import io.github.chenming0v0.oreach.domain.MediaTarget
 import io.github.chenming0v0.oreach.domain.StreamStartAttempt
+import io.github.chenming0v0.oreach.domain.StreamConfigurationOwner
 import io.github.chenming0v0.oreach.domain.CurrentStreamTransport
 import android.view.Surface
 import io.github.chenming0v0.oreach.media.client.NativeBridge
@@ -32,12 +33,13 @@ class MediaCoordinator(
     private val native: NativeEnginePort,
     private val bindings: MediaBindings,
     private val diagnostics: AndroidDiagnostics,
+    streamConfigurationOwner: StreamConfigurationOwner,
     private val sessions: () -> SessionController,
 ) : ClientSurfaceSession, ProjectionService.Callbacks {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutable = MutableStateFlow(MediaUiState())
     val state = mutable.asStateFlow()
-    internal val streamConfiguration = AndroidStreamConfiguration()
+    internal val streamConfiguration = AndroidStreamConfiguration(owner = streamConfigurationOwner)
     internal val currentStreamConfiguration = AndroidCurrentStreamConfiguration(streamConfiguration.owner,
         object : CurrentStreamTransport {
             override suspend fun request(operation: String, payload: String): String = when (operation) {
@@ -252,7 +254,7 @@ class MediaCoordinator(
         val target = MediaTarget(operation.getString("media_id").toULong(), operation.getString("generation").toULong())
         mutable.update { it.copy(mediaId = target.mediaId.toLong(), generation = target.generation.toLong(),
             phase = if (host) "preparing_host" else "pairing",
-            detail = if (notices.isEmpty()) "正在准备媒体并执行配对。" else "$notices 正在准备媒体并执行配对。") }
+            detail = if (notices.isEmpty()) "正在准备加密媒体连接。" else "$notices 正在准备加密媒体连接。") }
         diagnostics.record("remote.media.started session=$sessionSerial role=${if (host) "host" else "client"}")
         accepted.complete(raw)
         if (!host) {

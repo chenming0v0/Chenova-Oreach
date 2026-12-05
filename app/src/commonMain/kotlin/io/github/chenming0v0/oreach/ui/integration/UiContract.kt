@@ -36,7 +36,6 @@ sealed interface UiAction {
     data class LoginTailscaleKey(val key: String) : UiAction
     data object LogoutTailscale : UiAction
     data class IssueAssistCode(val profileId: String) : UiAction
-    data class ConnectAssist(val profileId: String, val account: String, val code: String, val routeProfileId: String? = null) : UiAction
     data class Discover(val device: SavedDevice, val port: String = "") : UiAction
     data class CancelDiscovery(val deviceKey: String) : UiAction
     data class SelectRoute(val routeId: String?) : UiAction
@@ -46,6 +45,8 @@ sealed interface UiAction {
     /** 传入当前展示的真实route_id；不重新选线或自动刷新后偷偷替换它。 */
     data class Connect(val device: SavedDevice, val routeId: String, val mode: UiSessionMode,
         val userConfirmed: Boolean) : UiAction
+    data class ConnectDevice(val device: SavedDevice, val mode: UiSessionMode) : UiAction
+    class Assist(val profileId: String, val username: String, val deviceCode: String, val routeProfileId: String? = null) : UiAction
     data object Stop : UiAction
     /** 先停止并释放，再重新发现；调用者仍需确认新的限时线路。 */
     data class PrepareReconnect(val device: SavedDevice, val mode: UiSessionMode) : UiAction

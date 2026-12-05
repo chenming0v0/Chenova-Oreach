@@ -153,10 +153,7 @@ def run(a):
             client.configure(config)
             sinks.collector.mark('configured', context=dict(config['context']), options=dict(config['options']))
             attempt = 'windows-live-first' if round_number == 1 else 'windows-live-restore'
-            if round_number == 1:
-                pair(client, host, attempt=attempt)
-            else:
-                client.pair('0000', attempt)
+            pair(client, host, attempt=attempt)
             sinks.collector.mark('paired', attempt=attempt)
             client.launch()
             sinks.start_client()

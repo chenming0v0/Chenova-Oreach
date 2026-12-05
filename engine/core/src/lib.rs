@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+mod assistance;
 mod backend;
 pub mod control_plane;
 pub mod coordination;

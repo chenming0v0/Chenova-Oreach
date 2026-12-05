@@ -19,7 +19,7 @@ pub(super) fn spawn(
     reference: AuthenticatedSessionRef,
     lease: Arc<oreach_media_api::SessionLease>,
     snapshot: session::Snapshot,
-    owner:Option<Arc<super::sponsored::Owner>>,
+    owner: Option<Arc<super::sponsored::Owner>>,
 ) -> Result<()> {
     if reference
         .authorization
@@ -40,7 +40,7 @@ pub(super) fn spawn(
                     continue;
                 }
                 let started = Instant::now();
-                let result = cycle(&p, &reference, &lease,owner.as_deref());
+                let result = cycle(&p, &reference, &lease, owner.as_deref());
                 let delay = match result {
                     Ok(()) => RENEW_INTERVAL_SECONDS,
                     Err(ref e) if e.code == "rate_limited" => {
@@ -77,7 +77,7 @@ fn cycle(
     p: &Profile,
     reference: &AuthenticatedSessionRef,
     lease: &oreach_media_api::SessionLease,
-    owner:Option<&super::sponsored::Owner>,
+    owner: Option<&super::sponsored::Owner>,
 ) -> Result<()> {
     reference.validate()?;
     lease.validate().map_err(crate::media::request_error)?;
@@ -115,7 +115,9 @@ fn cycle(
             return Err(Error::new("identity_changed", "续租快照ID不匹配"));
         }
         polling::store_session(p, value.clone())?;
-        if let Some(owner)=owner{owner.renew(value,&reference.cancelled)?;}
+        if let Some(owner) = owner {
+            owner.renew(value, &reference.cancelled)?;
+        }
     }
     reference.validate()?;
     if let Err(error) = &renewed {
