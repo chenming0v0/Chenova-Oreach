@@ -9,7 +9,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PRODUCT = 'ChenovaOreachControl2'
-VERSION = '0.2.0-control2.1-beta.3.5'
+VERSION = '0.2.0-control2.1-beta.3.6'
 
 
 def prepare(archive: Path, work: Path):
@@ -38,12 +38,13 @@ def package(work: Path, engine: Path, output: Path):
     shutil.copy2(ROOT / 'scripts/export-windows-diagnostics.ps1', image / 'export-diagnostics.ps1')
     (image / 'Export-Diagnostics.cmd').write_bytes(
         b'@echo off\r\npowershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0export-diagnostics.ps1"\r\npause\r\n')
-    (image / 'DIAGNOSTICS-README.txt').write_text('''Windows 断线诊断版 Beta 3.5
+    (image / 'DIAGNOSTICS-README.txt').write_text('''Windows 自动连接修复版 Beta 3.6
 
 1. 解压到新目录，关闭旧版，再启动 ChenovaOreachControl2.exe。
-2. 诊断默认开启，手机继续使用 Beta 3.4，按原来的方式连接并复现退出。
-3. 退出发生后双击 Export-Diagnostics.cmd，生成的 ZIP 会放在桌面。
-4. 发送电脑 ZIP、手机完整诊断 ZIP，并注明发生时间。
+2. 手机继续使用 Beta 3.4。同账号设备直接连接，无需手动配对、PIN 或二次批准。
+3. 本版修复重连后约 30 秒被踢出；可连接超过两分钟，再切换帧率并重连。
+4. 退出发生后双击 Export-Diagnostics.cmd，生成的 ZIP 会放在桌面。
+5. 发送电脑 ZIP、手机完整诊断 ZIP，并注明发生时间。
 
 日志目录：%LOCALAPPDATA%\\Chenova\\Oreach-Control2\\diagnostics
 engine.log：媒体首次停止来源、错误阶段、原始错误码。

@@ -52,7 +52,7 @@ jobs:
         run: |
           python scripts/windows-diagnostic-package.py package --work "$env:RUNNER_TEMP/windows-diagnostic" --engine engine/target/x86_64-pc-windows-msvc/release/oreach_engine.dll --output dist
           if ($LASTEXITCODE) { throw '便携包创建失败' }
-          git archive --format=zip --output=dist/Chenova-Oreach-v0.2.0-control2.1-beta.3.5-source.zip HEAD
+          git archive --format=zip --output=dist/Chenova-Oreach-v0.2.0-control2.1-beta.3.6-source.zip HEAD
           if ($LASTEXITCODE) { throw '源码包创建失败' }
       - name: Upload Windows diagnostic distribution
         uses: actions/upload-artifact@v4

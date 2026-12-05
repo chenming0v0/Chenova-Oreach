@@ -14,10 +14,16 @@ pub(crate) struct Attempt {
     pub deadline: Instant,
     pub cancellation: std::sync::Arc<dyn Cancellation>,
 }
+pub(crate) struct Completion {
+    pub attempt_id: String,
+    pub submitted: bool,
+    pub result: MediaResult<()>,
+}
 #[derive(Default)]
 pub(crate) struct Pairing {
     pub current: Option<Attempt>,
     used: HashSet<String>,
+    completed: Option<(AttemptKey, MediaResult<()>)>,
 }
 impl Pairing {
     pub fn arm(
@@ -88,82 +94,94 @@ impl Pairing {
         }
         Ok(current)
     }
+    pub fn completed_result(&self, pin: &PairingPin) -> Option<MediaResult<()>> {
+        let (key, result) = self.completed.as_ref()?;
+        (pin.media_id == key.media_id
+            && pin.generation == key.generation
+            && pin.attempt_id == key.attempt_id)
+            .then(|| result.clone())
+    }
+
+    pub fn prompt_ready(
+        &self,
+        prompts: u64,
+        client: Option<&str>,
+        now: Instant,
+    ) -> MediaResult<bool> {
+        let Some(attempt) = &self.current else {
+            return Ok(false);
+        };
+        if attempt.cancellation.is_cancelled() {
+            return Err(crate::error::cancelled());
+        }
+        if now >= attempt.deadline {
+            return Err(fail(
+                MediaErrorCode::Timeout,
+                MediaStage::Pairing,
+                "自动连接握手超时",
+            ));
+        }
+        if prompts > attempt.prompt_before + 1 {
+            return Err(fail(
+                MediaErrorCode::PairingAmbiguous,
+                MediaStage::Pairing,
+                "同时出现多个握手提示",
+            ));
+        }
+        if prompts == attempt.prompt_before + 1 {
+            if client != Some(attempt.request.client_unique_id.as_str()) {
+                return Err(fail(
+                    MediaErrorCode::PairingAmbiguous,
+                    MediaStage::Pairing,
+                    "上游握手客户端不属于当前会话",
+                ));
+            }
+            return Ok(!attempt.submitted);
+        }
+        Ok(false)
+    }
+
+    pub fn complete(
+        &mut self,
+        lease: &SessionLease,
+        context: &MediaContext,
+        message: &PairingMessage,
+    ) -> MediaResult<Completion> {
+        let attempt = self.current.as_ref().ok_or_else(|| {
+            fail(
+                MediaErrorCode::InvalidState,
+                MediaStage::Pairing,
+                "没有当前握手",
+            )
+        })?;
+        message.validate_for(lease, context, &attempt.key.attempt_id)?;
+        let PairingPayload::Completed { success, error } = &message.payload else {
+            return Err(fail(
+                MediaErrorCode::InvalidInput,
+                MediaStage::Pairing,
+                "要求握手完成消息",
+            ));
+        };
+        if attempt.cancellation.is_cancelled() {
+            return Err(crate::error::cancelled());
+        }
+        // 客户端已通过固定证书验证已有身份时，上游不会再次请求 PIN。
+        // 仅接收当前已授权会话的完成结果，同时移除本轮超时计时器。
+        let result = if *success {
+            Ok(())
+        } else {
+            Err(error.clone().unwrap())
+        };
+        let attempt = self.current.take().unwrap();
+        self.completed = Some((attempt.key.clone(), result.clone()));
+        Ok(Completion {
+            attempt_id: attempt.key.attempt_id,
+            submitted: attempt.submitted,
+            result,
+        })
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::{
-        num::NonZeroU64,
-        sync::{
-            atomic::{AtomicBool, Ordering},
-            Arc,
-        },
-    };
-    struct Cancel(AtomicBool);
-    impl Cancellation for Cancel {
-        fn cancel(&self) {
-            self.0.store(true, Ordering::Release);
-        }
-        fn is_cancelled(&self) -> bool {
-            self.0.load(Ordering::Acquire)
-        }
-    }
-    fn key(id: &str) -> AttemptKey {
-        AttemptKey {
-            media_id: MediaSessionId(NonZeroU64::new(1).unwrap()),
-            generation: Generation(NonZeroU64::new(1).unwrap()),
-            attempt_id: id.into(),
-        }
-    }
-    fn prepare() -> PairPrepare {
-        PairPrepare {
-            client_unique_id: "unique-client".into(),
-            client_name: "cloud".into(),
-            pin: SecretPin::new("3195".into()).unwrap(),
-        }
-    }
-    fn pin(key: &AttemptKey) -> PairingPin {
-        PairingPin {
-            schema_version: SchemaVersion,
-            media_id: key.media_id,
-            generation: key.generation,
-            attempt_id: key.attempt_id.clone(),
-            pin: SecretPin::new("3195".into()).unwrap(),
-        }
-    }
-    #[test]
-    fn arm_is_immediate_and_rejects_stale_or_duplicate_pin() {
-        let mut state = Pairing::default();
-        let cancellation = Arc::new(Cancel(AtomicBool::new(false)));
-        let current = key("current");
-        state
-            .arm(current.clone(), prepare(), 0, cancellation.clone())
-            .unwrap();
-        assert!(state.check_pin(&pin(&current)).is_ok());
-        assert_eq!(
-            state.check_pin(&pin(&key("old"))).err().unwrap().code,
-            MediaErrorCode::StaleGeneration
-        );
-        let mut wrong = pin(&current);
-        wrong.pin = SecretPin::new("0000".into()).unwrap();
-        assert_eq!(
-            state.check_pin(&wrong).err().unwrap().code,
-            MediaErrorCode::InvalidInput
-        );
-        state.current.as_mut().unwrap().submitted = true;
-        assert_eq!(
-            state.check_pin(&pin(&current)).err().unwrap().code,
-            MediaErrorCode::InvalidState
-        );
-        state.current.take();
-        assert_eq!(
-            state
-                .arm(current, prepare(), 0, cancellation.clone())
-                .unwrap_err()
-                .code,
-            MediaErrorCode::StaleGeneration
-        );
-        state.arm(key("next"), prepare(), 0, cancellation).unwrap();
-    }
-}
+#[path = "pairing_tests.rs"]
+mod tests;
