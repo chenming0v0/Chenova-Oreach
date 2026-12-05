@@ -2,7 +2,7 @@
 name: Windows Control2
 on:
   push:
-    branches: [codex/beta-3-9-client]
+    branches: [codex/beta-3-9-windows-build]
   workflow_dispatch:
 permissions:
   contents: read
@@ -88,6 +88,7 @@ jobs:
       - name: Build engine, desktop application and portable ZIP
         shell: bash
         run: |
+          unset CC CXX AR
           cd engine
           cargo +1.100.1 build --locked --release -p oreach-ffi --target x86_64-pc-windows-msvc
           cargo +1.100.1 run --locked -p oreach-bindgen -- generate target/x86_64-pc-windows-msvc/release/oreach_engine.dll --language kotlin --config ffi/uniffi-desktop.toml --out-dir ../desktopApp/build/generated/uniffi/kotlin --no-format
