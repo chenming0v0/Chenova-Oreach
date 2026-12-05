@@ -12,17 +12,17 @@ internal class RouteDiscovery(private val engine: EnginePort) {
         if (target.isBlank() || target.length > 128 || (port != null && port !in 1..65535) || network !in listOf("tcp", "udp"))
             throw InputFailure("invalid_input")
         val profiles = account.profiles.filter { p -> account.controls[p.id]?.usableAt(account.now) == true &&
-            account.identities.any { it.id == p.id && it.validAt(account.now) } }
+            account.routeAllowed(p.id, account.now) }
         val response = parseObject(engine.request("routes", buildJsonObject {
             put("target_device_id", target); put("sources", JsonArray(profiles.map { it.controlSource() }))
-            put("include_tailscale", tailscale.loggedIn)
+            put("include_tailscale", tailscale.ready)
             if (purpose == SessionPurpose.RemoteControl) put("requested_grant", purpose.wire)
-            if (tailscale.loggedIn && purpose == SessionPurpose.RemoteControl) {
+            if (tailscale.ready && purpose == SessionPurpose.RemoteControl) {
                 put("tailscale_port", port ?: TAILNET_MEDIA_PORT); put("tailscale_network", "tcp")
-            } else if (tailscale.loggedIn && port != null) { put("tailscale_port", port); put("tailscale_network", network) }
+            } else if (tailscale.ready && port != null) { put("tailscale_port", port); put("tailscale_network", network) }
             if (invite.isNotBlank()) put("invite", invite.trim())
         }.toString()))
-        return readRoutes(response, target, profiles, tailscale.loggedIn, purpose)
+        return readRoutes(response, target, profiles, tailscale.ready, purpose)
     }
 }
 

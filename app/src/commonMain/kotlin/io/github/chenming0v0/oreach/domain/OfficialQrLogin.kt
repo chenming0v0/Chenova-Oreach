@@ -70,7 +70,7 @@ internal class OfficialQrRemote(private val backend: BackendClient, configured: 
     }
 
     suspend fun poll(challenge: OfficialQrChallenge): JsonObject? {
-        val response = backend.request(profile(), "POST", path(challenge.requestId) + "/poll", body = challenge.claimBody())
+        val response = backend.request(profile(), "POST", path(challenge.requestId) + "/poll", body = challenge.claimBody(), persistentSession = true)
         return when (response.text("state")) {
             "pending" -> null
             "complete" -> (response["login"] as? JsonObject ?: invalidResponse()).also {

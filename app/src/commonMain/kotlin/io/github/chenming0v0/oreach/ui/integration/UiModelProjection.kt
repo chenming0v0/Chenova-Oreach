@@ -53,7 +53,8 @@ private fun ConnectionRoute.optionDescription(expired: Boolean): String {
         path.equals("direct", ignoreCase = true) -> "点对点直连 · WireGuard 加密"
         else -> "WireGuard 加密 · 连接路径待确认"
     }
-    return if (expired || reason.isBlank()) transport else "$transport · $reason"
+    val detail = sourceUnavailableReason ?: reason
+    return if (expired || detail.isBlank()) transport else "$transport · $detail"
 }
 
 fun UiSnapshot.phoneLines(): List<PhoneLine> = projectLines().map {
@@ -66,7 +67,7 @@ fun UiSnapshot.desktopLines(): List<DesktopLine> = projectLines().map {
     DesktopLine(it.route.id, it.route.name, it.route.optionDescription(it.expired), it.milliseconds, it.source, it.sourceKey, it.usable,
         serverId = it.route.profileId, latencyLabel = it.latencyLabel, targetDeviceId = it.route.targetDeviceId)
 }
-private fun UiSnapshot.displayIdentities(): List<LoginIdentity> = orderedIdentities().sortedWith(
+private fun UiSnapshot.displayIdentities(): List<LoginIdentity> = account.identities.filter { it.rememberedAt(nowMillis / 1000) }.sortedWith(
     compareBy<LoginIdentity> { it.source.ordinal }.thenBy { identity ->
         account.profiles.indexOfFirst { it.id == identity.id }.takeIf { it >= 0 } ?: Int.MAX_VALUE
     },

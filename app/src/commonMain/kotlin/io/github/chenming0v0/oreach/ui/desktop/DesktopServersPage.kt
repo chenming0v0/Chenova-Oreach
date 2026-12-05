@@ -194,7 +194,9 @@ private fun LoginRow(model: DesktopModel, kind: String, divider: Boolean = false
     val on = if (official) model.officialLoggedIn else model.tsLoggedIn
     val srcColor = if (official) c.srcOfficial else c.srcTs
     val title = if (official) "官方服务器" else "Tailscale"
+    val status = if (official) model.snapshot.account.officialStatus else "正在重连".takeIf { model.snapshot.tailscale.reconnecting }
     val sub = when {
+        status != null -> (if (official) model.officialAccount else model.tsName).ifBlank { title }
         official && on -> "${model.officialAccount} · 公益后端，永不收费"
         official -> "未登录 · 使用官方账号登录"
         on -> model.tsName
@@ -217,8 +219,8 @@ private fun LoginRow(model: DesktopModel, kind: String, divider: Boolean = false
             }
             Spacer(Modifier.width(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (on) {
-                    DTag("已登录", srcColor)
+                if (on || status != null) {
+                    DTag(status ?: "已登录", srcColor)
                     DIcon("chev-r", 18.dp, c.onSurface3, 1.8f)
                 } else {
                     ServerLoginLabel()

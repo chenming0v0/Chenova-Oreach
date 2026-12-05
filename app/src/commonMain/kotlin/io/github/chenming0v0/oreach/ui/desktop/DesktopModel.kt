@@ -299,17 +299,17 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
         get() = currentView
         set(value) { initialViewResolved = true; currentView = value }
     var officialLoggedIn: Boolean
-        get() = snapshot.orderedIdentities().any { it.source == IdentitySource.Official }
+        get() = snapshot.account.officialIdentity != null || snapshot.account.officialStored
         set(value) { if (!value) snapshot.account.profiles.firstOrNull { it.source == IdentitySource.Official }?.let { perform(UiAction.Logout(it.id)) }
             else unsupported("请使用账号登录动作") }
     var officialAccount: String
-        get() = snapshot.orderedIdentities().firstOrNull { it.source == IdentitySource.Official }?.username.orEmpty()
+        get() = snapshot.account.officialIdentity?.username.orEmpty()
         set(value) { }
     var tsLoggedIn: Boolean
         get() = snapshot.tailscale.loggedIn
         set(value) { if (!value) perform(UiAction.LogoutTailscale) else unsupported("请使用 Tailscale 授权动作") }
     val tsName get() = snapshot.tailscale.displayName
-    val tsTailnet get() = snapshot.tailscale.backendState
+    val tsTailnet get() = if (snapshot.tailscale.reconnecting) "正在重连" else snapshot.tailscale.backendState
     val tsMachine get() = snapshot.account.localDevice?.name.orEmpty()
     val servers: List<DesktopServer> get() = snapshot.desktopServers()
     var displayKey: String?
@@ -483,7 +483,7 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     fun hostOf(url: String): String = url.removePrefix("https://").removePrefix("http://").substringBefore("/")
     fun fpGroups(fp: String): List<String> = fp.filter { it.isDigit() || it.uppercaseChar() in 'A'..'F' }.uppercase().chunked(4)
     fun boundKeys(d: DesktopDevice): List<String> = d.via
-    fun accountName(key: String): String = snapshot.orderedIdentities().firstOrNull { snapshot.sourceKey(it.id) == key }?.username.orEmpty()
+    fun accountName(key: String): String = snapshot.account.identities.firstOrNull { it.rememberedAt(snapshot.nowMillis / 1000) && snapshot.sourceKey(it.id) == key }?.username.orEmpty()
     fun keyLabel(key: String): String = when (key) { "official" -> "官方服务器"; "ts" -> "Tailscale"; else -> "自有服务器" }
     fun keyLogin(key: String): DesktopModal = when (key) { "official" -> LoginOfficialModal(); "ts" -> LoginTsModal(); else -> ServerDetailModal(key.removePrefix("server:")) }
     fun reachable(d: DesktopDevice): List<DesktopLine> = if (snapshot.connection.selectedDevice?.trustKey != d.id) emptyList()
@@ -529,7 +529,7 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
         when (m) {
             is LoginOfficialModal -> m.password = ""
             is RegistrationAccountModal -> m.draft.clearSecrets()
-            is LoginTsModal -> { m.key = ""; if (stop && m.waiting) perform(UiAction.LogoutTailscale) }
+            is LoginTsModal -> m.key = ""
             is AddServerModal -> m.pwd = ""
             is ServerDetailModal -> m.password = ""
             is AssistModal -> { m.code = ""; m.key = "" }

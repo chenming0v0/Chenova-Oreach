@@ -23,21 +23,21 @@ fun UiSnapshot.projectDevices(): List<UiDevice> = buildList {
     account.devices.forEach { device ->
         val saved = SavedDevice(device.id, device.name, device.profileId)
         val local = isLocalDevice(saved)
-        add(UiDevice(saved.trustKey, saved, device.platform, device.onlineAt(nowMillis / 1000) || (local && tailscale.loggedIn), device.acceptingSessions,
+        add(UiDevice(saved.trustKey, saved, device.platform, (account.routeAllowed(device.profileId, nowMillis / 1000) && device.onlineAt(nowMillis / 1000)) || (local && tailscale.ready), device.acceptingSessions,
             sourceKey(device.profileId), local, if (local) (listOf(sourceKey(device.profileId)) + localSourceKeys()).distinct() else listOf(sourceKey(device.profileId))))
     }
     if (tailscale.loggedIn && none { it.local }) {
         val id = tailscale.selfId ?: connection.info?.deviceId
         if (id != null) {
             val saved = SavedDevice(id, account.localDevice?.name ?: tailscale.selfName ?: "本机", TAILSCALE_IDENTITY)
-            add(UiDevice(saved.trustKey, saved, account.localDevice?.platform ?: "unknown", true,
+            add(UiDevice(saved.trustKey, saved, account.localDevice?.platform ?: "unknown", tailscale.ready,
                 tailnetHost.listening && media.platform.hostAvailable, "ts", local = true, sourceKeys = localSourceKeys()))
         }
     }
     if (tailscale.loggedIn) tailscale.peers.filter { it.id != tailscale.selfId }.forEach { peer ->
         val saved = SavedDevice(peer.id, peer.name, TAILSCALE_IDENTITY)
         // TS快照未提供操作系统和共享许可，不根据名字猜测。
-        add(UiDevice(saved.trustKey, saved, "unknown", peer.online, null, "ts"))
+        add(UiDevice(saved.trustKey, saved, "unknown", tailscale.ready && peer.online, null, "ts"))
     }
 }
 
@@ -46,6 +46,7 @@ fun UiSnapshot.projectLines(): List<UiLine> = connection.routes.routes.map { rou
     val unavailableLabel = when {
         route.targetDeviceId == null -> null
         expired -> "已过期"
+        route.sourceUnavailableReason != null -> route.sourceUnavailableReason
         route.available -> null
         route.unavailableCode == "timeout" -> "超时"
         route.unavailableCode == "device_offline" -> "离线"

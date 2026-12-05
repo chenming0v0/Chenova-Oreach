@@ -322,7 +322,7 @@ fn establish_path(
     let account = p.source.request(
         "GET",
         "/v0/account",
-        Some(&p.account_token),
+        Some(&p.account_token()),
         None,
         None,
         cancel,

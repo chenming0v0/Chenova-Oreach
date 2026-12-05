@@ -177,6 +177,7 @@ func (n *node) snapshot(ctx context.Context) (Snapshot, error) {
 	}
 	out := emptySnapshot()
 	out.BackendState = st.BackendState
+	out.LoginRequired = st.BackendState == "NeedsLogin" || (st.BackendState == "Stopped" && !st.HaveNodeKey) || (st.Self != nil && st.Self.Expired)
 	out.LoginURL = st.AuthURL
 	out.LoggedIn = st.BackendState == "Running" && st.Self != nil && len(st.TailscaleIPs) > 0 && !st.Self.Expired
 	if out.LoggedIn {

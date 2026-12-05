@@ -14,7 +14,10 @@ data class TailscaleState(
     val loginUrl: String? = null, val backendState: String = "未初始化", val addresses: List<String> = emptyList(),
     val peers: List<TailscalePeer> = emptyList(), val loginAt: Long = 0, val busy: Boolean = false, val notice: Notice? = null,
     val selfId: String? = null, val selfName: String? = null,
+    val reconnecting: Boolean = false,
 ) {
+    val ready: Boolean get() = loggedIn && !reconnecting
+    val identityKnown: Boolean get() = loggedIn || (initialized && !reconnecting)
     val identity: LoginIdentity? get() = if (loggedIn && displayName.isNotBlank())
         LoginIdentity(TAILSCALE_IDENTITY, IdentitySource.Tailscale, "内置 Tailscale", displayName, "", loginAt) else null
 }
@@ -37,7 +40,7 @@ internal fun readTailscale(value: JsonObject, previous: TailscaleState, now: Lon
     val loggedIn = value.flag("logged_in")
     val name = value.text("display_name").orEmpty()
     val backend = value.requiredText("backend_state")
-    if (loggedIn && (name.isBlank() || backend != "Running")) throw InputFailure("invalid_response")
+    if (loggedIn && backend != "Running") throw InputFailure("invalid_response")
     val peers = (value["peers"] as? JsonArray ?: throw InputFailure("invalid_response")).map {
         val peer = it as? JsonObject ?: throw InputFailure("invalid_response")
         val id = peer.requiredText("id")
@@ -46,6 +49,9 @@ internal fun readTailscale(value: JsonObject, previous: TailscaleState, now: Lon
     }
     val url = value.text("login_url")?.takeIf { it.isNotBlank() }
     if (url != null && !url.startsWith("https://")) throw InputFailure("invalid_response")
+    if (!loggedIn && backend !in setOf("NeedsLogin", "NeedsMachineAuth") && !value.flag("login_required")) {
+        return previous.copy(initialized = true, reconnecting = true, backendState = backend, loginUrl = null, notice = null)
+    }
     return TailscaleState(initialized = true, loggedIn = loggedIn, displayName = name,
         loginUrl = if (loggedIn) null else url, backendState = backend, addresses = value.stringList("local_addresses"),
         selfId = if (loggedIn) (value["self"] as? JsonObject)?.text("id") else null,
