@@ -10,6 +10,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.chenming0v0.oreach.android.MainActivity
+import io.github.chenming0v0.oreach.android.OreachApplication
+import io.github.chenming0v0.oreach.android.media.app.FormalMediaEvidence
+import io.github.chenming0v0.oreach.domain.MediaTarget
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -54,6 +60,40 @@ class AndroidSessionWindowTest {
             scenario.awaitBars(visible = false)
             scenario.onActivity { leave() }
             scenario.awaitBars(visible = true)
+        }
+    }
+
+    @Test fun selectedFullscreenSurvivesPauseUntilThisSessionEnds() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as OreachApplication
+        val port = app.mediaPort
+        // 只替代媒体目标快照，保留正式全屏按钮调用的平台入口和 Activity 生命周期。
+        @Suppress("UNCHECKED_CAST")
+        val playback = FormalMediaEvidence.field(app.media, "mutable") as MutableStateFlow<MediaUiState>
+        val target = MediaTarget(73u, 5u)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val previous = playback.value
+            check(previous.authorization == null && previous.mediaId == 0L)
+            lateinit var leave: () -> Unit
+            try {
+                scenario.onActivity { activity ->
+                    leave = activity.enterRemoteSession()
+                    playback.update { it.copy(phase = "streaming", mediaId = 73, generation = 5) }
+                    runBlocking { port.setFullscreen(target, true) }
+                }
+                scenario.awaitBars(visible = false)
+                scenario.moveToState(Lifecycle.State.STARTED)
+                assertFalse(port.state.value.fullscreenAvailable)
+                assertTrue(port.state.value.fullscreen)
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                scenario.awaitBars(visible = false)
+                assertTrue(port.state.value.fullscreenAvailable)
+                assertTrue(port.state.value.fullscreen)
+                scenario.onActivity { leave() }
+                scenario.awaitBars(visible = true)
+                assertFalse(port.state.value.fullscreen)
+            } finally {
+                playback.value = previous
+            }
         }
     }
 
