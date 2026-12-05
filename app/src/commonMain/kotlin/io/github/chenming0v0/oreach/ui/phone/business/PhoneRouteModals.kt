@@ -129,7 +129,7 @@ internal fun ConnectRouteModal(state: PhoneUiState, modal: PhoneModal.ConnectRou
                     }, center = true)
                     if (target != null && !snapshot.media.retainsResources) {
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            DialogLink("重新查询") { modal.pick = null; state.submit(modal, UiAction.Discover(target)) }
+                            DialogLink("重新查询") { state.queryConnectRoutes(modal, target) }
                         }
                     }
                 }
@@ -141,7 +141,8 @@ internal fun ConnectRouteModal(state: PhoneUiState, modal: PhoneModal.ConnectRou
             PhoneButton("连接", Modifier.weight(1f).guide(GuideTargetIds.PICK_CONNECT),
                 enabled = !modal.pending && target != null && snapshot.phoneCanConnect(target, modal.pick)) {
                 val line = lines.firstOrNull { it.id == modal.pick }
-                if (target != null && line != null && state.snapshot.phoneCanConnect(target, line.id)) {
+                if (state.top() === modal && !modal.pending && !modal.closing && target != null && line != null &&
+                    state.snapshot.phoneCanConnect(target, line.id)) {
                     state.startConnect(target.name, target.trustKey, mode = modal.mode, line = line)
                 }
             }
@@ -242,7 +243,7 @@ internal fun ConnectModal(state: PhoneUiState, modal: PhoneModal.Connect) {
             if (modal.fail) {
                 val notice = snapshot.media.notice ?: snapshot.connection.notice
                 val retryLabel = when (notice?.takeIf { it.message == error }?.code) {
-                    "authorization_expired", "session_expired" -> "重新查询线路"
+                    "route_expired", "authorization_expired", "session_expired" -> "重新查询线路"
                     else -> "切换线路"
                 }
                 PhoneButton(retryLabel, Modifier.weight(1f), enabled = !modal.pending) { state.failSwitch(modal.deviceId, modal.mode) }

@@ -88,7 +88,9 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
         }
         return held.starting.await()
     }
-    override suspend fun interrupt(authorization: MediaAuthorization) {
+    override suspend fun interrupt(authorization: MediaAuthorization) = interrupt(authorization, "platform_interrupt")
+
+    private fun interrupt(authorization: MediaAuthorization, reason: String) {
         synchronized(monitor) {
             if (owner != null && owner?.auth != authorization) return
             interrupted = authorization
@@ -96,7 +98,7 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
                 it.cancelled.set(true)
                 verifiedPip.value = null
                 mutable.update { state -> state.copy(volumeAvailable = false, volume = 100) }
-                coordinator.stop()
+                coordinator.stop(reason)
             }
         }
     }
@@ -134,7 +136,7 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
                         if (revision != captured.second || (current != null && owner?.auth?.let { it != current } == true)) return@withLock
                         owner
                     }
-                    if (current != null) interrupt(current)
+                    if (current != null) interrupt(current, "ui_detached")
                     native.request("disconnect", "{}")
                     if (held != null) releaseOwner(held)
                 }
@@ -227,7 +229,7 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
             value.cancelled.set(true); interrupted = session.authorization; verifiedPip.value = null
             mutable.update { it.copy(inputEnabled = false) }
             // 持有 owner 身份锁时同步退休；不能等 releaseGate，也不能误停后来接管的会话。
-            coordinator.stop()
+            coordinator.stop("pip_closed")
             value
         }
         coordinator.scope.launch {

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+mod health;
 mod terminal;
 use super::{identity::Identity, protocol::*, wire::Channel};
 use crate::{Error, Result};
@@ -39,6 +40,10 @@ struct State {
     acknowledged: u64,
     acknowledged_at: Instant,
     identity_checked: Instant,
+    last_heartbeat: Instant,
+    identity_timeouts: u64,
+    ended_at: Option<Instant>,
+    end_reason: Option<&'static str>,
     lease: Option<std::sync::Weak<SessionLease>>,
     taken: bool,
     error: Option<String>,
@@ -79,6 +84,10 @@ impl Session {
                 acknowledged: 0,
                 acknowledged_at: now,
                 identity_checked: now,
+                last_heartbeat: now,
+                identity_timeouts: 0,
+                ended_at: None,
+                end_reason: None,
                 lease: None,
                 taken: false,
                 error: None,
@@ -95,17 +104,19 @@ impl Session {
         if state.phase == Phase::Rejected {
             return Err(Error::new("authorization_denied", "本机拒绝媒体申请"));
         }
-        let valid = !state.phase.terminal()
-            && now < state.deadline
-            && now < state.maximum
-            && (state.phase != Phase::Active
-                || (now.duration_since(state.acknowledged_at) < Duration::from_secs(LIVE_SECONDS)
-                    && now.duration_since(state.identity_checked) < Duration::from_secs(3)));
-        if !valid {
-            state.terminate(Phase::Expired, None);
+        let expired = state.expiration_reason(now);
+        if state.phase.terminal() || expired.is_some() {
+            if let Some(reason) = expired {
+                state.end_reason.get_or_insert(reason);
+                state.terminate(Phase::Expired, None);
+            }
+            let error = Error::new(
+                state.error.as_deref().unwrap_or("unauthorized"),
+                "Tailnet媒体批准已失效",
+            );
             drop(state);
             self.channel.cancel();
-            return Err(Error::new("unauthorized", "Tailnet媒体批准已失效"));
+            return Err(error);
         }
         if self.channel.stopped() {
             state.fail(&Error::new("transport_closed", "Tailnet控制连接已关闭"));
@@ -163,6 +174,7 @@ impl Session {
         state.deadline = now + Duration::from_secs(LIVE_SECONDS);
         state.acknowledged_at = now;
         state.identity_checked = now;
+        state.last_heartbeat = now;
         Ok(())
     }
     pub(crate) fn terminate(&self, phase: Phase) {
@@ -173,15 +185,28 @@ impl Session {
         self.state.lock().unwrap().fail(error);
         self.channel.cancel();
     }
+    pub(crate) fn fail_at(&self, error: &Error, reason: &'static str) {
+        let mut state = self.state.lock().unwrap();
+        if !state.phase.terminal() {
+            state.end_reason = Some(reason);
+            state.fail(error);
+        }
+        drop(state);
+        self.channel.cancel();
+    }
     pub(crate) fn refresh_identity(&self) -> Result<()> {
         self.check()?;
-        if let Err(e) = self.identity.refresh() {
-            self.fail(&e);
-            return Err(e);
+        let result = self.identity.refresh();
+        let result = self
+            .state
+            .lock()
+            .unwrap()
+            .apply_identity_result(result, Instant::now());
+        if result.is_err() {
+            self.channel.cancel();
         }
-        self.check()?;
-        self.state.lock().unwrap().identity_checked = Instant::now();
-        Ok(())
+        result?;
+        self.check()
     }
     pub(crate) fn heartbeat(&self) -> Result<Heartbeat> {
         self.check()?;
@@ -207,10 +232,12 @@ impl Session {
             || h.acknowledged < s.acknowledged
         {
             drop(s);
-            self.terminate(Phase::Closed);
-            return Err(Error::new("stale_generation", "媒体保活会话或序号不符"));
+            let error = Error::new("stale_generation", "媒体保活会话或序号不符");
+            self.fail_at(&error, "heartbeat_invalid");
+            return Err(error);
         }
         s.received = h.sequence;
+        s.last_heartbeat = Instant::now();
         s.deadline = (Instant::now() + Duration::from_secs(LIVE_SECONDS)).min(s.maximum);
         if h.acknowledged > s.acknowledged {
             s.acknowledged = h.acknowledged;
@@ -271,6 +298,7 @@ impl Session {
         if let Some(error) = &s.error {
             view["error"] = json!(error);
         }
+        view["diagnostics"] = s.diagnostics(Instant::now());
         view
     }
 }

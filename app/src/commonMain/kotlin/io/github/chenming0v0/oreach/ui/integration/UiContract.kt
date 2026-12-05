@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 sealed interface UiResult {
     data class Accepted(val message: String = "请求已提交") : UiResult
     data class Completed(val message: String, val inputEcho: String? = null) : UiResult
-    data class Unavailable(val reason: String) : UiResult
+    data class Unavailable(val reason: String, val code: String? = null) : UiResult
 }
 
 enum class UiSessionMode { Control, View }

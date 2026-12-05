@@ -21,6 +21,7 @@ class SessionService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            (application as OreachApplication).diagnostics.record("remote.stop_requested origin=notification", durable = true)
             controller.stop()
             return START_NOT_STICKY
         }

@@ -3,6 +3,8 @@ package io.github.chenming0v0.oreach.android
 
 import io.github.chenming0v0.oreach.EnginePort
 import io.github.chenming0v0.oreach.SecretStore
+import io.github.chenming0v0.oreach.android.diagnostics.AndroidDiagnostics
+import io.github.chenming0v0.oreach.android.diagnostics.RemoteConnectionLog
 import io.github.chenming0v0.oreach.ffi.Engine
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
@@ -15,8 +17,9 @@ class NativeEnginePort(
     private val secrets: SecretStore,
     private val configure: (Engine) -> Unit = {},
     private val beforeLoad: () -> Unit = {},
-    private val diagnostic: (String) -> Unit = {},
+    private val diagnostics: AndroidDiagnostics? = null,
 ) : EnginePort {
+    private val remoteLog = diagnostics?.let { RemoteConnectionLog(it::record) }
     private val monitor = Any()
     private val closeQueue = Mutex()
     private val cleanup = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -48,19 +51,25 @@ class NativeEnginePort(
     }
 
     override suspend fun request(operation: String, payload: String): String = withContext(Dispatchers.IO) {
-        val step = if (operation == "tailscale") runCatching {
+        val logger = diagnostics?.takeIf { it.state.value.enabled }
+        val step = if (logger != null && operation == "tailscale") runCatching {
             Json.parseToJsonElement(payload).jsonObject["op"]?.jsonPrimitive?.content
         }.getOrNull()?.takeIf { it.matches(Regex("[a-z_]+")) } else null
-        if (step != null) diagnostic("tailscale.$step.begin")
+        val remoteStep = if (logger != null) remoteLog?.begin(operation, payload) else null
+        if (step != null) logger?.record("tailscale.$step.begin")
         try {
             call { it.request(operation, payload) }.also { result ->
+                if (remoteStep != null) remoteLog?.completed(remoteStep, result)
+                if (logger != null && operation in setOf("media.snapshot", "media.events")) remoteLog?.mediaCompleted(operation, result)
                 if (step != null) {
                     val status = runCatching { Json.parseToJsonElement(result).jsonObject }.getOrNull()
-                    diagnostic("tailscale.$step.completed loggedIn=${status?.get("logged_in")} hasLoginUrl=${status?.get("login_url")?.jsonPrimitive?.contentOrNull?.isNotBlank() == true}")
+                    logger?.record("tailscale.$step.completed loggedIn=${status?.get("logged_in")} hasLoginUrl=${status?.get("login_url")?.jsonPrimitive?.contentOrNull?.isNotBlank() == true}")
                 }
             }
         } catch (failure: Throwable) {
-            if (step != null) diagnostic("tailscale.$step.failed\n${failure.stackTraceToString()}")
+            if (remoteStep != null) remoteLog?.failed(remoteStep, failure)
+            if (logger != null && operation.startsWith("media.")) remoteLog?.mediaFailed(operation, payload, failure)
+            if (step != null) logger?.record("tailscale.$step.failed\n${failure.stackTraceToString()}")
             throw failure
         }
     }
