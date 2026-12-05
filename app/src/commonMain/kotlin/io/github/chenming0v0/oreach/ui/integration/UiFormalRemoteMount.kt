@@ -172,7 +172,20 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
     val confirmed = presentation.withPresentation(snapshot.remoteRuntime(presentation, elapsed))
     val statistics = snapshot.remoteStatistics()
     val pointerAvailable = presentation.input.relativePointer && presentation.input.mouseButtons
-    val remote = remember { RemoteSessionState(info, actions, confirmed, statistics).apply { if (phone) updateDefaultTouchMode(pointerAvailable) } }
+    val remote = remember(runtime) {
+        RemoteSessionState(info, actions, confirmed, statistics, saveStatsOpacity = { percent ->
+            runtime?.scope?.launch {
+                try { runtime.saveStatsOpacity(percent) }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { showToast("统计不透明度已应用，本机保存失败") }
+            }
+        }).apply { if (phone) updateDefaultTouchMode(pointerAvailable) }
+    }
+    LaunchedEffect(remote) {
+        try { remote.restoreStatsOpacity(runtime?.loadStatsOpacity()) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { showToast("无法读取已保存的统计不透明度") }
+    }
     SideEffect {
         remote.update(info, confirmed, statistics, actions)
         if (phone) remote.updateDefaultTouchMode(pointerAvailable)

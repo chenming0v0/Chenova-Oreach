@@ -379,6 +379,7 @@ private fun LinePage(state: RemoteSessionState, onToast: (String) -> Unit) {
 
 @Composable
 private fun DisplayPage(state: RemoteSessionState) {
+    PanelCard(Modifier.padding(top = 10.dp)) { StatsOpacityControl(state, inControlCenter = false) }
     if (state.info.streamConfiguration != null) PhoneNextStreamControls(state) else LegacyStreamControls(state)
     RemoteSectionTitle("当前显示屏")
     PanelCard {
