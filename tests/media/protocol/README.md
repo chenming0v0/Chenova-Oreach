@@ -61,7 +61,7 @@ C ABI 顺序：create→configure→pair（已 armed）→list_apps（两次缓�
 
 ## 云端真实协议回归
 
-纯 C 的 `oreach_protocol_client --abi` 验证结构布局及真实 create/start错误/stop/destroy；传 config、pair、launch JSON 文件时运行完整配对建流并把 AU 写入文件。PIN 文件仅存私有 CI 临时目录；可执行参数只带文件名。
+纯 C 的 `oreach_protocol_client --abi` 验证结构布局及真实 create/start错误/stop/destroy；传入配置、会话证书和启动参数时建立加密媒体流，并把 AU 写入文件。
 
 Python `abi_harness.py` 使用 ctypes 调用真实 DLL/.so，覆盖 invalid state/无效route/second busy/active destroy/stop幂等/名额重用/stale handle。`native_loading.rs` 使用 MSVC Rust libloading 加载 UCRT64 DLL，要求：
 

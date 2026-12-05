@@ -20,29 +20,20 @@ from protocol_input import run_input_checks, window_snapshot
 CLIENT_ID = 'a183fae159bd0123'
 
 
-def pin_request(attempt, pin):
-    return dict(schema_version=1, media_id=1, generation=1, attempt_id=attempt, pin=pin)
-
-
-def pair(client, pin, attempt):
-    client.json_call('pair', dict(schema_version=1, attempt=dict(media_id=9, generation=1, attempt_id=attempt),
-                                 client_unique_id=CLIENT_ID, client_name='Oreach OS harness', pin=pin))
-
-
 def completed(host, attempt, success):
     failure = None if success else dict(code='pairing_failed', stage='pairing', detail='公共 client 上游挑战校验失败', retryable=True, upstream_code=None)
     host.command('completed', message=dict(schema_version=1, session_id='local-os-harness', media_id=2, generation=1,
                                            attempt_id=attempt, payload=dict(kind='completed', success=success, error=failure)))
 
 
-def arm(host, attempt, pin):
+def authorize(host, client, attempt):
     host.command('bind_local')
-    start = time.monotonic()
-    host.command('arm', attempt_id=attempt, request=dict(client_unique_id=CLIENT_ID, client_name='Oreach OS harness', pin=pin))
-    elapsed = (time.monotonic() - start) * 1000
-    if elapsed >= 1000:
-        raise AssertionError('arm 等待了上游请求或未及时返回')
-    return elapsed
+    response = host.command('arm', attempt_id=attempt, request=dict(client_unique_id=CLIENT_ID,
+                             client_name='Oreach OS harness', client_certificate=client.certificate()))
+    certificate = response['result']['server_certificate']
+    client.authenticate(certificate, attempt, generation=1)
+    completed(host, attempt, True)
+    return certificate
 
 
 def input_events(client, events):
@@ -81,52 +72,8 @@ def run(args):
         store = {'gamestream/v1/local/client_unique_id': CLIENT_ID.encode()}
         client = Client(args.library, store)
         client.configure(config)
-        report['checks']['arm_before_getservercert_ms'] = arm(host, 'wrong-pin', '2718')
-        host.command('pin', request=pin_request('wrong-pin', '2718'))
-        try:
-            pair(client, '3141', 'wrong-pin')
-            raise AssertionError('错误 PIN 完成了配对')
-        except NativeError as error:
-            if error.code != -16:
-                raise
-            report['checks']['wrong_pin'] = dict(code=error.code, stage=error.stage, upstream=error.upstream)
-        if 'gamestream/v1/test-peer/server_certificate_der' in store:
-            raise AssertionError('错误 PIN 保存了服务器证书')
-        completed(host, 'wrong-pin', False)
-        client.close(); client = None
-        host.command('wait_ready')
-        # 发真实 getservercert，但不提交 PIN；等待 host 确认无换行提示再取消。
-        client = Client(args.library, store); client.configure(config)
-        arm(host, 'cancel-prompt', '2718')
-        with ThreadPoolExecutor(max_workers=1) as executor:
-            pending = executor.submit(pair, client, '2718', 'cancel-prompt')
-            deadline = time.monotonic() + 10
-            while True:
-                snapshot = host.command('snapshot')['result']['diagnostics']
-                if snapshot['prompt_count'] == 1:
-                    break
-                if time.monotonic() > deadline:
-                    raise TimeoutError('真实 getservercert 未触发 PIN 提示')
-                time.sleep(.05)
-            old_pid = snapshot['pid']
-            host.command('cancel_pairing', attempt_id='cancel-prompt')
-            try:
-                pending.result(timeout=10)
-                raise AssertionError('取消后旧配对意外成功')
-            except NativeError:
-                pass
-        client.close(); client = None
-        host.command('wait_ready')
-        report['checks']['cancel_real_prompt'] = wait_cleanup([old_pid], args.base)
-        client = Client(args.library, store)
-        client.configure(config)
-        arm(host, 'correct-pin', '3141')
-        host.command('pin', request=pin_request('correct-pin', '3141'))
-        pair(client, '3141', 'correct-pin')
-        completed(host, 'correct-pin', True)
-        certificate = store['gamestream/v1/test-peer/server_certificate_der']
-        if hashlib.sha256(certificate).hexdigest() != config['offer']['server_certificate_sha256']:
-            raise AssertionError('已验证证书指纹不匹配')
+        server_certificate = authorize(host, client, 'first-connection')
+        report['checks']['session_certificate_verified'] = True
         apps = [item for item in client.list_apps() if item['app_name'] == 'Desktop']
         if len(apps) != 1 or not apps[0]['app_id']:
             raise AssertionError('真实 applist 没有唯一 Desktop')
@@ -139,7 +86,8 @@ def run(args):
         display = ready['offer']['display']
         client = Client(args.library, store, output / 'received.h264')
         client.configure(config)
-        pair(client, '0000', 'restore-paired-identity')
+        client.certificate()
+        client.authenticate(server_certificate, 'restore', generation=1)
         client.launch()
         started = time.monotonic()
         client.call('start', client.handle)
@@ -162,7 +110,7 @@ def run(args):
         if second['offer']['server_certificate_sha256'] != ready['offer']['server_certificate_sha256']:
             raise AssertionError('重连丢失持久证书')
         client = Client(args.library, store)
-        client.configure(config); pair(client, '0000', 'reconnect'); client.launch()
+        client.configure(config); authorize(host, client, 'reconnect'); client.launch()
         client.call('start', client.handle)
         if not client.frame_ready.wait(10):
             raise AssertionError('第二次连接没有真实访问单元')

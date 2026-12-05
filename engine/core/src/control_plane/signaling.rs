@@ -169,21 +169,27 @@ impl Profile {
         if peer_id == text(&self.device, "device_id")? {
             return Err(Error::new("permission_denied", "不能远控本机"));
         }
-        // 此接口按账号授权，设备 ID 和公钥都必须与当前账号可见的设备记录匹配。
-        let peer = self.source.request(
-            "GET",
-            &format!("/v0/devices/{peer_id}"),
-            Some(&self.account_token),
-            None,
-            None,
-            &self.cancel,
-            None,
-        )?;
-        if peer["device_id"] != peer_id || peer["identity_key"]["public_key"] != peer_key {
-            return Err(Error::new(
-                "identity_changed",
-                "发起设备的账号归属或公钥已变化",
-            ));
+        let peer_bytes = super::decode::<32>(peer_key)?;
+        if ornova::identity::hex(&ornova::identity::device_id(&peer_bytes)) != peer_id {
+            return Err(Error::new("identity_changed", "发起设备 ID 与公钥不符"));
+        }
+        // 旧服务端没有协助授权标记，只能在本账号设备列表内自动接入。
+        if value["state"] != "accepted" || value["authorization_method"] != "account_device_code" {
+            let peer = self.source.request(
+                "GET",
+                &format!("/v0/devices/{peer_id}"),
+                Some(&self.account_token),
+                None,
+                None,
+                &self.cancel,
+                None,
+            )?;
+            if peer["device_id"] != peer_id || peer["identity_key"]["public_key"] != peer_key {
+                return Err(Error::new(
+                    "identity_changed",
+                    "发起设备的账号归属或公钥已变化",
+                ));
+            }
         }
         if value["state"] == "pending" {
             return self.decide(
@@ -206,7 +212,7 @@ impl Profile {
                 session_id: id.into(),
                 pending_revision: 0,
                 accepted_revision: revision,
-                peer_key: super::decode(peer_key)?,
+                peer_key: peer_bytes,
                 grant,
                 consumed: false,
             });

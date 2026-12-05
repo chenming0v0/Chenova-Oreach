@@ -9,6 +9,7 @@ namespace audio { struct config_t; }
 namespace oreach::android_host {
 /** @brief 仅在实际监听 socket 绑定成功后通知准备线程。 */
 void listener_ready(uint16_t port);
+bool authorized_certificate(std::string_view certificate);
 bool pairing_allowed(std::string_view unique_id);
 bool prepare_display(const rtsp_stream::launch_session_t &);
 bool accept_stream(const video::config_t &, const audio::config_t &);

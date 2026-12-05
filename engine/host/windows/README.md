@@ -13,7 +13,7 @@ let host: Arc<dyn HostBackend> = concrete.clone();
 let prepared = host.prepare(request, operation).await?;
 // routes.open 消费真实认证 SessionLease、host role、prepared.offer 与 endpoint。
 concrete.bind_route(&prepared.context, route.clone())?;
-// 发布 offer；arm_pairing 成功后马上回 pair.armed，再后台 await submit_pairing_pin。
+// 发布 offer 后用 arm_pairing 绑定该会话的客户端证书，并将返回的主机证书交给客户端。
 // 经认证控制邮箱收到 client 上游验证结果后调用：
 concrete.pairing_completed(lease, completed_message).await?;
 ```
@@ -22,7 +22,7 @@ concrete.pairing_completed(lease, completed_message).await?;
 
 路由 close future 在本模块专用线程 `futures_executor::block_on`。路由 owner 应返回已在所属运行时安排的 join/完成 future，不能依赖调用线程存在 Tokio reactor。BackendEvents 只能投递，不可同步回调 host.stop。
 
-首次 app_id 为 null；名称 Desktop 来自实际 apps 配置。公共 client 读取配对后的真实 applist 并发布 ApplicationSelected，host 不猜 ID。只以 `CLIENT CONNECTED` 且本 PID 三路 UDP 绑定确认后发 HostActive，不发 FramePresented。
+首次 app_id 为 null；名称 Desktop 来自实际 apps 配置。公共 client 读取双向 TLS 连接上的 applist 并发布 ApplicationSelected，host 不猜 ID。只以 `CLIENT CONNECTED` 且本 PID 三路 UDP 绑定确认后发 HostActive，不发 FramePresented。
 
 Windows `display_id` 直接使用 `enumerate_displays()` 返回的 GDI 输出名；09的 IDD 创建后同样重新枚举并传入实际独立输出名。本模块不创建或修改 `virtual_display.rs`。
 
@@ -42,7 +42,7 @@ Windows `display_id` 直接使用 `enumerate_displays()` 返回的 GDI 输出名
 
 CMake 不负责全局 CI、安装器或发行清单。Windows 10 1903+ manifest 使用 UTF-8 ACP，配合 CreateProcessW/绝对路径支持中文空格路径。`HostPaths::new` 接收安装根与应用数据根。配置/state/key/cert/Web凭据和辅助持久状态在 `APP_DATA/media/host-windows/`，ACL 仅当前用户与 SYSTEM，目录锁排斥另一个实例。私钥按 ACL 策略保存，供上游直接加载；管理口令在上游内部随机生成，仅保存上游 salted hash。持久身份不随每次 prepare 清空。
 
-`sunshine.conf`、`apps.json`、`sunshine-private.log` 在完整停止后清理；证书、私钥、配对 state 和管理凭据保留。应用日志仅输出允许的诊断标签和退出/Win32错误码，不转存请求、PIN、rikey或私钥。
+`sunshine.conf`、`apps.json`、`sunshine-private.log` 在完整停止后清理；本机证书、私钥和管理凭据保留，本次授权的客户端证书随会话清除。应用日志仅输出允许的诊断标签和退出/Win32错误码，不转存请求、PIN、rikey或私钥。
 
 ## Ready 与能力限制
 

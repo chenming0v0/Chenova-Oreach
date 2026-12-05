@@ -98,43 +98,6 @@ impl MediaManager {
                 let hold = self.inner.platform.surface(r.surface_id)?;
                 json(self.begin(auth, StartSpec::Client(Box::new(r)), Some(hold))?)
             }
-            "media.pair" => {
-                let r: PairingPin = parse(payload)?;
-                r.validate()?;
-                let run = self.target(r.media_id, r.generation)?;
-                run.auth.lease.validate()?;
-                let state = run.state.lock().unwrap();
-                if run.role != MediaRole::Host || state.snapshot.phase == MediaPhase::Stopping {
-                    return Err(failure(
-                        MediaErrorCode::InvalidState,
-                        MediaStage::Pairing,
-                        "host当前不可提交PIN",
-                    ));
-                }
-                let attempt = state.attempt.as_ref().ok_or_else(|| {
-                    failure(
-                        MediaErrorCode::InvalidState,
-                        MediaStage::Pairing,
-                        "没有当前配对attempt",
-                    )
-                })?;
-                if attempt.id != r.attempt_id
-                    || attempt.finished
-                    || attempt.pin.as_ref() != Some(&r.pin)
-                {
-                    return Err(failure(
-                        MediaErrorCode::StaleGeneration,
-                        MediaStage::Pairing,
-                        "PIN不属于当前已批准的配对attempt",
-                    ));
-                }
-                json(OperationAccepted {
-                    schema_version: SchemaVersion,
-                    operation_id: attempt.operation,
-                    media_id: r.media_id,
-                    generation: r.generation,
-                })
-            }
             "media.input" => {
                 let r: InputBatchRequest = parse(payload)?;
                 r.validate()?;

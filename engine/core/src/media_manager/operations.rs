@@ -236,7 +236,6 @@ impl Running {
                 .filter(|attempt| !attempt.finished)
                 .map(|attempt| {
                     attempt.finished = true;
-                    attempt.pin = None;
                     attempt.wake.notify_waiters();
                     AttemptKey {
                         media_id: self.context.media_id,

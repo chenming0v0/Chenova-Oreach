@@ -324,6 +324,8 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     val collapsedSide = mutableStateMapOf<String, Boolean>()
     val collapsedGroups = mutableStateMapOf<String, Boolean>()
     var bannerVisible by mutableStateOf(true)
+    var partnerUsername by mutableStateOf("")
+    var partnerDeviceCode by mutableStateOf("")
     var partnerId by mutableStateOf("")
     var assistProfileId by mutableStateOf<String?>(null)
     private var hostShown by mutableStateOf(false)

@@ -69,7 +69,8 @@ H=('handle','u64')
 J=('request_json','*const Bytes')
 function('client_create',[('events','*const Events'),('secrets','*const SecretStore'),('out_handle','*mut u64'),ERR])
 function('client_configure',[H,J,('video','*const VideoSink'),('audio','*const AudioSink'),ERR])
-for name in ['pair','launch']:
+function('client_certificate',[H,('output','*mut Buffer'),ERR])
+for name in ['authenticate','launch']:
     function('client_'+name,[H,J,ERR])
 function('client_list_apps',[H,('output_json','*mut Buffer'),ERR])
 function('client_start',[H,ERR])
@@ -84,7 +85,7 @@ function('android_host_capabilities',[('output_json','*mut Buffer'),ERR])
 function('android_host_create',[('events','*const Events'),('out_handle','*mut u64'),ERR])
 function('android_host_prepare',[H,J,('capture','*const PlatformBinding'),ERR])
 function('android_host_snapshot',[H,('output_json','*mut Buffer'),ERR])
-for name in ['arm_pairing','submit_pairing_pin','cancel_pairing']:
+for name in ['authorize_certificate','cancel_pairing']:
     function('android_host_'+name,[H,J,ERR])
 for name in ['interrupt','stop','destroy']:
     function('android_host_'+name,[H,ERR])

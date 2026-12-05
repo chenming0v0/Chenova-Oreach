@@ -11,7 +11,7 @@ import kotlin.time.TimeSource
 
 enum class MediaPhase(val label: String) {
     Idle("尚未发起远控"), Authorized("媒体授权已建立"), AwaitingPermission("等待系统权限 / 画面挂载"),
-    PreparingHost("正在准备屏幕共享"), Pairing("正在验证配对"), Negotiating("正在协商媒体"),
+    PreparingHost("正在准备屏幕共享"), Pairing("正在验证媒体证书"), Negotiating("正在协商媒体"),
     WaitingForFrame("等待第一帧画面"), Streaming("已连接 · 正在播放远程画面"), HostActive("伙伴正在控制本机"),
     Stopping("正在停止并回收资源"), Closed("远控已停止"),
 }

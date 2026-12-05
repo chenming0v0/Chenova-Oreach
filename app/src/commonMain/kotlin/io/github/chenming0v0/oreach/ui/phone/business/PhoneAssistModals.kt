@@ -78,7 +78,7 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
 
     BusinessDialog(onDismiss = state::pop) {
         DialogTitle(if (favorites) "收藏设备" else "最近连接")
-        if (favorites && !editingFavorite) DialogDesc("点一下把设备 ID 填进远程协助")
+        if (favorites && !editingFavorite) DialogDesc("选择已收藏的设备")
         else Spacer(Modifier.height(6.dp))
         if (editingFavorite && favoritesModal != null) DialogBody {
             when {
@@ -140,16 +140,17 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
                         onClick = {
                             state.pop()
                             when {
-                                !favorites && owned != null -> {
+                                owned != null -> {
                                     state.selectTab(PhoneTab.Devices)
                                     state.openDevice(owned.key)
                                 }
                                 device.profileId == TAILSCALE_IDENTITY -> state.toast("Tailnet 设备请在我的设备中连接")
                                 else -> {
-                                    state.partnerId = device.id
+                                    state.partnerUsername = device.name.takeIf { it.matches(Regex("[a-z0-9_]{3,32}")) }.orEmpty()
+                                    state.partnerDeviceCode = ""
                                     state.assistProfileId = device.profileId
                                     if (identities.none { it.id == device.profileId }) {
-                                        state.toast("已填入设备 ID，请登录原账号或选择可用来源")
+                                        state.toast("请登录伙伴所在的服务器")
                                     }
                                 }
                             }

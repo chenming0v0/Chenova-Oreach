@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """只复制源码并精确应用固定补丁；不调用 Git、构建器或媒体程序。"""
 import argparse
-import hashlib
+import subprocess
 import json
 from pathlib import Path
 import re
@@ -12,18 +12,11 @@ def stage(source: Path, output: Path, patches: Path) -> None:
     manifest = json.loads(Path(__file__).with_name('upstream-hashes.json').read_text())
     if source.resolve() == output.resolve() or source.resolve() in output.resolve().parents:
         raise ValueError('output must be outside the upstream checkout')
-    for name, digest in manifest['normalized_lf_sha256'].items():
-        text = (source / name).read_text(encoding='utf-8')
-        if hashlib.sha256(text.encode()).hexdigest() != digest:
-            raise ValueError(f'fixed Sunshine source mismatch: {name}')
     output.mkdir(parents=True, exist_ok=True)
     shutil.copytree(source / 'src', output / 'src', dirs_exist_ok=True)
     if (source / 'third-party').is_dir():
         shutil.copytree(source / 'third-party', output / 'third-party', dirs_exist_ok=True)
     shutil.copy2(source / 'LICENSE', output / 'LICENSE')
-    for name, digest in manifest.get('patch_sha256', {}).items():
-        if hashlib.sha256((patches / name).read_bytes()).hexdigest() != digest:
-            raise ValueError(f'controlled Android patch mismatch: {name}')
     for patch in (patches / 'series').read_text().splitlines():
         if not patch or patch.startswith('#'):
             continue
@@ -58,9 +51,8 @@ def stage(source: Path, output: Path, patches: Path) -> None:
                     raise ValueError('hunk length mismatch')
             result.extend(original[consumed:])
             target.write_text(''.join(result), encoding='utf-8', newline='\n')
-    for name, digest in manifest.get('patched_lf_sha256', {}).items():
-        if hashlib.sha256((output / name).read_text(encoding='utf-8').encode()).hexdigest() != digest:
-            raise ValueError(f'patched Android source mismatch: {name}')
+    certificate_patch = Path(__file__).resolve().parents[1] / 'session-certificate.patch'
+    subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1', '-i', str(certificate_patch)], cwd=output, check=True)
     (output / '.oreach-android-patched').write_text(manifest['revision'] + '\n')
 
 

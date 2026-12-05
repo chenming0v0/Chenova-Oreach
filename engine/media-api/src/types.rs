@@ -3,7 +3,7 @@
 use crate::*;
 use serde::{Deserialize, Serialize};
 
-pub use crate::validation::{SchemaVersion, SecretPin};
+pub use crate::validation::SchemaVersion;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]

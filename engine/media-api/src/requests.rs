@@ -88,8 +88,7 @@ pub struct NativePairRequest {
     pub schema_version: SchemaVersion,
     pub attempt: AttemptKey,
     pub client_unique_id: String,
-    pub client_name: String,
-    pub pin: SecretPin,
+    pub server_certificate: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

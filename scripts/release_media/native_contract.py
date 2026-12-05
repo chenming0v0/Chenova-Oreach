@@ -5,9 +5,9 @@ REGISTRY = {'oreach_media_' + name + '_v1' for name in (
     'unregister_surface', 'unregister_capture', 'release_platform_pin')}
 TSNET = {'oreach_tsnet_' + name for name in ('abi_version', 'call', 'free', 'close', 'read', 'write', 'shutdown_write')}
 CLIENT = {'oreach_media_client_' + name + '_v1' for name in (
-    'create', 'configure', 'pair', 'list_apps', 'launch', 'start', 'input', 'interrupt', 'request_idr', 'stop', 'destroy')}
+    'create', 'configure', 'certificate', 'authenticate', 'list_apps', 'launch', 'start', 'input', 'interrupt', 'request_idr', 'stop', 'destroy')}
 ANDROID_HOST_V1 = {'oreach_media_android_host_' + part + '_v1' for part in (
-    'capabilities', 'create', 'prepare', 'snapshot', 'arm_pairing', 'submit_pairing_pin',
+    'capabilities', 'create', 'prepare', 'snapshot', 'authorize_certificate',
     'cancel_pairing', 'interrupt', 'stop', 'destroy')}
 ANDROID_HOST_PRIVATE = {'oreach_android_host_stream_command_v2'}
 ANDROID_LIBS = {'liboreach_engine.so', 'liboreach_media_client.so', 'liboreach_android_host.so',

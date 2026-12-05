@@ -98,22 +98,15 @@ pub trait HostBackend: Send + Sync {
         request: HostPrepare,
         operation: OperationContext,
     ) -> MediaFuture<'_, HostPrepared>;
-    /// 先建立 attempt 关联和 pending/stdout 监听；不得等待 getservercert 才返回 armed。
+    /// 绑定本次已授权连接的客户端证书，并返回主机公开证书。
     fn arm_pairing(
         &self,
         lease: Arc<SessionLease>,
         attempt: AttemptKey,
         request: PairPrepare,
         operation: OperationContext,
-    ) -> MediaFuture<'_, ()>;
-    /// 等待实际 pending/无换行提示后提交；成功仅说明提交，完成以密码验证结果为准。
-    fn submit_pairing_pin(
-        &self,
-        lease: Arc<SessionLease>,
-        request: PairingPin,
-        operation: OperationContext,
-    ) -> MediaFuture<'_, ()>;
-    /// 快速打断；Windows 后续 stop/重启须排空旧 stdin，再允许下一 attempt。
+    ) -> MediaFuture<'_, String>;
+    /// 取消当前会话的证书授权。
     fn cancel_pairing(&self, attempt: &AttemptKey) -> MediaResult<()>;
     fn interrupt(&self, context: &MediaContext);
     /// 即使 prepare 失败或尚在进行，也必须可停止；返回前完成 join/Projection/进程回收。
