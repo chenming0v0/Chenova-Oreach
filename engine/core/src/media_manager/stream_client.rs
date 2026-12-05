@@ -215,6 +215,7 @@ async fn change(run: &Arc<Running>, index: usize) -> MediaResult<()> {
         let initial = state.stream.client.clone().ok_or_else(missing)?;
         let options = state.stream.records[index].request.options.clone();
         state.stream.offset = state.snapshot.statistics.clone();
+        state.snapshot.statistics.reception = None;
         state.last_decoded = None;
         state.last_presented = None;
         state.stream.fps_origin = None;

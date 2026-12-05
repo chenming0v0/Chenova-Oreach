@@ -43,6 +43,7 @@ fun rememberAndroidRemotePlatform(port: AndroidMediaPort): UiRemotePlatform = re
                     touchModeAvailable = size != null && (input.touch || input.absoluteMouse) && input.relativeMouse && input.mouseButtons,
                     rightButtonAvailable = size != null && input.mouseButtons && input.absoluteMouse,
                     pinchZoomAvailable = size != null,
+                    displayOptionsAvailable = size != null,
                     pointerCaptured = pointerCaptured,
                     pictureInPicture = pip.active && pip.session?.authorization == shared.authorization && pip.session?.target == shared.target,
                     inputSuspended = pip.inputBlocked,

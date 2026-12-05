@@ -380,7 +380,7 @@ private fun LinePage(state: RemoteSessionState, onToast: (String) -> Unit) {
 @Composable
 private fun DisplayPage(state: RemoteSessionState) {
     if (state.info.streamConfiguration != null) PhoneNextStreamControls(state) else LegacyStreamControls(state)
-    RemoteSectionTitle("多显示屏")
+    RemoteSectionTitle("当前显示屏")
     PanelCard {
         Column {
             Row(
@@ -394,12 +394,21 @@ private fun DisplayPage(state: RemoteSessionState) {
                         .border(5.dp, RemotePalette.blue, CircleShape),
                 )
                 Spacer(Modifier.width(12.dp))
-                BasicText("显示屏信息未提供", style = TextStyle(fontSize = 14.sp, color = Color.White))
+                BasicText(state.info.display?.let { it.name + if (it.virtual) "（虚拟显示屏）" else "" }
+                    ?: "正在读取显示屏信息", style = TextStyle(fontSize = 14.sp, color = Color.White))
             }
             OreachDivider()
-            RemoteValueRow(null, "分辨率", state.statistics.resolution ?: "待采集", enabled = false)
+            RemoteValueRow(null, "屏幕分辨率", state.info.display?.let { "${it.width} × ${it.height}" } ?: "读取中", enabled = false)
             OreachDivider()
-            RemoteValueRow(null, "缩放", "当前不可用", enabled = false)
+            RemoteValueRow(null, "视频分辨率", state.statistics.resolution ?: "等待视频帧", enabled = false)
+            OreachDivider()
+            RemoteValueRow(null, "系统缩放", state.info.display?.let { "${it.scalePercent}%" } ?: "读取中", enabled = false)
+            OreachDivider()
+            RemoteValueRow(null, "画面缩放", state.displayMode.label,
+                enabled = state.actions.displayOptionsAvailable, onClick = {
+                    val modes = RemoteDisplayMode.entries
+                    state.displayMode = modes[(modes.indexOf(state.displayMode) + 1) % modes.size]
+                })
         }
     }
     Spacer(Modifier.height(10.dp))
@@ -407,9 +416,9 @@ private fun DisplayPage(state: RemoteSessionState) {
         ToggleRow(
             icon = "pip",
             label = "自适应防遮挡",
-            desc = "当前平台不可用",
+            desc = "避开摄像头开孔和屏幕刘海",
             checked = state.notchAdaptive,
-            onChange = {}, enabled = false,
+            onChange = { state.notchAdaptive = it }, enabled = state.actions.displayOptionsAvailable,
         )
     }
 }

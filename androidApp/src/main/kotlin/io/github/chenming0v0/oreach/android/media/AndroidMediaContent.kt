@@ -51,15 +51,18 @@ internal fun AndroidMediaContent(port: AndroidMediaPort, shared: SharedMediaStat
             view.input.capabilities = local.input
             val width = local.remoteWidth
             val height = local.remoteHeight
-            if (width != null && height != null) view.videoGeometry(width, height)
+            if (width != null && height != null) view.videoGeometry(local.videoWidth ?: width, local.videoHeight ?: height, width, height)
             val directText = options?.textInput == true && local.input.text
             if (options != null) {
+                view.setDisplayOptions(if (pip.active) io.github.chenming0v0.oreach.ui.session.RemoteDisplayMode.FIT else options.displayMode,
+                    options.avoidDisplayCutout && !pip.active)
                 view.setPinchZoomEnabled(options.pinchZoom && !pip.active)
                 view.input.nativePointerEnabled = options.nativePointerEnabled
                 view.input.touchMode = if (options.touchMode == io.github.chenming0v0.oreach.ui.session.TouchMode.TOUCH)
                     ClientInputMapper.TouchMode.DIRECT else ClientInputMapper.TouchMode.TRACKPAD
                 view.input.rightButtonMode = options.rightButtonMode
             } else {
+                view.setDisplayOptions(io.github.chenming0v0.oreach.ui.session.RemoteDisplayMode.FIT, true)
                 view.setPinchZoomEnabled(false)
                 view.input.nativePointerEnabled = true
                 view.input.rightButtonMode = false

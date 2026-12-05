@@ -228,6 +228,13 @@ impl Running {
                 statistics.audio_frames_played = statistics
                     .audio_frames_played
                     .max(s.snapshot.statistics.audio_frames_played);
+                // 原生协议统计和平台解码统计各自上报，平台空值不能清掉接收采样。
+                if statistics.reception.is_none() {
+                    statistics.reception = s.snapshot.statistics.reception.clone();
+                }
+                statistics.decoder_name = statistics
+                    .decoder_name
+                    .or_else(|| s.snapshot.statistics.decoder_name.clone());
                 s.snapshot.statistics = statistics.clone();
                 drop(s);
                 self.publish(MediaEventKind::Statistics { statistics });
@@ -262,6 +269,7 @@ pub(crate) fn empty_statistics() -> MediaStatistics {
         audio_frames_decoded: 0,
         audio_frames_played: 0,
         audio_frames_captured: 0,
+        reception: None,
         video_packets_dropped: 0,
         oversize_datagrams: 0,
         video_queue_age_us: 0,

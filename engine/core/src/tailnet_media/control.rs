@@ -23,7 +23,10 @@ impl Control {
     }
     pub(crate) fn send(&self, value: &impl serde::Serialize) -> MediaResult<()> {
         self.session.check().map_err(media_error)?;
-        self.session.channel.send(value).map_err(media_error)
+        self.session.channel.send(value).map_err(|error| {
+            self.session.fail_at(&error, "control_send_failed");
+            media_error(error)
+        })
     }
     pub(crate) fn receive(&self) -> MediaResult<zeroize::Zeroizing<Vec<u8>>> {
         self.session.check().map_err(media_error)?;
@@ -31,7 +34,12 @@ impl Control {
             .lock()
             .unwrap()
             .frame(Duration::from_millis(100))
-            .map_err(media_error)
+            .map_err(|error| {
+                if error.code != "timeout" {
+                    self.session.fail_at(&error, "control_receive_failed");
+                }
+                media_error(error)
+            })
     }
     pub(crate) fn heartbeat(&self, heartbeat: Heartbeat) -> MediaResult<()> {
         self.session

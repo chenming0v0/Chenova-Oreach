@@ -453,11 +453,8 @@ pub(crate) fn maintain(session: Arc<Session>, manager: MediaManager) {
             next_identity = Instant::now() + Duration::from_millis(500);
         }
         if Instant::now() >= next_heartbeat {
-            if session
-                .heartbeat()
-                .and_then(|h| session.channel.send(&h))
-                .is_err()
-            {
+            if let Err(error) = session.heartbeat().and_then(|h| session.channel.send(&h)) {
+                session.fail_at(&error, "heartbeat_send_failed");
                 break;
             }
             next_heartbeat = Instant::now() + Duration::from_secs(10);

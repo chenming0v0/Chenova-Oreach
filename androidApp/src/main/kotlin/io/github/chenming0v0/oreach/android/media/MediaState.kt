@@ -22,6 +22,8 @@ data class MediaUiState(
     val codec: String = "",
     val snapshot: String = "",
     val failure: String? = null,
+    val videoWidth: Int? = null,
+    val videoHeight: Int? = null,
     val remoteWidth: Int? = null,
     val remoteHeight: Int? = null,
     val input: ClientInputMapper.Capabilities = ClientInputMapper.Capabilities(false, false, false, false, false, false, false),

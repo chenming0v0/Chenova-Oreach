@@ -1545,6 +1545,68 @@
         }
       }
     },
+    "ClientReceptionStatistics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stream_instance",
+        "width",
+        "height",
+        "video_bytes",
+        "sample_monotonic_us",
+        "round_trip_ms",
+        "packet_loss_percent"
+      ],
+      "properties": {
+        "stream_instance": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "video_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "sample_monotonic_us": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "round_trip_ms": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "packet_loss_percent": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
     "MediaStatistics": {
       "type": "object",
       "additionalProperties": false,
@@ -1669,6 +1731,16 @@
               "type": "null"
             }
           ]
+        },
+        "reception": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ClientReceptionStatistics"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       }
     },
@@ -1722,6 +1794,16 @@
           "anyOf": [
             {
               "$ref": "#/$defs/Application"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "display": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DisplayInfo"
             },
             {
               "type": "null"
@@ -2481,6 +2563,7 @@
             "OperationKind",
             "OperationState",
             "OperationSnapshot",
+            "ClientReceptionStatistics",
             "MediaStatistics",
             "MediaSnapshot",
             "MediaEventKind",
@@ -3223,6 +3306,22 @@
             "properties": {
               "value": {
                 "$ref": "#/$defs/OperationSnapshot"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "ClientReceptionStatistics"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/ClientReceptionStatistics"
               }
             }
           }

@@ -9,7 +9,7 @@
 - Rust DTO：`src/{types,capabilities,input,pairing,events,requests}.rs`。`backend.rs` 定义 object-safe traits，异步返回 `MediaFuture<'_, T>`，可直接使用 `Arc<dyn HostBackend>`、`Arc<dyn ClientBackend>`、`Arc<dyn GameStreamRoute>`；实现中使用 `Box::pin(async move { ... })`。
 - JSON：`schema/media-v1.schema.json`，Draft 2020-12。按 `#/$defs/<Rust类型名>` 校验请求或结果；schema 根用于 `{schema_version:1,type:"类型名",value:对象}` 的**离线样例包装**，包装不进入 Engine 请求或网络。
 - `tools/generate_models.py` 是字段定义源，同时生成 Rust DTO 和 schema；`tools/generate_abi.py` 是 ABI 字段/符号定义源，同时生成 C 头和 Rust `native.rs`。改字段须更新生成源和对应合同，不独立手改生成物。
-- `schema_version` 必须显式为整数 1；各对象拒绝未知字段。`Option<T>` 必须显式写值或 `null`，不能省略。枚举用 snake_case；浮点必须有限；ID为非零 u64，JSON库必须保留64位整数，不能中转 IEEE double。
+- `schema_version` 必须显式为整数 1；各对象拒绝未知字段。`Option<T>` 必须显式写值或 `null`，不能省略；本地观测扩展 `MediaSnapshot.display` 和 `MediaStatistics.reception` 允许省略，以兼容既有平台 sink。枚举用 snake_case；浮点必须有限；ID为非零 u64，JSON库必须保留64位整数，不能中转 IEEE double。
 - ABI版本为1，与JSON版本分别校验。所有原生结构前8字节固定 `abi_version:u32, struct_size:u32`。v1要求**精确**版本和精确大小，拒绝旧/新布局；字段不扩充到同一v1结构尾部。仅64位 Windows x64、Android arm64/x86_64，自然对齐，不用 `pack`。C11/C++17和Rust均有size/align/offset静态断言。
 
 ## 2. 身份、生命周期和所有权
@@ -229,3 +229,14 @@ python engine/media-api/tools/check_contract.py
 云端：构建owner注册workspace后执行 `cargo test --manifest-path engine/Cargo.toml -p oreach-media-api`；C11、C++17分别include公共头编译，覆盖Windows UCRT64/MSVC和Android arm64/x86_64。`tests/abi_smoke.c`/`.cpp`已提供；Rust const断言在对应target的cargo check中执行。还需真实跨UCRT64/MSVC动态加载调用、缓冲不足/错误码/停止回调寿命的harness，由01/04/07实现和运行。
 
 本阶段不接线现有core/ffi/顶层Cargo/CMake/UI。后续集成owner负责任务37-00中manager/registry/operation分发、角色装配和UI；07/后续构建任务负责workspace/native子目标/Gradle。实际四方向画面、输入、资源回收证据按报告36验收；类型和ABI检查不构成媒体运行验收。
+
+## 本地显示与媒体接收观测
+
+`MediaSnapshot.display` 来自当前客户端启动时已认证的 offer，提供当前共享屏幕的名称、像素尺寸、系统缩放与虚拟屏标记。它与 `reception.width/height` 的视频尺寸分别显示。
+
+`MediaStatistics.reception` 由客户端协议桥每秒上报：`stream_instance` 标识本轮原生客户端句柄，`video_bytes` 累计收到的完整视频访问单元字节，`sample_monotonic_us` 为采样时钟，`round_trip_ms` 来自 Moonlight 控制通道 RTT。界面按同一实例的字节增量与时间增量计算 Mbps；改流、换会话及样本过期时丢弃旧基线。
+
+`packet_loss_percent` 在视频解密后以 RTP 序号统计，包含数据与 FEC 包，等待 1024 包乱序窗口后结算缺口。重放和重复序号不增加接收数。每轮客户端独立统计，不把平台解码丢帧当成网络丢包。构建时通过 `engine/media-client/native/video_statistics.cmake` 为固定上游生成接收源码副本，保留原有上游准备树。
+
+
+远控中的 Tailscale 模式来自同一设备及会话 `peer_ip` 的 disco ping 结果：`direct` 显示 P2P 直连，`derp` 显示 DERP 中继，`peer_relay` 显示节点中继。客户端首帧后开始探测，每轮完成后间隔 5 秒，单次超时 2 秒；停止时取消轮询。仅使用未过期的成功样本，失败、超过 30 秒或目标地址不匹配时显示路径待确认。统计栏和操作面板共享该状态。

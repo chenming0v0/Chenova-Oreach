@@ -73,6 +73,7 @@ data class RemoteSessionInfo(
     val hardNat: Boolean = false,
     val streamConfiguration: io.github.chenming0v0.oreach.domain.StreamConfigurationState? = null,
     val nextLineId: String? = null,
+    val display: io.github.chenming0v0.oreach.domain.MediaDisplayInfo? = null,
 ) {
     val currentLatency: Int?
         get() = latencyMs
@@ -185,7 +186,8 @@ class RemoteSessionState(
     var qualityEditor by mutableStateOf(if (info.streamConfiguration != null && info.streamConfiguration.nextPreference.qualityPreset == null) RemoteQualityMode.CUSTOM else info.qualityMode)
     val micOn = false
     val autoPip = false
-    val notchAdaptive = false
+    var notchAdaptive by mutableStateOf(true)
+    var displayMode by mutableStateOf(RemoteDisplayMode.FIT)
     val prefs = emptyMap<RemotePref, Boolean>()
 
     /** 同一会话内回填；换会话须创建新的state，防止旧统计和按键跨目标沿用。 */

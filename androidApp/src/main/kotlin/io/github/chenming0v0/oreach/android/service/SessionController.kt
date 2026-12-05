@@ -8,6 +8,7 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import io.github.chenming0v0.oreach.EnginePort
 import io.github.chenming0v0.oreach.android.NativeEnginePort
+import io.github.chenming0v0.oreach.android.diagnostics.AndroidDiagnostics
 import io.github.chenming0v0.oreach.android.permissions.SessionPermissions
 import io.github.chenming0v0.oreach.android.permissions.requiresLocalNetwork
 import java.util.concurrent.atomic.AtomicLong
@@ -21,6 +22,7 @@ import org.json.JSONObject
 class SessionController(
     private val context: Context,
     private val native: NativeEnginePort,
+    private val diagnostics: AndroidDiagnostics? = null,
     private val stopMedia: suspend () -> Unit = {},
 ) : EnginePort {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -120,7 +122,13 @@ class SessionController(
     fun foregroundFailed(token: Long) {
         if (serviceToken == token) ready?.completeExceptionally(IllegalStateException("unavailable: 前台服务启动失败"))
     }
-    fun serviceDestroyed(token: Long) { if (serviceToken == token) { foregroundFailed(token); stop() } }
+    fun serviceDestroyed(token: Long) {
+        if (serviceToken == token) {
+            diagnostics?.record("remote.service.destroyed", durable = true)
+            foregroundFailed(token)
+            stop()
+        }
+    }
     fun stop() {
         val ticket = epoch.incrementAndGet()
         scope.launch {
