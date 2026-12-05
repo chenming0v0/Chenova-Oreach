@@ -20,6 +20,7 @@ pub(super) fn failure(code: MediaErrorCode, detail: &str) -> EngineError {
 
 #[derive(Clone)]
 pub(super) struct Package {
+    install_root: PathBuf,
     asset_root: PathBuf,
     helper: PathBuf,
     driver: PathBuf,
@@ -47,6 +48,7 @@ impl Package {
             ));
         }
         Ok(Self {
+            install_root: root,
             helper: asset_root.join("oreach-vdd.exe"),
             driver: asset_root.join("official-driver"),
             asset_root,
@@ -73,35 +75,37 @@ impl Package {
                 "副屏 helper 路径不属于当前安装包",
             ));
         }
-        let manifest = root.join("asset-hashes.json").canonicalize().map_err(|_| {
-            failure(
-                MediaErrorCode::Unauthorized,
-                "副屏包缺少构建封存的 asset-hashes.json",
-            )
-        })?;
+        let manifest = root
+            .join("signed-assets.json")
+            .canonicalize()
+            .map_err(|_| {
+                failure(
+                    MediaErrorCode::Unauthorized,
+                    "副屏包缺少构建封存的 signed-assets.json",
+                )
+            })?;
         if !manifest.starts_with(&root) {
             return Err(failure(
                 MediaErrorCode::Unauthorized,
-                "副屏 hash 清单路径不属于当前安装包",
+                "副屏资源清单路径不属于当前安装包",
             ));
         }
         let value: Value = serde_json::from_slice(
-            &fs::read(manifest)
-                .map_err(|_| failure(MediaErrorCode::Io, "读取副屏 asset hash 清单失败"))?,
+            &fs::read(manifest).map_err(|_| failure(MediaErrorCode::Io, "读取副屏资源清单失败"))?,
         )
-        .map_err(|_| failure(MediaErrorCode::InvalidInput, "副屏 asset hash 清单格式错误"))?;
-        let expected = value
-            .get("oreach-vdd.exe")
-            .and_then(Value::as_str)
-            .filter(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
-            .ok_or_else(|| {
-                failure(
-                    MediaErrorCode::Unauthorized,
-                    "封存清单没有固定 helper SHA-256",
-                )
-            })?;
-        admin::verify_hash(&helper, expected)?;
-        admin::verify_signature(&helper, None)?;
+        .map_err(|_| failure(MediaErrorCode::InvalidInput, "副屏资源清单格式错误"))?;
+        let size = value["helper_size"].as_u64();
+        let signer = value["helper_certificate"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| failure(MediaErrorCode::Unauthorized, "副屏资源清单缺少发布方证书"))?;
+        if size.is_none() || helper.metadata().ok().map(|m| m.len()) != size {
+            return Err(failure(
+                MediaErrorCode::Unauthorized,
+                "副屏 helper 大小与安装包不符",
+            ));
+        }
+        admin::verify_signature(&helper, Some(signer))?;
         Ok(helper)
     }
     pub(super) fn verify_driver(&self) -> Result<(), EngineError> {
@@ -135,6 +139,15 @@ impl Package {
         hz: u32,
         check: impl FnMut() -> Result<(), EngineError>,
     ) -> Result<process::Lease, EngineError> {
-        process::Lease::start(self.clone(), width, height, hz, check)
+        process::Lease::start(self.clone(), width, height, hz, false, check)
+    }
+    pub(super) fn start_super_screen(
+        &self,
+        width: u32,
+        height: u32,
+        hz: u32,
+        check: impl FnMut() -> Result<(), EngineError>,
+    ) -> Result<process::Lease, EngineError> {
+        process::Lease::start(self.clone(), width, height, hz, true, check)
     }
 }

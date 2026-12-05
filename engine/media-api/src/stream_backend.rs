@@ -15,6 +15,29 @@ pub struct StreamPrepare {
     pub key: StreamKey,
     pub from_revision: StreamRevision,
     pub options: StreamOptions,
+    pub display_id: Option<String>,
+}
+
+pub const SUPER_SCREEN_ID: &str = "super_screen";
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StreamDisplayCatalog {
+    pub displays: Vec<DisplayInfo>,
+    pub active_display: DisplayInfo,
+    pub super_screen_available: bool,
+    pub super_screen_active: bool,
+}
+
+impl StreamDisplayCatalog {
+    pub fn allows(&self, id: &str) -> bool {
+        if id == SUPER_SCREEN_ID {
+            self.super_screen_available && !self.super_screen_active
+        } else {
+            (self.super_screen_active || self.active_display.display_id != id)
+                && self.displays.iter().any(|display| display.display_id == id)
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -27,11 +50,26 @@ pub struct StreamPermit {
 /// 只能由本机 host 适配器在旧线程和输入回收完成后创建；不接收 JSON。
 pub struct HostQuiescent {
     permit: StreamPermit,
+    display: Option<DisplayInfo>,
 }
 
 impl HostQuiescent {
     pub fn after_join(permit: StreamPermit) -> Self {
-        Self { permit }
+        Self {
+            permit,
+            display: None,
+        }
+    }
+
+    pub fn after_display_change(permit: StreamPermit, display: DisplayInfo) -> Self {
+        Self {
+            permit,
+            display: Some(display),
+        }
+    }
+
+    pub fn display(&self) -> Option<&DisplayInfo> {
+        self.display.as_ref()
     }
 
     pub fn permit(&self) -> &StreamPermit {
@@ -113,6 +151,9 @@ pub struct DecoderObservation {
 
 pub trait HostStreamControl: Send + Sync {
     fn supported(&self) -> bool;
+    fn displays(&self, _lease: &SessionLease) -> Option<StreamDisplayCatalog> {
+        None
+    }
     fn prepare(
         &self,
         lease: Arc<SessionLease>,

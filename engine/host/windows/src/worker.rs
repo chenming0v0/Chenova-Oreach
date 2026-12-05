@@ -45,10 +45,12 @@ pub(super) struct Control {
     pid: Option<u32>,
     pub(super) observation: Option<Arc<Mutex<crate::observation::Observation>>>,
     pub(super) stream_ready: bool,
+    pub(super) display_switch: bool,
 }
 pub(super) struct Shared {
     pub(super) control: Mutex<Control>,
     pub(super) wake: Arc<Wake>,
+    pub(super) super_screen: Mutex<Option<Arc<dyn crate::SuperScreenController>>>,
 }
 pub(super) struct Session {
     pub(super) request: HostPrepare,
@@ -60,6 +62,8 @@ pub(super) struct Session {
     disconnected: u64,
     audio: AudioCapabilities,
     display_check: Instant,
+    pub(super) super_screen: bool,
+    pub(super) original_displays: Vec<DisplayInfo>,
 }
 
 /// 一个实例管理一个受控进程；同一私有状态目录有排他文件锁。
@@ -76,6 +80,7 @@ impl WindowsHost {
         let shared = Arc::new(Shared {
             control: Mutex::new(Control::default()),
             wake: Arc::new(Wake::default()),
+            super_screen: Mutex::new(None),
         });
         let actor_shared = shared.clone();
         let actor_paths = paths.clone();
@@ -97,6 +102,17 @@ impl WindowsHost {
             commands,
             worker: Mutex::new(Some(worker)),
         })
+    }
+    pub fn set_super_screen_controller(&self, controller: Arc<dyn crate::SuperScreenController>) {
+        *self.shared.super_screen.lock().unwrap() = Some(controller);
+    }
+
+    pub(super) fn current_display(&self) -> Option<DisplayInfo> {
+        let control = self.shared.control.lock().unwrap();
+        if !control.display_switch || control.stop || control.restart {
+            return None;
+        }
+        Some(control.ready.as_ref()?.offer.display.clone())
     }
     pub fn prepare(
         &self,
@@ -430,6 +446,16 @@ impl Worker {
     ) -> MediaResult<HostPrepared> {
         self.check(&request.lease, Some(&operation), false)?;
         let display = display::select(&request.options.display_id)?;
+        let super_screen = display.info.virtual_display
+            && self
+                .shared
+                .super_screen
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|controller| {
+                    controller.active(&request.lease, &display.info.display_id)
+                });
         // 上一个持有者刚退出时端口可能尚未释放；等待期间保持可取消，超时仍报告冲突。
         ports::wait_free(&request.endpoint, || {
             self.check(&request.lease, Some(&operation), false)
@@ -471,6 +497,8 @@ impl Worker {
             disconnected: 0,
             audio,
             display_check: Instant::now(),
+            super_screen,
+            original_displays: Vec::new(),
         });
         self.finish_ready(display.info)
     }
@@ -715,6 +743,7 @@ impl Worker {
             .unwrap_or(Ok(()));
         route_result?;
         process_result?;
+        self.restore_super_screen()?;
         if let Some(session) = &self.session {
             session.config.clear_temporary()?;
         }

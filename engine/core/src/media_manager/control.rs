@@ -22,6 +22,8 @@ pub(crate) enum ControlMessage {
     #[serde(skip)]
     Features(super::stream_wire::Features),
     #[serde(skip)]
+    Displays(super::stream_wire::DisplayCatalogFrame),
+    #[serde(skip)]
     Stream(super::stream_wire::Envelope),
 }
 pub(crate) struct ControlWire {

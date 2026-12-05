@@ -44,11 +44,23 @@ async fn change(run: &Arc<Running>, index: usize) -> MediaResult<()> {
         });
         return Err(error);
     }
-    let options = run.state.lock().unwrap().stream.records[index]
-        .request
-        .options
-        .clone();
-    send(run, envelope(run, index, Body::Prepare { options })).await?;
+    let (options, display_id) = {
+        let state = run.state.lock().unwrap();
+        let record = &state.stream.records[index];
+        (record.request.options.clone(), record.display_id.clone())
+    };
+    send(
+        run,
+        envelope(
+            run,
+            index,
+            Body::Prepare {
+                options,
+                display_id: display_id.clone(),
+            },
+        ),
+    )
+    .await?;
     let permit = loop {
         match next(run, index).await?.body {
             Body::Ready {
@@ -161,7 +173,12 @@ async fn change(run: &Arc<Running>, index: usize) -> MediaResult<()> {
         .expected_stream_revision;
     let proof = owned(run, index, route_control.quiesce(route.clone(), from)).await?;
     check(run, index)?;
-    phase(run, index, StreamPhaseV2::Committing, 10)?;
+    phase(
+        run,
+        index,
+        StreamPhaseV2::Committing,
+        if display_id.is_some() { 35 } else { 10 },
+    )?;
     send(
         run,
         envelope(
@@ -174,13 +191,29 @@ async fn change(run: &Arc<Running>, index: usize) -> MediaResult<()> {
         ),
     )
     .await?;
-    loop {
+    let changed_display = loop {
         match next(run, index).await?.body {
             Body::Committed {
                 permit_id,
                 old_host_joined: true,
                 route_revision,
-            } if permit_id == permit.permit_id && route_revision == permit.key.revision => break,
+                display,
+            } if permit_id == permit.permit_id && route_revision == permit.key.revision => {
+                let matches = match (display_id.as_deref(), display.as_ref()) {
+                    (None, None) => true,
+                    (Some(SUPER_SCREEN_ID), Some(actual)) => actual.virtual_display,
+                    (Some(selected), Some(actual)) => selected == actual.display_id,
+                    _ => false,
+                };
+                if !matches {
+                    return Err(failure(
+                        MediaErrorCode::InvalidState,
+                        MediaStage::Negotiation,
+                        "被控端显示器回执与请求不匹配",
+                    ));
+                }
+                break display;
+            }
             Body::Rejected { .. } | Body::Aborted { .. } => {
                 return Err(failure(
                     MediaErrorCode::InvalidState,
@@ -193,8 +226,13 @@ async fn change(run: &Arc<Running>, index: usize) -> MediaResult<()> {
             }
             _ => {}
         }
+    };
+    {
+        let mut state = run.state.lock().unwrap();
+        let record = &mut state.stream.records[index];
+        record.old_host_joined = true;
+        record.changed_display = changed_display;
     }
-    run.state.lock().unwrap().stream.records[index].old_host_joined = true;
     owned(
         run,
         index,
@@ -212,7 +250,18 @@ async fn change(run: &Arc<Running>, index: usize) -> MediaResult<()> {
                 "会话已停止",
             ));
         }
-        let initial = state.stream.client.clone().ok_or_else(missing)?;
+        let mut initial = state.stream.client.clone().ok_or_else(missing)?;
+        if let Some(display) = state.stream.records[..=index]
+            .iter()
+            .rev()
+            .find_map(|record| {
+                (record.status.outcome == StreamOutcomeV2::Applied || record.key == permit.key)
+                    .then_some(record.changed_display.as_ref())
+                    .flatten()
+            })
+        {
+            initial.offer.display = display.clone();
+        }
         let options = state.stream.records[index].request.options.clone();
         state.stream.offset = state.snapshot.statistics.clone();
         state.snapshot.statistics.reception = None;

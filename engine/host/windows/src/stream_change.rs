@@ -33,6 +33,7 @@ pub(crate) struct ExpectedDisconnect {
     permit: StreamPermit,
     from: StreamRevision,
     options: StreamOptions,
+    display_id: Option<String>,
     deadline: Instant,
     disconnected: bool,
     joined: bool,
@@ -251,6 +252,7 @@ impl StreamState {
             if e.permit.key == request.key
                 && e.from == request.from_revision
                 && e.options == request.options
+                && e.display_id == request.display_id
                 && Instant::now() < e.deadline
             {
                 return Ok(e.permit.clone());
@@ -282,6 +284,7 @@ impl StreamState {
             permit: permit.clone(),
             from: request.from_revision,
             options: request.options,
+            display_id: request.display_id,
             deadline: Instant::now() + Duration::from_millis(STREAM_PREPARE_PERMIT_MS),
             disconnected: false,
             joined: false,
@@ -338,6 +341,32 @@ impl HostStreamControl for WindowsHost {
     fn supported(&self) -> bool {
         let control = self.shared.control.lock().unwrap();
         control.stream_ready && !control.stop && !control.restart
+    }
+    fn displays(&self, lease: &SessionLease) -> Option<StreamDisplayCatalog> {
+        let active_display = self.current_display()?;
+        let controller = self.shared.super_screen.lock().unwrap().clone();
+        let super_screen_active = active_display.virtual_display
+            && controller
+                .as_ref()
+                .is_some_and(|controller| controller.active(lease, &active_display.display_id));
+        let displays = crate::display::enumerate_displays()
+            .ok()?
+            .into_iter()
+            .map(|display| display.info)
+            .filter(|display| {
+                !super_screen_active || display.display_id != active_display.display_id
+            })
+            .collect();
+        let super_screen_available = super_screen_active
+            || controller
+                .as_ref()
+                .is_some_and(|controller| controller.available(lease));
+        Some(StreamDisplayCatalog {
+            displays,
+            active_display,
+            super_screen_available,
+            super_screen_active,
+        })
     }
     fn prepare(
         &self,
@@ -420,7 +449,9 @@ impl Worker {
         {
             return Err(invalid("Sunshine集成3握手未完成"));
         }
-        self.shared.control.lock().unwrap().stream_ready = true;
+        let mut control = self.shared.control.lock().unwrap();
+        control.stream_ready = true;
+        control.display_switch = result["display_switch"] == true;
         Ok(())
     }
     fn stream_health(&self, operation: Option<&OperationContext>) -> MediaResult<()> {
@@ -487,6 +518,16 @@ impl Worker {
             ));
         }
         request.options.validate()?;
+        if let Some(display_id) = request.display_id.as_deref() {
+            if !self.shared.control.lock().unwrap().display_switch {
+                return Err(fail(
+                    MediaErrorCode::Unsupported,
+                    MediaStage::HostPrepare,
+                    "当前采集组件不支持会话内切屏",
+                ));
+            }
+            self.validate_display_change(display_id)?;
+        }
         let seen = self.session.as_ref().unwrap().process.observation.clone();
         let permit = {
             let mut seen = seen.lock().unwrap();
@@ -535,13 +576,40 @@ impl Worker {
         loop {
             self.stream_health(Some(&operation))?;
             if seen.lock().unwrap().stream.expected(&permit)?.joined {
-                return Ok(HostQuiescent::after_join(permit));
+                break;
             }
             if Instant::now() >= deadline {
                 return Err(invalid("缺少旧主机流join观察"));
             }
             self.shared.wake.wait(Duration::from_millis(25));
         }
+        let selected = seen
+            .lock()
+            .unwrap()
+            .stream
+            .expected(&permit)?
+            .display_id
+            .clone();
+        let Some(selected) = selected else {
+            return Ok(HostQuiescent::after_join(permit));
+        };
+        let display = self.activate_display(&selected, &operation)?;
+        let session = self.session.as_ref().ok_or_else(cancelled)?;
+        let mut message = seen
+            .lock()
+            .unwrap()
+            .stream
+            .message(&permit, "select_display")?;
+        message["display_id"] = json!(display.display_id);
+        let result = session
+            .process
+            .stream_command(&message, Duration::from_secs(5), || {
+                self.stream_health(Some(&operation))
+            })?;
+        if result["status"] != "display_selected" || !result["error"].is_null() {
+            return Err(invalid("采集组件未切换到指定显示器"));
+        }
+        Ok(HostQuiescent::after_display_change(permit, display))
     }
     fn abort_stream(&mut self, permit: StreamPermit) -> MediaResult<bool> {
         let result = self.exchange(&permit, "abort", None, 5)?;

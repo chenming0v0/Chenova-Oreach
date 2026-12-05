@@ -25,6 +25,7 @@ internal object DesktopDiagnostics {
         check(engine.mediaConfigurationError == null) {
             "Windows 媒体组件初始化失败：${engine.mediaConfigurationError}"
         }
+        val superScreenReady = engine.prepareSuperScreen()
         val info = response(engine, "info")
         check(info.getValue("version").jsonPrimitive.content == DISPLAY_VERSION) { "引擎版本与桌面发行版本不一致。" }
         check(info.getValue("protocol").jsonPrimitive.content == "ornova/0.2") { "引擎协议版本不匹配。" }
@@ -88,6 +89,7 @@ internal object DesktopDiagnostics {
             put("nativeLibrary", engine.nativeLibrary.toString())
             put("ffiErrorDetail", true)
             put("mediaPlatformConfigured", true)
+            put("superScreenReady", superScreenReady)
             put("dpapiRoundTrip", true)
             put("identityPersistence", true)
             put("info", info)

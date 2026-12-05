@@ -17,6 +17,8 @@ internal interface SharedMediaBackend : MediaBackend {
     suspend fun takeover(authorization: MediaAuthorization): ULong
     suspend fun setVolume(authorizationId: ULong, target: MediaTarget, percent: Int)
     suspend fun startVirtualDisplay(authorizationId: ULong, width: UInt, height: UInt, hz: UInt): String
+    suspend fun superScreenAvailable(): Boolean = false
+    suspend fun startHeadlessSuperScreen(authorizationId: ULong): String = error("Windows 超级屏不可用")
 }
 internal class NativeSharedMediaBackend(private val engine: DesktopEnginePort) :
     SharedMediaBackend, MediaBackend by NativeMediaBackend(engine) {
@@ -30,6 +32,8 @@ internal class NativeSharedMediaBackend(private val engine: DesktopEnginePort) :
     override suspend fun startVirtualDisplay(authorizationId: ULong, width: UInt, height: UInt, hz: UInt): String = engine.mediaCall {
         it.mediaVirtualDisplayStart(authorizationId, width, height, hz)
     }
+    override suspend fun superScreenAvailable(): Boolean = engine.mediaCall { it.mediaSuperScreenAvailable() }
+    override suspend fun startHeadlessSuperScreen(authorizationId: ULong): String = engine.mediaCall { it.mediaSuperScreenStartHeadless(authorizationId) }
 }
 internal fun MediaAuthorization.binding() = MediaRouteBinding(
     profileId, routeId, sessionId, peerDeviceId, peerPublicKey,
