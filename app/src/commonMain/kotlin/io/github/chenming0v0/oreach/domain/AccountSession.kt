@@ -13,7 +13,8 @@ internal class AccountSession(val access: String, val refresh: String?, val expi
     val accountId: String? = null, val username: String? = null) {
     fun identity(profile: ServerProfile, status: IdentityStatus = IdentityStatus.Valid): LoginIdentity? {
         if (accountId == null || username == null) return null
-        return LoginIdentity(profile.id, profile.source, profile.name, username, accountId, loginTime, expiry, status)
+        return LoginIdentity(profile.id, profile.source, profile.name, username, accountId, loginTime, expiry, status,
+            renewable = profile.source == IdentitySource.Official && refresh != null)
     }
 
     fun encode(profile: ServerProfile) = buildJsonObject {

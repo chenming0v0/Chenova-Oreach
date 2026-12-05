@@ -14,8 +14,14 @@ data class LoginIdentity(
     val lastLoginAt: Long,
     val expiresAt: Long? = null,
     val status: IdentityStatus = IdentityStatus.Valid,
+    val renewable: Boolean = false,
 ) {
-    fun rememberedAt(now: Long) = validAt(now) || (source == IdentitySource.Official && status in setOf(IdentityStatus.Valid, IdentityStatus.Unverified, IdentityStatus.Offline))
+    fun rememberedAt(now: Long): Boolean {
+        if (validAt(now)) return true
+        if (source != IdentitySource.Official || status == IdentityStatus.Expired || status == IdentityStatus.SignedOut) return false
+        // 官方账号可在等待续期时保留。旧登录只能在原访问令牌有效期内保留离线身份。
+        return renewable || (status == IdentityStatus.Offline && expiresAt != null && expiresAt > now)
+    }
     fun validAt(now: Long): Boolean = status == IdentityStatus.Valid && (expiresAt == null || expiresAt > now)
 }
 
