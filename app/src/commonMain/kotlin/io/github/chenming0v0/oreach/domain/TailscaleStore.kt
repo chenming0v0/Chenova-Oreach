@@ -3,6 +3,7 @@ package io.github.chenming0v0.oreach.domain
 
 import io.github.chenming0v0.oreach.EnginePort
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,8 +27,8 @@ class TailscaleStore(private val engine: EnginePort, private val scope: Coroutin
     }
     fun logout() = snapshotOperation("logout")
 
-    fun ping(peerId: String, ip: String? = null, timeoutMs: Int = 10_000) = act(invalidateIdentity = false) {
-        if (!mutable.value.loggedIn || mutable.value.peers.none { it.id == peerId && it.online }) throw InputFailure("route_unavailable")
+    fun ping(peerId: String, ip: String? = null, timeoutMs: Int = 10_000) = act() {
+        if (!mutable.value.ready || mutable.value.peers.none { it.id == peerId && it.online }) throw InputFailure("route_unavailable")
         val response = try { call("ping") {
             put("peer_id", peerId); put("timeout_ms", timeoutMs); ip?.let { put("ip", it) }
         }
@@ -45,36 +46,41 @@ class TailscaleStore(private val engine: EnginePort, private val scope: Coroutin
         })
     }
 
-    private fun snapshotOperation(op: String, fields: JsonObjectBuilder.() -> Unit = {}) = act {
+    private fun snapshotOperation(op: String, fields: JsonObjectBuilder.() -> Unit = {}) = act(op) {
         val reply = try { call(op, fields)
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (error: Exception) {
             if (op == "initialize" && noticeFor(error).code == "invalid_state") call("snapshot") else throw error
         }
-        mutable.value = readTailscale(reply, mutable.value, nowMillis())
-        if (op == "logout" && mutable.value.loggedIn) throw InputFailure("invalid_response")
+        if (op == "logout" && reply.flag("logged_in")) throw InputFailure("invalid_response")
+        val previous = if (op == "logout") TailscaleState() else mutable.value
+        val snapshot = readTailscale(reply, previous, nowMillis())
+        mutable.value = if (op == "logout") snapshot.copy(reconnecting = false, loginUrl = null) else snapshot
     }
 
     private suspend fun call(op: String, fields: JsonObjectBuilder.() -> Unit = {}) = parseObject(engine.request("tailscale", buildJsonObject {
         put("op", op); fields()
     }.toString()))
 
-    private fun act(invalidateIdentity: Boolean = true, block: suspend () -> Unit) {
+    private fun act(op: String? = null, block: suspend () -> Unit) {
         if (mutable.value.busy) return
-        mutable.value = mutable.value.copy(busy = true, notice = null)
+        mutable.value = mutable.value.copy(busy = true, notice = null,
+            reconnecting = mutable.value.reconnecting || (op == "initialize" && !mutable.value.initialized))
         scope.launch {
             try { block()
-            } catch (cancelled: CancellationException) { throw cancelled
             } catch (error: Exception) {
-                val base = noticeFor(error)
+                if (error is CancellationException && error !is TimeoutCancellationException) throw error
+                val base = if (error is TimeoutCancellationException) noticeForCode("timeout") else noticeFor(error)
                 val notice = when (base.code) {
                     "permission_denied" -> Notice(base.code, "内置 Tailscale 尚未由平台配置可信原生库与身份目录。")
                     "unsupported" -> Notice(base.code, "内置 Tailscale 尚未初始化，请先初始化；如仍失败，请检查平台组件装配。")
                     "network_not_initialized" -> Notice(base.code, "平台尚未提供 Android 真实网卡快照。")
                     else -> base
                 }
-                mutable.value = if (invalidateIdentity) mutable.value.copy(loggedIn = false, peers = emptyList(), loginUrl = null, notice = notice)
-                    else mutable.value.copy(notice = notice)
+                val lostRuntime = op == "snapshot" && base.code == "unsupported"
+                mutable.value = mutable.value.copy(notice = notice,
+                    initialized = mutable.value.initialized && !lostRuntime,
+                    reconnecting = mutable.value.reconnecting || op == "snapshot" || op == "initialize" || op == "logout")
             } finally { mutable.value = mutable.value.copy(busy = false) }
         }
     }

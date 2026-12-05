@@ -14,6 +14,9 @@ import java.net.NetworkInterface
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 
 class AndroidPlatformConfiguration(private val context: Context) {
     val officialServer: ServerProfile? = BuildConfig.OFFICIAL_ORIGIN.takeIf { it.isNotBlank() }?.let {
@@ -21,6 +24,10 @@ class AndroidPlatformConfiguration(private val context: Context) {
     }
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val recovery = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    val connectivityRestored = recovery.asSharedFlow()
+    fun resume() { recovery.tryEmit(Unit) }
+
     @Volatile private var tailscaleInitialized = false
 
     fun configure(engine: Engine) {
@@ -46,7 +53,7 @@ class AndroidPlatformConfiguration(private val context: Context) {
     }
     fun observe(native: NativeEnginePort) {
         connectivity.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) = update()
+            override fun onAvailable(network: Network) { update(); recovery.tryEmit(Unit) }
             override fun onLost(network: Network) = update()
             override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) = update()
             private fun update() {

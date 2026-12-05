@@ -39,12 +39,44 @@ pub(crate) struct ControlPlane {
     official: Mutex<HashSet<String>>,
 }
 impl ControlPlane {
+    pub fn backend(&self, input: crate::backend::Input) -> Result<Value> {
+        self.cancel_backend_scope(&input)?;
+        let profile = if input.method == "POST" && input.path == "/v0/auth/refresh" {
+            let origin = crate::backend::target(&input.url, &input.path)?
+                .origin()
+                .ascii_serialization();
+            self.all().into_iter().find(|p| {
+                p.source_kind == "official"
+                    && p.source.url == origin
+                    && p.source.fingerprint == input.fingerprint
+                    && p.source.certificate_pem == input.certificate_pem
+            })
+        } else {
+            None
+        };
+        let result = crate::backend::request(input)?;
+        if let Some(p) = profile {
+            // 只接受同一可信服务返回、且属于当前登记账号的新访问令牌。
+            if result["account"]["account_id"] == p.account["account_id"]
+                && result["token_type"] == "Bearer"
+            {
+                if let Some(token) = result["access_token"]
+                    .as_str()
+                    .filter(|s| s.starts_with("a1_") && s.len() == 46)
+                {
+                    p.update_account_token(token);
+                }
+            }
+        }
+        Ok(result)
+    }
     pub fn cancel_backend_scope(&self, input: &crate::backend::Input) -> Result<()> {
         let origin = crate::backend::target(&input.url, &input.path)?
             .origin()
             .ascii_serialization();
         for p in self.all() {
-            if p.source.url != origin || input.token.as_deref() != Some(p.account_token.as_str()) {
+            if p.source.url != origin || input.token.as_deref() != Some(p.account_token().as_str())
+            {
                 continue;
             }
             let logout = input.method == "POST" && input.path == "/v0/auth/logout";
@@ -169,12 +201,17 @@ impl ControlPlane {
         Ok(value)
     }
     pub fn revoke_self(&self, id: &str) -> Result<Value> {
-        self.retire(id, false)
+        self.retire(id, false, None)
     }
-    pub fn logout(&self, id: &str) -> Result<Value> {
-        self.retire(id, true)
+    pub fn logout(&self, id: &str, refresh: Option<String>) -> Result<Value> {
+        self.retire(id, true, refresh.map(zeroize::Zeroizing::new))
     }
-    fn retire(&self, id: &str, logout: bool) -> Result<Value> {
+    fn retire(
+        &self,
+        id: &str,
+        logout: bool,
+        refresh: Option<zeroize::Zeroizing<String>>,
+    ) -> Result<Value> {
         let busy = self.registrations.lock().map_err(|_| Error::io())?;
         if let Some(c) = busy.get(id) {
             c.store(true, Ordering::Release);
@@ -194,35 +231,58 @@ impl ControlPlane {
             .map_err(|_| Error::io())?
             .insert(p.source.url.clone(), done.clone());
         drop(busy);
+        let refresh = refresh.filter(|_| p.source_kind == "official");
+        let wait_for_revocation = refresh.is_some();
         let finished = done.clone();
-        std::thread::Builder::new()
-            .name("oreach-revoke".into())
-            .spawn(move || {
-                let cancel = AtomicBool::new(false);
-                let _ = p.source.request(
-                    "DELETE",
-                    &format!(
-                        "/v0/devices/{}",
-                        p.device["device_id"].as_str().unwrap_or_default()
-                    ),
-                    Some(&p.account_token),
+        let revoke = move || {
+            let cancel = AtomicBool::new(false);
+            let device_result = p.source.request(
+                "DELETE",
+                &format!(
+                    "/v0/devices/{}",
+                    p.device["device_id"].as_str().unwrap_or_default()
+                ),
+                Some(&p.account_token()),
+                None,
+                None,
+                &cancel,
+                None,
+            );
+            let session_result = if let Some(refresh) = refresh {
+                p.source.request(
+                    "POST",
+                    "/v0/auth/revoke",
+                    None,
+                    Some(serde_json::json!({"refresh_token": refresh.as_str()})),
+                    None,
+                    &cancel,
+                    None,
+                )
+            } else if logout {
+                p.source.request(
+                    "POST",
+                    "/v0/auth/logout",
+                    Some(&p.account_token()),
                     None,
                     None,
                     &cancel,
                     None,
-                );
-                if logout {
-                    let _ = p.source.request(
-                        "POST",
-                        "/v0/auth/logout",
-                        Some(&p.account_token),
-                        None,
-                        None,
-                        &cancel,
-                        None,
-                    );
-                }
-                done.store(true, Ordering::Release);
+                )
+            } else {
+                Ok(Value::Null)
+            };
+            done.store(true, Ordering::Release);
+            session_result.and(device_result)
+        };
+        // 长期会话向客户端返回设备和账号的实际撤销结果。
+        if wait_for_revocation {
+            revoke()?;
+            return Ok(serde_json::json!({"logged_out":true,"remote_revocation":"complete"}));
+        }
+        std::thread::Builder::new()
+            .name("oreach-revoke".into())
+            .spawn(move || {
+                let _ = revoke();
             })
             .map_err(|_| {
                 finished.store(true, Ordering::Release);

@@ -47,7 +47,8 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
         refresh()
         while (true) {
             delay(2_000)
-            if (!mutable.value.busy && mutable.value.info != null) refreshStatus()
+            if (!mutable.value.busy && mutable.value.info == null) refresh()
+            else if (!mutable.value.busy) refreshStatus()
             else if (mutable.value.phase == LinkPhase.Connecting) refreshConnecting()
         }
     }
@@ -122,18 +123,23 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
         else current.routes.routes.map { route ->
             val valid = when (route.source) {
                 RouteSource.Official, RouteSource.SelfHosted -> route.profileId?.let { account.controls[it] }?.usableAt(nowMillis() / 1000) == true &&
-                    account.identities.any { it.id == route.profileId && it.validAt(nowMillis() / 1000) }
-                RouteSource.Tailscale -> tailscale.loggedIn
+                    account.routeAllowed(route.profileId, nowMillis() / 1000)
+                RouteSource.Tailscale -> tailscale.ready
                 RouteSource.Direct -> true
             }
-            if (valid) route else route.copy(available = false, reason = "来源身份已退出或失效，请重新登录并刷新")
+            when {
+                valid -> route.copy(sourceUnavailableReason = null)
+                route.source == RouteSource.Tailscale && tailscale.reconnecting -> route.copy(sourceUnavailableReason = "Tailscale 正在重连")
+                route.source == RouteSource.Official && account.officialStatus != null -> route.copy(sourceUnavailableReason = account.officialStatus)
+                else -> route.copy(available = false, sourceUnavailableReason = null, reason = "来源暂不可用，请刷新线路")
+            }
         }
         mutable.value = current.copy(routes = current.routes.copy(routes = routes))
         if (tailnetAttempt?.view?.terminal != true && tailnetAttempt != null && !tailscale.loggedIn) disconnect()
         val profileId = attempt?.expectedProfileId ?: attempt?.device?.profileId
         if (attempt?.purpose == SessionPurpose.RemoteControl && profileId != null &&
             (account.controls[profileId]?.usableAt(nowMillis() / 1000) != true ||
-                account.identities.none { it.id == profileId && it.validAt(nowMillis() / 1000) })) disconnect()
+                account.identities.none { it.id == profileId && it.rememberedAt(nowMillis() / 1000) })) disconnect()
     }
 
     fun selectRoute(id: String?) {
@@ -355,7 +361,7 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
         }
     }
 
-    internal fun tailnetHostNotice() = mutable.value.tailnetHostNotice(tailscaleContext.loggedIn,
+    internal fun tailnetHostNotice() = mutable.value.tailnetHostNotice(tailscaleContext.ready,
         media?.platformState ?: MediaPlatformState(), media?.state?.value?.retainsResources == true)
 
     fun canApproveTailnet() = tailnetHostNotice() == null
@@ -365,7 +371,7 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
     internal fun acceptTailnet(session: TailnetMediaSession) = attachTailnet(session, automatic = false)
 
     private fun attachTailnet(session: TailnetMediaSession, automatic: Boolean) {
-        val ready = if (automatic) tailscaleContext.loggedIn && mutable.value.canStart &&
+        val ready = if (automatic) tailscaleContext.ready && mutable.value.canStart &&
             media?.available(MediaRole.Host) == true && !media.state.value.retainsResources else canApproveTailnet()
         if (!ready || !session.canDecide(nowMillis() / 1000)) throw InputFailure("permission_denied")
         media?.prepareNextStart()

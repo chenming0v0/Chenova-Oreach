@@ -11,6 +11,8 @@ pub struct Config {
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Snapshot {
     pub logged_in: bool,
+    #[serde(default)]
+    pub login_required: bool,
     pub display_name: String,
     pub login_url: String,
     pub backend_state: String,

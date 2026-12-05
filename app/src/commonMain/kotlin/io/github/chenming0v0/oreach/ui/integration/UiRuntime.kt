@@ -66,13 +66,17 @@ class UiRuntime(
                 accountOperation { accounts.load() }
                 connections.state.first { it.info != null || it.notice != null }
                 if (connections.state.value.info?.capabilities?.get("backend_api") == true) accountOperation { accounts.refreshAccounts() }
-                if (tunnels.state.value.initialized || tunnels.state.value.notice != null) accounts.updateTailscale(tunnels.state.value.identity)
+                if (tunnels.state.value.identityKnown) accounts.updateTailscale(tunnels.state.value.identity)
             }
+            launch { engine.connectivityRestored.conflate().collect { recoverTailscale() } }
+            launch { engine.connectivityRestored.conflate().collect {
+                if (accounts.state.value.loaded && connections.state.value.info?.capabilities?.get("backend_api") == true)
+                    accountOperation { accounts.refreshAccounts() }
+            } }
             launch {
-                val ready = connections.state.first { it.info != null || it.notice != null }
-                // 未初始化时引擎的 tailscale 能力为 false，平台配置仍可用来启动节点。
-                if (ready.info != null && (engine.tailscaleConfigured || ready.info.capabilities["tailscale"] == true))
-                    tunnelOperation { if (!tunnels.state.value.initialized) tunnels.initialize() }
+                // 首次初始化失败时，下次仍用平台配置的原身份目录重试。
+                connections.state.first { it.info != null || it.notice != null }
+                while (isActive) { recoverTailscale(); delay(5_000) }
             }
             launch { library.load().join() }
             launch {
@@ -88,7 +92,7 @@ class UiRuntime(
                 publish()
             } }
             launch { tunnels.state.collect { tunnel ->
-                if (accounts.state.value.loaded && (tunnel.initialized || tunnel.notice != null)) accounts.updateTailscale(tunnel.identity)
+                if (accounts.state.value.loaded && tunnel.identityKnown) accounts.updateTailscale(tunnel.identity)
 
                 connections.updateRoutes(accounts.state.value, tunnel)
                 publish()
@@ -127,7 +131,6 @@ class UiRuntime(
             launch { while (isActive) { delay(60_000); if (connections.state.value.info?.capabilities?.get("backend_api") == true) accountOperation { accounts.refreshAccounts() } } }
             launch { while (isActive) { delay(5_000); accountOperation { accounts.expireIdentities() }; publish() } }
             launch { while (isActive) { delay(4_000); accountOperation { accounts.refreshControls() } } }
-            launch { while (isActive) { delay(5_000); if (tunnels.state.value.initialized) tunnelOperation { tunnels.refresh() } } }
             launch {
                 while (isActive) {
                     try { synchronizeSameAccountHosting() }
@@ -138,15 +141,20 @@ class UiRuntime(
         }
     }
 
+    private suspend fun recoverTailscale() {
+        if (engine.tailscaleConfigured || connections.state.value.info?.capabilities?.get("tailscale") == true)
+            tunnelOperation { if (tunnels.state.value.initialized) tunnels.refresh() else tunnels.initialize() }
+    }
+
     internal suspend fun synchronizeSameAccountHosting() {
-        tailnetHost.synchronize(tunnels.state.value.loggedIn, media.available(MediaRole.Host))
+        tailnetHost.synchronize(tunnels.state.value.ready, media.available(MediaRole.Host))
         connectionGate.withLock {
             if (!media.available(MediaRole.Host) || media.state.value.retainsResources || !connections.state.value.canStart) return@withLock
             val now = clock() / 1000
             joinedSessions.entries.removeAll { it.value <= now }
             val account = accounts.state.value
             val incoming = account.controls.values.asSequence()
-                .filter { profile -> profile.listeningAt(now) && account.identities.any { it.id == profile.profileId && it.validAt(now) } }
+                .filter { profile -> profile.listeningAt(now) && account.routeAllowed(profile.profileId, now) }
                 .flatMap { profile -> profile.sessions.asSequence().map { profile to it } }
                 .firstOrNull { (profile, session) ->
                     session.target.deviceId == profile.deviceId && session.activeAt(now) &&
@@ -159,7 +167,7 @@ class UiRuntime(
                 sessionMode = UiSessionMode.Control
                 connections.joinSameAccount(profile, session)
                 joinedSessions[profile.profileId to session.id] = session.expiresAt
-            } else if (tunnels.state.value.loggedIn && tailnetHost.state.listening) {
+            } else if (tunnels.state.value.ready && tailnetHost.state.listening) {
                 tailnetHost.state.sessions.firstOrNull {
                     it.canDecide(now) && (TAILSCALE_IDENTITY to it.sessionId) !in joinedSessions
                 }?.let { session ->
@@ -198,8 +206,12 @@ class UiRuntime(
         block()
         val result = tunnels.state.first { !it.busy }
         publish()
-        result.notice?.let { UiResult.Unavailable(it.message) }
-            ?: if (result.loginUrl != null) UiResult.Accepted("请在浏览器完成 Tailscale 授权") else UiResult.Completed("Tailscale 状态已更新")
+        when {
+            result.notice != null -> UiResult.Unavailable(result.notice.message)
+            result.loginUrl != null -> UiResult.Accepted("请在浏览器完成 Tailscale 授权")
+            result.reconnecting -> UiResult.Accepted("Tailscale 正在重连")
+            else -> UiResult.Completed("Tailscale 状态已更新")
+        }
     }
 
     internal suspend fun loadStatsOpacity(): Int? = preferenceGate.withLock {

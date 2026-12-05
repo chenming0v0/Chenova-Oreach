@@ -122,6 +122,7 @@ internal fun ColumnScope.OfficialDetailContent(model: DesktopModel, m: OfficialD
     DialogDesc("公益后端 · 永不收费")
     DDialogBody {
         DialogRow("账号", model.officialAccount)
+        model.snapshot.account.officialStatus?.let { DialogRow("状态", it) }
         DialogRow("线路", model.lines().filter { it.src == "official" }.joinToString(" / ") { it.name }.ifEmpty { "选择设备后查询" })
         DialogRow("提供", "账号、信令、打洞判定，不提供中继")
         ErrText(m.error)
@@ -143,10 +144,10 @@ internal fun ColumnScope.LoginTsContent(model: DesktopModel, m: LoginTsModal) {
     val uri = LocalUriHandler.current
     var openedUrl by remember(m) { mutableStateOf<String?>(null) }
     var browserError by remember(m) { mutableStateOf<String?>(null) }
-    LaunchedEffect(ts.loggedIn, ts.notice, m.waiting, m.busy, ts.busy, m.error) {
+    LaunchedEffect(ts.ready, ts.notice, m.waiting, m.busy, ts.busy, m.error) {
         if (m.waiting && m.visible) {
-            if (ts.loggedIn && !m.busy) { model.completeLogin(m); model.showToast("已接入 Tailnet") }
-            else if (!m.busy && !ts.busy && (ts.notice != null || m.error != null)) {
+            if (ts.ready && !m.busy) { model.completeLogin(m); model.showToast("已接入 Tailnet") }
+            else if (!m.busy && !ts.busy && ((ts.notice != null && !ts.reconnecting) || m.error != null)) {
                 m.error = m.error ?: ts.notice?.message; m.waiting = false
             }
         }
@@ -208,7 +209,7 @@ internal fun ColumnScope.LoginTsContent(model: DesktopModel, m: LoginTsModal) {
         ErrText(m.error)
     }
     BtnRow {
-        DSecondaryButton("取消", Modifier.weight(1f)) { model.closeModal() }
+        DSecondaryButton(if (waitingForBrowser) "关闭" else "取消", Modifier.weight(1f)) { model.closeModal() }
         if (m.keyMode && !waitingForBrowser) DPrimaryButton(if (m.busy) "登录中…" else "登录", Modifier.weight(1f), enabled = !m.busy && !ts.busy && !m.waiting) {
             if (m.key.isBlank()) m.error = "请填写 Auth Key" else login(UiAction.LoginTailscaleKey(m.key.trim()))
         }

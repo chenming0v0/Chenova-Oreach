@@ -15,7 +15,7 @@ internal enum class RemoteTailnetPath(val label: String, val relayed: Boolean) {
 internal fun UiSnapshot.remoteTailnetPath(): RemoteTailnetPath? {
     val auth = media.authorization?.takeIf { it.source == MediaAuthorizationSource.Tailscale } ?: return null
     val identity = auth.tailnet ?: return null
-    if (!tailscale.loggedIn || identity.localIp !in tailscale.addresses) return null
+    if (!tailscale.ready || identity.localIp !in tailscale.addresses) return null
     val peer = tailscale.peers.firstOrNull { it.id == auth.peerDeviceId && it.online && it.targetIp == identity.peerIp } ?: return null
     val sample = peer.latency ?: return null
     if (sample.target != LatencyTarget.Device || sample.targetId != peer.id || !sample.reachable || sample.stale(nowMillis) ||
@@ -38,7 +38,7 @@ internal suspend fun UiRuntime.observeRemoteTailnetPath() {
             tunnelOperation {
                 val current = media.state.value
                 val tunnel = tunnels.state.value
-                if (current.authorization == auth && current.canPresent && !current.stopBusy && tunnel.loggedIn &&
+                if (current.authorization == auth && current.canPresent && !current.stopBusy && tunnel.ready &&
                     identity.localIp in tunnel.addresses && tunnel.peers.any { it.id == auth.peerDeviceId && it.online }) {
                     tunnels.ping(auth.peerDeviceId, identity.peerIp, timeoutMs = 2_000)
                 }

@@ -24,6 +24,8 @@ pub struct Input {
     pub(crate) path: String,
     pub(crate) body: Option<Value>,
     pub(crate) token: Option<String>,
+    #[serde(default)]
+    pub(crate) persistent_session: bool,
     pub(crate) idempotency_key: Option<String>,
 }
 
@@ -146,6 +148,9 @@ async fn execute(
     let mut request = client
         .request(method, url)
         .header("Accept", "application/json");
+    if input.persistent_session {
+        request = request.header("Prefer", "persistent-session");
+    }
     if let Some(token) = input.token {
         let token = Zeroizing::new(token);
         if token.len() > 8192 || token.is_empty() {

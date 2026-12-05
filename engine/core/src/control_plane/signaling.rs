@@ -178,7 +178,7 @@ impl Profile {
             let peer = self.source.request(
                 "GET",
                 &format!("/v0/devices/{peer_id}"),
-                Some(&self.account_token),
+                Some(&self.account_token()),
                 None,
                 None,
                 &self.cancel,

@@ -124,6 +124,7 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
             !media.available(MediaRole.Client) -> UiResult.Unavailable(media.state.value.platform.clientReason)
             current.selectedDevice?.trustKey != action.device.trustKey || current.routeTarget != action.device.id -> UiResult.Unavailable("目标已变化，请重新查询并确认线路")
             route == null || route.expiresAt == null || !route.available || route.targetDeviceId != action.device.id -> UiResult.Unavailable("所选线路已失效，请重新确认")
+            route.source == RouteSource.Tailscale && !tunnels.state.value.ready -> UiResult.Unavailable("Tailscale 尚未就绪")
             route.source != RouteSource.Tailscale && route.profileId != action.device.profileId -> UiResult.Unavailable("线路与目标账号来源不一致")
             route.source == RouteSource.Tailscale && action.device.profileId != TAILSCALE_IDENTITY -> UiResult.Unavailable("请选择 Tailscale 来源的目标")
             route.grant != SessionPurpose.RemoteControl.wire || route.source == RouteSource.Direct -> UiResult.Unavailable("所选线路未授权远程控制，请重新查询")

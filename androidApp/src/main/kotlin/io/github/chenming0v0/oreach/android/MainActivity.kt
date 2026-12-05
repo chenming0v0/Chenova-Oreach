@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
         permissions = SessionPermissions(this, ::showNotice)
         val platformEngine = object : EnginePort {
             override val tailscaleConfigured = true
+            override val connectivityRestored = applicationState.platform.connectivityRestored
             override suspend fun request(operation: String, payload: String): String {
                 if (requiresLocalNetwork(operation, payload)) permissions.requireNetworkPermission()
                 if (operation in setOf("listen", "connect")) permissions.requestSessionNotification()
@@ -176,6 +177,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         applicationState.diagnostics.record("activity.resume")
+        applicationState.platform.resume()
         applicationState.mediaPort.attachWindow(this)
         applicationState.mediaPort.pip.resumed(pipWindow)
     }

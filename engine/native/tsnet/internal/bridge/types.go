@@ -105,6 +105,7 @@ type LocalNode struct {
 type Snapshot struct {
 	Self           *LocalNode `json:"self,omitempty"`
 	LoggedIn       bool       `json:"logged_in"`
+	LoginRequired  bool       `json:"login_required,omitempty"`
 	DisplayName    string     `json:"display_name"`
 	LoginURL       string     `json:"login_url"`
 	BackendState   string     `json:"backend_state"`

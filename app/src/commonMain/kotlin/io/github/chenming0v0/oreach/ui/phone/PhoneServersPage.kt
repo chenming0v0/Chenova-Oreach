@@ -201,10 +201,13 @@ private fun LoginRow(state: PhoneUiState, kind: SourceKind, divider: Boolean = f
     val c = OreachTheme.colors
     val on = if (kind == SourceKind.Official) state.officialLoggedIn else state.tsLoggedIn
     val title = if (kind == SourceKind.Official) "官方服务器" else "Tailscale"
-    val sub = if (kind == SourceKind.Official) {
-        if (on) "${state.officialAccount} · 公益后端，永不收费" else "未登录 · 使用官方账号登录"
-    } else {
-        if (on) state.tsName else "未登录 · 登录后数秒接入 Tailnet"
+    val status = if (kind == SourceKind.Official) state.snapshot.account.officialStatus
+        else "正在重连".takeIf { state.snapshot.tailscale.reconnecting }
+    val sub = when {
+        status != null -> (if (kind == SourceKind.Official) state.officialAccount else state.tsName).ifBlank { title }
+        kind == SourceKind.Official -> if (on) "${state.officialAccount} · 公益后端，永不收费" else "未登录 · 使用官方账号登录"
+        on -> state.tsName
+        else -> "未登录 · 登录后数秒接入 Tailnet"
     }
     PhoneRow(
         title = title,
@@ -221,8 +224,8 @@ private fun LoginRow(state: PhoneUiState, kind: SourceKind, divider: Boolean = f
         },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (on) {
-                PhoneTag("已登录", sourceColor(kind, c))
+            if (on || status != null) {
+                PhoneTag(status ?: "已登录", sourceColor(kind, c))
                 ChevronRight()
             } else {
                 LoginBadge()
