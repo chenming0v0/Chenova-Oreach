@@ -2,6 +2,7 @@
 package io.github.chenming0v0.oreach.android
 
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
@@ -16,8 +17,9 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.ui.platform.ComposeView
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.ComposeView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowCompat
@@ -27,6 +29,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import io.github.chenming0v0.oreach.EnginePort
 import io.github.chenming0v0.oreach.android.permissions.SessionPermissions
 import io.github.chenming0v0.oreach.android.permissions.requiresLocalNetwork
+import io.github.chenming0v0.oreach.ui.integration.UiMounts
+import io.github.chenming0v0.oreach.ui.integration.UiPhoneRemoteMount
 import io.github.chenming0v0.oreach.ui.phone.PhoneApp
 import io.github.chenming0v0.oreach.ui.phone.PhoneBackController
 import kotlinx.coroutines.launch
@@ -92,6 +96,16 @@ class MainActivity : ComponentActivity() {
         noticeRow.addView(noticeActions)
         captureControls = io.github.chenming0v0.oreach.android.media.AndroidCaptureControls(this, applicationState.media, ::showNotice)
         val phoneBack = PhoneBackController()
+        val phoneMounts = UiMounts(phoneSession = { mount ->
+            DisposableEffect(Unit) {
+                val previousOrientation = requestedOrientation
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                onDispose {
+                    if (!isFinishing && !isDestroyed) requestedOrientation = previousOrientation
+                }
+            }
+            UiPhoneRemoteMount(mount)
+        })
         val shared = ComposeView(this).apply {
             setContent {
                 val remotePlatform = io.github.chenming0v0.oreach.android.media.rememberAndroidRemotePlatform(applicationState.mediaPort)
@@ -112,6 +126,7 @@ class MainActivity : ComponentActivity() {
                             io.github.chenming0v0.oreach.android.media.AndroidMediaContent(applicationState.mediaPort, state, modifier)
                         },
                         back = phoneBack,
+                        mounts = phoneMounts,
                         scanner = { modifier, onResult, onError ->
                             io.github.chenming0v0.oreach.android.scan.AndroidQrCamera(this@MainActivity, modifier, onResult, onError)
                         },
