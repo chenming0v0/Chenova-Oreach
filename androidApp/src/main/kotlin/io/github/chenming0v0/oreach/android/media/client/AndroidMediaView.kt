@@ -60,6 +60,7 @@ class AndroidMediaView internal constructor(
     private var inputGeometryDirty = true
     private val viewport = VideoViewportTransform()
     private var avoidDisplayCutout = true
+    private var horizontalOffsetPx = DEFAULT_VIDEO_HORIZONTAL_OFFSET_PX
     private var pinchZoomEnabled = false
     private val pointerZoom = PointerZoomGesture(viewport, ViewConfiguration.get(context).scaledTouchSlop) {
         applyViewport(releaseInput = false)
@@ -93,9 +94,11 @@ class AndroidMediaView internal constructor(
         input.releaseAll(); requestLayout()
     }
 
-    fun setDisplayOptions(mode: io.github.chenming0v0.oreach.ui.session.RemoteDisplayMode, avoidCutout: Boolean) {
-        if (viewport.mode == mode && avoidDisplayCutout == avoidCutout) return
+    fun setDisplayOptions(mode: io.github.chenming0v0.oreach.ui.session.RemoteDisplayMode, avoidCutout: Boolean,
+        horizontalOffsetPx: Int = DEFAULT_VIDEO_HORIZONTAL_OFFSET_PX) {
+        if (viewport.mode == mode && avoidDisplayCutout == avoidCutout && this.horizontalOffsetPx == horizontalOffsetPx) return
         viewport.mode = mode; avoidDisplayCutout = avoidCutout
+        this.horizontalOffsetPx = horizontalOffsetPx
         pointerZoom.reset(); input.releaseAll(); viewport.reset(); requestLayout()
     }
 
@@ -107,8 +110,9 @@ class AndroidMediaView internal constructor(
         val top = maxOf(0, (insets?.top ?: 0) - position[1])
         val right = maxOf(0, (insets?.right ?: 0) - (rootView.width - position[0] - width))
         val bottom = maxOf(0, (insets?.bottom ?: 0) - (rootView.height - position[1] - height))
-        val changed = paddingLeft != left || paddingTop != top || paddingRight != right || paddingBottom != bottom
-        if (changed) setPadding(left, top, right, bottom)
+        val (videoLeft, videoRight) = centeredVideoHorizontalInsets(left, right, horizontalOffsetPx)
+        val changed = paddingLeft != videoLeft || paddingTop != top || paddingRight != videoRight || paddingBottom != bottom
+        if (changed) setPadding(videoLeft, top, videoRight, bottom)
         return changed
     }
 
