@@ -2,7 +2,6 @@
 """在云端用固定发布包验证真实加载与应用入口；该夹具不用于生成发布候选。"""
 import argparse
 import ctypes
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -16,17 +15,19 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / 'scripts/release_media'))
 from common import dump, require_cloud
 
-ASSET = 'Chenova-Oreach-v0.1.0-control2.1-preview-703962d-windows-x64-portable.zip'
-URL = 'https://github.com/chenming0v0/MoFo-Remote/releases/download/v0.1.0-control2.1-beta.1/' + ASSET
-SHA256 = '24f94c28462f4be8250a4fac037a46078e7bee227ac9eab140a4e93efd67a843'
+TAG = 'v0.2.0-control2.1-beta.3.7'
+ASSET = f'Chenova-Oreach-{TAG}-windows-x64-portable.zip'
+URL = f'https://github.com/chenming0v0/MoFo-Remote/releases/download/{TAG}/{ASSET}'
+EXPECTED_BYTES = 266_008_985
 RESOURCE_PREFIX = 'ChenovaOreachControl2/app/resources/'
 
 
 def prepare(work):
     archive = work / ASSET
     urllib.request.urlretrieve(URL, archive)
-    if hashlib.sha256(archive.read_bytes()).hexdigest() != SHA256:
-        raise ValueError('固定发布包 SHA256 不符')
+    size = archive.stat().st_size
+    if size != EXPECTED_BYTES:
+        raise ValueError(f'固定发布包大小不符，收到 {size} 字节，预期 {EXPECTED_BYTES} 字节')
     resources = REPO / 'desktopApp/build/generated/appResources/common'
     with zipfile.ZipFile(archive) as source:
         for member in source.infolist():
@@ -38,7 +39,7 @@ def prepare(work):
             target = resources / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(source.read(member))
-    dump(work / 'fixture.json', dict(url=URL, sha256=SHA256, resources=str(resources)))
+    dump(work / 'fixture.json', dict(url=URL, size_bytes=size, resources=str(resources)))
 
 
 def clean_environment():

@@ -66,16 +66,15 @@
        if (kind == "query") return reply(r, transaction->armed ? "joined_and_armed" : "prepared");
        if (kind == "finish") {
          if (!transaction->armed || !current || current->joined || current->disconnected || current->failed ||
-@@ -174,4 +193,9 @@
-       }
-       return rejected(r);
-     }
-+  }
-+
+@@ -179,3 +198,8 @@
 +  std::string display_override() {
 +    std::lock_guard lock {display_mutex};
 +    return selected_display;
-   }
++  }
++
+   bool managed() { return managed_flag.load(); }
+   bool open_control() {
+     try {
 --- a/src/oreach_stream_change.h
 +++ b/src/oreach_stream_change.h
 @@ -11,6 +11,7 @@
