@@ -49,5 +49,5 @@ std::string list_json();
 std::string modes_json(const std::wstring& gdi);
 bool same_existing(const Snapshot& a, const Snapshot& b, const std::wstring& excluded = L"");
 void apply(const Snapshot& snapshot);
-Display extend(const Snapshot& original, DISPLAYCONFIG_PATH_INFO target, UINT width, UINT height, UINT hz);
+Display extend(const Snapshot& original, DISPLAYCONFIG_PATH_INFO target, UINT width, UINT height, UINT hz, bool super_screen = false);
 }

@@ -38,27 +38,31 @@ pub(super) struct Control {
     pub(super) context: Option<MediaContext>,
     pub(super) stop: bool,
     pub(super) restart: bool,
-    ready: Option<HostPrepared>,
-    attempt: Option<AttemptKey>,
+    pub(super) ready: Option<HostPrepared>,
+    pub(super) attempt: Option<AttemptKey>,
     pub(super) route: Option<Arc<RouteLease>>,
     pid: Option<u32>,
     pub(super) observation: Option<Arc<Mutex<crate::observation::Observation>>>,
     pub(super) stream_ready: bool,
+    pub(super) display_switch: bool,
 }
 pub(super) struct Shared {
     pub(super) control: Mutex<Control>,
     pub(super) wake: Arc<Wake>,
+    pub(super) super_screen: Mutex<Option<Arc<dyn crate::SuperScreenController>>>,
 }
 pub(super) struct Session {
     pub(super) request: HostPrepare,
     pub(super) operation: OperationContext,
     config: PrivateConfig,
     pub(super) process: SunshineProcess,
-    pairing: Pairing,
+    pub(super) pairing: Pairing,
     active: u64,
     disconnected: u64,
     audio: AudioCapabilities,
     display_check: Instant,
+    pub(super) super_screen: bool,
+    pub(super) original_displays: Vec<DisplayInfo>,
 }
 
 /// 一个实例管理一个受控进程；同一私有状态目录有排他文件锁。
@@ -75,6 +79,7 @@ impl WindowsHost {
         let shared = Arc::new(Shared {
             control: Mutex::new(Control::default()),
             wake: Arc::new(Wake::default()),
+            super_screen: Mutex::new(None),
         });
         let actor_shared = shared.clone();
         let actor_paths = paths.clone();
@@ -96,6 +101,17 @@ impl WindowsHost {
             commands,
             worker: Mutex::new(Some(worker)),
         })
+    }
+    pub fn set_super_screen_controller(&self, controller: Arc<dyn crate::SuperScreenController>) {
+        *self.shared.super_screen.lock().unwrap() = Some(controller);
+    }
+
+    pub(super) fn current_display(&self) -> Option<DisplayInfo> {
+        let control = self.shared.control.lock().unwrap();
+        if !control.display_switch || control.stop || control.restart {
+            return None;
+        }
+        Some(control.ready.as_ref()?.offer.display.clone())
     }
     pub fn prepare(
         &self,
@@ -402,6 +418,16 @@ impl Worker {
     ) -> MediaResult<HostPrepared> {
         self.check(&request.lease, Some(&operation), false)?;
         let display = display::select(&request.options.display_id)?;
+        let super_screen = display.info.virtual_display
+            && self
+                .shared
+                .super_screen
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|controller| {
+                    controller.active(&request.lease, &display.info.display_id)
+                });
         // 上一个持有者刚退出时端口可能尚未释放；等待期间保持可取消，超时仍报告冲突。
         ports::wait_free(&request.endpoint, || {
             self.check(&request.lease, Some(&operation), false)
@@ -443,6 +469,8 @@ impl Worker {
             disconnected: 0,
             audio,
             display_check: Instant::now(),
+            super_screen,
+            original_displays: Vec::new(),
         });
         self.finish_ready(display.info)
     }
@@ -581,6 +609,11 @@ impl Worker {
                 "要求 pair.completed 消息",
             ));
         };
+        session_log::record(
+            "host", "host.handshake_completed",
+            &format!("media_id={} generation={} success={success} method=session_certificate",
+                session.request.context.media_id.0, session.request.context.generation.0), true,
+        );
         let result = if success { Ok(()) } else { Err(error.unwrap()) };
         let attempt_id = attempt.key.attempt_id.clone();
         session.pairing.current.take();
@@ -605,6 +638,9 @@ impl Worker {
         Ok(())
     }
     fn cleanup(&mut self) -> MediaResult<()> {
+        if let Some(session) = &self.session {
+            crate::diagnostics::snapshot("cleanup_begin", session);
+        }
         self.shared.control.lock().unwrap().ready = None;
         // 即使路由 close 报错也先停止输入来源；保留 session 和 busy 以便再次 stop。
         let route_result = self.close_route();
@@ -615,6 +651,7 @@ impl Worker {
             .unwrap_or(Ok(()));
         route_result?;
         process_result?;
+        self.restore_super_screen()?;
         if let Some(session) = &self.session {
             session.config.clear_temporary()?;
         }
@@ -623,6 +660,9 @@ impl Worker {
         Ok(())
     }
     fn restart(&mut self) -> MediaResult<()> {
+        if let Some(session) = &self.session {
+            crate::diagnostics::snapshot("restart_begin", session);
+        }
         self.shared.control.lock().unwrap().stream_ready = false;
         self.shared.control.lock().unwrap().ready = None;
         let route_result = self.close_route();
@@ -692,10 +732,26 @@ impl Worker {
         };
         let health = self
             .check(&session.request.lease, Some(&session.operation), false)
-            .and_then(|_| session.process.alive())
-            .and_then(|_| native::normal_desktop())
-            .and(display_result)
-            .and(capture_result);
+            .inspect_err(|error| crate::diagnostics::failure("authorization", error, session))
+            .and_then(|_| {
+                session
+                    .process
+                    .alive()
+                    .inspect_err(|error| crate::diagnostics::failure("process", error, session))
+            })
+            .and_then(|_| {
+                native::normal_desktop()
+                    .inspect_err(|error| crate::diagnostics::failure("desktop", error, session))
+            })
+            .and_then(|_| {
+                display_result
+                    .inspect_err(|error| crate::diagnostics::failure("display", error, session))
+            })
+            .and_then(|_| {
+                capture_result.inspect_err(|error| {
+                    crate::diagnostics::failure("capture_or_stream", error, session)
+                })
+            });
         if let Err(error) = health {
             self.emit(BackendEvent::Error(error));
             self.emit(BackendEvent::StopRequested(StopReason::Failed));
@@ -747,6 +803,7 @@ impl Worker {
         }
         let session = self.session.as_mut().unwrap();
         if disconnected > session.disconnected {
+            crate::diagnostics::snapshot("peer_disconnected", session);
             session.disconnected = disconnected;
             self.emit(BackendEvent::StopRequested(StopReason::PeerClosed));
             self.shared.control.lock().unwrap().stop = true;

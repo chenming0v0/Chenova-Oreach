@@ -5,6 +5,7 @@ import androidx.compose.foundation.window.WindowDraggableArea
 import androidx.compose.ui.window.WindowPlacement
 import io.github.chenming0v0.oreach.ui.integration.*
 import io.github.chenming0v0.oreach.domain.LocalDevice
+import io.github.chenming0v0.oreach.domain.StreamConfigurationOwner
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
@@ -33,6 +34,7 @@ import androidx.compose.ui.window.rememberWindowState
 import io.github.chenming0v0.oreach.ui.theme.oreachBrandLogoPainter
 import io.github.chenming0v0.oreach.ui.desktop.DesktopRoot
 import io.github.chenming0v0.oreach.ui.desktop.DesktopSystemSettingsPort
+import io.github.chenming0v0.oreach.ui.desktop.LocalDesktopVirtualDisplayStatus
 import io.github.chenming0v0.oreach.desktop.settings.createWindowsSystemSettings
 import java.awt.Rectangle
 import java.awt.Robot
@@ -53,7 +55,7 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
     var closeRequested = false
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Swing)
     val platform = WindowsMediaPlatformPort(NativeSharedMediaBackend(engine), WindowsSharedSurfaceFactory(engine.nativeLibrary),
-        applicationScope, configurationError = engine.mediaConfigurationError)
+        applicationScope, configurationError = engine.mediaConfigurationError, streamConfiguration = StreamConfigurationOwner(secrets))
     val systemSettings = createWindowsSystemSettings(args, secrets)
     val settingsHook = systemSettings?.let { owner -> Thread({
         try { owner.close() } catch (error: Throwable) {
@@ -67,9 +69,19 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
             val firstDraw = remember { CompletableDeferred<Unit>() }
             val media = remember { MediaSessionController(NativeMediaBackend(engine), engine.nativeLibrary, scope) }
             var showMedia by remember { mutableStateOf(false) }
-
+            var driverStatus by remember { mutableStateOf("正在检查超级屏组件…") }
             var closing by remember { mutableStateOf(false) }
-            LaunchedEffect(platform) { platform.load() }
+            LaunchedEffect(engine) {
+                driverStatus = try {
+                    if (engine.prepareSuperScreen()) "已就绪，账号设备连接可使用超级屏"
+                    else "当前安装未提供可用的超级屏组件"
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    "启动时未能准备超级屏：${DesktopDiagnostics.message(error)}"
+                }
+                platform.load()
+            }
             if (showMedia) MediaWindow(media, engine.mediaConfigurationError) {
                 scope.launch { platform.useManual(false); showMedia = false }
             }
@@ -118,6 +130,7 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
                     androidx.compose.runtime.CompositionLocalProvider(
                         LocalUiRemotePlatform provides remotePlatform,
                         io.github.chenming0v0.oreach.ui.desktop.LocalDesktopQrEncoder provides ::encodeWindowsLoginQr,
+                        LocalDesktopVirtualDisplayStatus provides driverStatus,
                     ) {
                         DesktopRoot(engine, secrets, officialServer = engine.officialServer,
                             localDevice = LocalDevice((System.getenv("COMPUTERNAME") ?: "Windows").take(64), "windows"),

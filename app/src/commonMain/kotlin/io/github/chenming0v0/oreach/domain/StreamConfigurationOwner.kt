@@ -1,22 +1,60 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.domain
 
+import io.github.chenming0v0.oreach.SecretStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** 平台在第一次挂起前 begin；回调携带原 attempt，停止后不能重新写活。 */
-class StreamConfigurationOwner : StreamConfigurationPort {
+class StreamConfigurationOwner(secrets: SecretStore? = null) : StreamConfigurationPort {
+    private val preferences = secrets?.let(::StreamPreferenceStorage)
+    private val preferenceGate = Mutex()
+    private var preferencesLoaded = false
     private val mutable = MutableStateFlow(StreamConfigurationState(capability = waitingCapability()))
     override val streamConfiguration = mutable.asStateFlow()
 
-    override suspend fun saveNextStart(value: StreamPreference): StreamChangeResult {
-        StreamConfigurationPolicy.validate(value)?.let { return StreamChangeResult.Unsupported(it) }
-        while (true) {
-            val current = mutable.value
-            if (value.revision != current.nextPreference.revision) return StreamChangeResult.Failed("配置已更新，请重新选择")
-            val next = value.copy(revision = current.nextPreference.revision + 1)
-            if (mutable.compareAndSet(current, current.copy(nextPreference = next)))
-                return StreamChangeResult.SavedForNextStart(next.revision)
+    suspend fun restorePreferences() {
+        try {
+            preferenceGate.withLock { loadPreferencesLocked() }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // 存储暂不可读时仍允许连接，下次保存前重新读取旧值。
+        }
+    }
+
+    private suspend fun loadPreferencesLocked() {
+        val storage = preferences ?: return
+        if (preferencesLoaded) return
+        val saved = withContext(Dispatchers.Default) { storage.load() }
+        if (saved != null) mutable.update { it.copy(nextPreference = saved) }
+        preferencesLoaded = true
+    }
+
+    override suspend fun saveNextStart(value: StreamPreference): StreamChangeResult = preferenceGate.withLock {
+        StreamConfigurationPolicy.validate(value)?.let { return@withLock StreamChangeResult.Unsupported(it) }
+        try {
+            loadPreferencesLocked()
+            if (value.revision != mutable.value.nextPreference.revision)
+                return@withLock StreamChangeResult.Failed("配置已更新，请重新选择")
+            val next = value.copy(revision = value.revision + 1)
+            // 页面关闭也要完成已接受的写入，并只更新偏好，保留并发的会话状态变化。
+            withContext(NonCancellable) {
+                preferences?.let { storage -> withContext(Dispatchers.Default) { storage.save(next) } }
+                mutable.update { it.copy(nextPreference = next) }
+            }
+            StreamChangeResult.SavedForNextStart(next.revision)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            StreamChangeResult.Failed("无法保存本机串流偏好，请重试")
         }
     }
 
@@ -73,14 +111,19 @@ class StreamConfigurationOwner : StreamConfigurationPort {
         CurrentStreamState.bindOptions(it, key, options)
     }
 
-    fun beginChange(target: MediaTarget, value: StreamPreference, requestId: String,
-        expected: CurrentStreamAttachment? = null): CurrentStreamSubmission? {
+    fun beginChange(target: MediaTarget, value: StreamPreference?, requestId: String,
+        expected: CurrentStreamAttachment? = null, displayId: String? = null): CurrentStreamSubmission? {
         while (true) {
             val current = mutable.value
             if (expected != null && current.currentStream != expected) return null
-            val (next, submission) = CurrentStreamState.begin(current, target, value, requestId) ?: return null
+            val (next, submission) = CurrentStreamState.begin(current, target, value, requestId, displayId) ?: return null
             if (mutable.compareAndSet(current, next)) return submission
         }
+    }
+
+    fun publishDisplays(key: StreamAttemptKey, target: MediaTarget, displays: SessionDisplays): Boolean = update(key) { state ->
+        val stream = state.currentStream ?: return@update null
+        if (state.currentStreamRetired || stream.target != target) null else state.copy(currentStream = stream.copy(displays = displays))
     }
 
     fun observeChange(key: CurrentStreamKey, status: CurrentStreamStatus): Boolean = update(key.attempt) {

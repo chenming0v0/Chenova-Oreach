@@ -122,15 +122,21 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
         setInputEnabled = if (permitted && snapshot.media.platform.inputAvailable) ({ bridge.submit(UiAction.SetInputEnabled(it)) }) else null,
         setFullscreen = if (canPresent && snapshot.media.platform.fullscreenAvailable) ({ bridge.submit(UiAction.SetFullscreen(it)) }) else null,
         selectNextLine = { bridge.submit(UiAction.SelectRoute(it)) },
-        saveNextStream = if (canPresent && snapshot.media.streamConfiguration.capability.canConfigureNextStart) ({ value: io.github.chenming0v0.oreach.domain.StreamPreference ->
+        saveNextStream = if (canPresent && snapshot.media.streamConfiguration.capability.canConfigureNextStart) ({ value, onRejected ->
             scope.launch {
                 val current = currentMount.value
                 val active = current.snapshot.media.authorization
-                if (active == null || active.sessionId != auth.sessionId || active.generation != auth.generation) return@launch
+                if (active == null || active.sessionId != auth.sessionId || active.generation != auth.generation) {
+                    onRejected()
+                    return@launch
+                }
                 showToast(when (val result = current.actions.dispatch(UiAction.SaveNextStreamConfiguration(value))) {
                     is UiResult.Completed -> result.message
                     is UiResult.Accepted -> result.message
-                    is UiResult.Unavailable -> result.reason
+                    is UiResult.Unavailable -> {
+                        onRejected()
+                        result.reason
+                    }
                 })
             }
             Unit
@@ -153,6 +159,20 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
             }
             Unit
         }) else null,
+        changeDisplay = if (canPresent && snapshot.media.streamConfiguration.currentStream?.displays != null &&
+            !snapshot.media.streamConfiguration.currentStreamRetired) ({ id ->
+            val target = snapshot.media.target
+            if (target != null) scope.launch {
+                val current = currentMount.value
+                if (current.snapshot.media.authorization != auth || current.snapshot.media.target != target) return@launch
+                val result = current.actions.dispatch(UiAction.ChangeRemoteDisplay(target, id))
+                if (currentMount.value.snapshot.media.target == target) showToast(when (result) {
+                    is UiResult.Completed -> result.message
+                    is UiResult.Accepted -> result.message
+                    is UiResult.Unavailable -> result.reason
+                })
+            }
+        }) else null,
         minimize = presentation.minimize, restore = presentation.restore, maximize = presentation.maximize,
         enterPip = presentation.enterPip?.takeIf { canPresent && !snapshot.media.stopBusy }?.let { enter ->
             {
@@ -172,7 +192,20 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
     val confirmed = presentation.withPresentation(snapshot.remoteRuntime(presentation, elapsed))
     val statistics = snapshot.remoteStatistics()
     val pointerAvailable = presentation.input.relativePointer && presentation.input.mouseButtons
-    val remote = remember { RemoteSessionState(info, actions, confirmed, statistics).apply { if (phone) updateDefaultTouchMode(pointerAvailable) } }
+    val remote = remember(runtime) {
+        RemoteSessionState(info, actions, confirmed, statistics, saveStatsOpacity = { percent ->
+            runtime?.scope?.launch {
+                try { runtime.saveStatsOpacity(percent) }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { showToast("统计不透明度已应用，本机保存失败") }
+            }
+        }).apply { if (phone) updateDefaultTouchMode(pointerAvailable) }
+    }
+    LaunchedEffect(remote) {
+        try { remote.restoreStatsOpacity(runtime?.loadStatsOpacity()) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { showToast("无法读取已保存的统计不透明度") }
+    }
     SideEffect {
         remote.update(info, confirmed, statistics, actions)
         if (phone) remote.updateDefaultTouchMode(pointerAvailable)

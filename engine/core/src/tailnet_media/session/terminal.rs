@@ -27,6 +27,18 @@ impl State {
                 })
                 .into(),
         );
+        oreach_media_api::session_log::record(
+            "tailnet",
+            "tailnet.terminated",
+            &format!(
+                "state={} revision={} code={} health={}",
+                serde_json::to_string(&self.phase).unwrap_or_default(),
+                self.revision,
+                self.error.as_deref().unwrap_or("none"),
+                self.diagnostics(std::time::Instant::now())
+            ),
+            true,
+        );
     }
 
     pub(super) fn fail(&mut self, error: &Error) {

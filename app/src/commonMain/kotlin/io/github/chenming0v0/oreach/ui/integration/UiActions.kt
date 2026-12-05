@@ -182,6 +182,17 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
             UiResult.Unavailable("当前媒体目标已失效")
         else media.streamConfigurations.changeCurrent(action.target, action.value).currentStreamUiResult()
     }
+    is UiAction.ChangeRemoteDisplay -> {
+        if (media.state.value.target != action.target || !media.state.value.canPresent)
+            UiResult.Unavailable("当前媒体目标已失效")
+        else when (val result = media.streamConfigurations.changeDisplay(action.target, action.id)) {
+            is StreamChangeResult.Current -> when (result.result) {
+                is CurrentStreamChangeResult.Applied -> UiResult.Completed("显示器已切换")
+                else -> result.currentStreamUiResult()
+            }
+            else -> result.currentStreamUiResult()
+        }
+    }
     is UiAction.SendInput -> inputs.send(action)
     is UiAction.SetTheme -> saveTheme(action.mode)
     is UiAction.ToggleFavorite -> { library.toggleFavorite(action.device).join(); library.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Completed("收藏已更新") }

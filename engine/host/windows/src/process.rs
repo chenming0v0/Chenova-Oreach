@@ -38,6 +38,7 @@ pub(crate) struct SunshineProcess {
     pub observation: Arc<Mutex<Observation>>,
     readers: Vec<JoinHandle<()>>,
     wake: Arc<Wake>,
+    exit_recorded: std::sync::atomic::AtomicBool,
 }
 impl SunshineProcess {
     pub fn spawn(paths: &HostPaths, config: &PrivateConfig, wake: Arc<Wake>) -> MediaResult<Self> {
@@ -63,8 +64,15 @@ impl SunshineProcess {
             stdin: Some(pipes.stdin),
             observation,
             readers: Vec::new(),
+            exit_recorded: std::sync::atomic::AtomicBool::new(false),
             wake,
         };
+        session_log::record(
+            "host",
+            "host.spawned",
+            &format!("host_pid={}", value.child.pid),
+            true,
+        );
         value.reader(pipes.stdout, true)?;
         value.reader(pipes.stderr, false)?;
         Ok(value)
@@ -99,6 +107,7 @@ impl SunshineProcess {
     fn reader(&mut self, mut file: File, stdout: bool) -> MediaResult<()> {
         let observation = self.observation.clone();
         let wake = self.wake.clone();
+        let pid = self.child.pid;
         let reader = thread::Builder::new()
             .name("oreach-sunshine-output".into())
             .spawn(move || {
@@ -115,6 +124,12 @@ impl SunshineProcess {
                         Err(_) => break,
                     }
                 }
+                session_log::record(
+                    "host",
+                    "host.output_closed",
+                    &format!("host_pid={pid} stdout={stdout}"),
+                    true,
+                );
                 if stdout {
                     let mut seen = observation.lock().unwrap();
                     seen.modes.retire("stdout_closed");
@@ -134,6 +149,17 @@ impl SunshineProcess {
     }
     pub fn alive(&self) -> MediaResult<()> {
         if let Some(code) = self.child.exit_code()? {
+            if !self
+                .exit_recorded
+                .swap(true, std::sync::atomic::Ordering::AcqRel)
+            {
+                session_log::record(
+                    "host",
+                    "host.exited",
+                    &format!("host_pid={} exit_code={code}", self.child.pid),
+                    true,
+                );
+            }
             self.observation
                 .lock()
                 .unwrap()
@@ -198,6 +224,16 @@ impl SunshineProcess {
         ))
     }
     pub fn stop(&mut self) -> MediaResult<()> {
+        session_log::record(
+            "host",
+            "host.stop_requested",
+            &format!(
+                "host_pid={} exit_code={:?}",
+                self.child.pid,
+                self.child.exit_code().ok().flatten()
+            ),
+            true,
+        );
         self.observation.lock().unwrap().modes.retire("stopping");
         self.observation.lock().unwrap().stream.retire();
         self.control_pipe.take();
@@ -209,6 +245,12 @@ impl SunshineProcess {
             self.wake.wait(Duration::from_millis(25));
         }
         if !self.child.drained()? {
+            session_log::record(
+                "host",
+                "host.force_terminate",
+                &format!("host_pid={}", self.child.pid),
+                true,
+            );
             self.child.terminate()?;
         }
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -222,6 +264,16 @@ impl SunshineProcess {
                 "Sunshine Job 尚未退出，保留停止状态供重试",
             ));
         }
+        session_log::record(
+            "host",
+            "host.stopped",
+            &format!(
+                "host_pid={} exit_code={:?}",
+                self.child.pid,
+                self.child.exit_code().ok().flatten()
+            ),
+            true,
+        );
         // 进程退出后内核仍可能在回收套接字；端口可重新绑定才算停止完成，超时留给下次 prepare 报告。
         let _ = ports::wait_free(&self.endpoint, || Ok(()));
         for reader in self.readers.drain(..) {

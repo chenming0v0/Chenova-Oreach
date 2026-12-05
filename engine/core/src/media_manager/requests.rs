@@ -6,6 +6,13 @@ use super::{
 use oreach_media_api::*;
 use serde::{de::DeserializeOwned, Serialize};
 use std::sync::atomic::Ordering;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DisplayChange {
+    stream: StreamChangeRequestV2,
+    display_id: String,
+}
 impl MediaManager {
     pub fn request(&self, operation: &str, payload: &str) -> MediaResult<String> {
         if payload.len() > MAX_CONTROL_BYTES {
@@ -36,7 +43,20 @@ impl MediaManager {
             "media.stream.change" => {
                 let request: StreamChangeRequestV2 = parse(payload)?;
                 request.validate()?;
-                json(self.request_stream_change(request)?)
+                json(self.request_stream_change(request, None)?)
+            }
+            "media.display.change" => {
+                let request: DisplayChange = parse(payload)?;
+                request.stream.validate()?;
+                json(self.request_stream_change(request.stream, Some(request.display_id))?)
+            }
+            "media.display.list" => {
+                let request: StreamStatusRequestV2 = parse(payload)?;
+                request.validate()?;
+                json(
+                    self.stream_target(&request.session_id, &request.target)?
+                        .peer_displays(),
+                )
             }
             "media.stream.status" => {
                 let request: StreamStatusRequestV2 = parse(payload)?;

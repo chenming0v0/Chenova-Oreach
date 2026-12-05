@@ -78,6 +78,7 @@ impl Scanner {
             .or_else(|| line.split_once("Info: ").map(|(_, s)| s))
             .unwrap_or(&line)
             .trim();
+        crate::diagnostics::output(message, stdout);
         if stdout && message == "OREACH_HOST_INTEGRATION_V3" {
             out.integration3 = true;
             out.integration = true;

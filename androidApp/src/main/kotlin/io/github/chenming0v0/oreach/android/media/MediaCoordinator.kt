@@ -5,6 +5,7 @@ import io.github.chenming0v0.oreach.domain.MediaAuthorization
 import io.github.chenming0v0.oreach.domain.MediaRole
 import io.github.chenming0v0.oreach.domain.MediaTarget
 import io.github.chenming0v0.oreach.domain.StreamStartAttempt
+import io.github.chenming0v0.oreach.domain.StreamConfigurationOwner
 import io.github.chenming0v0.oreach.domain.CurrentStreamTransport
 import android.view.Surface
 import io.github.chenming0v0.oreach.media.client.NativeBridge
@@ -32,12 +33,13 @@ class MediaCoordinator(
     private val native: NativeEnginePort,
     private val bindings: MediaBindings,
     private val diagnostics: AndroidDiagnostics,
+    streamConfigurationOwner: StreamConfigurationOwner,
     private val sessions: () -> SessionController,
 ) : ClientSurfaceSession, ProjectionService.Callbacks {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutable = MutableStateFlow(MediaUiState())
     val state = mutable.asStateFlow()
-    internal val streamConfiguration = AndroidStreamConfiguration()
+    internal val streamConfiguration = AndroidStreamConfiguration(owner = streamConfigurationOwner)
     internal val currentStreamConfiguration = AndroidCurrentStreamConfiguration(streamConfiguration.owner,
         object : CurrentStreamTransport {
             override suspend fun request(operation: String, payload: String): String = when (operation) {
@@ -53,7 +55,13 @@ class MediaCoordinator(
                 "media.stop" -> productionInput.serialized { native.request(operation, payload) }
                 else -> native.request(operation, payload)
             }
-        }, enabled = true)
+        }, enabled = true, onDisplayChanged = { target, display ->
+            mutable.update { current ->
+                check(current.mediaId.toULong() == target.mediaId && current.generation.toULong() == target.generation &&
+                    current.active && current.phase != "stopping")
+                current.copy(remoteWidth = display.width, remoteHeight = display.height)
+            }
+        })
     @Volatile private var streamAttempt: StreamStartAttempt? = null
     val objects = PlatformObjects(native)
     private val gate = Mutex()

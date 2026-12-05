@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import io.github.chenming0v0.oreach.domain.StreamConfigurationPolicy
 import io.github.chenming0v0.oreach.domain.StreamPreference
+import kotlin.math.roundToInt
 
 enum class RemoteSource(val label: String, val short: String) {
     OFFICIAL("官方服务器", "官方"),
@@ -130,6 +131,7 @@ class RemoteSessionState(
     actions: RemoteSessionActions,
     runtime: RemoteRuntimeState = RemoteRuntimeState(),
     statistics: RemoteStatistics = RemoteStatistics(),
+    private val saveStatsOpacity: (Int) -> Unit = {},
 ) {
     var info by mutableStateOf(info)
         private set
@@ -151,6 +153,9 @@ class RemoteSessionState(
     val elapsedSeconds get() = runtime.elapsedSeconds
     val volume get() = (runtime.volumePercent ?: 0).toFloat()
     val soundOn get() = (runtime.volumePercent ?: 0) > 0
+    private var statsOpacity by mutableStateOf<Int?>(null)
+    private var statsOpacityDraft by mutableStateOf<Int?>(null)
+    internal val keepControlSubmenuOpen get() = nextBitrateDragging || statsOpacityDraft != null
     var panelOpen by mutableStateOf(false)
     var page by mutableStateOf(RemotePanelPage.MAIN)
     internal var panelBackwards by mutableStateOf(false)
@@ -208,6 +213,25 @@ class RemoteSessionState(
         }
         if (runtime.watchOnly || runtime.error != null) watchRequested = false
         if (runtime.ended || runtime.error != null) stopRequested = false
+    }
+
+    internal fun statsOpacityPercent(compact: Boolean): Int = statsOpacityDraft ?: statsOpacity ?: if (compact) 80 else 100
+
+    internal fun restoreStatsOpacity(percent: Int?) {
+        if (statsOpacity == null) statsOpacity = percent
+    }
+
+    internal fun previewStatsOpacity(value: Float) {
+        statsOpacityDraft = value.roundToInt().coerceIn(0, 100)
+    }
+
+    internal fun finishStatsOpacity(commit: Boolean) {
+        val value = statsOpacityDraft ?: return
+        statsOpacityDraft = null
+        if (commit) {
+            statsOpacity = value
+            saveStatsOpacity(value)
+        }
     }
 
     fun openPanel(target: RemotePanelPage = RemotePanelPage.MAIN) { panelBackwards = false; panelOpen = true; page = target; keyboardTab = null }
@@ -275,7 +299,7 @@ class RemoteSessionState(
         return null
     }
     fun saveNextStream(value: StreamPreference) {
-        if (nextBitrateDraft == null) nextStreamSaver(value)?.invoke(value)
+        if (nextBitrateDraft == null) nextStreamSaver(value)?.invoke(value) {}
     }
 
     internal fun editNextBitrate(bitrateKbps: Int) {
@@ -303,12 +327,13 @@ class RemoteSessionState(
             return notice
         }
         clearNotice()
-        nextBitrateEdit = edit.copy(saving = true)
-        save(edit.preference)
+        val pending = edit.copy(saving = true)
+        nextBitrateEdit = pending
+        save(edit.preference) { if (nextBitrateEdit === pending) nextBitrateEdit = null }
         return null
     }
 
-    private fun nextStreamSaver(value: StreamPreference): ((StreamPreference) -> Unit)? {
+    private fun nextStreamSaver(value: StreamPreference): ((StreamPreference, () -> Unit) -> Unit)? {
         val configuration = info.streamConfiguration
         val save = actions.saveNextStream
         if (configuration == null || save == null) {

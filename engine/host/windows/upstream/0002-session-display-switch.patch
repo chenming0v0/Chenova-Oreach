@@ -1,0 +1,88 @@
+--- a/src/display_device.cpp
++++ b/src/display_device.cpp
+@@ -32,0 +33 @@
++  #include "oreach_stream_change.h"
+@@ -933,2 +934,4 @@
+ #ifdef _WIN32
++    auto controlled_output = oreach::stream_change::display_override();
++    if (!controlled_output.empty()) return controlled_output;
+     // Oreach 只传 EnumDisplayDevicesW 返回的活动 GDI 输出；DXGI 原生使用该名称。
+--- a/src/oreach_stream_change.cpp
++++ b/src/oreach_stream_change.cpp
+@@ -39,6 +39,8 @@
+       std::optional<std::uint32_t> launch_id;
+     };
+     std::mutex mutex;
++    std::mutex display_mutex;
++    std::string selected_display;
+     HANDLE pipe = INVALID_HANDLE_VALUE;
+     std::string instance;
+     json context = nullptr;
+@@ -93,7 +95,7 @@
+           !positive(o.at("bitrate_kbps")) || !positive(o.at("packet_size"))) return false;
+       const auto budget = o.at("bitrate_kbps").get<std::uint64_t>();
+       const auto fps = o.at("fps").get<std::uint64_t>();
+-      if (budget < 2000 || budget > 20000 || std::find(rates.begin(), rates.end(), fps) == rates.end()) return false;
++      if (budget < 2000 || budget > 500000 || std::find(rates.begin(), rates.end(), fps) == rates.end()) return false;
+       if (!current || o.at("packet_size") != current->options.at("packet_size")) return false;
+       // 静音不改变GameStream双声道格式；公共manager另核不可变audio选项。
+       if (o.at("audio") != "stereo" && o.at("audio") != "muted") return false;
+@@ -123,13 +125,19 @@
+             !positive(r.at("generation")) || !positive(r.at("wire_media_id")) || r.at("stream_revision") != 1 ||
+             (!context.is_null() && context != r)) return rejected(r);
+         context = r;
+-        return reply(r, "pending");
++        auto response = reply(r, "pending");
++        response["display_switch"] = true;
++        return response;
+       }
+       const bool arm = kind == "arm";
+       bool shape = arm ? fields(r, {"schema", "version", "kind", "session_id", "generation", "wire_media_id", "request_id",
+         "from_stream_revision", "to_stream_revision", "permit_id", "old_session_serial", "options"}) :
+         fields(r, {"schema", "version", "kind", "session_id", "generation", "wire_media_id", "request_id",
+         "from_stream_revision", "to_stream_revision", "permit_id", "old_session_serial"});
++      if (kind == "select_display") {
++        shape = fields(r, {"schema", "version", "kind", "session_id", "generation", "wire_media_id", "request_id",
++          "from_stream_revision", "to_stream_revision", "permit_id", "old_session_serial", "display_id"});
++      }
+       if (!shape || !matches_context(r) || !hex(r.at("request_id")) || !hex(r.at("permit_id")) ||
+           !positive(r.at("from_stream_revision")) || !positive(r.at("to_stream_revision")) ||
+           !positive(r.at("old_session_serial"))) return rejected(r);
+@@ -164,6 +172,17 @@
+         transaction->armed = true;
+         return reply(r, "joined_and_armed");
+       }
++      if (kind == "select_display") {
++        if (!transaction->armed || transaction->finished || launch || transaction->launch_id ||
++            !current || !current->joined || current->serial != r.at("old_session_serial") || !r.at("display_id").is_string()) return rejected(r);
++        const auto output = r.at("display_id").get<std::string>();
++        constexpr std::string_view prefix = R"(\\.\DISPLAY)";
++        if (!output.starts_with(prefix) || output.size() <= prefix.size() || output.size() > prefix.size() + 4 ||
++            !std::all_of(output.begin() + prefix.size(), output.end(), [](char c) { return c >= '0' && c <= '9'; })) return rejected(r);
++        std::lock_guard display_lock {display_mutex};
++        selected_display = output;
++        return reply(r, "display_selected");
++      }
+       if (kind == "query") return reply(r, transaction->armed ? "joined_and_armed" : "prepared");
+       if (kind == "finish") {
+         if (!transaction->armed || !current || current->joined || current->disconnected || current->failed ||
+@@ -174,4 +193,9 @@
+       }
+       return rejected(r);
+     }
++  }
++
++  std::string display_override() {
++    std::lock_guard lock {display_mutex};
++    return selected_display;
+   }
+--- a/src/oreach_stream_change.h
++++ b/src/oreach_stream_change.h
+@@ -11,6 +11,7 @@
+ namespace oreach::stream_change {
+   // 控制消息只由RTSP owner消费；输入reset和join沿用原session生命周期。
+   bool open_control();
++  std::string display_override();
+   bool managed();
+   bool poll_control(const std::function<bool(std::uint64_t)> &drain);
+   void close_control();

@@ -85,6 +85,7 @@ interface StreamConfigurationPort {
     val inputBarrier: MediaInputBarrier? get() = null
     suspend fun saveNextStart(value: StreamPreference): StreamChangeResult
     suspend fun changeCurrent(target: MediaTarget, value: StreamPreference): StreamChangeResult
+    suspend fun changeDisplay(target: MediaTarget, id: String): StreamChangeResult = StreamChangeResult.Unsupported("本次连接不支持切屏")
 }
 
 data class StreamStartAttempt(val key: StreamAttemptKey, val preference: StreamPreference)

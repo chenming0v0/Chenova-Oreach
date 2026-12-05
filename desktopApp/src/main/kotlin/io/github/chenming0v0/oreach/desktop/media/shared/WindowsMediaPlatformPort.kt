@@ -26,16 +26,18 @@ internal class WindowsMediaPlatformPort(
     private val applicationScope: CoroutineScope,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Swing,
     private val configurationError: String? = null,
+    private val streamConfiguration: StreamConfigurationOwner = StreamConfigurationOwner(),
 ) : MediaPlatformPort {
     private val mutable = MutableStateFlow(MediaPlatformState(volume = 0))
     override val state = mutable.asStateFlow()
-    private val streamConfiguration = StreamConfigurationOwner()
-    private val currentStream = WindowsCurrentStreamConfiguration(streamConfiguration, backend, enabled = true)
+
+    private val currentStream = WindowsCurrentStreamConfiguration(streamConfiguration, backend, enabled = true, onDisplayChanged = ::updateDisplay)
     override val streamConfigurationPort: StreamConfigurationPort get() = currentStream.port
     private val remoteMutable = MutableStateFlow<RemoteDisplay?>(null)
     internal val remoteDisplay = remoteMutable.asStateFlow()
     internal data class RemoteDisplay(val authorization: MediaAuthorization, val size: UiRemoteSize?, val input: UiRemoteInputCapabilities)
     private var capabilities: JsonObject? = null
+    private var headlessHostAvailable = false
     private var loadFailure: String? = null
     private var owner: Owner? = null
     private var attached = true
@@ -60,20 +62,34 @@ internal class WindowsMediaPlatformPort(
         var attachment: Job? = null
     }
 
+    private suspend fun updateDisplay(target: MediaTarget, display: SessionDisplay) = withContext(dispatcher) {
+        val current = requireNotNull(owner)
+        check(current.target == target && !current.stopping)
+        val previous = requireNotNull(remoteMutable.value)
+        check(previous.authorization == current.authorization)
+        current.surface?.geometry(display.width, display.height)
+        remoteMutable.value = previous.copy(size = UiRemoteSize(display.width, display.height))
+    }
+
     suspend fun load() = withContext(dispatcher) {
         try {
+            streamConfiguration.restorePreferences()
             check(configurationError == null) { configurationError.orEmpty() }
-            capabilities = jsonObject(backend.request("media.capabilities", "{\"schema_version\":1}"))
+            val local = localCapabilities()
+            headlessHostAvailable = hasNoWindowsDisplay(local) && backend.superScreenAvailable()
+            capabilities = local
             loadFailure = null
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (error: Exception) {
             capabilities = null
+            headlessHostAvailable = false
             loadFailure = "Windows 媒体组件初始化失败：${DesktopDiagnostics.message(error)}"
         }
         availability()
     }
     private fun availability() {
-        fun available(role: String) = attached && !manual && capabilities?.get(role)?.jsonObject?.get("available") == JsonPrimitive(true)
+        fun available(role: String) = attached && !manual && (capabilities?.get(role)?.jsonObject?.get("available") == JsonPrimitive(true) ||
+            (role == "host" && headlessHostAvailable))
         fun reason(role: String, fallback: String): String = when {
             !attached -> "Windows 媒体入口已关闭，正在回收资源。"
             manual -> "高级手动连接占用媒体入口"
@@ -90,6 +106,8 @@ internal class WindowsMediaPlatformPort(
         check(owner == null) { "请先停止并回收正式远控。" }
         manual = enabled; availability()
     }
+
+    private suspend fun localCapabilities() = jsonObject(backend.request("media.capabilities", "{\"schema_version\":1}"))
 
     override suspend fun start(authorization: MediaAuthorization): String {
         // 在 dispatcher 切换及所有等待前冻结；之后保存仅影响下一次连接。
@@ -178,7 +196,7 @@ internal class WindowsMediaPlatformPort(
             size?.let { current.surface?.geometry(it.width, it.height) }
         }
         checkRunning(current)
-        val local = jsonObject(backend.request("media.capabilities", "{\"schema_version\":1}"))
+        var local = localCapabilities()
         checkRunning(current)
         val options = if (auth.role == MediaRole.Client) {
             val clientAudio = local.getValue("client").jsonObject.getValue("audio").jsonObject
@@ -187,7 +205,16 @@ internal class WindowsMediaPlatformPort(
                 stereoSupported(requireNotNull(offer), auth)
             requireNotNull(current.stream).options(requireNotNull(offer), auth, local, current.audioEnabled)
         } else {
-            hostOptions(local, defaultHostDisplayId(local))
+            val displayId = if (hasNoWindowsDisplay(local) && auth.source == MediaAuthorizationSource.ControlPlane &&
+                backend.superScreenAvailable()) {
+                checkRunning(current)
+                val idOfVirtualDisplay = backend.startHeadlessSuperScreen(id)
+                checkRunning(current)
+                local = localCapabilities()
+                checkRunning(current)
+                idOfVirtualDisplay
+            } else defaultHostDisplayId(local)
+            hostOptions(local, displayId)
         }
         return withContext(NonCancellable) {
             val accepted = backend.start(id, options, surfaceId)

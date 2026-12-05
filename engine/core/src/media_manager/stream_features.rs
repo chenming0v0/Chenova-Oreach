@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use super::{
     state::{Auth, Running},
-    stream_wire::Features,
+    stream_wire::{DisplayCatalogFrame, Features},
 };
 use oreach_media_api::*;
 use std::{collections::BTreeMap, sync::Arc};
@@ -10,6 +10,8 @@ pub(crate) struct FeatureState {
     pub context: Option<MediaContext>,
     pub local: Option<Features>,
     pub peer: Option<Features>,
+    pub pending_displays: Option<DisplayCatalogFrame>,
+    pub peer_displays: Option<StreamDisplayCatalog>,
 }
 impl Auth {
     pub fn receive_features(&self, features: Features) -> bool {
@@ -37,6 +39,46 @@ impl Auth {
         }
         state.peer = Some(features);
         true
+    }
+
+    pub fn send_ready_displays(&self) -> MediaResult<()> {
+        let frame = {
+            let mut state = self.features.lock().unwrap();
+            if state
+                .peer
+                .as_ref()
+                .is_some_and(|peer| peer.supports("display_switch"))
+            {
+                state.pending_displays.take()
+            } else {
+                None
+            }
+        };
+        if let Some(frame) = frame {
+            self.wire.send_json(&frame)?;
+        }
+        Ok(())
+    }
+
+    pub fn receive_displays(&self, frame: DisplayCatalogFrame) {
+        if self.role != MediaRole::Client || self.lease.validate().is_err() {
+            return;
+        }
+        let mut state = self.features.lock().unwrap();
+        let Some(peer) = state
+            .peer
+            .as_ref()
+            .filter(|peer| peer.supports("display_switch"))
+        else {
+            return;
+        };
+        if frame.session_id == peer.session_id
+            && frame.generation == peer.generation
+            && frame.wire_media_id == peer.wire_media_id
+            && state.peer_displays.is_none()
+        {
+            state.peer_displays = Some(frame.catalog);
+        }
     }
 }
 impl Running {
@@ -69,6 +111,30 @@ impl Running {
                 ("paired_restart".into(), if client { 2 } else { 0 }),
             ]),
         }
+    }
+    pub fn peer_supports_display_switch(&self) -> bool {
+        let state = self.auth.features.lock().unwrap();
+        state
+            .local
+            .as_ref()
+            .is_some_and(|local| local.supports("display_switch"))
+            && state
+                .peer
+                .as_ref()
+                .is_some_and(|peer| peer.supports("display_switch"))
+    }
+
+    pub fn peer_displays(&self) -> Option<StreamDisplayCatalog> {
+        let mut catalog = self.auth.features.lock().unwrap().peer_displays.clone()?;
+        let state = self.state.lock().unwrap();
+        if let Some(record) = state.stream.records.iter().rev().find(|record| {
+            record.status.outcome == StreamOutcomeV2::Applied && record.changed_display.is_some()
+        }) {
+            let display = record.changed_display.as_ref()?;
+            catalog.active_display = display.clone();
+            catalog.super_screen_active = record.display_id.as_deref() == Some(SUPER_SCREEN_ID);
+        }
+        Some(catalog)
     }
     pub fn stream_capability(&self) -> StreamCapabilityV2 {
         let version = self.auth.wire.profile.version();
@@ -111,16 +177,42 @@ pub(crate) async fn announce(run: &Arc<Running>, route: &RouteLease) -> MediaRes
     if run.auth.wire.profile != StreamControlProfile::StreamV2 {
         return Ok(());
     }
-    let features = run.local_features(route);
-    run.auth.features.lock().unwrap().local = Some(features.clone());
-    let wire = run.auth.wire.clone();
-    tokio::task::spawn_blocking(move || wire.send_json(&features))
-        .await
-        .map_err(|_| {
-            super::failure(
-                MediaErrorCode::Internal,
-                MediaStage::Request,
-                "媒体能力发送任务异常",
-            )
-        })?
+    let mut features = run.local_features(route);
+    let auth = run.auth.clone();
+    let host = run
+        .stream_adapters
+        .host
+        .clone()
+        .filter(|_| run.role == MediaRole::Host);
+    tokio::task::spawn_blocking(move || {
+        let catalog = host
+            .filter(|_| features.supports("stream_change"))
+            .and_then(|host| host.displays(&auth.lease));
+        if catalog.is_some() || auth.role == MediaRole::Client {
+            features.features.insert("display_switch".into(), 2);
+        }
+        auth.wire.send_json(&features)?;
+        let frame = catalog.map(|catalog| DisplayCatalogFrame {
+            schema: "oreach.media.displays".into(),
+            version: StreamSchemaVersion,
+            session_id: features.session_id.clone(),
+            generation: features.generation,
+            wire_media_id: features.wire_media_id,
+            catalog,
+        });
+        {
+            let mut state = auth.features.lock().unwrap();
+            state.local = Some(features);
+            state.pending_displays = frame;
+        }
+        auth.send_ready_displays()
+    })
+    .await
+    .map_err(|_| {
+        super::failure(
+            MediaErrorCode::Internal,
+            MediaStage::Request,
+            "媒体能力发送任务异常",
+        )
+    })?
 }
