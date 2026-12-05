@@ -37,7 +37,7 @@ internal fun MediaConnectionForm(controller: MediaSessionController, configured:
                 MediaButton((if (displayId == id) "✓ " else "") + (display.text("name") ?: id), "media-display-$id", editable) { displayId = id; confirmed = false }
             }
             MediaButton(if (allowInput) "✓ 允许伙伴操作键鼠" else "允许伙伴操作键鼠", "media-allow-input", editable) { allowInput = !allowInput; confirmed = false }
-            Text("共享当前普通桌面；管理员权限窗口需要本机操作。")
+            Text("允许键鼠控制后，对方也能操作任务管理器等管理员窗口。锁屏或进入 UAC 安全桌面会结束共享。")
         }
         MediaButton(if (audio) "声音：开启" else "声音：静音", "media-audio", editable) { audio = !audio; confirmed = false }
         MediaButton(if (confirmed) "✓ 已核对并批准本次连接" else "我已核对身份，批准本次连接", "media-confirm", editable && peer.isNotBlank()) { confirmed = !confirmed }

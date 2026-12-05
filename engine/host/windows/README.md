@@ -48,7 +48,7 @@ CMake 不负责全局 CI、安装器或发行清单。Windows 10 1903+ manifest 
 
 prepare 校验活动显示、普通输入桌面、资源/构建标记与实际编码探测；内核 IP Helper 核对 HTTP/HTTPS/RTSP/WebUI 监听所属 PID，加真实 serverinfo 和证书指纹后返回。Sunshine 三路 UDP 在 launch 时才出现，HostActive 时再核对。启动前端口 preflight 仅用于尽早报告，最终 bind/Ready 仍是权威结果；端口被占用时最多等待 2 秒（期间可取消），仍被占用才返回 port_in_use。
 
-没有活动显示返回 capture_unavailable；最终 `Found H.264 encoder` 记录固定上游的实际选择，据此关联 implementation 与硬件属性；完整精确模式轮次成功后才发布能力，候选日志不构成 Ready。未知实现保留名称，以 false 发布冻结硬件字段并在诊断中标记未知。已运行时检测显示拔除、锁屏/安全桌面、lease 撤销或进程异常，关闭路由并停 host。普通进程不支持对更高完整性管理员窗口注入；UI 明示该范围，OS证据验证普通窗口实际事件。
+没有活动显示返回 capture_unavailable；最终 `Found H.264 encoder` 记录固定上游的实际选择，据此关联 implementation 与硬件属性；完整精确模式轮次成功后才发布能力，候选日志不构成 Ready。未知实现保留名称，以 false 发布冻结硬件字段并在诊断中标记未知。已运行时检测显示拔除、锁屏/安全桌面、lease 撤销或进程异常，关闭路由并停 host。Windows 桌面发行版在正常启动时取得管理员权限。每次连接或重连启动的 Sunshine 都继承同一权限，获准的键鼠输入可以操作交互桌面上的任务管理器等管理员窗口。
 
 ## 启动配置与自动解码边界
 
