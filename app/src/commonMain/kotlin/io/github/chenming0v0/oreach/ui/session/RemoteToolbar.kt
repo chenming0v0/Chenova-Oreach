@@ -70,7 +70,7 @@ fun RemoteRail(
         modifier = modifier
             .width(72.dp)
             .fillMaxHeight()
-            .background(RemotePalette.rail)
+            .background(RemotePalette.rail.copy(alpha = 0.76f))
             .border(1.dp, Color.White.copy(alpha = 0.06f))
             .padding(vertical = 12.dp),
         verticalArrangement = Arrangement.SpaceEvenly,

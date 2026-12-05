@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -47,6 +49,8 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.ui.keymap.KeymapEditOverlay
@@ -131,23 +135,22 @@ fun PhoneRemoteScreen(
     val barHidden = state.hideBar == HideBarMode.ALL ||
         (state.hideBar == HideBarMode.KEYMAP && keymap.on)
     val compactKeyboard = !pip && (state.keyboardTab == RemoteKeyboardTab.IME || state.keyboardTab == RemoteKeyboardTab.DRAFT)
-    val railWidth = if (state.fullscreen || pip || keyboardOpen) 0.dp else 72.dp
+    val railVisible = !pip && !state.fullscreen && !keyboardOpen && !editOverlay && (!barHidden || state.panelOpen || guideStep != 0)
     val operationTarget = if (guideStep == 0) Modifier else Modifier.onGloballyPositioned { operationBounds = it.boundsInRoot() }
 
     Box(modifier.fillMaxSize().background(Color.Black).then(if (compactKeyboard) Modifier.imePadding() else Modifier)) {
         Column(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f).fillMaxWidth().padding(end = railWidth).clipToBounds()) {
-                PhoneStage(
-                    state = state,
-                    keymap = keymap,
-                    guideStep = guideStep,
-                    modalOpen = powerConfirm != null || state.exitConfirmOpen,
-                    input = input,
-                    onToast = onToast,
-                    mediaContent = mediaContent,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
+            PhoneStage(
+                state = state,
+                keymap = keymap,
+                guideStep = guideStep,
+                modalOpen = powerConfirm != null || state.exitConfirmOpen,
+                railVisible = railVisible,
+                input = input,
+                onToast = onToast,
+                mediaContent = mediaContent,
+                modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds(),
+            )
             if (compactKeyboard) PhoneKeyboardPanel(state, input, closeKeyboard, onToast, Modifier.fillMaxWidth())
         }
 
@@ -159,14 +162,13 @@ fun PhoneRemoteScreen(
                         modifier = Modifier.align(Alignment.CenterEnd).then(operationTarget),
                     )
                 }
-                keyboardOpen || editOverlay -> Unit
-                barHidden && !state.panelOpen && guideStep == 0 -> {
+                !railVisible && !keyboardOpen && !editOverlay -> {
                     RemoteFab(
                         onClick = { state.openPanel(RemotePanelPage.MAIN) },
                         modifier = Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 14.dp),
                     )
                 }
-                else -> {
+                railVisible -> {
                     RemoteRail(
                         panelOpen = state.panelOpen,
                         keyboardOpen = keyboardOpen,
@@ -188,6 +190,7 @@ fun PhoneRemoteScreen(
                         shortcutsEnabled = input.enabled && state.actions.keyboardAvailable,
                     )
                 }
+                else -> Unit
             }
 
             if (state.panelOpen && !state.fullscreen) {
@@ -331,47 +334,34 @@ private fun PhoneStage(
     keymap: KeymapState,
     guideStep: Int,
     modalOpen: Boolean,
+    railVisible: Boolean,
     input: RemoteInputController,
     onToast: (String) -> Unit,
     mediaContent: @Composable (Modifier, RemoteSurfaceOptions) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var videoBounds by remember(state) { mutableStateOf<IntRect?>(null) }
+    val onBounds = remember(state) { { bounds: IntRect? -> videoBounds = bounds } }
     Box(modifier) {
-        Row(
+        RemoteDesk(
+            state = state, keymap = keymap, input = input, guideStep = guideStep, modalOpen = modalOpen,
+            mediaContent = mediaContent, railVisible = railVisible, onVideoBoundsChanged = onBounds,
             modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = if (state.fullscreen) Arrangement.Center else Arrangement.End,
-        ) {
-            Box(
-                Modifier
-                    .then(if (state.runtime.pictureInPicture) Modifier.fillMaxSize()
-                        else Modifier.fillMaxHeight().aspectRatio(16f / 9f))
-                    .clipToBounds()
-                    .background(Color(0xFF0B1230)),
-            ) {
-                RemoteDesk(
-                    state = state,
-                    keymap = keymap,
-                    input = input,
-                    guideStep = guideStep,
-                    modalOpen = modalOpen,
-                    mediaContent = mediaContent,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-        }
+        )
         if (!state.fullscreen && !state.runtime.pictureInPicture) {
             RemotePerformanceStats(
                 state = state,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(start = 26.dp, top = 26.dp)
-                    .prototypeEnter(2),
+                modifier = Modifier.align(AbsoluteAlignment.TopLeft)
+                    .absoluteOffset { videoBounds?.topLeft ?: IntOffset.Zero }
+                    .padding(12.dp).prototypeEnter(2),
                 compact = true,
-                withBackground = false,
             )
-            ZoneStrip(
+            // 左侧快捷热区仅使用已有黑边，画面内的触摸继续交给远端。
+            val gutter = with(LocalDensity.current) { (videoBounds?.left ?: 0).toDp() }
+            if (gutter > 0.dp) ZoneStrip(
                 onSecondaryRightMode = { state.rightButtonMode = it && input.enabled && state.actions.rightButtonAvailable },
                 onUnavailable = { onToast("快捷操作键：敬请期待") },
+                modifier = Modifier.align(AbsoluteAlignment.TopLeft).width(gutter.coerceAtMost(96.dp)),
             )
         }
     }
@@ -385,6 +375,8 @@ private fun RemoteDesk(
     guideStep: Int,
     modalOpen: Boolean,
     mediaContent: @Composable (Modifier, RemoteSurfaceOptions) -> Unit,
+    railVisible: Boolean,
+    onVideoBoundsChanged: (IntRect?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val view3d = input.enabled && keymap.on && !keymap.edit && keymap.v3d.on && state.runtime.pointerCaptured == true
@@ -392,7 +384,7 @@ private fun RemoteDesk(
         blocked = keymap.edit || guideStep != 0 || modalOpen || state.panelOpen,
         keyboardPanelOpen = state.keyboardTab != null,
         pointerOwnedByKeymap = view3d, pinchZoom = keymap.pinchZoom,
-        pointerCaptureRequested = input.enabled && keymap.on && !keymap.edit && keymap.v3d.on).forPresentation(state.runtime)
+        pointerCaptureRequested = input.enabled && keymap.on && !keymap.edit && keymap.v3d.on).forPresentation(state.runtime).copy(onVideoBoundsChanged = onVideoBoundsChanged)
     Box(modifier) {
         RemoteMediaSlot(options, Modifier.fillMaxSize(), mediaContent)
         if (!state.runtime.pictureInPicture) {
@@ -410,7 +402,7 @@ private fun RemoteDesk(
             val showMouse = state.canControl && !keymap.on && !state.panelOpen && state.keyboardTab == null && !modalOpen &&
                 (if (state.touchMode == TouchMode.POINTER) state.showMouseButtons else state.virtualMouse)
             if (showMouse) Row(
-                Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 34.dp).prototypeEnter(1),
+                Modifier.align(Alignment.BottomEnd).padding(end = if (railVisible) 88.dp else 16.dp, bottom = 34.dp).prototypeEnter(1),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (state.actions.mouseButtonsAvailable) {
@@ -497,12 +489,9 @@ private fun Badge(text: String, modifier: Modifier = Modifier, background: Color
 private fun ZoneStrip(
     onSecondaryRightMode: (Boolean) -> Unit,
     onUnavailable: () -> Unit,
+    modifier: Modifier,
 ) {
-    Column(
-        modifier = Modifier
-            .width(96.dp)
-            .fillMaxHeight(),
-    ) {
+    Column(modifier.fillMaxHeight()) {
         repeat(3) { index ->
             Box(
                 Modifier

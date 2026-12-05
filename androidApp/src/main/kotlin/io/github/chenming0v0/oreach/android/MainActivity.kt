@@ -99,7 +99,9 @@ class MainActivity : ComponentActivity() {
             DisposableEffect(Unit) {
                 val previousOrientation = requestedOrientation
                 requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                applicationState.mediaPort.setRemoteSessionVisible(this@MainActivity, true)
                 onDispose {
+                    applicationState.mediaPort.setRemoteSessionVisible(this@MainActivity, false)
                     if (!isFinishing && !isDestroyed) requestedOrientation = previousOrientation
                 }
             }

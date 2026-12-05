@@ -57,6 +57,7 @@ internal fun AndroidMediaContent(port: AndroidMediaPort, shared: SharedMediaStat
         }, update = { view ->
             captureState?.claim(captureOwner)
             port.pipSurface.bind(auth, captureOwner, view)
+            view.onVideoBoundsChanged = options?.onVideoBoundsChanged
             view.input.capabilities = local.input
             val width = local.remoteWidth
             val height = local.remoteHeight

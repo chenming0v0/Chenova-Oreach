@@ -39,7 +39,8 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
     val state = mutable.asStateFlow()
     private val gate = Mutex()
     private var operation: Job? = null
-    private var generation = 0
+    internal var generation = 0
+        private set
     private var targetGeneration = 0
     private var tailnetAttempt: TailnetMediaAttempt? = null
 
