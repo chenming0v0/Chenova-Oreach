@@ -43,6 +43,17 @@ internal class DiagnosticFiles(private val directory: File, private val limit: L
             zip.putNextEntry(ZipEntry("device.txt"))
             zip.write(description.toByteArray(Charsets.UTF_8))
             zip.closeEntry()
+            zip.putNextEntry(ZipEntry("README.txt"))
+            zip.write("""
+                排查远控退出请发送整个 ZIP，保留同一时间段的所有文件。
+                remote-session.log：建连、输入失败、媒体错误、保活状态与停止原因。
+                remote-session-previous.log：轮转前的远控记录（存在时）。
+                events.log / events-previous.log：系统日志、Activity 生命周期与 Tailscale 登录状态。
+                device.txt：设备、版本与构建信息。
+                previous-exit.trace：系统提供的上次进程退出记录（存在时）。
+                请按日志时间对照远控文件与系统文件；仅 events.log 不包含远控停止原因。
+            """.trimIndent().toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
             directory.listFiles()?.filter { it.isFile }?.sortedBy { it.name }?.forEach { file ->
                 zip.putNextEntry(ZipEntry(file.name))
                 file.inputStream().use { it.copyTo(zip) }

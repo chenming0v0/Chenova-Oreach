@@ -60,6 +60,7 @@ class NativeEnginePort(
         try {
             call { it.request(operation, payload) }.also { result ->
                 if (remoteStep != null) remoteLog?.completed(remoteStep, result)
+                if (logger != null && operation in setOf("media.snapshot", "media.events")) remoteLog?.mediaCompleted(operation, result)
                 if (step != null) {
                     val status = runCatching { Json.parseToJsonElement(result).jsonObject }.getOrNull()
                     logger?.record("tailscale.$step.completed loggedIn=${status?.get("logged_in")} hasLoginUrl=${status?.get("login_url")?.jsonPrimitive?.contentOrNull?.isNotBlank() == true}")
@@ -67,6 +68,7 @@ class NativeEnginePort(
             }
         } catch (failure: Throwable) {
             if (remoteStep != null) remoteLog?.failed(remoteStep, failure)
+            if (logger != null && operation.startsWith("media.")) remoteLog?.mediaFailed(operation, payload, failure)
             if (step != null) logger?.record("tailscale.$step.failed\n${failure.stackTraceToString()}")
             throw failure
         }

@@ -12,14 +12,21 @@ internal fun diagnosticCode(value: String?): String? = value?.takeIf(codePattern
 
 internal fun Throwable.diagnosticFailure(): String =
     if (this is CancellationException) "cancelled"
-    else diagnosticCode(message?.substringBefore(':', "")) ?: javaClass.simpleName
+    else diagnosticCode(message?.substringBefore(':', ""))
+        ?: Regex("^code=([a-z][a-z0-9_]{0,47})(?:,|$)").find(message.orEmpty())?.groupValues?.get(1)
+        ?: javaClass.simpleName
 
-private fun diagnosticObject(raw: String): JsonObject? = runCatching { Json.parseToJsonElement(raw) as? JsonObject }.getOrNull()
-private fun JsonObject.code(key: String): String? = diagnosticCode((this[key] as? JsonPrimitive)?.contentOrNull)
+internal fun diagnosticObject(raw: String): JsonObject? = runCatching { Json.parseToJsonElement(raw) as? JsonObject }.getOrNull()
+internal fun JsonObject.code(key: String): String? = diagnosticCode((this[key] as? JsonPrimitive)?.contentOrNull)
 
 /** 轮询只记录状态变化，字段取自协议枚举和错误码。 */
 internal class RemoteConnectionLog(private val record: (String, Boolean) -> Unit) {
     private val lastPoll = mutableMapOf<String, String>()
+    private val media = RemoteMediaLog(record)
+    private var lastHealthAt = 0L
+
+    fun mediaCompleted(operation: String, raw: String) = media.completed(operation, raw)
+    fun mediaFailed(operation: String, payload: String, failure: Throwable) = media.failed(operation, payload, failure)
 
     fun begin(operation: String, payload: String): String? {
         val step = when (operation) {
@@ -31,7 +38,7 @@ internal class RemoteConnectionLog(private val record: (String, Boolean) -> Unit
             else -> null
         } ?: return null
         if (!step.isPoll()) {
-            if (step == "connect" || step == "tailnet.accept") synchronized(this) { lastPoll.clear() }
+            if (step == "connect" || step == "tailnet.accept") synchronized(this) { lastPoll.clear(); lastHealthAt = 0L }
             record("remote.$step.begin", false)
         }
         return step
@@ -51,12 +58,28 @@ internal class RemoteConnectionLog(private val record: (String, Boolean) -> Unit
             role?.let { append(" role=$it") }
             error?.let { append(" code=$it") }
         }
+        val healthValue = reply?.get("diagnostics") as? JsonObject
+        if (step.startsWith("tailnet.") && healthValue != null) health(healthValue, status)
         emit(step, event, error != null || status in setOf("media_terminated", "failed", "error", "disconnected", "closed"),
             skipInitial = step == "status" && status == "idle" && error == null)
     }
 
     fun failed(step: String, failure: Throwable) {
         emit(step, "remote.$step.failed code=${failure.diagnosticFailure()} exception=${failure.javaClass.simpleName}", true)
+    }
+
+    @Synchronized private fun health(value: JsonObject, status: String) {
+        val now = System.nanoTime() / 1_000_000
+        val terminal = status == "media_terminated"
+        val event = "remote.tailnet.health status=$status" + value.diagnosticFields(
+            codes = listOf("end_reason"),
+            numbers = listOf("heartbeat_sent", "heartbeat_received", "heartbeat_acknowledged", "last_heartbeat_age_ms", "ack_age_ms", "identity_age_ms", "identity_timeouts"))
+        if (terminal) {
+            if (lastPoll.put("tailnet.health.terminal", event) != event) record(event, true)
+        } else if (now - lastHealthAt >= 5_000 || lastHealthAt == 0L) {
+            lastHealthAt = now
+            record(event, false)
+        }
     }
 
     @Synchronized private fun emit(step: String, event: String, durable: Boolean, skipInitial: Boolean = false) {

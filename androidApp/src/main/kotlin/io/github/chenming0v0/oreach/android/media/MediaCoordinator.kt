@@ -60,6 +60,8 @@ class MediaCoordinator(
     private val stopGate = Mutex()
     private val epoch = AtomicLong()
     private val sessionsCreated = AtomicLong()
+    private val stopLogged = java.util.concurrent.atomic.AtomicBoolean()
+    @Volatile private var sessionStartedNanos = 0L
     @Volatile private var sessionSerial = 0L
     private var lastMediaStatus: Pair<String, String?>? = null
     private val productionInput: AndroidProductionInput = AndroidProductionInput(
@@ -139,6 +141,8 @@ class MediaCoordinator(
             streamAttempt = attempt
             val ticket = epoch.get()
             sessionSerial = sessionsCreated.incrementAndGet()
+            sessionStartedNanos = System.nanoTime()
+            stopLogged.set(false)
             lastMediaStatus = null
             cancelled = false; audio = false; allowInput = false; captureNotice = null; inputNotice = null; productionInput.reset()
             diagnostics.record("remote.media.begin session=$sessionSerial role=${auth.role.name.lowercase()} source=${auth.source.name.lowercase()}")
@@ -382,8 +386,9 @@ class MediaCoordinator(
 
     private fun logStop(reason: String) {
         val current = state.value
-        if (!cancelled && current.authorization != null) {
-            diagnostics.record("remote.media.stop session=$sessionSerial reason=$reason phase=${current.phase} frames=${current.presented}", durable = true)
+        if (current.authorization != null && stopLogged.compareAndSet(false, true)) {
+            val durationMs = (System.nanoTime() - sessionStartedNanos) / 1_000_000
+            diagnostics.record("remote.media.stop session=$sessionSerial media_id=${current.mediaId} generation=${current.generation} reason=$reason phase=${current.phase} frames=${current.presented} duration_ms=$durationMs", durable = true)
         }
     }
 

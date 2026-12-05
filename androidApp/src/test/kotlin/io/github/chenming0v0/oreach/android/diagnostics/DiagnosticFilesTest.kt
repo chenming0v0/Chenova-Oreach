@@ -26,6 +26,8 @@ class DiagnosticFilesTest {
                 }
             }
             assertEquals("build=test", entries["device.txt"])
+            assertTrue(entries.getValue("README.txt").contains("remote-session.log"))
+            assertTrue(entries.getValue("README.txt").contains("整个 ZIP"))
             assertTrue(entries.getValue("events.log").contains("Auth.kt:42"))
             assertTrue(entries.getValue("events.log").contains("tailscale.browser.login_clicked"))
         } finally { root.deleteRecursively() }

@@ -1,14 +1,31 @@
 # Android 诊断日志
 
-1. 安装诊断 APK，进入“我的 → 设置”，开启“记录诊断日志”。
-2. 回到登录入口，点击“Tailscale → 浏览器授权登录”复现问题。
-3. 如果应用退出，重新打开应用，在设置中点击“导出诊断日志”。
-4. 在系统保存窗口选择下载目录，保存 `Chenova-Oreach-logs-时间.zip`。
+1. 进入“我的 → 设置”，开启“记录诊断日志”。开关在重启后保留。
+2. 按实际使用路径连接远端并复现退出、断流或输入异常。
+3. 返回设置，点击“导出诊断日志”，保存 `Chenova-Oreach-logs-时间.zip`。
+4. 发送完整 ZIP，并注明异常时间、是否主动退出，以及帧率和码率设置。
 
-开关在重启后保留。关闭记录后，已有日志仍可导出。日志只保存在应用私有目录，导出由用户选择保存位置。
+ZIP 中的 `README.txt` 说明各文件用途：
 
-ZIP 包含设备与构建信息、滚动运行日志、Java 未捕获异常堆栈。Android 11 及以上会在下次启动补取系统退出原因；系统提供 trace 时一并保存 `previous-exit.trace`（原生崩溃 trace 可能是 tombstone protobuf）。运行日志最多保留两个约 2 MiB 的文件，系统 trace 最多 512 KiB。文本日志会隐藏 URL、Tailscale Auth Key 和常见凭据字段。诊断事件不记录登录请求正文或完整授权链接。
+- `remote-session.log`、`remote-session-previous.log`：远控连接、媒体错误、保活状态和停止原因。
+- `events.log`、`events-previous.log`：系统日志、Activity 生命周期和 Tailscale 登录过程。
+- `device.txt`：设备、版本与构建信息。
+- `previous-exit.trace`：系统提供的上次进程退出记录，存在时导出。
 
-TS 相关事件包括点击登录、原生请求开始/完成/失败、是否拿到授权地址、浏览器调用开始/返回/失败、链接复制，以及 Activity 前后台切换。`browser.open.accepted` 表示系统调用返回，实际是否出现浏览器需要结合前后台事件和用户反馈判断。
+两组日志各自轮转，各保留当前和上一份约 2 MiB 文件；系统 trace 最多 512 KiB。关闭记录后，已有日志仍可导出。日志保存在应用私有目录，导出位置由用户选择。文本会隐藏 URL、Tailscale Auth Key 和常见凭据；媒体诊断只记录固定状态、错误码与数值，不记录键盘、触摸或文本输入内容。
 
-诊断 APK 使用 Beta3 的原预览签名。构建脚本校验原 APK 的 SHA-256，复用未修改的 Beta3 原生库，并从当前 Go 源码重新构建 tsnet；两个源码版本都记录在 `diagnostic-build.json`。R8 映射随构建产物保存，用于还原发布版堆栈。
+## 远控退出定位
+
+按同一时间段对照两组日志。`events.log` 中的音频停止和 Surface 移除表示媒体收尾，具体原因查看远控日志：
+
+- `remote.stop_requested`：控件或通知栏主动退出。
+- `remote.media.stop`：首次平台停止来源、媒体编号、代次、呈现帧数和持续时间。
+- `remote.media.request_failed`：失败操作、错误码、阶段、上游错误码；输入仅记录批次数量。
+- `remote.media.event`：引擎事件序号、错误阶段及关闭原因；按序号保留错误与后续清理的先后关系。
+- `remote.media.snapshot`：状态或错误变化。
+- `remote.media.statistics`：每五秒及停止时记录接收、解码、呈现、音频、丢包和队列统计。
+- `remote.tailnet.health`：保活发送、接收、确认计数，距离最后保活、确认、身份复核的时间，以及快照查询超时累计数。终态数值固定在结束时。
+
+Tailnet 诊断的 `end_reason` 区分 `identity_refresh_timeout`（复核有效期耗尽）、`identity_refresh_failed`（明确复核失败）、`heartbeat_receive_timeout`、`heartbeat_ack_timeout`、`heartbeat_send_failed`、`heartbeat_invalid`、`control_send_failed` 和 `control_receive_failed`。身份快照单次查询超时会在原有三秒有效期内重试；失败不延长有效期，明确身份变更立即撤销。
+
+Android 11 及以上会在下次启动补取系统退出原因；原生崩溃 trace 可能是 tombstone protobuf。`tailscale.snapshot` 的 `loggedIn=true` 只表示登录状态，连接是否健康需结合远控日志。
