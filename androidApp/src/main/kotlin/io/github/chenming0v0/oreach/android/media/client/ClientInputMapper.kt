@@ -150,10 +150,14 @@ class ClientInputMapper(private val sendBatch: (String) -> Unit) {
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 if (scrollIds != null) return true
-                // host未提供触摸通道时，两指按下进入滚动：先撤销单指已按下的按键，再按双指中点位移发滚轮。
-                if (!capabilities.scroll || primary < 0 || e.pointerCount != 2) return false
-                if (held) { emit(listOf(button(touchButton, false))); held = false }
+                if (primary < 0 || e.pointerCount != 2) return false
+                if (dragging) emit(listOf(button(touchButton, false)))
                 dragging = false
+                primary = -1
+                if (!capabilities.scroll) {
+                    gestureIgnored = true
+                    return true
+                }
                 scrollIds = e.getPointerId(0) to e.getPointerId(1)
                 scrollLastX = (e.getX(0) + e.getX(1)) / 2f
                 scrollLastY = (e.getY(0) + e.getY(1)) / 2f
@@ -190,7 +194,9 @@ class ClientInputMapper(private val sendBatch: (String) -> Unit) {
                 lastX = x; lastY = y
             }
             MotionEvent.ACTION_POINTER_UP -> {
-                if (scrollIds != null) {
+                val ids = scrollIds
+                if (ids != null) {
+                    if (id != ids.first && id != ids.second) return true
                     // 滚动结束后的剩余触点不再移动或点击，直到全部抬起。
                     scrollIds = null; gestureIgnored = true; primary = -1; dragging = false
                     return true

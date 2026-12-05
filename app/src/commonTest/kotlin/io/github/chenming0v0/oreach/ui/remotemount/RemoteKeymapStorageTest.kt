@@ -20,8 +20,10 @@ class RemoteKeymapStorageTest {
     @Test fun persistsWholeProfileAndLoadsBeforeStateConstruction() = runTest {
         val secrets = Secrets(); val storage = SecretKeymapStorage(secrets)
         val written = KeymapProfile("中文方案", listOf(KeymapKey(900, KeymapKeyType.KEY, "Ctrl+C", x = 20f, y = 40f)),
-            41, 30, 20, true, false, Keymap3D(mode = "right", area = "right", noTap = true))
+            41, 30, 20, false, Keymap3D(mode = "right", area = "right", noTap = true))
         storage.save("phone", written)
+        val key = secrets.values.keys.single()
+        secrets.values[key] = secrets.values.getValue(key).replace("\"pinchZoom\":true", "\"pinchZoom\":false")
         val loaded = requireNotNull(storage.load("phone"))
         val state = KeymapState(loaded, storage, "phone")
         assertEquals(written, state.profile()); assertTrue(state.addKey(KeymapKeyType.KEY, "B").id > 900)

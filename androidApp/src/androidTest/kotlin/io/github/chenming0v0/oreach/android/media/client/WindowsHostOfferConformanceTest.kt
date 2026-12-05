@@ -60,7 +60,7 @@ class WindowsHostOfferConformanceTest {
         assertTrue("Windows host 未开放滚轮", capabilities.scroll)
         assertTrue("Windows host 未开放原始键盘", capabilities.rawKeyboard)
         assertTrue("Windows host 未开放文本输入", capabilities.text)
-        assertFalse("Windows host 目前不声明触摸通道", capabilities.touch)
+        assertTrue("云端 Windows 被控端应开放系统触摸通道", capabilities.touch)
 
         // 把真实 offer 送入正式启动配置校验；本机解码能力来自实际 MediaCodec 查询。
         val attempt = StreamStartAttempt(

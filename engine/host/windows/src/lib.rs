@@ -30,6 +30,7 @@ use oreach_media_api::*;
 pub use worker::WindowsHost;
 
 pub(crate) fn input_capabilities(enabled: bool) -> InputCapabilities {
+    let touch = enabled && native::supports_native_touch();
     InputCapabilities {
         relative_mouse: enabled,
         absolute_mouse: enabled,
@@ -37,8 +38,8 @@ pub(crate) fn input_capabilities(enabled: bool) -> InputCapabilities {
         scroll: enabled,
         raw_keyboard: enabled,
         text: enabled,
-        touch: false,
-        tap: false,
+        touch,
+        tap: touch,
         drag: enabled,
         global_back: false,
         global_home: false,

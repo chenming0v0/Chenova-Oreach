@@ -66,15 +66,13 @@ internal fun AndroidMediaContent(port: AndroidMediaPort, shared: SharedMediaStat
             if (options != null) {
                 view.setDisplayOptions(if (pip.active) io.github.chenming0v0.oreach.ui.session.RemoteDisplayMode.FIT else options.displayMode,
                     options.avoidDisplayCutout && !pip.active)
-                view.setPinchZoomEnabled(options.pinchZoom && !pip.active)
-
-                view.input.touchMode = if (options.touchMode == io.github.chenming0v0.oreach.ui.session.TouchMode.TOUCH)
+                val mode = if (options.touchMode == io.github.chenming0v0.oreach.ui.session.TouchMode.TOUCH)
                     ClientInputMapper.TouchMode.DIRECT else ClientInputMapper.TouchMode.TRACKPAD
+                view.setTouchMode(mode, pinchZoom = options.pinchZoom && !pip.active)
                 view.input.rightButtonMode = options.rightButtonMode
             } else {
                 view.setDisplayOptions(io.github.chenming0v0.oreach.ui.session.RemoteDisplayMode.FIT, true)
-                view.setPinchZoomEnabled(false)
-
+                view.setTouchMode(ClientInputMapper.TouchMode.DIRECT, pinchZoom = false)
                 view.input.rightButtonMode = false
             }
             val allowed = !pip.inputBlocked && local.phase == "streaming" && shared.platform.inputEnabled && shared.canControl

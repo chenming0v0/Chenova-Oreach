@@ -20,7 +20,9 @@ class SecretKeymapStorage(private val secrets: SecretStore) : KeymapStorage {
 }
 internal fun encodeKeymap(profile: KeymapProfile): String = buildJsonObject {
     put("version", 1); put("name", profile.name); put("alpha", profile.alpha); put("scale", profile.scale)
-    put("sensitivity", profile.sensitivity); put("pinchZoom", profile.pinchZoom); put("vibrate", profile.vibrate)
+    put("sensitivity", profile.sensitivity); put("vibrate", profile.vibrate)
+    // 旧版读取 v1 档案时要求此字段。新版由会话的指针模式决定缩放。
+    put("pinchZoom", true)
     put("keys", JsonArray(profile.keys.map { key -> buildJsonObject {
         put("id", key.id); put("type", key.type.name); put("label", key.label)
         put("icon", key.icon?.let(::JsonPrimitive) ?: JsonNull); put("x", key.x); put("y", key.y)
@@ -42,7 +44,7 @@ internal fun decodeKeymap(raw: String): KeymapProfile {
     require(keys.map { it.id }.distinct().size == keys.size && keys.all { it.x.isFinite() && it.y.isFinite() }) { "键位记录无效" }
     return KeymapProfile(value.getValue("name").jsonPrimitive.content, keys,
         value.getValue("alpha").jsonPrimitive.int, value.getValue("scale").jsonPrimitive.int,
-        value.getValue("sensitivity").jsonPrimitive.int, value.getValue("pinchZoom").jsonPrimitive.boolean,
+        value.getValue("sensitivity").jsonPrimitive.int,
         value.getValue("vibrate").jsonPrimitive.boolean, Keymap3D(view.getValue("on").jsonPrimitive.boolean,
             view.getValue("mode").jsonPrimitive.content, view.getValue("area").jsonPrimitive.content,
             view.getValue("x").jsonPrimitive.int, view.getValue("y").jsonPrimitive.int,

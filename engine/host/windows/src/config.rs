@@ -154,12 +154,12 @@ impl PrivateConfig {
             "capture = ddx\noutput_name = {}\nhevc_mode = 1\nav1_mode = 1\n",
             "sw_preset = ultrafast\nsw_tune = zerolatency\nmax_stream_resolution = 1280x720\n",
             "dd_configuration_option = disabled\nstream_audio = {}\ninstall_steam_audio_drivers = disabled\n",
-            "mouse = {}\nkeyboard = {}\ncontroller = disabled\nnative_pen_touch = disabled\n",
+            "mouse = {input_mode}\nkeyboard = {input_mode}\ncontroller = disabled\nnative_pen_touch = {input_mode}\n",
             "nvenc_opengl_vulkan_on_dxgi = disabled\nnvenc_latency_over_power = disabled\n"
         ), endpoint.base_port, config_path(&state)?, config_path(&certificate)?, config_path(&root.join("host-key.pem"))?,
         config_path(&credentials)?, config_path(&apps)?, config_path(&root.join("sunshine-private.log"))?, display.output,
         if audio == AudioMode::Muted { "disabled" } else { "enabled" },
-        if input { "enabled" } else { "disabled" }, if input { "enabled" } else { "disabled" });
+        input_mode = if input { "enabled" } else { "disabled" });
         write_private(&file, config.as_bytes())?;
         Ok(Self {
             file,
