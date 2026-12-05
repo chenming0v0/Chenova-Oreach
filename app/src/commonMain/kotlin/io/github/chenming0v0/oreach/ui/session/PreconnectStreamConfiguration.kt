@@ -28,7 +28,8 @@ internal fun PreconnectStreamConfiguration(
     val type = OreachTheme.type
     val preference = state.preference
     var expanded by remember(state) { mutableStateOf(false) }
-    var custom by remember(state) { mutableStateOf(preference.qualityPreset == null) }
+    val customBitrate = preference.qualityPreset == null
+    var custom by remember(state, customBitrate) { mutableStateOf(customBitrate) }
     val editable = enabled && state.canEdit
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.surface3)
@@ -75,9 +76,13 @@ private fun PreconnectBitrate(state: PreconnectStreamConfigurationState, enabled
     BasicText("自定义偏好：${draft.roundToInt()} Mbps", style = OreachTheme.type.label.copy(color = c.onSurface))
     val range = StreamConfigurationPolicy.bitrateRangeMbps
     OreachSlider(draft, { draft = it }, valueRange = range.first.toFloat()..range.last.toFloat(), enabled = enabled,
-        activeColor = c.primary, trackColor = c.surface3, label = "码率", valueLabel = "${draft.roundToInt()} Mbps")
+        activeColor = c.primary, trackColor = c.surface3, label = "码率", valueLabel = "${draft.roundToInt()} Mbps",
+        onValueChangeFinished = { committed ->
+            val mbps = draft.roundToInt()
+            draft = preference.bitrateKbps / 1000f
+            if (committed) state.saveBitrate(mbps)
+        })
     reason?.let { BasicText(it, style = OreachTheme.type.caption.copy(color = c.poor)) }
-    PreconnectButton("保存码率", enabled && reason == null) { state.saveBitrate(draft.roundToInt()) }
 }
 
 @Composable
