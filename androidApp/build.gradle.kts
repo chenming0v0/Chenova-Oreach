@@ -30,8 +30,8 @@ android {
         minSdk = 24
         targetSdk = 37
         buildConfigField("String", "OFFICIAL_ORIGIN", "\"$officialOrigin\"")
-        versionCode = 10
-        versionName = "0.2.0-control2.1-beta.3.8"
+        versionCode = 11
+        versionName = "0.2.0-control2.1-beta.3.9"
         val diagnosticBuild = providers.gradleProperty("oreachDiagnosticBuild").orElse("development").get()
         require(Regex("[A-Za-z0-9._-]+").matches(diagnosticBuild))
         buildConfigField("String", "DIAGNOSTIC_BUILD", "\"$diagnosticBuild\"")

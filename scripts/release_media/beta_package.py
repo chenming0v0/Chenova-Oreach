@@ -9,7 +9,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / 'build'
-VERSION = '0.2.0-control2.1-beta.3.8'
+VERSION = '0.2.0-control2.1-beta.3.9'
 PRODUCT = 'ChenovaOreachControl2'
 PREFIX = f'Chenova-Oreach-v{VERSION}'
 NATIVE = BUILD / 'beta-platform'
@@ -71,7 +71,7 @@ def windows(archive):
     dump(image / 'diagnostic-build.json', build)
     dump(resources / 'release-media.json', build)
     shutil.copy2(ROOT / 'scripts/export-windows-diagnostics.ps1', image / 'export-diagnostics.ps1')
-    (image / 'DIAGNOSTICS-README.txt').write_text('辰夕易达 Beta 3.8\n解压到新目录并启动 ChenovaOreachControl2.exe。\n同账号从设备列表直接连接。协助他人时输入对方登录账号和当前设备验证码。两端与后端须配套升级。\n发生断线时可运行 Export-Diagnostics.cmd 导出电脑日志。\n', encoding='utf-8-sig')
+    (image / 'DIAGNOSTICS-README.txt').write_text('辰夕易达 Beta 3.9\n解压到新目录并启动 ChenovaOreachControl2.exe。\n同账号从设备列表直接连接。协助他人时输入对方登录账号和当前设备验证码。两端与后端须配套升级。\n发生断线时可运行 Export-Diagnostics.cmd 导出电脑日志。\n', encoding='utf-8-sig')
     dist = ROOT / 'dist'; dist.mkdir(exist_ok=True)
     with ZipFile(dist / (PREFIX+'-windows-x64-portable.zip'), 'w', ZIP_DEFLATED, compresslevel=4) as out:
         for item in sorted(image.rglob('*')):
