@@ -13,8 +13,9 @@ data class ConnectionRoute(
     val profileId: String? = null, val targetDeviceId: String? = null, val latency: LatencySample? = null,
     val expiresAt: Long? = null, val grant: String? = null,
     val unavailableCode: String? = null,
+    val sourceUnavailableReason: String? = null,
 ) {
-    fun usableAt(now: Long) = available && (expiresAt == null || expiresAt > now)
+    fun usableAt(now: Long) = available && sourceUnavailableReason == null && (expiresAt == null || expiresAt > now)
 }
 
 data class RouteSelection(val routes: List<ConnectionRoute> = emptyList(), val selectedId: String? = null) {

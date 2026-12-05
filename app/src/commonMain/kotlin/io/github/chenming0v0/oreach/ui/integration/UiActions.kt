@@ -101,47 +101,10 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
         else -> UiResult.Unavailable("此设备当前没有可测量的加密会话；可刷新候选线路查看后端测量")
     }
     is UiAction.ConnectDevice -> {
-        val selected = connectionGate.withLock {
-            val device = action.device
-            var current = connections.state.value
-            if (state.value.isLocalDevice(device) || media.state.value.retainsResources) return@withLock null
-            if (current.selectedDevice?.trustKey != device.trustKey || current.routeTarget != device.id ||
-                !current.routesBusy && current.routes.routes.none { current.canConnectRoute(device, it.id, clock()) }) {
-                if (current.busy) return@withLock null
-                connections.updateRoutes(accounts.state.value, tunnels.state.value)
-                connections.selectDevice(device)
-                connections.discoverRoutes(device.id, purpose = SessionPurpose.RemoteControl)
-            }
-            current = withTimeoutOrNull(30_000) { connections.state.first { !it.routesBusy } } ?: return@withLock null
-            val available = current.routes.routes.filter { current.canConnectRoute(device, it.id, clock()) }
-            available.firstOrNull { it.id == current.routes.selectedId } ?: available.firstOrNull { it.path != "relay-quic" } ?: available.firstOrNull()
-        }
-        if (selected == null) UiResult.Unavailable(connections.state.value.routeNotice?.message ?: "设备当前没有可用线路")
-        else execute(UiAction.Connect(action.device, selected.id, action.mode, true))
+        val generation = connections.generation
+        connectionGate.withLock { connectDevice(action, generation) }
     }
-    is UiAction.Connect -> connectionGate.withLock {
-        val current = connections.state.value
-        val route = current.routes.routes.firstOrNull { it.id == action.routeId }
-        when {
-            state.value.isLocalDevice(action.device) -> UiResult.Unavailable("这是本机，请在另一台设备上发起远程协助")
-            !action.userConfirmed -> UiResult.Unavailable("连接需要用户明确确认")
-            !current.canStart || media.state.value.retainsResources -> UiResult.Unavailable("当前连接尚未停止或线路仍在查询")
-            !media.available(MediaRole.Client) -> UiResult.Unavailable(media.state.value.platform.clientReason)
-            current.selectedDevice?.trustKey != action.device.trustKey || current.routeTarget != action.device.id -> UiResult.Unavailable("目标已变化，请重新查询并确认线路")
-            route == null || route.expiresAt == null || !route.available || route.targetDeviceId != action.device.id -> UiResult.Unavailable("所选线路已失效，请重新确认")
-            route.source != RouteSource.Tailscale && route.profileId != action.device.profileId -> UiResult.Unavailable("线路与目标账号来源不一致")
-            route.source == RouteSource.Tailscale && action.device.profileId != TAILSCALE_IDENTITY -> UiResult.Unavailable("请选择 Tailscale 来源的目标")
-            route.grant != SessionPurpose.RemoteControl.wire || route.source == RouteSource.Direct -> UiResult.Unavailable("所选线路未授权远程控制，请重新查询")
-            !route.usableAt(clock()) -> noticeForCode("route_expired").let { UiResult.Unavailable(it.message, it.code) }
-            else -> {
-                media.prepareNextStart()
-                sessionMode = action.mode
-                connections.selectRoute(route.id)
-                connections.connectTarget(action.device.id, SessionPurpose.RemoteControl, true, route.id)
-                connections.state.value.notice?.let { UiResult.Unavailable(it.message, it.code) } ?: UiResult.Accepted("正在建立设备连接")
-            }
-        }
-    }
+    is UiAction.Connect -> connectionGate.withLock { connectSelected(action) }
     is UiAction.Assist -> connectionGate.withLock {
         val profile = accounts.state.value.controls[action.profileId]
         if (profile == null || !profile.usableAt(clock() / 1000) || accounts.state.value.identities.none {
