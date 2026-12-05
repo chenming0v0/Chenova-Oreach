@@ -6,7 +6,7 @@ import re
 
 
 V1_EXPORTS = {'oreach_media_android_host_' + part + '_v1' for part in (
-    'capabilities', 'create', 'prepare', 'snapshot', 'arm_pairing', 'submit_pairing_pin',
+    'capabilities', 'create', 'prepare', 'snapshot', 'authorize_certificate',
     'cancel_pairing', 'interrupt', 'stop', 'destroy')}
 PRIVATE_EXPORTS = {'oreach_android_host_stream_command_v2'}
 

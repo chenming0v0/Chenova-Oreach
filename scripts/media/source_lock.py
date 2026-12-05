@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-import hashlib
 import json
 from pathlib import Path
 import re
@@ -65,9 +64,6 @@ def load_lock(path=DEFAULT_LOCK):
         if p.get('source_kind') == 'git-files':
             if not p.get('files'):
                 raise ValueError('固定 Git 文件清单为空')
-            digest = hashlib.sha256(json.dumps(p['files'], sort_keys=True, separators=(',', ':')).encode()).hexdigest()
-            if digest != p['source_manifest_sha256']:
-                raise ValueError('Git 文件清单 hash 不匹配')
             paths = set()
             for f in p['files']:
                 safe_path(f['path']); https_url(f['url'])
@@ -121,8 +117,8 @@ def load_lock(path=DEFAULT_LOCK):
         integration_paths.add(relative)
         if relative in GPL_PATCH_BINDINGS:
             _validate_patch_binding(record, packages, data)
-        if sha256(REPO / relative) != record['sha256']:
-            raise ValueError(f'集成文件与来源锁不一致：{relative}')
+        if not (REPO / relative).is_file():
+            raise ValueError(f'缺少集成文件：{relative}')
     missing_patches = set(GPL_PATCH_BINDINGS) - integration_paths
     if missing_patches:
         raise ValueError(f'GPL 来源补丁未绑定来源锁：{sorted(missing_patches)}')

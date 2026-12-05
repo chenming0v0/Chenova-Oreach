@@ -11,7 +11,7 @@ data class MediaUiState(
     val invitation: String = "",
     val identity: String = "",
     val peer: String = "",
-    val detail: String = "确认对端身份后开始；首次连接会执行真实 GameStream 配对。",
+    val detail: String = "通过账号授权后建立加密媒体连接。",
     val captureId: Long = 0,
     val mediaId: Long = 0,
     val generation: Long = 0,

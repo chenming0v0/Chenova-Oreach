@@ -353,16 +353,8 @@ impl HostBackend for ReadyHost {
         _: AttemptKey,
         _: PairPrepare,
         _: OperationContext,
-    ) -> MediaFuture<'_, ()> {
-        Box::pin(async { Ok(()) })
-    }
-    fn submit_pairing_pin(
-        &self,
-        _: Arc<SessionLease>,
-        _: PairingPin,
-        _: OperationContext,
-    ) -> MediaFuture<'_, ()> {
-        Box::pin(async { Ok(()) })
+    ) -> MediaFuture<'_, String> {
+        Box::pin(async { Ok("test-host-certificate".into()) })
     }
     fn cancel_pairing(&self, _: &AttemptKey) -> MediaResult<()> {
         Ok(())

@@ -158,7 +158,7 @@ private fun PhoneUiState.connectFromDetail(device: PhoneDevice, mode: DeviceMode
     when {
         device.local -> toast("这是本机，请在另一台设备上发起远程协助")
         !device.online -> toast("设备离线，暂时连不上")
-        else -> push(PhoneModal.ConnectRoute(device.id, mode, defaultPick(device.id)))
+        else -> resolveDevice(device.id)?.let { perform(UiAction.ConnectDevice(it, if (mode == DeviceMode.View) UiSessionMode.View else UiSessionMode.Control)) }
     }
 }
 

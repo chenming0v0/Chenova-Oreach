@@ -12,7 +12,6 @@ mod native;
 mod observation;
 mod output_summary;
 mod pairing;
-mod pairing_worker;
 #[cfg(windows)]
 mod ports;
 #[cfg(windows)]

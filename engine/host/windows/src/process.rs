@@ -223,21 +223,6 @@ impl SunshineProcess {
             "Sunshine 未在 30 秒内通过编码探测和 serverinfo/PID 就绪检查",
         ))
     }
-    pub fn submit(&mut self, pin: &SecretPin) -> MediaResult<()> {
-        let stdin = self.stdin.as_mut().ok_or_else(|| {
-            fail(
-                MediaErrorCode::InvalidState,
-                MediaStage::Pairing,
-                "PIN 管道已关闭",
-            )
-        })?;
-        let mut bytes = zeroize::Zeroizing::new(pin.expose().as_bytes().to_vec());
-        bytes.push(b'\n');
-        stdin
-            .write_all(&bytes)
-            .and_then(|_| stdin.flush())
-            .map_err(|e| io(MediaStage::Pairing, "向受控 Sunshine 提交 PIN 失败", e))
-    }
     pub fn stop(&mut self) -> MediaResult<()> {
         session_log::record(
             "host",

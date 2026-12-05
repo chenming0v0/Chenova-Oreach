@@ -278,6 +278,8 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
         set(value) { perform(UiAction.SelectRoute(value)) }
     var filter by mutableStateOf("all")
     val collapsed = mutableStateMapOf<String, Boolean>()
+    var partnerUsername by mutableStateOf("")
+    var partnerDeviceCode by mutableStateOf("")
     var partnerId by mutableStateOf("")
     val host = HostState({ snapshot.hostProfile() }, { snapshot.nowMillis })
     val recent get() = snapshot.library.devices.filter { it.lastConnectedAt != null }.map {

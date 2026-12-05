@@ -65,7 +65,7 @@ extern "C" int oreach_gs_identity(char* id,size_t id_size,X509** cert,EVP_PKEY**
     } catch(...) { return GS_FAILED; }
 }
 extern "C" unsigned short oreach_gs_https_port(void) { auto c=om::active.load(); return c?(unsigned short)(c->config["endpoint"]["base_port"].get<int>()-5):0; }
-extern "C" int oreach_gs_has_pin(void) { auto c=om::active.load(); return c && !c->server_der.data.empty(); }
+extern "C" int oreach_gs_has_pin(void) { auto c=om::active.load(); return c && (!c->server_der.data.empty() || !c->candidate_der.data.empty()); }
 extern "C" int oreach_gs_resume(void) { auto c=om::active.load(); return c && c->resume; }
 extern "C" int oreach_gs_valid_hex(const char* p,size_t min,size_t max) {
     if(!p) return 0; size_t n=strlen(p); if(n<min||n>max||n%2) return 0;

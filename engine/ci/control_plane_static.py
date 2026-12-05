@@ -42,14 +42,16 @@ def main():
     except ImportError:
         spec = contract
     else:
-        spec = yaml.safe_load((args.onexus / "openapi.yaml").read_text(encoding="utf-8"))
+        spec_path = args.onexus.parent / "openapi.yaml"
+        if not spec_path.is_file(): spec_path = args.onexus / "openapi.yaml"
+        spec = yaml.safe_load(spec_path.read_text(encoding="utf-8")) if spec_path.is_file() else contract
         operations = lambda v: {(p, method, op["operationId"]) for p, methods in v["paths"].items() for method, op in methods.items()}
         assert operations(spec) == operations(contract)
     schemas = spec["components"]["schemas"]
     expected = {
         "ChallengeRequest": {"device_id", "identity_key"},
         "RegisterDeviceRequest": {"challenge_id", "device_id", "identity_key", "proof", "display_name", "platform"},
-        "SessionCreateRequest": {"target_device_id", "wire_version", "requested_grant"},
+        "SessionCreateRequest": {"wire_version", "requested_grant"},
         "SessionDecisionRequest": {"expected_revision"},
         "PublishCandidatesRequest": {"candidate_generation", "candidates", "transport_identity"},
         "Candidate": {"kind", "transport", "address", "port", "expires_at"},

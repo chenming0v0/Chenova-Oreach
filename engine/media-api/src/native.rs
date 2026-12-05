@@ -496,7 +496,12 @@ extern "C" {
         audio: *const AudioSink,
         error: *mut Error,
     ) -> i32;
-    pub fn oreach_media_client_pair_v1(
+    pub fn oreach_media_client_certificate_v1(
+        handle: u64,
+        output: *mut Buffer,
+        error: *mut Error,
+    ) -> i32;
+    pub fn oreach_media_client_authenticate_v1(
         handle: u64,
         request_json: *const Bytes,
         error: *mut Error,
@@ -570,12 +575,7 @@ extern "C" {
         output_json: *mut Buffer,
         error: *mut Error,
     ) -> i32;
-    pub fn oreach_media_android_host_arm_pairing_v1(
-        handle: u64,
-        request_json: *const Bytes,
-        error: *mut Error,
-    ) -> i32;
-    pub fn oreach_media_android_host_submit_pairing_pin_v1(
+    pub fn oreach_media_android_host_authorize_certificate_v1(
         handle: u64,
         request_json: *const Bytes,
         error: *mut Error,

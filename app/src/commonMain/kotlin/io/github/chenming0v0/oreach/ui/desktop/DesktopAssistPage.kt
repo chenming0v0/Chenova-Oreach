@@ -45,7 +45,11 @@ fun AssistPage(model: DesktopModel) {
     val c = OreachTheme.colors
     val signed = model.identities().isNotEmpty()
     val tailscaleOnly = signed && model.tsLoggedIn && !model.officialLoggedIn && model.servers.none { it.loggedIn }
-    val ready = model.partnerId.isNotBlank() && !tailscaleOnly
+    val profiles = model.snapshot.assistanceProfiles()
+    val source = profiles.firstOrNull { it.id == model.assistProfileId } ?: profiles.firstOrNull()
+    val ready = source != null && model.partnerUsername.isNotBlank() && model.partnerDeviceCode.length == 10 && model.snapshot.connection.canStart
+    val local = model.snapshot.hostProfile()
+    val owner = profiles.firstOrNull { it.id == local?.profileId }
     val clipboard = LocalClipboardManager.current
     val home = model.hostHome()
     val recentChips = model.recent
@@ -74,15 +78,16 @@ fun AssistPage(model: DesktopModel) {
                         verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f).guide(GuideTargetIds.ASSIST_HOST)
                             .then(if (!model.host.allow) Modifier.alpha(0.4f) else Modifier)) {
-                            HostRow("本设备 ID", model.host.id, wrapValue = true, trailing = {})
+                            HostRow("我的账号", owner?.username.orEmpty(), trailing = {})
+                            HostRow("设备验证码", local?.verificationCode ?: "等待服务器登记", wrapValue = true, trailing = {})
                         }
-                        DSmallButton("复制设备 ID") {
-                            val id = model.host.id
+                        DSmallButton("复制设备验证码") {
+                            val id = local?.verificationCode.orEmpty()
                             if (id.isNotBlank()) runCatching { clipboard.setText(AnnotatedString(id)) }
-                                .onSuccess { model.showToast("设备 ID 已复制") }.onFailure { model.showToast("剪贴板写入失败") }
+                                .onSuccess { model.showToast("设备验证码已复制") }.onFailure { model.showToast("剪贴板写入失败") }
                         }
                     }
-                    DTxt(if (model.host.allow) "设备 ID 由 $home 分配，同账号可直接连接。" else "正在准备本机连接。",
+                    DTxt(if (model.host.allow) "在 $home 登录同一账号可直接连接。" else "正在准备本机连接。",
                         modifier = Modifier.padding(top = 12.dp), color = c.onSurface2, size = 12.5.sp)
                 }
             }
@@ -97,31 +102,34 @@ fun AssistPage(model: DesktopModel) {
         ) {
             Column(Modifier.padding(horizontal = 22.dp, vertical = 18.dp)) {
                 DTxt("远控伙伴设备", Modifier.semantics { heading() }, size = 17.sp, weight = FontWeight.SemiBold)
-                DTxt(if (tailscaleOnly) "仅登录 Tailscale 时，请从「全部设备」连接伙伴" else "选择账号来源后连接该账号下的设备",
+                DTxt(if (tailscaleOnly) "仅登录 Tailscale 时，请从「全部设备」连接伙伴" else "输入伙伴在同一台服务器上的账号和设备验证码",
                     modifier = Modifier.padding(top = 4.dp), color = c.onSurface2, size = 13.sp)
             }
             DDivider()
             Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 20.dp)) {
-                DTxt("伙伴的设备 ID", color = c.onSurface2, size = 14.sp, modifier = Modifier.padding(bottom = 8.dp))
+                if (profiles.size > 1) ProfileChoice(model, source?.id, includeTailnet = false) { model.assistProfileId = it }
+                DTextField(model.partnerUsername, { model.partnerUsername = it }, Modifier.widthIn(max = 452.dp).fillMaxWidth(), placeholder = "伙伴的登录账号", background = c.surface2)
+                DTxt("设备验证码", color = c.onSurface2, size = 14.sp, modifier = Modifier.padding(bottom = 8.dp))
                 Row(Modifier.widthIn(max = 452.dp).fillMaxWidth().guide(GuideTargetIds.ASSIST_FIELD),
                     verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     DTextField(
-                        model.partnerId,
-                        { raw -> model.partnerId = raw },
+                        model.partnerDeviceCode,
+                        { raw -> model.partnerDeviceCode = raw.trim().uppercase() },
                         Modifier.weight(1f),
-                        placeholder = "请输入设备 ID",
+                        placeholder = "十位设备验证码",
                         background = c.surface2,
                     )
                     if (tailscaleOnly) {
                         DPrimaryButton("去全部设备", Modifier.width(120.dp), height = 50.dp) { model.view = DesktopView.All }
                     } else if (signed) {
                         DPrimaryButton("连接", Modifier.width(120.dp), enabled = ready, height = 50.dp) {
-                            openAssist(model, model.partnerId)
+                            source?.let { model.perform(UiAction.Assist(it.id, model.partnerUsername.trim(), model.partnerDeviceCode)) }
                         }
                     } else {
                         DPrimaryButton("登录后连接", Modifier.width(120.dp), height = 50.dp) { model.openModal(LoginPickModal()) }
                     }
                 }
+                model.snapshot.connection.notice?.message?.let { DTxt(it, color = c.onSurface2, size = 13.sp) }
                 Column(Modifier.fillMaxWidth().guide(GuideTargetIds.ASSIST_RECENT)) {
                     DDivider(Modifier.padding(top = 16.dp))
                     Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -172,8 +180,11 @@ private fun RecentChip(model: DesktopModel, id: String) {
             modifier = Modifier.weight(1f, fill = false).clickable {
                 if (device.profileId == TAILSCALE_IDENTITY) {
                     model.showToast("Tailnet 设备请在全部设备中连接")
+                } else if (model.snapshot.projectDevices().any { it.key == device.trustKey }) {
+                    model.perform(UiAction.ConnectDevice(device, UiSessionMode.Control))
                 } else {
-                    model.partnerId = device.id
+                    model.partnerUsername = device.name.takeIf { it.matches(Regex("[a-z0-9_]{3,32}")) }.orEmpty()
+                    model.partnerDeviceCode = ""
                     model.assistProfileId = device.profileId
                 }
             }.padding(end = 2.dp),

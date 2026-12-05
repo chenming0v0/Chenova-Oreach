@@ -132,7 +132,6 @@ void Host::start(const Json &j,const oreach_media_platform_binding_v1 &binding) 
 void Host::join() {
   interrupt();
   if(!runtime_owned) { stopped=true; return; }
-  if(pair_watcher.joinable()) pair_watcher.join();
   // 先终止录屏 drain 的新输入，原生 session 线程在 shutdown 后结束并释放借用对象。
   if(bridge) bridge_void("interrupt");
   if(http_thread.joinable()) http_thread.join();
@@ -175,11 +174,8 @@ int32_t oreach_media_android_host_prepare_v1(uint64_t id,const oreach_media_byte
 int32_t oreach_media_android_host_snapshot_v1(uint64_t id,oreach_media_buffer_v1 *out,oreach_media_error_v1 *err) {
   return call(err,[&]{auto h=lookup(id);std::lock_guard lock(h->control);require(h->ready,-8,4,"Host not ready");return output(h->snapshot.dump(),out);});
 }
-int32_t oreach_media_android_host_arm_pairing_v1(uint64_t id,const oreach_media_bytes_v1 *j,oreach_media_error_v1 *err) {
+int32_t oreach_media_android_host_authorize_certificate_v1(uint64_t id,const oreach_media_bytes_v1 *j,oreach_media_error_v1 *err) {
   return call(err,[&]{auto h=lookup(id);std::lock_guard lock(h->control);arm_pairing(*h,parse(j));return 0;});
-}
-int32_t oreach_media_android_host_submit_pairing_pin_v1(uint64_t id,const oreach_media_bytes_v1 *j,oreach_media_error_v1 *err) {
-  return call(err,[&]{auto h=lookup(id);std::lock_guard lock(h->control);submit_pin(*h,parse(j));return 0;});
 }
 int32_t oreach_media_android_host_cancel_pairing_v1(uint64_t id,const oreach_media_bytes_v1 *j,oreach_media_error_v1 *err) {
   return call(err,[&]{auto h=lookup(id);auto req=parse(j);cancel_pairing(*h,&req);return 0;});

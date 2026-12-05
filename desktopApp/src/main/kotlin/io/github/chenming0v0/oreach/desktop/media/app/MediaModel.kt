@@ -42,7 +42,7 @@ internal data class MediaObservation(
     }
     val label: String get() = when (phase) {
         "preparing_host" -> "正在准备共享桌面"
-        "pairing" -> "正在等待配对 PIN 验证"
+        "pairing" -> "正在验证媒体证书"
         "negotiating" -> "正在协商画面"
         "waiting_for_frame", "streaming" -> if (firstFrame) "已连接 · 正在显示远程画面" else "正在等待第一帧画面"
         "host_active" -> "伙伴正在查看本机桌面"

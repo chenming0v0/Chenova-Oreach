@@ -106,7 +106,7 @@ class SourceContract(unittest.TestCase):
         identity = session.split('let identity = if let Some(state) = &restart {', 1)[1].split('} else {', 1)[0]
         self.assertIn('state.identity.clone()', identity)
         self.assertNotIn('unique_id(', identity)
-        self.assertLess(session.index('pairing::arm('), session.index('client.pair('))
+        self.assertLess(session.index('pairing::arm('), session.index('client.authenticate('))
         self.assertIn('let apps = blocking(s.clone(), |client| client.list()).await?', session)
         self.assertIn('state.validate_app(&app)?', session)
         self.assertIn('launch_session.validate()?;', session)

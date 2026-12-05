@@ -26,10 +26,11 @@ internal class WindowsMediaPlatformPort(
     private val applicationScope: CoroutineScope,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Swing,
     private val configurationError: String? = null,
+    private val streamConfiguration: StreamConfigurationOwner = StreamConfigurationOwner(),
 ) : MediaPlatformPort {
     private val mutable = MutableStateFlow(MediaPlatformState(volume = 0))
     override val state = mutable.asStateFlow()
-    private val streamConfiguration = StreamConfigurationOwner()
+
     private val currentStream = WindowsCurrentStreamConfiguration(streamConfiguration, backend, enabled = true, onDisplayChanged = ::updateDisplay)
     override val streamConfigurationPort: StreamConfigurationPort get() = currentStream.port
     private val remoteMutable = MutableStateFlow<RemoteDisplay?>(null)
@@ -72,6 +73,7 @@ internal class WindowsMediaPlatformPort(
 
     suspend fun load() = withContext(dispatcher) {
         try {
+            streamConfiguration.restorePreferences()
             check(configurationError == null) { configurationError.orEmpty() }
             val local = localCapabilities()
             headlessHostAvailable = hasNoWindowsDisplay(local) && backend.superScreenAvailable()
@@ -241,7 +243,7 @@ internal class WindowsMediaPlatformPort(
         current.stream?.retireCurrent()
         current.attachment?.cancel()
         current.stopping = true; current.canControl = false; current.interrupted.complete(Unit)
-        mutable.value = mutable.value.copy(inputEnabled = false, pairingPin = null, pairingSessionId = null, pairingAttemptId = null)
+        mutable.value = mutable.value.copy(inputEnabled = false)
         // 两条取消独立运行；输入失败不阻止原生唤醒配对/offer/start。
         supervisorScope {
             val native = async { current.id?.let { backend.cancel(it) } }

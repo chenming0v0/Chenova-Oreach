@@ -44,6 +44,9 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
     val signed = state.identities().isNotEmpty()
     val home = state.hostHome()
     val host = state.snapshot.hostProfile()
+    val profiles = state.snapshot.assistanceProfiles()
+    val source = profiles.firstOrNull { it.id == state.assistProfileId } ?: profiles.firstOrNull()
+    val owner = profiles.firstOrNull { it.id == host?.profileId }
     val clipboard = LocalClipboardManager.current
     PhonePageColumn {
         LargeTitle("远程协助")
@@ -53,14 +56,18 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
         ) {
             PText("远控伙伴设备", PhoneType.dialogTitle.copy(fontSize = 19.sp), modifier = Modifier.semantics { heading() })
             Spacer(Modifier.height(if (shortViewport) 6.dp else 10.dp))
-            PText("输入同账号设备 ID 并选择连接来源", PhoneType.bodyTight, c.onSurface2)
+            PText("输入伙伴在同一台服务器上的账号和设备验证码", PhoneType.bodyTight, c.onSurface2)
             Spacer(Modifier.height(if (shortViewport) 10.dp else 20.dp))
-            PText("伙伴的设备 ID", PhoneType.label, c.onSurface2)
+            if (profiles.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                profiles.forEach { identity -> DialogLink(if (identity.id == source?.id) "✓ ${identity.sourceName}" else identity.sourceName) { state.assistProfileId = identity.id } }
+            }
+            PhoneTextField(value = state.partnerUsername, onValueChange = { state.partnerUsername = it }, placeholder = "伙伴的登录账号", background = c.surface2)
+            PText("设备验证码", PhoneType.label, c.onSurface2)
             Spacer(Modifier.height(if (shortViewport) 6.dp else 8.dp))
             PhoneTextField(
-                value = state.partnerId,
-                onValueChange = { state.partnerId = it },
-                placeholder = "请输入设备 ID",
+                value = state.partnerDeviceCode,
+                onValueChange = { state.partnerDeviceCode = it.trim().uppercase() },
+                placeholder = "十位设备验证码",
                 modifier = Modifier.guide(GuideTargetIds.ASSIST_FIELD),
                 background = c.surface2,
             )
@@ -104,27 +111,28 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
                         .graphicsLayer { alpha = if (state.host.allow) 1f else 0.4f }
                         .clip(RoundedCornerShape(16.dp)).background(c.surface2),
                 ) {
+                    HostRow("我的账号", owner?.username.orEmpty()) {}
                     HostRow(
-                        label = "本机设备 ID",
-                        value = state.host.id,
+                        label = "设备验证码",
+                        value = host?.verificationCode ?: "等待服务器登记",
                     ) {
-                        PhoneIconButton("copy", size = 34.dp, iconSize = 20.dp, label = "复制设备 ID") {
-                            state.snapshot.phoneHostCopy()?.let { id ->
+                        PhoneIconButton("copy", size = 34.dp, iconSize = 20.dp, label = "复制设备验证码") {
+                            host?.verificationCode?.let { id ->
                                 clipboard.setText(AnnotatedString(id))
-                                state.toast("设备 ID 已复制")
+                                state.toast("设备验证码已复制")
                             }
                         }
                     }
                 }
                 PText(
-                    if (state.host.allow) "设备 ID 由 $home 分配，同账号可直接连接。" else "正在准备本机连接。",
+                    if (state.host.allow) "在 $home 登录同一账号可直接连接。" else "正在准备本机连接。",
                     PhoneType.caption,
                     c.onSurface2,
                     Modifier.padding(top = 12.dp),
                 )
             }
         }
-        ErrorText(state.snapshot.account.notice?.message ?: host?.notice?.message ?: state.actionError)
+        ErrorText(state.snapshot.connection.notice?.message ?: state.snapshot.account.notice?.message ?: host?.notice?.message ?: state.actionError)
         if (state.tsLoggedIn) PhoneCard(Modifier.padding(top = 16.dp).prototypeEnter(2)) {
             PText(state.snapshot.localTailnetStatus(), PhoneType.caption, c.onSurface2)
         }
@@ -137,16 +145,14 @@ private fun AssistStartButton(state: PhoneUiState, signed: Boolean, modifier: Mo
         PhoneButton("登录后开始远控", modifier) { state.push(PhoneModal.LoginPick()) }
         return
     }
-    PhoneButton("开始远控", modifier, enabled = state.partnerId.isNotBlank()) {
-        val id = state.partnerId.trim()
-        val savedProfileId = state.assistProfileId
-        // 旧记录的来源失效后，必须重新选择，避免同一 ID 被默认归到另一个账号。
-        val needsSourceChoice = if (savedProfileId != null) {
-            state.snapshot.orderedIdentities().none { it.id == savedProfileId && it.source != IdentitySource.Tailscale }
-        } else {
-            state.snapshot.library.devices.any { it.id == id && it.profileId == null }
-        }
-        if (needsSourceChoice) state.push(PhoneModal.Assist(id)) else state.startAssistLookup(id)
+    val profiles = state.snapshot.assistanceProfiles()
+    val source = profiles.firstOrNull { it.id == state.assistProfileId } ?: profiles.firstOrNull()
+    if (source == null) {
+        PText("请先登录伙伴所在的服务器", PhoneType.caption, OreachTheme.colors.onSurface2)
+        return
+    }
+    PhoneButton("开始远控", modifier, enabled = state.partnerUsername.isNotBlank() && state.partnerDeviceCode.length == 10 && state.snapshot.connection.canStart) {
+        state.perform(UiAction.Assist(source.id, state.partnerUsername.trim(), state.partnerDeviceCode))
     }
 }
 

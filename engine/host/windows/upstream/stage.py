@@ -24,7 +24,7 @@ def main():
     shutil.copy2(args.source / 'LICENSE', args.output / 'LICENSE.Sunshine')
     for dll in args.build.glob('*.dll'):
         shutil.copy2(dll, args.output / dll.name)
-    metadata = {'revision': '738edb646494753fed1a4e4155389ae8e6e11fba', 'integration': 3,
+    metadata = {'revision': '738edb646494753fed1a4e4155389ae8e6e11fba', 'integration': 3, 'session_certificate': True,
                 'sunshine_sha256': hashlib.sha256(binary.read_bytes()).hexdigest()}
     (args.output / 'oreach-host-build.json').write_text(json.dumps(metadata, indent=2) + '\n', encoding='utf-8')
     print('Staged controlled Sunshine; PE dependency/license audit remains a packaging gate')

@@ -51,6 +51,11 @@ enum Input {
         bind_addr: Option<String>,
         advertise_addr: Option<String>,
     },
+    Assist {
+        profile_id: String,
+        target_username: String,
+        target_device_code: String,
+    },
     JoinSameAccount {
         profile_id: String,
         session_id: String,
@@ -160,6 +165,7 @@ impl Engine {
                     expected_key: key,
                     grant: expected_grant,
                     route_id: control_plane::random_id()?,
+                    initiator: false,
                     session_id: Some(session_id),
                     bind_addr: bind_addr.unwrap_or_else(crate::default_bind),
                     advertise_addr,
@@ -174,6 +180,11 @@ impl Engine {
                 }
                 Ok(value)
             }
+            Input::Assist {
+                profile_id,
+                target_username,
+                target_device_code,
+            } => self.start_assistance(&profile_id, &target_username, &target_device_code),
             Input::JoinSameAccount {
                 profile_id,
                 session_id,
@@ -198,6 +209,7 @@ impl Engine {
                     expected_key: control_plane::decode(&expected_peer_public_key)?,
                     grant: control_plane::SessionGrant::MediaSession,
                     route_id: control_plane::random_id()?,
+                    initiator: false,
                     session_id: Some(session_id.clone()),
                     bind_addr: bind_addr.unwrap_or_else(crate::default_bind),
                     advertise_addr,
@@ -261,6 +273,14 @@ impl Engine {
         }
     }
     pub(crate) fn start_control(&self, selection: Selection, wait: bool) -> Result<Value> {
+        self.start_control_at(selection, wait, None)
+    }
+    pub(super) fn start_control_at(
+        &self,
+        selection: Selection,
+        wait: bool,
+        expected_epoch: Option<u64>,
+    ) -> Result<Value> {
         let media = if selection.grant == control_plane::SessionGrant::MediaSession {
             Some(self.media_manager()?)
         } else {
@@ -268,6 +288,13 @@ impl Engine {
         };
         let (result, cancel, transport_cancel) = {
             let mut worker = self.active()?;
+            if expected_epoch.is_some_and(|epoch| {
+                self.connection_epoch
+                    .load(std::sync::atomic::Ordering::Acquire)
+                    != epoch
+            }) {
+                return Err(Error::new("cancelled", "协助请求已取消"));
+            }
             if selection.session_id.is_some()
                 && *selection
                     .profile

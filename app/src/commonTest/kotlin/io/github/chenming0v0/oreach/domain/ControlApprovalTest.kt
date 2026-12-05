@@ -55,7 +55,6 @@ class ControlApprovalTest {
         assertEquals(LinkPhase.Connecting, connections.state.value.phase)
         engine.status = controlConnected(); connections.reload(); runCurrent()
         assertEquals(LinkPhase.Connected, connections.state.value.phase)
-        connections.rememberPeer(); runCurrent()
         assertEquals(PEER_KEY_A, PeerTrustStore(secrets, dispatcher).read(SavedDevice(CONTROL_PEER, "伙伴", "home")))
     }
 
@@ -126,6 +125,6 @@ class ControlApprovalTest {
         store.updateAccount(account); store.approve(account.controls.values.single().sessions.single()); runCurrent()
         assertEquals("identity_changed", connections.state.value.notice?.code)
         assertFalse(engine.calls.any { it.second.text("op") == "accept" })
-        assertEquals(PEER_KEY_B, connections.state.value.pairingConflict?.publicKey)
+        assertEquals(PEER_KEY_B, connections.state.value.identityConflict?.publicKey)
     }
 }

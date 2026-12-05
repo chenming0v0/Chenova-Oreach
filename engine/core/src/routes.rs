@@ -350,7 +350,10 @@ impl crate::Engine {
                 } => {
                     self.tailnet_media.cancel_all();
                     if expected.is_some_and(|pin| pin != key) {
-                        return Err(Error::new("identity_changed", "线路公钥与已配对身份不一致"));
+                        return Err(Error::new(
+                            "identity_changed",
+                            "线路公钥与已记录的设备身份不一致",
+                        ));
                     }
                     let p = profile
                         .upgrade()
@@ -364,6 +367,7 @@ impl crate::Engine {
                             grant: route.grant,
                             route_id: id,
                             session_id: None,
+                            initiator: true,
                             bind_addr: input.bind_addr.unwrap_or_else(crate::default_bind),
                             advertise_addr: input.advertise_addr,
                         },
@@ -372,7 +376,10 @@ impl crate::Engine {
                 }
                 Kind::Invitation { invite, key } => {
                     if expected.is_some_and(|pin| pin != key) {
-                        return Err(Error::new("identity_changed", "线路公钥与已配对身份不一致"));
+                        return Err(Error::new(
+                            "identity_changed",
+                            "线路公钥与已记录的设备身份不一致",
+                        ));
                     }
                     let mut value = self.connect_invite(invite.to_string(), Some(key))?;
                     let _worker = self.active()?;

@@ -46,6 +46,7 @@ data class ControlProfile(
     val accountId: String, val deviceId: String, val registered: Boolean, val expiresAt: Long,
     val listeningUntil: Long, val pollingUntil: Long, val leaseExpiresAt: Long,
     val sessions: List<ControlSession>, val notice: Notice? = null,
+    val verificationCode: String? = null,
 ) {
     fun usableAt(nowSeconds: Long) = registered && expiresAt > nowSeconds && notice?.code !in listOf("unauthorized", "permission_denied", "identity_changed", "source_mismatch", "official_not_configured")
     fun listeningAt(nowSeconds: Long) = usableAt(nowSeconds) && listeningUntil > nowSeconds && leaseExpiresAt > nowSeconds
@@ -92,7 +93,7 @@ internal fun readControlProfile(profile: ServerProfile, value: JsonObject): Cont
         deviceId, value.flag("registered"), value.integer("expires_at") ?: throw InputFailure("invalid_response"),
         value.integer("listening_until") ?: throw InputFailure("invalid_response"), value.integer("polling_until") ?: throw InputFailure("invalid_response"),
         (value["lease"] as? JsonObject)?.integer("lease_expires_at") ?: 0, sessions,
-        (value["error"] as? JsonObject)?.text("code")?.let(::noticeForCode))
+        (value["error"] as? JsonObject)?.text("code")?.let(::noticeForCode), device.text("verification_code")?.takeIf { it.matches(Regex("[A-Z0-9]{10}")) })
 }
 
 /** 幂等键只用于请求去重，不作为令牌、路线 ID 或身份凭据。 */

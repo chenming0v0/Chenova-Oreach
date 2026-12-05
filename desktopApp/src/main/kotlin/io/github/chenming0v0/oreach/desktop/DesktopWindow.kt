@@ -6,6 +6,7 @@ import androidx.compose.ui.window.WindowPlacement
 import io.github.chenming0v0.oreach.ui.integration.*
 import io.github.chenming0v0.oreach.domain.APP_VERSION
 import io.github.chenming0v0.oreach.domain.LocalDevice
+import io.github.chenming0v0.oreach.domain.StreamConfigurationOwner
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
@@ -55,7 +56,7 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
     var closeRequested = false
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Swing)
     val platform = WindowsMediaPlatformPort(NativeSharedMediaBackend(engine), WindowsSharedSurfaceFactory(engine.nativeLibrary),
-        applicationScope, configurationError = engine.mediaConfigurationError)
+        applicationScope, configurationError = engine.mediaConfigurationError, streamConfiguration = StreamConfigurationOwner(secrets))
     val systemSettings = createWindowsSystemSettings(args, secrets)
     val settingsHook = systemSettings?.let { owner -> Thread({
         try { owner.close() } catch (error: Throwable) {

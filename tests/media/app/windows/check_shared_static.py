@@ -63,7 +63,7 @@ def main():
     shared = (desktop / 'media/shared/WindowsMediaPlatformPort.kt').read_text(encoding='utf8')
     assert 'applicationScope.async' in shared and 'withContext(NonCancellable)' in shared
     assert shared.index('backend.takeover(auth)') < shared.index('surfaces.create(') < shared.index('backend.start(')
-    assert 'pairingPin = null' in shared and 'acceptedTarget(accepted, auth)' in shared
+    assert 'acceptedTarget(accepted, auth)' in shared
     assert 'capabilities' in shared and 'value.canControl' in shared and '"release_all"' in shared
     surface = (desktop / 'media/shared/SharedMediaSurface.kt').read_text(encoding='utf8')
     assert surface.index('lifecycle.close()') < surface.index('window.dispose()')

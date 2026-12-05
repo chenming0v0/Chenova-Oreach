@@ -27,7 +27,7 @@ for path in FILES:
         json.loads(text)
 
 sources = '\n'.join(p.read_text() for p in FILES if p.suffix == '.rs')
-for operation in ('capabilities', 'host.prepare', 'client.start', 'pair', 'input', 'snapshot', 'events', 'cancel', 'stop', 'stream.change', 'stream.status'):
+for operation in ('capabilities', 'host.prepare', 'client.start', 'input', 'snapshot', 'events', 'cancel', 'stop', 'stream.change', 'stream.status'):
     assert '"media.' + operation + '"' in sources, operation
 for symbol in ('register_surface', 'unregister_surface', 'acquire_surface', 'register_capture', 'unregister_capture', 'acquire_capture', 'release_platform_pin'):
     assert sources.count('pub unsafe extern "C" fn oreach_media_' + symbol + '_v1') == 1, symbol

@@ -109,6 +109,11 @@ async fn execute(
         "DELETE" => Method::DELETE,
         _ => return Err(Error::invalid("不支持此 HTTP 方法")),
     };
+    let assistance = input.path == "/v0/sessions"
+        && input
+            .body
+            .as_ref()
+            .is_some_and(|v| v.get("target_username").is_some());
     let body = input
         .body
         .map(|mut value| {
@@ -214,6 +219,15 @@ async fn execute(
             if status.as_u16() == 429 || status.as_u16() == 503 {
                 retry.store(delay, Ordering::Release);
             }
+        }
+        if assistance
+            && status.as_u16() == 401
+            && document["error"]["code"] == "INVALID_CREDENTIALS"
+        {
+            return Err(Error::new(
+                "assistance_credentials",
+                "对方账号或设备验证码不正确",
+            ));
         }
         return Err(http_error(status.as_u16(), &document));
     }

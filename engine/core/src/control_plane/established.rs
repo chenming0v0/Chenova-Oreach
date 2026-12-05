@@ -92,7 +92,7 @@ pub(super) fn serve(
             let lease = media_connection::install(
                 direct,
                 &reference,
-                selection.session_id.is_none(),
+                selection.initiator,
                 manager,
                 media_slot,
             )?;
@@ -115,7 +115,7 @@ pub(super) fn serve(
             }
             value["status"] = json!("media_authorized");
             value["media_ready"] = json!(false);
-            value["role"] = json!(if selection.session_id.is_none() {
+            value["role"] = json!(if selection.initiator {
                 "client"
             } else {
                 "host"

@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::*;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use std::fmt;
-use std::net::IpAddr;
-use zeroize::Zeroizing;
+use std::{fmt, net::IpAddr};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SchemaVersion;
@@ -19,42 +17,6 @@ impl<'de> Deserialize<'de> for SchemaVersion {
             SCHEMA_VERSION => Ok(Self),
             _ => Err(serde::de::Error::custom("不支持的媒体 schema_version")),
         }
-    }
-}
-
-#[derive(Clone)]
-pub struct SecretPin(Zeroizing<String>);
-impl PartialEq for SecretPin {
-    fn eq(&self, other: &Self) -> bool {
-        self.expose() == other.expose()
-    }
-}
-impl SecretPin {
-    pub fn new(pin: String) -> MediaResult<Self> {
-        let pin = Zeroizing::new(pin);
-        if pin.len() != 4 || !pin.bytes().all(|v| v.is_ascii_digit()) {
-            return Err(invalid(MediaStage::Pairing, "PIN 必须为四位 ASCII 数字"));
-        }
-        Ok(Self(pin))
-    }
-    /// 仅在上游配对调用和认证控制消息序列化时读取，不用于日志。
-    pub fn expose(&self) -> &str {
-        self.0.as_str()
-    }
-}
-impl fmt::Debug for SecretPin {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("SecretPin([已隐藏])")
-    }
-}
-impl Serialize for SecretPin {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(self.expose())
-    }
-}
-impl<'de> Deserialize<'de> for SecretPin {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Self::new(String::deserialize(deserializer)?).map_err(serde::de::Error::custom)
     }
 }
 
