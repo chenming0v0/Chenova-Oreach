@@ -5,6 +5,7 @@ import android.view.View
 import android.view.Window
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
@@ -16,24 +17,49 @@ internal class AndroidSessionWindow(window: Window, private val root: View, priv
     private var sessionVisible = false
     private var inPip = false
     private var imeVisible = false
+    private var imeAnimating = false
+    private var latestInsets: WindowInsetsCompat? = null
     var resumed = false
         private set
     private val immersive get() = sessionVisible || fullscreen()
 
     init {
-        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
-            val padding = when {
-                inPip -> Insets.NONE
-                immersive -> insets.getInsets(ime)
-                else -> insets.getInsets(bars or ime)
-            }
-            view.setPadding(padding.left, padding.top, padding.right, padding.bottom)
-            val keyboardClosed = imeVisible && !insets.isVisible(ime)
-            imeVisible = insets.isVisible(ime)
-            if (keyboardClosed) view.post { restoreImmersiveBars() }
-            // 根视图已避让键盘，在这里消费，避免 Compose 再次扣除高度。
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            latestInsets = insets
+            // 动画开始前会先收到终点尺寸，等逐帧回调再改变布局。
+            if (!imeAnimating) applyInsets(insets)
             WindowInsetsCompat.CONSUMED
         }
+        // 普通 inset 的消费不会阻止动画向子树分发，两条路径必须由同一层处理。
+        ViewCompat.setWindowInsetsAnimationCallback(root, object : WindowInsetsAnimationCompat.Callback(DISPATCH_MODE_STOP) {
+            override fun onPrepare(animation: WindowInsetsAnimationCompat) {
+                if (animation.typeMask and ime != 0) imeAnimating = true
+            }
+
+            override fun onProgress(insets: WindowInsetsCompat, runningAnimations: MutableList<WindowInsetsAnimationCompat>): WindowInsetsCompat {
+                applyInsets(insets)
+                return WindowInsetsCompat.CONSUMED
+            }
+
+            override fun onEnd(animation: WindowInsetsAnimationCompat) {
+                if (animation.typeMask and ime != 0) {
+                    imeAnimating = false
+                    latestInsets?.let(::applyInsets)
+                }
+            }
+        })
+    }
+
+    private fun applyInsets(insets: WindowInsetsCompat) {
+        val padding = when {
+            inPip -> Insets.NONE
+            immersive -> insets.getInsets(ime)
+            else -> insets.getInsets(bars or ime)
+        }
+        root.setPadding(padding.left, padding.top, padding.right, padding.bottom)
+        val keyboardClosed = imeVisible && !insets.isVisible(ime)
+        imeVisible = insets.isVisible(ime)
+        if (keyboardClosed) root.post { restoreImmersiveBars() }
     }
 
     fun resume() {
