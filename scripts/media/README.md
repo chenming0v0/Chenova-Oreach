@@ -4,8 +4,8 @@
 
 ## 入口
 
-- `media-source-control2.yml`：来源/许可/归档回归、固定来源与平台补丁、受控 Sunshine 构建、SAL 排除和 PE 依赖审计；独立 `protocol-mtu` job 测量固定 Opus/ENet 实际包长。可以独立 dispatch，也供媒体 workflow 调用。
-- `media-control2.yml`：Windows UCRT64 客户端、C/Python ABI、renderer、MSVC Rust native_loading、Kotlin；双 ABI Android host/client/protocol 编译；x86_64 AVD ABI 与正式 App 客户端 instrumentation；可选云端交互验收。
+- `media-source-control.yml`：来源/许可/归档回归、固定来源与平台补丁、受控 Sunshine 构建、SAL 排除和 PE 依赖审计；独立 `protocol-mtu` job 测量固定 Opus/ENet 实际包长。可以独立 dispatch，也供媒体 workflow 调用。
+- `media-control.yml`：Windows UCRT64 客户端、C/Python ABI、renderer、MSVC Rust native_loading、Kotlin；双 ABI Android host/client/protocol 编译；x86_64 AVD ABI 与正式 App 客户端 instrumentation；可选云端交互验收。
 - 最终门禁要求所有构建和真实交互 job 成功。缺少已登记的云端交互资源时失败；静音 renderer 和局部 ABI 不能计作系统音频或完整媒体闭环通过。
 
 ```bash

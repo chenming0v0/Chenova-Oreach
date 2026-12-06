@@ -66,5 +66,5 @@
 - 不构建Moonlight Android的Activity UI、moonlight-core或额外协议实例；`engine/media-client`保持原样。
 
 本机只执行Python源码/文件夹具/归档/hash验证。APK编译、R8、AVD/真机、PixelCopy和实际媒体均由主代理
-在GitHub media-control2验证。静态检查入口见`tests/media/android-client/README.md`。
+在GitHub media-control验证。静态检查入口见`tests/media/android-client/README.md`。
 最终源码资产和SBOM必须包含上游归档/许可证、vendor manifest、JCodec及Opus许可证。

@@ -98,8 +98,8 @@ def prepare(out):
         for p in sorted(ROOT.rglob('*')):
             if p.is_file() and '__pycache__' not in p.parts:
                 z.write(p, 'virtual-display/' + p.relative_to(ROOT).as_posix())
-        workflow = ROOT.parent / '.github/workflows/virtual-display-control2.yml'
-        z.write(workflow, '.github/workflows/virtual-display-control2.yml')
+        workflow = ROOT.parent / '.github/workflows/virtual-display-control.yml'
+        z.write(workflow, '.github/workflows/virtual-display-control.yml')
     shutil.copyfile(ROOT / 'audit/source-sbom.spdx.json', out / 'source-sbom.spdx.json')
     metadata = {'run_id': os.environ['GITHUB_RUN_ID'], 'attempt': os.environ.get('GITHUB_RUN_ATTEMPT'),
                 'sha': os.environ.get('GITHUB_SHA'), 'source_hash': lock['source']['sha256']}

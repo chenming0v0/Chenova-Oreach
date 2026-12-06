@@ -44,7 +44,7 @@ python3 -B scripts/media/android_device_readiness.py \
 
 ### 启动阶段
 
-`.github/workflows/media-control2.yml` 的 `android-host-pair` job，1061–1085 行当前同时启动两个 AVD，再分开等待设备和 boot flag。调整为以下顺序：
+`.github/workflows/media-control.yml` 的 `android-host-pair` job，1061–1085 行当前同时启动两个 AVD，再分开等待设备和 boot flag。调整为以下顺序：
 
 1. 保持现有 AVD 创建、KVM、image 和 emulator 参数，先 `adb start-server`。
 2. 启动 host，立即记录 `host_pid` 和 PID 文件，在启动 client 之前调用：

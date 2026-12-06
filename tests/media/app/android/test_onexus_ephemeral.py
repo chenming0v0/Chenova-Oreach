@@ -23,7 +23,7 @@ class EphemeralOnexusFixtures(unittest.TestCase):
         self.assertEqual(contract['revision'], '012538b12decc6b16ce09b2f1e9fbf7b61c7edfe')
         self.assertEqual(contract['package'], 'onexus-server')
         self.assertEqual(contract['toolchain'], '1.100.1')
-        workflow = (ROOT / '.github/workflows/media-control2.yml').read_text(encoding='utf-8')
+        workflow = (ROOT / '.github/workflows/media-control.yml').read_text(encoding='utf-8')
         self.assertEqual(workflow.count(f"ref: {contract['revision']}"), 1)
         self.assertIn('cargo +1.100.1 build --locked --release', workflow)
         self.assertIn('--bin onexus-server', workflow)

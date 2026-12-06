@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-name: Current stream platform assembly control2
+name: Current stream platform assembly control
 on:
   push:
     branches: [dev, main, codex/current-stream-assembly]
-    paths: ['engine/**', 'tests/media/**', 'scripts/media/stream_platform_cloud.py', '.github/workflows/stream-platform-control2.yml']
+    paths: ['engine/**', 'tests/media/**', 'scripts/media/stream_platform_cloud.py', '.github/workflows/stream-platform-control.yml']
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: stream-platform-control2-${{ github.ref }}
+  group: stream-platform-control-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   platform:

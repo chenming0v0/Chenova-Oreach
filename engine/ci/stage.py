@@ -73,7 +73,7 @@ def run():
                 archive.add(path, arcname="engine/" + relative.as_posix())
         archive.add(ROOT / "LICENSE", arcname="LICENSE")
         archive.add(ROOT / "rust-toolchain.toml", arcname="rust-toolchain.toml")
-        archive.add(ROOT / ".github/workflows/engine-control2.yml", arcname=".github/workflows/engine-control2.yml")
+        archive.add(ROOT / ".github/workflows/engine-control.yml", arcname=".github/workflows/engine-control.yml")
     lock = tomllib.loads((ENGINE / "Cargo.lock").read_text(encoding="utf-8"))
     ornova = [p for p in lock["package"] if p["name"] == "ornova"]
     if len(ornova) != 1 or "#" not in ornova[0].get("source", ""):

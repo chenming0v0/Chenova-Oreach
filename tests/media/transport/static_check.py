@@ -20,7 +20,7 @@ for folder in [here, repo / 'engine/media-transport']:
             ast.parse(text, filename=str(path))
         if path.suffix == '.toml' or path.name == 'Cargo.lock':
             tomllib.loads(text)
-workflow = (repo / '.github/workflows/media-transport-control2.yml').read_text(encoding='utf-8')
+workflow = (repo / '.github/workflows/media-transport-control.yml').read_text(encoding='utf-8')
 assert 'branches: [dev, main]' in workflow and 'branches: [main]' in workflow
 assert 'test "$HEAD" = dev' in workflow and 'test "$HEAD_REPO" = "$REPO"' in workflow
 assert 'needs: branch-policy' in workflow and 'contents: read' in workflow

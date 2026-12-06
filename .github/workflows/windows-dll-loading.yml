@@ -80,7 +80,7 @@ jobs:
           } finally { Pop-Location }
           Copy-Item engine/target/debug/oreach_engine.dll desktopApp/build/generated/appResources/common/native/oreach_engine.dll -Force
       - name: Build actual application with fixed runtime fixture
-        # 此镜像仅用于加载回归；正式发布仍走 windows-control2 的同 SHA 资源与来源校验。
+        # 此镜像仅用于加载回归；正式发布仍走 windows-control 的同 SHA 资源与来源校验。
         run: |
           ./gradlew.bat --no-daemon --stacktrace :desktopApp:createDistributable -x :desktopApp:verifyWindowsInputs
           if ($LASTEXITCODE) { throw '桌面回归镜像编译失败' }

@@ -133,7 +133,7 @@ python -B tests/media/windows-client/check_static.py
 
 ## 任务226云端接入要求
 
-1. 主代理 cherry-pick Windows 分支提交后，使用现有 media-control2 的原生 prefix 构建；工作流路径过滤需覆盖 `engine/client/windows/**`、`tests/media/windows-client/**`。本任务不修改工作流、不推送。
+1. 主代理 cherry-pick Windows 分支提交后，使用现有 media-control 的原生 prefix 构建；工作流路径过滤需覆盖 `engine/client/windows/**`、`tests/media/windows-client/**`。本任务不修改工作流、不推送。
 2. 云端先执行 `python -B tests/media/windows-client/check_static.py`。若提供固定归档，再执行 `check_moonlight.py --archive <moonlight-qt.tar.gz>`。PE import 暂存器会拒绝 Qt5/Qt6 DLL 依赖。通用 `engine/ci/check_static.py` 当前对 engine 下全部文件做 UTF-8/LF 断言；主代理需先为 vendor 原字节及二进制 shader 分流到 hash 校验，再将它用于本提交。
 3. 运行软件/静音与有音频的 smoke；有真实 GPU 的 runner 单独验证 `--hardware`，日志需确认实际选中的 D3D11VA 或 DXVA2。硬件请求回退软件不能算硬解通过。
 4. 使用现有 Sunshine live harness 验证帧数大于零、连续 P 帧、无恢复风暴、窗口 resize、target OCR、音频消费、输入释放、停止期间 pending submit 回收和二次连接。再以 144/165/240 fps 协商验证没有旧 120 fps 限制；实际呈现率由云端机器与显示器决定。

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-name: Engine control2
+name: Engine control
 
 on:
   push:
@@ -17,14 +17,14 @@ env:
   OREACH_MEDIA_CLOUD_ACK: hosted-runner
 
 concurrency:
-  group: engine-control2-${{ github.ref }}
+  group: engine-control-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   branch-policy:
     runs-on: ubuntu-24.04
     steps:
-      - name: Validate control2 source
+      - name: Validate control source
         env:
           EVENT: ${{ github.event_name }}
           HEAD: ${{ github.head_ref }}
@@ -69,7 +69,7 @@ jobs:
       - name: Save exact lock for this build
         uses: actions/upload-artifact@v4
         with:
-          name: engine-control2-lock
+          name: engine-control-lock
           path: engine/Cargo.lock
           if-no-files-found: error
       - name: Build library and bindgen
@@ -84,7 +84,7 @@ jobs:
           python ci/stage.py --platform linux-x64 --library target/release/liboreach_engine.so --bindings ../build/generated/uniffi-desktop --metadata "$RUNNER_TEMP/engine-metadata.json"
       - uses: actions/upload-artifact@v4
         with:
-          name: engine-control2-linux-x64
+          name: engine-control-linux-x64
           path: dist/linux-x64/
           if-no-files-found: error
 
@@ -243,7 +243,7 @@ jobs:
         run: python ci/stage.py --platform windows-x64 --library target/x86_64-pc-windows-msvc/release/oreach_engine.dll --bindings ../build/generated/uniffi-desktop --metadata "$RUNNER_TEMP/engine-metadata.json"
       - uses: actions/upload-artifact@v4
         with:
-          name: engine-control2-windows-x64
+          name: engine-control-windows-x64
           path: dist/windows-x64/
           if-no-files-found: error
 
@@ -280,7 +280,7 @@ jobs:
         id: linux-reference
         continue-on-error: true
         with:
-          name: engine-control2-linux-x64
+          name: engine-control-linux-x64
           path: build/reference-linux
       - name: Compare generated desktop API across native targets
         if: steps.linux-reference.outcome == 'success'
@@ -334,7 +334,7 @@ jobs:
         run: python ci/stage.py --platform android-arm64 --library target/aarch64-linux-android/release/liboreach_engine.so --bindings ../build/generated/uniffi-android --metadata "$RUNNER_TEMP/engine-metadata.json"
       - uses: actions/upload-artifact@v4
         with:
-          name: engine-control2-android-arm64
+          name: engine-control-android-arm64
           path: dist/android-arm64/
           if-no-files-found: error
       - name: Validate 16 KiB ELF segment alignment

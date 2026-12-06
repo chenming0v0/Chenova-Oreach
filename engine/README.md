@@ -1,6 +1,6 @@
 # Oreach 原生引擎 0.2.0-control2.1
 
-本版提供手动邀请的 Ornova QUIC v1/TLS 1.3 认证诊断通道、PKCS#8 身份恢复和 HTTPS 控制 API 客户端。实际编译、联网测试及绑定生成统一在 `engine-control2.yml` 执行。
+本版提供手动邀请的 Ornova QUIC v1/TLS 1.3 认证诊断通道、PKCS#8 身份恢复和 HTTPS 控制 API 客户端。实际编译、联网测试及绑定生成统一在 `engine-control.yml` 执行。
 
 ## 接入
 
@@ -32,7 +32,7 @@ url 仅接受 `https://host[:port]` origin，path 限 `/v0` 及子路径，可�
 
 ## 云端和交接
 
-Rust1.100.1、UniFFI0.33.0。首次由Linux job生成Cargo.lock并作为 `engine-control2-lock` 上传；Windows和Android下载相同锁文件，后续所有Cargo编译/测试使用 `--locked`。Ornova 已固定到完整提交 rev；主代理需审核云端锁后回填，云端重新生成并提交锁文件。工作流没有自动提交或推送。
+Rust1.100.1、UniFFI0.33.0。首次由Linux job生成Cargo.lock并作为 `engine-control-lock` 上传；Windows和Android下载相同锁文件，后续所有Cargo编译/测试使用 `--locked`。Ornova 已固定到完整提交 rev；主代理需审核云端锁后回填，云端重新生成并提交锁文件。工作流没有自动提交或推送。
 
 绑定命令在engine目录执行：
 
@@ -42,4 +42,4 @@ cargo +1.100.1 run --locked --release -p oreach-bindgen -- generate <library> --
 
 Android使用 `ffi/uniffi-android.toml`。0.33.0的 `--config` 必须使用 `[defaults.bindings.kotlin]` 等全局格式，旧平铺格式会被忽略。两个配置固定包名和库名，Android 开启 `android=true` 和 `java_8_compatible=true`，避免在 API24–27 调用 API28 才提供的 `Reference.reachabilityFence`。
 
-上传产物：`engine-control2-linux-x64`（验收用so）、`engine-control2-windows-x64`（DLL）、`engine-control2-android-arm64`（API24 arm64 so、16KiB检查）。每份包含Kotlin绑定、Cargo.lock、BUILD.json、SHA256SUMS、依赖元数据及源码/许可。Android设备加载、JNA、APK和Windows JVM/安装器验收由平台工作流完成。
+上传产物：`engine-control-linux-x64`（验收用so）、`engine-control-windows-x64`（DLL）、`engine-control-android-arm64`（API24 arm64 so、16KiB检查）。每份包含Kotlin绑定、Cargo.lock、BUILD.json、SHA256SUMS、依赖元数据及源码/许可。Android设备加载、JNA、APK和Windows JVM/安装器验收由平台工作流完成。

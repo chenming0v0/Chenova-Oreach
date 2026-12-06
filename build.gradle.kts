@@ -18,7 +18,7 @@ tasks.wrapper {
     distributionSha256Sum = "84fbba45c7f4c64abc77460e1c00f541e9f960e3c7ed2538f1ede19eacd873ae"
 }
 // 在平台工作流生成绑定后执行；不隐式启动 Cargo 或修改仓库。
-tasks.register("control2SharedCheck") {
+tasks.register("controlSharedCheck") {
     group = "verification"
     description = "执行共享状态测试与桌面共享源码编译，供云端平台工作流调用。"
     dependsOn(":app:desktopTest")

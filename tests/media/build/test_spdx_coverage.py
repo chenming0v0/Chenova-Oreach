@@ -307,7 +307,7 @@ class SpdxCoverageTests(VendorChecks, unittest.TestCase):
                     'androidApp/src/main/res/values/moonlight_decoder.xml': '<resources/>\n',
                     'engine/client/android/SOURCES.md': 'org.jcodec:jcodec:0.2.5\n',
                     'third_party/media/README.md': 'fixture', 'NOTICE.media.md': 'fixture',
-                    '.github/workflows/media-source-control2.yml': 'fixture', 'LICENSE': 'fixture',
+                    '.github/workflows/media-source-control.yml': 'fixture', 'LICENSE': 'fixture',
             }.items():
                 path = root / relative
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -341,14 +341,14 @@ class SpdxCoverageTests(VendorChecks, unittest.TestCase):
                               [relationship['relatedSpdxElement'] for relationship in sbom['relationships']])
 
     def test_hosted_license_and_final_gate_wiring_remain_connected(self):
-        source_workflow = (REPO / '.github/workflows/media-source-control2.yml').read_text(encoding='utf-8')
-        media_workflow = (REPO / '.github/workflows/media-control2.yml').read_text(encoding='utf-8')
+        source_workflow = (REPO / '.github/workflows/media-source-control.yml').read_text(encoding='utf-8')
+        media_workflow = (REPO / '.github/workflows/media-control.yml').read_text(encoding='utf-8')
         source_job = _workflow_job(source_workflow, 'source-license')
         gate_job = _workflow_job(media_workflow, 'windows-media-gate')
         producer_job = _workflow_job(media_workflow, 'sources-and-sunshine')
         self.assertEqual(source_workflow.count('python -B tests/media/build/test_spdx_coverage.py'), 1)
         self.assertIn('needs: branch-policy', producer_job)
-        self.assertIn('uses: ./.github/workflows/media-source-control2.yml', producer_job)
+        self.assertIn('uses: ./.github/workflows/media-source-control.yml', producer_job)
         self.assertIn('needs:', gate_job)
         self.assertIn('sources-and-sunshine', gate_job)
         self.assertIn('Static archive and patch regressions', source_job)

@@ -1,6 +1,6 @@
 # Windows 解码身份与低延迟播放回归
 
-现有 `media-control2.yml` 的 Windows hosted 和音频步骤调用 `scripts/media/cloud_checks.py`，该脚本执行随包 `renderer_smoke.exe` 和 `verify_evidence.py --smoke`。CMake 将旧烟测入口重命名为 `renderer_smoke_original_main`，新入口先执行原有两轮测试，再执行本目录回归。原有音频、实际读回、resize 和首帧/帧数门槛继续执行。`tests/media/windows-client/run_cloud.py` 使用同一 EXE，并暂存配套 FFmpeg/ffprobe。
+现有 `media-control.yml` 的 Windows hosted 和音频步骤调用 `scripts/media/cloud_checks.py`，该脚本执行随包 `renderer_smoke.exe` 和 `verify_evidence.py --smoke`。CMake 将旧烟测入口重命名为 `renderer_smoke_original_main`，新入口先执行原有两轮测试，再执行本目录回归。原有音频、实际读回、resize 和首帧/帧数门槛继续执行。`tests/media/windows-client/run_cloud.py` 使用同一 EXE，并暂存配套 FFmpeg/ffprobe。
 
 ## 两种真实码流合同
 

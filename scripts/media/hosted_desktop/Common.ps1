@@ -7,7 +7,7 @@ function Assert-HostedAudioEnvironment {
         $env:RUNNER_OS -ne 'Windows' -or $env:GITHUB_REF -notin @('refs/heads/dev', 'refs/heads/main') -or
         $env:GITHUB_REPOSITORY -ne 'chenming0v0/Chenova-Oreach' -or
         $env:COMPUTERNAME.ToLowerInvariant() -eq 'hei1491') {
-        throw 'Only authorized control2 GitHub-hosted Windows execution is allowed.'
+        throw 'Only authorized control GitHub-hosted Windows execution is allowed.'
     }
     if ($env:GITHUB_SHA -notmatch '^[a-f0-9]{40}$' -or $env:GITHUB_RUN_ID -notmatch '^\d+$' -or
         $env:GITHUB_RUN_ATTEMPT -notmatch '^[1-9]\d*$' -or -not $env:RUNNER_TEMP) {

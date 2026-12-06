@@ -8,16 +8,16 @@
 
 ```bash
 # 路径由主集成方填入已审核并提交的实际锁文件路径，不接受bootstrap快照发布。
-gh workflow run media-control2.yml --repo chenming0v0/Chenova-Oreach --ref dev \
+gh workflow run media-control.yml --repo chenming0v0/Chenova-Oreach --ref dev \
   -f clients_expanded_lock="$CLIENTS_LOCK" -f sunshine_expanded_lock="$SUNSHINE_LOCK" \
   -f interactive=true
 
 # 明确指定上一步run及attempt；不搜索最近成功包。
-gh workflow run release-media-control2.yml --repo chenming0v0/Chenova-Oreach --ref dev \
+gh workflow run release-media-control.yml --repo chenming0v0/Chenova-Oreach --ref dev \
   -f mode=build -f producer_run="$PRODUCER_RUN" -f producer_attempt="$PRODUCER_ATTEMPT"
 
 # 主集成方增加下文release-acceptance接缝并完成实际云端验收后，晋级同一批字节。
-gh workflow run release-media-control2.yml --repo chenming0v0/Chenova-Oreach --ref dev \
+gh workflow run release-media-control.yml --repo chenming0v0/Chenova-Oreach --ref dev \
   -f mode=promote -f candidate_run="$CANDIDATE_RUN" -f candidate_attempt="$CANDIDATE_ATTEMPT" \
   -f evidence_run="$EVIDENCE_RUN" -f evidence_attempt="$EVIDENCE_ATTEMPT"
 ```
@@ -27,14 +27,14 @@ gh workflow run release-media-control2.yml --repo chenming0v0/Chenova-Oreach --r
 `mode=preview`给负责人自用试装，不是候选，也不改变正式门槛：
 
 ```bash
-gh workflow run release-media-control2.yml --repo chenming0v0/Chenova-Oreach --ref dev   -f mode=preview -f producer_run="$PRODUCER_RUN" -f producer_attempt="$PRODUCER_ATTEMPT"
+gh workflow run release-media-control.yml --repo chenming0v0/Chenova-Oreach --ref dev   -f mode=preview -f producer_run="$PRODUCER_RUN" -f producer_attempt="$PRODUCER_ATTEMPT"
 ```
 
 - 与`build`走同一套编译、签名、平台测试和安装检查，只放开两点：Windows原生包可以是未审核的bootstrap锁快照；producer可以来自dev/main上的祖先SHA，前提是两者之间没有改动`producer.py`里`NATIVE_INPUTS`列出的原生构建输入，且上游锁相同。
 - 所有账本的`status`为`preview`。产物为`oreach-preview-{windows,android}-SHA-RUN-ATTEMPT`，文件名带`preview-短SHA`，附`PREVIEW.json`（`promotable=false`、所用producer的SHA/run）。
 - 不上传`media-*-candidate-assets-*`；`promote.py`找不到候选artifact，且只接受`status=candidate`，因此预览run无法晋级。
 
-`windows-control2.yml`及`android-control2.yml`现为带必填producer run/attempt的手动/reusable工作流，由新入口一起调用；取消旧的独立push/PR发布触发，避免同次变更重复编译昂贵媒体库或在无producer时继续交付引擎壳。它们也可单独dispatch生成候选，但正式晋级只接受新统一入口的候选run。
+`windows-control.yml`及`android-control.yml`现为带必填producer run/attempt的手动/reusable工作流，由新入口一起调用；取消旧的独立push/PR发布触发，避免同次变更重复编译昂贵媒体库或在无producer时继续交付引擎壳。它们也可单独dispatch生成候选，但正式晋级只接受新统一入口的候选run。
 
 构建模式只在各候选构建job成功后通过，保留候选artifact并明确完整媒体验收尚未完成；正式发布只能由promote模式校验证据后产生。producer总体可以因尚无交互资源而失败，但构建所需的确切jobs必须成功：Windows为`windows-native`和`sources-and-sunshine / {source-license,protocol-mtu,windows-sunshine}`；Android为`android-dependencies (ABI)`及`sources-and-sunshine / source-license`。候选不使用旧的`Chenova-Oreach-*-release-assets`名称，避免现有发布收集器误发布。只有promote成功才产生`Chenova-Oreach-complete-media-release-SHA-RUN-ATTEMPT`。
 
@@ -58,7 +58,7 @@ Windows保留per-user安装。PE闭包按实际目录解析，不能借用runner
 
 ## 主集成方需要接入的真实验收
 
-本轮不修改`media-control2.yml`、应用或引擎。主集成方在media工作流增加可选`candidate_run`、`candidate_attempt`输入和名称为`release-acceptance`的job。该job从**相同SHA**的统一候选run下载确切APK/EXE/portable，验证候选账本，运行74/75/79及77实际生产入口/云端设备矩阵；成功后上传：
+本轮不修改`media-control.yml`、应用或引擎。主集成方在media工作流增加可选`candidate_run`、`candidate_attempt`输入和名称为`release-acceptance`的job。该job从**相同SHA**的统一候选run下载确切APK/EXE/portable，验证候选账本，运行74/75/79及77实际生产入口/云端设备矩阵；成功后上传：
 
 `release-media-acceptance-RUN-ATTEMPT`，目录内为`acceptance.json`、真实原始证据文件、完整`SHA256SUMS`。使用`common.seal(root)`封存。失败时仍可上传失败证据，promote会拒绝非passed状态。验收job成功不能通过固定字段代替真实harness结果。
 

@@ -43,7 +43,7 @@ assert "n.server.Dial(" not in io
 assert "net.Dial(" not in io and "net.Listen(" not in io
 assert "n.server.ListenPacket" in io
 checks.append("official netstack-only socket paths")
-workflow = workspace / ".github/workflows/tunnel-control2.yml"
+workflow = workspace / ".github/workflows/tunnel-control.yml"
 if workflow.exists():
     text = workflow.read_text()
     assert "contents: read" in text and "contents: write" not in text

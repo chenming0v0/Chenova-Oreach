@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-name: Current stream tailnet control2
+name: Current stream tailnet control
 on:
   push:
     branches: [dev, main, codex/stream-tailnet-cloud]
@@ -9,7 +9,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: stream-tailnet-control2-${{ github.ref }}
+  group: stream-tailnet-control-${{ github.ref }}
   cancel-in-progress: false
 env:
   PYTHONUTF8: '1'

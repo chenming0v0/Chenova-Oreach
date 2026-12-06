@@ -79,7 +79,7 @@ def main() -> None:
                 or tool_info['cc_version'] != '13.3.0'):
             raise RuntimeError('实际工具版本不符合固定版本')
         oreach = source / 'Chenova-Oreach'
-        shutil.copy2(oreach / '.github/workflows/media-transport-control2.yml', evidence / 'media-transport-control2.yml')
+        shutil.copy2(oreach / '.github/workflows/media-transport-control.yml', evidence / 'media-transport-control.yml')
         excluded = shutil.ignore_patterns('.git', 'target', '__pycache__', '*.pyc')
         root.mkdir()
         for relative in ['engine/media-transport', 'engine/media-api', 'engine/tunnel', 'tests/media/transport']:

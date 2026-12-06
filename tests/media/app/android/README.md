@@ -73,7 +73,7 @@ MEDIA_TEST_JNI="$RUNNER_TEMP/media-test-jni" \
 
 ## 正式控制面双设备harness
 
-`media-control2.yml` 的 `android-host-pair` 在 GitHub-hosted Ubuntu 24.04 上创建 API34、x86_64 Google APIs 双AVD，复用同次 `android-client` 上传的正式 debug app/androidTest APK。job 固定 checkout 公开 Onexus `chenming0v0/Chenova-Onexus` SHA `76209326b6fea38a13630ea4af0454fd004111ef`，用 Rust 1.100.1 与该 SHA 自带的 Cargo.lock 构建真实 `onexus-server`。
+`media-control.yml` 的 `android-host-pair` 在 GitHub-hosted Ubuntu 24.04 上创建 API34、x86_64 Google APIs 双AVD，复用同次 `android-client` 上传的正式 debug app/androidTest APK。job 固定 checkout 公开 Onexus `chenming0v0/Chenova-Onexus` SHA `76209326b6fea38a13630ea4af0454fd004111ef`，用 Rust 1.100.1 与该 SHA 自带的 Cargo.lock 构建真实 `onexus-server`。
 
 每次 job 在独立 `$RUNNER_TEMP` 私有目录生成短期 P-256 TLS 证书，SAN 含 `10.0.2.2` 与 `127.0.0.1`。Onexus 只绑定当前 runner 的 `0.0.0.0:8443`，开启临时注册并关闭 TURN；runner 通过信任该临时证书且验证 loopback IP 的标准库 TLS context 请求 `GET /v0/health` 和真实 `POST /v0/auth/register`。两台 AVD 访问 `https://10.0.2.2:8443`，正式 Oreach verifier 对叶证书 DER SHA-256 精确 pin 后继续检查 IP SAN、有效期与 TLS 签名。
 
@@ -82,7 +82,7 @@ MEDIA_TEST_JNI="$RUNNER_TEMP/media-test-jni" \
 登录仅准备共享账号存储；设备注册、共享申请/批准和媒体 session 仍通过真实 app 与生产共享 UI，系统录屏/录音权限仍由 Android 系统弹窗处理。`CloudMediaRouteActivity` 只在 debug Manifest 登记，指定双AVD固定 bind/advertise；媒体与 QUIC 使用真实双端系统路径。本 job 关闭 TURN，仅验收两台 AVD 直连可达的控制面和媒体链路，不表示公共 CF/TURN 服务通过。
 
 ```bash
-# 只在 media-control2.yml 的真实 GitHub-hosted android-host-pair job 中运行。
+# 只在 media-control.yml 的真实 GitHub-hosted android-host-pair job 中运行。
 python3 -B tests/media/app/android/cloud_pair.py \
   --host emulator-5554 --client emulator-5556 \
   --advertise-ip 10.0.2.2 \
@@ -126,7 +126,7 @@ git diff --check -- androidApp engine/ffi/src/lib.rs engine/ffi/src/platform \
   engine/ffi/src/android_assembly tests/media/app/android
 ```
 
-解析包：tree_sitter及其Kotlin/Java/C++/Rust grammar。checker检查新增未跟踪文件、XML/Python AST、UTF-8/LF、冻结ABI、七个Android导出、唯一transport领取和isAuthorized直接校验。语法检查不进行Rust/Kotlin类型检查、链接或应用运行。完整变更、精确接口及静态证据见 `control2/reports/75-android-trusted-media-route.md`。
+解析包：tree_sitter及其Kotlin/Java/C++/Rust grammar。checker检查新增未跟踪文件、XML/Python AST、UTF-8/LF、冻结ABI、七个Android导出、唯一transport领取和isAuthorized直接校验。语法检查不进行Rust/Kotlin类型检查、链接或应用运行。完整变更、精确接口及静态证据见 `control/reports/75-android-trusted-media-route.md`。
 
 ## 正式 PhoneApp 双轮云端验收（263）
 

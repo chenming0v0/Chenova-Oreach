@@ -106,7 +106,7 @@ class RestartCloudTests(unittest.TestCase):
                      'OREACH_PROTOCOL_LIBRARY', 'OREACH_WINDOWS_MEDIA_LIBRARY',
                      "'native_loading'", "'stream_restart'", 'test_summary(log, required)', 'verify(bundle)'):
             self.assertIn(name, driver)
-        workflow = (ROOT / '.github/workflows/media-control2.yml').read_text(encoding='utf-8')
+        workflow = (ROOT / '.github/workflows/media-control.yml').read_text(encoding='utf-8')
         for name in ('test_stream_restart.py', 'test_restart_cloud.py', 'run_restart_cloud.py',
                      'cached_restart_cloud.py run', "os.environ.get('CACHED_RESTART_TEST') != 'success'", 'path: build/media-cached-restart-evidence/'):
             self.assertIn(name, workflow)

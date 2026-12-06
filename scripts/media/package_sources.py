@@ -157,7 +157,7 @@ def package(lock_path, sources, output, cache=None, zstd=False, dependency_bundl
         (bundle / 'oreach/third_party/media').mkdir(parents=True)
         shutil.copy2(lock_path, bundle / 'oreach/third_party/media/upstreams.lock.json')
         for rel in ['scripts/media', 'licenses/media', 'third_party/media/README.md', 'NOTICE.media.md',
-                    '.github/workflows/media-source-control2.yml', 'tests/media/build', 'LICENSE']:
+                    '.github/workflows/media-source-control.yml', 'tests/media/build', 'LICENSE']:
             src, dest = REPO / rel, bundle / 'oreach' / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
             if src.is_dir():
@@ -171,7 +171,7 @@ def package(lock_path, sources, output, cache=None, zstd=False, dependency_bundl
                     'third_party/media/patches', 'gradle', 'gradlew', 'gradlew.bat',
                     'settings.gradle.kts', 'build.gradle.kts', 'gradle.properties',
                     'desktopApp/build.gradle.kts', 'androidApp/build.gradle.kts', 'app/build.gradle.kts',
-                    'rust-toolchain.toml', 'CMakeLists.txt', 'cmake', '.github/workflows/media-control2.yml']:
+                    'rust-toolchain.toml', 'CMakeLists.txt', 'cmake', '.github/workflows/media-control.yml']:
             src, dest = REPO / rel, bundle / 'oreach' / rel
             if src.is_dir():
                 shutil.copytree(src, dest, dirs_exist_ok=True,

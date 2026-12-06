@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-name: Media Native Control2
+name: Media Native Control
 on:
   workflow_dispatch:
     inputs:
@@ -41,19 +41,19 @@ env:
   PYTHONIOENCODING: utf-8
   PYTHONDONTWRITEBYTECODE: '1'
 concurrency:
-  group: media-native-control2-${{ github.ref }}
+  group: media-native-control-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   branch-policy:
     runs-on: ubuntu-24.04
     steps:
-      - name: Require control2 branch
+      - name: Require control branch
         env:
           REF: ${{ github.ref_name }}
         run: '[[ "$REF" == dev || "$REF" == main ]]'
   sources-and-sunshine:
     needs: branch-policy
-    uses: ./.github/workflows/media-source-control2.yml
+    uses: ./.github/workflows/media-source-control.yml
     with:
       windows: true
       expanded_lock: ${{ inputs.sunshine_expanded_lock || '' }}

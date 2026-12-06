@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-name: Windows Control2
+name: Windows Control
 
 on:
   workflow_call:
@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       producer_run:
-        description: 同源码SHA的Media Native Control2完整producer run ID
+        description: 同源码SHA的Media Native Control完整producer run ID
         type: string
         required: true
       producer_attempt:
@@ -39,7 +39,7 @@ env:
   OREACH_RELEASE_PREVIEW: ${{ inputs.preview && '1' || '0' }}
 
 concurrency:
-  group: windows-control2-${{ github.ref }}
+  group: windows-control-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -181,7 +181,7 @@ jobs:
         id: shared
         run: |
           if ($env:OREACH_RELEASE_PREVIEW -ne '1') {
-            ./gradlew.bat --no-daemon --stacktrace control2SharedCheck
+            ./gradlew.bat --no-daemon --stacktrace controlSharedCheck
             if ($LASTEXITCODE -ne 0) { throw '共享 UI 检查失败' }
           }
           ./gradlew.bat --no-daemon --stacktrace :desktopApp:stageJvmDependencies
@@ -211,7 +211,7 @@ jobs:
         if: ${{ !inputs.preview && always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: Windows-Control2-platform-tests-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: Windows-Control-platform-tests-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             dist/checks/windows-platform-tests/
             desktopApp/build/test-results/test/*.xml
@@ -223,7 +223,7 @@ jobs:
         run: |
           ./gradlew.bat --no-daemon --stacktrace '-Pcompose.preserve.working.dir=true' :desktopApp:createDistributable
           if ($LASTEXITCODE -ne 0) { throw '桌面镜像构建失败' }
-          $image = 'desktopApp/build/compose/binaries/main/app/ChenovaOreachControl2'
+          $image = 'desktopApp/build/compose/binaries/main/app/ChenovaOreachControl'
           python scripts/windows-verify.py image $image
           if ($LASTEXITCODE -ne 0) { throw '发行镜像结构检查失败' }
           python scripts/windows-audit.py pe $image dist/checks/pe-dependencies.json
@@ -252,7 +252,7 @@ jobs:
       - name: Verify bundled runtime, real engine, relocation, UI and installer
         id: smoke
         run: |
-          ./scripts/windows-smoke.ps1 -ImageRoot desktopApp/build/compose/binaries/main/app/ChenovaOreachControl2 -Dist dist
+          ./scripts/windows-smoke.ps1 -ImageRoot desktopApp/build/compose/binaries/main/app/ChenovaOreachControl -Dist dist
       - name: Seal verified deliverables
         id: seal
         run: |
@@ -325,7 +325,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: Windows-Control2-failure-${{ github.run_id }}
+          name: Windows-Control-failure-${{ github.run_id }}
           path: |
             dist/checks/
             dist/jpackage-verbose.log

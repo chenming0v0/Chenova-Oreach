@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-name: Complete Media Release Control2
+name: Complete Media Release Control
 on:
   push:
     branches: [dev, main]
     paths:
-      - .github/workflows/release-media-control2.yml
+      - .github/workflows/release-media-control.yml
       - scripts/release_media/**
       - tests/release_media/**
   workflow_dispatch:
@@ -45,7 +45,7 @@ jobs:
   policy:
     runs-on: ubuntu-24.04
     steps:
-      - name: Require exact control2 branch and explicit run inputs
+      - name: Require exact control branch and explicit run inputs
         env:
           REF: ${{ github.ref_name }}
           MODE: ${{ inputs.mode || 'validate' }}
@@ -72,7 +72,7 @@ jobs:
   windows:
     needs: policy
     if: inputs.mode == 'build' || inputs.mode == 'preview'
-    uses: ./.github/workflows/windows-control2.yml
+    uses: ./.github/workflows/windows-control.yml
     with:
       preview: ${{ inputs.mode == 'preview' }}
       producer_run: ${{ inputs.producer_run }}
@@ -81,7 +81,7 @@ jobs:
   android:
     needs: policy
     if: inputs.mode == 'build' || inputs.mode == 'preview'
-    uses: ./.github/workflows/android-control2.yml
+    uses: ./.github/workflows/android-control.yml
     with:
       preview: ${{ inputs.mode == 'preview' }}
       producer_run: ${{ inputs.producer_run }}

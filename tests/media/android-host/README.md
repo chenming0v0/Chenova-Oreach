@@ -13,7 +13,7 @@ PYTHONDONTWRITEBYTECODE=1 python tests/media/android-host/check_static.py \
 
 ## 2. 云端构建与符号验证
 
-任务68已在 `media-control2.yml` 的 `android-dependencies` 双ABI矩阵接入 `scripts/media/android_dependencies.py`：按公共锁下载，构建静态PIC Boost1.92、OpenSSL/curl、Opus、ENet、nlohmann_json，并使用NDK真实configure生成FFmpeg公共头。NDK28.2.13676358/API24、JDK21。host的CMake启用官方libc++实验运行库、10入口导出和16KiB对齐，保存完整链接日志/map及来源包。实际编译与运行结果以新云端run为准。
+任务68已在 `media-control.yml` 的 `android-dependencies` 双ABI矩阵接入 `scripts/media/android_dependencies.py`：按公共锁下载，构建静态PIC Boost1.92、OpenSSL/curl、Opus、ENet、nlohmann_json，并使用NDK真实configure生成FFmpeg公共头。NDK28.2.13676358/API24、JDK21。host的CMake启用官方libc++实验运行库、10入口导出和16KiB对齐，保存完整链接日志/map及来源包。实际编译与运行结果以新云端run为准。
 
 如在已准备依赖的云端单独重跑下面的host入口，`HOST_DEPS/<abi>/include/opus/opus_multistream.h`、`lib/libenet.a`、`lib/libopus.a` 必须存在。`MEDIA_SOURCES` 指向已验证快照的 `sources`，`HOST_SUNSHINE_SOURCE` 指向同快照的 `prepared/sunshine-android-base`，不能传入已打Windows补丁的Sunshine树。
 
@@ -86,7 +86,7 @@ harness必须遵循：
 
 字段约定：`schema_version=1`、`capture_source=android_media_projection`、`client_decode_source=moonlight_common_c`、`duration_ms`、`nonce`；`artifacts[]`每项含`path/sha256/kind`。kind包括system-consent-video/client-render-video/host-ui-events/native-log/device-metadata/client-screenshot。`presented_samples[]`含source=client_rendered_pixels、nonce、frame_index、monotonic_ms、screenshot；`input_results[]`含kind(button/text)、source=host_application_observation、transport=gamestream、nonce、before/expected/observed、artifact。`cases`包含脚本列出的8个必跑case，每项status与artifacts。`stop`含closed/old_capture_id_rejected/old_generation_input_rejected布尔。完整闭环证据索引适用于实际输入映射可用的平台；API34+只有在观察到系统resize且捕获/显示尺寸吻合时才纳入输入闭环，明确仅观看的场景仍使用独立证据记录。
 
-当前没有产生完整验收证据JSON、APK、SO或运行成功记录。`media-control2.yml` 的 `android-host-pair` 在 GitHub-hosted Ubuntu 24.04 上使用同次 `android-client` job 的正式 debug app/androidTest APK，启动两台 API34 x86_64 Google APIs AVD，并调用 `tests/media/app/android/cloud_pair.py` 执行真实双端用例。host 端通过 Android 系统无障碍设置页面启用 `RemoteAccessibilityService`；MediaProjection 授权与停止、RECORD_AUDIO 撤销/请求、旋转、MediaCodec 和 AudioTrack 均由真实系统路径完成。
+当前没有产生完整验收证据JSON、APK、SO或运行成功记录。`media-control.yml` 的 `android-host-pair` 在 GitHub-hosted Ubuntu 24.04 上使用同次 `android-client` job 的正式 debug app/androidTest APK，启动两台 API34 x86_64 Google APIs AVD，并调用 `tests/media/app/android/cloud_pair.py` 执行真实双端用例。host 端通过 Android 系统无障碍设置页面启用 `RemoteAccessibilityService`；MediaProjection 授权与停止、RECORD_AUDIO 撤销/请求、旋转、MediaCodec 和 AudioTrack 均由真实系统路径完成。
 
 运行前须在 `Chenova-Oreach` 仓库配置以下 Actions 项。密码、PIN和用户名使用 repository secrets；控制面 HTTPS 地址使用 repository variable。缺配置、AVD启动失败、系统用例失败或必需证据缺失都会以非零状态阻断 `windows-media-gate`，并上传可收集的失败诊断。
 

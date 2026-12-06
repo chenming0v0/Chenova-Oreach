@@ -42,7 +42,7 @@ def main():
         if forbidden in source: raise AssertionError('global display mutation: ' + forbidden)
     for required in ['SwDeviceCreate(', 'SwDeviceClose(', 'SWDeviceLifetimeHandle', 'QueryDisplayConfig(', 'SetDisplayConfig(', 'existing_mttvdd_instance_conflict', 'recovery_target_set_changed']:
         if required not in source: raise AssertionError('missing helper mechanism: ' + required)
-    workflow = (ROOT.parent / '.github/workflows/virtual-display-control2.yml').read_text('utf8')
+    workflow = (ROOT.parent / '.github/workflows/virtual-display-control.yml').read_text('utf8')
     if 'continue-on-error:' in workflow: raise AssertionError('failure suppression')
     acceptance = (ROOT / 'ci/acceptance.py').read_text('utf8')
     if 'ci/acceptance.py' not in workflow or 'BLOCKED/FAILED' not in acceptance:

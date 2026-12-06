@@ -21,7 +21,7 @@ class RelayBackendContractTests(unittest.TestCase):
     def setUpClass(cls):
         default_source = REPOSITORY.parent / "Chenova-Onexus"
         cls.onexus = Path(os.environ.get("ONEXUS_SOURCE", default_source)).resolve()
-        cls.workflow = (REPOSITORY / ".github/workflows/engine-control2.yml").read_text(encoding="utf-8")
+        cls.workflow = (REPOSITORY / ".github/workflows/engine-control.yml").read_text(encoding="utf-8")
         cls.harness = Path(run_cloud.__file__).read_text(encoding="utf-8")
 
     def test_full_backend_revision_is_consistent(self):

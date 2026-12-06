@@ -48,7 +48,7 @@ def main(output):
             raise ValueError('运行时受控源码不干净')
         paths = ['engine/media-api/tests/stream_v2.rs', 'tests/media/manager/stream_change.rs',
                  'tests/media/manager/stream_wire.rs', 'tests/media/manager/stream_support.rs',
-                 'engine/Cargo.lock', '.github/workflows/stream-manager-control2.yml']
+                 'engine/Cargo.lock', '.github/workflows/stream-manager-control.yml']
         legacy_paths = ['tests/media/manager/lifecycle.rs', 'tests/media/manager/pairing.rs']
         paths += legacy_paths + ['tests/media/manager/support.rs', 'tests/media/manager/cloud_stream_evidence.py',
                                  'engine/core/Cargo.toml', 'engine/Cargo.toml']

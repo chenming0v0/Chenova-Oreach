@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-name: Shared UI control2
+name: Shared UI control
 on:
   push:
     branches: [dev, main]
@@ -9,7 +9,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: shared-ui-control2-${{ github.ref }}
+  group: shared-ui-control-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   branch-policy:

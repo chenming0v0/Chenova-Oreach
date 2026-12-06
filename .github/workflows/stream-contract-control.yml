@@ -1,16 +1,16 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-name: Stream contract control2
+name: Stream contract control
 on:
   push:
     branches: [dev]
     paths:
       - engine/media-api/**
-      - .github/workflows/stream-contract-control2.yml
+      - .github/workflows/stream-contract-control.yml
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: stream-contract-control2-${{ github.ref }}
+  group: stream-contract-control-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   contract:

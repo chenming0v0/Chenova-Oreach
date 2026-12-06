@@ -12,7 +12,7 @@
 
 ## 正式 producer 与 hosted 执行
 
-现有 `media-control2.yml` 的 `windows-native` job 调用 `scripts/media/windows_clients.py`，经 `scripts/media/windows/CMakeLists.txt` 开启 `OREACH_WINDOWS_MEDIA_TESTS=ON`，同时构建生产DLL及独立验证器。验证器列为必需暂存文件，并随真实PE依赖、file-manifest和SHA256SUMS进入 `media-release-clients-complete.zip`。缺少验证器会使producer失败。
+现有 `media-control.yml` 的 `windows-native` job 调用 `scripts/media/windows_clients.py`，经 `scripts/media/windows/CMakeLists.txt` 开启 `OREACH_WINDOWS_MEDIA_TESTS=ON`，同时构建生产DLL及独立验证器。验证器列为必需暂存文件，并随真实PE依赖、file-manifest和SHA256SUMS进入 `media-release-clients-complete.zip`。缺少验证器会使producer失败。
 
 同一job调用 `scripts/media/cloud_checks.py --bundle build/media-release-clients --output build/media-hosted-evidence`。入口先核实际checkout、producer source/run/attempt/repository/lock、固定Moonlight来源manifest及全部native文件hash，再在中文空格目录隔离PATH执行：
 

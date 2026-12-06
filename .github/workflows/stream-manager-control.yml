@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-name: Current stream manager control2
+name: Current stream manager control
 on:
   push:
     branches: [dev, codex/stream-core-cloud, codex/stream-ack-cloud]
@@ -10,12 +10,12 @@ on:
       - 'engine/Cargo.lock'
       - 'tests/media/manager/**'
       - 'tests/media/windows-host/*stream_change*.py'
-      - '.github/workflows/stream-manager-control2.yml'
+      - '.github/workflows/stream-manager-control.yml'
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: stream-manager-control2-${{ github.ref }}
+  group: stream-manager-control-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   manager:

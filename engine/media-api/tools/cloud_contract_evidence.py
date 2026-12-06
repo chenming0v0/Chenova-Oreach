@@ -57,7 +57,7 @@ def main():
             raise ValueError('实际checkout与运行SHA不一致')
         paths = [*sorted((ROOT / 'engine/media-api').rglob('*')),
                  ROOT / 'engine/Cargo.lock', ROOT / 'engine/Cargo.toml', ROOT / 'rust-toolchain.toml',
-                 ROOT / '.github/workflows/stream-contract-control2.yml']
+                 ROOT / '.github/workflows/stream-contract-control.yml']
         result['source_sha256'] = {path.relative_to(ROOT).as_posix(): sha256(path)
                                   for path in paths if path.is_file() and '__pycache__' not in path.parts}
         names = result['expected_tests'] = expected_tests(ROOT)

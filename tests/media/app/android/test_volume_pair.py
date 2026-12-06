@@ -152,7 +152,7 @@ class PairFixtures(unittest.TestCase):
 class WorkflowWiringFixtures(unittest.TestCase):
     def test_original_eight_runs_and_three_volume_runs_are_all_gated(self):
         root = Path(__file__).resolve().parents[4]
-        workflow = (root / '.github/workflows/media-control2.yml').read_text(encoding='utf-8')
+        workflow = (root / '.github/workflows/media-control.yml').read_text(encoding='utf-8')
         job = workflow.split('  android-host-pair:', 1)[1].split('  interactive-resource:', 1)[0]
         runs = [shlex.split(line) for line in re.findall(r'^          run_case (.+)$', job, re.M)]
         original = [

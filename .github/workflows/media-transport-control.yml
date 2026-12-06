@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-name: Control2 six-channel media transport
+name: Control six-channel media transport
 on:
   push:
     branches: [dev, main]
@@ -9,7 +9,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: media-transport-control2-${{ github.ref }}
+  group: media-transport-control-${{ github.ref }}
   cancel-in-progress: true
 env:
   PYTHONUTF8: '1'

@@ -135,7 +135,7 @@ python -B tests/media/android-client/check_moonlight.py --dependency-path <pytho
 
 ## 任务225云端验收要求
 
-主代理集成本分支提交后由`media-control2`执行：
+主代理集成本分支提交后由`media-control`执行：
 
 1. 在云端运行两个静态入口；无需修改协议层或冻结ABI。云端如无原归档可先只核验manifest文件hash，
    源码归档交付阶段仍须核对原归档SHA256。

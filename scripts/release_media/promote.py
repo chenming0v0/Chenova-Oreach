@@ -29,9 +29,9 @@ def download(run_id, attempt, name, output):
 def run(candidate_run, candidate_attempt, evidence_run, evidence_attempt, output):
     require_cloud()
     candidate_identity = validate_run(api(f'actions/runs/{candidate_run}/attempts/{candidate_attempt}'),
-        candidate_run, candidate_attempt, 'release-media-control2.yml')
+        candidate_run, candidate_attempt, 'release-media-control.yml')
     evidence_identity = validate_run(api(f'actions/runs/{evidence_run}/attempts/{evidence_attempt}'),
-        evidence_run, evidence_attempt, 'media-control2.yml')
+        evidence_run, evidence_attempt, 'media-control.yml')
     jobs = records(f'actions/runs/{evidence_run}/attempts/{evidence_attempt}/jobs', 'jobs')
     if not any(j['name'] == 'release-acceptance' and j['conclusion'] == 'success' for j in jobs):
         raise ValueError('需要media workflow的真实release-acceptance成功job；接缝待主集成方实现')

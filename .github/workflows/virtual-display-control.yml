@@ -1,11 +1,11 @@
-name: Virtual display control2
+name: Virtual display control
 on:
   push:
     branches: [dev, main]
-    paths: ['virtual-display/**', '.github/workflows/virtual-display-control2.yml']
+    paths: ['virtual-display/**', '.github/workflows/virtual-display-control.yml']
   pull_request:
     branches: [main]
-    paths: ['virtual-display/**', '.github/workflows/virtual-display-control2.yml']
+    paths: ['virtual-display/**', '.github/workflows/virtual-display-control.yml']
   workflow_dispatch:
     inputs:
       device_test:
@@ -20,7 +20,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: virtual-display-control2-${{ github.ref }}
+  group: virtual-display-control-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   helper:

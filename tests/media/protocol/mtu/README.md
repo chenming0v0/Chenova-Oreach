@@ -27,7 +27,7 @@ python -B scripts/media/protocol_mtu.py \
   --work "$RUNNER_TEMP/protocol-mtu-438" --cache "$RUNNER_TEMP/protocol-mtu-archives"
 ```
 
-需要CMake、C编译器及OpenSSL开发包。`native_evidence.py`逐项验证九档、三种双向ENet与两个CTest完整通过；缺档、重复、错边界、skipped或汇总不全均失败。`result.json`包含实际方法和测量行，`BUILD-INFO.json`绑定source/run/attempt。该原生入口属于父`media-control2.yml`接线；`media-transport-control2.yml`执行Rust QUIC/Tailnet和来源门禁。
+需要CMake、C编译器及OpenSSL开发包。`native_evidence.py`逐项验证九档、三种双向ENet与两个CTest完整通过；缺档、重复、错边界、skipped或汇总不全均失败。`result.json`包含实际方法和测量行，`BUILD-INFO.json`绑定source/run/attempt。该原生入口属于父`media-control.yml`接线；`media-transport-control.yml`执行Rust QUIC/Tailnet和来源门禁。
 
 ## 抓包映射与封套层
 

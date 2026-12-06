@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-name: Media Source Control2
+name: Media Source Control
 on:
   workflow_call:
     inputs:
@@ -31,7 +31,7 @@ on:
       - licenses/media/**
       - NOTICE.media.md
       - tests/media/build/**
-      - .github/workflows/media-source-control2.yml
+      - .github/workflows/media-source-control.yml
   pull_request:
     branches: [main]
     paths:
@@ -44,21 +44,21 @@ on:
       - licenses/media/**
       - NOTICE.media.md
       - tests/media/build/**
-      - .github/workflows/media-source-control2.yml
+      - .github/workflows/media-source-control.yml
 permissions:
   contents: read
 env:
   PYTHONUTF8: "1"
   PYTHONIOENCODING: utf-8
 concurrency:
-  group: media-source-control2-${{ github.workflow }}-${{ github.ref }}
+  group: media-source-control-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   source-license:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - name: Enforce control2 branch policy
+      - name: Enforce control branch policy
         env:
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref_name }}

@@ -17,7 +17,7 @@ SOURCE_PATHS = (
     'engine/core', 'engine/media-api', 'engine/media-transport',
     'engine/tunnel', 'engine/mini-backend', 'engine/native/tsnet',
     'tests/media/manager', 'tests/media/transport',
-    '.github/workflows/stream-tailnet-control2.yml',
+    '.github/workflows/stream-tailnet-control.yml',
 )
 
 

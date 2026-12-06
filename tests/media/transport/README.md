@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # 任务57/63云端六通道传输验收
 
-独立工作流`.github/workflows/media-transport-control2.yml`只在GitHub hosted Ubuntu 24.04执行，矩阵包含完整QUIC和Tailnet。固定Rust 1.100.1、Go 1.27.4、Python 3.12.8、GCC 13.3.0；实际版本与runner镜像版本进入BUILD-INFO。禁止本机编译或运行这些测试。
+独立工作流`.github/workflows/media-transport-control.yml`只在GitHub hosted Ubuntu 24.04执行，矩阵包含完整QUIC和Tailnet。固定Rust 1.100.1、Go 1.27.4、Python 3.12.8、GCC 13.3.0；实际版本与runner镜像版本进入BUILD-INFO。禁止本机编译或运行这些测试。
 
 ## 独立入口
 

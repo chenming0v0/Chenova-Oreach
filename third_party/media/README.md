@@ -21,8 +21,8 @@ Python 3.12+；`--zstd` 额外需要 `zstd` CLI，省略时生成 ZIP。输出�
 云端入口：
 
 ```bash
-gh workflow run media-source-control2.yml --repo chenming0v0/Chenova-Oreach --ref dev -f windows=true
-gh run list --repo chenming0v0/Chenova-Oreach --workflow media-source-control2.yml --limit 5
+gh workflow run media-source-control.yml --repo chenming0v0/Chenova-Oreach --ref dev -f windows=true
+gh run list --repo chenming0v0/Chenova-Oreach --workflow media-source-control.yml --limit 5
 gh run download RUN_ID --repo chenming0v0/Chenova-Oreach --dir artifacts/media-RUN_ID
 ```
 

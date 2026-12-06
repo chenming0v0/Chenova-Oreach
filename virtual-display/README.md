@@ -47,14 +47,14 @@ python virtual-display/ci/inputs.py --output "$env:RUNNER_TEMP/vdd77"
 
 驱动重建使用原始 `Driver.cpp`、`Driver.h`、`Trace.h`、`AdapterOption.h`，固定 Microsoft NuGet SDK/WDK `10.0.26100.2454`（内部 kit `10.0.26100.0`）、UMDF2.25、IddCx1.10，不改驱动实现。`ci/driver-build/CMakeLists.txt` 替代上游工程中开发者 Downloads 路径、全机 WDK 安装和自动签名配置；显式链接微软官方 WDF/IddCx stub，并核验 `FxDriverEntryUm` 导出。任务84保留 GUID 声明和输入路径归一修复，并纠正固定 SDK x64 NuGet 的库目录；修复后的构建待云端重跑。SDK/WDK 三个原始包已逐个下载/hash审计，版本和 hash 在 `ci/toolchain.lock.json`；工具链本体不放入发行源码包。
 
-专用 workflow：`.github/workflows/virtual-display-control2.yml`。`helper` 与 `driver` 分别构建；`driver` 做 PE/INF、Authenticode、CAT `/pa` 与 INF/DLL 成员核验。固定包为 UMDF/IddCx 用户模式驱动，`/kp` 保留为非适用的内核策略诊断。签名核验不等于实际安装通过，具体依据和失败处理见 [SIGNING-POLICY.md](docs/SIGNING-POLICY.md)。
+专用 workflow：`.github/workflows/virtual-display-control.yml`。`helper` 与 `driver` 分别构建；`driver` 做 PE/INF、Authenticode、CAT `/pa` 与 INF/DLL 成员核验。固定包为 UMDF/IddCx 用户模式驱动，`/kp` 保留为非适用的内核策略诊断。签名核验不等于实际安装通过，具体依据和失败处理见 [SIGNING-POLICY.md](docs/SIGNING-POLICY.md)。
 
 `device_test=true` 直接使用真正 GitHub-hosted `windows-2022`，读取 Actions 内置环境和真实桌面，不需要自托管标签、仓库云端变量或手写证明文件。安装前记录管理员/session、系统版本、Secure Boot 原始状态、启动策略；拒绝 testsigning/nointegritychecks，实际调用 helper 枚举活动显示。要求没有既有 MttVDD 设备或暂存包。原包签名、系统安装、加载或图形能力拒绝均保留真实失败。
 
 主代理提交修复后执行：
 
 ```text
-gh workflow run virtual-display-control2.yml --repo chenming0v0/Chenova-Oreach --ref dev -f device_test=true
+gh workflow run virtual-display-control.yml --repo chenming0v0/Chenova-Oreach --ref dev -f device_test=true
 ```
 
 设备用例：暂存官方驱动 → helper 实际绑定 → 原有屏幕不变且多一个独立 source → 两屏不同随机色块窗口 → DXGI Desktop Duplication 匹配像素并存 BMP → 支持模式切换/无效模式拒绝 → EOF移除恢复 → 再创建/强制终止/recover → 删除本次 OEM INF。所有操作保存完整输出、设备身份、拓扑 JSON、签名详情、Code Integrity/UMDF 事件和 setupapi 日志；acceptance 读取同 run/attempt/SHA 的实际证据与 BMP/hash，缺证据失败。默认不请求设备时 `acceptance` 明确失败/待验，helper 的构建状态仍可独立查看。

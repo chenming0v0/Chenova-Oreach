@@ -52,7 +52,7 @@ python -B tests/media/windows-host/test_stream_config.py
 ./gradlew :desktopApp:test --tests '*WindowsStreamConfigurationTest' --tests '*WindowsMediaPlatformPortTest' --tests '*SharedMediaMappingTest' --tests '*TailnetMediaPlatformPortTest' --tests '*WindowsRemoteSurfaceTest'
 ```
 
-Windows 构建仍走正式 `windows-control2.yml` 与同 SHA producer。配置测试覆盖默认/14000kbps、五处启动等待中的保存、新批准重连、能力不可拼接、INT_MAX 拒绝、错误与迟到回调、回收重试及 Unsupported 不停流。云端继续跑默认720p30两轮正式配对、AUTO 实际软件回退、解码/呈现、音量、观看/控制、失焦 ReleaseAll、stop/join 和新批准重连；保留 renderer、B-frame reorder、下述 host 生命周期/端口/PID/取消/证书门槛。普通 hosted 功能通过不计为硬解或 120FPS 性能通过。
+Windows 构建仍走正式 `windows-control.yml` 与同 SHA producer。配置测试覆盖默认/14000kbps、五处启动等待中的保存、新批准重连、能力不可拼接、INT_MAX 拒绝、错误与迟到回调、回收重试及 Unsupported 不停流。云端继续跑默认720p30两轮正式配对、AUTO 实际软件回退、解码/呈现、音量、观看/控制、失焦 ReleaseAll、stop/join 和新批准重连；保留 renderer、B-frame reorder、下述 host 生命周期/端口/PID/取消/证书门槛。普通 hosted 功能通过不计为硬解或 120FPS 性能通过。
 
 ## 构建与运行
 

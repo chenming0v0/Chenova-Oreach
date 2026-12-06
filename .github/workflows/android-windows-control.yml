@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-name: Android Windows Control2
+name: Android Windows Control
 on:
   workflow_dispatch:
     inputs:
       producer_run:
-        description: 同提交的 media-control2 producer run id（提供 Windows host 与 Android APK）
+        description: 同提交的 media-control producer run id（提供 Windows host 与 Android APK）
         type: string
         required: true
       base:
@@ -19,13 +19,13 @@ env:
   PYTHONIOENCODING: utf-8
   PYTHONDONTWRITEBYTECODE: '1'
 concurrency:
-  group: android-windows-control2-${{ github.ref }}
+  group: android-windows-control-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   branch-policy:
     runs-on: ubuntu-24.04
     steps:
-      - name: Require control2 branch
+      - name: Require control branch
         env:
           REF: ${{ github.ref_name }}
         run: '[[ "$REF" == dev || "$REF" == main ]]'

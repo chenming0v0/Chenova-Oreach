@@ -23,7 +23,7 @@ SOURCE_FILES = (
     'tests/media/protocol/client_stream_exports.py',
     'tests/media/protocol/native_client.py',
     'tests/media/protocol/sunshine_harness.py',
-    '.github/workflows/media-control2.yml',
+    '.github/workflows/media-control.yml',
 )
 
 

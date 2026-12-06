@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-name: Android control2
+name: Android control
 on:
   workflow_call:
     inputs:
@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       producer_run:
-        description: 同源码SHA的Media Native Control2完整producer run ID
+        description: 同源码SHA的Media Native Control完整producer run ID
         type: string
         required: true
       producer_attempt:
@@ -33,13 +33,13 @@ permissions:
 env:
   OREACH_RELEASE_PREVIEW: ${{ inputs.preview && '1' || '0' }}
 concurrency:
-  group: android-control2-${{ github.ref }}
+  group: android-control-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   branch-policy:
     runs-on: ubuntu-24.04
     steps:
-      - name: Enforce control2 branch policy
+      - name: Enforce control branch policy
         env:
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref_name }}
@@ -112,7 +112,7 @@ jobs:
           keys = ('KEYSTORE_B64', 'KEYSTORE_PASSWORD', 'KEY_ALIAS', 'KEY_PASSWORD')
           if any(not os.environ.get(key) for key in keys):
               raise SystemExit('Release requires all four CONTROL2 signing secrets; no debug signing fallback.')
-          target = Path(os.environ['RUNNER_TEMP']) / 'control2-preview.keystore'
+          target = Path(os.environ['RUNNER_TEMP']) / 'control-preview.keystore'
           content = base64.b64decode(os.environ['KEYSTORE_B64'], validate=True)
           if not content:
               raise SystemExit('Signing keystore is empty.')
@@ -153,7 +153,7 @@ jobs:
         if: matrix.variant == 'release'
         env:
           OFFICIAL_ORIGIN: ${{ vars.OREACH_OFFICIAL_ORIGIN || 'https://p2p.chenl.ing' }}
-          CONTROL2_KEYSTORE_PATH: ${{ runner.temp }}/control2-preview.keystore
+          CONTROL2_KEYSTORE_PATH: ${{ runner.temp }}/control-preview.keystore
           CONTROL2_KEYSTORE_PASSWORD: ${{ secrets.CONTROL2_KEYSTORE_PASSWORD }}
           CONTROL2_KEY_ALIAS: ${{ secrets.CONTROL2_KEY_ALIAS }}
           CONTROL2_KEY_PASSWORD: ${{ secrets.CONTROL2_KEY_PASSWORD }}
@@ -233,7 +233,7 @@ jobs:
           python3 - <<'PY'
           import os
           from pathlib import Path
-          (Path(os.environ['RUNNER_TEMP']) / 'control2-preview.keystore').unlink(missing_ok=True)
+          (Path(os.environ['RUNNER_TEMP']) / 'control-preview.keystore').unlink(missing_ok=True)
           PY
       - uses: actions/upload-artifact@v4
         if: always()

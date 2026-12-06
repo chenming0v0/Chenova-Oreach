@@ -1,4 +1,4 @@
-name: Control2 embedded Tailscale tunnel
+name: Control embedded Tailscale tunnel
 on:
   push:
     branches: [dev, main]
@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: tunnel-control2-${{ github.ref }}
+  group: tunnel-control-${{ github.ref }}
   cancel-in-progress: true
 env:
   PYTHONUTF8: '1'
