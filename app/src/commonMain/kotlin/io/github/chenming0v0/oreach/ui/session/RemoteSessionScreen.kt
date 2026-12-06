@@ -40,6 +40,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -48,8 +49,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.ui.keymap.KeymapEditOverlay
@@ -194,7 +194,7 @@ fun PhoneRemoteScreen(
             }
 
             if (state.panelOpen && !state.fullscreen) {
-                Box(Modifier.fillMaxSize().padding(end = 72.dp)) {
+                Box(Modifier.fillMaxSize().padding(end = PhoneRailWidth)) {
                     Box(
                         Modifier
                             .fillMaxSize()
@@ -339,24 +339,24 @@ private fun PhoneStage(
     mediaContent: @Composable (Modifier, RemoteSurfaceOptions) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var videoBounds by remember(state) { mutableStateOf<IntRect?>(null) }
-    val onBounds = remember(state) { { bounds: IntRect? -> videoBounds = bounds } }
+    var insets by remember(state) { mutableStateOf(PhoneOverlayInsets()) }
+    val onInsets = remember(state) { { value: PhoneOverlayInsets -> insets = value } }
     Box(modifier) {
         RemoteDesk(
             state = state, keymap = keymap, input = input, guideStep = guideStep, modalOpen = modalOpen,
-            mediaContent = mediaContent, railVisible = railVisible, onVideoBoundsChanged = onBounds,
+            mediaContent = mediaContent, railVisible = railVisible, onOverlayInsetsChanged = onInsets,
             modifier = Modifier.fillMaxSize(),
         )
         if (!state.fullscreen && !state.runtime.pictureInPicture) {
             RemotePerformanceStats(
                 state = state,
                 modifier = Modifier.align(AbsoluteAlignment.TopLeft)
-                    .absoluteOffset { videoBounds?.topLeft ?: IntOffset.Zero }
+                    .absoluteOffset { insets.safeTopLeft }
                     .padding(12.dp).prototypeEnter(2),
                 compact = true,
             )
             // 左侧快捷热区仅使用已有黑边，画面内的触摸继续交给远端。
-            val gutter = with(LocalDensity.current) { (videoBounds?.left ?: 0).toDp() }
+            val gutter = with(LocalDensity.current) { insets.leftGutterPx.toDp() }
             if (gutter > 0.dp) ZoneStrip(
                 onSecondaryRightMode = { state.rightButtonMode = it && input.enabled && state.actions.rightButtonAvailable },
                 onUnavailable = { onToast("快捷操作键：敬请期待") },
@@ -375,17 +375,22 @@ private fun RemoteDesk(
     modalOpen: Boolean,
     mediaContent: @Composable (Modifier, RemoteSurfaceOptions) -> Unit,
     railVisible: Boolean,
-    onVideoBoundsChanged: (IntRect?) -> Unit,
+    onOverlayInsetsChanged: (PhoneOverlayInsets) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val captureForKeymap = state.touchMode == TouchMode.POINTER && input.enabled && keymap.on && !keymap.edit && keymap.v3d.on
     val captured = state.runtime.pointerCaptured.takeIf { state.touchMode == TouchMode.POINTER }
     val view3d = captureForKeymap && captured == true
+    val railWidth = if (railVisible) PhoneRailWidth else 0.dp
+    val halfRailPx = with(LocalDensity.current) { railWidth.roundToPx() / 2f }
+    val fitCenterOffsetPx = if (LocalLayoutDirection.current == LayoutDirection.Ltr) -halfRailPx else halfRailPx
     val options = remoteSurfaceOptions(state, LocalWindowInfo.current.isWindowFocused,
         blocked = keymap.edit || guideStep != 0 || modalOpen || state.panelOpen,
         keyboardPanelOpen = state.keyboardTab != null,
         pointerOwnedByKeymap = view3d,
-        pointerCaptureRequested = captureForKeymap).forPresentation(state.runtime).copy(onVideoBoundsChanged = onVideoBoundsChanged)
+        pointerCaptureRequested = captureForKeymap).copy(
+            fitCenterOffsetPx = fitCenterOffsetPx, onOverlayInsetsChanged = onOverlayInsetsChanged,
+        ).forPresentation(state.runtime)
     Box(modifier) {
         RemoteMediaSlot(options, Modifier.fillMaxSize(), mediaContent)
         if (!state.runtime.pictureInPicture) {
@@ -403,7 +408,7 @@ private fun RemoteDesk(
             val showMouse = state.canControl && !keymap.on && !state.panelOpen && state.keyboardTab == null && !modalOpen &&
                 (if (state.touchMode == TouchMode.POINTER) state.showMouseButtons else state.virtualMouse)
             if (showMouse) Row(
-                Modifier.align(Alignment.BottomEnd).padding(end = if (railVisible) 88.dp else 16.dp, bottom = 34.dp).prototypeEnter(1),
+                Modifier.align(Alignment.BottomEnd).padding(end = railWidth + 16.dp, bottom = 34.dp).prototypeEnter(1),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (state.actions.mouseButtonsAvailable) {

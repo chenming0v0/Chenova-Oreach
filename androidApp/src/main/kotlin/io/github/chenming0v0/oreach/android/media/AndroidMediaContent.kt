@@ -14,7 +14,7 @@ import io.github.chenming0v0.oreach.android.media.client.observePhysicalKeyboard
 import io.github.chenming0v0.oreach.android.media.client.AndroidMediaView
 import io.github.chenming0v0.oreach.android.media.client.ClientInputMapper
 import io.github.chenming0v0.oreach.android.media.client.ClientSurfaceLifecycle
-import io.github.chenming0v0.oreach.android.media.client.DEFAULT_VIDEO_HORIZONTAL_OFFSET_PX
+import io.github.chenming0v0.oreach.ui.session.RemoteDisplayMode
 import io.github.chenming0v0.oreach.domain.MediaRole
 import io.github.chenming0v0.oreach.domain.MediaUiState as SharedMediaState
 
@@ -58,22 +58,21 @@ internal fun AndroidMediaContent(port: AndroidMediaPort, shared: SharedMediaStat
         }, update = { view ->
             captureState?.claim(captureOwner)
             port.pipSurface.bind(auth, captureOwner, view)
-            view.onVideoBoundsChanged = options?.onVideoBoundsChanged
+            view.onOverlayInsetsChanged = options?.onOverlayInsetsChanged
             view.input.capabilities = local.input
             val width = local.remoteWidth
             val height = local.remoteHeight
             if (width != null && height != null) view.videoGeometry(local.videoWidth ?: width, local.videoHeight ?: height, width, height)
             val directText = options?.textInput == true && local.input.text
-            val horizontalOffsetPx = if (pip.active) 0 else DEFAULT_VIDEO_HORIZONTAL_OFFSET_PX
             if (options != null) {
-                view.setDisplayOptions(if (pip.active) io.github.chenming0v0.oreach.ui.session.RemoteDisplayMode.FIT else options.displayMode,
-                    options.avoidDisplayCutout && !pip.active, horizontalOffsetPx)
+                view.setDisplayOptions(if (pip.active) RemoteDisplayMode.FIT else options.displayMode,
+                    options.avoidDisplayCutout && !pip.active, if (pip.active) 0f else options.fitCenterOffsetPx)
                 val mode = if (options.touchMode == io.github.chenming0v0.oreach.ui.session.TouchMode.TOUCH)
                     ClientInputMapper.TouchMode.DIRECT else ClientInputMapper.TouchMode.TRACKPAD
                 view.setTouchMode(mode, pinchZoom = options.pinchZoom && !pip.active)
                 view.input.rightButtonMode = options.rightButtonMode
             } else {
-                view.setDisplayOptions(io.github.chenming0v0.oreach.ui.session.RemoteDisplayMode.FIT, !pip.active, horizontalOffsetPx)
+                view.setDisplayOptions(RemoteDisplayMode.FIT, !pip.active)
                 view.setTouchMode(ClientInputMapper.TouchMode.DIRECT, pinchZoom = false)
                 view.input.rightButtonMode = false
             }

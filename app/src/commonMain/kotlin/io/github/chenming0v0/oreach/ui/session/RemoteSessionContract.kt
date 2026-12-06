@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.ui.session
 
-import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntOffset
 
 /** 仅放采样结果；null 表示尚无该项测量，不用配置推算。RTT 必须来自当前媒体目标。 */
 data class RemoteStatistics(
@@ -71,6 +71,9 @@ data class RemoteSessionActions(
  */
 enum class RemoteDisplayMode(val label: String) { FIT("自适应"), FILL("填满画面"), ACTUAL("实际大小 1:1") }
 
+/** 挖孔决定悬浮文字的安全起点，视频左侧实际黑边决定快捷热区的宽度。 */
+data class PhoneOverlayInsets(val safeTopLeft: IntOffset = IntOffset.Zero, val leftGutterPx: Int = 0)
+
 data class RemoteSurfaceOptions(
     val nativePointerEnabled: Boolean,
     val touchMode: TouchMode,
@@ -93,8 +96,9 @@ data class RemoteSurfaceOptions(
     val avoidDisplayCutout: Boolean = true,
     val nativeKeyboardEnabled: Boolean = nativePointerEnabled,
     val imeShowRequest: Int = 0,
-    /** 原生画面在媒体视图内的可见像素区域，用来定位悬浮控件。 */
-    val onVideoBoundsChanged: ((IntRect?) -> Unit)? = null,
+    /** 自适应画面相对整屏中心的水平位移，取可见工具条宽度的一半，方向朝向操作区。 */
+    val fitCenterOffsetPx: Float = 0f,
+    val onOverlayInsetsChanged: ((PhoneOverlayInsets) -> Unit)? = null,
 )
 
 /** 只关闭输入和缩放，不改变媒体内容的挂载身份。 */
@@ -103,7 +107,7 @@ internal fun RemoteSurfaceOptions.forPresentation(runtime: RemoteRuntimeState): 
         nativePointerEnabled = false, nativeKeyboardEnabled = false, independentPointerEnabled = false, pointerCaptureRequested = false,
         rightButtonMode = false, pinchZoom = false, textInput = false,
         relativeMouse = false, textMode = false, systemKeys = false,
-        displayMode = RemoteDisplayMode.FIT, avoidDisplayCutout = false,
+        displayMode = RemoteDisplayMode.FIT, avoidDisplayCutout = false, fitCenterOffsetPx = 0f,
     ) else this
 
 fun remoteStatisticsLines(info: RemoteSessionInfo, runtime: RemoteRuntimeState, stats: RemoteStatistics): List<String> = listOf(
