@@ -3,7 +3,6 @@
 """校验最终 APK 的清单、ABI、原生依赖和 16 KB 对齐；签名交由 apksigner。"""
 
 import argparse
-import hashlib
 import json
 import struct
 import sys
@@ -12,8 +11,8 @@ import zipfile
 from pathlib import Path
 
 ANDROID = "{http://schemas.android.com/apk/res/android}"
-VERSION_NAME = "0.2.0-control2.1-beta.3.2"
-VERSION_CODE = "6"
+VERSION_NAME = "0.2.0-control2.1-beta.3.11"
+VERSION_CODE = "13"
 SYSTEM_LIBRARIES = {
     "libc.so", "libm.so", "libdl.so", "liblog.so", "libandroid.so", "libz.so",
     "libjnigraphics.so", "libEGL.so", "libGLESv2.so", "libGLESv3.so", "libOpenSLES.so",
@@ -106,7 +105,7 @@ def verify_elf(data, name, abi):
             end = strings.find(b"\0", value)
             require(0 <= value < len(strings) and end >= value, f"{name}: DT_NEEDED 损坏")
             needed.append(strings[value:end].decode("ascii"))
-    return {"load_segments": len(loads), "needed": needed, "sha256": hashlib.sha256(data).hexdigest()}
+    return {"load_segments": len(loads), "needed": needed, "bytes": len(data)}
 
 
 def verify_apk(apk, manifest, abi, debug):
@@ -133,9 +132,7 @@ def verify_apk(apk, manifest, abi, debug):
         available = {name.rsplit('/', 1)[1] for name in libraries} | SYSTEM_LIBRARIES
         for name, detail in details.items():
             require(set(detail["needed"]) <= available, f"{name}: 未打包依赖 {set(detail['needed']) - available}")
-    with apk.open("rb") as source:
-        digest = hashlib.file_digest(source, "sha256").hexdigest()
-    result.update(abi=abi, debug=debug, libraries=details, apk_sha256=digest)
+    result.update(abi=abi, debug=debug, libraries=details, apk_bytes=apk.stat().st_size)
     return result
 
 
