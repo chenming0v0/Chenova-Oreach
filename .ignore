@@ -1,0 +1,7 @@
+# ripgrep 搜索忽略（独立于 .gitignore，带 --no-ignore-vcs 的搜索同样生效）
+# 目录本身（遍历时剪枝）+ 目录内全部文件（兜住把 artifacts/ 当显式路径传入的情况）
+/artifacts/
+/artifacts/**
+
+# 代理工具建在仓库内的嵌套 worktree
+/.claude/worktrees/

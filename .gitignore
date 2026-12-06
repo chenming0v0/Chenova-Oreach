@@ -21,3 +21,9 @@ __pycache__/
 
 # 本地构建证据与私有任务数据
 .local/
+
+# 构建制品 / 运行证据下载：仅本地保存，不入库（rg 同步忽略见本目录 .ignore）
+/artifacts/
+
+# 代理工具建在仓库内的嵌套 worktree
+/.claude/worktrees/
