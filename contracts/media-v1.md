@@ -113,6 +113,7 @@ MediaStatistics中frames_received是完整上游访问单元、decoded是解码�
 |---|---|
 | mouse_relative | dx/dy为i16，LiSendMouseMoveEvent |
 | mouse_absolute | x/y为0..1；reference_width/height为1..32767的远端视频几何。转换为round(x*(w−1)),round(y*(h−1))，LiSendMousePositionEvent；移除本机letterbox。 |
+| mouse_virtual | 坐标、参考尺寸及点击热点与 mouse_absolute 一致。statistics.reception.local_cursor 为 true 时，控制端本地绘制箭头。受控 Windows 主机只在该模式下从视频中排除箭头，相对移动、普通绝对定位、直接触摸和 release_all 会恢复主机光标。 |
 | mouse_button | left/middle/right/x1/x2→1/2/3/4/5，down/up→0x07/0x08 |
 | wheel | i16水平/垂直，120单位=一格，LiSendHighResHScrollEvent/HighResScrollEvent |
 | key | virtual_key=0..255；down/up→0x03/0x04；modifiers位1 Shift/2 Ctrl/4 Alt/8 Meta，extended追加0x10；non_normalized→KeyboardEvent2 flags=1 |

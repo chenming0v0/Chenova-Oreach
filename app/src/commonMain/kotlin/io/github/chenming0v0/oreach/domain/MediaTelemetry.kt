@@ -14,7 +14,7 @@ class MediaTelemetry internal constructor(
     val display: MediaDisplayInfo?, val transport: String?,
     private val instance: ULong?, private val bytes: ULong?, private val timeUs: ULong?, private val observedAt: TimeMark,
     private val measuredMbps: Float?, private val measuredRtt: Int?, private val measuredLoss: Float?,
-    private val decodedResolution: String?,
+    val frameSize: StreamResolution?, val supportsLocalCursor: Boolean,
 ) {
     internal fun matches(state: MediaUiState) = state.authorization?.sessionId == sessionId &&
         state.authorization?.generation == target.generation && state.target == target && state.wireMediaId == wire
@@ -22,7 +22,7 @@ class MediaTelemetry internal constructor(
     val bitrateMbps get() = measuredMbps?.takeIf { fresh() }
     val roundTripMs get() = measuredRtt?.takeIf { fresh() }
     val packetLossPercent get() = measuredLoss?.takeIf { fresh() }
-    val resolution get() = decodedResolution?.takeIf { fresh() }
+    val resolution get() = frameSize?.takeIf { fresh() }?.let { "${it.width} × ${it.height}" }
 
     internal companion object {
         fun sample(state: MediaUiState, value: JsonObject, now: TimeMark): MediaTelemetry? {
@@ -56,7 +56,8 @@ class MediaTelemetry internal constructor(
                 if (duplicate) requireNotNull(previous).observedAt else now, rate,
                 r?.integer("round_trip_ms")?.takeIf { it in 0..Int.MAX_VALUE }?.toInt(),
                 r?.number("packet_loss_percent")?.takeIf { it.isFinite() && it in 0.0..100.0 }?.toFloat(),
-                if (width != null && height != null) "$width × $height" else null)
+                if (width != null && height != null) StreamResolution(width.toInt(), height.toInt()) else null,
+                r?.flag("local_cursor") == true)
         }
     }
 }

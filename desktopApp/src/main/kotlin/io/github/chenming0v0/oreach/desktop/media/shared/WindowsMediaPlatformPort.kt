@@ -312,6 +312,7 @@ internal class WindowsMediaPlatformPort(
                     }
                 }
             }
+            value.receivedFrameSize?.let { current.surface?.presentation(it.width, it.height, value.supportsLocalCursor) }
             val canControl = value.canControl && !current.stopping
             val pointerEnabled = options?.independentPointerEnabled ?: true
             if (options != null) current.surfaceOptions = options

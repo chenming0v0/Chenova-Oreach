@@ -66,9 +66,11 @@ model('capabilities', 'MediaCapabilities', {'schema_version': 'SchemaVersion', '
 enum('input', 'ButtonAction', 'Down Up')
 enum('input', 'MouseButton', 'Left Middle Right X1 X2')
 enum('input', 'TouchAction', 'Down Up Move Cancel CancelAll Hover HoverLeave')
+mouse_position = {'x': f('f32', minimum=0,maximum=1), 'y': f('f32',minimum=0,maximum=1), 'reference_width': f('u16',minimum=1,maximum=32767), 'reference_height': f('u16',minimum=1,maximum=32767)}
 tagged('input', 'InputEvent', {
  'MouseRelative': {'dx': 'i16', 'dy': 'i16'},
- 'MouseAbsolute': {'x': f('f32', minimum=0,maximum=1), 'y': f('f32',minimum=0,maximum=1), 'reference_width': f('u16',minimum=1,maximum=32767), 'reference_height': f('u16',minimum=1,maximum=32767)},
+ 'MouseAbsolute': mouse_position,
+ 'MouseVirtual': mouse_position,
  'MouseButton': {'button': 'MouseButton', 'action': 'ButtonAction'},
  'Wheel': {'horizontal': 'i16', 'vertical': 'i16'},
  'Key': {'virtual_key': f('u16',maximum=255), 'action':'ButtonAction', 'modifiers': f('u8',maximum=15), 'extended':'bool', 'non_normalized':'bool'},
@@ -88,7 +90,7 @@ enum('events', 'MediaPhase', 'Idle AwaitingPermission PreparingHost Pairing Nego
 enum('events', 'OperationKind', 'HostPrepare ClientStart Pair Stop Cancel')
 enum('events', 'OperationState', 'Pending Succeeded Failed Cancelled')
 model('events', 'OperationSnapshot', {'operation_id':'OperationId','media_id':'MediaSessionId','generation':'Generation','kind':'OperationKind','state':'OperationState','error':'Option<MediaError>'})
-model('events', 'ClientReceptionStatistics', {'stream_instance':'u64','width':'u32','height':'u32','video_bytes':'u64','sample_monotonic_us':'u64','round_trip_ms':'Option<u32>','packet_loss_percent':'Option<f32>'})
+model('events', 'ClientReceptionStatistics', {'stream_instance':'u64','width':'u32','height':'u32','video_bytes':'u64','sample_monotonic_us':'u64','round_trip_ms':'Option<u32>','packet_loss_percent':'Option<f32>','local_cursor':'Option<bool>'})
 model('events', 'MediaStatistics', {'frames_received':'u64','frames_decoded':'u64','frames_presented':'u64','last_presented_pts_us':'Option<u64>','last_presented_monotonic_us':'Option<u64>','audio_packets_received':'u64','audio_frames_decoded':'u64','audio_frames_played':'u64','audio_frames_captured':'u64','video_packets_dropped':'u64','oversize_datagrams':'u64','video_queue_age_us':'u64','decoder_name':'Option<String>','encoder_name':'Option<String>','audio_source':'Option<String>','reception':'Option<ClientReceptionStatistics>'})
 model('events', 'MediaSnapshot', {'schema_version':'SchemaVersion','context':'MediaContext','role':'MediaRole','phase':'MediaPhase','last_seq':'u64','operation':'OperationSnapshot','route':'Option<RouteDescriptor>','selected_app':'Option<Application>','display':'Option<DisplayInfo>','statistics':'MediaStatistics','error':'Option<MediaError>'})
 tagged('events', 'MediaEventKind', {
@@ -138,6 +140,8 @@ def object_schema(fields):
 PREAMBLE = '// SPDX-License-Identifier: AGPL-3.0-only\n// 由 tools/generate_models.py 生成；修改字段表后重新生成。\nuse crate::*;\nuse serde::{Deserialize, Serialize};\n\n'
 DERIVE = '#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]\n'
 
+OPTIONAL_FIELDS = {('MediaStatistics', 'reception'), ('MediaSnapshot', 'display'), ('ClientReceptionStatistics', 'local_cursor')}
+
 def generate():
     defs = {name:{'type':'integer','minimum':1,'maximum':18446744073709551615} for name in IDS}
     defs['SchemaVersion']={'type':'integer','const':1}
@@ -156,14 +160,14 @@ def generate():
                 for field,spec in data.items():
                     ty,_=parts(spec)
                     # 默认的 Option 缺字段行为会与 schema 的必填 null 不一致。
-                    if (name, field) in {('MediaStatistics', 'reception'), ('MediaSnapshot', 'display')}:
+                    if (name, field) in OPTIONAL_FIELDS:
                         text += '    #[serde(default, skip_serializing_if = "Option::is_none")]\n'
                     elif ty.startswith('Option<'):
                         text += '    #[serde(deserialize_with = "crate::validation::required_option")]\n'
                     text += f'    pub {field}: {ty},\n'
                 text += '}\n\n'
                 defs[name]=object_schema(data)
-                for owner, field in [('MediaStatistics', 'reception'), ('MediaSnapshot', 'display')]:
+                for owner, field in OPTIONAL_FIELDS:
                     if name == owner: defs[name]['required'].remove(field)
             elif kind=='enum':
                 text += '#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]\n#[serde(rename_all = "snake_case")]\n' + f'pub enum {name} {{\n'

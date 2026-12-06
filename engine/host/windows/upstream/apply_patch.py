@@ -23,6 +23,7 @@ def main():
     here = Path(__file__).resolve().parent
     apply(args.source, here / '0001-oreach-controlled-host.patch', args.check)
     apply(args.source, here.parents[1] / 'session-certificate.patch', args.check)
+    apply(args.source, here / '0003-local-cursor.patch', args.check)
 
 
 if __name__ == '__main__':

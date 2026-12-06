@@ -6,10 +6,8 @@ import io.github.chenming0v0.oreach.domain.MediaInputBarrier
 import io.github.chenming0v0.oreach.domain.MediaTarget
 import java.awt.Canvas
 import java.awt.Cursor
-import java.awt.Point
-import java.awt.Toolkit
 import java.awt.event.*
-import java.awt.image.BufferedImage
+import io.github.chenming0v0.oreach.domain.StreamPointerBounds
 import java.text.CharacterIterator
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.json.*
@@ -21,8 +19,8 @@ class DesktopInputMapper(
     private val canvas: Canvas,
     private val mediaId: ULong,
     private val generation: ULong,
-    private val videoWidth: Int,
-    private val videoHeight: Int,
+    videoWidth: Int,
+    videoHeight: Int,
     private val send: suspend (String) -> Unit,
     private val onFailure: (Throwable) -> Unit,
     private val isActive: () -> Boolean = { true },
@@ -31,6 +29,12 @@ class DesktopInputMapper(
     private val queue = DesktopInputQueue(mediaId, generation, send, onFailure, inputBarrier)
     private val target = MediaTarget(mediaId, generation)
     private var inputToken: InputPauseToken? = null
+    private var videoWidth = videoWidth
+    private var videoHeight = videoHeight
+    private var displayWidth = videoWidth
+    private var displayHeight = videoHeight
+    private var bounds = StreamPointerBounds(displayWidth, displayHeight, videoWidth, videoHeight)
+    private var localCursor = false
     private var relative = false
     private var textMode = false
     private var systemKeys = false
@@ -44,10 +48,6 @@ class DesktopInputMapper(
     private var highSurrogate: Char? = null
     private val keys = ConcurrentHashMap.newKeySet<Int>()
     private val buttons = ConcurrentHashMap.newKeySet<Int>()
-    private val blankCursor: Cursor? = runCatching {
-        val image = BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB)
-        Toolkit.getDefaultToolkit().createCustomCursor(image, Point(0, 0), "oreach-hidden-pointer")
-    }.getOrNull()
     private val systemHook: WindowsSystemKeyHook? =
         if (System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)) {
             WindowsSystemKeyHook(
@@ -73,12 +73,33 @@ class DesktopInputMapper(
         return token != null
     }
     private fun enqueue(value: JsonObject) { if (inputReady()) queue.enqueue(value) }
+    fun setDisplaySize(width: Int, height: Int) {
+        displayWidth = width
+        displayHeight = height
+        bounds = StreamPointerBounds(width, height, videoWidth, videoHeight)
+    }
+    fun setPresentation(width: Int, height: Int, localCursor: Boolean) {
+        if (videoWidth == width && videoHeight == height && this.localCursor == localCursor) return
+        videoWidth = width
+        videoHeight = height
+        bounds = StreamPointerBounds(displayWidth, displayHeight, width, height)
+        this.localCursor = localCursor
+        applyCursor()
+        syncAbsolutePointer()
+    }
+    private fun syncAbsolutePointer() {
+        if (relative || !focused || !inputReady()) return
+        val point = runCatching { canvas.mousePosition }.getOrNull() ?: return
+        sendPosition(point.x, point.y, clamp = false)
+    }
     fun setRelativeMouse(value: Boolean) {
         if (relative == value) return
+        if (focused) releaseAll()
         relative = value
         previous = null
         warpTarget = null
         applyCursor()
+        syncAbsolutePointer()
     }
     fun setTextMode(value: Boolean) {
         if (textMode == value) return
@@ -86,6 +107,7 @@ class DesktopInputMapper(
         textMode = value
         canvas.enableInputMethods(value)
         if (value) canvas.requestFocusInWindow()
+        syncAbsolutePointer()
     }
     fun setSystemKeys(value: Boolean) {
         if (systemKeys == value) return
@@ -97,52 +119,70 @@ class DesktopInputMapper(
     }
     private fun applyCursor() {
         runCatching {
-            canvas.cursor = if (relative && focused) blankCursor ?: Cursor.getDefaultCursor() else Cursor.getDefaultCursor()
+            // Windows 独立合成本机指针，即使 SDL 暂停呈现也能跟手。
+            canvas.cursor = when {
+                !focused -> Cursor.getDefaultCursor()
+                relative || !localCursor -> DesktopCursors.hidden
+                else -> DesktopCursors.arrow
+            }
         }
     }
     private fun obtainRobot(): java.awt.Robot? = robot ?: runCatching {
         java.awt.Robot(canvas.graphicsConfiguration.device)
     }.getOrNull()?.also { robot = it }
-    private fun move(e: MouseEvent) {
-        if (!inputReady()) return
+    private fun moveRelative(e: MouseEvent) {
         val last = previous
         previous = e.x to e.y
-        if (relative) {
-            if (warpTarget == (e.x to e.y)) { warpTarget = null; return }
-            if (last != null) enqueue(event("mouse_relative") {
-                put("dx", (e.x - last.first).coerceIn(-32768, 32767))
-                put("dy", (e.y - last.second).coerceIn(-32768, 32767))
-            })
-            if (canvas.isFocusOwner && (e.x < 8 || e.y < 8 || e.x >= canvas.width - 8 || e.y >= canvas.height - 8)) {
-                val center = canvas.width / 2 to canvas.height / 2
-                val origin = canvas.locationOnScreen
-                val pointer = obtainRobot() ?: return
-                warpTarget = center
-                previous = center
-                runCatching { pointer.mouseMove(origin.x + center.first, origin.y + center.second) }
-            }
-            return
+        if (warpTarget == (e.x to e.y)) { warpTarget = null; return }
+        if (last != null) enqueue(event("mouse_relative") {
+            put("dx", (e.x - last.first).coerceIn(-32768, 32767))
+            put("dy", (e.y - last.second).coerceIn(-32768, 32767))
+        })
+        if (canvas.isFocusOwner && (e.x < 8 || e.y < 8 || e.x >= canvas.width - 8 || e.y >= canvas.height - 8)) {
+            val center = canvas.width / 2 to canvas.height / 2
+            val origin = canvas.locationOnScreen
+            val pointer = obtainRobot() ?: return
+            warpTarget = center
+            previous = center
+            runCatching { pointer.mouseMove(origin.x + center.first, origin.y + center.second) }
         }
+    }
+    private fun move(e: MouseEvent): Boolean {
+        if (!inputReady()) return false
+        if (!relative) return sendPosition(e.x, e.y, clamp = buttons.isNotEmpty())
+        moveRelative(e)
+        return true
+    }
+    private fun sendPosition(pointerX: Int, pointerY: Int, clamp: Boolean): Boolean {
         val scale = min(canvas.width.toDouble() / videoWidth, canvas.height.toDouble() / videoHeight)
         val width = videoWidth * scale
         val height = videoHeight * scale
-        if (width <= 1 || height <= 1) return
-        val x = ((e.x - (canvas.width - width) / 2) / (width - 1)).coerceIn(0.0, 1.0)
-        val y = ((e.y - (canvas.height - height) / 2) / (height - 1)).coerceIn(0.0, 1.0)
-        enqueue(event("mouse_absolute") { put("x", x)
-            put("y", y)
+        if (width <= 1 || height <= 1) return false
+        val x = ((pointerX - (canvas.width - width) / 2) / (width - 1)).toFloat()
+        val y = ((pointerY - (canvas.height - height) / 2) / (height - 1)).toFloat()
+        if (!clamp && !bounds.contains(x, y)) return false
+        enqueue(event(if (localCursor) "mouse_virtual" else "mouse_absolute") {
+            put("x", x.coerceIn(bounds.left, bounds.right))
+            put("y", y.coerceIn(bounds.top, bounds.bottom))
             put("reference_width", videoWidth)
-            put("reference_height", videoHeight) })
+            put("reference_height", videoHeight)
+        })
+        return true
     }
     private val mouse = object : MouseAdapter() {
-        override fun mousePressed(e: MouseEvent) { canvas.requestFocusInWindow()
-            move(e)
-            button(e, true) }
-        override fun mouseReleased(e: MouseEvent) = button(e, false)
+        override fun mousePressed(e: MouseEvent) {
+            canvas.requestFocusInWindow()
+            if (move(e)) button(e, true)
+        }
+        override fun mouseReleased(e: MouseEvent) {
+            if (e.button !in buttons) return
+            if (!relative) move(e)
+            button(e, false)
+        }
         override fun mouseMoved(e: MouseEvent) { if (canvas.isFocusOwner) move(e) }
         override fun mouseDragged(e: MouseEvent) { if (canvas.isFocusOwner) move(e) }
         override fun mouseWheelMoved(e: MouseWheelEvent) {
-            if (!canvas.isFocusOwner) return
+            if (!canvas.isFocusOwner || (!relative && !move(e))) return
             val amount = (-e.preciseWheelRotation * 120).roundToInt().coerceIn(-32768, 32767)
             enqueue(event("wheel") { put("horizontal", if (e.isShiftDown) amount else 0)
                 put("vertical", if (e.isShiftDown) 0 else amount) })
@@ -268,6 +308,7 @@ class DesktopInputMapper(
         override fun focusGained(e: FocusEvent) {
             focused = true
             applyCursor()
+            syncAbsolutePointer()
             syncSystemKeys()
         }
         override fun focusLost(e: FocusEvent) {

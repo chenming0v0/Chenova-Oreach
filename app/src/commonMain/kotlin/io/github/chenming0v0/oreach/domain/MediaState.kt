@@ -29,6 +29,8 @@ data class MediaUiState(
     val retainsResources: Boolean get() = authorization != null
     val canPresent: Boolean get() = phase == MediaPhase.Streaming && firstFrame && !stopping && notice == null && authorization?.role == MediaRole.Client
     val canControl: Boolean get() = !viewOnly && canPresent
+    val receivedFrameSize get() = currentTelemetry()?.frameSize
+    val supportsLocalCursor get() = currentTelemetry()?.supportsLocalCursor == true
 }
 
 internal fun JsonObject.mediaNumber(key: String, nonzero: Boolean = false): ULong {

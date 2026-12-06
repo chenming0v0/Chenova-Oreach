@@ -163,6 +163,12 @@ impl InputBatchRequest {
                     y,
                     reference_width,
                     reference_height,
+                }
+                | InputEvent::MouseVirtual {
+                    x,
+                    y,
+                    reference_width,
+                    reference_height,
                 } => {
                     norm(*x)
                         && norm(*y)

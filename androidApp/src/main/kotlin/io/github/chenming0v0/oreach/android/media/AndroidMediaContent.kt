@@ -60,6 +60,7 @@ internal fun AndroidMediaContent(port: AndroidMediaPort, shared: SharedMediaStat
             port.pipSurface.bind(auth, captureOwner, view)
             view.onOverlayInsetsChanged = options?.onOverlayInsetsChanged
             view.input.capabilities = local.input
+            view.input.supportsLocalCursor = local.supportsLocalCursor
             val width = local.remoteWidth
             val height = local.remoteHeight
             if (width != null && height != null) view.videoGeometry(local.videoWidth ?: width, local.videoHeight ?: height, width, height)

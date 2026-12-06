@@ -22,6 +22,7 @@ data class MediaUiState(
     val codec: String = "",
     val snapshot: String = "",
     val failure: String? = null,
+    val supportsLocalCursor: Boolean = false,
     val videoWidth: Int? = null,
     val videoHeight: Int? = null,
     val remoteWidth: Int? = null,

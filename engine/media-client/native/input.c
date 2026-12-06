@@ -15,7 +15,7 @@ void validate_inputs(Client& c,const Json& request) {
     for(const auto& e:events) {
         auto k=string(e,"kind",32); const char* cap=nullptr;
         if(k=="mouse_relative") { keys(e,{"kind","dx","dy"}); signed_value(e,"dx",-32768,32767); signed_value(e,"dy",-32768,32767); cap="relative_mouse"; }
-        else if(k=="mouse_absolute") { keys(e,{"kind","x","y","reference_width","reference_height"}); norm(e,"x"); norm(e,"y"); number(e,"reference_width",1,32767); number(e,"reference_height",1,32767); cap="absolute_mouse"; }
+        else if(k=="mouse_absolute" || k=="mouse_virtual") { keys(e,{"kind","x","y","reference_width","reference_height"}); norm(e,"x"); norm(e,"y"); number(e,"reference_width",1,32767); number(e,"reference_height",1,32767); cap="absolute_mouse"; }
         else if(k=="mouse_button") { keys(e,{"kind","button","action"}); button(e); down(e); cap="mouse_buttons"; }
         else if(k=="wheel") { keys(e,{"kind","horizontal","vertical"}); signed_value(e,"horizontal",-32768,32767); signed_value(e,"vertical",-32768,32767); cap="scroll"; }
         else if(k=="key") {
@@ -34,6 +34,11 @@ void validate_inputs(Client& c,const Json& request) {
     }
 }
 static void checked(int rc) { if(rc) throw Failure(rc==LI_ERR_UNSUPPORTED?-3:-25,13,"上游输入入队失败",rc); }
+static void cursor_mode(Client& c, bool local) {
+    if (c.local_cursor == local) return;
+    if (LiGetHostFeatureFlags() & OREACH_LOCAL_CURSOR_FEATURE) checked(oreach_send_cursor_mode(local));
+    c.local_cursor = local;
+}
 void release_inputs(Client& c) {
     int failure=0;
     for(size_t k=0;k<c.pressed_keys.size();k++) if(c.pressed_keys[k]) {
@@ -42,12 +47,19 @@ void release_inputs(Client& c) {
     }
     for(int b=1;b<=5;b++) if(c.pressed_buttons[b]) { int rc=LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE,b); if(!rc) c.pressed_buttons[b]=0; else failure=rc; }
     if(c.touched) { int rc=LiSendTouchEvent(LI_TOUCH_EVENT_CANCEL_ALL,0,0,0,0,0,0,LI_ROT_UNKNOWN); if(!rc) c.touched=false; else failure=rc; }
-    c.fallback_touch=false; checked(failure);
+    c.fallback_touch=false; cursor_mode(c, false); checked(failure);
 }
 static void send(Client& c,const Json& e) {
     const auto k=e["kind"].get<std::string>();
-    if(k=="mouse_relative") checked(LiSendMouseMoveEvent(e["dx"].get<short>(),e["dy"].get<short>()));
-    else if(k=="mouse_absolute") { int w=e["reference_width"],h=e["reference_height"]; checked(LiSendMousePositionEvent(std::lround(e["x"].get<double>()*(w-1)),std::lround(e["y"].get<double>()*(h-1)),w,h)); }
+    if (k == "mouse_relative") {
+        cursor_mode(c, false);
+        checked(LiSendMouseMoveEvent(e["dx"].get<short>(), e["dy"].get<short>()));
+    } else if (k == "mouse_absolute" || k == "mouse_virtual") {
+        cursor_mode(c, k == "mouse_virtual");
+        int w = e["reference_width"], h = e["reference_height"];
+        checked(LiSendMousePositionEvent(std::lround(e["x"].get<double>() * (w - 1)),
+                                         std::lround(e["y"].get<double>() * (h - 1)), w, h));
+    }
     else if(k=="mouse_button") { auto b=button(e); auto d=down(e); checked(LiSendMouseButtonEvent(d?BUTTON_ACTION_PRESS:BUTTON_ACTION_RELEASE,b)); c.pressed_buttons[b]=d; }
     else if(k=="wheel") { checked(LiSendHighResHScrollEvent(e["horizontal"].get<short>())); checked(LiSendHighResScrollEvent(e["vertical"].get<short>())); }
     else if(k=="key") {
@@ -58,6 +70,7 @@ static void send(Client& c,const Json& e) {
         // 保持 UTF-8 字符边界，并给 ENet/加密/route 封套留下空间。
         while(pos<text.size()) { size_t n=std::min<size_t>(128,text.size()-pos); while(pos+n<text.size() && ((uint8_t)text[pos+n]&0xc0)==0x80) --n; checked(LiSendUtf8TextEvent(text.data()+pos,(unsigned)n)); pos+=n; }
     } else if(k=="touch") {
+        cursor_mode(c, false);
         int action=touch_action(e); uint32_t id=e["pointer_id"]; float x=e["x"],y=e["y"];
         if(c.input_caps["touch"].get<bool>() && (LiGetHostFeatureFlags()&LI_FF_PEN_TOUCH_EVENTS)) {
             checked(LiSendTouchEvent(action,id,x,y,e["pressure"],e["contact_major"],e["contact_minor"],e["rotation_degrees"].is_null()?LI_ROT_UNKNOWN:e["rotation_degrees"].get<uint16_t>())); c.touched=action!=LI_TOUCH_EVENT_CANCEL_ALL;

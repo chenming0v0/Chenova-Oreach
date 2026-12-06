@@ -21,7 +21,6 @@ import io.github.chenming0v0.oreach.android.service.SessionController
 import io.github.chenming0v0.oreach.ffi.MediaAuthorizationPhase
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.*
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -85,8 +84,7 @@ class MediaCoordinator(
     )
     val inputEnabled: Boolean get() = productionInput.enabled
     private var accepted = CompletableDeferred<String>()
-    private data class QueuedInput(val batch: String, val ticket: AndroidProductionInput.Ticket)
-    private val inputQueue = Channel<QueuedInput>(64)
+    private val inputQueue = AndroidInputQueue()
     private var lease: NativeEnginePort.Lease? = null
     @Volatile private var authorization: ULong? = null
     @Volatile private var capture: HostCaptureBridge? = null
@@ -108,7 +106,8 @@ class MediaCoordinator(
     }
 
     init { scope.launch {
-        for (queued in inputQueue) {
+        while (isActive) {
+            val queued = inputQueue.take()
             val batch = queued.batch
             val request = JSONObject(batch)
             val current = state.value
@@ -132,11 +131,11 @@ class MediaCoordinator(
         if (cancelled) return
         val request = JSONObject(batch)
         val target = MediaTarget(request.getString("media_id").toULong(), request.getString("generation").toULong())
-        val releaseOnly = request.getJSONArray("events").let { events ->
-            (0 until events.length()).all { events.getJSONObject(it).getString("kind") == "release_all" }
-        }
+        val events = request.getJSONArray("events")
+        val releaseOnly = (0 until events.length()).all { events.getJSONObject(it).getString("kind") == "release_all" }
+        val positionOnly = events.length() == 1 && events.getJSONObject(0).getString("kind") == "mouse_virtual"
         val ticket = productionInput.capture(target, releaseOnly) ?: return
-        if (!inputQueue.trySend(QueuedInput(batch, ticket)).isSuccess) {
+        if (!inputQueue.offer(AndroidInputQueue.Entry(batch, ticket, positionOnly))) {
             fail(IllegalStateException("queue_full: 输入队列已满，会话正在停止以释放按下状态"))
             stop("input_queue_full")
         }
@@ -286,6 +285,7 @@ class MediaCoordinator(
         }
         mutable.update { if (cancelled || it.mediaId != state.mediaId || it.generation != state.generation) it else it.copy(phase = phase, snapshot = raw,
             presented = presented, audioPlayed = stats.getLong("audio_frames_played"),
+            supportsLocalCursor = reception?.optBoolean("local_cursor") == true,
             videoWidth = reception?.optInt("width")?.takeIf { it in 1..32767 },
             videoHeight = reception?.optInt("height")?.takeIf { it in 1..32767 },
             audioCaptured = stats.getLong("audio_frames_captured"), audioSource = stats.optString("audio_source", "none"),

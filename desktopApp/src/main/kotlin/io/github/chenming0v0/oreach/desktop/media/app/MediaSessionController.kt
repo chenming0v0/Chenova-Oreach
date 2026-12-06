@@ -137,7 +137,16 @@ internal class MediaSessionController(
                 }.toString()))
                 observation = observation.events(events, active)
                 // 每轮读取当前snapshot，同时覆盖事件gap与Closed终态保留。
-                observation = observation.snapshot(jsonObject(backend.request("media.snapshot", active.json())))
+                val snapshot = jsonObject(backend.request("media.snapshot", active.json()))
+                observation = observation.snapshot(snapshot)
+                val reception = (snapshot["statistics"] as? JsonObject)?.get("reception") as? JsonObject
+                if (reception != null) {
+                    val w = reception["width"]?.jsonPrimitive?.intOrNull
+                    val h = reception["height"]?.jsonPrimitive?.intOrNull
+                    if (w != null && h != null && w in 1..32767 && h in 1..32767) {
+                        lifecycle?.input?.setPresentation(w, h, reception["local_cursor"] == JsonPrimitive(true))
+                    }
+                }
                 if (observation.phase == "closed") { busy = false; return }
             }
             delay(100)

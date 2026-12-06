@@ -61,6 +61,8 @@ pub struct ClientReceptionStatistics {
     pub round_trip_ms: Option<u32>,
     #[serde(deserialize_with = "crate::validation::required_option")]
     pub packet_loss_percent: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_cursor: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

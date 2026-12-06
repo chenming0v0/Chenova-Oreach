@@ -3,6 +3,7 @@
 #include "oreach_media_v1.h"
 #include "oreach_upstream.h"
 #include "video_statistics.h"
+#include "cursor_mode.h"
 extern "C" {
 #include "client.h"
 #include "http.h"
@@ -82,6 +83,7 @@ struct Client {
     uint64_t video_bytes=0, last_statistics_us=0; uint32_t video_width=0, video_height=0;
     std::array<uint8_t,512> pressed_keys{};
     std::array<uint8_t,6> pressed_buttons{};
+    bool local_cursor=false; // 仅由输入线程读写。
     bool touched=false, fallback_touch=false;
     uint32_t fallback_pointer=0;
 };

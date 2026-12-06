@@ -3,6 +3,8 @@ package io.github.chenming0v0.oreach.android.media.client
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.RectF
 import android.os.Build
 import android.text.InputType
 import android.view.KeyEvent
@@ -49,6 +51,8 @@ class AndroidMediaView internal constructor(
     private val captureState: (AndroidMediaView, Boolean?) -> Unit = { _, _ -> },
 ) : FrameLayout(context), SurfaceHolder.Callback {
     val surfaceView = SurfaceView(context)
+    private val cursorPainter = CursorPainter(resources.displayMetrics.density)
+    private val cursorFrame = RectF()
     private var remoteWidth = 1280
     private var remoteHeight = 720
     private var inputWidth = 1280
@@ -87,6 +91,20 @@ class AndroidMediaView internal constructor(
         isFocusable = true; isFocusableInTouchMode = true
         clipChildren = true; clipToPadding = true
         addView(surfaceView); surfaceView.holder.addCallback(this)
+        input.cursor.onChange = { postInvalidateOnAnimation() }
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        val saved = canvas.save()
+        canvas.clipRect(paddingLeft, paddingTop, width - paddingRight, height - paddingBottom)
+        cursorPainter.draw(canvas, cursorFrame, input.cursor)
+        canvas.restoreToCount(saved)
+    }
+
+    override fun onResolvePointerIcon(event: MotionEvent, pointerIndex: Int): PointerIcon? {
+        if (input.hidesSystemPointer(event.getX(pointerIndex), event.getY(pointerIndex))) return nullPointerIcon
+        return super.onResolvePointerIcon(event, pointerIndex)
     }
 
     fun videoGeometry(width: Int, height: Int, referenceWidth: Int = width, referenceHeight: Int = height) {
@@ -140,6 +158,7 @@ class AndroidMediaView internal constructor(
             viewport.reset()
             applyViewport(releaseInput = false)
         }
+        input.showTrackpadCursor()
     }
 
     fun refreshPointerCaptureState() {
@@ -186,9 +205,11 @@ class AndroidMediaView internal constructor(
         surfaceView.translationX = viewport.panX
         surfaceView.translationY = viewport.panY
         val displayed = viewport.displayRect().toAndroidRectF().apply { offset(paddingLeft.toFloat(), paddingTop.toFloat()) }
+        cursorFrame.set(displayed)
+        if (input.cursor.visible) postInvalidateOnAnimation()
         publishOverlayInsets(displayed.left.roundToInt().coerceIn(paddingLeft, width - paddingRight))
         if (releaseInput || inputGeometryDirty) {
-            input.geometry(displayed, inputWidth, inputHeight)
+            input.geometry(displayed, inputWidth, inputHeight, remoteWidth, remoteHeight)
             inputGeometryDirty = false
         } else input.transformedGeometry(displayed)
     }
