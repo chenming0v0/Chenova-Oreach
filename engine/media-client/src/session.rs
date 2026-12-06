@@ -444,6 +444,9 @@ impl MoonlightClient {
                 slot.active = Some(s.clone());
                 restart
             };
+            request
+                .route
+                .set_video_bitrate(request.options.bitrate_kbps);
             let monitor = s.clone();
             let monitor_inner = inner.clone();
             tokio::spawn(async move {

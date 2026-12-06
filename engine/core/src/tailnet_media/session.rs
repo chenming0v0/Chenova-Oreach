@@ -42,6 +42,8 @@ struct State {
     identity_checked: Instant,
     last_heartbeat: Instant,
     identity_timeouts: u64,
+    video: oreach_media_transport::TailnetVideoCounters,
+    final_video: Option<Value>,
     ended_at: Option<Instant>,
     end_reason: Option<&'static str>,
     lease: Option<std::sync::Weak<SessionLease>>,
@@ -86,6 +88,8 @@ impl Session {
                 identity_checked: now,
                 last_heartbeat: now,
                 identity_timeouts: 0,
+                video: Default::default(),
+                final_video: None,
                 ended_at: None,
                 end_reason: None,
                 lease: None,
@@ -93,6 +97,9 @@ impl Session {
                 error: None,
             }),
         })
+    }
+    pub(super) fn video_counters(&self) -> oreach_media_transport::TailnetVideoCounters {
+        self.state.lock().unwrap().video.clone()
     }
     pub(crate) fn phase(&self) -> Phase {
         self.state.lock().unwrap().phase

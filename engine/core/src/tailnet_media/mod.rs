@@ -50,6 +50,7 @@ impl TailnetMediaOwner {
             peer_ip: identity.peer_ip,
             local_ip: identity.local_ip,
             max_datagram_size: self.session.context.max_datagram_size,
+            video: self.session.video_counters(),
         })
     }
     pub fn cancel(&self) {

@@ -22,6 +22,8 @@ type resource struct {
 	tcpPeer   string
 	done      chan struct{}
 	once      sync.Once
+	// 小缓冲读取需要先接住整个 UDP 包才能判断截断，临时空间由 readGate 独占。
+	udpScratch []byte
 	// 仅在 writeGate 内访问；FIN成功后拒绝后续写入并允许重复半关闭。
 	writeClosed bool
 }
@@ -298,8 +300,12 @@ func (r *Runtime) Read(id uint64, buf []byte, ms int, cancelID uint64) (count in
 	restore := deadline(ctx, set)
 	defer restore()
 	target := buf
-	if s.udp {
-		target = make([]byte, MaxIO)
+	buffered := s.udp && len(buf) < MaxIO
+	if buffered {
+		if s.udpScratch == nil {
+			s.udpScratch = make([]byte, MaxIO)
+		}
+		target = s.udpScratch
 	}
 	var addr net.Addr
 	if s.packet != nil {
@@ -315,10 +321,10 @@ func (r *Runtime) Read(id uint64, buf []byte, ms int, cancelID uint64) (count in
 	if ctx.Err() != nil && count == 0 {
 		err = ctx.Err()
 	}
-	if s.udp && count > len(buf) {
-		return 0, "", fail("buffer_too_small")
-	}
-	if s.udp {
+	if buffered {
+		if count > len(buf) {
+			return 0, "", fail("buffer_too_small")
+		}
 		copy(buf, target[:count])
 	}
 	if addr != nil {

@@ -83,13 +83,15 @@ class RemoteMediaLogTest {
         val log = RemoteConnectionLog { line, durable -> output += line to durable }
         val reply = """{"status":"media_terminated","state":"expired","error":"authorization_expired","diagnostics":{
             "end_reason":"identity_refresh_timeout","heartbeat_sent":3,"heartbeat_received":3,"heartbeat_acknowledged":2,
-            "identity_age_ms":3001,"identity_timeouts":2,"secret":"private","ack_age_ms":"private-address"}}"""
+            "identity_age_ms":3001,"identity_timeouts":2,"secret":"private","ack_age_ms":"private-address",
+            "video":{"video_ts_rx":512,"video_local_tx":510,"video_rx_full":1,"video_rx_expired":1,"peer":"private-peer"}}}"""
         log.completed("tailnet.cancel", reply)
         repeat(3) { log.completed("tailnet.get", reply) }
         val health = output.single { it.first.startsWith("remote.tailnet.health") }
         assertTrue(health.second)
         assertTrue(health.first.contains("end_reason=identity_refresh_timeout"))
         assertTrue(health.first.contains("identity_timeouts=2"))
+        assertTrue(health.first.contains("video_ts_rx=512 video_local_tx=510 video_rx_full=1 video_rx_expired=1"))
         assertFalse(output.toString().contains("private"))
     }
 

@@ -787,10 +787,20 @@ impl Worker {
             return;
         }
         let session = self.session.as_mut().unwrap();
-        let (active, disconnected) = {
+        let (active, disconnected, bitrate) = {
             let seen = session.process.observation.lock().unwrap();
-            (seen.active, seen.disconnected)
+            (
+                seen.active,
+                seen.disconnected,
+                seen.modes.encoder_bitrate_kbps(),
+            )
         };
+        if let Some(kbps) = bitrate {
+            let route = self.shared.control.lock().unwrap().route.clone();
+            if let Some(route) = route {
+                route.set_video_bitrate(kbps);
+            }
+        }
         if active > session.active {
             let p = &session.request.endpoint.ports;
             let ok = [p.video, p.control, p.audio]

@@ -71,7 +71,11 @@ internal class RemoteConnectionLog(private val record: (String, Boolean) -> Unit
     @Synchronized private fun health(value: JsonObject, status: String) {
         val now = System.nanoTime() / 1_000_000
         val terminal = status == "media_terminated"
-        val event = "remote.tailnet.health status=$status" + value.diagnosticFields(
+        val video = (value["video"] as? JsonObject)?.diagnosticFields(numbers = listOf(
+            "video_local_rx", "video_ts_tx", "video_tx_full", "video_tx_expired", "video_tx_send_dropped",
+            "video_ts_rx", "video_local_tx", "video_rx_full", "video_rx_expired", "video_rx_send_dropped",
+        )).orEmpty()
+        val event = "remote.tailnet.health status=$status" + video + value.diagnosticFields(
             codes = listOf("end_reason"),
             numbers = listOf("heartbeat_sent", "heartbeat_received", "heartbeat_acknowledged", "last_heartbeat_age_ms", "ack_age_ms", "identity_age_ms", "identity_timeouts"))
         if (terminal) {

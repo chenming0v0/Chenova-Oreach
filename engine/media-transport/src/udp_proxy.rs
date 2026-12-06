@@ -110,15 +110,15 @@ fn start_channel(
             } else if let Some(target) = *lock(&mapping) {
                 socket.send_to(&packet.bytes, target)
             } else {
-                route.counters.dropped[index(channel)].fetch_add(1, Ordering::Relaxed);
+                queue.delivery_dropped(&route.counters);
                 continue;
             };
             match result {
                 Ok(n) if n == packet.bytes.len() => {
-                    route.counters.forwarded[index(channel)].fetch_add(1, Ordering::Relaxed);
+                    queue.forwarded(&route.counters);
                 }
                 Err(err) if lost_local_datagram(&err) => {
-                    route.counters.dropped[index(channel)].fetch_add(1, Ordering::Relaxed);
+                    queue.delivery_dropped(&route.counters);
                 }
                 Err(err) => {
                     route.fail(io_error(err));
@@ -195,7 +195,7 @@ fn start_channel(
                     let net = network.as_ref().expect("Tailnet准备了三路socket");
                     let peer = lock(&net.peer).clone();
                     if route.role == MediaRole::Host && peer.is_none() {
-                        route.counters.dropped[index(channel)].fetch_add(1, Ordering::Relaxed); continue;
+                        queue.delivery_dropped(&route.counters); continue;
                     }
                     let target = if route.role == MediaRole::Host { peer.as_deref() } else { None };
                     net.socket.write(&bytes, target, POLL.as_millis() as u32, None).map_err(tunnel_error)
@@ -203,8 +203,8 @@ fn start_channel(
                 }
             };
             match result {
-                Ok(()) => { route.counters.forwarded[index(channel)].fetch_add(1, Ordering::Relaxed); }
-                Err(err) if matches!(err.code, Code::QueueFull | Code::Timeout) => { route.counters.dropped[index(channel)].fetch_add(1, Ordering::Relaxed); }
+                Ok(()) => queue.forwarded(&route.counters),
+                Err(err) if matches!(err.code, Code::QueueFull | Code::Timeout) => { queue.delivery_dropped(&route.counters); }
                 Err(err) if err.code == Code::MtuUnsupported => {
                     route.counters.oversize[index(channel)].fetch_add(1, Ordering::Relaxed);
                     // PMTU会在连接期间收缩，错误必须区分当前值与建路时的计划值。

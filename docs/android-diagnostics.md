@@ -24,7 +24,7 @@ ZIP 中的 `README.txt` 说明各文件用途：
 - `remote.media.event`：引擎事件序号、错误阶段及关闭原因；按序号保留错误与后续清理的先后关系。
 - `remote.media.snapshot`：状态或错误变化。
 - `remote.media.statistics`：每五秒及停止时记录接收、解码、呈现、音频、丢包和队列统计。
-- `remote.tailnet.health`：保活发送、接收、确认计数，距离最后保活、确认、身份复核的时间，以及快照查询超时累计数。终态数值固定在结束时。
+- `remote.tailnet.health` 记录保活、身份复核和本次会话两个方向的视频转发计数。电脑被控时，对照 Windows 的 `video_local_rx`（接收本地宿主包）、`video_ts_tx`（成功交给 TS）和 Android 的 `video_ts_rx`（从 TS 收到有效包）、`video_local_tx`（成功交给本地播放器端口）。`video_tx_*` 与 `video_rx_*` 分别记录向 TS 和向本地转发时的 `full`（队列满）、`expired`（超时）及 `send_dropped`（无目的端或投递失败丢包）。各值按本次授权累计。
 
 Tailnet 诊断的 `end_reason` 区分 `identity_refresh_timeout`（复核有效期耗尽）、`identity_refresh_failed`（明确复核失败）、`heartbeat_receive_timeout`、`heartbeat_ack_timeout`、`heartbeat_send_failed`、`heartbeat_invalid`、`control_send_failed` 和 `control_receive_failed`。身份快照单次查询超时会在原有三秒有效期内重试；失败不延长有效期，明确身份变更立即撤销。
 

@@ -10,6 +10,7 @@ impl State {
         }
         self.phase = phase;
         self.ended_at = Some(std::time::Instant::now());
+        self.final_video = Some(self.video.diagnostics());
         self.end_reason.get_or_insert(match phase {
             Phase::Rejected => "authorization_denied",
             Phase::Cancelled => "cancelled",
@@ -76,6 +77,8 @@ mod tests {
             identity_checked: now,
             last_heartbeat: now,
             identity_timeouts: 0,
+            video: Default::default(),
+            final_video: None,
             ended_at: None,
             end_reason: None,
             lease: None,

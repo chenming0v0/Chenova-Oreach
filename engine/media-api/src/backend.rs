@@ -116,6 +116,8 @@ pub trait HostBackend: Send + Sync {
 /// 02拥有监听器和工作线程；最后一个引用 Drop 仅可发取消，不代替 close 的 join。
 pub trait RouteResource: Cancellation {
     fn validate(&self, descriptor: &RouteDescriptor) -> MediaResult<()>;
+    /// 已知视频码率时调整本地转发预算，不改变协商参数。
+    fn set_video_bitrate(&self, _kbps: u32) {}
 }
 pub struct RouteLease {
     descriptor: RouteDescriptor,
@@ -135,6 +137,9 @@ impl RouteLease {
     }
     pub fn validate(&self) -> MediaResult<()> {
         self.resource.validate(&self.descriptor)
+    }
+    pub fn set_video_bitrate(&self, kbps: u32) {
+        self.resource.set_video_bitrate(kbps);
     }
     pub fn cancel(&self) {
         self.resource.cancel();

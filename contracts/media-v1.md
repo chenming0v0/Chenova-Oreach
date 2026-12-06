@@ -65,7 +65,7 @@ B+1管理Web UI不在合同内，禁止转发。LocalGameStreamEndpoint含loopba
 - TCP：u32大端长度（1..1024）+ UTF-8 `TcpRouteHeader` JSON，示例`{"schema_version":1,"media_id":7,"generation":2,"channel":"https"}`，之后原始字节直通。入站校验channel、lease和映射后才dial本机白名单。保留双向FIN半关闭。
 - UDP：固定10字节`[1:u8, channel:u8, wire_media_id:u64大端]` + 一整个原始UDP包。合法channel仅3/4/5。generation由当前认证session及不复用的wire ID映射校验，不能在同session复用ID绕过旧包隔离。不得添加自制分片、密码、ACK或重传。
 - 每路host使用独立已connect UDP socket；client学习common-c临时源端口，回包发该源端口。关闭即清除映射。每条认证QUIC只能有一个datagram reader，由35/02 dispatcher分发，不与诊断recv抢包。
-- 初始packet_size=1024、16字节倍数、强制REMOTE；01启用上游ENCFLG_ALL，rikey/IV只在内部原生对象传递。根据QUIC max_datagram_size减10字节检查真实最大video/audio/ENet包；需要时缩小video packet_size。超限不能截断，无法用上游MTU设置满足时返回mtu_unsupported。视频最多64包/50ms，音频和控制独立预算，取消可打断背压。
+- 初始packet_size=1024、16字节倍数、强制REMOTE；01启用上游ENCFLG_ALL，rikey/IV只在内部原生对象传递。根据QUIC max_datagram_size减10字节检查真实最大video/audio/ENet包；需要时缩小video packet_size。超限不能截断，无法用上游MTU设置满足时返回mtu_unsupported。视频排队时限为 50 ms。QUIC 视频队列最多 64 包。Tailnet 根据码率和协商包长计算 50 ms 的包数，限制在 64 至 4096 包，取得串流码率前按 500 Mbps 计算，存储按需分配。音频和控制独立预算，取消可打断背压。
 
 35→02精确需求：已mTLS验证且业务同意的session登记、generation撤销通知、独占媒体控制流、open_bi/accept_bi、单消费者DATAGRAM分发、send_datagram/max_datagram_size、可唤醒取消/close。适配实际35 API，不建立第二套QUIC身份或安全握手。
 

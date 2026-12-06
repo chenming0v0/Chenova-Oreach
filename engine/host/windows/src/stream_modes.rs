@@ -122,6 +122,10 @@ impl StreamModes {
                     .is_some_and(|t| t.accepted)
             })
     }
+    pub fn encoder_bitrate_kbps(&self) -> Option<u32> {
+        let bps = self.stream.as_ref()?.get("bitrate_bps")?.as_u64()?;
+        u32::try_from(bps.div_ceil(1000)).ok()
+    }
     pub fn matches_receipt(&self, receipt: &oreach_media_api::HostStreamReceiptV2) -> bool {
         !self.retired
             && !self.failed()

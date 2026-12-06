@@ -9,7 +9,7 @@ Windows 宿主记录远控会话的首次断线原因，以及已认证客户端
 默认目录为 `%LOCALAPPDATA%\Chenova\Oreach-Control\diagnostics`。使用 `--data-dir` 时，日志位于指定数据目录下的 `diagnostics`。
 
 - `engine.log`：首次媒体停止原因、此前阶段、错误阶段、上游错误码及帧数。
-- `tailnet.log`：每五秒保活状态和首次终止原因。授权终态直接落盘，不依赖界面轮询。
+- `tailnet.log` 每五秒记录保活状态和 `health.video` 视频转发计数，并在授权结束时记录首次终止原因。电脑被控时，用 `video_local_rx` 和 `video_ts_tx` 对照手机的 `video_ts_rx` 和 `video_local_tx`。两个方向各自记录队列满、过期和投递丢包，字段见 [Android 诊断日志](android-diagnostics.md)。
 - `host.log`：宿主输出分类、进程启动/退出、退出码、停止/强制终止以及健康检查来源。
 
 `host.handshake_completed` 记录媒体会话标识、代次、握手结果以及 `method=session_certificate`。重连成功时会清除本轮等待，失败原因保存在宿主诊断中。

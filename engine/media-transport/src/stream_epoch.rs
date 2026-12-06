@@ -72,13 +72,30 @@ impl StreamRouteEpoch {
         let cancel = stop.clone();
         let hook = state.stop.hook(move || cancel.cancel());
         let revision = key.revision;
+        let queue = |channel, outgoing| {
+            let queue = PacketQueue::for_revision(channel, revision);
+            if channel == MediaChannel::Video {
+                if let crate::route::Transport::Tailnet(binding) = &*state.transport {
+                    let counters = if outgoing {
+                        &binding.video.outgoing
+                    } else {
+                        &binding.video.incoming
+                    };
+                    return queue.with_tailnet_video(
+                        crate::video_queue::startup_capacity(state.mtu.video_packet_size),
+                        counters.clone(),
+                    );
+                }
+            }
+            queue
+        };
         Ok(Arc::new(Self {
             key,
             stop,
             jobs: Jobs::default(),
             active_tcp: AtomicUsize::new(0),
-            incoming: UDP.map(|channel| PacketQueue::for_revision(channel, revision)),
-            outgoing: UDP.map(|channel| PacketQueue::for_revision(channel, revision)),
+            incoming: UDP.map(|channel| queue(channel, false)),
+            outgoing: UDP.map(|channel| queue(channel, true)),
             local: Mutex::new(local),
             _session_cancel: hook,
         }))

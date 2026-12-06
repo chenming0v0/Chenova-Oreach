@@ -77,6 +77,7 @@ impl State {
             "ack_age_ms": now.saturating_duration_since(self.acknowledged_at).as_millis() as u64,
             "identity_age_ms": now.saturating_duration_since(self.identity_checked).as_millis() as u64,
             "identity_timeouts": self.identity_timeouts,
+            "video": self.final_video.clone().unwrap_or_else(|| self.video.diagnostics()),
         })
     }
 }
@@ -98,6 +99,8 @@ mod tests {
             identity_checked: now,
             last_heartbeat: now,
             identity_timeouts: 0,
+            video: Default::default(),
+            final_video: None,
             ended_at: None,
             end_reason: None,
             lease: None,
