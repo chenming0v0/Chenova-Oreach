@@ -35,8 +35,9 @@ internal class AndroidCurrentStreamConfiguration(
         }
         if (status.sessionId != attempt.key.sessionId || status.target != target ||
             status.phase != CurrentStreamPhase.Stable || !status.currentStreamUsable || initial !== saved) return
+        val liveBitrate = controller.supportsLiveBitrate(attempt.key, target)
         if (owner.attachCurrent(attempt.key, target, status.streamRevision)) {
-            owner.bindCurrentOptions(attempt.key, saved.options)
+            owner.bindCurrentOptions(attempt.key, saved.options, liveBitrate)
             controller.loadDisplays(target)
         }
     }

@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.chenming0v0.oreach.ui.integration.*
+import io.github.chenming0v0.oreach.ui.session.PreconnectStreamConfiguration
 import io.github.chenming0v0.oreach.domain.*
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
 import io.github.chenming0v0.oreach.ui.theme.*
@@ -80,6 +81,8 @@ fun PhoneDevicePage(state: PhoneUiState, device: PhoneDevice) {
         }
         if (device.assistanceUnknown) PText(TAILNET_PEER_READINESS, PhoneType.caption, c.onSurface2,
             Modifier.padding(bottom = 12.dp))
+        val quality = remember(state, device.id) { state.preconnectStreamConfiguration(state.resolveDevice(device.id)) }
+        PreconnectStreamConfiguration(quality)
         if (device.os == DeviceOs.Windows) WindowsDetail(state, device) else AndroidDetail(state, device)
     }
 }

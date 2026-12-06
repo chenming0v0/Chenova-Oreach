@@ -11,13 +11,15 @@ internal object CurrentStreamState {
         return state.copy(currentStream = CurrentStreamAttachment(requireNotNull(state.attempt), target, revision))
     }
 
-    fun bindOptions(state: StreamConfigurationState, key: StreamAttemptKey, options: CurrentStreamOptions): StreamConfigurationState? {
+    fun bindOptions(state: StreamConfigurationState, key: StreamAttemptKey, options: CurrentStreamOptions, liveBitrate: Boolean): StreamConfigurationState? {
         val attached = state.currentStream ?: return null
         if (!live(state) || !matches(state.attempt, key) || state.currentChange != null) return null
-        if (attached.options != null) return state.takeIf { attached.options == options }
+        if (attached.options != null) return state.takeIf { (state.startOptions ?: attached.options) == options }
         val submitted = state.submittedPreference ?: return null
         if (!options.matches(submitted)) return null
-        return state.copy(currentStream = attached.copy(options = options, qualityPreset = submitted.qualityPreset))
+        val active = state.waitingBitrate ?: submitted
+        return state.copy(currentStream = attached.copy(options = options.copy(bitrateKbps = active.bitrateKbps.toUInt()),
+            qualityPreset = active.qualityPreset, liveBitrate = liveBitrate))
     }
 
     fun begin(state: StreamConfigurationState, target: MediaTarget, value: StreamPreference?, requestId: String, displayId: String?):

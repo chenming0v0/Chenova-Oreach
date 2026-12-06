@@ -71,24 +71,32 @@ class StreamConfigurationOwner(secrets: SecretStore? = null) : StreamConfigurati
                 (current.attempt?.attemptRevision ?: 0) + 1)
             val next = current.copy(submittedPreference = current.nextPreference, attempt = key,
                 phase = StreamConfigurationPhase.Starting, capability = waitingCapability(), confirmed = null, error = null,
-                currentStream = null, currentChange = null, currentStreamRetired = false)
+                currentStream = null, currentChange = null, currentStreamRetired = false, startOptions = null, waitingBitrate = null)
             if (mutable.compareAndSet(current, next)) return StreamStartAttempt(key, requireNotNull(next.submittedPreference))
         }
     }
 
-    /** 精确交集在真实 offer 与本机能力到齐之后设置；调用者随后验证冻结偏好。 */
-    fun capabilities(key: StreamAttemptKey, value: StreamConfigurationCapability, display: StreamResolution? = null): Boolean = update(key) { current ->
-        val submitted = current.submittedPreference
-        if (current.phase != StreamConfigurationPhase.Starting || submitted == null) null else current.copy(
-            capability = value.copy(canChangeCurrent = false),
-            submittedPreference = StreamConfigurationPolicy.resolve(submitted, display, value),
-            nextPreference = StreamConfigurationPolicy.resolve(current.nextPreference, display, value),
-        )
+    /** 等候保存完成，在实际启动前核验最新选择，并返回与本次请求一致的参数。 */
+    suspend fun selectForStart(key: StreamAttemptKey, value: StreamConfigurationCapability, display: StreamResolution? = null): StreamPreference? =
+        preferenceGate.withLock { select(key, value, display) }
+
+    fun capabilities(key: StreamAttemptKey, value: StreamConfigurationCapability, display: StreamResolution? = null): Boolean =
+        select(key, value, display) != null
+
+    private fun select(key: StreamAttemptKey, value: StreamConfigurationCapability, display: StreamResolution?): StreamPreference? {
+        var selected: StreamPreference? = null
+        val accepted = update(key) { current ->
+            if (current.phase != StreamConfigurationPhase.Starting) return@update null
+            val preference = StreamConfigurationPolicy.resolve(current.nextPreference, display, value)
+            selected = preference
+            current.copy(capability = value.copy(canChangeCurrent = false), submittedPreference = preference, nextPreference = preference)
+        }
+        return selected.takeIf { accepted }
     }
 
-    fun submitted(key: StreamAttemptKey, target: MediaTarget): Boolean = update(key) { current ->
+    fun submitted(key: StreamAttemptKey, target: MediaTarget, options: CurrentStreamOptions? = null): Boolean = update(key) { current ->
         if (current.phase != StreamConfigurationPhase.Starting || target.generation != key.authorizationGeneration) null
-        else current.copy(attempt = current.attempt?.copy(target = target), phase = StreamConfigurationPhase.Submitted)
+        else current.copy(attempt = current.attempt?.copy(target = target), phase = StreamConfigurationPhase.Submitted, startOptions = options)
     }
 
     fun streaming(key: StreamAttemptKey, target: MediaTarget): Boolean = update(key) { current ->
@@ -112,8 +120,8 @@ class StreamConfigurationOwner(secrets: SecretStore? = null) : StreamConfigurati
     }
 
     /** 平台提交初次启动时使用的完整options；只绑定一次，不从next偏好回读。 */
-    fun bindCurrentOptions(key: StreamAttemptKey, options: CurrentStreamOptions): Boolean = update(key) {
-        CurrentStreamState.bindOptions(it, key, options)
+    fun bindCurrentOptions(key: StreamAttemptKey, options: CurrentStreamOptions, liveBitrate: Boolean = false): Boolean = update(key) {
+        CurrentStreamState.bindOptions(it, key, options, liveBitrate)
     }
 
     fun beginChange(target: MediaTarget, value: StreamPreference?, requestId: String,
@@ -125,6 +133,22 @@ class StreamConfigurationOwner(secrets: SecretStore? = null) : StreamConfigurati
             if (mutable.compareAndSet(current, next)) return submission
         }
     }
+
+    internal fun acceptedWaitingBitrate(key: CurrentStreamKey, value: StreamPreference): Boolean = update(key.attempt) { state ->
+        val stream = state.currentStream
+        if (state.currentStreamRetired || state.attempt?.target != key.target || state.currentChange?.pending == true ||
+            (stream != null && stream.streamRevision != key.fromStreamRevision)) return@update null
+        state.copy(waitingBitrate = value, currentStream = stream?.copy(
+            options = stream.options?.copy(bitrateKbps = value.bitrateKbps.toUInt()), qualityPreset = value.qualityPreset))
+    }
+
+    internal fun acceptedLiveBitrate(expected: CurrentStreamAttachment, options: CurrentStreamOptions, preset: String?): Boolean =
+        update(expected.attempt) { state ->
+            val stream = state.currentStream ?: return@update null
+            if (state.currentStreamRetired || stream.target != expected.target || stream.streamRevision != expected.streamRevision ||
+                stream.options != expected.options || state.currentChange?.pending == true) null
+            else state.copy(currentStream = stream.copy(options = options, qualityPreset = preset), currentChange = null)
+        }
 
     fun publishDisplays(key: StreamAttemptKey, target: MediaTarget, displays: SessionDisplays): Boolean = update(key) { state ->
         val stream = state.currentStream ?: return@update null
@@ -171,6 +195,6 @@ class StreamConfigurationOwner(secrets: SecretStore? = null) : StreamConfigurati
 
     private companion object {
         fun waitingCapability() = StreamConfigurationCapability(canConfigureNextStart = true,
-            reason = "连接时核验对端与本机能力；当前帧率尚未确认")
+            reason = "连接时核验双方能力")
     }
 }

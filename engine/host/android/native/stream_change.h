@@ -23,7 +23,7 @@ struct StreamLedger {
   bool initialized=false, normal_end=false, stop_expected=false, joined=false, configured=false;
   std::string process_instance, client_id, client_cert, phase="stable";
   nlohmann::json transaction, options, initial_options;
-  int rtsp_budget=0;
+  int rtsp_budget=0, audio_budget=0;
   std::chrono::steady_clock::time_point deadline{};
   std::map<std::string,std::pair<nlohmann::json,nlohmann::json>> replies;
 };

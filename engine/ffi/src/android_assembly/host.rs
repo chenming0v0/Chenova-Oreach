@@ -226,6 +226,28 @@ impl Host {
     }
 }
 impl HostStreamControl for Host {
+    fn supports_live_bitrate(&self) -> bool {
+        self.native.supports_live_bitrate()
+    }
+    fn set_live_bitrate(
+        &self,
+        lease: Arc<SessionLease>,
+        key: StreamKey,
+        budget: u32,
+    ) -> MediaFuture<'_, Option<u32>> {
+        Box::pin(async move {
+            let job = self.stream_job(&key)?;
+            if !Arc::ptr_eq(&job.lease, &lease) {
+                return Err(failure(
+                    MediaErrorCode::Unauthorized,
+                    "码率请求不属于当前媒体授权",
+                ));
+            }
+            let result = self.native.set_live_bitrate(lease, key, budget).await?;
+            job.check_media()?;
+            Ok(result)
+        })
+    }
     fn supported(&self) -> bool {
         HostStreamControl::supported(&self.native)
     }

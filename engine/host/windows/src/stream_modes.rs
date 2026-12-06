@@ -122,6 +122,11 @@ impl StreamModes {
                     .is_some_and(|t| t.accepted)
             })
     }
+    pub fn live_encoder_bitrate(&mut self, kbps: u32) {
+        if let Some(stream) = self.stream.as_mut() {
+            stream["bitrate_bps"] = json!(u64::from(kbps) * 1000);
+        }
+    }
     pub fn encoder_bitrate_kbps(&self) -> Option<u32> {
         let bps = self.stream.as_ref()?.get("bitrate_bps")?.as_u64()?;
         u32::try_from(bps.div_ceil(1000)).ok()

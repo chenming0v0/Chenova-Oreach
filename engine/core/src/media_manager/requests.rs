@@ -40,6 +40,24 @@ impl MediaManager {
             ));
         }
         match operation {
+            "media.bitrate.capability" => {
+                let request: StreamStatusRequestV2 = parse(payload)?;
+                request.validate()?;
+                json(
+                    self.stream_target(&request.session_id, &request.target)?
+                        .supports_live_bitrate(),
+                )
+            }
+            "media.bitrate.set" => {
+                let request: StreamChangeRequestV2 = parse(payload)?;
+                request.validate()?;
+                json(self.set_bitrate(request)?)
+            }
+            "media.bitrate.status" => {
+                let request: StreamStatusRequestV2 = parse(payload)?;
+                request.validate()?;
+                json(self.bitrate_status(request)?)
+            }
             "media.stream.change" => {
                 let request: StreamChangeRequestV2 = parse(payload)?;
                 request.validate()?;

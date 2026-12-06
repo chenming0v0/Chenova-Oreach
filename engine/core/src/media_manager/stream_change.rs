@@ -121,7 +121,9 @@ impl MediaManager {
             Some(StreamErrorCodeV2::SessionStopping)
         } else if state.stream.records.len() >= STREAM_CHANGE_MAX_REQUESTS {
             Some(StreamErrorCodeV2::AttemptLimit)
-        } else if state.stream.active.is_some() {
+        } else if state.stream.active.is_some()
+            || state.stream.bitrate.as_ref().is_some_and(|b| b.pending())
+        {
             Some(StreamErrorCodeV2::Busy)
         } else if request.expected_stream_revision != state.stream.key.revision {
             Some(StreamErrorCodeV2::StaleRevision)

@@ -44,6 +44,7 @@ pub(super) struct Control {
     pid: Option<u32>,
     pub(super) observation: Option<Arc<Mutex<crate::observation::Observation>>>,
     pub(super) stream_ready: bool,
+    pub(super) live_bitrate: bool,
     pub(super) display_switch: bool,
 }
 pub(super) struct Shared {

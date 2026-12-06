@@ -13,7 +13,7 @@ internal class AndroidStreamConfiguration(
     val owner: StreamConfigurationOwner = StreamConfigurationOwner(),
 ) {
 
-    fun validate(attempt: StreamStartAttempt, offer: JSONObject, nativeClient: JSONObject? = null): StreamPreference {
+    suspend fun validate(attempt: StreamStartAttempt, offer: JSONObject, nativeClient: JSONObject? = null): StreamPreference {
         check(offer.getString("session_id") == attempt.key.sessionId &&
             offer.getString("generation").toULong() == attempt.key.authorizationGeneration) { "可信画面offer上下文不匹配" }
         val display = displaySize(offer)
@@ -30,8 +30,7 @@ internal class AndroidStreamConfiguration(
             for (index in 0 until rows.length()) local.put(rows.getJSONObject(index))
         }
         val capability = capability(attempt, offer, local, now())
-        val resolved = StreamConfigurationPolicy.resolve(attempt.preference, display, capability)
-        check(owner.capabilities(attempt.key, capability, display)) { "cancelled: 启动配置已失效" }
+        val resolved = checkNotNull(owner.selectForStart(attempt.key, capability, display)) { "cancelled: 启动配置已失效" }
         StreamConfigurationPolicy.validateForStart(resolved, capability)?.let { error(it) }
         return resolved
     }

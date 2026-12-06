@@ -112,6 +112,12 @@ impl Running {
             ]),
         }
     }
+    pub fn supports_live_bitrate(&self) -> bool {
+        let state = self.auth.features.lock().unwrap();
+        [&state.local, &state.peer]
+            .iter()
+            .all(|f| f.as_ref().is_some_and(|f| f.supports("live_bitrate")))
+    }
     pub fn peer_supports_display_switch(&self) -> bool {
         let state = self.auth.features.lock().unwrap();
         state
@@ -185,6 +191,11 @@ pub(crate) async fn announce(run: &Arc<Running>, route: &RouteLease) -> MediaRes
         .clone()
         .filter(|_| run.role == MediaRole::Host);
     tokio::task::spawn_blocking(move || {
+        if auth.role == MediaRole::Client
+            || host.as_ref().is_some_and(|h| h.supports_live_bitrate())
+        {
+            features.features.insert("live_bitrate".into(), 2);
+        }
         let catalog = host
             .filter(|_| features.supports("stream_change"))
             .and_then(|host| host.displays(&auth.lease));

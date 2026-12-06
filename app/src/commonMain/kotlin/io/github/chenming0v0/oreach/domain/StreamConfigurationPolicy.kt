@@ -43,13 +43,19 @@ object StreamConfigurationPolicy {
         else -> null
     }
 
-    fun validateForStart(value: StreamPreference, capability: StreamConfigurationCapability): String? =
+    /** 尚无 offer 时允许保存本机偏好，实际启动仍必须通过双方能力校验。 */
+    fun validatePreference(value: StreamPreference, capability: StreamConfigurationCapability): String? =
         validate(value) ?: when {
             !capability.canConfigureNextStart -> capability.reason
             value.bitrateKbps !in capability.minBitrateKbps..capability.maxBitrateKbps -> "网络码率超出当前平台范围"
-            !capability.supports(value.mode) -> "双方尚未确认 ${value.width}×${value.height}@${value.fps} 可用"
+            capability.modes.isNotEmpty() && !capability.supports(value.mode) -> unsupportedMode(value)
             else -> null
         }
+
+    fun validateForStart(value: StreamPreference, capability: StreamConfigurationCapability): String? =
+        validatePreference(value, capability) ?: if (capability.modes.isEmpty()) unsupportedMode(value) else null
+
+    private fun unsupportedMode(value: StreamPreference) = "双方尚未确认 ${value.width}×${value.height}@${value.fps} 可用"
 
     /** v1 的 codec、位深、音频和包长保持原合同；这里只序列化已选请求。 */
     fun options(value: StreamPreference, audioEnabled: Boolean): String {

@@ -33,14 +33,14 @@ class AndroidStreamConfigurationTest {
         assertEquals("h264", value.getString("codec")); assertEquals(8, value.getInt("bit_depth"))
         assertFalse(value.getBoolean("hdr")); assertEquals("muted", value.getString("audio")); assertEquals(1024, value.getInt("packet_size"))
     }
-    @Test fun savedNextDoesNotChangeFrozenFourteenMbpsStart() = runBlocking {
+    @Test fun lowerBudgetDuringStartupIsUsedForThisConnection() = runBlocking {
         val platform = AndroidStreamConfiguration({ _, _ -> local(listOf(30)).toString() }, { 10 })
         val owner = platform.owner
         assertTrue(owner.saveNextStart(StreamPreference(bitrateKbps = 14000, qualityPreset = "超清")) is StreamChangeResult.SavedForNextStart)
         val attempt = owner.begin(auth())
         assertTrue(owner.saveNextStart(owner.streamConfiguration.value.nextPreference.copy(bitrateKbps = 8000, qualityPreset = "高清")) is StreamChangeResult.SavedForNextStart)
-        platform.validate(attempt, offer(Triple(1280, 720, 30)))
-        assertEquals(14000, JSONObject(streamOptions(attempt.preference, true)).getInt("bitrate_kbps"))
+        val selected = platform.validate(attempt, offer(Triple(1280, 720, 30)))
+        assertEquals(8000, JSONObject(streamOptions(selected, true)).getInt("bitrate_kbps"))
         assertEquals(8000, owner.streamConfiguration.value.nextPreference.bitrateKbps)
         val target = MediaTarget(7u, 1u)
         assertTrue(owner.submitted(attempt.key, target)); assertTrue(owner.streaming(attempt.key, target))
@@ -48,7 +48,7 @@ class AndroidStreamConfigurationTest {
         assertTrue(owner.changeCurrent(target, StreamPreference()) is StreamChangeResult.Unsupported)
         assertEquals(before, owner.streamConfiguration.value); assertNull(before.confirmed)
     }
-    @Test fun reported1080pDisplayReachesAndroidStartOptions() {
+    @Test fun reported1080pDisplayReachesAndroidStartOptions() = runBlocking {
         val platform = AndroidStreamConfiguration({ width, height -> JSONArray().put(JSONObject()
             .put("width", width).put("height", height).put("fps", 30).put("supported", true)).toString() })
         val attempt = platform.owner.begin(auth())
@@ -79,7 +79,7 @@ class AndroidStreamConfigurationTest {
         assertTrue(capability.modes.filter { it.role == MediaRole.Host }.all { it.level == StreamModeEvidenceLevel.LegacyOfferEnvelope })
         assertTrue(capability.modes.filter { it.role == MediaRole.Client }.all { it.level == StreamModeEvidenceLevel.DeviceDeclared })
     }
-    @Test fun staleOfferAndCallbackCannotAffectNewAttempt() {
+    @Test fun staleOfferAndCallbackCannotAffectNewAttempt() = runBlocking {
         val platform = AndroidStreamConfiguration({ _, _ -> local(listOf(30)).toString() })
         val first = platform.owner.begin(auth())
         platform.owner.failed(first.key, "失败"); platform.owner.closed(first.key)

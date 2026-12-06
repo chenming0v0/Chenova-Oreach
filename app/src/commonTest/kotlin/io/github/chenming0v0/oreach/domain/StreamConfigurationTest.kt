@@ -93,14 +93,17 @@ class StreamConfigurationTest {
         assertNotNull(StreamConfigurationPolicy.validateForStart(StreamPreference(), cap.copy(canConfigureNextStart = false)))
     }
 
-    @Test fun savingDuringStartOnlyChangesNextConnection() = runTest {
+    @Test fun selectionAtOfferUsesLatestSaveAndThenKeepsTheSubmittedOptions() = runTest {
         val owner = StreamConfigurationOwner()
         val started = owner.begin(MEDIA_AUTH)
         val saved = owner.saveNextStart(owner.streamConfiguration.value.nextPreference.copy(bitrateKbps = 14000, qualityPreset = "超清"))
         assertEquals(StreamChangeResult.SavedForNextStart(1), saved)
         assertEquals(8000, started.preference.bitrateKbps)
         assertEquals(8000, owner.streamConfiguration.value.submittedPreference?.bitrateKbps)
-        assertEquals(14000, owner.streamConfiguration.value.nextPreference.bitrateKbps)
+        val selected = owner.selectForStart(started.key, capability(started.preference.mode), null)
+        assertEquals(14000, selected?.bitrateKbps)
+        assertTrue(owner.submitted(started.key, MediaTarget(7u, MEDIA_AUTH.generation)))
+        assertEquals(selected, owner.streamConfiguration.value.submittedPreference)
         assertNull(owner.streamConfiguration.value.confirmed)
         assertTrue(owner.closed(started.key))
         val next = owner.begin(MEDIA_AUTH.copy(sessionId = "next-session"))

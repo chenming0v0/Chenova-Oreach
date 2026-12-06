@@ -103,6 +103,43 @@ impl HostStreamControl for AndroidHostBackend {
     fn supported(&self) -> bool {
         native::stream_command_symbol().is_some()
     }
+    fn supports_live_bitrate(&self) -> bool {
+        self.supported()
+    }
+    fn set_live_bitrate(
+        &self,
+        lease: Arc<SessionLease>,
+        key: StreamKey,
+        budget: u32,
+    ) -> MediaFuture<'_, Option<u32>> {
+        let this = self.clone();
+        worker::run(move || {
+            key.context.validate_for(&lease)?;
+            let _control = this.inner.control.lock().unwrap();
+            let handle = this.stream_handle(&key)?;
+            let q = json!({"schema":"oreach.host-stream.local","version":2,"kind":"set_bitrate",
+                "session_id":key.context.session_id,"generation":key.context.generation,"wire_media_id":key.context.wire_media_id,
+                "request_id":key.request_id,"stream_revision":key.revision,"budget_kbps":budget});
+            let reply = match native::stream_command(handle, &q) {
+                Err(e)
+                    if matches!(
+                        e.code,
+                        MediaErrorCode::Unsupported | MediaErrorCode::InvalidInput
+                    ) =>
+                {
+                    return Ok(None)
+                }
+                result => checked_reply(result?, &q, Some("applied"))?,
+            };
+            lease.validate()?;
+            let target = reply["observation"]["encoder_kbps"]
+                .as_u64()
+                .and_then(|v| u32::try_from(v).ok())
+                .filter(|v| *v > 0)
+                .ok_or_else(|| invalid("编码器未返回接受的目标码率"))?;
+            Ok(Some(target))
+        })
+    }
     fn prepare(
         &self,
         lease: Arc<SessionLease>,

@@ -20,7 +20,8 @@ internal fun CurrentStreamControls(state: RemoteSessionState, text: Color = Remo
     if (state.actions.changeCurrentStream == null && change == null) return
     val enabled = state.nextBitrateDraft == null && state.actions.changeCurrentStream != null && !config.currentStreamRetired && change?.pending != true
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        BasicText("将此配置应用到当前流", Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button) {
+        val retry = config.currentStream?.options?.matches(config.nextPreference) == false && enabled
+        if (retry) BasicText("应用已保存的画质", Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button) {
             state.applyCurrentStream()
         }.padding(vertical = 10.dp), style = TextStyle(fontSize = 13.sp,
             color = if (enabled) text else muted))

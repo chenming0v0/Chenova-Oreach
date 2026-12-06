@@ -63,7 +63,7 @@ class WindowsHostOfferConformanceTest {
         val configuration = AndroidStreamConfiguration()
         val attempt = configuration.owner.begin(MediaAuthorization("test-route", "test-profile", offer.getString("session_id"),
             "host", "key", MediaRole.Client, offer.getString("generation").toULong(), Long.MAX_VALUE))
-        val resolved = configuration.validate(attempt, offer)
+        val resolved = kotlinx.coroutines.runBlocking { configuration.validate(attempt, offer) }
         val display = offer.getJSONObject("display")
         val native = StreamResolution(display.getInt("width"), display.getInt("height"))
         val nativeMode = resolved.mode.copy(width = native.width, height = native.height)

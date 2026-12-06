@@ -37,8 +37,8 @@ internal class PreconnectRetryFixture(private val scope: TestScope, desktop: Boo
             starts += authorization
             val attempt = owner.begin(authorization)
             val capability = preconnectTestCapability(30)
-            check(owner.capabilities(attempt.key, capability))
-            StreamConfigurationPolicy.validateForStart(attempt.preference, capability)?.let { reason ->
+            val selected = checkNotNull(owner.selectForStart(attempt.key, capability))
+            StreamConfigurationPolicy.validateForStart(selected, capability)?.let { reason ->
                 check(owner.failed(attempt.key, reason))
                 throw InputFailure("unsupported")
             }

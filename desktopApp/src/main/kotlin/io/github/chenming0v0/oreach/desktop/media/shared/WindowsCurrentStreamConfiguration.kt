@@ -27,7 +27,9 @@ internal class WindowsCurrentStreamConfiguration(
     /** 初次真实呈现之后读取engine代次；旧运行时不提供v2时保留controller的Unsupported。 */
     suspend fun attach(stream: WindowsStreamConfiguration, target: MediaTarget): Boolean = try {
         val raw = transport.request(CurrentStreamRequests.statusOperation, stream.currentStatusRequest(target))
-        stream.attachCurrent(target, CurrentStreamStatus.parse(raw)).also { if (it) controller.loadDisplays(target) }
+        val status = CurrentStreamStatus.parse(raw)
+        val key = requireNotNull(controller.streamConfiguration.value.attempt)
+        stream.attachCurrent(target, status, controller.supportsLiveBitrate(key, target)).also { if (it) controller.loadDisplays(target) }
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {

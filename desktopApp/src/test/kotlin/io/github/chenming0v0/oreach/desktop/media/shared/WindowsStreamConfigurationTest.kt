@@ -302,7 +302,7 @@ class WindowsStreamConfigurationTest {
         }
     }
 
-    @Test fun preferenceIsFrozenBeforeDispatcherEntry() = runTest {
+    @Test fun preferenceSavedBeforeDispatcherEntryReachesTheNativeRequest() = runTest {
         val f = SharedMediaFixture(this); f.port.load()
         val starting = backgroundScope.async(start = CoroutineStart.UNDISPATCHED) { f.port.start(f.auth) }
         assertEquals(StreamConfigurationPhase.Starting, state(f).phase)
@@ -310,11 +310,11 @@ class WindowsStreamConfigurationTest {
         assertIs<StreamChangeResult.SavedForNextStart>(f.port.streamConfigurationPort.saveNextStart(
             state(f).nextPreference.copy(bitrateKbps = 14000, qualityPreset = "超清")))
         assertEquals(f.accepted, starting.await())
-        assertEquals(8000, jsonObject(f.backend.startedOptions).getValue("bitrate_kbps").jsonPrimitive.int)
+        assertEquals(14000, jsonObject(f.backend.startedOptions).getValue("bitrate_kbps").jsonPrimitive.int)
         f.port.release(f.auth)
     }
 
-    @Test fun savingAcrossEveryStartupWaitOnlyAffectsTheNextApproval() = runTest {
+    @Test fun savesBeforeNativeSubmissionReachThisStartAndLaterSavesReachNextStart() = runTest {
         for (wait in listOf("takeover", "surface", "offer", "capability", "native")) {
             val f = SharedMediaFixture(this); f.port.load()
             val gate = CompletableDeferred<Unit>()
@@ -333,7 +333,7 @@ class WindowsStreamConfigurationTest {
                 state(f).nextPreference.copy(bitrateKbps = 14000, qualityPreset = "超清")))
             assertEquals(frozen, state(f).submittedPreference)
             gate.complete(Unit); starting.await()
-            assertEquals(8000, jsonObject(f.backend.startedOptions).getValue("bitrate_kbps").jsonPrimitive.int)
+            assertEquals(if (wait == "native") 8000 else 14000, jsonObject(f.backend.startedOptions).getValue("bitrate_kbps").jsonPrimitive.int)
             val oldPlaying = f.playing()
             val oldFailure = f.surface.failure
             f.port.release(f.auth)

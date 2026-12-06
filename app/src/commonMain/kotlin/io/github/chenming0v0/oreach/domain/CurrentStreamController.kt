@@ -31,8 +31,44 @@ class CurrentStreamConfigurationController(
     override suspend fun changeCurrent(target: MediaTarget, value: StreamPreference): StreamChangeResult =
         change(target, value, null)
 
+    override suspend fun applyPreference(target: MediaTarget, value: StreamPreference): StreamChangeResult =
+        change(target, value, null, preferLive = true)
+
+    override suspend fun changeWaitingBitrate(target: MediaTarget, value: StreamPreference): StreamChangeResult {
+        val before = streamConfiguration.value
+        val attempt = before.attempt?.takeIf { it.target == target && !before.currentStreamRetired }
+            ?: return StreamChangeResult.Unsupported("本次启动已结束")
+        if (before.phase != StreamConfigurationPhase.Submitted) return StreamChangeResult.Unsupported("等待当前画面就绪")
+        val start = before.startOptions ?: return StreamChangeResult.Unsupported("正在准备启动参数")
+        StreamConfigurationPolicy.validate(value)?.let { return StreamChangeResult.Unsupported(it) }
+        if (!changeGate.tryLock()) return StreamChangeResult.Failed("已有画质调整正在处理")
+        try {
+            if (!supportsLiveBitrate(attempt, target)) return StreamChangeResult.Unsupported("码率将在画面就绪后应用")
+            val options = start.copy(bitrateKbps = value.bitrateKbps.toUInt())
+            val key = CurrentStreamKey(attempt, target, requestId(), 1uL, null)
+            val result = withTimeoutOrNull(7_000) {
+                requestLiveBitrate(transport, CurrentStreamSubmission(key, options), pollMillis)
+                    ?: StreamChangeResult.Unsupported("码率将在画面就绪后应用")
+            } ?: StreamChangeResult.Failed("等待编码器确认码率超时")
+            if (result == StreamChangeResult.AppliedInPlace) {
+                val preset = value.qualityPreset.takeIf { value.mode == StreamMode(start.width, start.height, start.fps) }
+                val active = value.copy(width = start.width, height = start.height, fps = start.fps, qualityPreset = preset)
+                check(owner.acceptedWaitingBitrate(key, active)) { "本次启动的码率回执已过期" }
+            }
+            return result
+        } finally { changeGate.unlock() }
+    }
+
     override suspend fun changeDisplay(target: MediaTarget, id: String): StreamChangeResult =
         change(target, null, id)
+
+    suspend fun supportsLiveBitrate(attempt: StreamAttemptKey, target: MediaTarget): Boolean = try {
+        enabled && transport.request("media.bitrate.capability", CurrentStreamRequests.status(attempt, target)) == "true"
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        false
+    }
 
     suspend fun loadDisplays(target: MediaTarget) {
         if (!enabled) return
@@ -56,7 +92,7 @@ class CurrentStreamConfigurationController(
     private suspend fun readDisplays(attempt: StreamAttemptKey, target: MediaTarget): SessionDisplays? =
         SessionDisplays.parse(transport.request(CurrentStreamRequests.displayListOperation, CurrentStreamRequests.status(attempt, target)))
 
-    private suspend fun change(target: MediaTarget, value: StreamPreference?, displayId: String?): StreamChangeResult {
+    private suspend fun change(target: MediaTarget, value: StreamPreference?, displayId: String?, preferLive: Boolean = false): StreamChangeResult {
         if (!enabled) return StreamChangeResult.Unsupported("当前平台尚未开放当前流切换，可保存用于下次连接")
         val before = streamConfiguration.value
         val attached = before.currentStream
@@ -86,6 +122,18 @@ class CurrentStreamConfigurationController(
         var changeSent = false
         try {
             return withTimeoutOrNull(timeoutMillis) {
+                if (preferLive && currentOptions.copy(bitrateKbps = options.bitrateKbps) == options) {
+                    if (options != currentOptions && attached.liveBitrate) {
+                        requestLiveBitrate(transport, frozen, pollMillis)?.let { result ->
+                            if (result != StreamChangeResult.AppliedInPlace) return@withTimeoutOrNull result
+                            check(owner.acceptedLiveBitrate(attached, options, resolved.qualityPreset)) { "码率回执所属的流已变化" }
+                            return@withTimeoutOrNull result
+                        }
+                    } else if (options == currentOptions) {
+                        check(owner.acceptedLiveBitrate(attached, options, resolved.qualityPreset)) { "当前流已变化" }
+                        return@withTimeoutOrNull StreamChangeResult.AppliedInPlace
+                    }
+                }
                 val capability = CurrentStreamStatus.parse(transport.request(CurrentStreamRequests.statusOperation,
                     CurrentStreamRequests.status(frozen.key.attempt, target)))
                 check(capability.sessionId == frozen.key.attempt.sessionId && capability.target == target && owns(frozen.key)) {

@@ -37,6 +37,7 @@ data class CurrentStreamAttachment(
     internal val lastAppliedObservation: CurrentStreamObservation? = null,
     internal val requests: Map<String, CurrentStreamSubmission> = emptyMap(),
     val displays: SessionDisplays? = null,
+    val liveBitrate: Boolean = false,
     val qualityPreset: String? = null,
 )
 

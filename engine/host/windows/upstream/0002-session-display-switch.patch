@@ -38,8 +38,7 @@
            !positive(o.at("bitrate_kbps")) || !positive(o.at("packet_size"))) return false;
        const auto budget = o.at("bitrate_kbps").get<std::uint64_t>();
        const auto fps = o.at("fps").get<std::uint64_t>();
--      if (budget < 2000 || budget > 20000 || std::find(rates.begin(), rates.end(), fps) == rates.end()) return false;
-+      if (budget < 2000 || budget > 500000 || std::find(rates.begin(), rates.end(), fps) == rates.end()) return false;
+       if (budget < 2000 || budget > 500000 || std::find(rates.begin(), rates.end(), fps) == rates.end()) return false;
        if (!current || o.at("packet_size") != current->options.at("packet_size")) return false;
        // 静音不改变GameStream双声道格式；公共manager另核不可变audio选项。
        if (o.at("audio") != "stereo" && o.at("audio") != "muted") return false;
@@ -341,3 +340,182 @@
      probe_failure.disable();
      return result;
    }
+--- a/src/oreach_stream_change.h
++++ b/src/oreach_stream_change.h
+@@ -15,0 +16,3 @@
++  bool bitrate_pending();
++  void apply_bitrate(std::uint64_t serial, const std::function<int(int)> &apply);
++  int encoder_bitrate(std::uint64_t serial, int initial);
+--- a/src/oreach_stream_change.cpp
++++ b/src/oreach_stream_change.cpp
+@@ -11,0 +12,2 @@
++#include <condition_variable>
++#include "config.h"
+@@ -41,0 +44,8 @@
++    struct bitrate_request_t {
++      std::uint64_t serial;
++      int budget, target, accepted = 0;
++      bool done = false;
++    };
++    std::shared_ptr<bitrate_request_t> bitrate_request;
++    std::condition_variable bitrate_changed;
++    std::atomic<bool> bitrate_waiting {false};
+@@ -129,0 +140 @@
++        response["live_bitrate"] = true;
+@@ -130,0 +142,23 @@
++      }
++      if (kind == "set_bitrate") {
++        if (!fields(r, {"schema", "version", "kind", "session_id", "generation", "wire_media_id", "request_id", "stream_revision", "budget_kbps"}) ||
++            !matches_context(r) || !hex(r.at("request_id")) || !positive(r.at("budget_kbps")) ||
++            r.at("budget_kbps") < 2000 || r.at("budget_kbps") > 500000 || !current || fatal || current->joined ||
++            current->failed || current->disconnected || current->revision != r.at("stream_revision") ||
++            (transaction && !transaction->finished && !transaction->aborted)) return rejected(r);
++        const int budget = r.at("budget_kbps").get<int>();
++        int target = budget;
++        if (config::stream.fec_percentage <= 80) target /= 100.f / (100 - config::stream.fec_percentage);
++        target -= std::min(current->options.at("audio_budget").get<int>(), target / 5);
++        target -= std::min(500, target / 10);
++        if (config::video.max_bitrate > 0) target = std::min(target, config::video.max_bitrate);
++        auto request = std::make_shared<bitrate_request_t>(bitrate_request_t {current->serial, budget, target});
++        bitrate_request = request;
++        bitrate_waiting.store(true);
++        const bool done = bitrate_changed.wait_for(lock, std::chrono::seconds(2), [&] { return request->done; });
++        bitrate_waiting.store(false);
++        bitrate_request.reset();
++        if (!done) return rejected(r);
++        auto result = reply(r, request->accepted > 0 ? "applied" : "unsupported");
++        result["encoder_kbps"] = request->accepted;
++        return result;
+@@ -195,0 +230,23 @@
++  }
++
++  bool bitrate_pending() { return bitrate_waiting.load(std::memory_order_relaxed); }
++
++  void apply_bitrate(std::uint64_t serial, const std::function<int(int)> &apply) {
++    std::unique_lock lock {mutex};
++    auto request = bitrate_request;
++    if (!request || serial != request->serial || !bitrate_waiting.exchange(false)) return;
++    lock.unlock();
++    const int accepted = apply(request->target);
++    lock.lock();
++    if (current && current->serial == serial && !current->disconnected && !current->joined && accepted > 0) {
++      current->options["bitrate_kbps"] = request->budget;
++      current->options["encoder_bitrate_kbps"] = accepted;
++      request->accepted = accepted;
++    }
++    request->done = true;
++    bitrate_changed.notify_one();
++  }
++
++  int encoder_bitrate(std::uint64_t serial, int initial) {
++    std::lock_guard lock {mutex};
++    return current && current->serial == serial ? current->options.at("encoder_bitrate_kbps").get<int>() : initial;
+@@ -282,0 +340 @@
++      {"audio_budget", (config.audio.flags[audio::config_t::HIGH_QUALITY] ? 256 : 96) * config.audio.channels},
+--- a/src/nvenc/nvenc_encoder.h
++++ b/src/nvenc/nvenc_encoder.h
+@@ -56,0 +57 @@
++    virtual bool set_live_bitrate(int kbps) = 0;
+--- a/src/nvenc/nvenc_base.h
++++ b/src/nvenc/nvenc_base.h
+@@ -74,0 +75 @@
++    bool set_live_bitrate(int kbps) override;
+@@ -93,0 +95,4 @@
++
++  private:
++    NV_ENC_INITIALIZE_PARAMS live_init {};
++    NV_ENC_CONFIG live_config {};
+--- a/src/nvenc/nvenc_base.cpp
++++ b/src/nvenc/nvenc_base.cpp
+@@ -678,0 +679,3 @@
++    live_init = init_params;
++    live_init.encodeConfig = nullptr;
++    live_config = enc_config;
+@@ -684,0 +688,21 @@
++    return true;
++  }
++
++  bool nvenc_base::set_live_bitrate(int kbps) {
++    if (!encoder || !live_config.rcParams.averageBitRate || !nvenc->nvEncReconfigureEncoder ||
++        !get_encoder_cap(live_init.encodeGUID, NV_ENC_CAPS_SUPPORT_DYN_BITRATE_CHANGE)) return false;
++    auto config = live_config;
++    const auto bps = static_cast<std::uint32_t>(kbps) * 1000;
++    auto scale = [&](std::uint32_t value) {
++      return static_cast<std::uint32_t>(static_cast<std::uint64_t>(value) * bps / live_config.rcParams.averageBitRate);
++    };
++    config.rcParams.averageBitRate = bps;
++    config.rcParams.maxBitRate = scale(config.rcParams.maxBitRate);
++    config.rcParams.vbvBufferSize = scale(config.rcParams.vbvBufferSize);
++    config.rcParams.vbvInitialDelay = scale(config.rcParams.vbvInitialDelay);
++    NV_ENC_RECONFIGURE_PARAMS change {.version = NV_ENC_RECONFIGURE_PARAMS_VER};
++    change.reInitEncodeParams = live_init;
++    change.reInitEncodeParams.encodeConfig = &config;
++    if (nvenc_failed(nvenc->nvEncReconfigureEncoder(encoder, &change))) return false;
++    live_config = config;
++    oreach_observed.bitrate_bps = bps;
+--- a/src/video.h
++++ b/src/video.h
+@@ -632 +632,2 @@
+-    std::vector<replace_t> *replacements = nullptr;  ///< Optional encoded-byte substitutions applied before packetization.
++    // 已入队的关键帧自己持有参数集，编码器换档后仍可安全发送。
++    std::vector<std::pair<std::string, std::string>> replacements;
+--- a/src/stream.cpp
++++ b/src/stream.cpp
+@@ -1654,4 +1654,2 @@
+-      if (packet->is_idr() && packet->replacements) {
+-        for (auto &replacement : *packet->replacements) {
+-          auto frame_old = replacement.old;
+-          auto frame_new = replacement._new;
++      if (packet->is_idr()) {
++        for (const auto &[frame_old, frame_new] : packet->replacements) {
+--- a/src/video.cpp
++++ b/src/video.cpp
+@@ -626,0 +627,2 @@
++
++    bool set_live_bitrate(int kbps) { return device->nvenc->set_live_bitrate(kbps); }
+@@ -2143 +2145,3 @@
+-      packet->replacements = &session.replacements;
++      if (packet->is_idr()) {
++        for (const auto &rule : session.replacements) packet->replacements.emplace_back(rule.old, rule._new);
++      }
+@@ -2715 +2719 @@
+-      const config_t &config, int width, int height, std::unique_ptr<platf::encode_device_t> device, stream::session_t *channel_data) {
++      config_t config, int width, int height, std::unique_ptr<platf::encode_device_t> device, stream::session_t *channel_data) {
+@@ -2717,0 +2722 @@
++    config.bitrate = oreach::stream_change::encoder_bitrate(serial, config.bitrate);
+@@ -2733,0 +2739,27 @@
++  }
++
++  std::unique_ptr<platf::encode_device_t> make_encode_device(platf::display_t &, const encoder_t &, const config_t &);
++
++  void tune_stream_bitrate(std::unique_ptr<encode_session_t> &session, config_t &config, platf::display_t &display,
++      const encoder_t &encoder, platf::img_t *image, stream::session_t *channel) {
++    if (!oreach::stream_change::bitrate_pending()) return;
++    oreach::stream_change::apply_bitrate(stream::session::oreach_serial(*channel), [&](int kbps) -> int {
++      if (auto nv = dynamic_cast<nvenc_encode_session_t *>(session.get()); nv && nv->set_live_bitrate(kbps)) {
++        config.bitrate = kbps;
++        return kbps;
++      }
++      // 新编码器准备好同一张画面后才替换旧编码器，RTP 帧号继续递增。
++      if (!image) return 0;
++      auto next = config;
++      next.bitrate = kbps;
++      auto device = make_encode_device(display, encoder, next);
++      if (!device) return 0;
++      auto candidate = make_encode_session(&display, encoder, next, image->width, image->height, std::move(device));
++      if (!candidate || candidate->convert(*image)) return 0;
++      const auto actual = observe_encode_session(*candidate);
++      if (actual.bitrate_bps <= 0) return 0;
++      candidate->request_idr_frame();
++      session.swap(candidate);
++      config = next;
++      return static_cast<int>((actual.bitrate_bps + 999) / 1000);
++    });
+@@ -2802,0 +2835 @@
++    std::shared_ptr<platf::img_t> latest_image;
+@@ -2825,0 +2859 @@
++          latest_image = img;
+@@ -2849,0 +2884 @@
++      tune_stream_bitrate(session, config, *disp, encoder, latest_image.get(), channel_data);
+@@ -3135,0 +3171 @@
++          tune_stream_bitrate(pos->session, ctx->config, *disp, encoder, captured_image ? captured_image.get() : img.get(), ctx->channel_data);

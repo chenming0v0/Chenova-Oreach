@@ -6,6 +6,7 @@ import io.github.chenming0v0.oreach.domain.MediaRole
 import io.github.chenming0v0.oreach.domain.MediaTarget
 import io.github.chenming0v0.oreach.domain.StreamStartAttempt
 import io.github.chenming0v0.oreach.domain.StreamConfigurationOwner
+import io.github.chenming0v0.oreach.domain.CurrentStreamOptions
 import io.github.chenming0v0.oreach.domain.CurrentStreamTransport
 import android.view.Surface
 import io.github.chenming0v0.oreach.media.client.NativeBridge
@@ -258,7 +259,7 @@ class MediaCoordinator(
         diagnostics.record("remote.media.started session=$sessionSerial role=${if (host) "host" else "client"}")
         accepted.complete(raw)
         if (!host) {
-            check(streamConfiguration.owner.submitted(requireNotNull(streamAttempt).key, target)) { "启动配置回执已失效" }
+            check(streamConfiguration.owner.submitted(requireNotNull(streamAttempt).key, target, CurrentStreamOptions.parse(options))) { "启动配置回执已失效" }
             playbackVolume.bind(requireNotNull(state.value.authorization), target)
         }
     }

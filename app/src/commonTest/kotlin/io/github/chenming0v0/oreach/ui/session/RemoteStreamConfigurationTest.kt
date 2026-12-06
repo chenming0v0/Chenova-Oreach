@@ -25,6 +25,21 @@ class RemoteStreamConfigurationTest {
         assertTrue(remoteNextFpsChoices(configuration(120), false).none { it.enabled })
     }
 
+    @Test fun waitingForPermissionsCanLowerBothPreferencesBeforeAnyEvidence() {
+        val config = StreamConfigurationState(nextPreference = StreamPreference(fps = 144, bitrateKbps = 500000, qualityPreset = null),
+            capability = StreamConfigurationCapability(canConfigureNextStart = true))
+        assertTrue(remoteNextFpsChoices(config, true).all { it.enabled })
+        assertTrue(remoteNextQualityChoices(config, true).all { it.enabled })
+        val saved = mutableListOf<StreamPreference>()
+        val state = RemoteSessionState(info(config), RemoteSessionActions(stop = {}, saveNextStream = { value, _ -> saved += value }))
+        state.saveNextFps(30)
+        state.editNextBitrate(2000)
+        assertNull(state.finishNextBitrate(true))
+        assertEquals(30, saved.first().fps)
+        assertEquals(2000, saved.last().bitrateKbps)
+        assertNotNull(StreamConfigurationPolicy.validateForStart(saved.last(), config.capability))
+    }
+
     @Test fun automaticQualityKeeps120EligibleAndRecomputesItsBudget() {
         val config = configuration(120).copy(nextPreference = StreamPreference(
             qualityPreset = StreamConfigurationPolicy.autoQuality,
@@ -91,7 +106,7 @@ class RemoteStreamConfigurationTest {
     @Test fun nextPreferenceLabelsNeverBecomeMeasuredStatistics() {
         val next = configuration(120).copy(nextPreference = StreamPreference(fps = 120, bitrateKbps = 14000, qualityPreset = "超清"))
         val value = info(next)
-        assertEquals("下次 120 帧 · 14 Mbps", value.nextStreamLabel)
+        assertEquals("目标 120 帧 · 14 Mbps", value.nextStreamLabel)
         val lines = remoteStatisticsLines(value, RemoteRuntimeState(), RemoteStatistics())
         assertTrue("帧率：待采集" in lines)
         assertFalse(lines.any { "120" in it || "14 Mbps" in it })

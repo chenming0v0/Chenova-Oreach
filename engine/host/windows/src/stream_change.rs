@@ -13,6 +13,7 @@ use std::{
 };
 
 pub(super) enum Action {
+    Bitrate(Arc<SessionLease>, StreamKey, u32, Reply<Option<u32>>),
     Prepare(
         Arc<SessionLease>,
         StreamPrepare,
@@ -342,6 +343,18 @@ impl HostStreamControl for WindowsHost {
         let control = self.shared.control.lock().unwrap();
         control.stream_ready && !control.stop && !control.restart
     }
+    fn supports_live_bitrate(&self) -> bool {
+        let control = self.shared.control.lock().unwrap();
+        control.live_bitrate && control.stream_ready && !control.stop && !control.restart
+    }
+    fn set_live_bitrate(
+        &self,
+        lease: Arc<SessionLease>,
+        key: StreamKey,
+        budget: u32,
+    ) -> MediaFuture<'_, Option<u32>> {
+        self.dispatch(|reply| Command::Stream(Action::Bitrate(lease, key, budget, reply)))
+    }
     fn displays(&self, lease: &SessionLease) -> Option<StreamDisplayCatalog> {
         let active_display = self.current_display()?;
         let controller = self.shared.super_screen.lock().unwrap().clone();
@@ -409,6 +422,9 @@ impl HostStreamControl for WindowsHost {
 impl Worker {
     pub(super) fn stream_command(&mut self, action: Action) {
         match action {
+            Action::Bitrate(lease, key, budget, reply) => {
+                let _ = reply.send(self.set_encoder_bitrate(&lease, &key, budget));
+            }
             Action::Prepare(lease, request, operation, reply) => {
                 let _ = reply.send(self.prepare_stream(lease, request, operation));
             }
@@ -422,6 +438,42 @@ impl Worker {
                 let _ = reply.send(self.finish_stream(permit));
             }
         }
+    }
+    fn set_encoder_bitrate(
+        &self,
+        lease: &SessionLease,
+        key: &StreamKey,
+        budget: u32,
+    ) -> MediaResult<Option<u32>> {
+        self.authorize(lease)?;
+        key.context.validate_for(lease)?;
+        self.stream_health(None)?;
+        let session = self.session.as_ref().ok_or_else(cancelled)?;
+        let q = json!({"schema":"oreach.host-stream.local","version":2,"kind":"set_bitrate",
+            "session_id":key.context.session_id,"generation":key.context.generation,"wire_media_id":key.context.wire_media_id,
+            "stream_revision":key.revision,"request_id":key.request_id,"budget_kbps":budget});
+        let response = session
+            .process
+            .stream_command(&q, Duration::from_secs(4), || self.stream_health(None))?;
+        if response["status"] == "unsupported" && response["error"].is_null() {
+            return Ok(None);
+        }
+        let target = response["encoder_kbps"]
+            .as_u64()
+            .and_then(|v| u32::try_from(v).ok())
+            .filter(|v| *v > 0);
+        if response["status"] != "applied" || !response["error"].is_null() {
+            return Err(invalid("主机编码器未确认码率调整"));
+        }
+        let target = target.ok_or_else(|| invalid("编码器未返回目标码率"))?;
+        session
+            .process
+            .observation
+            .lock()
+            .unwrap()
+            .modes
+            .live_encoder_bitrate(target);
+        Ok(Some(target))
     }
     pub(super) fn initialize_stream(&self) -> MediaResult<()> {
         let session = self.session.as_ref().ok_or_else(cancelled)?;
@@ -451,6 +503,7 @@ impl Worker {
         }
         let mut control = self.shared.control.lock().unwrap();
         control.stream_ready = true;
+        control.live_bitrate = result["live_bitrate"] == true;
         control.display_switch = result["display_switch"] == true;
         Ok(())
     }

@@ -132,13 +132,13 @@ TLS 校验回调在客户端证书匹配当前会话时发送 verified。输出 
 
 ## 首次协商配置与证据（352）
 
-客户端 `AndroidMediaPort.start` 在首次异步等待前调用公共 `StreamConfigurationOwner.begin`；Coordinator 在可信offer和上游默认decoder精确模式交集通过后，使用公共policy序列化冻结偏好。网络预算为2000–500000kbps，默认8000；下次偏好和本次提交相互独立。OperationAccepted只进入Submitted，实际呈现进入StreamingUnconfirmed，v1没有远端参数回执时confirmed为空。`changeCurrent`返回Unsupported，保留当前Surface及会话。
+客户端 `AndroidMediaPort.start` 在首次异步等待前调用公共 `StreamConfigurationOwner.begin`；Coordinator 收到可信 offer 与本机解码模式后，等候进行中的偏好保存完成，取最新的帧率和码率核验并提交。网络预算为2000–500000kbps，默认8000；下次偏好和本次提交相互独立。OperationAccepted只进入Submitted，实际呈现进入StreamingUnconfirmed，v1没有远端参数回执时confirmed为空。v2 会话通过 `live_bitrate` 协商实时码率能力。
 
 `EncoderSelection`共用H264 Surface/Baseline、尺寸/率、对齐、码率范围检查；快速capabilities不创建codec。prepare在媒体管理线程启动默认720p30，唯一创建VD，并以最终成功实例的MediaCodecInfo公布能力。其他帧率为DeviceDeclared，只有实际configure/start成功的当前tuple为ConfigureAccepted，首IDR由已安装实例的读取另外观察。高于30需要API29公开Surface帧率限制和当前源刷新率；不同模式有空洞时包络停止扩展。高帧率吞吐仍需云端真机测量。
 
 现有launch/resume补丁及AndroidApps::execute两次调用prepare_display，只验证并幂等保存待选tuple。RTSP补丁在FEC/音频/包开销归一码率后、session alloc前调用accept_stream；它核对活授权、无活动流、待选tuple、H264/8-bit SDR/BT709 limited/音频，然后调用私有JNI `configureStream(IIII)Ljava/lang/String;`。这份JSON保存config_revision、实际成功的encoder实现、width/height/fps、encoder_bitrate_kbps及configured；没有扩展冻结HostPrepared、MediaStatistics或C ABI。
 
-同模式首次启动调用setParameters更新目标码率，失败直接抛出；模式变化在一个串行owner中暂停输入并等待手势抬起、主线程同VD.detach、join旧drain/清AU/释放旧Surface与codec、创建新的同名codec并configure/start、主线程同VD.resize/setSurface、重查授权、推进revision与几何、请求新IDR。`setBitrate(Int)`保留为本机方法（bps），无静默clamp，也不构成远端修改接口。native capture不再次改写码率，long[3]中的revision必须等于RTSP接受值。
+同模式首次启动调用setParameters更新目标码率，失败直接抛出；模式变化在一个串行owner中暂停输入并等待手势抬起、主线程同VD.detach、join旧drain/清AU/释放旧Surface与codec、创建新的同名codec并configure/start、主线程同VD.resize/setSurface、重查授权、推进revision与几何、请求新IDR。会话内只调码率时，已授权的 `set_bitrate` 命令沿用启动时的 FEC 和音频预算，通过 `setBitrate(Int)` 将 bps 目标交给当前 MediaCodec。编码器接受后返回 `encoder_kbps`。native capture不再次改写码率，long[3]中的revision必须等于RTSP接受值。
 
 系统stop和租约撤销立即失效live；迟到主线程attach在前后核验授权，停止时不会重新附着。部分失败统一revoke，native先join session再bridge.stopAndJoin，最后释放VD/音频/codec/Projection。重配不调用全局interrupt/stopAndJoin来“重启”授权，也不重置consumed/stopped/live。
 

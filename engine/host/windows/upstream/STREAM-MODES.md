@@ -59,6 +59,8 @@ python -B tests/media/windows-host/run_exact_modes.py --harness <绝对exe路径
 
 新launch绑定真实launch.id、已认证client_cert/unique_id、实际appid及一次性permit。ANNOUNCE保留归一前configuredBitrateKbps和归一后encoder目标，匹配请求和原音频/包长后消费permit。异步及同步编码包装显式传入实际channel_data的serial，不以“下一条configured日志”认领新流。
 
+双方公布 `live_bitrate` 时，`set_bitrate` 在当前视频帧边界调整编码目标。NVENC 优先调用 `nvEncReconfigureEncoder`。需要替换编码器的后端先准备同尺寸画面，切换时请求关键帧并延续 RTP 帧号。返回值 `encoder_kbps` 是编码目标，接收统计用于查看实际流量。
+
 `OREACH_STREAM_SESSION_V2`固定字段为event、process_instance、sequence、session_serial、stream_revision、permit_id、observation。event取allocated/disconnected/joined/configured/failed；configured的observation为公共HostStreamReceiptV2，其他事件为null。sequence为同进程单调值，permit不是凭据；事件不含证书、PIN或指针。旧配置/旧串号不能完成新观察。预期断开后、下一probe begin前的旧V1配置丢弃，真实failed仍终止。
 
 管道原始command/reply保存在当前用户私有`oreach-stream-events.jsonl`；stdout中白名单session原行另存`oreach-stream-stdout.log`并逐条flush。普通Stop删除这两份文件。云端在停止前复制它们与Sunshine私有日志，结合client-status.jsonl中的真实decoder/首帧及最终Applied核验同交易。模型不产生媒体成功证明。

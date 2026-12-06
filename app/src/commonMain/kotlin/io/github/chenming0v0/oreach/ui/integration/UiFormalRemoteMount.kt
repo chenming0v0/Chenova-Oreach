@@ -103,6 +103,23 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
         }
     }
     val diagnostics = LocalUiDiagnostics.current
+    val qualityEdits = remember { RemoteStreamEdits() }
+    val media = snapshot.media
+    val config = media.streamConfiguration
+    LaunchedEffect(qualityEdits.revision, qualityEdits.applying, media.phase, media.target, canPresent, config.nextPreference.revision,
+        config.startOptions, config.currentStream?.options, config.currentChange?.pending, config.currentStreamRetired) {
+        if (mount.actions.inputBarrier != null) scope.launch {
+            val current = currentMount.value
+            qualityEdits.applyWhenReady(current.snapshot.media) { target, preference ->
+                val result = current.actions.dispatch(UiAction.ChangeCurrentStreamConfiguration(target, preference))
+                if (currentMount.value.snapshot.media.target == target) showToast(when (result) {
+                    is UiResult.Completed -> result.message
+                    is UiResult.Accepted -> result.message
+                    is UiResult.Unavailable -> "偏好已保存。${result.reason}"
+                })
+            }
+        }
+    }
     val actions = RemoteSessionActions(
         stop = {
             diagnostics?.record("remote.stop_requested origin=controls")
@@ -123,7 +140,7 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
         setInputEnabled = if (permitted && snapshot.media.platform.inputAvailable) ({ bridge.submit(UiAction.SetInputEnabled(it)) }) else null,
         setFullscreen = if (canPresent && snapshot.media.platform.fullscreenAvailable) ({ bridge.submit(UiAction.SetFullscreen(it)) }) else null,
         selectNextLine = { bridge.submit(UiAction.SelectRoute(it)) },
-        saveNextStream = if (canPresent && snapshot.media.streamConfiguration.capability.canConfigureNextStart) ({ value, onRejected ->
+        saveNextStream = if (!snapshot.media.stopping && snapshot.media.streamConfiguration.capability.canConfigureNextStart) ({ value, onRejected ->
             scope.launch {
                 val current = currentMount.value
                 val active = current.snapshot.media.authorization
@@ -132,7 +149,10 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
                     return@launch
                 }
                 showToast(when (val result = current.actions.dispatch(UiAction.SaveNextStreamConfiguration(value))) {
-                    is UiResult.Completed -> result.message
+                    is UiResult.Completed -> {
+                        qualityEdits.saved(value.revision + 1)
+                        if (current.snapshot.media.canPresent) null else "画质设置已保存"
+                    }
                     is UiResult.Accepted -> result.message
                     is UiResult.Unavailable -> {
                         onRejected()
@@ -145,20 +165,7 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
         changeCurrentStream = if (canPresent && mount.actions.inputBarrier != null &&
             snapshot.media.streamConfiguration.currentStream?.options != null &&
             !snapshot.media.streamConfiguration.currentStreamRetired) ({ value ->
-            val target = snapshot.media.target
-            if (target != null) scope.launch {
-                val current = currentMount.value
-                val active = current.snapshot.media.authorization
-                if (active == null || active.sessionId != auth.sessionId || active.generation != auth.generation || current.snapshot.media.target != target) return@launch
-                val result = current.actions.dispatch(UiAction.ChangeCurrentStreamConfiguration(target, value))
-                val latest = currentMount.value.snapshot.media
-                if (latest.authorization?.sessionId == auth.sessionId && latest.target == target) showToast(when (result) {
-                    is UiResult.Completed -> result.message
-                    is UiResult.Accepted -> result.message
-                    is UiResult.Unavailable -> result.reason
-                })
-            }
-            Unit
+            qualityEdits.saved(value.revision)
         }) else null,
         changeDisplay = if (canPresent && snapshot.media.streamConfiguration.currentStream?.displays != null &&
             !snapshot.media.streamConfiguration.currentStreamRetired) ({ id ->

@@ -151,6 +151,18 @@ pub struct DecoderObservation {
 
 pub trait HostStreamControl: Send + Sync {
     fn supported(&self) -> bool;
+    fn supports_live_bitrate(&self) -> bool {
+        false
+    }
+    /// 返回编码器接受的目标 kbps。None 表示后端需要走原有的流切换。
+    fn set_live_bitrate(
+        &self,
+        _lease: Arc<SessionLease>,
+        _key: StreamKey,
+        _budget: u32,
+    ) -> MediaFuture<'_, Option<u32>> {
+        Box::pin(async { Ok(None) })
+    }
     fn displays(&self, _lease: &SessionLease) -> Option<StreamDisplayCatalog> {
         None
     }

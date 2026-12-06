@@ -79,12 +79,15 @@ data class StreamConfigurationState(
     val phase: StreamConfigurationPhase = StreamConfigurationPhase.Idle,
     val capability: StreamConfigurationCapability = StreamConfigurationCapability(),
     val confirmed: ConfirmedStream? = null, val error: String? = null,
+    val startOptions: CurrentStreamOptions? = null,
+    val waitingBitrate: StreamPreference? = null,
     val currentStream: CurrentStreamAttachment? = null,
     val currentChange: CurrentStreamChange? = null,
     val currentStreamRetired: Boolean = false,
 )
 
 sealed interface StreamChangeResult {
+    data object AppliedInPlace : StreamChangeResult
     data class SavedForNextStart(val revision: Long) : StreamChangeResult
     data class Unsupported(val reason: String) : StreamChangeResult
     data class Failed(val reason: String) : StreamChangeResult
@@ -96,6 +99,9 @@ interface StreamConfigurationPort {
     val inputBarrier: MediaInputBarrier? get() = null
     suspend fun saveNextStart(value: StreamPreference): StreamChangeResult
     suspend fun changeCurrent(target: MediaTarget, value: StreamPreference): StreamChangeResult
+    suspend fun applyPreference(target: MediaTarget, value: StreamPreference): StreamChangeResult = changeCurrent(target, value)
+    suspend fun changeWaitingBitrate(target: MediaTarget, value: StreamPreference): StreamChangeResult =
+        StreamChangeResult.Unsupported("已保存，等待画面就绪")
     suspend fun changeDisplay(target: MediaTarget, id: String): StreamChangeResult = StreamChangeResult.Unsupported("本次连接不支持切屏")
 }
 

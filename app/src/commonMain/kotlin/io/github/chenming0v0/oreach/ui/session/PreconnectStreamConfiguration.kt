@@ -36,7 +36,7 @@ internal fun PreconnectStreamConfiguration(
             .clickable(role = Role.Button) { expanded = !expanded }.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {
-                BasicText("画质设置 · 下次连接", style = type.body.copy(color = c.onSurface))
+                BasicText("连接前画质设置", style = type.body.copy(color = c.onSurface))
                 BasicText("当前偏好：跟随被控端 · ${preference.fps} 帧 · ${preference.bitrateKbps / 1000} Mbps",
                     style = type.caption.copy(color = c.onSurface2))
             }
@@ -56,7 +56,7 @@ internal fun PreconnectStreamConfiguration(
         }
         if (failed || expanded) {
             PreconnectButton("恢复默认：跟随被控端 · 30 帧 · 8 Mbps", editable, onClick = state::restoreDefaults)
-            BasicText("恢复后请重新选线并连接。", style = type.caption.copy(color = c.onSurface2))
+            if (failed) BasicText("恢复后可重新连接。", style = type.caption.copy(color = c.onSurface2))
         }
         if (state.busy) BasicText("正在保存下次连接偏好…", style = type.caption.copy(color = c.onSurface2))
         state.message?.let { BasicText(it, style = type.caption.copy(color = c.onSurface2)) }

@@ -144,7 +144,8 @@ internal class CaptureStreamConfiguration(
         val current = installed ?: return -1
         if (!accepted || reconfiguring || !authorized() || metadata.size < 3) return -1
         val count = current.encoder.read(destination, metadata)
-        if (installed !== current || reconfiguring || !authorized()) return -1
+        // 只改码率会更新目标值，但同一编码器仍在输出同一代次的帧。
+        if (installed?.revision != current.revision || reconfiguring || !authorized()) return -1
         metadata[2] = current.revision
         return count
     }

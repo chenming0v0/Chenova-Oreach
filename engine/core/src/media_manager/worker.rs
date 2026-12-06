@@ -188,7 +188,11 @@ async fn drive(
             let Ok(message) = message else {
                 break;
             };
-            super::stream_host::incoming(&run, message);
+            if message.is_bitrate() {
+                super::bitrate::incoming(&run, message).await;
+            } else {
+                super::stream_host::incoming(&run, message);
+            }
         }
         super::stream_job::watchdog(&run);
         if stream_job.as_ref().is_some_and(|(_, j)| j.is_finished()) {

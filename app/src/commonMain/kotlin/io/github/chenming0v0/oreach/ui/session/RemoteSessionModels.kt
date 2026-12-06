@@ -360,7 +360,7 @@ class RemoteSessionState(
             unavailable("流配置")
             return null
         }
-        val reason = StreamConfigurationPolicy.validateForStart(value, configuration.capability)
+        val reason = StreamConfigurationPolicy.validatePreference(value, configuration.capability)
         if (reason != null) {
             notice = reason
             return null

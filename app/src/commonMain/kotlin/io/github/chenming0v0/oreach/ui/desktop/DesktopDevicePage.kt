@@ -43,6 +43,7 @@ import io.github.chenming0v0.oreach.domain.TAILSCALE_IDENTITY
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
 import io.github.chenming0v0.oreach.ui.theme.*
 import io.github.chenming0v0.oreach.ui.integration.*
+import io.github.chenming0v0.oreach.ui.session.PreconnectStreamConfiguration
 
 @Composable
 fun DevicePage(model: DesktopModel, d: DesktopDevice) {
@@ -108,6 +109,10 @@ fun DevicePage(model: DesktopModel, d: DesktopDevice) {
                     }
                 }
             }
+        }
+        if (!mine) {
+            val quality = remember(model, d.id) { model.preconnectStreamConfiguration(model.savedDevice(d.id)) }
+            PreconnectStreamConfiguration(quality)
         }
         if (!phone) QuickLaunch(model, d)
     }

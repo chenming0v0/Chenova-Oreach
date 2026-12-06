@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 mod authorization;
+mod bitrate;
 mod cancellation;
 mod control;
 mod control_reader;

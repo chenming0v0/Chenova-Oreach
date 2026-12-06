@@ -5,7 +5,7 @@ import kotlinx.serialization.json.*
 import kotlin.test.*
 
 /** 仅用于控制器合同测试；所有回执是显式测试夹具，不是设备运行证据。 */
-internal class CurrentStreamControllerFixture(extraModes: List<StreamMode> = emptyList()) {
+internal class CurrentStreamControllerFixture(extraModes: List<StreamMode> = emptyList(), liveBitrate: Boolean = false) {
     val applied = CurrentStreamStatus.parse(CurrentStreamContractFixtures.applied)
     val target = applied.target
     val authorization = MediaAuthorization("route", "profile", applied.sessionId, "peer", "key", MediaRole.Client, 1uL, 9999)
@@ -19,6 +19,8 @@ internal class CurrentStreamControllerFixture(extraModes: List<StreamMode> = emp
     var beforeChange: suspend () -> Unit = {}
     var supported = true
     var acceptRelease = true
+    var bitrateReply = "applied"
+    private var lastBitrate: JsonObject? = null
     var pending = false
     var tamper: (String) -> String = { it }
     var lastChange: String? = null
@@ -33,6 +35,17 @@ internal class CurrentStreamControllerFixture(extraModes: List<StreamMode> = emp
                 "media.stream.status" -> if (json(payload)["request_id"] == JsonNull) capability() else response(requireNotNull(lastChange))
                 "media.input" -> """{"schema_version":1,"accepted_count":${if (acceptRelease) 1 else 0}}"""
                 "media.stream.change" -> { lastChange = payload; beforeChange(); response(payload) }
+                "media.bitrate.capability" -> "true"
+                "media.bitrate.set", "media.bitrate.status" -> {
+                    if (operation == "media.bitrate.set") lastBitrate = json(payload)
+                    val sent = requireNotNull(lastBitrate)
+                    buildJsonObject {
+                        put("request_id", sent.getValue("request_id")); put("stream_revision", sent.getValue("expected_stream_revision"))
+                        put("budget_kbps", sent.getValue("options").jsonObject.getValue("bitrate_kbps"))
+                        put("status", bitrateReply)
+                        if (bitrateReply == "applied") put("encoder_kbps", 6400)
+                    }.toString()
+                }
                 "media.display.list" -> displayList
                 "media.display.change" -> {
                     val stream = json(payload).getValue("stream").toString()
@@ -54,7 +67,7 @@ internal class CurrentStreamControllerFixture(extraModes: List<StreamMode> = emp
         assertTrue(owner.submitted(start.key, target))
         assertTrue(owner.streaming(start.key, target))
         assertTrue(owner.attachCurrent(start.key, target, 1uL))
-        assertTrue(owner.bindCurrentOptions(start.key, initial))
+        assertTrue(owner.bindCurrentOptions(start.key, initial, liveBitrate))
     }
     fun controller(timeoutMillis: Long = 1000, onDisplayChanged: suspend (MediaTarget, SessionDisplay) -> Unit = { _, _ -> }) =
         CurrentStreamConfigurationController(owner, transport, enabled = true,
