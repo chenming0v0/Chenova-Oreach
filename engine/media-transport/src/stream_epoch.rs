@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::{
-    error::{error, io_error},
+    error::error,
     limits::PacketQueue,
-    ports::{address, PortBindings, UDP},
+    ports::{address, bind_host_udp, PortBindings, UDP},
     route::{GameStreamProxy, RouteState},
-    runtime::{background, lock, Hook, Jobs, Stop, POLL},
+    runtime::{background, lock, Hook, Jobs, Stop},
     tailnet, tcp_proxy, udp_proxy,
 };
 use oreach_media_api::*;
 use std::{
-    net::{SocketAddr, UdpSocket},
+    net::UdpSocket,
     sync::{atomic::AtomicUsize, Arc, Mutex},
 };
 
@@ -58,13 +58,11 @@ impl StreamRouteEpoch {
         if state.role == MediaRole::Host {
             for channel in UDP {
                 state.check()?;
-                let socket = UdpSocket::bind(SocketAddr::new(state.descriptor.endpoint.address, 0))
-                    .map_err(io_error)?;
-                socket
-                    .connect(address(&state.descriptor.endpoint, channel))
-                    .map_err(io_error)?;
-                socket.set_read_timeout(Some(POLL)).map_err(io_error)?;
-                socket.set_write_timeout(Some(POLL)).map_err(io_error)?;
+                let socket = bind_host_udp(
+                    address(&state.descriptor.endpoint, channel),
+                    channel,
+                    state.descriptor.kind,
+                )?;
                 local.push((channel, Arc::new(socket)));
             }
         }

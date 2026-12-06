@@ -395,7 +395,7 @@ dependencies = ["serde", "serde_json", "zeroize"]
 [[package]]
 name = "oreach-media-transport"
 version = "0.2.0-control2.1"
-dependencies = ["oreach-media-api", "oreach-tunnel", "ornova", "serde_json"]
+dependencies = ["oreach-media-api", "oreach-tunnel", "ornova", "serde_json", "socket2"]
 
 [[package]]
 name = "oreach-tunnel"

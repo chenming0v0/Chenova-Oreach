@@ -1319,6 +1319,7 @@ dependencies = [
  "oreach-tunnel",
  "ornova",
  "serde_json",
+ "socket2",
 ]
 
 [[package]]

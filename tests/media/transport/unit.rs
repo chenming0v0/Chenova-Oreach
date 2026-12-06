@@ -64,3 +64,31 @@ fn mtu_headers_and_queue_budgets_follow_frozen_contract() {
     stop.cancel();
     assert!(queue.pop(&stop, &counters).is_none());
 }
+
+#[cfg(windows)]
+#[test]
+fn tailnet_host_video_socket_keeps_keyframe_burst_before_first_read() {
+    use std::net::UdpSocket;
+
+    let source = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let receiver = crate::ports::bind_host_udp(
+        source.local_addr().unwrap(),
+        MediaChannel::Video,
+        RouteKind::Tailnet,
+    )
+    .unwrap();
+    let target = receiver.local_addr().unwrap();
+    // 1080p 关键帧连同纠错分片约 600 包，模拟收包线程在这一批发完后恢复调度。
+    let mut packet = [0u8; 1040];
+    for sequence in 0..600u16 {
+        packet[..2].copy_from_slice(&sequence.to_be_bytes());
+        assert_eq!(source.send_to(&packet, target).unwrap(), packet.len());
+    }
+    let mut received = Vec::new();
+    for _ in 0..600 {
+        assert_eq!(receiver.recv(&mut packet).unwrap(), packet.len());
+        received.push(u16::from_be_bytes([packet[0], packet[1]]));
+    }
+    received.sort_unstable();
+    assert!(received.into_iter().eq(0..600u16));
+}

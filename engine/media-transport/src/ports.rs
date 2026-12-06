@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use crate::error::io_error;
-use oreach_media_api::{LocalGameStreamEndpoint, MediaChannel as Channel, MediaResult};
+use crate::{error::io_error, runtime::POLL};
+use oreach_media_api::{LocalGameStreamEndpoint, MediaChannel as Channel, MediaResult, RouteKind};
+use socket2::SockRef;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, UdpSocket};
 
 pub const DEFAULT_BASE_PORT: u16 = 47989;
@@ -24,6 +25,28 @@ pub(crate) fn address(endpoint: &LocalGameStreamEndpoint, channel: Channel) -> S
         },
     )
 }
+/// 被控端使用临时回环端口接收日光回包，每轮串流独立绑定。
+pub(crate) fn bind_host_udp(
+    peer: SocketAddr,
+    channel: Channel,
+    kind: RouteKind,
+) -> MediaResult<UdpSocket> {
+    let socket = UdpSocket::bind(SocketAddr::new(peer.ip(), 0)).map_err(io_error)?;
+    if kind == RouteKind::Tailnet && channel == Channel::Video {
+        // 500 Mbps 视频的 50 ms 约为 3.125 MB，4 MiB 给纠错分片和包头留出余量。
+        const RECV_BYTES: usize = 4 * 1024 * 1024;
+        let option = SockRef::from(&socket);
+        if option.recv_buffer_size().unwrap_or(0) < RECV_BYTES {
+            // 系统可限制缓冲大小，调优失败时仍以系统缓冲启动串流。
+            let _ = option.set_recv_buffer_size(RECV_BYTES);
+        }
+    }
+    socket.connect(peer).map_err(io_error)?;
+    socket.set_read_timeout(Some(POLL)).map_err(io_error)?;
+    socket.set_write_timeout(Some(POLL)).map_err(io_error)?;
+    Ok(socket)
+}
+
 pub(crate) struct Reservation {
     pub tcp: Vec<(Channel, TcpListener)>,
     pub udp: Vec<(Channel, UdpSocket)>,
