@@ -13,7 +13,7 @@ internal data class DesktopPaths(val data: Path) {
         fun resolve(override: Path?): DesktopPaths {
             val root = override ?: Path.of(
                 requireNotNull(System.getenv("LOCALAPPDATA")) { "缺少 LOCALAPPDATA 配置。" },
-                "Chenova", "Oreach-Control2",
+                "Chenova", "Oreach-Control",
             )
             require(root.isAbsolute) { "数据目录必须为绝对路径。" }
             return DesktopPaths(Files.createDirectories(root.normalize()))

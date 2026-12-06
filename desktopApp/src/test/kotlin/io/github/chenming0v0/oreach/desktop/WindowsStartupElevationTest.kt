@@ -12,7 +12,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class WindowsStartupElevationTest {
-    private val launcher = Path.of("便携 目录", "ChenovaOreachControl2.exe").toAbsolutePath()
+    private val launcher = Path.of("便携 目录", "ChenovaOreachControl.exe").toAbsolutePath()
     private val normal = DesktopArguments.parse(emptyArray())
 
     @Test fun normalLaunchHandsOffOnceAndKeepsTheDataDirectory() {

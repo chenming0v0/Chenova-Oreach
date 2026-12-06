@@ -6,7 +6,7 @@ Windows 宿主记录远控会话的首次断线原因，以及已认证客户端
 
 复现断线后，记下时间。在 Windows PowerShell 中运行仓库的 `scripts/export-windows-diagnostics.ps1` 可将默认目录的日志导出到桌面。使用自定义数据目录时，传入 `-Directory <诊断目录>`。
 
-默认目录为 `%LOCALAPPDATA%\Chenova\Oreach-Control2\diagnostics`。使用 `--data-dir` 时，日志位于指定数据目录下的 `diagnostics`。
+默认目录为 `%LOCALAPPDATA%\Chenova\Oreach-Control\diagnostics`。使用 `--data-dir` 时，日志位于指定数据目录下的 `diagnostics`。
 
 - `engine.log`：首次媒体停止原因、此前阶段、错误阶段、上游错误码及帧数。
 - `tailnet.log`：每五秒保活状态和首次终止原因。授权终态直接落盘，不依赖界面轮询。

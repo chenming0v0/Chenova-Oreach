@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 
-APP = 'ChenovaOreachControl2'
+APP = 'ChenovaOreachControl'
 REGISTRY_KEY = r'SOFTWARE\Chenova\Oreach\VirtualDisplay'
 VDD = Path('app/resources/media/virtual-display')
 ASM_V3 = 'urn:schemas-microsoft-com:asm.v3'
@@ -105,7 +105,7 @@ def main():
         str(args.jdk / 'bin/jpackage.exe'), '--type', 'exe', '--app-image', str(image),
         '--resource-dir', str(resources), '--dest', str(args.output), '--name', APP,
         '--app-version', version, '--vendor', 'chenming0v0', '--license-file', str(repo / 'LICENSE'),
-        '--install-dir', APP, '--win-menu', '--win-menu-group', 'Chenova Oreach Control2', '--win-shortcut',
+        '--install-dir', APP, '--win-menu', '--win-menu-group', 'Chenova Oreach Control', '--win-shortcut',
         '--win-upgrade-uuid', 'ecdbf438-bdbc-473d-9c94-f1d00d4da0bc',
     ], check=True)
 

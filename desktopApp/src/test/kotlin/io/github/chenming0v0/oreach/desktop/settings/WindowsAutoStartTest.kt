@@ -4,7 +4,7 @@ package io.github.chenming0v0.oreach.desktop.settings
 import kotlin.test.*
 
 class WindowsAutoStartTest {
-    private val command = "\"C:\\Users\\测试用户\\辰夕 易达\\ChenovaOreachControl2.exe\" --data-dir \"C:\\用户数据\""
+    private val command = "\"C:\\Users\\测试用户\\辰夕 易达\\ChenovaOreachControl.exe\" --data-dir \"C:\\用户数据\""
 
     @Test fun readsActualValueAcrossNewOwnersAndDeletesOnlyItsOwnEntry() {
         val store = FakeStartupEntry()
@@ -25,7 +25,7 @@ class WindowsAutoStartTest {
 
     @Test fun preservesOtherLauncherUserArgumentsAndUnexpectedValueTypes() {
         listOf<Any>("\"C:\\Other\\app.exe\"", "$command --custom-user-option", 123,
-            "\"%LOCALAPPDATA%\\ChenovaOreachControl2.exe\"").forEach { existing ->
+            "\"%LOCALAPPDATA%\\ChenovaOreachControl.exe\"").forEach { existing ->
             val store = FakeStartupEntry().apply { value = existing }
             val owner = WindowsAutoStart(command, store)
             assertNotNull(owner.read().unavailableReason)

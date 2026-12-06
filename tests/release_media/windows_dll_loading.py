@@ -19,7 +19,7 @@ TAG = 'v0.2.0-control2.1-beta.3.7'
 ASSET = f'Chenova-Oreach-{TAG}-windows-x64-portable.zip'
 URL = f'https://github.com/chenming0v0/MoFo-Remote/releases/download/{TAG}/{ASSET}'
 EXPECTED_BYTES = 266_008_985
-RESOURCE_PREFIX = 'ChenovaOreachControl2/app/resources/'
+RESOURCE_PREFIX = 'ChenovaOreachControl/app/resources/'
 
 
 def prepare(work):
@@ -88,7 +88,7 @@ def native(work):
 
 def launch(work, root, name, error=None):
     output = work / (name + '.json')
-    run(work, name, [str(root / 'ChenovaOreachControl2.exe'), '--self-test', '--output', str(output),
+    run(work, name, [str(root / 'ChenovaOreachControl.exe'), '--self-test', '--output', str(output),
         '--data-dir', str(work / ('data-' + name))], success=error is None)
     report = json.loads(output.read_text(encoding='utf-8'))
     if error is not None:
@@ -108,9 +108,9 @@ def launch(work, root, name, error=None):
 
 
 def application(work):
-    root = REPO / 'desktopApp/build/compose/binaries/main/app/ChenovaOreachControl2'
+    root = REPO / 'desktopApp/build/compose/binaries/main/app/ChenovaOreachControl'
     launch(work, root, 'image-self-test')
-    relocated = work / 'Oreach Relocated Ågård (portable)' / 'ChenovaOreachControl2'
+    relocated = work / 'Oreach Relocated Ågård (portable)' / 'ChenovaOreachControl'
     shutil.copytree(root, relocated)
     launch(work, relocated, 'portable-self-test')
     dependency = relocated / 'app/resources/native/SDL2.dll'

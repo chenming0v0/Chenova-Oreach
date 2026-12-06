@@ -98,7 +98,7 @@ compose.desktop {
         buildTypes.release.proguard { isEnabled.set(false) }
         nativeDistributions {
             targetFormats(TargetFormat.Exe)
-            packageName = "ChenovaOreachControl2"
+            packageName = "ChenovaOreachControl"
             packageVersion = "0.2.0"
             description = "Chenova Oreach 0.2.0-control2.1 Remote Desktop"
             vendor = "chenming0v0"
@@ -110,7 +110,7 @@ compose.desktop {
                 perUserInstall = true
                 dirChooser = true
                 shortcut = true
-                menuGroup = "Chenova Oreach Control2"
+                menuGroup = "Chenova Oreach Control"
                 upgradeUuid = "f2bf3d95-58e5-4ec9-9359-52f3fb460cba"
             }
         }

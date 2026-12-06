@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-param([string]$Directory = (Join-Path $env:LOCALAPPDATA 'Chenova/Oreach-Control2/diagnostics'))
+param([string]$Directory = (Join-Path $env:LOCALAPPDATA 'Chenova/Oreach-Control/diagnostics'))
 $ErrorActionPreference = 'Stop'
 if (!(Test-Path $directory)) {
     Write-Host 'No logs yet. Start Oreach and reproduce the disconnect first.'

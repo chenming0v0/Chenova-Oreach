@@ -57,7 +57,7 @@ class WindowsSystemSettingsNativeCloudTest {
     }
 
     @Test fun hkcuFixtureVerifiesReadWriteConflictApprovalAndNeighbourPreservation() = registryFixture { store, key, approval ->
-        val command = quoteWindowsArgument("C:\\用户 空间\\辰夕易达\\ChenovaOreachControl2.exe")
+        val command = quoteWindowsArgument("C:\\用户 空间\\辰夕易达\\ChenovaOreachControl.exe")
         val neighbour = "OtherApplication"
         Advapi32Util.registrySetStringValue(HKEY_CURRENT_USER, key, neighbour, "keep-other-value")
         val owner = WindowsAutoStart(command, store)

@@ -7,7 +7,7 @@ import io.github.chenming0v0.oreach.ui.desktop.DesktopSettingValue
 import java.nio.file.Files
 import java.nio.file.Path
 
-internal const val STARTUP_VALUE_NAME = "ChenovaOreachControl2"
+internal const val STARTUP_VALUE_NAME = "ChenovaOreachControl"
 internal const val STARTUP_RUN_KEY = "Software\\Microsoft\\Windows\\CurrentVersion\\Run"
 internal const val STARTUP_APPROVED_KEY = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run"
 
