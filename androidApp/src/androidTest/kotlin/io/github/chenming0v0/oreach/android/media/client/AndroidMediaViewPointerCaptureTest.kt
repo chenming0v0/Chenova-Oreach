@@ -10,9 +10,12 @@ import android.view.MotionEvent
 import android.view.Surface
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.compose.ui.unit.IntOffset
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.chenming0v0.oreach.android.MainActivity
+import io.github.chenming0v0.oreach.ui.session.PhoneOverlayInsets
+import io.github.chenming0v0.oreach.ui.session.RemoteDisplayMode
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -172,7 +175,7 @@ class AndroidMediaViewPointerCaptureTest {
                 view.setTouchMode(ClientInputMapper.TouchMode.DIRECT, pinchZoom = true)
                 assertEquals(1f, view.surfaceView.scaleX, 0f)
                 assertEquals(0f, view.surfaceView.translationX, 0f)
-                // 本地画面有默认水平偏移，点击真实画面中心应映射到远端中心。
+                // 缩放复位后，点击实际画面中心应映射到远端中心。
                 val videoCenterX = (view.surfaceView.left + view.surfaceView.right) / 2f
                 send(view, pointerEvent(10, 11, MotionEvent.ACTION_DOWN, pointers = listOf(TouchPointer(0, videoCenterX, cy))))
                 val click = fixture.batches.last().getJSONArray("events")
@@ -191,17 +194,17 @@ class AndroidMediaViewPointerCaptureTest {
         }
     }
 
-    @Test fun horizontalShiftAndPipResetKeepTouchAndOverlayAligned() {
+    @Test fun railAndDisplayModeChangesMapTapsToTheSameSurface() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             val fixture = attach(scenario, CaptureDriver().apply { apiSupported = false })
             val surface = fixture.surface.lastSurface
             scenario.onActivity {
                 val view = fixture.view
-                var visible: androidx.compose.ui.unit.IntRect? = null
-                view.onVideoBoundsChanged = { visible = it }
-                for (mode in io.github.chenming0v0.oreach.ui.session.RemoteDisplayMode.entries) {
-                    for (offset in listOf(DEFAULT_VIDEO_HORIZONTAL_OFFSET_PX, 0, DEFAULT_VIDEO_HORIZONTAL_OFFSET_PX)) {
-                        view.setDisplayOptions(mode, avoidCutout = false, horizontalOffsetPx = offset)
+                var overlay: PhoneOverlayInsets? = null
+                view.onOverlayInsetsChanged = { overlay = it }
+                for (mode in RemoteDisplayMode.entries) {
+                    for (offset in listOf(-36f, 0f, -36f)) {
+                        view.setDisplayOptions(mode, avoidCutout = false, fitCenterOffsetPx = offset)
                         view.forceLayout()
                         view.measure(
                             android.view.View.MeasureSpec.makeMeasureSpec(view.width, android.view.View.MeasureSpec.EXACTLY),
@@ -211,16 +214,12 @@ class AndroidMediaViewPointerCaptureTest {
                         val child = view.surfaceView
                         val cx = (child.left + child.right) / 2f
                         val cy = (child.top + child.bottom) / 2f
-                        assertEquals(view.width / 2f + offset, cx, 0.51f)
+                        val expectedOffset = if (mode == RemoteDisplayMode.FIT) offset else DEFAULT_VIDEO_HORIZONTAL_OFFSET_PX.toFloat()
+                        assertEquals(view.width / 2f + expectedOffset, cx, 0.51f)
                         assertEquals(1f, child.scaleX, 0f)
                         assertEquals(0f, child.translationX, 0f)
-                        val expected = androidx.compose.ui.unit.IntRect(
-                            child.left.coerceIn(view.paddingLeft, view.width - view.paddingRight),
-                            child.top.coerceIn(view.paddingTop, view.height - view.paddingBottom),
-                            child.right.coerceIn(view.paddingLeft, view.width - view.paddingRight),
-                            child.bottom.coerceIn(view.paddingTop, view.height - view.paddingBottom),
-                        )
-                        assertEquals("FPS 浮层边界应跟随实际可见画面", expected, visible)
+                        val gutter = child.left.coerceIn(view.paddingLeft, view.width - view.paddingRight)
+                        assertEquals(PhoneOverlayInsets(IntOffset.Zero, gutter), overlay)
                         fixture.batches.clear()
                         send(view, pointerEvent(100, 101, MotionEvent.ACTION_DOWN,
                             pointers = listOf(TouchPointer(0, cx, cy))))

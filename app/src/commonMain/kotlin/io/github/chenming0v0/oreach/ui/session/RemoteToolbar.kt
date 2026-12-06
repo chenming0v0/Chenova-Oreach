@@ -51,6 +51,8 @@ fun formatRemoteDuration(totalSeconds: Long): String {
     return "${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}"
 }
 
+internal val PhoneRailWidth = 72.dp
+
 /** 右侧工具条：操作 / 键盘 / 显示桌面 / 展示所有窗口。 */
 @Composable
 fun RemoteRail(
@@ -68,7 +70,7 @@ fun RemoteRail(
 ) {
     Column(
         modifier = modifier
-            .width(72.dp)
+            .width(PhoneRailWidth)
             .fillMaxHeight()
             .background(RemotePalette.rail.copy(alpha = 0.76f))
             .border(1.dp, Color.White.copy(alpha = 0.06f))

@@ -18,7 +18,10 @@ import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import androidx.annotation.RequiresApi
-import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.graphics.toAndroidRectF
+import androidx.compose.ui.unit.IntOffset
+import io.github.chenming0v0.oreach.ui.session.PhoneOverlayInsets
+import io.github.chenming0v0.oreach.ui.session.RemoteDisplayMode
 import kotlin.math.roundToInt
 
 internal interface AndroidPointerCaptureDriver {
@@ -50,17 +53,18 @@ class AndroidMediaView internal constructor(
     private var remoteHeight = 720
     private var inputWidth = 1280
     private var inputHeight = 720
-    private var visibleVideoBounds: IntRect? = null
-    internal var onVideoBoundsChanged: ((IntRect?) -> Unit)? = null
+    private var safeTopLeft = IntOffset.Zero
+    private var overlayInsets = PhoneOverlayInsets()
+    internal var onOverlayInsetsChanged: ((PhoneOverlayInsets) -> Unit)? = null
         set(value) {
             if (field === value) return
             field = value
-            value?.invoke(visibleVideoBounds)
+            value?.invoke(overlayInsets)
         }
     private var inputGeometryDirty = true
     private val viewport = VideoViewportTransform()
     private var avoidDisplayCutout = true
-    private var horizontalOffsetPx = DEFAULT_VIDEO_HORIZONTAL_OFFSET_PX
+    private var fitCenterOffsetPx = 0f
     private var pinchZoomEnabled = false
     private val pointerZoom = PointerZoomGesture(viewport, ViewConfiguration.get(context).scaledTouchSlop) {
         applyViewport(releaseInput = false)
@@ -94,12 +98,16 @@ class AndroidMediaView internal constructor(
         input.releaseAll(); requestLayout()
     }
 
-    fun setDisplayOptions(mode: io.github.chenming0v0.oreach.ui.session.RemoteDisplayMode, avoidCutout: Boolean,
-        horizontalOffsetPx: Int = DEFAULT_VIDEO_HORIZONTAL_OFFSET_PX) {
-        if (viewport.mode == mode && avoidDisplayCutout == avoidCutout && this.horizontalOffsetPx == horizontalOffsetPx) return
-        viewport.mode = mode; avoidDisplayCutout = avoidCutout
-        this.horizontalOffsetPx = horizontalOffsetPx
-        pointerZoom.reset(); input.releaseAll(); viewport.reset(); requestLayout()
+    fun setDisplayOptions(mode: RemoteDisplayMode, avoidCutout: Boolean, fitCenterOffsetPx: Float = 0f) {
+        val resetView = viewport.mode != mode || avoidDisplayCutout != avoidCutout
+        if (!resetView && this.fitCenterOffsetPx == fitCenterOffsetPx) return
+        viewport.mode = mode
+        avoidDisplayCutout = avoidCutout
+        this.fitCenterOffsetPx = fitCenterOffsetPx
+        if (resetView) viewport.reset()
+        pointerZoom.reset()
+        input.releaseAll()
+        requestLayout()
     }
 
     private fun updateSafeArea(): Boolean {
@@ -110,7 +118,12 @@ class AndroidMediaView internal constructor(
         val top = maxOf(0, (insets?.top ?: 0) - position[1])
         val right = maxOf(0, (insets?.right ?: 0) - (rootView.width - position[0] - width))
         val bottom = maxOf(0, (insets?.bottom ?: 0) - (rootView.height - position[1] - height))
-        val (videoLeft, videoRight) = centeredVideoHorizontalInsets(left, right, horizontalOffsetPx)
+        safeTopLeft = IntOffset(left, top)
+        val (videoLeft, videoRight) = if (viewport.mode == RemoteDisplayMode.FIT) {
+            left to right
+        } else {
+            centeredVideoHorizontalInsets(left, right)
+        }
         val changed = paddingLeft != videoLeft || paddingTop != top || paddingRight != videoRight || paddingBottom != bottom
         if (changed) setPadding(videoLeft, top, videoRight, bottom)
         return changed
@@ -144,45 +157,47 @@ class AndroidMediaView internal constructor(
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         val safeAreaChanged = updateSafeArea()
-        if (width <= paddingLeft + paddingRight || height <= paddingTop + paddingBottom) {
-            visibleVideoBounds = null
-            onVideoBoundsChanged?.invoke(null)
+        val safeWidth = width - paddingLeft - paddingRight
+        val safeHeight = height - paddingTop - paddingBottom
+        if (safeWidth <= 0 || safeHeight <= 0) {
+            publishOverlayInsets(0)
             return
         }
-        val geometryChanged = viewport.configure(width - paddingLeft - paddingRight, height - paddingTop - paddingBottom, remoteWidth, remoteHeight)
-        val base = viewport.baseRect()
+        // 自适应以工具条外的屏幕中心为基准，再换算到避让挖孔后的局部坐标。
+        val fit = viewport.mode == RemoteDisplayMode.FIT
+        val centerX = if (fit) width / 2f + fitCenterOffsetPx - paddingLeft else safeWidth / 2f
+        val geometryChanged = viewport.configure(safeWidth, safeHeight, remoteWidth, remoteHeight,
+            centerX = centerX, fitToHeight = fit && fitCenterOffsetPx != 0f)
+        val base = viewport.base
         if (!base.isEmpty) {
             surfaceView.layout(base.left.toInt() + paddingLeft, base.top.toInt() + paddingTop,
                 base.right.toInt() + paddingLeft, base.bottom.toInt() + paddingTop)
-            surfaceView.pivotX = (width - paddingLeft - paddingRight) / 2f - base.left
-            surfaceView.pivotY = (height - paddingTop - paddingBottom) / 2f - base.top
+            surfaceView.pivotX = base.width / 2f
+            surfaceView.pivotY = base.height / 2f
             applyViewport(releaseInput = geometryChanged || safeAreaChanged)
         }
     }
 
     private fun applyViewport(releaseInput: Boolean) {
-        val base = viewport.baseRect()
+        val base = viewport.base
         if (base.isEmpty || width <= paddingLeft + paddingRight || height <= paddingTop + paddingBottom) return
         surfaceView.scaleX = viewport.zoom
         surfaceView.scaleY = viewport.zoom
         surfaceView.translationX = viewport.panX
         surfaceView.translationY = viewport.panY
-        val displayed = viewport.displayRect().apply { offset(paddingLeft.toFloat(), paddingTop.toFloat()) }
-        // 与触控逆映射共用实际画面坐标，缩放、黑边和挖孔都会反映到浮层位置。
-        val visible = IntRect(
-            displayed.left.roundToInt().coerceIn(paddingLeft, width - paddingRight),
-            displayed.top.roundToInt().coerceIn(paddingTop, height - paddingBottom),
-            displayed.right.roundToInt().coerceIn(paddingLeft, width - paddingRight),
-            displayed.bottom.roundToInt().coerceIn(paddingTop, height - paddingBottom),
-        )
-        if (visibleVideoBounds != visible) {
-            visibleVideoBounds = visible
-            onVideoBoundsChanged?.invoke(visible)
-        }
+        val displayed = viewport.displayRect().toAndroidRectF().apply { offset(paddingLeft.toFloat(), paddingTop.toFloat()) }
+        publishOverlayInsets(displayed.left.roundToInt().coerceIn(paddingLeft, width - paddingRight))
         if (releaseInput || inputGeometryDirty) {
             input.geometry(displayed, inputWidth, inputHeight)
             inputGeometryDirty = false
         } else input.transformedGeometry(displayed)
+    }
+
+    private fun publishOverlayInsets(leftGutterPx: Int) {
+        val next = PhoneOverlayInsets(safeTopLeft, leftGutterPx)
+        if (overlayInsets == next) return
+        overlayInsets = next
+        onOverlayInsetsChanged?.invoke(next)
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {

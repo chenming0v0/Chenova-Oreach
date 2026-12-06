@@ -18,7 +18,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
-import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntOffset
 import io.github.chenming0v0.oreach.ui.keymap.KeymapState
 import io.github.chenming0v0.oreach.ui.theme.LocalPrototypeMotion
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
@@ -29,7 +29,7 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class PhoneVideoOverlayTest {
-    @Test fun statsFollowTheVideoWithoutReservingSidebarSpace() = runDesktopComposeUiTest(width = 1280, height = 576) {
+    @Test fun statsStayAtTheScreenCornerWhileTheRailChangesTheFitCenter() = runDesktopComposeUiTest(width = 1280, height = 576) {
         val requests = mutableListOf<Boolean>()
         lateinit var state: RemoteSessionState
         val actions = RemoteSessionActions(stop = {}, setFullscreen = { enabled ->
@@ -40,14 +40,17 @@ class PhoneVideoOverlayTest {
             RemoteSessionInfo("主机", path = RemotePath("Tailscale", "直连", RemoteSource.SERVER)),
             actions, RemoteRuntimeState(active = true), RemoteStatistics(framesPerSecond = 60f),
         )
-        // 1280 × 576 的手机上等比显示 16:9 视频，左右各有 128 像素黑边。
-        var video by mutableStateOf(IntRect(128, 0, 1152, 576))
+        var insets by mutableStateOf(PhoneOverlayInsets(leftGutterPx = 128))
+        var offsetPx = Float.NaN
         setContent {
             CompositionLocalProvider(LocalPrototypeMotion provides PrototypeMotionSettings(reduced = true)) {
                 OreachTheme(dark = true, popupHost = false) {
                     PhoneRemoteScreen(state, remember { KeymapState() }, mediaContent = { modifier, options ->
-                        val displayed = video
-                        SideEffect { options.onVideoBoundsChanged?.invoke(displayed) }
+                        val current = insets
+                        SideEffect {
+                            options.onOverlayInsetsChanged?.invoke(current)
+                            offsetPx = options.fitCenterOffsetPx
+                        }
                         Box(modifier.testTag("media").background(Color.Gray))
                     })
                 }
@@ -55,33 +58,37 @@ class PhoneVideoOverlayTest {
         }
         val media = onNodeWithTag("media")
         val stats = onNodeWithText("60.0 fps", substring = true)
-        fun checkMediaAndOverlay() {
-            val surface = media.fetchSemanticsNode().boundsInRoot
-            assertEquals(1280f, surface.width)
-            assertEquals(576f, surface.height)
-            assertEquals(0f, surface.left)
-            val overlay = stats.fetchSemanticsNode().boundsInRoot
-            assertTrue(overlay.left in video.left.toFloat()..(video.left + 40f), "$overlay over $video")
-            assertTrue(overlay.top in video.top.toFloat()..(video.top + 40f), "$overlay over $video")
-            assertTrue(overlay.right <= video.right && overlay.bottom <= video.bottom)
-        }
-        checkMediaAndOverlay()
+        val surface = media.fetchSemanticsNode().boundsInRoot
+        assertEquals(1280f, surface.width)
+        assertEquals(576f, surface.height)
+        val corner = stats.fetchSemanticsNode().boundsInRoot
+        assertTrue(corner.left in 0f..24f && corner.top in 0f..24f, "$corner")
+        val railWidth = onNodeWithText("操作").fetchSemanticsNode().boundsInRoot.width
+        assertEquals(-railWidth / 2f, offsetPx, 0f)
         onNodeWithText("操作").performClick()
-        checkMediaAndOverlay()
-        runOnIdle { state.closePanel(); state.hideBar = HideBarMode.ALL; video = IntRect(0, 32, 1280, 544) }
-        checkMediaAndOverlay()
+        assertEquals(corner, stats.fetchSemanticsNode().boundsInRoot)
+        runOnIdle { state.closePanel(); state.hideBar = HideBarMode.ALL; insets = PhoneOverlayInsets() }
+        assertEquals(corner, stats.fetchSemanticsNode().boundsInRoot)
+        assertEquals(0f, offsetPx, 0f)
+        runOnIdle { insets = PhoneOverlayInsets(IntOffset(48, 8), leftGutterPx = 200) }
+        val safeCorner = stats.fetchSemanticsNode().boundsInRoot
+        assertEquals(corner.left + 48, safeCorner.left)
+        assertEquals(corner.top + 8, safeCorner.top)
         runOnIdle { state.hideBar = HideBarMode.KEYMAP }
         onNodeWithText("操作").performClick()
         onNodeWithText("全屏窗口").performScrollTo().performClick()
         onNodeWithText("操作").assertDoesNotExist()
         stats.assertDoesNotExist()
-        assertEquals(1280f, media.fetchSemanticsNode().boundsInRoot.width)
+        assertEquals(surface, media.fetchSemanticsNode().boundsInRoot)
+        assertEquals(0f, offsetPx, 0f)
         onNodeWithContentDescription("显示工具条").performClick()
         onNodeWithText("操作").assertExists()
-        checkMediaAndOverlay()
+        assertEquals(safeCorner, stats.fetchSemanticsNode().boundsInRoot)
+        assertEquals(-railWidth / 2f, offsetPx, 0f)
         assertEquals(listOf(true, false), requests)
         runOnIdle { state.update(state.info, state.runtime.copy(pictureInPicture = true), state.statistics) }
         stats.assertDoesNotExist()
-        assertEquals(1280f, media.fetchSemanticsNode().boundsInRoot.width)
+        assertEquals(surface, media.fetchSemanticsNode().boundsInRoot)
+        assertEquals(0f, offsetPx, 0f)
     }
 }
