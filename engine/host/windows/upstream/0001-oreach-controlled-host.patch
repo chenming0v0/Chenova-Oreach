@@ -190,7 +190,7 @@
 +          !positive(o.at("bitrate_kbps")) || !positive(o.at("packet_size"))) return false;
 +      const auto budget = o.at("bitrate_kbps").get<std::uint64_t>();
 +      const auto fps = o.at("fps").get<std::uint64_t>();
-+      if (budget < 2000 || budget > 20000 || std::find(rates.begin(), rates.end(), fps) == rates.end()) return false;
++      if (budget < 2000 || budget > 500000 || std::find(rates.begin(), rates.end(), fps) == rates.end()) return false;
 +      if (!current || o.at("packet_size") != current->options.at("packet_size")) return false;
 +      // 静音不改变GameStream双声道格式；公共manager另核不可变audio选项。
 +      if (o.at("audio") != "stereo" && o.at("audio") != "muted") return false;
