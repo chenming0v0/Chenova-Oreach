@@ -4,6 +4,7 @@ package io.github.chenming0v0.oreach.desktop
 import androidx.compose.foundation.window.WindowDraggableArea
 import androidx.compose.ui.window.WindowPlacement
 import io.github.chenming0v0.oreach.ui.integration.*
+import io.github.chenming0v0.oreach.domain.APP_VERSION
 import io.github.chenming0v0.oreach.domain.LocalDevice
 import io.github.chenming0v0.oreach.domain.StreamConfigurationOwner
 import androidx.compose.foundation.layout.Box
@@ -118,7 +119,7 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
             Window(
                 onCloseRequest = closeWindow,
                 undecorated = true,
-                title = "辰夕易达 · $DISPLAY_VERSION",
+                title = "辰夕易达 · $APP_VERSION",
                 icon = oreachBrandLogoPainter(),
                 state = windowState,
             ) {
