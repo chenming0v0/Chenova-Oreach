@@ -22,6 +22,7 @@ import android.widget.FrameLayout
 import androidx.annotation.RequiresApi
 import androidx.compose.ui.graphics.toAndroidRectF
 import androidx.compose.ui.unit.IntOffset
+import io.github.chenming0v0.oreach.android.media.client.concealment.GapOverlay
 import io.github.chenming0v0.oreach.ui.session.PhoneOverlayInsets
 import io.github.chenming0v0.oreach.ui.session.RemoteDisplayMode
 import kotlin.math.roundToInt
@@ -53,6 +54,7 @@ class AndroidMediaView internal constructor(
     val surfaceView = SurfaceView(context)
     private val cursorPainter = CursorPainter(resources.displayMetrics.density)
     private val cursorFrame = RectF()
+    private var gapOverlay: GapOverlay? = null
     private var remoteWidth = 1280
     private var remoteHeight = 720
     private var inputWidth = 1280
@@ -98,6 +100,7 @@ class AndroidMediaView internal constructor(
         super.dispatchDraw(canvas)
         val saved = canvas.save()
         canvas.clipRect(paddingLeft, paddingTop, width - paddingRight, height - paddingBottom)
+        gapOverlay?.draw(canvas, cursorFrame)
         cursorPainter.draw(canvas, cursorFrame, input.cursor)
         canvas.restoreToCount(saved)
     }
@@ -222,6 +225,7 @@ class AndroidMediaView internal constructor(
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
+        gapOverlay = GapOverlay(holder.surface) { postInvalidateOnAnimation() }
         onMediaSurfaceCreated(holder.surface)
         updateCaptureFocus(hasFocus() && hasWindowFocus())
     }
@@ -229,6 +233,8 @@ class AndroidMediaView internal constructor(
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
+        gapOverlay?.close()
+        gapOverlay = null
         pointerZoom.reset()
         input.focus(false)
         captureAttempted = false
