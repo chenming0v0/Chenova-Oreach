@@ -22,11 +22,15 @@ foreach(variable IN ITEMS OREACH_SUNSHINE_SOURCE_DIR OREACH_SUNSHINE_COMMON_C_DI
     endif()
 endforeach()
 get_filename_component(OREACH_REPO "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)
-set(OREACH_SUNSHINE_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/sunshine-android")
-execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/stage_upstream.py"
-    --source "${OREACH_SUNSHINE_SOURCE_DIR}" --output "${OREACH_SUNSHINE_PATCHED}"
-    --patches "${OREACH_REPO}/third_party/media/patches/sunshine-android"
-    COMMAND_ERROR_IS_FATAL ANY)
+if(OREACH_PREPARED_ANDROID_SUNSHINE)
+    set(OREACH_SUNSHINE_PATCHED "${OREACH_PREPARED_ANDROID_SUNSHINE}")
+else()
+    set(OREACH_SUNSHINE_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/sunshine-android")
+    execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/stage_upstream.py"
+        --source "${OREACH_SUNSHINE_SOURCE_DIR}" --output "${OREACH_SUNSHINE_PATCHED}"
+        --patches "${OREACH_REPO}/third_party/media/patches/sunshine-android"
+        COMMAND_ERROR_IS_FATAL ANY)
+endif()
 # 上游头使用仓库名作 include 前缀，复制固定头树，禁止 client common-c 进入此目录。
 file(COPY "${OREACH_SUNSHINE_COMMON_C_DIR}/src" DESTINATION "${CMAKE_CURRENT_BINARY_DIR}/include/moonlight-common-c")
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/include/Simple-Web-Server")
