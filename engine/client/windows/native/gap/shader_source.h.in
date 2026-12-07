@@ -1,0 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+#pragma once
+namespace oreach::windows::gap {
+inline constexpr char shaderSource[] = R"oreach(@GAP_MOTION_SHADER@)oreach";
+}

@@ -20,7 +20,9 @@ add_custom_command(OUTPUT ${SHADER_OUTPUT}
         ${ML_SHADERS}/d3d11_yuv420_pixel.fxc ${ML_SHADERS}/d3d11_ayuv_pixel.fxc
         ${ML_SHADERS}/d3d11_y410_pixel.fxc
     VERBATIM)
+add_subdirectory(native/gap)
 add_library(oreach_windows_media SHARED
+    native/gap/sampler.cpp native/gap/session.cpp native/gap/overlay.cpp native/gap/playback.cpp
     native/media_windows.cpp native/capabilities.cpp native/mode_probe.cpp native/mode_probe_session.cpp native/audio_opus.cpp
     native/window_input.cpp native/window_surface.cpp native/moonlight_video.cpp
     native/moonlight_bridge.cpp native/moonlight_observer.cpp
@@ -36,7 +38,7 @@ target_compile_definitions(oreach_windows_media PRIVATE SDL_MAIN_HANDLED WIN32_L
     Q_OS_WIN32 Q_OS_WINDOWS)
 target_include_directories(oreach_windows_media PUBLIC ../../native/include PRIVATE
     native compat ${MOONLIGHT}/app ${MOONLIGHT}/h264bitstream)
-target_link_libraries(oreach_windows_media PRIVATE PkgConfig::FFMPEG PkgConfig::SDL PkgConfig::OPUS
+target_link_libraries(oreach_windows_media PRIVATE oreach_gap_compute PkgConfig::FFMPEG PkgConfig::SDL PkgConfig::OPUS
     user32 gdi32 ole32 d3d11 dxgi d3d9 dxva2 dwmapi)
 set_target_properties(oreach_windows_media PROPERTIES PREFIX "" OUTPUT_NAME "oreach_windows_media")
 if(MSVC)
@@ -47,6 +49,7 @@ endif()
 install(TARGETS oreach_windows_media RUNTIME DESTINATION native LIBRARY DESTINATION native)
 install(FILES LICENSE.GPL-3.0 SOURCES.md sources.json DESTINATION licenses/windows-media)
 install(DIRECTORY vendor/ DESTINATION licenses/windows-media/vendor)
+install(FILES native/gap/ffmpeg-motion/COPYING.LGPLv2.1 native/gap/ffmpeg-motion/NOTICE DESTINATION licenses/windows-media/ffmpeg-motion)
 option(OREACH_WINDOWS_MEDIA_TESTS "Build cloud media validation executables" OFF)
 if(OREACH_WINDOWS_MEDIA_TESTS)
     enable_testing()

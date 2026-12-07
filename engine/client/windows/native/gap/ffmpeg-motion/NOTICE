@@ -1,0 +1,7 @@
+Windows 播放端运动估计使用 FFmpeg libavfilter/motion_estimation.c 与 motion_estimation.h。
+上游版本为 946fcce07b6dcd0331c8cc609192aeff5e1924f8。
+https://github.com/FFmpeg/FFmpeg/blob/946fcce07b6dcd0331c8cc609192aeff5e1924f8/libavfilter/motion_estimation.c
+Copyright (c) 2016 Davinder Singh (DSM_)
+
+CPU 保留上游三步搜索与亮度差代价函数。Oreach 将这两种运算移植到 motion_shader.hlsl，供 Direct3D 11 计算。
+原始代码及移植着色器的许可证为 LGPL-2.1-or-later，正文见 COPYING.LGPLv2.1。

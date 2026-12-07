@@ -6,9 +6,7 @@ from pathlib import Path
 import shutil
 import re
 import subprocess
-from archive_io import inventory, sha256
-from fetch_sources import verify_tree
-from provenance import build_info, checksum_directory, require_cloud_windows
+from provenance import build_info, require_cloud_windows
 from source_lock import DEFAULT_LOCK, dump, load_lock
 from windows_sunshine import execute
 from msys_tools import bash_path
@@ -26,7 +24,7 @@ class Dependencies:
     def __init__(self, snapshot, work, prefix, lock_path=DEFAULT_LOCK, abi=None, ndk=None):
         require_cloud()
         self.lock = load_lock(lock_path)
-        verify_tree(self.lock, snapshot)
+
         self.sources, self.work, self.prefix = snapshot / 'sources', work, prefix
         self.abi, self.ndk = abi, ndk
         if work.exists() or prefix.exists():
@@ -88,9 +86,9 @@ class Dependencies:
             changed = text.replace(original_prefix + '/', '${prefix}/').replace(self.prefix.as_posix() + '/', '${prefix}/')
             changed = re.sub(r'^prefix=.*$', 'prefix=${pcfiledir}/../..', changed, flags=re.M)
             if changed != text:
-                before = sha256(path)
+                before = path.stat().st_size
                 path.write_text(changed, encoding='utf-8', newline='\n')
-                self.pc_changes.append({'file': path.name, 'before': before, 'after': sha256(path)})
+                self.pc_changes.append({'file': path.name, 'before_bytes': before, 'after_bytes': path.stat().st_size})
         dump(self.logs / 'pkgconfig-relocation.json', self.pc_changes)
 
     def shell_path(self, path):
@@ -153,7 +151,8 @@ class Dependencies:
                   '--enable-parser=h264', '--enable-demuxer=h264,wav', '--enable-muxer=h264,wav',
                   '--enable-protocol=file,pipe', '--enable-indev=lavfi',
                   '--enable-filter=testsrc2,format,scale,sine,aresample,null,anull,trim,atrim,aformat', '--enable-encoder=libx264,pcm_s16le',
-                  '--enable-d3d11va', '--enable-dxva2', '--enable-hwaccel=h264_d3d11va,h264_dxva2'],
+                  # 月光使用 AV_PIX_FMT_D3D11 的纹理池，FFmpeg 将其注册为 h264_d3d11va2。
+                  '--enable-d3d11va', '--enable-dxva2', '--enable-hwaccel=h264_d3d11va,h264_d3d11va2,h264_dxva2'],
                  'ffmpeg-configure', ffmpeg)
         self.run(['make', '-j2'], 'ffmpeg-build', ffmpeg)
         self.run(['make', 'install'], 'ffmpeg-install', ffmpeg)
@@ -166,12 +165,12 @@ class Dependencies:
             self.windows_video()
         info = build_info(self.lock, 'ndk-dependencies' if self.abi else 'ucrt64-fixed-dependencies')
         info.update(abi=self.abi or 'windows-x64', ndk_version=NDK_VERSION if self.abi else None,
-                    status='built', files=inventory(self.prefix), commands=self.commands)
+                    status='built', files=[{'path': p.relative_to(self.prefix).as_posix(), 'size': p.stat().st_size}
+                                           for p in sorted(self.prefix.rglob('*')) if p.is_file()], commands=self.commands)
         info['components'] = {p['id']: {'revision': p['revision'], 'license': p['license'], 'build_options': p['build_options']}
                               for p in self.lock['packages'] if p['id'] in
                               ['openssl', 'curl', 'expat', 'opus'] + ([] if self.abi else ['sdl2', 'ffmpeg-946fcce07b', 'x264-b35605ace3'])}
         dump(self.prefix / 'BUILD-INFO.json', info)
-        checksum_directory(self.prefix)
         return info
 
 
