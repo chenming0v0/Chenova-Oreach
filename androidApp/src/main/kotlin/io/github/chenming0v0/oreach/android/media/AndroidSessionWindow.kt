@@ -28,17 +28,17 @@ internal class AndroidSessionWindow(window: Window, private val root: View, priv
             latestInsets = insets
             // 动画开始前会先收到终点尺寸，等逐帧回调再改变布局。
             if (!imeAnimating) applyInsets(insets)
-            WindowInsetsCompat.CONSUMED
+            childInsets(insets)
         }
-        // 普通 inset 的消费不会阻止动画向子树分发，两条路径必须由同一层处理。
-        ViewCompat.setWindowInsetsAnimationCallback(root, object : WindowInsetsAnimationCompat.Callback(DISPATCH_MODE_STOP) {
+        // 远控页的键盘浮层跟随系统动画；普通页面的避让仍由根布局处理。
+        ViewCompat.setWindowInsetsAnimationCallback(root, object : WindowInsetsAnimationCompat.Callback(DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
             override fun onPrepare(animation: WindowInsetsAnimationCompat) {
                 if (animation.typeMask and ime != 0) imeAnimating = true
             }
 
             override fun onProgress(insets: WindowInsetsCompat, runningAnimations: MutableList<WindowInsetsAnimationCompat>): WindowInsetsCompat {
                 applyInsets(insets)
-                return WindowInsetsCompat.CONSUMED
+                return childInsets(insets)
             }
 
             override fun onEnd(animation: WindowInsetsAnimationCompat) {
@@ -50,9 +50,12 @@ internal class AndroidSessionWindow(window: Window, private val root: View, priv
         })
     }
 
+    private fun childInsets(insets: WindowInsetsCompat) =
+        if (sessionVisible && !inPip) insets else WindowInsetsCompat.CONSUMED
+
     private fun applyInsets(insets: WindowInsetsCompat) {
         val padding = when {
-            inPip -> Insets.NONE
+            sessionVisible || inPip -> Insets.NONE
             immersive -> insets.getInsets(ime)
             else -> insets.getInsets(bars or ime)
         }

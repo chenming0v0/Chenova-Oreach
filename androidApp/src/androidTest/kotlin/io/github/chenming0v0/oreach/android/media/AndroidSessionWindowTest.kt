@@ -20,7 +20,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AndroidSessionWindowTest {
-    @Test fun transientBarsDoNotResizeTheSessionAndTheKeyboardReservesSpaceOnce() {
+    @Test fun keyboardAndTransientBarsOnlyPadTheRootOutsideTheSession() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val root = activity.root()
@@ -33,13 +33,14 @@ class AndroidSessionWindowTest {
                         .setInsets(status, Insets.of(0, 40, 0, 0)).setVisible(status, true)
                         .setInsets(navigation, Insets.of(36, 0, 0, 24)).setVisible(navigation, true)
                         .setInsets(ime, Insets.of(0, 0, 0, keyboard)).setVisible(ime, keyboard > 0).build()
-                    assertTrue(ViewCompat.dispatchApplyWindowInsets(root, insets).isConsumed)
+                    ViewCompat.dispatchApplyWindowInsets(root, insets)
                     return Insets.of(root.paddingLeft, root.paddingTop, root.paddingRight, root.paddingBottom)
                 }
                 assertEquals(Insets.of(36, 40, 0, 24), dispatch(0))
+                assertEquals(Insets.of(36, 40, 0, 240), dispatch(240))
                 val leave = activity.enterRemoteSession()
                 assertEquals(Insets.NONE, dispatch(0))
-                assertEquals(Insets.of(0, 0, 0, 240), dispatch(240))
+                assertEquals(Insets.NONE, dispatch(240))
                 assertEquals(Insets.NONE, dispatch(0))
                 presentation.pictureInPictureChanged(true)
                 assertEquals(Insets.NONE, dispatch(240))
@@ -51,21 +52,21 @@ class AndroidSessionWindowTest {
     }
 
     @androidx.test.filters.SdkSuppress(minSdkVersion = 30)
-    @Test fun imeAnimationReservesSpaceOnceAndStopsBeforeCompose() {
+    @Test fun imeAnimationReachesTheOverlayWhileTheSessionKeepsItsFullHeight() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val root = activity.root() as ViewGroup
                 val leave = activity.enterRemoteSession()
-                var childFrames = 0
+                val ime = WindowInsetsCompat.Type.ime()
+                val childHeights = mutableListOf<Int>()
                 val probe = View(activity)
                 root.addView(probe)
                 probe.setWindowInsetsAnimationCallback(object : android.view.WindowInsetsAnimation.Callback(DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
                     override fun onProgress(insets: android.view.WindowInsets, runningAnimations: MutableList<android.view.WindowInsetsAnimation>): android.view.WindowInsets {
-                        childFrames++
+                        childHeights += insets.getInsets(ime).bottom
                         return insets
                     }
                 })
-                val ime = WindowInsetsCompat.Type.ime()
                 fun insets(height: Int) = WindowInsetsCompat.Builder()
                     .setInsets(ime, Insets.of(0, 0, 0, height)).setVisible(ime, height > 0).build()
                 fun layout() {
@@ -78,22 +79,22 @@ class AndroidSessionWindowTest {
                     ViewCompat.dispatchApplyWindowInsets(root, insets(from))
                     root.dispatchWindowInsetsAnimationPrepare(animation)
                     ViewCompat.dispatchApplyWindowInsets(root, insets(to))
-                    assertEquals("预备阶段不能跳到终点高度", from, root.paddingBottom)
+                    assertEquals(0, root.paddingBottom)
                     root.dispatchWindowInsetsAnimationStart(animation, android.view.WindowInsetsAnimation.Bounds(
                         android.graphics.Insets.NONE, android.graphics.Insets.of(0, 0, 0, 240)))
                     for (height in listOf(from, 120, to)) {
                         root.dispatchWindowInsetsAnimationProgress(requireNotNull(insets(height).toWindowInsets()), listOf(animation))
                         layout()
-                        assertEquals(height, root.paddingBottom)
-                        assertEquals("媒体区和切换栏只扣除一次键盘高度", 576 - height, root.getChildAt(0).height)
+                        assertEquals(0, root.paddingBottom)
+                        assertEquals("键盘动画期间媒体区应始终占满整屏", 576, root.getChildAt(0).height)
                     }
                     root.dispatchWindowInsetsAnimationEnd(animation)
-                    assertEquals(to, root.paddingBottom)
+                    assertEquals(0, root.paddingBottom)
                 }
                 try {
                     animate(0, 240)
                     animate(240, 0)
-                    assertEquals("根布局消费动画后，Compose 子树不应再收到键盘高度", 0, childFrames)
+                    assertEquals(listOf(0, 120, 240, 240, 120, 0), childHeights)
                 } finally {
                     root.removeView(probe)
                     leave()

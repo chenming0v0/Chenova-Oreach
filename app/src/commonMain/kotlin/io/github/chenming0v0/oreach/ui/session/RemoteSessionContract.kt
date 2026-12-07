@@ -96,7 +96,7 @@ data class RemoteSurfaceOptions(
     val avoidDisplayCutout: Boolean = true,
     val nativeKeyboardEnabled: Boolean = nativePointerEnabled,
     val imeShowRequest: Int = 0,
-    /** 自适应画面相对整屏中心的水平位移，取可见工具条宽度的一半，方向朝向操作区。 */
+    /** 自适应画面相对整屏中心的水平位移，取常态工具条宽度的一半，方向朝向操作区。 */
     val fitCenterOffsetPx: Float = 0f,
     val onOverlayInsetsChanged: ((PhoneOverlayInsets) -> Unit)? = null,
 )

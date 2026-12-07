@@ -40,17 +40,24 @@ class RemoteSessionStateTest {
         assertEquals(RemoteKeyboardTab.IME, state.keyboardTab)
         fun options() = remoteSurfaceOptions(state, focused = true, keyboardPanelOpen = true)
         assertTrue(options().textInput)
-        assertFalse(options().nativePointerEnabled)
+        assertTrue(options().nativePointerEnabled)
         assertFalse(options().nativeKeyboardEnabled)
+        assertFalse(remoteSurfaceOptions(state, focused = false, keyboardPanelOpen = true).nativePointerEnabled)
+        assertFalse(remoteSurfaceOptions(state, focused = true, keyboardPanelOpen = true, blocked = true).nativePointerEnabled)
+        assertFalse(remoteSurfaceOptions(state, focused = true, keyboardPanelOpen = true, pointerCaptureRequested = true).pointerCaptureRequested)
         val request = options().imeShowRequest
         state.openPhoneKeyboard(RemoteKeyboardTab.IME)
         assertTrue(options().imeShowRequest > request)
         assertFalse(remoteSurfaceOptions(state, focused = true, blocked = true).textInput)
         assertFalse(options().forPresentation(RemoteRuntimeState(pictureInPicture = true)).textInput)
-        state.openPhoneKeyboard(RemoteKeyboardTab.SHORTCUTS)
-        assertFalse(options().textInput)
-        state.openPhoneKeyboard(RemoteKeyboardTab.PC)
-        assertFalse(options().textInput)
+        for (tab in listOf(RemoteKeyboardTab.SHORTCUTS, RemoteKeyboardTab.PC)) {
+            state.openPhoneKeyboard(tab)
+            assertTrue(options().nativePointerEnabled)
+            assertFalse(options().nativeKeyboardEnabled)
+            assertFalse(options().textInput)
+        }
+        state.selectTouchMode(TouchMode.TOUCH)
+        assertFalse(options().nativePointerEnabled)
     }
 
     @Test fun keyboardEntryFollowsHostCapabilitiesAndWatchPermission() {

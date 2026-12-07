@@ -251,13 +251,20 @@ class AndroidMediaView internal constructor(
     }
 
     /** 实体键盘/手柄键直接进入正式输入通道；host未声明的键（如未开放的BACK）交回系统。 */
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
-        input.textKey(event) || input.key(event) || super.dispatchKeyEvent(event)
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if ((physicalKeyboardActive || directTextInput) && (input.textKey(event) || input.key(event))) return true
+        return super.dispatchKeyEvent(event)
+    }
 
     internal fun setPhysicalKeyboardActive(enabled: Boolean) {
         if (physicalKeyboardActive == enabled) return
         physicalKeyboardActive = enabled
-        if (enabled && !hasFocus()) requestFocus()
+        if (enabled) {
+            if (!hasFocus()) requestFocus()
+        } else {
+            input.releaseAll()
+            input.showTrackpadCursor()
+        }
     }
 
     internal fun setDirectTextInput(enabled: Boolean, showRequest: Int = 0) {

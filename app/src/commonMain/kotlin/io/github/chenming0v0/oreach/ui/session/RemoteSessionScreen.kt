@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -49,6 +50,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -133,26 +135,24 @@ fun PhoneRemoteScreen(
     val editOverlay = keymap.edit
     val barHidden = state.hideBar == HideBarMode.ALL ||
         (state.hideBar == HideBarMode.KEYMAP && keymap.on)
-    val compactKeyboard = !pip && state.keyboardTab == RemoteKeyboardTab.IME
-    val railVisible = !pip && !state.fullscreen && !keyboardOpen && !editOverlay && (!barHidden || state.panelOpen || guideStep != 0)
+    val railAllowed = !pip && !state.fullscreen && !editOverlay
+    val railVisible = railAllowed && !keyboardOpen && (!barHidden || state.panelOpen || guideStep != 0)
+    // 画面按常态工具栏居中，键盘和临时操作面板的开关只改变浮层。
+    val railWidth = if (railAllowed && !barHidden) PhoneRailWidth else 0.dp
     val operationTarget = if (guideStep == 0) Modifier else Modifier.onGloballyPositioned { operationBounds = it.boundsInRoot() }
 
-    // Android 根视图统一避让输入法，媒体区和切换栏只使用剩余高度。
     Box(modifier.fillMaxSize().background(Color.Black)) {
-        Column(Modifier.fillMaxSize()) {
-            PhoneStage(
-                state = state,
-                keymap = keymap,
-                guideStep = guideStep,
-                modalOpen = powerConfirm != null || state.exitConfirmOpen,
-                railVisible = railVisible,
-                input = input,
-                onToast = onToast,
-                mediaContent = mediaContent,
-                modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds(),
-            )
-            if (compactKeyboard) PhoneKeyboardPanel(state, input, closeKeyboard, Modifier.fillMaxWidth())
-        }
+        PhoneStage(
+            state = state,
+            keymap = keymap,
+            guideStep = guideStep,
+            modalOpen = powerConfirm != null || state.exitConfirmOpen,
+            railWidth = railWidth,
+            input = input,
+            onToast = onToast,
+            mediaContent = mediaContent,
+            modifier = Modifier.fillMaxSize().clipToBounds(),
+        )
 
         if (!pip) {
             when {
@@ -236,16 +236,14 @@ fun PhoneRemoteScreen(
                 }
             }
 
-            if (keyboardOpen && !compactKeyboard) {
+            if (keyboardOpen) {
+                val panelSize = if (state.keyboardTab == RemoteKeyboardTab.IME) Modifier.imePadding()
+                    else Modifier.fillMaxHeight(0.74f).prototypeEnter(kind = PrototypeEnter.Bottom)
                 PhoneKeyboardPanel(
                     state = state,
                     input = input,
                     onClose = closeKeyboard,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .fillMaxHeight(0.74f)
-                        .prototypeEnter(kind = PrototypeEnter.Bottom),
+                    modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().then(panelSize),
                 )
             }
 
@@ -333,7 +331,7 @@ private fun PhoneStage(
     keymap: KeymapState,
     guideStep: Int,
     modalOpen: Boolean,
-    railVisible: Boolean,
+    railWidth: Dp,
     input: RemoteInputController,
     onToast: (String) -> Unit,
     mediaContent: @Composable (Modifier, RemoteSurfaceOptions) -> Unit,
@@ -344,7 +342,7 @@ private fun PhoneStage(
     Box(modifier) {
         RemoteDesk(
             state = state, keymap = keymap, input = input, guideStep = guideStep, modalOpen = modalOpen,
-            mediaContent = mediaContent, railVisible = railVisible, onOverlayInsetsChanged = onInsets,
+            mediaContent = mediaContent, railWidth = railWidth, onOverlayInsetsChanged = onInsets,
             modifier = Modifier.fillMaxSize(),
         )
         if (!state.fullscreen && !state.runtime.pictureInPicture) {
@@ -374,14 +372,13 @@ private fun RemoteDesk(
     guideStep: Int,
     modalOpen: Boolean,
     mediaContent: @Composable (Modifier, RemoteSurfaceOptions) -> Unit,
-    railVisible: Boolean,
+    railWidth: Dp,
     onOverlayInsetsChanged: (PhoneOverlayInsets) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val captureForKeymap = state.touchMode == TouchMode.POINTER && input.enabled && keymap.on && !keymap.edit && keymap.v3d.on
     val captured = state.runtime.pointerCaptured.takeIf { state.touchMode == TouchMode.POINTER }
     val view3d = captureForKeymap && captured == true
-    val railWidth = if (railVisible) PhoneRailWidth else 0.dp
     val halfRailPx = with(LocalDensity.current) { railWidth.roundToPx() / 2f }
     val fitCenterOffsetPx = if (LocalLayoutDirection.current == LayoutDirection.Ltr) -halfRailPx else halfRailPx
     val options = remoteSurfaceOptions(state, LocalWindowInfo.current.isWindowFocused,

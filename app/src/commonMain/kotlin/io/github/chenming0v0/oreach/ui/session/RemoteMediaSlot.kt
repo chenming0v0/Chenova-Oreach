@@ -16,7 +16,8 @@ fun remoteSurfaceOptions(
     val canSend = state.canControl && !state.minimized && !blocked
     val stageInput = canSend && !keyboardPanelOpen
     return RemoteSurfaceOptions(
-        nativePointerEnabled = stageInput && focused && !pointerOwnedByKeymap,
+        nativePointerEnabled = canSend && focused && !pointerOwnedByKeymap &&
+            (!keyboardPanelOpen || state.touchMode == TouchMode.POINTER),
         nativeKeyboardEnabled = stageInput && focused,
         touchMode = state.touchMode,
         tabletMode = state.tabletMode && state.actions.tabletModeAvailable,

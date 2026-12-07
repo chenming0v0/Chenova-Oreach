@@ -2,6 +2,7 @@
 package io.github.chenming0v0.oreach.ui.session
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
@@ -9,14 +10,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.IntOffset
 import io.github.chenming0v0.oreach.ui.keymap.KeymapState
@@ -29,6 +34,49 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class PhoneVideoOverlayTest {
+    @Test fun keyboardOverlaysTheStageAndOnlyInterceptsTouchesInsideThePanel() = runDesktopComposeUiTest(width = 1280, height = 576) {
+        val state = RemoteSessionState(
+            RemoteSessionInfo("主机", path = RemotePath("本地", "直连", RemoteSource.SERVER)),
+            RemoteSessionActions(stop = {}, input = {}, directImeAvailable = true),
+            RemoteRuntimeState(active = true, watchOnly = false),
+        )
+        var stageTaps = 0
+        var centerOffset = 0f
+        setContent {
+            CompositionLocalProvider(LocalPrototypeMotion provides PrototypeMotionSettings(reduced = true)) {
+                OreachTheme(dark = true, popupHost = false) {
+                    PhoneRemoteScreen(state, remember { KeymapState() }, mediaContent = { modifier, options ->
+                        SideEffect { centerOffset = options.fitCenterOffsetPx }
+                        Box(modifier.testTag("media").pointerInput(options.nativePointerEnabled) {
+                            if (options.nativePointerEnabled) detectTapGestures { stageTaps++ }
+                        })
+                    })
+                }
+            }
+        }
+        val media = onNodeWithTag("media")
+        val bounds = media.fetchSemanticsNode().boundsInRoot
+        val initialOffset = centerOffset
+        assertTrue(initialOffset < 0f)
+        onNodeWithText("键盘").performClick()
+        val close = onNodeWithContentDescription("收起键盘")
+        for ((index, tab) in state.phoneKeyboardTabs.withIndex()) {
+            onNodeWithText(tab.label).performClick()
+            val tabs = close.fetchSemanticsNode().boundsInRoot
+            assertEquals(bounds, media.fetchSemanticsNode().boundsInRoot)
+            assertEquals(initialOffset, centerOffset)
+            media.performTouchInput {
+                click(Offset(8f, tabs.center.y))
+                click(Offset(bounds.center.x, tabs.top / 2f))
+            }
+            runOnIdle { assertEquals(index + 1, stageTaps) }
+        }
+        close.performClick()
+        onNodeWithText("键盘").assertExists()
+        assertEquals(bounds, media.fetchSemanticsNode().boundsInRoot)
+        assertEquals(initialOffset, centerOffset)
+    }
+
     @Test fun statsStayAtTheScreenCornerWhileTheRailChangesTheFitCenter() = runDesktopComposeUiTest(width = 1280, height = 576) {
         val requests = mutableListOf<Boolean>()
         lateinit var state: RemoteSessionState

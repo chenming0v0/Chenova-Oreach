@@ -11,6 +11,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -30,7 +31,8 @@ internal fun PhoneKeyboardPanel(
     val current = state.keyboardTab ?: return
     val keysEnabled = input.enabled && state.actions.keyboardAvailable
     DisposableEffect(input) { onDispose { input.releaseAll(); state.modifiers = emptyList() } }
-    Column(modifier.background(RemotePalette.keyboard)) {
+    // 面板空白也参与命中测试，触摸由面板内的按键处理，避免落到底层视频。
+    Column(modifier.background(RemotePalette.keyboard).pointerInput(Unit) {}) {
         Row(
             Modifier.fillMaxWidth().height(40.dp).background(RemotePalette.keyboardHead).padding(horizontal = 34.dp),
             verticalAlignment = Alignment.CenterVertically,

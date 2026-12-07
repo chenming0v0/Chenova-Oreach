@@ -327,6 +327,7 @@ class AndroidMediaViewPointerCaptureTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             val fixture = attach(scenario)
             scenario.onActivity {
+                fixture.view.setPhysicalKeyboardActive(true)
                 assertTrue("画面必须接收实体按键", fixture.view.dispatchKeyEvent(
                     KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A)))
                 assertTrue("实体按键抬起同样必须转发", fixture.view.dispatchKeyEvent(
@@ -342,6 +343,13 @@ class AndroidMediaViewPointerCaptureTest {
             assertEquals("down", events[0].getString("action"))
             assertEquals("key", events[1].getString("kind"))
             assertEquals("up", events[1].getString("action"))
+            scenario.onActivity {
+                fixture.view.setPhysicalKeyboardActive(false)
+                fixture.batches.clear()
+                fixture.view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_B))
+                fixture.view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_B))
+                assertTrue("单独启用指针时不能转发实体按键", fixture.batches.isEmpty())
+            }
         }
     }
 
