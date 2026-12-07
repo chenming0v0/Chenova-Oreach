@@ -51,8 +51,10 @@ def stage(source: Path, output: Path, patches: Path) -> None:
                     raise ValueError('hunk length mismatch')
             result.extend(original[consumed:])
             target.write_text(''.join(result), encoding='utf-8', newline='\n')
-    certificate_patch = Path(__file__).resolve().parents[1] / 'session-certificate.patch'
-    subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1', '-i', str(certificate_patch)], cwd=output, check=True)
+    host = Path(__file__).resolve().parents[1]
+    for patch in ('session-certificate.patch', 'video-protection.patch'):
+        subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1', '-i', str(host / patch)], cwd=output, check=True)
+    shutil.copy2(host / 'video_protection.h', output / 'src/video_protection.h')
     (output / '.oreach-android-patched').write_text(manifest['revision'] + '\n')
 
 

@@ -2,6 +2,7 @@
 #include "media_android.h"
 #include "video.h"
 #include "globals.h"
+#include "stream.h"
 namespace video {
 int active_hevc_mode=1,active_av1_mode=1;
 bool last_encoder_probe_supported_ref_frames_invalidation=false;
@@ -34,6 +35,8 @@ void capture(safe::mail_t mailbox,config_t config,stream::session_t *channel){
     auto idr=mailbox->event<bool>(mail::idr);auto packets=mail::man->queue<packet_t>(mail::video_packets);
     const auto read=h->method(env.get(),"readVideo","(Ljava/nio/ByteBuffer;[J)I");
     const auto sync=h->method(env.get(),"requestSyncFrame","()V");
+    const auto set_bitrate = h->method(env.get(), "setBitrate", "(I)V");
+    auto &protection = *stream::video_protection(*channel);
     std::vector<uint8_t> storage(4*1024*1024);auto buffer=env->NewDirectByteBuffer(storage.data(),storage.size());auto meta=env->NewLongArray(3);
     require(buffer&&meta,-27,10,"Video bridge allocation failed");
     auto refs=util::fail_guard([&]{env->DeleteLocalRef(buffer);env->DeleteLocalRef(meta);});
@@ -41,6 +44,13 @@ void capture(safe::mail_t mailbox,config_t config,stream::session_t *channel){
     auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
     env->CallVoidMethod(h->bridge,sync);env.check();
     while(!shutdown->peek()&&!h->interrupted){
+      if (protection.tune([&](int kbps) {
+          env->CallVoidMethod(h->bridge, set_bitrate, static_cast<jint>(kbps * 1000));
+          if (!env->ExceptionCheck()) return kbps;
+          // 驱动不接受自动档时继续发送原配置的画面。
+          env->ExceptionClear();
+          return 0;
+      })) idr->raise(true);
       if(idr->peek()){idr->pop();need_idr=true;deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);env->CallVoidMethod(h->bridge,sync);env.check();}
       require(h->authorized(),-22,10,"Capture authorization revoked");
       int length=env->CallIntMethod(h->bridge,read,buffer,meta);env.check();

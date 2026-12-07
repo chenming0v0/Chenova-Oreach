@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""为固定版本的 Sunshine 应用 Oreach 的受控主机与会话证书补丁。"""
+"""为固定版本的 Sunshine 准备受控主机源码。"""
 import argparse
 from pathlib import Path
+import shutil
 import subprocess
 
 
@@ -24,6 +25,10 @@ def main():
     apply(args.source, here / '0001-oreach-controlled-host.patch', args.check)
     apply(args.source, here.parents[1] / 'session-certificate.patch', args.check)
     apply(args.source, here / '0003-local-cursor.patch', args.check)
+    host = here.parents[1]
+    apply(args.source, host / 'video-protection.patch', args.check)
+    if not args.check:
+        shutil.copy2(host / 'video_protection.h', args.source / 'src/video_protection.h')
 
 
 if __name__ == '__main__':

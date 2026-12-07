@@ -3,6 +3,7 @@
 #include "media_android.h"
 #include "apps_android.h"
 #include "rtsp.h"
+#include "stream.h"
 #include "config.h"
 #include "video.h"
 #include "audio.h"
@@ -217,15 +218,19 @@ Json stream_command(Host &h,const Json &q) {
     target -= std::min(s.audio_budget, target / 5);
     target -= std::min(500, target / 10);
     const auto serial = s.serial;
+    const auto protection = stream::video_protection(*s.session);
     lock.unlock();
     Env env(h.vm);
-    env->CallVoidMethod(h.bridge,h.method(env.get(),"setBitrate","(I)V"),static_cast<jint>(target * 1000));
-    env.check();
+    const int accepted = protection->manual(target, [&](int kbps) {
+      env->CallVoidMethod(h.bridge, h.method(env.get(), "setBitrate", "(I)V"), static_cast<jint>(kbps * 1000));
+      env.check();
+      return kbps;
+    });
     lock.lock();
     require(!h.interrupted && s.serial == serial && s.session && !s.normal_end && !s.joined,-8,9,"Stream ended during bitrate change");
     s.rtsp_budget = budget;
-    h.accepted_stream.encoder_bitrate_kbps = target;
-    return response(q,s,"applied",{{"encoder_kbps",target}});
+    h.accepted_stream.encoder_bitrate_kbps = accepted;
+    return response(q,s,"applied",{{"encoder_kbps",accepted}});
   }
   require(kind=="arm"||kind=="drain_arm"||kind=="abort"||kind=="finish"||kind=="query",-2,9,"Unknown stream command");
   if(kind=="arm")keys(q,{"schema","version","kind","session_id","generation","wire_media_id","request_id","from_stream_revision","to_stream_revision","permit_id","old_session_serial","options"});

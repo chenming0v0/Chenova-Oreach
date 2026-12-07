@@ -342,10 +342,9 @@
    }
 --- a/src/oreach_stream_change.h
 +++ b/src/oreach_stream_change.h
-@@ -15,0 +16,3 @@
+@@ -15,0 +16,2 @@
 +  bool bitrate_pending();
 +  void apply_bitrate(std::uint64_t serial, const std::function<int(int)> &apply);
-+  int encoder_bitrate(std::uint64_t serial, int initial);
 --- a/src/oreach_stream_change.cpp
 +++ b/src/oreach_stream_change.cpp
 @@ -11,0 +12,2 @@
@@ -386,7 +385,7 @@
 +        auto result = reply(r, request->accepted > 0 ? "applied" : "unsupported");
 +        result["encoder_kbps"] = request->accepted;
 +        return result;
-@@ -195,0 +230,23 @@
+@@ -195,0 +230,18 @@
 +  }
 +
 +  bool bitrate_pending() { return bitrate_waiting.load(std::memory_order_relaxed); }
@@ -405,12 +404,7 @@
 +    }
 +    request->done = true;
 +    bitrate_changed.notify_one();
-+  }
-+
-+  int encoder_bitrate(std::uint64_t serial, int initial) {
-+    std::lock_guard lock {mutex};
-+    return current && current->serial == serial ? current->options.at("encoder_bitrate_kbps").get<int>() : initial;
-@@ -282,0 +340 @@
+@@ -282,0 +335 @@
 +      {"audio_budget", (config.audio.flags[audio::config_t::HIGH_QUALITY] ? 256 : 96) * config.audio.channels},
 --- a/src/nvenc/nvenc_encoder.h
 +++ b/src/nvenc/nvenc_encoder.h
@@ -482,16 +476,16 @@
 -      const config_t &config, int width, int height, std::unique_ptr<platf::encode_device_t> device, stream::session_t *channel_data) {
 +      config_t config, int width, int height, std::unique_ptr<platf::encode_device_t> device, stream::session_t *channel_data) {
 @@ -2717,0 +2722 @@
-+    config.bitrate = oreach::stream_change::encoder_bitrate(serial, config.bitrate);
-@@ -2733,0 +2739,27 @@
++    config.bitrate = stream::video_protection(*channel_data)->current_kbps();
+@@ -2733,0 +2739,33 @@
 +  }
 +
 +  std::unique_ptr<platf::encode_device_t> make_encode_device(platf::display_t &, const encoder_t &, const config_t &);
 +
 +  void tune_stream_bitrate(std::unique_ptr<encode_session_t> &session, config_t &config, platf::display_t &display,
 +      const encoder_t &encoder, platf::img_t *image, stream::session_t *channel) {
-+    if (!oreach::stream_change::bitrate_pending()) return;
-+    oreach::stream_change::apply_bitrate(stream::session::oreach_serial(*channel), [&](int kbps) -> int {
++    auto &protection = *stream::video_protection(*channel);
++    auto set_encoder = [&](int kbps) -> int {
 +      if (auto nv = dynamic_cast<nvenc_encode_session_t *>(session.get()); nv && nv->set_live_bitrate(kbps)) {
 +        config.bitrate = kbps;
 +        return kbps;
@@ -510,12 +504,18 @@
 +      session.swap(candidate);
 +      config = next;
 +      return static_cast<int>((actual.bitrate_bps + 999) / 1000);
-+    });
-@@ -2802,0 +2835 @@
++    };
++    if (oreach::stream_change::bitrate_pending()) {
++      oreach::stream_change::apply_bitrate(stream::session::oreach_serial(*channel), [&](int normal) {
++        return protection.manual(normal, set_encoder);
++      });
++    }
++    if (protection.tune(set_encoder)) session->request_idr_frame();
+@@ -2802,0 +2841 @@
 +    std::shared_ptr<platf::img_t> latest_image;
-@@ -2825,0 +2859 @@
+@@ -2825,0 +2865 @@
 +          latest_image = img;
-@@ -2849,0 +2884 @@
+@@ -2849,0 +2890 @@
 +      tune_stream_bitrate(session, config, *disp, encoder, latest_image.get(), channel_data);
-@@ -3135,0 +3171 @@
+@@ -3135,0 +3177 @@
 +          tune_stream_bitrate(pos->session, ctx->config, *disp, encoder, captured_image ? captured_image.get() : img.get(), ctx->channel_data);

@@ -20,3 +20,5 @@ Windows 播放页默认启用短时运动补偿。每次出现短暂停帧时，
 CPU 使用项目固定版本 FFmpeg 的 8×8 块亮度差与三步搜索。GPU 着色器移植了相同的搜索次序、代价和边界规则。输出根据双向运动的一致性取样。源码中的 `native/gap/ffmpeg-motion` 包含上游声明与 LGPL-2.1-or-later 许可证。[FFmpeg 上游实现](https://github.com/FFmpeg/FFmpeg/blob/946fcce07b6dcd0331c8cc609192aeff5e1924f8/libavfilter/motion_estimation.c)
 
 独立的离屏验证工具位于 `tests/media/windows-client/gap`。在 Windows 上用 CMake 配置并构建该目录后，执行 `gap_backend_check amd` 或 `gap_backend_check nvidia` 可要求使用对应的真实硬件并与 CPU 的像素结果比较。`gap_backend_check cpu` 检查纯 CPU 路径。三种模式均检查设备故障后的回退。
+
+持续丢包期间的真帧恢复见[视频丢包恢复](video-loss-recovery.md)。
