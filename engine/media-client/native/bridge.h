@@ -3,6 +3,7 @@
 #include "oreach_media_v1.h"
 #include "oreach_upstream.h"
 #include "video_statistics.h"
+#include "video_recovery.h"
 #include "cursor_mode.h"
 extern "C" {
 #include "client.h"
@@ -80,7 +81,9 @@ struct Client {
     bool video_setup=false, audio_setup=false, video_clean=false, audio_clean=false;
     uint32_t last_frame=0; uint64_t frame_epoch=0;
     VideoPacketStatistics video_packets;
-    uint64_t video_bytes=0, last_statistics_us=0; uint32_t video_width=0, video_height=0;
+    std::atomic<uint64_t> video_bytes{0}, first_video_packet_us{0}, last_video_packet_us{0}, last_video_frame_us{0}, video_queue_age_us{0};
+    VideoRecovery video_recovery;
+    uint64_t last_statistics_us=0; uint32_t video_width=0, video_height=0;
     std::array<uint8_t,512> pressed_keys{};
     std::array<uint8_t,6> pressed_buttons{};
     bool local_cursor=false; // 仅由输入线程读写。
@@ -113,6 +116,7 @@ void start_inputs(Client& c);
 void stop_inputs(Client& c);
 void validate_inputs(Client& c,const Json& request);
 void input_loop(Client* c);
+void poll_video(Client& c);
 void release_inputs(Client& c);
 void validate_configuration(Client& c,const Json& j);
 inline const char* code_name(int c) {

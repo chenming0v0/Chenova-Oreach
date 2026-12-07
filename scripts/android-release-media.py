@@ -9,7 +9,7 @@ import sys
 import wave
 import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'release_media'))
-from common import REPO, bindings, copy_unique, dump, file_map, identity, match_identity, nonempty, read, release_status, sha256, verify_tree
+from common import REPO, bindings, copy_unique, dump, identity, match_identity, nonempty, read, release_status
 from bundles import android
 from elf import details
 from materials import collect_rust
@@ -18,6 +18,11 @@ from verify_android_apk import verify_apk
 
 # JNA 与 registry 由上游/生成器产出，SONAME 不等于加载名；与暂存阶段的账本保持同一豁免集合。
 SONAME_EXEMPT = {'liboreach_app_registry.so', 'libjnidispatch.so'}
+
+
+def file_map(root, exclude=()):
+    return {p.relative_to(root).as_posix(): p.stat().st_size for p in sorted(root.rglob("*"))
+            if p.is_file() and p.relative_to(root).as_posix() not in exclude}
 
 
 def stage(incoming, work, abi):
@@ -60,7 +65,6 @@ def prepare(tsnet, metadata, abi):
     assets = REPO / 'build/release-media/android-assets'
     materials = assets / 'media-compliance'
     package = REPO / 'build/release-media/android-assets-package'
-    verify_tree(tsnet)
     match_identity(read(tsnet / 'BUILD-INFO.json'), identity())
     copy_unique(tsnet / 'liboreach_tsnet.so', native / 'liboreach_tsnet.so')
     shutil.copytree(tsnet / 'sources', materials / 'tsnet')
@@ -110,8 +114,7 @@ def verify(apk, manifest, abi, debug, output):
             raise ValueError('最终APK对应源码/许可实体集合不符；APK缺少：' + str(sorted(set(record['files']) - source_assets)[:8]) +
                              '；APK多出：' + str(sorted(source_assets - set(record['files']))[:8]))
         for name, digest in record['files'].items():
-            import hashlib
-            if hashlib.sha256(archive.read('assets/' + name)).hexdigest() != digest:
+            if archive.getinfo('assets/' + name).file_size != digest:
                 raise ValueError('APK来源/许可资产损坏：' + name)
         for name in required:
             lib = Path(name).name

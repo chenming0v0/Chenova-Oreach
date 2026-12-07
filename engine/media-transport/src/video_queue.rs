@@ -33,11 +33,15 @@ pub(crate) struct VideoDirection {
 pub struct TailnetVideoCounters {
     pub(crate) outgoing: Arc<VideoDirection>,
     pub(crate) incoming: Arc<VideoDirection>,
+    pub(crate) receive_buffer_bytes: Arc<AtomicU64>,
+    pub(crate) receive_dropped: Arc<AtomicU64>,
 }
 
 impl TailnetVideoCounters {
     pub fn diagnostics(&self) -> Value {
         json!({
+            "video_ts_receive_buffer_bytes": self.receive_buffer_bytes.load(Relaxed),
+            "video_ts_receive_dropped": self.receive_dropped.load(Relaxed),
             "video_local_rx": self.outgoing.received.load(Relaxed),
             "video_ts_tx": self.outgoing.forwarded.load(Relaxed),
             "video_tx_send_dropped": self.outgoing.delivery_dropped.load(Relaxed),

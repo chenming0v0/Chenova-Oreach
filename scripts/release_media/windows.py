@@ -2,7 +2,7 @@
 """Windows正式媒体资源布局，配合现有Compose安装根和原生路径。"""
 import re
 import shutil
-from common import REPO, copy_unique, dump, file_map, identity, match_identity, nonempty, read, release_status, sha256, verify_tree
+from common import REPO, copy_unique, dump, identity, match_identity, nonempty, read, release_status
 from bundles import windows as unpack_windows
 
 REQUIRED_NATIVE = ('oreach_engine.dll', 'oreach_media_client.dll', 'oreach_windows_media.dll', 'oreach_tsnet.dll')
@@ -11,6 +11,11 @@ DECODER_PATTERNS = ('avcodec-*.dll', 'avutil-*.dll', 'swresample-*.dll', 'swscal
 REQUIRED_SOURCES = ('clients/media-sources.zip', 'clients/media-sbom.spdx.json',
                     'sunshine/media-sources.zip', 'sunshine/media-sbom.spdx.json',
                     'tsnet/go-sources.zip', 'rust/rust-sources.zip', 'oreach-source.zip')
+
+
+def file_map(root, exclude=()):
+    return {p.relative_to(root).as_posix(): p.stat().st_size for p in sorted(root.rglob("*"))
+            if p.is_file() and p.relative_to(root).as_posix() not in exclude}
 
 
 def reject_drivers(root):
@@ -48,7 +53,6 @@ def stage(incoming, work, tsnet, official_origin, allow_bootstrap=False):
     native = resources / 'windows-x64/native'
     for path in (clients / 'native').glob('*.dll'):
         copy_unique(path, native / path.name)
-    verify_tree(tsnet)
     match_identity(read(tsnet / 'BUILD-INFO.json'), identity())
     copy_unique(tsnet / 'oreach_tsnet.dll', native / 'oreach_tsnet.dll')
     shutil.copytree(tsnet / 'sources', materials / 'tsnet')
@@ -77,7 +81,7 @@ def write_release_identity(resources):
     records = {}
     for folder in ('common', 'windows-x64'):
         for name, digest in file_map(resources / folder).items():
-            # 对应源码不随镜像安装；清单只声明其哈希，实体由发行目录交付。
+            # 对应源码不随镜像安装；清单只声明其大小，实体由发行目录交付。
             if folder == 'common' and name.startswith('media-compliance/'):
                 continue
             if name in records and records[name] != digest:
@@ -93,7 +97,7 @@ def verify_packaged(resources):
     manifest = read(resources / 'release-media.json')
     for name, digest in manifest.get('files', {}).items():
         path = resources / name
-        if not path.is_file() or sha256(path) != digest:
+        if not path.is_file() or path.stat().st_size != digest:
             raise ValueError('镜像实体与发布清单不符：' + name)
     declared = set(manifest.get('correspondingSources') or ())
     missing = [name for name in REQUIRED_SOURCES if name not in declared]

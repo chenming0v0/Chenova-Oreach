@@ -132,11 +132,11 @@ def main() -> None:
             '--show-output', '--test-threads=1',
         ], source)
         result['ordinary_wire'] = verify_log('stream-wire-ordinary', ordinary_output, WIRE_METHODS, 1)
-        execute('native-build', ['go', 'build', '-trimpath', '-buildvcs=false', '-buildmode=c-shared', '-o', str(work / 'liboreach_tsnet.so'), '.'], native)
+        execute('native-build', [sys.executable, str(native / 'ci/go.py'), 'build', '-trimpath', '-buildvcs=false', '-buildmode=c-shared', '-o', str(work / 'liboreach_tsnet.so'), '.'], native)
         env['OREACH_TSNET_TEST_LIBRARY'] = str(work / 'liboreach_tsnet.so')
         result['native_bytes'] = (work / 'liboreach_tsnet.so').stat().st_size
         control_log = (evidence / 'testcontrol.log').open('w', encoding='utf-8')
-        process = subprocess.Popen(['go', 'test', '-v', './tailnetmediacloudcontrol', '-run', '^TestTailnetMediaControl$', '-count=1', '-timeout=25m'], cwd=native, env=env, stdout=control_log, stderr=subprocess.STDOUT, start_new_session=True)
+        process = subprocess.Popen([sys.executable, str(native / 'ci/go.py'), 'test', '-v', './tailnetmediacloudcontrol', '-run', '^TestTailnetMediaControl$', '-count=1', '-timeout=25m'], cwd=native, env=env, stdout=control_log, stderr=subprocess.STDOUT, start_new_session=True)
         deadline = time.monotonic() + 600
         while not ready.exists():
             if process.poll() is not None or time.monotonic() >= deadline:

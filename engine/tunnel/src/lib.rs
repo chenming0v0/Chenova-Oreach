@@ -9,7 +9,7 @@ mod session;
 mod types;
 
 pub use session::{Cancellation, Listener, Node, Socket, TunnelEngine};
-pub use types::{Config, Error, Measurement, Peer, ReadResult, Snapshot};
+pub use types::{Config, Error, Measurement, Peer, ReadResult, Snapshot, UdpStatistics};
 
 // 旧 core 的能力字段仍表示应用集成状态。集成后改为 TunnelEngine::load 的实际结果。
 pub const TAILSCALE_SUPPORTED: bool = false;

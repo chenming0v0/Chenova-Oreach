@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: BSD-3-Clause
+package tsnet
+
+// UDP 监听包装继续负责注销端口，仅将缓冲操作转交给底层用户态连接。
+func (c *udpPacketConn) SetReadBuffer(bytes int) error {
+	return c.PacketConn.(interface{ SetReadBuffer(int) error }).SetReadBuffer(bytes)
+}
+
+func (c *udpPacketConn) ReceiveBufferStats() (int64, uint64) {
+	return c.PacketConn.(interface{ ReceiveBufferStats() (int64, uint64) }).ReceiveBufferStats()
+}

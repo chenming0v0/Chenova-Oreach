@@ -236,3 +236,5 @@ python engine/media-api/tools/check_contract.py
 
 
 远控中的 Tailscale 模式来自同一设备及会话 `peer_ip` 的 disco ping 结果：`direct` 显示 P2P 直连，`derp` 显示 DERP 中继，`peer_relay` 显示节点中继。客户端首帧后开始探测，每轮完成后间隔 5 秒，单次超时 2 秒；停止时取消轮询。仅使用未过期的成功样本，失败、超过 30 秒或目标地址不匹配时显示路径待确认。统计栏和操作面板共享该状态。
+
+TS 诊断追加 `video_ts_receive_buffer_bytes` 与 `video_ts_receive_dropped`，表示本次视频 socket 的用户态接收上限和累计溢出。视频接收统计按时间刷新，首帧之前与停帧期间也可更新。Android 通过可选私有导出 `oreach_android_sinks_video_capabilities_v1` 在配置协议前读取实际选定解码器的 H.264 RFI 位；旧原生库缺少导出时沿用能力 0，公开 v1 结构不变。

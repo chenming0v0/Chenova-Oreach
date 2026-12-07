@@ -7,9 +7,9 @@
 
 ## 构建与验收
 
-只在 GitHub Actions 执行构建。根仓 `.github/workflows/tunnel-control.yml` 依次完成 Linux 官方 testcontrol + 本地 DERP/STUN 双节点测试、C ABI 加载、Rust 真实库调用，再构建 Windows x64 DLL 和 Android arm64-v8a SO。Windows 固定 LLVM-MinGW 20240619 UCRT，并校验归档 SHA256。Android 固定 NDK 28.2.13676358、API 28，检查每个 ELF LOAD 段满足 16KB 对齐。
+只在 GitHub Actions 执行构建。根仓 `.github/workflows/tunnel-control.yml` 依次完成 Linux 官方 testcontrol + 本地 DERP/STUN 双节点测试、C ABI 加载、Rust 真实库调用，再构建 Windows x64 DLL 和 Android arm64-v8a SO。Windows 固定 LLVM-MinGW 20240619 UCRT，下载归档记录文件大小。Android 固定 NDK 28.2.13676358、API 28，检查每个 ELF LOAD 段满足 16KB 对齐。
 
-必需构建选项：`CGO_ENABLED=1 GOFLAGS='-mod=readonly -tags=ts_omit_logtail'`。主包显式要求 `ts_omit_logtail`，遗漏不会产生一个带登录 URL 日志的可用动态库。依赖包含完整官方固定模块图，CI 以 `go mod verify` 校验。不能卸载 Go 动态库；Rust 的进程级缓存持有它直到进程退出。
+必需构建选项：`CGO_ENABLED=1 GOFLAGS='-mod=readonly -tags=ts_omit_logtail'`。主包显式要求 `ts_omit_logtail`，遗漏不会产生一个带登录 URL 日志的可用动态库。依赖使用完整官方固定模块图。构建和测试统一通过 `python ci/go.py build|test ...`；此入口在构建目录复制固定 gVisor 与 Tailscale 模块并添加 `upstream/*.go.in` 中的 UDP 缓冲接口，使用临时 modfile，不修改全局模块缓存或仓库依赖锁。不能卸载 Go 动态库；Rust 的进程级缓存持有它直到进程退出。
 
 本轮仅完成源码与静态验证，编译、链路测试结果必须以该 workflow 的实际运行记录为准。
 
@@ -39,6 +39,7 @@
 | dial | handle,network:tcp/udp,peer_id,ip?,port | {handle,local_address} |
 | listen | handle,network:tcp/udp,ip?,port | {handle,local_address}；port=0 由 netstack 分配 |
 | accept | handle:TCP监听句柄 | {handle,local_address} |
+| udp_statistics | handle:UDP连接句柄 | {receive_buffer_bytes,receive_dropped}，当前 socket 实际接收缓冲和累计溢出包数 |
 | close | handle | {}，幂等、Node 清理异步 |
 | cancel_new | 无 | {handle} |
 | cancel | handle:取消句柄 | {} |
@@ -64,3 +65,5 @@ NetworkState：`{default_interface,default_gateway,interfaces:[{index,mtu,name,u
 - 句柄总上限 4096；Rust RAII 回收句柄，Node stop/logout 同时回收所有子句柄。显式 close 后 Rust clone 同样失效。
 
 集成补丁、验证状态与来源依据详见根仓报告 `control/reports/42-tunnel-implementation.md`。
+
+所有内嵌 TS UDP 拨号和监听连接在创建时将用户态接收缓冲上限设为 4 MiB，内存随积压按需使用。缓冲覆盖线程短暂停顿时的关键帧突发；TCP 保持上游配置。`udp_statistics` 不经过控制服务器，可在停帧期间读取。

@@ -226,6 +226,12 @@ impl Socket {
             local_address: value.local_address,
         }
     }
+    /// 当前 UDP socket 的用户态接收缓冲与溢出计数；旧原生库返回 unsupported/invalid_request。
+    pub fn udp_statistics(&self) -> Result<crate::UdpStatistics, Error> {
+        self.handle
+            .native
+            .call(&Request::new("udp_statistics", self.handle.id, 0, 0))
+    }
     pub fn read(
         &self,
         buffer: &mut [u8],

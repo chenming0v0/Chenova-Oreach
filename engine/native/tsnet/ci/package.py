@@ -49,7 +49,7 @@ if len(sys.argv) > 2:
 with tarfile.open(out / "tunnel-source.tar.gz", "w:gz") as archive:
     for folder in (root, root.parents[1] / "tunnel"):
         for file in folder.rglob("*"):
-            if file.is_file() and not any(x in file.parts for x in ("dist", "target", "__pycache__")):
+            if file.is_file() and not any(x in file.parts for x in ("dist", "build", "target", "__pycache__")):
                 archive.add(file, arcname=str(file.relative_to(root.parents[1])), recursive=False)
 sizes = {file.relative_to(out).as_posix(): file.stat().st_size for file in sorted(out.rglob("*"))
          if file.is_file() and file.name != "sizes.json"}

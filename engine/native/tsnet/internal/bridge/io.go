@@ -124,6 +124,12 @@ func (r *Runtime) dial(ctx context.Context, n *node, req Request) (HandleResult,
 	s := newResource(n)
 	s.conn = conn
 	s.udp = req.Network == "udp"
+	if s.udp {
+		if err = configureUDP(conn); err != nil {
+			s.Close()
+			return HandleResult{}, err
+		}
+	}
 	if !s.udp {
 		s.tcpPeer = netip.AddrPortFrom(ip, req.Port).String()
 	}
@@ -167,6 +173,12 @@ func (r *Runtime) listen(ctx context.Context, n *node, req Request) (HandleResul
 	s.udp = req.Network == "udp"
 	if s.udp {
 		s.packet, err = n.server.ListenPacket("udp", addr)
+		if err == nil {
+			err = configureUDP(s.packet)
+			if err != nil {
+				s.Close()
+			}
+		}
 	} else {
 		s.listener, err = n.server.Listen("tcp", addr)
 	}

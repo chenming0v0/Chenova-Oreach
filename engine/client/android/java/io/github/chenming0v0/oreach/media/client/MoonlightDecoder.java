@@ -18,6 +18,7 @@ final class MoonlightDecoder {
     private final DecoderEvents events;
     private final Object lifecycle = new Object();
     private volatile MoonlightRenderer renderer;
+    private MoonlightCapabilities.Selection selection;
     private HandlerThread callbacks;
     private volatile boolean stopping;
     private boolean started, joined, surfaceReported;
@@ -40,11 +41,26 @@ final class MoonlightDecoder {
         stop();
     }
 
+    private MoonlightCapabilities.Selection prepare(int width, int height, int fps, String forcedCodec) {
+        if (selection == null) selection = MoonlightCapabilities.select(forcedCodec, width, height, fps);
+        else if (!selection.matches(width, height, fps, forcedCodec))
+            throw new IllegalStateException("decoder 配置与协议能力查询不一致");
+        return selection;
+    }
+    int capabilities(int width, int height, int fps, String forcedCodec) {
+        synchronized (lifecycle) {
+            if (renderer != null || stopping) return fail("decoder 能力查询状态无效");
+            try { return prepare(width, height, fps, forcedCodec).capabilities; }
+            catch (RuntimeException e) { return fail(e.toString()); }
+        }
+    }
+
     int setup(int width, int height, int fps, int colorspace, String forcedCodec) {
         synchronized (lifecycle) {
             if (renderer != null || stopping) return fail("decoder setup 状态无效");
             if (!surface.isValid()) return fail("Surface 已失效");
             try {
+                MoonlightCapabilities.Selection prepared = prepare(width, height, fps, forcedCodec);
                 String glRenderer = DecoderEnvironment.initialize();
                 PreferenceConfiguration prefs = new PreferenceConfiguration();
                 prefs.width = width; prefs.height = height; prefs.fps = fps;
@@ -52,19 +68,20 @@ final class MoonlightDecoder {
                 DecoderPlatform.requestFrameRate(surface, fps);
                 callbacks = new HandlerThread("Oreach-Moonlight-presented");
                 callbacks.start();
-                // 上游 preferredDecoders 是全局表；与能力查询串行化，仅在构造期间应用显式诊断选项。
+                // 上游 preferredDecoders 是全局表；构造期间固定为协议配置前已选定的实现。
                 synchronized (MoonlightCapabilities.class) {
-                    MoonlightCapabilities.validateForced(forcedCodec, width, height, fps);
                     List<String> preferred = MoonlightAccess.preferred();
                     List<String> saved = new ArrayList<>(preferred);
                     try {
-                        if (!forcedCodec.isEmpty()) { preferred.clear(); preferred.add(forcedCodec); }
+                        preferred.clear(); preferred.add(prepared.decoder.getName());
                         renderer = new MoonlightRenderer(DecoderInitializationProvider.platform(), prefs, this::crashed,
                                 glRenderer, surface, events, new Handler(callbacks.getLooper()), colorspace);
                     } finally { preferred.clear(); preferred.addAll(saved); }
                 }
                 MediaCodecInfo selected = MoonlightAccess.avc(renderer);
-                if (!MoonlightCapabilities.supports(selected, width, height, fps)) return fail("Moonlight decoder 不支持请求的尺寸/fps");
+                if (selected == null || !selected.getName().equals(prepared.decoder.getName()) ||
+                        (renderer.getCapabilities() & MoonBridge.CAPABILITY_REFERENCE_FRAME_INVALIDATION_AVC) != prepared.capabilities)
+                    return fail("Moonlight decoder 与协议声明的 RFI 能力不一致");
                 decoderName = selected.getName();
                 renderer.setRenderTarget(DecoderPlatform.holder(surface, width, height));
                 int result = renderer.setup(MoonBridge.VIDEO_FORMAT_H264, width, height, fps);

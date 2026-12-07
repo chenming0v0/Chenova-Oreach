@@ -29,3 +29,5 @@ ZIP 中的 `README.txt` 说明各文件用途：
 Tailnet 诊断的 `end_reason` 区分 `identity_refresh_timeout`（复核有效期耗尽）、`identity_refresh_failed`（明确复核失败）、`heartbeat_receive_timeout`、`heartbeat_ack_timeout`、`heartbeat_send_failed`、`heartbeat_invalid`、`control_send_failed` 和 `control_receive_failed`。身份快照单次查询超时会在原有三秒有效期内重试；失败不延长有效期，明确身份变更立即撤销。
 
 Android 11 及以上会在下次启动补取系统退出原因；原生崩溃 trace 可能是 tombstone protobuf。`tailscale.snapshot` 的 `loggedIn=true` 只表示登录状态，连接是否健康需结合远控日志。
+
+`remote.tailnet.health` 的 `video_ts_receive_buffer_bytes` 是本次视频 socket 的实际 TS 用户态缓冲，`video_ts_receive_dropped` 是该 socket 在应用转发队列之前发生的累计接收溢出，跨流切换沿用同一 socket。协议接收统计每秒独立刷新，不依赖解码出完整帧；`oreach-moonlight video_recovery` 记录视频包继续到达但完整帧停顿时补发的关键帧请求，最多每两秒一次。

@@ -124,6 +124,7 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
     methods.ctor = env->GetMethodID(bridge, "<init>", "(JLandroid/view/Surface;)V");
     methods.options = env->GetMethodID(bridge, "options", "(Ljava/lang/String;Z)V");
     methods.capabilities = env->GetStaticMethodID(selector, "capabilities", "(II)Ljava/lang/String;");
+    methods.video_capabilities = env->GetMethodID(bridge, "videoCapabilities", "(III)I");
     methods.video_setup = env->GetMethodID(bridge, "videoSetup", "(IIII)I");
     methods.video_start = env->GetMethodID(bridge, "videoStart", "()I");
     methods.video_submit = env->GetMethodID(bridge, "videoSubmit", "(Ljava/nio/ByteBuffer;JJ)I");

@@ -74,6 +74,7 @@ internal class RemoteConnectionLog(private val record: (String, Boolean) -> Unit
         val video = (value["video"] as? JsonObject)?.diagnosticFields(numbers = listOf(
             "video_local_rx", "video_ts_tx", "video_tx_full", "video_tx_expired", "video_tx_send_dropped",
             "video_ts_rx", "video_local_tx", "video_rx_full", "video_rx_expired", "video_rx_send_dropped",
+            "video_ts_receive_buffer_bytes", "video_ts_receive_dropped",
         )).orEmpty()
         val event = "remote.tailnet.health status=$status" + video + value.diagnosticFields(
             codes = listOf("end_reason"),

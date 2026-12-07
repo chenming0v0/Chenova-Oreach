@@ -86,12 +86,13 @@ void input_loop(Client* c) {
     try {
         for(;;) {
             Json batch;
-            { std::unique_lock<std::mutex> lock(c->queue_mutex); c->queue_wake.wait(lock,[&]{return c->input_stop||c->cancelled||c->idr||!c->input_queue.empty();});
+            { std::unique_lock<std::mutex> lock(c->queue_mutex); c->queue_wake.wait_for(lock,std::chrono::milliseconds(100),[&]{return c->input_stop||c->cancelled||c->idr||!c->input_queue.empty();});
               if(c->input_stop||c->cancelled) break;
               if(!c->input_queue.empty()) { batch=std::move(c->input_queue.front()); c->input_queue.pop_front(); c->queued_events-=batch.size(); }
             }
             if(c->idr.exchange(false)) LiRequestIdrFrame();
             for(auto& e:batch) send(*c,e);
+            poll_video(*c);
         }
     } catch(const Failure& e) { emit_error(*c,e.code,13,e.detail.c_str(),e.upstream); interrupt(*c); }
     catch(...) { emit_error(*c,-25,13,"输入工作线程失败"); interrupt(*c); }

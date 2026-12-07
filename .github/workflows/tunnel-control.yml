@@ -62,11 +62,11 @@ jobs:
         run: |
           mkdir -p dist
           set -o pipefail
-          go test -race -count=1 -timeout=8m -json ./internal/bridge | tee dist/test-results.jsonl
+          python ci/go.py test -race -count=1 -timeout=8m -json ./internal/bridge | tee dist/test-results.jsonl
       - name: Build and verify C ABI
         if: always()
         run: |
-          CGO_ENABLED=1 go build -trimpath -buildvcs=false -buildmode=c-shared -o dist/liboreach_tsnet.so .
+          CGO_ENABLED=1 python ci/go.py build -trimpath -buildvcs=false -buildmode=c-shared -o dist/liboreach_tsnet.so .
           python3 ci/smoke_abi.py dist/liboreach_tsnet.so
       - name: Validate isolated Rust wrapper against actual library
         run: |
@@ -104,7 +104,7 @@ jobs:
         run: |
           go mod download tailscale.com
           mkdir -p dist
-          CGO_ENABLED=1 GOOS=windows GOARCH=amd64 go build -trimpath -buildvcs=false -buildmode=c-shared -o dist/oreach_tsnet.dll .
+          CGO_ENABLED=1 GOOS=windows GOARCH=amd64 python ci/go.py build -trimpath -buildvcs=false -buildmode=c-shared -o dist/oreach_tsnet.dll .
           python ci/smoke_abi.py dist/oreach_tsnet.dll
       - name: Verify MSVC Rust loads MinGW C ABI
         run: |
@@ -141,7 +141,7 @@ jobs:
           export CC="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang"
           go mod download tailscale.com
           mkdir -p dist/arm64-v8a
-          CGO_ENABLED=1 GOOS=android GOARCH=arm64 go build -trimpath -buildvcs=false -buildmode=c-shared -ldflags='-extldflags=-Wl,-z,max-page-size=16384,-z,common-page-size=16384,-soname,liboreach_tsnet.so' -o dist/arm64-v8a/liboreach_tsnet.so .
+          CGO_ENABLED=1 GOOS=android GOARCH=arm64 python ci/go.py build -trimpath -buildvcs=false -buildmode=c-shared -ldflags='-extldflags=-Wl,-z,max-page-size=16384,-z,common-page-size=16384,-soname,liboreach_tsnet.so' -o dist/arm64-v8a/liboreach_tsnet.so .
           python3 ci/check_elf.py dist/arm64-v8a/liboreach_tsnet.so
           "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -lW dist/arm64-v8a/liboreach_tsnet.so > dist/elf-load-segments.txt
       - name: Cross-check Rust Android adapter

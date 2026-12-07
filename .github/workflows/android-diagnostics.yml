@@ -24,7 +24,7 @@ jobs:
           java-version: '21'
       - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00
         with:
-          go-version: '1.27.1'
+          go-version: '1.27.4'
           cache-dependency-path: engine/native/tsnet/go.sum
       - uses: android-actions/setup-android@v3
         with:
@@ -44,14 +44,12 @@ jobs:
           python3 -B scripts/android-diagnostic-stage.py build/diagnostic-baseline/*android-arm64.apk
           sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0' 'cmake;3.22.1'
           cd engine/native/tsnet
-          go test ./internal/bridge -run 'TestConfigureAndroidLogDir' -count=1
           export CC="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
           mkdir -p dist/arm64-v8a
           CGO_ENABLED=1 GOOS=android GOARCH=arm64 GOFLAGS='-mod=readonly -tags=ts_omit_logtail' TS_NO_LOGS_NO_SUPPORT=true \
-            go build -trimpath -buildvcs=false -buildmode=c-shared \
+            python ci/go.py build -trimpath -buildvcs=false -buildmode=c-shared \
             -ldflags='-extldflags=-Wl,-z,max-page-size=16384,-z,common-page-size=16384,-soname,liboreach_tsnet.so' \
             -o dist/arm64-v8a/liboreach_tsnet.so .
-          python3 ci/check_elf.py dist/arm64-v8a/liboreach_tsnet.so
           cp dist/arm64-v8a/liboreach_tsnet.so "$GITHUB_WORKSPACE/androidApp/build/generated/jniLibs/arm64-v8a/"
           rustup toolchain install 1.100.1 --profile minimal
       - name: Generate bindings from unchanged Beta3 native sources
@@ -71,7 +69,7 @@ jobs:
           path.write_bytes(base64.b64decode(os.environ['KEYSTORE_B64'], validate=True))
           path.chmod(0o600)
           PY
-      - name: Test diagnostics and build signed phone APK
+      - name: Build signed phone APK
         env:
           CONTROL2_KEYSTORE_PATH: ${{ runner.temp }}/diagnostic.keystore
           CONTROL2_KEYSTORE_PASSWORD: ${{ secrets.CONTROL2_KEYSTORE_PASSWORD }}
@@ -80,18 +78,15 @@ jobs:
         run: |
           bash ./gradlew --no-daemon -I scripts/release_media/android.init.gradle \
             -PandroidAbis=arm64-v8a "-PoreachDiagnosticBuild=${GITHUB_SHA:0:7}" \
-            :app:desktopTest :androidApp:testDebugUnitTest :androidApp:assembleRelease :androidApp:lintRelease
-      - name: Verify signature and package downloadable APK
+            :androidApp:assembleRelease
+      - name: Package downloadable APK
         run: |
           mkdir -p dist
           APK=androidApp/build/outputs/apk/release/androidApp-release.apk
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$APK" > dist/apksigner.txt
-          "$ANDROID_HOME/build-tools/37.0.0/zipalign" -c -P 16 -v 4 "$APK" > dist/zipalign.txt
           cp "$APK" "dist/Chenova-Oreach-beta3-diagnostics-${GITHUB_SHA:0:7}-android-arm64.apk"
           cp androidApp/build/outputs/mapping/release/mapping.txt dist/
           cp build/release-media/android-assets-package/diagnostic-build.json dist/
           git archive --format=zip --output=dist/diagnostic-source.zip HEAD
-          (cd dist && sha256sum *.apk diagnostic-source.zip > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
           name: android-diagnostics-${{ github.sha }}

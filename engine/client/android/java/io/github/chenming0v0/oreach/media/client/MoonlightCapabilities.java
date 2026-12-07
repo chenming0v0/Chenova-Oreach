@@ -5,6 +5,7 @@ import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;
 import android.os.Build;
 import com.limelight.binding.video.MediaCodecHelper;
+import com.limelight.nvstream.jni.MoonBridge;
 import java.util.Locale;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -23,12 +24,33 @@ public final class MoonlightCapabilities {
                     caps.areSizeAndRateSupported(width, height, fps);
         } catch (RuntimeException error) { return false; }
     }
-    static void validateForced(String name, int width, int height, int fps) {
-        if (name.isEmpty()) return;
-        for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
-            if (info.getName().equals(name) && supports(info, width, height, fps)) return;
+    /** 在协议配置前保存选择，setup 复用同一实现与尺寸对应的 RFI 判断。 */
+    static final class Selection {
+        final MediaCodecInfo decoder;
+        final int width, height, fps, capabilities;
+        final String forcedCodec;
+        Selection(MediaCodecInfo decoder, int width, int height, int fps, String forcedCodec) {
+            this.decoder = decoder; this.width = width; this.height = height; this.fps = fps;
+            this.forcedCodec = forcedCodec;
+            capabilities = MediaCodecHelper.decoderSupportsRefFrameInvalidationAvc(decoder.getName(), height)
+                    ? MoonBridge.CAPABILITY_REFERENCE_FRAME_INVALIDATION_AVC : 0;
         }
-        throw new IllegalArgumentException("指定的 H.264 decoder 不支持请求: " + name);
+        boolean matches(int width, int height, int fps, String forcedCodec) {
+            return this.width == width && this.height == height && this.fps == fps && this.forcedCodec.equals(forcedCodec);
+        }
+    }
+    static synchronized Selection select(String forcedCodec, int width, int height, int fps) {
+        DecoderEnvironment.initialize();
+        MediaCodecInfo decoder = null;
+        if (forcedCodec.isEmpty()) decoder = selected();
+        else {
+            for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
+                if (info.getName().equals(forcedCodec)) { decoder = info; break; }
+            }
+        }
+        if (!supports(decoder, width, height, fps))
+            throw new IllegalArgumentException("H.264 decoder 不支持请求的尺寸/fps: " + forcedCodec);
+        return new Selection(decoder, width, height, fps, forcedCodec);
     }
     /** 应用内部精确查询；不向冻结 v1 capability 增加字段。 */
     public static synchronized String modeEvidence(int width, int height) throws Exception {

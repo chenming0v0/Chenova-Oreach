@@ -140,7 +140,17 @@ fn start_channel(
                 unreachable!()
             };
             let mut buffer = vec![0u8; 65536];
+            let mut next_stats = std::time::Instant::now();
             while current.check(&route).is_ok() {
+                // 每秒查询一次 socket 自身计数，覆盖进入应用转发队列之前的丢包。
+                let now = std::time::Instant::now();
+                if channel == MediaChannel::Video && now >= next_stats {
+                    if let Ok(stats) = net.socket.udp_statistics() {
+                        binding.video.receive_buffer_bytes.store(stats.receive_buffer_bytes, Ordering::Relaxed);
+                        binding.video.receive_dropped.store(stats.receive_dropped, Ordering::Relaxed);
+                    }
+                    next_stats = now + std::time::Duration::from_secs(1);
+                }
                 match net.socket.read(&mut buffer, POLL.as_millis() as u32, None) {
                     Ok(read) => {
                         if !binding.allows(&read.from) {

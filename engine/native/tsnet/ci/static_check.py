@@ -13,7 +13,7 @@ workspace = engine.parent
 checks = []
 for folder in (native, engine / "tunnel"):
     for path in folder.rglob("*"):
-        if not path.is_file() or any(part in path.parts for part in ("dist", "target", "__pycache__")):
+        if not path.is_file() or any(part in path.parts for part in ("dist", "build", "target", "__pycache__")):
             continue
         data = path.read_bytes()
         assert b"\r\n" not in data, f"CRLF: {path}"

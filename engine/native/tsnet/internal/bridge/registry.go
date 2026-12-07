@@ -151,6 +151,8 @@ func (r *Runtime) JSON(input []byte) []byte {
 }
 func (r *Runtime) Call(req Request) (any, error) {
 	switch req.Op {
+	case "udp_statistics":
+		return r.udpStatistics(req.Handle)
 	case "assist_key", "assist_listen", "assist_connect":
 		ctx, cancel, err := r.context(req)
 		if err != nil {

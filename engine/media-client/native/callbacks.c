@@ -45,12 +45,24 @@ static void statistics(Client& c,uint64_t age) {
     const bool has_rtt=LiGetEstimatedRttInfo(&rtt,&variance);
     const auto loss=c.video_packets.loss_percent();
     s["reception"]={{"stream_instance",c.id},{"width",c.video_width},{"height",c.video_height},
-        {"video_bytes",c.video_bytes},{"sample_monotonic_us",now_us()},
+        {"video_bytes",c.video_bytes.load()},{"sample_monotonic_us",now_us()},
         {"round_trip_ms",has_rtt?Json(rtt):Json(nullptr)},{"packet_loss_percent",loss?Json(*loss):Json(nullptr)}};
     // Android 无障碍手势主机在投屏上不绘制注入的鼠标，旧版本也支持本地显示。
     s["reception"]["local_cursor"] = c.input_caps.at("absolute_mouse").get<bool>() &&
         ((LiGetHostFeatureFlags() & OREACH_LOCAL_CURSOR_FEATURE) || c.input_caps.at("requires_accessibility").get<bool>());
     emit(c,OREACH_MEDIA_EVENT_STATISTICS,&s);
+}
+void poll_video(Client& c) {
+    const uint64_t now=now_us();
+    if (!c.last_statistics_us || now-c.last_statistics_us>=1'000'000) {
+        c.last_statistics_us=now;
+        statistics(c,c.video_queue_age_us.load());
+    }
+    if (c.video_recovery.request(now,c.first_video_packet_us.load(),c.last_video_packet_us.load(),c.last_video_frame_us.load())) {
+        // 由现有输入工作线程请求，首帧和播放后的停帧共用，最多每两秒一次。
+        LiRequestIdrFrame();
+        fprintf(stderr,"oreach-moonlight video_recovery reason=incomplete_frames frames=%llu\n",static_cast<unsigned long long>(c.frames.load()));
+    }
 }
 static int video_submit(PDECODE_UNIT du) noexcept {
     auto c=active.load(); if(!c || c->cancelled) return DR_NEED_IDR;
@@ -73,12 +85,10 @@ static int video_submit(PDECODE_UNIT du) noexcept {
         f.enqueue_monotonic_us=local_now-(upstream_now>=du->enqueueTimeUs?std::min(local_now,upstream_now-du->enqueueTimeUs):0);
         f.flags=(du->frameType==FRAME_TYPE_IDR?OREACH_MEDIA_FRAME_KEY:0)|(du->hdrActive?OREACH_MEDIA_FRAME_HDR:0); f.colorspace=du->colorspace;
         ++c->frames;
-        c->video_bytes+=au.size();
+        c->video_bytes.fetch_add(au.size());
+        c->last_video_frame_us=local_now;
+        c->video_queue_age_us=du->enqueueTimeUs>=du->receiveTimeUs?du->enqueueTimeUs-du->receiveTimeUs:0;
         int rc=c->video.submit(c->video.userdata,&f,nullptr);
-        if(!c->last_statistics_us || local_now-c->last_statistics_us>=1'000'000) {
-            c->last_statistics_us=local_now;
-            statistics(*c,du->enqueueTimeUs>=du->receiveTimeUs?du->enqueueTimeUs-du->receiveTimeUs:0);
-        }
         if(rc==OREACH_MEDIA_NEED_IDR) return DR_NEED_IDR;
         if(rc) { failed(*c,rc,10,"视频sink提交失败"); return DR_NEED_IDR; }
         return DR_OK;
@@ -132,5 +142,11 @@ void cleanup_sinks(Client& c) {
 // common-c 解密成功后的收包线程调用；句柄由 stop/join 生命周期保护。
 extern "C" void oreach_moonlight_video_packet(unsigned short sequence) {
     auto c=om::active.load();
-    if(c && !c->cancelled) c->video_packets.receive(sequence);
+    if(c && !c->cancelled) {
+        const auto now=om::now_us();
+        uint64_t unset=0;
+        c->first_video_packet_us.compare_exchange_strong(unset,now);
+        c->last_video_packet_us=now;
+        c->video_packets.receive(sequence);
+    }
 }

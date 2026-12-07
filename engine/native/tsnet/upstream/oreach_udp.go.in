@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: Apache-2.0
+package gonet
+
+import (
+	"errors"
+	"gvisor.dev/gvisor/pkg/tcpip"
+)
+
+// SetReadBuffer 设置当前 UDP endpoint 的接收上限，不改变系统网络栈。
+func (c *UDPConn) SetReadBuffer(bytes int) error {
+	options := c.ep.SocketOptions()
+	minimum, maximum := options.ReceiveBufferLimits()
+	if int64(bytes) < minimum || int64(bytes) > maximum {
+		return c.newOpError("set-read-buffer", errors.New((&tcpip.ErrInvalidOptionValue{}).String()))
+	}
+	options.SetReceiveBufferSize(int64(bytes), true)
+	return nil
+}
+
+// ReceiveBufferStats 返回当前 socket 的实际缓冲和累计溢出包数。
+func (c *UDPConn) ReceiveBufferStats() (int64, uint64) {
+	stats := c.ep.Stats().(*tcpip.TransportEndpointStats)
+	return c.ep.SocketOptions().GetReceiveBufferSize(), stats.ReceiveErrors.ReceiveBufferOverflow.Value()
+}

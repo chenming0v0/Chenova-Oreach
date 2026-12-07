@@ -72,6 +72,12 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {}
 
 #[derive(Debug, Deserialize)]
+pub struct UdpStatistics {
+    pub receive_buffer_bytes: u64,
+    pub receive_dropped: u64,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct ReadResult {
     pub count: usize,
     pub from: String,

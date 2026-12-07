@@ -157,9 +157,9 @@ ornova = { path = "ornova" }
                 'live_path_shrink_returns_real_smaller_limit'})
         else:
             execute('go-download', ['go', 'mod', 'download', 'tailscale.com'], native)
-            execute('go-bridge', ['go', 'test', '-race', '-count=1', '-timeout=10m', '-v', './internal/bridge'], native)
+            execute('go-bridge', [sys.executable, str(native / 'ci/go.py'), 'test', '-race', '-count=1', '-timeout=10m', '-v', './internal/bridge'], native)
             library = work / 'liboreach_tsnet.so'
-            execute('tsnet-build', ['go', 'build', '-trimpath', '-buildvcs=false', '-buildmode=c-shared',
+            execute('tsnet-build', [sys.executable, str(native / 'ci/go.py'), 'build', '-trimpath', '-buildvcs=false', '-buildmode=c-shared',
                                      '-o', str(library), '.'], native)
             shutil.copy2(library, evidence / library.name)
             shutil.copy2(library.with_suffix('.h'), evidence / 'generated-abi.h')
@@ -171,7 +171,7 @@ ornova = { path = "ornova" }
             ready, stop = work / 'control-ready.json', work / 'control-stop'
             env['OREACH_TSNET_CONTROL_READY'], env['OREACH_TSNET_CONTROL_STOP'] = str(ready), str(stop)
             control_log = (evidence / 'testcontrol.log').open('w', encoding='utf-8')
-            control_process = subprocess.Popen(['go', 'test', '-v', './cloudcontrol', '-run',
+            control_process = subprocess.Popen([sys.executable, str(native / 'ci/go.py'), 'test', '-v', './cloudcontrol', '-run',
                 '^TestMediaRouteControl$', '-count=1', '-timeout=20m'], cwd=native, env=env,
                 stdout=control_log, stderr=subprocess.STDOUT, start_new_session=True)
             deadline = time.monotonic() + 600

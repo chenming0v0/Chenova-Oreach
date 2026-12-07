@@ -46,6 +46,7 @@ public final class NativeBridge implements DecoderEvents {
     public static native void detachSurface(Surface surface);
     private static native void nativeEvent(long owner, int kind, int status, long frame, long pts, long timeUs, long value, String payload);
     public void options(String codec, boolean isMuted) { forcedCodec = codec; muted = isMuted; }
+    public int videoCapabilities(int w, int h, int fps) { return video.capabilities(w, h, fps, forcedCodec); }
     public int videoSetup(int w, int h, int fps, int color) { return videoResult(video.setup(w, h, fps, color, forcedCodec)); }
     public int videoStart() { return videoResult(video.start()); }
     public int videoSubmit(ByteBuffer data, long frame, long pts) {

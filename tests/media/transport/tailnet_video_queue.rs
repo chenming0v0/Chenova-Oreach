@@ -48,6 +48,7 @@ fn burst_resize_and_directional_diagnostics() {
             "video_tx_expired": 1, "video_tx_send_dropped": 0,
             "video_ts_rx": 1, "video_local_tx": 0, "video_rx_full": 0,
             "video_rx_expired": 0, "video_rx_send_dropped": 1,
+            "video_ts_receive_buffer_bytes": 0, "video_ts_receive_dropped": 0,
         })
     );
     assert_eq!(counters.dropped[0].load(Ordering::Relaxed), 450);
