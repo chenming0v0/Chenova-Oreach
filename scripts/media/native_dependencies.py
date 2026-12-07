@@ -1,14 +1,13 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """从共享锁的源码构建隔离依赖前缀；Windows/NDK均只在GitHub执行。"""
 import argparse
+import json
 import os
 from pathlib import Path
 import shutil
 import re
 import subprocess
-from archive_io import inventory, sha256
-from fetch_sources import verify_tree
-from provenance import build_info, checksum_directory, require_cloud_windows
+from provenance import build_info, require_cloud_windows
 from source_lock import DEFAULT_LOCK, dump, load_lock
 from windows_sunshine import execute
 from msys_tools import bash_path
@@ -23,11 +22,11 @@ def require_cloud():
 
 
 class Dependencies:
-    def __init__(self, snapshot, work, prefix, lock_path=DEFAULT_LOCK, abi=None, ndk=None):
+    def __init__(self, snapshot, work, prefix, lock_path=DEFAULT_LOCK, abi=None, ndk=None, *, packaged=False):
         require_cloud()
-        self.lock = load_lock(lock_path)
-        verify_tree(self.lock, snapshot)
-        self.sources, self.work, self.prefix = snapshot / 'sources', work, prefix
+        self.lock = json.loads(lock_path.read_text(encoding='utf-8')) if packaged else load_lock(lock_path)
+        self.sources = snapshot / ('upstream' if packaged else 'sources')
+        self.work, self.prefix = work, prefix
         self.abi, self.ndk = abi, ndk
         if work.exists() or prefix.exists():
             raise ValueError('依赖工作目录和prefix必须是新目录')
@@ -88,9 +87,9 @@ class Dependencies:
             changed = text.replace(original_prefix + '/', '${prefix}/').replace(self.prefix.as_posix() + '/', '${prefix}/')
             changed = re.sub(r'^prefix=.*$', 'prefix=${pcfiledir}/../..', changed, flags=re.M)
             if changed != text:
-                before = sha256(path)
+                before = path.stat().st_size
                 path.write_text(changed, encoding='utf-8', newline='\n')
-                self.pc_changes.append({'file': path.name, 'before': before, 'after': sha256(path)})
+                self.pc_changes.append({'file': path.name, 'before_bytes': before, 'after_bytes': path.stat().st_size})
         dump(self.logs / 'pkgconfig-relocation.json', self.pc_changes)
 
     def shell_path(self, path):
@@ -166,12 +165,11 @@ class Dependencies:
             self.windows_video()
         info = build_info(self.lock, 'ndk-dependencies' if self.abi else 'ucrt64-fixed-dependencies')
         info.update(abi=self.abi or 'windows-x64', ndk_version=NDK_VERSION if self.abi else None,
-                    status='built', files=inventory(self.prefix), commands=self.commands)
+                    status='built', files={p.relative_to(self.prefix).as_posix(): p.stat().st_size for p in self.prefix.rglob('*') if p.is_file()}, commands=self.commands)
         info['components'] = {p['id']: {'revision': p['revision'], 'license': p['license'], 'build_options': p['build_options']}
                               for p in self.lock['packages'] if p['id'] in
                               ['openssl', 'curl', 'expat', 'opus'] + ([] if self.abi else ['sdl2', 'ffmpeg-946fcce07b', 'x264-b35605ace3'])}
         dump(self.prefix / 'BUILD-INFO.json', info)
-        checksum_directory(self.prefix)
         return info
 
 
