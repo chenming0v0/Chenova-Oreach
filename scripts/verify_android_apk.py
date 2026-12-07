@@ -11,8 +11,8 @@ import zipfile
 from pathlib import Path
 
 ANDROID = "{http://schemas.android.com/apk/res/android}"
-VERSION_NAME = "0.2.0-control2.1-beta.3.12"
-VERSION_CODE = "14"
+VERSION_NAME = "0.2.0-control2.1-beta.3.13"
+VERSION_CODE = "15"
 SYSTEM_LIBRARIES = {
     "libc.so", "libm.so", "libdl.so", "liblog.so", "libandroid.so", "libz.so",
     "libjnigraphics.so", "libEGL.so", "libGLESv2.so", "libGLESv3.so", "libOpenSLES.so",
