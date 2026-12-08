@@ -133,6 +133,8 @@ public class ComputeMotionEngine : MotionEngine {
     private var grid = Size(1, 1)
     private var motionGrid = Size(1, 1)
     private var hasPrevious = false
+    private var temporalScale = 1f
+    private var motionHistory = false
 
     private val quad: FloatBuffer = ByteBuffer
         .allocateDirect(QUAD.size * 4)
@@ -141,12 +143,16 @@ public class ComputeMotionEngine : MotionEngine {
         .apply { put(QUAD); position(0) }
 
     private lateinit var extrapolateProgram: EsProgram
+    private lateinit var warpMapProgram: EsProgram
+    private var warpMap: Tex? = null
+    private var extrapolation = false
 
     override fun build() = buildPrograms(false)
 
     internal fun buildExtrapolator() = buildPrograms(true)
 
     private fun buildPrograms(extrapolation: Boolean) {
+        this.extrapolation = extrapolation
         lumaProgram = EsProgram(VERTEX, LUMA).also(programs::add)
         normalizeProgram = EsProgram(VERTEX, NORMALIZE).also(programs::add)
         searchProgram = EsProgram(null, SEARCH).also(programs::add)
@@ -156,6 +162,7 @@ public class ComputeMotionEngine : MotionEngine {
         sceneProgram = EsProgram(null, SCENE).also(programs::add)
         phaseProgram = EsProgram(null, PHASE).also(programs::add)
         if (extrapolation) {
+            warpMapProgram = EsProgram(null, HEADER + COMPUTE_PRECISION + GAP_MAP).also(programs::add)
             extrapolateProgram = EsProgram(VERTEX, HEADER + FRAGMENT_PRECISION + GAP_WARP).also(programs::add)
             return
         }
@@ -165,10 +172,16 @@ public class ComputeMotionEngine : MotionEngine {
         renderProgram = EsProgram(VERTEX, RENDER).also(programs::add)
     }
 
-    override fun configure(width: Int, height: Int) {
+    override fun configure(width: Int, height: Int) = configureSearch(width, height, ComputeMotionPlan.LEVEL0_LONG_SIDE)
+
+    internal fun scaleHistory(ratio: Float) {
+        if (ratio !in 0.5f..2f) forgetHistory() else temporalScale = ratio
+    }
+
+    internal fun configureSearch(width: Int, height: Int, longSide: Int) {
         releaseTextures()
         hasPrevious = false
-        levels = ComputeMotionPlan.levels(width, height)
+        levels = ComputeMotionPlan.levels(width, height, longSide)
         fieldSizes = levels.map { ComputeMotionPlan.fieldSize(it) }
         lumaScratch = Array(levels.size) { storage(levels[it], GLES30.GL_R8, linear = true, withFbo = true) }
         pyramidRef = Array(levels.size) { storage(levels[it], GLES30.GL_RG8, linear = true, withFbo = true) }
@@ -180,6 +193,7 @@ public class ComputeMotionEngine : MotionEngine {
         prevFieldF = field(fieldSizes[0])
         prevFieldB = field(fieldSizes[0])
 
+        if (extrapolation) warpMap = storage(levels[0], GLES30.GL_RGBA16F, linear = false, withFbo = false)
         grid = fieldSizes[0]
         motionGrid = ComputeMotionPlan.motionGrid(levels[0], grid)
         svpForward = storage(grid, GLES30.GL_RGBA32F, linear = false, withFbo = false)
@@ -201,6 +215,7 @@ public class ComputeMotionEngine : MotionEngine {
     }
 
     override fun estimate(current: GlFrame) {
+        motionHistory = hasPrevious
         buildPyramid(current, pyramidCur)
         // Last pair's level-0 fields become this pair's temporal candidates.
         prevFieldF = filtF[0].also { filtF[0] = prevFieldF!! }
@@ -242,20 +257,32 @@ public class ComputeMotionEngine : MotionEngine {
     }
 
     /** 将最近的真帧沿估计的运动方向向前采样，仅绘制可信的移动区域。 */
-    internal fun extrapolate(current: GlFrame, target: GlFrame, lead: Float) {
+    internal fun extrapolate(current: GlFrame, previous: GlFrame, target: GlFrame, lead: Float) {
         stateIndex = 1 - stateIndex
         val state = states[stateIndex]
         phase(1f, 1f, state)
+        barrier()
+        val map = warpMap!!
+        val project = warpMapProgram
+        project.use()
+        project.sampler("uBack", 0, filtB[0].id)
+        project.sampler("uFore", 1, filtF[0].id)
+        project.sampler("uMagnitude", 2, magnitude!!.id)
+        project.sampler("uState", 3, state.id)
+        project.sampler("uHistory", 4, prevFieldB!!.id)
+        project.int("uHasHistory", if (motionHistory) 1 else 0)
+        project.float("uHistoryScale", temporalScale)
+        project.vec2("uLevel", levels[0].w.toFloat(), levels[0].h.toFloat())
+        project.float("uLead", lead)
+        project.image(0, map, GLES31.GL_WRITE_ONLY, GLES30.GL_RGBA16F)
+        dispatch(groups(map.size.w), groups(map.size.h))
         barrier()
         MotionGl.focusFramebuffer(target.fboId, target.width, target.height)
         val p = extrapolateProgram
         p.use()
         p.sampler("uCur", 0, current.texId)
-        p.sampler("uBack", 1, filtB[0].id)
-        p.sampler("uFore", 2, filtF[0].id)
-        p.sampler("uMagnitude", 3, magnitude!!.id)
-        p.sampler("uState", 4, state.id)
-        p.vec2("uLevel", levels[0].w.toFloat(), levels[0].h.toFloat())
+        p.sampler("uPrev", 1, previous.texId)
+        p.sampler("uMap", 2, map.id)
         p.float("uLead", lead)
         drawQuad(p)
         MotionGl.checkGlError()
@@ -263,6 +290,8 @@ public class ComputeMotionEngine : MotionEngine {
 
     override fun forgetHistory() {
         hasPrevious = false
+        motionHistory = false
+        temporalScale = 1f
     }
 
     /**
@@ -381,7 +410,7 @@ public class ComputeMotionEngine : MotionEngine {
         p.int("uHasCoarse", if (hasCoarse) 1 else 0)
         p.int("uHasTemporal", if (hasPrevious) 1 else 0)
         p.int("uRadius", ComputeMotionPlan.radius(k, levels.size))
-        p.float("uTemporalScale", levels[k].w.toFloat() / l0.w)
+        p.float("uTemporalScale", levels[k].w.toFloat() / l0.w * temporalScale)
         p.vec2("uTemporalPx", fieldSizes[0].w * 8f, fieldSizes[0].h * 8f)
         p.float("uLambda", LAMBDA)
         p.image(0, raw[k], GLES31.GL_WRITE_ONLY, GLES30.GL_RGBA16F)
@@ -623,6 +652,7 @@ public class ComputeMotionEngine : MotionEngine {
         svpBackward = null
         motion = null
         magnitude = null
+        warpMap = null
         masks = null
         states = emptyArray()
     }
@@ -1610,9 +1640,9 @@ internal object ComputeMotionPlan {
      */
     const val COARSEST_LONG_SIDE = 40
 
-    fun levels(width: Int, height: Int): List<ComputeMotionEngine.Size> {
+    fun levels(width: Int, height: Int, limit: Int = LEVEL0_LONG_SIDE): List<ComputeMotionEngine.Size> {
         val longSide = max(width, height).coerceAtLeast(1)
-        val scale = minOf(1f, LEVEL0_LONG_SIDE.toFloat() / longSide)
+        val scale = minOf(1f, limit.toFloat() / longSide)
         var w = max(16, (width * scale).roundToInt())
         var h = max(16, (height * scale).roundToInt())
         val out = ArrayList<ComputeMotionEngine.Size>()
