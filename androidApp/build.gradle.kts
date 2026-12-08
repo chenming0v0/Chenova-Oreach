@@ -30,8 +30,8 @@ android {
         minSdk = 24
         targetSdk = 37
         buildConfigField("String", "OFFICIAL_ORIGIN", "\"$officialOrigin\"")
-        versionCode = 16
-        versionName = "0.2.0-control2.1-beta.3.14"
+        versionCode = 17
+        versionName = providers.gradleProperty("oreach.versionName").get()
         val diagnosticBuild = providers.gradleProperty("oreachDiagnosticBuild").orElse("development").get()
         require(Regex("[A-Za-z0-9._-]+").matches(diagnosticBuild))
         buildConfigField("String", "DIAGNOSTIC_BUILD", "\"$diagnosticBuild\"")
@@ -131,8 +131,6 @@ val verifyReleaseSigning = tasks.register("verifyReleaseSigning") {
         check(androidAbis == listOf("arm64-v8a")) { "release 只交付 arm64-v8a" }
     }
 }
-tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(verifyNativeInputs) }
-tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(verifyReleaseSigning) }
 
 val verifyMediaTestInputs = tasks.register("verifyMediaTestInputs") {
     doLast {

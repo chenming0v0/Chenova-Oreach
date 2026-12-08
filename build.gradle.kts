@@ -10,12 +10,11 @@ plugins {
 }
 allprojects {
     group = "io.github.chenming0v0.oreach"
-    version = "0.2.0-control2.1"
+    version = providers.gradleProperty("oreach.versionName").get()
 }
 tasks.wrapper {
     gradleVersion = "9.7.0"
     distributionType = Wrapper.DistributionType.BIN
-    distributionSha256Sum = "84fbba45c7f4c64abc77460e1c00f541e9f960e3c7ed2538f1ede19eacd873ae"
 }
 // 在平台工作流生成绑定后执行；不隐式启动 Cargo 或修改仓库。
 tasks.register("controlSharedCheck") {

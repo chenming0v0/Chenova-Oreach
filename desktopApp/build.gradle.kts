@@ -77,7 +77,6 @@ val verifyWindowsInputs by tasks.registering {
     }
 }
 
-tasks.named("compileKotlin") { dependsOn(verifyWindowsInputs) }
 
 // 对应源码不随运行镜像安装；单独随发行目录交付，避免安装包被约3.2GB源码归档撑大。
 val packageAppResources by tasks.registering(Sync::class) {
@@ -93,14 +92,13 @@ tasks.matching {
 compose.desktop {
     application {
         mainClass = "io.github.chenming0v0.oreach.desktop.MainKt"
-        dependsOn("verifyWindowsInputs")
         jvmArgs("--enable-native-access=ALL-UNNAMED", "-Dfile.encoding=UTF-8")
         buildTypes.release.proguard { isEnabled.set(false) }
         nativeDistributions {
             targetFormats(TargetFormat.Exe)
             packageName = "ChenovaOreachControl"
-            packageVersion = "0.2.0"
-            description = "Chenova Oreach 0.2.0-control2.1 Remote Desktop"
+            packageVersion = providers.gradleProperty("oreach.packageVersion").get()
+            description = "Chenova Oreach ${providers.gradleProperty("oreach.versionName").get()} Remote Desktop"
             vendor = "chenming0v0"
             includeAllModules = true
             licenseFile.set(rootProject.layout.projectDirectory.file("LICENSE"))

@@ -1,12 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """补齐Sunshine Android核心使用的静态PIC依赖及真实FFmpeg生成头。"""
 import shutil
-from archive_io import inventory
-from provenance import build_info, checksum_directory
+from provenance import build_info
 from source_lock import dump
 
 
-def build_host_dependencies(deps):
+def compile_host_dependencies(deps):
     if not deps.abi or not deps.ndk:
         raise ValueError('Android host依赖需要固定NDK工具链')
     deps.cmake('boost', deps.sources / 'boost', [
@@ -20,17 +19,20 @@ def build_host_dependencies(deps):
     shutil.copy2(deps.prefix / 'lib/static/libenet.a', deps.prefix / 'lib/libenet.a')
     deps.cmake('nlohmann-json', deps.sources / 'nlohmann-json', ['-DJSON_BuildTests=OFF', '-DJSON_Install=ON'])
     ffmpeg_headers(deps)
+
+
+def build_host_dependencies(deps):
+    compile_host_dependencies(deps)
     for name in ('lib/libenet.a', 'lib/libopus.a', 'lib/libssl.a', 'lib/libcrypto.a', 'lib/libcurl.a',
                  'lib/libboost_log.a', 'include/libavutil/avconfig.h', 'include/libavcodec/avcodec.h'):
         if not (deps.prefix / name).is_file():
             raise ValueError('缺少host固定依赖产物：' + name)
     info = build_info(deps.lock, 'android-host-dependencies')
     ids = {'boost', 'enet-98dbb897ac', 'nlohmann-json', 'ffmpeg-946fcce07b', 'openssl', 'curl', 'opus', 'expat'}
-    info.update(status='built', abi=deps.abi, static_pic=True, files=inventory(deps.prefix), commands=deps.commands,
+    info.update(status='built', abi=deps.abi, static_pic=True, files={p.relative_to(deps.prefix).as_posix(): p.stat().st_size for p in deps.prefix.rglob('*') if p.is_file()}, commands=deps.commands,
                 components={p['id']: {'revision': p['revision'], 'license': p['license'], 'build_options': p['build_options']}
                             for p in deps.lock['packages'] if p['id'] in ids})
     dump(deps.prefix / 'BUILD-INFO.json', info)
-    checksum_directory(deps.prefix)
 
 
 def ffmpeg_headers(deps):

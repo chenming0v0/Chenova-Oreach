@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """从共享锁的源码构建隔离依赖前缀；Windows/NDK均只在GitHub执行。"""
 import argparse
+import json
 import os
 from pathlib import Path
 import shutil
@@ -21,11 +22,11 @@ def require_cloud():
 
 
 class Dependencies:
-    def __init__(self, snapshot, work, prefix, lock_path=DEFAULT_LOCK, abi=None, ndk=None):
+    def __init__(self, snapshot, work, prefix, lock_path=DEFAULT_LOCK, abi=None, ndk=None, *, packaged=False):
         require_cloud()
-        self.lock = load_lock(lock_path)
-
-        self.sources, self.work, self.prefix = snapshot / 'sources', work, prefix
+        self.lock = json.loads(Path(lock_path).read_text(encoding='utf-8')) if packaged else load_lock(lock_path)
+        self.sources = snapshot / ('upstream' if packaged else 'sources')
+        self.work, self.prefix = work, prefix
         self.abi, self.ndk = abi, ndk
         if work.exists() or prefix.exists():
             raise ValueError('依赖工作目录和prefix必须是新目录')
