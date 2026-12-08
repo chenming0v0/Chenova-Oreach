@@ -10,7 +10,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.chenming0v0.oreach.android.media.host.ProjectionConsent
-import io.github.chenming0v0.oreach.android.media.host.RemoteAccessibilityService
+import io.github.chenming0v0.oreach.android.media.host.input.HostInputRouter
+import io.github.chenming0v0.oreach.android.media.host.input.HostInputKind
+import io.github.chenming0v0.oreach.android.media.host.input.ShizukuConnection
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -34,7 +36,8 @@ class AndroidCaptureControls(activity: ComponentActivity, coordinator: MediaCoor
                     val audio = Build.VERSION.SDK_INT >= 29 &&
                         ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                     try {
-                        coordinator.configureCapture(authorization, audio, RemoteAccessibilityService.current != null)
+                        io.github.chenming0v0.oreach.android.privileges.AndroidPrivilegeManager.prepareInput()
+                        coordinator.configureCapture(authorization, audio, HostInputRouter.availableKind() != HostInputKind.VIEW_ONLY)
                         requestedFor = key
                         consent.request(owner)
                     } catch (cancelled: CancellationException) { throw cancelled }

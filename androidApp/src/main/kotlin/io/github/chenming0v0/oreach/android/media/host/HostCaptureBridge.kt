@@ -2,6 +2,8 @@
 package io.github.chenming0v0.oreach.android.media.host
 
 import android.content.Context
+import io.github.chenming0v0.oreach.android.media.host.input.HostInputRouter
+import io.github.chenming0v0.oreach.android.media.host.input.HostInputEvent
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.projection.MediaProjection
@@ -17,6 +19,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.util.concurrent.FutureTask
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** registry 借用本对象到 stopAndJoin 完成；所有 JNI 签名见 integration.md。 */
@@ -52,15 +56,16 @@ class HostCaptureBridge internal constructor(
     // API34+ 的捕获区域只能由系统 resize 回调确认；不能先把显示尺寸当作捕获尺寸开放输入。
     @Volatile private var captureWidth = if (Build.VERSION.SDK_INT >= 34) 0 else displayWidth
     @Volatile private var captureHeight = if (Build.VERSION.SDK_INT >= 34) 0 else displayHeight
+    private val initialGeometryReady = CountDownLatch(if (Build.VERSION.SDK_INT >= 34) 1 else 0)
     @Volatile private var resizeCallbacks = 0
     @Volatile private var inputRequested = false
     @Volatile private var streamInputPaused = false
     @Volatile private var inputActivated = false
     @Volatile private var inputMappable = false
     @Volatile private var inputAvailable = false
-    @Volatile private var inputDetail = "本次未请求无障碍输入。"
+    @Volatile private var inputDetail = "本次以仅观看模式共享。"
     @Volatile private var audioRequested = false
-    private val input = AccessibilityInputBridge({ isAuthorized() }) { detail -> HostNativeEvents.inputFailure(handle, detail) }
+    private val input = HostInputRouter({ isAuthorized() }) { detail -> HostNativeEvents.inputFailure(handle, detail) }
     private val stream = CaptureStreamConfiguration(::isAuthorized, { input.pauseAndJoin() },
         detach = { onMain { check(isAuthorized()); requireNotNull(display).surface = null } },
         attach = { surface, width, height -> onMain {
@@ -86,6 +91,7 @@ class HostCaptureBridge internal constructor(
             captureWidth = width
             captureHeight = height
             resizeCallbacks++
+            initialGeometryReady.countDown()
             if (changed) { updateInputMapping(); resizeCurrentDisplay() }
         }
     }
@@ -98,7 +104,7 @@ class HostCaptureBridge internal constructor(
         callbacks.isSessionAuthorized(this, media, generation)
     fun capabilitiesForPreparation(): String {
         check(isAuthorized() && !consumed.get()) { "录屏授权已撤销或消费" }
-        return CapturePreparation.capabilities(service, currentMetrics(), rotation, sourceRefreshRate)
+        return CapturePreparation.capabilities(service, currentMetrics(), rotation, sourceRefreshRate, input.kind)
     }
     @Synchronized fun prepare(nativeHandle: Long, mediaId: Long, newGeneration: Long, systemAudio: Boolean, allowInput: Boolean): String {
         check(Looper.myLooper() != Looper.getMainLooper()) { "prepare 必须在媒体管理线程执行" }
@@ -125,6 +131,7 @@ class HostCaptureBridge internal constructor(
             trace.record("create_virtual_display_return", JSONObject().put("virtual_display_identity", initialDisplayIdentity)
                 .put("virtual_display_id", initialDisplayId))
         }
+        if (allowInput) initialGeometryReady.await(2, TimeUnit.SECONDS)
         if (systemAudio) {
             val capture = PlaybackCapture()
             if (!capture.start(service, projection)) throw IllegalStateException("系统播放音频捕获不可用")
@@ -138,16 +145,17 @@ class HostCaptureBridge internal constructor(
             inputActivated = true
             updateInputMapping()
         }
+        input.awaitReady()
         return JSONObject().apply {
             put("compiled", true); put("available", true); put("reason", JSONObject.NULL); put("max_sessions", 1)
             put("permissions", JSONArray().put(JSONObject().put("name", "media_projection").put("state", "granted"))
                 .put(JSONObject().put("name", "record_audio").put("state", when {
                     audio != null -> "granted"
                     audioRequested && Build.VERSION.SDK_INT >= 29 -> "denied"
-                    Build.VERSION.SDK_INT < 29 -> "unsupported"
-                    else -> "not_requested"
+                    Build.VERSION.SDK_INT < 29 -> "not_required"
+                    else -> "not_required"
                 }))
-                .put(JSONObject().put("name", "accessibility").put("state", if (inputAvailable) "granted" else "required")))
+                .apply { val permissions = input.permissions(); for (index in 0 until permissions.length()) put(permissions.get(index)) })
             put("codecs", EncoderSelection.envelopes(codec.codecInfo(), initial.width, initial.height, sourceRefreshRate))
             put("input", input.capabilities(inputAvailable))
             put("audio", JSONObject().put("playback", false).put("system_capture", audio != null)
@@ -228,8 +236,9 @@ class HostCaptureBridge internal constructor(
     fun requestSyncFrame() = stream.requestSyncFrame()
     fun setBitrate(value: Int) = stream.setBitrate(value)
     fun readAudio(destination: ByteBuffer, frames: Int): Int = audio?.read(destination, frames) ?: -1
-    fun input(mediaId: Long, epoch: Long, kind: Int, x: Double, y: Double, action: Int, text: ByteArray): Boolean =
-        isAuthorized() && input.enqueue(mediaId, epoch, kind, x, y, action, text)
+    fun input(mediaId: Long, epoch: Long, kind: Int, x: Double, y: Double, action: Int,
+              pointerId: Long, keyCode: Int, modifiers: Int, flags: Int, pressure: Double, text: ByteArray): Boolean =
+        isAuthorized() && input.enqueue(mediaId, epoch, HostInputEvent(kind, x, y, action, pointerId, keyCode, modifiers, flags, pressure, text))
     fun releaseInput() {
         streamInputPaused = true
         input.pauseAndJoin()
@@ -324,10 +333,10 @@ class HostCaptureBridge internal constructor(
         val mappable = geometryMappable(value)
         val available = input.updateGeometry(media, generation, value, inputRequested && mappable)
         val detail = when {
-            !inputRequested -> "本次未请求无障碍输入。"
-            !mappable -> mappingFailureDetail().replace("输入已禁用", "无障碍输入已禁用")
-            !available -> "请在系统设置启用无障碍服务；画面仍可观看。"
-            else -> "默认显示坐标已映射，无障碍输入可用。"
+            !inputRequested -> "本次以仅观看模式共享。"
+            !mappable -> mappingFailureDetail()
+            !available -> "输入权限未就绪；请在设置中准备 Shizuku 或无障碍。"
+            else -> "默认显示坐标已映射，${input.kind.label}输入可用。"
         }
         val changed = inputAvailable != available || inputMappable != mappable
         inputMappable = mappable; inputAvailable = available; inputDetail = detail

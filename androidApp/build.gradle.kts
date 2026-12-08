@@ -62,7 +62,7 @@ android {
         }
         getByName("debug") { applicationIdSuffix = ".debug" }
     }
-    buildFeatures { compose = true; buildConfig = true }
+    buildFeatures { compose = true; buildConfig = true; aidl = true }
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt") } }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -97,6 +97,10 @@ dependencies {
     implementation(project(":app"))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
+    implementation("com.github.topjohnwu.libsu:service:6.0.0")
+    implementation("io.github.iamr0s:Dhizuku-API:2.8.0")
     implementation("org.jetbrains.compose.ui:ui:${libs.versions.compose.get()}")
     implementation("org.jcodec:jcodec:0.2.5")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")

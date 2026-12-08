@@ -106,8 +106,10 @@ class MainActivity : ComponentActivity() {
             setContent {
                 val remotePlatform = io.github.chenming0v0.oreach.android.media.rememberAndroidRemotePlatform(applicationState.mediaPort)
                 val scanTools = io.github.chenming0v0.oreach.android.scan.rememberAndroidScanTools(this@MainActivity)
+                val hostControl = io.github.chenming0v0.oreach.android.media.host.input.rememberAndroidHostControl(this@MainActivity, ::showNotice)
                 val diagnostics = io.github.chenming0v0.oreach.android.diagnostics.rememberAndroidDiagnostics(applicationState.diagnostics)
                 androidx.compose.runtime.CompositionLocalProvider(
+                    io.github.chenming0v0.oreach.ui.integration.LocalUiHostControl provides hostControl,
                     io.github.chenming0v0.oreach.ui.integration.LocalUiDiagnostics provides diagnostics,
                     io.github.chenming0v0.oreach.ui.integration.LocalUiRemotePlatform provides remotePlatform,
                     io.github.chenming0v0.oreach.ui.scan.LocalScanTools provides scanTools,
@@ -177,6 +179,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         applicationState.diagnostics.record("activity.resume")
         applicationState.platform.resume()
+        io.github.chenming0v0.oreach.android.privileges.AndroidPrivilegeManager.refresh()
         applicationState.mediaPort.attachWindow(sessionWindow)
         applicationState.mediaPort.pip.resumed(pipWindow)
     }

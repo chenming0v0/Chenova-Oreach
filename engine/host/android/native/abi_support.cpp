@@ -89,9 +89,9 @@ void Host::statistics() {
 Json unavailable_capabilities() {
   Json input;
   for (auto key : {"relative_mouse","absolute_mouse","mouse_buttons","scroll","raw_keyboard","text","touch","tap","drag","global_back","global_home"}) input[key]=false;
-  input["requires_accessibility"]=true;
+  input["requires_accessibility"]=false;
   return {{"compiled",true},{"available",false},{"reason",error_json(-10,3,"A new MediaProjection consent and capture binding are required")},
-    {"permissions",Json::array({{{"name","media_projection"},{"state","required"}},{{"name","accessibility"},{"state","required"}}})},
+    {"permissions",Json::array({{{"name","media_projection"},{"state","required"}},{{"name","shizuku"},{"state","not_required"}},{{"name","accessibility"},{"state","not_required"}}})},
     {"max_sessions",1},{"codecs",Json::array()},{"input",input},
     {"audio",{{"playback",false},{"system_capture",false},{"modes",Json::array({"muted"})},{"sample_rates",Json::array()}}},{"displays",Json::array()}};
 }

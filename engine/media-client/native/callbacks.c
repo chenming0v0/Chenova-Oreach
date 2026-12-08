@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "bridge.h"
+#include "oreach_input_features.h"
 namespace om {
 static void failed(Client& c,int rc,int stage,const char* detail) noexcept {
     if(!rc) return;
@@ -47,9 +48,9 @@ static void statistics(Client& c,uint64_t age) {
     s["reception"]={{"stream_instance",c.id},{"width",c.video_width},{"height",c.video_height},
         {"video_bytes",c.video_bytes.load()},{"sample_monotonic_us",now_us()},
         {"round_trip_ms",has_rtt?Json(rtt):Json(nullptr)},{"packet_loss_percent",loss?Json(*loss):Json(nullptr)}};
-    // Android 无障碍手势主机在投屏上不绘制注入的鼠标，旧版本也支持本地显示。
+    // Android 触摸模拟主机声明本地光标；旧无障碍主机保留兼容判断。
     s["reception"]["local_cursor"] = c.input_caps.at("absolute_mouse").get<bool>() &&
-        ((LiGetHostFeatureFlags() & OREACH_LOCAL_CURSOR_FEATURE) || c.input_caps.at("requires_accessibility").get<bool>());
+        ((LiGetHostFeatureFlags() & (OREACH_LOCAL_CURSOR_FEATURE | OREACH_TOUCH_CURSOR_FEATURE)) || c.input_caps.at("requires_accessibility").get<bool>());
     emit(c,OREACH_MEDIA_EVENT_STATISTICS,&s);
 }
 void poll_video(Client& c) {

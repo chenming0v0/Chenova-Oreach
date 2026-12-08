@@ -21,6 +21,7 @@ class OreachApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         diagnostics.initialize()
+        io.github.chenming0v0.oreach.android.privileges.AndroidPrivilegeManager.initialize(this)
         platform.observe(native)
     }
 }

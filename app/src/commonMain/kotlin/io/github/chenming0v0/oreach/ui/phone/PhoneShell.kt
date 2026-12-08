@@ -207,7 +207,11 @@ fun PhoneShell(
 
         val top = state.top()
         if (top != null) {
-            if (top is PhoneModal.Scan) PhoneScanPage(state, top) else PhoneModalHost(state)
+            when (top) {
+                is PhoneModal.Scan -> PhoneScanPage(state, top)
+                is PhoneModal.Privileges -> PhonePrivilegePage(state, top)
+                else -> PhoneModalHost(state)
+            }
         }
         guideContent?.invoke()
 

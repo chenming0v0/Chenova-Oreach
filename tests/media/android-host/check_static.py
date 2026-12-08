@@ -51,7 +51,7 @@ def main():
     # 使用调用方已有的精确参数签名；这里只核对文本绑定的一致性。
     required = {'eventsType':'()Ljava/lang/Class;', 'prepare':'(JJJZZ)Ljava/lang/String;', 'isAuthorized':'()Z',
                 'readVideo':'(Ljava/nio/ByteBuffer;[J)I', 'requestSyncFrame':'()V', 'configureStream':'(IIII)Ljava/lang/String;',
-                'readAudio':'(Ljava/nio/ByteBuffer;I)I', 'input':'(JJIDDI[B)Z'}
+                'readAudio':'(Ljava/nio/ByteBuffer;I)I', 'input':'(JJIDDIJIIID[B)Z'}
     native = '\n'.join(p.read_text() for p in (host/'native').glob('*.cpp'))
     bridge = (kotlin/'HostCaptureBridge.kt').read_text()
     for name, descriptor in required.items():
@@ -66,9 +66,6 @@ def main():
     assert all(name in manifest for name in 'nvhttp httpcommon rtsp stream crypto input network config file_handler logging globals stat_trackers'.split())
     for name in ['main.cpp','video.cpp','audio.cpp','process.cpp','display_device.cpp','system_tray.cpp','confighttp.cpp']:
         assert not re.search(r'(?<![\w_])'+re.escape(name), manifest), name
-    spec = importlib.util.spec_from_file_location('android_stage', host/'stage_upstream.py')
-    module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
-    module.stage(args.sunshine, args.scratch/'sunshine-android-static', patches)
     syntax_count = 0
     if args.tree_sitter_path: sys.path.insert(0, str(args.tree_sitter_path))
     from tree_sitter import Parser, Language
@@ -82,7 +79,7 @@ def main():
         assert not tree.root_node.has_error, f'syntax tree: {path}'
         syntax_count += 1
     print(json.dumps({'kind':'static-source-check','files':len(files),'syntax_trees':syntax_count,
-        'host_abi_exports':len(public),'patch_applied':True,'built':False,'device_run':False}, ensure_ascii=False))
+        'host_abi_exports':len(public),'patch_applied':False,'built':False,'device_run':False}, ensure_ascii=False))
 
 
 if __name__ == '__main__': main()

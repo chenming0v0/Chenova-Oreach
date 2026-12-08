@@ -14,3 +14,13 @@
 -keepclasseswithmembernames class * { native <methods>; }
 # JNA 的 AWT 辅助代码在 Android 上无对应实现，R8 缺少 java.awt 类时仅告警
 -dontwarn java.awt.**
+# Shizuku 通过类名和 Context 构造器创建独立输入服务。
+-keep class io.github.chenming0v0.oreach.android.media.host.input.InputUserService { *; }
+-keep class io.github.chenming0v0.oreach.android.media.host.input.IHostInputService$* { *; }
+-keep interface io.github.chenming0v0.oreach.android.media.host.input.IHostInputService { *; }
+-keep class rikka.shizuku.ShizukuProvider { *; }
+# 外部特权管理器按完整类名创建服务。
+-keep class io.github.chenming0v0.oreach.android.privileges.RootInputService { *; }
+-keep class io.github.chenming0v0.oreach.android.privileges.DevicePolicyUserService { *; }
+-keep class io.github.chenming0v0.oreach.android.privileges.IDevicePolicyService$* { *; }
+-keep interface io.github.chenming0v0.oreach.android.privileges.IDevicePolicyService { *; }

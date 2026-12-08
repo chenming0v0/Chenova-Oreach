@@ -227,6 +227,7 @@ sealed class PhoneModal {
         var profileId by mutableStateOf<String?>(null)
     }
     class Settings : PhoneModal()
+    class Privileges : PhoneModal()
     class Licenses : PhoneModal()
     class HowAdd : PhoneModal()
     class Scan : PhoneModal() {
@@ -393,7 +394,7 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
     fun pop() {
         val modal = top() ?: return
         if (modal.closing) return
-        if (modal is PhoneModal.Scan) { finishDismiss(modal); return }
+        if (modal is PhoneModal.Scan || modal is PhoneModal.Privileges) { finishDismiss(modal); return }
         if (modal is PhoneModal.ConnectRoute) perform(UiAction.CancelDiscovery(modal.deviceId))
         if (modal is PhoneModal.Connect) {
             if (modal.pending) return
