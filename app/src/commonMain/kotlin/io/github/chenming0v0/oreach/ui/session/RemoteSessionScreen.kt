@@ -358,7 +358,7 @@ private fun PhoneStage(
                 state = state,
                 modifier = Modifier.align(AbsoluteAlignment.TopLeft)
                     .absoluteOffset { insets.safeTopLeft }
-                    .padding(12.dp).prototypeEnter(2),
+                    .padding(3.dp).prototypeEnter(2),
                 compact = true,
             )
             // 左侧快捷热区仅使用已有黑边，画面内的触摸继续交给远端。

@@ -73,7 +73,7 @@ internal fun AndroidMediaContent(port: AndroidMediaPort, shared: SharedMediaStat
                 view.setTouchMode(mode, pinchZoom = options.pinchZoom && !pip.active)
                 view.input.rightButtonMode = options.rightButtonMode
             } else {
-                view.setDisplayOptions(RemoteDisplayMode.FIT, !pip.active)
+                view.setDisplayOptions(RemoteDisplayMode.FIT, avoidCutout = false)
                 view.setTouchMode(ClientInputMapper.TouchMode.DIRECT, pinchZoom = false)
                 view.input.rightButtonMode = false
             }

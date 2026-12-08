@@ -70,7 +70,7 @@ class AndroidMediaView internal constructor(
         }
     private var inputGeometryDirty = true
     private val viewport = VideoViewportTransform()
-    private var avoidDisplayCutout = true
+    private var avoidDisplayCutout = false
     private var fitCenterOffsetPx = 0f
     private var pinchZoomEnabled = false
     private var keyboardBottomInsetPx = 0
@@ -149,7 +149,8 @@ class AndroidMediaView internal constructor(
         val right = maxOf(0, (insets?.right ?: 0) - (rootView.width - position[0] - width))
         val bottom = maxOf(0, (insets?.bottom ?: 0) - (rootView.height - position[1] - height))
         safeTopLeft = IntOffset(left, top)
-        val (videoLeft, videoRight) = if (viewport.mode == RemoteDisplayMode.FIT) {
+        // 关闭挖孔屏适配时，各显示模式都使用完整宽度，不再附加居中偏移所需的留白。
+        val (videoLeft, videoRight) = if (!avoidDisplayCutout || viewport.mode == RemoteDisplayMode.FIT) {
             left to right
         } else {
             centeredVideoHorizontalInsets(left, right)
