@@ -99,6 +99,8 @@ data class RemoteSurfaceOptions(
     /** 自适应画面相对整屏中心的水平位移，取常态工具条宽度的一半，方向朝向操作区。 */
     val fitCenterOffsetPx: Float = 0f,
     val onOverlayInsetsChanged: ((PhoneOverlayInsets) -> Unit)? = null,
+    /** 手机键盘从画面底部遮挡的实测高度，包含输入法上方的切换栏。 */
+    val keyboardBottomInsetPx: Int = 0,
 )
 
 /** 只关闭输入和缩放，不改变媒体内容的挂载身份。 */
@@ -108,6 +110,7 @@ internal fun RemoteSurfaceOptions.forPresentation(runtime: RemoteRuntimeState): 
         rightButtonMode = false, pinchZoom = false, textInput = false,
         relativeMouse = false, textMode = false, systemKeys = false,
         displayMode = RemoteDisplayMode.FIT, avoidDisplayCutout = false, fitCenterOffsetPx = 0f,
+        keyboardBottomInsetPx = 0,
     ) else this
 
 fun remoteStatisticsLines(info: RemoteSessionInfo, runtime: RemoteRuntimeState, stats: RemoteStatistics): List<String> = listOf(

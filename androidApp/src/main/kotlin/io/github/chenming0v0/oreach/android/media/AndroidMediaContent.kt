@@ -88,6 +88,7 @@ internal fun AndroidMediaContent(port: AndroidMediaPort, shared: SharedMediaStat
             view.setPhysicalKeyboardActive(keyboardActive)
             view.setPointerCaptureRequested(pointerActive && local.input.relativeMouse && options?.pointerCaptureRequested == true)
             view.refreshPointerCaptureState()
+            view.setKeyboardBottomInset(if (pip.active) 0 else options?.keyboardBottomInsetPx ?: 0)
         })
     }
 }

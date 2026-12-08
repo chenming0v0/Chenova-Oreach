@@ -73,8 +73,14 @@ class AndroidMediaView internal constructor(
     private var avoidDisplayCutout = true
     private var fitCenterOffsetPx = 0f
     private var pinchZoomEnabled = false
+    private var keyboardBottomInsetPx = 0
+    private val cursorFollowMargin get() = 32f * resources.displayMetrics.density
 
-    private val pointerZoom = PointerZoomGesture(viewport, ViewConfiguration.get(context).scaledTouchSlop) {
+    private val viewportRebound = PointerViewportRebound(viewport,
+        restingPanY = { viewport.keyboardRestingPanY(input.cursor.y, cursorFollowMargin) },
+    ) { applyViewport(releaseInput = false) }
+    private val pointerZoom = PointerZoomGesture(viewport, ViewConfiguration.get(context).scaledTouchSlop,
+        finishViewport = viewportRebound::start) {
         applyPointerViewport()
     }
     private var captureRequested = false
@@ -118,6 +124,7 @@ class AndroidMediaView internal constructor(
         remoteWidth = width; remoteHeight = height
         inputWidth = referenceWidth; inputHeight = referenceHeight
         inputGeometryDirty = true
+        resetPointerGesture()
         input.releaseAll(); requestLayout()
     }
 
@@ -128,7 +135,7 @@ class AndroidMediaView internal constructor(
         avoidDisplayCutout = avoidCutout
         this.fitCenterOffsetPx = fitCenterOffsetPx
         if (resetView) viewport.reset()
-        pointerZoom.reset()
+        resetPointerGesture()
         input.releaseAll()
         requestLayout()
     }
@@ -157,13 +164,28 @@ class AndroidMediaView internal constructor(
         val enabled = mode == ClientInputMapper.TouchMode.TRACKPAD && pinchZoom
         if (pinchZoomEnabled == enabled) return
         pinchZoomEnabled = enabled
-        pointerZoom.reset()
+        resetPointerGesture()
         input.releaseAll()
         if (!enabled) {
             viewport.reset()
             applyViewport(releaseInput = false)
         }
         input.showTrackpadCursor()
+        updateKeyboardViewport()
+    }
+
+    fun setKeyboardBottomInset(heightPx: Int) {
+        keyboardBottomInsetPx = heightPx
+        updateKeyboardViewport()
+    }
+
+    private fun updateKeyboardViewport() {
+        val reserve = if (pinchZoomEnabled && keyboardBottomInsetPx > 0)
+            (keyboardBottomInsetPx - paddingBottom).coerceAtLeast(0) + 24f * resources.displayMetrics.density else 0f
+        if (!viewport.setBottomInset(reserve)) return
+        viewportRebound.cancel()
+        if (viewport.bottomInset > 0f) followCursor()
+        viewportRebound.settleBounds()
     }
 
     fun refreshPointerCaptureState() {
@@ -192,6 +214,7 @@ class AndroidMediaView internal constructor(
         val centerX = if (fit) width / 2f + fitCenterOffsetPx - paddingLeft else safeWidth / 2f
         val geometryChanged = viewport.configure(safeWidth, safeHeight, remoteWidth, remoteHeight,
             centerX = centerX, fitToHeight = fit && fitCenterOffsetPx != 0f)
+        if (geometryChanged || safeAreaChanged) resetPointerGesture()
         val base = viewport.base
         if (!base.isEmpty) {
             surfaceView.layout(base.left.toInt() + paddingLeft, base.top.toInt() + paddingTop,
@@ -199,6 +222,8 @@ class AndroidMediaView internal constructor(
             surfaceView.pivotX = base.width / 2f
             surfaceView.pivotY = base.height / 2f
             applyViewport(releaseInput = geometryChanged || safeAreaChanged)
+            updateKeyboardViewport()
+            if (viewport.bottomInset > 0f && (geometryChanged || safeAreaChanged)) followCursor()
         }
     }
 
@@ -219,6 +244,12 @@ class AndroidMediaView internal constructor(
         } else input.transformedGeometry(displayed)
     }
 
+    private fun resetPointerGesture() {
+        pointerZoom.reset()
+        viewportRebound.cancel()
+        viewportRebound.finish()
+    }
+
     private fun applyPointerViewport() {
         val cursor = input.cursor
         if (!cursor.visible) { applyViewport(releaseInput = false); return }
@@ -230,14 +261,15 @@ class AndroidMediaView internal constructor(
     }
 
     private fun followCursor() {
-        // 工具条宽度由中心偏移的两倍表示，挖孔与工具条都不计入鼠标可见区域。
+        // 挖孔、工具条、键盘与底部留白都不计入可见区，鼠标在键盘上方提前触发跟随。
         val visible = androidx.compose.ui.geometry.Rect(
             maxOf(paddingLeft.toFloat(), 2f * fitCenterOffsetPx) - paddingLeft,
             0f,
             minOf((width - paddingRight).toFloat(), width + 2f * fitCenterOffsetPx) - paddingLeft,
-            (height - paddingTop - paddingBottom).toFloat(),
+            height - paddingTop - paddingBottom - viewport.bottomInset,
         )
-        if (viewport.followCursor(input.cursor.x, input.cursor.y, visible, 32f * resources.displayMetrics.density)) {
+        if (viewport.followCursor(input.cursor.x, input.cursor.y, visible, cursorFollowMargin)) {
+            viewportRebound.cancel()
             applyViewport(releaseInput = false)
         }
     }
@@ -266,19 +298,22 @@ class AndroidMediaView internal constructor(
         mediaSurfaceReady = false
         gapRenderer?.close()
         gapRenderer = null
-        pointerZoom.reset()
+        resetPointerGesture()
         input.focus(false)
         captureAttempted = false
         releaseCapturedInput()
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) requestFocus()
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            viewportRebound.finish()
+            requestFocus()
+        }
         if (!pinchZoomEnabled || event.isFromSource(android.view.InputDevice.SOURCE_MOUSE)) {
             return input.motion(event) || super.onTouchEvent(event)
         }
         if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
-            pointerZoom.reset()
+            pointerZoom.consumes(event, paddingLeft, paddingTop)
             cancelInputAndCapture()
         } else if (!pointerZoom.consumes(event, paddingLeft, paddingTop)) {
             input.motion(event)
@@ -314,6 +349,8 @@ class AndroidMediaView internal constructor(
             imeConnection?.retire()
             imeConnection = null
             input.textMode = value
+            // 切换输入法会释放按键；恢复原鼠标落点，供键盘避让继续使用。
+            input.showTrackpadCursor()
         }
         if (value) {
             requestFocus()
@@ -408,7 +445,7 @@ class AndroidMediaView internal constructor(
     override fun onDetachedFromWindow() {
         imeConnection?.retire()
         imeConnection = null
-        pointerZoom.reset()
+        resetPointerGesture()
         input.focus(false)
         captureFocusEligible = false
         releaseCapturedInput()
@@ -435,7 +472,7 @@ class AndroidMediaView internal constructor(
             captureFocusEligible = true
             reconcilePointerCapture()
         } else {
-            pointerZoom.reset()
+            resetPointerGesture()
             captureFocusEligible = false
             releaseCapturedInput()
         }
