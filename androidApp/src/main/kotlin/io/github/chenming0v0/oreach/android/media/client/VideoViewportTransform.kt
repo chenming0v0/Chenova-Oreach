@@ -2,6 +2,7 @@
 package io.github.chenming0v0.oreach.android.media.client
 
 import androidx.compose.ui.geometry.Rect
+import io.github.chenming0v0.oreach.domain.StreamPointerBounds
 import io.github.chenming0v0.oreach.ui.session.RemoteDisplayMode
 import kotlin.math.hypot
 import kotlin.math.max
@@ -105,6 +106,33 @@ internal class VideoViewportTransform {
             panX = wantedX.coerceIn(-maxPanX(), maxPanX())
             panY = wantedY.coerceIn(-maxPanY(), maxPanY())
         }
+        return true
+    }
+
+    /** 缩放时鼠标热点留在屏幕原位；必要时平移画面，让热点仍落在远端桌面内。 */
+    fun containCursorAt(x: Float, y: Float, bounds: StreamPointerBounds) {
+        val frame = displayRect()
+        if (frame.isEmpty) return
+        val left = frame.left + bounds.left * (frame.width - 1f)
+        val right = frame.left + bounds.right * (frame.width - 1f)
+        val top = frame.top + bounds.top * (frame.height - 1f)
+        val bottom = frame.top + bounds.bottom * (frame.height - 1f)
+        panX += x - x.coerceIn(left, right)
+        panY += y - y.coerceIn(top, bottom)
+    }
+
+    /** 鼠标接近可见操作区边缘时，平移画面抵消超出部分，远端坐标保持连续。 */
+    fun followCursor(x: Float, y: Float, visible: Rect, margin: Float): Boolean {
+        if (base.isEmpty || visible.isEmpty || zoom <= 1f) return false
+        val frame = displayRect()
+        val screenX = frame.left + x * (frame.width - 1f)
+        val screenY = frame.top + y * (frame.height - 1f)
+        val insetX = minOf(margin, visible.width / 4f)
+        val insetY = minOf(margin, visible.height / 4f)
+        val dx = screenX.coerceIn(visible.left + insetX, visible.right - insetX) - screenX
+        val dy = screenY.coerceIn(visible.top + insetY, visible.bottom - insetY) - screenY
+        if (dx == 0f && dy == 0f) return false
+        panX += dx; panY += dy
         return true
     }
 

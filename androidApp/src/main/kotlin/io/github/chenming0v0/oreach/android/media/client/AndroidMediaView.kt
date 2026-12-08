@@ -72,8 +72,9 @@ class AndroidMediaView internal constructor(
     private var avoidDisplayCutout = true
     private var fitCenterOffsetPx = 0f
     private var pinchZoomEnabled = false
+
     private val pointerZoom = PointerZoomGesture(viewport, ViewConfiguration.get(context).scaledTouchSlop) {
-        applyViewport(releaseInput = false)
+        applyPointerViewport()
     }
     private var captureRequested = false
     private var captureAttempted = false
@@ -94,6 +95,7 @@ class AndroidMediaView internal constructor(
         clipChildren = true; clipToPadding = true
         addView(surfaceView); surfaceView.holder.addCallback(this)
         input.cursor.onChange = { postInvalidateOnAnimation() }
+        input.onTrackpadCursorMoved = { if (pinchZoomEnabled) followCursor() }
     }
 
     override fun dispatchDraw(canvas: Canvas) {
@@ -215,6 +217,29 @@ class AndroidMediaView internal constructor(
             input.geometry(displayed, inputWidth, inputHeight, remoteWidth, remoteHeight)
             inputGeometryDirty = false
         } else input.transformedGeometry(displayed)
+    }
+
+    private fun applyPointerViewport() {
+        val cursor = input.cursor
+        if (!cursor.visible) { applyViewport(releaseInput = false); return }
+        val x = cursor.screenX(cursorFrame.left, cursorFrame.width())
+        val y = cursor.screenY(cursorFrame.top, cursorFrame.height())
+        viewport.containCursorAt(x - paddingLeft, y - paddingTop, cursor.bounds)
+        applyViewport(releaseInput = false)
+        input.restoreCursorPosition(x, y)
+    }
+
+    private fun followCursor() {
+        // 工具条宽度由中心偏移的两倍表示，挖孔与工具条都不计入鼠标可见区域。
+        val visible = androidx.compose.ui.geometry.Rect(
+            maxOf(paddingLeft.toFloat(), 2f * fitCenterOffsetPx) - paddingLeft,
+            0f,
+            minOf((width - paddingRight).toFloat(), width + 2f * fitCenterOffsetPx) - paddingLeft,
+            (height - paddingTop - paddingBottom).toFloat(),
+        )
+        if (viewport.followCursor(input.cursor.x, input.cursor.y, visible, 32f * resources.displayMetrics.density)) {
+            applyViewport(releaseInput = false)
+        }
     }
 
     private fun publishOverlayInsets(leftGutterPx: Int) {

@@ -20,13 +20,10 @@ class ClientInputMapper(private val sendBatch: (String) -> Unit) {
         val scroll: Boolean, val rawKeyboard: Boolean, val text: Boolean, val touch: Boolean,
         val globalBack: Boolean = false, val globalHome: Boolean = false,
     )
-    private companion object {
-        // 与上游 moonlight-android RelativeTouchContext 的双指滚动阈值/倍率一致。
-        const val SCROLL_THRESHOLD_PX = 25f
-        const val SCROLL_SPEED_FACTOR = 5f
-    }
+
     var capabilities = Capabilities(false, false, false, false, false, false, false)
     internal val cursor = VirtualCursor()
+    internal var onTrackpadCursorMoved: (() -> Unit)? = null
     private var virtualInput = false
     var supportsLocalCursor = false
         set(value) {
@@ -68,10 +65,7 @@ class ClientInputMapper(private val sendBatch: (String) -> Unit) {
     private var mouseButtons = 0
     private var held = false
     private val heldKeys = mutableSetOf<Pair<Int, Int>>()
-    private var scrollIds: Pair<Int, Int>? = null
-    private var scrollLastX = 0f
-    private var scrollLastY = 0f
-    private var scrollDistance = 0f
+    private val scrollGesture = TouchScrollGesture()
     private var gestureIgnored = false
     private val ready get() = connected && focused && mediaId != 0L
 
@@ -121,7 +115,7 @@ class ClientInputMapper(private val sendBatch: (String) -> Unit) {
         virtualInput = false
         heldKeys.clear()
         pointers.clear(); primary = -1; dragging = false; mouseButtons = 0; held = false
-        scrollIds = null; scrollLastX = 0f; scrollLastY = 0f; scrollDistance = 0f; gestureIgnored = false
+        scrollGesture.reset(); gestureIgnored = false
     }
     private fun position(x: Float, y: Float) = Pair(
         ((x - content.left) / content.width().coerceAtLeast(1f)).coerceIn(0f, 1f),
@@ -154,11 +148,19 @@ class ClientInputMapper(private val sendBatch: (String) -> Unit) {
         }
     }
 
+    /** 画面缩放后以原屏幕热点重新定位，并同步远端真正的点击位置。 */
+    internal fun restoreCursorPosition(x: Float, y: Float) {
+        if (!canDrawCursor || touchMode != TouchMode.TRACKPAD || !cursor.visible) return
+        cursor.show((x - content.left) / (content.width() - 1f), (y - content.top) / (content.height() - 1f))
+        emit(listOf(cursorEvent()))
+    }
+
     private fun trackpadMove(x: Float, y: Float): JSONObject {
         val dx = x - lastX
         val dy = y - lastY
         if (canDrawCursor) {
             cursor.move(dx, dy, content.width(), content.height())
+            if (dx != 0f || dy != 0f) onTrackpadCursorMoved?.invoke()
             return cursorEvent()
         }
         return event("mouse_relative").put("dx", (dx * remoteWidth / content.width()).roundToInt().coerceIn(-32768, 32767))
@@ -199,6 +201,7 @@ class ClientInputMapper(private val sendBatch: (String) -> Unit) {
         }
         if (touchMode == TouchMode.DIRECT && !(capabilities.absoluteMouse && capabilities.mouseButtons)) return false
         if (touchMode == TouchMode.TRACKPAD && !((canDrawCursor || capabilities.relativeMouse) && capabilities.mouseButtons)) return false
+        if (scrollGesture.active) return scrollMotion(e)
         if (gestureIgnored) {
             if (e.actionMasked == MotionEvent.ACTION_UP) {
                 gestureIgnored = false; primary = -1; dragging = false
@@ -213,7 +216,6 @@ class ClientInputMapper(private val sendBatch: (String) -> Unit) {
                 if (touchMode == TouchMode.DIRECT) { held = true; dragging = true; emit(listOf(absolute(e.x, e.y), button(touchButton, true))) }
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
-                if (scrollIds != null) return true
                 if (primary < 0 || e.pointerCount != 2) return false
                 if (dragging) emit(listOf(button(touchButton, false)))
                 dragging = false
@@ -222,27 +224,9 @@ class ClientInputMapper(private val sendBatch: (String) -> Unit) {
                     gestureIgnored = true
                     return true
                 }
-                scrollIds = e.getPointerId(0) to e.getPointerId(1)
-                scrollLastX = (e.getX(0) + e.getX(1)) / 2f
-                scrollLastY = (e.getY(0) + e.getY(1)) / 2f
-                scrollDistance = 0f
+                scrollGesture.begin(scrollContacts(e))
             }
             MotionEvent.ACTION_MOVE -> {
-                val ids = scrollIds
-                if (ids != null) {
-                    val first = e.findPointerIndex(ids.first); val second = e.findPointerIndex(ids.second)
-                    if (first < 0 || second < 0) { scrollIds = null; gestureIgnored = true; return true }
-                    val x = (e.getX(first) + e.getX(second)) / 2f
-                    val y = (e.getY(first) + e.getY(second)) / 2f
-                    scrollDistance += kotlin.math.abs(x - scrollLastX) + kotlin.math.abs(y - scrollLastY)
-                    val dy = y - scrollLastY
-                    scrollLastX = x; scrollLastY = y
-                    if (scrollDistance >= SCROLL_THRESHOLD_PX) {
-                        val vertical = (dy * SCROLL_SPEED_FACTOR).roundToInt().coerceIn(-32768, 32767)
-                        if (vertical != 0) emit(listOf(event("wheel").put("horizontal", 0).put("vertical", vertical)))
-                    }
-                    return true
-                }
                 val p = e.findPointerIndex(primary); if (p < 0) return false
                 val x = e.getX(p); val y = e.getY(p)
                 if (touchMode == TouchMode.DIRECT) emit(listOf(absolute(x, y)))
@@ -258,23 +242,38 @@ class ClientInputMapper(private val sendBatch: (String) -> Unit) {
                 lastX = x; lastY = y
             }
             MotionEvent.ACTION_POINTER_UP -> {
-                val ids = scrollIds
-                if (ids != null) {
-                    if (id != ids.first && id != ids.second) return true
-                    // 滚动结束后的剩余触点不再移动或点击，直到全部抬起。
-                    scrollIds = null; gestureIgnored = true; primary = -1; dragging = false
-                    return true
-                }
                 if (id == primary) finishPrimary(e.getX(index), e.getY(index), e.eventTime)
             }
             MotionEvent.ACTION_UP -> {
-                if (scrollIds != null) { scrollIds = null; primary = -1; dragging = false; return true }
                 if (id == primary) finishPrimary(e.getX(index), e.getY(index), e.eventTime)
             }
             else -> return false
         }
         return true
     }
+    private fun scrollContacts(e: MotionEvent, omit: Int = -1) = (0 until e.pointerCount)
+        .filter { it != omit }.map { TouchScrollGesture.Contact(e.getPointerId(it), e.getX(it), e.getY(it)) }
+
+    private fun scrollMotion(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                val vertical = scrollGesture.move(scrollContacts(e))
+                if (vertical != 0) emit(listOf(event("wheel").put("horizontal", 0).put("vertical", vertical)))
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> if (scrollGesture.scrolling) scrollGesture.rebase(scrollContacts(e))
+            MotionEvent.ACTION_POINTER_UP -> {
+                val remaining = scrollContacts(e, e.actionIndex)
+                if (touchMode == TouchMode.TRACKPAD && scrollGesture.scrolling) scrollGesture.rebase(remaining)
+                else if (remaining.size < 2) {
+                    scrollGesture.reset()
+                    gestureIgnored = true
+                } else scrollGesture.rebase(remaining)
+            }
+            MotionEvent.ACTION_UP -> scrollGesture.reset()
+        }
+        return true
+    }
+
     private fun finishPrimary(x: Float, y: Float, time: Long) {
         val batch = mutableListOf<JSONObject>()
         val tap = !dragging && time - downTime < 350 && kotlin.math.abs(x - downX) + kotlin.math.abs(y - downY) < 12

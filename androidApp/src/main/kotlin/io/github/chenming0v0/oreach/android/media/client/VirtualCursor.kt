@@ -3,7 +3,7 @@ package io.github.chenming0v0.oreach.android.media.client
 
 import io.github.chenming0v0.oreach.domain.StreamPointerBounds
 
-/** 位置以视频帧为基准保存，缩放或平移只改变它到本地画面的投影。 */
+/** 保存远端帧中的归一化热点；缩放后由视图按原屏幕位置回算，移动时沿用该热点。 */
 internal class VirtualCursor {
     var x = 0.5f
         private set

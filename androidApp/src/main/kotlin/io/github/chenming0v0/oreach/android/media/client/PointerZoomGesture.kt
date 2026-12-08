@@ -22,16 +22,23 @@ internal class PointerZoomGesture(
 
     private var fingers: Fingers? = null
     private var ignoreRemaining = false
+    private var scrolling = false
 
     fun reset() {
         fingers = null
         ignoreRemaining = false
+        scrolling = false
     }
 
     /** 返回 true 时本地消费事件，其余事件交给原有触控板映射。 */
     fun consumes(event: MotionEvent, left: Int, top: Int): Boolean {
+        if (event.actionMasked in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL)) {
+            reset()
+            return false
+        }
+        // 滚动一旦开始，剩余单指和重新落下的第二指都交给滚动映射器。
+        if (scrolling) return false
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> reset()
             MotionEvent.ACTION_POINTER_DOWN -> {
                 if (ignoreRemaining || event.pointerCount != 2) return true
                 val x1 = event.getX(0) - left
@@ -63,9 +70,9 @@ internal class PointerZoomGesture(
                     val spread = abs(hypot(x2 - x1, y2 - y1) - pair.anchor.distance)
                     val travel = hypot((x1 + x2) / 2f - pair.centerX, (y1 + y2) / 2f - pair.centerY)
                     if (maxOf(spread, travel) < touchSlop) return true
-                    pair.action = if (pair.anchor.zoom > 1f || spread >= travel) Action.VIEWPORT else Action.SCROLL
+                    pair.action = if (spread >= travel) Action.VIEWPORT else Action.SCROLL
                 }
-                if (pair.action == Action.SCROLL) return false
+                if (pair.action == Action.SCROLL) { scrolling = true; return false }
                 if (viewport.updatePinch(pair.anchor, x1, y1, x2, y2)) applyViewport()
                 return true
             }

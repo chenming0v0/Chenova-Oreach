@@ -194,6 +194,50 @@ class AndroidMediaViewPointerCaptureTest {
         }
     }
 
+    @Test fun pointerZoomPreservesScreenPositionAndMovingToTheEdgePansTheSurface() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val fixture = attach(scenario, CaptureDriver().apply { apiSupported = false })
+            scenario.onActivity {
+                val view = fixture.view
+                view.input.supportsLocalCursor = true
+                view.setTouchMode(ClientInputMapper.TouchMode.TRACKPAD, pinchZoom = true)
+                val cursor = view.input.cursor
+                cursor.show(0.7f, 0.6f)
+                fun screenPosition(): Pair<Float, Float> {
+                    val child = view.surfaceView
+                    val left = child.left + child.translationX + child.pivotX * (1f - child.scaleX)
+                    val top = child.top + child.translationY + child.pivotY * (1f - child.scaleY)
+                    return cursor.screenX(left, child.width * child.scaleX) to
+                        cursor.screenY(top, child.height * child.scaleY)
+                }
+                val original = screenPosition()
+                val cx = view.width / 2f; val cy = view.height / 2f
+                send(view, pointerEvent(0, 1, MotionEvent.ACTION_DOWN, pointers = listOf(TouchPointer(7, cx - 50f, cy))))
+                send(view, pointerEvent(0, 2, MotionEvent.ACTION_POINTER_DOWN, 1,
+                    listOf(TouchPointer(7, cx - 50f, cy), TouchPointer(3, cx + 50f, cy))))
+                for (spread in listOf(100f, 150f, 100f)) {
+                    send(view, pointerEvent(0, 3, MotionEvent.ACTION_MOVE, pointers =
+                        listOf(TouchPointer(7, cx - spread, cy), TouchPointer(3, cx + spread, cy))))
+                    val position = screenPosition()
+                    assertEquals(original.first, position.first, 0.01f)
+                    assertEquals(original.second, position.second, 0.01f)
+                }
+                send(view, pointerEvent(0, 4, MotionEvent.ACTION_POINTER_UP, 1,
+                    listOf(TouchPointer(7, cx - 100f, cy), TouchPointer(3, cx + 100f, cy))))
+                send(view, pointerEvent(0, 5, MotionEvent.ACTION_UP, pointers = listOf(TouchPointer(7, cx - 100f, cy))))
+                val panBefore = view.surfaceView.translationX
+                send(view, pointerEvent(10, 11, MotionEvent.ACTION_DOWN, pointers = listOf(TouchPointer(7, cx, cy))))
+                send(view, pointerEvent(10, 12, MotionEvent.ACTION_MOVE, pointers = listOf(TouchPointer(7, view.width - 1f, cy))))
+                assertTrue(view.surfaceView.translationX < panBefore)
+                val position = screenPosition()
+                assertTrue(position.first >= view.paddingLeft)
+                assertTrue(position.first < view.width - view.paddingRight)
+                send(view, pointerEvent(10, 13, MotionEvent.ACTION_UP, pointers = listOf(TouchPointer(7, view.width - 1f, cy))))
+                assertEquals(1, fixture.surface.createCount)
+            }
+        }
+    }
+
     @Test fun railAndDisplayModeChangesMapTapsToTheSameSurface() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             val fixture = attach(scenario, CaptureDriver().apply { apiSupported = false })
