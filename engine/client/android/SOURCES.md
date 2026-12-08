@@ -3,11 +3,11 @@
 ## 固定上游（任务225）
 
 仓库 https://github.com/moonlight-stream/moonlight-android ，revision
-`b48494cb96bff23d8886c4775cc4f39a1075495d`。归档 SHA-256：
-`92820032a6e59306018a30e5600cf6bde5d4ab8b528f396f4a741876a6d34e3d`。
-归档 URL、逐文件 SHA-256 在 `vendor/moonlight-android/manifest.json`。
+`b48494cb96bff23d8886c4775cc4f39a1075495d`。归档 URL、文件大小和本地扩展记录在
+`vendor/moonlight-android/manifest.json`。
 
-`vendor/moonlight-android` 中以下8个上游文件从归档按字节复制，保留全部原始空白和内容：
+`MediaCodecDecoderRenderer.java` 增加可覆盖的 `renderOutputBuffer` 出口，默认仍调用上游的
+`releaseOutputBuffer`。其余文件保留上游原文：
 
 - `LICENSE.txt`
 - `app/src/main/java/com/limelight/LimeLog.java`
@@ -30,7 +30,7 @@
    SPS/PPS各自调用 `submitDecodeUnit`，其余 NAL（含AUD、SEI、多slice）合并成一个PICDATA。
    参数集、NAL header、payload及转义字节在胶水中不改写；SPS策略由原上游/JCodec执行。
 3. `MoonlightDecoder` 只负责sink生命周期、错误码/needIdr、调用序列及显式forced_codec选项。
-   `MoonlightRenderer` 继承上游解码实现，补充真实 `OnFrameRenderedListener` 和原始frame/PTS票据。
+   `MoonlightRenderer` 继承上游解码实现，补充直出的 `OnFrameRenderedListener`、纹理输出回执和原始 frame/PTS 票据。
    输入帧号按上游32位表示传入，同时票据保留sink完整64位frame/PTS。入队/接收时钟取本地uptime，
    因现有Java提交签名未传递ABI中的网络接收时钟；原始PTS不作为本地延迟计时。
 4. 上游没有公开codec、输出计数和规范化PTS；`MoonlightAccess`集中读取固定revision的私有字段。
@@ -51,7 +51,7 @@
 - `frames_received`：sink收到的AU数。
 - 事件5：真实呈现回调证实该帧已完成解码，携带原始frame/PTS；上游不暴露逐帧dequeue扩展点，
   因此未呈现的已解码丢帧不会产生事件5。
-- 事件6 / `frames_presented`：真实OnFrameRenderedListener回调；原始PTS与Android renderTimeNanos。
+- 事件6 / `frames_presented`：直出路径使用 OnFrameRenderedListener；纹理路径在真实解码画面成功提交 EGL 后回报。后者的时钟表示合成器接收提交，并非面板扫描完成。两种路径均保留原始 PTS，生成帧不增加此计数。
 - 事件8 / `frames_decoded`：上游`numFramesOut`（包括输出循环主动丢弃的已解码帧），
   与已确认呈现帧数取大值，避免跨线程采样暂时落后。submit成功不增加完成计数。
 - 事件11和submit返回1：上游DR_NEED_IDR或无效Annex-B AU；停止期间不再请求恢复。
@@ -65,6 +65,6 @@
 - 原有`AudioOutput.java`参考上游AndroidAudioRenderer；`native/audio_opus.cpp`参考上游callbacks.c，音频逻辑保持不变。
 - 不构建Moonlight Android的Activity UI、moonlight-core或额外协议实例；`engine/media-client`保持原样。
 
-本机只执行Python源码/文件夹具/归档/hash验证。APK编译、R8、AVD/真机、PixelCopy和实际媒体均由主代理
-在GitHub media-control验证。静态检查入口见`tests/media/android-client/README.md`。
+静态检查入口见 `tests/media/android-client/README.md`。运行验证遵守超仓测试规则；
+纹理生成可用已有 ANGLE 库执行离屏像素对照，安卓设备用例验证 MediaCodec 的纹理票据及生成管线。
 最终源码资产和SBOM必须包含上游归档/许可证、vendor manifest、JCodec及Opus许可证。

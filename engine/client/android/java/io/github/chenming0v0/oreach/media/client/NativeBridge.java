@@ -57,11 +57,8 @@ public final class NativeBridge implements DecoderEvents {
     }
     public int videoStart() { return videoResult(video.start()); }
     public int videoSubmit(ByteBuffer data, long frame, long pts) {
-        VideoFrameFeed.Stream stream = frameFeed;
-        if (stream != null) stream.submitting();
         synchronized (statisticsLock) { received++; }
         int rc = video.submit(data, frame, pts);
-        if (stream != null && rc == 0) stream.accepted(frame, pts);
         synchronized (statisticsLock) { if (rc == 1) drops++; }
         statistics();
         return videoResult(rc);
@@ -108,8 +105,6 @@ public final class NativeBridge implements DecoderEvents {
         emit(5, 0, frame, pts, 0, 0, null);
     }
     @Override public void presented(long frame, long pts, long ns) {
-        VideoFrameFeed.Stream stream = frameFeed;
-        if (stream != null) stream.presented(frame, pts, ns);
         synchronized (statisticsLock) { presented++; lastPts = pts; lastTime = ns / 1000; }
         emit(6, 0, frame, pts, ns / 1000, 0, null); statistics();
     }

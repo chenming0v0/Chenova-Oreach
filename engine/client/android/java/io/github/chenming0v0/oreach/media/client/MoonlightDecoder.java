@@ -83,7 +83,7 @@ final class MoonlightDecoder {
                         (renderer.getCapabilities() & MoonBridge.CAPABILITY_REFERENCE_FRAME_INVALIDATION_AVC) != prepared.capabilities)
                     return fail("Moonlight decoder 与协议声明的 RFI 能力不一致");
                 decoderName = selected.getName();
-                renderer.setRenderTarget(DecoderPlatform.holder(surface, width, height));
+                renderer.setRenderTarget(DecoderPlatform.holder(VideoFrameFeed.decoderSurface(surface), width, height));
                 int result = renderer.setup(MoonBridge.VIDEO_FORMAT_H264, width, height, fps);
                 if (result != 0) return fail("Moonlight setup=" + result + " decoder=" + decoderName);
                 MediaCodecInfo actual = MoonlightAccess.codec(renderer).getCodecInfo();

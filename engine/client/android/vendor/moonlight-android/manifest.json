@@ -2,39 +2,39 @@
   "repository": "https://github.com/moonlight-stream/moonlight-android",
   "revision": "b48494cb96bff23d8886c4775cc4f39a1075495d",
   "archive_url": "https://codeload.github.com/moonlight-stream/moonlight-android/tar.gz/b48494cb96bff23d8886c4775cc4f39a1075495d",
-  "archive_sha256": "92820032a6e59306018a30e5600cf6bde5d4ab8b528f396f4a741876a6d34e3d",
   "files": [
     {
       "path": "LICENSE.txt",
-      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+      "bytes": 35147
     },
     {
       "path": "app/src/main/java/com/limelight/LimeLog.java",
-      "sha256": "29eb49ca6b8590b2867f7f2cb115b83f3f4f07fd73b2116ed0af1342a8a81517"
+      "bytes": 617
     },
     {
       "path": "app/src/main/java/com/limelight/nvstream/av/video/VideoDecoderRenderer.java",
-      "sha256": "7d38896f16a35f76d30658835e24fc7eb9d3b285e759b4c456ad781673ab00d5"
+      "bytes": 876
     },
     {
       "path": "app/src/main/java/com/limelight/binding/video/MediaCodecDecoderRenderer.java",
-      "sha256": "7d005fa96389fd26af1849f6b424bdef8b2c15b4f75f69fde7a220f312442f53"
+      "bytes": 90313,
+      "local_changes": "增加可覆盖的 renderOutputBuffer 出口，默认行为保持上游实现"
     },
     {
       "path": "app/src/main/java/com/limelight/binding/video/MediaCodecHelper.java",
-      "sha256": "bbc8966f03664cc451b533749cf7f42f6c03eaa16c71dad408beac2cc9da20ae"
+      "bytes": 45596
     },
     {
       "path": "app/src/main/java/com/limelight/binding/video/VideoStats.java",
-      "sha256": "ec42feb00d4f4341ccd6b06ed3c10eef0e4095ad60137b6e39df6a97da7a8dae"
+      "bytes": 3431
     },
     {
       "path": "app/src/main/java/com/limelight/binding/video/CrashListener.java",
-      "sha256": "0d481f883cc81af28323ea9877b715887ebe6960ccbfa70cbea94e636b53ba55"
+      "bytes": 108
     },
     {
       "path": "app/src/main/java/com/limelight/binding/video/PerfOverlayListener.java",
-      "sha256": "3faa2a8c1229cf220623371b34332c9d8516342d35a9f366de496cbc25bdde74"
+      "bytes": 121
     }
   ]
 }
