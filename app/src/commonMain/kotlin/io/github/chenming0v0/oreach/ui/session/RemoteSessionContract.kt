@@ -71,7 +71,7 @@ data class RemoteSessionActions(
  */
 enum class RemoteDisplayMode(val label: String) { FIT("自适应"), FILL("填满画面"), ACTUAL("实际大小 1:1") }
 
-/** 挖孔决定悬浮文字的安全起点，视频左侧实际黑边决定快捷热区的宽度。 */
+/** 开启挖孔屏适配时，挖孔决定悬浮文字的安全起点；视频左侧实际黑边决定快捷热区宽度。 */
 data class PhoneOverlayInsets(val safeTopLeft: IntOffset = IntOffset.Zero, val leftGutterPx: Int = 0)
 
 data class RemoteSurfaceOptions(
@@ -93,12 +93,14 @@ data class RemoteSurfaceOptions(
     /** 桌面系统快捷键抓取：仅由 Windows 低级键盘钩子消费 Win/Alt+Tab 等组合。 */
     val systemKeys: Boolean = false,
     val displayMode: RemoteDisplayMode = RemoteDisplayMode.FIT,
-    val avoidDisplayCutout: Boolean = true,
+    val avoidDisplayCutout: Boolean = false,
     val nativeKeyboardEnabled: Boolean = nativePointerEnabled,
     val imeShowRequest: Int = 0,
     /** 自适应画面相对整屏中心的水平位移，取常态工具条宽度的一半，方向朝向操作区。 */
     val fitCenterOffsetPx: Float = 0f,
     val onOverlayInsetsChanged: ((PhoneOverlayInsets) -> Unit)? = null,
+    /** 手机键盘从画面底部遮挡的实测高度，包含输入法上方的切换栏。 */
+    val keyboardBottomInsetPx: Int = 0,
 )
 
 /** 只关闭输入和缩放，不改变媒体内容的挂载身份。 */
@@ -108,6 +110,7 @@ internal fun RemoteSurfaceOptions.forPresentation(runtime: RemoteRuntimeState): 
         rightButtonMode = false, pinchZoom = false, textInput = false,
         relativeMouse = false, textMode = false, systemKeys = false,
         displayMode = RemoteDisplayMode.FIT, avoidDisplayCutout = false, fitCenterOffsetPx = 0f,
+        keyboardBottomInsetPx = 0,
     ) else this
 
 fun remoteStatisticsLines(info: RemoteSessionInfo, runtime: RemoteRuntimeState, stats: RemoteStatistics): List<String> = listOf(

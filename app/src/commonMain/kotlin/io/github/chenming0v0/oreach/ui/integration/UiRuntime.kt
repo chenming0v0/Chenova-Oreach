@@ -40,6 +40,8 @@ class UiRuntime(
     internal val connectionGate = Mutex()
     private val preferenceGate = Mutex()
     internal var sessionMode = UiSessionMode.Control
+    internal var pendingConnection: UiPendingConnection? = null
+    internal var deviceConnectionJob: Job? = null
     private var theme = ThemeMode.Dark
     private var preferenceError: String? = null
     private var observers: Job? = null
@@ -52,8 +54,16 @@ class UiRuntime(
     internal fun publish() {
         val actual = media.state.value
         val visible = if (sessionMode == UiSessionMode.View) actual.copy(viewOnly = true, platform = actual.platform.copy(inputEnabled = false)) else actual
+        if (actual.authorization?.role == MediaRole.Client && !actual.stopping) pendingConnection = null
+        else pendingConnection?.takeIf { it.submitted && it.failure == null }?.let { pending ->
+            val link = connections.state.value
+            val failure = actual.notice?.message ?: link.notice?.message
+                ?: "连接已结束，请重新连接".takeIf { link.phase == LinkPhase.Failed || link.phase == LinkPhase.Idle }
+            if (failure != null) pendingConnection = pending.copy(failure = failure)
+        }
         mutable.value = UiSnapshot(accounts.state.value, connections.state.value, tunnels.state.value,
-            tailnetHost.state, visible, library.state.value, theme, sessionMode, clock(), preferenceError)
+            tailnetHost.state, visible, library.state.value, theme, sessionMode, clock(), preferenceError,
+            pendingConnection = pendingConnection)
     }
 
     fun start() {

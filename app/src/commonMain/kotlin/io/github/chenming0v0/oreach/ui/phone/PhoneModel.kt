@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import io.github.chenming0v0.oreach.domain.*
 import io.github.chenming0v0.oreach.ui.integration.*
@@ -314,12 +315,17 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
     fun perform(action: UiAction, onResult: (UiResult) -> Unit = {}) {
         if (action.clearsPhonePassword()) invalidatePasswords()
         actionError = null
-        scope.launch {
+        val immediate = action is UiAction.ConnectDevice || action == UiAction.Stop
+        scope.launch(start = if (immediate) CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT) {
             val result = actions?.dispatch(action) ?: UiResult.Unavailable("当前页面未连接运行时")
             actions?.state?.value?.let(::applySnapshot)
-            if (result is UiResult.Unavailable) { actionError = result.reason; toast(result.reason) }
+            if (result is UiResult.Unavailable) {
+                actionError = result.reason
+                if (action !is UiAction.ConnectDevice || snapshot.pendingConnection == null) toast(result.reason)
+            }
             onResult(result)
         }
+        if (immediate) actions?.state?.value?.let(::applySnapshot)
     }
     fun submit(modal: PhoneModal, action: UiAction, completed: () -> Unit = {}) {
         if (modal.pending || modal.closing) return
@@ -370,7 +376,10 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
                 value.connection.activePath?.contains("relay", true) == true,
                 if (value.mode == UiSessionMode.View) DeviceMode.View else DeviceMode.Control, auth.sessionId)
             if (connect != null && !connect.closing && !connect.cancelling && value.streaming) closeAll()
-        } else session = null
+        } else session = value.pendingConnection?.let { pending ->
+            PhoneSession(pending.device.name, pending.device.trustKey, "正在连接", null, false,
+                if (pending.mode == UiSessionMode.View) DeviceMode.View else DeviceMode.Control)
+        }
     }
     fun selectTab(next: PhoneTab) { invalidatePasswords(); tab = next; detailId = null }
     fun openDevice(id: String) {

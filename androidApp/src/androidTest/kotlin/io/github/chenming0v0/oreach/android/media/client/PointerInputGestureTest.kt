@@ -23,7 +23,8 @@ class PointerInputGestureTest {
             if (zoomed) updatePinch(requireNotNull(beginPinch(450f, 300f, 550f, 300f)), 400f, 300f, 600f, 300f)
         }
         var viewportChanges = 0
-        val gesture = PointerZoomGesture(viewport, 8) { viewportChanges++ }
+        var viewportFinishes = 0
+        val gesture = PointerZoomGesture(viewport, 8, finishViewport = { viewportFinishes++ }) { viewportChanges++ }
         var time = 0L
 
         init {
@@ -70,6 +71,7 @@ class PointerInputGestureTest {
         assertEquals(listOf(200, 100, 100, 100), f.events.map { it.getInt("vertical") })
         assertTrue(f.events.all { it.getString("kind") == "wheel" })
         assertEquals(0, f.viewportChanges)
+        assertEquals(0, f.viewportFinishes)
         assertEquals(2f, f.viewport.zoom, 0f)
         assertEquals(0.5f, f.mapper.cursor.x, 0f)
         assertEquals(0.5f, f.mapper.cursor.y, 0f)
@@ -120,6 +122,54 @@ class PointerInputGestureTest {
         f.send(MotionEvent.ACTION_MOVE, 0, 7 to (350f to 200f), 3 to (550f to 200f))
         assertEquals(4f, f.viewport.zoom, 0f)
         assertEquals(1, f.viewportChanges)
+        assertTrue(f.events.isEmpty())
+    }
+
+    @Test fun minimumPinchRequestsOneReboundOnReleaseOrCancelWithoutScrolling() {
+        for (end in listOf(MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL)) {
+            val f = Fixture(zoomed = false)
+            f.pairDown()
+            f.send(MotionEvent.ACTION_MOVE, 0, 7 to (430f to 200f), 3 to (470f to 200f))
+            assertEquals(0.85f, f.viewport.zoom, 0f)
+            assertEquals(0, f.viewportFinishes)
+            assertNotNull(f.viewport.beginRebound())
+            f.send(end, 1, 7 to (430f to 200f), 3 to (470f to 200f))
+            assertEquals(1, f.viewportFinishes)
+            if (end == MotionEvent.ACTION_POINTER_UP) {
+                f.send(MotionEvent.ACTION_MOVE, 0, 7 to (430f to 300f))
+                f.send(MotionEvent.ACTION_UP, 0, 7 to (430f to 300f))
+                assertEquals(1, f.viewportFinishes)
+                assertTrue(f.events.isEmpty())
+            } else assertTrue(f.events.all { it.getString("kind") == "release_all" })
+        }
+    }
+
+    @Test fun liftingAnExtraFingerDoesNotStartTheRebound() {
+        val f = Fixture(zoomed = false)
+        f.pairDown()
+        f.send(MotionEvent.ACTION_MOVE, 0, 7 to (430f to 200f), 3 to (470f to 200f))
+        f.send(MotionEvent.ACTION_POINTER_DOWN, 2, 7 to (430f to 200f), 3 to (470f to 200f), 9 to (500f to 300f))
+        f.send(MotionEvent.ACTION_POINTER_UP, 2, 7 to (430f to 200f), 3 to (470f to 200f), 9 to (500f to 300f))
+        assertEquals(0, f.viewportFinishes)
+        f.send(MotionEvent.ACTION_POINTER_UP, 0, 7 to (430f to 200f), 3 to (470f to 200f))
+        assertEquals(1, f.viewportFinishes)
+    }
+
+    @Test fun trackpadCanStartInBlackSpaceWithoutChangingDirectTouchHitTesting() {
+        val f = Fixture(zoomed = false)
+        f.mapper.transformedGeometry(RectF(200f, -300f, 800f, 100f))
+        f.send(MotionEvent.ACTION_DOWN, 0, 1 to (500f to 160f))
+        f.send(MotionEvent.ACTION_MOVE, 0, 1 to (520f to 180f))
+        f.send(MotionEvent.ACTION_UP, 0, 1 to (520f to 180f))
+        assertTrue(f.events.any { it.getString("kind") == "mouse_virtual" })
+        assertTrue(f.mapper.cursor.x > 0.5f)
+        assertTrue(f.mapper.cursor.y > 0.5f)
+        assertFalse(f.events.any { it.getString("kind") == "mouse_button" })
+
+        f.mapper.touchMode = ClientInputMapper.TouchMode.DIRECT
+        f.events.clear()
+        f.send(MotionEvent.ACTION_DOWN, 0, 1 to (500f to 160f))
+        f.send(MotionEvent.ACTION_UP, 0, 1 to (500f to 160f))
         assertTrue(f.events.isEmpty())
     }
 

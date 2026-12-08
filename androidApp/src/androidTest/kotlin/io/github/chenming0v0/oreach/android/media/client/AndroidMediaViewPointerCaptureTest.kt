@@ -258,8 +258,12 @@ class AndroidMediaViewPointerCaptureTest {
                         val child = view.surfaceView
                         val cx = (child.left + child.right) / 2f
                         val cy = (child.top + child.bottom) / 2f
-                        val expectedOffset = if (mode == RemoteDisplayMode.FIT) offset else DEFAULT_VIDEO_HORIZONTAL_OFFSET_PX.toFloat()
+                        val expectedOffset = if (mode == RemoteDisplayMode.FIT) offset else 0f
                         assertEquals(view.width / 2f + expectedOffset, cx, 0.51f)
+                        assertEquals(0, view.paddingLeft)
+                        assertEquals(0, view.paddingTop)
+                        assertEquals(0, view.paddingRight)
+                        assertEquals(0, view.paddingBottom)
                         assertEquals(1f, child.scaleX, 0f)
                         assertEquals(0f, child.translationX, 0f)
                         val gutter = child.left.coerceIn(view.paddingLeft, view.width - view.paddingRight)

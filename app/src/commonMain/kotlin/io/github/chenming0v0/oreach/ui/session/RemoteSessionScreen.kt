@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -40,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -126,6 +128,7 @@ fun PhoneRemoteScreen(
         }
     }
     val keyboardOpen = state.keyboardTab != null
+    var keyboardHeightPx by remember(state, keyboardOpen) { mutableIntStateOf(0) }
     val keyboardTabs = state.phoneKeyboardTabs
     LaunchedEffect(state.keyboardTab, keyboardTabs, state.canControl, state.minimized) {
         val tab = state.keyboardTab ?: return@LaunchedEffect
@@ -137,7 +140,7 @@ fun PhoneRemoteScreen(
         (state.hideBar == HideBarMode.KEYMAP && keymap.on)
     val railAllowed = !pip && !state.fullscreen && !editOverlay
     val railVisible = railAllowed && !keyboardOpen && (!barHidden || state.panelOpen || guideStep != 0)
-    // 画面按常态工具栏居中，键盘和临时操作面板的开关只改变浮层。
+    // 保持常态工具栏的适配比例；键盘占用单独交给原生视图调整拖动和指针跟随边界。
     val railWidth = if (railAllowed && !barHidden) PhoneRailWidth else 0.dp
     val operationTarget = if (guideStep == 0) Modifier else Modifier.onGloballyPositioned { operationBounds = it.boundsInRoot() }
 
@@ -148,6 +151,7 @@ fun PhoneRemoteScreen(
             guideStep = guideStep,
             modalOpen = powerConfirm != null || state.exitConfirmOpen,
             railWidth = railWidth,
+            keyboardBottomInsetPx = if (keyboardOpen && !pip) keyboardHeightPx else 0,
             input = input,
             onToast = onToast,
             mediaContent = mediaContent,
@@ -243,7 +247,9 @@ fun PhoneRemoteScreen(
                     state = state,
                     input = input,
                     onClose = closeKeyboard,
-                    modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().then(panelSize),
+                    // 在 imePadding 外测量，包含切换栏和系统输入法占用的完整高度。
+                    modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                        .onSizeChanged { keyboardHeightPx = it.height }.then(panelSize),
                 )
             }
 
@@ -332,6 +338,7 @@ private fun PhoneStage(
     guideStep: Int,
     modalOpen: Boolean,
     railWidth: Dp,
+    keyboardBottomInsetPx: Int,
     input: RemoteInputController,
     onToast: (String) -> Unit,
     mediaContent: @Composable (Modifier, RemoteSurfaceOptions) -> Unit,
@@ -343,6 +350,7 @@ private fun PhoneStage(
         RemoteDesk(
             state = state, keymap = keymap, input = input, guideStep = guideStep, modalOpen = modalOpen,
             mediaContent = mediaContent, railWidth = railWidth, onOverlayInsetsChanged = onInsets,
+            keyboardBottomInsetPx = keyboardBottomInsetPx,
             modifier = Modifier.fillMaxSize(),
         )
         if (!state.fullscreen && !state.runtime.pictureInPicture) {
@@ -350,7 +358,7 @@ private fun PhoneStage(
                 state = state,
                 modifier = Modifier.align(AbsoluteAlignment.TopLeft)
                     .absoluteOffset { insets.safeTopLeft }
-                    .padding(12.dp).prototypeEnter(2),
+                    .padding(3.dp).prototypeEnter(2),
                 compact = true,
             )
             // 左侧快捷热区仅使用已有黑边，画面内的触摸继续交给远端。
@@ -374,6 +382,7 @@ private fun RemoteDesk(
     mediaContent: @Composable (Modifier, RemoteSurfaceOptions) -> Unit,
     railWidth: Dp,
     onOverlayInsetsChanged: (PhoneOverlayInsets) -> Unit,
+    keyboardBottomInsetPx: Int,
     modifier: Modifier = Modifier,
 ) {
     val captureForKeymap = state.touchMode == TouchMode.POINTER && input.enabled && keymap.on && !keymap.edit && keymap.v3d.on
@@ -387,6 +396,7 @@ private fun RemoteDesk(
         pointerOwnedByKeymap = view3d,
         pointerCaptureRequested = captureForKeymap).copy(
             fitCenterOffsetPx = fitCenterOffsetPx, onOverlayInsetsChanged = onOverlayInsetsChanged,
+            keyboardBottomInsetPx = keyboardBottomInsetPx,
         ).forPresentation(state.runtime)
     Box(modifier) {
         RemoteMediaSlot(options, Modifier.fillMaxSize(), mediaContent)

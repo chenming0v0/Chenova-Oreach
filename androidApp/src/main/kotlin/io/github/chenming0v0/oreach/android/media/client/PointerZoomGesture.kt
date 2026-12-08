@@ -9,6 +9,7 @@ import kotlin.math.hypot
 internal class PointerZoomGesture(
     private val viewport: VideoViewportTransform,
     private val touchSlop: Int,
+    private val finishViewport: () -> Unit = {},
     private val applyViewport: () -> Unit,
 ) {
     private enum class Action { PENDING, VIEWPORT, SCROLL }
@@ -33,6 +34,7 @@ internal class PointerZoomGesture(
     /** 返回 true 时本地消费事件，其余事件交给原有触控板映射。 */
     fun consumes(event: MotionEvent, left: Int, top: Int): Boolean {
         if (event.actionMasked in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL)) {
+            if (event.actionMasked != MotionEvent.ACTION_DOWN && fingers?.action == Action.VIEWPORT) finishViewport()
             reset()
             return false
         }
@@ -54,6 +56,7 @@ internal class PointerZoomGesture(
                 val pair = fingers ?: return ignoreRemaining
                 val id = event.getPointerId(event.actionIndex)
                 if (id != pair.first && id != pair.second) return true
+                if (pair.action == Action.VIEWPORT) finishViewport()
                 fingers = null
                 ignoreRemaining = true
             }

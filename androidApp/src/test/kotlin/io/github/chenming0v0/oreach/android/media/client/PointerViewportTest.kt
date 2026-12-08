@@ -51,6 +51,40 @@ class PointerViewportTest {
         }
     }
 
+    @Test fun cursorContainmentKeepsBlackSpaceAvailableOnEverySide() {
+        val bounds = StreamPointerBounds(1280, 720, 1280, 720)
+        for ((dx, dy) in listOf(4000f to 0f, -4000f to 0f, 0f to 4000f, 0f to -4000f)) {
+            val view = VideoViewportTransform()
+            view.configure(1000, 600, 1280, 720)
+            val anchor = requireNotNull(view.beginPinch(450f, 300f, 550f, 300f))
+            view.updatePinch(anchor, 400f + dx, 300f + dy, 600f + dx, 300f + dy)
+            view.containCursorAt(500f, 300f, bounds)
+            val frame = view.displayRect()
+            if (dx > 0f) assertEquals(500f, frame.left, 0f)
+            if (dx < 0f) assertEquals(501f, frame.right, 0f)
+            if (dy > 0f) assertEquals(300f, frame.top, 0f)
+            if (dy < 0f) assertEquals(301f, frame.bottom, 0f)
+            assertTrue(bounds.contains((500f - frame.left) / (frame.width - 1f),
+                (300f - frame.top) / (frame.height - 1f)))
+        }
+    }
+
+    @Test fun aCursorOutsideTheOpeningFrameCannotPullTheReboundOffCenter() {
+        val view = VideoViewportTransform()
+        view.configure(1000, 600, 1280, 720)
+        val anchor = requireNotNull(view.beginPinch(400f, 300f, 600f, 300f))
+        view.updatePinch(anchor, 650f, 400f, 700f, 400f)
+        val start = requireNotNull(view.beginRebound())
+        val bounds = StreamPointerBounds(1600, 1200, 1280, 720)
+        for (progress in listOf(0f, 0.25f, 0.5f, 1f)) {
+            view.updateRebound(start, progress)
+            val frame = view.displayRect()
+            view.containCursorAt(-100f, 700f, bounds)
+            assertEquals(frame, view.displayRect())
+        }
+        assertEquals(view.base, view.displayRect())
+    }
+
     @Test fun movingWithinTheCenterDoesNotPanAndResetRestoresTheBaseFrame() {
         val view = VideoViewportTransform()
         view.configure(1000, 600, 1280, 720)
