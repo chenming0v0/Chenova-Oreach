@@ -47,7 +47,8 @@ def windows(archive):
     resources = app / 'resources'
     cfg = app / (PRODUCT + '.cfg')
     text = cfg.read_text(encoding='utf-8-sig')
-    text = re.sub(r'(?m)^app.version=.*$', 'app.version=' + VERSION, text)
+    text = re.sub(r'(?m)^java-options=-Djpackage.app-version=.*$',
+                  'java-options=-Djpackage.app-version=' + VERSION, text)
     for prefix, libs in [('app-desktop', ROOT / 'app/build/libs'), ('desktopApp', ROOT / 'desktopApp/build/libs')]:
         previous, = app.glob(prefix + '-*.jar')
         current, = [item for item in libs.glob(prefix + '-*.jar') if not item.name.endswith(('-sources.jar','-javadoc.jar','-tests.jar'))]
@@ -85,10 +86,32 @@ def windows(archive):
         for item in sorted(image.rglob('*')):
             if item.is_file(): out.write(item, item.relative_to(image.parent).as_posix())
 
+def repackage(archive):
+    """修正已编译便携包的启动器版本，保留编译来源并记录本次装配来源。"""
+    output = ROOT / 'dist' / (PREFIX + '-windows-x64-portable.zip')
+    output.parent.mkdir(exist_ok=True)
+    if archive.resolve() == output.resolve():
+        raise ValueError('输入包与输出包必须使用不同路径')
+    with ZipFile(archive) as source, ZipFile(output, 'w', ZIP_DEFLATED, compresslevel=4) as target:
+        for entry in source.infolist():
+            data = source.read(entry)
+            if entry.filename == PRODUCT + '/app/' + PRODUCT + '.cfg':
+                text = data.decode('utf-8-sig')
+                data = re.sub(r'(?m)^java-options=-Djpackage.app-version=.*$',
+                              'java-options=-Djpackage.app-version=' + VERSION, text).encode('utf-8')
+            if entry.filename in (PRODUCT + '/diagnostic-build.json', PRODUCT + '/app/resources/release-media.json'):
+                record = json.loads(data)
+                record['packaging_source'] = os.environ['OREACH_PACKAGING_SOURCE']
+                data = (json.dumps(record, ensure_ascii=False, indent=2) + '\n').encode('utf-8')
+            target.writestr(entry, data)
+
+
 if __name__ == '__main__':
     if sys.argv[1] == 'android':
         android()
     elif sys.argv[1] == 'windows':
         windows(Path(sys.argv[2]))
+    elif sys.argv[1] == 'repackage':
+        repackage(Path(sys.argv[2]))
     else:
-        raise SystemExit('请选择 android 或 windows')
+        raise SystemExit('请选择 android、windows 或 repackage')
