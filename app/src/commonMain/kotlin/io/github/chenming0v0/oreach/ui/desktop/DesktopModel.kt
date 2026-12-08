@@ -17,6 +17,7 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
@@ -386,13 +387,17 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
             onResult(result)
             return null
         }
-        return activeScope.launch {
+        val immediate = action is UiAction.ConnectDevice || action == UiAction.Stop
+        val job = activeScope.launch(start = if (immediate) CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT) {
             val result = try { actions.dispatch(action) }
                 catch (_: TimeoutCancellationException) { UiResult.Unavailable("操作等待超时，请检查状态后重试") }
             applySnapshot(actions.state.value)
-            if (announce) showToast(result.message())
+            if (announce && (action !is UiAction.ConnectDevice || snapshot.pendingConnection == null && result is UiResult.Unavailable))
+                showToast(result.message())
             onResult(result)
         }
+        if (immediate) applySnapshot(actions.state.value)
+        return job
     }
     fun submit(m: DesktopModal, action: UiAction, completed: () -> Unit = {}) {
         if (m.busy || !m.visible) return
@@ -444,7 +449,14 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
             // 授权时挂载媒体，进度弹窗留到真实首帧，避免首帧依赖挂载而死锁。
             if (old == null) sessionOpen = true
             if (value.streaming) modals.filterIsInstance<ConnectModal>().filter { it.done }.forEach { dismiss(it) }
-        } else { session = null; sessionOpen = false }
+        } else {
+            session = value.pendingConnection?.let { pending ->
+                DesktopSession(pending.device.name, pending.device.trustKey,
+                    PathInfo("正在连接", "等待实际路径", "", emptyList(), false, ""), null, false,
+                    pending.startedAt, mode = pending.mode)
+            }
+            sessionOpen = session != null
+        }
     }
     fun toggleSide(key: String) { collapsedSide[key] = !(collapsedSide[key] ?: false) }
     fun toggleGroup(key: String) { collapsedGroups[key] = !(collapsedGroups[key] ?: false) }

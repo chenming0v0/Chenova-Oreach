@@ -75,6 +75,7 @@ internal fun SettingsModal(state: PhoneUiState) {
             SettingsInfo("线路测速", "按需测量，显示实际结果")
             SettingsInfo("开机自启", "当前不可用")
             SettingsInfo("版本", "$APP_VERSION · AGPL-3.0")
+            HostControlSettings(state)
             DiagnosticSettings()
             ErrorText(state.snapshot.preferenceError ?: state.actionError)
         }
@@ -103,6 +104,9 @@ internal fun LicensesModal(state: PhoneUiState) {
         "MoFo-Remote / 辰夕易达" to "AGPL-3.0",
         "Moonlight" to "GPLv3",
         "Sunshine" to "GPLv3",
+        "Shizuku API" to "MIT",
+        "Dhizuku API" to "MIT",
+        "libsu" to "Apache-2.0",
         "miuix" to "Apache-2.0",
         "Tailscale" to "BSD-3-Clause",
     )

@@ -97,6 +97,7 @@ void configure(Host &);
 std::string certificate_fingerprint(const std::filesystem::path &);
 void arm_pairing(Host &, const Json &);
 void cancel_pairing(Host &, const Json *);
-void input_event(int kind, double x = 0, double y = 0, int action = 0, std::string_view text = std::string_view{});
+void input_event(int kind, double x = 0, double y = 0, int action = 0, std::string_view text = {},
+  uint32_t pointer_id = 0, int key_code = 0, int modifiers = 0, int flags = 0, double pressure = 1);
 bool supported_mode(const Host &host, int width, int height, int fps);
 }

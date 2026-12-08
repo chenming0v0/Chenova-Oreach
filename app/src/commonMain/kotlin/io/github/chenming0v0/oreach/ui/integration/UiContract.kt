@@ -79,6 +79,15 @@ interface UiActions {
     suspend fun dispatch(action: UiAction): UiResult
 }
 
+/** 点击自己的设备后立即展示；连接授权和首帧仍由真实媒体状态确认。 */
+data class UiPendingConnection(
+    val device: SavedDevice,
+    val mode: UiSessionMode,
+    val startedAt: Long,
+    val submitted: Boolean = false,
+    val failure: String? = null,
+)
+
 /** 密码不进入共享快照；使用页面拥有的UiPasswordState按需读取。 */
 data class UiSnapshot(
     val account: AccountState = AccountState(),
@@ -92,6 +101,7 @@ data class UiSnapshot(
     val nowMillis: Long = 0,
     val preferenceError: String? = null,
     val preview: Boolean = false,
+    val pendingConnection: UiPendingConnection? = null,
 ) {
     // 远控页面在停止时退出，资源所有权由 MediaStore 保留到真实回收完成。
     val liveClient: Boolean get() = media.authorization?.role == MediaRole.Client && media.retainsResources &&

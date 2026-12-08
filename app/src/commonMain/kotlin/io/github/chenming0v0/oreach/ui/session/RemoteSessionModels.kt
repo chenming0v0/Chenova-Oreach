@@ -199,7 +199,7 @@ class RemoteSessionState(
     var qualityEditor by mutableStateOf(if (info.streamConfiguration != null && info.streamConfiguration.nextPreference.qualityPreset == null) RemoteQualityMode.CUSTOM else info.qualityMode)
     val micOn = false
     val autoPip = false
-    var notchAdaptive by mutableStateOf(true)
+    var notchAdaptive by mutableStateOf(false)
     var displayMode by mutableStateOf(RemoteDisplayMode.FIT)
     val prefs = emptyMap<RemotePref, Boolean>()
 

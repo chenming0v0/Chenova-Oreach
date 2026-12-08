@@ -210,7 +210,8 @@ class ClientInputMapper(private val sendBatch: (String) -> Unit) {
         }
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (!content.contains(e.x, e.y)) return false
+                // 指针模式把键盘上方的黑边也作为触控板，避免画面抬高后无法继续移动鼠标。
+                if (touchMode == TouchMode.DIRECT && !content.contains(e.x, e.y)) return false
                 showTrackpadCursor()
                 primary = id; lastX = e.x; lastY = e.y; downX = e.x; downY = e.y; downTime = e.eventTime
                 if (touchMode == TouchMode.DIRECT) { held = true; dragging = true; emit(listOf(absolute(e.x, e.y), button(touchButton, true))) }

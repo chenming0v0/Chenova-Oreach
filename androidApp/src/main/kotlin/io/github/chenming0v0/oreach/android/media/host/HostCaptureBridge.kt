@@ -2,8 +2,11 @@
 package io.github.chenming0v0.oreach.android.media.host
 
 import android.content.Context
+import io.github.chenming0v0.oreach.android.media.host.input.HostInputRouter
+import io.github.chenming0v0.oreach.android.media.host.input.HostInputEvent
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import io.github.chenming0v0.oreach.android.media.host.capture.PrivilegedCapture
 import android.media.projection.MediaProjection
 import android.os.Build
 import android.os.Handler
@@ -17,14 +20,17 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.util.concurrent.FutureTask
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** registry 借用本对象到 stopAndJoin 完成；所有 JNI 签名见 integration.md。 */
 class HostCaptureBridge internal constructor(
     private val service: ProjectionService,
-    private val projection: MediaProjection,
+    private val projection: MediaProjection?,
     private val callbacks: ProjectionService.Callbacks,
     private val trace: ProjectionTrace,
+    private val privileged: PrivilegedCapture? = null,
 ) : DisplayManager.DisplayListener {
     private val main = Handler(Looper.getMainLooper())
     private val live = AtomicBoolean(true)
@@ -50,28 +56,33 @@ class HostCaptureBridge internal constructor(
     @Volatile private var sourceRefreshRate = displayManager.getDisplay(Display.DEFAULT_DISPLAY).mode.refreshRate
     @Volatile private var rotation = displayManager.getDisplay(Display.DEFAULT_DISPLAY).rotation
     // API34+ 的捕获区域只能由系统 resize 回调确认；不能先把显示尺寸当作捕获尺寸开放输入。
-    @Volatile private var captureWidth = if (Build.VERSION.SDK_INT >= 34) 0 else displayWidth
-    @Volatile private var captureHeight = if (Build.VERSION.SDK_INT >= 34) 0 else displayHeight
+    @Volatile private var captureWidth = if (projection != null && Build.VERSION.SDK_INT >= 34) 0 else displayWidth
+    @Volatile private var captureHeight = if (projection != null && Build.VERSION.SDK_INT >= 34) 0 else displayHeight
+    private val initialGeometryReady = CountDownLatch(if (projection != null && Build.VERSION.SDK_INT >= 34) 1 else 0)
     @Volatile private var resizeCallbacks = 0
     @Volatile private var inputRequested = false
     @Volatile private var streamInputPaused = false
     @Volatile private var inputActivated = false
     @Volatile private var inputMappable = false
     @Volatile private var inputAvailable = false
-    @Volatile private var inputDetail = "本次未请求无障碍输入。"
+    @Volatile private var inputDetail = "本次以仅观看模式共享。"
     @Volatile private var audioRequested = false
-    private val input = AccessibilityInputBridge({ isAuthorized() }) { detail -> HostNativeEvents.inputFailure(handle, detail) }
-    private val stream = CaptureStreamConfiguration(::isAuthorized, { input.pauseAndJoin() },
-        detach = { onMain { check(isAuthorized()); requireNotNull(display).surface = null } },
+    private val input = HostInputRouter({ isAuthorized() }) { detail -> HostNativeEvents.inputFailure(handle, detail) }
+    private val stream: CaptureStreamConfiguration = CaptureStreamConfiguration(::isAuthorized, { input.pauseAndJoin() },
+        detach = { onMain { check(isAuthorized()); attachSurface(null, stream.installed!!.width, stream.installed!!.height) } },
         attach = { surface, width, height -> onMain {
             check(isAuthorized())
-            val current = requireNotNull(display)
-            current.resize(width, height, densityDpi)
-            check(isAuthorized())
-            current.surface = surface
-            if (!isAuthorized()) { current.surface = null; error("capture_revoked: 新编码器附着已取消") }
+            attachSurface(surface, width, height)
+            if (!isAuthorized()) { attachSurface(null, width, height); error("capture_revoked: 新编码器附着已取消") }
         } },
-        publishGeometry = { onMain { check(isAuthorized()); streamInputPaused = false; updateInputMapping() } },
+        publishGeometry = { onMain {
+            check(isAuthorized())
+            // 重配期间的旋转会延迟镜像更新；先应用最新来源尺寸，再恢复输入。
+            resizeCurrentDisplay()
+            check(isAuthorized())
+            streamInputPaused = false
+            updateInputMapping()
+        } },
         revoke = { revoke("failed") },
         observeStage = ::configurationStage)
     private val callback = object : MediaProjection.Callback() {
@@ -86,11 +97,13 @@ class HostCaptureBridge internal constructor(
             captureWidth = width
             captureHeight = height
             resizeCallbacks++
+            initialGeometryReady.countDown()
             if (changed) { updateInputMapping(); resizeCurrentDisplay() }
         }
     }
     internal fun registerCallback() {
-        projection.registerCallback(callback, main)
+        projection?.registerCallback(callback, main)
+        privileged?.onFailure { revoke("capture_revoked") }
         displayManager.registerDisplayListener(this, main)
     }
     fun eventsType(): Class<*> = HostNativeEvents::class.java
@@ -98,8 +111,14 @@ class HostCaptureBridge internal constructor(
         callbacks.isSessionAuthorized(this, media, generation)
     fun capabilitiesForPreparation(): String {
         check(isAuthorized() && !consumed.get()) { "录屏授权已撤销或消费" }
-        return CapturePreparation.capabilities(service, currentMetrics(), rotation, sourceRefreshRate)
+        return CapturePreparation.capabilities(service, currentMetrics(), rotation, sourceRefreshRate, input.kind,
+            privileged != null, privileged?.audioAvailable)
     }
+    internal fun prepareAudio(requested: Boolean): Boolean = if (privileged != null) {
+        check(isAuthorized()) { "截屏授权已失效" }
+        requested && privileged.prepareAudio()
+    } else requested
+
     @Synchronized fun prepare(nativeHandle: Long, mediaId: Long, newGeneration: Long, systemAudio: Boolean, allowInput: Boolean): String {
         check(Looper.myLooper() != Looper.getMainLooper()) { "prepare 必须在媒体管理线程执行" }
         check(live.get() && !stopped.get() && consumed.compareAndSet(false, true)) { "录屏授权只能使用一次" }
@@ -115,17 +134,24 @@ class HostCaptureBridge internal constructor(
         check(isAuthorized()) { "录屏授权已撤销" }
         onMain {
             check(isAuthorized())
-            trace.record("create_virtual_display_call")
-            display = projection.createVirtualDisplay("Oreach Android Screen", initial.width, initial.height,
-                densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, main)
-            check(display != null)
-            virtualDisplayCreations++
-            initialDisplayIdentity = System.identityHashCode(display)
-            initialDisplayId = requireNotNull(display).display.displayId
-            trace.record("create_virtual_display_return", JSONObject().put("virtual_display_identity", initialDisplayIdentity)
-                .put("virtual_display_id", initialDisplayId))
+            if (privileged != null) {
+                trace.record("privileged_mirror_create_call")
+                privileged.attach(surface, initial.width, initial.height, densityDpi, displayWidth, displayHeight)
+                trace.record("privileged_mirror_create_return")
+            } else {
+                trace.record("create_virtual_display_call")
+                display = requireNotNull(projection).createVirtualDisplay("Oreach Android Screen", initial.width, initial.height,
+                    densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, main)
+                check(display != null)
+                virtualDisplayCreations++
+                initialDisplayIdentity = System.identityHashCode(display)
+                initialDisplayId = requireNotNull(display).display.displayId
+                trace.record("create_virtual_display_return", JSONObject().put("virtual_display_identity", initialDisplayIdentity)
+                    .put("virtual_display_id", initialDisplayId))
+            }
         }
-        if (systemAudio) {
+        if (allowInput) initialGeometryReady.await(2, TimeUnit.SECONDS)
+        if (systemAudio && projection != null) {
             val capture = PlaybackCapture()
             if (!capture.start(service, projection)) throw IllegalStateException("系统播放音频捕获不可用")
             audio = capture
@@ -138,21 +164,22 @@ class HostCaptureBridge internal constructor(
             inputActivated = true
             updateInputMapping()
         }
+        input.awaitReady()
         return JSONObject().apply {
             put("compiled", true); put("available", true); put("reason", JSONObject.NULL); put("max_sessions", 1)
-            put("permissions", JSONArray().put(JSONObject().put("name", "media_projection").put("state", "granted"))
+            put("permissions", JSONArray().put(JSONObject().put("name", "media_projection").put("state", if (privileged == null) "granted" else "not_required"))
                 .put(JSONObject().put("name", "record_audio").put("state", when {
-                    audio != null -> "granted"
+                    hasAudio() -> "granted"
                     audioRequested && Build.VERSION.SDK_INT >= 29 -> "denied"
-                    Build.VERSION.SDK_INT < 29 -> "unsupported"
-                    else -> "not_requested"
+                    Build.VERSION.SDK_INT < 29 -> "not_required"
+                    else -> "not_required"
                 }))
-                .put(JSONObject().put("name", "accessibility").put("state", if (inputAvailable) "granted" else "required")))
+                .apply { val permissions = input.permissions(); for (index in 0 until permissions.length()) put(permissions.get(index)) })
             put("codecs", EncoderSelection.envelopes(codec.codecInfo(), initial.width, initial.height, sourceRefreshRate))
             put("input", input.capabilities(inputAvailable))
-            put("audio", JSONObject().put("playback", false).put("system_capture", audio != null)
-                .put("modes", JSONArray().put("muted").apply { if (audio != null) put("stereo") })
-                .put("sample_rates", JSONArray().apply { if (audio != null) put(48000) }))
+            put("audio", JSONObject().put("playback", false).put("system_capture", hasAudio())
+                .put("modes", JSONArray().put("muted").apply { if (hasAudio()) put("stereo") })
+                .put("sample_rates", JSONArray().apply { if (hasAudio()) put(48000) }))
             put("displays", JSONArray().put(JSONObject().put("display_id", "android-default").put("name", "Android Screen")
                 .put("x", 0).put("y", 0).put("width", displayWidth).put("height", displayHeight)
                 .put("rotation_degrees", rotation * 90)
@@ -162,8 +189,8 @@ class HostCaptureBridge internal constructor(
     }
     private fun stopProjection() {
         if (projectionStopped.compareAndSet(false, true)) {
-            trace.record("projection_stop_call")
-            projection.stop()
+            if (projection != null) { trace.record("projection_stop_call"); projection.stop() }
+            else privileged?.close()
         }
     }
     /** 云端 instrumentation 调用真实 Android stop API，验证框架 onStop 回调和owner回收。 */
@@ -180,9 +207,10 @@ class HostCaptureBridge internal constructor(
         put("rotation_degrees", rotation * 90)
         put("input_mappable", inputMappable); put("input_available", inputAvailable)
         put("input_detail", inputDetail)
-        put("audio_requested", audioRequested); put("audio_capture", audio != null)
+        put("audio_requested", audioRequested); put("audio_capture", hasAudio())
         put("source_refresh_rate", sourceRefreshRate)
-        put("projection_identity", System.identityHashCode(projection))
+        put("projection_identity", projection?.let { System.identityHashCode(it) } ?: JSONObject.NULL)
+        put("capture_backend", if (privileged != null) "privileged" else "media_projection")
         put("capture_trace_id", trace.id); put("system_trace", trace.snapshot())
         put("virtual_display_creations", virtualDisplayCreations)
         put("virtual_display_identity", display?.let { System.identityHashCode(it) } ?: JSONObject.NULL)
@@ -227,15 +255,19 @@ class HostCaptureBridge internal constructor(
     fun readVideo(destination: ByteBuffer, metadata: LongArray): Int = stream.read(destination, metadata)
     fun requestSyncFrame() = stream.requestSyncFrame()
     fun setBitrate(value: Int) = stream.setBitrate(value)
-    fun readAudio(destination: ByteBuffer, frames: Int): Int = audio?.read(destination, frames) ?: -1
-    fun input(mediaId: Long, epoch: Long, kind: Int, x: Double, y: Double, action: Int, text: ByteArray): Boolean =
-        isAuthorized() && input.enqueue(mediaId, epoch, kind, x, y, action, text)
+    private fun hasAudio() = audio != null || privileged?.audioAvailable == true
+    fun readAudio(destination: ByteBuffer, frames: Int): Int = privileged?.readAudio(destination, frames) ?: audio?.read(destination, frames) ?: -1
+    fun input(mediaId: Long, epoch: Long, kind: Int, x: Double, y: Double, action: Int,
+              pointerId: Long, keyCode: Int, modifiers: Int, flags: Int, pressure: Double, text: ByteArray): Boolean =
+        isAuthorized() && input.enqueue(mediaId, epoch, HostInputEvent(kind, x, y, action, pointerId, keyCode, modifiers, flags, pressure, text))
     fun releaseInput() {
         streamInputPaused = true
         input.pauseAndJoin()
     }
     fun interrupt() {
         live.set(false)
+        // 镜像与输入共用特权进程；先停止屏幕源，再允许输入后端销毁该进程。
+        privileged?.close()
         input.release()
         stream.interrupt()
         audio?.interrupt()
@@ -260,7 +292,7 @@ class HostCaptureBridge internal constructor(
         stream.releaseCodecs()
         onMain {
             displayManager.unregisterDisplayListener(this)
-            projection.unregisterCallback(callback)
+            projection?.unregisterCallback(callback)
             stopProjection()
             service.finished(this)
         }
@@ -287,13 +319,15 @@ class HostCaptureBridge internal constructor(
         if (!changed) return
         displayWidth = size.widthPixels; displayHeight = size.heightPixels
         densityDpi = size.densityDpi; rotation = current.rotation; sourceRefreshRate = current.mode.refreshRate
-        if (Build.VERSION.SDK_INT >= 34 && (captureWidth != displayWidth || captureHeight != displayHeight)) {
+        if (privileged != null) {
+            captureWidth = displayWidth; captureHeight = displayHeight
+        } else if (Build.VERSION.SDK_INT >= 34 && (captureWidth != displayWidth || captureHeight != displayHeight)) {
             captureWidth = 0; captureHeight = 0
         } else if (Build.VERSION.SDK_INT < 34) {
             captureWidth = displayWidth; captureHeight = displayHeight
         }
-        updateInputMapping()
         resizeCurrentDisplay()
+        updateInputMapping()
     }
 
     internal companion object {
@@ -303,12 +337,21 @@ class HostCaptureBridge internal constructor(
     private fun geometry(): CaptureGeometry {
         val current = stream.installed
         return CaptureGeometry(current?.width ?: EncoderSelection.DEFAULT_WIDTH, current?.height ?: EncoderSelection.DEFAULT_HEIGHT,
-            captureWidth, captureHeight, displayWidth, displayHeight, rotation, geometryRevision)
+            captureWidth, captureHeight, displayWidth, displayHeight, rotation, geometryRevision, aspectFit = privileged != null)
     }
     private fun geometryMappable(value: CaptureGeometry) = DisplayInputGeometry.isMappable(Build.VERSION.SDK_INT, value)
     private fun resizeCurrentDisplay() {
         if (!live.get() || stream.reconfiguring) return
-        stream.installed?.let { display?.resize(it.width, it.height, densityDpi) }
+        stream.installed?.let {
+            try {
+                if (privileged != null) privileged.attach(it.encoder.inputSurface(), it.width, it.height, densityDpi, displayWidth, displayHeight)
+                else display?.resize(it.width, it.height, densityDpi)
+            } catch (_: Exception) { revoke("capture_revoked") }
+        }
+    }
+    private fun attachSurface(surface: android.view.Surface?, width: Int, height: Int) {
+        if (privileged != null) privileged.attach(surface, width, height, densityDpi, displayWidth, displayHeight)
+        else requireNotNull(display).apply { resize(width, height, densityDpi); this.surface = surface }
     }
     private fun mappingFailureDetail(): String = when {
         captureWidth != displayWidth || captureHeight != displayHeight ->
@@ -324,10 +367,10 @@ class HostCaptureBridge internal constructor(
         val mappable = geometryMappable(value)
         val available = input.updateGeometry(media, generation, value, inputRequested && mappable)
         val detail = when {
-            !inputRequested -> "本次未请求无障碍输入。"
-            !mappable -> mappingFailureDetail().replace("输入已禁用", "无障碍输入已禁用")
-            !available -> "请在系统设置启用无障碍服务；画面仍可观看。"
-            else -> "默认显示坐标已映射，无障碍输入可用。"
+            !inputRequested -> "本次以仅观看模式共享。"
+            !mappable -> mappingFailureDetail()
+            !available -> "输入权限未就绪；请在设置中准备 Shizuku 或无障碍。"
+            else -> "默认显示坐标已映射，${input.kind.label}输入可用。"
         }
         val changed = inputAvailable != available || inputMappable != mappable
         inputMappable = mappable; inputAvailable = available; inputDetail = detail

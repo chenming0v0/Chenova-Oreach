@@ -331,6 +331,7 @@ class MediaCoordinator(
                 capture = bridge
                 val captureId = objects.capture(bridge)
                 mutable.update { it.copy(captureId = captureId) }
+                audio = bridge.prepareAudio(audio)
             }; startIfReady() }
             catch (failure: Exception) {
                 if (capture === bridge) { fail(failure); stop() }
@@ -353,7 +354,7 @@ class MediaCoordinator(
     override fun onFailure(code: String, detail: String) { mutable.update { it.copy(phase = code, detail = detail, failure = "$code: $detail") }; stop() }
     override fun onInputMappingChanged(bridge: HostCaptureBridge, available: Boolean, detail: String) {
         if (capture != null && capture !== bridge) return
-        inputNotice = if (available) "默认显示坐标已映射，无障碍输入可用。" else detail
+        inputNotice = detail
         mutable.update { it.copy(detail = listOfNotNull(captureNotice, inputNotice).joinToString(" ")) }
     }
     override fun registerSurface(surface: Surface): Long = registerSurfaceFor(requireNotNull(state.value.authorization), surface)

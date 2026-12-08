@@ -46,6 +46,7 @@ private fun PhoneModalContent(state: PhoneUiState, modal: PhoneModal) {
         is PhoneModal.Recent -> RecentModal(state)
         is PhoneModal.Favorites -> FavoritesModal(state)
         is PhoneModal.Settings -> SettingsModal(state)
+        is PhoneModal.Privileges -> PhonePrivilegePage(state, modal)
         is PhoneModal.Licenses -> LicensesModal(state)
         is PhoneModal.HowAdd -> HowAddModal(state)
         is PhoneModal.Scan -> Unit

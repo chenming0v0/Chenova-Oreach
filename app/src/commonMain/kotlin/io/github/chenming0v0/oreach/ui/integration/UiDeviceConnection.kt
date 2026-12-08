@@ -2,9 +2,53 @@
 package io.github.chenming0v0.oreach.ui.integration
 
 import io.github.chenming0v0.oreach.domain.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+
+/** 先发布串流页，再等待连接锁、引擎就绪和线路查询。 */
+internal suspend fun UiRuntime.openDeviceConnection(action: UiAction.ConnectDevice): UiResult {
+    if (state.value.isLocalDevice(action.device)) return UiResult.Unavailable("这是本机，请在另一台设备上发起远程协助")
+    val link = connections.state.value
+    if (pendingConnection?.failure == null && pendingConnection != null ||
+        link.phase !in listOf(LinkPhase.Unknown, LinkPhase.Idle, LinkPhase.Stopping, LinkPhase.Failed) ||
+        media.state.value.let { it.retainsResources && !it.stopBusy })
+        return UiResult.Unavailable("已有连接正在进行", "busy")
+    val pending = UiPendingConnection(action.device, action.mode, clock())
+    pendingConnection = pending
+    publish()
+    val generation = connections.generation
+    var operation: Job? = null
+    val result = try {
+        coroutineScope {
+            operation = currentCoroutineContext().job
+            deviceConnectionJob = operation
+            connectionGate.withLock { connectDevice(action, generation) }
+        }
+    } catch (cancelled: CancellationException) {
+        if (pendingConnection === pending) pendingConnection = null
+        currentCoroutineContext().ensureActive()
+        UiResult.Unavailable("连接已取消")
+    } catch (error: Exception) {
+        UiResult.Unavailable(noticeFor(error).message)
+    } finally {
+        if (deviceConnectionJob === operation) deviceConnectionJob = null
+        publish()
+    }
+    if (pendingConnection === pending) {
+        pendingConnection = pending.copy(submitted = result !is UiResult.Unavailable,
+            failure = (result as? UiResult.Unavailable)?.reason)
+        publish()
+    }
+    return result
+}
 
 /** 在同一把连接锁内完成选线和启动，第二次点击会看到第一次拨号后的状态。 */
 internal suspend fun UiRuntime.connectDevice(action: UiAction.ConnectDevice, generation: Int): UiResult = withTimeoutOrNull(30_000) {

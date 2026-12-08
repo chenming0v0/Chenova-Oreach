@@ -2,6 +2,7 @@
 package io.github.chenming0v0.oreach.android.media.host
 
 import io.github.chenming0v0.oreach.domain.StreamResolution
+import io.github.chenming0v0.oreach.android.media.host.input.HostInputKind
 import android.content.Context
 import android.content.pm.PackageManager
 import io.github.chenming0v0.oreach.media.host.EncoderSelection
@@ -22,26 +23,24 @@ internal object CapturePreparation {
         error("capture_unavailable: 没有支持当前显示尺寸或兼容尺寸的 H.264 编码器")
     }
 
-    fun capabilities(context: Context, metrics: DisplayMetrics, rotation: Int, sourceRefreshRate: Float): String {
+    fun capabilities(context: Context, metrics: DisplayMetrics, rotation: Int, sourceRefreshRate: Float, inputKind: HostInputKind, privileged: Boolean = false, audioAvailable: Boolean? = null): String {
         val (size, codec) = encoderForDisplay(metrics.widthPixels, metrics.heightPixels)
-        val audio = Build.VERSION.SDK_INT >= 29 && context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val audio = audioAvailable ?: (Build.VERSION.SDK_INT >= 29 && context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
         val inputMappable = DisplayInputGeometry.isMappable(Build.VERSION.SDK_INT, CaptureGeometry(
             size.width, size.height,
-            if (Build.VERSION.SDK_INT >= 34) 0 else metrics.widthPixels,
-            if (Build.VERSION.SDK_INT >= 34) 0 else metrics.heightPixels,
-            metrics.widthPixels, metrics.heightPixels, rotation, 0))
-        val input = inputMappable && RemoteAccessibilityService.current != null
+            if (!privileged && Build.VERSION.SDK_INT >= 34) 0 else metrics.widthPixels,
+            if (!privileged && Build.VERSION.SDK_INT >= 34) 0 else metrics.heightPixels,
+            metrics.widthPixels, metrics.heightPixels, rotation, 0, aspectFit = privileged))
+        val input = inputMappable && inputKind != HostInputKind.VIEW_ONLY
         return JSONObject().apply {
             put("compiled", true); put("available", true); put("reason", JSONObject.NULL); put("max_sessions", 1)
-            put("permissions", JSONArray().put(JSONObject().put("name", "media_projection").put("state", "granted"))
+            put("permissions", JSONArray().put(JSONObject().put("name", "media_projection").put("state", if (privileged) "not_required" else "granted"))
                 .put(JSONObject().put("name", "record_audio").put("state", if (audio) "granted" else "required"))
-                .put(JSONObject().put("name", "accessibility").put("state", if (input) "granted" else "required")))
+                .put(JSONObject().put("name", "root").put("state", if (inputKind == HostInputKind.ROOT) "granted" else "not_required"))
+                .put(JSONObject().put("name", "shizuku").put("state", if (inputKind == HostInputKind.SHIZUKU) "granted" else "not_required"))
+                .put(JSONObject().put("name", "accessibility").put("state", if (inputKind == HostInputKind.ACCESSIBILITY) "granted" else "not_required")))
             put("codecs", EncoderSelection.envelopes(codec, metrics.widthPixels, metrics.heightPixels, sourceRefreshRate))
-            put("input", JSONObject().apply {
-                for (name in listOf("relative_mouse", "absolute_mouse", "mouse_buttons", "scroll", "text", "tap", "drag", "global_back", "global_home")) put(name, input)
-                for (name in listOf("raw_keyboard", "touch")) put(name, false)
-                put("requires_accessibility", true)
-            })
+            put("input", inputKind.capabilities(input))
             put("audio", JSONObject().put("playback", false).put("system_capture", audio).put("modes", JSONArray().put("muted").apply { if (audio) put("stereo") })
                 .put("sample_rates", JSONArray().apply { if (audio) put(48000) }))
             put("displays", JSONArray().put(JSONObject().put("display_id", "android-default").put("name", "Android Screen")

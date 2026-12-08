@@ -100,10 +100,7 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
         }
         else -> UiResult.Unavailable("此设备当前没有可测量的加密会话；可刷新候选线路查看后端测量")
     }
-    is UiAction.ConnectDevice -> {
-        val generation = connections.generation
-        connectionGate.withLock { connectDevice(action, generation) }
-    }
+    is UiAction.ConnectDevice -> openDeviceConnection(action)
     is UiAction.Connect -> connectionGate.withLock { connectSelected(action) }
     is UiAction.Assist -> connectionGate.withLock {
         val profile = accounts.state.value.controls[action.profileId]
@@ -119,7 +116,13 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
         connections.assist(profile, action.username, action.deviceCode, action.routeProfileId)
         UiResult.Accepted("正在连接伙伴设备")
     }
-    UiAction.Stop -> { connections.disconnect(); UiResult.Accepted("正在停止连接并释放媒体资源") }
+    UiAction.Stop -> {
+        pendingConnection = null
+        deviceConnectionJob?.cancel()
+        deviceConnectionJob = null
+        connections.disconnect()
+        UiResult.Accepted("正在停止连接并释放媒体资源")
+    }
     is UiAction.PrepareReconnect -> {
         connections.disconnect()
         val released = withTimeoutOrNull(30_000) {

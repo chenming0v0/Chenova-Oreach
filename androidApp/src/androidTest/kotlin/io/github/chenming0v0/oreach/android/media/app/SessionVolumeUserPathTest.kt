@@ -97,7 +97,7 @@ class SessionVolumeUserPathTest {
                     RegistryNative.unregister(it.platformToken().toLong(), old.captureId, true)
                 } }.exceptionOrNull()?.message?.contains("-7") == true
                 check(captureRejected)
-                check(!bridge.input(old.mediaId, old.generation, 1, 0.5, 0.5, 0, byteArrayOf()))
+                check(!bridge.input(old.mediaId, old.generation, 1, 0.5, 0.5, 0, 0, 0, 0, 0, 1.0, byteArrayOf()))
                 val ports = JSONObject(old.snapshot).getJSONObject("route").getJSONObject("endpoint").getJSONObject("ports")
                 for (name in listOf("http", "https", "rtsp")) java.net.ServerSocket().use {
                     it.reuseAddress = true; it.bind(java.net.InetSocketAddress("127.0.0.1", ports.getInt(name)))

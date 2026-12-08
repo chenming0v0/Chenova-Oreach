@@ -83,8 +83,9 @@ fun PhoneApp(
     mounts: UiMounts = UiMounts(),
     scanner: ScanCameraContent? = null,
     onWindowAppearance: ((Boolean, Color) -> Unit)? = null,
+    retainedRuntime: UiRuntime? = null,
 ) {
-    val runtime = rememberUiRuntime(engine, secrets, officialServer, localDevice, mediaPlatform)
+    val runtime = rememberUiRuntime(engine, secrets, officialServer, localDevice, mediaPlatform, retainedRuntime = retainedRuntime)
     val scope = rememberCoroutineScope()
     val state = remember(runtime) { PhoneUiState(scope, runtime) }
     val snapshot = runtime.state.collectAsState().value
@@ -207,7 +208,11 @@ fun PhoneShell(
 
         val top = state.top()
         if (top != null) {
-            if (top is PhoneModal.Scan) PhoneScanPage(state, top) else PhoneModalHost(state)
+            when (top) {
+                is PhoneModal.Scan -> PhoneScanPage(state, top)
+                is PhoneModal.Privileges -> PhonePrivilegePage(state, top)
+                else -> PhoneModalHost(state)
+            }
         }
         guideContent?.invoke()
 

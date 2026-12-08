@@ -32,6 +32,10 @@ private class VolumeFeedback(val target: MediaTarget, val percent: Int)
 @Composable
 private fun FormalRemoteMount(mount: UiSessionMount, phone: Boolean) {
     val auth = mount.snapshot.media.authorization
+    if (mount.snapshot.pendingConnection != null && !mount.snapshot.liveClient) {
+        PendingRemoteMount(mount, phone)
+        return
+    }
     if (auth == null || auth.role != MediaRole.Client || mount.snapshot.preview) { UiSessionSurface(mount); return }
     key(auth.sessionId, auth.generation) { RemoteMountSession(mount, phone) }
 }
@@ -222,10 +226,15 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
         movableContentOf<Modifier, RemoteSurfaceOptions> { modifier, options ->
             val value = currentMount.value
             val adapter = currentPlatform.value
-            if (adapter != null) adapter.content(value.snapshot.media, modifier, options)
-            else value.mediaContent?.invoke(value.snapshot.media.copy(platform = value.snapshot.media.platform.copy(
-                inputEnabled = value.snapshot.media.platform.inputEnabled && options.nativePointerEnabled)), modifier)
-                ?: BasicText("当前平台尚未接入画面", modifier, style = TextStyle(color = Color.White))
+            Box(modifier) {
+                if (adapter != null) adapter.content(value.snapshot.media, Modifier.fillMaxSize(), options)
+                else value.mediaContent?.invoke(value.snapshot.media.copy(platform = value.snapshot.media.platform.copy(
+                    inputEnabled = value.snapshot.media.platform.inputEnabled && options.nativePointerEnabled)), Modifier.fillMaxSize())
+                    ?: BasicText("当前平台尚未接入画面", style = TextStyle(color = Color.White))
+                if (!value.snapshot.streaming && !value.snapshot.media.stopping && value.snapshot.media.notice == null)
+                    RemoteConnectionProgress(value.snapshot.remoteInfo().name, value.snapshot.media.phase.label,
+                        onStop = value.onStop)
+            }
         }
     }
     Box(Modifier.fillMaxSize()) {
@@ -247,8 +256,7 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
             remote, mediaContent = surface, windowMaximized = presentation.windowMaximized, onToast = { showToast(it) },
             keymap = keymap,
         )
-        if (!snapshot.streaming && !snapshot.media.stopping && snapshot.media.notice == null) BasicText(
-            snapshot.media.phase.label, Modifier.background(Color(0xCC000000)).padding(8.dp), style = TextStyle(color = Color.White))
+
         if (!presentation.pictureInPicture) {
             message?.let { OreachToast(it.text, Modifier.align(Alignment.BottomCenter), if (phone) 100.dp else 36.dp) }
             echo?.let { OreachToast(it.text, Modifier.align(Alignment.TopCenter).padding(top = 14.dp), bottom = 0.dp) }
