@@ -331,6 +331,7 @@ class MediaCoordinator(
                 capture = bridge
                 val captureId = objects.capture(bridge)
                 mutable.update { it.copy(captureId = captureId) }
+                audio = bridge.prepareAudio(audio)
             }; startIfReady() }
             catch (failure: Exception) {
                 if (capture === bridge) { fail(failure); stop() }

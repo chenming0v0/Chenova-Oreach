@@ -10,5 +10,6 @@ class PrivilegeBootReceiver : BroadcastReceiver() {
         if (intent.action !in listOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED)) return
         AccessibilityRecovery.initialize(context)
         AccessibilityRecovery.resume()
+        (context.applicationContext as io.github.chenming0v0.oreach.android.OreachApplication).runtimeOwner.restore()
     }
 }

@@ -48,7 +48,7 @@ internal object ShizukuConnection {
         if (::context.isInitialized) return
         context = value.applicationContext
         args = Shizuku.UserServiceArgs(ComponentName(context, InputUserService::class.java))
-            .tag("oreach-input-${Process.myUid()}").version(1).daemon(false)
+            .tag("oreach-input-${Process.myUid()}").version(2).daemon(false)
             .processNameSuffix("host_input").debuggable(false)
         Shizuku.addBinderReceivedListenerSticky({
             if (state.value.phase == "unavailable") mutable.value = permissionState("granted", "正在连接 Shizuku")

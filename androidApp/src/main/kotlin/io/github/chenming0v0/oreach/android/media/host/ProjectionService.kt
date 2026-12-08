@@ -13,10 +13,12 @@ import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
+import io.github.chenming0v0.oreach.android.media.host.capture.PrivilegedCapture
+import io.github.chenming0v0.oreach.android.media.host.input.ShizukuConnection
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
-/** 每次启动只消费一次系统授权 Intent；不持久化 token，不使用 START_STICKY。 */
+/** 系统录屏或显式选择的特权镜像共用可见共享服务；每个请求票据只消费一次。 */
 class ProjectionService : Service() {
     interface Callbacks {
         /** 交给本机 registry 登记 CaptureId，然后在管理线程 prepare。 */
@@ -39,8 +41,9 @@ class ProjectionService : Service() {
             return START_NOT_STICKY
         }
         val ticket = intent?.getLongExtra("ticket", 0) ?: 0
-        val callback = callbacks.remove(ticket)
-        if (callback == null) { if (bridge == null) stopSelf(); return START_NOT_STICKY }
+        val request = callbacks.remove(ticket)
+        if (request == null) { if (bridge == null) stopSelf(); return START_NOT_STICKY }
+        val callback = request.callback
         if (consumed) {
             callback.onFailure("busy", "已有录屏授权会话，请停止后重新授权")
             return START_NOT_STICKY
@@ -58,6 +61,15 @@ class ProjectionService : Service() {
             val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else Notification.Builder(this)
             val notification = builder.setSmallIcon(android.R.drawable.ic_menu_view).setContentTitle("正在共享屏幕")
                 .setContentText("点击停止以结束本次共享").setOngoing(true).addAction(android.R.drawable.ic_media_pause, "停止", stop).build()
+            if (request.endpoint != null) {
+                if (Build.VERSION.SDK_INT >= 34) startForeground(5601, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                else startForeground(5601, notification)
+                val created = HostCaptureBridge(this, null, callback, trace, PrivilegedCapture(request.endpoint))
+                bridge = created
+                created.registerCallback()
+                callback.onAuthorized(created)
+                return START_NOT_STICKY
+            }
             if (Build.VERSION.SDK_INT >= 29) startForeground(5601, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
             else startForeground(5601, notification)
             @Suppress("DEPRECATION")
@@ -73,7 +85,7 @@ class ProjectionService : Service() {
             created.registerCallback()
             callback.onAuthorized(created)
         } catch (error: Exception) {
-            callback.onFailure("capture_unavailable", "无法启动录屏，请重新授权")
+            callback.onFailure("capture_unavailable", "无法启动屏幕共享：${error.cause?.message ?: error.message}")
             if (bridge == null) acquired?.stop() else bridge?.revoke("failed")
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -97,10 +109,22 @@ class ProjectionService : Service() {
         private const val CHANNEL = "oreach_media_projection"
         private const val STOP = "io.github.chenming0v0.oreach.STOP_PROJECTION"
         private val ids = AtomicLong(1)
-        private val callbacks = ConcurrentHashMap<Long, Callbacks>()
+        private data class Request(val callback: Callbacks, val endpoint: ShizukuConnection.Endpoint? = null)
+        private val callbacks = ConcurrentHashMap<Long, Request>()
+        internal fun startPrivileged(context: Context, endpoint: ShizukuConnection.Endpoint, callback: Callbacks) {
+            val ticket = ids.getAndIncrement()
+            callbacks[ticket] = Request(callback, endpoint)
+            val intent = Intent(context, ProjectionService::class.java).putExtra("ticket", ticket)
+            try {
+                if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
+            } catch (error: RuntimeException) {
+                callbacks.remove(ticket)
+                callback.onFailure("capture_unavailable", "无法启动特权屏幕共享服务：${error.message}")
+            }
+        }
         fun startApproved(context: Context, result: Int, data: Intent, callback: Callbacks) {
             val ticket = ids.getAndIncrement()
-            callbacks[ticket] = callback
+            callbacks[ticket] = Request(callback)
             val intent = Intent(context, ProjectionService::class.java).putExtra("ticket", ticket)
                 .putExtra("result", result).putExtra("projection", data)
             try {

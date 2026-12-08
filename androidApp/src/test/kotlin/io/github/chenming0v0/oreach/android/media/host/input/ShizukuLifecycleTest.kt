@@ -17,7 +17,9 @@ class ShizukuLifecycleTest {
         override fun asBinder(): IBinder? = null
         override fun attachOwner(owner: IBinder?) = ""
         override fun probe() = ""
+        override fun captureService(): IBinder? = null
         override fun grantAccessibilityRecovery() = ""
+        override fun submitText(media: Long, generation: Long, revision: Long, text: ByteArray) = "系统拒绝粘贴"
         override fun configure(media: Long, generation: Long, revision: Long, width: Int,
                                height: Int, enabled: Boolean) = ""
         override fun submit(media: Long, generation: Long, revision: Long, kind: Int,

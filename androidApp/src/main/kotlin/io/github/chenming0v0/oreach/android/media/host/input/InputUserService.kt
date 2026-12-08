@@ -27,6 +27,7 @@ class InputUserService(private val context: Context) : IHostInputService.Stub() 
     private var session: Session? = null
     private var epoch = 0L
     private var closing = false
+    private val capture = io.github.chenming0v0.oreach.android.media.host.capture.CaptureUserService(context)
     private val ownerDeath = IBinder.DeathRecipient { shutdown() }
     private val worker = Thread({ pump(SystemInputInjector(context)) }, "oreach-privileged-input").apply { start() }
 
@@ -45,6 +46,12 @@ class InputUserService(private val context: Context) : IHostInputService.Stub() 
     }
 
     override fun probe(): String = entry { enqueue { it.probe() } }
+
+    override fun captureService(): IBinder {
+        check(Binder.getCallingUid() == expectedUid) { "调用 UID 与应用不符" }
+        synchronized(gate) { check(ownerError() == null) { "特权服务授权已结束" } }
+        return capture
+    }
 
     override fun grantAccessibilityRecovery(): String = entry {
         synchronized(gate) { if (session?.enabled == true) return@entry "请结束共享后再申请自动恢复权限" }
@@ -82,6 +89,16 @@ class InputUserService(private val context: Context) : IHostInputService.Stub() 
 
     override fun submit(media: Long, generation: Long, revision: Long, kind: Int, x: Double, y: Double,
                         action: Int, pointerId: Long, keyCode: Int, modifiers: Int, flags: Int, pressure: Double): String = entry {
+        enqueueInput(media, generation, revision) { it.submit(kind, x, y, action, pointerId, keyCode, modifiers, flags, pressure) }
+    }
+
+    override fun submitText(media: Long, generation: Long, revision: Long, text: ByteArray?): String = entry {
+        if (text == null || text.size !in 1..UnicodeTextInput.MAX_BYTES) return@entry "文本必须是 1 到 1024 字节的 UTF-8"
+        val payload = text.copyOf()
+        enqueueInput(media, generation, revision) { it.submitText(payload) }
+    }
+
+    private fun enqueueInput(media: Long, generation: Long, revision: Long, action: (SystemInputInjector) -> String): String =
         enqueue(fatal = true, validate = {
             val current = session
             when {
@@ -90,8 +107,7 @@ class InputUserService(private val context: Context) : IHostInputService.Stub() 
                 !current.enabled || current.released -> "当前会话已暂停输入或已释放"
                 else -> null
             }
-        }) { it.submit(kind, x, y, action, pointerId, keyCode, modifiers, flags, pressure) }
-    }
+        }, action = action)
 
     override fun release(media: Long, generation: Long): String = entry {
         val work: Work
@@ -196,8 +212,10 @@ class InputUserService(private val context: Context) : IHostInputService.Stub() 
                 work.finish(result)
             } finally { Binder.restoreCallingIdentity(identity) }
             if (work.stop) {
-                try { synchronized(gate) { owner?.unlinkToDeath(ownerDeath, 0); owner = null } }
-                finally { exitProcess(0) }
+                try {
+                    capture.close()
+                    synchronized(gate) { owner?.unlinkToDeath(ownerDeath, 0); owner = null }
+                } finally { exitProcess(0) }
             }
         }
     }

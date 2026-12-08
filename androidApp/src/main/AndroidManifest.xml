@@ -54,7 +54,10 @@
         <service android:name=".service.SessionService" android:exported="false"
             android:stopWithTask="false" android:foregroundServiceType="connectedDevice" />
         <service android:name=".media.host.ProjectionService" android:exported="false"
-            android:foregroundServiceType="mediaProjection" />
+            android:foregroundServiceType="mediaProjection|specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-authorized Root or Shizuku screen sharing with a visible stop action" />
+        </service>
         <service android:name=".media.host.RemoteAccessibilityService" android:exported="true"
             android:label="@string/media_host_accessibility_label"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">

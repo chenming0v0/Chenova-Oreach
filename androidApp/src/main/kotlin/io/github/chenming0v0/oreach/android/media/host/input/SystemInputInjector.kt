@@ -20,6 +20,8 @@ internal class SystemInputInjector(private val context: Context) {
     private var api: Api? = null
     private val touch = AndroidTouchState()
     private val keys = AndroidKeyState()
+    private val clipboard = UnicodeClipboard(context.applicationInfo.uid / 100_000)
+    private val unicode = UnicodeTextInput(clipboard::setText, ::pasteKey, SystemClock::uptimeMillis)
     private var width = 0
     private var height = 0
     private var mouseX = 0f
@@ -29,6 +31,7 @@ internal class SystemInputInjector(private val context: Context) {
         check(context.checkPermission("android.permission.INJECT_EVENTS", Process.myPid(), Process.myUid()) ==
             PackageManager.PERMISSION_GRANTED) { permissionError("缺少 INJECT_EVENTS 权限") }
         resolveApi()
+        clipboard.probe()
     }
 
     fun configure(width: Int, height: Int, enabled: Boolean): String {
@@ -76,10 +79,18 @@ internal class SystemInputInjector(private val context: Context) {
                 require(modifiers in 0..15 && flags in 0..3) { "键盘修饰位或标志无效" }
                 keys.key(keyCode, action == 1, modifiers, flags, now)?.let(::key)
             }
-            5 -> throw IllegalArgumentException("Shizuku 输入后端不支持直接提交 Unicode 文本")
+            5 -> throw IllegalArgumentException("文本事件必须通过 submitText 携带 UTF-8 数据")
             6 -> touch(action, pointerId, x, y, pressure, now)
             else -> throw IllegalArgumentException("未知输入类型：$kind")
         }
+    }
+
+    fun submitText(text: ByteArray): String = result { unicode.submit(text) }
+
+    private fun pasteKey(down: Boolean, downTime: Long) {
+        // WAIT_FOR_FINISH 防止下一段文本覆盖剪贴板时，前一个 PASTE 仍未读取它。
+        inject(KeyEvent(downTime, SystemClock.uptimeMillis(), if (down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP,
+            KeyEvent.KEYCODE_PASTE, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD), mode = 2)
     }
 
     private fun touch(action: Int, pointer: Long, x: Double, y: Double, pressure: Double, now: Long) {
@@ -106,8 +117,11 @@ internal class SystemInputInjector(private val context: Context) {
     /** 每个释放事件都尝试执行，某个按键被拒绝不妨碍其余按键抬起。 */
     fun releaseAll(): String {
         val now = SystemClock.uptimeMillis()
-        var failure = ""
-        touch.cancel(now)?.let { frame -> failure = result { motion(frame) } }
+        var failure = result { unicode.release() }
+        touch.cancel(now)?.let { frame ->
+            val error = result { motion(frame) }
+            if (failure.isEmpty()) failure = error
+        }
         for (frame in keys.releaseAll(now)) {
             val error = result { key(frame) }
             if (failure.isEmpty()) failure = error
@@ -152,12 +166,12 @@ internal class SystemInputInjector(private val context: Context) {
         keys.accepted(frame)
     }
 
-    private fun inject(event: InputEvent) {
+    private fun inject(event: InputEvent, mode: Int = 1) {
         val resolved = resolveApi()
         // API 29 起显式指定真实来源显示；旧版本输入默认落到 display 0。
         resolved.display?.invoke(event, 0)
         // WAIT_FOR_RESULT 等待系统接受事件，不能把 Binder 调用成功当成注入成功。
-        check(resolved.inject.invoke(resolved.manager, event, 1) == true) {
+        check(resolved.inject.invoke(resolved.manager, event, mode) == true) {
             permissionError("injectInputEvent 返回 false，系统或厂商拒绝注入")
         }
     }

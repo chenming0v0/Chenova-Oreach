@@ -30,7 +30,8 @@ class UiRuntime(
     val accounts = AccountStore(engine, secrets, scope, nowMillis = clock, officialServer = officialServer,
         localDevice = localDevice, sameAccountHost = mediaPlatform != null)
     val tunnels = TailscaleStore(engine, scope, clock)
-    private val tailnetHost = TailnetHostStore(engine)
+    private var tailnetHost = TailnetHostStore(engine)
+    private var automaticHostingEnabled = true
     private val joinedSessions = mutableMapOf<Pair<String, String>, Long>()
     val library = DeviceLibrary(secrets, scope)
     private val preferences = ThemePreferences(secrets)
@@ -156,10 +157,24 @@ class UiRuntime(
             tunnelOperation { if (tunnels.state.value.initialized) tunnels.refresh() else tunnels.initialize() }
     }
 
+    /** 通知停止立即禁止再次自动接入；返回界面或重新开启后台时恢复同一组观察任务。 */
+    fun setAutomaticHostingEnabled(enabled: Boolean) {
+        if (automaticHostingEnabled == enabled) return
+        automaticHostingEnabled = enabled
+        if (enabled) tailnetHost = TailnetHostStore(engine)
+    }
+
+    suspend fun stopAutomaticHostingAndAwait() {
+        automaticHostingEnabled = false
+        // 原生 disconnect 与此等待并发进行，已提交的 join 结束后才关闭最终监听。
+        connectionGate.withLock { }
+    }
+
     internal suspend fun synchronizeSameAccountHosting() {
-        tailnetHost.synchronize(tunnels.state.value.ready, media.available(MediaRole.Host))
         connectionGate.withLock {
-            if (!media.available(MediaRole.Host) || media.state.value.retainsResources || !connections.state.value.canStart) return@withLock
+            if (!automaticHostingEnabled) return@withLock
+            tailnetHost.synchronize(tunnels.state.value.ready, media.available(MediaRole.Host))
+            if (!automaticHostingEnabled || !media.available(MediaRole.Host) || media.state.value.retainsResources || !connections.state.value.canStart) return@withLock
             val now = clock() / 1000
             joinedSessions.entries.removeAll { it.value <= now }
             val account = accounts.state.value
@@ -246,6 +261,12 @@ class UiRuntime(
         if (disposed) return UiResult.Unavailable("界面已关闭")
         return try { execute(action).also { publish() } }
         catch (cancelled: CancellationException) { throw cancelled } catch (error: Exception) { UiResult.Unavailable(noticeFor(error).message) }
+    }
+
+    /** 平台回收原生引擎前，等待已取消的账号操作和观察请求全部退出。 */
+    suspend fun awaitDisposed() {
+        check(disposed)
+        owner.join()
     }
 
     /** 先停观察，取消所有旧操作；平台所有者负责异步interrupt/stop/join及失败重试。 */

@@ -23,18 +23,18 @@ internal object CapturePreparation {
         error("capture_unavailable: 没有支持当前显示尺寸或兼容尺寸的 H.264 编码器")
     }
 
-    fun capabilities(context: Context, metrics: DisplayMetrics, rotation: Int, sourceRefreshRate: Float, inputKind: HostInputKind): String {
+    fun capabilities(context: Context, metrics: DisplayMetrics, rotation: Int, sourceRefreshRate: Float, inputKind: HostInputKind, privileged: Boolean = false, audioAvailable: Boolean? = null): String {
         val (size, codec) = encoderForDisplay(metrics.widthPixels, metrics.heightPixels)
-        val audio = Build.VERSION.SDK_INT >= 29 && context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val audio = audioAvailable ?: (Build.VERSION.SDK_INT >= 29 && context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
         val inputMappable = DisplayInputGeometry.isMappable(Build.VERSION.SDK_INT, CaptureGeometry(
             size.width, size.height,
-            if (Build.VERSION.SDK_INT >= 34) 0 else metrics.widthPixels,
-            if (Build.VERSION.SDK_INT >= 34) 0 else metrics.heightPixels,
-            metrics.widthPixels, metrics.heightPixels, rotation, 0))
+            if (!privileged && Build.VERSION.SDK_INT >= 34) 0 else metrics.widthPixels,
+            if (!privileged && Build.VERSION.SDK_INT >= 34) 0 else metrics.heightPixels,
+            metrics.widthPixels, metrics.heightPixels, rotation, 0, aspectFit = privileged))
         val input = inputMappable && inputKind != HostInputKind.VIEW_ONLY
         return JSONObject().apply {
             put("compiled", true); put("available", true); put("reason", JSONObject.NULL); put("max_sessions", 1)
-            put("permissions", JSONArray().put(JSONObject().put("name", "media_projection").put("state", "granted"))
+            put("permissions", JSONArray().put(JSONObject().put("name", "media_projection").put("state", if (privileged) "not_required" else "granted"))
                 .put(JSONObject().put("name", "record_audio").put("state", if (audio) "granted" else "required"))
                 .put(JSONObject().put("name", "root").put("state", if (inputKind == HostInputKind.ROOT) "granted" else "not_required"))
                 .put(JSONObject().put("name", "shizuku").put("state", if (inputKind == HostInputKind.SHIZUKU) "granted" else "not_required"))

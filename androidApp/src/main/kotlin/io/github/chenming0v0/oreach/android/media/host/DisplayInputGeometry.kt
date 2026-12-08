@@ -10,6 +10,7 @@ internal data class CaptureGeometry(
     val displayWidth: Int, val displayHeight: Int,
     val rotation: Int, val revision: Long,
     val defaultDisplayRequested: Boolean = true,
+    val aspectFit: Boolean = false,
 )
 
 internal object DisplayInputGeometry {
@@ -17,7 +18,7 @@ internal object DisplayInputGeometry {
         if (videoWidth <= 1 || videoHeight <= 1 || captureWidth <= 0 || captureHeight <= 0 || displayWidth <= 0 || displayHeight <= 0) return false
         if (captureWidth != displayWidth || captureHeight != displayHeight) return false
         if (sdk >= 34 && !defaultDisplayRequested) return false
-        return sdk >= 32 || captureWidth.toLong() * videoHeight == captureHeight.toLong() * videoWidth
+        return aspectFit || sdk >= 32 || captureWidth.toLong() * videoHeight == captureHeight.toLong() * videoWidth
     }
 
     fun mapVideoPoint(nx: Double, ny: Double, value: CaptureGeometry): CapturedInputPoint? = with(value) {

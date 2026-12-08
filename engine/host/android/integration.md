@@ -210,8 +210,17 @@ Kotlin新增公开私有JNI方法：`armStreamChange(String,Long):Boolean`为`(L
 
 `HostInputRouter` 固定会话后端，`ShizukuInputBackend` 执行原有授权与 DisplayInputGeometry 映射，再串行调用 `IHostInputService`。输入 AIDL 仅暴露 owner、探测、配置、输入、释放、固定的本应用无障碍恢复权限授权及销毁；UserService 使用应用 Context 确定调用 UID，绑定 owner 死亡，清除 Binder 调用身份后以 shell/root 注入。会话、generation 和几何 revision 在应用与服务两侧校验，旋转/暂停/退出均先释放旧输入。
 
-JNI `input` 完整参数为 mediaId、generation、kind、x、y、action、pointerId、keyCode、modifiers、flags、pressure、text。触点保留 uint32 ID；flags 位0为 extended、位1为 non-normalized。Sunshine 将修饰位转为按键事件，AndroidKeyState 汇总按住键形成 Android metaState。VK 0x1b/0x5b 继续映射返回/主页。Shizuku `text=false`，无障碍保留普通节点文本替换。
+JNI `input` 完整参数为 mediaId、generation、kind、x、y、action、pointerId、keyCode、modifiers、flags、pressure、text。触点保留 uint32 ID；flags 位0为 extended、位1为 non-normalized。Sunshine 将修饰位转为按键事件，AndroidKeyState 汇总按住键形成 Android metaState。VK 0x1b/0x5b 继续映射返回/主页。Root/Shizuku 通过独立 submitText 事务提交 UTF-8 文本，使用系统剪贴板与同步粘贴按键；无障碍保留普通节点文本替换。
 
 Android `get_capabilities` 按本次准备能力发布 pen/touch 位；额外 `OREACH_TOUCH_CURSOR_FEATURE=0x10000000` 表示触摸模拟主机需要客户端本地光标，不触发 Windows 的光标切换消息。公共 JSON 字段和账号接口沿用现有合同。
 
 Provider 使用跨用户权限保护，UserService 使用稳定 tag/version、daemon(false)，release R8 保留服务构造器、AIDL 与完整 JNI 入口。许可见 `LICENSE.shizuku-api`；真机验收及本轮验证记录见 `privileges.md`。
+
+
+## 0.5 Beta 2：特权采集与后台所有者
+
+`ProjectionService` 同时接收系统录屏票据和已选 Root/Shizuku 的特权票据。前者保持一次性 MediaProjection 生命周期；后者使用 specialUse 前台类型、`PrivilegedCapture` / `CaptureUserService` 跨进程 Surface 镜像，二者共享现有 HostCaptureBridge、编码器和账号认证链路。特权采集停止先关闭镜像和音频，再销毁同进程输入服务；旧请求不能重启已关闭的采集源。
+
+`PrivilegedCaptureController` 跟随 Application 的 MediaCoordinator 观察已认证连接。普通无障碍/Dhizuku 的录屏对话框仍由可见 Activity 的 AndroidCaptureControls 发起。Application 的唯一运行时由 SessionRuntimeOwner 管理；后台开关开启后由 SessionService 保留，不重复创建账号轮询器。
+
+默认显示已由特权镜像确认时立即发布完整采集几何，SurfaceControl 使用居中等比投影。音频实际启动探测在 native prepare 之前完成，并与会话启动使用同一互斥锁，避免声明 stereo 后才降级。更完整的权限、限制与使用入口见 [privileges.md](privileges.md)。

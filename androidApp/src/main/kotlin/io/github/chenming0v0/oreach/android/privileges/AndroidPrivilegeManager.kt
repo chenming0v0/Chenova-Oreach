@@ -66,6 +66,7 @@ internal object AndroidPrivilegeManager {
     fun refresh() {
         ShizukuConnection.refresh(); RootConnection.refresh(); DhizukuConnection.refresh(); AccessibilityRecovery.resume()
     }
+    val usesPrivilegedCapture get() = choice.value in listOf(PrivilegeChoice.ROOT, PrivilegeChoice.SHIZUKU)
     fun inputKind() = choice.value.input(RootConnection.ready, ShizukuConnection.ready,
         DhizukuConnection.accessibilityReady,
         RemoteAccessibilityService.current != null)

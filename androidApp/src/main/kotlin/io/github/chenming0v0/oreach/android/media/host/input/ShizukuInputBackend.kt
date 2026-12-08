@@ -63,6 +63,10 @@ internal class ShizukuInputBackend(
         if (closed || failed.get() || !endpoint.alive || !authorized() || media != this.media || generation != this.generation) return false
         // 旋转和重新协商期间丢弃旧坐标事件，等待新几何生效。
         if (!enabled) return true
+        if (event.kind == 5 && event.text.size !in 1..UnicodeTextInput.MAX_BYTES) {
+            fail("${kind.label} 文本必须是 1 到 1024 字节的 UTF-8")
+            return false
+        }
         if (event.kind == 2 && event.action == 1 && !mouseMappable) return true
         val mapping = geometry ?: return true
         val mapped = if (event.kind == 1 || event.kind == 6) {
@@ -72,7 +76,7 @@ internal class ShizukuInputBackend(
                 if (event.kind == 6 && event.action in listOf(2, 4, 7)) event.copy(x = -1.0, y = -1.0)
                 else return true
             } else event.copy(x = point.x.toDouble(), y = point.y.toDouble())
-        } else event
+        } else if (event.kind == 5) event.copy(text = event.text.copyOf()) else event
         val tail = tasks.peekLast()
         if (mapped.move && tail is EventTask && tail.version == revision && tail.event.move &&
             tail.event.kind == mapped.kind && tail.event.pointerId == mapped.pointerId) {
@@ -90,7 +94,8 @@ internal class ShizukuInputBackend(
                 event
             }
             invoke(version) {
-                endpoint.service.submit(media, generation, version, value.kind, value.x, value.y, value.action,
+                if (value.kind == 5) endpoint.service.submitText(media, generation, version, value.text)
+                else endpoint.service.submit(media, generation, version, value.kind, value.x, value.y, value.action,
                     value.pointerId, value.keyCode, value.modifiers, value.flags, value.pressure)
             }
         }

@@ -11,7 +11,8 @@ import java.util.concurrent.TimeUnit
 
 class ShizukuInputBackendTest {
     private class Service : IHostInputService {
-        data class Input(val revision: Long, val kind: Int, val action: Int, val x: Double, val y: Double, val key: Int)
+        data class Input(val revision: Long, val kind: Int, val action: Int, val x: Double, val y: Double,
+                         val key: Int, val media: Long, val generation: Long, val text: ByteArray = byteArrayOf())
         val inputs = Collections.synchronizedList(mutableListOf<Input>())
         val entered = CountDownLatch(1)
         val unblock = CountDownLatch(1)
@@ -24,15 +25,20 @@ class ShizukuInputBackendTest {
         override fun asBinder(): IBinder? = null
         override fun attachOwner(owner: IBinder?) = ""
         override fun probe() = ""
+        override fun captureService(): IBinder? = null
         override fun grantAccessibilityRecovery() = ""
         override fun configure(media: Long, generation: Long, revision: Long, width: Int, height: Int, enabled: Boolean) = ""
         override fun submit(media: Long, generation: Long, revision: Long, kind: Int, x: Double, y: Double,
-                            action: Int, pointerId: Long, keyCode: Int, modifiers: Int, flags: Int, pressure: Double): String {
+                            action: Int, pointerId: Long, keyCode: Int, modifiers: Int, flags: Int, pressure: Double): String =
+            record(Input(revision, kind, action, x, y, keyCode, media, generation))
+        override fun submitText(media: Long, generation: Long, revision: Long, text: ByteArray): String =
+            record(Input(revision, 5, 0, 0.0, 0.0, 0, media, generation, text))
+        private fun record(input: Input): String {
             if (blockNext) {
                 blockNext = false; entered.countDown()
                 check(unblock.await(3, TimeUnit.SECONDS))
             }
-            inputs.add(Input(revision, kind, action, x, y, keyCode))
+            inputs.add(input)
             submitted.countDown()
             return error
         }
@@ -40,8 +46,9 @@ class ShizukuInputBackendTest {
         override fun destroy() { onDestroy(); destroyed = true }
     }
     private val geometry = CaptureGeometry(200, 200, 100, 200, 100, 200, 0, 0)
-    private fun backend(service: Service, authorized: () -> Boolean = { true }, failed: (String) -> Unit = {}) =
-        ShizukuInputBackend(ShizukuConnection.Endpoint(service, {}, { _, _ -> }), authorized, failed).also {
+    private fun backend(service: Service, authorized: () -> Boolean = { true }, failed: (String) -> Unit = {},
+                        kind: HostInputKind = HostInputKind.SHIZUKU) =
+        ShizukuInputBackend(ShizukuConnection.Endpoint(service, {}, { _, _ -> }), authorized, failed, kind).also {
             assertTrue(it.activate(11, 22, geometry, true)); it.awaitReady()
         }
     private fun key(code: Int, down: Boolean = true) = HostInputEvent(4, 0.0, 0.0, if (down) 1 else 0, keyCode = code)
@@ -131,6 +138,89 @@ class ShizukuInputBackendTest {
         service.onDestroy = { expectedDeath = endpoint.retiring }
         input.releaseAndJoin()
         assertTrue("服务同步死亡时必须已经处于主动关闭状态", expectedDeath)
+    }
+
+    private fun text(value: String) = HostInputEvent(5, 0.0, 0.0, 0, text = value.toByteArray(Charsets.UTF_8))
+
+    @Test fun rootAndShizukuForwardUtf8SnapshotsInOrderBetweenKeys() {
+        for (kind in listOf(HostInputKind.ROOT, HostInputKind.SHIZUKU)) {
+            val service = Service().apply { blockNext = true; submitted = CountDownLatch(4) }
+            val input = backend(service, kind = kind)
+            val first = text("中文😀👩🏽‍💻e\u0301\n% ' \\")
+            val expected = first.text.copyOf()
+            try {
+                assertTrue(input.enqueue(11, 22, key(65)))
+                assertTrue(service.entered.await(3, TimeUnit.SECONDS))
+                assertTrue(input.enqueue(11, 22, first))
+                first.text.fill(0)
+                assertTrue(input.enqueue(11, 22, text("第二段🇨🇳")))
+                assertTrue(input.enqueue(11, 22, key(65, down = false)))
+                service.unblock.countDown()
+                assertTrue(service.submitted.await(3, TimeUnit.SECONDS))
+                assertEquals(listOf(4, 5, 5, 4), service.inputs.map { it.kind })
+                assertArrayEquals(expected, service.inputs[1].text)
+                assertArrayEquals("第二段🇨🇳".toByteArray(Charsets.UTF_8), service.inputs[2].text)
+                assertTrue(service.inputs.all { it.media == 11L && it.generation == 22L && it.revision == 1L })
+                assertEquals(0, service.inputs.last().action)
+            } finally { service.unblock.countDown(); input.releaseAndJoin() }
+        }
+    }
+
+    @Test fun textUsesSessionValidationAndGeometryBarrier() {
+        val service = Service().apply { blockNext = true; submitted = CountDownLatch(2) }
+        val input = backend(service)
+        try {
+            assertFalse(input.enqueue(10, 22, text("错误媒体")))
+            assertFalse(input.enqueue(11, 21, text("错误世代")))
+            assertTrue(input.enqueue(11, 22, key(65)))
+            assertTrue(service.entered.await(3, TimeUnit.SECONDS))
+            assertTrue(input.enqueue(11, 22, text("旧几何")))
+            assertTrue(input.updateGeometry(11, 22, geometry.copy(revision = 2), true))
+            assertTrue(input.enqueue(11, 22, text("新几何😀")))
+            service.unblock.countDown()
+            assertTrue(service.submitted.await(3, TimeUnit.SECONDS))
+            assertEquals(listOf(4, 5), service.inputs.map { it.kind })
+            assertEquals("新几何😀", service.inputs.last().text.toString(Charsets.UTF_8))
+            assertTrue(service.inputs.first().revision < service.inputs.last().revision)
+        } finally { service.unblock.countDown(); input.releaseAndJoin() }
+    }
+
+    @Test fun textQueueRemainsBoundedAndOverflowReleasesService() {
+        val service = Service().apply { blockNext = true }
+        var failure = ""
+        val input = backend(service, failed = { failure = it })
+        try {
+            assertTrue(input.enqueue(11, 22, key(65)))
+            assertTrue(service.entered.await(3, TimeUnit.SECONDS))
+            repeat(64) { assertTrue(input.enqueue(11, 22, text("排队 $it 😀"))) }
+            assertFalse(input.enqueue(11, 22, text("溢出")))
+            assertTrue(failure.contains("队列已满"))
+        } finally { service.unblock.countDown(); input.releaseAndJoin() }
+        assertEquals(listOf(4), service.inputs.map { it.kind })
+        assertTrue(service.released && service.destroyed)
+    }
+
+    @Test fun textSizeIsBoundedBeforeEnteringTheBridgeQueue() {
+        for (size in listOf(0, UnicodeTextInput.MAX_BYTES + 1)) {
+            val service = Service()
+            val input = backend(service)
+            try {
+                assertFalse(input.enqueue(11, 22, HostInputEvent(5, 0.0, 0.0, 0, text = ByteArray(size))))
+            } finally { input.releaseAndJoin() }
+            assertTrue(service.inputs.isEmpty())
+            assertTrue(service.released && service.destroyed)
+        }
+    }
+
+    @Test fun clipboardFailureStopsSessionAndReleasesService() {
+        val service = Service().apply { error = "剪贴板写入被拒绝" }
+        val failure = CountDownLatch(1)
+        val input = backend(service, failed = { failure.countDown() })
+        assertTrue(input.enqueue(11, 22, text("中文😀")))
+        assertTrue(failure.await(3, TimeUnit.SECONDS))
+        input.releaseAndJoin()
+        assertFalse(input.enqueue(11, 22, text("后续文本")))
+        assertTrue(service.released && service.destroyed)
     }
 
     @Test fun injectionFailureStopsSessionAndReleasesService() {

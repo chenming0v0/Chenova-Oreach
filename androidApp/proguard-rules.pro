@@ -24,3 +24,6 @@
 -keep class io.github.chenming0v0.oreach.android.privileges.DevicePolicyUserService { *; }
 -keep class io.github.chenming0v0.oreach.android.privileges.IDevicePolicyService$* { *; }
 -keep interface io.github.chenming0v0.oreach.android.privileges.IDevicePolicyService { *; }
+# 跨进程截屏 Binder 协议与应用一起保留。
+-keep class io.github.chenming0v0.oreach.android.media.host.capture.IPrivilegedCaptureService$* { *; }
+-keep interface io.github.chenming0v0.oreach.android.media.host.capture.IPrivilegedCaptureService { *; }

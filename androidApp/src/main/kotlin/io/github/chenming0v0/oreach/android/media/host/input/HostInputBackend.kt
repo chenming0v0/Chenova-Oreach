@@ -20,7 +20,7 @@ internal enum class HostInputKind(val label: String) {
         for (key in listOf("relative_mouse", "absolute_mouse", "mouse_buttons", "scroll", "tap", "drag", "global_back", "global_home")) put(key, enabled)
         put("touch", enabled && this@HostInputKind in listOf(ROOT, SHIZUKU))
         put("raw_keyboard", enabled && this@HostInputKind in listOf(ROOT, SHIZUKU))
-        put("text", enabled && this@HostInputKind == ACCESSIBILITY)
+        put("text", enabled)
         put("requires_accessibility", this@HostInputKind == ACCESSIBILITY)
     }
 }

@@ -30,12 +30,13 @@ internal fun PhonePrivilegePage(state: PhoneUiState, modal: PhoneModal.Privilege
     val status by controls.state.collectAsState()
     LaunchedEffect(controls) { controls.refresh() }
     PrivilegeScreen(status, controls::select, controls::action, controls::setRecoveryEnabled,
-        controls::grantRecoveryPermission, controls::openBackgroundSettings, state::pop)
+        controls::grantRecoveryPermission, controls::openBackgroundSettings, state::pop, controls::setBackgroundEnabled)
 }
 
 @Composable
 internal fun PrivilegeScreen(status: UiHostControlState, select: (String) -> Unit, action: (String) -> Unit,
-                             recovery: (Boolean) -> Unit, grantRecovery: () -> Unit, background: () -> Unit, back: () -> Unit) {
+                             recovery: (Boolean) -> Unit, grantRecovery: () -> Unit, background: () -> Unit, back: () -> Unit,
+                             backgroundListening: (Boolean) -> Unit = {}) {
     val c = OreachTheme.colors
     var showMissing by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(c.bg).safeDrawingPadding()
@@ -64,6 +65,20 @@ internal fun PrivilegeScreen(status: UiHostControlState, select: (String) -> Uni
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(c.surface).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    PText("后台接收连接 / 开机恢复", PhoneType.cardTitle, modifier = Modifier.weight(1f))
+                    PhoneSwitch(status.backgroundEnabled, onToggle = {
+                        if (!status.backgroundBusy || status.backgroundEnabled) backgroundListening(!status.backgroundEnabled)
+                    }, label = "后台接收连接和开机恢复")
+                }
+                PText(status.backgroundDetail, PhoneType.small, c.onSurface.copy(alpha = 0.72f))
+                if (status.backgroundEnabled && !status.backgroundRunning && !status.backgroundBusy)
+                    PhoneButton("恢复后台接收", Modifier.fillMaxWidth(), primary = false) { backgroundListening(true) }
+                PText("开启后显示常驻通知，关闭界面仍接收已登录账号的连接。通知中的停止按钮会同时关闭开机恢复。", PhoneType.small, c.onSurface.copy(alpha = 0.72f))
+                PhoneButton("后台与电池设置", Modifier.fillMaxWidth(), primary = false, onClick = background)
+            }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(c.surface).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     PText("无障碍自动恢复", PhoneType.cardTitle, modifier = Modifier.weight(1f))
                     PhoneSwitch(status.recoveryEnabled, onToggle = { if (!status.busy || status.recoveryEnabled) recovery(!status.recoveryEnabled) }, label = "无障碍自动恢复")
                 }
@@ -77,7 +92,7 @@ internal fun PrivilegeScreen(status: UiHostControlState, select: (String) -> Uni
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 PText("如何选择？", PhoneType.cardTitle)
                 PText("Root、Shizuku 直接控制输入；Dhizuku 配合系统无障碍，普通模式仅使用无障碍。授权按需申请，选择会保留到下次连接。", PhoneType.body)
-                PText("屏幕共享仍需系统录屏授权。自动恢复只守护本应用无障碍，可在页面或常驻通知中停止。", PhoneType.small, c.onSurface.copy(alpha = 0.72f))
+                PText("Root / Shizuku 的后台共享取决于特权服务当前状态；普通无障碍和 Dhizuku 仍需系统录屏授权。无障碍自动恢复只守护本应用无障碍服务。", PhoneType.small, c.onSurface.copy(alpha = 0.72f))
             }
             Spacer(Modifier.height(12.dp))
         }

@@ -11,5 +11,7 @@ interface IHostInputService {
                   int action, long pointerId, int keyCode, int modifiers, int flags, double pressure) = 3;
     String release(long media, long generation) = 4;
     String grantAccessibilityRecovery() = 5;
+    String submitText(long media, long generation, long revision, in byte[] text) = 6;
+    IBinder captureService() = 7;
     void destroy() = 16777114;
 }

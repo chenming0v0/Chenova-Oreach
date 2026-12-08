@@ -18,16 +18,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import io.github.chenming0v0.oreach.EnginePort
 import io.github.chenming0v0.oreach.android.media.AndroidSessionWindow
 import io.github.chenming0v0.oreach.android.permissions.SessionPermissions
-import io.github.chenming0v0.oreach.android.permissions.requiresLocalNetwork
 import io.github.chenming0v0.oreach.ui.integration.UiMounts
 import io.github.chenming0v0.oreach.ui.integration.UiPhoneRemoteMount
 import io.github.chenming0v0.oreach.ui.phone.PhoneApp
@@ -45,6 +44,7 @@ class MainActivity : ComponentActivity() {
         private set
     private var pictureInPicture = false
     private var noticeVisible = false
+    private val runtimeWindow = Any()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,17 +53,7 @@ class MainActivity : ComponentActivity() {
         pipWindow = io.github.chenming0v0.oreach.android.media.AndroidPipWindow(this)
         applicationState.mediaPort.pip.attach(pipWindow)
         permissions = SessionPermissions(this, ::showNotice)
-        val platformEngine = object : EnginePort {
-            override val tailscaleConfigured = true
-            override val connectivityRestored = applicationState.platform.connectivityRestored
-            override suspend fun request(operation: String, payload: String): String {
-                if (requiresLocalNetwork(operation, payload)) permissions.requireNetworkPermission()
-                if (operation in setOf("listen", "connect")) permissions.requestSessionNotification()
-                val trusted = applicationState.platform.payload(operation, payload)
-                return applicationState.sessions.request(operation, trusted)
-            }
-            override fun shutdown() = applicationState.sessions.shutdown()
-        }
+        applicationState.runtimeOwner.attachUi(runtimeWindow)
         val root = FrameLayout(this)
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         sessionWindow = AndroidSessionWindow(window, root) { applicationState.mediaPort.state.value.fullscreen }
@@ -104,9 +94,10 @@ class MainActivity : ComponentActivity() {
         })
         val shared = ComposeView(this).apply {
             setContent {
+                val runtime = applicationState.runtimeOwner.runtimeState.collectAsState().value ?: return@setContent
                 val remotePlatform = io.github.chenming0v0.oreach.android.media.rememberAndroidRemotePlatform(applicationState.mediaPort)
                 val scanTools = io.github.chenming0v0.oreach.android.scan.rememberAndroidScanTools(this@MainActivity)
-                val hostControl = io.github.chenming0v0.oreach.android.media.host.input.rememberAndroidHostControl(this@MainActivity, ::showNotice)
+                val hostControl = io.github.chenming0v0.oreach.android.media.host.input.rememberAndroidHostControl(this@MainActivity, permissions, ::showNotice)
                 val diagnostics = io.github.chenming0v0.oreach.android.diagnostics.rememberAndroidDiagnostics(applicationState.diagnostics)
                 androidx.compose.runtime.CompositionLocalProvider(
                     io.github.chenming0v0.oreach.ui.integration.LocalUiHostControl provides hostControl,
@@ -115,7 +106,8 @@ class MainActivity : ComponentActivity() {
                     io.github.chenming0v0.oreach.ui.scan.LocalScanTools provides scanTools,
                 ) {
                     PhoneApp(
-                        engine = platformEngine,
+                        engine = applicationState.sessionEngine,
+                        retainedRuntime = runtime,
                         secrets = applicationState.secrets,
                         officialServer = applicationState.platform.officialServer,
                         localDevice = io.github.chenming0v0.oreach.domain.LocalDevice(android.os.Build.MODEL.take(64), "android"),
@@ -175,9 +167,16 @@ class MainActivity : ComponentActivity() {
         noticeRow.visibility = if (pictureInPicture) View.GONE else View.VISIBLE
     }
 
+    override fun onStart() {
+        super.onStart()
+        applicationState.runtimeOwner.attachUi(runtimeWindow)
+    }
+
     override fun onResume() {
         super.onResume()
         applicationState.diagnostics.record("activity.resume")
+        applicationState.sessionEngine.attach(permissions)
+        applicationState.runtimeOwner.resumeUi(runtimeWindow)
         applicationState.platform.resume()
         io.github.chenming0v0.oreach.android.privileges.AndroidPrivilegeManager.refresh()
         applicationState.mediaPort.attachWindow(sessionWindow)
@@ -186,6 +185,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         applicationState.diagnostics.record("activity.pause")
+        applicationState.sessionEngine.detach(permissions)
         applicationState.mediaPort.pip.paused(pipWindow)
         if (!applicationState.mediaPort.pip.retainsWindow(pipWindow)) applicationState.mediaPort.detachWindow(sessionWindow)
         super.onPause()
@@ -214,6 +214,7 @@ class MainActivity : ComponentActivity() {
         applicationState.diagnostics.record("activity.stop")
         // 系统 PiP 可见时只 pause；关闭小窗后的 stop 才回收本窗口捕获的会话。
         applicationState.mediaPort.pip.stopped(pipWindow)
+        if (!isChangingConfigurations) applicationState.runtimeOwner.hideUi(runtimeWindow)
         super.onStop()
     }
 
@@ -222,8 +223,9 @@ class MainActivity : ComponentActivity() {
         applicationState.mediaPort.pip.destroyed(pipWindow)
         applicationState.mediaPort.detachWindow(sessionWindow)
         captureControls.close()
-        // 共享运行时的DisposableEffect把媒体与挂起连接回收交给Application所有者。
+        applicationState.sessionEngine.detach(permissions)
         permissions.close()
+        applicationState.runtimeOwner.detachUi(runtimeWindow, isChangingConfigurations)
         super.onDestroy()
     }
 }

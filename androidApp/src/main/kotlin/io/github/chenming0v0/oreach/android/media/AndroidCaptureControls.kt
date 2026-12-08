@@ -32,6 +32,7 @@ class AndroidCaptureControls(activity: ComponentActivity, coordinator: MediaCoor
                     val authorization = state.authorization ?: return@collect
                     val key = authorization.sessionId to authorization.generation
                     if (!state.host || state.phase != "awaiting_permission" || requestedFor == key) return@collect
+                    if (io.github.chenming0v0.oreach.android.privileges.AndroidPrivilegeManager.usesPrivilegedCapture) return@collect
                     val owner = coordinator.projectionCallbacks()
                     val audio = Build.VERSION.SDK_INT >= 29 &&
                         ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
