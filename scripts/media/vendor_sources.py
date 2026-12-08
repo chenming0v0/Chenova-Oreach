@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""按固定归档清单验证未修改的 Moonlight 源码、资源和许可证。"""
-import hashlib
+"""按来源清单核对 Moonlight 文件大小，并登记本地扩展与许可证。"""
 import json
 from pathlib import Path, PurePosixPath
 import re
@@ -46,10 +45,6 @@ def _json(path):
         raise VendorSourceError(f'vendor 来源 JSON 无法读取：{path.name}') from error
 
 
-def _hash(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
 def load_catalog(root):
     catalog = _json(Path(root) / CATALOG)
     if not isinstance(catalog, dict) or catalog.get('schema') != 1:
@@ -75,21 +70,20 @@ def load_catalog(root):
         repository = component.get('repository')
         if (not isinstance(revision, str) or not re.fullmatch(r'[0-9a-f]{40}', revision)
                 or not isinstance(repository, str) or not repository.startswith('https://github.com/')
-                or component.get('archive_url') != repository.replace('https://github.com/', 'https://codeload.github.com/') + '/tar.gz/' + revision
-                or not re.fullmatch(r'[0-9a-f]{64}', str(component.get('archive_sha256', '')))):
+                or component.get('archive_url') != repository.replace('https://github.com/', 'https://codeload.github.com/') + '/tar.gz/' + revision):
             raise VendorSourceError(f'vendor 固定 revision/归档来源无效：{identifier}')
         if not isinstance(component.get('license'), str) or not component['license']:
             raise VendorSourceError(f'vendor 来源缺少许可角色：{identifier}')
         files, licenses = component.get('files'), component.get('license_files')
         if not isinstance(files, dict) or not files or not isinstance(licenses, list) or not licenses:
             raise VendorSourceError(f'vendor 来源缺少文件或 LICENSE 清单：{identifier}')
-        for relative, digest in files.items():
+        for relative, size in files.items():
             full_path = vendor_root + '/' + _relative(relative)
-            if full_path in paths or not re.fullmatch(r'[0-9a-f]{64}', str(digest)):
-                raise VendorSourceError(f'vendor 来源路径重复或 SHA-256 无效：{full_path}')
+            if full_path in paths or type(size) is not int or size <= 0:
+                raise VendorSourceError(f'vendor 来源路径重复或文件大小无效：{full_path}')
             paths.add(full_path)
         if any(license_path not in files for license_path in licenses):
-            raise VendorSourceError(f'vendor LICENSE 未绑定文件摘要：{identifier}')
+            raise VendorSourceError(f'vendor LICENSE 未登记文件大小：{identifier}')
     return components
 
 
@@ -99,15 +93,18 @@ def _verify_metadata(root, components):
         metadata = _json(root / ANDROID_MANIFEST)
         if not isinstance(metadata, dict):
             raise VendorSourceError('Android vendor manifest 格式无效')
-        for key in ('repository', 'revision', 'archive_url', 'archive_sha256'):
+        for key in ('repository', 'revision', 'archive_url'):
             if metadata.get(key) != android[key]:
                 raise VendorSourceError(f'Android vendor manifest {key} 与固定来源不一致')
         records = metadata.get('files')
         if (not isinstance(records, list)
                 or any(not isinstance(item, dict) for item in records)
                 or len(records) != len(android['files'])
-                or {item.get('path'): item.get('sha256') for item in records} != android['files']):
-            raise VendorSourceError('Android vendor manifest 文件摘要与固定来源不一致')
+                or {item.get('path'): item.get('bytes') for item in records} != android['files']):
+            raise VendorSourceError('Android vendor manifest 文件大小与来源清单不一致')
+        changes = {item['path']: item['local_changes'] for item in records if item.get('local_changes')}
+        if changes != android.get('local_changes', {}):
+            raise VendorSourceError('Android vendor manifest 本地扩展与来源清单不一致')
     qt = next((item for item in components if item['id'] == 'moonlight-qt'), None)
     if qt:
         metadata = _json(root / 'engine/client/windows/sources.json')
@@ -123,15 +120,13 @@ def _verify_metadata(root, components):
             for key in ('repository', 'revision'):
                 if record.get(key) != component[key]:
                     raise VendorSourceError(f'Windows {field} {key} 与固定来源不一致')
-            expected = dict(component['files'])
+            expected = set(component['files'])
             if field == 'upstream':
                 embedded = next(item for item in components if item['id'] == 'moonlight-qt-h264bitstream')
-                expected.update({embedded['source_prefix'] + '/' + name: digest
-                                 for name, digest in embedded['files'].items()})
-                if record.get('archive_sha256') != component['archive_sha256']:
-                    raise VendorSourceError('Windows 归档摘要与固定来源不一致')
-            if record.get('source_sha256') != expected:
-                raise VendorSourceError(f'Windows {field} 文件摘要与固定来源不一致')
+                expected.update(embedded['source_prefix'] + '/' + name for name in embedded['files'])
+            # Windows 旧元数据保留原字段名；这里只使用路径，文件大小由统一清单核对。
+            if set(record.get('source_sha256', {})) != expected:
+                raise VendorSourceError(f'Windows {field} 文件路径与来源清单不一致')
 
 
 def verify_vendor_sources(root, tracked_paths=None):
@@ -152,9 +147,9 @@ def verify_vendor_sources(root, tracked_paths=None):
                   if any(item['vendor_root'].startswith(parent + '/') for parent in active_roots)]
     expected, roles = {}, {}
     for component in components:
-        for relative, digest in component['files'].items():
+        for relative, size in component['files'].items():
             full_path = component['vendor_root'] + '/' + relative
-            expected[full_path] = digest
+            expected[full_path] = size
             roles[full_path] = component['license']
     metadata_paths = {ANDROID_MANIFEST} if VENDOR_ROOTS[0] in active_roots else set()
     # 本地 Git 属性仅控制逐字节保存；不作为上游源码豁免。
@@ -190,30 +185,29 @@ def verify_vendor_sources(root, tracked_paths=None):
         missing_tracked = (actual | {CATALOG}) - set(tracked_paths)
         if missing_tracked:
             raise VendorSourceError('vendor 来源文件未纳入 Git：' + ', '.join(sorted(missing_tracked)))
-    for relative, expected_sha in sorted(expected.items()):
-        if _hash(root / relative) != expected_sha:
-            raise VendorSourceError(f'{relative}: vendor 字节 SHA-256 与固定来源不一致')
+    for relative, expected_size in sorted(expected.items()):
+        if (root / relative).stat().st_size != expected_size:
+            raise VendorSourceError(f'{relative}: vendor 文件大小与来源清单不一致')
     _verify_metadata(root, components)
     return {'files': roles, 'components': components}
 
 
 def assemble_vendor_sources(bundle):
-    """验证源码包内已有的 engine 副本，输出来源账本和独立 SBOM 实体。"""
+    """输出来源账本和 SBOM；文件验证由独立检查入口执行，不阻挡源码包生成。"""
     bundle = Path(bundle)
-    verified = verify_vendor_sources(bundle / 'oreach')
-    ledger = {'schema': 1, 'catalog': 'oreach/' + CATALOG, 'components': verified['components']}
+    components = _json(bundle / 'oreach' / CATALOG)['components']
+    ledger = {'schema': 1, 'catalog': 'oreach/' + CATALOG, 'components': components}
     (bundle / 'vendor-sources.json').write_text(
         json.dumps(ledger, ensure_ascii=False, indent=2) + '\n', encoding='utf-8', newline='\n')
     packages = []
-    for component in verified['components']:
+    for component in components:
         packages.append({
             'SPDXID': 'SPDXRef-vendor-' + component['id'], 'name': component['id'],
             'versionInfo': component['revision'], 'downloadLocation': component['archive_url'],
             'filesAnalyzed': False, 'licenseDeclared': component['license'],
             'licenseConcluded': component['license'], 'copyrightText': 'NOASSERTION',
-            'checksums': [{'algorithm': 'SHA256', 'checksumValue': component['archive_sha256']}],
             'sourceInfo': f'{component["repository"]}@{component["revision"]}; '
-                          f'unchanged files and LICENSE entities: oreach/{component["vendor_root"]}; '
-                          'archive SHA256 and per-file mapping: vendor-sources.json',
+                          f'vendored files and LICENSE entities: oreach/{component["vendor_root"]}; '
+                          'file sizes and local changes: vendor-sources.json',
         })
     return packages

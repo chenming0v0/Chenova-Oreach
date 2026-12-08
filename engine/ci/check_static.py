@@ -14,7 +14,7 @@ from vendor_sources import verify_vendor_sources
 def main():
     files = [p for p in ENGINE.rglob("*") if p.is_file() and not any(v in {"target", "__pycache__"} for v in p.relative_to(ENGINE).parts)]
     files += [ROOT / "rust-toolchain.toml", ROOT / ".github/workflows/engine-control.yml"]
-    # 上游源码和二进制 shader 以精确来源摘要验证，自有文件继续检查文本规范。
+    # vendor 源码和二进制 shader 核对文件大小，自有文件继续检查文本规范。
     vendor = verify_vendor_sources(ROOT)["files"]
     for path in files:
         if path.relative_to(ROOT).as_posix() in vendor:
