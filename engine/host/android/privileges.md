@@ -27,7 +27,7 @@ Dhizuku 的已确认策略与刷新中的 UI 状态独立保存；仍存活的�
 
 - debug Kotlin/Java/AIDL、Manifest 合并、现有 Android instrumentation 源码编译通过。
 - release R8 编译通过；保留 Provider、Root/Dhizuku UserService、AIDL 及 JNI 输入入口。
-- 45 个相关 JVM 测试通过：触点/键盘状态、队列/释放、选择规则、恢复列表/退避、原鼠标和滚动回归。
+- 43 个相关 JVM 测试通过：触点/键盘状态、队列/释放、选择规则、恢复列表/退避、原鼠标和滚动回归。
 - 实际 Compose 页面离屏渲染检查了深浅色、小屏、大字号和横屏，无应用窗口启动。
 - 本机 `adb devices -l` 没有连接设备。真实 root/Shizuku/Dhizuku 授权、系统输入注入、双机 GameStream、厂商后台恢复仍待真机验收。本轮未执行完整 host/client NDK 链接。
 
