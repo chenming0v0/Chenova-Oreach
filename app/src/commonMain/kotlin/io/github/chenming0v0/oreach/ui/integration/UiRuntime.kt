@@ -26,6 +26,7 @@ class UiRuntime(
     private val owner = SupervisorJob()
     internal val scope = CoroutineScope(parentScope.coroutineContext + owner)
     val media = MediaStore(engine, scope, mediaPlatform)
+    internal val protection = UiHostProtection(secrets) { media.state.value.authorization?.role == MediaRole.Host }
     val connections = ConnectionStore(engine, scope, secrets, nowMillis = clock, media = media)
     val accounts = AccountStore(engine, secrets, scope, nowMillis = clock, officialServer = officialServer,
         localDevice = localDevice, sameAccountHost = mediaPlatform != null)
@@ -64,12 +65,14 @@ class UiRuntime(
         }
         mutable.value = UiSnapshot(accounts.state.value, connections.state.value, tunnels.state.value,
             tailnetHost.state, visible, library.state.value, theme, sessionMode, clock(), preferenceError,
-            pendingConnection = pendingConnection)
+            pendingConnection = pendingConnection, hostProtection = protection.state.value)
     }
 
     fun start() {
         if (observers != null || disposed) return
         observers = scope.launch {
+            launch { protection.load() }
+            launch { protection.state.collect { publish() } }
             launch { connections.observe() }
             launch { media.observe() }
             launch { observeRemoteTailnetPath() }
@@ -259,6 +262,8 @@ class UiRuntime(
 
     override suspend fun dispatch(action: UiAction): UiResult {
         if (disposed) return UiResult.Unavailable("界面已关闭")
+        if (protection.active && !action.allowedDuringHostProtection())
+            return UiResult.Unavailable(HOST_PROTECTION_MESSAGE, "host_protected")
         return try { execute(action).also { publish() } }
         catch (cancelled: CancellationException) { throw cancelled } catch (error: Exception) { UiResult.Unavailable(noticeFor(error).message) }
     }

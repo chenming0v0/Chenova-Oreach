@@ -71,7 +71,8 @@ import androidx.compose.runtime.*
 
 @Composable
 fun DesktopApp(model: DesktopModel, titleDragArea: @Composable (@Composable () -> Unit) -> Unit = { it() },
-    sessionContent: (@Composable () -> Unit)? = null, guideContent: (@Composable () -> Unit)? = null) {
+    sessionContent: (@Composable () -> Unit)? = null, guideContent: (@Composable () -> Unit)? = null,
+    protectionSnapshot: UiSnapshot = model.snapshot) {
     val c = OreachTheme.colors
     val palette = desktopPalette()
     val signed = model.identities().isNotEmpty()
@@ -88,6 +89,10 @@ fun DesktopApp(model: DesktopModel, titleDragArea: @Composable (@Composable () -
         val seq = model.toastSeq
         delay(2200)
         if (model.toastSeq == seq) model.toastMessage = null
+    }
+    if (protectionSnapshot.hostProtected) {
+        DesktopHostProtection(model, titleDragArea, protectionSnapshot)
+        return
     }
     val focus = remember { FocusRequester() }
     var viewport by remember { mutableStateOf(IntSize.Zero) }

@@ -75,6 +75,16 @@ internal fun SettingsModal(state: PhoneUiState) {
             SettingsInfo("线路测速", "按需测量，显示实际结果")
             SettingsInfo("开机自启", "当前不可用")
             SettingsInfo("版本", "$APP_VERSION · AGPL-3.0")
+            val protection = state.snapshot.hostProtection
+            Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = 24.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.weight(1f)) {
+                    PText("被控时保护应用配置", PhoneType.body)
+                    PText(protection.error ?: "被远控时显示保护界面，阻止修改应用设置", PhoneType.small, c.onSurface2)
+                }
+                PhoneSwitch(protection.enabled, onToggle = { state.perform(UiAction.SetHostProtection(!protection.enabled)) },
+                    enabled = protection.loaded && !protection.saving, label = "被控时保护应用配置")
+            }
             HostControlSettings(state)
             DiagnosticSettings()
             ErrorText(state.snapshot.preferenceError ?: state.actionError)

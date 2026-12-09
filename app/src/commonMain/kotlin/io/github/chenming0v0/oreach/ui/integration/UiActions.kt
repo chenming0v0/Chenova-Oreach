@@ -170,6 +170,7 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
     }
     is UiAction.SendInput -> inputs.send(action)
     is UiAction.SetTheme -> saveTheme(action.mode)
+    is UiAction.SetHostProtection -> protection.setEnabled(action.enabled)
     is UiAction.ToggleFavorite -> { library.toggleFavorite(action.device).join(); library.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Completed("收藏已更新") }
     UiAction.ClearRecent -> { library.clearRecent().join(); library.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Completed("最近连接记录已清除") }
     is UiAction.RemoveRecent -> { library.removeRecent(action.device).join(); library.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Completed("已从最近连接移除") }

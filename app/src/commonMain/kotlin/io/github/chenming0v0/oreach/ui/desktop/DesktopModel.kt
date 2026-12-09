@@ -416,6 +416,12 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     fun applySnapshot(value: UiSnapshot) {
         routeHistory.record(value)
         snapshot = value
+        if (value.hostProtected) {
+            popover = null
+            // 收起旧配置弹窗时不触发连接弹窗的停止动作。
+            modals.toList().forEach { dismiss(it) }
+            modals.clear()
+        }
         if (!initialViewResolved && value.account.loaded && !value.account.busy) {
             val visible = visibleDevices()
             val first = visible.firstOrNull { it.online } ?: visible.firstOrNull()

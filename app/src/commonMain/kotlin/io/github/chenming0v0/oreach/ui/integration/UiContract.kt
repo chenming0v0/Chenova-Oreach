@@ -59,6 +59,7 @@ sealed interface UiAction {
     /** 目标在点击时固定，排队期间不能把旧会话输入送进新会话。 */
     data class SendInput(val input: UiInput, val target: MediaTarget? = null, val token: InputPauseToken? = null) : UiAction
     data class SetTheme(val mode: ThemeMode) : UiAction
+    data class SetHostProtection(val enabled: Boolean) : UiAction
     data class ToggleFavorite(val device: SavedDevice) : UiAction
     data class Window(val action: UiWindowAction) : UiAction
     data class Unsupported(val feature: String) : UiAction
@@ -102,6 +103,7 @@ data class UiSnapshot(
     val preferenceError: String? = null,
     val preview: Boolean = false,
     val pendingConnection: UiPendingConnection? = null,
+    val hostProtection: HostProtectionState = HostProtectionState(),
 ) {
     // 远控页面在停止时退出，资源所有权由 MediaStore 保留到真实回收完成。
     val liveClient: Boolean get() = media.authorization?.role == MediaRole.Client && media.retainsResources &&

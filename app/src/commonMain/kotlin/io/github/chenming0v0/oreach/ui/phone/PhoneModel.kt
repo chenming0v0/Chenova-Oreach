@@ -344,6 +344,7 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
     fun applySnapshot(value: UiSnapshot) {
         routeHistory.record(value)
         snapshot = value
+        if (value.hostProtected) modals.toList().forEach(::finishDismiss)
         val openedDetail = detailId
         if (openedDetail != null && value.account.loaded && !value.account.busy && devices.none { it.id == openedDetail }) {
             closeDetail()

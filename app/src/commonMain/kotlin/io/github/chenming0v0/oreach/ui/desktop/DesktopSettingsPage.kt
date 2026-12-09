@@ -86,6 +86,12 @@ fun SettingsPage(model: DesktopModel) {
                     )
                 }
                 "safe" -> {
+                    val protection = model.snapshot.hostProtection
+                    SettingRow("shield", "被控时保护应用配置",
+                        protection.error ?: "被远控时显示保护界面；关闭后允许远程操作本应用", trailing = {
+                            PrototypeSwitch(protection.enabled, { model.perform(UiAction.SetHostProtection(it)) },
+                                enabled = protection.loaded && !protection.saving)
+                        })
                     SettingRow("lock", "远控结束后被控端自动锁屏", null, unavailable = true)
                     SettingRow("volume", "被控端静音运行", "被控端设为静音，控制端仍能听到声音", unavailable = true)
                     SettingRow("eye-off", "防窥模式", "远控时关闭被控端显示屏", unavailable = true)

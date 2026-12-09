@@ -80,7 +80,7 @@ def windows(archive):
     dump(image / 'diagnostic-build.json', build)
     dump(resources / 'release-media.json', build)
     shutil.copy2(ROOT / 'scripts/export-windows-diagnostics.ps1', image / 'export-diagnostics.ps1')
-    (image / 'DIAGNOSTICS-README.txt').write_text(f'辰夕易达 {VERSION}\n解压到新目录并启动 ChenovaOreachControl.exe。\n同账号从设备列表直接连接。协助他人时输入对方登录账号和当前设备验证码。\n本版加入 Android 特权管理：Root、Shizuku、Dhizuku 和普通无障碍；支持中文文本提交与用户开启的后台接收连接。保留 dev 的连接预览、缩放回弹、键盘避让及画面留白修复。\n请同时更新手机与 Windows 客户端。发生断线时可运行 Export-Diagnostics.cmd 导出电脑日志。\n', encoding='utf-8-sig')
+    (image / 'DIAGNOSTICS-README.txt').write_text(f'辰夕易达 {VERSION}\n解压到新目录并启动 ChenovaOreachControl.exe。\n同账号从设备列表直接连接。协助他人时输入对方登录账号和当前设备验证码。\n本版加入 Windows 系统托盘，关闭主窗口后继续后台运行，从托盘菜单退出才结束程序。Windows 与 Android 默认开启被控配置保护，可在设置中提前关闭；保护界面保留断开远控入口。\n请同时更新手机与 Windows 客户端。发生断线时可运行 Export-Diagnostics.cmd 导出电脑日志。\n', encoding='utf-8-sig')
     dist = ROOT / 'dist'; dist.mkdir(exist_ok=True)
     with ZipFile(dist / (PREFIX+'-windows-x64-portable.zip'), 'w', ZIP_DEFLATED, compresslevel=4) as out:
         for item in sorted(image.rglob('*')):

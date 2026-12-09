@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.desktop
 
+import io.github.chenming0v0.oreach.domain.APP_VERSION
 import java.nio.file.Files
 import java.nio.file.Path
 
-internal const val DISPLAY_VERSION = "0.5-beta.1"
+internal const val DISPLAY_VERSION = APP_VERSION
 
 internal data class DesktopPaths(val data: Path) {
     val secrets: Path = data.resolve("secrets")

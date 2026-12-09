@@ -104,10 +104,10 @@ jobs:
           cd ..
           gradle --no-daemon --dependency-verification=off :desktopApp:jar :app:desktopJar -x :desktopApp:verifyWindowsInputs
           python scripts/release_media/beta_package.py windows build/baseline/*.zip
-          git archive --format=zip --output=dist/Chenova-Oreach-v0.5-beta.2-source.zip HEAD
+          git archive --format=zip --output=dist/Chenova-Oreach-v0.5-beta.3-source.zip HEAD
       - uses: actions/upload-artifact@v4
         with:
-          name: oreach-windows-0.5-beta.2-x64
+          name: oreach-windows-0.5-beta.3-x64
           path: dist/*
           if-no-files-found: error
           compression-level: 0

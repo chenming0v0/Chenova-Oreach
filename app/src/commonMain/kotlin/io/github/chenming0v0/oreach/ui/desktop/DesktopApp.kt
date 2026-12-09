@@ -16,21 +16,30 @@ fun DesktopRoot(engine: EnginePort, secrets: SecretStore, officialServer: Server
     localDevice: LocalDevice? = null, mediaPlatform: MediaPlatformPort? = null, mediaContent: MediaContent? = null,
     windowActions: UiWindowActions = UiWindowActions.Unavailable,
     titleDragArea: @Composable (@Composable () -> Unit) -> Unit = { it() }, mounts: UiMounts = UiMounts(),
-    systemSettingsPort: DesktopSystemSettingsPort = DesktopSystemSettingsPort.Unavailable) {
+    systemSettingsPort: DesktopSystemSettingsPort = DesktopSystemSettingsPort.Unavailable,
+    openSettingsRequest: Int = 0) {
     val runtime = rememberUiRuntime(engine, secrets, officialServer, localDevice, mediaPlatform, windowActions)
     val scope = rememberCoroutineScope()
     val model = remember(runtime, secrets, systemSettingsPort) { DesktopModel(scope, runtime,
         guideSeenStore = SecretGuideSeenStore(secrets), systemSettingsPort = systemSettingsPort) }
+    val snapshot = runtime.state.collectAsState().value
     LaunchedEffect(model) { model.systemSettings.refreshAll() }
+    LaunchedEffect(model, openSettingsRequest) {
+        if (openSettingsRequest > 0 && !snapshot.hostProtected) {
+            model.closeAllModals()
+            model.popover = null
+            model.settingsTab = "general"
+            model.view = DesktopView.Settings
+        }
+    }
     LaunchedEffect(model, model.view, model.settingsTab) {
         if (model.view == DesktopView.Settings && model.settingsTab == "general") model.systemSettings.refreshAll()
     }
-    val snapshot = runtime.state.collectAsState().value
     val systemDark = isSystemInDarkTheme()
     SideEffect { model.systemDark = systemDark; model.applySnapshot(snapshot) }
-    OreachTheme(dark = model.dark) {
+    OreachTheme(dark = model.dark, popupHost = !snapshot.hostProtected) {
         CompositionLocalProvider(LocalOfficialQrLogin provides runtime.officialQrLogin) {
-            DesktopApp(model, titleDragArea,
+            DesktopApp(model, titleDragArea, protectionSnapshot = snapshot,
                 sessionContent = { mounts.desktopSession(UiSessionMount(snapshot, runtime, mediaContent, { model.endSession() })) },
                 guideContent = if (mounts.desktopGuide != null) { { mounts.desktopGuide.invoke(UiGuideMount(snapshot, model.guideScreen.name, model.guideReplay) { screen ->
                     model.view = when (screen) { "Servers" -> DesktopView.Servers; "Assist" -> DesktopView.Assist
