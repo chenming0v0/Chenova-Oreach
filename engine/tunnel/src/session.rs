@@ -81,6 +81,16 @@ impl Node {
             .native
             .call(&Request::new("snapshot", self.0.id, timeout_ms, 0))
     }
+    pub fn rename(
+        &self,
+        hostname: &str,
+        timeout_ms: u32,
+        cancel: Option<&Cancellation>,
+    ) -> Result<Snapshot, Error> {
+        let mut req = Request::new("rename", self.0.id, timeout_ms, cancel_id(cancel));
+        req.hostname = Some(hostname);
+        self.0.native.call(&req)
+    }
     pub fn login_interactive(
         &self,
         timeout_ms: u32,

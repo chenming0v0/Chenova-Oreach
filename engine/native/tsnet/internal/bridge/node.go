@@ -8,12 +8,14 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"tailscale.com/atomicfile"
 	"tailscale.com/client/local"
 	"tailscale.com/envknob"
 	"tailscale.com/ipn"
@@ -86,6 +88,11 @@ func (r *Runtime) create(cfg Config) (HandleResult, error) {
 		return HandleResult{}, fail("io")
 	}
 	dir = dirKey(dir)
+	if hostname, ok, err := readHostnameOverride(dir); err != nil {
+		return HandleResult{}, err
+	} else if ok {
+		cfg.Hostname = hostname
+	}
 	if runtime.GOOS == "android" {
 		if err := configureAndroidLogDir(dir); err != nil {
 			return HandleResult{}, fail("io")
@@ -101,7 +108,8 @@ func (r *Runtime) create(cfg Config) (HandleResult, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	n := &node{runtime: r, ctx: ctx, cancel: cancel, ready: make(chan struct{}), stopped: make(chan struct{}), dir: dir,
 		authGate: make(chan struct{}, 1), measurements: make(map[string]Measurement),
-		server: &tsnet.Server{Dir: dir, Hostname: cfg.Hostname, ControlURL: cfg.ControlURL, Logf: logger.Discard, UserLogf: logger.Discard}}
+		server: &tsnet.Server{Dir: dir, Hostname: cfg.Hostname, ControlURL: cfg.ControlURL,
+			AdvertiseTags: []string{oreachTailnetTag}, Logf: logger.Discard, UserLogf: logger.Discard}}
 	id, err := r.add(0, n)
 	if err != nil {
 		cancel()
@@ -113,6 +121,39 @@ func (r *Runtime) create(cfg Config) (HandleResult, error) {
 	n.id = id
 	return HandleResult{Handle: id}, nil
 }
+
+const hostnameOverrideFile = "oreach-hostname"
+
+func validHostname(hostname string) bool {
+	return hostname != "" && len(hostname) <= 63 && !strings.ContainsAny(hostname, " /\\\r\n")
+}
+
+func readHostnameOverride(dir string) (string, bool, error) {
+	data, err := os.ReadFile(filepath.Join(dir, hostnameOverrideFile))
+	if os.IsNotExist(err) {
+		return "", false, nil
+	}
+	if err != nil || !validHostname(string(data)) {
+		return "", false, fail("io")
+	}
+	return string(data), true, nil
+}
+
+func writeHostnameOverride(dir, hostname string) error {
+	return atomicfile.WriteFile(filepath.Join(dir, hostnameOverrideFile), []byte(hostname), 0600)
+}
+
+func restoreHostnameOverride(dir, hostname string, existed bool) error {
+	path := filepath.Join(dir, hostnameOverrideFile)
+	if existed {
+		return writeHostnameOverride(dir, hostname)
+	}
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
 func (n *node) context(parent context.Context) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(parent)
 	stop := context.AfterFunc(n.ctx, cancel)
@@ -182,7 +223,11 @@ func (n *node) snapshot(ctx context.Context) (Snapshot, error) {
 	out.LoggedIn = st.BackendState == "Running" && st.Self != nil && len(st.TailscaleIPs) > 0 && !st.Self.Expired
 	if out.LoggedIn {
 		out.LoginURL = ""
-		out.Self = &LocalNode{ID: string(st.Self.ID), Name: st.Self.HostName}
+		selfTags := []string{}
+		if st.Self.Tags != nil && st.Self.Tags.Len() > 0 {
+			selfTags = st.Self.Tags.AsSlice()
+		}
+		out.Self = &LocalNode{ID: string(st.Self.ID), Name: st.Self.HostName, Tags: selfTags}
 		user := st.User[st.Self.UserID]
 		out.DisplayName = user.DisplayName
 		if out.DisplayName == "" {
@@ -196,6 +241,9 @@ func (n *node) snapshot(ctx context.Context) (Snapshot, error) {
 	defer n.measureMu.Unlock()
 	live := make(map[string]bool)
 	for _, p := range st.Peer {
+		if p.Tags == nil || !slices.Contains(p.Tags.AsSlice(), oreachTailnetTag) {
+			continue
+		}
 		id := string(p.ID)
 		live[id] = true
 		m, ok := n.measurements[id]
@@ -205,11 +253,14 @@ func (n *node) snapshot(ctx context.Context) (Snapshot, error) {
 		if m.MeasuredAt != nil && time.Now().UnixMilli()-*m.MeasuredAt > 30000 {
 			m.MeasurementState = "stale"
 		}
-		// 用控制面分配的真实用户 ID，不使用设备名、昵称或同一 Tailnet 作为归属证明。
+		// 标签不改变节点创建者 UserID；同账号只按控制面用户 ID 判定。
 		sameAccount := out.LoggedIn && st.Self.UserID != 0 && p.UserID == st.Self.UserID &&
-			!p.Expired && p.AltSharerUserID == 0 &&
-			(st.Self.Tags == nil || st.Self.Tags.Len() == 0) && (p.Tags == nil || p.Tags.Len() == 0)
-		peer := Peer{ID: id, Name: p.HostName, Online: p.Online, SameAccount: sameAccount, Addresses: []string{}, Measurement: m}
+			!p.Expired && p.AltSharerUserID == 0
+		tags := []string{}
+		if p.Tags != nil && p.Tags.Len() > 0 {
+			tags = p.Tags.AsSlice()
+		}
+		peer := Peer{ID: id, Name: p.HostName, Tags: tags, Online: p.Online, SameAccount: sameAccount, Addresses: []string{}, Measurement: m}
 		for _, ip := range p.TailscaleIPs {
 			peer.Addresses = append(peer.Addresses, ip.String())
 		}
@@ -223,6 +274,55 @@ func (n *node) snapshot(ctx context.Context) (Snapshot, error) {
 	sort.Slice(out.Peers, func(i, j int) bool { return out.Peers[i].ID < out.Peers[j].ID })
 	return out, nil
 }
+func (n *node) rename(ctx context.Context, hostname string) (Snapshot, error) {
+	if !validHostname(hostname) {
+		return Snapshot{}, fail("invalid_request")
+	}
+	select {
+	case n.authGate <- struct{}{}:
+		defer func() { <-n.authGate }()
+	case <-ctx.Done():
+		return Snapshot{}, ctx.Err()
+	}
+	st, err := n.status(ctx)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if st.BackendState != "Running" || st.Self == nil || st.Self.Expired {
+		return Snapshot{}, fail("not_logged_in")
+	}
+	previousOverride, hadOverride, err := readHostnameOverride(n.dir)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if err := writeHostnameOverride(n.dir, hostname); err != nil {
+		return Snapshot{}, fail("io")
+	}
+	prefs, err := n.client.EditPrefs(ctx, &ipn.MaskedPrefs{
+		Prefs:       ipn.Prefs{Hostname: hostname},
+		HostnameSet: true,
+	})
+	if err != nil {
+		if restoreErr := restoreHostnameOverride(n.dir, previousOverride, hadOverride); restoreErr != nil {
+			return Snapshot{}, fail("io")
+		}
+		if ctx.Err() != nil {
+			return Snapshot{}, ctx.Err()
+		}
+		return Snapshot{}, fail("auth_failed")
+	}
+	// 注销后重新登录时沿用已保存的主机名。
+	n.server.Hostname = prefs.Hostname
+	snapshot, err := n.snapshot(ctx)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if snapshot.Self != nil {
+		snapshot.Self.Name = prefs.Hostname
+	}
+	return snapshot, nil
+}
+
 func (n *node) auth(ctx context.Context, op, key string) (Snapshot, error) {
 	select {
 	case n.authGate <- struct{}{}:
@@ -246,6 +346,7 @@ func (n *node) auth(ctx context.Context, op, key string) (Snapshot, error) {
 		prefs := ipn.NewPrefs()
 		prefs.ControlURL = n.server.ControlURL
 		prefs.Hostname = n.server.Hostname
+		prefs.AdvertiseTags = n.server.AdvertiseTags
 		prefs.WantRunning = true
 		err = n.client.Start(ctx, ipn.Options{AuthKey: key, UpdatePrefs: prefs})
 		// 与官方 CLI up 一致：Start 设置凭据后仍须触发登录状态机。
@@ -266,6 +367,7 @@ func (n *node) auth(ctx context.Context, op, key string) (Snapshot, error) {
 			prefs := ipn.NewPrefs()
 			prefs.ControlURL = n.server.ControlURL
 			prefs.Hostname = n.server.Hostname
+			prefs.AdvertiseTags = n.server.AdvertiseTags
 			prefs.WantRunning = true
 			err = n.client.Start(ctx, ipn.Options{UpdatePrefs: prefs})
 		}
@@ -327,6 +429,9 @@ func (n *node) peer(ctx context.Context, id, preferredIP string) (netip.Addr, er
 	}
 	for _, p := range st.Peer {
 		if string(p.ID) == id && id != "" {
+			if p.Tags == nil || !slices.Contains(p.Tags.AsSlice(), oreachTailnetTag) {
+				continue
+			}
 			for _, ip := range p.TailscaleIPs {
 				if preferredIP == "" || ip.String() == preferredIP {
 					return ip, nil

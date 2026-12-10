@@ -193,7 +193,7 @@ func (r *Runtime) Call(req Request) (any, error) {
 		return struct{}{}, nil
 	}
 	switch req.Op {
-	case "start", "snapshot", "stop", "login_interactive", "login_auth_key", "logout", "ping", "dial", "listen", "accept":
+	case "start", "snapshot", "stop", "login_interactive", "login_auth_key", "logout", "rename", "ping", "dial", "listen", "accept":
 	default:
 		return nil, fail("invalid_request")
 	}
@@ -234,6 +234,8 @@ func (r *Runtime) Call(req Request) (any, error) {
 		return n.snapshot(ctx)
 	case "login_interactive", "login_auth_key", "logout":
 		return n.auth(ctx, req.Op, req.AuthKey)
+	case "rename":
+		return n.rename(ctx, req.Hostname)
 	case "ping":
 		return n.ping(ctx, req.PeerID, req.IP)
 	case "dial":

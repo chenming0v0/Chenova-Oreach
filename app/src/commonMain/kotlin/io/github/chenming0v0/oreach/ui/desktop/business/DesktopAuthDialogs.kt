@@ -146,7 +146,10 @@ internal fun ColumnScope.LoginTsContent(model: DesktopModel, m: LoginTsModal) {
     var browserError by remember(m) { mutableStateOf<String?>(null) }
     LaunchedEffect(ts.ready, ts.notice, m.waiting, m.busy, ts.busy, m.error) {
         if (m.waiting && m.visible) {
-            if (ts.ready && !m.busy) { model.completeLogin(m); model.showToast("已接入 Tailnet") }
+            if (ts.ready && !m.busy) {
+                model.completeLogin(m)
+                model.showToast(if (ts.appTagAssigned) "已接入 Tailnet" else "已登录 Tailscale；设备标签需由管理员批准后才能互相发现")
+            }
             else if (!m.busy && !ts.busy && ((ts.notice != null && !ts.reconnecting) || m.error != null)) {
                 m.error = m.error ?: ts.notice?.message; m.waiting = false
             }
@@ -169,7 +172,7 @@ internal fun ColumnScope.LoginTsContent(model: DesktopModel, m: LoginTsModal) {
     val waitingForBrowser = m.waiting && !m.keyMode
     val colors = OreachTheme.colors
     DialogTitle(if (waitingForBrowser) "等待授权" else "登录 Tailscale")
-    DialogDesc(if (waitingForBrowser) "请在浏览器完成授权，授权结果会自动更新。" else "不用装 Tailscale 客户端，也不占系统 VPN。")
+    DialogDesc(if (waitingForBrowser) "请在浏览器完成授权，授权结果会自动更新。" else "只需登录 Tailscale；设备互相发现需要管理员批准 Oreach 专用标签。")
     DDialogBody {
         if (waitingForBrowser) {
             Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 6.dp).clip(RoundedCornerShape(18.dp))
@@ -221,16 +224,28 @@ internal fun ColumnScope.LoginTsContent(model: DesktopModel, m: LoginTsModal) {
 
 @Composable
 internal fun ColumnScope.TsDetailContent(model: DesktopModel, m: TsDetailModal) {
+    var hostname by remember(m) { mutableStateOf(model.tsMachine) }
     DialogTitle("Tailscale")
     DialogDesc("进程内 Tailnet · 不占系统 VPN")
     DDialogBody {
         DialogRow("账号", model.tsName)
         DialogRow("状态", model.tsTailnet)
+        DialogRow("设备标签", if (model.snapshot.tailscale.appTagAssigned) "已获管理员批准" else "尚未获管理员批准")
+        if (!model.snapshot.tailscale.appTagAssigned) DialogDesc("请管理员在 Tailscale 策略中授权当前账号申请 tag:mofo-remote，并允许带此标签的设备互访。", 2.dp)
         if (model.tsMachine.isNotBlank()) DialogRow("本机名", model.tsMachine)
+        DialogField("修改本机名", hostname, { if (!m.busy) hostname = it }, "Tailscale 设备名")
+        DialogDesc("名称会同步到 Tailnet，并在应用重启后保留；最多 63 字节，不能含空格、斜杠或反斜杠。设备识别使用专用标签。", 2.dp)
         DialogRow("线路", "优先点对点直连，打不通时走 DERP 中转")
         ErrText(m.error ?: model.snapshot.tailscale.notice?.message)
     }
     BtnRow {
+        DPrimaryButton("保存名称", Modifier.weight(1f), enabled = !m.busy && hostname.isNotBlank() &&
+            hostname.trim().encodeToByteArray().size <= 63 && hostname.trim() != model.tsMachine) {
+            model.submit(m, UiAction.RenameTailscale(hostname.trim())) {
+                hostname = model.tsMachine
+                model.showToast("Tailscale 本机名已更新")
+            }
+        }
         DSecondaryButton("退出登录", Modifier.weight(1f), enabled = !m.busy, danger = true) {
             model.submit(m, UiAction.LogoutTailscale) {
                 if (!model.tsLoggedIn) { model.dismiss(m); model.showToast("已退出 Tailscale") }

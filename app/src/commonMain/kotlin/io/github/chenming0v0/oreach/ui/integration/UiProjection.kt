@@ -29,7 +29,7 @@ fun UiSnapshot.projectDevices(): List<UiDevice> = buildList {
     if (tailscale.loggedIn && none { it.local }) {
         val id = tailscale.selfId ?: connection.info?.deviceId
         if (id != null) {
-            val saved = SavedDevice(id, account.localDevice?.name ?: tailscale.selfName ?: "本机", TAILSCALE_IDENTITY)
+            val saved = SavedDevice(id, tailscale.selfName ?: account.localDevice?.name ?: "本机", TAILSCALE_IDENTITY)
             add(UiDevice(saved.trustKey, saved, account.localDevice?.platform ?: "unknown", tailscale.ready,
                 tailnetHost.listening && media.platform.hostAvailable, "ts", local = true, sourceKeys = localSourceKeys()))
         }

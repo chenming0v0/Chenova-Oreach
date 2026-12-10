@@ -51,6 +51,10 @@ enum Input {
         auth_key: String,
         timeout_ms: Option<u32>,
     },
+    Rename {
+        hostname: String,
+        timeout_ms: Option<u32>,
+    },
     Logout {
         timeout_ms: Option<u32>,
     },
@@ -211,6 +215,13 @@ impl Tunnel {
             Input::LoginInteractive { timeout_ms } => {
                 let t = timeout(timeout_ms)?;
                 r.run(|r, c| r.node.login_interactive(t, Some(c)))
+            }
+            Input::Rename {
+                hostname,
+                timeout_ms,
+            } => {
+                let t = timeout(timeout_ms)?;
+                r.run(|r, c| r.node.rename(&hostname, t, Some(c)))
             }
             Input::LoginAuthKey {
                 auth_key,

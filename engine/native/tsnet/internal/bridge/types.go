@@ -18,6 +18,8 @@ const (
 	MaxHandles  = 4096
 )
 
+const oreachTailnetTag = "tag:mofo-remote"
+
 type Failure struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
@@ -84,6 +86,7 @@ type Request struct {
 	TimeoutMS    int           `json:"timeout_ms,omitempty"`
 	Config       *Config       `json:"config,omitempty"`
 	AuthKey      string        `json:"auth_key,omitempty"`
+	Hostname     string        `json:"hostname,omitempty"`
 	PeerID       string        `json:"peer_id,omitempty"`
 	IP           string        `json:"ip,omitempty"`
 	Port         uint16        `json:"port,omitempty"`
@@ -99,8 +102,9 @@ type HandleResult struct {
 	LocalAddress string `json:"local_address,omitempty"`
 }
 type LocalNode struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID   string   `json:"id"`
+	Name string   `json:"name"`
+	Tags []string `json:"tags"`
 }
 
 type Snapshot struct {
@@ -116,6 +120,7 @@ type Snapshot struct {
 type Peer struct {
 	ID          string   `json:"id"`
 	Name        string   `json:"name"`
+	Tags        []string `json:"tags"`
 	Addresses   []string `json:"addresses"`
 	Online      bool     `json:"online"`
 	SameAccount bool     `json:"same_account"`

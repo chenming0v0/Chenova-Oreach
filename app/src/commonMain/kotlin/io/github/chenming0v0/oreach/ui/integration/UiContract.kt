@@ -35,6 +35,7 @@ sealed interface UiAction {
     data object LoginTailscale : UiAction
     data class LoginTailscaleKey(val key: String) : UiAction
     data object LogoutTailscale : UiAction
+    data class RenameTailscale(val hostname: String) : UiAction
     data class IssueAssistCode(val profileId: String) : UiAction
     data class Discover(val device: SavedDevice, val port: String = "") : UiAction
     data class CancelDiscovery(val deviceKey: String) : UiAction

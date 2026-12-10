@@ -2,6 +2,12 @@
 
 遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.5-beta.4] - 2026-12-10
+
+- Tailscale 设备按 `tag:mofo-remote` 标签识别，过滤 Tailnet 中未标记的个人设备；只登录 Tailscale 即可使用。
+- 桌面和手机端支持修改本机 Tailscale 名称，名称同步到 Tailnet 并在重启、重新登录后保留。
+- 显示专用标签的管理员授权状态与策略配置提示。
+
 ## [0.5-beta.3] - 2026-12-09
 
 - Windows 新增系统托盘图标与快捷菜单，支持显示主界面、打开设置、锁定本机、帮助与反馈、查看新版本和退出。

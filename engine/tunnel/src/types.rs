@@ -25,11 +25,15 @@ pub struct Snapshot {
 pub struct LocalNode {
     pub id: String,
     pub name: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Peer {
     pub id: String,
     pub name: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
     pub addresses: Vec<String>,
     pub online: bool,
     #[serde(default)]
@@ -104,6 +108,8 @@ pub(crate) struct Request<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auth_key: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub hostname: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub peer_id: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ip: Option<&'a str>,
@@ -123,6 +129,7 @@ impl<'a> Request<'a> {
             cancel_id,
             config: None,
             auth_key: None,
+            hostname: None,
             peer_id: None,
             ip: None,
             network: None,

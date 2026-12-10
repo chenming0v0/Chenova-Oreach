@@ -84,12 +84,17 @@ func login(t *testing.T, r *Runtime, c *testcontrol.Server, id uint64) Snapshot 
 }
 func TestOfficialControlTCPUDPIdentity(t *testing.T) {
 	c := control(t, true, "")
+	c.TagOwners = map[string][]string{oreachTailnetTag: []string{"test-user"}}
 	r := NewRuntime()
 	root := t.TempDir()
 	a := makeNode(t, r, filepath.Join(root, "a"), "ci-a", c.HTTPTestServer.URL)
 	b := makeNode(t, r, filepath.Join(root, "b"), "ci-b", c.HTTPTestServer.URL)
+	personal := makeNode(t, r, filepath.Join(root, "personal"), "ci-personal", c.HTTPTestServer.URL)
+	personalNode, _ := r.getNode(personal)
+	personalNode.server.AdvertiseTags = nil
 	sa := login(t, r, c, a)
 	sb := login(t, r, c, b)
+	sp := login(t, r, c, personal)
 	if sa.DisplayName == "" || sb.DisplayName == "" {
 		t.Fatal("实际身份显示名为空")
 	}
@@ -110,10 +115,40 @@ func TestOfficialControlTCPUDPIdentity(t *testing.T) {
 	if sa.Self == nil || sb.Self == nil || sa.Self.ID == sb.Self.ID || sb.Self.ID != peer.ID || sa.Self.Name != "ci-a" {
 		t.Fatal("本机TS身份未与对端节点身份一致")
 	}
+	hasOreachTag := func(tags []string) bool {
+		for _, tag := range tags {
+			if tag == oreachTailnetTag {
+				return true
+			}
+		}
+		return false
+	}
+	if !hasOreachTag(sa.Self.Tags) || !hasOreachTag(sb.Self.Tags) || !hasOreachTag(peer.Tags) {
+		t.Fatal("Oreach Tailscale 标签未应用到本机或 peer 快照")
+	}
+	if !peer.SameAccount {
+		t.Fatal("Oreach 标签影响了基于控制面用户 ID 的同账号判定")
+	}
+	if sp.Self == nil || len(sp.Self.Tags) != 0 {
+		t.Fatal("测试用个人节点意外获得 Oreach 标签")
+	}
+	for _, p := range sa.Peers {
+		if p.ID == sp.Self.ID {
+			t.Fatal("未标记的 Tailscale 设备进入 peer 快照")
+		}
+	}
+	localNode, _ := r.getNode(a)
+	if _, err := localNode.peer(context.Background(), sp.Self.ID, ""); err == nil || publicError(err).Code != "peer_unavailable" {
+		t.Fatal("未标记的 Tailscale 设备仍可作为连接目标")
+	}
+	renamed := invoke[Snapshot](t, r, Request{Op: "rename", Handle: a, Hostname: "renamed-a", TimeoutMS: 10000})
+	if renamed.Self == nil || renamed.Self.Name != "renamed-a" {
+		t.Fatal("Tailscale 本机名称未通过 LocalAPI 更新")
+	}
 	poll(t, r, b, func(s Snapshot) bool {
 		for _, p := range s.Peers {
 			for _, ip := range p.Addresses {
-				if ip == sa.LocalAddresses[0] {
+				if ip == sa.LocalAddresses[0] && p.Name == "renamed-a" {
 					return true
 				}
 			}
@@ -219,6 +254,9 @@ func TestOfficialControlTCPUDPIdentity(t *testing.T) {
 	if resumed.LocalAddresses[0] != sa.LocalAddresses[0] {
 		t.Fatal("持久身份未恢复")
 	}
+	if resumed.Self == nil || resumed.Self.Name != "renamed-a" {
+		t.Fatal("重启后没有恢复已保存的 Tailscale 设备名")
+	}
 	loggedOut := invoke[Snapshot](t, r, Request{Op: "logout", Handle: again, TimeoutMS: 10000})
 	if loggedOut.LoggedIn {
 		t.Fatal("注销仍显示已登录")
@@ -229,6 +267,13 @@ func TestOfficialControlTCPUDPIdentity(t *testing.T) {
 	pending := invoke[Snapshot](t, r, Request{Op: "login_interactive", Handle: restarted, TimeoutMS: 10000})
 	if pending.LoggedIn || pending.LoginURL == "" {
 		t.Fatal("注销后复用目录不得自动恢复授权")
+	}
+	if !c.CompleteAuth(pending.LoginURL) {
+		t.Fatal("注销后重新授权失败")
+	}
+	relogged := poll(t, r, restarted, func(s Snapshot) bool { return s.LoggedIn })
+	if relogged.Self == nil || relogged.Self.Name != "renamed-a" {
+		t.Fatal("注销后重新登录没有恢复已保存的 Tailscale 设备名")
 	}
 }
 func readMessage(t *testing.T, r *Runtime, id uint64, size int, network string) ([]byte, string) {

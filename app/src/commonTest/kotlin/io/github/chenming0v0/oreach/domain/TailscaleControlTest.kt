@@ -14,7 +14,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 internal fun tunnelSnapshot(loggedIn: Boolean = true, name: String = "actual-user", url: String = "") =
-    """{"logged_in":$loggedIn,"display_name":"$name","login_url":"$url","backend_state":"${if (loggedIn) "Running" else "NeedsLogin"}","local_addresses":["100.64.0.1"],"peers":[{"id":"node-peer","name":"实际电脑","addresses":["100.64.0.2"],"online":true,"path":"derp","rtt_ms":25.5,"measured_at":1000000,"measurement_state":"ok","derp_region":"test-region","target_ip":"100.64.0.2"}]}"""
+    """{"logged_in":$loggedIn,"display_name":"$name","login_url":"$url","backend_state":"${if (loggedIn) "Running" else "NeedsLogin"}","local_addresses":["100.64.0.1"],"self":{"id":"node-local","name":"ts-user","tags":["tag:mofo-remote"]},"peers":[{"id":"node-peer","name":"实际电脑","addresses":["100.64.0.2"],"tags":["tag:mofo-remote"],"online":true,"path":"derp","rtt_ms":25.5,"measured_at":1000000,"measurement_state":"ok","derp_region":"test-region","target_ip":"100.64.0.2"},{"id":"unrelated-peer","name":"私人设备","addresses":["100.64.0.3"],"tags":["tag:other"],"online":true,"path":"unknown","measurement_state":"unmeasured"}]}"""
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TailscaleControlTest {
@@ -51,6 +51,22 @@ class TailscaleControlTest {
         assertNull(store.state.value.loginUrl)
         assertEquals(LatencyTarget.Device, store.state.value.peers.single().latency?.target)
         assertEquals("100.64.0.2", store.state.value.peers.single().targetIp)
+    }
+
+    @Test fun onlyOreachTaggedPeersAreExposed() {
+        val state = readTailscale(parseObject(tunnelSnapshot()), TailscaleState(), 1_000_000)
+        assertTrue(state.appTagAssigned)
+        assertEquals(listOf("node-peer"), state.peers.map { it.id })
+    }
+
+    @Test fun renameSelfSendsTheTailscaleHostname() = runTest {
+        val engine = Engine(); engine.response = tunnelSnapshot()
+        val store = TailscaleStore(engine, this)
+        store.renameSelf("renamed-host"); runCurrent()
+        val request = engine.calls.single().second
+        assertEquals("rename", request.text("op"))
+        assertEquals("renamed-host", request.text("hostname"))
+        assertTrue(store.state.value.appTagAssigned)
     }
 
     @Test fun missingPlatformConfigurationShowsSpecificFailureWithoutInventedIdentity() = runTest {

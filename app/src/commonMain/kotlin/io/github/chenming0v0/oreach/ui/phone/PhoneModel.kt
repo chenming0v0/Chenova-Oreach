@@ -266,7 +266,7 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
         set(value) { if (!value) logoutTailscale() else unavailable("请使用 Tailscale 授权动作") }
     val tsName get() = snapshot.tailscale.displayName
     val tsTailnet get() = if (snapshot.tailscale.reconnecting) "正在重连" else snapshot.tailscale.backendState
-    val tsMachine get() = snapshot.account.localDevice?.name.orEmpty()
+    val tsMachine get() = snapshot.tailscale.selfName ?: snapshot.account.localDevice?.name.orEmpty()
     /** 服务器列表只读投影；配置变更统一交给 SaveProfile。 */
     val servers: List<PhoneServer> get() = snapshot.phoneServers()
     var display: String

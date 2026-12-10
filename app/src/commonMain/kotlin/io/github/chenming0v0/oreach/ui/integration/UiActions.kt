@@ -59,6 +59,7 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
         if (ready is UiResult.Unavailable) ready else tunnelOperation { tunnels.loginAuthKey(action.key) }
     }
     UiAction.LogoutTailscale -> tunnelOperation { tunnels.logout() }
+    is UiAction.RenameTailscale -> tunnelOperation { tunnels.renameSelf(action.hostname) }
     is UiAction.IssueAssistCode -> connectionGate.withLock {
         val profile = accounts.state.value.controls[action.profileId]
         if (profile?.listeningAt(clock() / 1000) != true || !media.available(MediaRole.Host)) UiResult.Unavailable("本机被控尚未就绪")

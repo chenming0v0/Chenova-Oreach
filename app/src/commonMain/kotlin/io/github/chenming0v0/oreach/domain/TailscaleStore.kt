@@ -26,6 +26,11 @@ class TailscaleStore(private val engine: EnginePort, private val scope: Coroutin
         put("auth_key", key.trim())
     }
     fun logout() = snapshotOperation("logout")
+    fun renameSelf(hostname: String) = snapshotOperation("rename") {
+        val name = hostname.trim()
+        if (name.isBlank()) throw InputFailure("invalid_input")
+        put("hostname", name)
+    }
 
     fun ping(peerId: String, ip: String? = null, timeoutMs: Int = 10_000) = act() {
         if (!mutable.value.ready || mutable.value.peers.none { it.id == peerId && it.online }) throw InputFailure("route_unavailable")
