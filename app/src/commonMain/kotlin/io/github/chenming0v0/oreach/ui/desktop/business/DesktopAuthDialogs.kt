@@ -148,7 +148,8 @@ internal fun ColumnScope.LoginTsContent(model: DesktopModel, m: LoginTsModal) {
         if (m.waiting && m.visible) {
             if (ts.ready && !m.busy) {
                 model.completeLogin(m)
-                model.showToast(if (ts.appTagAssigned) "已接入 Tailnet" else "已登录 Tailscale；设备标签需由管理员批准后才能互相发现")
+                model.openModal(TsDetailModal())
+                model.showToast("已接入 Tailnet，设备名后缀由应用自动维护")
             }
             else if (!m.busy && !ts.busy && ((ts.notice != null && !ts.reconnecting) || m.error != null)) {
                 m.error = m.error ?: ts.notice?.message; m.waiting = false
@@ -172,7 +173,7 @@ internal fun ColumnScope.LoginTsContent(model: DesktopModel, m: LoginTsModal) {
     val waitingForBrowser = m.waiting && !m.keyMode
     val colors = OreachTheme.colors
     DialogTitle(if (waitingForBrowser) "等待授权" else "登录 Tailscale")
-    DialogDesc(if (waitingForBrowser) "请在浏览器完成授权，授权结果会自动更新。" else "只需登录 Tailscale；设备互相发现需要管理员批准 Oreach 专用标签。")
+    DialogDesc(if (waitingForBrowser) "请在浏览器完成授权，授权结果会自动更新。" else "只需登录 Tailscale，应用会自动给设备名添加 -mofo 后缀。")
     DDialogBody {
         if (waitingForBrowser) {
             Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 6.dp).clip(RoundedCornerShape(18.dp))
@@ -230,17 +231,17 @@ internal fun ColumnScope.TsDetailContent(model: DesktopModel, m: TsDetailModal) 
     DDialogBody {
         DialogRow("账号", model.tsName)
         DialogRow("状态", model.tsTailnet)
-        DialogRow("设备标签", if (model.snapshot.tailscale.appTagAssigned) "已获管理员批准" else "尚未获管理员批准")
-        if (!model.snapshot.tailscale.appTagAssigned) DialogDesc("请管理员在 Tailscale 策略中授权当前账号申请 tag:mofo-remote，并允许带此标签的设备互访。", 2.dp)
+        DialogRow("设备标识后缀", TAILSCALE_DEVICE_SUFFIX)
+        DialogDesc(TAILSCALE_NAME_HINT, 2.dp)
         if (model.tsMachine.isNotBlank()) DialogRow("本机名", model.tsMachine)
         DialogField("修改本机名", hostname, { if (!m.busy) hostname = it }, "Tailscale 设备名")
-        DialogDesc("名称会同步到 Tailnet，并在应用重启后保留；最多 63 字节，不能含空格、斜杠或反斜杠。设备识别使用专用标签。", 2.dp)
+        DialogDesc("名称会同步到 Tailnet，并在重启后保留。应用自动保留 -mofo 后缀，总长最多 63 字节，不能含空格、斜杠或反斜杠；超长名称会截短。", 2.dp)
         DialogRow("线路", "优先点对点直连，打不通时走 DERP 中转")
         ErrText(m.error ?: model.snapshot.tailscale.notice?.message)
     }
     BtnRow {
         DPrimaryButton("保存名称", Modifier.weight(1f), enabled = !m.busy && hostname.isNotBlank() &&
-            hostname.trim().encodeToByteArray().size <= 63 && hostname.trim() != model.tsMachine) {
+            tailscaleHostname(hostname) != model.tsMachine) {
             model.submit(m, UiAction.RenameTailscale(hostname.trim())) {
                 hostname = model.tsMachine
                 model.showToast("Tailscale 本机名已更新")

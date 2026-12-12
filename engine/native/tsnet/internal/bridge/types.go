@@ -18,7 +18,7 @@ const (
 	MaxHandles  = 4096
 )
 
-const oreachTailnetTag = "tag:mofo-remote"
+const oreachDeviceSuffix = "-mofo"
 
 type Failure struct {
 	Code    string `json:"code"`
@@ -102,9 +102,8 @@ type HandleResult struct {
 	LocalAddress string `json:"local_address,omitempty"`
 }
 type LocalNode struct {
-	ID   string   `json:"id"`
-	Name string   `json:"name"`
-	Tags []string `json:"tags"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 type Snapshot struct {
@@ -120,7 +119,6 @@ type Snapshot struct {
 type Peer struct {
 	ID          string   `json:"id"`
 	Name        string   `json:"name"`
-	Tags        []string `json:"tags"`
 	Addresses   []string `json:"addresses"`
 	Online      bool     `json:"online"`
 	SameAccount bool     `json:"same_account"`

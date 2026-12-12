@@ -5,7 +5,22 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
 const val TAILSCALE_IDENTITY = "builtin:tailscale"
-const val TAILSCALE_APP_TAG = "tag:mofo-remote"
+const val TAILSCALE_DEVICE_SUFFIX = "-mofo"
+const val TAILSCALE_NAME_HINT = "请在本应用内修改设备名。末尾的 -mofo 用于识别远程设备，请勿在 Tailscale 管理后台移除此后缀，否则设备会从列表中消失。"
+
+fun tailscaleHostname(value: String): String {
+    var base = value.trim()
+    if (base.isEmpty()) return ""
+    while (base.endsWith(TAILSCALE_DEVICE_SUFFIX, ignoreCase = true)) base = base.dropLast(TAILSCALE_DEVICE_SUFFIX.length)
+    val bytes = base.encodeToByteArray()
+    val limit = 63 - TAILSCALE_DEVICE_SUFFIX.length
+    if (bytes.size > limit) {
+        var end = limit
+        while (end > 0 && (bytes[end].toInt() and 0xc0) == 0x80) end--
+        base = bytes.copyOf(end).decodeToString()
+    }
+    return base.trimEnd('-').ifEmpty { "oreach" } + TAILSCALE_DEVICE_SUFFIX
+}
 
 data class TailscalePeer(val id: String, val name: String, val addresses: List<String>, val online: Boolean,
     val path: String, val latency: LatencySample?, val targetIp: String?)
@@ -15,7 +30,7 @@ data class TailscaleState(
     val loginUrl: String? = null, val backendState: String = "未初始化", val addresses: List<String> = emptyList(),
     val peers: List<TailscalePeer> = emptyList(), val loginAt: Long = 0, val busy: Boolean = false, val notice: Notice? = null,
     val selfId: String? = null, val selfName: String? = null,
-    val appTagAssigned: Boolean = false, val reconnecting: Boolean = false,
+    val reconnecting: Boolean = false,
 ) {
     val ready: Boolean get() = loggedIn && !reconnecting
     val identityKnown: Boolean get() = loggedIn || (initialized && !reconnecting)
@@ -25,9 +40,6 @@ data class TailscaleState(
 
 internal fun JsonObject.stringList(key: String): List<String> = (get(key) as? JsonArray ?: throw InputFailure("invalid_response"))
     .map { (it as? kotlinx.serialization.json.JsonPrimitive)?.content ?: throw InputFailure("invalid_response") }
-
-internal fun JsonObject.stringListOrEmpty(key: String): List<String> =
-    if (get(key) == null) emptyList() else stringList(key)
 
 internal fun readMeasurement(value: JsonObject, target: LatencyTarget, targetId: String): LatencySample? {
     val state = value.requiredText("measurement_state")
@@ -45,13 +57,12 @@ internal fun readTailscale(value: JsonObject, previous: TailscaleState, now: Lon
     val name = value.text("display_name").orEmpty()
     val backend = value.requiredText("backend_state")
     if (loggedIn && backend != "Running") throw InputFailure("invalid_response")
-    val selfTags = (value["self"] as? JsonObject)?.stringListOrEmpty("tags").orEmpty()
     val peers = (value["peers"] as? JsonArray ?: throw InputFailure("invalid_response")).mapNotNull {
         val peer = it as? JsonObject ?: throw InputFailure("invalid_response")
-        val tags = peer.stringListOrEmpty("tags")
-        if (TAILSCALE_APP_TAG !in tags) return@mapNotNull null
+        val hostname = peer.requiredText("name")
+        if (!hostname.removeSuffix(".").endsWith(TAILSCALE_DEVICE_SUFFIX, ignoreCase = true)) return@mapNotNull null
         val id = peer.requiredText("id")
-        TailscalePeer(id, peer.requiredText("name"), peer.stringList("addresses"), peer.flag("online"),
+        TailscalePeer(id, hostname, peer.stringList("addresses"), peer.flag("online"),
             peer.requiredText("path"), readMeasurement(peer, LatencyTarget.Device, id), peer.text("target_ip"))
     }
     val url = value.text("login_url")?.takeIf { it.isNotBlank() }
@@ -64,6 +75,5 @@ internal fun readTailscale(value: JsonObject, previous: TailscaleState, now: Lon
         selfId = if (loggedIn) (value["self"] as? JsonObject)?.text("id") else null,
         selfName = if (loggedIn) (value["self"] as? JsonObject)?.text("name") else null,
         peers = if (loggedIn) peers else emptyList(),
-        appTagAssigned = loggedIn && TAILSCALE_APP_TAG in selfTags,
         loginAt = if (loggedIn && previous.loggedIn && previous.displayName == name) previous.loginAt else now)
 }

@@ -84,14 +84,13 @@ func login(t *testing.T, r *Runtime, c *testcontrol.Server, id uint64) Snapshot 
 }
 func TestOfficialControlTCPUDPIdentity(t *testing.T) {
 	c := control(t, true, "")
-	c.TagOwners = map[string][]string{oreachTailnetTag: []string{"test-user"}}
 	r := NewRuntime()
 	root := t.TempDir()
 	a := makeNode(t, r, filepath.Join(root, "a"), "ci-a", c.HTTPTestServer.URL)
 	b := makeNode(t, r, filepath.Join(root, "b"), "ci-b", c.HTTPTestServer.URL)
 	personal := makeNode(t, r, filepath.Join(root, "personal"), "ci-personal", c.HTTPTestServer.URL)
 	personalNode, _ := r.getNode(personal)
-	personalNode.server.AdvertiseTags = nil
+	personalNode.server.Hostname = "ci-personal"
 	sa := login(t, r, c, a)
 	sb := login(t, r, c, b)
 	sp := login(t, r, c, personal)
@@ -112,43 +111,35 @@ func TestOfficialControlTCPUDPIdentity(t *testing.T) {
 		}
 		return false
 	})
-	if sa.Self == nil || sb.Self == nil || sa.Self.ID == sb.Self.ID || sb.Self.ID != peer.ID || sa.Self.Name != "ci-a" {
+	if sa.Self == nil || sb.Self == nil || sa.Self.ID == sb.Self.ID || sb.Self.ID != peer.ID || sa.Self.Name != "ci-a-mofo" {
 		t.Fatal("本机TS身份未与对端节点身份一致")
 	}
-	hasOreachTag := func(tags []string) bool {
-		for _, tag := range tags {
-			if tag == oreachTailnetTag {
-				return true
-			}
-		}
-		return false
-	}
-	if !hasOreachTag(sa.Self.Tags) || !hasOreachTag(sb.Self.Tags) || !hasOreachTag(peer.Tags) {
-		t.Fatal("Oreach Tailscale 标签未应用到本机或 peer 快照")
+	if !isOreachHostname(sa.Self.Name) || !isOreachHostname(sb.Self.Name) || !isOreachHostname(peer.Name) {
+		t.Fatal("Oreach Tailscale 后缀未应用到本机或 peer 快照")
 	}
 	if !peer.SameAccount {
-		t.Fatal("Oreach 标签影响了基于控制面用户 ID 的同账号判定")
+		t.Fatal("名称后缀影响了基于控制面用户 ID 的同账号判定")
 	}
-	if sp.Self == nil || len(sp.Self.Tags) != 0 {
-		t.Fatal("测试用个人节点意外获得 Oreach 标签")
+	if sp.Self == nil || isOreachHostname(sp.Self.Name) {
+		t.Fatal("测试用个人节点意外获得 Oreach 后缀")
 	}
 	for _, p := range sa.Peers {
 		if p.ID == sp.Self.ID {
-			t.Fatal("未标记的 Tailscale 设备进入 peer 快照")
+			t.Fatal("没有后缀的 Tailscale 设备进入 peer 快照")
 		}
 	}
 	localNode, _ := r.getNode(a)
 	if _, err := localNode.peer(context.Background(), sp.Self.ID, ""); err == nil || publicError(err).Code != "peer_unavailable" {
-		t.Fatal("未标记的 Tailscale 设备仍可作为连接目标")
+		t.Fatal("没有后缀的 Tailscale 设备仍可作为连接目标")
 	}
 	renamed := invoke[Snapshot](t, r, Request{Op: "rename", Handle: a, Hostname: "renamed-a", TimeoutMS: 10000})
-	if renamed.Self == nil || renamed.Self.Name != "renamed-a" {
+	if renamed.Self == nil || renamed.Self.Name != "renamed-a-mofo" {
 		t.Fatal("Tailscale 本机名称未通过 LocalAPI 更新")
 	}
 	poll(t, r, b, func(s Snapshot) bool {
 		for _, p := range s.Peers {
 			for _, ip := range p.Addresses {
-				if ip == sa.LocalAddresses[0] && p.Name == "renamed-a" {
+				if ip == sa.LocalAddresses[0] && p.Name == "renamed-a-mofo" {
 					return true
 				}
 			}
@@ -249,13 +240,20 @@ func TestOfficialControlTCPUDPIdentity(t *testing.T) {
 	invoke[Snapshot](t, r, Request{Op: "stop", Handle: a, TimeoutMS: 10000})
 	invoke[Snapshot](t, r, Request{Op: "stop", Handle: a, TimeoutMS: 10000})
 	r.Close(a)
+	// 模拟 Beta 4 保存的不带后缀名称，升级时沿用名称并自动迁移。
+	if err := writeHostnameOverride(filepath.Join(root, "a"), "renamed-a"); err != nil {
+		t.Fatal(err)
+	}
 	again := makeNode(t, r, filepath.Join(root, "a"), "ci-a", c.HTTPTestServer.URL)
 	resumed := poll(t, r, again, func(s Snapshot) bool { return s.LoggedIn })
 	if resumed.LocalAddresses[0] != sa.LocalAddresses[0] {
 		t.Fatal("持久身份未恢复")
 	}
-	if resumed.Self == nil || resumed.Self.Name != "renamed-a" {
+	if resumed.Self == nil || resumed.Self.Name != "renamed-a-mofo" {
 		t.Fatal("重启后没有恢复已保存的 Tailscale 设备名")
+	}
+	if saved, exists, err := readHostnameOverride(filepath.Join(root, "a")); err != nil || !exists || saved != "renamed-a-mofo" {
+		t.Fatal("旧版 Tailscale 设备名未持久迁移")
 	}
 	loggedOut := invoke[Snapshot](t, r, Request{Op: "logout", Handle: again, TimeoutMS: 10000})
 	if loggedOut.LoggedIn {
@@ -272,7 +270,7 @@ func TestOfficialControlTCPUDPIdentity(t *testing.T) {
 		t.Fatal("注销后重新授权失败")
 	}
 	relogged := poll(t, r, restarted, func(s Snapshot) bool { return s.LoggedIn })
-	if relogged.Self == nil || relogged.Self.Name != "renamed-a" {
+	if relogged.Self == nil || relogged.Self.Name != "renamed-a-mofo" {
 		t.Fatal("注销后重新登录没有恢复已保存的 Tailscale 设备名")
 	}
 }

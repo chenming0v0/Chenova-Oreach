@@ -8,14 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"sort"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"tailscale.com/atomicfile"
 	"tailscale.com/client/local"
 	"tailscale.com/envknob"
 	"tailscale.com/ipn"
@@ -59,7 +56,11 @@ func (r *Runtime) create(cfg Config) (HandleResult, error) {
 	if cfg.ControlURL == "" {
 		cfg.ControlURL = "https://controlplane.tailscale.com"
 	}
-	if !filepath.IsAbs(cfg.StateDir) || cfg.Hostname == "" || len(cfg.Hostname) > 63 || strings.ContainsAny(cfg.Hostname, " /\\\r\n") {
+	if !filepath.IsAbs(cfg.StateDir) || cfg.Hostname == "" {
+		return HandleResult{}, fail("invalid_request")
+	}
+	cfg.Hostname = oreachHostname(cfg.Hostname)
+	if !validHostname(cfg.Hostname) {
 		return HandleResult{}, fail("invalid_request")
 	}
 	if cfg.ControlURL != "" {
@@ -91,7 +92,15 @@ func (r *Runtime) create(cfg Config) (HandleResult, error) {
 	if hostname, ok, err := readHostnameOverride(dir); err != nil {
 		return HandleResult{}, err
 	} else if ok {
-		cfg.Hostname = hostname
+		cfg.Hostname = oreachHostname(hostname)
+		if !validHostname(cfg.Hostname) {
+			return HandleResult{}, fail("invalid_request")
+		}
+		if cfg.Hostname != hostname {
+			if err := writeHostnameOverride(dir, cfg.Hostname); err != nil {
+				return HandleResult{}, fail("io")
+			}
+		}
 	}
 	if runtime.GOOS == "android" {
 		if err := configureAndroidLogDir(dir); err != nil {
@@ -109,7 +118,7 @@ func (r *Runtime) create(cfg Config) (HandleResult, error) {
 	n := &node{runtime: r, ctx: ctx, cancel: cancel, ready: make(chan struct{}), stopped: make(chan struct{}), dir: dir,
 		authGate: make(chan struct{}, 1), measurements: make(map[string]Measurement),
 		server: &tsnet.Server{Dir: dir, Hostname: cfg.Hostname, ControlURL: cfg.ControlURL,
-			AdvertiseTags: []string{oreachTailnetTag}, Logf: logger.Discard, UserLogf: logger.Discard}}
+			Logf: logger.Discard, UserLogf: logger.Discard}}
 	id, err := r.add(0, n)
 	if err != nil {
 		cancel()
@@ -120,38 +129,6 @@ func (r *Runtime) create(cfg Config) (HandleResult, error) {
 	}
 	n.id = id
 	return HandleResult{Handle: id}, nil
-}
-
-const hostnameOverrideFile = "oreach-hostname"
-
-func validHostname(hostname string) bool {
-	return hostname != "" && len(hostname) <= 63 && !strings.ContainsAny(hostname, " /\\\r\n")
-}
-
-func readHostnameOverride(dir string) (string, bool, error) {
-	data, err := os.ReadFile(filepath.Join(dir, hostnameOverrideFile))
-	if os.IsNotExist(err) {
-		return "", false, nil
-	}
-	if err != nil || !validHostname(string(data)) {
-		return "", false, fail("io")
-	}
-	return string(data), true, nil
-}
-
-func writeHostnameOverride(dir, hostname string) error {
-	return atomicfile.WriteFile(filepath.Join(dir, hostnameOverrideFile), []byte(hostname), 0600)
-}
-
-func restoreHostnameOverride(dir, hostname string, existed bool) error {
-	path := filepath.Join(dir, hostnameOverrideFile)
-	if existed {
-		return writeHostnameOverride(dir, hostname)
-	}
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	return nil
 }
 
 func (n *node) context(parent context.Context) (context.Context, context.CancelFunc) {
@@ -223,11 +200,7 @@ func (n *node) snapshot(ctx context.Context) (Snapshot, error) {
 	out.LoggedIn = st.BackendState == "Running" && st.Self != nil && len(st.TailscaleIPs) > 0 && !st.Self.Expired
 	if out.LoggedIn {
 		out.LoginURL = ""
-		selfTags := []string{}
-		if st.Self.Tags != nil && st.Self.Tags.Len() > 0 {
-			selfTags = st.Self.Tags.AsSlice()
-		}
-		out.Self = &LocalNode{ID: string(st.Self.ID), Name: st.Self.HostName, Tags: selfTags}
+		out.Self = &LocalNode{ID: string(st.Self.ID), Name: st.Self.HostName}
 		user := st.User[st.Self.UserID]
 		out.DisplayName = user.DisplayName
 		if out.DisplayName == "" {
@@ -241,7 +214,7 @@ func (n *node) snapshot(ctx context.Context) (Snapshot, error) {
 	defer n.measureMu.Unlock()
 	live := make(map[string]bool)
 	for _, p := range st.Peer {
-		if p.Tags == nil || !slices.Contains(p.Tags.AsSlice(), oreachTailnetTag) {
+		if !isOreachHostname(p.HostName) {
 			continue
 		}
 		id := string(p.ID)
@@ -253,14 +226,10 @@ func (n *node) snapshot(ctx context.Context) (Snapshot, error) {
 		if m.MeasuredAt != nil && time.Now().UnixMilli()-*m.MeasuredAt > 30000 {
 			m.MeasurementState = "stale"
 		}
-		// 标签不改变节点创建者 UserID；同账号只按控制面用户 ID 判定。
+		// 同账号只按控制面用户 ID 判定。
 		sameAccount := out.LoggedIn && st.Self.UserID != 0 && p.UserID == st.Self.UserID &&
 			!p.Expired && p.AltSharerUserID == 0
-		tags := []string{}
-		if p.Tags != nil && p.Tags.Len() > 0 {
-			tags = p.Tags.AsSlice()
-		}
-		peer := Peer{ID: id, Name: p.HostName, Tags: tags, Online: p.Online, SameAccount: sameAccount, Addresses: []string{}, Measurement: m}
+		peer := Peer{ID: id, Name: p.HostName, Online: p.Online, SameAccount: sameAccount, Addresses: []string{}, Measurement: m}
 		for _, ip := range p.TailscaleIPs {
 			peer.Addresses = append(peer.Addresses, ip.String())
 		}
@@ -275,6 +244,7 @@ func (n *node) snapshot(ctx context.Context) (Snapshot, error) {
 	return out, nil
 }
 func (n *node) rename(ctx context.Context, hostname string) (Snapshot, error) {
+	hostname = oreachHostname(hostname)
 	if !validHostname(hostname) {
 		return Snapshot{}, fail("invalid_request")
 	}
@@ -346,7 +316,6 @@ func (n *node) auth(ctx context.Context, op, key string) (Snapshot, error) {
 		prefs := ipn.NewPrefs()
 		prefs.ControlURL = n.server.ControlURL
 		prefs.Hostname = n.server.Hostname
-		prefs.AdvertiseTags = n.server.AdvertiseTags
 		prefs.WantRunning = true
 		err = n.client.Start(ctx, ipn.Options{AuthKey: key, UpdatePrefs: prefs})
 		// 与官方 CLI up 一致：Start 设置凭据后仍须触发登录状态机。
@@ -367,7 +336,6 @@ func (n *node) auth(ctx context.Context, op, key string) (Snapshot, error) {
 			prefs := ipn.NewPrefs()
 			prefs.ControlURL = n.server.ControlURL
 			prefs.Hostname = n.server.Hostname
-			prefs.AdvertiseTags = n.server.AdvertiseTags
 			prefs.WantRunning = true
 			err = n.client.Start(ctx, ipn.Options{UpdatePrefs: prefs})
 		}
@@ -429,7 +397,7 @@ func (n *node) peer(ctx context.Context, id, preferredIP string) (netip.Addr, er
 	}
 	for _, p := range st.Peer {
 		if string(p.ID) == id && id != "" {
-			if p.Tags == nil || !slices.Contains(p.Tags.AsSlice(), oreachTailnetTag) {
+			if !isOreachHostname(p.HostName) {
 				continue
 			}
 			for _, ip := range p.TailscaleIPs {

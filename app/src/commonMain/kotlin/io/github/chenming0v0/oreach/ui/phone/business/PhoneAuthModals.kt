@@ -192,7 +192,8 @@ internal fun LoginTsModal(state: PhoneUiState, modal: PhoneModal.LoginTs) {
         if (modal.waiting && !modal.closing) {
             if (tunnel.ready && !modal.pending) {
                 state.finishLogin(modal)
-                state.toast(if (tunnel.appTagAssigned) "已接入 Tailnet" else "已登录 Tailscale；设备标签需由管理员批准后才能互相发现")
+                state.push(PhoneModal.TsDetail())
+                state.toast("已接入 Tailnet，设备名后缀由应用自动维护")
             }
             else tunnel.loginUrl?.let { url -> if (openedUrl != url) { openedUrl = url; openLogin(url) } }
         }
@@ -200,7 +201,7 @@ internal fun LoginTsModal(state: PhoneUiState, modal: PhoneModal.LoginTs) {
     DisposableEffect(modal) { onDispose { modal.key = "" } }
     BusinessDialog(onDismiss = state::pop) {
         DialogTitle(if (modal.waiting) "等待授权" else "登录 Tailscale")
-        DialogDesc(if (modal.waiting) "请在浏览器完成授权，授权结果会自动更新。" else "只需登录 Tailscale；设备互相发现需要管理员批准 Oreach 专用标签。")
+        DialogDesc(if (modal.waiting) "请在浏览器完成授权，授权结果会自动更新。" else "只需登录 Tailscale，应用会自动给设备名添加 -mofo 后缀。")
         DialogBody {
             if (modal.waiting) {
                 SelectionContainer {
@@ -247,7 +248,8 @@ internal fun LoginTsModal(state: PhoneUiState, modal: PhoneModal.LoginTs) {
                     modal.key = ""
                     if (state.tsLoggedIn) {
                         state.finishLogin(modal)
-                        state.toast(if (state.snapshot.tailscale.appTagAssigned) "已接入 Tailnet" else "已登录 Tailscale；设备标签需由管理员批准后才能互相发现")
+                        state.push(PhoneModal.TsDetail())
+                        state.toast("已接入 Tailnet，设备名后缀由应用自动维护")
                     } else modal.error = "Tailnet 尚未完成登录"
                 }
             }
@@ -266,17 +268,17 @@ internal fun TsDetailModal(state: PhoneUiState) {
         DialogBody {
             DialogRow("账号", state.tsName)
             DialogRow("状态", state.tsTailnet)
-            DialogRow("设备标签", if (state.snapshot.tailscale.appTagAssigned) "已获管理员批准" else "尚未获管理员批准")
-            if (!state.snapshot.tailscale.appTagAssigned) Footnote("请管理员在 Tailscale 策略中授权当前账号申请 tag:mofo-remote，并允许带此标签的设备互访。")
+            DialogRow("设备标识后缀", TAILSCALE_DEVICE_SUFFIX)
+            Footnote(TAILSCALE_NAME_HINT)
             if (state.tsMachine.isNotBlank()) DialogRow("本机名", state.tsMachine)
             FieldBlock("修改本机名") { PhoneTextField(hostname, { if (!modal.pending) hostname = it }, "Tailscale 设备名") }
-            Footnote("名称会同步到 Tailnet，并在应用重启后保留；最多 63 字节，不能含空格、斜杠或反斜杠。设备识别使用专用标签。")
+            Footnote("名称会同步到 Tailnet，并在重启后保留。应用自动保留 -mofo 后缀，总长最多 63 字节，不能含空格、斜杠或反斜杠；超长名称会截短。")
             DialogRow("线路", "优先点对点直连，打不通时走 DERP 中转")
             ModalStatus(state, modal)
         }
         DialogButtons {
             PhoneButton("保存", Modifier.weight(1f), enabled = !modal.pending && hostname.isNotBlank() &&
-                hostname.trim().encodeToByteArray().size <= 63 && hostname.trim() != state.tsMachine) {
+                tailscaleHostname(hostname) != state.tsMachine) {
                 state.submit(modal, UiAction.RenameTailscale(hostname.trim())) {
                     hostname = state.tsMachine
                     state.toast("Tailscale 本机名已更新")

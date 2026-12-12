@@ -16,7 +16,7 @@ class LocalDeviceStatusTest {
                 servers = mapOf(profile.id to ServerSnapshot(devices = listOf(
                     RemoteDevice(profile.id, "local-engine", "HEI1491", "windows", true, false, 2000))))),
             connection = ConnectionState(info = EngineInfo("v", "p", "local-engine", "key", emptyMap())),
-            tailscale = TailscaleState(loggedIn = true, selfId = "self-node", selfName = "ts-hei1491", addresses = listOf("100.64.0.1"),
+            tailscale = TailscaleState(loggedIn = true, selfId = "self-node", selfName = "ts-hei1491-mofo", addresses = listOf("100.64.0.1"),
                 peers = listOf(TailscalePeer("other-node", "HEI1491", listOf("100.64.0.2"), true, "unknown", null, null))))
     }
 
@@ -61,9 +61,9 @@ class LocalDeviceStatusTest {
         val raw = """{"logged_in":true,"display_name":"alice","backend_state":"Running","local_addresses":["100.64.0.1"],"peers":[]}"""
         val previous = readTailscale(parseObject(raw), TailscaleState(), 1000)
         assertNull(previous.selfId)
-        val current = readTailscale(parseObject(raw.dropLast(1) + """, "self":{"id":"self-node","name":"ts-hei1491"}}"""), previous, 2000)
+        val current = readTailscale(parseObject(raw.dropLast(1) + """, "self":{"id":"self-node","name":"ts-hei1491-mofo"}}"""), previous, 2000)
         assertEquals("self-node", current.selfId)
-        assertEquals("ts-hei1491", current.selfName)
+        assertEquals("ts-hei1491-mofo", current.selfName)
         assertEquals(previous.loginAt, current.loginAt)
     }
 }

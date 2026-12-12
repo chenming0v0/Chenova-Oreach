@@ -35,7 +35,7 @@
 | login_interactive | handle | Snapshot，可能仍 logged_in=false 且 login_url 非空 |
 | login_auth_key | handle,auth_key | Snapshot，须经官方授权 |
 | logout / stop | handle | Snapshot |
-| rename | handle,hostname | Snapshot；更新本机 Tailscale 节点名、同步到 Tailnet，并持久化到状态目录 |
+| rename | handle,hostname | Snapshot；自动保留 -mofo 后缀，更新本机 Tailscale 节点名、同步到 Tailnet，并持久化到状态目录 |
 | ping | handle,peer_id,ip? | Measurement，明确测量到 peer |
 | dial | handle,network:tcp/udp,peer_id,ip?,port | {handle,local_address} |
 | listen | handle,network:tcp/udp,ip?,port | {handle,local_address}；port=0 由 netstack 分配 |
@@ -46,9 +46,9 @@
 | cancel | handle:取消句柄 | {} |
 | network_update | network_state | {}，仅 Android |
 
-Snapshot 固定字段：`logged_in:boolean, display_name:string, login_url:string, backend_state:string, local_addresses:string[], peers:Peer[], self?:{id:string,name:string,tags:string[]}`。本机和 peer 都会携带 Tailscale 标签；应用仅显示带 `tag:mofo-remote` 的 peer。Tailnet 策略需允许当前登录身份申请该标签，并允许带此标签的设备互访；否则应用会提示本机尚未获标签，或连接会被 ACL 拒绝。`logged_in` 当前定义为官方 Running、有本机地址与 Self、且未过期；设备审批中和尚未授权时为 false。display_name 来自官方 UserProfile.DisplayName，空值回退 LoginName；标签设备没有用户名字时保留空值。
+Snapshot 固定字段：`logged_in:boolean, display_name:string, login_url:string, backend_state:string, local_addresses:string[], peers:Peer[], self?:{id:string,name:string}`。创建节点与应用内改名自动保留 `-mofo` 后缀，名称总长最多 63 字节，超长名称按 UTF-8 边界截短；原有自定义名会在启动时补上后缀。原生快照、连接目标和应用列表只识别主机名以 `-mofo` 结尾的设备，不申请 Tailscale 标签。登录后提示用户在应用内改名，保留后缀。`logged_in` 当前定义为官方 Running、有本机地址与 Self、且未过期；设备审批中和尚未授权时为 false。display_name 来自官方 UserProfile.DisplayName，空值回退 LoginName。
 
-Peer：`id, name, tags:string[], addresses:string[], online, path, rtt_ms:number|null, measured_at:Unix毫秒|null, measurement_state, derp_region?, target_ip?`。path 为 `unknown/direct/derp/peer_relay`，仅来自成功 disco ping 的官方结果；不会把存在 home DERP 信息等同于正在走中继。measurement_state 为 `unmeasured/ok/unreachable/stale`，超过 30 秒为 stale。失败清空 RTT；探测目标不同不复用缓存。这里的 RTT 是设备路径探测，不是 HTTPS 控制服务耗时，也不证明远控媒体已启动。
+Peer：`id, name, addresses:string[], online, path, rtt_ms:number|null, measured_at:Unix毫秒|null, measurement_state, derp_region?, target_ip?`。path 为 `unknown/direct/derp/peer_relay`，仅来自成功 disco ping 的官方结果；不会把存在 home DERP 信息等同于正在走中继。measurement_state 为 `unmeasured/ok/unreachable/stale`，超过 30 秒为 stale。失败清空 RTT；探测目标不同不复用缓存。这里的 RTT 是设备路径探测，不是 HTTPS 控制服务耗时，也不证明远控媒体已启动。
 
 NetworkState：`{default_interface,default_gateway,interfaces:[{index,mtu,name,up,loopback,multicast,point_to_point,addresses:["192.168.1.20/24","2001:db8::1/64"]}]}`。网卡数组可以为空以表示网络断开。地址保留主机位，IPv6 去除 `%zone`，前缀长度来自 InterfaceAddress；default 字段来自当前活动网络的 LinkProperties。初次必须先推送真实快照，之后 onAvailable/onLost/onLinkPropertiesChanged 更新；同一进程共享该平台快照。
 

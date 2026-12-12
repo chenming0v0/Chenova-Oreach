@@ -14,7 +14,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 internal fun tunnelSnapshot(loggedIn: Boolean = true, name: String = "actual-user", url: String = "") =
-    """{"logged_in":$loggedIn,"display_name":"$name","login_url":"$url","backend_state":"${if (loggedIn) "Running" else "NeedsLogin"}","local_addresses":["100.64.0.1"],"self":{"id":"node-local","name":"ts-user","tags":["tag:mofo-remote"]},"peers":[{"id":"node-peer","name":"实际电脑","addresses":["100.64.0.2"],"tags":["tag:mofo-remote"],"online":true,"path":"derp","rtt_ms":25.5,"measured_at":1000000,"measurement_state":"ok","derp_region":"test-region","target_ip":"100.64.0.2"},{"id":"unrelated-peer","name":"私人设备","addresses":["100.64.0.3"],"tags":["tag:other"],"online":true,"path":"unknown","measurement_state":"unmeasured"}]}"""
+    """{"logged_in":$loggedIn,"display_name":"$name","login_url":"$url","backend_state":"${if (loggedIn) "Running" else "NeedsLogin"}","local_addresses":["100.64.0.1"],"self":{"id":"node-local","name":"ts-user-mofo"},"peers":[{"id":"node-peer","name":"实际电脑-mofo","addresses":["100.64.0.2"],"online":true,"path":"derp","rtt_ms":25.5,"measured_at":1000000,"measurement_state":"ok","derp_region":"test-region","target_ip":"100.64.0.2"},{"id":"unrelated-peer","name":"私人设备","addresses":["100.64.0.3"],"online":true,"path":"unknown","measurement_state":"unmeasured"}]}"""
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TailscaleControlTest {
@@ -53,9 +53,9 @@ class TailscaleControlTest {
         assertEquals("100.64.0.2", store.state.value.peers.single().targetIp)
     }
 
-    @Test fun onlyOreachTaggedPeersAreExposed() {
+    @Test fun onlyOreachSuffixedPeersAreExposed() {
         val state = readTailscale(parseObject(tunnelSnapshot()), TailscaleState(), 1_000_000)
-        assertTrue(state.appTagAssigned)
+        assertEquals("ts-user-mofo", state.selfName)
         assertEquals(listOf("node-peer"), state.peers.map { it.id })
     }
 
@@ -65,8 +65,29 @@ class TailscaleControlTest {
         store.renameSelf("renamed-host"); runCurrent()
         val request = engine.calls.single().second
         assertEquals("rename", request.text("op"))
-        assertEquals("renamed-host", request.text("hostname"))
-        assertTrue(store.state.value.appTagAssigned)
+        assertEquals("renamed-host-mofo", request.text("hostname"))
+        assertEquals("ts-user-mofo", store.state.value.selfName)
+    }
+
+    @Test fun hostnameKeepsOneSuffixAndFitsUtf8Limit() {
+        assertEquals("my-pc-mofo", tailscaleHostname(" my-pc "))
+        assertEquals("my-pc-mofo", tailscaleHostname("my-pc-mofo"))
+        assertEquals("my-pc-mofo", tailscaleHostname("my-pc-MOFO"))
+        assertEquals("my-pc-mofo", tailscaleHostname("my-pc-mofo-mofo"))
+        assertEquals("", tailscaleHostname("  "))
+        assertEquals("a".repeat(58) + "-mofo", tailscaleHostname("a".repeat(63)))
+        assertEquals("a".repeat(57) + "-mofo", tailscaleHostname("a".repeat(57) + "电脑"))
+        assertEquals("电".repeat(19) + "-mofo", tailscaleHostname("电".repeat(30)))
+    }
+
+    @Test fun hostnameFilterDoesNotAcceptEmbeddedSuffixOrOldTag() {
+        val raw = tunnelSnapshot().replace("实际电脑-mofo", "实际电脑-mofo-backup")
+        assertTrue(readTailscale(parseObject(raw), TailscaleState(), 1_000_000).peers.isEmpty())
+        val legacyTag = tunnelSnapshot().replace("实际电脑-mofo", "实际电脑")
+            .replace("\"id\":\"node-peer\"", "\"tags\":[\"tag:mofo-remote\"],\"id\":\"node-peer\"")
+        assertTrue(readTailscale(parseObject(legacyTag), TailscaleState(), 1_000_000).peers.isEmpty())
+        val upperCase = tunnelSnapshot().replace("实际电脑-mofo", "实际电脑-MOFO")
+        assertEquals(listOf("node-peer"), readTailscale(parseObject(upperCase), TailscaleState(), 1_000_000).peers.map { it.id })
     }
 
     @Test fun missingPlatformConfigurationShowsSpecificFailureWithoutInventedIdentity() = runTest {

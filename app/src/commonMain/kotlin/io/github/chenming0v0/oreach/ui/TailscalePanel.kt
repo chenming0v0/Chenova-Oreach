@@ -7,7 +7,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import io.github.chenming0v0.oreach.domain.SavedDevice
-import io.github.chenming0v0.oreach.domain.TAILSCALE_APP_TAG
+import io.github.chenming0v0.oreach.domain.TAILSCALE_NAME_HINT
+import io.github.chenming0v0.oreach.domain.tailscaleHostname
 import io.github.chenming0v0.oreach.domain.TAILSCALE_IDENTITY
 import io.github.chenming0v0.oreach.domain.TailscaleState
 import io.github.chenming0v0.oreach.domain.TailscaleStore
@@ -31,12 +32,9 @@ internal fun TailscalePanel(state: TailscaleState, store: TailscaleStore, now: L
                 SelectableValue("真实身份名称", state.displayName)
                 SelectableValue("本机 Tailnet 地址", state.addresses.joinToString("\n"))
                 Input("本机 Tailscale 设备名", hostname, { hostname = it }, enabled = !state.busy)
-                Hint("保存后，Tailscale 会把新名称同步到 Tailnet；标签识别不受名称变化影响。")
-                Action("保存 Tailscale 设备名", enabled = !state.busy && hostname.isNotBlank() && hostname.trim() != state.selfName) {
+                Hint(TAILSCALE_NAME_HINT)
+                Action("保存 Tailscale 设备名", enabled = !state.busy && hostname.isNotBlank() && tailscaleHostname(hostname) != state.selfName) {
                     store.renameSelf(hostname)
-                }
-                if (!state.appTagAssigned) {
-                    Hint("本机尚未获得 Tailscale 标签 $TAILSCALE_APP_TAG。请管理员授权当前账号申请此标签，并允许标签设备互访，再刷新状态。")
                 }
                 Action("退出 Tailscale", enabled = !state.busy) { store.logout() }
             }

@@ -27,7 +27,7 @@ class TailscaleStore(private val engine: EnginePort, private val scope: Coroutin
     }
     fun logout() = snapshotOperation("logout")
     fun renameSelf(hostname: String) = snapshotOperation("rename") {
-        val name = hostname.trim()
+        val name = tailscaleHostname(hostname)
         if (name.isBlank()) throw InputFailure("invalid_input")
         put("hostname", name)
     }

@@ -2,6 +2,12 @@
 
 遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+- Tailscale 设备识别改为名称后缀 `-mofo`，撤销专用标签申请，使用账号原有的 Tailnet 访问策略登录。
+- 创建节点、应用内改名和旧名称升级自动保留后缀；登录后提示通过应用内入口改名。
+- 修复 Android 平台入口误拦本机 Tailscale 改名请求的问题。
+
 ## [0.5-beta.4] - 2026-12-10
 
 - Tailscale 设备按 `tag:mofo-remote` 标签识别，过滤 Tailnet 中未标记的个人设备；只登录 Tailscale 即可使用。

@@ -39,7 +39,7 @@ class AndroidPlatformConfiguration(private val context: Context) {
     fun payload(operation: String, payload: String): String {
         if (operation != "tailscale") return payload
         val value = JSONObject(payload)
-        require(!value.has("library_path") && !value.has("state_dir") && !value.has("hostname") && !value.has("control_url") &&
+        require(!value.has("library_path") && !value.has("state_dir") && (!value.has("hostname") || value.optString("op") == "rename") && !value.has("control_url") &&
             !value.has("network_state")) { "permission_denied: 隧道平台配置只能来自应用" }
         if (value.optString("op") == "initialize") value.put("network_state", networkState())
         return value.toString()

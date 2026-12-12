@@ -25,15 +25,11 @@ pub struct Snapshot {
 pub struct LocalNode {
     pub id: String,
     pub name: String,
-    #[serde(default)]
-    pub tags: Vec<String>,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Peer {
     pub id: String,
     pub name: String,
-    #[serde(default)]
-    pub tags: Vec<String>,
     pub addresses: Vec<String>,
     pub online: bool,
     #[serde(default)]
