@@ -117,17 +117,24 @@ jobs:
           cd ..
           gradle --no-daemon --dependency-verification=off :desktopApp:jar :app:desktopJar -x :desktopApp:verifyWindowsInputs
           python scripts/release_media/beta_package.py windows build/baseline/*.zip
-          git archive --format=zip --output=dist/Chenova-Oreach-v0.5-beta.4-source.zip HEAD
+          git archive --format=zip --output=dist/Chenova-Oreach-v0.5-beta.5-source.zip HEAD
       - name: Build native WPF, Windows Installer and Burn Setup
         continue-on-error: true
         shell: bash
         env:
           OREACH_RELEASE_NOTES: ${{ inputs.release_notes }}
         run: python scripts/release_media/beta_package.py installer
+      - name: Render Chinese tray menu screenshot and exercise six actions
+        id: tray-screenshot
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 10
+        shell: bash
+        run: gradle --no-daemon --dependency-verification=off :desktopApp:renderTrayMenu -x :desktopApp:verifyWindowsInputs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: oreach-windows-0.5-beta.4-x64
+          name: oreach-windows-0.5-beta.5-x64
           path: dist/*
           if-no-files-found: error
           compression-level: 0

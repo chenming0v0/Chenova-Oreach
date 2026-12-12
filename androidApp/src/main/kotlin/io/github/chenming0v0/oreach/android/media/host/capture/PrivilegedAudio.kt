@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.android.media.host.capture
 
+import android.annotation.SuppressLint
 import android.content.AttributionSource
 import android.content.Context
 import android.content.ContextWrapper
@@ -16,6 +17,8 @@ internal class PrivilegedAudio(private val context: Context) : AutoCloseable {
     private val gate = Any()
     private var record: AudioRecord? = null
 
+    // 仅在 shell/root 用户服务中调用隐藏的 REMOTE_SUBMIX(8) 音源；权限异常由下方捕获并静音。
+    @SuppressLint("MissingPermission", "WrongConstant")
     fun start(): Boolean = synchronized(gate) {
         if (stopped.get() || Build.VERSION.SDK_INT < 31) return false
         if (record != null) return true

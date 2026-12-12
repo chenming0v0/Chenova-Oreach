@@ -37,6 +37,17 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
 }
 
+// 直接渲染实际托盘菜单组件，不注册系统托盘或创建可见窗口。
+tasks.register<JavaExec>("renderTrayMenu") {
+    group = "verification"
+    description = "输出 Windows 托盘中文菜单截图及六项交互记录。"
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("io.github.chenming0v0.oreach.desktop.DesktopTrayScreenshotKt")
+    args(rootProject.layout.projectDirectory.dir("dist").asFile.absolutePath)
+    jvmArgs("-Dfile.encoding=UTF-8")
+}
+
 // 云端先收集实际运行依赖，再将许可清单纳入安装器和便携镜像。
 val stageJvmDependencies by tasks.registering(Sync::class) {
     from(configurations.runtimeClasspath)
