@@ -1,0 +1,15 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+  <PropertyGroup>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <OutputName>Chenova-Oreach-$(InstallScope)</OutputName>
+    <OutputType>Package</OutputType>
+    <InstallScope Condition="'$(InstallScope)' == ''">perMachine</InstallScope>
+    <DefineConstants>ProductCode=$(ProductCode);PayloadDirectory=$(PayloadDirectory);ProductVersion=$(ProductVersion);DisplayVersion=$(DisplayVersion);InstallScope=$(InstallScope)</DefineConstants>
+    <DefaultCompressionLevel>medium</DefaultCompressionLevel>
+    <SuppressValidation>true</SuppressValidation>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="WixToolset.Util.wixext" Version="5.0.2" />
+    <Compile Include="$(GeneratedDirectory)/Payload.wxs" />
+  </ItemGroup>
+</Project>

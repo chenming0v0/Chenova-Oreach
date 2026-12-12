@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Bundle Name="辰夕易达" Manufacturer="Chenova" Version="$(var.ProductVersion)" UpgradeCode="{FCF97D64-EC0B-4468-9D7F-61D2A6037F36}"
+          AboutUrl="https://github.com/chenming0v0/Chenova-Oreach" Compressed="yes" DisableModify="no">
+    <BootstrapperApplication SourceFile="$(var.UiDirectory)/Chenova.Installer.exe">
+      <PayloadGroupRef Id="BootstrapperPayloads" />
+    </BootstrapperApplication>
+    <Variable Name="DisplayVersion" Type="string" Value="$(var.DisplayVersion)" />
+    <Variable Name="ProductNumericVersion" Type="string" Value="$(var.ProductNumericVersion)" />
+    <Variable Name="PayloadBytes" Type="string" Value="$(var.PayloadBytes)" />
+    <Variable Name="InstallScope" Type="string" Value="machine" Persisted="yes" />
+    <Variable Name="InstallFolder" Type="string" Value="" Persisted="yes" />
+    <Variable Name="DesktopShortcut" Type="string" Value="1" Persisted="yes" />
+    <Variable Name="AutoStart" Type="string" Value="1" Persisted="yes" />
+    <Variable Name="KeepUserData" Type="string" Value="1" />
+    <Variable Name="UserDataFolder" Type="string" Value="" />
+    <Chain>
+      <MsiPackage Id="ApplicationMachine" SourceFile="$(var.MachineMsi)" Visible="no" Vital="yes" ForcePerMachine="yes"
+                  InstallCondition="InstallScope = &quot;machine&quot;">
+        <MsiProperty Name="INSTALLFOLDER" Value="[InstallFolder]" />
+        <MsiProperty Name="DESKTOPSHORTCUT" Value="[DesktopShortcut]" />
+        <MsiProperty Name="AUTOSTART" Value="[AutoStart]" />
+        <MsiProperty Name="KEEPUSERDATA" Value="[KeepUserData]" />
+        <MsiProperty Name="USERDATAFOLDER" Value="[UserDataFolder]" />
+      </MsiPackage>
+      <MsiPackage Id="ApplicationUser" SourceFile="$(var.UserMsi)" Visible="no" Vital="yes" ForcePerMachine="no"
+                  InstallCondition="InstallScope = &quot;user&quot;">
+        <MsiProperty Name="INSTALLFOLDER" Value="[InstallFolder]" />
+        <MsiProperty Name="DESKTOPSHORTCUT" Value="[DesktopShortcut]" />
+        <MsiProperty Name="AUTOSTART" Value="[AutoStart]" />
+        <MsiProperty Name="KEEPUSERDATA" Value="[KeepUserData]" />
+        <MsiProperty Name="USERDATAFOLDER" Value="[UserDataFolder]" />
+      </MsiPackage>
+    </Chain>
+  </Bundle>
+</Wix>

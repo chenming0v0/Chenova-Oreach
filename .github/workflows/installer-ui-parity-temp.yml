@@ -1,0 +1,70 @@
+name: Temporary installer UI parity snapshots
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_notes:
+        description: 可选的 GitHub Release 正文，用于截图中的升级内容
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  installer-ui-parity:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Prepare artifact directories
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path `
+            'build/installer-parity/wpf', `
+            'build/installer-parity/html', `
+            'build/installer-parity/comparison' | Out-Null
+
+      - name: Install pinned screenshot dependencies
+        run: python -m pip install --disable-pip-version-check -r installer/windows/parity/requirements.txt
+
+      - name: Install headless Chromium
+        run: python -m playwright install chromium
+
+      - name: Publish installer UI
+        env:
+          OREACH_RELEASE_NOTES: ${{ inputs.release_notes }}
+        run: python scripts/release_media/windows_installer.py --ui-only --output build/installer-ui
+
+      - name: Export WPF snapshots
+        run: '& "build/installer-ui/Chenova.Installer.exe" --export-screenshots "build/installer-parity/wpf"'
+
+      - name: Capture HTML prototype snapshots
+        if: always()
+        run: python installer/windows/parity/capture_html.py --prototype installer/windows/parity/prototype.html --output build/installer-parity/html --release-notes build/windows-installer/generated/release-notes.json
+
+      - name: Create side-by-side comparisons and manifest
+        if: always()
+        run: python installer/windows/parity/compare_screenshots.py --wpf build/installer-parity/wpf --html build/installer-parity/html --output build/installer-parity/comparison
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installer-ui-parity-${{ github.run_id }}
+          path: build/installer-parity/
+          if-no-files-found: warn
+          compression-level: 0

@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="辰夕易达" Manufacturer="Chenova" Language="2052" Codepage="65001"
+           Version="$(var.ProductVersion)" ProductCode="$(var.ProductCode)" UpgradeCode="{F8B91746-CB19-43BF-B8D0-983DF3FCF629}"
+           Scope="$(var.InstallScope)" InstallerVersion="500">
+    <SummaryInformation Description="辰夕易达 / Chenova Oreach" />
+    <MajorUpgrade DowngradeErrorMessage="本机已有更新版本的辰夕易达。" Schedule="afterInstallInitialize" />
+    <MediaTemplate EmbedCab="no" CabinetTemplate="application{0}.cab" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPSYSTEMCOMPONENT" Value="1" />
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" Sequence="execute" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/chenming0v0/Chenova-Oreach" />
+    <Property Id="DESKTOPSHORTCUT" Value="1" Secure="yes" />
+    <Property Id="AUTOSTART" Value="1" Secure="yes" />
+    <Property Id="INSTALLFOLDER" Secure="yes" />
+    <Property Id="KEEPUSERDATA" Value="1" Secure="yes" />
+    <Property Id="USERDATAFOLDER" Secure="yes" />
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="DisableShutdown" />
+    <Property Id="REBOOT" Value="ReallySuppress" />
+    <?if $(var.InstallScope) = perMachine ?>
+    <StandardDirectory Id="ProgramFiles64Folder"><Directory Id="INSTALLFOLDER" Name="ChenXi Remote" /></StandardDirectory>
+    <?else?>
+    <StandardDirectory Id="LocalAppDataFolder"><Directory Id="INSTALLFOLDER" Name="ChenXi Remote" /></StandardDirectory>
+    <?endif?>
+    <StandardDirectory Id="ProgramMenuFolder"><Directory Id="ApplicationMenuFolder" Name="辰夕易达" /></StandardDirectory>
+
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="InstallerSettings" Guid="{6A78FAD2-87A3-4F20-9114-3CD3164B1E55}" Bitness="always64">
+        <RegistryKey Root="HKMU" Key="Software\Chenova\Oreach\Installer">
+          <RegistryValue Name="InstallFolder" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+          <RegistryValue Name="DisplayVersion" Type="string" Value="$(var.DisplayVersion)" />
+          <RegistryValue Name="DesktopShortcut" Type="string" Value="[DESKTOPSHORTCUT]" />
+          <RegistryValue Name="AutoStart" Type="string" Value="[AUTOSTART]" />
+        </RegistryKey>
+      </Component>
+      <Component Id="UserStartup" Guid="{023C3B24-0CD4-4EE5-9839-60774F82658E}" Bitness="always64" Condition="AUTOSTART = 1" Transitive="yes">
+        <RegistryValue Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="ChenovaOreachControl"
+                       Type="string" Value="&quot;[INSTALLFOLDER]ChenovaOreachControl.exe&quot;" KeyPath="yes" />
+      </Component>
+      <Component Id="OptionalUserDataCleanup" Guid="{B4D35B0C-564D-4905-BD1A-BA5B240A547E}" Bitness="always64">
+        <RegistryValue Root="HKMU" Key="Software\Chenova\Oreach\Installer" Name="CleanupComponent" Type="integer" Value="1" KeyPath="yes" />
+        <util:RemoveFolderEx Property="USERDATAFOLDER" On="uninstall" Condition="REMOVE = &quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE AND KEEPUSERDATA = 0" />
+      </Component>
+    </DirectoryRef>
+    <DirectoryRef Id="ApplicationMenuFolder">
+      <Component Id="StartMenuShortcut" Guid="{4B01AD31-266B-4995-8313-3A0E347A7A9B}" Bitness="always64">
+        <Shortcut Id="StartMenuLink" Name="辰夕易达" Target="[INSTALLFOLDER]ChenovaOreachControl.exe" WorkingDirectory="INSTALLFOLDER" />
+        <RemoveFolder Id="RemoveStartMenuFolder" On="uninstall" />
+        <RegistryValue Root="HKMU" Key="Software\Chenova\Oreach\Installer" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+    <StandardDirectory Id="DesktopFolder">
+      <Component Id="DesktopShortcutComponent" Guid="{B0B146DA-3507-466E-8B91-66CCCD30B660}" Bitness="always64" Condition="DESKTOPSHORTCUT = 1" Transitive="yes">
+        <Shortcut Id="DesktopLink" Name="辰夕易达" Target="[INSTALLFOLDER]ChenovaOreachControl.exe" WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKMU" Key="Software\Chenova\Oreach\Installer" Name="DesktopShortcutComponent" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+    <util:CloseApplication Id="CloseClient" Target="ChenovaOreachControl.exe" Description="请先退出正在运行的辰夕易达客户端。"
+                           CloseMessage="yes" EndSessionMessage="yes" ElevatedCloseMessage="yes" ElevatedEndSessionMessage="yes"
+                           Timeout="15" TerminateProcess="0" RebootPrompt="no" />
+    <Feature Id="Application" Title="辰夕易达" Level="1">
+      <ComponentGroupRef Id="ApplicationPayload" />
+      <ComponentRef Id="InstallerSettings" />
+      <ComponentRef Id="UserStartup" />
+      <ComponentRef Id="OptionalUserDataCleanup" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="DesktopShortcutComponent" />
+    </Feature>
+  </Package>
+</Wix>

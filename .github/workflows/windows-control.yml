@@ -2,8 +2,18 @@
 name: Windows Control
 on:
   workflow_dispatch:
+    inputs:
+      release_notes:
+        description: 可选的 GitHub Release 正文，用于安装器升级说明
+        type: string
+        required: false
+        default: ''
   workflow_call:
     inputs:
+      release_notes:
+        type: string
+        required: false
+        default: ''
       producer_run:
         type: string
         default: ""
@@ -38,6 +48,9 @@ jobs:
         with:
           go-version: '1.27.4'
           cache-dependency-path: engine/native/tsnet/go.sum
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -105,7 +118,14 @@ jobs:
           gradle --no-daemon --dependency-verification=off :desktopApp:jar :app:desktopJar -x :desktopApp:verifyWindowsInputs
           python scripts/release_media/beta_package.py windows build/baseline/*.zip
           git archive --format=zip --output=dist/Chenova-Oreach-v0.5-beta.4-source.zip HEAD
+      - name: Build native WPF, Windows Installer and Burn Setup
+        continue-on-error: true
+        shell: bash
+        env:
+          OREACH_RELEASE_NOTES: ${{ inputs.release_notes }}
+        run: python scripts/release_media/beta_package.py installer
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: oreach-windows-0.5-beta.4-x64
           path: dist/*

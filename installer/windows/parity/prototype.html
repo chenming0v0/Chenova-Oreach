@@ -1,0 +1,2016 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>辰夕易达 · 安装程序</title>
+<style>
+:root{
+  color-scheme:dark;
+  --shell:#111215;
+  --canvas:#090A0C;
+  --card:#18191C;
+  --card-2:#1F2024;
+  --input:#26272B;
+  --border:rgba(255,255,255,.06);
+  --border-hi:rgba(255,255,255,.12);
+  --divider:rgba(255,255,255,.05);
+  --text:#FFFFFF;
+  --muted:#8E929B;
+  --soft:#C7CBD4;
+  --blue:#2F7CF6;
+  --blue-hover:#3E88FF;
+  --blue-soft:rgba(47,124,246,.16);
+  --blue-text:#7BB0FF;
+  --good:#32C478;
+  --danger:#E5484D;
+  --danger-soft:rgba(229,72,77,.16);
+}
+*{box-sizing:border-box}
+html,body{
+  margin:0;
+  height:100%;
+  background:#050608;
+  color:var(--text);
+  font-family:"Segoe UI Variable","MiSans","Microsoft YaHei UI","Microsoft YaHei",system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;
+  user-select:none;
+}
+body{
+  display:grid;
+  place-items:center;
+  padding:20px;
+  background:
+    radial-gradient(ellipse at 22% 16%,rgba(47,124,246,.10),transparent 42%),
+    radial-gradient(ellipse at 82% 84%,rgba(125,84,246,.08),transparent 44%),
+    #050608;
+  overflow:hidden;
+}
+
+/* 桌面端无边框安装窗口 */
+.window{
+  width:min(1080px,calc(100vw - 32px));
+  height:min(700px,calc(100vh - 32px));
+  min-width:860px;
+  min-height:600px;
+  background:var(--shell);
+  border:1px solid rgba(255,255,255,.09);
+  border-radius:18px;
+  box-shadow:0 32px 96px rgba(0,0,0,.78),0 0 0 1px rgba(0,0,0,.6) inset;
+  display:grid;
+  grid-template-rows:52px minmax(0,1fr);
+  overflow:hidden;
+  position:relative;
+  transition:transform .32s cubic-bezier(.16,1,.3,1),opacity .28s;
+}
+.window.minimized{
+  transform:translateY(42vh) scale(.72);
+  opacity:0;
+  pointer-events:none;
+}
+.window.closed{
+  transform:scale(.94);
+  opacity:0;
+  pointer-events:none;
+}
+
+/* 模拟桌面/任务栏恢复入口（最小化或关闭后可见） */
+.desktop-dock{
+  position:fixed;
+  bottom:24px;
+  left:50%;
+  transform:translate(-50%,80px);
+  opacity:0;
+  pointer-events:none;
+  display:flex;
+  align-items:center;
+  gap:10px;
+  padding:8px 14px;
+  border-radius:14px;
+  background:rgba(24,25,28,.92);
+  border:1px solid var(--border-hi);
+  backdrop-filter:blur(16px);
+  box-shadow:0 16px 40px rgba(0,0,0,.6);
+  transition:transform .3s cubic-bezier(.16,1,.3,1),opacity .25s;
+  z-index:50;
+}
+.desktop-dock.show{
+  transform:translate(-50%,0);
+  opacity:1;
+  pointer-events:auto;
+}
+.dock-btn{
+  display:flex;
+  align-items:center;
+  gap:9px;
+  padding:6px 12px;
+  border-radius:10px;
+  border:1px solid var(--border);
+  background:rgba(255,255,255,.04);
+  color:#fff;
+  font:inherit;
+  font-size:12px;
+  cursor:pointer;
+  transition:background .18s;
+}
+.dock-btn:hover{background:rgba(47,124,246,.22);border-color:rgba(47,124,246,.45)}
+.dock-btn img{width:20px;height:20px;object-fit:contain;border-radius:5px}
+
+/* 顶部无边框标题栏 */
+.titlebar{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding:0 14px 0 18px;
+  background:var(--shell);
+}
+.title-brand{
+  display:flex;
+  align-items:center;
+  gap:10px;
+}
+.title-logo{
+  width:24px;
+  height:24px;
+  border-radius:6px;
+  object-fit:contain;
+}
+.title-name{
+  font-size:13px;
+  font-weight:600;
+  letter-spacing:.02em;
+  color:var(--text);
+}
+.win-controls{
+  display:flex;
+  align-items:center;
+  gap:6px;
+}
+.mode-tabs{
+  display:flex;
+  align-items:center;
+  gap:2px;
+  padding:3px;
+  border-radius:10px;
+  background:rgba(255,255,255,.04);
+  border:1px solid var(--border);
+  margin-right:8px;
+}
+.mode-tab{
+  height:24px;
+  padding:0 10px;
+  border-radius:7px;
+  border:0;
+  background:transparent;
+  color:#8E929B;
+  font:inherit;
+  font-size:11px;
+  font-weight:500;
+  cursor:pointer;
+  transition:background .18s,color .18s;
+}
+.mode-tab:hover{color:#D5D8E0}
+.mode-tab.active{background:#26282E;color:#fff}
+.win-btn{
+  width:32px;
+  height:28px;
+  border:0;
+  border-radius:8px;
+  background:transparent;
+  color:#9CA0AA;
+  display:grid;
+  place-items:center;
+  cursor:pointer;
+  transition:background .18s,color .18s;
+}
+.win-btn:hover{background:rgba(255,255,255,.08);color:#fff}
+.win-btn.close:hover{background:#D93B3B;color:#fff}
+
+/* 主体布局：左侧步骤栏 + 右侧大圆角纯黑画布 */
+.shell-body{
+  display:grid;
+  grid-template-columns:224px minmax(0,1fr);
+  min-height:0;
+  background:var(--shell);
+}
+
+/* 左侧极简步骤导航栏 */
+.sidebar{
+  display:flex;
+  flex-direction:column;
+  padding:12px 12px 14px;
+  background:var(--shell);
+}
+.nav-label{
+  font-size:11px;
+  color:#6A6E78;
+  padding:4px 12px 10px;
+  letter-spacing:.06em;
+}
+.step-list{
+  display:grid;
+  gap:6px;
+}
+.step-item{
+  display:flex;
+  align-items:center;
+  gap:11px;
+  padding:11px 12px;
+  border-radius:12px;
+  color:var(--muted);
+  font-size:13px;
+  font-weight:500;
+  transition:background .22s,color .22s;
+  cursor:pointer;
+  border:0;
+  background:transparent;
+  width:100%;
+  text-align:left;
+  font-family:inherit;
+}
+.step-item:hover:not(:disabled){background:rgba(255,255,255,.04);color:#D5D8E0}
+.step-item:disabled{cursor:default;opacity:.55}
+.step-item svg{
+  width:17px;
+  height:17px;
+  flex-shrink:0;
+  stroke:currentColor;
+  fill:none;
+  stroke-width:1.75;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+}
+.step-item.active{
+  background:var(--card-2);
+  color:#fff;
+  opacity:1;
+}
+.step-item.active svg{color:var(--blue)}
+.step-item.done{color:#C6CAD3;opacity:1}
+.step-item.done svg{color:var(--good)}
+.step-badge{
+  margin-left:auto;
+  font-size:10px;
+  color:#6E727C;
+}
+.step-item.active .step-badge{color:var(--blue-text)}
+.step-item.done .step-badge{color:var(--good)}
+
+/* 左下角：无边框悬浮探头式作者吉祥物水印 */
+.sidebar{position:relative}
+.author-watermark{
+  position:absolute;
+  left:0;
+  bottom:0;
+  z-index:4;
+  pointer-events:auto;
+  line-height:0;
+}
+.author-mascot{
+  width:136px;
+  height:auto;
+  display:block;
+  object-fit:contain;
+  object-position:left bottom;
+  filter:drop-shadow(0 8px 20px rgba(0,0,0,.55));
+  transition:transform .28s cubic-bezier(.16,1,.3,1),filter .25s;
+  transform-origin:left bottom;
+  cursor:pointer;
+}
+.author-mascot:hover{
+  transform:translateY(-4px) scale(1.04);
+  filter:drop-shadow(0 12px 26px rgba(47,124,246,.28));
+}
+
+/* 右侧主内容画布：近纯黑 + 左上角明显大圆角 */
+.canvas{
+  background:var(--canvas);
+  border-top-left-radius:18px;
+  border-top:1px solid var(--border);
+  border-left:1px solid var(--border);
+  display:flex;
+  flex-direction:column;
+  min-width:0;
+  min-height:0;
+  overflow:hidden;
+  position:relative;
+}
+.view-wrap{
+  flex:1;
+  min-height:0;
+  position:relative;
+}
+.view{
+  position:absolute;
+  inset:0;
+  padding:22px 26px 16px;
+  display:none;
+  flex-direction:column;
+  gap:14px;
+  overflow-y:auto;
+  animation:fadeSlide .3s cubic-bezier(.16,1,.3,1);
+}
+.view.show{display:flex}
+@keyframes fadeSlide{
+  from{opacity:0;transform:translateY(8px)}
+  to{opacity:1;transform:none}
+}
+
+/* 通用黑色圆角卡片 */
+.card{
+  background:var(--card);
+  border:1px solid var(--border);
+  border-radius:18px;
+  padding:18px 20px;
+}
+.view-head{
+  display:flex;
+  align-items:flex-end;
+  justify-content:space-between;
+  gap:16px;
+}
+.view-head h1,.view-head h2{
+  margin:0;
+  font-size:24px;
+  font-weight:700;
+  letter-spacing:-.02em;
+  color:#fff;
+}
+.view-head p{
+  margin:6px 0 0;
+  font-size:13px;
+  color:var(--muted);
+}
+.pkg-meta{
+  font-size:12px;
+  font-weight:500;
+  color:#6E727C;
+  letter-spacing:.01em;
+  white-space:nowrap;
+}
+
+/* 主视觉卡片：黑色磨砂质感 + 克制暗调氛围光晕 + 5位AI立绘（GPT绝对C位） */
+.hero-card{
+  position:relative;
+  flex:1;
+  min-height:300px;
+  border-radius:20px;
+  border:1px solid var(--border);
+  background:
+    radial-gradient(ellipse 52% 62% at 50% 62%,rgba(47,124,246,.15),transparent 70%),
+    radial-gradient(ellipse 36% 42% at 24% 38%,rgba(128,90,245,.09),transparent 70%),
+    radial-gradient(ellipse 36% 42% at 78% 42%,rgba(235,120,165,.08),transparent 70%),
+    linear-gradient(150deg,#1B1C20 0%,#141518 52%,#111216 100%);
+  overflow:hidden;
+  display:flex;
+  flex-direction:column;
+  justify-content:space-between;
+  padding:20px 22px 16px;
+}
+.hero-card:before{
+  content:"";
+  position:absolute;
+  inset:0;
+  background:linear-gradient(125deg,rgba(255,255,255,.045) 0%,transparent 34%,transparent 68%,rgba(255,255,255,.02) 100%);
+  pointer-events:none;
+}
+.hero-top{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  position:relative;
+  z-index:3;
+}
+.hero-kicker{
+  font-size:11px;
+  color:#A8ADB8;
+  letter-spacing:.08em;
+  text-transform:uppercase;
+  display:flex;
+  align-items:center;
+  gap:8px;
+}
+.hero-kicker i{
+  width:6px;
+  height:6px;
+  border-radius:50%;
+  background:var(--blue);
+  box-shadow:0 0 10px rgba(47,124,246,.8);
+}
+.hero-tip{font-size:11px;color:#7D818C}
+
+/* 立绘舞台 */
+.cast-stage{
+  position:relative;
+  flex:1;
+  min-height:190px;
+  display:flex;
+  align-items:flex-end;
+  justify-content:center;
+  gap:4px;
+  padding:16px 8px 0;
+  z-index:2;
+}
+.cast-member{
+  position:relative;
+  height:78%;
+  width:17%;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:flex-end;
+  cursor:pointer;
+  transition:transform .35s cubic-bezier(.16,1,.3,1),filter .3s,opacity .3s;
+  opacity:.86;
+}
+.cast-member.center{
+  height:94%;
+  width:27%;
+  z-index:4;
+  opacity:1;
+}
+.cast-member img{
+  width:100%;
+  height:100%;
+  object-fit:contain;
+  object-position:bottom center;
+  filter:drop-shadow(0 12px 22px rgba(0,0,0,.65));
+  pointer-events:none;
+}
+.cast-member.center img{
+  filter:drop-shadow(0 0 26px rgba(47,124,246,.28)) drop-shadow(0 14px 26px rgba(0,0,0,.72));
+}
+.cast-member:hover{transform:translateY(-7px) scale(1.04);opacity:1;z-index:5}
+.cast-member.selected{opacity:1;transform:translateY(-6px)}
+.cast-member.selected .cast-name{
+  color:#FFFFFF;
+}
+.cast-member.selected .cast-name:after{
+  opacity:1;
+  transform:scaleX(1);
+}
+.cast-name{
+  margin-top:8px;
+  font-size:11.5px;
+  font-weight:500;
+  letter-spacing:.02em;
+  color:rgba(255,255,255,.46);
+  position:relative;
+  padding-bottom:5px;
+  transition:color .22s;
+  white-space:nowrap;
+}
+.cast-name:after{
+  content:"";
+  position:absolute;
+  left:50%;
+  bottom:0;
+  width:14px;
+  height:2px;
+  margin-left:-7px;
+  border-radius:2px;
+  background:var(--blue);
+  opacity:0;
+  transform:scaleX(.3);
+  transition:opacity .22s,transform .22s;
+}
+.cast-member.center .cast-name{
+  font-weight:600;
+  color:rgba(255,255,255,.82);
+}
+
+/* 角色致谢条：Apple 极简纯文字层级 */
+.credit-bar{
+  position:relative;
+  z-index:3;
+  margin-top:10px;
+  padding:10px 4px 0;
+  border-top:1px solid rgba(255,255,255,.06);
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:16px;
+}
+.credit-left{display:flex;align-items:baseline;gap:10px;min-width:0}
+.credit-tag{
+  font-size:13px;
+  font-weight:600;
+  color:#FFFFFF;
+  white-space:nowrap;
+}
+.credit-text{
+  font-size:12.5px;
+  color:#8E929B;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.credit-role{font-size:11px;color:#5F636E;white-space:nowrap;letter-spacing:.02em}
+
+/* 许可协议卡片 */
+.license-row{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:16px;
+  padding:14px 18px;
+}
+.check-label{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  font-size:13px;
+  color:#D2D6DF;
+  cursor:pointer;
+}
+.check-label input{width:16px;height:16px;accent-color:var(--blue);cursor:pointer}
+.link-btn{
+  background:none;
+  border:0;
+  color:var(--blue-text);
+  font:inherit;
+  font-size:12px;
+  cursor:pointer;
+  padding:0;
+}
+.link-btn:hover{text-decoration:underline}
+
+/* Step 2: 安装配置 */
+.config-group{display:grid;gap:14px}
+.field-title{font-size:12px;font-weight:600;color:#D6DAE2;margin-bottom:10px}
+.path-row{display:flex;gap:10px}
+.path-input{
+  flex:1;
+  height:40px;
+  padding:0 14px;
+  border-radius:11px;
+  border:1px solid var(--border);
+  background:var(--input);
+  color:#F2F4F8;
+  font:inherit;
+  font-size:13px;
+  outline:none;
+}
+.path-input:focus{border-color:var(--blue)}
+.space-meta{
+  margin-top:8px;
+  font-size:11px;
+  color:var(--muted);
+  display:flex;
+  justify-content:space-between;
+}
+.scope-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.scope-card{
+  padding:13px 15px;
+  border-radius:12px;
+  border:1px solid var(--border);
+  background:var(--input);
+  cursor:pointer;
+  display:flex;
+  align-items:flex-start;
+  gap:10px;
+  transition:border-color .2s,background .2s;
+}
+.scope-card.selected{
+  border-color:rgba(47,124,246,.65);
+  background:rgba(47,124,246,.12);
+}
+.scope-dot{
+  width:16px;
+  height:16px;
+  border-radius:50%;
+  border:1.5px solid #6E7380;
+  margin-top:2px;
+  display:grid;
+  place-items:center;
+  flex-shrink:0;
+}
+.scope-card.selected .scope-dot{border-color:var(--blue)}
+.scope-card.selected .scope-dot:after{
+  content:"";
+  width:8px;
+  height:8px;
+  border-radius:50%;
+  background:var(--blue);
+}
+.scope-card b{display:block;font-size:13px;font-weight:600}
+.scope-card small{display:block;margin-top:4px;font-size:11px;color:var(--muted)}
+
+.toggle-list{
+  display:grid;
+  gap:1px;
+  background:var(--divider);
+  border-radius:12px;
+  overflow:hidden;
+  border:1px solid var(--border);
+}
+.toggle-item{
+  background:var(--card);
+  padding:12px 15px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+}
+.toggle-item b{display:block;font-size:13px;font-weight:500}
+.toggle-item small{display:block;font-size:11px;color:var(--muted);margin-top:2px}
+.switch{position:relative;width:38px;height:22px;flex-shrink:0}
+.switch input{opacity:0;width:0;height:0}
+.slider{
+  position:absolute;
+  inset:0;
+  border-radius:999px;
+  background:#34363D;
+  cursor:pointer;
+  transition:.22s;
+}
+.slider:before{
+  content:"";
+  position:absolute;
+  width:16px;
+  height:16px;
+  left:3px;
+  top:3px;
+  border-radius:50%;
+  background:#fff;
+  transition:.22s;
+}
+.switch input:checked + .slider{background:var(--blue)}
+.switch input:checked + .slider:before{transform:translateX(16px)}
+
+/* Step 3: 正在安装（五位轮流展示，去掉蓝色发光，保持克制高级感） */
+.install-stage-card{
+  position:relative;
+  padding:18px 22px 16px;
+  border-radius:20px;
+  border:1px solid var(--border);
+  background:linear-gradient(180deg,#1A1B1F 0%,#141518 100%);
+}
+.install-cast{
+  height:148px;
+  display:flex;
+  align-items:flex-end;
+  justify-content:center;
+  gap:8px;
+  padding-top:8px;
+}
+.ic-item{
+  height:78%;
+  width:16%;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:flex-end;
+  opacity:.34;
+  transition:opacity .35s ease,transform .35s cubic-bezier(.16,1,.3,1);
+}
+.ic-item.center{height:94%;width:24%}
+.ic-item img{
+  width:100%;
+  flex:1;
+  min-height:0;
+  object-fit:contain;
+  object-position:bottom center;
+  filter:drop-shadow(0 10px 18px rgba(0,0,0,.55));
+}
+.ic-item.working{
+  opacity:1;
+  transform:translateY(-5px);
+}
+.ic-dot{
+  display:block;
+  flex-shrink:0;
+  width:16px;
+  height:2.5px;
+  margin-top:6px;
+  border-radius:2px;
+  background:var(--blue);
+  opacity:0;
+  transform:scaleX(.3);
+  transition:opacity .25s,transform .25s;
+}
+.ic-item.working .ic-dot{
+  opacity:1;
+  transform:scaleX(1);
+}
+.prog-head{
+  display:flex;
+  align-items:baseline;
+  justify-content:space-between;
+  margin-top:14px;
+}
+.prog-title{font-size:13.5px;font-weight:600;color:#EEF1F7}
+.prog-pct{font-size:18px;font-weight:700;color:#FFFFFF;font-variant-numeric:tabular-nums}
+.prog-track{
+  height:6px;
+  border-radius:999px;
+  background:#26272B;
+  margin-top:10px;
+  overflow:hidden;
+}
+.prog-fill{
+  width:0;
+  height:100%;
+  border-radius:999px;
+  background:var(--blue);
+  transition:width .32s cubic-bezier(.16,1,.3,1);
+}
+.log-header{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  font-size:12px;
+  color:var(--muted);
+}
+.log-box{
+  flex:1;
+  min-height:126px;
+  background:#121316;
+  border:1px solid var(--border);
+  border-radius:14px;
+  padding:12px 14px;
+  font-family:Consolas,"Cascadia Mono",monospace;
+  font-size:11.5px;
+  line-height:1.72;
+  color:#8E929B;
+  overflow-y:auto;
+}
+.log-box.collapsed{display:none}
+.log-line.hi{color:#E4E8F0}
+.log-line.ok{color:var(--good)}
+.log-line.warn{color:#F5C26B}
+
+/* Step 4: 完成页 */
+.done-hero{
+  flex:1;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  text-align:center;
+  padding:24px;
+}
+.done-icon-wrap{
+  position:relative;
+  width:76px;
+  height:76px;
+  border-radius:22px;
+  background:#1F2024;
+  border:1px solid var(--border-hi);
+  display:grid;
+  place-items:center;
+  box-shadow:0 16px 40px rgba(0,0,0,.45);
+}
+.done-icon-wrap img{
+  width:52px;
+  height:52px;
+  object-fit:contain;
+  border-radius:12px;
+}
+.done-check{
+  position:absolute;
+  right:-6px;
+  bottom:-6px;
+  width:24px;
+  height:24px;
+  border-radius:50%;
+  background:var(--good);
+  color:#08160E;
+  font-size:13px;
+  font-weight:800;
+  display:grid;
+  place-items:center;
+  border:3px solid var(--card);
+}
+.done-hero h2{margin:18px 0 8px;font-size:24px}
+.done-hero p{margin:0;font-size:13px;color:var(--muted);max-width:440px;line-height:1.7}
+.done-summary{
+  margin-top:22px;
+  width:100%;
+  max-width:520px;
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:10px;
+  text-align:left;
+}
+.sum-item{
+  padding:12px 14px;
+  border-radius:12px;
+  background:var(--input);
+  border:1px solid var(--border);
+}
+.sum-item span{display:block;font-size:11px;color:var(--muted)}
+.sum-item b{display:block;margin-top:4px;font-size:12px;color:#F0F2F6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* 维护模式（修复 / 卸载）界面 - Apple 极简卡片体系 */
+.installed-card{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:16px;
+  padding:18px 20px;
+  border-radius:18px;
+  background:var(--card);
+  border:1px solid var(--border);
+}
+.installed-left{
+  display:flex;
+  align-items:center;
+  gap:14px;
+  min-width:0;
+}
+.installed-logo{
+  width:44px;
+  height:44px;
+  border-radius:12px;
+  object-fit:contain;
+  flex-shrink:0;
+}
+.installed-left b{
+  display:block;
+  font-size:15px;
+  font-weight:600;
+  color:#fff;
+}
+.installed-left small{
+  display:block;
+  margin-top:4px;
+  font-size:12px;
+  color:var(--muted);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.installed-stats{
+  display:flex;
+  align-items:center;
+  gap:22px;
+  flex-shrink:0;
+}
+.installed-stat{text-align:right}
+.installed-stat span{display:block;font-size:11px;color:#6E727C}
+.installed-stat b{display:block;margin-top:3px;font-size:13px;font-weight:600;color:#E4E8F0}
+.installed-stat b.online{color:var(--good)}
+
+.maint-grid{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:12px;
+}
+.maint-card{
+  display:flex;
+  flex-direction:column;
+  justify-content:space-between;
+  gap:16px;
+  padding:20px;
+  min-height:132px;
+  border-radius:18px;
+  border:1px solid var(--border);
+  background:var(--card);
+  cursor:pointer;
+  transition:border-color .2s,background .2s,transform .2s;
+  position:relative;
+}
+.maint-card:hover{border-color:var(--border-hi);background:#1C1D21;transform:translateY(-2px)}
+.maint-card.selected{border-color:rgba(47,124,246,.65);background:rgba(47,124,246,.08)}
+.maint-card.danger.selected{border-color:rgba(229,72,77,.65);background:rgba(229,72,77,.08)}
+.maint-top{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+}
+.maint-icon{
+  width:40px;
+  height:40px;
+  border-radius:12px;
+  background:var(--input);
+  display:grid;
+  place-items:center;
+  color:var(--blue-text);
+  flex-shrink:0;
+}
+.maint-card.danger .maint-icon{color:#FF7A7E}
+.maint-radio{
+  width:18px;
+  height:18px;
+  border-radius:50%;
+  border:1.5px solid #555964;
+  display:grid;
+  place-items:center;
+  transition:border-color .2s;
+}
+.maint-card.selected .maint-radio{border-color:var(--blue)}
+.maint-card.selected .maint-radio:after{
+  content:"";
+  width:9px;
+  height:9px;
+  border-radius:50%;
+  background:var(--blue);
+}
+.maint-card.danger.selected .maint-radio{border-color:var(--danger)}
+.maint-card.danger.selected .maint-radio:after{background:var(--danger)}
+.maint-card b{display:block;font-size:16px;font-weight:600;color:#fff}
+.maint-card small{display:block;margin-top:6px;font-size:12px;line-height:1.6;color:var(--muted)}
+
+.maint-extra{
+  display:none;
+  align-items:center;
+  justify-content:space-between;
+  padding:15px 20px;
+  border-radius:16px;
+  background:var(--card);
+  border:1px solid var(--border);
+  animation:fadeSlide .22s ease;
+}
+.maint-extra.show{display:flex}
+.maint-extra b{display:block;font-size:13px;font-weight:500;color:#ECEFF5}
+.maint-extra small{display:block;margin-top:3px;font-size:11.5px;color:var(--muted)}
+
+/* 覆盖升级界面 */
+.ver-flow{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  font-size:13px;
+  font-weight:600;
+}
+.ver-old{color:#7C808A}
+.ver-arrow{color:#565A64;font-weight:400}
+.ver-new{color:var(--blue-text)}
+.changelog-card{
+  padding:18px 20px;
+  border-radius:18px;
+  background:var(--card);
+  border:1px solid var(--border);
+  display:flex;
+  flex-direction:column;
+  min-height:0;
+  flex:1;
+}
+.changelog-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  margin-bottom:10px;
+}
+.changelog-title{
+  font-size:12px;
+  font-weight:600;
+  color:#8E929B;
+}
+.changelog-source{
+  font-size:11px;
+  color:#6E7380;
+}
+.changelog-summary{
+  margin:0 0 12px;
+  font-size:12.5px;
+  line-height:1.55;
+  color:#B8BDC9;
+}
+.changelog-list{
+  margin:0;
+  padding:0 6px 0 0;
+  list-style:none;
+  display:grid;
+  gap:9px;
+  overflow-y:auto;
+  max-height:230px;
+}
+.changelog-list li{
+  display:flex;
+  align-items:flex-start;
+  gap:10px;
+  font-size:12.5px;
+  line-height:1.55;
+  color:#DDE1EA;
+}
+.changelog-list li:before{
+  content:"";
+  width:5px;
+  height:5px;
+  margin-top:7px;
+  border-radius:50%;
+  background:var(--blue);
+  flex-shrink:0;
+}
+.changelog-list code{
+  padding:1px 5px;
+  border-radius:5px;
+  background:rgba(255,255,255,.07);
+  color:#E9EDF5;
+  font-family:Consolas,"Cascadia Code",monospace;
+  font-size:11.5px;
+}
+
+/* 底部操作栏（无废话，右侧按钮对齐） */
+.footer{
+  height:68px;
+  padding:0 26px;
+  border-top:1px solid var(--border);
+  background:var(--canvas);
+  display:flex;
+  align-items:center;
+  justify-content:flex-end;
+  gap:10px;
+  flex-shrink:0;
+}
+.btn{
+  height:40px;
+  min-width:96px;
+  padding:0 20px;
+  border-radius:12px;
+  border:0;
+  background:#2A2C31;
+  color:#E4E7EE;
+  font:inherit;
+  font-size:13px;
+  font-weight:500;
+  cursor:pointer;
+  transition:background .16s,transform .12s,opacity .16s;
+}
+.btn:hover:not(:disabled){background:#34373D}
+.btn:active:not(:disabled){transform:scale(.98)}
+.btn:disabled{opacity:.42;cursor:not-allowed}
+.btn.secondary{
+  background:#282A2F;
+  color:#D8DCE6;
+}
+.btn.secondary:hover:not(:disabled){background:#33363C}
+.btn.danger{
+  background:rgba(229,72,77,.18);
+  color:#FF8B8E;
+}
+.btn.danger:hover:not(:disabled){background:rgba(229,72,77,.28)}
+.btn.primary{
+  background:var(--blue);
+  color:#fff;
+  font-weight:600;
+  padding:0 24px;
+}
+.btn.primary:hover:not(:disabled){background:var(--blue-hover)}
+.btn.primary:disabled{
+  background:rgba(47,124,246,.34);
+  color:rgba(255,255,255,.65);
+  opacity:1;
+}
+
+/* 弹窗通用 */
+.modal-mask{
+  position:absolute;
+  inset:0;
+  background:rgba(0,0,0,.62);
+  backdrop-filter:blur(6px);
+  display:none;
+  place-items:center;
+  z-index:20;
+}
+.modal-mask.show{display:grid}
+.modal{
+  width:min(520px,90%);
+  background:var(--card);
+  border:1px solid var(--border-hi);
+  border-radius:18px;
+  padding:20px 22px;
+  box-shadow:0 24px 60px rgba(0,0,0,.65);
+}
+.modal h3{margin:0 0 10px;font-size:16px}
+.modal p{margin:0;font-size:13px;color:var(--muted);line-height:1.65}
+.modal-body{
+  max-height:220px;
+  overflow-y:auto;
+  font-size:12px;
+  line-height:1.75;
+  color:#A4A8B2;
+  padding:12px;
+  border-radius:12px;
+  background:var(--canvas);
+  border:1px solid var(--border);
+}
+.modal-foot{
+  margin-top:16px;
+  display:flex;
+  justify-content:flex-end;
+  gap:10px;
+}
+
+/* 高保真文件夹选择弹窗 */
+.drive-tabs{display:flex;gap:8px;margin:12px 0 10px}
+.drive-tab{
+  padding:6px 12px;
+  border-radius:10px;
+  border:1px solid var(--border);
+  background:var(--input);
+  color:#C7CBD4;
+  font:inherit;
+  font-size:12px;
+  cursor:pointer;
+}
+.drive-tab.active{border-color:var(--blue);background:var(--blue-soft);color:#fff}
+.folder-list{
+  display:grid;
+  gap:6px;
+  padding:10px;
+  border-radius:12px;
+  background:var(--canvas);
+  border:1px solid var(--border);
+  max-height:180px;
+  overflow-y:auto;
+}
+.folder-item{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding:9px 12px;
+  border-radius:9px;
+  font-size:12px;
+  color:#D2D6DF;
+  cursor:pointer;
+  transition:background .15s;
+}
+.folder-item:hover{background:rgba(255,255,255,.05)}
+.folder-item.selected{background:var(--blue-soft);color:#fff}
+.folder-preview{
+  margin-top:10px;
+  padding:9px 12px;
+  border-radius:10px;
+  background:var(--input);
+  font-size:12px;
+  color:#E4E8F0;
+  font-family:Consolas,monospace;
+}
+
+.toast{
+  position:absolute;
+  left:50%;
+  bottom:82px;
+  transform:translate(-50%,12px);
+  opacity:0;
+  pointer-events:none;
+  padding:9px 16px;
+  border-radius:999px;
+  background:#1F2024;
+  border:1px solid var(--border-hi);
+  color:#fff;
+  font-size:12px;
+  box-shadow:0 12px 32px rgba(0,0,0,.55);
+  transition:opacity .25s,transform .25s;
+  z-index:30;
+}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+</style>
+</head>
+<body>
+
+<main class="window" id="appWindow">
+  <!-- 顶部无边框标题栏 -->
+  <header class="titlebar">
+    <div class="title-brand">
+      <img class="title-logo" src="../UI/Assets/logo.png" alt="辰夕易达 Logo">
+      <span class="title-name">辰夕易达 安装程序</span>
+    </div>
+    <div class="win-controls">
+      <div class="mode-tabs" id="modeTabs" title="切换预览安装器场景">
+        <button class="mode-tab active" data-mode="install">安装</button>
+        <button class="mode-tab" data-mode="upgrade">升级</button>
+        <button class="mode-tab" data-mode="maint">维护</button>
+      </div>
+      <button class="win-btn" id="minBtn" title="最小化" aria-label="最小化">
+        <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 6h8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+      </button>
+      <button class="win-btn close" id="closeBtn" title="关闭" aria-label="关闭">
+        <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell-body">
+    <!-- 左侧极简步骤导航栏 -->
+    <aside class="sidebar">
+      <div class="nav-label">安装向导</div>
+      <nav class="step-list" id="stepList">
+        <button class="step-item active" data-step="0">
+          <svg viewBox="0 0 24 24"><path d="M12 3l8 4v5c0 5-3.5 8.5-8 9-4.5-.5-8-4-8-9V7l8-4z"/></svg>
+          <span>欢迎与许可</span>
+          <span class="step-badge">1/4</span>
+        </button>
+        <button class="step-item" data-step="1">
+          <svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 100-6 3 3 0 000 6z"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33h.01A1.65 1.65 0 0010 3.09V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51h.01a1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v.01a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+          <span>安装配置</span>
+          <span class="step-badge">2/4</span>
+        </button>
+        <button class="step-item" data-step="2" disabled>
+          <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>
+          <span id="navInstallLabel">正在安装</span>
+          <span class="step-badge">3/4</span>
+        </button>
+        <button class="step-item" data-step="3" disabled>
+          <svg viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>
+          <span id="navDoneLabel">安装完成</span>
+          <span class="step-badge">4/4</span>
+        </button>
+      </nav>
+
+      <!-- 左下角轻量作者吉祥物水印 -->
+      <div class="author-watermark">
+        <img class="author-mascot" id="authorMascot" src="../UI/Assets/avatar.png" title="辰林" alt="作者吉祥物">
+      </div>
+    </aside>
+
+    <!-- 右侧主内容画布 -->
+    <section class="canvas">
+      <div class="view-wrap">
+
+        <!-- Step 1: 欢迎与许可 -->
+        <section class="view show" id="view-0">
+          <div class="view-head">
+            <div>
+              <h1>欢迎安装 辰夕易达</h1>
+            </div>
+            <span class="pkg-meta">v1.8.2</span>
+          </div>
+
+          <!-- 黑色磨砂 AI 立绘主视觉卡片 -->
+          <div class="hero-card">
+            <div class="cast-stage" id="castStage">
+              <div class="cast-member" data-ai="deepseek">
+                <img src="../UI/Assets/deepseek.png" alt="DeepSeek">
+                <span class="cast-name">DeepSeek</span>
+              </div>
+              <div class="cast-member" data-ai="qwen">
+                <img src="../UI/Assets/qwen.png" alt="Qwen">
+                <span class="cast-name">Qwen</span>
+              </div>
+              <div class="cast-member center selected" data-ai="gpt">
+                <img src="../UI/Assets/gpt.png" alt="GPT 白色龙娘">
+                <span class="cast-name">GPT</span>
+              </div>
+              <div class="cast-member" data-ai="glm">
+                <img src="../UI/Assets/glm.png" alt="GLM">
+                <span class="cast-name">GLM</span>
+              </div>
+              <div class="cast-member" data-ai="claude">
+                <img src="../UI/Assets/claude.png" alt="Claude">
+                <span class="cast-name">Claude</span>
+              </div>
+            </div>
+
+            <div class="credit-bar">
+              <div class="credit-left">
+                <span class="credit-tag" id="creditTag">GPT</span>
+                <span class="credit-text" id="creditText">主导软件整体架构、核心远程传输协议与绝大部分代码实现。</span>
+              </div>
+              <span class="credit-role" id="creditRole">Lead Architect</span>
+            </div>
+          </div>
+
+          <div class="card license-row">
+            <label class="check-label">
+              <input type="checkbox" id="agreeCheck" checked>
+              <span>我已阅读并同意《辰夕易达软件最终用户许可协议》</span>
+            </label>
+            <button class="link-btn" id="openLicenseBtn">查看许可协议</button>
+          </div>
+        </section>
+
+        <!-- Step 2: 安装配置 -->
+        <section class="view" id="view-1">
+          <div class="view-head">
+            <div>
+              <h2>安装配置</h2>
+              <p>自定义目标文件夹与系统集成选项，点击开始安装后将立即释放 MSI 组件。</p>
+            </div>
+            <span class="pkg-meta">预计占用 148 MB</span>
+          </div>
+
+          <div class="config-group">
+            <div class="card">
+              <div class="field-title">目标安装路径</div>
+              <div class="path-row">
+                <input class="path-input" id="pathInput" value="C:\Program Files\ChenXi Remote" readonly>
+                <button class="btn secondary" id="browseBtn">浏览目录…</button>
+              </div>
+              <div class="space-meta">
+                <span>所需磁盘空间：148.0 MB</span>
+                <span id="diskFree">可用空间：124.6 GB</span>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="field-title">安装范围</div>
+              <div class="scope-grid" id="scopeGrid">
+                <div class="scope-card selected" data-scope="all">
+                  <span class="scope-dot"></span>
+                  <div>
+                    <b>为所有用户安装（推荐）</b>
+                    <small>写入 Program Files，注册系统级后台服务</small>
+                  </div>
+                </div>
+                <div class="scope-card" data-scope="user">
+                  <span class="scope-dot"></span>
+                  <div>
+                    <b>仅为当前用户安装</b>
+                    <small>写入当前用户 AppData 目录，无需 UAC 提权</small>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="toggle-list">
+              <div class="toggle-item">
+                <div>
+                  <b>创建桌面快捷方式</b>
+                  <small>在桌面生成「辰夕易达」启动图标</small>
+                </div>
+                <label class="switch"><input type="checkbox" id="optShortcut" checked><span class="slider"></span></label>
+              </div>
+              <div class="toggle-item">
+                <div>
+                  <b>开机自动启动远程服务</b>
+                  <small>系统登录前保持设备在线，便于随时无人值守连接</small>
+                </div>
+                <label class="switch"><input type="checkbox" id="optAutostart" checked><span class="slider"></span></label>
+              </div>
+              <div class="toggle-item">
+                <div>
+                  <b>安装完成后自动启动</b>
+                  <small>结束向导后立即打开辰夕易达桌面客户端</small>
+                </div>
+                <label class="switch"><input type="checkbox" id="optLaunch" checked><span class="slider"></span></label>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Step 3: 正在安装 / 修复 / 卸载 -->
+        <section class="view" id="view-2">
+          <div class="view-head">
+            <div>
+              <h2 id="procHeading">正在安装 辰夕易达</h2>
+              <p id="installSubtitle">正在准备安装环境</p>
+            </div>
+            <span class="pkg-meta" id="activeAiBadge">GPT</span>
+          </div>
+
+          <div class="install-stage-card">
+            <div class="install-cast" id="installCast">
+              <div class="ic-item" data-ai="deepseek"><img src="../UI/Assets/deepseek.png" alt="DeepSeek"><span class="ic-dot"></span></div>
+              <div class="ic-item" data-ai="qwen"><img src="../UI/Assets/qwen.png" alt="Qwen"><span class="ic-dot"></span></div>
+              <div class="ic-item center working" data-ai="gpt"><img src="../UI/Assets/gpt.png" alt="GPT"><span class="ic-dot"></span></div>
+              <div class="ic-item" data-ai="glm"><img src="../UI/Assets/glm.png" alt="GLM"><span class="ic-dot"></span></div>
+              <div class="ic-item" data-ai="claude"><img src="../UI/Assets/claude.png" alt="Claude"><span class="ic-dot"></span></div>
+            </div>
+
+            <div class="prog-head">
+              <span class="prog-title" id="progTitle">正在准备 Windows Installer 环境</span>
+              <span class="prog-pct" id="progPct">0%</span>
+            </div>
+            <div class="prog-track"><div class="prog-fill" id="progFill"></div></div>
+          </div>
+
+          <div class="log-header">
+            <span>执行日志</span>
+            <button class="link-btn" id="toggleLogBtn">收起日志</button>
+          </div>
+          <div class="log-box" id="logBox"></div>
+        </section>
+
+        <!-- Step 4: 安装完成 / 卸载完成 -->
+        <section class="view" id="view-3">
+          <div class="card done-hero">
+            <div class="done-icon-wrap">
+              <img src="../UI/Assets/logo.png" alt="辰夕易达">
+              <span class="done-check">✓</span>
+            </div>
+            <h2 id="doneTitle">辰夕易达 已安装完成</h2>
+            <p id="doneDesc">所有核心组件与系统配置均已就绪，现在即可启动软件，开启流畅安全的跨设备远程连接体验。</p>
+
+            <div class="done-summary" id="doneSummary">
+              <div class="sum-item"><span>已安装版本</span><b>辰夕易达 v1.8.2 (x64)</b></div>
+              <div class="sum-item"><span>安装位置</span><b id="donePath">C:\Program Files\ChenXi Remote</b></div>
+              <div class="sum-item"><span>安装状态</span><b id="doneCode">MSI 返回 0 · ERROR_SUCCESS</b></div>
+              <div class="sum-item"><span>快捷方式</span><b id="doneShortcut">已创建桌面与开始菜单入口</b></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 维护模式：已检测到本机安装（修复 / 卸载） -->
+        <section class="view" id="view-maint">
+          <div class="view-head">
+            <div>
+              <h1>维护 辰夕易达</h1>
+            </div>
+            <span class="pkg-meta">v1.8.2</span>
+          </div>
+
+          <div class="installed-card">
+            <div class="installed-left">
+              <img class="installed-logo" src="../UI/Assets/logo.png" alt="辰夕易达">
+              <div style="min-width:0">
+                <b>辰夕易达 桌面端</b>
+                <small id="maintPath">C:\Program Files\ChenXi Remote</small>
+              </div>
+            </div>
+            <div class="installed-stats">
+              <div class="installed-stat">
+                <span>占用空间</span>
+                <b>148 MB</b>
+              </div>
+              <div class="installed-stat">
+                <span>后台服务</span>
+                <b class="online">运行中</b>
+              </div>
+            </div>
+          </div>
+
+          <div class="maint-grid" id="maintGrid">
+            <div class="maint-card selected" data-action="repair">
+              <div class="maint-top">
+                <div class="maint-icon">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z"/></svg>
+                </div>
+                <span class="maint-radio"></span>
+              </div>
+              <div>
+                <b>修复安装</b>
+                <small>校验并修复缺失文件，保留本地配置</small>
+              </div>
+            </div>
+
+            <div class="maint-card danger" data-action="uninstall">
+              <div class="maint-top">
+                <div class="maint-icon">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>
+                </div>
+                <span class="maint-radio"></span>
+              </div>
+              <div>
+                <b>卸载 辰夕易达</b>
+                <small>停止服务并从本机移除程序文件</small>
+              </div>
+            </div>
+          </div>
+
+          <div class="maint-extra" id="keepDataRow">
+            <div>
+              <b>保留本地设备列表与连接偏好</b>
+              <small>重装后自动恢复已收藏设备</small>
+            </div>
+            <label class="switch"><input type="checkbox" id="keepUserData" checked><span class="slider"></span></label>
+          </div>
+        </section>
+
+        <!-- 覆盖升级模式：检测到旧版本自动提示更新 -->
+        <section class="view" id="view-upgrade">
+          <div class="view-head">
+            <div>
+              <h1>更新 辰夕易达</h1>
+            </div>
+            <span class="pkg-meta">v1.7.5 → v1.8.2</span>
+          </div>
+
+          <div class="installed-card">
+            <div class="installed-left">
+              <img class="installed-logo" src="../UI/Assets/logo.png" alt="辰夕易达">
+              <div style="min-width:0">
+                <b>检测到可升级版本</b>
+                <small id="upgradePath">C:\Program Files\ChenXi Remote</small>
+              </div>
+            </div>
+            <div class="ver-flow">
+              <span class="ver-old">v1.7.5</span>
+              <span class="ver-arrow">→</span>
+              <span class="ver-new">v1.8.2</span>
+            </div>
+          </div>
+
+          <div class="changelog-card">
+            <div class="changelog-head">
+              <div class="changelog-title">本次更新内容</div>
+              <span class="changelog-source" id="changelogSource">同步自 GitHub Release / CHANGELOG.md</span>
+            </div>
+            <p class="changelog-summary" id="changelogSummary">本版新增 Windows 系统托盘，以及 Windows、Android 共用的被控配置保护。</p>
+            <ul class="changelog-list" id="changelogList">
+              <li>Windows 启动后显示系统托盘图标。关闭主窗口或按 Alt+F4 后收进托盘，后台远控服务继续运行；双击图标恢复主界面，点击托盘菜单“退出”才结束程序。</li>
+              <li>托盘菜单提供显示主界面、打开设置、锁定本机、帮助与反馈、查看新版本和退出。</li>
+              <li>Windows 与 Android 被控时默认显示保护界面：白色盾牌中嵌入辰夕易达图标，锁住应用配置并保留“断开远控”按钮。</li>
+              <li>Windows「设置 → 安全」和手机「设置」新增“被控时保护应用配置”开关，选择保存到本机。提前关闭后，可以在远控期间正常操作本应用。</li>
+              <li>保护开启时清除已有配置弹窗；手机返回键、重开应用和桌面托盘设置入口继续遵守保护状态。连接及媒体资源释放完成后恢复正常界面，断开失败时保留保护并允许重试。</li>
+              <li>统一窗口、托盘和应用内版本显示为 <code>0.5-beta.3</code>。</li>
+            </ul>
+          </div>
+        </section>
+
+      </div>
+
+      <!-- 底部操作栏（干净无废话） -->
+      <footer class="footer">
+        <button class="btn" id="backBtn" hidden>上一步</button>
+        <button class="btn danger" id="cancelInstallBtn" hidden>取消安装</button>
+        <button class="btn secondary" id="customBtn">自定义安装</button>
+        <button class="btn primary" id="primaryBtn">一键安装</button>
+      </footer>
+
+      <!-- 许可协议弹窗 -->
+      <div class="modal-mask" id="licenseModal">
+        <div class="modal">
+          <h3>辰夕易达最终用户许可协议</h3>
+          <div class="modal-body">
+            1. 本软件（辰夕易达）为 Windows 桌面远程连接工具，全部代码由 AI 开发者团队协同编写。<br><br>
+            2. 安装程序将把可执行文件、运行库与可选系统服务写入您指定的本地目录，并注册标准 Windows 卸载项，您随时可通过“设置 → 应用”或再次运行本 MSI 完整卸载。<br><br>
+            3. 远程连接仅在您明确授权的设备之间建立，软件不会在未经许可的情况下收集您的个人文件或敏感隐私数据。
+          </div>
+          <div class="modal-foot">
+            <button class="btn primary" id="closeLicenseBtn">我知道了</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 高保真目录选择弹窗 -->
+      <div class="modal-mask" id="folderModal">
+        <div class="modal">
+          <h3>选择安装文件夹</h3>
+          <p>选择目标磁盘与目录，安装程序将自动在所选路径下创建 ChenXi Remote 文件夹。</p>
+          <div class="drive-tabs" id="driveTabs">
+            <button class="drive-tab active" data-drive="C:" data-free="124.6 GB">本地磁盘 (C:)</button>
+            <button class="drive-tab" data-drive="D:" data-free="382.4 GB">数据盘 (D:)</button>
+            <button class="drive-tab" data-drive="E:" data-free="512.0 GB">应用盘 (E:)</button>
+          </div>
+          <div class="folder-list" id="folderList"></div>
+          <div class="folder-preview" id="folderPreview">C:\Program Files\ChenXi Remote</div>
+          <div class="modal-foot">
+            <button class="btn" id="cancelFolderBtn">取消</button>
+            <button class="btn primary" id="confirmFolderBtn">选择此目录</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 退出 / 取消确认弹窗 -->
+      <div class="modal-mask" id="exitModal">
+        <div class="modal">
+          <h3 id="exitTitle">退出安装程序</h3>
+          <p id="exitDesc">确定要退出 辰夕易达 安装向导吗？</p>
+          <div class="modal-foot">
+            <button class="btn" id="stayBtn">继续安装</button>
+            <button class="btn danger" id="confirmExitBtn">确认退出</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="toast" id="toast"></div>
+    </section>
+  </div>
+</main>
+
+<!-- 最小化/关闭后的恢复栏 -->
+<div class="desktop-dock" id="desktopDock">
+  <button class="dock-btn" id="restoreWinBtn">
+    <img src="../UI/Assets/logo.png" alt="">
+    <span id="dockLabel">恢复 辰夕易达 安装程序</span>
+  </button>
+</div>
+
+<script>
+const AI_IMAGES = {
+  gpt: '../UI/Assets/gpt.png',
+  claude: '../UI/Assets/claude.png',
+  deepseek: '../UI/Assets/deepseek.png',
+  glm: '../UI/Assets/glm.png',
+  qwen: '../UI/Assets/qwen.png'
+};
+
+const AI_CREDITS = {
+  gpt: { tag: 'GPT', text: '主导软件整体架构、核心远程传输协议与绝大部分代码实现。', role: 'Lead Architect' },
+  claude: { tag: 'Claude', text: '小克！你最好了！贵是我的错不是你的', role: 'UX & Review' },
+  deepseek: { tag: 'DeepSeek', text: '本项目的内阁，子代理大王', role: 'Systems & Perf' },
+  glm: { tag: 'GLM', text: '毒鸡蛋之王，大厂云端备份最强', role: 'Engineering' },
+  qwen: { tag: 'Qwen', text: '千问大小姐帮我！阿里巴巴是个内行', role: 'UI & Tooling' }
+};
+
+const DRIVE_FOLDERS = {
+  'C:': ['Program Files', 'Program Files (x86)', 'Users/Administrator/AppData/Local'],
+  'D:': ['Software', 'Apps', 'Tools'],
+  'E:': ['Apps', 'Workspace', 'RemoteTools']
+};
+
+const state = {
+  mode: 'install', // 'install' | 'maint'
+  maintAction: 'repair', // 'repair' | 'uninstall'
+  step: 0,
+  scope: 'all',
+  path: 'C:/Program Files/ChenXi Remote',
+  diskFree: '124.6 GB',
+  running: false,
+  timer: null,
+  pickerDrive: 'C:',
+  pickerFolder: 'Program Files'
+};
+
+const appWindow = document.getElementById('appWindow');
+const desktopDock = document.getElementById('desktopDock');
+const views = {
+  0: document.getElementById('view-0'),
+  1: document.getElementById('view-1'),
+  2: document.getElementById('view-2'),
+  3: document.getElementById('view-3'),
+  maint: document.getElementById('view-maint'),
+  upgrade: document.getElementById('view-upgrade')
+};
+const stepItems = [...document.querySelectorAll('#stepList .step-item')];
+const backBtn = document.getElementById('backBtn');
+const cancelInstallBtn = document.getElementById('cancelInstallBtn');
+const customBtn = document.getElementById('customBtn');
+const primaryBtn = document.getElementById('primaryBtn');
+const agreeCheck = document.getElementById('agreeCheck');
+const modeTabs = [...document.querySelectorAll('#modeTabs .mode-tab')];
+
+let toastTimer;
+function showToast(msg){
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+function showView(key){
+  Object.entries(views).forEach(([k, v]) => v.classList.toggle('show', k === String(key)));
+}
+
+function goStep(n){
+  state.step = n;
+  showView(n);
+
+  stepItems.forEach((el, i) => {
+    el.classList.toggle('active', i === n);
+    el.classList.toggle('done', i < n);
+    el.disabled = state.running || (i > 1 && i !== n);
+    const badge = el.querySelector('.step-badge');
+    badge.textContent = i < n ? '✓' : `${i + 1}/4`;
+  });
+
+  backBtn.hidden = (n !== 1);
+  cancelInstallBtn.hidden = (n !== 2);
+  customBtn.hidden = (n !== 0);
+  primaryBtn.hidden = (n === 2);
+  primaryBtn.classList.remove('danger');
+  primaryBtn.classList.add('primary');
+
+  if(n === 0){
+    primaryBtn.disabled = !agreeCheck.checked;
+    customBtn.disabled = !agreeCheck.checked;
+    primaryBtn.textContent = '一键安装';
+  }else if(n === 1){
+    primaryBtn.disabled = false;
+    primaryBtn.textContent = '开始安装';
+  }else if(n === 3){
+    primaryBtn.disabled = false;
+    if(state.mode === 'maint' && state.maintAction === 'uninstall'){
+      primaryBtn.textContent = '完成并退出';
+    }else{
+      primaryBtn.textContent = '立即启动 辰夕易达';
+    }
+    document.getElementById('donePath').textContent = state.path;
+    document.getElementById('doneShortcut').textContent =
+      document.getElementById('optShortcut').checked ? '已创建桌面与开始菜单入口' : '仅创建开始菜单入口';
+  }
+}
+
+function setActiveModeTab(mode){
+  modeTabs.forEach(t => t.classList.toggle('active', t.dataset.mode === mode));
+}
+
+function enterMaintMode(){
+  state.mode = 'maint';
+  setActiveModeTab('maint');
+  document.getElementById('maintPath').textContent = state.path;
+  showView('maint');
+  stepItems.forEach((el, i) => {
+    el.classList.toggle('active', i === 0);
+    el.classList.remove('done');
+    el.disabled = true;
+    el.querySelector('.step-badge').textContent = i === 0 ? '维护' : `${i + 1}/4`;
+  });
+  stepItems[0].querySelector('span').textContent = '维护选项';
+  backBtn.hidden = true;
+  cancelInstallBtn.hidden = true;
+  customBtn.hidden = true;
+  primaryBtn.hidden = false;
+  primaryBtn.disabled = false;
+  updateMaintButton();
+}
+
+function enterUpgradeMode(){
+  state.mode = 'upgrade';
+  setActiveModeTab('upgrade');
+  document.getElementById('upgradePath').textContent = state.path;
+  showView('upgrade');
+  stepItems.forEach((el, i) => {
+    el.classList.toggle('active', i === 0);
+    el.classList.remove('done');
+    el.disabled = true;
+    el.querySelector('.step-badge').textContent = i === 0 ? '更新' : `${i + 1}/4`;
+  });
+  stepItems[0].querySelector('span').textContent = '检测到更新';
+  document.getElementById('navInstallLabel').textContent = '正在更新';
+  document.getElementById('navDoneLabel').textContent = '更新完成';
+  backBtn.hidden = true;
+  cancelInstallBtn.hidden = true;
+  customBtn.hidden = true;
+  primaryBtn.hidden = false;
+  primaryBtn.disabled = false;
+  primaryBtn.classList.remove('danger');
+  primaryBtn.classList.add('primary');
+  primaryBtn.textContent = '立即更新';
+}
+
+function exitMaintMode(){
+  state.mode = 'install';
+  setActiveModeTab('install');
+  stepItems[0].querySelector('span').textContent = '欢迎与许可';
+  document.getElementById('navInstallLabel').textContent = '正在安装';
+  document.getElementById('navDoneLabel').textContent = '安装完成';
+  goStep(0);
+}
+
+function updateMaintButton(){
+  const isUninstall = state.maintAction === 'uninstall';
+  document.getElementById('keepDataRow').classList.toggle('show', isUninstall);
+  primaryBtn.textContent = isUninstall ? '立即卸载' : '开始修复';
+  primaryBtn.classList.toggle('danger', isUninstall);
+  primaryBtn.classList.toggle('primary', !isUninstall);
+}
+
+modeTabs.forEach(tab => {
+  tab.addEventListener('click', () => {
+    if(state.running){
+      showToast('当前正在执行操作，请等待完成或取消');
+      return;
+    }
+    const m = tab.dataset.mode;
+    if(m === 'install') exitMaintMode();
+    else if(m === 'upgrade') enterUpgradeMode();
+    else if(m === 'maint') enterMaintMode();
+  });
+});
+
+// 左侧步骤栏可点击（在欢迎与配置页之间自由切换）
+stepItems.forEach((el, i) => {
+  el.addEventListener('click', () => {
+    if(el.disabled || state.mode === 'maint') return;
+    if(i === 0 || i === 1) goStep(i);
+  });
+});
+
+// 维护模式卡片切换
+document.querySelectorAll('#maintGrid .maint-card').forEach(card => {
+  card.addEventListener('click', () => {
+    document.querySelectorAll('#maintGrid .maint-card').forEach(c => c.classList.remove('selected'));
+    card.classList.add('selected');
+    state.maintAction = card.dataset.action;
+    updateMaintButton();
+  });
+});
+
+// AI 立绘悬停/点击致谢
+const castMembers = [...document.querySelectorAll('#castStage .cast-member')];
+function selectAI(key){
+  castMembers.forEach(m => m.classList.toggle('selected', m.dataset.ai === key));
+  const info = AI_CREDITS[key];
+  document.getElementById('creditTag').textContent = info.tag;
+  document.getElementById('creditText').textContent = info.text;
+  document.getElementById('creditRole').textContent = info.role;
+}
+castMembers.forEach(m => {
+  m.addEventListener('mouseenter', () => selectAI(m.dataset.ai));
+  m.addEventListener('click', () => selectAI(m.dataset.ai));
+});
+
+// 协议勾选与弹窗
+agreeCheck.addEventListener('change', () => {
+  if(state.mode === 'install' && state.step === 0){
+    primaryBtn.disabled = !agreeCheck.checked;
+    customBtn.disabled = !agreeCheck.checked;
+  }
+});
+document.getElementById('openLicenseBtn').addEventListener('click', () => {
+  document.getElementById('licenseModal').classList.add('show');
+});
+document.getElementById('closeLicenseBtn').addEventListener('click', () => {
+  document.getElementById('licenseModal').classList.remove('show');
+});
+
+// 安装范围切换
+document.querySelectorAll('#scopeGrid .scope-card').forEach(card => {
+  card.addEventListener('click', () => {
+    document.querySelectorAll('#scopeGrid .scope-card').forEach(c => c.classList.remove('selected'));
+    card.classList.add('selected');
+    state.scope = card.dataset.scope;
+    state.path = state.scope === 'all'
+      ? 'C:/Program Files/ChenXi Remote'
+      : 'C:/Users/Administrator/AppData/Local/ChenXi Remote';
+    document.getElementById('pathInput').value = state.path;
+  });
+});
+
+// 高保真目录选择弹窗
+function renderFolderPicker(){
+  const list = document.getElementById('folderList');
+  const folders = DRIVE_FOLDERS[state.pickerDrive];
+  if(!folders.includes(state.pickerFolder)) state.pickerFolder = folders[0];
+  list.innerHTML = folders.map(f => `
+    <div class="folder-item ${f === state.pickerFolder ? 'selected' : ''}" data-folder="${f}">
+      <span>📁 ${state.pickerDrive}/${f}</span>
+      <span>${f === state.pickerFolder ? '已选中' : ''}</span>
+    </div>
+  `).join('');
+  document.getElementById('folderPreview').textContent = `${state.pickerDrive}/${state.pickerFolder}/ChenXi Remote`;
+
+  list.querySelectorAll('.folder-item').forEach(item => {
+    item.addEventListener('click', () => {
+      state.pickerFolder = item.dataset.folder;
+      renderFolderPicker();
+    });
+  });
+}
+
+document.getElementById('browseBtn').addEventListener('click', () => {
+  renderFolderPicker();
+  document.getElementById('folderModal').classList.add('show');
+});
+document.querySelectorAll('#driveTabs .drive-tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('#driveTabs .drive-tab').forEach(t => t.classList.remove('active'));
+    tab.classList.add('active');
+    state.pickerDrive = tab.dataset.drive;
+    state.diskFree = tab.dataset.free;
+    renderFolderPicker();
+  });
+});
+document.getElementById('cancelFolderBtn').addEventListener('click', () => {
+  document.getElementById('folderModal').classList.remove('show');
+});
+document.getElementById('confirmFolderBtn').addEventListener('click', () => {
+  state.path = `${state.pickerDrive}/${state.pickerFolder}/ChenXi Remote`;
+  document.getElementById('pathInput').value = state.path;
+  document.getElementById('diskFree').textContent = `可用空间：${state.diskFree}`;
+  document.getElementById('folderModal').classList.remove('show');
+  showToast('已更新安装目录');
+});
+
+// 日志折叠开关
+document.getElementById('toggleLogBtn').addEventListener('click', e => {
+  const box = document.getElementById('logBox');
+  const collapsed = box.classList.toggle('collapsed');
+  e.currentTarget.textContent = collapsed ? '展开日志' : '收起日志';
+});
+
+// 执行安装 / 修复 / 卸载
+function runProcess(kind){
+  state.running = true;
+  clearInterval(state.timer);
+
+  const isUninstall = kind === 'uninstall';
+  const isRepair = kind === 'repair';
+  const isUpgrade = kind === 'upgrade';
+  document.getElementById('navInstallLabel').textContent = isUninstall ? '正在卸载' : (isUpgrade ? '正在更新' : (isRepair ? '正在修复' : '正在安装'));
+  document.getElementById('navDoneLabel').textContent = isUninstall ? '卸载完成' : (isUpgrade ? '更新完成' : (isRepair ? '修复完成' : '安装完成'));
+  document.getElementById('procHeading').textContent = isUninstall ? '正在卸载 辰夕易达' : (isUpgrade ? '正在更新 辰夕易达' : (isRepair ? '正在修复 辰夕易达' : '正在安装 辰夕易达'));
+  cancelInstallBtn.textContent = isUninstall ? '取消卸载' : (isUpgrade ? '取消更新' : '取消安装');
+
+  goStep(2);
+
+  const fill = document.getElementById('progFill');
+  const pct = document.getElementById('progPct');
+  const title = document.getElementById('progTitle');
+  const sub = document.getElementById('installSubtitle');
+  const log = document.getElementById('logBox');
+  const badge = document.getElementById('activeAiBadge');
+  const icItems = [...document.querySelectorAll('#installCast .ic-item')];
+  log.innerHTML = '';
+  fill.style.width = '0%';
+  pct.textContent = '0%';
+
+  const tasks = isUninstall ? [
+    { p: 18, ai: 'gpt', name: 'GPT', title: '停止正在运行的远程服务', line: '[SERVICE] Stopping ChenXiRemoteSvc...', cls: 'hi' },
+    { p: 44, ai: 'deepseek', name: 'DeepSeek', title: '移除核心传输引擎与可执行文件', line: `[REMOVE] ${state.path}/ChenXiRemote.exe`, cls: '' },
+    { p: 72, ai: 'glm', name: 'GLM', title: '清理系统注册表与防火墙规则', line: '[REGISTRY] Removed uninstall entry & firewall rules', cls: '' },
+    { p: 90, ai: 'claude', name: 'Claude', title: '移除桌面与开始菜单快捷方式', line: document.getElementById('keepUserData').checked ? '[KEEP] Preserved user device profiles' : '[REMOVE] Cleaned local user data', cls: '' },
+    { p: 100, ai: 'gpt', name: 'GPT', title: '卸载完成', line: '[OK] Uninstall completed (ExitCode = 0)', cls: 'ok' }
+  ] : [
+    { p: 14, ai: 'gpt', name: 'GPT', title: isRepair ? '校验现有文件哈希并准备修复' : '校验 MSI 包完整性与安装权限', line: '[MSI] Initializing Windows Installer session', cls: 'hi' },
+    { p: 32, ai: 'deepseek', name: 'DeepSeek', title: '释放底层编解码与传输引擎', line: `[EXTRACT] ${state.path}/core/chenxi_transport.dll`, cls: '' },
+    { p: 50, ai: 'gpt', name: 'GPT', title: '写入主程序与核心协议模块', line: `[EXTRACT] ${state.path}/ChenXiRemote.exe`, cls: 'hi' },
+    { p: 68, ai: 'qwen', name: 'Qwen', title: '部署桌面端界面资源与字体组件', line: `[EXTRACT] ${state.path}/resources/ui_bundle.pak`, cls: '' },
+    { p: 82, ai: 'glm', name: 'GLM', title: '写入本地配置与系统服务项', line: '[SERVICE] Registered ChenXiRemoteSvc & Firewall rule', cls: '' },
+    { p: 94, ai: 'claude', name: 'Claude', title: '创建快捷方式并完成最终自检', line: '[SHORTCUT] Created Desktop & Start Menu shortcuts', cls: '' },
+    { p: 100, ai: 'gpt', name: 'GPT', title: isRepair ? '修复完成，准备就绪' : '安装完成，准备就绪', line: '[OK] Completed successfully (ExitCode = 0)', cls: 'ok' }
+  ];
+
+  let idx = 0;
+  state.timer = setInterval(() => {
+    const t = tasks[idx];
+    fill.style.width = t.p + '%';
+    pct.textContent = t.p + '%';
+    title.textContent = t.title;
+    sub.textContent = AI_CREDITS[t.ai].text;
+    badge.textContent = t.name;
+
+    icItems.forEach(el => {
+      el.classList.toggle('working', el.dataset.ai === t.ai);
+    });
+
+    const row = document.createElement('div');
+    row.className = 'log-line ' + t.cls;
+    row.textContent = t.line;
+    log.appendChild(row);
+    log.scrollTop = log.scrollHeight;
+
+    idx++;
+    if(idx >= tasks.length){
+      clearInterval(state.timer);
+      state.running = false;
+      document.getElementById('doneTitle').textContent = isUninstall ? '辰夕易达 已从本机卸载' : (isUpgrade ? '辰夕易达 已更新至 v1.8.2' : (isRepair ? '辰夕易达 已修复完成' : '辰夕易达 已安装完成'));
+      document.getElementById('doneDesc').textContent = isUninstall
+        ? '程序文件与系统服务已安全移除，感谢您的使用。'
+        : '所有核心组件与系统配置均已就绪，现在即可启动软件，开启流畅安全的跨设备远程连接体验。';
+      document.getElementById('doneSummary').style.display = isUninstall ? 'none' : 'grid';
+      setTimeout(() => goStep(3), 550);
+    }
+  }, 560);
+}
+
+// 底部按钮
+customBtn.addEventListener('click', () => goStep(1));
+backBtn.addEventListener('click', () => goStep(0));
+primaryBtn.addEventListener('click', () => {
+  if(state.mode === 'maint' && state.step !== 3){
+    runProcess(state.maintAction);
+    return;
+  }
+  if(state.mode === 'upgrade' && state.step !== 3){
+    runProcess('upgrade');
+    return;
+  }
+  if(state.step === 0 || state.step === 1){
+    runProcess('install');
+  }else if(state.step === 3){
+    if(state.mode === 'maint' && state.maintAction === 'uninstall'){
+      closeWindow();
+    }else{
+      showToast('已模拟启动 辰夕易达 · 正在返回首页便于继续体验');
+      setTimeout(() => exitMaintMode(), 1300);
+    }
+  }
+});
+
+// 取消安装 & 退出确认弹窗
+function openExitModal(isCancelRunning){
+  document.getElementById('exitTitle').textContent = isCancelRunning ? '取消当前操作' : '退出安装程序';
+  document.getElementById('exitDesc').textContent = isCancelRunning
+    ? '安装尚未完成，现在取消将自动回滚已写入的文件并恢复系统状态。确定要取消吗？'
+    : '确定要退出 辰夕易达 安装向导吗？';
+  document.getElementById('confirmExitBtn').textContent = isCancelRunning ? '确认取消并回滚' : '确认退出';
+  document.getElementById('exitModal').classList.add('show');
+}
+
+cancelInstallBtn.addEventListener('click', () => openExitModal(true));
+document.getElementById('closeBtn').addEventListener('click', () => openExitModal(state.running));
+document.getElementById('stayBtn').addEventListener('click', () => {
+  document.getElementById('exitModal').classList.remove('show');
+});
+document.getElementById('confirmExitBtn').addEventListener('click', () => {
+  document.getElementById('exitModal').classList.remove('show');
+  if(state.running){
+    clearInterval(state.timer);
+    state.running = false;
+    showToast('已取消并回滚临时文件');
+    if(state.mode === 'maint') enterMaintMode();
+    else goStep(0);
+  }else{
+    closeWindow();
+  }
+});
+
+// 最小化 / 关闭 / 恢复窗口
+function closeWindow(){
+  appWindow.classList.add('closed');
+  document.getElementById('dockLabel').textContent = '重新打开 辰夕易达 安装程序';
+  desktopDock.classList.add('show');
+}
+document.getElementById('minBtn').addEventListener('click', () => {
+  appWindow.classList.add('minimized');
+  document.getElementById('dockLabel').textContent = '恢复 辰夕易达 安装程序';
+  desktopDock.classList.add('show');
+});
+document.getElementById('restoreWinBtn').addEventListener('click', () => {
+  appWindow.classList.remove('minimized','closed');
+  desktopDock.classList.remove('show');
+});
+document.getElementById('authorMascot').addEventListener('click', () => {
+  showToast('由 辰林 发起 · 5 位 AI 开发者共同编写');
+});
+</script>
+</body>
+</html>

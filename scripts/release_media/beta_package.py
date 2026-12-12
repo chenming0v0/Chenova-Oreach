@@ -111,7 +111,10 @@ if __name__ == '__main__':
         android()
     elif sys.argv[1] == 'windows':
         windows(Path(sys.argv[2]))
+    elif sys.argv[1] == 'installer':
+        from windows_installer import build
+        build(BUILD / 'beta-image' / PRODUCT, ROOT / 'dist', VERSION)
     elif sys.argv[1] == 'repackage':
         repackage(Path(sys.argv[2]))
     else:
-        raise SystemExit('请选择 android、windows 或 repackage')
+        raise SystemExit('请选择 android、windows、installer 或 repackage')

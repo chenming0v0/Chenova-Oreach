@@ -1,0 +1,11 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+  <PropertyGroup>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <OutputType>Bundle</OutputType>
+    <OutputName>$(BundleName)</OutputName>
+    <DefineConstants>ProductNumericVersion=$(ProductNumericVersion);ProductVersion=$(ProductVersion);DisplayVersion=$(DisplayVersion);MachineMsi=$(MachineMsi);UserMsi=$(UserMsi);UiDirectory=$(UiDirectory);PayloadBytes=$(PayloadBytes)</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(GeneratedDirectory)/BootstrapperPayloads.wxs" />
+  </ItemGroup>
+</Project>

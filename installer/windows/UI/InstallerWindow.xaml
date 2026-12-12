@@ -1,0 +1,191 @@
+<Window x:Class="Chenova.Installer.UI.InstallerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:Chenova.Installer.UI"
+        Title="辰夕易达 安装程序" Width="1080" Height="700" MinWidth="860" MinHeight="600"
+        WindowStyle="None" ResizeMode="CanResize" AllowsTransparency="True" Background="Transparent"
+        WindowStartupLocation="CenterScreen" FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="13"
+        Foreground="White" KeyboardNavigation.TabNavigation="Cycle" UseLayoutRounding="True" SnapsToDevicePixels="True"
+        PreviewKeyDown="Window_PreviewKeyDown" Closing="Window_Closing"
+        PreviewMouseMove="Window_PreviewMouseMove" PreviewGotKeyboardFocus="Window_PreviewGotKeyboardFocus">
+  <Window.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Theme.xaml" />
+        <ResourceDictionary Source="Views/LicenseText.xaml" />
+        <ResourceDictionary Source="Views/InstallerPages.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+      <Style x:Key="ModalBackdropStyle" TargetType="Grid">
+        <Style.Triggers>
+          <DataTrigger Binding="{Binding HasModal}" Value="True">
+            <Setter Property="Effect"><Setter.Value><BlurEffect Radius="6" /></Setter.Value></Setter>
+          </DataTrigger>
+        </Style.Triggers>
+      </Style>
+      <Style x:Key="FooterPrimaryStyle" TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}">
+        <Style.Triggers><DataTrigger Binding="{Binding IsDestructiveAction}" Value="True"><Setter Property="Background" Value="{StaticResource DangerSoftBrush}" /><Setter Property="Foreground" Value="#FFFF8B8E" /><Setter Property="BorderBrush" Value="#35E5484D" /></DataTrigger></Style.Triggers>
+      </Style>
+    </ResourceDictionary>
+  </Window.Resources>
+  <Border x:Name="WindowSurface" Background="{StaticResource ShellBrush}" CornerRadius="18"
+          BorderBrush="#17FFFFFF" BorderThickness="1" SizeChanged="WindowSurface_SizeChanged">
+    <Grid>
+      <Grid.RowDefinitions><RowDefinition Height="52" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+      <Grid Grid.Row="0" IsEnabled="{Binding CanUsePage}" Margin="17,0,13,0" MouseLeftButtonDown="Titlebar_MouseLeftButtonDown"
+            Style="{StaticResource ModalBackdropStyle}">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" IsHitTestVisible="False">
+          <Image Source="Assets/logo.png" Width="24" Height="24" Stretch="Uniform" />
+          <TextBlock Text="辰夕易达 安装程序" Margin="10,0,0,0" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+          <Border CornerRadius="10" Padding="3" Background="#0AFFFFFF" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Margin="0,0,8,0"
+                  Visibility="{Binding IsPreview, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel Orientation="Horizontal">
+              <Button Content="安装" Command="{Binding PreviewModeCommand}" CommandParameter="install" Style="{StaticResource InstallPreviewTabStyle}" AutomationProperties.Name="预览安装场景；按 Shift+F10 可选择预览页面" ToolTip="右键或按 Shift+F10 选择预览页面">
+                <Button.ContextMenu>
+                  <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                    <MenuItem Header="欢迎" Command="{Binding PreviewSceneCommand}" CommandParameter="welcome" />
+                    <MenuItem Header="安装配置" Command="{Binding PreviewSceneCommand}" CommandParameter="configure" />
+                    <MenuItem Header="正在安装" Command="{Binding PreviewSceneCommand}" CommandParameter="progress" />
+                    <MenuItem Header="安装完成" Command="{Binding PreviewSceneCommand}" CommandParameter="complete" />
+                    <MenuItem Header="覆盖更新" Command="{Binding PreviewSceneCommand}" CommandParameter="upgrade" />
+                    <MenuItem Header="维护修复" Command="{Binding PreviewSceneCommand}" CommandParameter="maintenance" />
+                    <MenuItem Header="卸载选项" Command="{Binding PreviewSceneCommand}" CommandParameter="uninstall" />
+                    <MenuItem Header="开源许可证" Command="{Binding PreviewSceneCommand}" CommandParameter="license" />
+                    <MenuItem Header="取消操作" Command="{Binding PreviewSceneCommand}" CommandParameter="cancel" />
+                    <MenuItem Header="安装错误" Command="{Binding PreviewSceneCommand}" CommandParameter="error" />
+                  </ContextMenu>
+                </Button.ContextMenu>
+              </Button>
+              <Button Content="升级" Command="{Binding PreviewModeCommand}" CommandParameter="upgrade" Style="{StaticResource UpgradePreviewTabStyle}" AutomationProperties.Name="预览升级场景" />
+              <Button Content="维护" Command="{Binding PreviewModeCommand}" CommandParameter="maintenance" Style="{StaticResource MaintenancePreviewTabStyle}" AutomationProperties.Name="预览维护场景" />
+            </StackPanel>
+          </Border>
+          <Button Style="{StaticResource WindowButtonStyle}" Click="Minimize_Click" ToolTip="最小化" AutomationProperties.Name="最小化安装程序">
+            <Path Data="M 2,6 L 12,6" Stroke="#FF9CA0AA" StrokeThickness="1.4" Width="14" Height="12" />
+          </Button>
+          <Button Style="{StaticResource CloseWindowButtonStyle}" Command="{Binding RequestCloseCommand}" Margin="6,0,0,0" ToolTip="关闭" AutomationProperties.Name="关闭安装程序">
+            <Path Data="M 2,2 L 10,10 M 10,2 L 2,10" Stroke="#FF9CA0AA" StrokeThickness="1.4" Width="12" Height="12" />
+          </Button>
+        </StackPanel>
+      </Grid>
+
+      <Grid Grid.Row="1" IsEnabled="{Binding CanUsePage}" Style="{StaticResource ModalBackdropStyle}">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="224" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+        <Grid Margin="11,12,11,0">
+          <Grid.RowDefinitions><RowDefinition Height="*" /><RowDefinition Height="136" /></Grid.RowDefinitions>
+          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+              <TextBlock Text="安装向导" Margin="12,4,0,10" FontSize="11" Foreground="#FF6A6E78" />
+              <Button Style="{StaticResource ActiveWelcomeNavStyle}" Command="{Binding NavigateWelcomeCommand}" IsEnabled="{Binding CanNavigateWelcome}" AutomationProperties.Name="{Binding FirstStepLabel}">
+                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="28" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><Path Data="M 10,1 L 18,5 L 18,10 C 18,15 14.5,18.5 10,19 C 5.5,18.5 2,15 2,10 L 2,5 Z" Stroke="{Binding FirstStepAccent}" StrokeThickness="1.5" Width="19" Height="20" VerticalAlignment="Center" /><TextBlock Grid.Column="1" Text="{Binding FirstStepLabel}" VerticalAlignment="Center" /><TextBlock Grid.Column="2" Text="{Binding FirstStepBadge}" FontSize="10" Foreground="{Binding FirstStepAccent}" VerticalAlignment="Center" /></Grid>
+              </Button>
+              <Button Style="{StaticResource ActiveConfigureNavStyle}" Margin="0,6,0,0" Command="{Binding NavigateConfigureCommand}" IsEnabled="{Binding CanNavigateConfigure}" AutomationProperties.Name="安装配置">
+                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="28" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><TextBlock Text="⚙" Foreground="{Binding ConfigureStepAccent}" FontSize="18" VerticalAlignment="Center" /><TextBlock Grid.Column="1" Text="安装配置" VerticalAlignment="Center" /><TextBlock Grid.Column="2" Text="{Binding ConfigureStepBadge}" FontSize="10" Foreground="{Binding ConfigureStepAccent}" VerticalAlignment="Center" /></Grid>
+              </Button>
+              <Button Style="{StaticResource ActiveProgressNavStyle}" Margin="0,6,0,0" IsEnabled="False" AutomationProperties.Name="当前操作进度">
+                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="28" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><TextBlock Text="↓" Foreground="{Binding ProgressStepAccent}" FontSize="20" VerticalAlignment="Center" /><TextBlock Grid.Column="1" Text="{Binding ProgressStepLabel}" VerticalAlignment="Center" /><TextBlock Grid.Column="2" Text="{Binding ProgressStepBadge}" FontSize="10" Foreground="{Binding ProgressStepAccent}" VerticalAlignment="Center" /></Grid>
+              </Button>
+              <Button Style="{StaticResource ActiveCompleteNavStyle}" Margin="0,6,0,0" IsEnabled="False" AutomationProperties.Name="操作完成状态">
+                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="28" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><TextBlock Text="✓" FontSize="18" VerticalAlignment="Center" /><TextBlock Grid.Column="1" Text="{Binding CompleteStepLabel}" VerticalAlignment="Center" /><TextBlock Grid.Column="2" Text="4/4" FontSize="10" Foreground="{StaticResource QuietTextBrush}" VerticalAlignment="Center" /></Grid>
+              </Button>
+            </StackPanel>
+          </ScrollViewer>
+          <Button Grid.Row="1" Style="{StaticResource CastButtonStyle}" Width="136" Height="136" HorizontalAlignment="Left" Margin="-11,0,0,0"
+                  Padding="0" BorderThickness="0" Command="{Binding ShowAuthorCommand}" ToolTip="辰林" AutomationProperties.Name="查看作者辰林介绍">
+            <Image Source="Assets/avatar.png" Stretch="Uniform" />
+          </Button>
+        </Grid>
+
+        <Border Grid.Column="1" Background="{StaticResource CanvasBrush}" BorderBrush="{StaticResource BorderBrush}"
+                BorderThickness="1,1,0,0" CornerRadius="18,0,0,0">
+          <Grid>
+            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="68" /></Grid.RowDefinitions>
+            <Border Margin="26,16,26,0" Padding="12,10" CornerRadius="12" Background="{StaticResource DangerSoftBrush}" BorderBrush="#35E5484D" BorderThickness="1" Visibility="{Binding ShowInlineError, Converter={StaticResource BoolToVisibility}}">
+              <TextBlock Text="{Binding State.Error}" Foreground="#FFFFA0A3" FontSize="12" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
+            </Border>
+            <ContentControl Grid.Row="1" Content="{Binding}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+              <ContentControl.Style>
+                <Style TargetType="ContentControl">
+                  <Setter Property="ContentTemplate" Value="{StaticResource WelcomePageTemplate}" />
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsConfigure}" Value="True"><Setter Property="ContentTemplate" Value="{StaticResource ConfigurePageTemplate}" /></DataTrigger>
+                    <DataTrigger Binding="{Binding IsProgress}" Value="True"><Setter Property="ContentTemplate" Value="{StaticResource ProgressPageTemplate}" /></DataTrigger>
+                    <DataTrigger Binding="{Binding IsComplete}" Value="True"><Setter Property="ContentTemplate" Value="{StaticResource CompletePageTemplate}" /></DataTrigger>
+                    <DataTrigger Binding="{Binding IsUpgrade}" Value="True"><Setter Property="ContentTemplate" Value="{StaticResource UpgradePageTemplate}" /></DataTrigger>
+                    <DataTrigger Binding="{Binding IsMaintenance}" Value="True"><Setter Property="ContentTemplate" Value="{StaticResource MaintenancePageTemplate}" /></DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </ContentControl.Style>
+            </ContentControl>
+            <Border Grid.Row="2" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="26,0">
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <Button Content="上一步" Command="{Binding NavigateWelcomeCommand}" Margin="0,0,10,0" Visibility="{Binding IsConfigure, Converter={StaticResource BoolToVisibility}}" />
+                <Button Content="{Binding CancelButtonText}" Command="{Binding RequestCloseCommand}" Style="{StaticResource DangerButtonStyle}" Margin="0,0,10,0"
+                        IsEnabled="{Binding CanCancel}" Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibility}}" />
+                <Button Content="自定义安装" Command="{Binding NavigateConfigureCommand}" Margin="0,0,10,0" Visibility="{Binding IsWelcome, Converter={StaticResource BoolToVisibility}}" />
+                <Button Content="{Binding PrimaryButtonText}" Command="{Binding PrimaryCommand}" Style="{StaticResource FooterPrimaryStyle}"
+                        Visibility="{Binding IsPrimaryVisible, Converter={StaticResource BoolToVisibility}}" />
+              </StackPanel>
+            </Border>
+          </Grid>
+        </Border>
+      </Grid>
+
+      <Grid x:Name="ModalHost" Grid.RowSpan="2" Background="#9E000000" Visibility="{Binding HasModal, Converter={StaticResource BoolToVisibility}}"
+            KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.ControlTabNavigation="Cycle" FocusManager.IsFocusScope="True">
+        <Grid Margin="224,52,0,0">
+          <Border Width="520" MaxHeight="570" Margin="28" Padding="22,20" CornerRadius="18" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource BorderStrongBrush}" BorderThickness="1"
+                  HorizontalAlignment="Center" VerticalAlignment="Center">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <StackPanel>
+                <TextBlock Text="{Binding ModalTitle}" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" Margin="0,0,0,10" />
+                <TextBlock Text="{Binding ModalDescription}" FontSize="13" Foreground="{StaticResource MutedTextBrush}" TextWrapping="Wrap" LineHeight="21"
+                           Visibility="{Binding ShowModalDescription, Converter={StaticResource BoolToVisibility}}" />
+                <Border Margin="0" CornerRadius="12" Background="{StaticResource CanvasBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Padding="12"
+                        MaxHeight="220" Visibility="{Binding IsLicenseModal, Converter={StaticResource BoolToVisibility}}">
+                  <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <TextBlock Text="{StaticResource ProductLicenseText}" FontSize="12" Foreground="#FFA4A8B2" TextWrapping="Wrap" LineHeight="21"
+                               AutomationProperties.Name="辰夕易达最终用户许可协议" />
+                  </ScrollViewer>
+                </Border>
+                <StackPanel Margin="0,12,0,0" Visibility="{Binding IsFolderModal, Converter={StaticResource BoolToVisibility}}">
+                  <ItemsControl ItemsSource="{Binding FolderPicker.Roots}" AutomationProperties.Name="本地磁盘">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate><DataTemplate><Button Content="{Binding}" Margin="0,0,8,4" Style="{StaticResource DriveTabStyle}" Command="{Binding DataContext.FolderPicker.SelectRootCommand, RelativeSource={RelativeSource AncestorType={x:Type ItemsControl}}}" CommandParameter="{Binding}" /></DataTemplate></ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <TextBlock Text="{Binding FolderPicker.CurrentDirectory}" FontSize="11" Foreground="{StaticResource MutedTextBrush}" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" />
+                  <ListBox ItemsSource="{Binding FolderPicker.Entries}" SelectedItem="{Binding FolderPicker.SelectedEntry, Mode=TwoWay}" DisplayMemberPath="Label"
+                           Height="120" Margin="0,10,0,0" Background="{StaticResource CanvasBrush}" Foreground="{StaticResource SoftTextBrush}" BorderBrush="{StaticResource BorderBrush}"
+                           AutomationProperties.Name="选择安装文件夹">
+                    <ListBox.InputBindings><KeyBinding Key="Enter" Command="{Binding FolderPicker.OpenSelectedCommand}" /></ListBox.InputBindings>
+                  </ListBox>
+                  <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                    <Button Content="上一级" Command="{Binding FolderPicker.UpCommand}" Height="30" />
+                    <Button Content="打开文件夹" Command="{Binding FolderPicker.OpenSelectedCommand}" Height="30" Margin="8,0,0,0" />
+                  </StackPanel>
+                  <TextBlock Text="{Binding FolderPicker.Status}" Foreground="{StaticResource WarningBrush}" FontSize="11" TextWrapping="Wrap" />
+                  <TextBox Text="{Binding FolderPicker.TargetPath, UpdateSourceTrigger=PropertyChanged}" Margin="0,10,0,0" Height="40" AutomationProperties.Name="选定的安装目录" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+                  <Button Content="{Binding ModalStayText}" Command="{Binding DismissModalCommand}" Margin="0,0,10,0" />
+                  <Button Content="{Binding ModalConfirmText}" Command="{Binding ConfirmModalCommand}"
+                          Visibility="{Binding HasModalConfirm, Converter={StaticResource BoolToVisibility}}">
+                    <Button.Style><Style TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}"><Style.Triggers><DataTrigger Binding="{Binding IsExitModal}" Value="True"><Setter Property="Background" Value="{StaticResource DangerSoftBrush}" /><Setter Property="Foreground" Value="#FFFF8B8E" /><Setter Property="BorderBrush" Value="#35E5484D" /></DataTrigger></Style.Triggers></Style></Button.Style>
+                  </Button>
+                </StackPanel>
+              </StackPanel>
+            </ScrollViewer>
+          </Border>
+        </Grid>
+      </Grid>
+      <ResizeGrip Grid.RowSpan="2" Width="16" Height="16" VerticalAlignment="Bottom" HorizontalAlignment="Right" Margin="0,0,3,3" Opacity="0.45" ToolTip="调整窗口大小" />
+      <Border Grid.RowSpan="2" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="224,0,0,82" Padding="16,9" CornerRadius="20"
+              Background="{StaticResource CardAltBrush}" BorderBrush="{StaticResource BorderStrongBrush}" BorderThickness="1" IsHitTestVisible="False"
+              Visibility="{Binding IsToastVisible, Converter={StaticResource BoolToVisibility}}">
+        <TextBlock Text="{Binding ToastText}" FontSize="12" Foreground="{StaticResource TextBrush}" AutomationProperties.LiveSetting="Polite" />
+      </Border>
+    </Grid>
+  </Border>
+</Window>
