@@ -96,7 +96,7 @@ import io.github.chenming0v0.oreach.ui.theme.cardShape
 object PhoneType {
     val largeTitle = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 30.sp, lineHeight = 36.sp, letterSpacing = 0.5.sp)
     val pageName = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, lineHeight = 32.sp)
-    val routeName = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 23.sp, lineHeight = 28.sp, letterSpacing = 0.3.sp)
+    val routeName = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight(650), fontSize = 23.sp, lineHeight = 28.sp, letterSpacing = 0.3.sp)
     val dialogTitle = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp)
     val cardTitle = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 17.sp, lineHeight = 22.sp)
     val rowTitle = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 22.sp)
@@ -109,7 +109,9 @@ object PhoneType {
     val labelMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp)
     val button = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 22.sp)
     val buttonSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 13.5.sp, lineHeight = 18.sp)
-    val mono = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 19.sp)
+    val input = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 22.sp)
+    val monoInput = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Normal, fontSize = 13.5.sp, lineHeight = 19.sp)
+    val mono = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 22.1.sp)
     val monoLarge = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Normal, fontSize = 14.5.sp, lineHeight = 26.sp, letterSpacing = 0.5.sp)
     val nav = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 11.5.sp, lineHeight = 14.sp)
 }
@@ -127,7 +129,15 @@ fun PText(
     BasicText(
         text = text,
         modifier = modifier,
-        style = style.copy(color = color, textAlign = textAlign),
+        style = style.copy(
+            color = color,
+            textAlign = textAlign,
+            fontFamily = when (style.fontFamily) {
+                FontFamily.Monospace -> OreachTheme.type.monospace
+                null, FontFamily.SansSerif -> OreachTheme.type.fontFamily
+                else -> style.fontFamily
+            },
+        ),
         maxLines = maxLines,
         overflow = overflow,
     )
@@ -181,7 +191,7 @@ fun PhoneTag(text: String, color: Color, modifier: Modifier = Modifier) {
         modifier.height(20.dp).clip(RoundedCornerShape(6.dp)).background(color.copy(alpha = 0.15f)).padding(horizontal = 7.dp),
         contentAlignment = Alignment.Center,
     ) {
-        PText(text, PhoneType.micro, color, maxLines = 1)
+        PText(text, PhoneType.micro.copy(fontWeight = FontWeight.Medium), color, maxLines = 1)
     }
 }
 
@@ -193,14 +203,14 @@ fun SignalBars(level: String, color: Color, height: Dp = 14.dp) {
         "poor" -> 1
         else -> 0
     }
-    Canvas(Modifier.height(height).width(16.dp)) {
+    Canvas(Modifier.height(height).width(height / 14f * 14.5f)) {
         val barWidth = 3.5f * (size.height / 14f)
         val heights = listOf(6f, 10f, 14f)
         heights.forEachIndexed { index, h ->
             val alpha = if (index < active) 1f else 0.25f
             drawRoundRect(
                 color = color.copy(alpha = color.alpha * alpha),
-                topLeft = Offset(index * 6.2f * (size.height / 14f), size.height - h * (size.height / 14f)),
+                topLeft = Offset(index * 5.5f * (size.height / 14f), size.height - h * (size.height / 14f)),
                 size = Size(barWidth, h * (size.height / 14f)),
                 cornerRadius = CornerRadius(2f * (size.height / 14f)),
             )
@@ -220,7 +230,7 @@ fun PhoneLatency(ms: Int?, level: String, offline: Boolean, measuring: Boolean) 
                 measuring -> "测速中"
                 else -> "${ms ?: "--"} ms"
             },
-            style = PhoneType.labelMedium,
+            style = PhoneType.buttonSmall.copy(fontFeatureSettings = "tnum"),
             color = color,
             maxLines = 1,
         )
@@ -359,15 +369,18 @@ fun PhoneRow(
     contentEnd: Dp = 16.dp,
     verticalPadding: Dp = 14.dp,
     subSuffix: String? = null,
-    end: @Composable RowScope.() -> Unit = {},
+    end: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val c = OreachTheme.colors
     val inner: @Composable (Boolean) -> Unit = { pressed ->
         Row(
-            modifier.fillMaxWidth().heightIn(min = 66.dp)
+            (if (onClick == null) modifier else Modifier).fillMaxWidth().heightIn(min = 66.dp)
                 .background(if (pressed) c.surfacePressed else Color.Transparent)
                 .drawBehind {
-                    if (divider) drawRect(c.divider, Offset(62.dp.toPx(), 0f), Size(size.width - 62.dp.toPx(), 1.dp.toPx()))
+                    if (divider) {
+                        val inset = if (icon == null && iconContent == null) 18.dp.toPx() else 62.dp.toPx()
+                        drawRect(c.divider, Offset(inset, 0f), Size((size.width - inset).coerceAtLeast(0f), 1.dp.toPx()))
+                    }
                 }
                 .padding(start = contentStart, end = contentEnd, top = verticalPadding, bottom = verticalPadding),
             verticalAlignment = Alignment.CenterVertically,
@@ -393,7 +406,11 @@ fun PhoneRow(
                     }
                 }
             }
-            end()
+            if (end != null) Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                content = end,
+            )
         }
     }
     if (onClick != null) {
@@ -430,12 +447,12 @@ fun LargeTitle(title: String, modifier: Modifier = Modifier, end: @Composable Ro
 }
 
 @Composable
-fun PillButton(text: String, icon: String? = null, onClick: () -> Unit) {
+fun PillButton(text: String, icon: String? = null, iconSize: Dp = 20.dp, iconStroke: Float = 1.7f, onClick: () -> Unit) {
     val c = OreachTheme.colors
     Pressable(Modifier.height(40.dp).clip(RoundedCornerShape(20.dp)).background(c.surface), scale = 0.93f, onClick = onClick) {
         Row(Modifier.height(40.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (icon != null) PhoneIcon(icon, 20.dp, c.onSurface, 1.7f)
-            PText(text, PhoneType.body, c.onSurface, maxLines = 1)
+            if (icon != null) PhoneIcon(icon, iconSize, c.onSurface, iconStroke)
+            PText(text, PhoneType.body.copy(fontWeight = FontWeight.Medium), c.onSurface, maxLines = 1)
         }
     }
 }
@@ -457,9 +474,9 @@ fun SmallTitle(text: String, modifier: Modifier = Modifier, end: @Composable Row
 fun Footnote(text: String, modifier: Modifier = Modifier, center: Boolean = false) {
     PText(
         text,
-        PhoneType.caption,
+        PhoneType.caption.copy(lineHeight = 20.625.sp),
         OreachTheme.colors.onSurface2,
-        modifier = modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+        modifier = modifier.padding(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 4.dp),
         textAlign = if (center) TextAlign.Center else TextAlign.Start,
     )
 }
@@ -484,12 +501,16 @@ fun PhoneTextField(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val shape = RoundedCornerShape(14.dp)
+    val inputStyle = (if (mono) PhoneType.monoInput else PhoneType.input).copy(
+        fontFamily = if (mono) OreachTheme.type.monospace else OreachTheme.type.fontFamily,
+        fontFeatureSettings = if (numeric) "tnum" else null,
+    )
     BasicTextField(
         value = value,
         onValueChange = { if (it.length <= maxLength) onValueChange(it) },
         modifier = modifier.fillMaxWidth().height(50.dp),
         singleLine = true,
-        textStyle = (if (mono) PhoneType.mono else PhoneType.body).copy(color = c.onSurface),
+        textStyle = inputStyle.copy(color = c.onSurface),
         cursorBrush = SolidColor(c.primary),
         interactionSource = interaction,
         keyboardOptions = KeyboardOptions(
@@ -508,7 +529,7 @@ fun PhoneTextField(
                     .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                if (value.isEmpty()) PText(placeholder, PhoneType.body, c.onSurface3, maxLines = 1)
+                if (value.isEmpty()) PText(placeholder, inputStyle, c.onSurface3, maxLines = 1)
                 inner()
             }
         },
@@ -535,7 +556,7 @@ fun PhoneDialog(wide: Boolean = false, onDismiss: () -> Unit, content: @Composab
 }
 
 @Composable
-fun DialogTitle(text: String, compact: Boolean = false, accessory: (@Composable () -> Unit)? = null) {
+fun DialogTitle(text: String, compact: Boolean = true, accessory: (@Composable () -> Unit)? = null) {
     ReportPrototypeModalTitle(text)
     val inset = if (accessory == null) 24.dp else 52.dp
     Box(Modifier.fillMaxWidth()) {
@@ -549,7 +570,7 @@ fun DialogTitle(text: String, compact: Boolean = false, accessory: (@Composable 
 @Composable
 fun DialogDesc(text: String, modifier: Modifier = Modifier, bottomPadding: Dp = 16.dp) {
     PText(
-        text, PhoneType.small, OreachTheme.colors.onSurface2,
+        text, PhoneType.small.copy(lineHeight = 21.6.sp), OreachTheme.colors.onSurface2,
         modifier = modifier.fillMaxWidth().padding(start = 28.dp, end = 28.dp, top = 4.dp, bottom = bottomPadding),
         textAlign = TextAlign.Center,
     )
@@ -567,7 +588,7 @@ fun DialogRow(key: String, value: String, modifier: Modifier = Modifier, mono: B
     val c = OreachTheme.colors
     Row(
         modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 24.dp, vertical = 8.dp),
-        verticalAlignment = if (description == null) Alignment.CenterVertically else Alignment.Top,
+        verticalAlignment = if (description == null && !mono) Alignment.CenterVertically else Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         PText(key, PhoneType.label, c.onSurface2, if (flexibleKey) Modifier.weight(1f) else Modifier.width(72.dp))
@@ -577,7 +598,7 @@ fun DialogRow(key: String, value: String, modifier: Modifier = Modifier, mono: B
         } else {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 PText(value, style)
-                PText(description, PhoneType.small, c.onSurface2)
+                PText(description, PhoneType.caption.copy(lineHeight = 19.375.sp), c.onSurface2)
             }
         }
         if (end != null) end()
@@ -648,10 +669,10 @@ fun NoticeBox(text: String, warn: Boolean = false, modifier: Modifier = Modifier
     val c = OreachTheme.colors
     Box(
         modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(if (warn) c.poor.copy(alpha = 0.12f) else c.surface3)
+            .background(if (warn) c.poor.copy(alpha = 0.12f) else if (c.isDark) c.surface3 else c.surface2)
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
-        PText(text, PhoneType.caption, if (warn) c.poor else c.onSurface2)
+        PText(text, PhoneType.caption.copy(fontSize = 13.sp, lineHeight = 20.8.sp), if (warn) c.poor else c.onSurface2)
     }
 }
 
@@ -670,7 +691,7 @@ fun Spinner(color: Color, size: Dp = 22.dp) {
 fun WaitingBox(text: String, color: Color? = null, sub: String? = null, refreshMark: Boolean = false) {
     val c = OreachTheme.colors
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 6.dp)
+        Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 4.dp, bottom = 6.dp)
             .clip(RoundedCornerShape(18.dp)).background(if (c.isDark) c.surface3 else c.surface2)
             .padding(horizontal = 16.dp, vertical = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -679,7 +700,7 @@ fun WaitingBox(text: String, color: Color? = null, sub: String? = null, refreshM
         if (refreshMark) PrototypeRefreshMark(color ?: c.primary)
         else Spinner(color ?: c.primary)
         Column(Modifier.weight(1f)) {
-            PText(text, PhoneType.bodyTight, c.onSurface)
+            PText(text, PhoneType.bodyTight.copy(lineHeight = 22.4.sp), c.onSurface)
             if (sub != null) {
                 Spacer(Modifier.height(2.dp))
                 PText(sub, PhoneType.caption, c.onSurface2)

@@ -19,24 +19,37 @@ import io.github.chenming0v0.oreach.ui.theme.*
 
 @Composable
 internal fun AssistModal(state: PhoneUiState, modal: PhoneModal.Assist) {
-    val identities = state.snapshot.orderedIdentities().filter { it.source != IdentitySource.Tailscale }
-    BusinessDialog(onDismiss = state::pop) {
-        DialogTitle("查找伙伴设备")
-        DialogDesc("选择对方设备所属的服务器账号，再查询真实线路。")
-        DialogBody {
-            DialogRow("设备 ID", modal.partnerId)
-            identities.forEach { identity ->
-                SpinnerOption(modal.profileId == identity.id,
-                    sourceColor(if (identity.source == IdentitySource.Official) SourceKind.Official else SourceKind.Server, OreachTheme.colors),
-                    "srv", identity.sourceName, identity.username) { modal.profileId = identity.id }
+    val profile = modal.profileId
+    val verified = modal.stage == "route"
+    BusinessDialog(wide = true, onDismiss = state::pop) {
+        DialogTitle(if (verified) "选择连接线路" else "输入设备验证码")
+        DialogDesc("设备 ID · ${modal.partnerId.chunked(3).joinToString(" ")}")
+        if (profile == null) {
+            DialogDesc("请先登录伙伴所在的服务器")
+        } else if (verified) {
+            DialogBody {
+                state.snapshot.assistRoutes(profile).forEach { route ->
+                    DialogLink(route.label) {
+                        val action = UiAction.Assist(profile, modal.partnerId, modal.code, route.id)
+                        state.pop()
+                        state.perform(action)
+                    }
+                }
             }
-            if (identities.isEmpty()) ActionOption("srv", "需要官方或自建账号", "Tailnet 设备可在我的设备中连接", "去登录") { state.push(PhoneModal.LoginPick()) }
-            ActionOption("plus", "对方使用另一台服务器", "导入凭证、核对信任并登录后再选择", "添加") { state.push(PhoneModal.AddServer()) }
-            ErrorText(modal.error)
-        }
-        DialogButtons {
-            PhoneButton("取消", Modifier.weight(1f), primary = false, onClick = state::pop)
-            PhoneButton("查询线路", Modifier.weight(1f), enabled = identities.any { it.id == modal.profileId }) { state.discoverAssist(modal) }
+        } else {
+            DialogBody {
+                PhoneTextField(modal.code, { if (!modal.pending) modal.code = it.trim().uppercase().take(10) },
+                    "请输入十位设备验证码", password = true)
+                ErrorText(modal.error)
+            }
+            DialogButtons {
+                PhoneButton("取消", Modifier.weight(1f), primary = false, onClick = state::pop)
+                PhoneButton("验证", Modifier.weight(1f), enabled = !modal.pending && modal.code.length == 10) {
+                    state.submit(modal, UiAction.Assist(profile, modal.partnerId, modal.code, verifyOnly = true)) {
+                        modal.stage = "route"
+                    }
+                }
+            }
         }
     }
 }
@@ -50,7 +63,7 @@ internal fun FavoritesModal(state: PhoneUiState) = DeviceLibraryModal(state, fav
 @Composable
 private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
     val modal = LocalPhoneModal.current.modal
-    val entries = if (favorites) state.snapshot.library.devices.filter { it.favorite } else state.snapshot.recentDevices()
+    val entries = if (favorites) state.snapshot.partnerFavorites() else state.snapshot.recentDevices()
     val favoritesById = if (favorites) entries.groupBy(SavedDevice::id) else emptyMap()
     val catalog = state.snapshot.projectDevices().associateBy { it.key }
     val identities = state.snapshot.orderedIdentities().filter { it.source != IdentitySource.Tailscale }
@@ -59,14 +72,14 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
     var showSourcePicker by remember(modal) { mutableStateOf(false) }
     val input = state.partnerId.trim()
     val currentProfileId = favoritesModal?.profileId ?: state.assistProfileId
-    val favoriteSources = if (favoritesModal != null && input.length >= 6) {
+    val favoriteSources = if (favoritesModal != null && input.matches(Regex("[0-9]{9}"))) {
         identities.filter { identity -> entries.none { it.profileId == identity.id && it.id == input } }
     } else emptyList()
     val singleSource = favoriteSources.singleOrNull()?.takeIf {
         identities.size == 1 && (currentProfileId == null || it.id == currentProfileId)
     }
     val selectedSource = singleSource ?: favoriteSources.firstOrNull { it.id == currentProfileId }
-    val candidate = selectedSource?.let { state.snapshot.phoneAssistTarget(input, it.id) }
+    val candidate = selectedSource?.let { state.snapshot.phoneAssistTarget(input, it.id)?.copy(name = "伙伴设备") }
     val pickingSource = showSourcePicker || selectedSource == null
 
     fun resetFavoriteDraft() {
@@ -122,7 +135,7 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
             entries.forEachIndexed { index, device ->
                 key(device.trustKey) {
                     val owned = catalog[device.trustKey]
-                    val subtitle = if (!favorites && owned != null) "我的设备" else device.id
+                    val subtitle = if (favorites) null else device.id
                     val source = if (favorites) state.favoriteSourceLabel(device, favoritesById[device.id].orEmpty())
                     else device.recentPath ?: state.snapshot.phoneSourceLabel(device.profileId)
                     val colors = OreachTheme.colors
@@ -130,9 +143,9 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
                     val iconTint = if (favorites) Color.White else colors.onSurface
                     PhoneRow(device.name, sub = subtitle, subSuffix = source,
                         iconContent = {
-                            Box(Modifier.size(30.dp).background(iconBg, RoundedCornerShape(8.dp)),
+                            Box(Modifier.size(30.dp).background(iconBg, RoundedCornerShape(9.dp)),
                                 contentAlignment = Alignment.Center) {
-                                PhoneIcon(if (favorites) "star" else if (owned != null) "devices" else "assist", 17.dp, iconTint)
+                                PhoneIcon(if (favorites) "star" else if (owned != null) "devices" else "assist", if (favorites) 17.dp else 18.dp, iconTint, if (favorites) 2f else 1.8f)
                             }
                         },
                         modifier = Modifier.prototypeEnter(index, PrototypeEnter.DialogItem),
@@ -146,23 +159,22 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
                                 }
                                 device.profileId == TAILSCALE_IDENTITY -> state.toast("Tailnet 设备请在我的设备中连接")
                                 else -> {
-                                    state.partnerUsername = device.name.takeIf { it.matches(Regex("[a-z0-9_]{3,32}")) }.orEmpty()
-                                    state.partnerDeviceCode = ""
+                                    state.partnerId = if (device.id.length == 9) device.id else device.name
                                     state.assistProfileId = device.profileId
                                     if (identities.none { it.id == device.profileId }) {
                                         state.toast("请登录伙伴所在的服务器")
-                                    }
+                                    } else if (state.partnerId.matches(Regex("[0-9]{9}"))) state.startAssistLookup(state.partnerId)
                                 }
                             }
                         }) {
-                        if (favorites) PhoneIconButton("trash", label = "取消收藏") { state.submit(modal, UiAction.ToggleFavorite(device)) }
-                        else device.lastConnectedAt?.let { PText(state.snapshot.recentTime(it), PhoneType.caption, OreachTheme.colors.onSurface2) }
+                        if (favorites) PhoneIconButton("trash", iconSize = 18.dp, label = "取消收藏") { state.submit(modal, UiAction.ToggleFavorite(device)) }
+                        else device.lastConnectedAt?.let { PText(state.snapshot.recentTime(it), PhoneType.label, OreachTheme.colors.onSurface2) }
                     }
                 }
             }
             ModalStatus(state, modal)
         }
-        if (editingFavorite || favoriteSources.isNotEmpty()) {
+        if (editingFavorite) {
             val summary = if (input.length > 16) "${input.take(8)}…${input.takeLast(6)}" else input
             PText("设备 ID · $summary", PhoneType.caption, OreachTheme.colors.onSurface2,
                 Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 8.dp),

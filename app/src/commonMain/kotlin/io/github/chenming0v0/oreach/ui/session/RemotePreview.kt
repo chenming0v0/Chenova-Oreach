@@ -28,6 +28,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,7 +45,7 @@ fun PreviewRemoteDesktopStage(
 ) {
     Box(modifier.background(RemotePalette.stage)) {
         PreviewRemoteDesktopThumbnail(Modifier.fillMaxSize())
-        BasicText("演示", Modifier.align(Alignment.TopCenter).padding(12.dp), style = TextStyle(color = Color.White))
+        BasicText("演示", Modifier.align(Alignment.TopCenter).padding(12.dp), style = TextStyle(fontFamily = OreachTheme.type.fontFamily, color = Color.White))
         if (showTaskbar) {
             RemoteTaskbar(
                 modifier = Modifier
@@ -92,7 +93,7 @@ private fun RemoteTaskbarClock(modifier: Modifier = Modifier) {
     BasicText(
         "${minuteOfDay / 60}:${(minuteOfDay % 60).toString().padStart(2, '0')}",
         modifier = modifier,
-        style = TextStyle(fontSize = 9.5.sp, color = Color.White),
+        style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 9.5.sp, color = Color.White),
     )
 }
 

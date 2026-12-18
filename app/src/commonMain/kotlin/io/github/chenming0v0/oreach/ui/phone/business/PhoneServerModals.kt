@@ -24,7 +24,7 @@ internal fun AddServerModal(state: PhoneUiState, modal: PhoneModal.AddServer) {
             { PhoneIconButton(if (advanced) "chev-u" else "more", size = 28.dp, iconSize = 17.dp,
                 label = if (advanced) "收起高级选项" else "高级选项") { advanced = !advanced } }
         } else null
-        DialogTitle(title, compact = options != null, accessory = options)
+        DialogTitle(title, accessory = options)
         DialogDesc(when (modal.step) {
             1 -> "在服务器上运行部署 TUI，把它输出的两项凭证（地址和证书指纹）粘贴到这里"
             2 -> if (modal.fp.isBlank()) "此连接使用公共 CA 验证证书。" else "请与 TUI 输出逐段核对，一致才信任。"

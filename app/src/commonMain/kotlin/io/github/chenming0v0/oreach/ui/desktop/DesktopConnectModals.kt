@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -77,7 +78,7 @@ fun ColumnScope.ConnectRouteContent(model: DesktopModel, m: ConnectRouteModal) {
     }
     val selected = lines.firstOrNull { it.id == m.pick && it.ok }
     val routesExpired = lines.any { it.latencyLabel == "已过期" }
-    DialogDesc("${d.name} · 已接入 ${d.via.size} 个来源 · 只显示已登录的线路", 4.dp)
+    DialogDesc("${d.name} · 绑定了 ${d.via.size} 个账号 · 只显示已登录的线路", 4.dp)
     if (d.assistanceUnknown) DialogDesc(TAILNET_PEER_READINESS, 4.dp)
     DDialogBody {
         if (busy) Row(Modifier.fillMaxWidth().guide(GuideTargetIds.PICK_LOADING).padding(24.dp),
@@ -154,12 +155,12 @@ private fun DeviceLineRow(
             .prototypeEnter(entryIndex, PrototypeEnter.DialogItem),
         shape = RoundedCornerShape(0.dp),
         selected = selected,
-        selectedColor = c.primary.copy(alpha = 0.12f),
+        selectedColor = c.primaryWeak,
         enabled = l.ok,
         onClick = onClick,
     ) {
         Row(
-            Modifier.fillMaxSize().background(if (selected) c.primary.copy(alpha = 0.12f) else Color.Transparent).padding(horizontal = 24.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().heightIn(min = 62.dp).padding(horizontal = 24.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -168,17 +169,18 @@ private fun DeviceLineRow(
             }
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    DTxt(l.name, color = nameColor, size = 16.sp, weight = FontWeight.Medium, maxLines = 1)
+                    DTxt(l.name, modifier = Modifier.weight(1f, fill = false), color = nameColor, size = 16.sp,
+                        weight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (fastest) {
                         Spacer(Modifier.width(6.dp))
                         DTag("最快", c.good)
                     }
                 }
                 DTxt(l.sub, modifier = Modifier.padding(top = 2.dp), color = if (selected) c.primary else c.onSurface2,
-                    size = 12.5.sp)
+                    size = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             DRouteReading(model, l)
-            if (selected) DIcon("check", 20.dp, c.primary, 2.2f)
+            Box(Modifier.size(20.dp)) { if (selected) DIcon("check", 20.dp, c.primary, 2.2f) }
         }
     }
 }
@@ -191,7 +193,7 @@ fun ConnectContent(model: DesktopModel, m: ConnectModal) {
     labels[3] = modeLast(m.mode)
     DialogTitle(if (m.done) "已连接" else if (m.fail) "连接失败" else "正在连接")
     DialogDesc("${m.target.name} · 经 ${m.path.name}（${m.path.label}）")
-    Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, top = 10.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         m.pathHint?.let { DTxt(it, color = c.onSurface2, size = 13.sp) }
         labels.forEachIndexed { i, text ->
             val done = m.done || i < m.stage
@@ -227,7 +229,7 @@ fun ConnectContent(model: DesktopModel, m: ConnectModal) {
     when {
         m.fail -> {
             Box(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 14.dp).clip(RoundedCornerShape(14.dp)).background(c.poor.copy(alpha = 0.12f)).padding(horizontal = 14.dp, vertical = 12.dp)) {
-                DTxt(m.failure ?: "连接未完成，请刷新线路后重试。", color = c.poor, size = 13.sp)
+                DTxt(m.failure ?: "连接未完成，请刷新线路后重试。", color = c.poor, size = 13.sp, lineHeight = 20.8.sp)
             }
             if (m.path.src == "official") DialogDesc("官方线路只打洞，不提供中转；如需中转，可尝试支持中继的自有服务器或 Tailscale。")
             val notice = model.snapshot.let { it.media.notice ?: it.connection.notice }
@@ -243,8 +245,8 @@ fun ConnectContent(model: DesktopModel, m: ConnectModal) {
             }
         }
         m.done -> {
-            Box(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 14.dp).clip(RoundedCornerShape(14.dp)).background(c.surface3).padding(horizontal = 14.dp, vertical = 12.dp)) {
-                DTxt("已建立加密连接，正在${modeLast(m.mode)}。", color = c.onSurface2, size = 13.sp)
+            Box(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 14.dp).clip(RoundedCornerShape(14.dp)).background(if (c.isDark) c.surface3 else c.surface2).padding(horizontal = 14.dp, vertical = 12.dp)) {
+                DTxt("已建立加密连接，正在${modeLast(m.mode)}。", color = c.onSurface2, size = 13.sp, lineHeight = 20.8.sp)
             }
             BtnRow {
                 DSecondaryButton("断开", Modifier.weight(1f)) { model.closeAllModals() }

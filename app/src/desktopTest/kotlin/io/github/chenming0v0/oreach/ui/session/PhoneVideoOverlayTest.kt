@@ -110,7 +110,9 @@ class PhoneVideoOverlayTest {
         assertEquals(1280f, surface.width)
         assertEquals(576f, surface.height)
         val corner = stats.fetchSemanticsNode().boundsInRoot
-        assertTrue(corner.left in 0f..24f && corner.top in 0f..24f, "$corner")
+        // 原型 remote.css 的 .ps-stats 固定距屏幕左上各 26px；不随视频黑边或工具栏移动。
+        assertEquals(26f, corner.left)
+        assertEquals(26f, corner.top)
         val railWidth = onNodeWithText("操作").fetchSemanticsNode().boundsInRoot.width
         assertEquals(-railWidth / 2f, offsetPx, 0f)
         onNodeWithText("操作").performClick()

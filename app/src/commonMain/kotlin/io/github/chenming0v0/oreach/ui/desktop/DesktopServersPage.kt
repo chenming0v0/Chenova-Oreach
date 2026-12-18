@@ -51,7 +51,7 @@ fun ServersPage(model: DesktopModel) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            ServerListText("服务器", size = 30.sp, lineHeight = 41.sp, modifier = Modifier.semantics { heading() }, weight = FontWeight.Bold)
+            ServerListText("服务器", size = 30.sp, lineHeight = 41.sp, modifier = Modifier.semantics { heading() }, weight = FontWeight.Bold, letterSpacing = 0.5.sp)
             Row(
                 Modifier
                     .guide(GuideTargetIds.SERVERS_ADD)
@@ -133,13 +133,16 @@ private fun RouteHero(model: DesktopModel) {
                 Sparkline(model.routeHistory.values(model.snapshot, line.id), Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(58.dp).padding(horizontal = 2.dp))
                 Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        DTxt(line.name, modifier = Modifier.weight(1f), color = Color.White, size = 23.sp, weight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        DTxt(line.name, modifier = Modifier.weight(1f), color = Color.White, size = 23.sp, weight = FontWeight(650),
+                            letterSpacing = 0.3.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Box(
                             Modifier
+                                .height(24.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(Color(0x29FFFFFF))
                                 .border(1.dp, Color(0x38FFFFFF), RoundedCornerShape(12.dp))
-                                .padding(horizontal = 10.dp, vertical = 3.dp),
+                                .padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center,
                         ) { DTxt(if (line.src == "official") "官方服务器" else if (line.src == "server") "自有服务器" else "Tailscale", color = Color.White, size = 12.sp, weight = FontWeight.Medium) }
                     }
                     DTxt(model.lineMeta(line), modifier = Modifier.padding(top = 3.dp), color = Color(0xB8FFFFFF), size = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -164,7 +167,7 @@ private fun HeroLatency(model: DesktopModel, line: DesktopLine) {
     }
     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.padding(bottom = 6.dp)) { DBars(level, color) }
-        PrototypeLatency(ms) { DTxt(it, color = Color.White, size = 32.sp, weight = FontWeight.SemiBold, maxLines = 1) }
+        PrototypeLatency(ms) { DTxt(it, color = Color.White, size = 32.sp, weight = FontWeight(650), lineHeight = 32.sp, maxLines = 1) }
         DTxt("ms", modifier = Modifier.padding(bottom = 5.dp), color = Color(0xBFFFFFFF), size = 13.sp)
         DTxt(model.levelText(level), modifier = Modifier.padding(start = 2.dp, bottom = 5.dp), color = color, size = 13.sp, weight = FontWeight.Medium)
     }
@@ -211,7 +214,7 @@ private fun LoginRow(model: DesktopModel, kind: String, divider: Boolean = false
             Box(
                 Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(if (on) srcColor else c.off),
                 contentAlignment = Alignment.Center,
-            ) { DIcon("srv", 16.dp, Color.White, 2f) }
+            ) { DIcon("srv", 18.dp, Color.White, 2f) }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 ServerListText(title, size = 16.sp, lineHeight = if (official) 22.sp else 20.sp, weight = FontWeight.Medium)
@@ -252,7 +255,7 @@ private fun ServerRow(model: DesktopModel, s: DesktopServer, divider: Boolean) {
             Box(
                 Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(if (s.loggedIn && s.online) c.srcServer else c.off),
                 contentAlignment = Alignment.Center,
-            ) { DIcon("srv", 16.dp, Color.White, 2f) }
+            ) { DIcon("srv", 18.dp, Color.White, 2f) }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 ServerListText(s.name, size = 16.sp, lineHeight = 22.sp, weight = FontWeight.Medium)
@@ -324,7 +327,7 @@ private fun ServerLoginLabel() {
     val c = OreachTheme.colors
     Box(
         Modifier.height(30.dp).clip(RoundedCornerShape(15.dp))
-            .background(c.primary.copy(alpha = 0.15f)).padding(horizontal = 13.dp),
+            .background(c.primaryWeak).padding(horizontal = 13.dp),
         contentAlignment = Alignment.Center,
     ) { ServerListText("登录", size = 13.5.sp, lineHeight = 18.sp, color = c.primary, weight = FontWeight.Medium) }
 }
@@ -338,11 +341,12 @@ private fun ServerListText(
     modifier: Modifier = Modifier,
     color: Color = OreachTheme.colors.onSurface,
     weight: FontWeight = FontWeight.Normal,
+    letterSpacing: TextUnit = TextUnit.Unspecified,
 ) {
     BasicText(
         text, modifier,
-        style = TextStyle(color = color, fontSize = size, fontWeight = weight, fontFamily = FontFamily.SansSerif,
-            lineHeight = lineHeight, lineHeightStyle = LineHeightStyle(
+        style = TextStyle(color = color, fontSize = size, fontWeight = weight, fontFamily = OreachTheme.type.fontFamily,
+            letterSpacing = letterSpacing, lineHeight = lineHeight, lineHeightStyle = LineHeightStyle(
                 LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None, LineHeightStyle.Mode.Fixed)),
         maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false,
     )

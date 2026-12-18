@@ -122,7 +122,7 @@ private fun PopHead(title: String, desc: String? = null) {
     val c = OreachTheme.colors
     Column(Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 6.dp)) {
         DTxt(title, size = 15.sp, weight = FontWeight.SemiBold)
-        if (desc != null) DTxt(desc, modifier = Modifier.padding(top = 4.dp), color = c.onSurface2, size = 12.5.sp)
+        if (desc != null) DTxt(desc, modifier = Modifier.padding(top = 4.dp, bottom = 2.dp), color = c.onSurface2, size = 12.5.sp, lineHeight = 19.375.sp)
     }
 }
 
@@ -133,7 +133,7 @@ private fun PopSection(text: String) {
 
 @Composable
 private fun PopEmpty(text: String) {
-    DTxt(text, modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 10.dp), color = OreachTheme.colors.onSurface2, size = 13.sp)
+    DTxt(text, modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 10.dp), color = OreachTheme.colors.onSurface2, size = 13.sp, lineHeight = 19.5.sp)
 }
 
 @Composable
@@ -143,29 +143,21 @@ private fun PopSep() {
 
 @Composable
 private fun ScreenMenu(model: DesktopModel) {
-    val c = OreachTheme.colors
-    val phones = model.visibleDevices().filter { it.os == "android" }
-    PopHead("手机作副屏", "同账号的手机和平板可作为触控副屏，此功能尚未接入。")
-    if (phones.isEmpty()) {
-        PopEmpty("登录后会列出你的手机和平板")
-    } else {
-        val online = phones.filter { it.online }
-        val offline = phones.filter { !it.online }
-        PopSection("在线设备")
-        if (online.isNotEmpty()) {
-            online.forEach { d -> ScreenDeviceRow(model, d, true) }
-        } else {
-            PopEmpty("暂无")
-        }
-        PopSection("其他设备")
-        if (offline.isNotEmpty()) {
-            offline.forEach { d -> ScreenDeviceRow(model, d, false) }
-        } else {
-            PopEmpty("暂无")
-        }
+    val phones = model.visibleDevices().filter { !it.local && it.os == "android" }
+    PopHead("无线副屏", "当前版本暂不支持手机作为副屏")
+    PopoverItem("refresh", "刷新设备", enabled = !model.snapshot.account.busy) {
+        model.perform(UiAction.RefreshAccounts)
+    }
+    for (online in listOf(true, false)) {
+        val key = if (online) "screen-online" else "screen-offline"
+        val label = if (online) "在线设备" else "离线设备"
+        val devices = phones.filter { it.online == online }
+        val collapsed = model.isGroupCollapsed(key)
+        PopoverItem(if (collapsed) "chev-r" else "chev-d", "$label ${devices.size}") { model.toggleGroup(key) }
+        if (!collapsed) devices.forEach { ScreenDeviceRow(model, it, online) }
     }
     PopSep()
-    PopoverItem("window", "布局方向") { model.popover = null; model.unsupported("副屏布局") }
+    PopoverItem("window", "布局方向", enabled = false) {}
 }
 
 @Composable
@@ -174,10 +166,8 @@ private fun ScreenDeviceRow(model: DesktopModel, d: DesktopDevice, online: Boole
     DHoverBox(
         Modifier.fillMaxWidth().height(38.dp),
         shape = RoundedCornerShape(9.dp),
-        enabled = online,
-        onClick = if (online) {
-            { model.popover = null; model.unsupported("手机作副屏") }
-        } else null,
+        enabled = false,
+        onClick = null,
     ) {
         Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             DIcon("android", 18.dp, if (online) c.onSurface else c.onSurface3, 1.8f)
@@ -187,15 +177,28 @@ private fun ScreenDeviceRow(model: DesktopModel, d: DesktopDevice, online: Boole
     }
 }
 
+internal fun desktopNotices(state: UiSnapshot): List<Pair<String, String>> = listOfNotNull(
+    state.account.notice?.message?.let { "me" to it },
+    state.tailscale.notice?.message?.let { "route" to it },
+    state.tailnetHost.notice?.message?.let { "devices" to it },
+    state.media.notice?.message?.let { "cast" to it },
+    state.connection.routeNotice?.message?.let { "route" to it },
+    state.connection.notice?.message?.let { "devices" to it },
+    state.preferenceError?.let { "gear" to it },
+).plus(state.account.servers.values.mapNotNull { it.notice?.message?.let { text -> "server" to text } })
+    .distinctBy { it.second }
+
 @Composable
 private fun NoticeMenu(model: DesktopModel) {
     PopHead("通知")
-    val state = model.snapshot
-    val notices = listOfNotNull(state.account.notice?.message, state.tailscale.notice?.message,
-        state.tailnetHost.notice?.message, state.media.notice?.message,
-        state.connection.routeNotice?.message, state.connection.notice?.message, state.preferenceError)
-        .plus(state.account.servers.values.mapNotNull { it.notice?.message }).distinct()
-    notices.forEach { PopEmpty(it) }
+    val notices = desktopNotices(model.snapshot)
+    notices.forEach { (icon, text) ->
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DIcon(icon, 18.dp, OreachTheme.colors.onSurface, 1.7f)
+            DTxt(text, Modifier.weight(1f), size = 14.sp)
+        }
+    }
     if (notices.isEmpty()) PopEmpty("暂无新通知")
 }
 
@@ -212,7 +215,7 @@ private fun AccountMenu(model: DesktopModel) {
             DCatAvatar(40.dp, empty = true)
             Column {
                 DTxt("未登录", size = 15.sp, weight = FontWeight.SemiBold)
-                DTxt("登录后会列出你的设备", color = c.onSurface2, size = 12.5.sp)
+                DTxt("登录后会列出你的设备", modifier = Modifier.padding(top = 4.dp), color = c.onSurface2, size = 12.5.sp)
             }
         }
         val onLogin = { model.openModal(LoginPickModal()) }
@@ -233,7 +236,7 @@ private fun AccountMenu(model: DesktopModel) {
         return
     }
     val ring = when (id.kind) { "official" -> c.srcOfficial; "server" -> c.srcServer; else -> c.srcTs }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         DCatAvatar(40.dp, ring)
         Column(Modifier.weight(1f)) {
             DTxt(id.name, size = 15.sp, weight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)

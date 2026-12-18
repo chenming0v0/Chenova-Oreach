@@ -4,15 +4,13 @@ package io.github.chenming0v0.oreach.ui.desktop
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import io.github.chenming0v0.oreach.domain.SavedDevice
-import io.github.chenming0v0.oreach.ui.integration.orderedIdentities
-import io.github.chenming0v0.oreach.domain.IdentitySource
+import io.github.chenming0v0.oreach.ui.integration.*
 
 fun openAssist(model: DesktopModel, rawId: String) {
     val id = rawId.trim()
-    if (id.isEmpty()) { model.showToast("请填写伙伴的设备 ID"); return }
+    if (!id.matches(Regex("[0-9]{9}"))) { model.showToast("请填写伙伴的设备 ID"); return }
     model.partnerId = id
-    val profiles = model.snapshot.orderedIdentities().filter { it.source != IdentitySource.Tailscale }
+    val profiles = model.snapshot.assistanceProfiles()
     model.openModal(AssistModal(id).apply {
         profileId = profiles.firstOrNull { it.id == model.assistProfileId }?.id ?: profiles.firstOrNull()?.id
     })
@@ -20,20 +18,29 @@ fun openAssist(model: DesktopModel, rawId: String) {
 
 @Composable
 fun AssistContent(model: DesktopModel, m: AssistModal) {
-    DialogTitle("查找伙伴设备")
-    DialogDesc(m.id)
-    ProfileChoice(model, m.profileId, includeTailnet = false) { m.profileId = it }
-    DialogDesc("选择设备所属账号后连接。")
-    BtnRow {
-        DSecondaryButton("取消", Modifier.weight(1f)) { model.closeModal() }
-        DPrimaryButton("查找线路", Modifier.weight(1f)) {
-            val profile = m.profileId
-            if (model.snapshot.orderedIdentities().none { it.id == profile && it.source != IdentitySource.Tailscale }) m.error = "请选择已登录的服务器账号"
-            else {
-                model.assistProfileId = profile
-                val device = SavedDevice(m.id, m.id, profile)
+    val profile = m.profileId
+    val verified = m.stage == "route"
+    DialogTitle(if (verified) "选择连接线路" else "输入设备验证码")
+    DialogDesc("设备 ID · ${m.id.chunked(3).joinToString(" ")}")
+    if (profile == null) {
+        DialogDesc("请先登录伙伴所在的服务器")
+        return
+    }
+    if (verified) {
+        model.snapshot.assistRoutes(profile).forEach { route ->
+            DDialogLink(route.label) {
+                val action = UiAction.Assist(profile, m.id, m.code, route.id)
                 model.dismiss(m)
-                model.openModal(ConnectRouteModal(device.trustKey, "control", null, device))
+                model.perform(action)
+            }
+        }
+    } else {
+        DialogField("设备验证码", m.code, { if (!m.busy) m.code = it.trim().uppercase().take(10) },
+            "请输入十位设备验证码", password = true)
+        BtnRow {
+            DSecondaryButton("取消", Modifier.weight(1f)) { model.closeModal() }
+            DPrimaryButton("验证", Modifier.weight(1f), enabled = !m.busy && m.code.length == 10) {
+                model.submit(m, UiAction.Assist(profile, m.id, m.code, verifyOnly = true)) { m.stage = "route" }
             }
         }
     }

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.ui.phone
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -51,12 +54,8 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
     val host = state.snapshot.hostProfile()
     val profiles = state.snapshot.assistanceProfiles()
     val source = profiles.firstOrNull { it.id == state.assistProfileId } ?: profiles.firstOrNull()
-    val owner = profiles.firstOrNull { it.id == host?.profileId }
-    val routes = source?.let { state.snapshot.assistRoutes(it.id) }.orEmpty()
-    var selectedRoute by remember(source?.id) { mutableStateOf(routes.firstOrNull()?.id) }
-    val line = routes.firstOrNull { it.id == selectedRoute } ?: routes.firstOrNull()
     var invite by remember(host?.profileId) { mutableStateOf<AssistCode?>(null) }
-    val activeCode = invite?.takeIf { it.expiresAt > state.snapshot.nowMillis / 1000 }?.code
+    val activeCode = invite?.takeIf { state.host.allow && it.expiresAt > state.snapshot.nowMillis / 1000 }?.code
     val clipboard = LocalClipboardManager.current
     PhonePageColumn {
         LargeTitle("远程协助")
@@ -66,22 +65,13 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
         ) {
             PText("远控伙伴设备", PhoneType.dialogTitle.copy(fontSize = 19.sp), modifier = Modifier.semantics { heading() })
             Spacer(Modifier.height(if (shortViewport) 6.dp else 10.dp))
-            PText("输入伙伴在同一台服务器上的账号和设备验证码", PhoneType.bodyTight, c.onSurface2)
+            PText("输入伙伴在同一台服务器上的设备 ID", PhoneType.bodyTight.copy(lineHeight = 23.1.sp), c.onSurface2)
             Spacer(Modifier.height(if (shortViewport) 10.dp else 20.dp))
-            if (profiles.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (profiles.size > 1) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 profiles.forEach { identity -> DialogLink(if (identity.id == source?.id) "✓ ${identity.sourceName}" else identity.sourceName) { state.assistProfileId = identity.id } }
             }
-            line?.let { current -> DialogLink("线路 · ${current.label}") { selectedRoute = routes[(routes.indexOf(current) + 1) % routes.size].id } }
-            PhoneTextField(value = state.partnerUsername, onValueChange = { state.partnerUsername = it }, placeholder = "伙伴的登录账号", background = c.surface2)
-            PText("设备验证码", PhoneType.label, c.onSurface2)
-            Spacer(Modifier.height(if (shortViewport) 6.dp else 8.dp))
-            PhoneTextField(
-                value = state.partnerDeviceCode,
-                onValueChange = { state.partnerDeviceCode = it.trim().uppercase() },
-                placeholder = "十位设备验证码",
-                modifier = Modifier.guide(GuideTargetIds.ASSIST_FIELD),
-                background = c.surface2,
-            )
+            PhoneTextField(state.partnerId, { value -> state.partnerId = value.filter { it in '0'..'9' }.take(9) },
+                "伙伴的九位设备 ID", Modifier.guide(GuideTargetIds.ASSIST_FIELD), numeric = true, background = c.surface2)
             Spacer(Modifier.height(if (shortViewport) 10.dp else 18.dp))
             if (sideBySide) {
                 Row(
@@ -89,12 +79,12 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    AssistStartButton(state, signed, line?.id, Modifier.weight(1f))
+                    AssistStartButton(state, signed, Modifier.weight(1f))
                     AssistHistoryLinks(state, Modifier)
                 }
             } else {
-                AssistStartButton(state, signed, line?.id, Modifier.fillMaxWidth())
-                AssistHistoryLinks(state, Modifier.fillMaxWidth().padding(top = if (shortViewport) 6.dp else 12.dp))
+                AssistStartButton(state, signed, Modifier.fillMaxWidth())
+                AssistHistoryLinks(state, Modifier.fillMaxWidth().padding(top = if (shortViewport) 6.dp else 16.dp))
             }
         }
 
@@ -104,7 +94,6 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 PText("本机连接状态", PhoneType.dialogTitle.copy(fontSize = 19.sp), modifier = Modifier.weight(1f).semantics { heading() })
-
             }
             if (home == null) {
                 Spacer(Modifier.height(12.dp))
@@ -114,7 +103,7 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
                         state.identities().all { it.kind == SourceKind.Tailscale } -> "同账号设备可从设备列表通过 Tailscale 连接本机。"
                         else -> "本机尚未登记，请查看服务器状态。"
                     },
-                    PhoneType.small, c.onSurface2, Modifier.guide(GuideTargetIds.ASSIST_TS_ONLY),
+                    PhoneType.small.copy(lineHeight = 22.275.sp), c.onSurface2, Modifier.guide(GuideTargetIds.ASSIST_TS_ONLY),
                 )
             } else {
                 Column(
@@ -122,12 +111,21 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
                         .graphicsLayer { alpha = if (state.host.allow) 1f else 0.4f }
                         .clip(RoundedCornerShape(16.dp)).background(c.surface2),
                 ) {
-                    HostRow("我的账号", owner?.username.orEmpty()) {}
+                    HostRow("本设备 ID", invite?.assistId?.chunked(3)?.joinToString(" ") ?: "待生成") {
+                        if (state.host.allow && activeCode != null && invite?.assistId != null) {
+                            PhoneIconButton("share", label = "复制并分享") {
+                                invite?.let { clipboard.setText(AnnotatedString(it.invitation())) }
+                                state.toast("设备 ID 和验证码已复制")
+                            }
+                        }
+                    }
+                    RowDivider(insetStart = 0.dp)
                     HostRow(
                         label = "设备验证码",
-                        value = activeCode ?: "请生成协助验证码",
+                        value = if (state.host.allow) activeCode ?: "请生成协助验证码" else "••••••••••",
+                        prominent = activeCode != null,
                     ) {
-                        PhoneIconButton("copy", size = 34.dp, iconSize = 20.dp, label = "复制设备验证码") {
+                        if (state.host.allow) PhoneIconButton("copy", size = 34.dp, iconSize = 20.dp, label = "复制设备验证码") {
                             activeCode?.let { id ->
                                 clipboard.setText(AnnotatedString(id))
                                 state.toast("设备验证码已复制")
@@ -135,12 +133,12 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
                         }
                     }
                 }
-                host?.let { profile -> DialogLink("生成本机协助验证码") {
+                host?.takeIf { state.host.allow }?.let { profile -> DialogLink("生成本机协助验证码") {
                     state.perform(UiAction.IssueAssistCode(profile.profileId)) { result -> invite = (result as? UiResult.Completed)?.assistCode }
                 } }
                 PText(
                     if (state.host.allow) "在 $home 登录同一账号可直接连接。" else "正在准备本机连接。",
-                    PhoneType.caption,
+                    PhoneType.caption.copy(lineHeight = 20.sp),
                     c.onSurface2,
                     Modifier.padding(top = 12.dp),
                 )
@@ -148,13 +146,14 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
         }
         ErrorText(state.snapshot.connection.notice?.message ?: state.snapshot.account.notice?.message ?: host?.notice?.message ?: state.actionError)
         if (state.tsLoggedIn) PhoneCard(Modifier.padding(top = 16.dp).prototypeEnter(2)) {
-            PText(state.snapshot.localTailnetStatus(), PhoneType.caption, c.onSurface2)
+            PText(state.snapshot.localTailnetStatus(), PhoneType.caption.copy(lineHeight = 20.sp), c.onSurface2,
+                Modifier.padding(horizontal = 18.dp, vertical = 14.dp))
         }
     }
 }
 
 @Composable
-private fun AssistStartButton(state: PhoneUiState, signed: Boolean, routeId: String?, modifier: Modifier) {
+private fun AssistStartButton(state: PhoneUiState, signed: Boolean, modifier: Modifier) {
     if (!signed) {
         PhoneButton("登录后开始远控", modifier) { state.push(PhoneModal.LoginPick()) }
         return
@@ -165,8 +164,9 @@ private fun AssistStartButton(state: PhoneUiState, signed: Boolean, routeId: Str
         PText("请先登录伙伴所在的服务器", PhoneType.caption, OreachTheme.colors.onSurface2)
         return
     }
-    PhoneButton("开始远控", modifier, enabled = state.partnerUsername.isNotBlank() && state.partnerDeviceCode.length == 10 && state.snapshot.connection.canStart) {
-        state.perform(UiAction.Assist(source.id, state.partnerUsername.trim(), state.partnerDeviceCode, routeId))
+    PhoneButton("开始远控", modifier, enabled = state.partnerId.length == 9 && state.snapshot.connection.canStart) {
+        state.assistProfileId = source.id
+        state.startAssistLookup(state.partnerId)
     }
 }
 
@@ -178,14 +178,14 @@ private fun AssistHistoryLinks(state: PhoneUiState, modifier: Modifier) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         DialogLink("最近连接") { state.push(PhoneModal.Recent()) }
-        Box(Modifier.padding(horizontal = 11.dp).width(1.dp).height(16.dp)
+        Box(Modifier.padding(horizontal = 16.dp).width(1.dp).height(16.dp)
             .background(OreachTheme.colors.onSurface3.copy(alpha = 0.5f)))
         DialogLink("收藏设备") { state.push(PhoneModal.Favorites()) }
     }
 }
 
 @Composable
-private fun HostRow(label: String, value: String, actions: @Composable () -> Unit) {
+private fun HostRow(label: String, value: String, prominent: Boolean = true, actions: @Composable () -> Unit) {
     val readableValue = value.chunked(8).joinToString("\u200B")
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
@@ -194,7 +194,9 @@ private fun HostRow(label: String, value: String, actions: @Composable () -> Uni
         Column(Modifier.weight(1f)) {
             PText(label, PhoneType.caption, OreachTheme.colors.onSurface2)
             Spacer(Modifier.height(3.dp))
-            PText(readableValue, PhoneType.pageName.copy(fontSize = 18.sp, lineHeight = 22.sp, letterSpacing = 0.5.sp))
+            PText(readableValue, if (prominent) PhoneType.pageName.copy(fontSize = 22.sp, lineHeight = 28.sp,
+                fontWeight = FontWeight(650), letterSpacing = 1.5.sp, fontFeatureSettings = "tnum") else PhoneType.bodyTight,
+                if (prominent) OreachTheme.colors.onSurface else OreachTheme.colors.onSurface2)
         }
         Row(verticalAlignment = Alignment.CenterVertically) { actions() }
     }

@@ -33,6 +33,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -47,6 +49,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -89,7 +92,8 @@ internal fun OperationGuide(
             if (step > 1) {
                 SinkBox(
                     onClick = { onStep(step - 1) },
-                    modifier = Modifier.size(46.dp).semantics { contentDescription = "上一步" },
+                    modifier = Modifier.size(46.dp).border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                        .semantics { contentDescription = "上一步" },
                     shape = CircleShape,
                     color = Color.White.copy(alpha = 0.14f),
                 ) {
@@ -100,7 +104,8 @@ internal fun OperationGuide(
             }
             SinkBox(
                 onClick = { if (step < 3) onStep(step + 1) else onDone() },
-                modifier = Modifier.width(190.dp).height(46.dp),
+                modifier = Modifier.width(190.dp).height(46.dp).shadow(12.dp, RoundedCornerShape(23.dp),
+                    ambientColor = RemotePalette.blue.copy(alpha = 0.4f), spotColor = RemotePalette.blue.copy(alpha = 0.4f)),
                 shape = RoundedCornerShape(23.dp),
                 color = RemotePalette.blue,
                 pressedScale = 0.94f,
@@ -112,12 +117,12 @@ internal fun OperationGuide(
                 ) {
                     BasicText(
                         if (step < 3) "下一步" else "知道了",
-                        style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
+                        style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
                     )
                     Spacer(Modifier.width(8.dp))
                     BasicText(
                         "$step/3",
-                        style = TextStyle(fontSize = 11.5.sp, color = Color.White.copy(alpha = 0.75f)),
+                        style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.75f)),
                     )
                 }
             }
@@ -132,7 +137,7 @@ private fun BoxScope.GuideGestures() {
         modifier = Modifier
             .align(Alignment.TopCenter)
             .padding(top = 34.dp),
-        style = TextStyle(
+        style = TextStyle(fontFamily = OreachTheme.type.fontFamily,
             fontSize = 20.sp,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = 0.5.sp,
@@ -236,12 +241,12 @@ private fun GuideCard(kind: String, label: String, desc: String) {
         BasicText(
             label,
             modifier = Modifier.padding(top = 14.dp),
-            style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
+            style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
         )
         BasicText(
             desc,
             modifier = Modifier.padding(top = 4.dp),
-            style = TextStyle(fontSize = 11.5.sp, lineHeight = 17.sp, color = Color.White.copy(alpha = 0.62f), textAlign = TextAlign.Center),
+            style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 11.5.sp, lineHeight = 17.sp, color = Color.White.copy(alpha = 0.62f), textAlign = TextAlign.Center),
         )
     }
 }
@@ -251,9 +256,8 @@ private fun GuideDot(modifier: Modifier = Modifier) {
     Box(
         modifier
             .size(18.dp)
-            .clip(CircleShape)
-            .background(Color.White)
-            .border(6.dp, RemotePalette.blue.copy(alpha = 0.35f), CircleShape),
+            .drawBehind { drawCircle(RemotePalette.blue.copy(alpha = 0.35f), radius = size.minDimension / 2 + 6.dp.toPx()) }
+            .background(Color.White, CircleShape),
     )
 }
 
@@ -297,9 +301,8 @@ private fun androidx.compose.foundation.layout.ColumnScope.GuideZone(index: Int,
                 .align(Alignment.CenterStart)
                 .offset(x = 41.dp)
                 .size(14.dp)
-                .clip(CircleShape)
-                .background(Color.White)
-                .border(4.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+                .drawBehind { drawCircle(Color.White.copy(alpha = 0.25f), radius = size.minDimension / 2 + 4.dp.toPx()) }
+                .background(Color.White, CircleShape),
         )
         Canvas(Modifier.align(Alignment.CenterStart).offset(x = 55.dp).size(68.dp, 2.dp)) {
             drawLine(Color.White.copy(alpha = 0.8f), Offset(0f, center.y), Offset(size.width * stroke.value, center.y), strokeWidth = 2.dp.toPx())
@@ -312,11 +315,12 @@ private fun androidx.compose.foundation.layout.ColumnScope.GuideZone(index: Int,
         ) {
             BasicText(
                 title,
-                style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
+                style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
             )
             BasicText(
                 desc,
-                style = TextStyle(fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.7f)),
+                modifier = Modifier.padding(top = 2.dp),
+                style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.7f)),
             )
         }
     }
@@ -336,7 +340,7 @@ private fun BoxScope.GuideOperationSpot(bounds: Rect?) {
         if (bounds == null || bounds.width <= 0f || bounds.height <= 0f) return@Canvas
         val inset = minOf(8.dp.toPx(), bounds.width / 4f, bounds.height / 4f) * (1f - entry.value.coerceIn(0f, 1f))
         val hole = bounds.deflate(inset)
-        val corner = CornerRadius(14.dp.toPx())
+        val corner = CornerRadius(18.dp.toPx())
         drawPath(Path().apply {
             fillType = PathFillType.EvenOdd
             addRect(Rect(Offset.Zero, size))
@@ -365,12 +369,12 @@ private fun BoxScope.GuideOperationSpot(bounds: Rect?) {
     ) {
         BasicText(
             "在「操作」里开启按键映射",
-            style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
+            style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
         )
         BasicText(
             "为游戏和常用软件准备的键位方案，手机上也能像键盘鼠标一样操作",
             modifier = Modifier.padding(top = 4.dp),
-            style = TextStyle(fontSize = 12.5.sp, lineHeight = 19.sp, color = Color.White.copy(alpha = 0.72f), textAlign = TextAlign.End),
+            style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.5.sp, lineHeight = 19.sp, color = Color.White.copy(alpha = 0.72f), textAlign = TextAlign.End),
         )
     }
 }

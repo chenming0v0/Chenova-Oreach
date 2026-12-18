@@ -6,7 +6,6 @@ package io.github.chenming0v0.oreach.ui.guide
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -44,6 +43,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -346,12 +346,12 @@ fun GuideHost(
                 if (!reduced) spotlightEntry.animateTo(1f, tween(700, easing = OreachMotion.spring))
             }
             val trackFirstAnchor = frame.index == 0 && (spotlightEntry.isRunning || spotlightEntry.value == 0f)
-            val movement = if (reduced || trackFirstAnchor) snap<Float>() else spring<Float>(dampingRatio = 0.78f, stiffness = 190f)
+            val movement = if (reduced || trackFirstAnchor) snap<Float>() else tween<Float>(600, easing = OreachMotion.spring)
+            val radiusMovement = if (reduced || trackFirstAnchor) snap<Float>() else tween<Float>(400, easing = OreachMotion.out)
             val colors = OreachTheme.colors
             val scrimColor = if (colors.isDark) Color(0xB804060C) else Color(0x8F0E1422)
-            val animatedRadius by animateFloatAsState(frame.radiusPx, movement, label = "guide-radius")
+            val animatedRadius by animateFloatAsState(frame.radiusPx, radiusMovement, label = "guide-radius")
             val radius = if (trackFirstAnchor) frame.radiusPx else animatedRadius
-            val spotShape = RoundedCornerShape(with(density) { radius.coerceAtLeast(0f).toDp() })
             val left by animateFloatAsState(aim.left, movement, label = "guide-left")
             val top by animateFloatAsState(aim.top, movement, label = "guide-top")
             val width by animateFloatAsState(aim.width, movement, label = "guide-width")
@@ -360,7 +360,8 @@ fun GuideHost(
             val spotTop = if (trackFirstAnchor) aim.top else top
             val spotW = if (trackFirstAnchor) aim.width else width.coerceAtLeast(0f)
             val spotH = if (trackFirstAnchor) aim.height else height.coerceAtLeast(0f)
-            val pulse = if (reduced) 0f else rememberLoopFraction(1800)
+            val pulseEnabled = !reduced && LocalPrototypeMotion.current.decorations
+            val pulse = if (pulseEnabled) OreachMotion.out.transform(rememberLoopFraction(1800)) else 0f
             val spotlightScale = 2.4f - 1.4f * spotlightEntry.value
             val spotlightAlpha = spotlightEntry.value.coerceIn(0f, 1f)
             Canvas(Modifier.fillMaxSize()) {
@@ -391,16 +392,18 @@ fun GuideHost(
                     )
                     .then(if (interactive) Modifier.pointerInput(frame.step.id, index) { detectTapGestures { advance(1) } } else Modifier),
             ) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            scaleX = spotlightScale * (1f + 0.1f * pulse)
-                            scaleY = scaleX
-                            alpha = if (reduced) 0f else spotlightAlpha * 0.9f * (1f - pulse)
-                        }
-                        .border(2.dp, colors.primary, spotShape),
-                )
+                Canvas(Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = spotlightScale
+                    scaleY = spotlightScale
+                    alpha = if (pulseEnabled) spotlightAlpha * .9f * (1f - pulse) else 0f
+                }) {
+                    val expansion = (2.dp + 14.dp * pulse).toPx()
+                    drawRoundRect(colors.primary,
+                        topLeft = Offset(-expansion, -expansion),
+                        size = Size(size.width + expansion * 2f, size.height + expansion * 2f),
+                        cornerRadius = CornerRadius(radius + expansion),
+                        style = Stroke(2.dp.toPx()))
+                }
             }
 
             val entry = remember(frame.step.id, frame.step.targetId) { Animatable(if (reduced) 1f else 0f) }
@@ -421,6 +424,7 @@ fun GuideHost(
                     screenW = overlaySize.width,
                     screenH = overlaySize.height,
                     preferred = frame.side,
+                    density = density.density,
                 )
                 GuideBubble(
                     step = frame.step,
@@ -443,6 +447,8 @@ fun GuideHost(
                     modifier = Modifier.graphicsLayer {
                         alpha = entry.value.coerceIn(0f, 1f)
                         translationY = 16.dp.toPx() * (1f - entry.value)
+                        scaleX = .985f + .015f * entry.value
+                        scaleY = scaleX
                     },
                 )
             }
@@ -451,16 +457,17 @@ fun GuideHost(
 }
 
 /** 气泡优先摆在指定一侧，放不下就换；控件比画面还高时直接叠在里面。 */
-private fun placeBubble(
+internal fun placeBubble(
     spot: Rect,
     bubbleW: Float,
     bubbleH: Float,
     screenW: Float,
     screenH: Float,
     preferred: GuideSide?,
+    density: Float = 1f,
 ): Pair<Offset, GuideSide> {
-    val gap = 12f
-    val edge = 12f
+    val gap = 12f * density
+    val edge = 12f * density
     val fits = mapOf(
         GuideSide.BOTTOM to (spot.bottom + gap + bubbleH <= screenH - edge),
         GuideSide.TOP to (spot.top - gap - bubbleH >= edge),
@@ -482,7 +489,7 @@ private fun placeBubble(
         y = when (side) {
             GuideSide.BOTTOM -> spot.bottom + gap
             GuideSide.TOP -> spot.top - gap - bubbleH
-            else -> spot.bottom - bubbleH - 24f
+            else -> spot.bottom - bubbleH - 24f * density
         }
         if (side != GuideSide.INSIDE) {
             return Offset(x, y.coerceIn(edge, (screenH - edge - bubbleH).coerceAtLeast(edge))) to side
@@ -524,6 +531,7 @@ private fun GuideBubble(
             .widthIn(max = 312.dp)
             .onSizeChanged { onMeasure(it.width, it.height) }
             .then(if (interactive) Modifier.semantics { dialog(); contentDescription = "引导" } else Modifier.clearAndSetSemantics {})
+            .shadow(22.dp, RoundedCornerShape(20.dp), clip = false)
             .background(colors.dialog, RoundedCornerShape(20.dp))
             .border(1.dp, colors.divider, RoundedCornerShape(20.dp)),
     ) {
@@ -561,21 +569,20 @@ private fun GuideBubble(
                     }
                     .size(12.dp)
                     .graphicsLayer { rotationZ = 45f }
-                    .background(colors.dialog),
+                    .background(colors.dialog, RoundedCornerShape(3.dp)),
             )
         }
         val text = step.text(isPhone)
-        val breakAt = when (step.id) { "welcome-1" -> "就行，"; "shell-1" -> "在线，"; else -> null }
-        val width = if (breakAt == null) Modifier.width(IntrinsicSize.Max) else Modifier.width(312.dp)
-        Column(width.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp)) {
+        Column(Modifier.width(IntrinsicSize.Max).padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp)) {
             BasicText(
                 step.title,
-                style = TextStyle(fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurface),
+                style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurface),
             )
             Spacer(Modifier.height(4.dp))
             BasicText(
-                if (breakAt == null) text else text.replace(breakAt, "$breakAt\n"),
-                style = TextStyle(fontSize = 13.5.sp, lineHeight = 21.sp, lineBreak = LineBreak.Paragraph, color = colors.onSurface.copy(alpha = 0.72f)),
+                text,
+                style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 13.5.sp, lineHeight = 21.6.sp,
+                    lineBreak = LineBreak.Paragraph, color = colors.onSurface.copy(alpha = 0.72f)),
             )
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -614,13 +621,13 @@ private fun GuideBubble(
                     ) {
                         BasicText(
                             if (last) "知道了" else "下一步",
-                            style = TextStyle(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = colors.onPrimary),
+                            style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = colors.onPrimary),
                         )
                         if (total > 1) {
                             Spacer(Modifier.width(6.dp))
                             BasicText(
                                 "${index + 1}/$total",
-                                style = TextStyle(fontSize = 11.5.sp, color = colors.onPrimary.copy(alpha = 0.75f)),
+                                style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = colors.onPrimary.copy(alpha = 0.75f)),
                             )
                         }
                     }
@@ -644,7 +651,7 @@ private fun SinkText(
             .padding(horizontal = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
-        BasicText(text, style = TextStyle(fontSize = 13.5.sp, color = color))
+        BasicText(text, style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 13.5.sp, color = color))
     }
 }
 

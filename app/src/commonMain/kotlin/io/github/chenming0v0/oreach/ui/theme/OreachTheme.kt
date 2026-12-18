@@ -131,15 +131,18 @@ object OreachSpace {
     val xl: Dp = 32.dp
 }
 
-/** 使用平台 SansSerif 回退；实际字形仍需与原型字体栈逐平台比对。 */
-class OreachType {
-    val display = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 34.sp, lineHeight = 40.sp)
-    val title = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 28.sp)
-    val headline = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 17.sp, lineHeight = 24.sp)
-    val body = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 22.sp)
-    val label = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 18.sp)
-    val caption = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp)
-    val mono = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 18.sp)
+/** 平台入口可按原型字体栈提供系统字体；不安装或打包第三方字体。 */
+class OreachType(
+    val fontFamily: FontFamily = FontFamily.SansSerif,
+    val monospace: FontFamily = FontFamily.Monospace,
+) {
+    val display = TextStyle(fontFamily = fontFamily, fontWeight = FontWeight.SemiBold, fontSize = 34.sp, lineHeight = 40.sp)
+    val title = TextStyle(fontFamily = fontFamily, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 28.sp)
+    val headline = TextStyle(fontFamily = fontFamily, fontWeight = FontWeight.Medium, fontSize = 17.sp, lineHeight = 24.sp)
+    val body = TextStyle(fontFamily = fontFamily, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 22.sp)
+    val label = TextStyle(fontFamily = fontFamily, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 18.sp)
+    val caption = TextStyle(fontFamily = fontFamily, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp)
+    val mono = TextStyle(fontFamily = monospace, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 18.sp)
 }
 
 val LocalOreachColors = staticCompositionLocalOf { OreachDarkColors }
@@ -161,7 +164,7 @@ fun OreachTheme(dark: Boolean = true, content: @Composable () -> Unit) {
 @Composable
 fun OreachTheme(dark: Boolean = true, popupHost: Boolean, content: @Composable () -> Unit) {
     val colors = if (dark) OreachDarkColors else OreachLightColors
-    val type = remember { OreachType() }
+    val type = LocalOreachType.current
     val miuixColors = remember(colors) { colors.toMiuixColors() }
     val miuixTextStyles = remember(type) { type.toMiuixTextStyles() }
     CompositionLocalProvider(LocalOreachColors provides colors, LocalOreachType provides type) {

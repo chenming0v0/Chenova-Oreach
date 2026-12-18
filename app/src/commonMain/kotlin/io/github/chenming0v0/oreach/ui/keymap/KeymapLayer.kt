@@ -49,6 +49,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalDensity
+import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -221,7 +222,11 @@ private fun KeymapKeyView(
     intro: Float,
 ) {
     val pressScale by animateFloatAsState(
-        if (pressed && !state.edit) 0.9f else 1f,
+        when {
+            pressed && state.edit -> 1.12f
+            pressed && key.type != KeymapKeyType.JOY -> 0.9f
+            else -> 1f
+        },
         spring(dampingRatio = 0.48f, stiffness = 900f),
         label = "km-press",
     )
@@ -240,11 +245,12 @@ private fun KeymapKeyView(
     val borderColor = when {
         selected -> RemotePalette.blue
         state.edit -> Color(0xE680AAFF)
-        else -> RemotePalette.white40
+        key.type == KeymapKeyType.JOY -> RemotePalette.white40
+        else -> Color.White.copy(alpha = 0.5f)
     }
     val background = when {
-        pressed && !state.edit -> RemotePalette.blue.copy(alpha = 0.6f)
-        selected -> RemotePalette.blue.copy(alpha = 0.2f)
+        pressed && !state.edit && key.type != KeymapKeyType.JOY -> RemotePalette.blue.copy(alpha = 0.6f)
+        key.type == KeymapKeyType.JOY -> Color.Transparent
         else -> Color(0x801E1E24)
     }
     Box(
@@ -266,8 +272,8 @@ private fun KeymapKeyView(
         when (key.type) {
             KeymapKeyType.KEY -> BasicText(
                 key.label,
-                style = TextStyle(
-                    fontSize = if (wide) 12.sp else 13.sp,
+                style = TextStyle(fontFamily = OreachTheme.type.fontFamily,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White,
                 ),
@@ -278,7 +284,7 @@ private fun KeymapKeyView(
                 size = 24.dp,
                 tint = Color.White,
             )
-            KeymapKeyType.JOY -> JoypadGlyph(label = key.label, pressed = pressed, outline = !state.edit)
+            KeymapKeyType.JOY -> JoypadGlyph(label = key.label, pressed = pressed && !state.edit)
             KeymapKeyType.FN -> Glyph(key.icon ?: "apps", 18.dp, Color.White, 1.8f)
         }
 
@@ -338,7 +344,7 @@ fun MouseGlyph(
             drawPath(
                 path = Path().apply {
                     moveTo(12f * unit, 3.4f * unit)
-                    lineTo(6.9f * unit, 8.5f * unit)
+                    cubicTo(9.183f * unit, 3.4f * unit, 6.9f * unit, 5.683f * unit, 6.9f * unit, 8.5f * unit)
                     lineTo(6.9f * unit, 9.3f * unit)
                     lineTo(12f * unit, 9.3f * unit)
                     close()
@@ -349,7 +355,7 @@ fun MouseGlyph(
             drawPath(
                 path = Path().apply {
                     moveTo(12f * unit, 3.4f * unit)
-                    lineTo(17.1f * unit, 8.5f * unit)
+                    cubicTo(14.817f * unit, 3.4f * unit, 17.1f * unit, 5.683f * unit, 17.1f * unit, 8.5f * unit)
                     lineTo(17.1f * unit, 9.3f * unit)
                     lineTo(12f * unit, 9.3f * unit)
                     close()
@@ -386,7 +392,7 @@ fun MouseGlyph(
 }
 
 @Composable
-private fun JoypadGlyph(label: String, pressed: Boolean, outline: Boolean) {
+private fun JoypadGlyph(label: String, pressed: Boolean) {
     val directions = if (label == "WASD") listOf("W", "A", "S", "D") else listOf("↑", "←", "↓", "→")
     val knobOffset by animateFloatAsState(
         if (pressed) 1f else 0f,
@@ -397,43 +403,41 @@ private fun JoypadGlyph(label: String, pressed: Boolean, outline: Boolean) {
         Canvas(Modifier.fillMaxSize()) {
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color(0x0FFFFFFF), Color(0x6B1E1E24)),
+                    0f to Color.White.copy(alpha = 0.06f),
+                    0.30f to Color.White.copy(alpha = 0.06f),
+                    0.31f to Color(0x6B1E1E24),
+                    1f to Color(0x6B1E1E24),
                     radius = this.size.minDimension / 2f,
                 ),
                 radius = this.size.minDimension / 2f,
             )
-            if (outline) drawCircle(
-                color = RemotePalette.white40,
-                radius = this.size.minDimension / 2f - 1.dp.toPx(),
-                style = Stroke(width = 1.5.dp.toPx()),
-            )
         }
         BasicText(
             directions[0],
-            modifier = Modifier.align(Alignment.TopCenter).offset(y = 5.dp),
-            style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
+            modifier = Modifier.align(Alignment.TopCenter).offset(y = 6.dp),
+            style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
         )
         BasicText(
             directions[1],
-            modifier = Modifier.align(Alignment.CenterStart).offset(x = 8.dp),
-            style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
+            modifier = Modifier.align(Alignment.CenterStart).offset(x = 10.dp),
+            style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
         )
         BasicText(
             directions[2],
-            modifier = Modifier.align(Alignment.BottomCenter).offset(y = (-5).dp),
-            style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
+            modifier = Modifier.align(Alignment.BottomCenter).offset(y = (-6).dp),
+            style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
         )
         BasicText(
             directions[3],
-            modifier = Modifier.align(Alignment.CenterEnd).offset(x = (-8).dp),
-            style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
+            modifier = Modifier.align(Alignment.CenterEnd).offset(x = (-10).dp),
+            style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
         )
         Box(
             modifier = Modifier
                 .offset(x = (knobOffset * 12).dp, y = (-knobOffset * 12).dp)
                 .size(38.dp)
                 .background(Color(0x29FFFFFF), CircleShape)
-                .border(1.5.dp, RemotePalette.white40, CircleShape),
+                .border(1.5.dp, Color.White.copy(alpha = 0.5f), CircleShape),
         )
     }
 }

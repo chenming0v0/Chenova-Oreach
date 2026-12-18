@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::{
-    control_plane::{self, transport::Selection, SessionGrant},
     Engine, Error, Result,
+    control_plane::{self, SessionGrant, transport::Selection},
 };
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 impl Engine {
     pub(super) fn start_assistance(
@@ -36,6 +36,10 @@ impl Engine {
         }
         let grant = SessionGrant::MediaSession;
         let mut body = json!({"target_username":username,"target_device_code":code,"wire_version":ornova::PROTOCOL,"requested_grant":grant});
+        if username.len() == 9 && username.bytes().all(|b| b.is_ascii_digit()) {
+            body.as_object_mut().unwrap().remove("target_username");
+            body["target_assist_id"] = json!(username);
+        }
         let mut provider = None;
         let mut tunnel = None;
         match route {

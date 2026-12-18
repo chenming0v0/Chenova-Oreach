@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -92,10 +93,11 @@ internal fun ScanSheet(
                 translationY = (1f - appear) * 46.dp.toPx()
                 alpha = appear.coerceIn(0f, 1f)
             }
+            .shadow(30.dp, RoundedCornerShape(30.dp))
             .clip(RoundedCornerShape(30.dp))
             .background(OreachTheme.colors.dialog)
             .padding(top = 24.dp, bottom = 20.dp)
-            .padding(horizontal = 22.dp),
+            .padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         BasicText(
@@ -104,12 +106,13 @@ internal fun ScanSheet(
                 is ScanResult.Desktop -> "扫到电脑端登录码"
             },
             style = TextStyle(
+                fontFamily = OreachTheme.type.fontFamily,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = OreachTheme.colors.onSurface,
             ),
         )
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(16.dp))
 
         when (result) {
             is ScanResult.Server -> ResultRow(
@@ -117,12 +120,16 @@ internal fun ScanSheet(
                 color = OreachTheme.colors.srcServer,
                 title = result.code.name,
                 sub = scanHostOf(result.code.url),
+                iconSize = 18.dp,
+                squareSize = 30.dp,
             )
             is ScanResult.Desktop -> {
                 ResultRow(
                     icon = "win",
-                    color = Color(0xFF3B82F6),
+                    color = OreachTheme.colors.primary,
                     title = desktopPreview?.deviceName ?: "电脑端登录",
+                    iconSize = 16.dp,
+                    squareSize = 34.dp,
                     sub = when {
                         desktopPreview != null -> "将登录为 ${desktopPreview.username}"
                         needsLogin -> "请先登录官方账号，再扫描电脑上的二维码"
@@ -133,16 +140,16 @@ internal fun ScanSheet(
                 if (desktopPreview != null) BasicText(
                     "核对码 ${desktopPreview.verificationCode}，请与电脑上的核对码核对后确认。",
                     modifier = Modifier.padding(top = 10.dp),
-                    style = TextStyle(fontSize = 13.sp, color = OreachTheme.colors.onSurface, textAlign = TextAlign.Center),
+                    style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 13.sp, color = OreachTheme.colors.onSurface, textAlign = TextAlign.Center),
                 )
                 desktopNotice?.let { message ->
                     BasicText(message, modifier = Modifier.padding(top = 8.dp),
-                        style = TextStyle(fontSize = 13.sp, color = OreachTheme.colors.poor, textAlign = TextAlign.Center))
+                        style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 13.sp, color = OreachTheme.colors.poor, textAlign = TextAlign.Center))
                 }
             }
         }
 
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(16.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -171,27 +178,28 @@ internal fun ScanSheet(
 }
 
 @Composable
-private fun ResultRow(icon: String, color: Color, title: String, sub: String) {
+private fun ResultRow(icon: String, color: Color, title: String, sub: String, iconSize: androidx.compose.ui.unit.Dp, squareSize: androidx.compose.ui.unit.Dp) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(OreachTheme.colors.let { if (it.isDark) it.surface3 else it.surface2 })
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        SourceSquare(color = color, size = 34.dp, iconSize = 17.dp, icon = icon)
+        SourceSquare(color = color, size = squareSize, iconSize = iconSize, icon = icon)
         Column(Modifier.weight(1f)) {
             BasicText(
                 title,
-                style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium, color = OreachTheme.colors.onSurface),
+                style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = OreachTheme.colors.onSurface),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             BasicText(
                 sub,
-                style = TextStyle(fontSize = 12.5.sp, color = OreachTheme.colors.onSurface2),
+                modifier = Modifier.padding(top = 3.dp),
+                style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 13.sp, color = OreachTheme.colors.onSurface2),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -211,17 +219,27 @@ private fun SheetButton(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.height(50.dp),
-        shape = RoundedCornerShape(15.dp),
-        color = if (primary && enabled) OreachTheme.colors.primary else OreachTheme.colors.surface3,
-        pressedScale = 0.97f,
+        shape = RoundedCornerShape(16.dp),
+        color = when {
+            primary && !enabled -> OreachTheme.colors.primaryDisabled
+            primary -> OreachTheme.colors.primary
+            else -> OreachTheme.colors.surface3
+        },
+        pressedScale = OreachMotion.buttonScale,
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             BasicText(
                 label,
                 style = TextStyle(
-                    fontSize = 15.sp,
+                    fontFamily = OreachTheme.type.fontFamily,
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.Medium,
-                    color = when { !enabled -> OreachTheme.colors.onSurface3; primary -> Color.White; else -> OreachTheme.colors.onSurface },
+                    color = when {
+                        primary && !enabled -> Color.White.copy(alpha = .72f)
+                        primary -> Color.White
+                        !enabled -> OreachTheme.colors.onSurface3
+                        else -> OreachTheme.colors.onSurface
+                    },
                     textAlign = TextAlign.Center,
                 ),
             )

@@ -6,6 +6,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -24,7 +25,7 @@ internal fun NextStreamHint(state: RemoteSessionState, muted: Color = RemotePale
         state.runtime.active -> "对端使用本次启动参数，已选设置会用于下次连接。"
         else -> "等待首帧时可先降码率，帧率会在画面就绪后切换。"
     }
-    BasicText(hint, style = TextStyle(fontSize = 12.sp, color = muted))
+    BasicText(hint, style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.sp, color = muted))
 }
 
 @Composable
@@ -65,7 +66,7 @@ internal fun PhoneNextStreamControls(state: RemoteSessionState) {
     val estimate = state.nextBitrateDraft ?: config.nextPreference
     val megabytes = (estimate.bitrateKbps * 60 / 8000f).roundToInt()
     BasicText("按所选码率估算约 $megabytes MB/分钟",
-        Modifier.padding(top = 8.dp), style = TextStyle(fontSize = 11.5.sp, color = RemotePalette.white55))
+        Modifier.padding(top = 8.dp), style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 11.5.sp, color = RemotePalette.white55))
     CurrentStreamControls(state)
 }
 
@@ -92,7 +93,7 @@ internal fun NextStreamBitrate(
         else -> ""
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        BasicText("目标码率$status  $valueLabel", style = TextStyle(fontSize = 12.sp, color = muted))
+        BasicText("目标码率$status  $valueLabel", style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.sp, color = muted))
         RemoteSessionSlider(
             value = position(bitrate), valueRange = 0f..1f, enabled = available && !state.nextBitrateSaving,
             inControlCenter = inControlCenter, label = "目标码率", valueLabel = "$valueLabel$status",

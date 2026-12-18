@@ -22,8 +22,8 @@ internal fun StatsOpacityControl(state: RemoteSessionState, inControlCenter: Boo
     val muted = if (inControlCenter) OreachTheme.colors.controlMenuSecondary else RemotePalette.white70
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth()) {
-            BasicText(label, Modifier.weight(1f), style = TextStyle(fontSize = 14.sp, color = text))
-            BasicText("$percent%", style = TextStyle(fontSize = 13.sp, color = muted))
+            BasicText(label, Modifier.weight(1f), style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 14.sp, color = text))
+            BasicText("$percent%", style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 13.sp, color = muted))
         }
         RemoteSessionSlider(
             value = percent.toFloat(), onValueChange = state::previewStatsOpacity,

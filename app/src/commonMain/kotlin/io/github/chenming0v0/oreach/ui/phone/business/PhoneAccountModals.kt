@@ -32,7 +32,7 @@ internal fun AccountModal(state: PhoneUiState) {
     val shown = state.shownIdentity()
     BusinessDialog(onDismiss = { state.pop() }) {
         DialogTitle("我的账号", compact = true)
-        DialogDesc("「我的」页默认按 官方服务器 > 自有服务器 > Tailscale 显示", bottomPadding = 12.dp)
+        DialogDesc("「我的」页默认按 官方服务器 > 自有服务器 > Tailscale 显示")
         DialogBody {
             DialogSection("已登录 ${ids.size}")
             Column(Modifier.guide(GuideTargetIds.ACCOUNT_ROWS)) {
@@ -70,7 +70,7 @@ internal fun AccountModal(state: PhoneUiState) {
                 ChevronRight()
             }
         }
-        DialogButtons(top = 12.dp) {
+        DialogButtons {
             PhoneButton("管理登录", Modifier.weight(1f), primary = false) {
                 state.closeAll()
                 state.selectTab(PhoneTab.Servers)

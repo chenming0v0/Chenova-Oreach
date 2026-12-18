@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+@file:OptIn(androidx.compose.ui.test.ExperimentalTestApi::class, androidx.compose.ui.text.ExperimentalTextApi::class)
+package io.github.chenming0v0.oreach.ui.assets
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asSkiaBitmap
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.text.font.FontFamily
+import io.github.chenming0v0.oreach.domain.*
+import io.github.chenming0v0.oreach.ui.desktop.*
+import io.github.chenming0v0.oreach.ui.integration.UiSnapshot
+import io.github.chenming0v0.oreach.ui.phone.*
+import io.github.chenming0v0.oreach.ui.scan.*
+import io.github.chenming0v0.oreach.ui.session.*
+import io.github.chenming0v0.oreach.ui.keymap.*
+import io.github.chenming0v0.oreach.ui.theme.*
+import org.jetbrains.skia.Image
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
+import java.awt.GraphicsEnvironment
+import java.io.File
+import java.util.Locale
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** 只在离屏 Skia 场景绘制，不创建 Window、启动运行时或访问真实账号/设备。 */
+@RunWith(Parameterized::class)
+class PrototypeAlignmentRenderTest(private val dark: Boolean) {
+    companion object {
+        @JvmStatic @Parameterized.Parameters(name = "dark={0}")
+        fun themes(): List<Array<Boolean>> = listOf(arrayOf(true), arrayOf(false))
+    }
+
+    private fun snapshot(signed: Boolean = true): UiSnapshot {
+        val profile = ServerProfile("official", "官方服务器", "https://official.example", source = IdentitySource.Official)
+        return UiSnapshot(
+            nowMillis = 1_000_000,
+            theme = if (dark) ThemeMode.Dark else ThemeMode.Light,
+            account = AccountState(
+                loaded = true, now = 1000,
+                profiles = listOf(profile),
+                identities = if (signed) listOf(LoginIdentity("official", IdentitySource.Official, "官方服务器", "界面检查", "render-account", 1)) else emptyList(),
+                servers = if (signed) mapOf("official" to ServerSnapshot(
+                    devicesSupported = true,
+                    devices = listOf(
+                        RemoteDevice("official", "render-pc", "工作电脑", "windows", true, true, Long.MAX_VALUE),
+                        RemoteDevice("official", "render-phone", "安卓手机", "android", false, false, 0),
+                    ),
+                )) else emptyMap(),
+            ),
+        )
+    }
+
+    @Composable
+    private fun Frame(content: @Composable () -> Unit) {
+        val type = remember {
+            val installed = GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames(Locale.ENGLISH).toSet()
+            val name = listOf("MiSans", "MiSans VF", "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei").firstOrNull { it in installed }
+            OreachType(fontFamily = name?.let { FontFamily(it) } ?: FontFamily.SansSerif)
+        }
+        CompositionLocalProvider(
+            LocalPrototypeMotion provides PrototypeMotionSettings(reduced = true, decorations = false),
+            LocalOreachType provides type,
+        ) { OreachTheme(dark = dark) { Box(Modifier.fillMaxSize()) { content() } } }
+    }
+
+    private fun ComposeUiTest.capture(name: String, width: Int, height: Int) {
+        val bitmap = onRoot().captureToImage()
+        assertEquals(width, bitmap.width)
+        assertEquals(height, bitmap.height)
+        val destination = File("build/reports/prototype-alignment/${if (dark) "dark" else "light"}-$name.png")
+        destination.parentFile.mkdirs()
+        Image.makeFromBitmap(bitmap.asSkiaBitmap()).use { image ->
+            image.encodeToData()!!.use { destination.writeBytes(it.bytes) }
+        }
+        assertTrue(destination.length() > 0)
+    }
+
+    @Test fun desktopPagesAndDeviceDetailsRender() = runDesktopComposeUiTest(width = 1200, height = 760) {
+        val model = DesktopModel().apply { applySnapshot(snapshot()) }
+        setContent { Frame { DesktopApp(model, guideContent = {}) } }
+        for ((name, view, title) in listOf(
+            Triple("devices", DesktopView.All, "全部设备"),
+            Triple("assist", DesktopView.Assist, "远控伙伴设备"),
+            Triple("favorites", DesktopView.Favorites, "收藏设备"),
+            Triple("servers", DesktopView.Servers, "默认线路"),
+            Triple("settings", DesktopView.Settings, "设置"),
+        )) {
+            runOnIdle { model.view = view }
+            onAllNodesWithText(title, substring = true).onFirst().assertExists()
+            capture("desktop-$name", 1200, 760)
+        }
+        for (device in model.devices) {
+            runOnIdle { model.view = DesktopView.Device(device.id) }
+            onAllNodesWithText(device.name).onFirst().assertExists()
+            capture("desktop-device-${device.os}", 1200, 760)
+        }
+    }
+
+    @Test fun phonePagesAndDeviceDetailsRender() = runDesktopComposeUiTest(width = 368, height = 776) {
+        lateinit var state: PhoneUiState
+        setContent {
+            val scope = rememberCoroutineScope()
+            state = remember { PhoneUiState(scope).apply { applySnapshot(snapshot()) } }
+            Frame { PhoneShell(state) }
+        }
+        for (tab in PhoneTab.entries) {
+            runOnIdle { state.selectTab(tab) }
+            onAllNodesWithText(tab.label).onFirst().assertExists()
+            capture("phone-${tab.name.lowercase()}", 368, 776)
+        }
+        for (device in state.devices) {
+            runOnIdle { state.openDevice(device.id); state.toastMessage?.let { state.dismissToast(it.id) } }
+            onAllNodesWithText(device.name).onFirst().assertExists()
+            capture("phone-device-${device.os.name.lowercase()}", 368, 776)
+        }
+    }
+
+    @Test fun desktopLoginDialogsRender() = runDesktopComposeUiTest(width = 1200, height = 760) {
+        val model = DesktopModel().apply { applySnapshot(snapshot(signed = false)) }
+        setContent { Frame { DesktopApp(model, guideContent = {}) } }
+        for ((name, modal) in listOf(
+            "pick" to LoginPickModal(), "official" to LoginOfficialModal(), "tailscale" to LoginTsModal(), "server" to AddServerModal(),
+        )) {
+            runOnIdle { model.modals.clear(); model.modals.add(modal) }
+            onNode(isDialog()).assertExists()
+            capture("desktop-login-$name", 1200, 760)
+        }
+    }
+
+    @Test fun phoneLoginDialogsRender() = runDesktopComposeUiTest(width = 368, height = 776) {
+        lateinit var state: PhoneUiState
+        setContent {
+            val scope = rememberCoroutineScope()
+            state = remember { PhoneUiState(scope).apply { applySnapshot(snapshot(signed = false)) } }
+            Frame { PhoneShell(state) }
+        }
+        for ((name, modal) in listOf(
+            "pick" to PhoneModal.LoginPick(), "official" to PhoneModal.LoginOfficial(),
+            "tailscale" to PhoneModal.LoginTs(), "server" to PhoneModal.AddServer(),
+        )) {
+            runOnIdle { state.modals.clear(); state.modals.add(modal) }
+            onNode(isDialog()).assertExists()
+            capture("phone-login-$name", 368, 776)
+        }
+    }
+
+    private fun remoteState() = RemoteSessionState(
+        RemoteSessionInfo("远控界面检查", path = RemotePath("本地线路", "直连", RemoteSource.SERVER)),
+        RemoteSessionActions(stop = {}, input = {}),
+        RemoteRuntimeState(active = true, watchOnly = false),
+        RemoteStatistics(framesPerSecond = 60f),
+    )
+
+    @Test fun phoneRemotePanelsAndKeyboardRender() = runDesktopComposeUiTest(width = 1000, height = 480) {
+        val state = remoteState()
+        val keymap = KeymapState()
+        setContent { Frame { PhoneRemoteScreen(state, keymap, mediaContent = { modifier, _ -> Box(modifier.background(Color(0xFF223344))) }) } }
+        for (page in listOf(RemotePanelPage.MAIN, RemotePanelPage.LINE, RemotePanelPage.DISPLAY, RemotePanelPage.PERIPH, RemotePanelPage.MORE)) {
+            runOnIdle { state.openPanel(page) }
+            capture("phone-remote-${page.name.lowercase()}", 1000, 480)
+        }
+        runOnIdle { state.closePanel(); state.keyboardTab = RemoteKeyboardTab.PC }
+        onNodeWithContentDescription("收起键盘").assertExists()
+        capture("phone-keyboard-pc", 1000, 480)
+        runOnIdle { state.keyboardTab = RemoteKeyboardTab.SHORTCUTS }
+        capture("phone-keyboard-shortcuts", 1000, 480)
+    }
+
+    @Test fun keymapEditingPagesRender() = runDesktopComposeUiTest(width = 1000, height = 480) {
+        val keymap = KeymapState().apply { on = true; beginEdit() }
+        setContent { Frame { KeymapEditOverlay(keymap, onToast = {}) } }
+        capture("keymap-edit", 1000, 480)
+        for (tab in KeymapTab.entries) {
+            runOnIdle { keymap.enterPick(KeymapPick.SINGLE); keymap.tab = tab }
+            onAllNodesWithText(tab.label).onFirst().assertExists()
+            capture("keymap-${tab.name.lowercase()}", 1000, 480)
+        }
+        runOnIdle { keymap.enterPick(KeymapPick.COMBO) }
+        capture("keymap-combo", 1000, 480)
+        runOnIdle { keymap.enterPick(KeymapPick.VIEW_3D) }
+        capture("keymap-3d", 1000, 480)
+    }
+
+    @Test fun desktopRemoteControlCenterRenders() = runDesktopComposeUiTest(width = 1200, height = 760) {
+        val state = remoteState()
+        setContent { Frame { RemoteWindow(state, mediaContent = { modifier, _ -> Box(modifier.background(Color(0xFF223344))) }) } }
+        capture("desktop-remote", 1200, 760)
+        onNodeWithText("控制中心").performClick()
+        capture("desktop-control-center", 1200, 760)
+        onNodeWithText("窗口").performClick()
+        onNodeWithContentDescription("FPS 统计不透明度").assertExists()
+        capture("desktop-control-window", 1200, 760)
+    }
+
+    @Test fun scanViewAndConfirmedServerSheetRender() = runDesktopComposeUiTest(width = 368, height = 776) {
+        var result by mutableStateOf<ScanResult?>(null)
+        setContent { Frame { ScanScreen(result = result) } }
+        onNodeWithText("服务器登录码、电脑上的登录码都能扫").assertExists()
+        capture("phone-scan", 368, 776)
+        runOnIdle { result = ScanResult.Server(ScanServerCode("家里的服务器", "https://relay.example", "")) }
+        onNodeWithText("扫到服务器登录码").assertExists()
+        onNodeWithText("添加服务器").assertExists()
+        capture("phone-scan-result", 368, 776)
+    }
+}

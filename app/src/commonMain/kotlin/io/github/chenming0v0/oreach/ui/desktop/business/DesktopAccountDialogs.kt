@@ -51,9 +51,9 @@ internal fun ColumnScope.AccountContent(model: DesktopModel, m: AccountModal) {
     val ids = model.identities()
     val shown = model.shownIdentity()
     DialogTitle("我的账号")
-    DialogDesc("「我的」页默认按 官方服务器 > 自有服务器 > Tailscale\n显示")
+    DialogDesc("「我的」页默认按 官方服务器 > 自有服务器 > Tailscale 显示")
     DDialogBody {
-        DTxt("已登录 ${ids.size}", modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp), color = c.onSurface2, size = 12.5.sp, weight = FontWeight.Medium)
+        DTxt("已登录 ${ids.size}", modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 6.dp), color = c.onSurface2, size = 12.5.sp, weight = FontWeight.Medium)
         Column(Modifier.fillMaxWidth().guide(GuideTargetIds.ACCOUNT_ROWS)) {
             ids.forEachIndexed { index, id ->
                 val color = when (id.kind) { "official" -> c.srcOfficial; "server" -> c.srcServer; else -> c.srcTs }
@@ -64,23 +64,23 @@ internal fun ColumnScope.AccountContent(model: DesktopModel, m: AccountModal) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Box(Modifier.size(22.dp).clip(RoundedCornerShape(7.dp)).background(color), contentAlignment = Alignment.Center) {
-                        DIcon("srv", 12.dp, Color.White, 2f)
+                        DIcon("srv", 14.dp, Color.White, 2f)
                     }
                     Column(Modifier.weight(1f)) {
                         DTxt(id.name, size = 15.sp, weight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        DTxt(id.label + (id.extra?.let { " · $it" } ?: ""), modifier = Modifier.padding(top = 3.dp), color = c.onSurface2, size = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        DTxt(id.label + (id.extra?.let { " · $it" } ?: ""), color = c.onSurface2, size = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (shown?.key == id.key) DTag("显示中", c.primary)
                 }
             }
         }
         DHoverBox(
-            Modifier.fillMaxWidth().guide(GuideTargetIds.ACCOUNT_DISPLAY).padding(horizontal = 8.dp, vertical = 8.dp),
-            shape = RoundedCornerShape(10.dp),
+            Modifier.fillMaxWidth().heightIn(min = 66.dp).guide(GuideTargetIds.ACCOUNT_DISPLAY),
+            shape = RoundedCornerShape(0.dp),
             onClick = { model.openModal(DisplayModal()) },
         ) {
-            Row(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                DTxt("在「我的」页显示", modifier = Modifier.weight(1f), size = 15.sp)
+            Row(Modifier.fillMaxWidth().heightIn(min = 66.dp).padding(start = 24.dp, end = 20.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                DTxt("在「我的」页显示", modifier = Modifier.weight(1f), size = 16.sp, weight = FontWeight.Medium)
                 DTxt(if (model.displayKey == null || shown == null) "自动" else shown.name, color = c.onSurface2, size = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.width(6.dp))
                 DIcon("chev-r", 18.dp, c.onSurface3, 1.8f)

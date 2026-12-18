@@ -26,6 +26,59 @@ class SessionRecoveryTest {
     private fun session(access: String, expiry: Long, issueRefresh: Boolean) =
         """{"account":$user,"access_token":"$access","token_type":"Bearer","expires_at":$expiry${if (issueRefresh) ",\"refresh_token\":\"$refresh\"" else ""}}"""
 
+    @Test fun selfHostedSessionSurvivesOfflineRestartAndRenewsOnce() = runTest {
+        val server = ServerProfile("private", "自建", "https://private.example")
+        val storage = UiTestSecrets()
+        ProfileRepository(storage).save(listOf(server))
+        val core = ControlFixture()
+        var now = 1_000L
+        var failure: String? = null
+        var refreshes = 0
+        val engine = object : EnginePort by core {
+            override suspend fun request(operation: String, payload: String): String {
+                if (operation != "backend") return core.request(operation, payload)
+                val request = parseObject(payload)
+                return when (val path = request.requiredText("path")) {
+                    "/v0/auth/login" -> {
+                        assertTrue(request.flag("persistent_session"))
+                        session(CONTROL_TOKEN, 1_500, true)
+                    }
+                    "/v0/auth/refresh" -> {
+                        assertEquals(refresh, (request["body"] as JsonObject).text("refresh_token"))
+                        failure?.let { throw InputFailure(it) }
+                        refreshes++
+                        session("a1_" + "N".repeat(43), now + 86400, false)
+                    }
+                    "/v0/account" -> user
+                    else -> error(path)
+                }
+            }
+        }
+        fun store() = AccountStore(engine, storage, this, StandardTestDispatcher(testScheduler), { now * 1000 }, null)
+        val first = store()
+        first.load(); advanceUntilIdle()
+        first.login("alice", "password"); advanceUntilIdle()
+        now = 2_000
+        failure = "timeout"
+        val reopened = store()
+        reopened.load(); advanceUntilIdle()
+        reopened.refreshAccounts(); advanceUntilIdle()
+        assertEquals(IdentityStatus.Offline, reopened.state.value.selectedIdentity?.status)
+        assertFalse(reopened.state.value.routeAllowed(server.id, now))
+        failure = null
+        reopened.refreshAccounts()
+        reopened.refreshAccounts()
+        advanceUntilIdle()
+        assertEquals(1, refreshes)
+        assertEquals(refresh, readSession(storage, server)?.refresh)
+        assertTrue(reopened.state.value.routeAllowed(server.id, now))
+        now += 86401
+        failure = "unauthorized"
+        reopened.refreshAccounts(); advanceUntilIdle()
+        assertNull(storage.read(server.tokenKey))
+        assertNull(reopened.state.value.selectedIdentity)
+    }
+
     @Test fun offlineRestartKeepsDevicesAndPinUntilRefreshIsRejected() = runTest {
         val storage = UiTestSecrets()
         val control = ControlFixture().apply { registered[official.id] = parseObject(controlProfileJson(official)) }

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::{
-    control_plane::{self, transport::Selection},
     Engine, Error, Result,
+    control_plane::{self, transport::Selection},
 };
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::sync::atomic::AtomicBool;
 
 #[derive(Deserialize)]
@@ -33,6 +33,11 @@ enum Input {
     },
     StopListening {
         profile_id: String,
+    },
+    VerifyAssistCode {
+        profile_id: String,
+        target_assist_id: String,
+        target_device_code: String,
     },
     IssueAssistCode {
         profile_id: String,
@@ -131,6 +136,19 @@ impl Engine {
                 .get(&profile_id)?
                 .listen_window(listen_window_seconds),
             Input::StopListening { profile_id } => self.control.get(&profile_id)?.stop_listening(),
+            Input::VerifyAssistCode {
+                profile_id,
+                target_assist_id,
+                target_device_code,
+            } => {
+                let p = self.control.get(&profile_id)?;
+                p.api(
+                    "POST",
+                    &format!("/v0/devices/{}/assist_code", self.identity.device_id()),
+                    Some(json!({"target_assist_id":target_assist_id,"target_device_code":target_device_code})),
+                    None,
+                )
+            }
             Input::IssueAssistCode { profile_id } => {
                 let p = self.control.get(&profile_id)?;
                 if !self.media_ready(true) || !p.same_account_host {

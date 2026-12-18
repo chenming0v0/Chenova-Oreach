@@ -8,13 +8,13 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** 整个官方会话一次写入平台加密存储，进程退出后访问令牌和刷新凭据仍属于同次登录。 */
+/** 整个可续期会话一次写入平台加密存储，进程退出后访问令牌和刷新凭据仍属于同次登录。 */
 internal class AccountSession(val access: String, val refresh: String?, val expiry: Long?, val loginTime: Long,
     val accountId: String? = null, val username: String? = null) {
     fun identity(profile: ServerProfile, status: IdentityStatus = IdentityStatus.Valid): LoginIdentity? {
         if (accountId == null || username == null) return null
         return LoginIdentity(profile.id, profile.source, profile.name, username, accountId, loginTime, expiry, status,
-            renewable = profile.source == IdentitySource.Official && refresh != null)
+            renewable = refresh != null)
     }
 
     fun encode(profile: ServerProfile) = buildJsonObject {
@@ -40,7 +40,6 @@ internal fun readSession(secrets: SecretStore, profile: ServerProfile): AccountS
     val raw = secrets.read(profile.tokenKey) ?: return null
     if (!raw.startsWith("{")) return AccountSession(raw, null,
         secrets.read("expiry-${profile.id}")?.toLongOrNull(), secrets.read("login-time-${profile.id}")?.toLongOrNull() ?: 0)
-    if (profile.source != IdentitySource.Official) return null
     val saved = parseObject(raw)
     if (saved.text("origin") != profile.url || saved.text("fingerprint") != profile.fingerprint) return null
     return AccountSession(saved.requiredText("access_token"), saved.text("refresh_token"), saved.integer("expires_at"),

@@ -122,12 +122,13 @@ internal fun ScanViewfinder(found: Boolean, cameraContent: @Composable (Modifier
 private fun CornerBrackets() {
     val color = OreachTheme.colors.primary
     Canvas(Modifier.fillMaxSize()) {
-        val len = 26.dp.toPx()
         val stroke = 3.dp.toPx()
-        val radius = 12.dp.toPx()
+        val inset = stroke / 2f
+        val len = 26.dp.toPx() - inset
+        val radius = 12.dp.toPx() - inset
         fun bracket(left: Boolean, top: Boolean) {
-            val x = if (left) 0f else size.width
-            val y = if (top) 0f else size.height
+            val x = if (left) inset else size.width - inset
+            val y = if (top) inset else size.height - inset
             val sx = if (left) 1f else -1f
             val sy = if (top) 1f else -1f
             val path = Path().apply {
@@ -137,12 +138,12 @@ private fun CornerBrackets() {
                 lineTo(x, y + sy * len)
                 moveTo(x + sx * radius, y)
                 cubicTo(
-                    x + sx * radius * 0.45f, y,
-                    x, y + sy * radius * 0.45f,
+                    x + sx * radius * 0.44771525f, y,
+                    x, y + sy * radius * 0.44771525f,
                     x, y + sy * radius,
                 )
             }
-            drawPath(path, color, style = Stroke(width = stroke, cap = StrokeCap.Round))
+            drawPath(path, color, style = Stroke(width = stroke, cap = StrokeCap.Butt))
         }
         bracket(true, true)
         bracket(false, true)
@@ -150,5 +151,3 @@ private fun CornerBrackets() {
         bracket(false, false)
     }
 }
-
-/** 固定的示意二维码：三个定位角 + 伪随机码点，每次画出来一样。 */

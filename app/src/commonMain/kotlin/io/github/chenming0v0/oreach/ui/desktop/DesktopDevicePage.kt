@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.semantics
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
@@ -17,6 +18,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,13 +66,13 @@ fun DevicePage(model: DesktopModel, d: DesktopDevice) {
                 Modifier
                     .height(28.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(if (on) c.good.copy(alpha = 0.14f) else c.surface2)
+                    .background(if (on) c.good.copy(alpha = 0.16f) else c.surface3)
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Box(Modifier.size(7.dp).clip(CircleShape).background(if (on) c.good else c.off))
-                DTxt(if (on) "在线" else "离线", color = if (on) c.good else c.onSurface2, size = 13.sp, weight = FontWeight.Medium)
+                if (on) Box(Modifier.size(7.dp).clip(CircleShape).background(c.good))
+                DTxt(if (on) "在线" else "离线", color = if (on) c.good else c.onSurface2, size = 13.sp)
             }
             DTxt(d.name, modifier = Modifier.weight(1f, fill = false).semantics { heading() }, size = 28.sp, weight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val moreGuide = if (d.profileId != null && d.profileId != TAILSCALE_IDENTITY) GuideTargetIds.DEVICE_MORE_RENAME else GuideTargetIds.DEVICE_MORE
@@ -79,6 +84,10 @@ fun DevicePage(model: DesktopModel, d: DesktopDevice) {
         if (d.local) {
             LocalDeviceConnections(model)
             return@DPageColumn
+        }
+        if (!mine) {
+            val quality = remember(model, d.id) { model.preconnectStreamConfiguration(model.savedDevice(d.id)) }
+            PreconnectStreamConfiguration(quality)
         }
         if (d.assistanceUnknown) DTxt(TAILNET_PEER_READINESS, color = c.onSurface2, size = 13.sp,
             modifier = Modifier.padding(bottom = 12.dp))
@@ -110,10 +119,6 @@ fun DevicePage(model: DesktopModel, d: DesktopDevice) {
                 }
             }
         }
-        if (!mine) {
-            val quality = remember(model, d.id) { model.preconnectStreamConfiguration(model.savedDevice(d.id)) }
-            PreconnectStreamConfiguration(quality)
-        }
         if (!phone) QuickLaunch(model, d)
     }
 }
@@ -142,14 +147,15 @@ private fun ScreenCard(model: DesktopModel, d: DesktopDevice, mine: Boolean) {
             portrait = d.os == "android", shot = d.shot, dim = !on)
         val show = hovered || mine || !on
         if (show || shade > 0f) {
-            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).graphicsLayer { alpha = shade }.background(Color(0x59000000)), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).graphicsLayer { alpha = shade }.background(if (mine) Color(0x99060A18) else if (!on) Color(0x59000000) else Color(0x47000000)), contentAlignment = Alignment.Center) {
                 when {
                     mine -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         DIcon("cast", 40.dp, Color.White, 1.5f)
-                        DTxt("已建立远程连接", color = Color.White, size = 15.sp, modifier = Modifier.padding(top = 10.dp, bottom = 12.dp))
+                        DTxt("已建立远程连接", color = Color.White, size = 14.sp, modifier = Modifier.padding(top = 12.dp, bottom = 12.dp))
                         Box(
-                            Modifier.clip(RoundedCornerShape(16.dp)).background(c.primary).padding(horizontal = 20.dp, vertical = 10.dp),
-                        ) { DTxt("显示远控窗口", color = Color.White, size = 15.sp, weight = FontWeight.Medium) }
+                            Modifier.height(38.dp).clip(RoundedCornerShape(16.dp)).background(c.primary).padding(horizontal = 22.dp),
+                            contentAlignment = Alignment.Center,
+                        ) { DTxt("显示远控窗口", color = Color.White, size = 14.sp, weight = FontWeight.Medium) }
                     }
                     !on -> DTxt("设备离线", color = Color.White, size = 15.sp)
                     else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -203,46 +209,51 @@ private fun ControlledBar(model: DesktopModel, d: DesktopDevice) {
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(bottom = 16.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(c.primary.copy(alpha = 0.12f)),
+            .padding(bottom = 14.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(c.primary.copy(alpha = 0.11f).compositeOver(c.surface))
+            .border(1.dp, c.primary.copy(alpha = 0.32f), RoundedCornerShape(16.dp)),
     ) {
         Row(
             Modifier
                 .fillMaxWidth()
                 .clickable { model.restoreSession() }
-                .padding(start = 16.dp, end = 8.dp, top = 11.dp, bottom = 11.dp),
+                .heightIn(min = 50.dp)
+                .padding(start = 14.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             DIcon("cast", 20.dp, c.primary, 1.8f)
             Spacer(Modifier.width(10.dp))
             DTxt(if (model.snapshot.mode == UiSessionMode.View) "观看中" else "远控中", color = c.primary, size = 14.sp, weight = FontWeight.SemiBold)
-            Box(Modifier.padding(horizontal = 10.dp).width(1.dp).height(14.dp).background(c.divider))
+            Box(Modifier.padding(horizontal = 10.dp).width(1.dp).height(14.dp).background(c.primary.copy(alpha = 0.45f)))
             DTxt(
                 if (model.snapshot.mode == UiSessionMode.View) "本机正在观看此设备" else "本机正在控制此设备",
-                modifier = Modifier.weight(1f), color = c.onSurface2, size = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f), color = c.primary.copy(alpha = 0.7f).compositeOver(c.onSurface), size = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Box(
                 Modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(c.surface3)
+                    .height(30.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(c.surface)
+                    .border(1.dp, c.divider, RoundedCornerShape(10.dp))
                     .clickable { model.endSession("已断开所有远控") }
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-            ) { DTxt("断开所有远控", color = c.onSurface, size = 13.sp, weight = FontWeight.Medium) }
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) { DTxt("断开所有远控", color = c.onSurface, size = 13.sp) }
             Box(
                 Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .size(30.dp)
+                    .clip(RoundedCornerShape(9.dp))
                     .clickable { model.ctlOpen = !model.ctlOpen },
                 contentAlignment = Alignment.Center,
             ) {
-                DIcon(if (model.ctlOpen) "chev-u" else "chev-d", 18.dp, c.onSurface2, 2f)
+                DIcon(if (model.ctlOpen) "chev-u" else "chev-d", 18.dp, c.primary, 2f)
             }
         }
         if (model.ctlOpen) {
             Column(Modifier.fillMaxWidth().padding(start = 44.dp, end = 14.dp, bottom = 6.dp)) {
-                controllers.forEachIndexed { index, s ->
-                    if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
+                controllers.forEach { s ->
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
                     Row(
                         Modifier.fillMaxWidth().height(42.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -266,6 +277,7 @@ private fun ControlledBar(model: DesktopModel, d: DesktopDevice) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun QuickLaunch(model: DesktopModel, d: DesktopDevice) {
     val c = OreachTheme.colors
@@ -299,7 +311,7 @@ private fun QuickLaunch(model: DesktopModel, d: DesktopDevice) {
             }
         }
     } else {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             apps.forEach { app ->
                 Column(
                     Modifier
@@ -318,7 +330,7 @@ private fun QuickLaunch(model: DesktopModel, d: DesktopDevice) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(
-                    Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(c.surface),
+                    Modifier.size(56.dp).clip(CircleShape).background(c.surface2),
                     contentAlignment = Alignment.Center,
                 ) { DIcon("plus", 22.dp, c.onSurface2, 1.8f) }
                 DTxt("添加", modifier = Modifier.padding(top = 8.dp), size = 13.sp)

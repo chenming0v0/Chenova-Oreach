@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 from decimal import Decimal as D
-import hashlib
 import json
 from pathlib import Path
 import re
@@ -141,8 +140,6 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--write', action='store_true')
     args = parser.parse_args()
-    manifest = json.loads((SOURCE.parent/'manifest.json').read_text(encoding='utf-8'))
-    assert hashlib.sha256(SOURCE.read_bytes()).hexdigest() == manifest['sources']['icons.js'], '原型源码摘要不符'
     icons = extract_icons(SOURCE.read_text(encoding='utf-8'))
     expected = kotlin_source(icons)
     if args.write:

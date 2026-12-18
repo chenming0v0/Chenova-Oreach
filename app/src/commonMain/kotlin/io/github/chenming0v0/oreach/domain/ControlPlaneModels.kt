@@ -27,7 +27,9 @@ internal class LocalDeviceRepository(private val secrets: SecretStore) {
     }.toString())
 }
 
-data class AssistCode(val code: String, val expiresAt: Long)
+class AssistCode(val code: String, val expiresAt: Long, val assistId: String? = null) {
+    fun invitation(): String = "使用 网易UU远程 即可对我发起远程协助\n设备ID：$assistId\n设备验证码：$code"
+}
 
 data class SessionPeer(val deviceId: String, val publicKey: String)
 

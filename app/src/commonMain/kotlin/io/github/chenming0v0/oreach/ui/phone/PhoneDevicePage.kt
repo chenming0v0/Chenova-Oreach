@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -42,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.chenming0v0.oreach.ui.integration.*
 import io.github.chenming0v0.oreach.ui.session.PreconnectStreamConfiguration
+import io.github.chenming0v0.oreach.ui.session.PreconnectStreamConfigurationState
 import io.github.chenming0v0.oreach.domain.*
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
 import io.github.chenming0v0.oreach.ui.theme.*
@@ -57,8 +60,10 @@ fun PhoneDevicePage(state: PhoneUiState, device: PhoneDevice) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Box(Modifier.offset(x = (-8).dp)) {
-                PhoneIconButton("chev-l", size = 40.dp, iconSize = 26.dp, tint = c.onSurface, label = "返回") { state.closeDetail() }
+            Box(Modifier.width(32.dp).height(40.dp)) {
+                Box(Modifier.requiredWidth(40.dp).offset(x = (-4).dp)) {
+                    PhoneIconButton("chev-l", size = 40.dp, iconSize = 26.dp, tint = c.onSurface, label = "返回") { state.closeDetail() }
+                }
             }
             Box(
                 Modifier.height(30.dp).clip(RoundedCornerShape(15.dp))
@@ -82,7 +87,7 @@ fun PhoneDevicePage(state: PhoneUiState, device: PhoneDevice) {
         if (device.assistanceUnknown) PText(TAILNET_PEER_READINESS, PhoneType.caption, c.onSurface2,
             Modifier.padding(bottom = 12.dp))
         val quality = remember(state, device.id) { state.preconnectStreamConfiguration(state.resolveDevice(device.id)) }
-        PreconnectStreamConfiguration(quality)
+        PhoneStreamConfiguration(quality)
         if (device.os == DeviceOs.Windows) WindowsDetail(state, device) else AndroidDetail(state, device)
     }
 }
@@ -123,7 +128,7 @@ private fun WindowsDetail(state: PhoneUiState, device: PhoneDevice) {
     )
     Pressable(
         Modifier.fillMaxWidth().height(240.dp),
-        onClick = { state.toast("「添加应用」在原型里没有展开") },
+        onClick = { state.toast("当前设备暂不支持添加应用") },
     ) {
         Column(
             Modifier.fillMaxSize().prototypeQuickLaunchOutline(c.onSurface3),
@@ -144,16 +149,24 @@ private fun AndroidDetail(state: PhoneUiState, device: PhoneDevice) {
     val c = OreachTheme.colors
     Column(Modifier.fillMaxWidth().prototypeEnter(0, PrototypeEnter.Push, device.id).clip(RoundedCornerShape(22.dp)).background(c.surface)) {
         DeviceScreen(device, Modifier.fillMaxWidth().height(470.dp)) { state.connectFromDetail(device, DeviceMode.Control) }
-        Pressable(Modifier.fillMaxWidth(), scale = 0.98f, onClick = { state.push(PhoneModal.DeviceInfo(device.id)) }) {
+        Pressable(Modifier.fillMaxWidth(), scale = 1f, onClick = { state.push(PhoneModal.DeviceInfo(device.id)) }) { pressed ->
             Column(
-                Modifier.fillMaxWidth().padding(vertical = 14.dp),
+                Modifier.fillMaxWidth().background(if (pressed) c.surfacePressed else Color.Transparent).padding(vertical = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 PhoneIcon("info", 24.dp, c.onSurface, 1.6f)
-                PText("设备详情", PhoneType.labelMedium)
+                PText("设备详情", PhoneType.label)
             }
         }
+    }
+}
+
+@Composable
+private fun PhoneStreamConfiguration(quality: PreconnectStreamConfigurationState) {
+    // 保留真实的画质配置和保存状态，但不再挤占原型中设备画面的首屏位置。
+    PhoneCard(Modifier.padding(top = 16.dp)) {
+        PreconnectStreamConfiguration(quality)
     }
 }
 
@@ -204,9 +217,10 @@ private fun DetailAction(
     onClick: () -> Unit,
 ) {
     val c = OreachTheme.colors
-    Pressable(modifier, enabled = enabled, scale = 0.96f, onClick = onClick) {
+    Pressable(modifier, enabled = enabled, scale = 0.93f, onClick = onClick) { pressed ->
         Column(
             Modifier.fillMaxWidth()
+                .background(if (pressed) c.surfacePressed else Color.Transparent)
                 .drawBehind {
                     if (drawDivider) {
                         drawLine(

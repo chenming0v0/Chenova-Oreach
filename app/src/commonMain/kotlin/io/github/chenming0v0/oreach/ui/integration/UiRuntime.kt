@@ -120,7 +120,7 @@ class UiRuntime(
                         val device = value.authenticatedPeer?.device ?: value.peerDeviceId?.let { peer ->
                             SavedDevice(peer, tunnels.state.value.peers.firstOrNull { it.id == peer }?.name ?: peer, TAILSCALE_IDENTITY)
                         }
-                        device?.let { library.connected(it, clock(), value.recentRouteName()) }
+                        device?.takeUnless { state.value.isOwnedDevice(it) }?.let { library.connected(it.partnerRecord(), clock(), value.recentRouteName()) }
                     }
                     publish()
                 }
@@ -137,7 +137,7 @@ class UiRuntime(
                             SavedDevice(auth.peerDeviceId, it.peerName, TAILSCALE_IDENTITY)
                         }
                         val link = connections.state.value
-                        device?.let { library.connected(it, clock(), link.takeIf { it.activeRouteId == auth.routeId }?.recentRouteName()) }
+                        device?.takeUnless { state.value.isOwnedDevice(it) }?.let { library.connected(it.partnerRecord(), clock(), link.takeIf { it.activeRouteId == auth.routeId }?.recentRouteName()) }
                     }
                     publish()
                 }

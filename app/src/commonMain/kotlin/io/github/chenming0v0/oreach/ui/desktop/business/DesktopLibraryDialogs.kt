@@ -33,15 +33,15 @@ internal fun FavNewContent(model: DesktopModel, m: FavNewModal) {
     Spacer(Modifier.height(12.dp))
     DialogField("设备 ID", m.id, { m.id = it }, "请输入设备 ID")
     DialogField("备注名称（可选）", m.name, { m.name = it }, "请输入名称")
-    ProfileChoice(model, m.profileId) { m.profileId = it }
+    ProfileChoice(model, m.profileId, includeTailnet = false) { m.profileId = it }
     BtnRow {
         DSecondaryButton("取消", Modifier.weight(1f)) { model.closeModal() }
         DPrimaryButton("添加", Modifier.weight(1f), enabled = !m.busy) {
             val id = m.id.trim()
             val profile = m.profileId
-            if (id.isEmpty() || model.snapshot.orderedIdentities().none { it.id == profile }) m.error = "请填写设备 ID 并选择已登录账号"
+            if (!id.matches(Regex("[0-9]{9}")) || model.snapshot.assistanceProfiles().none { it.id == profile }) m.error = "请填写设备 ID 并选择已登录账号"
             else {
-                val device = SavedDevice(id, m.name.trim().ifEmpty { id }, profile)
+                val device = SavedDevice(id, m.name.trim().ifEmpty { "伙伴设备" }, profile)
                 if (model.snapshot.library.devices.any { it.trustKey == device.trustKey && it.favorite }) m.error = "这台设备已收藏"
                 else model.submit(m, UiAction.ToggleFavorite(device)) { model.dismiss(m) }
             }
@@ -56,9 +56,8 @@ internal fun FavoritesContent(model: DesktopModel) {
     model.favorites.forEach { favorite ->
         val device = model.snapshot.savedDevice(favorite.id) ?: return@forEach
         Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(Modifier.weight(1f).clickable { model.openModal(ConnectRouteModal(device.trustKey, "control", null, device)) }) {
+            Column(Modifier.weight(1f).clickable { model.assistProfileId = device.profileId; openAssist(model, device.id) }) {
                 DTxt(device.name, size = 16.sp)
-                DTxt(device.id, color = OreachTheme.colors.onSurface2, size = 13.sp)
             }
             DIconButton("trash", onClick = { model.toggleFavorite(device.trustKey) }, iconSize = 18.dp)
         }

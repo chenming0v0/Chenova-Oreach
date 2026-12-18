@@ -110,8 +110,14 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
             }) return@withLock UiResult.Unavailable("请先登录伙伴所在的服务器")
         if (!connections.state.value.canStart || media.state.value.retainsResources) return@withLock UiResult.Unavailable("请先结束当前连接")
         if (!media.available(MediaRole.Client)) return@withLock UiResult.Unavailable(media.state.value.platform.clientReason)
-        if (!action.username.matches(Regex("[a-z0-9_]{3,32}")) || !action.deviceCode.matches(Regex("[A-Z0-9]{10}")))
-            return@withLock UiResult.Unavailable("请填写对方的登录账号和十位设备验证码")
+        if (!action.username.matches(Regex("[0-9]{9}")) || !action.deviceCode.matches(Regex("[A-Z0-9]{10}")))
+            return@withLock UiResult.Unavailable("请填写九位设备 ID 和十位设备验证码")
+        if (state.value.isOwnedDevice(SavedDevice(action.username, "", action.profileId)))
+            return@withLock UiResult.Unavailable("名下设备请在我的设备中连接")
+        if (action.verifyOnly) {
+            connections.verifyAssistCode(action.profileId, action.username, action.deviceCode)
+            return@withLock UiResult.Completed("验证通过")
+        }
         sessionMode = UiSessionMode.Control
         media.prepareNextStart()
         connections.assist(profile, action.username, action.deviceCode, action.routeProfileId)
@@ -172,7 +178,12 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
     is UiAction.SendInput -> inputs.send(action)
     is UiAction.SetTheme -> saveTheme(action.mode)
     is UiAction.SetHostProtection -> protection.setEnabled(action.enabled)
-    is UiAction.ToggleFavorite -> { library.toggleFavorite(action.device).join(); library.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Completed("收藏已更新") }
+    is UiAction.ToggleFavorite -> if (state.value.isOwnedDevice(action.device)) {
+        UiResult.Unavailable("名下设备请在我的设备中连接")
+    } else {
+        library.toggleFavorite(action.device).join()
+        library.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Completed("收藏已更新")
+    }
     UiAction.ClearRecent -> { library.clearRecent().join(); library.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Completed("最近连接记录已清除") }
     is UiAction.RemoveRecent -> { library.removeRecent(action.device).join(); library.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Completed("已从最近连接移除") }
     is UiAction.Window -> window.perform(action.action)

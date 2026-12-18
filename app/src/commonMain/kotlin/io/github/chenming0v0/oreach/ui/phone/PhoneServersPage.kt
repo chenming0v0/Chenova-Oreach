@@ -37,7 +37,7 @@ import kotlin.math.roundToInt
 fun PhoneServersPage(state: PhoneUiState) {
     PhonePageColumn {
         LargeTitle("服务器") {
-            PillButton("添加", "plus", onClick = { state.push(PhoneModal.AddServer()) })
+            PillButton("添加", "plus", iconSize = 18.dp, iconStroke = 2f, onClick = { state.push(PhoneModal.AddServer()) })
         }
         val line = state.currentLine()
         Box(Modifier.guide(GuideTargetIds.SERVERS_DEFAULT).prototypeEnter(0)) {
@@ -58,7 +58,6 @@ fun PhoneServersPage(state: PhoneUiState) {
                 divider = state.servers.isNotEmpty(),
                 modifier = Modifier.guide(GuideTargetIds.SERVERS_ADD),
                 sub = "粘贴 TUI 输出的地址和证书指纹，或扫码",
-                verticalPadding = 11.5.dp,
                 onClick = { state.push(PhoneModal.AddServer()) },
                 iconContent = {
                     Box(Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(OreachTheme.colors.surface3), contentAlignment = Alignment.Center) {
@@ -76,16 +75,16 @@ private fun EmptyRouteHero(state: PhoneUiState) {
     val signed = state.identities().isNotEmpty()
     Pressable(
         Modifier.fillMaxWidth().height(204.dp).clip(RoundedCornerShape(26.dp)),
-        scale = 0.985f,
+        scale = 0.93f,
         onClick = { state.push(if (signed) PhoneModal.RoutePick() else PhoneModal.LoginPick()) },
     ) {
         Box(Modifier.fillMaxSize()) {
-            ConstructivistBackground(SourceKind.None, Modifier.fillMaxSize(), animateBackground = false)
+            ConstructivistBackground(SourceKind.None, Modifier.fillMaxSize())
             Row(
                 Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 17.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                PText("默认线路", PhoneType.caption, Color.White.copy(alpha = 0.78f))
+                PText("默认线路", PhoneType.caption.copy(fontSize = 13.sp), Color.White.copy(alpha = 0.78f))
             }
             PrototypeRouteGlass(
                 Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
@@ -98,7 +97,7 @@ private fun EmptyRouteHero(state: PhoneUiState) {
                     Spacer(Modifier.height(6.dp))
                     PText(
                         defaultRouteEmptyReason(signed),
-                        PhoneType.small, Color.White.copy(alpha = 0.8f),
+                        PhoneType.bodyTight.copy(lineHeight = 22.4.sp), Color.White.copy(alpha = 0.8f),
                     )
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -122,16 +121,16 @@ private fun RouteHero(state: PhoneUiState, line: PhoneLine) {
     }
     Pressable(
         Modifier.fillMaxWidth().height(204.dp).clip(RoundedCornerShape(26.dp)),
-        scale = 0.985f,
+        scale = 0.93f,
         onClick = { state.push(PhoneModal.RoutePick()) },
     ) {
         Box(Modifier.fillMaxSize()) {
-            ConstructivistBackground(line.src, Modifier.fillMaxSize(), animateBackground = false)
+            ConstructivistBackground(line.src, Modifier.fillMaxSize())
             Row(
                 Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 17.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                PText("默认线路${if (state.isAuto()) " · 自动" else ""}", PhoneType.caption, Color.White.copy(alpha = 0.78f))
+                PText("默认线路${if (state.isAuto()) " · 自动" else ""}", PhoneType.caption.copy(fontSize = 13.sp), Color.White.copy(alpha = 0.78f))
                 Spacer(Modifier.width(8.dp))
                 RouteStatusDot(active = line.base != null)
                 Spacer(Modifier.width(5.dp))
@@ -147,8 +146,8 @@ private fun RouteHero(state: PhoneUiState, line: PhoneLine) {
                         Modifier.fillMaxSize().graphicsLayer { alpha = 0.38f },
                     )
                 }
-                Column(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PText(line.name, PhoneType.routeName, Color.White, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Box(
                         Modifier.height(24.dp).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.16f))
@@ -156,7 +155,7 @@ private fun RouteHero(state: PhoneUiState, line: PhoneLine) {
                             .padding(horizontal = 10.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        PText(line.src.label, PhoneType.micro.copy(fontWeight = FontWeight.Medium), Color.White, maxLines = 1)
+                        PText(line.src.label, PhoneType.micro.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium), Color.White, maxLines = 1)
                     }
                 }
                 Spacer(Modifier.height(3.dp))
@@ -164,14 +163,14 @@ private fun RouteHero(state: PhoneUiState, line: PhoneLine) {
                 Spacer(Modifier.weight(1f))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(Modifier.padding(bottom = 5.dp)) { SignalBars(level, heroColor) }
+                        Box(Modifier.padding(end = 2.dp, bottom = 9.dp)) { SignalBars(level, heroColor) }
                         PrototypeLatency(state.latOf(line)) {
-                            PText(it, PhoneType.routeName.copy(fontSize = 32.sp, lineHeight = 32.sp), Color.White)
+                            PText(it, PhoneType.routeName.copy(fontSize = 32.sp, lineHeight = 32.sp, fontFeatureSettings = "tnum"), Color.White)
                         }
-                        PText("ms", PhoneType.caption, Color.White.copy(alpha = 0.75f), Modifier.padding(bottom = 3.dp))
+                        PText("ms", PhoneType.caption.copy(fontSize = 13.sp), Color.White.copy(alpha = 0.75f), Modifier.padding(bottom = 3.dp))
                         PText(
                             state.levelText(level),
-                            PhoneType.caption.copy(fontWeight = FontWeight.Medium), heroColor, Modifier.padding(bottom = 3.dp),
+                            PhoneType.caption.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium), heroColor, Modifier.padding(bottom = 3.dp),
                         )
                     }
                     Spacer(Modifier.weight(1f))
@@ -190,6 +189,7 @@ private fun GlassPill(text: String, chevron: Boolean) {
             .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(16.dp))
             .padding(start = 14.dp, end = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         PText(text, PhoneType.small.copy(fontWeight = FontWeight.Medium), Color.White, maxLines = 1)
         if (chevron) PhoneIcon("chev-r", 16.dp, Color.White, 2f)
@@ -213,7 +213,6 @@ private fun LoginRow(state: PhoneUiState, kind: SourceKind, divider: Boolean = f
         title = title,
         sub = sub,
         divider = divider,
-        verticalPadding = if (kind == SourceKind.Official) 12.dp else 13.dp,
         iconContent = { SourceSquare(kind, 30.dp, on) },
         onClick = {
             if (kind == SourceKind.Official) {
@@ -250,7 +249,6 @@ private fun ServerRow(state: PhoneUiState, id: String, divider: Boolean = false)
         title = server.name,
         divider = divider,
         sub = "${state.hostOf(server.url)} · $stateText",
-        verticalPadding = 12.dp,
         iconContent = { SourceSquare(SourceKind.Server, 30.dp, server.loggedIn && server.online) },
         onClick = { state.push(PhoneModal.ServerDetail(server.id)) },
     ) {
@@ -272,6 +270,6 @@ private fun ServerRow(state: PhoneUiState, id: String, divider: Boolean = false)
 private fun LoginBadge() {
     val colors = OreachTheme.colors
     Box(Modifier.height(30.dp).clip(CircleShape).background(colors.primaryWeak).padding(horizontal = 13.dp), contentAlignment = Alignment.Center) {
-        PText("登录", PhoneType.label, colors.primary)
+        PText("登录", PhoneType.buttonSmall, colors.primary)
     }
 }

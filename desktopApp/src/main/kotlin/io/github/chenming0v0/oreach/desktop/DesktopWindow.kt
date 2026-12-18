@@ -104,6 +104,7 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
                     }
                 }
             }
+            val typography = remember { desktopPrototypeTypography() }
             val icon = oreachBrandLogoPainter()
             if (trayAvailable) DesktopTray(icon, lifecycle)
             val windowActions = remember(windowState, lifecycle) { UiWindowActions { action ->
@@ -144,6 +145,7 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
                     val remotePlatform = rememberWindowsRemotePlatform(platform, windowState)
                     androidx.compose.runtime.CompositionLocalProvider(
                         LocalUiRemotePlatform provides remotePlatform,
+                        io.github.chenming0v0.oreach.ui.theme.LocalOreachType provides typography,
                         io.github.chenming0v0.oreach.ui.desktop.LocalDesktopQrEncoder provides ::encodeWindowsLoginQr,
                         LocalDesktopVirtualDisplayStatus provides driverStatus,
                     ) {

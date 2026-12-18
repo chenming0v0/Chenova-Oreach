@@ -50,7 +50,7 @@ import io.github.chenming0v0.oreach.ui.theme.*
 internal fun ColumnScope.RouteContent(model: DesktopModel, m: RouteModal) {
     val c = OreachTheme.colors
     val snapshot = model.snapshot
-    val lines = model.lines().filter { it.ok }
+    val lines = model.lines()
     val cur = model.currentLine()
     val auto = model.isAuto()
     val best = model.autoLine()
@@ -115,9 +115,11 @@ internal fun RouteGroup(title: String, right: String, guideId: String? = null, c
     val c = OreachTheme.colors
     Column(Modifier.fillMaxWidth().then(if (guideId != null) Modifier.guide(guideId) else Modifier)) {
         Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            DTxt(title, color = c.onSurface2, size = 12.5.sp, weight = FontWeight.Medium)
-            Spacer(Modifier.weight(1f))
-            DTxt(right, color = c.onSurface2, size = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            DTxt(title, modifier = Modifier.weight(1f), color = c.onSurface2, size = 12.5.sp, weight = FontWeight.Medium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.width(10.dp))
+            DTxt(right, modifier = Modifier.weight(1f), align = TextAlign.End, color = c.onSurface2, size = 12.5.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         content()
     }
@@ -133,16 +135,16 @@ internal fun RouteAutoRow(model: DesktopModel, selected: Boolean, best: DesktopL
             .then(if (guideId != null) Modifier.guide(guideId) else Modifier),
         shape = RoundedCornerShape(0.dp),
         selected = selected,
-        selectedColor = c.primary.copy(alpha = 0.12f),
+        selectedColor = c.primaryWeak,
         onClick = { model.perform(UiAction.SelectRoute(null)) },
     ) {
-        Row(Modifier.fillMaxSize().background(if (selected) c.primary.copy(alpha = 0.12f) else Color.Transparent).padding(horizontal = 24.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 62.dp).padding(horizontal = 24.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Box(Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(c.primary), contentAlignment = Alignment.Center) { DIcon("bolt", 14.dp, Color.White, 2.2f) }
             Column(Modifier.weight(1f)) {
                 DTxt("自动选择", color = if (selected) c.primary else c.onSurface, size = 16.sp, weight = FontWeight.Medium)
                 DTxt(if (best != null) "当前自动候选：${best.name}" else "查询设备后按真实候选选择", modifier = Modifier.padding(top = 2.dp), color = if (selected) c.primary else c.onSurface2, size = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (selected) DIcon("check", 20.dp, c.primary, 2.2f)
+            Box(Modifier.size(20.dp)) { if (selected) DIcon("check", 20.dp, c.primary, 2.2f) }
         }
     }
 }
@@ -155,7 +157,7 @@ fun RouteLineRow(model: DesktopModel, l: DesktopLine, selected: Boolean, inUse: 
         Modifier.fillMaxWidth().heightIn(min = 62.dp),
         shape = RoundedCornerShape(0.dp),
         selected = selected,
-        selectedColor = c.primary.copy(alpha = 0.12f),
+        selectedColor = c.primaryWeak,
         enabled = l.ok,
         onClick = if (l.ok) {
             {
@@ -163,13 +165,14 @@ fun RouteLineRow(model: DesktopModel, l: DesktopLine, selected: Boolean, inUse: 
             }
         } else null,
     ) {
-        Row(Modifier.fillMaxSize().background(if (selected) c.primary.copy(alpha = 0.12f) else Color.Transparent).padding(horizontal = 24.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 62.dp).padding(horizontal = 24.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Box(Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(if (l.ok) srcColor else c.off), contentAlignment = Alignment.Center) {
                 DIcon("srv", 14.dp, Color.White, 2.2f)
             }
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    DTxt(l.name, color = if (l.ok) (if (selected) c.primary else c.onSurface) else c.onSurface3, size = 16.sp, weight = FontWeight.Medium, maxLines = 1)
+                    DTxt(l.name, modifier = Modifier.weight(1f, fill = false), color = if (l.ok) (if (selected) c.primary else c.onSurface) else c.onSurface3,
+                        size = 16.sp, weight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (inUse) {
                         Spacer(Modifier.width(6.dp))
                         DTag("自动在用", c.primary)
@@ -178,11 +181,11 @@ fun RouteLineRow(model: DesktopModel, l: DesktopLine, selected: Boolean, inUse: 
                 DTxt(
                     if (l.offline) "${model.hostOf(l.serverId?.let { model.serverOf(it)?.url } ?: "")} · 离线" else l.sub,
                     modifier = Modifier.padding(top = 2.dp),
-                    color = if (selected) c.primary else c.onSurface2, size = 12.5.sp,
+                    color = if (selected) c.primary else c.onSurface2, size = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
             DRouteReading(model, l)
-            if (selected) DIcon("check", 20.dp, c.primary, 2.2f)
+            Box(Modifier.size(20.dp)) { if (selected) DIcon("check", 20.dp, c.primary, 2.2f) }
         }
     }
 }
@@ -190,13 +193,13 @@ fun RouteLineRow(model: DesktopModel, l: DesktopLine, selected: Boolean, inUse: 
 @Composable
 internal fun RouteLoginPrompt(title: String, sub: String, link: String, icon: String = "srv", onClick: () -> Unit) {
     val c = OreachTheme.colors
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 24.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 62.dp).clickable(onClick = onClick).padding(horizontal = 24.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Box(Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(c.off), contentAlignment = Alignment.Center) {
             DIcon(icon, 14.dp, Color.White, 2.2f)
         }
         Column(Modifier.weight(1f)) {
             DTxt(title, size = 16.sp, weight = FontWeight.Medium)
-            DTxt(sub, modifier = Modifier.padding(top = 2.dp), color = c.onSurface2, size = 12.5.sp)
+            DTxt(sub, modifier = Modifier.padding(top = 2.dp), color = c.onSurface2, size = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         DTxt(link, color = c.primary, size = 14.sp, weight = FontWeight.Medium)
     }

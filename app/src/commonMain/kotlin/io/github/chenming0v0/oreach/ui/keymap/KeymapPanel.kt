@@ -34,12 +34,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.ui.theme.LocalPrototypeMotion
@@ -115,17 +118,20 @@ private fun KeymapActionRow(
         Glyph(icon, 20.dp, Color.White, 1.7f)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            BasicText(label, style = TextStyle(fontSize = 14.sp, color = Color.White))
+            BasicText(label, style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 14.sp, lineHeight = 18.2.sp, color = Color.White))
             sub?.let {
                 BasicText(
                     it,
-                    style = TextStyle(fontSize = 11.5.sp, color = Color.White.copy(alpha = 0.55f)),
+                    modifier = Modifier.padding(top = 2.dp),
+                    style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 11.5.sp, lineHeight = 17.25.sp, color = Color.White.copy(alpha = 0.55f)),
                 )
             }
         }
         if (trailing != null) {
+            Spacer(Modifier.width(12.dp))
             trailing()
         } else if (onClick != null) {
+            Spacer(Modifier.width(12.dp))
             Glyph("chev-r", 16.dp, Color.White.copy(alpha = 0.4f), 2f)
         }
     }
@@ -152,7 +158,7 @@ fun KeymapEditOverlay(
             null -> KeymapEditBar(state = state, onToast = onToast)
         }
         if (state.saving) Box(Modifier.fillMaxSize().background(Color(0x88000000)).clickable { }, contentAlignment = Alignment.Center) {
-            BasicText("正在保存键位…", style = TextStyle(color = Color.White))
+            BasicText("正在保存键位…", style = TextStyle(fontFamily = OreachTheme.type.fontFamily, color = Color.White))
         }
     }
 }
@@ -179,6 +185,7 @@ private fun KeymapEditBar(
                         scaleY = scaleX
                         alpha = entry.value.coerceIn(0f, 1f)
                     }
+                    .shadow(15.dp, RoundedCornerShape(16.dp))
                     .clip(RoundedCornerShape(16.dp))
                     .background(Color(0xDB1E1E22))
                     .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(16.dp))
@@ -193,13 +200,13 @@ private fun KeymapEditBar(
                     color = Color.Transparent,
                 ) {
                     Row(
-                        Modifier.fillMaxHeight().padding(horizontal = 8.dp),
+                        Modifier.fillMaxHeight().padding(horizontal = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         BasicText(
                             state.name,
-                            style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
+                            style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
                         )
                         Glyph("pencil", 14.dp, Color.White, 2f)
                     }
@@ -228,7 +235,7 @@ private fun KeymapEditBar(
                     Box(Modifier.fillMaxHeight().padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
                         BasicText(
                             "保存",
-                            style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
+                            style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
                         )
                     }
                 }
@@ -261,7 +268,7 @@ private fun KeymapEditBar(
                     .clip(RoundedCornerShape(12.dp))
                     .background(Color.Black.copy(alpha = 0.55f))
                     .padding(horizontal = 14.dp, vertical = 6.dp),
-                style = TextStyle(fontSize = 12.sp, color = Color.White.copy(alpha = 0.85f)),
+                style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.sp, color = Color.White.copy(alpha = 0.85f)),
             )
         }
     }
@@ -293,7 +300,7 @@ private fun KeymapBarTool(label: String, icon: String? = null, onClick: () -> Un
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             if (icon != null) Glyph(icon, 15.dp, Color.White, 2.2f)
-            BasicText(label, style = TextStyle(fontSize = 12.5.sp, color = Color.White))
+            BasicText(label, style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.5.sp, color = Color.White))
         }
     }
 }
@@ -315,7 +322,7 @@ fun KeymapSettingsPage(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(bottom = 18.dp),
+                .padding(start = 12.dp, end = 12.dp, bottom = 18.dp),
         ) {
             RemoteSectionTitle("基础设置")
             PanelCard {
@@ -333,7 +340,7 @@ fun KeymapSettingsPage(
                     modifier = Modifier.fillMaxWidth().height(50.dp).padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    BasicText(if (hapticsAvailable) "点击按键时震动" else "按键震动 · 当前不可用", modifier = Modifier.weight(1f), style = TextStyle(fontSize = 14.sp, color = Color.White))
+                    BasicText(if (hapticsAvailable) "点击按键时震动" else "按键震动 · 当前不可用", modifier = Modifier.weight(1f), style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 14.sp, color = Color.White))
                     OreachSwitch(checked = state.vibrate, onCheckedChange = { state.vibrate = it }, enabled = hapticsAvailable && !state.saving)
                 }
             }
@@ -347,17 +354,21 @@ private fun SliderRow(
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     enabled: Boolean = true,
+    icon: String? = null,
+    sliderWidth: Dp = 118.dp,
     onChange: (Float) -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().height(50.dp).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        BasicText(label, modifier = Modifier.weight(1f), style = TextStyle(fontSize = 14.sp, color = Color.White))
+        if (icon != null) Glyph(icon, 20.dp, Color.White, 1.7f)
+        BasicText(label, modifier = Modifier.weight(1f), style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 14.sp, color = Color.White))
         OreachSlider(
             value = value,
             onValueChange = onChange,
-            modifier = Modifier.width(118.dp),
+            modifier = Modifier.width(sliderWidth),
             valueRange = range,
             enabled = enabled,
             label = label,
@@ -394,7 +405,7 @@ private fun Keymap3DPage(
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     BasicText(
                         "视角控制",
-                        style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.86f)),
+                        style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.86f)),
                     )
                 }
                 Spacer(Modifier.width(32.dp))
@@ -404,7 +415,7 @@ private fun Keymap3DPage(
                     .weight(1f)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 40.dp, vertical = 12.dp),
+                    .padding(start = 40.dp, end = 40.dp, top = 12.dp, bottom = 20.dp),
             ) {
                 PanelCard {
                     Row(
@@ -413,7 +424,7 @@ private fun Keymap3DPage(
                     ) {
                         Glyph("cube", 20.dp, Color.White, 1.7f)
                         Spacer(Modifier.width(12.dp))
-                        BasicText("开启 3D 视角控制", modifier = Modifier.weight(1f), style = TextStyle(fontSize = 14.sp, color = Color.White))
+                        BasicText("开启 3D 视角控制", modifier = Modifier.weight(1f), style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 14.sp, color = Color.White))
                         OreachSwitch(checked = v.on, onCheckedChange = { state.set3d { d -> d.copy(on = it) } })
                     }
                 }
@@ -422,7 +433,7 @@ private fun Keymap3DPage(
                     Column(
                         modifier = Modifier.graphicsLayer { alpha = if (v.on) 1f else 0.5f },
                     ) {
-                        Box(Modifier.padding(10.dp)) {
+                        Box(Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 2.dp)) {
                             OreachSegmented(
                                 options = listOf(
                                     SegmentOption("跟随鼠标移动", enabled = v.on),
@@ -446,7 +457,7 @@ private fun Keymap3DPage(
                         ) {
                             Glyph("pip", 20.dp, Color.White, 1.7f)
                             Spacer(Modifier.width(12.dp))
-                            BasicText("控制区域", modifier = Modifier.weight(1f), style = TextStyle(fontSize = 14.sp, color = Color.White))
+                            BasicText("控制区域", modifier = Modifier.weight(1f), style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 14.sp, color = Color.White))
                             OreachSegmented(
                                 options = listOf(SegmentOption("全屏", enabled = v.on), SegmentOption("右半屏", enabled = v.on)),
                                 selectedIndex = if (v.area == "full") 0 else 1,
@@ -457,11 +468,12 @@ private fun Keymap3DPage(
                                 mini = true,
                             )
                         }
-                        SliderRow("X 轴灵敏度", v.x.toFloat(), 0f..100f, enabled = v.on) {
+                        OreachDivider()
+                        SliderRow("X 轴灵敏度", v.x.toFloat(), 0f..100f, enabled = v.on, icon = "swap", sliderWidth = 300.dp) {
                             state.set3d { d -> d.copy(x = it.toInt()) }
                         }
                         OreachDivider()
-                        SliderRow("Y 轴灵敏度", v.y.toFloat(), 0f..100f, enabled = v.on) {
+                        SliderRow("Y 轴灵敏度", v.y.toFloat(), 0f..100f, enabled = v.on, icon = "chev-u", sliderWidth = 300.dp) {
                             state.set3d { d -> d.copy(y = it.toInt()) }
                         }
                     }
@@ -486,7 +498,6 @@ private fun Keymap3DPage(
                         onChange = { state.set3d { d -> d.copy(noTap = it) } },
                     )
                 }
-                Spacer(Modifier.height(20.dp))
             }
         }
     }
@@ -505,15 +516,15 @@ fun ToggleRow(
     Row(
         modifier = modifier.fillMaxWidth().heightIn(min = 50.dp).padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (icon != null) {
-            Glyph(icon, 20.dp, Color.White, 1.7f)
-            Spacer(Modifier.width(12.dp))
+            Glyph(icon, 20.dp, Color.White.copy(alpha = if (enabled) 1f else 0.6f), 1.7f)
         }
         Column(Modifier.weight(1f)) {
-            BasicText(label, style = TextStyle(fontSize = 14.sp, color = Color.White.copy(alpha = if (enabled) 1f else 0.55f)))
+            BasicText(label, style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 14.sp, lineHeight = 18.2.sp, color = Color.White.copy(alpha = if (enabled) 1f else 0.6f)))
             desc?.let {
-                BasicText(it, style = TextStyle(fontSize = 11.5.sp, lineHeight = 17.sp, color = Color.White.copy(alpha = 0.55f)))
+                BasicText(it, Modifier.padding(top = 2.dp), style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 11.5.sp, lineHeight = 17.25.sp, color = Color.White.copy(alpha = 0.55f)))
             }
         }
         OreachSwitch(checked = checked, onCheckedChange = onChange, enabled = enabled,

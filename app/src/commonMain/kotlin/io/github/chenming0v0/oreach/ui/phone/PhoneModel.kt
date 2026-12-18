@@ -280,14 +280,12 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
         set(value) { perform(UiAction.SelectRoute(value)) }
     var filter by mutableStateOf("all")
     val collapsed = mutableStateMapOf<String, Boolean>()
-    var partnerUsername by mutableStateOf("")
-    var partnerDeviceCode by mutableStateOf("")
     var partnerId by mutableStateOf("")
     val host = HostState({ snapshot.hostProfile() }, { snapshot.nowMillis })
-    val recent get() = snapshot.library.devices.filter { it.lastConnectedAt != null }.map {
+    val recent get() = snapshot.recentDevices().map {
         RecentEntry(it.name, deviceId = it.trustKey, path = snapshot.sourceKey(it.profileId), whenText = "最近连接")
     }
-    val favorites: List<FavoriteEntry> get() = snapshot.library.devices.filter { it.favorite }.map { FavoriteEntry(it.name, it.trustKey) }
+    val favorites: List<FavoriteEntry> get() = snapshot.partnerFavorites().map { FavoriteEntry(it.name, it.trustKey) }
     val modals: SnapshotStateList<PhoneModal> = mutableStateListOf()
     var toastMessage by mutableStateOf<ToastMessage?>(null)
         private set
@@ -384,6 +382,7 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
     }
     fun selectTab(next: PhoneTab) { invalidatePasswords(); tab = next; detailId = null }
     fun openDevice(id: String) {
+        if (devices.any { it.id == id && it.local }) return
         if (devices.none { it.id == id }) return
         detailId = id
         resolveDevice(id)?.let { if (!snapshot.isLocalDevice(it) && !snapshot.media.retainsResources) perform(UiAction.Discover(it)) }
@@ -471,7 +470,7 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
     fun srcOk(key: String): Boolean = when { key == "official" -> officialLoggedIn; key == "ts" -> tsLoggedIn
         else -> servers.any { "server:${it.id}" == key && it.loggedIn } }
     fun visibleDevices(): List<PhoneDevice> = devices
-    fun matchFilter(device: PhoneDevice): Boolean = filter == "all" || device.via.any { it == filter || filter == "server" && it.startsWith("server:") }
+    fun matchFilter(device: PhoneDevice): Boolean = filter == "all" || !device.local && device.via.any { it == filter || filter == "server" && it.startsWith("server:") }
     fun accountName(key: String): String = snapshot.account.identities.firstOrNull { it.rememberedAt(snapshot.nowMillis / 1000) && snapshot.sourceKey(it.id) == key }?.username.orEmpty()
     fun hostOf(url: String): String = url.removePrefix("https://").removePrefix("http://").substringBefore("/")
     fun latOf(line: PhoneLine?): Int? = line?.base

@@ -273,7 +273,7 @@ private fun PhoneNavigation(state: PhoneUiState) {
                     Spacer(Modifier.height(4.dp))
                     PText(
                         tab.label,
-                        PhoneType.nav.copy(fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium),
+                        PhoneType.nav.copy(fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal),
                         if (active) c.primary else c.onSurface2,
                         maxLines = 1,
                     )

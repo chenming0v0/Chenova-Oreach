@@ -58,6 +58,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -255,7 +256,7 @@ fun OreachSegmented(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     BasicText(
                         option.label,
-                        style = TextStyle(
+                        style = TextStyle(fontFamily = OreachTheme.type.fontFamily,
                             fontSize = if (mini) 12.sp else 13.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                             color = if (selected) Color.White else Color.White.copy(alpha = 0.8f),
@@ -265,7 +266,7 @@ fun OreachSegmented(
                     option.sub?.let {
                         BasicText(
                             it,
-                            style = TextStyle(
+                            style = TextStyle(fontFamily = OreachTheme.type.fontFamily,
                                 fontSize = 10.5.sp,
                                 color = Color.White.copy(alpha = 0.68f),
                             ),
@@ -305,7 +306,7 @@ fun OreachChoiceRow(
         BasicText(
             label,
             modifier = Modifier.weight(1f),
-            style = TextStyle(
+            style = TextStyle(fontFamily = OreachTheme.type.fontFamily,
                 fontSize = 14.5.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                 color = Color.White,
@@ -350,7 +351,7 @@ fun OreachCheckRow(
         }
         BasicText(
             label,
-            style = TextStyle(
+            style = TextStyle(fontFamily = OreachTheme.type.fontFamily,
                 fontSize = 14.sp,
                 color = if (enabled) OreachTheme.colors.onSurface else OreachTheme.colors.onSurface3,
             ),
@@ -370,7 +371,7 @@ fun SourceSquare(
     Box(
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(if (size > 24.dp) 9.dp else 7.dp))
+            .clip(RoundedCornerShape(when { size == 26.dp -> 8.dp; size > 24.dp -> 9.dp; else -> 7.dp }))
             .background(color),
         contentAlignment = Alignment.Center,
     ) {
@@ -409,12 +410,12 @@ fun OreachConfirmDialog(
         ) {
             BasicText(
                 title,
-                style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurface),
+                style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurface),
             )
             Spacer(Modifier.height(8.dp))
             BasicText(
                 description,
-                style = TextStyle(fontSize = 13.5.sp, lineHeight = 21.sp, color = colors.onSurface2, textAlign = TextAlign.Center),
+                style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 13.5.sp, lineHeight = 21.sp, color = colors.onSurface2, textAlign = TextAlign.Center),
             )
             Spacer(Modifier.height(20.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -453,7 +454,7 @@ private fun DialogButton(
         pressedScale = 0.97f,
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            BasicText(label, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium, color = textColor))
+            BasicText(label, style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = textColor))
         }
     }
 }
@@ -466,10 +467,10 @@ internal fun RemoteExitSheet(state: RemoteSessionState, onExit: () -> Unit) {
     PrototypeModal(visible = state.exitConfirmOpen, onDismiss = dismiss) {
         ReportPrototypeModalTitle("退出远控？")
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            BasicText("退出远控？", style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurface))
+            BasicText("退出远控？", style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurface))
             Spacer(Modifier.height(8.dp))
             BasicText("将断开与 ${state.info.name} 的连接",
-                style = TextStyle(fontSize = 13.5.sp, color = colors.onSurface2, textAlign = TextAlign.Center))
+                style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 13.5.sp, color = colors.onSurface2, textAlign = TextAlign.Center))
             Spacer(Modifier.height(18.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 DialogButton("取消", false, dismiss)
@@ -494,7 +495,7 @@ fun OreachToast(text: String, modifier: Modifier = Modifier, bottom: Dp = 100.dp
                 .clip(RoundedCornerShape(20.dp))
                 .background(Color(0xF0242424))
                 .padding(horizontal = 18.dp, vertical = 11.dp),
-            style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, color = Color.White, textAlign = TextAlign.Center),
+            style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 14.sp, lineHeight = 20.sp, color = Color.White, textAlign = TextAlign.Center),
         )
     }
 }
@@ -537,7 +538,7 @@ fun BasicLabel(
     BasicText(
         text,
         modifier = modifier,
-        style = TextStyle(fontSize = size.sp, fontWeight = weight, color = color),
+        style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = size.sp, fontWeight = weight, color = color),
     )
 }
 
@@ -564,7 +565,7 @@ fun OutlinePill(
         pressedScale = 0.94f,
     ) {
         Box(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
-            BasicText(text, style = TextStyle(fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = tint))
+            BasicText(text, style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = tint))
         }
     }
 }
@@ -611,7 +612,7 @@ fun RemoteSectionTitle(text: String, modifier: Modifier = Modifier) {
     BasicText(
         text,
         modifier = modifier.padding(start = 6.dp, top = 14.dp, bottom = 8.dp),
-        style = TextStyle(fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.55f)),
+        style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.55f)),
     )
 }
 
@@ -637,32 +638,34 @@ fun RemoteValueRow(
             )
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (icon != null) {
-            Glyph(icon, 20.dp, if (enabled) Color.White else Color.White.copy(alpha = 0.4f), 1.7f)
-            HSpacer(12.dp)
+            Glyph(icon, 20.dp, if (enabled) Color.White else Color.White.copy(alpha = 0.6f), 1.7f)
         }
         Column(Modifier.weight(1f)) {
             BasicText(
                 label,
-                style = TextStyle(
+                style = TextStyle(fontFamily = OreachTheme.type.fontFamily,
                     fontSize = 14.sp,
-                    color = if (enabled) Color.White else Color.White.copy(alpha = 0.5f),
+                    lineHeight = 18.2.sp,
+                    color = if (enabled) Color.White else Color.White.copy(alpha = 0.6f),
                 ),
             )
             description?.let {
-                BasicText(it, style = TextStyle(fontSize = 12.sp, color = Color.White.copy(alpha = 0.6f)))
+                BasicText(it, Modifier.padding(top = 2.dp), style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 11.5.sp, lineHeight = 17.25.sp, color = Color.White.copy(alpha = 0.55f)))
             }
         }
         value?.let {
             BasicText(
                 it,
-                style = TextStyle(fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.55f)),
-                modifier = Modifier.widthIn(max = 170.dp),
+                style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.55f)),
+                modifier = Modifier.widthIn(max = 136.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         if (chevron) {
-            HSpacer(6.dp)
             Glyph("chev-r", 16.dp, Color.White.copy(alpha = 0.4f), 2f)
         }
     }

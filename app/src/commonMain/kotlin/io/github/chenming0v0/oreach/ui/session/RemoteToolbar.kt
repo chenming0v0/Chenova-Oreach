@@ -29,14 +29,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -72,8 +74,8 @@ fun RemoteRail(
         modifier = modifier
             .width(PhoneRailWidth)
             .fillMaxHeight()
-            .background(RemotePalette.rail.copy(alpha = 0.76f))
-            .border(1.dp, Color.White.copy(alpha = 0.06f))
+            .background(RemotePalette.rail)
+            .drawBehind { drawRect(Color.White.copy(alpha = 0.06f), size = Size(1.dp.toPx(), size.height)) }
             .padding(vertical = 12.dp),
         verticalArrangement = Arrangement.SpaceEvenly,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -106,14 +108,11 @@ private fun RailItem(icon: String, label: String, on: Boolean, onClick: () -> Un
             24.dp,
             tint,
             1.7f,
-            modifier = Modifier.graphicsLayer {
-                scaleX = if (on) 1.12f else 1f
-                scaleY = if (on) 1.12f else 1f
-            },
+            modifier = Modifier,
         )
         BasicText(
             label,
-            style = TextStyle(
+            style = TextStyle(fontFamily = OreachTheme.type.fontFamily,
                 fontSize = 10.5.sp,
                 color = tint,
             ),
@@ -127,7 +126,7 @@ fun RemoteFab(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val reduced = LocalPrototypeMotion.current.reduced
     val entry = remember { Animatable(if (reduced) 1f else 0f) }
     LaunchedEffect(reduced) {
-        if (reduced) entry.snapTo(1f) else entry.animateTo(1f, tween(440, easing = OreachMotion.spring))
+        if (reduced) entry.snapTo(1f) else entry.animateTo(1f, tween(500, easing = OreachMotion.spring))
     }
     SinkBox(
         onClick = onClick,
@@ -136,7 +135,7 @@ fun RemoteFab(onClick: () -> Unit, modifier: Modifier = Modifier) {
             scaleY = scaleX
             rotationZ = -90f * (1f - entry.value)
             alpha = entry.value.coerceIn(0f, 1f)
-        }.shadow(8.dp, CircleShape).border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape),
+        }.shadow(8.dp, CircleShape).border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape),
         shape = CircleShape,
         color = Color(0xC724242A),
         pressedScale = 0.92f,
@@ -205,7 +204,7 @@ fun RemoteSignalTimer(elapsedSeconds: Long, latencyMs: Int?, modifier: Modifier 
         RemoteSignalBars(latencyLevel(latencyMs))
         BasicText(
             formatRemoteDuration(elapsedSeconds),
-            style = TextStyle(fontSize = 12.sp, color = Color.White.copy(alpha = 0.55f), fontFamily = FontFamily.Monospace),
+            style = TextStyle(fontSize = 12.sp, color = Color.White.copy(alpha = 0.55f), fontFamily = OreachTheme.type.monospace),
         )
     }
 }
@@ -240,8 +239,8 @@ fun RemotePerformanceStats(
             ),
         style = TextStyle(
             fontSize = if (compact) 10.5.sp else 12.sp,
-            lineHeight = if (compact) 17.sp else 19.sp,
-            fontFamily = FontFamily.Monospace,
+            lineHeight = if (compact) 16.8.sp else 18.6.sp,
+            fontFamily = OreachTheme.type.monospace,
             color = if (compact) Color.White else Color(0xFFE5E7EB),
         ),
     )
@@ -286,10 +285,10 @@ fun ControlledByBanner(
         ) {
             Glyph("cast", 20.dp, RemotePalette.blue, 1.8f)
             Column(Modifier.weight(1f)) {
-                BasicText("被控中", style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = RemotePalette.blue))
+                BasicText("被控中", style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = RemotePalette.blue))
                 BasicText(
                     "$who 正在控制$deviceName",
-                    style = TextStyle(fontSize = 13.sp, color = RemotePalette.blue.copy(alpha = 0.7f)),
+                    style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 13.sp, color = RemotePalette.blue.copy(alpha = 0.7f)),
                 )
             }
             SinkBox(
@@ -299,7 +298,7 @@ fun ControlledByBanner(
                 color = Color(0xFF242424),
             ) {
                 Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                    BasicText("断开所有远控", style = TextStyle(fontSize = 13.sp, color = Color.White))
+                    BasicText("断开所有远控", style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 13.sp, color = Color.White))
                 }
             }
             OreachIconButton(
@@ -319,13 +318,13 @@ fun ControlledByBanner(
                     ) {
                         BasicText(
                             if (controller.local) "本机" else controller.name,
-                            style = TextStyle(fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = Color.White),
+                            style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = Color.White),
                         )
                         Spacer(Modifier.width(10.dp))
                         BasicText(
                             "经 ${controller.path} · ${formatRemoteDuration(controller.durationSeconds)}",
                             modifier = Modifier.weight(1f),
-                            style = TextStyle(fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.55f)),
+                            style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.55f)),
                         )
                         BasicText(
                             "断开",
@@ -333,7 +332,7 @@ fun ControlledByBanner(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                             ) { onDisconnectOne(controller) },
-                            style = TextStyle(fontSize = 13.sp, color = RemotePalette.blue),
+                            style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 13.sp, color = RemotePalette.blue),
                         )
                     }
                 }
@@ -373,11 +372,11 @@ fun RemotePipCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 GlowDot(RemotePalette.green, 6.dp)
-                BasicText(name, style = TextStyle(fontSize = 11.sp, color = Color.White))
+                BasicText(name, style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 11.sp, color = Color.White))
                 Spacer(Modifier.weight(1f))
                 BasicText(
                     formatRemoteDuration(elapsedSeconds),
-                    style = TextStyle(fontSize = 11.sp, color = Color.White, fontFamily = FontFamily.Monospace),
+                    style = TextStyle(fontSize = 11.sp, color = Color.White, fontFamily = OreachTheme.type.monospace),
                 )
             }
         }
@@ -395,7 +394,7 @@ fun RemoteCover(onRestore: () -> Unit, modifier: Modifier = Modifier) {
     ) {
         Glyph("cast", 40.dp, Color.White, 1.5f)
         Spacer(Modifier.height(12.dp))
-        BasicText("已建立远程连接", style = TextStyle(fontSize = 14.sp, color = Color.White))
+        BasicText("已建立远程连接", style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 14.sp, color = Color.White))
         Spacer(Modifier.height(12.dp))
         SinkBox(
             onClick = onRestore,
@@ -404,7 +403,7 @@ fun RemoteCover(onRestore: () -> Unit, modifier: Modifier = Modifier) {
             color = RemotePalette.blue,
         ) {
             Box(Modifier.padding(horizontal = 22.dp), contentAlignment = Alignment.Center) {
-                BasicText("回到远控", style = TextStyle(fontSize = 14.sp, color = Color.White))
+                BasicText("回到远控", style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 14.sp, color = Color.White))
             }
         }
     }

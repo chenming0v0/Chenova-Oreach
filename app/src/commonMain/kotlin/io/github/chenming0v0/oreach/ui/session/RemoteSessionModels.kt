@@ -392,6 +392,7 @@ fun rememberRemoteSessionState(sessionKey: Any, info: RemoteSessionInfo, actions
 enum class ControlSection(val title: String, val icon: String) {
     ROUTE("线路", "route"),
     QUALITY("画质", "image"),
+    DISPLAY("显示屏", "monitor"),
     WINDOW("窗口", "window"),
     SOUND("声音", "volume"),
     SECURITY("安全", "shield"),

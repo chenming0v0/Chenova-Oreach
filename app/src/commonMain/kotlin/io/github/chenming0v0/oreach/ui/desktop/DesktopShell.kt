@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
@@ -59,6 +60,9 @@ import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -188,12 +192,6 @@ fun DesktopApp(model: DesktopModel, titleDragArea: @Composable (@Composable () -
 private fun DesktopTitleBar(model: DesktopModel, dragArea: @Composable (@Composable () -> Unit) -> Unit) {
     val c = OreachTheme.colors
     val id = model.shownIdentity()
-    val ring = when (id?.kind) {
-        "official" -> c.srcOfficial
-        "server" -> c.srcServer
-        "ts" -> c.srcTs
-        else -> Color.Transparent
-    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -224,7 +222,9 @@ private fun DesktopTitleBar(model: DesktopModel, dragArea: @Composable (@Composa
             TitleAction("screens", "手机作副屏", model, DesktopPopoverKind.Screen)
             Box {
                 TitleAction("bell", "通知", model, DesktopPopoverKind.Notice)
-                Box(Modifier.align(Alignment.TopEnd).offset(x = (-9).dp, y = 7.dp).size(7.dp).clip(CircleShape).background(c.poor))
+                if (desktopNotices(model.snapshot).isNotEmpty()) {
+                    Box(Modifier.align(Alignment.TopEnd).offset(x = (-9).dp, y = 7.dp).size(7.dp).clip(CircleShape).background(c.poor))
+                }
             }
             TitleHint("账号", model.popover == null) {
                 DHoverBox(Modifier.size(38.dp, 34.dp).desktopAnchor(model, DesktopPopoverKind.Account)
@@ -291,23 +291,36 @@ private fun togglePopover(model: DesktopModel, kind: DesktopPopoverKind, deviceI
 @Composable
 private fun DesktopSidebar(model: DesktopModel, width: Dp) {
     val c = OreachTheme.colors
-    Column(Modifier.width(width).fillMaxHeight().semantics { isTraversalGroup = true; contentDescription = "导航" }
-        .padding(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 10.dp)) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+    val density = LocalDensity.current
+    val positions = remember { mutableStateMapOf<DesktopView, Rect>() }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    var scrollBounds by remember { mutableStateOf(Rect.Zero) }
+    fun anchor(view: DesktopView): Modifier = Modifier.onGloballyPositioned {
+        positions[view] = Rect(it.positionInRoot(), Size(it.size.width.toFloat(), it.size.height.toFloat()))
+    }
+    Box(Modifier.width(width).fillMaxHeight().onGloballyPositioned { origin = it.positionInRoot() }
+        .semantics { isTraversalGroup = true; contentDescription = "导航" }) {
+    Column(Modifier.fillMaxSize().padding(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 10.dp)) {
+        Column(Modifier.weight(1f).onGloballyPositioned {
+            scrollBounds = Rect(it.positionInRoot(), Size(it.size.width.toFloat(), it.size.height.toFloat()))
+        }.verticalScroll(rememberScrollState())) {
             SideSection(model, "devices", "devices", "我的设备", guideId = GuideTargetIds.SHELL_DEVICES) {
-                val devs = model.visibleDevices()
-                devs.forEach { d -> SideDevice(model, d) }
+                val devs = model.visibleDevices().filterNot { it.local }
+                devs.forEach { d -> SideDevice(model, d, anchor(DesktopView.Device(d.id))) }
                 SideItem(
                     model, DesktopView.All, "grid", "全部设备", selected = model.view == DesktopView.All,
+                    modifier = anchor(DesktopView.All),
                 )
             }
             SideSection(model, "assist", "assist", "远程协助") {
                 SideItem(
                     model, DesktopView.Assist, "assist", "开始协助",
                     selected = model.view == DesktopView.Assist,
+                    modifier = anchor(DesktopView.Assist),
                     guideId = GuideTargetIds.SHELL_ASSIST,
                 )
-                SideItem(model, DesktopView.Favorites, "star", "收藏设备", selected = model.view == DesktopView.Favorites)
+                SideItem(model, DesktopView.Favorites, "star", "收藏设备", selected = model.view == DesktopView.Favorites,
+                    modifier = anchor(DesktopView.Favorites))
             }
             SideSection(model, "servers", "server", "服务器") {
                 val cur = model.currentLine()
@@ -316,6 +329,7 @@ private fun DesktopSidebar(model: DesktopModel, width: Dp) {
                     SideItem(
                         model, DesktopView.Servers, "route", "线路与登录",
                         selected = model.view == DesktopView.Servers,
+                        modifier = anchor(DesktopView.Servers),
                         leadNoDot = stackStatus,
                         guideId = GuideTargetIds.SHELL_SERVERS,
                         endBelowLabel = stackStatus,
@@ -329,7 +343,6 @@ private fun DesktopSidebar(model: DesktopModel, width: Dp) {
                             }, color = c.onSurface2, size = 12.5.sp, maxLines = 1)
                         },
                     )
-                    Box(Modifier.align(Alignment.CenterStart).padding(start = 0.dp)) {}
                 }
                 DHoverBox(
                     Modifier.fillMaxWidth().height(40.dp),
@@ -348,10 +361,27 @@ private fun DesktopSidebar(model: DesktopModel, width: Dp) {
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
         Spacer(Modifier.height(8.dp))
-        Box(Modifier.fillMaxWidth()) {
-            SideItem(model, DesktopView.Settings, "gear", "设置", selected = model.view == DesktopView.Settings, leadNoDot = true)
-            SideIndicator(model.view == DesktopView.Settings)
-        }
+        SideItem(model, DesktopView.Settings, "gear", "设置", selected = model.view == DesktopView.Settings,
+            leadNoDot = true, modifier = anchor(DesktopView.Settings))
+    }
+    val group = when (model.view) {
+        is DesktopView.Device, DesktopView.All -> "devices"
+        DesktopView.Assist, DesktopView.Favorites -> "assist"
+        DesktopView.Servers -> "servers"
+        DesktopView.Settings -> null
+    }
+    val target = positions[model.view]
+    val visible = target != null && (group == null || (model.collapsedSide[group] != true &&
+        target.top + with(density) { 12.dp.toPx() } >= scrollBounds.top &&
+        target.bottom - with(density) { 12.dp.toPx() } <= scrollBounds.bottom))
+    if (visible && target != null) {
+        val y by animateDpAsState(with(density) { (target.top - origin.y).toDp() } + 12.dp,
+            tween(if (LocalPrototypeMotion.current.reduced) 0 else 460, easing = androidx.compose.animation.core.CubicBezierEasing(0.7f, 0f, 0.25f, 1f)),
+            label = "sidebar-selection-position")
+        Box(Modifier.offset(x = 4.dp, y = y).width(3.dp)
+            .height(with(density) { target.height.toDp() } - 24.dp)
+            .background(c.primary, RoundedCornerShape(2.dp)))
+    }
     }
 }
 
@@ -391,13 +421,13 @@ private fun SideSection(
 }
 
 @Composable
-private fun SideDevice(model: DesktopModel, d: DesktopDevice) {
+private fun SideDevice(model: DesktopModel, d: DesktopDevice, modifier: Modifier = Modifier) {
     val c = OreachTheme.colors
     val selected = (model.view as? DesktopView.Device)?.id == d.id
     val interaction = remember { MutableInteractionSource() }
     val scale = sideIconScale(interaction)
     DHoverBox(
-        Modifier.fillMaxWidth().height(40.dp),
+        modifier.fillMaxWidth().height(40.dp),
         shape = RoundedCornerShape(10.dp),
         selected = selected,
         interactionSource = interaction,
@@ -429,12 +459,13 @@ private fun SideDevice(model: DesktopModel, d: DesktopDevice) {
             )
             if (model.controllers(d).isNotEmpty()) {
                 Row(
-                    Modifier.clip(RoundedCornerShape(7.dp)).background(c.primaryWeak).padding(horizontal = 6.dp, vertical = 2.dp),
+                    Modifier.height(18.dp).clip(RoundedCornerShape(6.dp))
+                        .border(1.dp, c.primary.copy(alpha = 0.55f), RoundedCornerShape(6.dp)).padding(horizontal = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     DIcon("cast", 11.dp, c.primary, 2f)
-                    DTxt("${model.controllers(d).size}", color = c.primary, size = 10.5.sp)
+                    DTxt("${model.controllers(d).size}", color = c.primary, size = 11.sp, weight = FontWeight.SemiBold)
                 }
             }
         }
@@ -448,6 +479,7 @@ private fun SideItem(
     icon: String,
     label: String,
     selected: Boolean,
+    modifier: Modifier = Modifier,
     leadNoDot: Boolean = false,
     guideId: String? = null,
     endBelowLabel: Boolean = false,
@@ -457,7 +489,7 @@ private fun SideItem(
     val interaction = remember { MutableInteractionSource() }
     val scale = sideIconScale(interaction)
     DHoverBox(
-        Modifier
+        modifier
             .fillMaxWidth()
             .height(if (endBelowLabel) 48.dp else 40.dp)
             .then(if (guideId != null) Modifier.guide(guideId) else Modifier),
@@ -476,7 +508,7 @@ private fun SideItem(
                 Spacer(Modifier.width(8.dp))
             }
             Box(Modifier.width(22.dp).graphicsLayer { scaleX = scale; scaleY = scale }, contentAlignment = Alignment.Center) {
-                DIcon(icon, 18.dp, c.primary, 1.8f)
+                DIcon(icon, if (icon == "grid") 17.dp else if (icon == "gear") 20.dp else 18.dp, c.primary, 1.8f)
             }
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
@@ -486,13 +518,6 @@ private fun SideItem(
             if (!endBelowLabel) end()
         }
     }
-}
-
-@Composable
-private fun BoxScope.SideIndicator(selected: Boolean) {
-    val height by animateDpAsState(if (selected) 16.dp else 0.dp,
-        tween(if (LocalPrototypeMotion.current.reduced) 0 else 260, easing = OreachMotion.out), label = "selected-sidebar")
-    Box(Modifier.align(Alignment.CenterStart).offset(x = (-6).dp).width(3.dp).height(height).background(OreachTheme.colors.primary, RoundedCornerShape(2.dp)))
 }
 
 @Composable

@@ -28,7 +28,7 @@ internal fun defaultServerName(origin: String): String {
 
 /** 原型按官方、自建、Tailnet展示；同一来源内部保持服务端顺序。 */
 private fun UiSnapshot.displayDevices(): List<UiDevice> = projectDevices().sortedBy {
-    when (it.sourceKey) { "official" -> 0; "ts" -> 2; else -> 1 }
+    if (it.local) -1 else when (it.sourceKey) { "official" -> 0; "ts" -> 2; else -> 1 }
 }
 
 fun UiSnapshot.phoneDevices(): List<PhoneDevice> = displayDevices().map {
@@ -99,8 +99,17 @@ internal fun UiSnapshot.tailnetAddress(deviceId: String, profileId: String?): St
     else if (profileId == TAILSCALE_IDENTITY) tailscale.peers.firstOrNull { it.id == deviceId }
         ?.let { it.targetIp ?: it.addresses.firstOrNull() } else null
 
-internal fun UiSnapshot.recentDevices(): List<SavedDevice> = library.devices.filter { it.lastConnectedAt != null }
-    .sortedByDescending { it.lastConnectedAt }.distinctBy { it.id }.take(8)
+internal fun UiSnapshot.isOwnedDevice(device: SavedDevice): Boolean =
+    isLocalDevice(device) || device.profileId == TAILSCALE_IDENTITY || account.devices.any {
+        it.id == device.id || (it.profileId == device.profileId && it.assistId == device.id)
+    }
+
+internal fun UiSnapshot.partnerFavorites() = library.devices.filter { it.favorite && !isOwnedDevice(it) }
+
+internal fun UiSnapshot.recentDevices(): List<SavedDevice> = library.devices.filter {
+    it.lastConnectedAt != null && !isOwnedDevice(it)
+}
+    .sortedByDescending { it.lastConnectedAt }.distinctBy { it.trustKey }.take(8)
 
 internal fun UiSnapshot.recentTime(at: Long): String {
     val minutes = ((nowMillis - at) / 60_000).coerceAtLeast(0)
@@ -126,3 +135,7 @@ fun UiSnapshot.connectionStage(): Int = when {
     else -> 0
 }
 fun UiSnapshot.connectionFailure(): Boolean = connection.notice != null || media.notice != null || connection.phase == LinkPhase.Failed
+
+// 信任校验继续使用公钥身份，协助历史只显示可再次输入的公开编号。
+internal fun SavedDevice.partnerRecord(): SavedDevice =
+    if (name.matches(Regex("[0-9]{9}"))) copy(id = name, name = "伙伴设备") else this

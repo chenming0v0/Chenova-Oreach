@@ -35,9 +35,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
@@ -120,7 +122,10 @@ fun RemoteKeyboardPanel(
         modifier = modifier
             .fillMaxSize()
             .background(RemotePalette.keyboard)
-            .border(1.dp, Color.White.copy(alpha = 0.08f)),
+            .drawWithContent {
+                drawContent()
+                drawRect(Color.White.copy(alpha = 0.08f), size = androidx.compose.ui.geometry.Size(size.width, 1.dp.toPx()))
+            },
     ) {
         Box(
             modifier = Modifier.fillMaxWidth().height(40.dp).background(RemotePalette.keyboardHead),
@@ -146,7 +151,7 @@ fun RemoteKeyboardPanel(
                     ) {
                         BasicText(
                             tab.label,
-                            style = TextStyle(
+                            style = TextStyle(fontFamily = OreachTheme.type.fontFamily,
                                 fontSize = 14.5.sp,
                                 fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
                                 color = if (on) RemotePalette.blue else Color.White.copy(alpha = 0.75f),
@@ -220,17 +225,17 @@ private fun ImeKeyboard(state: RemoteSessionState, input: RemoteInputController,
             BasicTextField(
                 value = draft, onValueChange = state::editImeDraft, enabled = canSend,
                 modifier = Modifier.weight(1f).height(24.dp),
-                textStyle = TextStyle(fontSize = 13.sp, color = Color.White),
+                textStyle = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 13.sp, color = Color.White),
                 decorationBox = { field ->
                     if (draft.isEmpty()) BasicText(if (canSend) "点此用系统输入法输入，完成后点发送" else "当前会话不支持文本输入",
-                        style = TextStyle(fontSize = 12.sp, color = Color.Gray))
+                        style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.sp, color = Color.Gray))
                     field()
                 },
             )
             BasicText(if (state.imeSending) "发送中…" else "发送",
                 Modifier.clickable(enabled = sendEnabled) {
                     if (input.enabled) state.sendImeDraft { onToast("发送未确认，草稿已保留") }
-                }, style = TextStyle(fontSize = 12.sp, color = if (sendEnabled) RemotePalette.blue else Color.Gray))
+                }, style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.sp, color = if (sendEnabled) RemotePalette.blue else Color.Gray))
             Spacer(Modifier.width(18.dp))
             Glyph("keyboard", 18.dp, Color.White.copy(alpha = 0.78f), 1.7f)
             Spacer(Modifier.width(18.dp))
@@ -242,7 +247,7 @@ private fun ImeKeyboard(state: RemoteSessionState, input: RemoteInputController,
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                 ) { onClose() },
-                style = TextStyle(fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.85f)),
+                style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.85f)),
             )
         }
         ImeRow(chars = if (numbers) "1234567890" else if (symbols) "!@#$%^&*()" else imeRows[0].first, hints = imeRows[0].second, onKey = onKey, enabled = textEnabled)
@@ -326,11 +331,11 @@ private fun ImeKey(
         hint?.let {
             BasicText(
                 it,
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 1.dp),
-                style = TextStyle(fontSize = 9.sp, color = Color.White.copy(alpha = 0.5f)),
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 2.dp),
+                style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 9.sp, color = Color.White.copy(alpha = 0.5f)),
             )
         }
-        BasicText(label, style = TextStyle(fontSize = if (label.length > 1) 13.sp else 16.sp, color = Color.White))
+        BasicText(label, style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = if (label.length > 1) 13.sp else 16.sp, color = Color.White))
     }
 }
 
@@ -368,7 +373,7 @@ private fun RowScope.ImeFunctionKey(
         if (icon != null) {
             Glyph(icon, 18.dp, Color.White, 1.7f)
         } else {
-            BasicText(label, style = TextStyle(fontSize = 13.sp, color = Color.White))
+            BasicText(label, style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 13.sp, color = Color.White))
         }
     }
 }
@@ -395,6 +400,7 @@ internal fun ShortcutKeyboard(enabled: Boolean, onKey: (String) -> Unit, onEdit:
                         },
                     )
                 }
+                repeat(5 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
@@ -444,18 +450,18 @@ private fun ShortcutTile(
         if (cell.edit) {
             Glyph("pencil", 18.dp, RemotePalette.blue, 1.8f)
             Spacer(Modifier.height(3.dp))
-            BasicText(cell.label, style = TextStyle(fontSize = 11.5.sp, color = RemotePalette.blue))
+            BasicText(cell.label, style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 11.5.sp, color = RemotePalette.blue))
         } else {
             BasicText(
                 cell.label,
-                style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
+                style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(3.dp))
             BasicText(
                 cell.desc,
-                style = TextStyle(fontSize = 11.5.sp, color = Color.White.copy(alpha = 0.6f)),
+                style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 11.5.sp, color = Color.White.copy(alpha = 0.6f)),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -464,10 +470,11 @@ private fun ShortcutTile(
 }
 
 @Composable
-internal fun PcKeyboard(state: RemoteSessionState, input: RemoteInputController, enabled: Boolean) {
+internal fun PcKeyboard(state: RemoteSessionState, input: RemoteInputController, enabled: Boolean, swipe: Boolean = false) {
     val modifiers = listOf("Ctrl", "Shift", "Alt", "Win")
     val rows = if (state.keyboardPage == 0) pcFirstPage else pcSecondPage
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val paging = if (swipe && enabled) Modifier.keyboardPaging(state) else Modifier
+    Column(Modifier.fillMaxSize().then(paging), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -510,24 +517,27 @@ internal fun PcKeyboard(state: RemoteSessionState, input: RemoteInputController,
                         PcKeycap(
                             label = key.label,
                             modifier = Modifier.weight(key.weight),
-                            input = input,
+                            input = if (swipe) null else input,
                             enabled = enabled,
                             buttons = remoteChord((state.modifiers + key.key).joinToString("+")),
-                            onClick = { if (!state.comboMode) state.modifiers = emptyList() },
+                            onClick = {
+                                if (swipe) input.tap(remoteChord((state.modifiers + key.key).joinToString("+")))
+                                if (!state.comboMode) state.modifiers = emptyList()
+                            },
                         )
                     }
                 }
             }
         }
         Row(
-            modifier = Modifier.height(16.dp).fillMaxWidth(),
+            modifier = Modifier.height(8.dp).fillMaxWidth(),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             repeat(2) { index ->
                 Box(
                     Modifier
-                        .size(if (state.keyboardPage == index) 34.dp else 26.dp, 16.dp)
+                        .size(if (state.keyboardPage == index) 34.dp else 26.dp, 8.dp)
                         .semantics { contentDescription = "第 ${index + 1} 页"; selected = state.keyboardPage == index }
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
@@ -578,7 +588,7 @@ private fun PcComboKey(
         ) {
             if (combo) Glyph("check", 13.dp, Color.White, 3f)
         }
-        BasicText("组合键模式", style = TextStyle(fontSize = 13.sp, color = Color.White))
+        BasicText("组合键模式", style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 13.sp, color = Color.White))
     }
 }
 
@@ -623,7 +633,7 @@ internal fun PcKeycap(
         if (icon != null) {
             Glyph(icon, 17.dp, Color.White, 1.8f)
         } else {
-            BasicText(label.orEmpty(), style = TextStyle(fontSize = 13.5.sp, color = Color.White))
+            BasicText(label.orEmpty(), style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 13.5.sp, color = Color.White))
         }
     }
 }

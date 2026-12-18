@@ -39,7 +39,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -84,7 +86,7 @@ fun RemoteOperationPanel(
                 drawRect(Color.White.copy(alpha = 0.07f), size = Size(1.dp.toPx(), size.height))
             },
     ) {
-        state.notice?.let { BasicText(it, Modifier.padding(8.dp), style = TextStyle(fontSize = 12.sp, color = RemotePalette.orange)) }
+        state.notice?.let { BasicText(it, Modifier.padding(8.dp), style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.sp, color = RemotePalette.orange)) }
         if (state.page != RemotePanelPage.MAIN) {
             Box(Modifier.fillMaxWidth().height(46.dp)) {
                 SinkBox(
@@ -101,7 +103,7 @@ fun RemoteOperationPanel(
                 BasicText(
                     state.page.title,
                     modifier = Modifier.align(Alignment.Center),
-                    style = TextStyle(fontSize = 15.sp, color = Color.White),
+                    style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White),
                 )
             }
         }
@@ -168,7 +170,8 @@ private fun MainPage(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
+            .horizontalScroll(rememberScrollState())
+            .padding(bottom = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         QuickTile("exit", "退出远控") { onExit() }
@@ -200,23 +203,21 @@ private fun MainPage(
         ) {
             SourceSquare(sourceColor(path.source), size = 26.dp, iconSize = 15.dp)
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BasicText(
-                        path.name,
-                        modifier = Modifier.weight(1f),
-                        style = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, color = Color.White),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    LatencyInline(state.statistics.roundTripMs)
-                }
+                BasicText(
+                    path.name,
+                    style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 14.sp, lineHeight = 18.2.sp, color = Color.White),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 BasicText(
                     path.operationSubtitle,
-                    style = TextStyle(fontSize = 11.5.sp, lineHeight = 17.sp, color = Color.White.copy(alpha = 0.55f)),
+                    modifier = Modifier.padding(top = 2.dp),
+                    style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 11.5.sp, lineHeight = 17.25.sp, color = Color.White.copy(alpha = 0.55f)),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            LatencyInline(state.statistics.roundTripMs)
             Glyph("chev-r", 16.dp, Color.White.copy(alpha = 0.4f), 2f)
         }
     }
@@ -238,7 +239,7 @@ private fun MainPage(
     Spacer(Modifier.height(10.dp))
     PanelCard {
         Column {
-            Box(Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) {
+            Box(Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 2.dp)) {
                 OreachSegmented(
                     options = listOf(SegmentOption("屏幕触控"), SegmentOption("鼠标指针")),
                     selectedIndex = if (state.touchMode == TouchMode.TOUCH) 0 else 1,
@@ -316,7 +317,7 @@ private fun QuickTile(
         val ink = if (enabled) Color.White else Color.White.copy(alpha = 0.55f)
         Glyph(icon, 24.dp, ink, 1.8f)
         Spacer(Modifier.height(5.dp))
-        BasicText(label, style = TextStyle(fontSize = 10.sp, color = ink), maxLines = 1)
+        BasicText(label, style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 11.sp, color = ink), maxLines = 1)
     }
 }
 
@@ -328,7 +329,7 @@ private fun LinePage(state: RemoteSessionState, onToast: (String) -> Unit) {
         if (state.info.lines.isEmpty()) "现在经 ${path.name}（${path.label}）连接，暂无可选线路。"
         else "现在经 ${path.name}（${path.label}）连接；选线仅用于下次连接。",
         modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 10.dp),
-        style = TextStyle(fontSize = 12.sp, lineHeight = 19.sp, color = Color.White.copy(alpha = 0.55f)),
+        style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.sp, lineHeight = 19.sp, color = Color.White.copy(alpha = 0.55f)),
     )
     if (state.info.lines.isEmpty()) return
     PanelCard {
@@ -355,7 +356,7 @@ private fun LinePage(state: RemoteSessionState, onToast: (String) -> Unit) {
                     Column(Modifier.weight(1f)) {
                         BasicText(
                             line.name,
-                            style = TextStyle(fontSize = 14.sp, color = Color.White),
+                            style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 14.sp, color = Color.White),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -363,13 +364,13 @@ private fun LinePage(state: RemoteSessionState, onToast: (String) -> Unit) {
                         if (description.isNotEmpty()) {
                             BasicText(
                                 description,
-                                style = TextStyle(fontSize = 11.5.sp, color = Color.White.copy(alpha = 0.55f)),
+                                style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 11.5.sp, color = Color.White.copy(alpha = 0.55f)),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
-                    BasicText(line.measurementText, style = TextStyle(fontSize = 10.sp, color = RemotePalette.white55))
+                    BasicText(line.measurementText, style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 10.sp, color = RemotePalette.white55))
                     if (state.info.lineId == line.id) {
                         Glyph("check", 18.dp, RemotePalette.blue, 2.4f)
                     }
@@ -400,7 +401,7 @@ private fun DisplayPage(state: RemoteSessionState) {
                 )
                 Spacer(Modifier.width(12.dp))
                 BasicText(state.info.display?.let { it.name + if (it.virtual) "（虚拟显示屏）" else "" }
-                    ?: "正在读取显示屏信息", style = TextStyle(fontSize = 14.sp, color = Color.White))
+                    ?: "正在读取显示屏信息", style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 14.sp, color = Color.White))
             } else {
                 val changeDisplay = state.actions.changeDisplay.takeIf { config.currentChange?.pending != true }
                 displays.displays.forEachIndexed { index, display ->
@@ -438,7 +439,7 @@ private fun DisplayPage(state: RemoteSessionState) {
         ToggleRow(
             icon = "pip",
             label = "自适应防遮挡",
-            desc = "避开摄像头开孔和屏幕刘海",
+            desc = "开启后画面会避开摄像头挖孔等遮挡区域",
             checked = state.notchAdaptive,
             onChange = { state.notchAdaptive = it }, enabled = state.actions.displayOptionsAvailable,
         )
@@ -494,10 +495,10 @@ private fun LegacyStreamControls(state: RemoteSessionState) {
         PanelCard {
             Column(Modifier.padding(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    BasicText("码率", modifier = Modifier.weight(1f), style = TextStyle(fontSize = 14.sp, color = Color.White))
+                    BasicText("码率", modifier = Modifier.weight(1f), style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 14.sp, color = Color.White))
                     BasicText(
                         state.info.bitrateMbps?.let { "$it Mbps（配置）" } ?: "配置未提供",
-                        style = TextStyle(fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.55f)),
+                        style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.55f)),
                     )
                 }
                 OreachSlider(
@@ -516,7 +517,7 @@ private fun LegacyStreamControls(state: RemoteSessionState) {
     BasicText(
         "配置不代表实时吞吐；实际码率见画面统计。",
         modifier = Modifier.padding(start = 6.dp, top = 10.dp),
-        style = TextStyle(fontSize = 12.sp, color = Color.White.copy(alpha = 0.55f)),
+        style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.sp, color = Color.White.copy(alpha = 0.55f)),
     )
 
 }
@@ -594,8 +595,8 @@ private fun MorePage(
             Glyph("swap", 20.dp, Color.White.copy(alpha = if (relayable) 1f else 0.5f), 1.7f)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f).graphicsLayer { alpha = if (relayable) 1f else 0.6f }) {
-                BasicText("改走中转", style = TextStyle(fontSize = 14.sp, color = Color.White))
-                BasicText(why, style = TextStyle(fontSize = 11.5.sp, lineHeight = 17.sp, color = Color.White.copy(alpha = 0.55f)))
+                BasicText("改走中转", style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 14.sp, color = Color.White))
+                BasicText(why, style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 11.5.sp, lineHeight = 17.sp, color = Color.White.copy(alpha = 0.55f)))
             }
             OreachSwitch(
                 checked = state.info.relay,
@@ -665,8 +666,8 @@ private fun HideBarPage(state: RemoteSessionState) {
     }
     BasicText(
         "隐藏后右上角只留一个小圆钮，点一下展开「操作」。",
-        modifier = Modifier.padding(start = 8.dp, top = 10.dp),
-        style = TextStyle(fontSize = 12.sp, lineHeight = 19.sp, color = Color.White.copy(alpha = 0.55f)),
+        modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 10.dp),
+        style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.sp, lineHeight = 19.sp, color = Color.White.copy(alpha = 0.55f)),
     )
 }
 
@@ -715,7 +716,7 @@ private fun LatencyInline(ms: Int?) {
             )
         }
         Spacer(Modifier.width(3.dp))
-        BasicText(ms?.let { "$it ms" } ?: "待测速", style = TextStyle(fontSize = 12.sp, color = Color.White.copy(alpha = 0.86f)))
+        BasicText(ms?.let { "$it ms" } ?: "待测速", style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.sp, color = Color.White.copy(alpha = 0.86f)))
     }
 }
 
@@ -744,5 +745,5 @@ fun remoteBitratePosition(bitrate: Float): Float {
 
 @Composable
 internal fun CapabilityHint(label: String) {
-    BasicText("$label：当前平台不可用", Modifier.padding(6.dp), style = TextStyle(fontSize = 12.sp, color = RemotePalette.white55))
+    BasicText("$label：当前平台不可用", Modifier.padding(6.dp), style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.sp, color = RemotePalette.white55))
 }

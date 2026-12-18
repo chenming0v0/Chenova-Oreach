@@ -325,8 +325,6 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     val collapsedSide = mutableStateMapOf<String, Boolean>()
     val collapsedGroups = mutableStateMapOf<String, Boolean>()
     var bannerVisible by mutableStateOf(true)
-    var partnerUsername by mutableStateOf("")
-    var partnerDeviceCode by mutableStateOf("")
     var partnerId by mutableStateOf("")
     var assistProfileId by mutableStateOf<String?>(null)
     private var hostShown by mutableStateOf(false)
@@ -339,7 +337,7 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     val recent: List<RecentEntry> get() = snapshot.recentDevices().map {
         RecentEntry(it.name, deviceId = it.trustKey, path = snapshot.sourceKey(it.profileId), whenText = it.lastConnectedAt?.let(snapshot::recentTime).orEmpty())
     }
-    val favorites: List<FavoriteEntry> get() = snapshot.library.devices.filter { it.favorite }.map { FavoriteEntry(it.name, it.trustKey) }
+    val favorites: List<FavoriteEntry> get() = snapshot.partnerFavorites().map { FavoriteEntry(it.name, it.trustKey) }
     var settingsTab by mutableStateOf("general")
     var prefs: DesktopPrefs
         get() = DesktopPrefs(autostart = systemSettings.autoStart.value.enabled == true,
@@ -374,7 +372,7 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     var nowMillis by mutableStateOf(Clock.System.now().toEpochMilliseconds())
     val devices: List<DesktopDevice> get() = snapshot.desktopDevices()
     val local get() = DesktopDevice("local", snapshot.account.localDevice?.name ?: "本机", "win",
-        snapshot.connection.info != null, via = emptyList(), did = snapshot.connection.info?.deviceId.orEmpty())
+        snapshot.connection.info != null, via = emptyList(), did = snapshot.connection.info?.deviceId.orEmpty(), local = true)
     val localName get() = local.name
     val officialLineDefs get() = lines().filter { it.src == "official" }.map { Triple(it.id, it.name, it.base) }
     val tsLineDefs get() = lines().filter { it.src == "ts" }.map { Triple(it.id, it.name, it.base) }
@@ -522,6 +520,7 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     }
     fun isMineControlled(d: DesktopDevice): Boolean = snapshot.streaming && session?.deviceId == d.id
     fun openDevice(id: String) {
+        if (device(id)?.local == true) return
         val device = savedDevice(id) ?: return
         closeAllModals(); popover = null
         val shown = visibleDevices().firstOrNull { it.id == id }

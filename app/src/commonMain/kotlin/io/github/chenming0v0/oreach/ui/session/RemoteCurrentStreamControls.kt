@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -23,10 +24,10 @@ internal fun CurrentStreamControls(state: RemoteSessionState, text: Color = Remo
         val retry = config.currentStream?.options?.matches(config.nextPreference) == false && enabled
         if (retry) BasicText("应用已保存的画质", Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button) {
             state.applyCurrentStream()
-        }.padding(vertical = 10.dp), style = TextStyle(fontSize = 13.sp,
+        }.padding(vertical = 10.dp), style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 13.sp,
             color = if (enabled) text else muted))
         currentStreamLabel(config)?.let {
-            BasicText(it, style = TextStyle(fontSize = 12.sp, color = muted))
+            BasicText(it, style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.sp, color = muted))
         }
     }
 }

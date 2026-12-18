@@ -47,14 +47,18 @@ class AccountStore(
         val official = officialServer?.copy(source = IdentitySource.Official)
         val profiles = if (official == null) saved else saved.filterNot { it.id == official.id || it.url == official.url } + official
         val selected = stored { repository.selected() }.let { id -> profiles.firstOrNull { it.id == id } } ?: profiles.firstOrNull()
-        val cachedIdentity = official?.let { profile -> stored { repository.session(profile) }?.identity(profile, IdentityStatus.Unverified) }
+        val sessions = stored { profiles.associateWith { repository.session(it) } }
+        val cachedIdentities = sessions.mapNotNull { (profile, session) ->
+            session?.identity(profile, IdentityStatus.Unverified)
+        }
+        val cachedIdentity = cachedIdentities.firstOrNull { it.source == IdentitySource.Official }
         val cachedDevices = if (official != null && cachedIdentity != null) stored { readDeviceCache(secrets, official, cachedIdentity) } else null
-        val tokens = profiles.filter { stored { repository.token(it) } != null }.map { it.id }.toSet()
+        val tokens = sessions.filterValues { it != null }.keys.map { it.id }.toSet()
         mutable.value = AccountState(
             pausedProfileIds = profiles.filter { stored { repository.registrationPaused(it) } }.map { it.id }.toSet(),
             localDevice = localDevice?.checked() ?: stored { deviceRepository.load() },
             profiles = profiles, selectedId = selected?.id, busy = true, loaded = true,
-            identities = listOfNotNull(cachedIdentity), servers = if (official != null && cachedDevices != null) mapOf(official.id to cachedDevices) else emptyMap(),
+            identities = cachedIdentities, servers = if (official != null && cachedDevices != null) mapOf(official.id to cachedDevices) else emptyMap(),
             storedProfileIds = tokens, pinnedIdentityId = stored { repository.pinnedIdentity() }, now = nowMillis() / 1000,
         )
     }
@@ -228,7 +232,9 @@ class AccountStore(
             }
         }
         stored {
-            if (profile.source == IdentitySource.Official) secrets.write(profile.tokenKey, session.encode(profile)) else {
+            if (profile.source == IdentitySource.Official || session.refresh != null) {
+                secrets.write(profile.tokenKey, session.encode(profile))
+            } else {
                 repository.saveToken(profile, session.access)
                 repository.saveExpiry(profile, requireNotNull(session.expiry))
                 repository.saveLoginTime(profile, loginTime)
@@ -467,30 +473,32 @@ class AccountStore(
     }
 
     private suspend fun verify(profile: ServerProfile) {
+        var persistent = profile.source == IdentitySource.Official
         try {
             val saved = stored { repository.session(profile) } ?: throw InputFailure("unauthorized")
+            persistent = persistent || saved.refresh != null
             val session = backend.verifySession(profile, saved, nowMillis() / 1000)
-            if (profile.source == IdentitySource.Official && (saved.accountId == null || session.access != saved.access || session.username != saved.username))
+            if (persistent && (saved.accountId == null || session.access != saved.access || session.refresh != saved.refresh ||
+                    session.expiry != saved.expiry || session.username != saved.username))
                 stored { secrets.write(profile.tokenKey, session.encode(profile)) }
             accept(requireNotNull(session.identity(profile)))
             val server = mutable.value.servers[profile.id]
             if (server?.notice != null) setServerNotice(profile, null)
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (error: Exception) {
-            val official = profile.source == IdentitySource.Official
             if (error.credentialRejected()) {
-                if (official) {
+                if (persistent) {
                     try { retire(profile) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
                     stored { repository.clearToken(profile); secrets.delete(profile.deviceCacheKey) }
                 }
-                invalidate(profile.id, IdentityStatus.Expired, clearStored = official)
+                invalidate(profile.id, IdentityStatus.Expired, clearStored = persistent)
                 setServerNotice(profile, noticeForCode("unauthorized"))
             } else {
                 val notice = noticeFor(error)
-                if (official) mutable.value = mutable.value.copy(identities = mutable.value.identities.map {
+                if (persistent) mutable.value = mutable.value.copy(identities = mutable.value.identities.map {
                     if (it.id == profile.id) it.copy(status = IdentityStatus.Offline) else it
                 })
-                setServerNotice(profile, if (official && notice.code in setOf("timeout", "unavailable", "rate_limited", "io", "store_unavailable"))
+                setServerNotice(profile, if (persistent && notice.code in setOf("timeout", "unavailable", "rate_limited", "io", "store_unavailable"))
                     Notice("account_offline", "暂时离线，网络恢复后会自动验证账号。", notice.code) else notice)
             }
             throw error
@@ -509,7 +517,7 @@ class AccountStore(
             val identity = mutable.value.identities.firstOrNull { it.id == profile.id && it.validAt(nowMillis() / 1000) }
                 ?: throw InputFailure("unauthorized")
             val previousControl = mutable.value.controls[profile.id]?.takeUnless {
-                profile.source == IdentitySource.Official && it.expiresAt <= nowMillis() / 1000
+                it.expiresAt <= nowMillis() / 1000
             }
             val registered = control.ensure(profile, token, identity, mutable.value.localDevice ?: localDevice, previousControl)
             mutable.value = mutable.value.copy(controls = mutable.value.controls + (profile.id to registered))
@@ -521,7 +529,10 @@ class AccountStore(
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (error: Exception) {
             val notice = noticeFor(error)
-            if (profile.source != IdentitySource.Official && error.credentialRejected()) invalidate(profile.id, IdentityStatus.Expired)
+            if (profile.source != IdentitySource.Official && error.credentialRejected() &&
+                mutable.value.identities.none { it.id == profile.id && it.renewable }) {
+                invalidate(profile.id, IdentityStatus.Expired)
+            }
             setServerNotice(profile, notice)
         }
     }
@@ -569,7 +580,10 @@ class AccountStore(
                     mutable.value.controls + (profile.id to it.copy(notice = notice))
                 } ?: mutable.value.controls)
                 setServerNotice(profile, notice)
-                if (profile.source != IdentitySource.Official && error.credentialRejected()) invalidate(profile.id, IdentityStatus.Expired)
+                if (profile.source != IdentitySource.Official && error.credentialRejected() &&
+                    mutable.value.identities.none { it.id == profile.id && it.renewable }) {
+                    invalidate(profile.id, IdentityStatus.Expired)
+                }
             }
         }
     }

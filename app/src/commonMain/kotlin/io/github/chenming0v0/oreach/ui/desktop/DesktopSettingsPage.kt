@@ -49,7 +49,7 @@ fun SettingsPage(model: DesktopModel) {
                     }
                 }
             }
-            indicator.Track(model.settingsTab, c.primary, 3.dp, Modifier.align(Alignment.BottomStart))
+            indicator.Track(model.settingsTab, c.primary, 3.dp, Modifier.align(Alignment.BottomStart), maxWidth = 22.dp)
         }
         Spacer(Modifier.height(16.dp))
         Column(Modifier.fillMaxWidth().prototypeEnter(sequenceKey = model.settingsTab), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -121,7 +121,7 @@ private fun SystemSettingRow(settings: DesktopSystemSettingsState, key: DesktopS
     val value = state.value
     val c = OreachTheme.colors
     SettingRow(icon, title, value.error ?: value.unavailableReason ?: description, trailing = {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             when {
                 state.busy -> DTxt("处理中…", color = c.onSurface2, size = 13.5.sp)
                 value.unavailableReason != null -> DTxt("不可用", color = c.onSurface2, size = 13.5.sp)

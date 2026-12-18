@@ -18,9 +18,9 @@ data class LoginIdentity(
 ) {
     fun rememberedAt(now: Long): Boolean {
         if (validAt(now)) return true
-        if (source != IdentitySource.Official || status == IdentityStatus.Expired || status == IdentityStatus.SignedOut) return false
-        // 官方账号可在等待续期时保留。旧登录只能在原访问令牌有效期内保留离线身份。
-        return renewable || (status == IdentityStatus.Offline && expiresAt != null && expiresAt > now)
+        if (source == IdentitySource.Tailscale || status == IdentityStatus.Expired || status == IdentityStatus.SignedOut) return false
+        // 可续期账号可在等待续期时保留。旧登录只能在原访问令牌有效期内保留离线身份。
+        return renewable || (expiresAt != null && expiresAt > now)
     }
     fun validAt(now: Long): Boolean = status == IdentityStatus.Valid && (expiresAt == null || expiresAt > now)
 }

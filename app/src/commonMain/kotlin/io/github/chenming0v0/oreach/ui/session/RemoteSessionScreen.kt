@@ -51,6 +51,7 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -169,7 +170,7 @@ fun PhoneRemoteScreen(
                 !railVisible && !keyboardOpen && !editOverlay -> {
                     RemoteFab(
                         onClick = { state.openPanel(RemotePanelPage.MAIN) },
-                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 14.dp),
+                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 22.dp, end = 14.dp),
                     )
                 }
                 railVisible -> {
@@ -247,6 +248,7 @@ fun PhoneRemoteScreen(
                     state = state,
                     input = input,
                     onClose = closeKeyboard,
+                    onToast = onToast,
                     // 在 imePadding 外测量，包含切换栏和系统输入法占用的完整高度。
                     modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth()
                         .onSizeChanged { keyboardHeightPx = it.height }.then(panelSize),
@@ -273,8 +275,8 @@ fun PhoneRemoteScreen(
             if (state.stopRequested || state.runtime.stopping || state.runtime.error != null) {
                 Box(Modifier.fillMaxSize().background(Color(0x88000000)).clickable { }, contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        BasicText(state.runtime.error ?: "正在结束远控…", style = TextStyle(color = Color.White))
-                        if (state.runtime.error != null) SinkBox(onClick = onExit) { BasicText("重试停止", style = TextStyle(color = RemotePalette.blue)) }
+                        BasicText(state.runtime.error ?: "正在结束远控…", style = TextStyle(fontFamily = OreachTheme.type.fontFamily, color = Color.White))
+                        if (state.runtime.error != null) SinkBox(onClick = onExit) { BasicText("重试停止", style = TextStyle(fontFamily = OreachTheme.type.fontFamily, color = RemotePalette.blue)) }
                     }
                 }
             }
@@ -325,7 +327,7 @@ private fun MinimizedPlaceholder(
             Spacer(Modifier.height(14.dp))
             BasicText(
                 "远控已最小化 · 点此恢复",
-                style = TextStyle(fontSize = 13.sp, color = Color.White.copy(alpha = 0.7f)),
+                style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 13.sp, color = Color.White.copy(alpha = 0.7f)),
             )
         }
     }
@@ -358,8 +360,9 @@ private fun PhoneStage(
                 state = state,
                 modifier = Modifier.align(AbsoluteAlignment.TopLeft)
                     .absoluteOffset { insets.safeTopLeft }
-                    .padding(3.dp).prototypeEnter(2),
+                    .padding(26.dp).prototypeEnter(2),
                 compact = true,
+                withBackground = false,
             )
             // 左侧快捷热区仅使用已有黑边，画面内的触摸继续交给远端。
             val gutter = with(LocalDensity.current) { insets.leftGutterPx.toDp() }
@@ -443,7 +446,7 @@ private fun MouseButton(side: String, button: RemoteMouseButton, input: RemoteIn
         }
         .remotePress(input, buttons)
         .border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape), contentAlignment = Alignment.Center) {
-        MouseGlyph(side = side, size = 24.dp, tint = Color.White)
+        MouseGlyph(side = side, size = 22.dp, tint = Color.White)
     }
 }
 
@@ -452,7 +455,7 @@ private fun WheelCluster(input: RemoteInputController) {
     Column(
         modifier = Modifier
             .width(30.dp)
-            .height(66.dp)
+            .height(65.dp)
             .clip(RoundedCornerShape(15.dp))
             .background(Color(0x8C24242A))
             .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(15.dp))
@@ -493,7 +496,7 @@ private fun Badge(text: String, modifier: Modifier = Modifier, background: Color
             .clip(RoundedCornerShape(12.dp))
             .background(background)
             .padding(horizontal = 12.dp, vertical = 5.dp),
-        style = TextStyle(fontSize = 12.sp, color = Color.White),
+        style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.sp, color = Color.White),
     )
 }
 

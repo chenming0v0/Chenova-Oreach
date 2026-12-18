@@ -21,13 +21,13 @@ import io.github.chenming0v0.oreach.ui.theme.*
 internal fun ColumnScope.LoginPickContent(model: DesktopModel) {
     val c = OreachTheme.colors
     DialogTitle("登录")
-    DialogDesc("三种方式任选，也可以都登录。", 10.dp)
+    DialogDesc("三种方式任选，也可以都登录。")
     DDialogBody {
         Column(Modifier.prototypeEnter(0, PrototypeEnter.DialogItem)) { MethodRow("srv", c.srcOfficial, "官方账号", "永不收费，只做打洞", GuideTargetIds.LOGIN_OFFICIAL) { model.openModal(LoginOfficialModal()) } }
         Column(Modifier.prototypeEnter(1, PrototypeEnter.DialogItem)) { MethodRow("srv", c.srcServer, "自己的服务器", "自建默认带中继", GuideTargetIds.LOGIN_SERVER) { model.openModal(AddServerModal()) } }
         Column(Modifier.prototypeEnter(2, PrototypeEnter.DialogItem)) { MethodRow("srv", c.srcTs, "Tailscale", "不用装客户端，不占系统 VPN", GuideTargetIds.LOGIN_TS) { model.openModal(LoginTsModal()) } }
     }
-    BtnRow { DSecondaryButton("稍后再说", Modifier.weight(1f)) { model.closeModal() } }
+    BtnRow(top = 6.dp) { DSecondaryButton("稍后再说", Modifier.weight(1f)) { model.closeModal() } }
 }
 
 @Composable
@@ -43,7 +43,7 @@ internal fun ColumnScope.LoginOfficialContent(model: DesktopModel, m: LoginOffic
         return
     }
     DialogTitle("登录官方服务器")
-    DialogDesc("永不收费的公益后端，只做打洞，不提供中转。", 10.dp)
+    DialogDesc("永不收费的公益后端，只做打洞，不提供中转。")
     DDialogBody {
         DialogField("账号", m.account, { if (!m.busy) m.account = it }, "用户名")
         DialogField("密码", m.password, { if (!m.busy) m.password = it }, "密码", password = true)
@@ -176,14 +176,14 @@ internal fun ColumnScope.LoginTsContent(model: DesktopModel, m: LoginTsModal) {
     DialogDesc(if (waitingForBrowser) "请在浏览器完成授权，授权结果会自动更新。" else "只需登录 Tailscale，应用会自动给设备名添加 -mofo 后缀。")
     DDialogBody {
         if (waitingForBrowser) {
-            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 6.dp).clip(RoundedCornerShape(18.dp))
+            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 6.dp).clip(RoundedCornerShape(18.dp))
                 .background(if (colors.isDark) colors.surface3 else colors.surface2).heightIn(min = 80.dp)
                 .padding(horizontal = 16.dp, vertical = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 PrototypeRefreshMark(colors.srcTs)
                 Column(Modifier.weight(1f)) {
-                    DTxt(ts.loginUrl ?: "正在获取授权地址…", size = 13.5.sp, maxLines = 3)
-                    DTxt("正在接入 Tailnet…", size = 12.sp, color = colors.onSurface2)
+                    DTxt(ts.loginUrl ?: "正在获取授权地址…", size = 14.sp, lineHeight = 22.4.sp, maxLines = 3)
+                    DTxt("正在接入 Tailnet…", size = 12.5.sp, color = colors.onSurface2)
                 }
             }
             ts.loginUrl?.let { url ->

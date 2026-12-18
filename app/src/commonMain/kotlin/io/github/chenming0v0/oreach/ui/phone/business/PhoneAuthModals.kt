@@ -21,9 +21,9 @@ internal fun LoginPickModal(state: PhoneUiState) {
         DialogTitle("登录")
         DialogDesc("三种方式任选，也可以都登录。")
         DialogBody {
-            MethodRow(SourceKind.Official, "官方账号", "永不收费，只做打洞", modifier = Modifier.guide(GuideTargetIds.LOGIN_OFFICIAL).prototypeEnter(0, PrototypeEnter.DialogItem), verticalPadding = 12.dp) { state.push(PhoneModal.LoginOfficial()) }
-            MethodRow(SourceKind.Server, "自己的服务器", "自建默认带中继", modifier = Modifier.guide(GuideTargetIds.LOGIN_SERVER).prototypeEnter(1, PrototypeEnter.DialogItem), verticalPadding = 12.dp) { state.push(PhoneModal.AddServer()) }
-            MethodRow(SourceKind.Tailscale, "Tailscale", "不用装客户端，不占系统 VPN", modifier = Modifier.guide(GuideTargetIds.LOGIN_TS).prototypeEnter(2, PrototypeEnter.DialogItem), verticalPadding = 12.dp) { state.push(PhoneModal.LoginTs()) }
+            MethodRow(SourceKind.Official, "官方账号", "永不收费，只做打洞", modifier = Modifier.guide(GuideTargetIds.LOGIN_OFFICIAL).prototypeEnter(0, PrototypeEnter.DialogItem)) { state.push(PhoneModal.LoginOfficial()) }
+            MethodRow(SourceKind.Server, "自己的服务器", "自建默认带中继", modifier = Modifier.guide(GuideTargetIds.LOGIN_SERVER).prototypeEnter(1, PrototypeEnter.DialogItem)) { state.push(PhoneModal.AddServer()) }
+            MethodRow(SourceKind.Tailscale, "Tailscale", "不用装客户端，不占系统 VPN", modifier = Modifier.guide(GuideTargetIds.LOGIN_TS).prototypeEnter(2, PrototypeEnter.DialogItem)) { state.push(PhoneModal.LoginTs()) }
         }
         DialogButtons(top = 6.dp) { PhoneButton("稍后再说", Modifier.weight(1f), primary = false, onClick = state::pop) }
     }
@@ -42,7 +42,7 @@ internal fun LoginOfficialModal(state: PhoneUiState, modal: PhoneModal.LoginOffi
             ModalStatus(state, modal, "正在验证账号…")
             if (profile == null) ErrorText("当前构建未配置官方服务器")
         }
-        DialogButtons(top = 12.dp) {
+        DialogButtons {
             PhoneButton("取消", Modifier.weight(1f), primary = false, onClick = state::pop)
             PhoneButton("登录", Modifier.weight(1f), enabled = !modal.pending && profile != null) {
                 if (modal.account.isBlank() || modal.password.isBlank()) modal.error = "请填写账号和密码"

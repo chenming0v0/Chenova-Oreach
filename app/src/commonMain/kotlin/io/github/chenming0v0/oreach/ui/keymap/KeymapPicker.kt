@@ -13,16 +13,20 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -38,6 +42,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
+import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -46,9 +51,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.ui.session.Glyph
-import io.github.chenming0v0.oreach.ui.session.OreachSegmented
 import io.github.chenming0v0.oreach.ui.session.RemotePalette
-import io.github.chenming0v0.oreach.ui.session.SegmentOption
 import io.github.chenming0v0.oreach.ui.session.SinkBox
 import io.github.chenming0v0.oreach.ui.session.rememberLoopFraction
 import io.github.chenming0v0.oreach.ui.theme.LocalPrototypeMotion
@@ -97,11 +100,11 @@ internal fun KeymapPickPage(
                                 append("到画面")
                             }
                         },
-                        style = TextStyle(fontSize = 14.sp, color = Color.White.copy(alpha = 0.86f)),
+                        style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 14.sp, color = Color.White.copy(alpha = 0.86f)),
                     )
                 }
                 if (combo) {
-                    Row(Modifier.align(Alignment.CenterEnd), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.align(Alignment.CenterEnd).padding(end = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SmallAction("清空") { state.combo = emptyList() }
                         SmallAction("保存", primary = true, enabled = state.combo.size >= 2) {
                             val added = state.addCombo()
@@ -140,7 +143,7 @@ internal fun SmallAction(
             Modifier.padding(horizontal = 16.dp),
             contentAlignment = Alignment.Center,
         ) {
-            BasicText(label, style = TextStyle(fontSize = 13.sp, color = Color.White))
+            BasicText(label, style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 13.sp, color = Color.White))
         }
     }
 }
@@ -161,7 +164,7 @@ private fun ComboSlots(state: KeymapState) {
                 BasicText(
                     "+",
                     modifier = Modifier.width(16.dp),
-                    style = TextStyle(fontSize = 18.sp, color = Color.White.copy(alpha = 0.5f), textAlign = TextAlign.Center),
+                    style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 18.sp, color = Color.White.copy(alpha = 0.5f), textAlign = TextAlign.Center),
                 )
             }
             val keyLabel = state.combo.getOrNull(index)
@@ -201,10 +204,10 @@ private fun ComboSlots(state: KeymapState) {
             ) {
                 BasicText(
                     keyLabel ?: "请添加",
-                    style = TextStyle(
+                    style = TextStyle(fontFamily = OreachTheme.type.fontFamily,
                         fontSize = 13.sp,
                         fontWeight = if (filled) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (filled) Color.White else Color.White.copy(alpha = if (next) 0.8f else 0.4f),
+                        color = if (filled) Color.White else Color.White.copy(alpha = if (next) 0.8f else 0.5f),
                     ),
                 )
             }
@@ -241,7 +244,7 @@ private fun PickTabs(state: KeymapState, combo: Boolean) {
             ) {
                 BasicText(
                     label,
-                    style = TextStyle(
+                    style = TextStyle(fontFamily = OreachTheme.type.fontFamily,
                         fontSize = 13.sp,
                         fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
                         color = if (on) RemotePalette.blue else Color.White.copy(alpha = 0.62f),
@@ -375,15 +378,9 @@ private fun FullKeyboardBoard(
             modifier = Modifier.width(168.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            OreachSegmented(
-                options = listOf(SegmentOption("控制键"), SegmentOption("数字键")),
-                selectedIndex = if (state.side == KeymapSide.CTRL) 0 else 1,
-                onSelect = { state.side = if (it == 0) KeymapSide.CTRL else KeymapSide.NUM },
-                modifier = Modifier.fillMaxWidth(),
-                mini = true,
-                itemHeight = 35.dp,
-                trackColor = Color(0xFF242426),
-                indicatorMotion = tween(620, easing = OreachMotion.spring),
+            KeymapSideSegment(
+                state = state,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
             )
             val rows = if (state.side == KeymapSide.CTRL) sideCtrlRows else sideNumRows
             rows.forEach { row ->
@@ -410,6 +407,29 @@ private fun FullKeyboardBoard(
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KeymapSideSegment(state: KeymapState, modifier: Modifier = Modifier) {
+    val indicator = rememberPrototypeIndicator()
+    BoxWithConstraints(modifier.clip(RoundedCornerShape(9.dp)).background(Color.White.copy(alpha = 0.08f)).padding(2.dp)) {
+        indicator.Track(state.side, RemotePalette.blue, maxHeight, corner = 7.dp,
+            motion = tween(300, easing = OreachMotion.out))
+        Row(Modifier.fillMaxSize().selectableGroup()) {
+            listOf(KeymapSide.CTRL to "控制键", KeymapSide.NUM to "数字键").forEach { (side, label) ->
+                val selected = state.side == side
+                Box(indicator.anchor(side).weight(1f).fillMaxHeight().selectable(
+                    selected = selected,
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) { state.side = side }, contentAlignment = Alignment.Center) {
+                    BasicText(label, style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = Color.White.copy(alpha = if (selected) 1f else 0.7f)))
                 }
             }
         }
@@ -449,7 +469,7 @@ private fun BoardKey(
         if (label == "⌫") {
             Glyph("backspace", 16.dp, Color.White, 1.8f)
         } else {
-            BasicText(label, style = TextStyle(fontSize = 11.5.sp, color = Color.White))
+            BasicText(label, style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 11.5.sp, color = Color.White))
         }
     }
 }
@@ -513,7 +533,7 @@ private fun MouseBoard(
                         BasicText(
                             item.text,
                             modifier = Modifier.padding(top = 8.dp),
-                            style = TextStyle(fontSize = 12.sp, color = Color.White),
+                            style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.sp, color = Color.White),
                         )
                     }
                 }
@@ -559,10 +579,11 @@ private fun FnBoard(
                     BasicText(
                         label,
                         modifier = Modifier.padding(top = 8.dp),
-                        style = TextStyle(fontSize = 12.sp, color = Color.White),
+                        style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.sp, color = Color.White),
                     )
                 }
             }
+            repeat(6 - items.size) { Spacer(Modifier.weight(1f)) }
         }
         Spacer(Modifier.weight(2f))
     }
@@ -583,9 +604,15 @@ private fun TileButton(
         spring(stiffness = 900f),
         label = "tile",
     )
+    val scale by animateFloatAsState(
+        if (pressed) 0.94f else 1f,
+        spring(dampingRatio = 0.45f, stiffness = 900f),
+        label = "tile-scale",
+    )
     Box(
         modifier = modifier
             .height(92.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .prototypeEnter(stagger, PrototypeEnter.ListItem, title)
             .clip(RoundedCornerShape(14.dp))
             .background(bg)

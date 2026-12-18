@@ -19,7 +19,7 @@ internal fun RoutePickModal(state: PhoneUiState, modal: PhoneModal.RoutePick) {
     val serverReadings = snapshot.serverProbeReadings()
     BusinessDialog(wide = true, onDismiss = state::pop) {
         DialogTitle("默认线路")
-        DialogDesc("连接设备时默认走这条，连接前还能临时换")
+        DialogDesc("连接设备时默认走这条，连接前还能临时换", bottomPadding = 4.dp)
         DialogBody {
             SpinnerOption(state.isAuto(), c.primary, "bolt", "自动选择", "根据实际可用候选推荐", modifier = Modifier.guide(GuideTargetIds.ROUTE_AUTO)) {
                 state.submit(modal, UiAction.SelectRoute(null))
@@ -104,7 +104,7 @@ internal fun ConnectRouteModal(state: PhoneUiState, modal: PhoneModal.ConnectRou
     BusinessDialog(wide = true, onDismiss = state::pop) {
         DialogTitle("${modal.mode.label} · 选择线路")
         val bindingCount = state.devices.firstOrNull { it.id == modal.deviceId }?.via?.size ?: 1
-        DialogDesc(target?.let { "${it.name} · 已绑定 $bindingCount 个账号 · 只显示已登录的线路" } ?: "设备已不可用")
+        DialogDesc(target?.let { "${it.name} · 已绑定 $bindingCount 个账号 · 只显示已登录的线路" } ?: "设备已不可用", bottomPadding = 4.dp)
         DialogBody {
             if (busy) Box(Modifier.fillMaxWidth().guide(GuideTargetIds.PICK_LOADING)) { WaitingBox("正在查询可用线路…") }
             lines.groupBy { it.srcKey }.entries.forEachIndexed { groupIndex, (source, group) ->
@@ -164,13 +164,13 @@ internal fun DeviceInfoModal(state: PhoneUiState, modal: PhoneModal.DeviceInfo) 
                 val address = state.snapshot.tailnetAddress(saved.id, saved.profileId)
                 DialogRow(if (address == null) "设备 ID" else "Tailnet IP", address ?: saved.id)
                 val keys = device?.let(state::boundKeys) ?: listOf(state.snapshot.sourceKey(saved.profileId))
-                OptGroup("绑定账号 ${keys.size}", "")
+                DialogSection("绑定账号 ${keys.size}")
                 keys.forEach { key ->
                     val kind = when (key) { "official" -> SourceKind.Official; "ts" -> SourceKind.Tailscale; else -> SourceKind.Server }
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         PhoneTag(if (kind == SourceKind.Server) state.snapshot.phoneSourceLabel(saved.profileId) else kind.short, sourceColor(kind, colors))
-                        PText(state.accountName(key).ifBlank { "未登录" }, PhoneType.small)
+                        PText(state.accountName(key).ifBlank { "未登录" }, PhoneType.body)
                     }
                 }
             }
@@ -218,7 +218,7 @@ internal fun ConnectModal(state: PhoneUiState, modal: PhoneModal.Connect) {
         DialogTitle(if (modal.cancelling) "正在停止连接" else if (snapshot.streaming) "已连接" else if (modal.fail) "连接失败" else "正在连接")
         DialogDesc("${modal.targetName} · 经 ${modal.path.name}（${modal.path.label}）")
         DialogBody {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, top = 10.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 modal.pathHint?.let { PText(it, PhoneType.caption, colors.onSurface2) }
                 modal.path.stages.forEachIndexed { index, label ->
                     val done = snapshot.streaming || index < modal.stage
@@ -231,7 +231,7 @@ internal fun ConnectModal(state: PhoneUiState, modal: PhoneModal.Connect) {
                     }
                 }
             }
-            if (modal.fail && error != null) NoticeBox(error, warn = true, modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
+            if (modal.fail && error != null) NoticeBox(error, warn = true, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 14.dp))
             else ErrorText(error)
             if (modal.fail && modal.path.src == SourceKind.Official) {
                 Footnote("官方线路只打洞，不提供中转；如需中转，可尝试支持中继的自有服务器或 Tailscale。")
