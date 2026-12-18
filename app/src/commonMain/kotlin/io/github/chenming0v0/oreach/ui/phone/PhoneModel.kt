@@ -280,6 +280,7 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
         set(value) { perform(UiAction.SelectRoute(value)) }
     var filter by mutableStateOf("all")
     val collapsed = mutableStateMapOf<String, Boolean>()
+    internal val refreshPolicy = AssistRefreshPolicy()
     internal val favoriteCodes = FavoriteCodes()
     internal var invitation by mutableStateOf<AssistCode?>(null)
     internal var issuingInvitation by mutableStateOf(false)
@@ -350,6 +351,20 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
             value.account.identities.map { it.id to it.accountId }.toSet()) favoriteCodes.clear()
         favoriteCodes.retain(value)
         snapshot = value
+        if (refreshPolicy.ended(value) && !issuingInvitation) {
+            val previous = invitation
+            val profile = value.hostProfile()
+            invitation = null
+            if (refreshPolicy.automatic && previous != null && profile != null) {
+                issuingInvitation = true
+                perform(UiAction.IssueAssistCode(profile.profileId, custom = previous.custom, customOnly = previous.customOnly)) { result ->
+                    issuingInvitation = false
+                    if (snapshot.hostProfile()?.accountId == profile.accountId && snapshot.hostProfile()?.profileId == profile.profileId) {
+                        invitation = (result as? UiResult.Completed)?.assistCode
+                    }
+                }
+            }
+        }
         if (value.hostProtected) modals.toList().forEach(::finishDismiss)
         val openedDetail = detailId
         if (openedDetail != null && value.account.loaded && !value.account.busy && devices.none { it.id == openedDetail }) {

@@ -57,13 +57,14 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
     val invite = state.invitation
     val activeCode = invite?.takeIf { it.expiresAt > state.snapshot.nowMillis / 1000 }?.code
     val allowed = state.host.allow && activeCode != null
-    fun setInvitation(disable: Boolean) {
+    fun setInvitation(disable: Boolean, custom: String? = invite?.custom, customOnly: Boolean = invite?.customOnly == true) {
         val profile = host ?: return
         if (state.issuingInvitation) return
         state.issuingInvitation = true
-        state.perform(UiAction.IssueAssistCode(profile.profileId, disable)) { result ->
+        state.perform(UiAction.IssueAssistCode(profile.profileId, disable, custom, customOnly)) { result ->
             state.issuingInvitation = false
-            if (result is UiResult.Completed && state.snapshot.hostProfile()?.accountId == profile.accountId) {
+            if (result is UiResult.Completed && state.snapshot.hostProfile()?.accountId == profile.accountId &&
+                state.snapshot.hostProfile()?.profileId == profile.profileId) {
                 state.invitation = result.assistCode
                 state.host.show = false
             }
@@ -108,6 +109,7 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
                             }
                         }
                     }
+                    if (allowed) AssistModePicker(invite, state.issuingInvitation, state.refreshPolicy) { code, only -> setInvitation(false, code, only) }
                     RowDivider(insetStart = 0.dp)
                     HostRow(
                         label = "设备验证码",
@@ -125,7 +127,7 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
                         }
                     }
                 }
-                if (allowed) DialogLink("刷新临时验证码") { setInvitation(false) }
+                if (allowed && invite?.customOnly != true) DialogLink("刷新临时验证码") { setInvitation(false) }
             }
         }
         Column(

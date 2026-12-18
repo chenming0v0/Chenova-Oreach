@@ -66,7 +66,7 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
             connections.disableAssistance(action.profileId)
             UiResult.Completed("已关闭协助")
         } else if (profile?.listeningAt(clock() / 1000) != true || !media.available(MediaRole.Host)) UiResult.Unavailable("本机被控尚未就绪")
-        else UiResult.Completed("验证码已生成", assistCode = connections.issueAssistCode(action.profileId))
+        else UiResult.Completed("验证码已生成", assistCode = connections.issueAssistCode(action.profileId, action.custom, action.customOnly))
     }
     is UiAction.Discover -> discover(action.device, action.port)
     is UiAction.CancelDiscovery -> connectionGate.withLock {
@@ -113,8 +113,8 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
             }) return@withLock UiResult.Unavailable("请先登录伙伴所在的服务器")
         if (!connections.state.value.canStart || media.state.value.retainsResources) return@withLock UiResult.Unavailable("请先结束当前连接")
         if (!media.available(MediaRole.Client)) return@withLock UiResult.Unavailable(media.state.value.platform.clientReason)
-        if (!action.username.matches(Regex("[0-9]{9}")) || !action.deviceCode.matches(Regex("[A-Z0-9]{10}")))
-            return@withLock UiResult.Unavailable("请填写九位设备 ID 和十位设备验证码")
+        if (!action.username.matches(Regex("[0-9]{9}")) || !validAssistCode(action.deviceCode))
+            return@withLock UiResult.Unavailable("请填写九位设备 ID 和设备验证码")
         if (state.value.isOwnedDevice(SavedDevice(action.username, "", action.profileId)))
             return@withLock UiResult.Unavailable("名下设备请在我的设备中连接")
         if (action.verifyOnly) {

@@ -38,11 +38,11 @@ fun AssistContent(model: DesktopModel, m: AssistModal) {
             }
         }
     } else {
-        DialogField("设备验证码", m.code, { if (!m.busy) m.code = it.trim().uppercase().take(10) },
-            "请输入十位设备验证码", password = true)
+        DialogField("设备验证码", m.code, { if (!m.busy) m.code = it.trim().take(16) },
+            "请输入设备验证码", password = true)
         BtnRow {
             DSecondaryButton("取消", Modifier.weight(1f)) { model.closeModal() }
-            DPrimaryButton("验证", Modifier.weight(1f), enabled = !m.busy && m.code.length == 10) {
+            DPrimaryButton("验证", Modifier.weight(1f), enabled = !m.busy && io.github.chenming0v0.oreach.domain.validAssistCode(m.code)) {
                 model.submit(m, UiAction.Assist(profile, m.id, m.code, verifyOnly = true)) { m.stage = "route" }
             }
         }

@@ -43,6 +43,9 @@ enum Input {
         profile_id: String,
         #[serde(default)]
         disable: bool,
+        custom_code: Option<String>,
+        #[serde(default)]
+        custom_only: bool,
     },
     Sessions {
         profile_id: String,
@@ -154,20 +157,31 @@ impl Engine {
             Input::IssueAssistCode {
                 profile_id,
                 disable,
+                custom_code,
+                custom_only,
             } => {
                 let p = self.control.get(&profile_id)?;
                 if disable {
                     p.assist_invitation.lock().map_err(|_| Error::io())?.take();
-                    return Ok(json!({"disabled": true}));
+                    return p.api(
+                        "POST",
+                        &format!("/v0/devices/{}/assist_code", self.identity.device_id()),
+                        Some(json!({"disable":true})),
+                        None,
+                    );
                 }
                 if !self.media_ready(true) || !p.same_account_host {
                     return Err(Error::new("unsupported", "本机被控尚未就绪"));
                 }
                 let mut local = p.assist_invitation.lock().map_err(|_| Error::io())?;
+                let body = match custom_code {
+                    Some(code) => json!({"custom_code":code,"custom_only":custom_only}),
+                    None => json!({}),
+                };
                 let value = p.api(
                     "POST",
                     &format!("/v0/devices/{}/assist_code", self.identity.device_id()),
-                    Some(json!({})),
+                    Some(body),
                     None,
                 )?;
                 let challenge = control_plane::text(&value, "challenge_id")?;

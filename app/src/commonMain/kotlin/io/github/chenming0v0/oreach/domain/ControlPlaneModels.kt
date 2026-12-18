@@ -27,7 +27,13 @@ internal class LocalDeviceRepository(private val secrets: SecretStore) {
     }.toString())
 }
 
-class AssistCode(val code: String, val expiresAt: Long, val assistId: String? = null) {
+internal fun validCustomCode(code: String) = code.matches(Regex("[A-Za-z0-9]{8,16}")) &&
+    code.any { it.isDigit() } && code.any { it.isLetter() }
+
+internal fun validAssistCode(code: String) = validCustomCode(code) || code.matches(Regex("[A-Z0-9]{10}"))
+
+class AssistCode(val code: String, val expiresAt: Long, val assistId: String? = null,
+    val custom: String? = null, val customOnly: Boolean = false) {
     fun invitation(): String = "使用 网易UU远程 即可对我发起远程协助\n设备ID：$assistId\n设备验证码：$code"
 }
 

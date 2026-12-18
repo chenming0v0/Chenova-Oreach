@@ -38,13 +38,13 @@ internal fun AssistModal(state: PhoneUiState, modal: PhoneModal.Assist) {
             }
         } else {
             DialogBody {
-                PhoneTextField(modal.code, { if (!modal.pending) modal.code = it.trim().uppercase().take(10) },
-                    "请输入十位设备验证码", password = true)
+                PhoneTextField(modal.code, { if (!modal.pending) modal.code = it.trim().take(16) },
+                    "请输入设备验证码", password = true)
                 ErrorText(modal.error)
             }
             DialogButtons {
                 PhoneButton("取消", Modifier.weight(1f), primary = false, onClick = state::pop)
-                PhoneButton("验证", Modifier.weight(1f), enabled = !modal.pending && modal.code.length == 10) {
+                PhoneButton("验证", Modifier.weight(1f), enabled = !modal.pending && io.github.chenming0v0.oreach.domain.validAssistCode(modal.code)) {
                     state.submit(modal, UiAction.Assist(profile, modal.partnerId, modal.code, verifyOnly = true)) {
                         modal.stage = "route"
                     }

@@ -234,12 +234,21 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
         if (!result.flag("disabled")) throw InputFailure("invalid_response")
     }
 
-    suspend fun issueAssistCode(profileId: String): AssistCode {
-        val reply = call("control_plane", buildJsonObject { put("op", "issue_assist_code"); put("profile_id", profileId) })
+    suspend fun issueAssistCode(profileId: String, custom: String? = null, customOnly: Boolean = false): AssistCode {
+        if (custom != null && !validCustomCode(custom)) throw InputFailure("invalid_input")
+        val reply = call("control_plane", buildJsonObject {
+            put("op", "issue_assist_code")
+            put("profile_id", profileId)
+            if (custom != null) {
+                put("custom_code", custom)
+                put("custom_only", customOnly)
+            }
+        })
         val code = reply.requiredText("verification_code")
         val expires = reply.integer("expires_at") ?: throw InputFailure("invalid_response")
         if (!Regex("[0-9A-Z]{10}").matches(code) || expires <= nowMillis() / 1000) throw InputFailure("invalid_response")
-        return AssistCode(code, expires, reply.text("assist_id")?.takeIf { it.matches(Regex("[0-9]{9}")) })
+        val id = reply.text("assist_id")?.takeIf { it.matches(Regex("[0-9]{9}")) } ?: throw InputFailure("unsupported")
+        return AssistCode(if (customOnly) requireNotNull(custom) else code, expires, id, custom, customOnly)
     }
 
     suspend fun verifyAssistCode(profileId: String, id: String, code: String) {

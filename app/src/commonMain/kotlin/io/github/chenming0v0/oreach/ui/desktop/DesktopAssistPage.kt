@@ -59,13 +59,14 @@ fun AssistPage(model: DesktopModel) {
     val invite = model.invitation
     val activeCode = invite?.takeIf { it.expiresAt > model.snapshot.nowMillis / 1000 }?.code
     val allowed = model.host.allow && activeCode != null
-    fun setInvitation(disable: Boolean) {
+    fun setInvitation(disable: Boolean, custom: String? = invite?.custom, customOnly: Boolean = invite?.customOnly == true) {
         val profile = local ?: return
         if (model.issuingInvitation) return
         model.issuingInvitation = true
-        model.perform(UiAction.IssueAssistCode(profile.profileId, disable)) { result ->
+        model.perform(UiAction.IssueAssistCode(profile.profileId, disable, custom, customOnly)) { result ->
             model.issuingInvitation = false
-            if (result is UiResult.Completed && model.snapshot.hostProfile()?.accountId == profile.accountId) {
+            if (result is UiResult.Completed && model.snapshot.hostProfile()?.accountId == profile.accountId &&
+                model.snapshot.hostProfile()?.profileId == profile.profileId) {
                 model.invitation = result.assistCode
                 model.host = model.host.copy(show = false)
             }
@@ -97,6 +98,7 @@ fun AssistPage(model: DesktopModel) {
                         color = c.onSurface2, size = 13.5.sp, lineHeight = 22.275.sp,
                     )
                 } else {
+                    if (allowed) AssistModePicker(invite, model.issuingInvitation, model.refreshPolicy) { code, only -> setInvitation(false, code, only) }
                     val account: @Composable () -> Unit = {
                         HostValue("本设备 ID", invite?.assistId?.chunked(3)?.joinToString(" ") ?: "待生成")
                     }
@@ -115,7 +117,7 @@ fun AssistPage(model: DesktopModel) {
                                 if (model.host.allow && activeCode != null) DIconButton(if (model.host.show) "eye-off" else "eye",
                                     onClick = { model.host = model.host.copy(show = !model.host.show) }, iconSize = 18.dp,
                                     tint = c.onSurface2, label = if (model.host.show) "隐藏设备验证码" else "显示设备验证码")
-                                DIconButton("refresh", onClick = if (!allowed || model.issuingInvitation) null else ({ setInvitation(false) }),
+                                if (invite?.customOnly != true) DIconButton("refresh", onClick = if (!allowed || model.issuingInvitation) null else ({ setInvitation(false) }),
                                     iconSize = 18.dp, tint = c.onSurface2, label = "生成或刷新设备验证码")
                             }
                         }

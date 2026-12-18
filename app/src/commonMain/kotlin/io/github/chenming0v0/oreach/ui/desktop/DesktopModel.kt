@@ -325,6 +325,7 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     val collapsedSide = mutableStateMapOf<String, Boolean>()
     val collapsedGroups = mutableStateMapOf<String, Boolean>()
     var bannerVisible by mutableStateOf(true)
+    internal val refreshPolicy = AssistRefreshPolicy()
     internal val favoriteCodes = FavoriteCodes()
     internal var invitation by mutableStateOf<AssistCode?>(null)
     internal var issuingInvitation by mutableStateOf(false)
@@ -422,6 +423,20 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
             value.account.identities.map { it.id to it.accountId }.toSet()) favoriteCodes.clear()
         favoriteCodes.retain(value)
         snapshot = value
+        if (refreshPolicy.ended(value) && !issuingInvitation) {
+            val previous = invitation
+            val profile = value.hostProfile()
+            invitation = null
+            if (refreshPolicy.automatic && previous != null && profile != null) {
+                issuingInvitation = true
+                perform(UiAction.IssueAssistCode(profile.profileId, custom = previous.custom, customOnly = previous.customOnly)) { result ->
+                    issuingInvitation = false
+                    if (snapshot.hostProfile()?.accountId == profile.accountId && snapshot.hostProfile()?.profileId == profile.profileId) {
+                        invitation = (result as? UiResult.Completed)?.assistCode
+                    }
+                }
+            }
+        }
         if (value.hostProtected) {
             popover = null
             // 收起旧配置弹窗时不触发连接弹窗的停止动作。
@@ -429,7 +444,7 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
             modals.clear()
         }
         if (!initialViewResolved && value.account.loaded && !value.account.busy) {
-            val visible = visibleDevices()
+            val visible = visibleDevices().filterNot { it.local }
             val first = visible.firstOrNull { it.online } ?: visible.firstOrNull()
             val engineInfo = value.connection.info
             val tailnetSettled = value.tailscale.initialized || value.tailscale.notice != null ||
