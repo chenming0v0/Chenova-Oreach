@@ -42,6 +42,11 @@ class DeviceLibrary(private val secrets: SecretStore, private val scope: Corouti
         }
     }
 
+    fun saveFavorite(device: SavedDevice) = update {
+        val existing = mutable.value.devices.firstOrNull { it.trustKey == device.trustKey } ?: device
+        replace(existing.copy(name = device.name, favorite = true))
+    }
+
     fun toggleFavorite(device: SavedDevice) = update {
         val previous = mutable.value.devices.firstOrNull { it.trustKey == device.trustKey } ?: device
         replace(previous.copy(favorite = !previous.favorite))

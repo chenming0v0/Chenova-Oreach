@@ -184,7 +184,8 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
     is UiAction.ToggleFavorite -> if (state.value.isOwnedDevice(action.device)) {
         UiResult.Unavailable("名下设备请在我的设备中连接")
     } else {
-        library.toggleFavorite(action.device).join()
+        if (action.save) library.saveFavorite(action.device).join()
+        else library.toggleFavorite(action.device).join()
         library.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Completed("收藏已更新")
     }
     UiAction.ClearRecent -> { library.clearRecent().join(); library.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Completed("最近连接记录已清除") }

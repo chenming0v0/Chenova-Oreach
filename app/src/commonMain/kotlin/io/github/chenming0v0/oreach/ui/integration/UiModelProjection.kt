@@ -105,6 +105,24 @@ internal fun UiSnapshot.isOwnedDevice(device: SavedDevice): Boolean =
     }
 
 internal fun UiSnapshot.partnerFavorites() = library.devices.filter { it.favorite && !isOwnedDevice(it) }
+    .map { if (it.name == it.id) it.copy(name = "伙伴设备") else it }
+
+internal class FavoriteCodes {
+    private val codes = mutableMapOf<String, String>()
+
+    fun retain(snapshot: UiSnapshot) {
+        val visible = snapshot.partnerFavorites().map { it.trustKey }.toSet()
+        codes.keys.retainAll(visible)
+    }
+
+    fun read(device: SavedDevice) = codes[device.trustKey].orEmpty()
+
+    fun save(device: SavedDevice, code: String) {
+        if (code.isEmpty()) codes.remove(device.trustKey) else codes[device.trustKey] = code
+    }
+
+    fun clear() = codes.clear()
+}
 
 internal fun UiSnapshot.recentDevices(): List<SavedDevice> = library.devices.filter {
     it.lastConnectedAt != null && !isOwnedDevice(it)

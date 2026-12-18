@@ -70,6 +70,10 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
     val favoritesModal = modal as? PhoneModal.Favorites
     var editingFavorite by remember(modal) { mutableStateOf(false) }
     var showSourcePicker by remember(modal) { mutableStateOf(false) }
+    var selectedFavorite by remember(modal) { mutableStateOf<SavedDevice?>(null) }
+    var note by remember(modal) { mutableStateOf("") }
+    var code by remember(modal) { mutableStateOf("") }
+    val editing = selectedFavorite
     val input = state.partnerId.trim()
     val currentProfileId = favoritesModal?.profileId ?: state.assistProfileId
     val favoriteSources = if (favoritesModal != null && input.matches(Regex("[0-9]{9}"))) {
@@ -93,7 +97,13 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
         DialogTitle(if (favorites) "收藏设备" else "最近连接")
         if (favorites && !editingFavorite) DialogDesc("选择已收藏的设备")
         else Spacer(Modifier.height(6.dp))
-        if (editingFavorite && favoritesModal != null) DialogBody {
+        if (editing != null) DialogBody {
+            DialogRow("设备 ID", editing.id)
+            PhoneTextField(note, { note = it }, "备注名称（可选）")
+            Spacer(Modifier.height(10.dp))
+            PhoneTextField(code, { code = it.trim().take(16) }, "设备验证码（可选）", password = true)
+            ModalStatus(state, modal)
+        } else if (editingFavorite && favoritesModal != null) DialogBody {
             when {
                 favoriteSources.isEmpty() -> Footnote("当前没有可收藏的账号", Modifier.fillMaxWidth(), center = true)
                 pickingSource -> {
@@ -163,11 +173,26 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
                                     state.assistProfileId = device.profileId
                                     if (identities.none { it.id == device.profileId }) {
                                         state.toast("请登录伙伴所在的服务器")
-                                    } else if (state.partnerId.matches(Regex("[0-9]{9}"))) state.startAssistLookup(state.partnerId)
+                                    } else if (state.partnerId.matches(Regex("[0-9]{9}"))) {
+                                        state.startAssistLookup(state.partnerId).code = state.favoriteCodes.read(device)
+                                    }
                                 }
                             }
                         }) {
-                        if (favorites) PhoneIconButton("trash", iconSize = 18.dp, label = "取消收藏") { state.submit(modal, UiAction.ToggleFavorite(device)) }
+                        if (favorites) {
+                            var more by remember { mutableStateOf(false) }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (more) {
+                                    DialogLink("编辑") {
+                                        selectedFavorite = device
+                                        note = device.name
+                                        code = state.favoriteCodes.read(device)
+                                    }
+                                    DialogLink("删除") { state.submit(modal, UiAction.ToggleFavorite(device)) }
+                                }
+                                PhoneIconButton("more", label = "更多操作") { more = !more }
+                            }
+                        }
                         else device.lastConnectedAt?.let { PText(state.snapshot.recentTime(it), PhoneType.label, OreachTheme.colors.onSurface2) }
                     }
                 }
@@ -181,7 +206,16 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         DialogButtons {
-            if (editingFavorite) {
+            if (editing != null) {
+                PhoneButton("保存修改", Modifier.weight(1f), enabled = !modal.pending) {
+                    val saved = editing.copy(name = note.trim().ifEmpty { "伙伴设备" })
+                    state.submit(modal, UiAction.ToggleFavorite(saved, save = true)) {
+                        state.favoriteCodes.save(saved, code)
+                        code = ""
+                        selectedFavorite = null
+                    }
+                }
+            } else if (editingFavorite) {
                 PhoneButton("取消新增", Modifier.weight(1f), primary = false, enabled = !modal.pending, onClick = ::resetFavoriteDraft)
                 if (!pickingSource && candidate != null) {
                     PhoneButton("收藏", Modifier.weight(1f), enabled = !modal.pending) {

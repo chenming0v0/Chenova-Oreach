@@ -235,7 +235,7 @@ class AppsModal(val deviceId: String, selected: Set<String> = emptySet()) : Desk
     var selected by mutableStateOf(selected)
 }
 class HowAddModal : DesktopModal()
-class FavNewModal(id: String = "", code: String = "", name: String = "", err: String? = null) : DesktopModal() {
+class FavNewModal(id: String = "", code: String = "", name: String = "", err: String? = null, val editing: Boolean = false) : DesktopModal() {
     var id by mutableStateOf(id)
     var code by mutableStateOf(code)
     var profileId by mutableStateOf<String?>(null)
@@ -325,6 +325,7 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     val collapsedSide = mutableStateMapOf<String, Boolean>()
     val collapsedGroups = mutableStateMapOf<String, Boolean>()
     var bannerVisible by mutableStateOf(true)
+    internal val favoriteCodes = FavoriteCodes()
     internal var invitation by mutableStateOf<AssistCode?>(null)
     internal var issuingInvitation by mutableStateOf(false)
     var partnerId by mutableStateOf("")
@@ -417,6 +418,9 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
         routeHistory.record(value)
         if (value.hostProfile()?.accountId != snapshot.hostProfile()?.accountId ||
             value.hostProfile()?.profileId != snapshot.hostProfile()?.profileId) invitation = null
+        if (snapshot.account.identities.map { it.id to it.accountId }.toSet() !=
+            value.account.identities.map { it.id to it.accountId }.toSet()) favoriteCodes.clear()
+        favoriteCodes.retain(value)
         snapshot = value
         if (value.hostProtected) {
             popover = null
@@ -553,6 +557,7 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
             is LoginTsModal -> m.key = ""
             is AddServerModal -> m.pwd = ""
             is ServerDetailModal -> m.password = ""
+            is FavNewModal -> m.code = ""
             is AssistModal -> { m.code = ""; m.key = "" }
 
             else -> Unit

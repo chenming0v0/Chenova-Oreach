@@ -12,7 +12,10 @@ fun openAssist(model: DesktopModel, rawId: String) {
     model.partnerId = id
     val profiles = model.snapshot.assistanceProfiles()
     model.openModal(AssistModal(id).apply {
-        profileId = profiles.firstOrNull { it.id == model.assistProfileId }?.id ?: profiles.firstOrNull()?.id
+        profileId = model.assistProfileId ?: profiles.firstOrNull()?.id
+        model.snapshot.partnerFavorites().firstOrNull { it.id == id && it.profileId == profileId }?.let {
+            code = model.favoriteCodes.read(it)
+        }
     })
 }
 

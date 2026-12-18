@@ -61,7 +61,7 @@ sealed interface UiAction {
     data class SendInput(val input: UiInput, val target: MediaTarget? = null, val token: InputPauseToken? = null) : UiAction
     data class SetTheme(val mode: ThemeMode) : UiAction
     data class SetHostProtection(val enabled: Boolean) : UiAction
-    data class ToggleFavorite(val device: SavedDevice) : UiAction
+    data class ToggleFavorite(val device: SavedDevice, val save: Boolean = false) : UiAction
     data class Window(val action: UiWindowAction) : UiAction
     data class Unsupported(val feature: String) : UiAction
 }

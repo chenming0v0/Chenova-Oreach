@@ -3,7 +3,7 @@ package io.github.chenming0v0.oreach.ui.desktop
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -29,24 +29,47 @@ internal fun ProfileChoice(model: DesktopModel, selected: String?, includeTailne
 
 @Composable
 internal fun FavNewContent(model: DesktopModel, m: FavNewModal) {
-    DialogTitle("添加收藏设备")
+    DialogTitle(if (m.editing) "编辑收藏设备" else "添加收藏设备")
     Spacer(Modifier.height(12.dp))
-    DialogField("设备 ID", m.id, { m.id = it }, "请输入设备 ID")
+    if (m.editing) DialogRow("设备 ID", m.id, mono = true)
+    else DialogField("设备 ID", m.id, { raw -> m.id = raw.filter { it in '0'..'9' }.take(9) }, "请输入九位设备 ID")
+    DialogField("设备验证码（可选）", m.code, { m.code = it.trim().take(16) }, password = true)
     DialogField("备注名称（可选）", m.name, { m.name = it }, "请输入名称")
-    ProfileChoice(model, m.profileId, includeTailnet = false) { m.profileId = it }
+    if (!m.editing) ProfileChoice(model, m.profileId, includeTailnet = false) { m.profileId = it }
     BtnRow {
         DSecondaryButton("取消", Modifier.weight(1f)) { model.closeModal() }
-        DPrimaryButton("添加", Modifier.weight(1f), enabled = !m.busy) {
+        DPrimaryButton(if (m.editing) "保存修改" else "添加", Modifier.weight(1f), enabled = !m.busy) {
             val id = m.id.trim()
             val profile = m.profileId
             if (!id.matches(Regex("[0-9]{9}")) || model.snapshot.assistanceProfiles().none { it.id == profile }) m.error = "请填写设备 ID 并选择已登录账号"
             else {
                 val device = SavedDevice(id, m.name.trim().ifEmpty { "伙伴设备" }, profile)
-                if (model.snapshot.library.devices.any { it.trustKey == device.trustKey && it.favorite }) m.error = "这台设备已收藏"
-                else model.submit(m, UiAction.ToggleFavorite(device)) { model.dismiss(m) }
+                if (!m.editing && model.snapshot.library.devices.any { it.trustKey == device.trustKey && it.favorite }) m.error = "这台设备已收藏"
+                else {
+                    val code = m.code
+                    model.submit(m, UiAction.ToggleFavorite(device, save = true)) {
+                        model.favoriteCodes.save(device, code)
+                        model.dismiss(m)
+                    }
+                }
             }
         }
     }
+}
+
+@Composable
+internal fun FavoriteActions(model: DesktopModel, device: SavedDevice) {
+    var expanded by remember(device.trustKey) { mutableStateOf(false) }
+    if (expanded) {
+        DSmallButton("编辑") {
+            expanded = false
+            model.openModal(FavNewModal(device.id, model.favoriteCodes.read(device), device.name, editing = true).apply {
+                profileId = device.profileId
+            })
+        }
+        DSmallButton("删除设备") { model.toggleFavorite(device.trustKey) }
+    }
+    DIconButton("more", onClick = { expanded = !expanded }, iconSize = 18.dp, label = "更多操作")
 }
 
 @Composable
@@ -57,9 +80,9 @@ internal fun FavoritesContent(model: DesktopModel) {
         val device = model.snapshot.savedDevice(favorite.id) ?: return@forEach
         Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f).clickable { model.assistProfileId = device.profileId; openAssist(model, device.id) }) {
-                DTxt(device.name, size = 16.sp)
+                DTxt(favorite.name, size = 16.sp)
             }
-            DIconButton("trash", onClick = { model.toggleFavorite(device.trustKey) }, iconSize = 18.dp)
+            FavoriteActions(model, device)
         }
     }
     if (model.favorites.isEmpty()) DialogDesc("还没有收藏设备")
