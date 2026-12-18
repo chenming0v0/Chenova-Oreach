@@ -280,6 +280,8 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
         set(value) { perform(UiAction.SelectRoute(value)) }
     var filter by mutableStateOf("all")
     val collapsed = mutableStateMapOf<String, Boolean>()
+    internal var invitation by mutableStateOf<AssistCode?>(null)
+    internal var issuingInvitation by mutableStateOf(false)
     var partnerId by mutableStateOf("")
     val host = HostState({ snapshot.hostProfile() }, { snapshot.nowMillis })
     val recent get() = snapshot.recentDevices().map {
@@ -341,6 +343,8 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
     }
     fun applySnapshot(value: UiSnapshot) {
         routeHistory.record(value)
+        if (value.hostProfile()?.accountId != snapshot.hostProfile()?.accountId ||
+            value.hostProfile()?.profileId != snapshot.hostProfile()?.profileId) invitation = null
         snapshot = value
         if (value.hostProtected) modals.toList().forEach(::finishDismiss)
         val openedDetail = detailId

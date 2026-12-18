@@ -41,6 +41,8 @@ enum Input {
     },
     IssueAssistCode {
         profile_id: String,
+        #[serde(default)]
+        disable: bool,
     },
     Sessions {
         profile_id: String,
@@ -149,8 +151,15 @@ impl Engine {
                     None,
                 )
             }
-            Input::IssueAssistCode { profile_id } => {
+            Input::IssueAssistCode {
+                profile_id,
+                disable,
+            } => {
                 let p = self.control.get(&profile_id)?;
+                if disable {
+                    p.assist_invitation.lock().map_err(|_| Error::io())?.take();
+                    return Ok(json!({"disabled": true}));
+                }
                 if !self.media_ready(true) || !p.same_account_host {
                     return Err(Error::new("unsupported", "本机被控尚未就绪"));
                 }

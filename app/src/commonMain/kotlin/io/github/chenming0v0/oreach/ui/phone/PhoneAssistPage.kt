@@ -54,18 +54,87 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
     val host = state.snapshot.hostProfile()
     val profiles = state.snapshot.assistanceProfiles()
     val source = profiles.firstOrNull { it.id == state.assistProfileId } ?: profiles.firstOrNull()
-    var invite by remember(host?.profileId) { mutableStateOf<AssistCode?>(null) }
-    val activeCode = invite?.takeIf { state.host.allow && it.expiresAt > state.snapshot.nowMillis / 1000 }?.code
+    val invite = state.invitation
+    val activeCode = invite?.takeIf { it.expiresAt > state.snapshot.nowMillis / 1000 }?.code
+    val allowed = state.host.allow && activeCode != null
+    fun setInvitation(disable: Boolean) {
+        val profile = host ?: return
+        if (state.issuingInvitation) return
+        state.issuingInvitation = true
+        state.perform(UiAction.IssueAssistCode(profile.profileId, disable)) { result ->
+            state.issuingInvitation = false
+            if (result is UiResult.Completed && state.snapshot.hostProfile()?.accountId == profile.accountId) {
+                state.invitation = result.assistCode
+                state.host.show = false
+            }
+        }
+    }
     val clipboard = LocalClipboardManager.current
     PhonePageColumn {
         LargeTitle("远程协助")
         Column(
             Modifier.fillMaxWidth().prototypeEnter(0, PrototypeEnter.Page, state.tab).clip(RoundedCornerShape(24.dp)).background(c.surface)
-                .padding(start = 22.dp, end = 22.dp, top = if (shortViewport) 16.dp else 24.dp, bottom = 20.dp),
+                .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 14.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                PText("本设备", PhoneType.dialogTitle.copy(fontSize = 19.sp), modifier = Modifier.weight(1f).semantics { heading() })
+                if (home != null) {
+                    PText("允许他人远程协助", PhoneType.small)
+                    Spacer(Modifier.width(10.dp))
+                    PhoneSwitch(allowed, { setInvitation(allowed) }, enabled = !state.issuingInvitation, label = "允许他人远程协助")
+                }
+            }
+            if (home == null) {
+                Spacer(Modifier.height(12.dp))
+                PText(
+                    when {
+                        !signed -> "登录后，同账号设备可直接连接本机。"
+                        state.identities().all { it.kind == SourceKind.Tailscale } -> "同账号设备可从设备列表通过 Tailscale 连接本机。"
+                        else -> "本机尚未登记，请查看服务器状态。"
+                    },
+                    PhoneType.small.copy(lineHeight = 22.275.sp), c.onSurface2, Modifier.guide(GuideTargetIds.ASSIST_TS_ONLY),
+                )
+            } else {
+                Column(
+                    Modifier.fillMaxWidth().padding(top = 16.dp).guide(GuideTargetIds.ASSIST_HOST)
+                        .graphicsLayer { alpha = if (allowed) 1f else 0.4f }
+                        .clip(RoundedCornerShape(16.dp)).background(c.surface2),
+                ) {
+                    HostRow("本设备 ID", invite?.assistId?.chunked(3)?.joinToString(" ") ?: "待生成") {
+                        if (state.host.allow && activeCode != null && invite?.assistId != null) {
+                            PhoneIconButton("share", label = "复制并分享") {
+                                invite?.let { clipboard.setText(AnnotatedString(it.invitation())) }
+                                state.toast("设备 ID 和验证码已复制")
+                            }
+                        }
+                    }
+                    RowDivider(insetStart = 0.dp)
+                    HostRow(
+                        label = "设备验证码",
+                        value = if (allowed && state.host.show) activeCode.orEmpty() else "••••••••••",
+                        prominent = activeCode != null,
+                    ) {
+                        if (allowed) PhoneIconButton(if (state.host.show) "eye-off" else "eye", label = "显示或隐藏验证码") {
+                            state.host.show = !state.host.show
+                        }
+                        if (allowed) PhoneIconButton("copy", size = 34.dp, iconSize = 20.dp, label = "复制设备验证码") {
+                            activeCode?.let { id ->
+                                clipboard.setText(AnnotatedString(id))
+                                state.toast("设备验证码已复制")
+                            }
+                        }
+                    }
+                }
+                if (allowed) DialogLink("刷新临时验证码") { setInvitation(false) }
+            }
+        }
+        Column(
+            Modifier.fillMaxWidth().padding(top = 16.dp).prototypeEnter(1, PrototypeEnter.Page, state.tab).clip(RoundedCornerShape(24.dp)).background(c.surface)
+                .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 14.dp),
         ) {
             PText("远控伙伴设备", PhoneType.dialogTitle.copy(fontSize = 19.sp), modifier = Modifier.semantics { heading() })
             Spacer(Modifier.height(if (shortViewport) 6.dp else 10.dp))
-            PText("输入伙伴在同一台服务器上的设备 ID", PhoneType.bodyTight.copy(lineHeight = 23.1.sp), c.onSurface2)
+            PText("伙伴的设备 ID", PhoneType.bodyTight.copy(lineHeight = 23.1.sp), c.onSurface2)
             Spacer(Modifier.height(if (shortViewport) 10.dp else 20.dp))
             if (profiles.size > 1) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 profiles.forEach { identity -> DialogLink(if (identity.id == source?.id) "✓ ${identity.sourceName}" else identity.sourceName) { state.assistProfileId = identity.id } }
@@ -88,62 +157,6 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
             }
         }
 
-        Column(
-            Modifier.fillMaxWidth().padding(top = 16.dp).prototypeEnter(1, PrototypeEnter.Page, state.tab).clip(RoundedCornerShape(24.dp)).background(c.surface)
-                .padding(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 20.dp),
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                PText("本机连接状态", PhoneType.dialogTitle.copy(fontSize = 19.sp), modifier = Modifier.weight(1f).semantics { heading() })
-            }
-            if (home == null) {
-                Spacer(Modifier.height(12.dp))
-                PText(
-                    when {
-                        !signed -> "登录后，同账号设备可直接连接本机。"
-                        state.identities().all { it.kind == SourceKind.Tailscale } -> "同账号设备可从设备列表通过 Tailscale 连接本机。"
-                        else -> "本机尚未登记，请查看服务器状态。"
-                    },
-                    PhoneType.small.copy(lineHeight = 22.275.sp), c.onSurface2, Modifier.guide(GuideTargetIds.ASSIST_TS_ONLY),
-                )
-            } else {
-                Column(
-                    Modifier.fillMaxWidth().padding(top = 16.dp).guide(GuideTargetIds.ASSIST_HOST)
-                        .graphicsLayer { alpha = if (state.host.allow) 1f else 0.4f }
-                        .clip(RoundedCornerShape(16.dp)).background(c.surface2),
-                ) {
-                    HostRow("本设备 ID", invite?.assistId?.chunked(3)?.joinToString(" ") ?: "待生成") {
-                        if (state.host.allow && activeCode != null && invite?.assistId != null) {
-                            PhoneIconButton("share", label = "复制并分享") {
-                                invite?.let { clipboard.setText(AnnotatedString(it.invitation())) }
-                                state.toast("设备 ID 和验证码已复制")
-                            }
-                        }
-                    }
-                    RowDivider(insetStart = 0.dp)
-                    HostRow(
-                        label = "设备验证码",
-                        value = if (state.host.allow) activeCode ?: "请生成协助验证码" else "••••••••••",
-                        prominent = activeCode != null,
-                    ) {
-                        if (state.host.allow) PhoneIconButton("copy", size = 34.dp, iconSize = 20.dp, label = "复制设备验证码") {
-                            activeCode?.let { id ->
-                                clipboard.setText(AnnotatedString(id))
-                                state.toast("设备验证码已复制")
-                            }
-                        }
-                    }
-                }
-                host?.takeIf { state.host.allow }?.let { profile -> DialogLink("生成本机协助验证码") {
-                    state.perform(UiAction.IssueAssistCode(profile.profileId)) { result -> invite = (result as? UiResult.Completed)?.assistCode }
-                } }
-                PText(
-                    if (state.host.allow) "在 $home 登录同一账号可直接连接。" else "正在准备本机连接。",
-                    PhoneType.caption.copy(lineHeight = 20.sp),
-                    c.onSurface2,
-                    Modifier.padding(top = 12.dp),
-                )
-            }
-        }
         ErrorText(state.snapshot.connection.notice?.message ?: state.snapshot.account.notice?.message ?: host?.notice?.message ?: state.actionError)
         if (state.tsLoggedIn) PhoneCard(Modifier.padding(top = 16.dp).prototypeEnter(2)) {
             PText(state.snapshot.localTailnetStatus(), PhoneType.caption.copy(lineHeight = 20.sp), c.onSurface2,

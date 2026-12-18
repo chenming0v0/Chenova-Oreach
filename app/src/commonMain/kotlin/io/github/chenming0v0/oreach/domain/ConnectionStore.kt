@@ -225,6 +225,15 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
         }
     }
 
+    suspend fun disableAssistance(profileId: String) {
+        val result = call("control_plane", buildJsonObject {
+            put("op", "issue_assist_code")
+            put("profile_id", profileId)
+            put("disable", true)
+        })
+        if (!result.flag("disabled")) throw InputFailure("invalid_response")
+    }
+
     suspend fun issueAssistCode(profileId: String): AssistCode {
         val reply = call("control_plane", buildJsonObject { put("op", "issue_assist_code"); put("profile_id", profileId) })
         val code = reply.requiredText("verification_code")

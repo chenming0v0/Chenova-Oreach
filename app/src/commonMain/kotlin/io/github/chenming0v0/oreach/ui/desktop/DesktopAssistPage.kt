@@ -56,32 +56,35 @@ fun AssistPage(model: DesktopModel) {
     val source = profiles.firstOrNull { it.id == model.assistProfileId } ?: profiles.firstOrNull()
     val ready = source != null && model.partnerId.length == 9 && model.snapshot.connection.canStart
     val local = model.snapshot.hostProfile()
-    var invite by remember(local?.profileId) { mutableStateOf<AssistCode?>(null) }
-    var issuingCode by remember(local?.profileId) { mutableStateOf(false) }
+    val invite = model.invitation
     val activeCode = invite?.takeIf { it.expiresAt > model.snapshot.nowMillis / 1000 }?.code
-    val clipboard = LocalClipboardManager.current
-    val home = model.hostHome()
-    val recentChips = model.recent
-    fun refreshCode() {
+    val allowed = model.host.allow && activeCode != null
+    fun setInvitation(disable: Boolean) {
         val profile = local ?: return
-        if (issuingCode) return
-        issuingCode = true
-        model.perform(UiAction.IssueAssistCode(profile.profileId)) { result ->
-            issuingCode = false
-            (result as? UiResult.Completed)?.assistCode?.let {
-                invite = it
-                model.host = model.host.copy(show = true)
+        if (model.issuingInvitation) return
+        model.issuingInvitation = true
+        model.perform(UiAction.IssueAssistCode(profile.profileId, disable)) { result ->
+            model.issuingInvitation = false
+            if (result is UiResult.Completed && model.snapshot.hostProfile()?.accountId == profile.accountId) {
+                model.invitation = result.assistCode
+                model.host = model.host.copy(show = false)
             }
         }
     }
+    val clipboard = LocalClipboardManager.current
+    val home = model.hostHome()
+    val recentChips = model.recent
     DPageColumn {
         DPageTitle("远程协助", desktopStyle = true)
         Column(Modifier.fillMaxWidth().prototypeEnter(0).clip(RoundedCornerShape(18.dp)).background(c.surface)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                 DTxt("本设备", Modifier.semantics { heading() }, size = 17.sp, weight = FontWeight.SemiBold)
                 Spacer(Modifier.weight(1f))
-                if (home != null) DTxt(if (model.host.allow) "同账号设备可直接连接" else "正在准备本机连接",
-                    color = c.onSurface2, size = 14.sp)
+                if (home != null) {
+                    DTxt("允许他人远程协助", color = c.onSurface2, size = 14.sp)
+                    Spacer(Modifier.width(10.dp))
+                    DSwitch(allowed, { setInvitation(disable = !it) })
+                }
             }
             DDivider()
             Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 20.dp)) {
@@ -102,7 +105,7 @@ fun AssistPage(model: DesktopModel) {
                             DTxt("设备验证码", color = c.onSurface2, size = 12.5.sp, modifier = Modifier.padding(bottom = 6.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (activeCode == null) {
-                                    DTxt(if (issuingCode) "正在生成…" else "请生成协助验证码", color = c.onSurface2, size = 15.sp,
+                                    DTxt(if (model.issuingInvitation) "正在生成…" else "••••••••••", color = c.onSurface2, size = 15.sp,
                                         modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 } else {
                                     DTxt(if (model.host.allow && model.host.show) activeCode else "••••••••••", size = 26.sp, weight = FontWeight.Bold,
@@ -112,7 +115,7 @@ fun AssistPage(model: DesktopModel) {
                                 if (model.host.allow && activeCode != null) DIconButton(if (model.host.show) "eye-off" else "eye",
                                     onClick = { model.host = model.host.copy(show = !model.host.show) }, iconSize = 18.dp,
                                     tint = c.onSurface2, label = if (model.host.show) "隐藏设备验证码" else "显示设备验证码")
-                                DIconButton("refresh", onClick = if (!model.host.allow || issuingCode) null else ({ refreshCode() }),
+                                DIconButton("refresh", onClick = if (!allowed || model.issuingInvitation) null else ({ setInvitation(false) }),
                                     iconSize = 18.dp, tint = c.onSurface2, label = "生成或刷新设备验证码")
                             }
                         }
@@ -126,7 +129,7 @@ fun AssistPage(model: DesktopModel) {
                         }
                     }
                     BoxWithConstraints(Modifier.fillMaxWidth().guide(GuideTargetIds.ASSIST_HOST)
-                        .then(if (!model.host.allow) Modifier.alpha(0.45f) else Modifier)) {
+                        .then(if (!allowed) Modifier.alpha(0.45f) else Modifier)) {
                         if (maxWidth >= 720.dp) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.Bottom) {
                                 Box(Modifier.weight(1f)) { account() }
@@ -141,8 +144,6 @@ fun AssistPage(model: DesktopModel) {
                             }
                         }
                     }
-                    DTxt(if (model.host.allow) "在 $home 登录同一账号可直接连接；协助他人时提供设备 ID 和验证码。" else "正在准备本机连接。",
-                        modifier = Modifier.padding(top = 12.dp), color = c.onSurface2, size = 12.5.sp, lineHeight = 20.sp)
                 }
             }
         }

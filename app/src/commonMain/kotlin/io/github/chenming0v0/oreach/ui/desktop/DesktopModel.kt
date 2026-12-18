@@ -325,6 +325,8 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     val collapsedSide = mutableStateMapOf<String, Boolean>()
     val collapsedGroups = mutableStateMapOf<String, Boolean>()
     var bannerVisible by mutableStateOf(true)
+    internal var invitation by mutableStateOf<AssistCode?>(null)
+    internal var issuingInvitation by mutableStateOf(false)
     var partnerId by mutableStateOf("")
     var assistProfileId by mutableStateOf<String?>(null)
     private var hostShown by mutableStateOf(false)
@@ -413,6 +415,8 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     internal val routeHistory = RouteLatencyHistory()
     fun applySnapshot(value: UiSnapshot) {
         routeHistory.record(value)
+        if (value.hostProfile()?.accountId != snapshot.hostProfile()?.accountId ||
+            value.hostProfile()?.profileId != snapshot.hostProfile()?.profileId) invitation = null
         snapshot = value
         if (value.hostProtected) {
             popover = null

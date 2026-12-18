@@ -62,7 +62,10 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
     is UiAction.RenameTailscale -> tunnelOperation { tunnels.renameSelf(action.hostname) }
     is UiAction.IssueAssistCode -> connectionGate.withLock {
         val profile = accounts.state.value.controls[action.profileId]
-        if (profile?.listeningAt(clock() / 1000) != true || !media.available(MediaRole.Host)) UiResult.Unavailable("本机被控尚未就绪")
+        if (action.disable) {
+            connections.disableAssistance(action.profileId)
+            UiResult.Completed("已关闭协助")
+        } else if (profile?.listeningAt(clock() / 1000) != true || !media.available(MediaRole.Host)) UiResult.Unavailable("本机被控尚未就绪")
         else UiResult.Completed("验证码已生成", assistCode = connections.issueAssistCode(action.profileId))
     }
     is UiAction.Discover -> discover(action.device, action.port)

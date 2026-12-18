@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.platform.Font
 import io.github.chenming0v0.oreach.domain.*
 import io.github.chenming0v0.oreach.ui.desktop.*
 import io.github.chenming0v0.oreach.ui.integration.UiSnapshot
@@ -63,7 +64,7 @@ class PrototypeAlignmentRenderTest(private val dark: Boolean) {
         val type = remember {
             val installed = GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames(Locale.ENGLISH).toSet()
             val name = listOf("MiSans", "MiSans VF", "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei").firstOrNull { it in installed }
-            OreachType(fontFamily = name?.let { FontFamily(it) } ?: FontFamily.SansSerif)
+            OreachType(fontFamily = name?.let { FontFamily(it) } ?: FontFamily(Font("fonts/NotoSansSC-UI.ttf")))
         }
         CompositionLocalProvider(
             LocalPrototypeMotion provides PrototypeMotionSettings(reduced = true, decorations = false),
