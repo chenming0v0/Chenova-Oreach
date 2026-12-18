@@ -106,6 +106,7 @@ data class UiSnapshot(
     val preview: Boolean = false,
     val pendingConnection: UiPendingConnection? = null,
     val hostProtection: HostProtectionState = HostProtectionState(),
+    val localAssistIds: Map<AssistOwner, String> = emptyMap(),
 ) {
     // 远控页面在停止时退出，资源所有权由 MediaStore 保留到真实回收完成。
     val liveClient: Boolean get() = media.authorization?.role == MediaRole.Client && media.retainsResources &&

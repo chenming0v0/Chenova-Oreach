@@ -99,13 +99,16 @@ internal fun UiSnapshot.tailnetAddress(deviceId: String, profileId: String?): St
     else if (profileId == TAILSCALE_IDENTITY) tailscale.peers.firstOrNull { it.id == deviceId }
         ?.let { it.targetIp ?: it.addresses.firstOrNull() } else null
 
-internal fun UiSnapshot.isOwnedDevice(device: SavedDevice): Boolean =
-    isLocalDevice(device) || device.profileId == TAILSCALE_IDENTITY || account.devices.any {
-        // 九位编号仅在服务实例内唯一。裸编号和来源尚未恢复的记录先按名下设备拦截。
-        val target = account.controls[device.profileId]?.instanceId
+internal fun UiSnapshot.isOwnedDevice(device: SavedDevice): Boolean {
+    if (isLocalDevice(device) || device.profileId == TAILSCALE_IDENTITY) return true
+    // 裸编号跨来源拦截，已明确绑定的伙伴按服务实例区分同号设备。
+    val target = account.controls[device.profileId]?.instanceId
+    if (localAssistIds.any { (owner, id) -> id == device.id && (target == null || target == owner.instance) }) return true
+    return account.devices.any {
         val origin = account.controls[it.profileId]?.instanceId
         it.id == device.id || (it.assistId == device.id && (target == null || origin == null || target == origin))
     }
+}
 
 internal fun UiSnapshot.partnerFavorites() = library.devices.filter { it.favorite && matchesPartnerOwner(it) && !isOwnedDevice(it) }
     .map { if (it.name == it.id) it.copy(name = "伙伴设备") else it }

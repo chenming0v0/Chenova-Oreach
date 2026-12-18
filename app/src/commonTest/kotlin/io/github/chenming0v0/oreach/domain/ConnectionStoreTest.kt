@@ -34,6 +34,36 @@ class ConnectionStoreTest {
         override fun shutdown() = Unit
     }
 
+    @Test fun assistanceBindsBothEngineRequestsToTheSameIdentity() = runTest {
+        val engine = TestEngine()
+        val requests = mutableListOf<kotlinx.serialization.json.JsonObject>()
+        val fallback = engine.answer
+        engine.answer = { op, payload ->
+            if (op == "control_plane") {
+                val request = parseObject(payload)
+                requests += request
+                if (request.text("op") == "verify_assist_code") """{"verified":true}""" else throw InputFailure("source_mismatch")
+            } else fallback(op, payload)
+        }
+        val profile = ControlProfile("home", IdentitySource.SelfHosted, "https://home.example", "instance", "account", "local",
+            true, 2000, 2000, 2000, 2000, emptyList())
+        val store = ConnectionStore(engine, this)
+        store.verifyAssistCode(profile, "345678901", "Example42")
+        store.assist(profile, "345678901", "Example42", "tailscale")
+        runCurrent()
+        assertEquals(listOf("verify_assist_code", "assist"), requests.map { it.text("op") })
+        requests.forEach {
+            assertEquals("home", it.text("profile_id"))
+            assertEquals("345678901", it.text("target_assist_id"))
+            val expected = it["expected_identity"] as kotlinx.serialization.json.JsonObject
+            assertEquals("instance", expected.text("instance_id"))
+            assertEquals("account", expected.text("account_id"))
+            assertEquals("local", expected.text("device_id"))
+        }
+        assertEquals("tailscale", requests.last().text("route_profile_id"))
+        assertEquals("source_mismatch", store.state.value.notice?.code)
+    }
+
     @Test
     fun handshakeFailureDoesNotClaimConnected() = runTest {
         val engine = TestEngine()

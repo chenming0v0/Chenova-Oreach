@@ -35,6 +35,7 @@ class UiRuntime(
     private var automaticHostingEnabled = true
     private val joinedSessions = mutableMapOf<Pair<String, String>, Long>()
     val library = DeviceLibrary(secrets, scope)
+    internal val localAssistIds = mutableMapOf<AssistOwner, String>()
     private val preferences = ThemePreferences(secrets)
     internal val accountGate = Mutex()
     internal val officialQrLogin = officialServer?.let { UiOfficialQrLogin(this) }
@@ -63,9 +64,10 @@ class UiRuntime(
                 ?: "连接已结束，请重新连接".takeIf { link.phase == LinkPhase.Failed || link.phase == LinkPhase.Idle }
             if (failure != null) pendingConnection = pending.copy(failure = failure)
         }
+        localAssistIds.keys.retainAll(accounts.state.value.controls.values.map { it.assistOwner() }.toSet())
         mutable.value = UiSnapshot(accounts.state.value, connections.state.value, tunnels.state.value,
             tailnetHost.state, visible, library.state.value, theme, sessionMode, clock(), preferenceError,
-            pendingConnection = pendingConnection, hostProtection = protection.state.value)
+            pendingConnection = pendingConnection, hostProtection = protection.state.value, localAssistIds = localAssistIds.toMap())
     }
 
     private fun recordPartner(device: SavedDevice, route: String?) {

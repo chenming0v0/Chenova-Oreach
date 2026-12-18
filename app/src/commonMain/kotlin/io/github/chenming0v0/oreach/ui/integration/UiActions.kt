@@ -68,7 +68,11 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
             connections.disableAssistance(action.profileId)
             UiResult.Completed("已关闭协助")
         } else if (profile?.listeningAt(clock() / 1000) != true || !media.available(MediaRole.Host)) UiResult.Unavailable("本机被控尚未就绪")
-        else UiResult.Completed("验证码已生成", assistCode = connections.issueAssistCode(action.profileId, action.custom, action.customOnly))
+        else {
+            val invitation = connections.issueAssistCode(action.profileId, action.custom, action.customOnly)
+            invitation.assistId?.let { localAssistIds[profile.assistOwner()] = it }
+            UiResult.Completed("验证码已生成", assistCode = invitation)
+        }
     }
     is UiAction.Discover -> discover(action.device, action.port)
     is UiAction.CancelDiscovery -> connectionGate.withLock {

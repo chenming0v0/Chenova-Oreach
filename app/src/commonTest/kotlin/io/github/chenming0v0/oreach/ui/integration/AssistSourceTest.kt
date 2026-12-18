@@ -58,6 +58,13 @@ class AssistSourceTest {
         assertEquals(home.assistOwner(), duplicate.resolveAssistSource(saved.id, "home").owner)
     }
 
+    @Test fun freshlyIssuedLocalIdIsBlockedBeforeTheNextDeviceRefresh() {
+        val issued = base.copy(localAssistIds = mapOf(home.assistOwner() to saved.id))
+        assertEquals(OWN_DEVICE_MESSAGE, issued.resolveAssistSource(saved.id).error)
+        assertTrue(issued.partnerFavorites().isEmpty())
+        assertTrue(issued.recentDevices().isEmpty())
+    }
+
     @Test fun staleRecordsNeverReuseTheSameProfileAfterReplacement() {
         val record = saved.copy(ownerInstance = home.instanceId, ownerAccount = home.accountId)
         val snapshot = base.copy(library = DeviceLibraryState(listOf(record)))
