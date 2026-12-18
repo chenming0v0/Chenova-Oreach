@@ -3,7 +3,7 @@ package io.github.chenming0v0.oreach.ui.desktop
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,17 +59,11 @@ internal fun FavNewContent(model: DesktopModel, m: FavNewModal) {
 
 @Composable
 internal fun FavoriteActions(model: DesktopModel, device: SavedDevice) {
-    var expanded by remember(device.trustKey) { mutableStateOf(false) }
-    if (expanded) {
-        DSmallButton("编辑") {
-            expanded = false
-            model.openModal(FavNewModal(device.id, model.favoriteCodes.read(device), device.name, editing = true).apply {
-                profileId = device.profileId
-            })
-        }
-        DSmallButton("删除设备") { model.toggleFavorite(device.trustKey) }
-    }
-    DIconButton("more", onClick = { expanded = !expanded }, iconSize = 18.dp, label = "更多操作")
+    FavoriteMenu(device.trustKey, edit = {
+        model.openModal(FavNewModal(device.id, model.favoriteCodes.read(device), device.name, editing = true).apply {
+            profileId = device.profileId
+        })
+    }, remove = { model.toggleFavorite(device.trustKey) })
 }
 
 @Composable

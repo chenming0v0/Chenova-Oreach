@@ -34,6 +34,7 @@ import io.github.chenming0v0.oreach.ui.theme.*
 import io.github.chenming0v0.oreach.ui.integration.*
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
 import io.github.chenming0v0.oreach.domain.TAILSCALE_IDENTITY
+import io.github.chenming0v0.oreach.domain.MediaRole
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -144,7 +145,8 @@ private fun PopSep() {
 @Composable
 private fun ScreenMenu(model: DesktopModel) {
     val phones = model.visibleDevices().filter { !it.local && it.os == "android" }
-    PopHead("无线副屏", "当前版本暂不支持手机作为副屏")
+    PopHead("无线副屏", LocalDesktopVirtualDisplayStatus.current ?: "等待 Windows 上报超级屏状态")
+    PopEmpty("在手机上连接这台电脑，打开「显示」并选择「超级屏」。")
     PopoverItem("refresh", "刷新设备", enabled = !model.snapshot.account.busy) {
         model.perform(UiAction.RefreshAccounts)
     }
@@ -157,12 +159,22 @@ private fun ScreenMenu(model: DesktopModel) {
         if (!collapsed) devices.forEach { ScreenDeviceRow(model, it, online) }
     }
     PopSep()
-    PopoverItem("window", "布局方向", enabled = false) {}
+    PopoverItem("window", "布局方向", end = "暂不可用", enabled = false) {}
 }
 
 @Composable
 private fun ScreenDeviceRow(model: DesktopModel, d: DesktopDevice, online: Boolean) {
     val c = OreachTheme.colors
+    val media = model.snapshot.media
+    val connected = media.authorization?.let {
+        it.role == MediaRole.Host && it.peerDeviceId == d.did && it.profileId == d.profileId
+    } == true
+    val status = when {
+        connected && media.streamConfiguration.currentStream?.displays?.superScreenActive == true -> "超级屏使用中"
+        connected -> "会话中"
+        online -> "在线"
+        else -> "离线"
+    }
     DHoverBox(
         Modifier.fillMaxWidth().height(38.dp),
         shape = RoundedCornerShape(9.dp),
@@ -172,7 +184,7 @@ private fun ScreenDeviceRow(model: DesktopModel, d: DesktopDevice, online: Boole
         Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             DIcon("android", 18.dp, if (online) c.onSurface else c.onSurface3, 1.8f)
             DTxt(d.name, modifier = Modifier.weight(1f), color = if (online) c.onSurface else c.onSurface3, size = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            DTxt(if (online) "在线" else "离线", color = c.onSurface2, size = 12.5.sp)
+            DTxt(status, color = if (connected) c.good else c.onSurface2, size = 12.5.sp)
         }
     }
 }

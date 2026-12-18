@@ -22,18 +22,31 @@ internal fun AssistModal(state: PhoneUiState, modal: PhoneModal.Assist) {
     val profile = modal.profileId
     val verified = modal.stage == "route"
     BusinessDialog(wide = true, onDismiss = state::pop) {
-        DialogTitle(if (verified) "选择连接线路" else "输入设备验证码")
+        DialogTitle(if (verified) "远程控制 · 选择线路" else "输入设备验证码")
         DialogDesc("设备 ID · ${modal.partnerId.chunked(3).joinToString(" ")}")
         if (profile == null) {
             DialogDesc("请先登录伙伴所在的服务器")
         } else if (verified) {
+            val routes = state.snapshot.assistRoutes(profile)
+            val selected = routes.firstOrNull { it.key == (modal.pick ?: "direct") }
             DialogBody {
-                state.snapshot.assistRoutes(profile).forEach { route ->
-                    DialogLink(route.label) {
-                        val action = UiAction.Assist(profile, modal.partnerId, modal.code, route.id)
-                        state.pop()
-                        state.perform(action)
+                routes.forEachIndexed { index, route ->
+                    val source = when {
+                        route.id == "tailscale" -> SourceKind.Tailscale
+                        route.id == null && state.snapshot.sourceKey(profile) == "official" -> SourceKind.Official
+                        else -> SourceKind.Server
                     }
+                    val line = PhoneLine(route.key, route.label, route.description, null, source, route.key, true, latencyLabel = "")
+                    LineOption(state, line, route == selected, modifier = Modifier.prototypeEnter(index, PrototypeEnter.DialogItem)) {
+                        modal.pick = route.key
+                    }
+                }
+            }
+            PhoneRouteButtons(selected != null && !modal.pending && state.snapshot.connection.canStart, state::pop) {
+                if (selected != null && state.top() === modal && !modal.closing) {
+                    val action = UiAction.Assist(profile, modal.partnerId, modal.code, selected.id)
+                    state.pop()
+                    state.perform(action)
                 }
             }
         } else {
@@ -99,9 +112,10 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
         else Spacer(Modifier.height(6.dp))
         if (editing != null) DialogBody {
             DialogRow("设备 ID", editing.id)
-            PhoneTextField(note, { note = it }, "备注名称（可选）")
-            Spacer(Modifier.height(10.dp))
-            PhoneTextField(code, { code = it.trim().take(16) }, "设备验证码（可选）", password = true)
+            Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                PhoneTextField(note, { note = it }, "备注名称（可选）")
+                PhoneTextField(code, { code = it.trim().take(16) }, "设备验证码（可选）", password = true)
+            }
             ModalStatus(state, modal)
         } else if (editingFavorite && favoritesModal != null) DialogBody {
             when {
@@ -180,18 +194,11 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
                             }
                         }) {
                         if (favorites) {
-                            var more by remember { mutableStateOf(false) }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (more) {
-                                    DialogLink("编辑") {
-                                        selectedFavorite = device
-                                        note = device.name
-                                        code = state.favoriteCodes.read(device)
-                                    }
-                                    DialogLink("删除") { state.submit(modal, UiAction.ToggleFavorite(device)) }
-                                }
-                                PhoneIconButton("more", label = "更多操作") { more = !more }
-                            }
+                            FavoriteMenu(device.trustKey, edit = {
+                                selectedFavorite = device
+                                note = device.name
+                                code = state.favoriteCodes.read(device)
+                            }, remove = { state.submit(modal, UiAction.ToggleFavorite(device)) })
                         }
                         else device.lastConnectedAt?.let { PText(state.snapshot.recentTime(it), PhoneType.label, OreachTheme.colors.onSurface2) }
                     }

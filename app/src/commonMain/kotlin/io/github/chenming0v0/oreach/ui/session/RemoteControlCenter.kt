@@ -98,7 +98,7 @@ fun RemoteControlCenter(
     LaunchedEffect(outsideMenus, ui.section) {
         if (outsideMenus && ui.section != null) {
             delay(140)
-            if (!state.keepControlSubmenuOpen) ui.section = null
+            if (!state.keepControlSubmenuOpen) { ui.section = null; ui.nested = null }
         }
     }
     var origin by remember { mutableStateOf(Offset.Zero) }
@@ -115,25 +115,26 @@ fun RemoteControlCenter(
                 .hoverable(backdrop)
                 .pointerInput(Unit) { detectTapGestures { latestClose() } },
         )
-        val mainWidth = minOf(230.dp, maxWidth)
+        val mainWidth = minOf(264.dp, maxWidth)
         val buttonRight = anchor?.let { with(density) { (it.right - origin.x).toDp() } } ?: (maxWidth - 8.dp)
         val buttonBottom = anchor?.let { with(density) { (it.bottom - origin.y).toDp() } } ?: 42.dp
         val mainLeft = (buttonRight - mainWidth).coerceIn(0.dp, maxWidth - mainWidth)
         val mainTop = (buttonBottom + 6.dp).coerceIn(0.dp, (maxHeight - 42.dp).coerceAtLeast(0.dp))
         val closeAndRun: (() -> Unit) -> Unit = { action -> onClose(); action() }
         ControlMainMenu(
-            state, ui, { closeAndRun(onMinimize) }, { closeAndRun(onExit) }, { closeAndRun(onFullscreen) }, guideTargets,
+            state, ui, { closeAndRun(onExit) }, { closeAndRun(onFullscreen) }, guideTargets,
             Modifier.absoluteOffset(x = mainLeft, y = mainTop).width(mainWidth).heightIn(max = maxHeight - mainTop)
-                .prototypeEnter(kind = PrototypeEnter.Popup).controlMenuSurface().verticalScroll(mainScroll).padding(6.dp),
+                .prototypeEnter(kind = PrototypeEnter.Popup).controlMenuSurface().verticalScroll(mainScroll).padding(4.dp),
         )
         ui.section?.let { section ->
             val leftSpace = (mainLeft - 2.dp).coerceAtLeast(0.dp)
-            val subWidth = minOf(270.dp, if (leftSpace >= 160.dp) leftSpace else maxWidth)
+            val subWidth = minOf(if (section == ControlSection.QUALITY) 302.dp else 264.dp, if (leftSpace >= 160.dp) leftSpace else maxWidth)
             val subLeft = (mainLeft - subWidth - 2.dp).coerceAtLeast(0.dp)
-            val rowTop = mainTop + (38 * section.ordinal).dp - with(density) { mainScroll.value.toDp() }
+            val rowTop = mainTop + (32 * section.ordinal + if (section == ControlSection.DISPLAY) 0 else 35).dp - with(density) { mainScroll.value.toDp() }
             val menuHeight = when (section) {
-                ControlSection.QUALITY, ControlSection.TOOLS -> 540.dp
-                else -> 290.dp
+                ControlSection.QUALITY -> 560.dp
+                ControlSection.DISPLAY -> 310.dp
+                else -> 180.dp
             }
             val subTop = rowTop.coerceIn(0.dp, (maxHeight - menuHeight).coerceAtLeast(0.dp))
             key(section) {
@@ -145,77 +146,93 @@ fun RemoteControlCenter(
                     input = input,
                     keymap = keymap,
                     onPick = closeAndRun,
+                    minimize = onMinimize,
+                    guideTargets = guideTargets,
                     modifier = Modifier.absoluteOffset(x = subLeft, y = subTop).width(subWidth).heightIn(max = maxHeight - subTop)
-                        .prototypeEnter(kind = PrototypeEnter.Popup).controlMenuSurface().verticalScroll(rememberScrollState()).padding(6.dp),
+                        .prototypeEnter(kind = PrototypeEnter.Popup).controlMenuSurface().verticalScroll(rememberScrollState()).padding(4.dp),
                 )
+            }
+            ui.nested?.let { detail ->
+                val width = minOf(280.dp, maxWidth)
+                val left = (subLeft - width - 2.dp).coerceAtLeast(0.dp)
+                val top = (subTop + when (detail) {
+                    ControlDetail.ROUTE -> 0.dp
+                    ControlDetail.SECURITY -> 32.dp
+                    ControlDetail.STREAM -> 64.dp
+                    ControlDetail.BITRATE -> 128.dp
+                }).coerceAtMost((maxHeight - 280.dp).coerceAtLeast(0.dp))
+                key(detail) {
+                    Column(Modifier.absoluteOffset(x = left, y = top).width(width).heightIn(max = maxHeight - top)
+                        .controlMenuSurface().verticalScroll(rememberScrollState()).padding(4.dp)) {
+                        when (detail) {
+                            ControlDetail.ROUTE -> RouteSubmenu(state, onToast, closeAndRun)
+                            ControlDetail.SECURITY -> SecuritySubmenu(state)
+                            ControlDetail.BITRATE -> BitrateMenu(state, onToast)
+                            ControlDetail.STREAM -> {
+                                remoteStatisticsLines(state.info, state.runtime, state.statistics).forEach { line ->
+                                    BasicText(line, Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        style = OreachTheme.type.caption.copy(color = OreachTheme.colors.onSurface))
+                                }
+                                CurrentStreamControls(state, OreachTheme.colors.onSurface, OreachTheme.colors.onSurface2)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
+}
+
+internal fun RemoteSessionState.nextScreen(): String? {
+    val screens = info.streamConfiguration?.currentStream?.displays ?: return null
+    if (actions.changeDisplay == null || info.streamConfiguration?.currentChange?.pending == true) return null
+    val ids = screens.displays.map { it.id }
+    if (ids.isEmpty()) return null
+    return ids[(ids.indexOf(screens.selectedId) + 1) % ids.size].takeIf(screens::canSelect)
 }
 
 @Composable
 private fun ControlMainMenu(
     state: RemoteSessionState,
     ui: RemoteControlCenterState,
-    onMinimize: () -> Unit,
     onExit: () -> Unit,
     onFullscreen: () -> Unit,
     guideTargets: GuideTargets?,
     modifier: Modifier,
 ) {
-    val hoverAction: (ControlSection?) -> Unit = { section -> if (!state.keepControlSubmenuOpen) ui.section = section }
+    fun activate(section: ControlSection?) {
+        if (!state.keepControlSubmenuOpen && ui.section != section) {
+            ui.section = section
+            ui.nested = null
+        }
+    }
+    val displays = state.info.streamConfiguration?.currentStream?.displays
     Column(modifier) {
         ControlSection.entries.forEach { section ->
-            val end = when (section) {
-                ControlSection.ROUTE -> state.info.path.name
-                ControlSection.QUALITY -> state.nextBitrateDraft?.let { "${it.bitrateKbps / 1000} Mbps" }
-                    ?: state.info.nextStreamLabel ?: state.info.qualityLabel
-                ControlSection.DISPLAY, ControlSection.WINDOW, ControlSection.SOUND -> null
-                ControlSection.SECURITY -> null
-                ControlSection.TOOLS -> null
+            val label = if (section == ControlSection.DISPLAY) {
+                if (displays?.superScreenActive == true) "超级屏"
+                else displays?.active?.name ?: state.info.display?.name ?: section.title
+            } else section.title
+            ControlMenuRow(section.icon, label, active = ui.section == section, hasSubmenu = true,
+                onHover = { activate(section) }, onClick = { activate(section) },
+                guideModifier = if (section == ControlSection.QUALITY && guideTargets != null)
+                    Modifier.guideTarget(guideTargets, GuideTargetIds.CC_IMAGE) else Modifier)
+            if (section == ControlSection.DISPLAY) {
+                val next = state.nextScreen()
+                ControlMenuRow("screens", "切换下一个屏幕", "Ctrl+Alt+→", enabled = next != null,
+                    onHover = { activate(null) }, onClick = { next?.let { state.actions.changeDisplay?.invoke(it) } })
+                PopSeparator()
             }
-            ControlMenuRow(
-                icon = section.icon,
-                label = section.title,
-                end = end,
-                active = ui.section == section,
-                hasSubmenu = true,
-                onHover = { hoverAction(section) },
-                guideModifier = when (section) {
-                    ControlSection.ROUTE -> guideTargets?.let {
-                        Modifier.guideTarget(it, GuideTargetIds.CC_ROUTE)
-                    } ?: Modifier
-                    ControlSection.QUALITY -> guideTargets?.let {
-                        Modifier.guideTarget(it, GuideTargetIds.CC_IMAGE)
-                    } ?: Modifier
-                    else -> Modifier
-                },
-                onClick = { hoverAction(section) },
-            )
         }
-        ControlMenuRow(
-            icon = "expand",
-            label = "全屏",
-            enabled = state.actions.setFullscreen != null,
-            onHover = { hoverAction(null) },
-            onClick = onFullscreen,
-        )
-        ControlMenuRow(
-            icon = "min",
-            label = "最小化到后台",
-            enabled = state.actions.minimize != null,
-            guideModifier = guideTargets?.takeIf { state.actions.minimize != null }?.let {
-                Modifier.guideTarget(it, GuideTargetIds.CC_MIN)
-            } ?: Modifier,
-            onHover = { hoverAction(null) },
-            onClick = onMinimize,
-        )
+        PopSeparator()
+        ControlMenuRow("expand", if (state.fullscreen) "退出全屏" else "全屏", "Ctrl+Alt+F",
+            enabled = state.actions.setFullscreen != null, onHover = { activate(null) }, onClick = onFullscreen)
         PopSeparator()
         ControlMenuRow(
             icon = "exit",
             label = "退出远控",
             danger = true,
-            onHover = { hoverAction(null) },
+            onHover = { activate(null) },
             onClick = onExit,
         )
     }
@@ -224,7 +241,7 @@ private fun ControlMainMenu(
 @Composable
 private fun Modifier.controlMenuSurface(): Modifier {
     val colors = OreachTheme.colors
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(8.dp)
     return shadow(18.dp, shape).clip(shape).background(colors.dialog).border(1.dp, colors.divider, shape)
         .pointerInput(Unit) { detectTapGestures { } }
 }
@@ -246,12 +263,17 @@ private fun ControlMenuRow(
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val latestHover by rememberUpdatedState(onHover)
-    LaunchedEffect(hovered) { if (hovered) latestHover() }
+    LaunchedEffect(hovered) {
+        if (hovered) {
+            delay(100)
+            latestHover()
+        }
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(38.dp)
-            .clip(RoundedCornerShape(9.dp))
+            .height(32.dp)
+            .clip(RoundedCornerShape(5.dp))
             .background(if (enabled && (active || hovered)) colors.controlMenuHover else Color.Transparent)
             .then(guideModifier)
             .hoverable(interaction)
@@ -299,20 +321,38 @@ private fun ControlSubmenu(
     input: RemoteInputController?,
     keymap: KeymapState?,
     onPick: (() -> Unit) -> Unit,
+    minimize: () -> Unit,
+    guideTargets: GuideTargets?,
     modifier: Modifier,
 ) {
     Column(modifier) {
         when (section) {
-            ControlSection.ROUTE -> RouteSubmenu(state, onToast, onPick)
-            ControlSection.QUALITY -> QualitySubmenu(state, onToast, onPick)
+            ControlSection.MORE -> {
+                for ((detail, icon, label) in listOf(Triple(ControlDetail.ROUTE, "route", "线路"),
+                    Triple(ControlDetail.SECURITY, "shield", "安全"))) {
+                    ControlMenuRow(icon, label, active = ui.nested == detail, hasSubmenu = true,
+                        guideModifier = if (detail == ControlDetail.ROUTE && guideTargets != null)
+                            Modifier.guideTarget(guideTargets, GuideTargetIds.CC_ROUTE) else Modifier,
+                        onHover = { ui.nested = detail }, onClick = { ui.nested = detail })
+                }
+                ControlMenuRow("chart", "串流详情", onHover = { ui.nested = ControlDetail.STREAM }, onClick = { ui.nested = ControlDetail.STREAM })
+                ControlMenuRow("min", "最小化到后台", enabled = state.actions.minimize != null,
+                    guideModifier = guideTargets?.let { Modifier.guideTarget(it, GuideTargetIds.CC_MIN) } ?: Modifier,
+                    onHover = { ui.nested = null }, onClick = { onPick(minimize) })
+            }
+            ControlSection.QUALITY -> {
+                QualitySubmenu(state, ui, onPick)
+                PopSeparator()
+                for (label in listOf("真彩", "常规色彩", "HDR")) PopCheckRow(label, false, enabled = false) {}
+                PopSeparator()
+                PopCheckRow("高速中转连接 Beta", false, enabled = false) {}
+            }
             ControlSection.DISPLAY -> DisplaySubmenu(state)
             ControlSection.WINDOW -> WindowSubmenu(state, onPick)
             ControlSection.SOUND -> SoundSubmenu(state)
-            ControlSection.SECURITY -> SecuritySubmenu(state)
+            ControlSection.PERIPHERALS -> PeripheralMenu(state, ui, input, onToast)
             ControlSection.TOOLS -> ToolsSubmenu(
                 state = state,
-                ui = ui,
-                onToast = onToast,
                 input = input,
                 keymap = keymap,
                 onPick = onPick,
@@ -327,22 +367,20 @@ private fun RouteSubmenu(state: RemoteSessionState, onToast: (String) -> Unit, o
     val muted = OreachTheme.colors.controlMenuSecondary
     if (lines.isEmpty()) {
         BasicText(
-            "这次经 ${state.info.path.name}（${state.info.path.label}）连接，暂无可选线路",
+            "暂无可选线路",
             modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 10.dp),
             style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 13.sp, lineHeight = 20.sp, color = muted),
         )
         return
     }
-    BasicText(
-        "当前${state.info.path.label}，选择用于下次连接，当前线路保持不变",
-        modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 4.dp),
-        style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.sp, color = muted),
-    )
     lines.forEach { line ->
         PopCheckRow(
             label = line.name,
-            end = line.measurementText,
-            sub = listOf(line.source.label, state.info.routeMarks(line), line.sub).filter(String::isNotBlank).distinct().joinToString(" · "),
+            end = when {
+                !line.ok || line.offline -> "不可用"
+                state.info.nextLineId == line.id -> "下次使用"
+                else -> null
+            },
             checked = state.info.lineId == line.id,
             enabled = line.ok && !line.offline && state.actions.selectNextLine != null,
         ) {
@@ -352,34 +390,18 @@ private fun RouteSubmenu(state: RemoteSessionState, onToast: (String) -> Unit, o
 }
 
 @Composable
-private fun QualitySubmenu(state: RemoteSessionState, onToast: (String) -> Unit, onPick: (() -> Unit) -> Unit) {
-    if (state.info.streamConfiguration != null) { NextQualitySubmenu(state, onToast, onPick); return }
+private fun QualitySubmenu(state: RemoteSessionState, ui: RemoteControlCenterState, onPick: (() -> Unit) -> Unit) {
+    if (state.info.streamConfiguration != null) { NextQualitySubmenu(state, ui, onPick); return }
     val presets = listOf("自动（高清）", "原画", "超清", "高清")
     val custom = state.info.qualityMode == RemoteQualityMode.CUSTOM
     presets.forEach { quality ->
         PopCheckRow(
-            label = quality,
+            label = StreamConfigurationPolicy.qualityPresets[quality]?.let { "$quality ${it / 1000}M" } ?: quality,
             checked = !custom && state.info.quality == quality,
             onClick = { onPick { state.setQuality(quality) } }, enabled = state.actions.setQuality != null,
         )
     }
-    PopCheckRow(
-        label = "自定义码率",
-        end = state.info.bitrateMbps?.let { "$it Mbps" } ?: "未提供配置",
-        checked = custom,
-        onClick = { state.setBitrate(state.info.bitrateMbps ?: 2) }, enabled = state.actions.setBitrate != null,
-    )
-    Box(Modifier.padding(start = 36.dp, end = 10.dp, bottom = 10.dp)) {
-        RemoteSessionSlider(
-            value = remoteBitratePosition((state.info.bitrateMbps ?: 2).toFloat()),
-            onValueChange = { state.setBitrate(remoteBitrateFromPosition(it)) },
-            modifier = Modifier.fillMaxWidth(),
-            valueRange = 0f..100f, enabled = state.actions.setBitrate != null,
-            label = "码率",
-            valueLabel = state.info.bitrateMbps?.let { "$it Mbps" },
-            adjustWithKey = { direction -> remoteBitratePosition((state.info.bitrateMbps ?: 2).toFloat() + direction) },
-        )
-    }
+    CustomBitrateRow(ui, custom, state.actions.setBitrate != null)
     PopSeparator()
     StreamConfigurationPolicy.framesPerSecond.asReversed().forEach { fps ->
         PopCheckRow(
@@ -391,21 +413,22 @@ private fun QualitySubmenu(state: RemoteSessionState, onToast: (String) -> Unit,
 }
 
 @Composable
-private fun NextQualitySubmenu(state: RemoteSessionState, onToast: (String) -> Unit, onPick: (() -> Unit) -> Unit) {
+private fun NextQualitySubmenu(state: RemoteSessionState, ui: RemoteControlCenterState, onPick: (() -> Unit) -> Unit) {
     val config = state.info.streamConfiguration ?: return
     val available = state.actions.saveNextStream != null
     val colors = OreachTheme.colors
     val muted = colors.controlMenuSecondary
     val editingBitrate = state.nextBitrateDraft != null
     val next = state.nextBitrateDraft ?: config.nextPreference
-    remoteNextQualityChoices(config, available).forEach { quality ->
-        PopCheckRow(label = quality.value, checked = next.qualityPreset == quality.value,
+    val order = listOf(StreamConfigurationPolicy.autoQuality) + StreamConfigurationPolicy.qualityPresets.keys.toList().asReversed()
+    remoteNextQualityChoices(config, available).sortedBy { order.indexOf(it.value) }.forEach { quality ->
+        val rate = StreamConfigurationPolicy.bitrateKbps(quality.value, next.mode)
+        val label = if (quality.value == "自动") "自动（高清）" else rate?.let { "${quality.value} ${it / 1000}M" } ?: quality.value
+        PopCheckRow(label = label, checked = next.qualityPreset == quality.value,
             end = if (quality.enabled) null else "不可用", enabled = quality.enabled, locked = editingBitrate,
             onClick = { onPick { state.saveNextQuality(quality.value) } })
     }
-    Box(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp)) {
-        NextStreamBitrate(state, muted, inControlCenter = true, onRejected = onToast)
-    }
+    CustomBitrateRow(ui, next.qualityPreset == null, available)
     PopSeparator()
     remoteNextFpsChoices(config, available).asReversed().forEach { fps ->
         PopCheckRow(label = "${fps.value} 帧", checked = next.fps == fps.value,
@@ -413,6 +436,32 @@ private fun NextQualitySubmenu(state: RemoteSessionState, onToast: (String) -> U
             onClick = { onPick { state.saveNextFps(fps.value) } })
     }
     CurrentStreamControls(state, colors.onSurface, muted)
+}
+
+@Composable
+private fun CustomBitrateRow(ui: RemoteControlCenterState, custom: Boolean, enabled: Boolean) {
+    val open = { if (enabled) ui.nested = ControlDetail.BITRATE }
+    ControlMenuRow(if (custom) "check" else "image", "自定义", hasSubmenu = true,
+        enabled = enabled, active = ui.nested == ControlDetail.BITRATE, onHover = open, onClick = open)
+}
+
+@Composable
+private fun BitrateMenu(state: RemoteSessionState, onToast: (String) -> Unit) {
+    if (state.info.streamConfiguration != null) {
+        NextStreamBitrate(state, OreachTheme.colors.onSurface2, inControlCenter = true, onRejected = onToast)
+        return
+    }
+    Box(Modifier.padding(start = 36.dp, end = 10.dp, bottom = 10.dp)) {
+        RemoteSessionSlider(
+            value = remoteBitratePosition((state.info.bitrateMbps ?: 2).toFloat()),
+            onValueChange = { state.setBitrate(remoteBitrateFromPosition(it)) },
+            modifier = Modifier.fillMaxWidth(),
+            valueRange = 0f..100f, enabled = state.actions.setBitrate != null,
+            label = "码率",
+            valueLabel = state.info.bitrateMbps?.let { "$it Mbps" },
+            adjustWithKey = { direction -> remoteBitratePosition((state.info.bitrateMbps ?: 2).toFloat() + direction) },
+        )
+    }
 }
 
 @Composable
@@ -426,11 +475,11 @@ private fun DisplaySubmenu(state: RemoteSessionState) {
     val change = state.actions.changeDisplay.takeIf { config.currentChange?.pending != true }
     screens.displays.forEachIndexed { index, screen ->
         PopCheckRow("显示屏 ${index + 1} · ${screen.name}", screens.selectedId == screen.id,
-            enabled = change != null) { change?.invoke(screen.id) }
+            enabled = change != null && screens.canSelect(screen.id)) { change?.invoke(screen.id) }
     }
     if (screens.superScreenAvailable) {
         PopCheckRow("超级屏", screens.selectedId == SessionDisplays.SuperScreenId,
-            enabled = change != null) { change?.invoke(SessionDisplays.SuperScreenId) }
+            enabled = change != null && screens.canSelect(SessionDisplays.SuperScreenId)) { change?.invoke(SessionDisplays.SuperScreenId) }
     }
     currentStreamLabel(config)?.let { PopCheckRow(it, false, enabled = false) {} }
 }
@@ -453,7 +502,7 @@ private fun WindowSubmenu(state: RemoteSessionState, onPick: (() -> Unit) -> Uni
 private fun SoundSubmenu(state: RemoteSessionState) {
     val colors = OreachTheme.colors
     val available = state.actions.setVolume != null
-    if (!available) BasicText("音量：当前平台不可用", Modifier.padding(6.dp),
+    if (!available) BasicText("音量：当前平台不可用", Modifier.padding(4.dp),
         style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.sp, color = colors.controlMenuSecondary))
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
@@ -483,29 +532,17 @@ private fun SecuritySubmenu(state: RemoteSessionState) {
         PopCheckRow(
             label = pref.label,
             checked = state.prefs[pref] ?: false,
-            sub = "当前不可用",
             onClick = { state.togglePref(pref) }, enabled = false,
         )
     }
 }
 
 @Composable
-private fun ToolsSubmenu(
-    state: RemoteSessionState,
-    ui: RemoteControlCenterState,
-    onToast: (String) -> Unit,
-    input: RemoteInputController?,
-    keymap: KeymapState?,
-    onPick: (() -> Unit) -> Unit,
-) {
-    PopIconRow(icon = "folder", label = "文件传输", enabled = false, onClick = {})
-    PopIconRow(icon = "play", label = if (state.watchOnly) "恢复控制" else "启用观看模式",
-        enabled = state.actions.setInputEnabled != null, onClick = { onPick(state::toggleWatch) })
-    PopSeparator()
+private fun PeripheralMenu(state: RemoteSessionState, ui: RemoteControlCenterState,
+    input: RemoteInputController?, onToast: (String) -> Unit) {
     PopCheckRow(
         label = "相对鼠标",
         checked = state.relativeMouse,
-        end = "抓取指针并隐藏本地光标",
         enabled = state.canControl,
         onClick = {
             input?.releaseAll()
@@ -516,8 +553,7 @@ private fun ToolsSubmenu(
     PopCheckRow(
         label = "文本输入（输入法）",
         checked = state.textMode,
-        end = "IME 上屏走 UTF-8",
-        enabled = state.canControl,
+        enabled = state.canControl && state.actions.textAvailable,
         onClick = {
             input?.releaseAll()
             state.textMode = !state.textMode
@@ -527,7 +563,6 @@ private fun ToolsSubmenu(
     PopCheckRow(
         label = "系统快捷键",
         checked = state.systemKeys,
-        end = "Win / Alt+Tab / Alt+F4",
         enabled = state.canControl,
         onClick = {
             input?.releaseAll()
@@ -538,13 +573,29 @@ private fun ToolsSubmenu(
     PopCheckRow(
         label = "屏幕键盘",
         checked = ui.keyboardOpen,
-        end = "自绘键盘 / 输入法 / 快捷键",
+        enabled = state.canControl && state.actions.keyboardAvailable,
         onClick = {
             ui.keyboardOpen = !ui.keyboardOpen
             if (ui.keyboardOpen) { state.keyboardTab = RemoteKeyboardTab.PC; ui.expanded = false } else input?.releaseAll()
         },
     )
-    if (keymap != null) {
+}
+
+@Composable
+private fun ToolsSubmenu(
+    state: RemoteSessionState,
+    input: RemoteInputController?,
+    keymap: KeymapState?,
+    onPick: (() -> Unit) -> Unit,
+) {
+    PopIconRow(icon = "folder", label = "文件传输", enabled = false, onClick = {})
+    PopIconRow(icon = "play", label = if (state.watchOnly) "恢复控制" else "启用观看模式",
+        enabled = state.actions.setInputEnabled != null, onClick = { onPick(state::toggleWatch) })
+    PopSeparator()
+    if (keymap == null) {
+        PopCheckRow("按键映射", false, enabled = false) {}
+        PopCheckRow("自定义键位", false, enabled = false) {}
+    } else {
         PopCheckRow(
             label = "按键映射",
             checked = keymap.on,
@@ -584,8 +635,8 @@ private fun PopCheckRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(if (sub != null) 52.dp else 38.dp)
-            .clip(RoundedCornerShape(9.dp))
+            .height(if (sub != null) 46.dp else 32.dp)
+            .clip(RoundedCornerShape(5.dp))
             .background(if (hovered && actionable) colors.controlMenuHover else Color.Transparent)
             .hoverable(interaction, actionable)
             .clickable(
@@ -622,8 +673,8 @@ private fun PopIconRow(icon: String, label: String, enabled: Boolean = true, onC
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(38.dp)
-            .clip(RoundedCornerShape(9.dp))
+            .height(32.dp)
+            .clip(RoundedCornerShape(5.dp))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -644,7 +695,7 @@ private fun PopSeparator() {
     Box(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 6.dp)
+            .padding(vertical = 1.dp)
             .height(1.dp)
             .background(OreachTheme.colors.divider),
     )

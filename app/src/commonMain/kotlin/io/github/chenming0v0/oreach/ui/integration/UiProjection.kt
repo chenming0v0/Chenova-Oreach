@@ -132,7 +132,14 @@ fun UiSnapshot.assistanceProfiles() = orderedIdentities().filter {
     it.source != IdentitySource.Tailscale && account.controls[it.id]?.usableAt(nowMillis / 1000) == true
 }
 
-internal data class AssistRouteOption(val id: String?, val label: String)
+internal data class AssistRouteOption(val id: String?, val label: String) {
+    val key get() = id ?: "direct"
+    val description get() = when (id) {
+        null -> "伙伴所在服务器"
+        "tailscale" -> "临时组网"
+        else -> "自建中转"
+    }
+}
 
 internal fun UiSnapshot.assistRoutes(main: String): List<AssistRouteOption> = buildList {
     for (identity in orderedIdentities().filter { it.source == IdentitySource.SelfHosted && it.id != main }) {

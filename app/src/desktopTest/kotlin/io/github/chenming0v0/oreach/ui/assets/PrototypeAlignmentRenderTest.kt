@@ -73,7 +73,7 @@ class PrototypeAlignmentRenderTest(private val dark: Boolean) {
     }
 
     private fun ComposeUiTest.capture(name: String, width: Int, height: Int) {
-        val bitmap = onRoot().captureToImage()
+        val bitmap = onAllNodes(isRoot()).onFirst().captureToImage()
         assertEquals(width, bitmap.width)
         assertEquals(height, bitmap.height)
         val destination = File("build/reports/prototype-alignment/${if (dark) "dark" else "light"}-$name.png")
@@ -122,6 +122,50 @@ class PrototypeAlignmentRenderTest(private val dark: Boolean) {
             onAllNodesWithText(device.name).onFirst().assertExists()
             capture("phone-device-${device.os.name.lowercase()}", 368, 776)
         }
+    }
+
+    @Test fun desktopPartnerMenus() = runDesktopComposeUiTest(width = 1200, height = 760) {
+        val model = DesktopModel().apply {
+            applySnapshot(snapshot().copy(library = DeviceLibraryState(listOf(SavedDevice("123456789", "伙伴电脑", "official", true)))))
+            view = DesktopView.Favorites
+        }
+        setContent { Frame { DesktopApp(model, guideContent = {}) } }
+        onNodeWithContentDescription("更多操作").performClick()
+        onNodeWithText("删除设备").assertIsDisplayed()
+        capture("desktop-favorite-menu", 1200, 760)
+        onNodeWithText("编辑").performClick()
+        onNodeWithText("编辑收藏设备").assertIsDisplayed()
+        capture("desktop-favorite-edit", 1200, 760)
+        runOnIdle {
+            model.modals.clear()
+            model.openModal(io.github.chenming0v0.oreach.ui.desktop.AssistModal("123456789", stage = "route").apply { profileId = "official" })
+        }
+        onNodeWithText("临时 Tailscale").performClick()
+        capture("desktop-assist-route", 1200, 760)
+    }
+
+    @Test fun phonePartnerMenus() = runDesktopComposeUiTest(width = 320, height = 568) {
+        lateinit var state: PhoneUiState
+        setContent {
+            val scope = rememberCoroutineScope()
+            state = remember { PhoneUiState(scope).apply {
+                applySnapshot(snapshot().copy(library = DeviceLibraryState(listOf(SavedDevice("123456789", "伙伴电脑与较长备注", "official", true)))))
+                push(PhoneModal.Favorites())
+            } }
+            Frame { PhoneShell(state) }
+        }
+        onNodeWithContentDescription("更多操作").performClick()
+        onNodeWithText("删除设备").assertIsDisplayed()
+        capture("phone-favorite-menu", 320, 568)
+        onNodeWithText("编辑").performClick()
+        onNodeWithText("保存修改").assertIsDisplayed()
+        capture("phone-favorite-edit", 320, 568)
+        runOnIdle {
+            state.modals.clear()
+            state.push(PhoneModal.Assist("123456789").apply { profileId = "official"; stage = "route" })
+        }
+        onNodeWithText("临时 Tailscale").performClick()
+        capture("phone-assist-route", 320, 568)
     }
 
     @Test fun desktopLoginDialogsRender() = runDesktopComposeUiTest(width = 1200, height = 760) {
@@ -199,6 +243,11 @@ class PrototypeAlignmentRenderTest(private val dark: Boolean) {
         onNodeWithText("窗口").performClick()
         onNodeWithContentDescription("FPS 统计不透明度").assertExists()
         capture("desktop-control-window", 1200, 760)
+        for ((title, name) in listOf("画质" to "quality", "外设" to "peripherals", "工具" to "tools",
+            "更多" to "more", "线路" to "route", "安全" to "security", "串流详情" to "stream")) {
+            onNodeWithText(title).performClick()
+            capture("desktop-control-$name", 1200, 760)
+        }
     }
 
     @Test fun scanViewAndConfirmedServerSheetRender() = runDesktopComposeUiTest(width = 368, height = 776) {

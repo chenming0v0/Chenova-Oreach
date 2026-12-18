@@ -119,19 +119,23 @@ fun ColumnScope.ConnectRouteContent(model: DesktopModel, m: ConnectRouteModal) {
         }
         ErrText(m.error ?: state.routeNotice?.message ?: state.notice?.message)
     }
-    BtnRow {
-        DSecondaryButton("取消", Modifier.weight(1f)) { model.closeModal() }
-        DPrimaryButton("连接", Modifier.weight(1f).guide(GuideTargetIds.PICK_CONNECT),
-            enabled = selected != null && !busy && target != null && model.snapshot.desktopCanConnect(target, m.pick)) {
-            if (target != null && model.snapshot.desktopCanConnect(target, m.pick)) {
-                selected?.let { model.startConnect(ConnectTarget(d.name, d.id), it, m.mode) }
-            }
+    DesktopRouteButtons(selected != null && !busy && target != null && model.snapshot.desktopCanConnect(target, m.pick), model::closeModal) {
+        if (target != null && model.snapshot.desktopCanConnect(target, m.pick)) {
+            selected?.let { model.startConnect(ConnectTarget(d.name, d.id), it, m.mode) }
         }
     }
 }
 
 @Composable
-private fun DeviceLineRow(
+internal fun DesktopRouteButtons(enabled: Boolean, cancel: () -> Unit, connect: () -> Unit) {
+    BtnRow {
+        DSecondaryButton("取消", Modifier.weight(1f), onClick = cancel)
+        DPrimaryButton("连接", Modifier.weight(1f).guide(GuideTargetIds.PICK_CONNECT), enabled = enabled, onClick = connect)
+    }
+}
+
+@Composable
+internal fun DeviceLineRow(
     model: DesktopModel,
     l: DesktopLine,
     selected: Boolean,

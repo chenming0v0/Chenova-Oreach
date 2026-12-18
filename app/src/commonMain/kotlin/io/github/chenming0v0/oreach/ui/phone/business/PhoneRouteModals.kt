@@ -86,6 +86,14 @@ internal fun RoutePickModal(state: PhoneUiState, modal: PhoneModal.RoutePick) {
 }
 
 @Composable
+internal fun PhoneRouteButtons(enabled: Boolean, cancel: () -> Unit, connect: () -> Unit) {
+    DialogButtons {
+        PhoneButton("取消", Modifier.weight(1f), primary = false, onClick = cancel)
+        PhoneButton("连接", Modifier.weight(1f).guide(GuideTargetIds.PICK_CONNECT), enabled = enabled, onClick = connect)
+    }
+}
+
+@Composable
 internal fun ConnectRouteModal(state: PhoneUiState, modal: PhoneModal.ConnectRoute) {
     val target = state.resolveDevice(modal.deviceId)
     val snapshot = state.snapshot
@@ -136,15 +144,11 @@ internal fun ConnectRouteModal(state: PhoneUiState, modal: PhoneModal.ConnectRou
             }
             ErrorText(modal.error ?: snapshot.connection.routeNotice?.message)
         }
-        DialogButtons {
-            PhoneButton("取消", Modifier.weight(1f), primary = false, onClick = state::pop)
-            PhoneButton("连接", Modifier.weight(1f).guide(GuideTargetIds.PICK_CONNECT),
-                enabled = !modal.pending && target != null && snapshot.phoneCanConnect(target, modal.pick)) {
-                val line = lines.firstOrNull { it.id == modal.pick }
-                if (state.top() === modal && !modal.pending && !modal.closing && target != null && line != null &&
-                    state.snapshot.phoneCanConnect(target, line.id)) {
-                    state.startConnect(target.name, target.trustKey, mode = modal.mode, line = line)
-                }
+        PhoneRouteButtons(!modal.pending && target != null && snapshot.phoneCanConnect(target, modal.pick), state::pop) {
+            val line = lines.firstOrNull { it.id == modal.pick }
+            if (state.top() === modal && !modal.pending && !modal.closing && target != null && line != null &&
+                state.snapshot.phoneCanConnect(target, line.id)) {
+                state.startConnect(target.name, target.trustKey, mode = modal.mode, line = line)
             }
         }
     }

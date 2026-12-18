@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -70,7 +71,22 @@ fun RemoteWindow(
     val levelColor = when (level) { "good" -> c.good; "fair" -> c.fair; "poor" -> c.poor; else -> c.off }
     val options = remoteSurfaceOptions(state, LocalWindowInfo.current.isWindowFocused,
         blocked = ui.expanded || ui.keyboardOpen || keymap?.edit == true)
-    Box(modifier.fillMaxSize().background(Color.Black)) {
+    Box(modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent { event ->
+        if (!event.isCtrlPressed || !event.isAltPressed || scenes?.blocksRemoteInput == true ||
+            state.minimized || keymap?.edit == true) return@onPreviewKeyEvent false
+        val next = state.nextScreen()
+        when {
+            event.key == Key.F && state.actions.setFullscreen != null -> {
+                if (event.type == KeyEventType.KeyUp) { ui.close(); state.toggleFullscreen() }
+                true
+            }
+            event.key == Key.DirectionRight && next != null -> {
+                if (event.type == KeyEventType.KeyUp) { ui.close(); state.actions.changeDisplay?.invoke(next) }
+                true
+            }
+            else -> false
+        }
+    }) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().height(42.dp).prototypeEnter(kind = PrototypeEnter.Window).background(palette.sideBg).padding(start = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.align(Alignment.Bottom).height(34.dp).clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)).background(palette.mainBg).padding(start = 12.dp, end = 6.dp),

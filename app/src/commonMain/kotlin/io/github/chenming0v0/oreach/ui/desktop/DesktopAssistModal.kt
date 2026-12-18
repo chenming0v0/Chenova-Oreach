@@ -20,19 +20,28 @@ fun openAssist(model: DesktopModel, rawId: String) {
 }
 
 @Composable
-fun AssistContent(model: DesktopModel, m: AssistModal) {
+fun ColumnScope.AssistContent(model: DesktopModel, m: AssistModal) {
     val profile = m.profileId
     val verified = m.stage == "route"
-    DialogTitle(if (verified) "选择连接线路" else "输入设备验证码")
+    DialogTitle(if (verified) "远程控制 · 选择线路" else "输入设备验证码")
     DialogDesc("设备 ID · ${m.id.chunked(3).joinToString(" ")}")
     if (profile == null) {
         DialogDesc("请先登录伙伴所在的服务器")
         return
     }
     if (verified) {
-        model.snapshot.assistRoutes(profile).forEach { route ->
-            DDialogLink(route.label) {
-                val action = UiAction.Assist(profile, m.id, m.code, route.id)
+        val routes = model.snapshot.assistRoutes(profile)
+        val selected = routes.firstOrNull { it.key == (m.pick ?: "direct") }
+        DDialogBody {
+            routes.forEachIndexed { index, route ->
+                val source = if (route.id == "tailscale") "ts" else if (route.id == null) model.snapshot.sourceKey(profile) else "server"
+                val line = DesktopLine(route.key, route.label, route.description, null, source, source, true, latencyLabel = "")
+                DeviceLineRow(model, line, route == selected, fastest = false, entryIndex = index) { m.pick = route.key }
+            }
+        }
+        DesktopRouteButtons(selected != null && !m.busy && model.snapshot.connection.canStart, model::closeModal) {
+            if (selected != null && m.visible) {
+                val action = UiAction.Assist(profile, m.id, m.code, selected.id)
                 model.dismiss(m)
                 model.perform(action)
             }
