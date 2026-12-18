@@ -15,7 +15,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.platform.Font
 import io.github.chenming0v0.oreach.domain.*
 import io.github.chenming0v0.oreach.ui.desktop.*
-import io.github.chenming0v0.oreach.ui.integration.UiSnapshot
+import io.github.chenming0v0.oreach.ui.integration.*
+import kotlinx.coroutines.flow.MutableStateFlow
 import io.github.chenming0v0.oreach.ui.phone.*
 import io.github.chenming0v0.oreach.ui.scan.*
 import io.github.chenming0v0.oreach.ui.session.*
@@ -122,6 +123,88 @@ class PrototypeAlignmentRenderTest(private val dark: Boolean) {
             onAllNodesWithText(device.name).onFirst().assertExists()
             capture("phone-device-${device.os.name.lowercase()}", 368, 776)
         }
+    }
+
+    @Test fun desktopHostSwitch() = verifyHostSwitch(false, 1200, 760)
+    @Test fun phoneHostSwitch() = verifyHostSwitch(true, 368, 776)
+
+    private fun verifyHostSwitch(phone: Boolean, width: Int, height: Int) = runDesktopComposeUiTest(width = width, height = height) {
+        val base = snapshot()
+        val profile = base.account.profiles.single()
+        val control = ControlProfile(profile.id, profile.source, profile.url, "instance", "render-account", "local",
+            true, 2000, 2000, 2000, 2000, emptyList())
+        val ready = base.copy(account = base.account.copy(controls = mapOf(profile.id to control)),
+            connection = ConnectionState(phase = LinkPhase.Idle, info = EngineInfo("v", "p", "local", "key", mapOf("direct_udp" to true))))
+        val requests = mutableListOf<UiAction.IssueAssistCode>()
+        val actions = object : UiActions {
+            override val state = MutableStateFlow(ready)
+            override suspend fun dispatch(action: UiAction): UiResult {
+                if (action !is UiAction.IssueAssistCode) return UiResult.Unavailable("无此操作")
+                requests += action
+                val issued = if (action.disable) null else AssistCode("TEMP123456", 1500, "123456789", action.custom)
+                return UiResult.Completed(if (issued == null) "已关闭协助" else "验证码已生成", assistCode = issued)
+            }
+        }
+        val device = if (phone) "phone" else "desktop"
+        setContent {
+            val scope = rememberCoroutineScope()
+            Frame {
+                if (phone) {
+                    val state = remember { PhoneUiState(scope, actions).apply {
+                        applySnapshot(ready)
+                        partnerId = "987654321"
+                        selectTab(PhoneTab.Assist)
+                    } }
+                    PhoneShell(state)
+                } else {
+                    val model = remember { DesktopModel(scope, actions).apply {
+                        applySnapshot(ready)
+                        partnerId = "987654321"
+                        view = DesktopView.Assist
+                    } }
+                    DesktopApp(model, guideContent = {})
+                }
+            }
+        }
+        val toggle = onNodeWithContentDescription("允许他人远程协助")
+        toggle.performClick()
+        toggle.assertIsOn()
+        val id = onNodeWithContentDescription("复制设备 ID")
+        val eye = onNodeWithContentDescription("显示设备验证码")
+        val gear = onNodeWithContentDescription("刷新设置")
+        val share = onNodeWithText("复制并分享")
+        val mode = onNodeWithText("验证方式：仅使用临时验证码")
+        val partner = onNodeWithText("远控伙伴设备")
+        val controls = listOf(id, eye, gear, share, mode)
+        val bounds = (controls + partner).map { it.fetchSemanticsNode().boundsInRoot }
+        capture("$device-host-on", width, height)
+        gear.performClick()
+        onNodeWithText("立即刷新").assertIsDisplayed()
+        capture("$device-host-refresh", width, height)
+        onNodeWithText("立即刷新").performClick()
+        mode.performClick()
+        onNodeWithText("同时使用两种验证码").performClick()
+        onNode(hasSetTextAction() and hasAnyAncestor(isPopup())).performTextInput("MixedCase42")
+        onNodeWithText("保存").performClick()
+        val both = onNodeWithText("验证方式：同时使用两种验证码")
+        both.assertIsDisplayed()
+        gear.performClick()
+        onNodeWithText("立即刷新").performClick()
+        assertEquals("MixedCase42", requests.last().custom)
+        capture("$device-host-both", width, height)
+        eye.performClick()
+        onNodeWithText("TEMP123456").assertExists()
+        toggle.performClick()
+        toggle.assertIsOff().assertIsEnabled()
+        onNodeWithText("TEMP123456").assertDoesNotExist()
+        onNodeWithText("123 456 789").assertExists()
+        val disabled = listOf(id, eye, gear, share, both)
+        disabled.forEach { it.assertIsNotEnabled() }
+        assertEquals(bounds.map { it.topLeft }, (disabled + partner).map { it.fetchSemanticsNode().boundsInRoot.topLeft })
+        assertEquals(listOf(false, false, false, false, true), requests.map { it.disable })
+        capture("$device-host-off", width, height)
+        onNodeWithText(if (phone) "开始远控" else "连接").assertIsEnabled().performClick()
+        onNodeWithText("输入设备验证码").assertExists()
     }
 
     @Test fun desktopPartnerMenus() = runDesktopComposeUiTest(width = 1200, height = 760) {

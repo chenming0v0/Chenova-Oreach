@@ -62,6 +62,8 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
     is UiAction.RenameTailscale -> tunnelOperation { tunnels.renameSelf(action.hostname) }
     is UiAction.IssueAssistCode -> connectionGate.withLock {
         val profile = accounts.state.value.controls[action.profileId]
+        if (action.owner != null && profile?.assistOwner() != action.owner)
+            return@withLock UiResult.Unavailable("本设备登录身份已变化")
         if (action.disable) {
             connections.disableAssistance(action.profileId)
             UiResult.Completed("已关闭协助")

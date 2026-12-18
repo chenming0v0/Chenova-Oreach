@@ -325,10 +325,9 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     val collapsedSide = mutableStateMapOf<String, Boolean>()
     val collapsedGroups = mutableStateMapOf<String, Boolean>()
     var bannerVisible by mutableStateOf(true)
-    internal val refreshPolicy = AssistRefreshPolicy()
+    internal var assistHost by mutableStateOf<AssistHostState?>(null)
+        private set
     internal val favoriteCodes = FavoriteCodes()
-    internal var invitation by mutableStateOf<AssistCode?>(null)
-    internal var issuingInvitation by mutableStateOf(false)
     var partnerId by mutableStateOf("")
     var assistProfileId by mutableStateOf<String?>(null)
     private var hostShown by mutableStateOf(false)
@@ -417,26 +416,11 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     internal val routeHistory = RouteLatencyHistory()
     fun applySnapshot(value: UiSnapshot) {
         routeHistory.record(value)
-        if (value.hostProfile()?.accountId != snapshot.hostProfile()?.accountId ||
-            value.hostProfile()?.profileId != snapshot.hostProfile()?.profileId) invitation = null
         if (snapshot.account.identities.map { it.id to it.accountId }.toSet() !=
             value.account.identities.map { it.id to it.accountId }.toSet()) favoriteCodes.clear()
         favoriteCodes.retain(value)
         snapshot = value
-        if (refreshPolicy.ended(value) && !issuingInvitation) {
-            val previous = invitation
-            val profile = value.hostProfile()
-            invitation = null
-            if (refreshPolicy.automatic && previous != null && profile != null) {
-                issuingInvitation = true
-                perform(UiAction.IssueAssistCode(profile.profileId, custom = previous.custom, customOnly = previous.customOnly)) { result ->
-                    issuingInvitation = false
-                    if (snapshot.hostProfile()?.accountId == profile.accountId && snapshot.hostProfile()?.profileId == profile.profileId) {
-                        invitation = (result as? UiResult.Completed)?.assistCode
-                    }
-                }
-            }
-        }
+        assistHost = assistHost.reconcileHost(value) { action, done -> perform(action, onResult = done) }
         if (value.hostProtected) {
             popover = null
             // 收起旧配置弹窗时不触发连接弹窗的停止动作。
