@@ -311,8 +311,7 @@ fun FavoritesPage(model: DesktopModel) {
                                     .background(c.primary)
                                     .clickable {
                                         model.savedDevice(fav.id)?.let { partner ->
-                                            model.assistProfileId = partner.profileId
-                                            openAssist(model, partner.id)
+                                            openAssist(model, partner.id, partner.profileId)
                                         }
                                     }
                                     .padding(horizontal = 16.dp),

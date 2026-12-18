@@ -68,6 +68,14 @@ class UiRuntime(
             pendingConnection = pendingConnection, hostProtection = protection.state.value)
     }
 
+    private fun recordPartner(device: SavedDevice, route: String?) {
+        val record = device.partnerRecord()
+        val snapshot = state.value
+        if (!snapshot.isOwnedDevice(device) && !snapshot.isOwnedDevice(record)) {
+            library.connected(record, clock(), route)
+        }
+    }
+
     fun start() {
         if (observers != null || disposed) return
         observers = scope.launch {
@@ -120,7 +128,7 @@ class UiRuntime(
                         val device = value.authenticatedPeer?.device ?: value.peerDeviceId?.let { peer ->
                             SavedDevice(peer, tunnels.state.value.peers.firstOrNull { it.id == peer }?.name ?: peer, TAILSCALE_IDENTITY)
                         }
-                        device?.takeUnless { state.value.isOwnedDevice(it) }?.let { library.connected(it.partnerRecord(), clock(), value.recentRouteName()) }
+                        device?.let { recordPartner(it, value.recentRouteName()) }
                     }
                     publish()
                 }
@@ -137,7 +145,7 @@ class UiRuntime(
                             SavedDevice(auth.peerDeviceId, it.peerName, TAILSCALE_IDENTITY)
                         }
                         val link = connections.state.value
-                        device?.takeUnless { state.value.isOwnedDevice(it) }?.let { library.connected(it.partnerRecord(), clock(), link.takeIf { it.activeRouteId == auth.routeId }?.recentRouteName()) }
+                        device?.let { recordPartner(it, link.takeIf { it.activeRouteId == auth.routeId }?.recentRouteName()) }
                     }
                     publish()
                 }

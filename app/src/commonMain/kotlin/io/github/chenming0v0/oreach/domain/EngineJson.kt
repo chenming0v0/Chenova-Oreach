@@ -46,7 +46,7 @@ internal fun noticeForCode(code: String): Notice = Notice(code, when (code) {
     "port_in_use" -> "媒体端口被占用，请停止后重新申请连接。"
     "identity_changed" -> "对端身份与邀请不一致，请向对端重新核对邀请。"
     "invitation_expired" -> "邀请已过期，请让对端重新创建。"
-    "assistance_credentials" -> "对方账号或设备验证码不正确，请核对后重试。"
+    "assistance_credentials" -> "设备 ID 或验证码不正确，请核对后重试。"
     "invalid_input" -> "输入格式不正确，请检查地址、邀请或账号信息。"
     "registration_username" -> "用户名须为 3–32 位小写英文字母、数字或下划线，例如 chenlin。"
     "registration_password_length" -> "密码须为 10–128 位。"

@@ -207,6 +207,79 @@ class PrototypeAlignmentRenderTest(private val dark: Boolean) {
         onNodeWithText("输入设备验证码").assertExists()
     }
 
+    @Test fun phoneMultiAccountAssist() = multiAccountAssist(true, 368, 776)
+    @Test fun desktopMultiAccountAssist() = multiAccountAssist(false, 1200, 760)
+
+    private fun multiAccountAssist(phone: Boolean, width: Int, height: Int) = runDesktopComposeUiTest(width = width, height = height) {
+        val ready = multiAccountAssistSnapshot()
+        val calls = mutableListOf<UiAction.Assist>()
+        val actions = object : UiActions {
+            override val state = MutableStateFlow(ready)
+            override suspend fun dispatch(action: UiAction): UiResult {
+                if (action !is UiAction.Assist) return UiResult.Unavailable("无此操作")
+                calls += action
+                return if (action.verifyOnly) UiResult.Completed("验证通过") else UiResult.Accepted()
+            }
+        }
+        val platform = if (phone) "phone" else "desktop"
+        lateinit var desktop: DesktopModel
+        lateinit var mobile: PhoneUiState
+        setContent {
+            val scope = rememberCoroutineScope()
+            Frame {
+                if (phone) {
+                    mobile = remember { PhoneUiState(scope, actions).apply { applySnapshot(ready); selectTab(PhoneTab.Assist) } }
+                    PhoneShell(mobile)
+                } else {
+                    desktop = remember { DesktopModel(scope, actions).apply { applySnapshot(ready); view = DesktopView.Assist } }
+                    DesktopApp(desktop, guideContent = {})
+                }
+            }
+        }
+        onNodeWithText("协助账号").assertDoesNotExist()
+        onNodeWithText("user-home", substring = true).assertDoesNotExist()
+        onNodeWithText(ready.localTailnetStatus()).assertDoesNotExist()
+        onAllNodes(hasSetTextAction()).assertCountEquals(1)
+        capture("$platform-multi-assist", width, height)
+        for (entry in listOf("recent", "favorite", "manual")) {
+            runOnIdle {
+                if (phone) mobile.modals.clear() else {
+                    desktop.modals.clear()
+                    desktop.view = if (entry == "favorite") DesktopView.Favorites else DesktopView.Assist
+                }
+            }
+            when {
+                entry == "manual" -> {
+                    onNode(hasSetTextAction()).performTextReplacement("345678901")
+                    onNodeWithText(if (phone) "开始远控" else "连接").performClick()
+                }
+                phone -> {
+                    onNodeWithText(if (entry == "recent") "最近连接" else "收藏设备").performClick()
+                    onNodeWithText("987654321").performClick()
+                }
+                entry == "favorite" -> onNodeWithText("连接").performClick()
+                else -> onNodeWithText("987654321").performClick()
+            }
+            onNodeWithText("设备 ID · 345 678 901").assertExists()
+            onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextInput("Example42")
+            onNodeWithText("验证").performClick()
+            onNodeWithText("当前自建服务器").performClick()
+            if (entry == "recent") capture("$platform-multi-route", width, height)
+            onNode(hasText("连接") and hasAnyAncestor(isDialog())).performClick()
+            waitForIdle()
+        }
+        assertEquals(6, calls.size)
+        calls.chunked(2).forEach { pair ->
+            assertEquals(listOf(true, false), pair.map { it.verifyOnly })
+            assertEquals("home", pair.last().routeProfileId)
+            pair.forEach { request ->
+                assertEquals("345678901", request.assistId)
+                assertEquals("home", request.profileId)
+                assertEquals(ready.account.controls.getValue("home").assistOwner(), request.owner)
+            }
+        }
+    }
+
     @Test fun desktopPartnerMenus() = runDesktopComposeUiTest(width = 1200, height = 760) {
         val model = DesktopModel().apply {
             applySnapshot(snapshot().copy(library = DeviceLibraryState(listOf(SavedDevice("123456789", "伙伴电脑", "official", true)))))

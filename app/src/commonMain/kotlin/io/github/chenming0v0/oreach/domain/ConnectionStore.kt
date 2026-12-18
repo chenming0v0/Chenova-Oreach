@@ -251,17 +251,24 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
         return AssistCode(if (customOnly) requireNotNull(custom) else code, expires, id, custom, customOnly)
     }
 
-    suspend fun verifyAssistCode(profileId: String, id: String, code: String) {
+    private fun ControlProfile.assistIdentity() = buildJsonObject {
+        put("account_id", accountId)
+        put("device_id", deviceId)
+        put("instance_id", instanceId)
+    }
+
+    suspend fun verifyAssistCode(profile: ControlProfile, id: String, code: String) {
         val reply = call("control_plane", buildJsonObject {
             put("op", "verify_assist_code")
-            put("profile_id", profileId)
+            put("profile_id", profile.profileId)
+            put("expected_identity", profile.assistIdentity())
             put("target_assist_id", id)
             put("target_device_code", code)
         })
         if (!reply.flag("verified")) throw InputFailure("invalid_response")
     }
 
-    internal fun assist(profile: ControlProfile, username: String, deviceCode: String, routeProfileId: String? = null) {
+    internal fun assist(profile: ControlProfile, assistId: String, deviceCode: String, routeProfileId: String? = null) {
         selectDevice(null)
         runOperation("正在连接伙伴设备", LinkPhase.Connecting) {
             tailnetAttempt = null
@@ -271,7 +278,8 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
             val reply = try {
                 call("control_plane", buildJsonObject {
                     put("op", "assist"); put("profile_id", profile.profileId)
-                    put("target_username", username); put("target_device_code", deviceCode)
+                    put("expected_identity", profile.assistIdentity())
+                    put("target_assist_id", assistId); put("target_device_code", deviceCode)
                     put("idempotency_key", decisionKey()); routeProfileId?.let { put("route_profile_id", it) }
                 })
             } catch (cancelled: CancellationException) { throw cancelled
@@ -281,7 +289,8 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
                 return@runOperation failed(mutable.value, error).copy(phase = LinkPhase.Idle)
             }
             coroutineContext.ensureActive()
-            val peer = SavedDevice(reply.requiredText("peer_device_id"), username, profile.profileId)
+            val peer = SavedDevice(reply.requiredText("peer_device_id"), assistId, profile.profileId, assistId = assistId,
+                ownerAccount = profile.accountId, ownerInstance = profile.instanceId)
             attempt = requireNotNull(attempt).copy(device = peer)
             checkedStatus(mutable.value.copy(selectedDevice = peer), reply, requireConnected = true)
         }

@@ -6,27 +6,39 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import io.github.chenming0v0.oreach.ui.integration.*
 
-fun openAssist(model: DesktopModel, rawId: String) {
+fun openAssist(model: DesktopModel, rawId: String, source: String? = null) {
     val id = rawId.trim()
-    if (!id.matches(Regex("[0-9]{9}"))) { model.showToast("请填写伙伴的设备 ID"); return }
+    val resolved = model.snapshot.resolveAssistSource(id, source)
+    resolved.error?.let { model.showToast(it); return }
     model.partnerId = id
-    val profiles = model.snapshot.assistanceProfiles()
-    model.openModal(AssistModal(id).apply {
-        profileId = model.assistProfileId ?: profiles.firstOrNull()?.id
-        model.snapshot.partnerFavorites().firstOrNull { it.id == id && it.profileId == profileId }?.let {
-            code = model.favoriteCodes.read(it)
-        }
-    })
+    model.openModal(AssistModal(id).apply { bind(model, resolved.owner) })
+}
+
+private fun AssistModal.bind(model: DesktopModel, source: AssistOwner?) {
+    owner = source
+    profileId = source?.profile
+    code = model.snapshot.partnerFavorites().firstOrNull { it.id == id && it.profileId == profileId }
+        ?.let(model.favoriteCodes::read).orEmpty()
 }
 
 @Composable
 fun ColumnScope.AssistContent(model: DesktopModel, m: AssistModal) {
     val profile = m.profileId
     val verified = m.stage == "route"
-    DialogTitle(if (verified) "远程控制 · 选择线路" else "输入设备验证码")
+    DialogTitle(when {
+        profile == null -> "选择伙伴所在的服务器"
+        verified -> "远程控制 · 选择线路"
+        else -> "输入设备验证码"
+    })
     DialogDesc("设备 ID · ${m.id.chunked(3).joinToString(" ")}")
     if (profile == null) {
-        DialogDesc("请先登录伙伴所在的服务器")
+        model.snapshot.assistanceProfiles().forEach { identity ->
+            DDialogLink(model.snapshot.assistSourceLabel(identity)) {
+                val source = model.snapshot.resolveAssistSource(m.id, identity.id)
+                m.error = source.error
+                m.bind(model, source.owner)
+            }
+        }
         return
     }
     if (verified) {
@@ -41,7 +53,7 @@ fun ColumnScope.AssistContent(model: DesktopModel, m: AssistModal) {
         }
         DesktopRouteButtons(selected != null && !m.busy && model.snapshot.connection.canStart, model::closeModal) {
             if (selected != null && m.visible) {
-                val action = UiAction.Assist(profile, m.id, m.code, selected.id)
+                val action = UiAction.Assist(profile, m.id, m.code, selected.id, owner = m.owner)
                 model.dismiss(m)
                 model.perform(action)
             }
@@ -52,7 +64,7 @@ fun ColumnScope.AssistContent(model: DesktopModel, m: AssistModal) {
         BtnRow {
             DSecondaryButton("取消", Modifier.weight(1f)) { model.closeModal() }
             DPrimaryButton("验证", Modifier.weight(1f), enabled = !m.busy && io.github.chenming0v0.oreach.domain.validAssistCode(m.code)) {
-                model.submit(m, UiAction.Assist(profile, m.id, m.code, verifyOnly = true)) { m.stage = "route" }
+                model.submit(m, UiAction.Assist(profile, m.id, m.code, verifyOnly = true, owner = m.owner)) { m.stage = "route" }
             }
         }
     }

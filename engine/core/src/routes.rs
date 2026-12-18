@@ -327,7 +327,7 @@ impl crate::Engine {
         if input.verification_code.is_some() {
             return Err(Error::new(
                 "unsupported",
-                "请在远程协助页填写对方账号和设备验证码",
+                "请在远程协助页填写伙伴的设备 ID 和验证码",
             ));
         }
         if input.requested_grant == control_plane::SessionGrant::MediaSession

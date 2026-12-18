@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::{
+    control_plane::{self, transport::Selection, SessionGrant},
     Engine, Error, Result,
-    control_plane::{self, SessionGrant, transport::Selection},
 };
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 impl Engine {
     pub(super) fn start_assistance(
         &self,
-        profile_id: &str,
+        profile: std::sync::Arc<control_plane::Profile>,
         username: &str,
         code: &str,
         route: Option<&str>,
@@ -20,7 +20,6 @@ impl Engine {
         if !self.media_ready(false) {
             return Err(Error::new("unsupported", "本机媒体控制端尚未就绪"));
         }
-        let profile = self.control.get(profile_id)?;
         profile.check()?;
         let current = profile.source.request(
             "GET",

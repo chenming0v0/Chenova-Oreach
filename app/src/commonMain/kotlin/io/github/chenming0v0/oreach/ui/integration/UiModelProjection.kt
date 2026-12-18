@@ -92,7 +92,7 @@ fun UiSnapshot.desktopIdentities(): List<DesktopIdentity> = displayIdentities().
     }
 }
 fun UiSnapshot.savedDevice(key: String): SavedDevice? = projectDevices().firstOrNull { it.key == key }?.device
-    ?: library.devices.firstOrNull { it.trustKey == key }
+    ?: library.devices.firstOrNull { it.trustKey == key && matchesPartnerOwner(it) }
 
 internal fun UiSnapshot.tailnetAddress(deviceId: String, profileId: String?): String? =
     if (isLocalDevice(SavedDevice(deviceId, deviceId, profileId))) tailscale.addresses.firstOrNull()
@@ -101,10 +101,13 @@ internal fun UiSnapshot.tailnetAddress(deviceId: String, profileId: String?): St
 
 internal fun UiSnapshot.isOwnedDevice(device: SavedDevice): Boolean =
     isLocalDevice(device) || device.profileId == TAILSCALE_IDENTITY || account.devices.any {
-        it.id == device.id || (it.profileId == device.profileId && it.assistId == device.id)
+        // 九位编号仅在服务实例内唯一。裸编号和来源尚未恢复的记录先按名下设备拦截。
+        val target = account.controls[device.profileId]?.instanceId
+        val origin = account.controls[it.profileId]?.instanceId
+        it.id == device.id || (it.assistId == device.id && (target == null || origin == null || target == origin))
     }
 
-internal fun UiSnapshot.partnerFavorites() = library.devices.filter { it.favorite && !isOwnedDevice(it) }
+internal fun UiSnapshot.partnerFavorites() = library.devices.filter { it.favorite && matchesPartnerOwner(it) && !isOwnedDevice(it) }
     .map { if (it.name == it.id) it.copy(name = "伙伴设备") else it }
 
 internal class FavoriteCodes {
@@ -125,7 +128,7 @@ internal class FavoriteCodes {
 }
 
 internal fun UiSnapshot.recentDevices(): List<SavedDevice> = library.devices.filter {
-    it.lastConnectedAt != null && !isOwnedDevice(it)
+    it.lastConnectedAt != null && matchesPartnerOwner(it) && !isOwnedDevice(it)
 }
     .sortedByDescending { it.lastConnectedAt }.distinctBy { it.trustKey }.take(8)
 
@@ -156,4 +159,4 @@ fun UiSnapshot.connectionFailure(): Boolean = connection.notice != null || media
 
 // 信任校验继续使用公钥身份，协助历史只显示可再次输入的公开编号。
 internal fun SavedDevice.partnerRecord(): SavedDevice =
-    if (name.matches(Regex("[0-9]{9}"))) copy(id = name, name = "伙伴设备") else this
+    if (assistId == null) this else copy(id = assistId, name = "伙伴设备", assistId = null)

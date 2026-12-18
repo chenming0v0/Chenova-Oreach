@@ -215,6 +215,7 @@ sealed class PhoneModal {
     }
 
     class Assist(val partnerId: String) : PhoneModal() {
+        var owner by mutableStateOf<AssistOwner?>(null)
         var stage by mutableStateOf("source")
         var profileId by mutableStateOf<String?>(null)
         var code by mutableStateOf("")
@@ -299,7 +300,6 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
     private fun invalidatePasswords() { passwordHiders.toList().forEach { it() }; passwordEpoch++ }
     var passwordEpoch by mutableStateOf(0)
         private set
-    var assistProfileId by mutableStateOf<String?>(null)
     var assistTarget by mutableStateOf<SavedDevice?>(null)
         private set
     var actionError by mutableStateOf<String?>(null)
@@ -344,10 +344,15 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
     }
     fun applySnapshot(value: UiSnapshot) {
         routeHistory.record(value)
-        if (snapshot.account.identities.map { it.id to it.accountId }.toSet() !=
+        if (snapshot.account.controls.mapValues { it.value.assistOwner() } !=
+            value.account.controls.mapValues { it.value.assistOwner() } ||
+            snapshot.account.identities.map { it.id to it.accountId }.toSet() !=
             value.account.identities.map { it.id to it.accountId }.toSet()) favoriteCodes.clear()
         favoriteCodes.retain(value)
         snapshot = value
+        modals.filterIsInstance<PhoneModal.Assist>().filter { it.owner != null &&
+            (value.account.controls[it.profileId]?.assistOwner() != it.owner ||
+                value.assistanceProfiles().none { identity -> identity.id == it.profileId }) }.forEach(::finishDismiss)
         assistHost = assistHost.reconcileHost(value) { action, done -> perform(action, onResult = done) }
         if (value.hostProtected) modals.toList().forEach(::finishDismiss)
         val openedDetail = detailId
@@ -582,16 +587,32 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
         lines().filter { it.ok && it.id in ids }
     }.orEmpty()
     fun boundKeys(device: PhoneDevice): List<String> = device.via
-    fun startAssistLookup(id: String): PhoneModal.Assist = PhoneModal.Assist(id.trim()).also {
-        val available = snapshot.orderedIdentities().filter { identity -> identity.source != IdentitySource.Tailscale }
-        it.profileId = available.firstOrNull { identity -> identity.id == assistProfileId }?.id ?: available.firstOrNull()?.id
-        push(it)
+    fun startAssistLookup(id: String, source: String? = null): PhoneModal.Assist {
+        val form = PhoneModal.Assist(id.trim())
+        if (!form.partnerId.matches(Regex("[0-9]{9}"))) {
+            form.profileId = snapshot.orderedIdentities().singleOrNull { it.source != IdentitySource.Tailscale }?.id
+            toast("请输入九位设备 ID")
+            return form
+        }
+        val resolved = snapshot.resolveAssistSource(form.partnerId, source)
+        resolved.error?.let { toast(it); return form }
+        partnerId = form.partnerId
+        bindAssist(form, resolved.owner)
+        push(form)
+        return form
     }
+
+    internal fun bindAssist(form: PhoneModal.Assist, source: AssistOwner?) {
+        form.owner = source
+        form.profileId = source?.profile
+        form.code = snapshot.partnerFavorites().firstOrNull { it.id == form.partnerId && it.profileId == source?.profile }
+            ?.let(favoriteCodes::read).orEmpty()
+    }
+
     fun discoverAssist(modal: PhoneModal.Assist) {
         val target = snapshot.phoneAssistTarget(modal.partnerId, modal.profileId)
         if (target == null) { modal.error = "请选择已登录的来源账号并填写设备 ID"; return }
         assistTarget = target
-        assistProfileId = target.profileId
         val picker = PhoneModal.ConnectRoute(target.trustKey, DeviceMode.Control, null)
         push(picker)
     }

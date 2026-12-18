@@ -111,11 +111,11 @@ async fn execute(
         "DELETE" => Method::DELETE,
         _ => return Err(Error::invalid("不支持此 HTTP 方法")),
     };
-    let assistance = input.path == "/v0/sessions"
+    let assistance = (input.path == "/v0/sessions" || input.path.ends_with("/assist_code"))
         && input
             .body
             .as_ref()
-            .is_some_and(|v| v.get("target_username").is_some());
+            .is_some_and(|v| v.get("target_device_code").is_some());
     let body = input
         .body
         .map(|mut value| {
@@ -231,7 +231,7 @@ async fn execute(
         {
             return Err(Error::new(
                 "assistance_credentials",
-                "对方账号或设备验证码不正确",
+                "设备 ID 或验证码不正确",
             ));
         }
         return Err(http_error(status.as_u16(), &document));

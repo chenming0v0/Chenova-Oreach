@@ -44,7 +44,8 @@ internal fun FavNewContent(model: DesktopModel, m: FavNewModal) {
             if (!id.matches(Regex("[0-9]{9}")) || model.snapshot.assistanceProfiles().none { it.id == profile }) m.error = "请填写设备 ID 并选择已登录账号"
             else {
                 val device = SavedDevice(id, m.name.trim().ifEmpty { "伙伴设备" }, profile)
-                if (!m.editing && model.snapshot.library.devices.any { it.trustKey == device.trustKey && it.favorite }) m.error = "这台设备已收藏"
+                if (!m.editing && model.snapshot.isOwnedDevice(device.copy(profileId = null))) m.error = OWN_DEVICE_MESSAGE
+                else if (!m.editing && model.snapshot.partnerFavorites().any { it.trustKey == device.trustKey }) m.error = "这台设备已收藏"
                 else {
                     val code = m.code
                     model.submit(m, UiAction.ToggleFavorite(device, save = true)) {
@@ -73,7 +74,7 @@ internal fun FavoritesContent(model: DesktopModel) {
     model.favorites.forEach { favorite ->
         val device = model.snapshot.savedDevice(favorite.id) ?: return@forEach
         Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(Modifier.weight(1f).clickable { model.assistProfileId = device.profileId; openAssist(model, device.id) }) {
+            Column(Modifier.weight(1f).clickable { openAssist(model, device.id, device.profileId) }) {
                 DTxt(favorite.name, size = 16.sp)
             }
             FavoriteActions(model, device)
@@ -94,7 +95,7 @@ internal fun RecentContent(model: DesktopModel) {
         val key = recent.deviceId ?: return@forEach
         val device = model.savedDevice(key)
         Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).clickable { model.openDevice(key) }) {
+            Column(Modifier.weight(1f).clickable { device?.let { openAssist(model, it.id, it.profileId) } }) {
                 DTxt(recent.name, size = 16.sp)
                 DTxt(recent.path, color = OreachTheme.colors.onSurface2, size = 13.sp)
             }

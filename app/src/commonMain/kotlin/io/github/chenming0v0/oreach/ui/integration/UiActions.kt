@@ -110,22 +110,23 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
     is UiAction.Connect -> connectionGate.withLock { connectSelected(action) }
     is UiAction.Assist -> connectionGate.withLock {
         val profile = accounts.state.value.controls[action.profileId]
-        if (profile == null || !profile.usableAt(clock() / 1000) || accounts.state.value.identities.none {
-                it.id == action.profileId && it.validAt(clock() / 1000)
+        if (profile == null || !profile.usableAt(clock() / 1000) ||
+            action.owner != profile.assistOwner() || accounts.state.value.identities.none {
+                it.id == action.profileId && it.accountId == profile.accountId && it.validAt(clock() / 1000)
             }) return@withLock UiResult.Unavailable("请先登录伙伴所在的服务器")
         if (!connections.state.value.canStart || media.state.value.retainsResources) return@withLock UiResult.Unavailable("请先结束当前连接")
         if (!media.available(MediaRole.Client)) return@withLock UiResult.Unavailable(media.state.value.platform.clientReason)
-        if (!action.username.matches(Regex("[0-9]{9}")) || !validAssistCode(action.deviceCode))
+        if (!action.assistId.matches(Regex("[0-9]{9}")) || !validAssistCode(action.deviceCode))
             return@withLock UiResult.Unavailable("请填写九位设备 ID 和设备验证码")
-        if (state.value.isOwnedDevice(SavedDevice(action.username, "", action.profileId)))
+        if (state.value.isOwnedDevice(SavedDevice(action.assistId, "", action.profileId)))
             return@withLock UiResult.Unavailable("名下设备请在我的设备中连接")
         if (action.verifyOnly) {
-            connections.verifyAssistCode(action.profileId, action.username, action.deviceCode)
+            connections.verifyAssistCode(profile, action.assistId, action.deviceCode)
             return@withLock UiResult.Completed("验证通过")
         }
         sessionMode = UiSessionMode.Control
         media.prepareNextStart()
-        connections.assist(profile, action.username, action.deviceCode, action.routeProfileId)
+        connections.assist(profile, action.assistId, action.deviceCode, action.routeProfileId)
         UiResult.Accepted("正在连接伙伴设备")
     }
     UiAction.Stop -> {
@@ -183,14 +184,23 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
     is UiAction.SendInput -> inputs.send(action)
     is UiAction.SetTheme -> saveTheme(action.mode)
     is UiAction.SetHostProtection -> protection.setEnabled(action.enabled)
-    is UiAction.ToggleFavorite -> if (state.value.isOwnedDevice(action.device)) {
+    is UiAction.ToggleFavorite -> if (!state.value.matchesPartnerOwner(action.device)) {
+        UiResult.Unavailable(ASSIST_LOGIN_MESSAGE)
+    } else if (state.value.isOwnedDevice(action.device)) {
         UiResult.Unavailable("名下设备请在我的设备中连接")
     } else {
-        if (action.save) library.saveFavorite(action.device).join()
-        else library.toggleFavorite(action.device).join()
+        val control = accounts.state.value.controls[action.device.profileId]
+        val device = if (control != null && action.device.id.matches(Regex("[0-9]{9}"))) {
+            action.device.copy(ownerAccount = control.accountId, ownerInstance = control.instanceId)
+        } else action.device
+        if (action.save) library.saveFavorite(device).join() else library.toggleFavorite(device).join()
         library.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Completed("收藏已更新")
     }
-    UiAction.ClearRecent -> { library.clearRecent().join(); library.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Completed("最近连接记录已清除") }
+    UiAction.ClearRecent -> {
+        val snapshot = state.value
+        library.clearRecent { snapshot.matchesPartnerOwner(it) && !snapshot.isOwnedDevice(it) }.join()
+        library.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Completed("最近连接记录已清除")
+    }
     is UiAction.RemoveRecent -> { library.removeRecent(action.device).join(); library.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Completed("已从最近连接移除") }
     is UiAction.Window -> window.perform(action.action)
     is UiAction.Unsupported -> UiResult.Unavailable("${action.feature}当前尚未接入")

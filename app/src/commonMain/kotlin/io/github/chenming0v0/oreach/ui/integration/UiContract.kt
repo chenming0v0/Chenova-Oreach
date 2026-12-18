@@ -48,7 +48,7 @@ sealed interface UiAction {
     data class Connect(val device: SavedDevice, val routeId: String, val mode: UiSessionMode,
         val userConfirmed: Boolean) : UiAction
     data class ConnectDevice(val device: SavedDevice, val mode: UiSessionMode) : UiAction
-    class Assist(val profileId: String, val username: String, val deviceCode: String, val routeProfileId: String? = null, val verifyOnly: Boolean = false) : UiAction
+    class Assist(val profileId: String, val assistId: String, val deviceCode: String, val routeProfileId: String? = null, val verifyOnly: Boolean = false, val owner: AssistOwner? = null) : UiAction
     data object Stop : UiAction
     /** 先停止并释放，再重新发现；调用者仍需确认新的限时线路。 */
     data class PrepareReconnect(val device: SavedDevice, val mode: UiSessionMode) : UiAction

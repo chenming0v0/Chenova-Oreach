@@ -22,10 +22,23 @@ internal fun AssistModal(state: PhoneUiState, modal: PhoneModal.Assist) {
     val profile = modal.profileId
     val verified = modal.stage == "route"
     BusinessDialog(wide = true, onDismiss = state::pop) {
-        DialogTitle(if (verified) "远程控制 · 选择线路" else "输入设备验证码")
+        DialogTitle(when {
+            profile == null -> "选择伙伴所在的服务器"
+            verified -> "远程控制 · 选择线路"
+            else -> "输入设备验证码"
+        })
         DialogDesc("设备 ID · ${modal.partnerId.chunked(3).joinToString(" ")}")
         if (profile == null) {
-            DialogDesc("请先登录伙伴所在的服务器")
+            DialogBody {
+                state.snapshot.assistanceProfiles().forEach { identity ->
+                    DialogLink(state.snapshot.assistSourceLabel(identity)) {
+                        val source = state.snapshot.resolveAssistSource(modal.partnerId, identity.id)
+                        modal.error = source.error
+                        state.bindAssist(modal, source.owner)
+                    }
+                }
+                ErrorText(modal.error)
+            }
         } else if (verified) {
             val routes = state.snapshot.assistRoutes(profile)
             val selected = routes.firstOrNull { it.key == (modal.pick ?: "direct") }
@@ -44,7 +57,7 @@ internal fun AssistModal(state: PhoneUiState, modal: PhoneModal.Assist) {
             }
             PhoneRouteButtons(selected != null && !modal.pending && state.snapshot.connection.canStart, state::pop) {
                 if (selected != null && state.top() === modal && !modal.closing) {
-                    val action = UiAction.Assist(profile, modal.partnerId, modal.code, selected.id)
+                    val action = UiAction.Assist(profile, modal.partnerId, modal.code, selected.id, owner = modal.owner)
                     state.pop()
                     state.perform(action)
                 }
@@ -58,7 +71,7 @@ internal fun AssistModal(state: PhoneUiState, modal: PhoneModal.Assist) {
             DialogButtons {
                 PhoneButton("取消", Modifier.weight(1f), primary = false, onClick = state::pop)
                 PhoneButton("验证", Modifier.weight(1f), enabled = !modal.pending && io.github.chenming0v0.oreach.domain.validAssistCode(modal.code)) {
-                    state.submit(modal, UiAction.Assist(profile, modal.partnerId, modal.code, verifyOnly = true)) {
+                    state.submit(modal, UiAction.Assist(profile, modal.partnerId, modal.code, verifyOnly = true, owner = modal.owner)) {
                         modal.stage = "route"
                     }
                 }
@@ -88,8 +101,8 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
     var code by remember(modal) { mutableStateOf("") }
     val editing = selectedFavorite
     val input = state.partnerId.trim()
-    val currentProfileId = favoritesModal?.profileId ?: state.assistProfileId
-    val favoriteSources = if (favoritesModal != null && input.matches(Regex("[0-9]{9}"))) {
+    val currentProfileId = favoritesModal?.profileId ?: state.snapshot.resolveAssistSource(input).owner?.profile
+    val favoriteSources = if (favoritesModal != null && input.matches(Regex("[0-9]{9}")) && !state.snapshot.isOwnedDevice(SavedDevice(input, ""))) {
         identities.filter { identity -> entries.none { it.profileId == identity.id && it.id == input } }
     } else emptyList()
     val singleSource = favoriteSources.singleOrNull()?.takeIf {
@@ -175,7 +188,7 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
                         modifier = Modifier.prototypeEnter(index, PrototypeEnter.DialogItem),
                         divider = index > 0,
                         onClick = {
-                            state.pop()
+                            state.finishDismiss(modal)
                             when {
                                 owned != null -> {
                                     state.selectTab(PhoneTab.Devices)
@@ -183,13 +196,7 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
                                 }
                                 device.profileId == TAILSCALE_IDENTITY -> state.toast("Tailnet 设备请在我的设备中连接")
                                 else -> {
-                                    state.partnerId = if (device.id.length == 9) device.id else device.name
-                                    state.assistProfileId = device.profileId
-                                    if (identities.none { it.id == device.profileId }) {
-                                        state.toast("请登录伙伴所在的服务器")
-                                    } else if (state.partnerId.matches(Regex("[0-9]{9}"))) {
-                                        state.startAssistLookup(state.partnerId).code = state.favoriteCodes.read(device)
-                                    }
+                                    state.startAssistLookup(device.id, device.profileId)
                                 }
                             }
                         }) {

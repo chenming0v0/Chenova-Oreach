@@ -350,7 +350,7 @@ private val TOURS: Map<GuideScreen, List<GuideStep>> = mapOf(
             id = "assist-1",
             targetId = GuideTargetIds.ASSIST_FIELD,
             title = "远控对方",
-            textPhone = "输入对方的登录账号和设备验证码。双方使用同一台服务器。",
+            textPhone = "输入伙伴的九位设备 ID，点击连接后输入设备验证码。验证通过后选择线路。",
         ),
         GuideStep(
             id = "assist-2",
@@ -363,7 +363,7 @@ private val TOURS: Map<GuideScreen, List<GuideStep>> = mapOf(
             id = "assist-3",
             targetId = GuideTargetIds.ASSIST_HOST,
             title = "让对方远控你",
-            textPhone = "同账号设备可直接连接。需要别人协助时，把这里的账号和设备验证码告诉对方。",
+            textPhone = "同账号设备可直接连接。需要别人协助时，开启允许协助，把本设备 ID 和设备验证码分享给对方。",
             requiresSigned = true,
             replacedByTailscaleOnly = true,
         ),

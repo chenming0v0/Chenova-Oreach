@@ -261,6 +261,7 @@ class AssistModal(
     pick: String? = null,
     err: String? = null,
 ) : DesktopModal() {
+    var owner by mutableStateOf<AssistOwner?>(null)
     var profileId by mutableStateOf<String?>(null)
     var stage by mutableStateOf(stage)
     var code by mutableStateOf(code)
@@ -329,7 +330,6 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
         private set
     internal val favoriteCodes = FavoriteCodes()
     var partnerId by mutableStateOf("")
-    var assistProfileId by mutableStateOf<String?>(null)
     private var hostShown by mutableStateOf(false)
     var host: DesktopHost
         get() = snapshot.hostProfile().let { profile -> DesktopHost(
@@ -416,10 +416,15 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     internal val routeHistory = RouteLatencyHistory()
     fun applySnapshot(value: UiSnapshot) {
         routeHistory.record(value)
-        if (snapshot.account.identities.map { it.id to it.accountId }.toSet() !=
+        if (snapshot.account.controls.mapValues { it.value.assistOwner() } !=
+            value.account.controls.mapValues { it.value.assistOwner() } ||
+            snapshot.account.identities.map { it.id to it.accountId }.toSet() !=
             value.account.identities.map { it.id to it.accountId }.toSet()) favoriteCodes.clear()
         favoriteCodes.retain(value)
         snapshot = value
+        modals.filterIsInstance<AssistModal>().filter { it.owner != null &&
+            (value.account.controls[it.profileId]?.assistOwner() != it.owner ||
+                value.assistanceProfiles().none { identity -> identity.id == it.profileId }) }.forEach { dismiss(it) }
         assistHost = assistHost.reconcileHost(value) { action, done -> perform(action, onResult = done) }
         if (value.hostProtected) {
             popover = null

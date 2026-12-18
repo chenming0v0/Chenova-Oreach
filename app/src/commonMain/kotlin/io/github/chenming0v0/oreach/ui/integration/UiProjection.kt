@@ -128,8 +128,10 @@ fun UiSnapshot.hostProfile(): ControlProfile? = account.controls.values.filter {
         account.identities.firstOrNull { it.id == profile.profileId }?.lastLoginAt ?: 0
     }).firstOrNull()
 
-fun UiSnapshot.assistanceProfiles() = orderedIdentities().filter {
-    it.source != IdentitySource.Tailscale && account.controls[it.id]?.usableAt(nowMillis / 1000) == true
+fun UiSnapshot.assistanceProfiles() = orderedIdentities().filter { identity ->
+    val control = account.controls[identity.id]
+    identity.source != IdentitySource.Tailscale && control?.accountId == identity.accountId &&
+        control.source == identity.source && control.usableAt(nowMillis / 1000)
 }
 
 internal data class AssistRouteOption(val id: String?, val label: String) {

@@ -69,6 +69,7 @@ internal val ServerProfile.deviceCacheKey get() = "profile-$id-devices"
 internal fun saveDeviceCache(secrets: SecretStore, profile: ServerProfile, identity: LoginIdentity, snapshot: ServerSnapshot) {
     val items = snapshot.devices.map { device -> buildJsonObject {
         put("device_id", device.id); put("display_name", device.name); put("platform", device.platform)
+        device.assistId?.let { put("assist_id", it) }
     } }
     val cache = buildJsonObject {
         put("origin", profile.url); put("account_id", identity.accountId); put("items", JsonArray(items))
@@ -81,7 +82,7 @@ internal fun readDeviceCache(secrets: SecretStore, profile: ServerProfile, ident
     if (cache.text("origin") != profile.url || cache.text("account_id") != identity.accountId) return null
     val devices = (cache["items"] as? JsonArray)?.map { item ->
         val device = item as JsonObject
-        RemoteDevice(profile.id, device.requiredText("device_id"), device.requiredText("display_name"), device.requiredText("platform"), false, false, 0)
+        RemoteDevice(profile.id, device.requiredText("device_id"), device.requiredText("display_name"), device.requiredText("platform"), false, false, 0, device.text("assist_id"))
     } ?: return null
     return ServerSnapshot(devices = devices)
 }

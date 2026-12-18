@@ -32,7 +32,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.chenming0v0.oreach.domain.TAILSCALE_IDENTITY
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
 import io.github.chenming0v0.oreach.ui.integration.*
 import io.github.chenming0v0.oreach.ui.theme.*
@@ -44,8 +43,7 @@ fun AssistPage(model: DesktopModel) {
     val signed = model.identities().isNotEmpty()
     val tailscaleOnly = signed && model.tsLoggedIn && !model.officialLoggedIn && model.servers.none { it.loggedIn }
     val profiles = model.snapshot.assistanceProfiles()
-    val source = profiles.firstOrNull { it.id == model.assistProfileId } ?: profiles.firstOrNull()
-    val ready = source != null && model.partnerId.length == 9 && model.snapshot.connection.canStart
+    val ready = profiles.isNotEmpty() && model.partnerId.length == 9 && model.snapshot.connection.canStart
     val panel = model.assistHost
     val allowed = model.host.allow && panel?.invitation != null
     val home = model.hostHome()
@@ -74,35 +72,15 @@ fun AssistPage(model: DesktopModel) {
         Column(Modifier.fillMaxWidth().padding(top = 16.dp).prototypeEnter(1).clip(RoundedCornerShape(18.dp)).background(c.surface)) {
             Column(Modifier.padding(horizontal = 22.dp, vertical = 18.dp)) {
                 DTxt("远控伙伴设备", Modifier.semantics { heading() }, size = 17.sp, weight = FontWeight.SemiBold)
-                DTxt(if (tailscaleOnly) "仅登录 Tailscale 时，请从「全部设备」连接伙伴" else "输入伙伴在同一台服务器上的设备 ID",
-                    modifier = Modifier.padding(top = 4.dp), color = c.onSurface2, size = 13.sp)
             }
             DDivider()
             Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 20.dp)) {
-                if (profiles.size > 1) {
-                    DTxt("协助账号", color = c.onSurface2, size = 13.5.sp, modifier = Modifier.padding(bottom = 8.dp))
-                    FlowRow(Modifier.fillMaxWidth().padding(bottom = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        profiles.forEach { profile ->
-                            val selected = profile.id == source?.id
-                            DHoverBox(shape = RoundedCornerShape(10.dp), selected = true,
-                                selectedColor = if (selected) c.primaryWeak else c.surface2,
-                                onClick = { model.assistProfileId = profile.id }) {
-                                Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    if (selected) DIcon("check", 14.dp, c.primary, 2f)
-                                    DTxt("${profile.sourceName} · ${profile.username}", color = if (selected) c.primary else c.onSurface, size = 13.5.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-                DTxt("伙伴设备 ID", color = c.onSurface2, size = 13.5.sp, modifier = Modifier.padding(bottom = 8.dp))
+                DTxt("伙伴的设备 ID", color = c.onSurface2, size = 13.5.sp, modifier = Modifier.padding(bottom = 8.dp))
                 Row(Modifier.widthIn(max = 452.dp).fillMaxWidth().guide(GuideTargetIds.ASSIST_FIELD),
                     verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     DTextField(model.partnerId, { raw -> model.partnerId = raw.filter { it in '0'..'9' }.take(9) },
                         Modifier.weight(1f), placeholder = "请输入九位设备 ID", background = c.surface2)
-                    if (tailscaleOnly) {
+                    if (signed && profiles.isEmpty()) {
                         DPrimaryButton("去全部设备", Modifier.width(120.dp)) { model.view = DesktopView.All }
                     } else if (signed) {
                         DPrimaryButton("连接", Modifier.width(120.dp), enabled = ready) {
@@ -158,17 +136,10 @@ private fun RecentChip(model: DesktopModel, id: String) {
             }
         }
         DHoverBox(Modifier.height(28.dp).weight(1f, fill = false), shape = RoundedCornerShape(6.dp), onClick = {
-            if (device.profileId == TAILSCALE_IDENTITY) {
-                model.showToast("Tailnet 设备请在全部设备中连接")
-            } else if (model.snapshot.projectDevices().any { it.key == device.trustKey }) {
-                model.perform(UiAction.ConnectDevice(device, UiSessionMode.Control))
-            } else {
-                model.partnerId = device.name.takeIf { it.matches(Regex("[0-9]{9}")) } ?: device.id
-                model.assistProfileId = device.profileId
-            }
+            openAssist(model, device.id, device.profileId)
         }) {
             Box(Modifier.fillMaxHeight().padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
-                DTxt(device.id, size = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                DTxt(if (device.name == "伙伴设备") device.id else device.name.ifBlank { device.id }, size = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         DHoverBox(Modifier.height(28.dp).width(21.dp).semantics { contentDescription = "删除" },

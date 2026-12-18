@@ -1,11 +1,30 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::{
-    Engine, Error, Result,
     control_plane::{self, transport::Selection},
+    Engine, Error, Result,
 };
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::sync::atomic::AtomicBool;
+
+#[derive(Deserialize)]
+struct AssistIdentity {
+    account_id: String,
+    device_id: String,
+    instance_id: String,
+}
+
+impl AssistIdentity {
+    fn check(&self, profile: &control_plane::Profile) -> Result<()> {
+        if profile.instance != self.instance_id
+            || profile.account["account_id"] != self.account_id
+            || profile.device["device_id"] != self.device_id
+        {
+            return Err(Error::new("source_mismatch", "协助来源已变化，请重新连接"));
+        }
+        profile.check()
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
@@ -36,6 +55,7 @@ enum Input {
     },
     VerifyAssistCode {
         profile_id: String,
+        expected_identity: Option<AssistIdentity>,
         target_assist_id: String,
         target_device_code: String,
     },
@@ -66,7 +86,9 @@ enum Input {
     },
     Assist {
         profile_id: String,
-        target_username: String,
+        expected_identity: Option<AssistIdentity>,
+        #[serde(alias = "target_username")]
+        target_assist_id: String,
         target_device_code: String,
         route_profile_id: Option<String>,
         idempotency_key: Option<String>,
@@ -143,10 +165,14 @@ impl Engine {
             Input::StopListening { profile_id } => self.control.get(&profile_id)?.stop_listening(),
             Input::VerifyAssistCode {
                 profile_id,
+                expected_identity,
                 target_assist_id,
                 target_device_code,
             } => {
                 let p = self.control.get(&profile_id)?;
+                if let Some(expected) = expected_identity {
+                    expected.check(&p)?;
+                }
                 p.api(
                     "POST",
                     &format!("/v0/devices/{}/assist_code", self.identity.device_id()),
@@ -251,17 +277,24 @@ impl Engine {
             }
             Input::Assist {
                 profile_id,
-                target_username,
+                expected_identity,
+                target_assist_id,
                 target_device_code,
                 route_profile_id,
                 idempotency_key,
-            } => self.start_assistance(
-                &profile_id,
-                &target_username,
-                &target_device_code,
-                route_profile_id.as_deref(),
-                idempotency_key,
-            ),
+            } => {
+                let profile = self.control.get(&profile_id)?;
+                if let Some(expected) = expected_identity {
+                    expected.check(&profile)?;
+                }
+                self.start_assistance(
+                    profile,
+                    &target_assist_id,
+                    &target_device_code,
+                    route_profile_id.as_deref(),
+                    idempotency_key,
+                )
+            }
             Input::JoinSameAccount {
                 profile_id,
                 session_id,
