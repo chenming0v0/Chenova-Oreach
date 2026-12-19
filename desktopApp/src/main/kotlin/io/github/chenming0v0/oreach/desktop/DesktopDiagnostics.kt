@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.desktop
 
+import io.github.chenming0v0.oreach.domain.ENGINE_VERSION
 import io.github.chenming0v0.oreach.ffi.EngineException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -27,7 +28,7 @@ internal object DesktopDiagnostics {
         }
         val superScreenReady = engine.prepareSuperScreen()
         val info = response(engine, "info")
-        check(info.getValue("version").jsonPrimitive.content == DISPLAY_VERSION) { "引擎版本与桌面发行版本不一致。" }
+        check(info.getValue("version").jsonPrimitive.content == ENGINE_VERSION) { "引擎版本与构建时声明的版本不一致。" }
         check(info.getValue("protocol").jsonPrimitive.content == "ornova/0.2") { "引擎协议版本不匹配。" }
         val initialStatus = response(engine, "status")
         try {
