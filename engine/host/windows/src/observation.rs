@@ -213,11 +213,7 @@ mod tests {
     fn stderr_and_secret_lines_never_submit_or_escape() {
         let mut parser = Scanner::default();
         let mut out = Observation::default();
-        parser.feed(
-            b"rikey=secret\n",
-            false,
-            &mut out,
-        );
+        parser.feed(b"rikey=secret\n", false, &mut out);
         assert!(out.diagnostics.is_empty());
         parser.feed(
             b"[time]: Info: Found H.264 encoder: libx264 [software]\n",

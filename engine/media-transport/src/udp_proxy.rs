@@ -146,8 +146,14 @@ fn start_channel(
                 let now = std::time::Instant::now();
                 if channel == MediaChannel::Video && now >= next_stats {
                     if let Ok(stats) = net.socket.udp_statistics() {
-                        binding.video.receive_buffer_bytes.store(stats.receive_buffer_bytes, Ordering::Relaxed);
-                        binding.video.receive_dropped.store(stats.receive_dropped, Ordering::Relaxed);
+                        binding
+                            .video
+                            .receive_buffer_bytes
+                            .store(stats.receive_buffer_bytes, Ordering::Relaxed);
+                        binding
+                            .video
+                            .receive_dropped
+                            .store(stats.receive_dropped, Ordering::Relaxed);
                     }
                     next_stats = now + std::time::Duration::from_secs(1);
                 }

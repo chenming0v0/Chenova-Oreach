@@ -611,9 +611,13 @@ impl Worker {
             ));
         };
         session_log::record(
-            "host", "host.handshake_completed",
-            &format!("media_id={} generation={} success={success} method=session_certificate",
-                session.request.context.media_id.0, session.request.context.generation.0), true,
+            "host",
+            "host.handshake_completed",
+            &format!(
+                "media_id={} generation={} success={success} method=session_certificate",
+                session.request.context.media_id.0, session.request.context.generation.0
+            ),
+            true,
         );
         let result = if success { Ok(()) } else { Err(error.unwrap()) };
         let attempt_id = attempt.key.attempt_id.clone();
