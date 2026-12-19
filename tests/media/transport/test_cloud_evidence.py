@@ -48,7 +48,7 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(STREAM_TESTS['budget'] | STREAM_TESTS['quic'], methods(HERE / 'stream_epoch.rs') |
                          {'stream_packet_bounds::' + name for name in methods(HERE / 'stream_packet_bounds.rs')})
         self.assertEqual(STREAM_TESTS['tailnet'], {'stream_epoch_tailnet::' + name for name in methods(HERE / 'stream_epoch_tailnet.rs')})
-        self.assertEqual([len(STREAM_TESTS[key]) for key in ('unit', 'budget', 'quic', 'tailnet')], [4, 3, 9, 3])
+        self.assertEqual([len(STREAM_TESTS[key]) for key in ('unit', 'budget', 'quic', 'tailnet')], [5, 3, 9, 3])
 
     def test_tailnet_target_runs_before_control_shutdown(self):
         source = (HERE / 'run_cloud.py').read_text(encoding='utf-8')
