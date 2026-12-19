@@ -10,6 +10,7 @@ from pathlib import Path
 import secrets
 import shutil
 import subprocess
+import sys
 import time
 
 from tailnet_stream_evidence import (
