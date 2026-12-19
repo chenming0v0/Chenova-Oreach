@@ -144,7 +144,7 @@ def main():
         "run_id": os.environ["GITHUB_RUN_ID"],
         "sha": os.environ["GITHUB_SHA"],
         "backend_sha": args.backend_sha,
-        "onexus_sha256": hashlib.sha256(args.onexus_bin.read_bytes()).hexdigest(),
+        "onexus_size_bytes": args.onexus_bin.stat().st_size,
     }
     try:
         validate_isolated_runner()

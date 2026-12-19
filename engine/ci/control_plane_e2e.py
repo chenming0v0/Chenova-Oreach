@@ -231,7 +231,7 @@ def main():
     # 失败或超时时保留增量报告与日志，不能留下上次的passed结果。
     report = {"result": "running", "scenarios": [], "https_instances_per_scenario": 2,
               "engine_instances_per_scenario": 2, "backend_sha": args.backend_sha,
-              "backend_binary_sha256": hashlib.sha256(args.onexus_bin.read_bytes()).hexdigest(),
+              "backend_binary_size_bytes": args.onexus_bin.stat().st_size,
               "run_id": os.environ["GITHUB_RUN_ID"], "sha": os.environ["GITHUB_SHA"],
               "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
               "media_presented": False, "input_feedback_verified": False,

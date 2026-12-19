@@ -12,7 +12,13 @@ from vendor_sources import verify_vendor_sources
 
 
 def main():
-    files = [p for p in ENGINE.rglob("*") if p.is_file() and not any(v in {"target", "__pycache__"} for v in p.relative_to(ENGINE).parts)]
+    # TS 构建目录包含解压后的第三方依赖和二进制文件。
+    files = []
+    for directory, subdirs, names in ENGINE.walk():
+        subdirs[:] = [name for name in subdirs if name not in {"target", "__pycache__"}]
+        if directory == ENGINE / "native/tsnet" and "build" in subdirs:
+            subdirs.remove("build")
+        files.extend(directory / name for name in names)
     files += [ROOT / "rust-toolchain.toml", ROOT / ".github/workflows/engine-control.yml"]
     # vendor 源码和二进制 shader 核对文件大小，自有文件继续检查文本规范。
     vendor = verify_vendor_sources(ROOT)["files"]
