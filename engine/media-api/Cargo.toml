@@ -8,7 +8,7 @@ license = "AGPL-3.0-only"
 repository = "https://github.com/chenming0v0/Chenova-Oreach"
 
 [dependencies]
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 zeroize = "=1.8.2"
 
 [dev-dependencies]

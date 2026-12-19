@@ -44,6 +44,7 @@ jobs:
             test "$REF" = refs/heads/dev || test "$REF" = refs/heads/main || test "$REF" = refs/heads/codex/production-packet-bounds
           fi
   transport:
+    needs: branch-policy
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     strategy:
