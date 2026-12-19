@@ -455,12 +455,13 @@ fn establish_path(
             if let Ok(server) = super::sponsored::stun(&value["route_offer"], cancel) {
                 if let Ok(mapped) = ornova::stun::discover(&udp, server, Duration::from_millis(350))
                 {
-                    if !gathered.iter().any(|item| {
-                        item["address"] == mapped.ip().to_string() && item["port"] == mapped.port()
-                    }) {
-                        if gathered.len() < 8 {
-                            gathered.push(json!({"kind":"srflx","transport":"udp","address":mapped.ip().to_string(),"port":mapped.port(),"expires_at":session_expiry.min(clock.lower()+55)}));
-                        }
+                    let address = mapped.ip().to_string();
+                    if gathered.len() < 8
+                        && !gathered
+                            .iter()
+                            .any(|item| item["address"] == address && item["port"] == mapped.port())
+                    {
+                        gathered.push(json!({"kind":"srflx","transport":"udp","address":address,"port":mapped.port(),"expires_at":session_expiry.min(clock.lower()+55)}));
                     }
                 }
             }

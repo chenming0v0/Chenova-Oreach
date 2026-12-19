@@ -131,13 +131,12 @@ impl MediaManager {
             Some(StreamErrorCodeV2::InvalidState)
         } else if !capability.can_change_current {
             capability.reason
-        } else if !display_allowed {
-            Some(StreamErrorCodeV2::UnsupportedOptionChange)
-        } else if state
-            .stream
-            .options
-            .as_ref()
-            .is_none_or(|o| !request.supported_options(o))
+        } else if !display_allowed
+            || state
+                .stream
+                .options
+                .as_ref()
+                .is_none_or(|o| !request.supported_options(o))
         {
             Some(StreamErrorCodeV2::UnsupportedOptionChange)
         } else if !caps.as_ref().is_some_and(|c| {

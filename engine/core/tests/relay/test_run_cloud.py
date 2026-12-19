@@ -38,9 +38,10 @@ class RelayBackendContractTests(unittest.TestCase):
             r"repository:\s*chenming0v0/Chenova-Onexus\s*\n\s*ref:\s*([0-9a-f]{40})",
             self.workflow,
         )
-        # relay 与新增携票客户端 job 各自检出同一已固定后端。
-        self.assertEqual([revision, revision], checkouts)
-        self.assertEqual(2, self.workflow.count(f"--backend-sha {revision}"))
+        # 中继和控制面场景共享 Linux 任务中一次检出、构建的后端。
+        self.assertEqual([revision], checkouts)
+        self.assertEqual([revision, revision], re.findall(r"--backend-sha (\S+)", self.workflow))
+        self.assertEqual(2, self.workflow.count("../build/onexus-control-plane/target/release/onexus-server"))
         self.assertLess(self.workflow.index("Verify pinned relay backend contract"),
                         self.workflow.index("Build fixed real control-plane server"))
         self.assertNotIn("b5cf51fbbd1afaa7c61981bf89b448570411128f", self.workflow)
