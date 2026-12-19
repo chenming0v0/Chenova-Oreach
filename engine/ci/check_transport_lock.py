@@ -18,7 +18,7 @@ FIXED_TRANSPORT_PACKAGES = {
     "rustls": "0.23.46",
     "rustls-webpki": "0.103.17",
     "ring": "0.17.14",
-    "serde": "1.0.229",
+    "serde": "1.0.230",
     "serde_json": "1.0.154",
 }
 
