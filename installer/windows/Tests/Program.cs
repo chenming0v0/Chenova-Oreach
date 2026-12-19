@@ -18,6 +18,12 @@ Equal(InstallMode.Maintenance, InstallPlan.DetectMode(true, "0.5.204", null), "�
 Equal(InstallMode.Upgrade, InstallPlan.DetectMode(false, "0.5.204", "0.5.203"), "旧 MSI 升级检测");
 Equal(InstallMode.Maintenance, InstallPlan.DetectMode(true, "0.5.204", "0.5.204.0"), "Burn 四段版本等价");
 Equal(InstallMode.Downgrade, InstallPlan.DetectMode(false, "0.5.204", "0.5.205"), "禁止降级检测");
+Equal(InstallMode.Upgrade, InstallPlan.DetectMode(false, "0.5.206", "0.5.206"), "同版本不同 MSI 应覆盖更新");
+Equal(1603, InstallPlan.CompletionCode(0, null, false), "未执行 MSI 的卸载不得报告成功");
+Equal(1638, InstallPlan.CompletionCode(0, 1638, false), "保留目标 MSI 修复失败的返回码");
+Equal(1602, InstallPlan.CompletionCode(unchecked((int)0x80070642), 0, false), "回滚成功不能掩盖取消");
+Equal(3010, InstallPlan.CompletionCode(0, 0, true), "重启后完成");
+Equal(0, InstallPlan.CompletionCode(0, 0, false), "实际执行成功");
 Equal(InstallPlan.UserPackage, InstallPlan.PackageId(InstallScope.User), "用户 MSI 选择");
 Equal(InstallPlan.MachinePackage, InstallPlan.PackageId(InstallScope.Machine), "机器 MSI 选择");
 var options = new InstallOptions

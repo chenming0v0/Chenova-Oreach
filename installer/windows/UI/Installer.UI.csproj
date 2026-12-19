@@ -5,6 +5,7 @@
     <AssemblyName>Chenova.Installer</AssemblyName>
     <RootNamespace>Chenova.Installer.UI</RootNamespace>
     <StartupObject>Chenova.Installer.Program</StartupObject>
+    <ApplicationIcon>../../../desktopApp/src/main/resources/oreach.ico</ApplicationIcon>
     <UseWPF>true</UseWPF>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -20,6 +21,7 @@
     <ProjectReference Include="../Core/Core.csproj" />
     <Compile Include="../Runtime/*.cs" Link="Runtime/%(Filename)%(Extension)" />
     <Resource Include="Assets/*.png" />
+    <Resource Include="$(ApplicationIcon)" Link="Assets/oreach.ico" />
     <Resource Include="../../../LICENSE" Link="Assets/LICENSE.txt" />
     <EmbeddedResource Include="$(ReleaseNotesFile)" LogicalName="Chenova.Installer.UI.release-notes.json" />
   </ItemGroup>

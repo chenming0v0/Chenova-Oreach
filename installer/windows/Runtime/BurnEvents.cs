@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+using System.ComponentModel;
+using System.IO;
+using System.Runtime.InteropServices;
 using Chenova.Installer.Core;
 using WixToolset.BootstrapperApplicationApi;
 using BurnResult = WixToolset.BootstrapperApplicationApi.Result;
@@ -21,7 +24,8 @@ internal sealed partial class BurnApplication
     {
         base.OnDetectRelatedMsiPackage(args);
         if (args.PackageId is not (InstallPlan.MachinePackage or InstallPlan.UserPackage)) return;
-        if (relatedVersion is null || Version.Parse(args.Version) > Version.Parse(relatedVersion))
+        legacyBundles.RecordProduct(args.ProductCode, args.Version, args.PerMachine);
+        if (!packagePresent && (relatedVersion is null || Version.Parse(args.Version) >= Version.Parse(relatedVersion)))
         {
             relatedVersion = args.Version;
             detectedScope = args.PerMachine ? InstallScope.Machine : InstallScope.User;
@@ -31,8 +35,9 @@ internal sealed partial class BurnApplication
     protected override void OnDetectRelatedBundle(DetectRelatedBundleEventArgs args)
     {
         base.OnDetectRelatedBundle(args);
-        if (args.RelationType == RelationType.Upgrade &&
-            (relatedVersion is null || Version.Parse(args.Version) > Version.Parse(relatedVersion)))
+        if (args.RelationType != RelationType.Upgrade) return;
+        if (string.IsNullOrEmpty(args.BundleTag)) legacyBundles.RecordBundle(args.ProductCode);
+        if (relatedVersion is null || Version.Parse(args.Version) > Version.Parse(relatedVersion))
             relatedVersion = args.Version;
     }
 
@@ -40,11 +45,28 @@ internal sealed partial class BurnApplication
     {
         base.OnDetectComplete(args);
         if (args.Status < 0) { Failed(args.Status, "无法检测本机安装状态，请查看执行日志。"); return; }
+        var registered = engine.GetVariableNumeric("WixBundleInstalled") != 0;
         var mode = InstallPlan.DetectMode(packagePresent, GetString("ProductNumericVersion", "0.0.0"), relatedVersion);
-        if (mode == InstallMode.Install && engine.GetVariableNumeric("WixBundleInstalled") != 0)
-            mode = InstallMode.Maintenance;
+        if (RemovingReplacedBundle)
+        {
+            // 新 MSI 已替换旧产品，此时 Burn 只需注销旧包和回收缓存。
+            Update(s => s with { Mode = InstallMode.Maintenance, Operation = InstallOperation.Uninstall, Ready = true });
+            Start();
+            return;
+        }
+        if (mode == InstallMode.Install && registered) mode = InstallMode.Maintenance;
+        if (command.Action == LaunchAction.Uninstall && !packagePresent && !registered)
+        {
+            Failed(1605, "请从 Windows 设置的“已安装的应用”中选择已安装的辰夕易达进行卸载。");
+            return;
+        }
         var scope = detectedScope ?? (GetString("InstallScope", "machine") == "user" ? InstallScope.User : InstallScope.Machine);
         var installed = WindowsInstallation.Read(scope);
+        if (!packagePresent && mode == InstallMode.Upgrade && installed is null)
+        {
+            installed = WindowsInstallation.Read(InstallScope.User) ?? WindowsInstallation.Read(InstallScope.Machine);
+            if (installed is not null) scope = installed.Scope;
+        }
         var options = new InstallOptions
         {
             Scope = scope,
@@ -90,13 +112,34 @@ internal sealed partial class BurnApplication
         }
     }
 
+    protected override void OnPlanRelatedBundleType(PlanRelatedBundleTypeEventArgs args)
+    {
+        base.OnPlanRelatedBundleType(args);
+        // 旧版静默卸载会把空窗口句柄传给 Apply，交由 MSI 的 MajorUpgrade 在事务内替换。
+        if (args.Type == RelatedBundlePlanType.Upgrade && legacyBundles.Contains(args.BundleId))
+            args.Type = RelatedBundlePlanType.None;
+    }
+
     protected override void OnPlanPackageBegin(PlanPackageBeginEventArgs args)
     {
         base.OnPlanPackageBegin(args);
         if ((args.PackageId is InstallPlan.MachinePackage or InstallPlan.UserPackage) &&
-            args.PackageId != InstallPlan.PackageId(State.Options.Scope))
+            (RemovingReplacedBundle || args.PackageId != InstallPlan.PackageId(State.Options.Scope)))
             args.State = RequestState.None;
         args.Cancel |= CancelForwardExecution;
+    }
+
+    protected override void OnPlannedPackage(PlannedPackageEventArgs args)
+    {
+        base.OnPlannedPackage(args);
+        if (args.PackageId != InstallPlan.PackageId(State.Options.Scope)) return;
+        targetPlanned = State.Operation switch
+        {
+            InstallOperation.Uninstall => args.Execute == ActionState.Uninstall,
+            InstallOperation.Repair => args.Execute is ActionState.Repair or ActionState.Install,
+            _ => args.Execute is ActionState.Install or ActionState.MinorUpgrade,
+        };
+        Log($"目标包 {args.PackageId} 的执行计划：{args.Execute}");
     }
 
     protected override void OnPlanComplete(PlanCompleteEventArgs args)
@@ -107,7 +150,27 @@ internal sealed partial class BurnApplication
             Failed(cancelRequested ? 1602 : args.Status, cancelRequested ? "操作已取消，尚未开始写入。" : "无法生成安装计划。");
             return;
         }
-        engine.Apply(parentWindow);
+        if (!targetPlanned && !RemovingReplacedBundle)
+        {
+            Failed(1603, "Windows Installer 未安排目标操作。请从 Windows 设置的“已安装的应用”中打开辰夕易达进行维护。");
+            return;
+        }
+        try
+        {
+            if (State.Operation != InstallOperation.Install && !RemovingReplacedBundle)
+            {
+                Update(s => s with { Stage = "正在退出客户端并释放文件" });
+                InstalledProcesses.Stop(State.Options);
+            }
+            if (cancelRequested) { Failed(1602, "操作已取消，尚未修改安装文件。"); return; }
+            engine.Apply(parentWindow);
+        }
+        catch (COMException e) { Failed(e.HResult, $"无法执行安装计划：{e.Message}"); }
+        catch (Win32Exception e) when (e.NativeErrorCode == 1223) { Failed(1602, "已取消关闭客户端的授权。"); }
+        catch (Exception e) when (e is Win32Exception or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Failed(1603, $"无法退出客户端：{e.Message}");
+        }
     }
 
     protected override void OnCacheAcquireProgress(CacheAcquireProgressEventArgs args)
@@ -174,16 +237,42 @@ internal sealed partial class BurnApplication
     protected override void OnExecutePackageComplete(ExecutePackageCompleteEventArgs args)
     {
         base.OnExecutePackageComplete(args);
-        if (args.PackageId is InstallPlan.MachinePackage or InstallPlan.UserPackage)
+        if (!rollingBack && args.PackageId == InstallPlan.PackageId(State.Options.Scope))
             Update(s => s with { MsiResult = args.Status >= 0 && args.Restart != ApplyRestart.None ? 3010 : InstallPlan.ExitCode(args.Status) });
     }
 
     protected override void OnApplyComplete(ApplyCompleteEventArgs args)
     {
         base.OnApplyComplete(args);
-        var restart = args.Restart != ApplyRestart.None;
-        exitCode = args.Status >= 0 && restart ? 3010 : InstallPlan.ExitCode(args.Status);
+        if (RemovingReplacedBundle)
+        {
+            exitCode = InstallPlan.ExitCode(args.Status);
+            Update(s => s with { Running = false });
+            Close();
+            return;
+        }
+        exitCode = InstallPlan.CompletionCode(args.Status, State.MsiResult, args.Restart != ApplyRestart.None);
+        var restart = exitCode == 3010;
         var options = State.Options;
+        if (args.Status >= 0 && State.MsiResult is null)
+        {
+            Failed(exitCode, "目标 MSI 未执行，维护操作未完成。请从 Windows 设置的“已安装的应用”中重新打开辰夕易达。");
+            return;
+        }
+        if (exitCode == 0)
+        {
+            var problem = WindowsInstallation.VerifyResult(State);
+            if (problem is not null) { Failed(1603, problem); return; }
+        }
+        if ((exitCode is 0 or 3010) && State.Operation == InstallOperation.Upgrade)
+        {
+            try { legacyBundles.RemoveReplacedRegistrations(); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                Failed(1603, $"新版已安装，旧版维护信息清理失败：{e.Message}");
+                return;
+            }
+        }
         if ((exitCode is 0 or 3010) && State.Operation != InstallOperation.Uninstall)
             options = options with { DesktopShortcut = WindowsInstallation.HasDesktopShortcut(options.Scope) };
         Update(s => s with
@@ -196,7 +285,8 @@ internal sealed partial class BurnApplication
             Options = options,
             Stage = exitCode == 1602 ? "操作已取消，Windows Installer 已结束回滚" : s.Stage,
             Error = exitCode == 1602 ? "操作已取消，已回滚本次事务。" :
-                exitCode is 0 or 3010 ? "" : string.IsNullOrEmpty(s.Error) ? $"安装失败，返回码 {exitCode}。" : s.Error,
+                exitCode is 0 or 3010 ? "" : exitCode == 1638 ? "检测到另一份安装包，请使用已安装应用的维护入口。" :
+                string.IsNullOrEmpty(s.Error) ? $"操作失败，返回码 {exitCode}。" : s.Error,
         });
         Log($"Burn 执行结束：{exitCode}；MSI 返回：{State.MsiResult?.ToString() ?? "未执行"}");
         if (!Interactive) Close();

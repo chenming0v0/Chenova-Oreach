@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Bundle Name="辰夕易达" Manufacturer="Chenova" Version="$(var.ProductVersion)" UpgradeCode="{FCF97D64-EC0B-4468-9D7F-61D2A6037F36}"
-          AboutUrl="https://github.com/chenming0v0/Chenova-Oreach" Compressed="yes" DisableModify="no">
+          IconSourceFile="$(sys.SOURCEFILEDIR)..\..\..\desktopApp\src\main\resources\oreach.ico"
+          Tag="Chenova.Oreach.Maintenance.1" AboutUrl="https://github.com/chenming0v0/Chenova-Oreach" Compressed="yes" DisableModify="no">
     <BootstrapperApplication SourceFile="$(var.UiDirectory)/Chenova.Installer.exe">
       <PayloadGroupRef Id="BootstrapperPayloads" />
     </BootstrapperApplication>

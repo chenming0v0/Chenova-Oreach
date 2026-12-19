@@ -17,13 +17,17 @@ internal sealed partial class BurnApplication : BootstrapperApplication, IInstal
     private InstallerState state = new();
     private IBootstrapperCommand command = null!;
     private Application application = null!;
-    private InstallerWindow? window;
+    private Window? window;
     private volatile bool cancelRequested;
     private volatile bool rollingBack;
     private bool CancelForwardExecution => cancelRequested && !rollingBack;
     private bool packagePresent;
     private InstallScope? detectedScope;
     private string? relatedVersion;
+    private readonly LegacyBundles legacyBundles = new();
+    private bool targetPlanned;
+    private bool RemovingReplacedBundle => command.Relation == RelationType.Upgrade &&
+        command.Action == LaunchAction.Uninstall && !packagePresent;
     private int exitCode;
     private IntPtr parentWindow;
 
@@ -49,8 +53,13 @@ internal sealed partial class BurnApplication : BootstrapperApplication, IInstal
         {
             window = new InstallerWindow(this);
             window.Show();
-            parentWindow = new WindowInteropHelper(window).Handle;
         }
+        else
+        {
+            // Burn 的 Apply 即使在静默模式下也需要有效的父窗口句柄。
+            window = new Window { ShowInTaskbar = false };
+        }
+        parentWindow = new WindowInteropHelper(window).EnsureHandle();
         engine.Detect(parentWindow);
         application.Run();
         engine.Quit(exitCode);
@@ -122,11 +131,17 @@ internal sealed partial class BurnApplication : BootstrapperApplication, IInstal
     {
         var current = State;
         if (!current.Ready || current.Running || current.Result is not null) return;
-        if (current.Mode == InstallMode.Downgrade) return;
+        if (current.Mode == InstallMode.Downgrade && !RemovingReplacedBundle) return;
         if (current.Mode == InstallMode.Install && !current.LicenseAccepted) return;
         var error = current.Operation == InstallOperation.Uninstall ? null :
             InstallPlan.Validate(current.Options, current.RequiredBytes, InstallerPolicy.GetAvailableBytes(current.Options.InstallDirectory));
-        if (error is not null) { Update(s => s with { Error = error }); return; }
+        if (error is not null)
+        {
+            if (Interactive) Update(s => s with { Error = error });
+            else Failed(1603, error);
+            return;
+        }
+
         cancelRequested = false;
         rollingBack = false;
         foreach (var pair in InstallPlan.Variables(current.Options,
@@ -134,12 +149,19 @@ internal sealed partial class BurnApplication : BootstrapperApplication, IInstal
             engine.SetVariableString(pair.Key, pair.Value, false);
         Update(s => s with { Running = true, Cancelling = false, Page = InstallPage.Progress, Error = "", Progress = 0 });
         Log("正在生成 Windows Installer 执行计划。");
-        engine.Plan(current.Operation switch
+        try
         {
-            InstallOperation.Repair => LaunchAction.Repair,
-            InstallOperation.Uninstall => LaunchAction.Uninstall,
-            _ => LaunchAction.Install,
-        });
+            engine.Plan(current.Operation switch
+            {
+                InstallOperation.Repair => LaunchAction.Repair,
+                InstallOperation.Uninstall => LaunchAction.Uninstall,
+                _ => LaunchAction.Install,
+            });
+        }
+        catch (System.Runtime.InteropServices.COMException e)
+        {
+            Failed(e.HResult, $"无法生成安装计划：{e.Message}");
+        }
     }
 
     public void Cancel()

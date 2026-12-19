@@ -36,9 +36,9 @@ python scripts/release_media/windows_installer.py --smoke --output build/install
 
 用户数据位于 `%LOCALAPPDATA%\Chenova\Oreach-Control`，不进入应用文件清单，覆盖升级和修复保留数据。卸载时默认保留数据，关闭保留选项会在 MSI 卸载事务中删除启动安装器的用户数据目录。不会遍历其他用户的个人目录。
 
-自启使用与客户端相同的 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\ChenovaOreachControl` 注册项，在当前用户登录后启动客户端。当前应用没有独立 Windows 服务，配置页和维护页按实际登录会话描述。MSI 在修改文件前发送标准窗口关闭和会话结束通知，等待 15 秒让客户端退出；超时后结束仍在运行的客户端进程，避免托盘驻留造成升级文件占用。
+自启使用与客户端相同的 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\ChenovaOreachControl` 注册项，在当前用户登录后启动客户端。更新、修复和卸载确认执行计划后，安装器按安装目录识别客户端和随包辅助进程。客户端收到退出事件后执行托盘退出流程。安装器等待最多 15 秒，超时后结束残留进程，权限不足时请求 Windows 授权。
 
-同版本重新运行进入维护页；检测到旧 MSI 自动进入升级页；发现更新版本则禁止降级。完成页仅在 Burn 执行结束后显示，分别记录 MSI 结果与 Bundle 结果。取消交给 Burn/MSI 并等待回滚完成；需重启的结果不自动重启计算机。完成按钮按启动选项在原始用户上下文中打开客户端。
+同一安装包重新运行进入维护页。每次构建为两种安装范围分配新的 MSI ProductCode，通过固定 UpgradeCode 支持同版本覆盖更新和旧版升级，禁止降级。安装器核对目标 MSI 的计划、执行结果及安装登记，跳过目标操作时显示失败。取消交给 Burn/MSI 并等待回滚完成。需要重启时提示用户手动重启。
 
 版本使用 `major.minor.(patch*1000 + 阶段区间 + 序号)`：alpha 为 0–199、beta 为 200–399、rc 为 400–599、正式版为 999。例如 `0.5-beta.4 → 0.5.204`，`1.8.2 → 1.8.2999`。这让 Windows Installer 的三段比较保持预发布到正式版的顺序。
 

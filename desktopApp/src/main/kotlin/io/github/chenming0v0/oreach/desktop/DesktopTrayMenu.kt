@@ -2,9 +2,6 @@
 package io.github.chenming0v0.oreach.desktop
 
 import java.awt.Font
-import javax.swing.JMenuItem
-import javax.swing.JPopupMenu
-import javax.swing.UIManager
 
 internal class DesktopTrayActions(
     val showWindow: () -> Unit,
@@ -32,21 +29,13 @@ internal class DesktopTrayMenu(
     private val isExiting: () -> Boolean,
     font: Font = desktopTrayMenuFont(),
 ) {
-    init {
-        if (UIManager.getLookAndFeel().javaClass.name != UIManager.getSystemLookAndFeelClassName()) {
-            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName())
-        }
-    }
-
-    val popup = JPopupMenu().apply { this.font = font }
+    val popup = DesktopTrayMenuPopup(font)
     private val items = DesktopTrayCommand.entries.associateWith { command ->
         if (command == DesktopTrayCommand.LOCK_WORKSTATION || command == DesktopTrayCommand.EXIT) {
-            popup.addSeparator()
+            popup.addDivider()
         }
-        JMenuItem(command.label).apply {
-            this.font = font
+        popup.addCommand(command.label).apply {
             addActionListener { if (isEnabled && !isExiting()) actions.perform(command) }
-            popup.add(this)
         }
     }
 

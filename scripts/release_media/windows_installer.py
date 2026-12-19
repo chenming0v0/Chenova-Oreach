@@ -281,7 +281,8 @@ def build(image, output, version=None, ui_only=False):
     packages = {}
     for scope in ('perMachine', 'perUser'):
         destination = work / scope
-        code = str(uuid.uuid5(IDENTITY_NAMESPACE, f'product:{numeric}:{scope}'))
+        # 每次构建的 MSI 都是独立产品，重打包时由 UpgradeCode 接管旧版。
+        code = str(uuid.uuid4())
         run(['dotnet', 'build', str(PROJECT / 'Package/Package.wixproj'), '-c', 'Release',
              f'-p:InstallScope={scope}', f'-p:ProductVersion={numeric}', f'-p:DisplayVersion={version}',
              f'-p:ProductCode={code}', '-t:Rebuild', f'-p:PayloadDirectory={image.resolve()}', f'-p:GeneratedDirectory={generated}',

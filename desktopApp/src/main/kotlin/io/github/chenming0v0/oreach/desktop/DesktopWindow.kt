@@ -37,6 +37,9 @@ import io.github.chenming0v0.oreach.ui.desktop.DesktopRoot
 import io.github.chenming0v0.oreach.ui.desktop.DesktopSystemSettingsPort
 import io.github.chenming0v0.oreach.ui.desktop.LocalDesktopVirtualDisplayStatus
 import io.github.chenming0v0.oreach.desktop.settings.createWindowsSystemSettings
+import com.sun.jna.Native
+import com.sun.jna.platform.win32.User32
+import com.sun.jna.platform.win32.WinDef.HWND
 import java.awt.Rectangle
 import java.awt.Robot
 import java.nio.file.Files
@@ -106,7 +109,10 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
             }
             val typography = remember { desktopPrototypeTypography() }
             val icon = oreachBrandLogoPainter()
-            if (trayAvailable) DesktopTray(icon, lifecycle)
+            if (trayAvailable) {
+                DesktopTray(icon, lifecycle)
+                LaunchedEffect(lifecycle) { awaitInstallerExit(lifecycle) }
+            }
             val windowActions = remember(windowState, lifecycle) { UiWindowActions { action ->
                 when (action) {
                     UiWindowAction.Minimize -> { windowState.isMinimized = true; UiResult.Completed("窗口已最小化") }
@@ -130,11 +136,12 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
                 state = windowState,
             ) {
                 LaunchedEffect(lifecycle.activationRequest) {
-                    if (lifecycle.activationRequest > 0 && !lifecycle.exiting) {
+                    if (lifecycle.activationRequest > 0 && lifecycle.visible && !lifecycle.exiting) {
                         windowState.isMinimized = false
                         window.isMinimized = false
                         window.isVisible = true
                         window.toFront()
+                        User32.INSTANCE.SetForegroundWindow(HWND(Native.getWindowPointer(window)))
                         window.requestFocus()
                     }
                 }

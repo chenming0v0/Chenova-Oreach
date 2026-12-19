@@ -170,8 +170,12 @@
   </DataTemplate>
 
   <DataTemplate x:Key="ProgressPageTemplate">
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-      <StackPanel Margin="26,22,26,16">
+    <Grid Margin="26,22,26,16">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="*" />
+      </Grid.RowDefinitions>
+      <StackPanel>
         <Grid Margin="0,0,0,14">
           <StackPanel>
             <TextBlock Text="{Binding OperationHeading}" FontSize="24" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
@@ -183,6 +187,13 @@
           <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#FF1A1B1F" Offset="0" /><GradientStop Color="#FF141518" Offset="1" /></LinearGradientBrush></Border.Background>
           <StackPanel>
             <Grid Height="148" VerticalAlignment="Bottom">
+              <Grid.Style>
+                <Style TargetType="Grid">
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding HasError}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </Grid.Style>
               <Grid.ColumnDefinitions><ColumnDefinition Width="1*" /><ColumnDefinition Width="1*" /><ColumnDefinition Width="1.5*" /><ColumnDefinition Width="1*" /><ColumnDefinition Width="1*" /></Grid.ColumnDefinitions>
               <StackPanel Grid.Column="0" VerticalAlignment="Bottom" Opacity="{Binding State.ActiveCharacter, Converter={StaticResource KeyMatchOpacityConverter}, ConverterParameter=deepseek}">
                 <Image Source="../Assets/deepseek.png" Stretch="Uniform" Height="112" />
@@ -215,17 +226,20 @@
         </Border>
         <Border Margin="0,12,0,0" Padding="12,10" CornerRadius="12" Background="{StaticResource DangerSoftBrush}"
                 BorderBrush="#35E5484D" BorderThickness="1" Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}">
-          <TextBlock Text="{Binding State.Error}" Foreground="#FFFFA0A3" FontSize="12" TextWrapping="Wrap" />
+          <ScrollViewer MaxHeight="114" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <TextBlock Text="{Binding State.Error}" Foreground="#FFFFA0A3" FontSize="12" TextWrapping="Wrap" />
+          </ScrollViewer>
         </Border>
         <Grid Margin="0,14,0,7">
           <TextBlock Text="执行日志" FontSize="12" Foreground="{StaticResource MutedTextBrush}" VerticalAlignment="Center" />
           <Button Content="{Binding LogToggleText}" Command="{Binding ToggleLogCommand}" Style="{StaticResource LinkButtonStyle}" HorizontalAlignment="Right" />
         </Grid>
-        <TextBox Text="{Binding State.Log, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
-                 MinHeight="126" MaxHeight="220" FontFamily="Consolas, Cascadia Mono" FontSize="11.5" Foreground="{StaticResource MutedTextBrush}"
-                 Background="#FF121316" Tag="execution-log" AutomationProperties.Name="安装执行日志" Visibility="{Binding IsLogVisible, Converter={StaticResource BoolToVisibility}}" />
       </StackPanel>
-    </ScrollViewer>
+      <TextBox Grid.Row="1" Text="{Binding State.Log, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+               VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+               FontFamily="Consolas, Cascadia Mono" FontSize="11.5" Foreground="{StaticResource MutedTextBrush}"
+               Background="#FF121316" Tag="execution-log" AutomationProperties.Name="安装执行日志" Visibility="{Binding IsLogVisible, Converter={StaticResource BoolToVisibility}}" />
+    </Grid>
   </DataTemplate>
 
   <DataTemplate x:Key="CompletePageTemplate">

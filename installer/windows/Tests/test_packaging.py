@@ -138,6 +138,7 @@ class PackagingTests(unittest.TestCase):
         package = ET.parse(ROOT / 'installer/windows/Package/Package.wxs')
         major = package.find('.//w:MajorUpgrade', NS)
         self.assertEqual(major.get('Schedule'), 'afterInstallInitialize')
+        self.assertEqual(major.get('AllowSameVersionUpgrades'), 'yes')
         cleanup = package.find('.//{http://wixtoolset.org/schemas/v4/wxs/util}RemoveFolderEx')
         self.assertIn('NOT UPGRADINGPRODUCTCODE', cleanup.get('Condition'))
         self.assertIn('KEEPUSERDATA = 0', cleanup.get('Condition'))

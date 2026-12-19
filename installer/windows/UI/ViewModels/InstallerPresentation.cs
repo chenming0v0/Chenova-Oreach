@@ -22,9 +22,11 @@ public sealed partial class InstallerViewModel
     };
     public string DoneTitle => State.Result == 1602 ? "操作已取消" : State.Operation switch
     {
+        InstallOperation.Uninstall when State.RestartRequired => "重启后完成卸载",
         InstallOperation.Uninstall when State.Succeeded => "辰夕易达 已从本机卸载",
         InstallOperation.Uninstall => "卸载未完成",
         InstallOperation.Repair when State.Succeeded => "辰夕易达 已修复完成",
+        InstallOperation.Repair => "修复未完成",
         InstallOperation.Upgrade when State.Succeeded => $"辰夕易达 已更新至 v{State.Version}",
         _ when State.Succeeded => "辰夕易达 已安装完成",
         _ => "操作未完成"
@@ -33,7 +35,7 @@ public sealed partial class InstallerViewModel
         : State.Result == 1602 ? "安装控制器已结束取消操作。"
         : State.Succeeded
         ? State.Operation == InstallOperation.Uninstall
-            ? "程序已按所选选项从本机移除。"
+            ? State.Options.KeepData ? "程序文件已移除，已保留本地设备列表与连接偏好。" : "程序文件和本地数据已移除。"
             : "所有组件与所选设置均已处理完成，现在可以启动辰夕易达。"
         : "安装程序未能完成本次操作，请查看错误信息并重试。";
     public string ResultSummary => State.MsiResult is int msi ? $"MSI 返回 {msi} · {msi switch { 0 => "ERROR_SUCCESS", 1602 => "ERROR_INSTALL_USEREXIT", 3010 => "ERROR_SUCCESS_REBOOT_REQUIRED", _ => "ERROR_INSTALL_FAILURE" }}" : State.Result is int result ? $"安装返回 {result}" : "等待安装结果";
@@ -48,7 +50,8 @@ public sealed partial class InstallerViewModel
     public string FirstStepAccent => IsFirstStepDone ? "#32C478" : IsFirstStepActive ? "#2F7CF6" : "#6E727C";
     public string ConfigureStepAccent => IsConfigureStepDone ? "#32C478" : IsConfigure ? "#2F7CF6" : "#6E727C";
     public string ProgressStepAccent => IsProgressStepDone ? "#32C478" : IsProgress ? "#2F7CF6" : "#6E727C";
-    public string VersionFlowLabel => $"v{State.PreviousVersion} → v{State.Version}";
+    public string VersionFlowLabel => State.PreviousVersion == State.Version
+        ? $"v{State.Version} · 同版本覆盖更新" : $"v{State.PreviousVersion} → v{State.Version}";
     public string ProgressStepLabel => State.Operation switch
     {
         InstallOperation.Upgrade => "正在更新",

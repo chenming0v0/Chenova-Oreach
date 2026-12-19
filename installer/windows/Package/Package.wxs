@@ -4,7 +4,7 @@
            Version="$(var.ProductVersion)" ProductCode="$(var.ProductCode)" UpgradeCode="{F8B91746-CB19-43BF-B8D0-983DF3FCF629}"
            Scope="$(var.InstallScope)" InstallerVersion="500">
     <SummaryInformation Description="辰夕易达 / Chenova Oreach" />
-    <MajorUpgrade DowngradeErrorMessage="本机已有更新版本的辰夕易达。" Schedule="afterInstallInitialize" />
+    <MajorUpgrade DowngradeErrorMessage="本机已有更新版本的辰夕易达。" Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes" />
     <MediaTemplate EmbedCab="no" CabinetTemplate="application{0}.cab" />
     <Property Id="ARPNOMODIFY" Value="1" />
     <Property Id="ARPSYSTEMCOMPONENT" Value="1" />
@@ -55,9 +55,7 @@
         <RegistryValue Root="HKMU" Key="Software\Chenova\Oreach\Installer" Name="DesktopShortcutComponent" Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </StandardDirectory>
-    <util:CloseApplication Id="CloseClient" Target="ChenovaOreachControl.exe" Description="请先退出正在运行的辰夕易达客户端。"
-                           CloseMessage="yes" EndSessionMessage="yes" ElevatedCloseMessage="yes" ElevatedEndSessionMessage="yes"
-                           Timeout="15" TerminateProcess="0" RebootPrompt="no" />
+
     <Feature Id="Application" Title="辰夕易达" Level="1">
       <ComponentGroupRef Id="ApplicationPayload" />
       <ComponentRef Id="InstallerSettings" />

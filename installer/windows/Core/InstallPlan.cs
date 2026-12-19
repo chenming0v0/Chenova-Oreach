@@ -31,9 +31,17 @@ public static class InstallPlan
             var comparison = new Version(current.Major, current.Minor, Math.Max(0, current.Build))
                 .CompareTo(new Version(related.Major, related.Minor, Math.Max(0, related.Build)));
             if (comparison < 0) return InstallMode.Downgrade;
-            if (comparison > 0 && !packagePresent) return InstallMode.Upgrade;
+            if (!packagePresent) return InstallMode.Upgrade;
         }
         return packagePresent ? InstallMode.Maintenance : InstallMode.Install;
+    }
+
+    public static int CompletionCode(int burnStatus, int? msiResult, bool restartRequired)
+    {
+        if (burnStatus < 0) return ExitCode(burnStatus);
+        if (msiResult is null) return 1603;
+        if (msiResult is not (0 or 3010 or 1641)) return msiResult.Value;
+        return restartRequired || msiResult != 0 ? 3010 : 0;
     }
 
     public static string? Validate(InstallOptions options, long required, long available)

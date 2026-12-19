@@ -74,7 +74,7 @@ internal fun ApplicationScope.DesktopTray(icon: Painter, lifecycle: DesktopWindo
     }
     DisposableEffect(tray, menu) {
         systemTray.add(tray)
-        val popup = DesktopTrayPopup(tray, menu.popup)
+        val popup = DesktopTrayPopup(tray, menu.popup, lifecycle::restoreWindow)
         onDispose {
             popup.close()
             systemTray.remove(tray)

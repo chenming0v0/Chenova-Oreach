@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 using System.IO;
-using System.Diagnostics;
+using System.ComponentModel;
 using Chenova.Installer.Core;
 using Microsoft.Win32;
 
@@ -22,21 +22,38 @@ internal static class WindowsInstallation
 
     public static string BackgroundStatus(string folder)
     {
-        foreach (var process in Process.GetProcessesByName("ChenovaOreachControl"))
+        try { return InstalledProcesses.IsRunning(folder) ? "运行中" : "未运行"; }
+        catch (Win32Exception) { return "无法读取运行状态"; }
+    }
+
+    public static string? VerifyResult(InstallerState state)
+    {
+        var folder = state.Options.InstallDirectory;
+        var launcher = Path.Combine(folder, InstallerPolicy.ExecutableName);
+        try
         {
-            using (process)
+            var installed = Read(state.Options.Scope);
+            if (state.Operation != InstallOperation.Uninstall)
             {
-                try
-                {
-                    if (process.MainModule?.FileName is string path &&
-                        path.Equals(Path.Combine(folder, InstallerPolicy.ExecutableName), StringComparison.OrdinalIgnoreCase))
-                        return "运行中";
-                }
-                catch (System.ComponentModel.Win32Exception) { return "正在其他会话运行"; }
-                catch (InvalidOperationException) { }
+                if (installed is null || !File.Exists(launcher)) return "安装登记或主程序缺失，请重新运行安装包进行修复。";
+                return null;
             }
+            if (installed is not null) return "仍检测到安装登记，请从 Windows 的“已安装的应用”中卸载辰夕易达。";
+            if (InstalledProcesses.IsRunning(folder)) return "安装目录中仍有进程运行，请退出客户端后重试。";
+            if (File.Exists(launcher) || File.Exists(Path.Combine(folder, @"app\resources\media\sunshine\sunshine.exe")))
+                return $"安装目录中仍有程序文件：{folder}";
+            using var run = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
+            if (run?.GetValue("ChenovaOreachControl") is string command &&
+                command.TrimStart('"').StartsWith(launcher, StringComparison.OrdinalIgnoreCase))
+                return "开机启动项仍指向已卸载的程序。";
+            var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), InstallerPolicy.DataDirectoryName);
+            if (!state.Options.KeepData && Directory.Exists(data)) return $"仍有本地数据未移除：{data}";
+            return null;
         }
-        return "未运行";
+        catch (Exception e) when (e is Win32Exception or IOException or UnauthorizedAccessException)
+        {
+            return $"无法确认维护结果：{e.Message}";
+        }
     }
 
     public static bool HasDesktopShortcut(InstallScope scope)

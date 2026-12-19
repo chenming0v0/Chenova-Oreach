@@ -184,6 +184,45 @@
     <Setter Property="BorderBrush" Value="Transparent" />
     <Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="RenderTransform"><Setter.Value><TranslateTransform Y="-6" /></Setter.Value></Setter></Trigger><Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="BorderBrush" Value="{StaticResource BlueTextBrush}" /></Trigger></Style.Triggers>
   </Style>
+  <ControlTemplate x:Key="ScrollPageButton" TargetType="RepeatButton">
+    <Border Background="Transparent" />
+  </ControlTemplate>
+  <Style TargetType="ScrollBar">
+    <Style.Triggers>
+      <Trigger Property="Orientation" Value="Vertical">
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="ScrollBar">
+              <Track x:Name="PART_Track" Orientation="Vertical" IsDirectionReversed="True">
+                <Track.DecreaseRepeatButton>
+                  <RepeatButton Command="ScrollBar.PageUpCommand" Template="{StaticResource ScrollPageButton}" Focusable="False" />
+                </Track.DecreaseRepeatButton>
+                <Track.Thumb>
+                  <Thumb>
+                    <Thumb.Template>
+                      <ControlTemplate TargetType="Thumb">
+                        <Border Background="Transparent">
+                          <Border x:Name="Slider" Width="6" CornerRadius="3" Background="#FF484B53" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Slider" Property="Background" Value="{StaticResource QuietTextBrush}" /></Trigger>
+                          <Trigger Property="IsDragging" Value="True"><Setter TargetName="Slider" Property="Background" Value="{StaticResource MutedTextBrush}" /></Trigger>
+                        </ControlTemplate.Triggers>
+                      </ControlTemplate>
+                    </Thumb.Template>
+                  </Thumb>
+                </Track.Thumb>
+                <Track.IncreaseRepeatButton>
+                  <RepeatButton Command="ScrollBar.PageDownCommand" Template="{StaticResource ScrollPageButton}" Focusable="False" />
+                </Track.IncreaseRepeatButton>
+              </Track>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
   <Style TargetType="TextBox">
     <Setter Property="Foreground" Value="#FFF2F4F8" />
     <Setter Property="Background" Value="{StaticResource InputBrush}" />
