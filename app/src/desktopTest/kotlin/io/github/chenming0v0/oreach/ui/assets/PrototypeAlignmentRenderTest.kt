@@ -103,11 +103,6 @@ class PrototypeAlignmentRenderTest(private val dark: Boolean) {
             runOnIdle { model.view = DesktopView.Device(device.id) }
             onAllNodesWithText(device.name).onFirst().assertExists()
             capture("desktop-device-${device.os}", 1200, 760)
-            onNodeWithText("画质设置").performClick()
-            onNodeWithText("目标帧率").assertExists()
-            onNodeWithText("恢复默认").assertExists()
-            capture("desktop-quality-${device.os}", 1200, 760)
-            onNodeWithText("完成").performClick()
         }
     }
 
@@ -127,46 +122,76 @@ class PrototypeAlignmentRenderTest(private val dark: Boolean) {
             runOnIdle { state.openDevice(device.id); state.toastMessage?.let { state.dismissToast(it.id) } }
             onAllNodesWithText(device.name).onFirst().assertExists()
             capture("phone-device-${device.os.name.lowercase()}", 368, 776)
-            onNodeWithText("画质设置").performClick()
-            onNodeWithText("目标帧率").assertExists()
-            onNodeWithText("恢复默认").assertExists()
-            capture("phone-quality-${device.os.name.lowercase()}", 368, 776)
-            onNodeWithText("完成").performClick()
+        }
+    }
+
+    private fun qualityActions(): UiActions {
+        val preferences = PreconnectTestActions().apply { state.value = snapshot() }
+        return object : UiActions by preferences {
+            // 打开详情会触发设备发现，离屏场景只处理本地画质保存。
+            override suspend fun dispatch(action: UiAction): UiResult = when (action) {
+                is UiAction.Discover -> UiResult.Accepted()
+                else -> preferences.dispatch(action)
+            }
         }
     }
 
     @Test fun desktopDeviceQualityDialogsRender() = runDesktopComposeUiTest(width = 1200, height = 760) {
-        val model = DesktopModel().apply { applySnapshot(snapshot()) }
-        setContent { Frame { DesktopApp(model, guideContent = {}) } }
+        val actions = qualityActions()
+        lateinit var model: DesktopModel
+        setContent {
+            val scope = rememberCoroutineScope()
+            model = remember { DesktopModel(scope, actions).apply { applySnapshot(actions.state.value) } }
+            Frame { DesktopApp(model, guideContent = {}) }
+        }
         for (device in model.devices) {
             runOnIdle { model.view = DesktopView.Device(device.id) }
-            onAllNodesWithText(device.name).onFirst().assertExists()
             onNodeWithText("画质设置").performClick()
+            onNodeWithText("${device.name} · 下次连接生效").assertExists()
             onNodeWithText("目标帧率").assertExists()
             onNodeWithText("自定义码率").assertExists()
-            onNodeWithText("恢复默认").assertExists()
+            onNodeWithText("恢复默认").assertIsEnabled()
             capture("desktop-quality-${device.os}", 1200, 760)
             onNodeWithText("完成").performClick()
         }
     }
 
     @Test fun phoneDeviceQualityDialogsRender() = runDesktopComposeUiTest(width = 368, height = 776) {
+        val actions = qualityActions()
         lateinit var state: PhoneUiState
         setContent {
             val scope = rememberCoroutineScope()
-            state = remember { PhoneUiState(scope).apply { applySnapshot(snapshot()) } }
+            state = remember { PhoneUiState(scope, actions).apply { applySnapshot(actions.state.value) } }
             Frame { PhoneShell(state) }
         }
-        for (device in state.devices) {
+        fun openQuality(os: DeviceOs) {
+            val device = state.devices.single { it.os == os }
             runOnIdle { state.openDevice(device.id) }
-            onAllNodesWithText(device.name).onFirst().assertExists()
             onNodeWithText("画质设置").performClick()
+            onNodeWithText("${device.name} · 下次连接生效").assertExists()
             onNodeWithText("目标帧率").assertExists()
             onNodeWithText("自定义码率").assertExists()
-            onNodeWithText("恢复默认").assertExists()
-            capture("phone-quality-${device.os.name.lowercase()}", 368, 776)
-            onNodeWithText("完成").performClick()
+            onNodeWithText("恢复默认").assertIsEnabled()
         }
+
+        val originalQuality = onNodeWithText("原画\n30 Mbps")
+        val highQuality = onNodeWithText("高清\n8 Mbps")
+        openQuality(DeviceOs.Windows)
+        highQuality.assertIsSelected()
+        capture("phone-quality-windows", 368, 776)
+        originalQuality.performClick().assertIsSelected()
+        onNodeWithText("完成").performClick()
+
+        openQuality(DeviceOs.Android)
+        highQuality.assertIsSelected()
+        originalQuality.assertIsNotSelected()
+        capture("phone-quality-android", 368, 776)
+        onNodeWithText("完成").performClick()
+
+        openQuality(DeviceOs.Windows)
+        originalQuality.assertIsSelected()
+        capture("phone-quality-device-isolated", 368, 776)
+        onNodeWithText("完成").performClick()
     }
 
     @Test fun wirelessDisplayPopoverShowsRefreshAndOtherDevicesGroup() = runDesktopComposeUiTest(width = 1200, height = 760) {
