@@ -80,7 +80,15 @@ def windows(archive):
     dump(image / 'diagnostic-build.json', build)
     dump(resources / 'release-media.json', build)
     shutil.copy2(ROOT / 'scripts/export-windows-diagnostics.ps1', image / 'export-diagnostics.ps1')
-    (image / 'DIAGNOSTICS-README.txt').write_text(f'辰夕易达 {VERSION}\n解压到新目录并启动 ChenovaOreachControl.exe。\n同账号从设备列表直接连接。协助他人时输入对方登录账号和当前设备验证码。\n本版加入 Windows 系统托盘，关闭主窗口后继续后台运行，从托盘菜单退出才结束程序。Windows 与 Android 默认开启被控配置保护，可在设置中提前关闭；保护界面保留断开远控入口。\n请同时更新手机与 Windows 客户端。发生断线时可运行 Export-Diagnostics.cmd 导出电脑日志。\n', encoding='utf-8-sig')
+    (image / 'DIAGNOSTICS-README.txt').write_text(
+        f'辰夕易达 {VERSION}\n'
+        '解压到新目录并启动 ChenovaOreachControl.exe。\n'
+        '同账号设备可从「我的设备」直接连接。协助伙伴时，输入对方的九位设备 ID，点击连接，输入设备验证码，验证通过后选择线路。\n'
+        '在设备详情的「画质设置」中可为这台设备单独设置帧率和码率。\n'
+        '关闭 Windows 主窗口后程序会继续在后台运行，可从托盘菜单退出。Windows 与 Android 默认开启被控配置保护，可在设置中提前关闭。保护界面保留断开远控入口。\n'
+        '请同时更新手机与 Windows 客户端。发生断线时可运行 Export-Diagnostics.cmd 导出电脑日志。\n',
+        encoding='utf-8-sig',
+    )
     dist = ROOT / 'dist'; dist.mkdir(exist_ok=True)
     with ZipFile(dist / (PREFIX+'-windows-x64-portable.zip'), 'w', ZIP_DEFLATED, compresslevel=4) as out:
         for item in sorted(image.rglob('*')):
