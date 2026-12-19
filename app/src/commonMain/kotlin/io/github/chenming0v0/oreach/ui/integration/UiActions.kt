@@ -159,7 +159,7 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
         UiResult.Unavailable("当前平台不支持此音量操作") else { media.setVolume(action.percent); UiResult.Accepted() }
     is UiAction.SetFullscreen -> if (!media.state.value.canPresent || !media.state.value.platform.fullscreenAvailable)
         UiResult.Unavailable("当前平台不支持全屏切换") else { media.setFullscreen(action.enabled); UiResult.Accepted() }
-    is UiAction.SaveNextStreamConfiguration -> when (val result = media.streamConfigurations.saveNextStart(action.value)) {
+    is UiAction.SaveNextStreamConfiguration -> when (val result = media.streamConfigurations.saveNextStart(action.value, action.deviceKey)) {
         is StreamChangeResult.SavedForNextStart -> UiResult.Completed("已保存，供下次连接使用")
         is StreamChangeResult.Unsupported -> UiResult.Unavailable(result.reason)
         is StreamChangeResult.Failed -> UiResult.Unavailable(result.reason)

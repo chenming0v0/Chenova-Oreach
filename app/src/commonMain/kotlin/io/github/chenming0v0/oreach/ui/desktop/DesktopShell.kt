@@ -219,7 +219,7 @@ private fun DesktopTitleBar(model: DesktopModel, dragArea: @Composable (@Composa
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TitleAction("screens", "手机作副屏", model, DesktopPopoverKind.Screen)
+            TitleAction("screens", "无线副屏", model, DesktopPopoverKind.Screen)
             Box {
                 TitleAction("bell", "通知", model, DesktopPopoverKind.Notice)
                 if (desktopNotices(model.snapshot).isNotEmpty()) {

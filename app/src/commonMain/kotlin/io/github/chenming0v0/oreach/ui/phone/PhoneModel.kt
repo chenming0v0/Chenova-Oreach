@@ -191,6 +191,7 @@ sealed class PhoneModal {
         internal var refreshedExpiredRouteId: String? = null
         internal var queryAfterRelease = false
     }
+    class StreamSettings(val device: SavedDevice) : PhoneModal()
     class DeviceInfo(val deviceId: String) : PhoneModal()
     class RenameDevice(val profileId: String?, val deviceId: String, name: String) : PhoneModal() {
         var name by mutableStateOf(name)

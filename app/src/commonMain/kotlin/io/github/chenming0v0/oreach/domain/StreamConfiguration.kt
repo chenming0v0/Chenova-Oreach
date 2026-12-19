@@ -84,7 +84,15 @@ data class StreamConfigurationState(
     val currentStream: CurrentStreamAttachment? = null,
     val currentChange: CurrentStreamChange? = null,
     val currentStreamRetired: Boolean = false,
-)
+    val devicePreferences: Map<String, StreamPreference> = emptyMap(),
+    val activeDeviceKey: String? = null,
+    val defaultPreference: StreamPreference = nextPreference,
+) {
+    fun preferenceFor(key: String?): StreamPreference = when (key) {
+        null, activeDeviceKey -> nextPreference
+        else -> devicePreferences[key] ?: defaultPreference
+    }
+}
 
 sealed interface StreamChangeResult {
     data object AppliedInPlace : StreamChangeResult
@@ -98,6 +106,8 @@ interface StreamConfigurationPort {
     val streamConfiguration: StateFlow<StreamConfigurationState>
     val inputBarrier: MediaInputBarrier? get() = null
     suspend fun saveNextStart(value: StreamPreference): StreamChangeResult
+    suspend fun saveDevicePreference(key: String, value: StreamPreference): StreamChangeResult =
+        StreamChangeResult.Unsupported("当前平台不支持按设备保存画质")
     suspend fun changeCurrent(target: MediaTarget, value: StreamPreference): StreamChangeResult
     suspend fun applyPreference(target: MediaTarget, value: StreamPreference): StreamChangeResult = changeCurrent(target, value)
     suspend fun changeWaitingBitrate(target: MediaTarget, value: StreamPreference): StreamChangeResult =

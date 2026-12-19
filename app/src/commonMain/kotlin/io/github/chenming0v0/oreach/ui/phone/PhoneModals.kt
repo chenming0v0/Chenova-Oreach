@@ -2,6 +2,9 @@
 package io.github.chenming0v0.oreach.ui.phone
 
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import io.github.chenming0v0.oreach.ui.session.PreconnectStreamConfiguration
 
 @Composable
 fun PhoneModalHost(state: PhoneUiState) {
@@ -38,6 +41,16 @@ private fun PhoneModalContent(state: PhoneUiState, modal: PhoneModal) {
         is PhoneModal.FilterPick -> FilterPickModal(state)
         is PhoneModal.RoutePick -> RoutePickModal(state, modal)
         is PhoneModal.ConnectRoute -> ConnectRouteModal(state, modal)
+        is PhoneModal.StreamSettings -> BusinessDialog(onDismiss = state::pop) {
+            val editor = remember(modal) { state.preconnectStreamConfiguration(modal.device, inspectCurrentAttempt = true) }
+            DialogTitle("画质设置")
+            DialogDesc("${modal.device.name} · 下次连接生效", bottomPadding = 0.dp)
+            DialogBody { PreconnectStreamConfiguration(editor, phone = true) }
+            DialogButtons {
+                PhoneButton("恢复默认", Modifier.weight(1f), primary = false, enabled = editor.canEdit, onClick = editor::restoreDefaults)
+                PhoneButton("完成", Modifier.weight(1f), enabled = !editor.busy, onClick = state::pop)
+            }
+        }
         is PhoneModal.DeviceInfo -> DeviceInfoModal(state, modal)
         is PhoneModal.RenameDevice -> RenameDeviceModal(state, modal)
         is PhoneModal.RevokeDevice -> RevokeDeviceModal(state, modal)

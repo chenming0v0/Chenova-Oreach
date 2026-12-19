@@ -43,8 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.chenming0v0.oreach.ui.integration.*
-import io.github.chenming0v0.oreach.ui.session.PreconnectStreamConfiguration
-import io.github.chenming0v0.oreach.ui.session.PreconnectStreamConfigurationState
+import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.domain.*
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
 import io.github.chenming0v0.oreach.ui.theme.*
@@ -58,7 +57,7 @@ fun PhoneDevicePage(state: PhoneUiState, device: PhoneDevice) {
         Row(
             Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Box(Modifier.width(32.dp).height(40.dp)) {
                 Box(Modifier.requiredWidth(40.dp).offset(x = (-4).dp)) {
@@ -74,9 +73,16 @@ fun PhoneDevicePage(state: PhoneUiState, device: PhoneDevice) {
                 PText(if (device.online) "在线" else "离线", PhoneType.label, if (device.online) c.good else c.onSurface2)
             }
             PText(
-                device.name, PhoneType.pageName, modifier = Modifier.weight(1f).semantics { heading() },
+                device.name, PhoneType.pageName.copy(fontSize = 18.sp), modifier = Modifier.weight(1f).semantics { heading() },
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
+            if (!device.local) {
+                PText("画质设置", PhoneType.label.copy(fontSize = 13.sp), modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp)).background(c.surface2)
+                    .clickable(role = Role.Button) {
+                        state.resolveDevice(device.id)?.let { state.push(PhoneModal.StreamSettings(it)) }
+                    }.padding(8.dp), maxLines = 1)
+            }
             Box(Modifier.guide(GuideTargetIds.DEVICE_MORE)) { PhoneIconButton("more", size = 34.dp, iconSize = 22.dp, label = "更多") { state.push(PhoneModal.DeviceInfo(device.id)) } }
         }
 
@@ -86,8 +92,6 @@ fun PhoneDevicePage(state: PhoneUiState, device: PhoneDevice) {
         }
         if (device.assistanceUnknown) PText(TAILNET_PEER_READINESS, PhoneType.caption, c.onSurface2,
             Modifier.padding(bottom = 12.dp))
-        val quality = remember(state, device.id) { state.preconnectStreamConfiguration(state.resolveDevice(device.id)) }
-        PhoneStreamConfiguration(quality)
         if (device.os == DeviceOs.Windows) WindowsDetail(state, device) else AndroidDetail(state, device)
     }
 }
@@ -159,14 +163,6 @@ private fun AndroidDetail(state: PhoneUiState, device: PhoneDevice) {
                 PText("设备详情", PhoneType.label)
             }
         }
-    }
-}
-
-@Composable
-private fun PhoneStreamConfiguration(quality: PreconnectStreamConfigurationState) {
-    // 保留真实的画质配置和保存状态，但不再挤占原型中设备画面的首屏位置。
-    PhoneCard(Modifier.padding(top = 16.dp)) {
-        PreconnectStreamConfiguration(quality)
     }
 }
 

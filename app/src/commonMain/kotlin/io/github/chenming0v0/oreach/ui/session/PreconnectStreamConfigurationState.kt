@@ -43,11 +43,9 @@ internal class PreconnectStreamConfigurationState(
         private set
     var message by mutableStateOf<String?>(null)
         private set
-    val preference get() = snapshot().media.streamConfiguration.nextPreference
+    val preference get() = snapshot().media.streamConfiguration.preferenceFor(target?.trustKey)
     val capability get() = preconnectCapability(snapshot(), target, inspectCurrentAttempt)
     val canEdit get() = available() && !busy
-    val hint get() = if (capability == null) "这是下次连接的偏好，连接时核验双方能力。"
-        else "选项已按本次双方能力检查；重新连接时仍会核验。"
 
     fun reason(value: StreamPreference): String? = when {
         !available() -> "当前页面未连接运行时"
@@ -88,7 +86,7 @@ internal class PreconnectStreamConfigurationState(
         busy = true
         error = null
         message = null
-        dispatch(UiAction.SaveNextStreamConfiguration(value)) { result ->
+        dispatch(UiAction.SaveNextStreamConfiguration(value, target?.trustKey)) { result ->
             busy = false
             when (result) {
                 is UiResult.Completed -> message = result.message

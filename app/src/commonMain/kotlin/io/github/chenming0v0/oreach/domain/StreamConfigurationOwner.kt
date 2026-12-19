@@ -33,22 +33,35 @@ class StreamConfigurationOwner(secrets: SecretStore? = null) : StreamConfigurati
     private suspend fun loadPreferencesLocked() {
         val storage = preferences ?: return
         if (preferencesLoaded) return
-        val saved = withContext(Dispatchers.Default) { storage.load() }
-        if (saved != null) mutable.update { it.copy(nextPreference = saved) }
+        val (default, devices) = withContext(Dispatchers.Default) { storage.load() }
+        mutable.update { state ->
+            state.copy(defaultPreference = default, devicePreferences = devices,
+                nextPreference = devices[state.activeDeviceKey] ?: default)
+        }
         preferencesLoaded = true
     }
 
-    override suspend fun saveNextStart(value: StreamPreference): StreamChangeResult = preferenceGate.withLock {
+    override suspend fun saveNextStart(value: StreamPreference) = save(mutable.value.activeDeviceKey, value)
+
+    override suspend fun saveDevicePreference(key: String, value: StreamPreference) = save(key, value)
+
+    private suspend fun save(key: String?, value: StreamPreference): StreamChangeResult = preferenceGate.withLock {
         StreamConfigurationPolicy.validate(value)?.let { return@withLock StreamChangeResult.Unsupported(it) }
         try {
             loadPreferencesLocked()
-            if (value.revision != mutable.value.nextPreference.revision)
+            val current = mutable.value
+            if (value.revision != current.preferenceFor(key).revision)
                 return@withLock StreamChangeResult.Failed("配置已更新，请重新选择")
             val next = value.copy(revision = value.revision + 1)
             // 页面关闭也要完成已接受的写入，并只更新偏好，保留并发的会话状态变化。
             withContext(NonCancellable) {
-                preferences?.let { storage -> withContext(Dispatchers.Default) { storage.save(next) } }
-                mutable.update { it.copy(nextPreference = next) }
+                val devices = if (key == null) current.devicePreferences else current.devicePreferences + (key to next)
+                val default = if (key == null) next else current.defaultPreference
+                preferences?.let { storage -> withContext(Dispatchers.Default) { storage.save(default, devices) } }
+                mutable.update { state ->
+                    state.copy(devicePreferences = devices, defaultPreference = default,
+                        nextPreference = if (key == state.activeDeviceKey) next else state.nextPreference)
+                }
             }
             StreamChangeResult.SavedForNextStart(next.revision)
         } catch (cancelled: CancellationException) {
@@ -69,7 +82,11 @@ class StreamConfigurationOwner(secrets: SecretStore? = null) : StreamConfigurati
             check(current.phase in listOf(StreamConfigurationPhase.Idle, StreamConfigurationPhase.Closed)) { "上一条媒体流尚未回收" }
             val key = StreamAttemptKey(authorization.sessionId, authorization.generation,
                 (current.attempt?.attemptRevision ?: 0) + 1)
-            val next = current.copy(submittedPreference = current.nextPreference, attempt = key,
+            val profile = if (authorization.source == MediaAuthorizationSource.Tailscale) TAILSCALE_IDENTITY else authorization.profileId
+            val deviceKey = SavedDevice(authorization.peerDeviceId, "", profile).trustKey
+            val preference = current.preferenceFor(deviceKey)
+            val next = current.copy(activeDeviceKey = deviceKey, nextPreference = preference,
+                submittedPreference = preference, attempt = key,
                 phase = StreamConfigurationPhase.Starting, capability = waitingCapability(), confirmed = null, error = null,
                 currentStream = null, currentChange = null, currentStreamRetired = false, startOptions = null, waitingBitrate = null)
             if (mutable.compareAndSet(current, next)) return StreamStartAttempt(key, requireNotNull(next.submittedPreference))

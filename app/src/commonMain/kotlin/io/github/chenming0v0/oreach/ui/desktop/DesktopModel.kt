@@ -225,6 +225,7 @@ class ConnectModal(
     internal var pathHint by mutableStateOf(pathHint)
     var failure by mutableStateOf<String?>(null)
 }
+class StreamSettingsModal(val device: SavedDevice) : DesktopModal()
 class DeviceInfoModal(val deviceId: String) : DesktopModal()
 class RevokeDeviceModal(val target: UiDeviceRevocation) : DesktopModal()
 class RenameModal(val profileId: String?, val deviceId: String, value: String) : DesktopModal() {

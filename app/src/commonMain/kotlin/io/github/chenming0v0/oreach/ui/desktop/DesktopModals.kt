@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 import io.github.chenming0v0.oreach.ui.theme.dialogShape
+import io.github.chenming0v0.oreach.ui.session.PreconnectStreamConfiguration
 
 import androidx.compose.runtime.*
 import io.github.chenming0v0.oreach.domain.*
@@ -51,7 +52,7 @@ fun DesktopModalHost(model: DesktopModel) {
     val m = model.modals.lastOrNull() ?: return
     val fixed = m is LoginOfficialModal || m is LoginPickModal || m is LoginTsModal || m is OfficialDetailModal ||
         m is TsDetailModal || m is AddServerModal || m is ServerDetailModal || m is AccountModal ||
-        m is RouteModal || m is DisplayModal || m is ConnectRouteModal || (m is AssistModal && m.stage == "route") || m is ToolsModal
+        m is RouteModal || m is StreamSettingsModal || m is DisplayModal || m is ConnectRouteModal || (m is AssistModal && m.stage == "route") || m is ToolsModal
     key(m) {
         PrototypeModal(visible = m.visible, onDismiss = { model.closeModal() },
             onHidden = { model.finishModal(m) }, desktop = true,
@@ -71,6 +72,16 @@ fun DesktopModalHost(model: DesktopModel) {
                     is DisplayModal -> DisplayContent(model, m)
                     is ConnectRouteModal -> ConnectRouteContent(model, m)
                     is ConnectModal -> ConnectContent(model, m)
+                    is StreamSettingsModal -> {
+                        val editor = remember(m) { model.preconnectStreamConfiguration(m.device, inspectCurrentAttempt = true) }
+                        DialogTitle("画质设置")
+                        DialogDesc("${m.device.name} · 下次连接生效", 0.dp)
+                        DDialogBody { PreconnectStreamConfiguration(editor, phone = false) }
+                        BtnRow {
+                            DSecondaryButton("恢复默认", Modifier.weight(1f), enabled = editor.canEdit, onClick = editor::restoreDefaults)
+                            DPrimaryButton("完成", Modifier.weight(1f), enabled = !editor.busy, onClick = model::closeModal)
+                        }
+                    }
                     is DeviceInfoModal -> DeviceInfoContent(model, m)
                     is RevokeDeviceModal -> RevokeDeviceContent(model, m)
                     is RenameModal -> RenameContent(model, m)

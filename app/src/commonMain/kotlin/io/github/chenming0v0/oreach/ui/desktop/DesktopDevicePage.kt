@@ -48,7 +48,6 @@ import io.github.chenming0v0.oreach.domain.TAILSCALE_IDENTITY
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
 import io.github.chenming0v0.oreach.ui.theme.*
 import io.github.chenming0v0.oreach.ui.integration.*
-import io.github.chenming0v0.oreach.ui.session.PreconnectStreamConfiguration
 
 @Composable
 fun DevicePage(model: DesktopModel, d: DesktopDevice) {
@@ -74,20 +73,21 @@ fun DevicePage(model: DesktopModel, d: DesktopDevice) {
                 if (on) Box(Modifier.size(7.dp).clip(CircleShape).background(c.good))
                 DTxt(if (on) "在线" else "离线", color = if (on) c.good else c.onSurface2, size = 13.sp)
             }
-            DTxt(d.name, modifier = Modifier.weight(1f, fill = false).semantics { heading() }, size = 28.sp, weight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            DTxt(d.name, modifier = Modifier.weight(1f).semantics { heading() }, size = 28.sp, weight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val moreGuide = if (d.profileId != null && d.profileId != TAILSCALE_IDENTITY) GuideTargetIds.DEVICE_MORE_RENAME else GuideTargetIds.DEVICE_MORE
             Box(Modifier.guide(moreGuide).desktopAnchor(model, DesktopPopoverKind.DeviceMenu, d.id)) {
                 DIconButton("more", onClick = { model.openPopover(DesktopPopoverKind.DeviceMenu, d.id) }, iconSize = 22.dp, tint = c.onSurface, label = "更多")
+            }
+            if (!d.local) {
+                DSmallButton("画质设置", leadingIcon = "image") {
+                    model.savedDevice(d.id)?.let { model.openModal(StreamSettingsModal(it)) }
+                }
             }
         }
         DeviceTags(model, d, showCount = true, modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp))
         if (d.local) {
             LocalDeviceConnections(model)
             return@DPageColumn
-        }
-        if (!mine) {
-            val quality = remember(model, d.id) { model.preconnectStreamConfiguration(model.savedDevice(d.id)) }
-            PreconnectStreamConfiguration(quality)
         }
         if (d.assistanceUnknown) DTxt(TAILNET_PEER_READINESS, color = c.onSurface2, size = 13.sp,
             modifier = Modifier.padding(bottom = 12.dp))

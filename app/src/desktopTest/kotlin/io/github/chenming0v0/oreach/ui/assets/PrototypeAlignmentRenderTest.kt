@@ -103,6 +103,11 @@ class PrototypeAlignmentRenderTest(private val dark: Boolean) {
             runOnIdle { model.view = DesktopView.Device(device.id) }
             onAllNodesWithText(device.name).onFirst().assertExists()
             capture("desktop-device-${device.os}", 1200, 760)
+            onNodeWithText("画质设置").performClick()
+            onNodeWithText("目标帧率").assertExists()
+            onNodeWithText("恢复默认").assertExists()
+            capture("desktop-quality-${device.os}", 1200, 760)
+            onNodeWithText("完成").performClick()
         }
     }
 
@@ -122,7 +127,59 @@ class PrototypeAlignmentRenderTest(private val dark: Boolean) {
             runOnIdle { state.openDevice(device.id); state.toastMessage?.let { state.dismissToast(it.id) } }
             onAllNodesWithText(device.name).onFirst().assertExists()
             capture("phone-device-${device.os.name.lowercase()}", 368, 776)
+            onNodeWithText("画质设置").performClick()
+            onNodeWithText("目标帧率").assertExists()
+            onNodeWithText("恢复默认").assertExists()
+            capture("phone-quality-${device.os.name.lowercase()}", 368, 776)
+            onNodeWithText("完成").performClick()
         }
+    }
+
+    @Test fun desktopDeviceQualityDialogsRender() = runDesktopComposeUiTest(width = 1200, height = 760) {
+        val model = DesktopModel().apply { applySnapshot(snapshot()) }
+        setContent { Frame { DesktopApp(model, guideContent = {}) } }
+        for (device in model.devices) {
+            runOnIdle { model.view = DesktopView.Device(device.id) }
+            onAllNodesWithText(device.name).onFirst().assertExists()
+            onNodeWithText("画质设置").performClick()
+            onNodeWithText("目标帧率").assertExists()
+            onNodeWithText("自定义码率").assertExists()
+            onNodeWithText("恢复默认").assertExists()
+            capture("desktop-quality-${device.os}", 1200, 760)
+            onNodeWithText("完成").performClick()
+        }
+    }
+
+    @Test fun phoneDeviceQualityDialogsRender() = runDesktopComposeUiTest(width = 368, height = 776) {
+        lateinit var state: PhoneUiState
+        setContent {
+            val scope = rememberCoroutineScope()
+            state = remember { PhoneUiState(scope).apply { applySnapshot(snapshot()) } }
+            Frame { PhoneShell(state) }
+        }
+        for (device in state.devices) {
+            runOnIdle { state.openDevice(device.id) }
+            onAllNodesWithText(device.name).onFirst().assertExists()
+            onNodeWithText("画质设置").performClick()
+            onNodeWithText("目标帧率").assertExists()
+            onNodeWithText("自定义码率").assertExists()
+            onNodeWithText("恢复默认").assertExists()
+            capture("phone-quality-${device.os.name.lowercase()}", 368, 776)
+            onNodeWithText("完成").performClick()
+        }
+    }
+
+    @Test fun wirelessDisplayPopoverShowsRefreshAndOtherDevicesGroup() = runDesktopComposeUiTest(width = 1200, height = 760) {
+        val model = DesktopModel().apply { applySnapshot(snapshot()) }
+        setContent { Frame { DesktopApp(model, guideContent = {}) } }
+        onNodeWithContentDescription("无线副屏").performClick()
+        onNodeWithText("可连接设备").assertExists()
+        onNodeWithContentDescription("刷新设备").assertExists()
+        onNodeWithText("其他设备").assertExists().performClick()
+        assertEquals(1, onAllNodesWithText("安卓手机").fetchSemanticsNodes().size)
+        onNodeWithText("其他设备").performClick()
+        assertEquals(2, onAllNodesWithText("安卓手机").fetchSemanticsNodes().size)
+        capture("desktop-wireless-display", 1200, 760)
     }
 
     @Test fun desktopHostSwitch() = verifyHostSwitch(false, 1200, 760)

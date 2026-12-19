@@ -21,8 +21,32 @@ class StreamPreferencePersistenceTest {
         val restarted = StreamConfigurationOwner(secrets)
         restarted.restorePreferences()
         val expected = custom.copy(revision = 2)
-        assertEquals(expected, restarted.streamConfiguration.value.nextPreference)
+        assertEquals(StreamPreference(), restarted.streamConfiguration.value.nextPreference)
         assertEquals(expected, restarted.begin(MEDIA_AUTH).preference)
+    }
+
+    @Test fun deviceSettingsSurviveRestartAndRespectSourceAndActiveSession() = runTest {
+        val secrets = UiTestSecrets()
+        secrets.write("stream-preference-v1", """{"revision":3,"width":1280,"height":720,"fps":60,"bitrate_kbps":8000,"quality_preset":"高清"}""")
+        val owner = StreamConfigurationOwner(secrets)
+        owner.restorePreferences()
+        val first = owner.begin(MEDIA_AUTH)
+        assertEquals(60, first.preference.fps)
+        val other = MEDIA_AUTH.copy(peerDeviceId = "second", sessionId = "other")
+        val key = SavedDevice(other.peerDeviceId, "", other.profileId).trustKey
+        val custom = first.preference.copy(fps = 90, qualityPreset = null, bitrateKbps = 23000)
+        assertIs<StreamChangeResult.SavedForNextStart>(owner.saveDevicePreference(key, custom))
+        assertEquals(first.preference, owner.streamConfiguration.value.nextPreference)
+        assertIs<StreamChangeResult.SavedForNextStart>(owner.saveNextStart(first.preference.withFps(120)))
+        val reopened = StreamConfigurationOwner(secrets)
+        reopened.restorePreferences()
+        val second = reopened.begin(other)
+        assertEquals(custom.copy(revision = 4), second.preference)
+        reopened.closed(second.key)
+        val differentSource = reopened.begin(other.copy(profileId = "another"))
+        assertEquals(first.preference, differentSource.preference)
+        reopened.closed(differentSource.key)
+        assertEquals(120, reopened.begin(MEDIA_AUTH).preference.fps)
     }
 
     @Test fun editBeforeStartupLoadCannotOverwriteSavedPresetAndResetSurvivesRestart() = runTest {

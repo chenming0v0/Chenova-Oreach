@@ -26,6 +26,8 @@ class CurrentStreamConfigurationController(
     override val inputBarrier: MediaInputBarrier? get() = barrier.takeIf { enabled }
     private val changeGate = Mutex()
 
+    override suspend fun saveDevicePreference(key: String, value: StreamPreference) = owner.saveDevicePreference(key, value)
+
     override suspend fun saveNextStart(value: StreamPreference): StreamChangeResult = owner.saveNextStart(value)
 
     override suspend fun changeCurrent(target: MediaTarget, value: StreamPreference): StreamChangeResult =

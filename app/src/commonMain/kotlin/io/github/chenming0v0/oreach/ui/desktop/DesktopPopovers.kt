@@ -147,17 +147,20 @@ private fun ScreenMenu(model: DesktopModel) {
     val phones = model.visibleDevices().filter { !it.local && it.os == "android" }
     PopHead("无线副屏", LocalDesktopVirtualDisplayStatus.current ?: "等待 Windows 上报超级屏状态")
     PopEmpty("在手机上连接这台电脑，打开「显示」并选择「超级屏」。")
-    PopoverItem("refresh", "刷新设备", enabled = !model.snapshot.account.busy) {
-        model.perform(UiAction.RefreshAccounts)
+    Row(Modifier.fillMaxWidth().padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        DTxt("可连接设备", Modifier.weight(1f), size = 13.sp, color = OreachTheme.colors.onSurface2)
+        DIconButton("refresh", iconSize = 16.dp, label = "刷新设备",
+            onClick = if (model.snapshot.account.busy) null else ({ model.perform(UiAction.RefreshAccounts) }))
     }
-    for (online in listOf(true, false)) {
-        val key = if (online) "screen-online" else "screen-offline"
-        val label = if (online) "在线设备" else "离线设备"
-        val devices = phones.filter { it.online == online }
-        val collapsed = model.isGroupCollapsed(key)
-        PopoverItem(if (collapsed) "chev-r" else "chev-d", "$label ${devices.size}") { model.toggleGroup(key) }
-        if (!collapsed) devices.forEach { ScreenDeviceRow(model, it, online) }
+    if (phones.isEmpty()) PopEmpty("暂无移动设备")
+    phones.filter { it.online }.forEach { ScreenDeviceRow(model, it, true) }
+    val collapsed = model.isGroupCollapsed("screen-offline")
+    Row(Modifier.fillMaxWidth().height(34.dp).clickable { model.toggleGroup("screen-offline") }
+        .padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        DTxt("其他设备", Modifier.weight(1f), size = 13.sp, color = OreachTheme.colors.onSurface2)
+        DIcon(if (collapsed) "chev-r" else "chev-d", 15.dp, OreachTheme.colors.onSurface2)
     }
+    if (!collapsed) phones.filterNot { it.online }.forEach { ScreenDeviceRow(model, it, false) }
     PopSep()
     PopoverItem("window", "布局方向", end = "暂不可用", enabled = false) {}
 }

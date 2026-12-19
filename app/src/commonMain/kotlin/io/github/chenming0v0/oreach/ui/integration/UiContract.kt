@@ -55,7 +55,7 @@ sealed interface UiAction {
     data class SetInputEnabled(val enabled: Boolean) : UiAction
     data class SetVolume(val percent: Int) : UiAction
     data class SetFullscreen(val enabled: Boolean) : UiAction
-    data class SaveNextStreamConfiguration(val value: StreamPreference) : UiAction
+    data class SaveNextStreamConfiguration(val value: StreamPreference, val deviceKey: String? = null) : UiAction
     data class ChangeCurrentStreamConfiguration(val target: MediaTarget, val value: StreamPreference) : UiAction
     data class ChangeRemoteDisplay(val target: MediaTarget, val id: String) : UiAction
     /** 目标在点击时固定，排队期间不能把旧会话输入送进新会话。 */
