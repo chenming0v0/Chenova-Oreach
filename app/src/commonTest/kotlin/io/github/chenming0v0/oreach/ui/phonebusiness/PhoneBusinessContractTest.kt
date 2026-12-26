@@ -245,6 +245,53 @@ class PhoneBusinessContractTest {
         state.pop(); runCurrent(); assertSame(UiAction.Stop, actions.calls.last())
     }
 
+    @Test fun assistErrorsUseOnlyTheBottomToastAndKeepVerificationEditable() = runTest {
+        val actions = Actions(ready())
+        val state = PhoneUiState(this, actions)
+        state.selectTab(PhoneTab.Assist)
+        actions.reply = { UiResult.Unavailable("本机被控尚未就绪") }
+        state.perform(UiAction.IssueAssistCode("profile-a"))
+        runCurrent()
+        assertEquals(ToastMessage(1, "本机被控尚未就绪"), state.toastMessage)
+        assertNull(state.actionError)
+        state.dismissToast(1)
+        state.applySnapshot(actions.state.value)
+        assertNull(state.toastMessage)
+
+        val form = PhoneModal.Assist("123456789").apply { code = "TEMP123456" }
+        state.push(form)
+        actions.reply = { UiResult.Unavailable("验证码不正确") }
+        state.submit(form, UiAction.Assist("profile-a", form.partnerId, form.code, verifyOnly = true))
+        runCurrent()
+        assertEquals(ToastMessage(2, "验证码不正确"), state.toastMessage)
+        assertNull(state.actionError)
+        assertNull(form.error)
+        assertFalse(form.pending)
+        assertEquals("TEMP123456", form.code)
+    }
+
+    @Test fun assistReportsAsyncFailuresOnceAndAllowsTheSameFailureOnRetry() = runTest {
+        val initial = ready()
+        val state = PhoneUiState(this, Actions(initial))
+        state.selectTab(PhoneTab.Assist)
+        state.perform(UiAction.Assist("profile-a", "123456789", "TEMP123456"))
+        runCurrent()
+        assertNull(state.toastMessage)
+        val error = Notice("timeout", "连接超时")
+        val failed = initial.copy(connection = initial.connection.copy(notice = error))
+        state.applySnapshot(failed)
+        assertEquals(ToastMessage(1, error.message), state.toastMessage)
+        state.dismissToast(1)
+        state.applySnapshot(failed.copy(nowMillis = initial.nowMillis + 1000))
+        state.applySnapshot(initial.copy(media = initial.media.copy(notice = error)))
+        assertNull(state.toastMessage)
+        state.applySnapshot(initial)
+        state.applySnapshot(failed)
+        assertEquals(ToastMessage(2, error.message), state.toastMessage)
+        state.applySnapshot(failed.copy(media = initial.media.copy(notice = Notice("capture_revoked", "共享已停止"))))
+        assertEquals(ToastMessage(3, "共享已停止"), state.toastMessage)
+    }
+
     @Test fun assistDiscoversExplicitSourceAndNeverSendsTheUiKeyAsDeviceId() = runTest {
         val actions = Actions(ready().copy(account = AccountState(now = 1000, identities = listOf(
             LoginIdentity("profile-a", IdentitySource.SelfHosted, "甲", "alice", "account", 10, 2000)))))

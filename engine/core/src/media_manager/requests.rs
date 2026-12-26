@@ -14,6 +14,13 @@ struct DisplayChange {
     display_id: String,
 }
 impl MediaManager {
+    /// Android 在会话建立后才申请本次录屏授权。这里只判断能否发码和接入会话，
+    /// media.host.prepare 仍须通过实际可用性和采集凭据检查。
+    pub(crate) fn can_negotiate_host(&self) -> bool {
+        let host = self.inner.adapters.lock().unwrap().host.clone();
+        host.is_some_and(|host| host_can_negotiate(&host.capabilities()))
+    }
+
     pub fn request(&self, operation: &str, payload: &str) -> MediaResult<String> {
         if payload.len() > MAX_CONTROL_BYTES {
             return Err(failure(
@@ -271,10 +278,83 @@ fn unsupported() -> MediaError {
         "媒体适配器或请求未装配",
     )
 }
+fn host_can_negotiate(caps: &RoleCapabilities) -> bool {
+    if !caps.compiled {
+        return false;
+    }
+    if caps.available {
+        return true;
+    }
+    if !caps.reason.as_ref().is_some_and(|reason| {
+        reason.code == MediaErrorCode::PermissionRequired && reason.stage == MediaStage::Permission
+    }) {
+        return false;
+    }
+    let mut waiting_for_projection = false;
+    for permission in &caps.permissions {
+        match permission.state {
+            PermissionState::Granted | PermissionState::NotRequired => (),
+            PermissionState::Required if permission.name == "media_projection" => {
+                waiting_for_projection = true;
+            }
+            _ => return false,
+        }
+    }
+    waiting_for_projection
+}
+
 fn available(caps: &RoleCapabilities) -> MediaResult<()> {
     if caps.compiled && caps.available {
         Ok(())
     } else {
         Err(caps.reason.clone().unwrap_or_else(unsupported))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::media::manager::dependencies::unavailable;
+
+    #[test]
+    fn host_negotiation_does_not_grant_capture() {
+        let mut caps = unavailable();
+        caps.compiled = true;
+        caps.reason = Some(failure(
+            MediaErrorCode::PermissionRequired,
+            MediaStage::Permission,
+            "等待本次录屏授权",
+        ));
+        caps.permissions.push(PermissionCapability {
+            name: "media_projection".into(),
+            state: PermissionState::Required,
+        });
+        assert!(host_can_negotiate(&caps));
+        assert_eq!(
+            available(&caps).unwrap_err().code,
+            MediaErrorCode::PermissionRequired
+        );
+
+        caps.compiled = false;
+        assert!(!host_can_negotiate(&caps));
+        caps.compiled = true;
+        caps.permissions[0].state = PermissionState::Denied;
+        assert!(!host_can_negotiate(&caps));
+        caps.permissions[0].state = PermissionState::Required;
+        caps.permissions.push(PermissionCapability {
+            name: "accessibility".into(),
+            state: PermissionState::Required,
+        });
+        assert!(!host_can_negotiate(&caps));
+        caps.permissions[1].state = PermissionState::NotRequired;
+        assert!(host_can_negotiate(&caps));
+        caps.reason = Some(unsupported());
+        assert!(!host_can_negotiate(&caps));
+
+        caps.available = true;
+        caps.reason = None;
+        caps.permissions.clear();
+        assert!(host_can_negotiate(&caps));
+        assert!(available(&caps).is_ok());
     }
 }

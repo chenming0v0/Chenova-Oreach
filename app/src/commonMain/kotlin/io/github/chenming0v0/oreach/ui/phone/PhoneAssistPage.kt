@@ -40,7 +40,6 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
     val c = OreachTheme.colors
     val signed = state.identities().isNotEmpty()
     val home = state.hostHome()
-    val host = state.snapshot.hostProfile()
     val panel = state.assistHost
     val allowed = state.host.allow && panel?.invitation != null
     PhonePageColumn {
@@ -91,9 +90,6 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
                 AssistHistoryLinks(state, Modifier.fillMaxWidth().padding(top = if (shortViewport) 6.dp else 16.dp))
             }
         }
-
-        ErrorText(state.snapshot.connection.notice?.message ?: state.snapshot.account.notice?.message ?: host?.notice?.message ?: state.actionError)
-
     }
 }
 

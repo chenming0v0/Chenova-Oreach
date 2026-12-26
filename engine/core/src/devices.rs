@@ -196,7 +196,7 @@ impl Engine {
                         None,
                     );
                 }
-                if !self.media_ready(true) || !p.same_account_host {
+                if !p.same_account_host || !self.media_manager()?.can_negotiate_host() {
                     return Err(Error::new("unsupported", "本机被控尚未就绪"));
                 }
                 let mut local = p.assist_invitation.lock().map_err(|_| Error::io())?;
@@ -303,7 +303,7 @@ impl Engine {
                 bind_addr,
                 advertise_addr,
             } => {
-                if !self.media_ready(true) {
+                if !self.media_manager()?.can_negotiate_host() {
                     return Err(Error::new("unsupported", "本机媒体共享尚未就绪"));
                 }
                 let profile = self.control.get(&profile_id)?;

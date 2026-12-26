@@ -322,7 +322,7 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
             val result = actions?.dispatch(action) ?: UiResult.Unavailable("当前页面未连接运行时")
             actions?.state?.value?.let(::applySnapshot)
             if (result is UiResult.Unavailable) {
-                actionError = result.reason
+                if (action !is UiAction.IssueAssistCode && action !is UiAction.Assist) actionError = result.reason
                 if (action !is UiAction.ConnectDevice || snapshot.pendingConnection == null) toast(result.reason)
             }
             onResult(result)
@@ -337,7 +337,7 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
             modal.pending = false
             if (modal !in modals || modal.closing) return@perform
             when (result) {
-                is UiResult.Unavailable -> modal.error = result.reason
+                is UiResult.Unavailable -> if (action !is UiAction.Assist) modal.error = result.reason
                 is UiResult.Completed -> completed()
                 is UiResult.Accepted -> Unit
             }
@@ -350,6 +350,12 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
             snapshot.account.identities.map { it.id to it.accountId }.toSet() !=
             value.account.identities.map { it.id to it.accountId }.toSet()) favoriteCodes.clear()
         favoriteCodes.retain(value)
+        // 选线后弹窗已关闭，连接和媒体启动的异步失败只在首次出现时提示。
+        if (tab == PhoneTab.Assist && value.pendingConnection == null && top() !is PhoneModal.Connect) {
+            val failure = value.media.notice?.takeIf { it != snapshot.media.notice && it != snapshot.connection.notice }
+                ?: value.connection.notice?.takeIf { it != snapshot.connection.notice && it != snapshot.media.notice }
+            if (failure != null) toast(failure.message)
+        }
         snapshot = value
         modals.filterIsInstance<PhoneModal.Assist>().filter { it.owner != null &&
             (value.account.controls[it.profileId]?.assistOwner() != it.owner ||
