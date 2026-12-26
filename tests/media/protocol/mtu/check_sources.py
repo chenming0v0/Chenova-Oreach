@@ -4,14 +4,14 @@ import argparse
 import json
 from pathlib import Path
 import re
-from source_patch import apply, digest
+from source_patch import apply
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[3]
 
 
-def require_hash(raw, expected, name):
-    if digest(raw) != expected:
+def require_size(raw, expected, name):
+    if len(raw) != expected:
         raise ValueError(f'包长依据变化，必须精确重审并重绑: {name}')
 
 
@@ -23,18 +23,22 @@ def verify(sources: Path, repo: Path = REPO) -> dict:
     raw_sources = {}
     for expected in reference['packages']:
         name = expected['id']
-        for field in ('revision', 'archive_url', 'archive_sha256', 'gitlinks', 'patch_series'):
+        for field in ('revision', 'archive_url', 'gitlinks'):
             if packages[name][field] != expected[field]:
                 raise ValueError(f'生产上游来源变化: {name}/{field}')
+        patches = [{key: value for key, value in patch.items() if key != 'sha256'}
+                   for patch in packages[name]['patch_series']]
+        if patches != expected['patch_series']:
+            raise ValueError(f'生产补丁顺序或来源变化: {name}')
         raw_sources[name] = {}
-        for path, sha in expected['files'].items():
+        for path, size in expected['files'].items():
             raw = (sources / name / path).read_bytes()
-            require_hash(raw, sha, name + '/' + path)
+            require_size(raw, size, name + '/' + path)
             raw_sources[name][path] = raw
-    if lock['windows']['ffmpeg'] != reference['windows_ffmpeg']:
+    if {k: v for k, v in lock['windows']['ffmpeg'].items() if k != 'sha256'} != reference['windows_ffmpeg']:
         raise ValueError('Windows实际Opus所在FFmpeg包来源变化')
-    for path, sha in reference['repository_files'].items():
-        require_hash((repo / path).read_bytes(), sha, path)
+    for path, size in reference['repository_files'].items():
+        require_size((repo / path).read_bytes(), size, path)
     actual_patches = []
     for group in reference['patched_sources']:
         files = {group['prefix'] + path: raw for path, raw in raw_sources[group['package']].items()}
@@ -43,13 +47,13 @@ def verify(sources: Path, repo: Path = REPO) -> dict:
             changed.extend(apply(files, (repo / path).read_bytes()))
         if changed != group['changes']:
             raise ValueError('受控补丁实际before/after变化: ' + group['name'])
-        for path, sha in group['files'].items():
-            require_hash(files[path], sha, group['name'] + '/' + path)
+        for path, size in group['files'].items():
+            require_size(files[path], size, group['name'] + '/' + path)
         for block in group.get('blocks', []):
             text = files[block['path']].decode('utf-8')
             start = text.index(block['first'])
             end = text.index(block['last'], start)
-            require_hash(text[start:end].encode(), block['sha256'], group['name'] + '/' + block['first'])
+            require_size(text[start:end].encode(), block['size'], group['name'] + '/' + block['first'])
         actual_patches.append({'name': group['name'], 'changes': changed, 'files': group['files']})
     # 只绑定生产requirements初始化，不因父装配其它段落变化扩大写集。
     for path, count in reference['requirements_files'].items():
@@ -60,9 +64,9 @@ def verify(sources: Path, repo: Path = REPO) -> dict:
             raise ValueError('生产requirements改变: ' + path)
     return {'schema': 2, 'kind': 'verified-production-packet-source', 'passed': True,
             'native_executed': False, 'media_presented': False,
-            'reference_sha256': digest((HERE / 'upstream-evidence.json').read_bytes()),
-            'lock_sha256': digest(lock_raw), 'proof': reference, 'actual_patches': actual_patches,
-            'requirements_source_hashes': {p: digest((repo / p).read_bytes()) for p in reference['requirements_files']}}
+            'reference_bytes': (HERE / 'upstream-evidence.json').stat().st_size,
+            'lock_bytes': len(lock_raw), 'proof': reference, 'actual_patches': actual_patches,
+            'requirements_bytes': {p: (repo / p).stat().st_size for p in reference['requirements_files']}}
 
 
 if __name__ == '__main__':

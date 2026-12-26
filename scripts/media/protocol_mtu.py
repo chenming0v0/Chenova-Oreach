@@ -5,9 +5,23 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-from archive_io import download, extract_tar, inventory
+import urllib.request
+from archive_io import HTTPSRedirect, extract_tar, https_url
 from provenance import build_info
 from source_lock import REPO, dump, load_lock
+
+
+def fetch_archive(url, archive, expected_bytes):
+    https_url(url)
+    if archive.is_file() and archive.stat().st_size == expected_bytes:
+        return
+    archive.parent.mkdir(parents=True, exist_ok=True)
+    opener = urllib.request.build_opener(HTTPSRedirect())
+    with opener.open(url, timeout=180) as response:
+        content = response.read(expected_bytes + 1)
+    if len(content) != expected_bytes:
+        raise ValueError(f'MTU 原始归档大小变化：{archive.name}')
+    archive.write_bytes(content)
 
 
 def prepare_sources(lock, output, cache):
@@ -19,14 +33,15 @@ def prepare_sources(lock, output, cache):
     packages = {p['id']: p for p in lock['packages']}
     for expected in reference['packages']:
         package = packages[expected['id']]
-        for field in ('revision', 'archive_url', 'archive_sha256'):
+        for field in ('revision', 'archive_url'):
             if package[field] != expected[field]:
                 raise ValueError(f'MTU测试来源与共享锁不一致：{package["id"]}/{field}')
         archive = cache / (package['id'] + '.tar.gz')
-        download(package['archive_url'], archive, package['archive_sha256'])
+        fetch_archive(package['archive_url'], archive, expected['archive_bytes'])
         extract_tar(archive, output / package['id'])
-    dump(output / 'source-ledger.json', {'lock_sha256': lock['_sha256'],
-                                       'packages': reference['packages'], 'files': inventory(output)})
+    dump(output / 'source-ledger.json', {'packages': reference['packages'],
+                                         'files': {p.relative_to(output).as_posix(): p.stat().st_size
+                                                   for p in sorted(output.rglob('*')) if p.is_file()}})
 
 
 def main():

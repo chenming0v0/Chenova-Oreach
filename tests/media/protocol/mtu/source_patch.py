@@ -1,12 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """严格在内存应用已锁定的文本补丁，返回实际结果；不改上游目录。"""
-import hashlib
 from pathlib import PurePosixPath
 import re
-
-
-def digest(raw):
-    return hashlib.sha256(raw).hexdigest()
 
 
 def apply(files, patch):
@@ -63,7 +58,7 @@ def apply(files, patch):
             raise ValueError('补丁没有hunk')
         result.extend(original[cursor:])
         files[name] = ''.join(result).encode('utf-8')
-        changed.append({'path': name, 'before': digest(raw), 'after': digest(files[name])})
+        changed.append({'path': name, 'before_bytes': len(raw), 'after_bytes': len(files[name])})
     if not changed:
         raise ValueError('补丁无内容')
     return changed

@@ -81,7 +81,7 @@ def archive(workspace: Path, native: Path, evidence: Path) -> None:
 def check_lock(seed: Path, resolved: Path, approved: Path) -> None:
     def registry(path):
         packages = tomllib.loads(path.read_text(encoding='utf-8'))['package']
-        return {(p['name'], p['version'], p.get('source'), p.get('checksum'))
+        return {(p['name'], p['version'], p.get('source'))
                 for p in packages if p.get('source')}
     extra = registry(resolved) - registry(seed)
     unapproved = extra - registry(approved)

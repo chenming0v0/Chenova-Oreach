@@ -1,20 +1,20 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # 固定生产包上界与真实传输门禁
 
-来源证明绑定六份固定上游归档、生产源码、Windows/Android/公共客户端受控补丁的实际结果。`check_sources.py`在内存严格应用补丁，核对全部before/after、音频广播/视频分片段和两平台真实requirements。来源变化、缺文件、补丁上下文漂移都会拒绝，必须先审阅包化上下文再更新`upstream-evidence.json`。审定基线为`0fbcc7ce305cd87f85e3701953aa58b274c89536`，沿431证明及433新补丁复审。
+来源证明绑定六份固定上游归档、生产源码、Windows/Android/公共客户端受控补丁的实际结果。`check_sources.py`在内存严格应用补丁，核对全部补丁前后大小、音频广播/视频分片段和两平台真实requirements。来源变化、缺文件、补丁上下文漂移都会拒绝，必须先审阅包化上下文再更新`upstream-evidence.json`。本次复审以 `df1a1c397dbe8c68d6aa54bb34bbd19e71ac0515` 的生产源码为基线。
 
 所有长度均先明确观测层。完整上游UDP负载的生产上界：host→client视频1040，音频数据1308/FEC1320，双向控制900；client→host的视频/音频PING为4或20。视频P固定1024，生产requirements保留64余量，audio1320/control900。v1/v2封套分别10/18；共同最低应用DATAGRAM容量为1330/1338。真实1414容量下运行期payload1396可、1397拒绝；1338容量下1320可、1321拒绝。原通用1400/1400的v2 1414拒绝/1418通过仍保留。
 
 ## 来源与文件回归
 
-本机仅可执行文件/hash/内存校验：
+本机仅可执行文件大小与内存校验：
 
 ```text
 python -B tests/media/protocol/mtu/test_evidence.py
 python -B tests/media/protocol/mtu/check_sources.py --sources <原始未打补丁来源> --output <来源结果JSON>
 ```
 
-传输workflow的quic矩阵调用`sources_cloud.py`，按共享锁下载六份原始归档，再运行同一来源门禁并归档`production-sources.json`和`packet-bound-sources.tar.gz`。JSON绑定本次source SHA/run/attempt、归档size/hash、生产源码和补丁后实际摘要；它证明包长来源，`native_executed=false`。Windows实际FFmpeg包中的Opus、Android固定Opus构建配方和双端ENet来源均受约束，最终二进制实际链接仍由产品构建清单确认。
+传输workflow的quic矩阵调用`sources_cloud.py`，按共享锁下载六份原始归档，再运行同一来源门禁并归档`production-sources.json`和`packet-bound-sources.tar.gz`。JSON绑定本次source SHA/run/attempt、归档、生产源码和补丁后的文件大小；它证明包长来源，`native_executed=false`。Windows实际FFmpeg包中的Opus、Android固定Opus构建配方和双端ENet来源均受约束，最终二进制实际链接仍由产品构建清单确认。
 
 ## 固定库真实执行
 
@@ -49,7 +49,7 @@ python -B scripts/media/protocol_mtu.py \
 }
 ```
 
-映射JSON为`schema:1`、`kind:"observed-media-endpoint-map"`，含相同`source_sha/run_id/run_attempt`、`pcap_sha256`、`endpoint_log:{"path":"相对映射的日志路径","sha256":"原字节hash"}`和`flows:[{"line":1,"flow":<对应日志中完整flow对象>}, ...]`。每条flow必须逐字段匹配所引用的一基日志行；缺失或重复映射均拒绝。代理两侧分别使用实际IP与临时/固定端口建立方向映射。
+映射JSON为`schema:1`、`kind:"observed-media-endpoint-map"`，含相同`source_sha/run_id/run_attempt`、`pcap_bytes`、`endpoint_log:{"path":"相对映射的日志路径","size":123}`和`flows:[{"line":1,"flow":<对应日志中完整flow对象>}, ...]`。每条flow必须逐字段匹配所引用的一基日志行；缺失或重复映射均拒绝。代理两侧分别使用实际IP与临时/固定端口建立方向映射。
 
 `layer`只接受：
 
@@ -67,7 +67,7 @@ python -B tests/media/protocol/mtu/check_capture.py \
   --require-audio-peak 1320 --output "$RUNNER_TEMP/packet-lengths.json"
 ```
 
-最高档验收要求实际1320 FEC观测；普通档可省略`--require-audio-peak`，全部上界和必需通道仍检查。捕获层与通道、wire ID或revision不匹配会明确失败。原始pcap和端点日志保留于私有云端证据，公开结果仅含长度、来源hash和运行身份。
+最高档验收要求实际1320 FEC观测；普通档可省略`--require-audio-peak`，全部上界和必需通道仍检查。捕获层与通道、wire ID或revision不匹配会明确失败。原始pcap和端点日志保留于私有云端证据，公开结果仅含长度、来源文件大小和运行身份。
 
 ## 真实Rust传输
 

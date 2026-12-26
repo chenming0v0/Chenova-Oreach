@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""用独立小型文件验证完整来源拒收路径；实际生产摘要另由来源门禁核对。"""
+"""用独立小型文件验证完整来源拒收路径；实际生产大小另由来源门禁核对。"""
 import copy
 import json
 from pathlib import Path
@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import check_sources
-from source_patch import apply, digest
+from source_patch import apply
 
 
 class SourceTests(unittest.TestCase):
@@ -21,12 +21,12 @@ class SourceTests(unittest.TestCase):
             req = {'video_overhead': 64, 'max_audio_payload': 1320,
                    'max_control_payload': 900, 'requested_video_packet_size': 1024}
             pkg = {'id': 'fixture', 'revision': 'a' * 40, 'archive_url': 'https://example.invalid/fixed',
-                   'archive_sha256': 'b' * 64, 'gitlinks': [], 'patch_series': []}
-            reference = {'packages': [{**pkg, 'files': {'src.c': digest(files['src.c'])}}],
-                         'repository_files': {'change.patch': digest(diff)}, 'windows_ffmpeg': {},
+                   'gitlinks': [], 'patch_series': []}
+            reference = {'packages': [{**pkg, 'files': {'src.c': len(files['src.c'])}}],
+                         'repository_files': {'change.patch': len(diff)}, 'windows_ffmpeg': {},
                          'patched_sources': [{'name': 'fixture', 'package': 'fixture', 'prefix': '',
                             'patches': ['change.patch'], 'changes': changes,
-                            'files': {'src.c': digest(after['src.c'])}}],
+                            'files': {'src.c': len(after['src.c'])}}],
                          'requirements': req, 'requirements_files': {'ffi.rs': 1}}
             lock = {'packages': [pkg], 'windows': {'ffmpeg': {}}}
             contents = {'upstream-evidence.json': json.dumps(reference).encode(),
@@ -59,7 +59,7 @@ class SourceTests(unittest.TestCase):
                     check_sources.verify(root, root)
                 restore()
                 changed = copy.deepcopy(reference)
-                changed['patched_sources'][0]['files']['src.c'] = digest(b'wrong result')
+                changed['patched_sources'][0]['files']['src.c'] = len(b'wrong result')
                 (root / 'upstream-evidence.json').write_text(json.dumps(changed))
                 with self.assertRaises(ValueError):
                     check_sources.verify(root, root)

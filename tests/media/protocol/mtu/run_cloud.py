@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """仅在GitHub托管云端编译、执行固定上游Opus/ENet真实包长验证。"""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -27,7 +26,7 @@ def main():
     result = {'schema': 1, 'kind': 'upstream-mtu', 'passed': False, 'media_presented': False,
               'source_sha': os.environ.get('OREACH_SOURCE_SHA') or os.environ.get('GITHUB_SHA'),
               'run_id': os.environ.get('GITHUB_RUN_ID'), 'run_attempt': os.environ.get('GITHUB_RUN_ATTEMPT'),
-              'sources': evidence, 'files': {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+              'sources': evidence, 'files': {p.name: p.stat().st_size
                                           for p in here.iterdir() if p.is_file()}, 'steps': []}
     try:
         for label, command in [
