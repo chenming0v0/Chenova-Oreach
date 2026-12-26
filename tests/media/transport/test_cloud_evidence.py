@@ -42,9 +42,12 @@ class EvidenceTests(unittest.TestCase):
 
     def test_manifest_matches_actual_test_declarations(self):
         def methods(path):
-            return set(re.findall(r'#\[test\]\s*(?:#\[ignore[^\n]*\]\s*)?fn (\w+)\(', path.read_text(encoding='utf-8')))
+            # 六通道任务在 Linux 运行，不收集仅为 Windows 编译的套接字用例。
+            source = re.sub(r'#\[cfg\(windows\)\]\s*#\[test\]', '', path.read_text(encoding='utf-8'))
+            return set(re.findall(r'#\[test\]\s*(?:#\[ignore[^\n]*\]\s*)?fn (\w+)\(', source))
         codec = {'stream_epoch_codec::' + name for name in methods(HERE / 'stream_epoch_codec.rs')}
-        self.assertEqual(STREAM_TESTS['unit'], codec | {'tests::' + name for name in methods(HERE / 'unit.rs')})
+        queue = {'limits::tailnet_video_queue::' + name for name in methods(HERE / 'tailnet_video_queue.rs')}
+        self.assertEqual(STREAM_TESTS['unit'], codec | queue | {'tests::' + name for name in methods(HERE / 'unit.rs')})
         self.assertEqual(STREAM_TESTS['budget'] | STREAM_TESTS['quic'], methods(HERE / 'stream_epoch.rs') |
                          {'stream_packet_bounds::' + name for name in methods(HERE / 'stream_packet_bounds.rs')})
         self.assertEqual(STREAM_TESTS['tailnet'], {'stream_epoch_tailnet::' + name for name in methods(HERE / 'stream_epoch_tailnet.rs')})

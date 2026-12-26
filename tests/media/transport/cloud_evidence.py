@@ -19,7 +19,7 @@ STREAM_TESTS = {
         'stream_epoch_codec::v1_and_v2_envelopes_keep_exact_layout_and_revision',
         'stream_epoch_codec::strict_stream_header_preserves_fragment_tail_and_legacy_rejection',
         'stream_epoch_codec::queued_payload_keeps_enqueue_revision_and_cancel_cannot_reopen_it',
-        'tests::tailnet_host_video_socket_keeps_keyframe_burst_before_first_read',
+        'limits::tailnet_video_queue::burst_resize_and_directional_diagnostics',
     },
     'budget': {'v2_fixed_packet_mtu_uses_eighteen_bytes_without_shrinking'},
     'quic': {
