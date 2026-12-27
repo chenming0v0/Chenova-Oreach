@@ -46,13 +46,17 @@ OperationAccepted 只进入 Submitted，实际首帧只进入 StreamingUnconfirm
 python -B tests/media/windows-host/test_stream_config.py
 ```
 
-`io.github.chenming0v0.oreach.desktop.media.shared.WindowsStreamConfigurationTest` 属于 Windows 必需 JUnit 类，该类当前源码中的测试方法必须全部实际通过。正式 `scripts/release_media/windows_platform_tests.py` 从源码枚举完整平台测试并拒绝缺项/跳过，局部 `tests/media/app/windows/run_cloud.py --role unit` 也已包含该类。配置测试仅云端执行：
+在客户端的 [02 · 构建客户端与安装器](https://github.com/chenming0v0/Chenova-Oreach/actions/workflows/build.yml) 选择 `dev` 和 `Windows`。便携包与源码先上传，独立的[安装项目](https://github.com/chenming0v0/Chenova-Installer) 使用同次构建的便携包制作安装器。两份附件可分别下载。
+
+串流配置测试由 `tests/media/app/windows/run_cloud.py --role unit` 覆盖，也可在云端 Windows 运行器中指定测试类执行。
 
 ```bash
 ./gradlew :desktopApp:test --tests '*WindowsStreamConfigurationTest' --tests '*WindowsMediaPlatformPortTest' --tests '*SharedMediaMappingTest' --tests '*TailnetMediaPlatformPortTest' --tests '*WindowsRemoteSurfaceTest'
 ```
 
-Windows 构建仍走正式 `windows-control.yml` 与同 SHA producer。配置测试覆盖默认/14000kbps、五处启动等待中的保存、新批准重连、能力不可拼接、INT_MAX 拒绝、错误与迟到回调、回收重试及 Unsupported 不停流。云端继续跑默认720p30两轮正式配对、AUTO 实际软件回退、解码/呈现、音量、观看/控制、失焦 ReleaseAll、stop/join 和新批准重连；保留 renderer、B-frame reorder、下述 host 生命周期/端口/PID/取消/证书门槛。普通 hosted 功能通过不计为硬解或 120FPS 性能通过。
+配置测试覆盖默认码率与 14000 kbps 预设、启动期间保存设置、重新批准连接、能力匹配、无效输入、错误与迟到回调、回收重试和不支持动态调参时的播放状态。
+
+如需验证实际画面、声音和输入，在[原生媒体与双机联调](https://github.com/chenming0v0/Chenova-Oreach/actions/workflows/media-control.yml) 中开启桌面交互。硬件解码和 120 FPS 性能需要在对应硬件上单独测量。
 
 ## 构建与运行
 
