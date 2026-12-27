@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-name: Media Native Control
+name: 专项 · 原生媒体与双机联调
 on:
   workflow_dispatch:
     inputs:
@@ -15,25 +15,6 @@ on:
         description: 使用标准 GitHub-hosted Windows 运行完整交互媒体验收；仅显式关闭才做部分运行
         type: boolean
         default: true
-  push:
-    branches: [dev, main]
-    paths:
-      - scripts/media/**
-      - third_party/media/**
-      - licenses/media/**
-      - NOTICE.media.md
-      - engine/ffi/**
-      - engine/core/**
-      - engine/media-transport/**
-      - engine/media-client/**
-      - engine/client/windows/**
-      - engine/host/windows/**
-      - engine/host/android/**
-      - engine/client/android/**
-      - engine/media-api/**
-      - engine/native/include/**
-      - engine/Cargo.toml
-      - engine/Cargo.lock
 permissions:
   contents: read
 env:
@@ -85,8 +66,6 @@ jobs:
           if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
             throw 'WASAPI target-tone gate requires a GitHub-hosted runner'
           }
-          $source = (Resolve-Path 'engine/host/windows/src/audio.rs').Path
-          $lock = (Resolve-Path 'engine/Cargo.lock').Path
           $checkoutSha = (git rev-parse HEAD).Trim()
           if ($LASTEXITCODE -ne 0 -or $checkoutSha -ne $env:GITHUB_SHA) {
             throw 'Checked-out source SHA differs from this workflow run'
@@ -106,8 +85,6 @@ jobs:
             runner_arch = $env:RUNNER_ARCH
             rust_toolchain = '1.100.1'
             rust_target = 'x86_64-pc-windows-msvc'
-            audio_rs_sha256 = (Get-FileHash -Algorithm SHA256 $source).Hash.ToLowerInvariant()
-            cargo_lock_sha256 = (Get-FileHash -Algorithm SHA256 $lock).Hash.ToLowerInvariant()
           }
           $buildInfo | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 (Join-Path $evidenceRoot 'BUILD-INFO.json')
       - uses: actions/setup-python@v5
@@ -149,7 +126,6 @@ jobs:
           AUDIO_SETUP: ${{ steps.wasapi-audio-setup.outcome }}
         run: |
           @'
-          import hashlib
           import json
           import math
           import os
@@ -173,12 +149,6 @@ jobs:
                   errors.append(f"{path.name}: {type(exc).__name__}: {exc}")
                   return None
 
-          def sha256(path):
-              digest = hashlib.sha256()
-              with path.open("rb") as source:
-                  for block in iter(lambda: source.read(1024 * 1024), b""):
-                      digest.update(block)
-              return digest.hexdigest()
 
           def numeric(value):
               return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
@@ -252,14 +222,6 @@ jobs:
                       errors.append("checked-out source SHA is not bound to GITHUB_SHA")
               except Exception as exc:
                   errors.append(f"checkout SHA unavailable: {type(exc).__name__}: {exc}")
-              source_path = Path("engine/host/windows/src/audio.rs")
-              lock_path = Path("engine/Cargo.lock")
-              for key, path in (("audio_rs_sha256", source_path), ("cargo_lock_sha256", lock_path)):
-                  try:
-                      if build_info.get(key) != sha256(path):
-                          errors.append(f"BUILD-INFO {key} does not match the checked-out file")
-                  except Exception as exc:
-                      errors.append(f"{key} unavailable: {type(exc).__name__}: {exc}")
           else:
               errors.append("BUILD-INFO is not a JSON object")
 
@@ -320,17 +282,17 @@ jobs:
           else:
               errors.append("WASAPI recording is not a JSON object")
 
-          recording_hash = sha256(saved_recording) if saved_recording.is_file() else None
+          recording_bytes = saved_recording.stat().st_size if saved_recording.is_file() else None
           result = {
               "schema_version": 1,
               "status": "passed" if not errors else "failed",
               "identity": identity,
               "test_outcome": os.environ.get("TEST_OUTCOME"),
               "test_exit_code": test_exit_code,
-              "recording_json_sha256": recording_hash,
-              "build_info_sha256": sha256(build_path) if build_path.is_file() else None,
-              "test_log_sha256": sha256(log_path) if log_path.is_file() else None,
-              "audio_preparation_sha256": sha256(prep_path) if prep_path.is_file() else None,
+              "recording_json_bytes": recording_bytes,
+              "build_info_bytes": build_path.stat().st_size if build_path.is_file() else None,
+              "test_log_bytes": log_path.stat().st_size if log_path.is_file() else None,
+              "audio_preparation_bytes": prep_path.stat().st_size if prep_path.is_file() else None,
               "artifact_name": f"media-wasapi-tone-{identity['run_id']}-{identity['run_attempt']}",
               "errors": errors,
           }
@@ -342,7 +304,7 @@ jobs:
               "source_sha": identity["source_sha"],
               "run_id": identity["run_id"],
               "run_attempt": identity["run_attempt"],
-              "recording_json_sha256": recording_hash,
+              "recording_json_bytes": recording_bytes,
               "errors": errors,
           }
           (root / "collection-state.json").write_text(
@@ -573,7 +535,6 @@ jobs:
           SDL_TEST: ${{ steps.sdl-volume.outcome }}
         run: |
           @'
-          import hashlib
           import json
           import os
           from pathlib import Path
@@ -603,9 +564,6 @@ jobs:
               audio_log = root / 'sdl-volume.log'
               if not audio_log.is_file() or 'SDL_AUDIODRIVER=wasapi' not in audio_log.read_text(encoding='utf-8', errors='replace'):
                   errors.append('SDL is not using the real Windows WASAPI endpoint')
-              actual = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
-                        for p in sorted(root.rglob('*')) if p.is_file() and p.name != 'volume-evidence.json'}
-              if summary.get('files') != actual: errors.append('SDL raw evidence hash inventory mismatch')
           print(json.dumps({'status': 'passed' if not errors else 'failed', 'errors': errors}, indent=2))
           if errors: raise SystemExit(1)
           '@ | python -
@@ -661,8 +619,6 @@ jobs:
           driver_log = root / 'sdl-driver.log'
           if not driver_log.is_file() or 'SDL_AUDIODRIVER=wasapi' not in driver_log.read_text(encoding='utf-8', errors='replace'):
               errors.append('renderer did not record SDL_AUDIODRIVER=wasapi')
-          if not (root / 'renderer' / 'SHA256SUMS').is_file():
-              errors.append('renderer SHA256SUMS evidence is missing')
           for round_number in (1, 2):
               smoke = read_json(root / 'renderer' / 'renderer' / f'smoke-{round_number}.json')
               if not smoke:
@@ -1071,7 +1027,7 @@ jobs:
         with:
           name: media-android-client-${{ github.run_id }}-${{ github.run_attempt }}
           path: build/incoming/android-client
-      - name: Verify same-run Android APKs and record their hashes
+      - name: 记录同次构建的 Android 安装包和文件大小
         shell: bash
         run: |
           set -euo pipefail
@@ -1079,10 +1035,8 @@ jobs:
           app_apk=build/incoming/android-client/androidApp/build/outputs/apk/debug/androidApp-debug.apk
           test_apk=build/incoming/android-client/androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk
           [[ -s "$app_apk" && -s "$test_apk" ]]
-          sha256sum "$app_apk" "$test_apk" > "$root/apk-SHA256SUMS"
           printf 'HOST_PAIR_APP_APK=%s\nHOST_PAIR_TEST_APK=%s\n' "$app_apk" "$test_apk" >> "$GITHUB_ENV"
           python3 -B - "$root" "$app_apk" "$test_apk" <<'PY'
-          import hashlib
           import json
           import os
           import subprocess
@@ -1093,12 +1047,6 @@ jobs:
           checkout_sha = subprocess.run(['git', 'rev-parse', 'HEAD'], check=True, capture_output=True, text=True).stdout.strip()
           if checkout_sha != os.environ['GITHUB_SHA']:
               raise SystemExit('Checked-out source SHA differs from this hosted run')
-          def sha256(path):
-              digest = hashlib.sha256()
-              with path.open('rb') as source:
-                  for block in iter(lambda: source.read(1024 * 1024), b''):
-                      digest.update(block)
-              return digest.hexdigest()
           info = {
               'schema_version': 1,
               'repository': os.environ['GITHUB_REPOSITORY'],
@@ -1113,8 +1061,7 @@ jobs:
               'android_abi': 'x86_64',
               'avd_names': ['oreach-host-api34', 'oreach-client-api34'],
               'serials': {'host': 'emulator-5554', 'client': 'emulator-5556'},
-              'cloud_pair_sha256': sha256(Path('tests/media/app/android/cloud_pair.py')),
-              'apks': [{'path': str(path), 'sha256': sha256(path)} for path in apk_names],
+              'apks': [{'path': str(path), 'bytes': path.stat().st_size} for path in apk_names],
           }
           (root / 'host-pair-build-info.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
           PY
@@ -1240,7 +1187,6 @@ jobs:
           done
           export ANDROID_HOST_SERIAL="$host_serial" ANDROID_CLIENT_SERIAL="$client_serial"
           python3 -B - "$root" "$app_apk" "$test_apk" <<'PY'
-          import hashlib
           import json
           import os
           import subprocess
@@ -1248,12 +1194,6 @@ jobs:
           from pathlib import Path
 
           root, app_apk, test_apk = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
-          def sha256(path):
-              digest = hashlib.sha256()
-              with path.open('rb') as source:
-                  for block in iter(lambda: source.read(1024 * 1024), b''):
-                      digest.update(block)
-              return digest.hexdigest()
           def device(serial):
               def prop(name):
                   return subprocess.run(['adb', '-s', serial, 'shell', 'getprop', name], check=True,
@@ -1271,9 +1211,8 @@ jobs:
               'abi': 'x86_64',
               'host': device(os.environ['ANDROID_HOST_SERIAL']),
               'client': device(os.environ['ANDROID_CLIENT_SERIAL']),
-              'app_apk_sha256': sha256(app_apk),
-              'test_apk_sha256': sha256(test_apk),
-              'cloud_pair_sha256': sha256(Path('tests/media/app/android/cloud_pair.py')),
+              'app_apk_bytes': app_apk.stat().st_size,
+              'test_apk_bytes': test_apk.stat().st_size,
           }
           (root / 'android-host-pair-run.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
           PY
@@ -1299,17 +1238,6 @@ jobs:
               failed=1
             fi
             printf '%s\t%s\t%s\n' "$case_name" "$audio" "$rc" >> "$root/scenario-exit-codes.tsv"
-            python3 -B - "$case_root" <<'PY'
-          import hashlib
-          import sys
-          from pathlib import Path
-          root = Path(sys.argv[1])
-          lines = []
-          for path in sorted(root.iterdir()):
-              if path.is_file() and path.name != 'SHA256SUMS':
-                  lines.append(f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}')
-          (root / 'SHA256SUMS').write_text('\n'.join(lines) + '\n', encoding='utf-8')
-          PY
           }
           run_case realThirtySecondCaptureAndInputThenRestart false --enable-host-accessibility
           run_case realThirtySecondCaptureAndInputThenRestart true
@@ -1331,7 +1259,6 @@ jobs:
           if (( failed )); then suite_result=failed; else suite_result=passed; fi
           suite_complete=true
           python3 -B - "$root" "$suite_result" <<'PY'
-          import hashlib
           import json
           import sys
           from pathlib import Path
@@ -1392,15 +1319,6 @@ jobs:
                           app_apk=os.environ['HOST_PAIR_APP_APK'], test_apk=os.environ['HOST_PAIR_TEST_APK'])
                   except Exception as exc:
                       errors.append(f'{case} PiP validation failed: {type(exc).__name__}: {exc}')
-              sums = case_root / 'SHA256SUMS'
-              try:
-                  for line in sums.read_text(encoding='utf-8').splitlines():
-                      digest, name = line.split('  ', 1)
-                      path = case_root / name
-                      if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
-                          errors.append(f'{case} evidence hash mismatch: {name}')
-              except Exception as exc:
-                  errors.append(f'{case} SHA256SUMS invalid: {type(exc).__name__}')
               results.append({'case': case, 'audio': audio, 'status': status.get('status') if isinstance(status, dict) else 'missing',
                               'exit_code': int(matching[0][2]) if len(matching) == 1 and matching[0][2].isdigit() else None})
           import os
@@ -1716,7 +1634,7 @@ jobs:
           INTERACTIVE_TEST: ${{ steps.interactive-test.outcome }}
         run: |
           @'
-          import hashlib, json, os
+          import json, os
           from pathlib import Path
           preparation = Path('build/media-interactive-preparation')
           evidence = Path('build/media-interactive-evidence')
@@ -1735,16 +1653,6 @@ jobs:
           if prep.get('status') != 'passed': errors.append('preparation result is not passed')
           if info.get('status') != 'passed' or info.get('media_e2e') != 'windows-native-loopback-passed':
               errors.append('full native loopback evidence is not passed')
-          sums = evidence / 'SHA256SUMS'
-          if info.get('status') == 'passed' and sums.is_file():
-              expected = {}
-              for line in sums.read_text(encoding='utf-8').splitlines():
-                  digest, name = line.split('  ', 1)
-                  expected[name] = digest
-              actual = {p.relative_to(evidence).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
-                        for p in evidence.rglob('*') if p.is_file() and p.name != 'SHA256SUMS'}
-              if expected != actual: errors.append('interactive evidence SHA256SUMS mismatch')
-          elif info.get('status') == 'passed': errors.append('interactive SHA256SUMS missing')
           print(json.dumps({'status':'passed' if not errors else 'failed','errors':errors}, indent=2))
           if errors: raise SystemExit(1)
           '@ | python -

@@ -6,14 +6,24 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      extended:
+        description: 同时运行桌面输入和串流专项（协议与管理器限 dev）
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
-  group: shared-ui-control-${{ github.ref }}
+  group: oreach-ci-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   branch-policy:
-    name: 分支规则
+    name: 分支与变更范围
+    outputs:
+      desktop: ${{ steps.paths.outputs.desktop }}
+      contract: ${{ steps.paths.outputs.contract }}
+      manager: ${{ steps.paths.outputs.manager }}
+      platform: ${{ steps.paths.outputs.platform }}
     runs-on: ubuntu-24.04
     steps:
       - name: 核对来源分支
@@ -25,10 +35,42 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           if [[ "$EVENT" == pull_request ]]; then
-            [[ "$HEAD" == dev && "$SOURCE_REPO" == "$REPO" ]]
+            test "$HEAD" = dev && test "$SOURCE_REPO" = "$REPO"
           else
             [[ "$REF" == dev || "$REF" == main ]]
           fi
+      - uses: actions/checkout@v4
+        if: github.event_name == 'push'
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: 选择受影响的专项测试
+        id: paths
+        if: github.event_name != 'pull_request'
+        env:
+          BEFORE: ${{ github.event.before }}
+          EXTENDED: ${{ inputs.extended }}
+        run: |
+          select_suite() {
+            local suite="$1"
+            shift
+            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+              echo "$suite=$EXTENDED" >> "$GITHUB_OUTPUT"
+            elif git cat-file -e "$BEFORE^{commit}" 2>/dev/null && git diff --quiet --no-renames "$BEFORE" "$GITHUB_SHA" -- "$@"; then
+              echo "$suite=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "$suite=true" >> "$GITHUB_OUTPUT"
+            fi
+          }
+          select_suite desktop .github/workflows/desktop-input-kotlin-control.yml tests/media/windows-client/kotlin \
+            desktopApp/src/main/kotlin/io/github/chenming0v0/oreach/desktop/media/client \
+            desktopApp/src/test/kotlin/io/github/chenming0v0/oreach/desktop/media/client/DesktopInput{Queue,Mapper}Test.kt \
+            app/src/commonMain/kotlin/io/github/chenming0v0/oreach/{domain,EnginePort.kt} gradle/wrapper gradlew
+          select_suite contract .github/workflows/stream-contract-control.yml engine/media-api
+          select_suite manager .github/workflows/stream-manager-control.yml engine/{core,media-api,Cargo.toml,Cargo.lock} \
+            tests/media/manager 'tests/media/windows-host/*stream_change*.py'
+          select_suite platform .github/workflows/stream-platform-control.yml engine tests/media scripts/media/stream_platform_cloud.py
   shared-ui:
     name: 共享界面和状态
     needs: branch-policy
@@ -65,14 +107,38 @@ jobs:
             app/build/test-results/
           if-no-files-found: warn
   engine:
+    needs: branch-policy
     name: 跨平台引擎
     uses: ./.github/workflows/engine-control.yml
   media-transport:
+    needs: branch-policy
     name: 六通道传输
     uses: ./.github/workflows/media-transport-control.yml
   stream-tailnet:
+    needs: branch-policy
     name: Tailscale 串流
     uses: ./.github/workflows/stream-tailnet-control.yml
   tunnel:
+    needs: branch-policy
     name: 内嵌 Tailscale 隧道
     uses: ./.github/workflows/tunnel-control.yml
+  desktop:
+    name: 桌面输入
+    needs: branch-policy
+    if: needs.branch-policy.outputs.desktop == 'true'
+    uses: ./.github/workflows/desktop-input-kotlin-control.yml
+  contract:
+    name: 串流协议
+    needs: branch-policy
+    if: github.ref == 'refs/heads/dev' && needs.branch-policy.outputs.contract == 'true'
+    uses: ./.github/workflows/stream-contract-control.yml
+  manager:
+    name: 串流管理器
+    needs: branch-policy
+    if: github.ref == 'refs/heads/dev' && needs.branch-policy.outputs.manager == 'true'
+    uses: ./.github/workflows/stream-manager-control.yml
+  platform:
+    name: 串流平台装配
+    needs: branch-policy
+    if: needs.branch-policy.outputs.platform == 'true'
+    uses: ./.github/workflows/stream-platform-control.yml

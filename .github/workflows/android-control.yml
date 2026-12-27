@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-name: Android control
+name: 专项 · Android 媒体集成与仪器测试
 on:
   workflow_call:
     inputs:
@@ -15,11 +15,11 @@ on:
   workflow_dispatch:
     inputs:
       producer_run:
-        description: 同源码SHA的Media Native Control完整producer run ID
+        description: 同一提交的原生媒体联调运行编号
         type: string
         required: true
       producer_attempt:
-        description: producer run attempt（不得填写其他SHA的旧构建）
+        description: 对应的运行尝试次数
         type: string
         required: true
         default: '1'

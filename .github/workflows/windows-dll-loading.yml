@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-name: Windows DLL loading
+name: 专项 · Windows 动态库加载
 on:
-  push:
-    branches: [codex/windows-media-dll]
   pull_request:
     branches: [dev, main]
     paths:

@@ -1,7 +1,5 @@
-name: UI parity cloud evidence
+name: 专项 · 桌面界面与原型对比
 on:
-  push:
-    branches: [codex/ui-parity-fix, codex/ui-parity-official-qr]
   workflow_dispatch:
 
 permissions:
@@ -13,7 +11,7 @@ env:
 
 jobs:
   windows-qr-codec:
-    name: Windows QR codec round trip
+    name: Windows 二维码编解码
     runs-on: windows-2022
     timeout-minutes: 15
     steps:
@@ -29,7 +27,7 @@ jobs:
         run: ./.github/ui-parity/test-windows-qr.ps1
 
   build:
-    name: Build shared UI once
+    name: 编译共享界面
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     defaults:
@@ -108,7 +106,7 @@ jobs:
           if-no-files-found: error
 
   screenshots:
-    name: Screenshots ${{ matrix.shard }}/8
+    name: 截图分片 ${{ matrix.shard }}/8
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -158,7 +156,7 @@ jobs:
           if-no-files-found: error
 
   shared-tests:
-    name: Shared Compose and domain tests
+    name: 共享界面与业务测试
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     defaults:
@@ -217,7 +215,7 @@ jobs:
           if-no-files-found: error
 
   evidence:
-    name: Merge screenshots and verify complete coverage
+    name: 合并截图与核对覆盖范围
     needs: [build, screenshots, shared-tests]
     if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-24.04

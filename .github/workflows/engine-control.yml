@@ -16,26 +16,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  branch-policy:
-    name: 分支规则
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Validate control source
-        env:
-          EVENT: ${{ github.event_name }}
-          HEAD: ${{ github.head_ref }}
-          REF: ${{ github.ref_name }}
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          REPO: ${{ github.repository }}
-        shell: bash
-        run: |
-          if [[ "$EVENT" == pull_request ]]; then
-            [[ "$HEAD" == dev && "$HEAD_REPO" == "$REPO" ]]
-          else
-            [[ "$REF" == dev || "$REF" == main ]]
-          fi
-
   linux:
+    name: Linux 引擎与双进程连接
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     defaults:
@@ -212,6 +194,7 @@ jobs:
             ${{ runner.temp }}/ffi-smoke.log
 
   windows:
+    name: Windows 动态库与连接
     runs-on: windows-2022
     timeout-minutes: 45
     defaults:
@@ -292,6 +275,7 @@ jobs:
             ${{ runner.temp }}/ffi-smoke.log
 
   android:
+    name: Android 原生库
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:

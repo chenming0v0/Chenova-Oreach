@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-name: Tailnet listen feedback
+name: 专项 · Tailscale 监听反馈
 on:
 
   pull_request:

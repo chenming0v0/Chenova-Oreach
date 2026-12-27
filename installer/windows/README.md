@@ -52,7 +52,7 @@ python -m unittest discover -s installer/windows/Tests -p test_packaging.py
 
 本机验证只构建和运行无窗口测试，不执行 `.msi`、Setup EXE 或客户端。
 
-已获批准的 `installer-ui-parity-temp.yml` 仅支持手动触发，使用 `windows-2022`。它通过 `windows_installer.py --ui-only` 发布 UI，再由 `Chenova.Installer.exe --export-screenshots <目录>` 使用 `RenderTargetBitmap` 离屏导出固定 1080×700 场景；HTML 由固定版本 Playwright 无头 Chromium 离线渲染，并注入同一份构建时 Release Notes。Artifact 包含 WPF、HTML、并排图及 manifest，供人工检查。
+在「02 · 构建客户端与安装器」选择“安装器截图”或“全部”，或将安装器界面改动推送到 `dev`，即可在 `windows-2022` 生成对比图。它通过 `windows_installer.py --ui-only` 发布 UI，再由 `Chenova.Installer.exe --export-screenshots <目录>` 使用 `RenderTargetBitmap` 离屏导出固定 1080×700 场景；HTML 由固定版本 Playwright 无头 Chromium 离线渲染，并注入同一份构建时 Release Notes。Artifact 包含 WPF、HTML、并排图及 manifest，供人工检查。
 
 生产 UI 隐藏模式预览 Tab，状态由 Burn 检测决定。截图模式只使用演示控制器，不能安装、卸载或启动应用。原型源文件是用户指定的 `MoFo-Remote(3)/installer-prototype/msi-installer.html`，快照仅替换离线图片引用。HTML 原型没有错误页，对比 manifest 会明确记录该场景跳过。
 

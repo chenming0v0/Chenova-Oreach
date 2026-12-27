@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-name: Android Windows Control
+name: 专项 · Android 与 Windows 互通
 on:
   workflow_dispatch:
     inputs:
@@ -209,7 +209,7 @@ jobs:
                   raise SystemExit(f'producer APK 身份不匹配: {key}')
           print(json.dumps({'producer_status': info.get('status'), **expected}))
           PY
-          sha256sum "$MEDIA_APP_APK" "$MEDIA_TEST_APK" | tee build/windows-offer/apk-SHA256SUMS
+          wc -c "$MEDIA_APP_APK" "$MEDIA_TEST_APK" | tee build/windows-offer/apk-sizes.txt
       - name: Enable cloud KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

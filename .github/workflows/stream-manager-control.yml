@@ -1,17 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-name: Current stream manager control
+name: 测试组件 · 串流管理器
 on:
-  push:
-    branches: [dev, codex/stream-core-cloud, codex/stream-ack-cloud]
-    paths:
-      - 'engine/core/**'
-      - 'engine/media-api/**'
-      - 'engine/Cargo.toml'
-      - 'engine/Cargo.lock'
-      - 'tests/media/manager/**'
-      - 'tests/media/windows-host/*stream_change*.py'
-      - '.github/workflows/stream-manager-control.yml'
-  workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 concurrency:
@@ -19,6 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   manager:
+    name: 切换与回执
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -52,11 +43,11 @@ jobs:
             cargo +1.100.1 fmt --manifest-path engine/Cargo.toml "${format_scope[@]}"
             git diff -- '*.rs' > build/stream-manager-evidence/rustfmt.diff
             python - <<'PYFMT'
-          import hashlib, json, os
+          import json, os
           from pathlib import Path
           root = Path('build/stream-manager-evidence')
           record = {key: os.environ[key] for key in ['GITHUB_SHA', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT']}
-          record['rustfmt_diff_sha256'] = hashlib.sha256((root / 'rustfmt.diff').read_bytes()).hexdigest()
+          record['rustfmt_diff_bytes'] = (root / 'rustfmt.diff').stat().st_size
           (root / 'format-review.json').write_text(json.dumps(record, indent=2) + '\n')
           PYFMT
             exit "$format_status"

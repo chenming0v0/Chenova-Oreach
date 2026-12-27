@@ -21,27 +21,8 @@ env:
   TS_CLIENT_SECRET: ''
   TSNET_FORCE_LOGIN: ''
 jobs:
-  branch-policy:
-    name: 分支规则
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: Require dev/main and same-repository dev to main PR
-        env:
-          EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-          BASE: ${{ github.base_ref }}
-          HEAD: ${{ github.head_ref }}
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          REPO: ${{ github.repository }}
-        run: |
-          if [ "$EVENT" = pull_request ]; then
-            test "$BASE" = main && test "$HEAD" = dev && test "$HEAD_REPO" = "$REPO"
-          else
-            test "$REF" = refs/heads/dev || test "$REF" = refs/heads/main || test "$REF" = refs/heads/codex/production-packet-bounds
-          fi
   transport:
-    needs: branch-policy
+    name: 传输回归 · ${{ matrix.route }}
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     strategy:

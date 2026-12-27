@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-name: OCR Fixed Artifact Control
+name: 专项 · OCR 样本识别
 on:
   push:
     branches: [dev]
     paths:
-      - .github/workflows/ocr-fixture-control.yml
       - tests/media/windows-client/ocr_fixture_probe.py
       - tests/media/windows-client/ocr_fixture_source.py
       - tests/media/windows-client/test_ocr_fixture_probe.py

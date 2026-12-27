@@ -24,8 +24,8 @@ workflow = (repo / '.github/workflows/media-transport-control.yml').read_text(en
 entry = (repo / '.github/workflows/shared-ui-control.yml').read_text(encoding='utf-8')
 assert 'branches: [dev, main]' in entry and 'branches: [main]' in entry
 assert 'uses: ./.github/workflows/media-transport-control.yml' in entry and 'workflow_call:' in workflow
-assert 'test "$HEAD" = dev' in workflow and 'test "$HEAD_REPO" = "$REPO"' in workflow
-assert 'needs: branch-policy' in workflow and 'contents: read' in workflow
+assert 'test "$HEAD" = dev' in entry and 'test "$SOURCE_REPO" = "$REPO"' in entry
+assert 'media-transport:\n    needs: branch-policy' in entry and 'contents: read' in workflow
 assert 'contents: write' not in workflow and 'self-hosted' not in workflow
 evidence_source = ast.parse((here / 'cloud_evidence.py').read_text(encoding='utf-8'))
 ornova_pin = next(

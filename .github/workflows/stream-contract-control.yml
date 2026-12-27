@@ -1,12 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-name: Stream contract control
+name: 测试组件 · 串流协议
 on:
-  push:
-    branches: [dev]
-    paths:
-      - engine/media-api/**
-      - .github/workflows/stream-contract-control.yml
-  workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 concurrency:
@@ -14,6 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   contract:
+    name: 数据结构与接口
     if: github.repository == 'chenming0v0/Chenova-Oreach' && github.ref == 'refs/heads/dev'
     runs-on: ubuntu-24.04
     timeout-minutes: 15

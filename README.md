@@ -33,9 +33,12 @@ virtual-display/       # 手机作副屏：虚拟显示器驱动（Windows 侧�
 
 仅 Windows 与 Android。iOS / macOS 不在计划内。
 
-## 状态
+## 云端测试与打包
 
-骨架阶段，尚未开始编码。路线图见大仓库 [PLAN](https://github.com/chenming0v0/MoFo-Remote/blob/main/PLAN.md)。
+- [01 · 自动化测试](.github/workflows/shared-ui-control.yml) 集中运行共享界面、跨平台引擎、六通道传输和 Tailscale 测试。推送时按改动路径选择桌面输入和串流专项。
+- [02 · 构建客户端与安装器](.github/workflows/android-diagnostics.yml) 可按平台取包。推送 `v*` 标签时同时构建 ARM64 签名 APK、Windows x64 便携包和安装器。
+
+[构建选项与下载命令](scripts/release_media/README.md) · [安装器界面](installer/windows/README.md) · [本机 Docker 截图](https://github.com/chenming0v0/MoFo-Remote/tree/dev/scripts/android_screenshots)
 
 ## 许可
 

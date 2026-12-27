@@ -1,15 +1,15 @@
-name: Virtual display control
+name: 专项 · 虚拟显示器与驱动
 on:
   push:
     branches: [dev, main]
-    paths: ['virtual-display/**', '.github/workflows/virtual-display-control.yml']
+    paths: ['virtual-display/**']
   pull_request:
     branches: [main]
-    paths: ['virtual-display/**', '.github/workflows/virtual-display-control.yml']
+    paths: ['virtual-display/**']
   workflow_dispatch:
     inputs:
       device_test:
-        description: 'Run actual install/extend/pixels/restore on GitHub-hosted Windows'
+        description: '在云端 Windows 实测安装、扩展、像素与恢复'
         type: boolean
         default: false
       device_image:

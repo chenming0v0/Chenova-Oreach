@@ -1,10 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-name: Current stream platform assembly control
+name: 测试组件 · 串流平台装配
 on:
-  push:
-    branches: [dev, main, codex/current-stream-assembly]
-    paths: ['engine/**', 'tests/media/**', 'scripts/media/stream_platform_cloud.py', '.github/workflows/stream-platform-control.yml']
-  workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 concurrency:
@@ -12,6 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   platform:
+    name: ${{ matrix.target }}
     strategy:
       fail-fast: false
       matrix:

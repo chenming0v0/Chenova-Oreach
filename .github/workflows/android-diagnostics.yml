@@ -1,15 +1,17 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 name: 02 · 构建客户端与安装器
-run-name: 客户端打包 · ${{ inputs.target || '发行包' }} · ${{ github.ref_name }}
+run-name: 客户端打包 · ${{ inputs.target || (github.ref_type == 'branch' && '安装器截图' || '发行包') }} · ${{ github.ref_name }}
 on:
   push:
     tags: ['v*']
+    branches: [dev]
+    paths: ['installer/windows/**', 'scripts/release_media/windows_installer.py', '.github/workflows/installer-ui-parity-temp.yml']
   workflow_dispatch:
     inputs:
       target:
         description: 选择产物（全部包含本地 Docker 截图所需的 x86_64 调试包）
         type: choice
-        options: [发行包, 全部, Android, Windows, 截图包]
+        options: [发行包, 全部, Android, Windows, 截图包, 安装器截图]
         default: 发行包
       release_notes:
         description: Windows 安装器升级说明（留空读取更新日志）
@@ -19,15 +21,21 @@ permissions:
   contents: read
   actions: read
 jobs:
+  installer-preview:
+    name: 安装器截图
+    if: (github.event_name == 'push' && github.ref_type == 'branch') || inputs.target == '安装器截图' || inputs.target == '全部'
+    uses: ./.github/workflows/installer-ui-parity-temp.yml
+    with:
+      release_notes: ${{ inputs.release_notes || '' }}
   windows:
     name: Windows 便携包和安装器
-    if: inputs.target != 'Android' && inputs.target != '截图包'
+    if: github.ref_type == 'tag' && github.event_name == 'push' || contains(fromJSON('["发行包","Windows","全部"]'), inputs.target)
     uses: ./.github/workflows/windows-control.yml
     with:
       release_notes: ${{ inputs.release_notes || '' }}
   build:
     name: Android · ${{ matrix.abi == 'x86_64' && 'Docker 截图包' || 'ARM64 签名包' }}
-    if: inputs.target != 'Windows'
+    if: github.ref_type == 'tag' && github.event_name == 'push' || contains(fromJSON('["发行包","Android","全部","截图包"]'), inputs.target)
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false

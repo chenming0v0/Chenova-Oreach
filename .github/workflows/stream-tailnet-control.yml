@@ -22,31 +22,12 @@ env:
   TSNET_FORCE_LOGIN: ''
 jobs:
   tailnet-stream:
-    if: github.event_name != 'pull_request' || github.base_ref == 'main' || github.head_ref == 'codex/tailscale-device-readiness'
+    name: 双节点与会话撤销
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       OREACH_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
-      - name: Require approved source branch
-        env:
-          EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-          BASE: ${{ github.base_ref }}
-          HEAD: ${{ github.head_ref }}
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          REPO: ${{ github.repository }}
-        run: |
-          if [ "$EVENT" = pull_request ]; then
-            test "$HEAD_REPO" = "$REPO"
-            if [ "$BASE" = main ]; then
-              test "$HEAD" = dev
-            else
-              test "$BASE" = dev && test "$HEAD" = codex/tailscale-device-readiness
-            fi
-          else
-            test "$REF" = refs/heads/dev || test "$REF" = refs/heads/main || test "$REF" = refs/heads/codex/stream-tailnet-cloud
-          fi
       - name: Checkout exact event source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:

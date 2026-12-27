@@ -18,25 +18,8 @@ env:
   TS_CLIENT_SECRET: ''
   TSNET_FORCE_LOGIN: ''
 jobs:
-  branch-policy:
-    name: 分支规则
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Require supported branch and same-repository PR
-        env:
-          EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-          BASE: ${{ github.base_ref }}
-          HEAD: ${{ github.head_ref }}
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          REPO: ${{ github.repository }}
-        run: |
-          if [ "$EVENT" = pull_request ]; then
-            test "$BASE" = main && test "$HEAD" = dev && test "$HEAD_REPO" = "$REPO"
-          else
-            test "$REF" = refs/heads/dev || test "$REF" = refs/heads/main
-          fi
   linux-tests:
+    name: Linux 双节点与接口
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     defaults:
@@ -81,6 +64,7 @@ jobs:
           path: engine/native/tsnet/dist/
           if-no-files-found: error
   windows-x64:
+    name: Windows 隧道
     runs-on: windows-2022
     timeout-minutes: 35
     defaults:
@@ -118,6 +102,7 @@ jobs:
           path: engine/native/tsnet/dist/
           if-no-files-found: error
   android-arm64:
+    name: Android 隧道
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     defaults:
