@@ -111,15 +111,13 @@ python -B tests/media/windows-client/run_live_cloud.py \
 
 实际decoder名称来自生产MoonlightBridge成功提交包时读取的AVCodecContext.codec/hw_device_ctx，按同轮事件8关联原始帧。普通hosted预期记录 `moonlight-h264-software` 软件回退；若实际出现hardware后缀则如实保存，仍标记 `gpu_validation=not-established`，名称不含adapter身份，不能据此验收硬解性能或120FPS。若decode事件与最终统计不符，保留原始trace并失败，不放宽门槛。
 
-公开live产物仅为 `live-evidence.json`、两份 `live-auto-*.jsonl`、两份 `live-*.bmp`、`desktop-layout.json`、`host-observation.json`。`cloud_interactive` 显式复制此白名单并校验公开副本；`private-host/` 含测试身份，不能公开归档。完整live开始前显式执行 `python -B tests/media/windows-client/test_live_auto.py`；该入口仅使用Python文件/内存和mock DLL/窗口，覆盖实际options调用、回调路径及旧software/错轮/重复帧/伪decoder/缺终态/hash篡改等反例。
+`cloud_interactive.py` 收集双端运行结果。`private-host/` 含测试身份，保留在运行器私有目录。
 
 主代理正式路由验收将证据整理成 `verify_evidence.py --roundtrip evidence.json` 要求的字段（脚本直接列出所有必填项），含30秒、首帧、真实播放/采集、nonce、OS输入、回传画面、第二连接与清理证据。源SHA/lock hash和所有截图/日志hash必须记录。此入口校验文件和证据，不自行构造认证路由或替换主代理的端到端编排。
 
 ## Moonlight 配置验证与正式云端接线
 
-`windows-native` producer将 `mode_probe_validation.exe` 纳入必需暂存、PE依赖检查和完整ZIP。`cloud_checks.py` 核producer的source/run/attempt/lock与native文件hash，运行生产DLL的abi_loader并要求 `--require-config --require-software`，再运行独立配置生命周期场景。两种证明都必须通过，随后继续既有renderer/reorder/恢复门槛。
-
-成功和失败的 `mode-probe.json` / `mode-probe.log` 均进入现有hosted产物；180秒超时明确失败，C++即时刷新诊断。完整命令与证据字段见 [mode_probe/README.md](mode_probe/README.md)。平台JUnit门禁保留原21项并追加5项配置测试，配置类共26项、完整desktop80项；缺失或跳过必需用例会失败。
+`windows-native` 将 `mode_probe_validation.exe` 随原生客户端打包。独立配置和解码回归的用法见 [mode_probe/README.md](mode_probe/README.md)。
 
 ## 本机静态校验
 
@@ -134,7 +132,7 @@ python -B tests/media/windows-client/check_static.py
 ## 任务226云端接入要求
 
 1. 主代理 cherry-pick Windows 分支提交后，使用现有 media-control 的原生 prefix 构建；工作流路径过滤需覆盖 `engine/client/windows/**`、`tests/media/windows-client/**`。本任务不修改工作流、不推送。
-2. 云端先执行 `python -B tests/media/windows-client/check_static.py`。若提供固定归档，再执行 `check_moonlight.py --archive <moonlight-qt.tar.gz>`。PE import 暂存器会拒绝 Qt5/Qt6 DLL 依赖。通用 `engine/ci/check_static.py` 当前对 engine 下全部文件做 UTF-8/LF 断言；主代理需先为 vendor 原字节及二进制 shader 分流到 hash 校验，再将它用于本提交。
+2. 云端先执行 `python -B tests/media/windows-client/check_static.py`。若提供固定归档，再执行 `check_moonlight.py --archive <moonlight-qt.tar.gz>`。PE import 暂存器会拒绝 Qt5/Qt6 DLL 依赖。
 3. 运行软件/静音与有音频的 smoke；有真实 GPU 的 runner 单独验证 `--hardware`，日志需确认实际选中的 D3D11VA 或 DXVA2。硬件请求回退软件不能算硬解通过。
 4. 使用现有 Sunshine live harness 验证帧数大于零、连续 P 帧、无恢复风暴、窗口 resize、target OCR、音频消费、输入释放、停止期间 pending submit 回收和二次连接。再以 144/165/240 fps 协商验证没有旧 120 fps 限制；实际呈现率由云端机器与显示器决定。
 5. 将 `vendor/`、`sources.json`、`SOURCES.md` 和三份上游许可加入源码/SBOM。FFmpeg、SDL2、Opus继续使用项目固定依赖，不加入 Qt/SDL_ttf 或第二份网络 common-c。

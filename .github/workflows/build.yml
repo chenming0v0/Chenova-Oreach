@@ -19,14 +19,8 @@ permissions:
   contents: read
   actions: read
 jobs:
-  windows:
-    name: Windows 便携包和安装器
-    if: github.ref_type == 'tag' && github.event_name == 'push' || contains(fromJSON('["发行包","Windows","全部"]'), inputs.target)
-    uses: ./.github/workflows/windows-control.yml
-    with:
-      release_notes: ${{ inputs.release_notes || '' }}
   build:
-    name: Android · ${{ matrix.abi == 'x86_64' && 'Docker 截图包' || 'ARM64 签名包' }}
+    name: 安卓 · ${{ matrix.abi == 'x86_64' && 'Docker 截图包' || 'ARM64 签名包' }}
     if: github.ref_type == 'tag' && github.event_name == 'push' || contains(fromJSON('["发行包","Android","全部","截图包"]'), inputs.target)
     runs-on: ubuntu-24.04
     strategy:
@@ -48,7 +42,13 @@ jobs:
         id: media-revision
         shell: bash
         run: |
-          revision=$(git log -1 --format=%H -- engine/client/android engine/host/android 'engine/host/*.patch' 'engine/host/*.h' engine/media-client third_party/media scripts/media scripts/release_media/beta_{native,package}.py)
+          revision=$(git log -1 --format=%H -- \
+            engine/client/android engine/host/android engine/native/include engine/media-client \
+            engine/host/{session-certificate.patch,video-protection.patch,video_protection.h} \
+            third_party/media scripts/release_media/beta_{native,package}.py \
+            scripts/media/{android,android_host_dependencies.py,cmake_sources.py,native_dependencies.py} \
+            scripts/media/{windows_sunshine.py,windows_dependencies.py,msys_tools.py,source_lock.py} \
+            ':!**/*.md')
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
       - name: 恢复原生媒体库
         id: media-cache
@@ -74,6 +74,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.7.0'
+          cache-read-only: ${{ github.ref_name != 'main' && github.ref_name != 'dev' }}
       - name: 准备 Android SDK 和 Rust 工具链
         run: |
           sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
@@ -155,5 +156,179 @@ jobs:
         with:
           name: oreach-android-${{ env.VERSION }}-${{ matrix.abi == 'x86_64' && 'x86_64-debug' || 'arm64' }}
           path: dist/*
+          if-no-files-found: error
+          compression-level: 0
+
+  windows:
+    if: github.ref_type == 'tag' && github.event_name == 'push' || contains(fromJSON('["发行包","Windows","全部"]'), inputs.target)
+    name: 编译桌面端与便携包
+    outputs:
+      version: ${{ steps.version.outputs.value }}
+    runs-on: windows-2022
+    timeout-minutes: 170
+    env:
+      PYTHONUTF8: '1'
+      OREACH_DIAGNOSTIC_BUILD: ${{ github.sha }}
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: 定位原生媒体输入的最近变更
+        id: media-revision
+        shell: bash
+        run: |
+          revision=$(git log -1 --format=%H -- \
+            engine/client/windows engine/host/windows engine/native/include engine/media-client \
+            engine/host/{session-certificate.patch,video-protection.patch,video_protection.h} \
+            third_party/media scripts/release_media/beta_{native,package}.py \
+            scripts/media/{android,android_host_dependencies.py,cmake_sources.py,native_dependencies.py} \
+            scripts/media/{windows_sunshine.py,windows_dependencies.py,msys_tools.py,source_lock.py} \
+            ':!**/*.md')
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+      - name: 恢复原生媒体库
+        id: media-cache
+        uses: actions/cache@v4
+        with:
+          path: build/beta-platform
+          key: oreach-native-v1-windows-2022-ucrt64-${{ steps.media-revision.outputs.revision }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        if: steps.media-cache.outputs.cache-hit != 'true'
+        with:
+          node-version: '24'
+      - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00
+        with:
+          go-version: '1.27.4'
+          cache-dependency-path: engine/native/tsnet/go.sum
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.7.0'
+          cache-read-only: ${{ github.ref_name != 'main' && github.ref_name != 'dev' }}
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+          key: windows-diagnostic
+      - name: 准备共享模块使用的 Android SDK
+        shell: pwsh
+        run: sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0'
+      - name: 恢复固定版本的便携运行时
+        id: baseline
+        uses: actions/cache@v4
+        with:
+          path: build/baseline
+          key: portable-runtime-v0.2.0-control2.1-beta.3.14
+      - name: 准备 Rust 工具链和便携运行时
+        id: version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-msvc
+          echo "VERSION=$(sed -n 's/^oreach.versionName=//p' gradle.properties)" >> "$GITHUB_ENV"
+          echo "value=$(sed -n 's/^oreach.versionName=//p' gradle.properties)" >> "$GITHUB_OUTPUT"
+          if [[ "${{ steps.baseline.outputs.cache-hit }}" != true ]]; then
+            gh release download v0.2.0-control2.1-beta.3.14 -R chenming0v0/MoFo-Remote -p '*-windows-x64-portable.zip' -D build/baseline
+          fi
+      - name: 下载固定媒体源码
+        if: steps.media-cache.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/release_media/beta_package.py sources
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
+        if: steps.media-cache.outputs.cache-hit != 'true'
+        with:
+          msystem: UCRT64
+          path-type: inherit
+          update: true
+          install: >-
+            git patch zstd tar make diffutils mingw-w64-ucrt-x86_64-boost mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-cppwinrt mingw-w64-ucrt-x86_64-curl-winssl
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-miniupnpc mingw-w64-ucrt-x86_64-expat
+            mingw-w64-ucrt-x86_64-nlohmann-json mingw-w64-ucrt-x86_64-onevpl mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-opus mingw-w64-ucrt-x86_64-toolchain mingw-w64-ucrt-x86_64-MinHook
+            mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-libatomic
+      - name: 准备桌面隧道编译器
+        shell: bash
+        run: python engine/native/tsnet/ci/windows_toolchain.py
+      - name: 编译桌面隧道
+        shell: bash
+        working-directory: engine/native/tsnet
+        run: |
+          export CGO_ENABLED=1 GOOS=windows GOARCH=amd64
+          export GOFLAGS='-mod=readonly -tags=ts_omit_logtail' TS_NO_LOGS_NO_SUPPORT=true
+          python ci/go.py build -trimpath -buildvcs=false -buildmode=c-shared -o dist/oreach_tsnet.dll .
+      - name: 编译采集端和协议客户端
+        if: steps.media-cache.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          tar --zstd -xf build/beta-inputs/media-sources.tar.zst -C build/beta-inputs media-sources/upstream media-sources/prepared/protocol
+          export OREACH_MSYS2_BASH="$(cygpath -am /usr/bin/bash.exe)"
+          export CC=gcc CXX=g++
+          python -B scripts/release_media/beta_native.py windows
+      - name: 编译引擎、桌面端并打包便携 ZIP
+        env:
+          MEDIA_CACHE_HIT: ${{ steps.media-cache.outputs.cache-hit }}
+          MEDIA_REVISION: ${{ steps.media-revision.outputs.revision }}
+        shell: bash
+        run: |
+          unset CC CXX AR
+          cd engine
+          cargo +1.100.1 build --locked --release -p oreach-ffi --target x86_64-pc-windows-msvc
+          cargo +1.100.1 run --locked -p oreach-bindgen -- generate target/x86_64-pc-windows-msvc/release/oreach_engine.dll --language kotlin --config ffi/uniffi-desktop.toml --out-dir ../desktopApp/build/generated/uniffi/kotlin --no-format
+          cd ..
+          gradle --no-daemon --dependency-verification=off :desktopApp:jar :app:desktopJar -x :desktopApp:verifyWindowsInputs
+          python scripts/release_media/beta_package.py windows build/baseline/*.zip
+          git archive --format=zip --output=dist/Chenova-Oreach-v${VERSION}-source.zip HEAD
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oreach-windows-${{ env.VERSION }}-x64
+          path: dist/*
+          if-no-files-found: error
+          compression-level: 0
+
+  installer:
+    name: 安装项目 · 桌面安装器
+    needs: windows
+    runs-on: windows-2022
+    timeout-minutes: 25
+    env:
+      VERSION: ${{ needs.windows.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: CHANGELOG.md
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: oreach-windows-${{ env.VERSION }}-x64
+          path: packages
+      - name: 解压本次构建的便携包
+        shell: bash
+        run: python -m zipfile -e "packages/Chenova-Oreach-v${VERSION}-windows-x64-portable.zip" build/beta-image
+      - name: 调用独立安装项目
+        uses: chenming0v0/Chenova-Installer@43a3c39d8b00f850a80c48a2cd727e19ba0a5d3d
+        with:
+          version: ${{ env.VERSION }}
+          release_notes: ${{ inputs.release_notes }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oreach-installer-${{ env.VERSION }}-x64
+          path: dist/*.exe
           if-no-files-found: error
           compression-level: 0

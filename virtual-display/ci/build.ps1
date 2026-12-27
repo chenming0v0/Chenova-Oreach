@@ -47,7 +47,4 @@ try {
         Get-ChildItem "$Output/$Target-build/CMakeFiles" -Recurse -Filter 'CMakeCXXCompiler.cmake' |
             Select-Object -First 1 | ForEach-Object { Copy-Item $_.FullName "$Output/$Target-compiler.cmake" }
     }
-    Get-ChildItem $Output -File -Recurse | Where-Object { $_.FullName -notmatch '[\\/](tools|source|helper-build|driver-build)[\\/]' } |
-        ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $([IO.Path]::GetRelativePath($Output, $_.FullName))" } |
-        Set-Content "$Output/$Target-SHA256SUMS" -Encoding utf8
 }

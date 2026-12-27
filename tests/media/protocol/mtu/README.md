@@ -14,7 +14,6 @@ python -B tests/media/protocol/mtu/test_evidence.py
 python -B tests/media/protocol/mtu/check_sources.py --sources <原始未打补丁来源> --output <来源结果JSON>
 ```
 
-传输workflow的quic矩阵调用`sources_cloud.py`，按共享锁下载六份原始归档，再运行同一来源门禁并归档`production-sources.json`和`packet-bound-sources.tar.gz`。JSON绑定本次source SHA/run/attempt、归档、生产源码和补丁后的文件大小；它证明包长来源，`native_executed=false`。Windows实际FFmpeg包中的Opus、Android固定Opus构建配方和双端ENet来源均受约束，最终二进制实际链接仍由产品构建清单确认。
 
 ## 固定库真实执行
 
@@ -27,7 +26,7 @@ python -B scripts/media/protocol_mtu.py \
   --work "$RUNNER_TEMP/protocol-mtu-438" --cache "$RUNNER_TEMP/protocol-mtu-archives"
 ```
 
-需要CMake、C编译器及OpenSSL开发包。`native_evidence.py`逐项验证九档、三种双向ENet与两个CTest完整通过；缺档、重复、错边界、skipped或汇总不全均失败。`result.json`包含实际方法和测量行，`BUILD-INFO.json`绑定source/run/attempt。该原生入口属于父`media-control.yml`接线；`media-transport-control.yml`执行Rust QUIC/Tailnet和来源门禁。
+`media-source-control.yml` 的 `protocol-mtu` 作业运行真实 Opus 和 ENet 测量。`media-transport-control.yml` 运行 Rust QUIC 与 Tailnet 传输测试。
 
 ## 抓包映射与封套层
 
@@ -71,6 +70,6 @@ python -B tests/media/protocol/mtu/check_capture.py \
 
 ## 真实Rust传输
 
-438新增生产预算2项、真实双向QUIC1项。stream_epoch目标共15项：budget3、quic9、tailnet3；过滤数量分别12/6/12。保留424全部方法，库4项；原QUIC13/PMTU4/Tailnet5及FIN、consent保持。QUIC合计33次Rust测试，Tailnet主路由15次，consent与Go另外计数。
+`stream_epoch` 包含 3 项包预算、9 项 QUIC 和 3 项 Tailnet。包预算与传输单元测试只在 QUIC 分支执行。
 
 新QUIC测试通过真实两端代理逐字节交付20/900/1040/1308/1320、1321和1396，并分别验证两方向1397会话级拒绝、无交付和端口回收。它使用明确标注的payload fixture验证传输容量，实际Opus最高档、视频分片/加密和媒体呈现由父最终媒体矩阵验收。

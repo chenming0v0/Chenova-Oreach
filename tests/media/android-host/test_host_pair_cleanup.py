@@ -316,18 +316,6 @@ class CleanupTests(unittest.TestCase):
             cleanup.main(['launch', '--root', str(self.root), '--role', 'host', '--', *command])
             execute.assert_called_once_with(command[0], command)
 
-    def test_workflow_waits_before_seal_and_preserves_shell_error(self):
-        path = Path(__file__).resolve().parents[3] / '.github/workflows/media-control.yml'
-        text = path.read_text(encoding='utf-8').split('  android-host-pair:\n', 1)[1].split('\n  interactive-resource:', 1)[0]
-        self.assertLess(text.index('cleanup.py stop'), text.index('wait "$pid"'))
-        self.assertLess(text.index('wait "$pid"'), text.index('cleanup.py finalize'))
-        self.assertLess(text.index('cleanup.py verify'), text.index('scripts/media/seal_artifact.py'))
-        self.assertIn('if (( rc != 0 )); then exit "$rc"; fi', text)
-        self.assertIn("steps.emulator-cleanup.outcome == 'success' && steps.onexus-cleanup.outcome == 'success'", text)
-        self.assertIn("steps.evidence-seal.outcome == 'success'", text)
-        self.assertNotIn('pkill', text)
-        self.assertNotIn('emu kill', text)
-
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)

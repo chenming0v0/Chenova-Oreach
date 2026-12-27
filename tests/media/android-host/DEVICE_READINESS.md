@@ -44,7 +44,7 @@ python3 -B scripts/media/android_device_readiness.py \
 
 ### 启动阶段
 
-`.github/workflows/media-control.yml` 的 `android-host-pair` job，1061–1085 行当前同时启动两个 AVD，再分开等待设备和 boot flag。调整为以下顺序：
+`media-control.yml` 的 `android-host-pair` 按以下顺序启动两台模拟器。
 
 1. 保持现有 AVD 创建、KVM、image 和 emulator 参数，先 `adb start-server`。
 2. 启动 host，立即记录 `host_pid` 和 PID 文件，在启动 client 之前调用：
@@ -90,13 +90,13 @@ for role, serial in [('host', args.host), ('client', args.client)]:
 
 `tests/media/android-client/cloud_instrumentation.sh` 若另行接入，调用点为原 15 行证据目录建立之后、原 28–34 行安装和 `logcat -c` 之前。双端 `cloud_pair.py` 不清空 logcat；独立 client 脚本当前会清空，前置诊断必须先完成并留存。此处只适用于同样的 API34 Pixel Google APIs AVD。
 
-## 证据与上传
+## 就绪日志
 
 每次调用的 `result.json` 绑定 repository/source SHA/run ID/attempt/serial/phase/label、kernel boot ID、boot properties、helper 文件摘要、状态和恢复前后 snapshot 索引。snapshot 的 `command_start/command_end` 指向 `commands.json` 的一基命令序号；未完成快照保留起点及已写出的输出。
 
 所有命令记录 argv、时间预算、相对开始时间、退出码或超时/缺工具错误；stdout/stderr 按唯一序号保存。XML、PNG、window、ps 与错误 logcat 作为原始文件保留。`result.files` 记录采集时字节数和 SHA256，`SHA256SUMS` 同时包含 result、命令索引和所有证据。注入 mock 的结果明确标记 `execution=injected-mock`。
 
-将启动目录放在现有 `$RUNNER_TEMP/android-host-pair-evidence/readiness/` 下，将每轮目录放在 case root 内。现有 artifact audit 会递归检查这些文件并在脱敏后刷新各目录 `SHA256SUMS`；最终 artifact 的字节校验使用刷新后的 SHA256SUMS，`result.files` 保留采集时摘要，脱敏改动由 `artifact-secret-audit.json` 说明。保持原 upload_safe、失败上传和最终 seal 流程。
+启动日志位于 `$RUNNER_TEMP/android-host-pair-evidence/readiness/`，单轮日志位于对应场景目录，均保留在当前运行器中。
 
 若错误 logcat 记录 `com.google.android.gms.persistent` 等系统服务 ANR，本次结果必须失败。另起新 run / 新 AVD 启动并产生新的 boot ID 后才能重新验收，不能把原失败场景的状态改为通过。
 

@@ -43,7 +43,7 @@ def run(args):
         execute('cargo-metadata', [*cargo, 'metadata', '--locked', '--format-version', '1', '--manifest-path', ROOT / 'engine/Cargo.toml',
                                   '--filter-platform', target], stdout=metadata)
         execute('bindings', [*cargo, 'run', '--locked', '--release', '-p', 'oreach-bindgen', '--target', target,
-                '--', 'generate', '--library', f'target/{target}/release/oreach_engine.dll', '--language', 'kotlin',
+                '--', 'generate', f'target/{target}/release/oreach_engine.dll', '--language', 'kotlin',
                 '--config', 'ffi/uniffi-desktop.toml', '--out-dir', '../desktopApp/build/generated/uniffi/kotlin', '--no-format'], cwd=ROOT / 'engine')
         (ROOT / 'dist').mkdir(exist_ok=True)
         execute('source', ['git', 'archive', '--format=zip', '--output=dist/Chenova-Oreach-v0.2.0-control2.1-source.zip', 'HEAD'])

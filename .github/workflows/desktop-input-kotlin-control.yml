@@ -12,18 +12,7 @@ jobs:
     name: 输入队列与映射
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    env:
-      PYTHONUTF8: '1'
-      PYTHONIOENCODING: utf-8
-      PYTHONDONTWRITEBYTECODE: '1'
     steps:
-      - name: Require exact allowed branch
-        shell: bash
-        run: |
-          case "$GITHUB_REF" in
-            refs/heads/dev|refs/heads/main|refs/heads/codex/desktop-input-kotlin-cloud) ;;
-            *) echo '当前分支不允许运行桌面输入回归'; exit 1 ;;
-          esac
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
@@ -31,13 +20,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Compile actual client and shared sources and execute input queue and mapper tests
-        shell: bash
-        run: xvfb-run -a python3 -B tests/media/windows-client/kotlin/cloud_run.py --output "$RUNNER_TEMP/desktop-input-kotlin"
-      - name: Preserve full command logs and JUnit XML
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: gradle/actions/setup-gradle@v4
         with:
-          name: desktop-input-kotlin-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/desktop-input-kotlin/
-          if-no-files-found: error
+          cache-read-only: ${{ github.ref_name != 'main' && github.ref_name != 'dev' }}
+      - name: 编译客户端并测试输入队列与按键映射
+        shell: bash
+        run: xvfb-run -a bash ./gradlew --no-daemon --stacktrace -Pkotlin.compiler.execution.strategy=in-process -p tests/media/windows-client/kotlin test

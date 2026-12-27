@@ -1,17 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""云端来源与测试结果校验；只解析/归档文件，不生成网络成功结果。"""
+"""处理云端传输日志和依赖锁。"""
 from __future__ import annotations
-import json
 from pathlib import Path
 import re
-import subprocess
-import tarfile
 import tomllib
 
-ORNOVA_SHA = '92875cbbd110025e1fe7fe83d7bad240496c9084'
 RUST = '1.100.1'
-GO = '1.27.4'
-PYTHON = '3.12.8'
 
 STREAM_TESTS = {
     'unit': {
@@ -42,40 +36,6 @@ STREAM_TESTS = {
 
 def file_size(path: Path) -> int:
     return path.stat().st_size
-
-
-def dump(path: Path, value: object) -> None:
-    path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-
-
-def output(command: list[str], cwd: Path) -> str:
-    return subprocess.check_output(command, cwd=cwd, text=True, stderr=subprocess.STDOUT).strip()
-
-
-def sources(source: Path, expected_oreach: str, evidence: Path) -> dict:
-    if not re.fullmatch('[0-9a-f]{40}', expected_oreach):
-        raise ValueError('Oreach必须使用本次事件的完整SHA')
-    revisions = {}
-    for name, expected in [('Chenova-Oreach', expected_oreach), ('Chenova-Ornova', ORNOVA_SHA)]:
-        repo = source / name
-        actual = output(['git', 'rev-parse', 'HEAD'], repo)
-        if actual != expected or output(['git', 'status', '--porcelain'], repo):
-            raise ValueError(f'{name}不是固定SHA的干净检出')
-        revisions[name] = actual
-    dump(evidence / 'source-revisions.json', revisions)
-    return revisions
-
-
-def archive(workspace: Path, native: Path, evidence: Path) -> None:
-    sizes = {}
-    with tarfile.open(evidence / 'sources.tar.gz', 'w:gz') as bundle:
-        for prefix, folder in [('workspace', workspace), ('tsnet', native)]:
-            for path in sorted(folder.rglob('*')):
-                if path.is_file():
-                    name = prefix + '/' + path.relative_to(folder).as_posix()
-                    sizes[name] = file_size(path)
-                    bundle.add(path, arcname=name, recursive=False)
-    dump(evidence / 'source-sizes.json', sizes)
 
 
 def check_lock(seed: Path, resolved: Path, approved: Path) -> None:

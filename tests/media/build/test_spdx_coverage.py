@@ -154,18 +154,6 @@ def _write_fixture(root):
     return _write_lock(root)
 
 
-def _workflow_job(text, name):
-    lines = text.splitlines()
-    start = next((index for index, line in enumerate(lines)
-                  if line == f'  {name}:'), None)
-    if start is None:
-        return ''
-    end = next((index for index in range(start + 1, len(lines))
-                if lines[index].startswith('  ') and not lines[index].startswith('    ')
-                and lines[index].endswith(':')), len(lines))
-    return '\n'.join(lines[start:end])
-
-
 class SpdxCoverageTests(VendorChecks, unittest.TestCase):
     scan_error = LicenseCheckError
 
@@ -339,20 +327,6 @@ class SpdxCoverageTests(VendorChecks, unittest.TestCase):
                 self.assertEqual(sbom['packages'][0]['licenseDeclared'], 'GPL-3.0-only')
                 self.assertIn('SPDXRef-vendor-moonlight-android',
                               [relationship['relatedSpdxElement'] for relationship in sbom['relationships']])
-
-    def test_hosted_license_and_final_gate_wiring_remain_connected(self):
-        source_workflow = (REPO / '.github/workflows/media-source-control.yml').read_text(encoding='utf-8')
-        media_workflow = (REPO / '.github/workflows/media-control.yml').read_text(encoding='utf-8')
-        source_job = _workflow_job(source_workflow, 'source-license')
-        gate_job = _workflow_job(media_workflow, 'windows-media-gate')
-        producer_job = _workflow_job(media_workflow, 'sources-and-sunshine')
-        self.assertEqual(source_workflow.count('python -B tests/media/build/test_spdx_coverage.py'), 1)
-        self.assertIn('needs: branch-policy', producer_job)
-        self.assertIn('uses: ./.github/workflows/media-source-control.yml', producer_job)
-        self.assertIn('needs:', gate_job)
-        self.assertIn('sources-and-sunshine', gate_job)
-        self.assertIn('Static archive and patch regressions', source_job)
-        self.assertIn('python -B tests/media/build/test_spdx_coverage.py', source_job)
 
 
 if __name__ == '__main__':

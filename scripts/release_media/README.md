@@ -24,10 +24,10 @@ gh run download RUN_ID -R chenming0v0/Chenova-Oreach -p 'oreach-windows-*-x64' -
 gh run download RUN_ID -R chenming0v0/Chenova-Oreach -p 'oreach-android-*-arm64' -D packages
 ```
 
-只改安装器或需要 WPF 界面对照图时，直接在[安装项目的构建页](https://github.com/chenming0v0/Chenova-Installer/actions/workflows/build.yml) 选择已发布版本和目标。客户端发版前在 `windows-control.yml` 更新安装项目的提交引用。
+只改安装器或需要 WPF 界面对照图时，直接在[安装项目的构建页](https://github.com/chenming0v0/Chenova-Installer/actions/workflows/build.yml) 选择已发布版本和目标。客户端发版前在 `build.yml` 更新安装项目的提交引用。
 
 ## 源码和运行时
 
 `beta_package.py sources` 从总仓公开发布的 `v0.2.0-control2.1-beta.3.10` 获取固定媒体源码。原生媒体按平台、ABI 和输入文件最近一次变更的提交分开缓存。未命中时由 `beta_native.py` 重编，升级工具链或替换固定依赖时需同步更新缓存版本。Windows 复用 `v0.2.0-control2.1-beta.3.14` 的便携运行时，桌面应用、引擎、隧道和安装器分别使用当前客户端代码和固定版本的安装项目构建。签名 APK 使用仓库配置的 Android 签名凭据。
 
-原生媒体双机联调、跨端互通与历史归档回归保留为专项任务。日常打包直接从上述入口取源码，无需提供候选包或前置运行编号。
+原生媒体双机联调按需执行。日常打包直接从上述入口取源码，无需提供候选包或前置运行编号。

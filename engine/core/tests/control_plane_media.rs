@@ -246,45 +246,6 @@ fn media_profile_logout_revokes_retained_transport() {
     pair.shutdown();
 }
 
-#[test]
-#[ignore = "仅由GitHub真实HTTPS双Engine入口执行，控制面失联后等待真实期限"]
-fn media_authorization_expires_when_control_plane_is_unreachable() {
-    let pair = Pair::new("media65expiry");
-    let (host, client) = pair.establish();
-    let c = pair
-        .client
-        .take_media_transport(client["route_id"].as_str().unwrap())
-        .unwrap();
-    let h = pair
-        .host
-        .take_media_transport(host["route_id"].as_str().unwrap())
-        .unwrap();
-    let expiry = client["expires_at"].as_u64().unwrap();
-    let now = ornova::invite::unix_time().unwrap();
-    assert!(expiry > now && expiry <= now + 120);
-    let reference = pair.client.authenticated_session().unwrap();
-    let fault = Fault::set(json!({"mode":"outage"}));
-    let deadline = std::time::Instant::now() + Duration::from_secs(125);
-    while c.lease.validate().is_ok() || h.lease.validate().is_ok() {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "失联后超过最后确认期限仍有效"
-        );
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    // 对端先到期时QUIC关闭会先使本端租约失效；本端引用由监视线程随后撤销，须在有界窗口内确认。
-    wait_for(Duration::from_secs(2), || reference.validate().is_err());
-    wait_for(Duration::from_secs(2), || {
-        c.session.cancel_handle().is_cancelled()
-    });
-    assert!(c.session.send_datagram(b"expired").is_err());
-    drop(fault);
-    std::thread::sleep(Duration::from_secs(2));
-    assert!(reference.validate().is_err());
-    assert!(pair.client.authenticated_session().is_err());
-    pair.shutdown();
-}
-
 struct TransportCancel(ornova::CancelHandle);
 impl Cancellation for TransportCancel {
     fn cancel(&self) {

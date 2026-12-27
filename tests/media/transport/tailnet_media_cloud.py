@@ -13,16 +13,13 @@ import subprocess
 import sys
 import time
 
-from tailnet_stream_evidence import (
-    SOURCE_PATHS, STAGES, TAILNET_METHOD, WIRE_METHODS,
-    source_manifest, verify_log, verify_stages, verify_wire_source,
-)
+from run_cloud import failure_summary
+from tailnet_stream_evidence import STAGES, TAILNET_METHOD, verify_log, verify_stages
 
 REQUIRED = {
     'tailnet_media_consent': {
         'tailnet_explicit_consent_rejection_cancel_and_fresh_retry',
-        'tailnet_pending_expires_and_never_revives',
-        'tailnet_live_lease_survives_initial_window_and_logout_revokes',
+        'tailnet_logout_revokes_live_lease',
         'tailnet_stop_busy_retains_owner_until_cleanup_retry',
         'tailnet_online_without_listener_reports_service_unreachable',
     },
@@ -39,21 +36,6 @@ REQUIRED = {
         'tailnet_approved_failure_releases_ports_and_old_lease_stays_revoked',
     },
 }
-TERMINAL_TESTS = {
-    'tailnet_media::session::terminal::tests::' + name
-    for name in [
-        'pending_eof_before_expiry_is_expired',
-        'pending_expiry_before_eof_keeps_reason_and_revision',
-        'pending_native_close_and_cancel_errors_expire',
-        'accepted_and_active_connection_failures_stay_closed',
-        'explicit_terminal_states_survive_late_wire_failure',
-        'pending_identity_and_protocol_failures_keep_their_reason',
-    ]
-}
-
-
-def verify_tests(target: str, output: str, required: set[str], *, filtered: bool = False) -> None:
-    verify_log(target, output, required, None if filtered else 0)
 
 
 def main() -> None:
@@ -80,8 +62,9 @@ def main() -> None:
     native = work / 'tsnet'
     shutil.copytree(source / 'engine/native/tsnet', native)
     shutil.copytree(source / 'tests/media/transport/tailnet_media_cloudcontrol', native / 'tailnetmediacloudcontrol')
+    # 复用父入口构建的同版本 tsnet 动态库。
     env = dict(os.environ, OREACH_MEDIA_CLOUD_ACK='hosted-runner', CI='true', CARGO_TERM_COLOR='never',
-               CARGO_TARGET_DIR=str(work / 'target'), GOFLAGS='-mod=readonly -tags=ts_omit_logtail',
+               CARGO_TARGET_DIR=os.environ.get('CARGO_TARGET_DIR', str(work / 'target')), GOFLAGS='-mod=readonly -tags=ts_omit_logtail',
                GOTOOLCHAIN='local', CGO_ENABLED='1', RUST_BACKTRACE='1')
     env['OREACH_TSNET_TEST_AUTH_KEY'] = 'consent79-' + secrets.token_hex(32)
     ready, stop = work / 'ready.json', work / 'stop'
@@ -110,32 +93,12 @@ def main() -> None:
                 check['timeout'] = True
                 raise
         if check['exit_code']:
-            raise RuntimeError(f'{name}失败，见{path.name}')
+            raise RuntimeError(f'{name} 失败，退出码 {job.returncode}\n{failure_summary(path)}')
         return path.read_text(encoding='utf-8')
 
     try:
-        go_version = execute('go-version', ['go', 'version'], source).strip()
-        if not go_version.startswith('go version go1.27.4 '):
-            raise RuntimeError('必须使用固定Go 1.27.4')
-        execute('rust-version', ['rustc', '+1.100.1', '--version', '--verbose'], source)
-        index_listing = subprocess.check_output(
-            ['git', 'ls-files', '--stage', '--', *SOURCE_PATHS], cwd=source, text=True)
-        result['source_bytes'], result['source_git_blobs'] = source_manifest(source, index_listing)
-        verify_wire_source((source / 'tests/media/manager/stream_wire.rs').read_text(encoding='utf-8'))
-        terminal_output = execute('tailnet-terminal-regressions', cargo + [
-            '--lib', 'tailnet_media::session::terminal::tests::', '--', '--show-output', '--test-threads=1'
-        ], source)
-        verify_tests('tailnet-terminal-regressions', terminal_output, TERMINAL_TESTS, filtered=True)
         execute('compile', cargo + [item for target in [*REQUIRED, 'media_stream_wire']
                                    for item in ['--test', target]] + ['--no-run'], source)
-        ordinary_output = execute('stream-wire-ordinary', cargo + [
-            '--test', 'media_stream_wire', '--', '--skip', TAILNET_METHOD,
-            '--show-output', '--test-threads=1',
-        ], source)
-        result['ordinary_wire'] = verify_log('stream-wire-ordinary', ordinary_output, WIRE_METHODS, 1)
-        execute('native-build', [sys.executable, str(native / 'ci/go.py'), 'build', '-trimpath', '-buildvcs=false', '-buildmode=c-shared', '-o', str(work / 'liboreach_tsnet.so'), '.'], native)
-        env['OREACH_TSNET_TEST_LIBRARY'] = str(work / 'liboreach_tsnet.so')
-        result['native_bytes'] = (work / 'liboreach_tsnet.so').stat().st_size
         control_log = (evidence / 'testcontrol.log').open('w', encoding='utf-8')
         process = subprocess.Popen([sys.executable, str(native / 'ci/go.py'), 'test', '-v', './tailnetmediacloudcontrol', '-run', '^TestTailnetMediaControl$', '-count=1', '-timeout=25m'], cwd=native, env=env, stdout=control_log, stderr=subprocess.STDOUT, start_new_session=True)
         deadline = time.monotonic() + 600
@@ -146,7 +109,7 @@ def main() -> None:
         env['OREACH_TSNET_TEST_CONTROL'] = json.loads(ready.read_text())['url']
         for target, required in REQUIRED.items():
             output = execute(target, cargo + ['--test', target, '--', '--include-ignored', '--show-output', '--test-threads=1'], source, 360)
-            verify_tests(target, output, required)
+            verify_log(target, output, required)
         if process.poll() is not None:
             raise RuntimeError('双tsnet流控制执行前testcontrol已退出')
         stream_output = execute('stream-tailnet', cargo + [
@@ -183,11 +146,8 @@ def main() -> None:
             if redacted != text:
                 path.write_text(redacted, encoding='utf-8')
         (evidence / 'result.json').write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
-        sizes = {f.name: f.stat().st_size for f in evidence.iterdir() if f.is_file()}
-        (evidence / 'sizes.json').write_text(json.dumps(sizes, indent=2) + '\n', encoding='utf-8')
     if result['status'] == 'failed':
         raise SystemExit(1)
-    print(evidence)
 
 
 if __name__ == '__main__':

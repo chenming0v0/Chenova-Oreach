@@ -27,3 +27,7 @@ __pycache__/
 
 # 代理工具建在仓库内的嵌套 worktree
 /.claude/worktrees/
+
+# 已迁出安装项目在旧工作区留下的本地编译文件
+/installer/windows/**/bin/
+/installer/windows/**/obj/
