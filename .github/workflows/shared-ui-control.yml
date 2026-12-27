@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-name: Shared UI control
+name: 01 · 自动化测试
 on:
   push:
     branches: [dev, main]
@@ -13,9 +13,10 @@ concurrency:
   cancel-in-progress: true
 jobs:
   branch-policy:
+    name: 分支规则
     runs-on: ubuntu-24.04
     steps:
-      - name: Enforce isolated branch policy
+      - name: 核对来源分支
         env:
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref_name }}
@@ -29,6 +30,7 @@ jobs:
             [[ "$REF" == dev || "$REF" == main ]]
           fi
   shared-ui:
+    name: 共享界面和状态
     needs: branch-policy
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -39,7 +41,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Verify prototype geometry and source assets
+      - name: 核对布局与资源
         run: python -B scripts/ui/test_prototype_assets.py
       - uses: actions/setup-java@v4
         with:
@@ -49,11 +51,11 @@ jobs:
         with:
           packages: platform-tools
       - uses: gradle/actions/setup-gradle@v4
-      - name: Install shared Android SDK
+      - name: 准备 Android SDK
         run: sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0'
-      - name: Compile shared UI and run state tests
+      - name: 编译共享界面并运行状态测试
         run: bash ./gradlew --no-daemon --stacktrace :app:desktopTest
-      - name: Upload actual shared test results
+      - name: 保存测试报告
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -62,3 +64,15 @@ jobs:
             app/build/reports/
             app/build/test-results/
           if-no-files-found: warn
+  engine:
+    name: 跨平台引擎
+    uses: ./.github/workflows/engine-control.yml
+  media-transport:
+    name: 六通道传输
+    uses: ./.github/workflows/media-transport-control.yml
+  stream-tailnet:
+    name: Tailscale 串流
+    uses: ./.github/workflows/stream-tailnet-control.yml
+  tunnel:
+    name: 内嵌 Tailscale 隧道
+    uses: ./.github/workflows/tunnel-control.yml

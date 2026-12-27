@@ -28,14 +28,16 @@ def compile_target(build, target, env=None):
 def android():
     ndk = Path(os.environ['ANDROID_HOME']) / 'ndk/28.2.13676358'
     prefix = WORK / 'prefix'
-    deps = Dependencies(SOURCES, WORK / 'deps', prefix, abi='arm64-v8a', ndk=ndk, packaged=True)
+    abi = os.environ.get('ANDROID_ABI', 'arm64-v8a')
+    deps = Dependencies(SOURCES, WORK / 'deps', prefix, abi=abi, ndk=ndk, packaged=True)
     deps.common()
     compile_host_dependencies(deps)
     configure(ROOT / 'engine/client/android', WORK / 'decoder', [*deps.cmake_args,
         '-DANDROID_STL=c++_shared', f'-DOREACH_OPUS_SOURCE={deps.work}/opus-source'], deps.env)
     compile_target(WORK / 'decoder', 'oreach_android_media', deps.env)
     shutil.copy2(WORK / 'decoder/liboreach_android_media.so', OUTPUT)
-    runtime = ndk / 'toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so'
+    target = {'arm64-v8a': 'aarch64-linux-android', 'x86_64': 'x86_64-linux-android'}[abi]
+    runtime = ndk / 'toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib' / target / 'libc++_shared.so'
     shutil.copy2(runtime, OUTPUT)
     configure(ROOT / 'scripts/media/android', WORK / 'protocol', [*deps.cmake_args,
         f'-DOREACH_MEDIA_SOURCES={SOURCES}/prepared/protocol', f'-DOPENSSL_ROOT_DIR={prefix}'], deps.env)

@@ -1,16 +1,42 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-name: Android Release APK
+name: 02 · 构建客户端与安装器
+run-name: 客户端打包 · ${{ inputs.target || '发行包' }} · ${{ github.ref_name }}
 on:
+  push:
+    tags: ['v*']
   workflow_dispatch:
+    inputs:
+      target:
+        description: 选择产物（全部包含本地 Docker 截图所需的 x86_64 调试包）
+        type: choice
+        options: [发行包, 全部, Android, Windows, 截图包]
+        default: 发行包
+      release_notes:
+        description: Windows 安装器升级说明（留空读取更新日志）
+        type: string
+        default: ''
 permissions:
   contents: read
   actions: read
-concurrency:
-  group: android-diagnostics-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
+  windows:
+    name: Windows 便携包和安装器
+    if: inputs.target != 'Android' && inputs.target != '截图包'
+    uses: ./.github/workflows/windows-control.yml
+    with:
+      release_notes: ${{ inputs.release_notes || '' }}
   build:
+    name: Android · ${{ matrix.abi == 'x86_64' && 'Docker 截图包' || 'ARM64 签名包' }}
+    if: inputs.target != 'Windows'
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: ${{ fromJSON(inputs.target == '全部' && '["arm64-v8a","x86_64"]' || inputs.target == '截图包' && '["x86_64"]' || '["arm64-v8a"]') }}
+    env:
+      ANDROID_ABI: ${{ matrix.abi }}
+      RUST_TARGET: ${{ matrix.abi == 'x86_64' && 'x86_64-linux-android' || 'aarch64-linux-android' }}
+      OFFICIAL_ORIGIN: ${{ vars.OREACH_OFFICIAL_ORIGIN || 'https://p2p.chenl.ing' }}
     timeout-minutes: 165
     steps:
       - uses: actions/checkout@v4
@@ -30,54 +56,53 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.7.0'
-      - name: Prepare Android SDK and binding toolchain
+      - name: 准备 Android SDK 和 Rust 工具链
         run: |
           sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
-          rustup toolchain install 1.100.1 --profile minimal --target aarch64-linux-android
-      - name: Build matching Android native host and protocol client
+          rustup toolchain install 1.100.1 --profile minimal --target "$RUST_TARGET"
+          echo "VERSION=$(sed -n 's/^oreach.versionName=//p' gradle.properties)" >> "$GITHUB_ENV"
+          echo "NDK_BIN=$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_ENV"
+      - name: 构建同版本采集端、协议客户端和隧道
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p build/beta-inputs
-          gh run download 47510159380 --repo "$GITHUB_REPOSITORY" -n media-source-license-47510159380-1 -D build/beta-inputs
+          python3 scripts/release_media/beta_package.py sources
           tar --zstd -xf build/beta-inputs/media-sources.tar.zst -C build/beta-inputs media-sources/upstream media-sources/prepared
           python3 scripts/release_media/beta_native.py android
           cd engine/native/tsnet
-          export CC="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
-          export CGO_ENABLED=1 GOOS=android GOARCH=arm64
+          export CC="$NDK_BIN/${RUST_TARGET}24-clang"
+          export CGO_ENABLED=1 GOOS=android GOARCH=${{ matrix.abi == 'x86_64' && 'amd64' || 'arm64' }}
           export GOFLAGS='-mod=readonly -tags=ts_omit_logtail' TS_NO_LOGS_NO_SUPPORT=true
           python ci/go.py build -trimpath -buildvcs=false -buildmode=c-shared \
             -ldflags='-extldflags=-Wl,-z,max-page-size=16384,-z,common-page-size=16384,-soname,liboreach_tsnet.so' \
             -o "$GITHUB_WORKSPACE/build/beta-platform/liboreach_tsnet.so" .
           cd "$GITHUB_WORKSPACE"
           python3 scripts/release_media/beta_package.py android
-      - name: Build ARM64 engine and generate matching Kotlin bindings
+      - name: 编译引擎并生成 Kotlin 绑定
         working-directory: engine
         env:
           CARGO_PROFILE_RELEASE_STRIP: none
-          CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS: '-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384 -C link-arg=-Wl,-soname,liboreach_engine.so'
         run: |
-          NDK_BIN="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_BIN/aarch64-linux-android24-clang"
-          export CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android24-clang"
-          export CXX_aarch64_linux_android="$NDK_BIN/aarch64-linux-android24-clang++"
-          export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
-          export OREACH_ANDROID_HOST_LIB_DIR="$GITHUB_WORKSPACE/androidApp/build/generated/jniLibs/arm64-v8a"
-          cargo +1.100.1 build --locked --release --target aarch64-linux-android -p oreach-ffi --lib
-          cargo +1.100.1 run --locked -p oreach-bindgen -- \
-            generate target/aarch64-linux-android/release/liboreach_engine.so \
+          target_key="${RUST_TARGET//-/_}"
+          export "CARGO_TARGET_${target_key^^}_LINKER=$NDK_BIN/${RUST_TARGET}24-clang"
+          export "CARGO_TARGET_${target_key^^}_RUSTFLAGS=-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384 -C link-arg=-Wl,-soname,liboreach_engine.so"
+          export "CC_$target_key=$NDK_BIN/${RUST_TARGET}24-clang" "CXX_$target_key=$NDK_BIN/${RUST_TARGET}24-clang++" "AR_$target_key=$NDK_BIN/llvm-ar"
+          export OREACH_ANDROID_HOST_LIB_DIR="$GITHUB_WORKSPACE/androidApp/build/generated/jniLibs/$ANDROID_ABI"
+          cargo +1.100.1 build --locked --release --target "$RUST_TARGET" -p oreach-ffi --lib
+          lib="target/$RUST_TARGET/release/liboreach_engine.so"
+          cargo +1.100.1 run --locked -p oreach-bindgen -- generate "$lib" \
             --language kotlin --config ffi/uniffi-android.toml \
             --out-dir "$GITHUB_WORKSPACE/androidApp/build/generated/uniffi/kotlin" --no-format
-          install -m 644 target/aarch64-linux-android/release/liboreach_engine.so "$OREACH_ANDROID_HOST_LIB_DIR/liboreach_engine.so"
+          install -m 644 "$lib" "$OREACH_ANDROID_HOST_LIB_DIR/liboreach_engine.so"
           "$NDK_BIN/llvm-strip" --strip-unneeded "$OREACH_ANDROID_HOST_LIB_DIR/liboreach_engine.so"
-      - name: Assemble signed Android ARM64 APK
+      - name: 构建签名 APK 和对应源码包
+        if: matrix.abi == 'arm64-v8a'
         env:
           KEYSTORE_B64: ${{ secrets.CONTROL2_KEYSTORE_B64 }}
           CONTROL2_KEYSTORE_PATH: ${{ runner.temp }}/control2-preview.keystore
           CONTROL2_KEYSTORE_PASSWORD: ${{ secrets.CONTROL2_KEYSTORE_PASSWORD }}
           CONTROL2_KEY_ALIAS: ${{ secrets.CONTROL2_KEY_ALIAS }}
           CONTROL2_KEY_PASSWORD: ${{ secrets.CONTROL2_KEY_PASSWORD }}
-          OFFICIAL_ORIGIN: ${{ vars.OREACH_OFFICIAL_ORIGIN || 'https://p2p.chenl.ing' }}
         run: |
           umask 077
           trap 'rm -f "$CONTROL2_KEYSTORE_PATH"' EXIT
@@ -86,11 +111,21 @@ jobs:
             -PandroidAbis=arm64-v8a "-PoreachOfficialOrigin=$OFFICIAL_ORIGIN" "-PoreachDiagnosticBuild=$GITHUB_SHA" \
             :androidApp:assembleRelease -x :androidApp:verifyNativeInputs -x :androidApp:verifyReleaseSigning
           install -D -m 644 androidApp/build/outputs/apk/release/androidApp-release.apk \
-            dist/Chenova-Oreach-v0.5-beta.8-android-arm64.apk
-          git archive --format=zip --output=dist/Chenova-Oreach-v0.5-beta.8-source.zip HEAD
-      - uses: actions/upload-artifact@v4
+            dist/Chenova-Oreach-v${VERSION}-android-arm64.apk
+          git archive --format=zip --output=dist/Chenova-Oreach-v${VERSION}-source.zip HEAD
+      - name: 构建 Docker 模拟器专用调试包
+        if: matrix.abi == 'x86_64'
+        run: |
+          gradle --no-daemon --dependency-verification=off -I scripts/release_media/android.init.gradle \
+            -PandroidAbis=x86_64 "-PoreachOfficialOrigin=$OFFICIAL_ORIGIN" "-PoreachDiagnosticBuild=$GITHUB_SHA" \
+            :androidApp:assembleDebug -x :androidApp:verifyNativeInputs
+          install -D -m 644 androidApp/build/outputs/apk/debug/androidApp-debug.apk \
+            "dist/Chenova-Oreach-v${VERSION}-android-x86_64-debug.apk"
+      - name: 上传 Android 产物
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          name: oreach-android-0.5-beta.8-arm64
+          name: oreach-android-${{ env.VERSION }}-${{ matrix.abi == 'x86_64' && 'x86_64-debug' || 'arm64' }}
           path: dist/*
           if-no-files-found: error
           compression-level: 0

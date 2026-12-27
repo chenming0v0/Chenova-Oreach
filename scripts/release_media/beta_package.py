@@ -5,6 +5,7 @@ import os
 import re
 from pathlib import Path, PurePosixPath
 import shutil
+import subprocess
 import sys
 from zipfile import ZipFile, ZIP_DEFLATED
 
@@ -16,22 +17,35 @@ PRODUCT = 'ChenovaOreachControl'
 PREFIX = f'Chenova-Oreach-v{VERSION}'
 NATIVE = BUILD / 'beta-platform'
 
+# 已发布的固定媒体源码不会随 Actions 临时附件过期。
+SOURCE_TAG = 'v0.2.0-control2.1-beta.3.10'
+SOURCE_NAME = f'Chenova-Oreach-{SOURCE_TAG}-native-sources.tar.zst'
+
+
+def sources():
+    directory = BUILD / 'beta-inputs'
+    directory.mkdir(parents=True, exist_ok=True)
+    subprocess.run(['gh', 'release', 'download', SOURCE_TAG, '-R', 'chenming0v0/MoFo-Remote',
+                    '-p', SOURCE_NAME, '-O', str(directory / 'media-sources.tar.zst')], check=True)
+
+
 def record():
     return {'version': VERSION, 'source': os.environ['GITHUB_SHA'], 'workflow_run': os.environ['GITHUB_RUN_ID'],
-            'source_run': '47510159380', 'source_artifact': '15928357278'}
+            'source_release': SOURCE_TAG, 'source_asset': SOURCE_NAME}
 
 def dump(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
 
 def android():
-    destination = ROOT / 'androidApp/build/generated/jniLibs/arm64-v8a'
+    abi = os.environ.get('ANDROID_ABI', 'arm64-v8a')
+    destination = ROOT / 'androidApp/build/generated/jniLibs' / abi
     destination.mkdir(parents=True, exist_ok=True)
     assets = BUILD / 'release-media/android-assets-package'
     assets.mkdir(parents=True, exist_ok=True)
     rebuilt = ['liboreach_android_media.so', 'liboreach_media_client.so', 'liboreach_android_host.so', 'liboreach_tsnet.so']
     for name in [*rebuilt, 'libc++_shared.so']:
         shutil.copy2(NATIVE / name, destination / name)
-    build = {**record(), 'abi': 'arm64-v8a', 'rebuilt': [*rebuilt, 'liboreach_engine.so', 'liboreach_app_registry.so'],
+    build = {**record(), 'abi': abi, 'rebuilt': [*rebuilt, 'liboreach_engine.so', 'liboreach_app_registry.so'],
              'ndk': '28.2.13676358', 'go': '1.27.4'}
     dump(assets / 'diagnostic-build.json', build)
     dump(assets / 'release-media.json', build)
@@ -115,7 +129,9 @@ def repackage(archive):
 
 
 if __name__ == '__main__':
-    if sys.argv[1] == 'android':
+    if sys.argv[1] == 'sources':
+        sources()
+    elif sys.argv[1] == 'android':
         android()
     elif sys.argv[1] == 'windows':
         windows(Path(sys.argv[2]))
@@ -125,4 +141,4 @@ if __name__ == '__main__':
     elif sys.argv[1] == 'repackage':
         repackage(Path(sys.argv[2]))
     else:
-        raise SystemExit('请选择 android、windows、installer 或 repackage')
+        raise SystemExit('请选择 sources、android、windows、installer 或 repackage')

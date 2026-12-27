@@ -1,33 +1,18 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-name: Windows Control
+name: 构建组件 · Windows 便携包和安装器
 on:
-  workflow_dispatch:
-    inputs:
-      release_notes:
-        description: 可选的 GitHub Release 正文，用于安装器升级说明
-        type: string
-        required: false
-        default: ''
   workflow_call:
     inputs:
       release_notes:
         type: string
         required: false
         default: ''
-      producer_run:
-        type: string
-        default: ""
-      producer_attempt:
-        type: string
-        default: "1"
-      preview:
-        type: boolean
-        default: true
 permissions:
   contents: read
   actions: read
 jobs:
   windows:
+    name: 编译桌面端并制作安装器
     runs-on: windows-2022
     timeout-minutes: 170
     env:
@@ -65,17 +50,17 @@ jobs:
         with:
           workspaces: engine
           key: windows-diagnostic
-      - name: Prepare Android SDK for shared Gradle configuration
+      - name: 准备共享模块使用的 Android SDK
         shell: pwsh
         run: sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0'
-      - name: Prepare source and portable runtime
+      - name: 获取固定媒体源码和便携运行时
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-msvc
-          mkdir -p build/beta-inputs
-          gh run download 47510159380 --repo "$GITHUB_REPOSITORY" -n media-source-license-47510159380-1 -D build/beta-inputs
+          echo "VERSION=$(sed -n 's/^oreach.versionName=//p' gradle.properties)" >> "$GITHUB_ENV"
+          python scripts/release_media/beta_package.py sources
           gh release download v0.2.0-control2.1-beta.3.14 -R chenming0v0/MoFo-Remote -p '*-windows-x64-portable.zip' -D build/baseline
       - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
         with:
@@ -89,17 +74,17 @@ jobs:
             mingw-w64-ucrt-x86_64-nlohmann-json mingw-w64-ucrt-x86_64-onevpl mingw-w64-ucrt-x86_64-openssl
             mingw-w64-ucrt-x86_64-opus mingw-w64-ucrt-x86_64-toolchain mingw-w64-ucrt-x86_64-MinHook
             mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-libatomic
-      - name: Prepare fixed Windows tunnel compiler
+      - name: 准备 Windows 隧道编译器
         shell: bash
         run: python engine/native/tsnet/ci/windows_toolchain.py
-      - name: Build Windows tunnel
+      - name: 编译 Windows 隧道
         shell: bash
         working-directory: engine/native/tsnet
         run: |
           export CGO_ENABLED=1 GOOS=windows GOARCH=amd64
           export GOFLAGS='-mod=readonly -tags=ts_omit_logtail' TS_NO_LOGS_NO_SUPPORT=true
           python ci/go.py build -trimpath -buildvcs=false -buildmode=c-shared -o dist/oreach_tsnet.dll .
-      - name: Build Windows capture host and protocol client
+      - name: 编译采集端和协议客户端
         shell: msys2 {0}
         run: |
           set -euo pipefail
@@ -107,7 +92,7 @@ jobs:
           export OREACH_MSYS2_BASH="$(cygpath -am /usr/bin/bash.exe)"
           export CC=gcc CXX=g++
           python -B scripts/release_media/beta_native.py windows
-      - name: Build engine, desktop application and portable ZIP
+      - name: 编译引擎、桌面端并打包便携 ZIP
         shell: bash
         run: |
           unset CC CXX AR
@@ -117,24 +102,28 @@ jobs:
           cd ..
           gradle --no-daemon --dependency-verification=off :desktopApp:jar :app:desktopJar -x :desktopApp:verifyWindowsInputs
           python scripts/release_media/beta_package.py windows build/baseline/*.zip
-          git archive --format=zip --output=dist/Chenova-Oreach-v0.5-beta.8-source.zip HEAD
-      - name: Build native WPF, Windows Installer and Burn Setup
-        continue-on-error: true
+          git archive --format=zip --output=dist/Chenova-Oreach-v${VERSION}-source.zip HEAD
+      - name: 生成 WPF 界面、MSI 和单文件安装器
         shell: bash
         env:
           OREACH_RELEASE_NOTES: ${{ inputs.release_notes }}
         run: python scripts/release_media/beta_package.py installer
-      - name: Render Chinese tray menu screenshot and exercise six actions
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oreach-windows-${{ env.VERSION }}-x64
+          path: dist/*
+          if-no-files-found: error
+          compression-level: 0
+      - name: 保存托盘菜单截图并验证六项操作
         id: tray-screenshot
         if: ${{ !cancelled() }}
-        continue-on-error: true
         timeout-minutes: 10
         shell: bash
         run: gradle --no-daemon --dependency-verification=off :desktopApp:renderTrayMenu -x :desktopApp:verifyWindowsInputs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: oreach-windows-0.5-beta.8-x64
-          path: dist/*
-          if-no-files-found: error
-          compression-level: 0
+          name: windows-tray-${{ github.run_id }}
+          path: dist/tray-menu-*
+          if-no-files-found: warn

@@ -1,11 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-name: Control six-channel media transport
+name: 测试组件 · 六通道传输
 on:
-  push:
-    branches: [dev, main]
-  pull_request:
-    branches: [main]
-  workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 concurrency:
@@ -26,6 +22,7 @@ env:
   TSNET_FORCE_LOGIN: ''
 jobs:
   branch-policy:
+    name: 分支规则
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
