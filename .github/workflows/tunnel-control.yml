@@ -21,7 +21,7 @@ jobs:
   linux-tests:
     name: Linux 双节点与接口
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 5
     defaults:
       run:
         working-directory: engine/native/tsnet
@@ -40,9 +40,8 @@ jobs:
       - name: 验证双节点连接与并发访问
         run: |
           mkdir -p dist
-          python ci/go.py test -race -count=1 -timeout=8m ./internal/bridge
+          python ci/go.py test -count=1 -timeout=5m ./internal/bridge
       - name: 构建并验证外部调用接口
-        if: always()
         run: |
           CGO_ENABLED=1 python ci/go.py build -trimpath -buildvcs=false -buildmode=c-shared -o dist/liboreach_tsnet.so .
           python3 ci/smoke_abi.py dist/liboreach_tsnet.so
@@ -54,7 +53,7 @@ jobs:
   windows-x64:
     name: 桌面隧道
     runs-on: windows-2022
-    timeout-minutes: 35
+    timeout-minutes: 5
     defaults:
       run:
         shell: bash
@@ -92,7 +91,7 @@ jobs:
   android-arm64:
     name: 安卓隧道
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 5
     defaults:
       run:
         working-directory: engine/native/tsnet

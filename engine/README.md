@@ -42,4 +42,4 @@ cargo +1.100.1 run --locked --release -p oreach-bindgen -- generate <library> --
 
 Android使用 `ffi/uniffi-android.toml`。0.33.0的 `--config` 必须使用 `[defaults.bindings.kotlin]` 等全局格式，旧平铺格式会被忽略。两个配置固定包名和库名，Android 开启 `android=true` 和 `java_8_compatible=true`，避免在 API24–27 调用 API28 才提供的 `Reference.reachabilityFence`。
 
-工作流上传 `engine-control-linux-x64`、`engine-control-windows-x64` 和 `engine-control-android-arm64`。每份含动态库、Kotlin 绑定、Cargo.lock、BUILD.json、SIZES.txt、依赖元数据、源码和许可证。Android 另检查 16 KiB 对齐。
+工作流在 Linux、Windows 和 Android 上编译动态库、生成 Kotlin/Python 绑定并运行加载回归。正式发行文件由客户端构建工作流统一装配，Android 仍检查 16 KiB 对齐。

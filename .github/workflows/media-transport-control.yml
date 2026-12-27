@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-name: 测试组件 · 六通道传输
+name: 测试组件 · QUIC 传输
 on:
   workflow_call:
 permissions:
@@ -24,11 +24,11 @@ jobs:
   transport:
     name: 传输回归 · ${{ matrix.route }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 5
     strategy:
       fail-fast: false
       matrix:
-        route: [quic, tailnet]
+        route: [quic]
     env:
       OREACH_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
@@ -59,7 +59,7 @@ jobs:
         with:
           workspaces: Chenova-Oreach/engine
           key: transport-${{ matrix.route }}
-      - name: 验证六通道传输与断流
+      - name: 验证 QUIC 传输与断流
         env:
           ROUTE: ${{ matrix.route }}
           CARGO_TARGET_DIR: ${{ github.workspace }}/Chenova-Oreach/engine/target

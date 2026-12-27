@@ -31,7 +31,7 @@ jobs:
       ANDROID_ABI: ${{ matrix.abi }}
       RUST_TARGET: ${{ matrix.abi == 'x86_64' && 'x86_64-linux-android' || 'aarch64-linux-android' }}
       OFFICIAL_ORIGIN: ${{ vars.OREACH_OFFICIAL_ORIGIN || 'https://p2p.chenl.ing' }}
-    timeout-minutes: 165
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -165,7 +165,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.value }}
     runs-on: windows-2022
-    timeout-minutes: 170
+    timeout-minutes: 15
     env:
       PYTHONUTF8: '1'
       OREACH_DIAGNOSTIC_BUILD: ${{ github.sha }}
@@ -305,7 +305,7 @@ jobs:
     name: 安装项目 · 桌面安装器
     needs: windows
     runs-on: windows-2022
-    timeout-minutes: 25
+    timeout-minutes: 15
     env:
       VERSION: ${{ needs.windows.outputs.version }}
     steps:
@@ -322,7 +322,7 @@ jobs:
         shell: bash
         run: python -m zipfile -e "packages/Chenova-Oreach-v${VERSION}-windows-x64-portable.zip" build/beta-image
       - name: 调用独立安装项目
-        uses: chenming0v0/Chenova-Installer@43a3c39d8b00f850a80c48a2cd727e19ba0a5d3d
+        uses: chenming0v0/Chenova-Installer@18d340037c219c87314b818fbe61bac2d1d41198
         with:
           version: ${{ env.VERSION }}
           release_notes: ${{ inputs.release_notes }}
