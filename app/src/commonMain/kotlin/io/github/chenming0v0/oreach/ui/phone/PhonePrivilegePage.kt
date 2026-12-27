@@ -91,8 +91,8 @@ internal fun PrivilegeScreen(status: UiHostControlState, select: (String) -> Uni
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(c.primary.copy(alpha = 0.12f)).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 PText("如何选择？", PhoneType.cardTitle)
-                PText("Root、Shizuku 直接控制输入；Dhizuku 配合系统无障碍，普通模式仅使用无障碍。授权按需申请，选择会保留到下次连接。", PhoneType.body)
-                PText("Root / Shizuku 的后台共享取决于特权服务当前状态；普通无障碍和 Dhizuku 仍需系统录屏授权。无障碍自动恢复只守护本应用无障碍服务。", PhoneType.small, c.onSurface.copy(alpha = 0.72f))
+                PText("Root、Shizuku 直接控制输入，普通模式使用系统无障碍。授权按需申请，选择会保留到下次连接。", PhoneType.body)
+                PText("Root / Shizuku 的后台共享取决于特权服务当前状态。普通无障碍仍需系统录屏授权。无障碍自动恢复只守护本应用无障碍服务。", PhoneType.small, c.onSurface.copy(alpha = 0.72f))
             }
             Spacer(Modifier.height(12.dp))
         }
