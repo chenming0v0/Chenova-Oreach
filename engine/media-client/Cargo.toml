@@ -9,7 +9,7 @@ repository = "https://github.com/chenming0v0/Chenova-Oreach"
 
 [dependencies]
 oreach-media-api = { path = "../media-api" }
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.154"
 zeroize = "=1.8.2"
 rand_core = { version = "=0.6.4", features = ["getrandom"] }

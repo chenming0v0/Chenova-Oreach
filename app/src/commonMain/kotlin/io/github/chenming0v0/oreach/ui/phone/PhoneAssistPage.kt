@@ -18,9 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -43,27 +40,41 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
     val c = OreachTheme.colors
     val signed = state.identities().isNotEmpty()
     val home = state.hostHome()
-    val host = state.snapshot.hostProfile()
-    val clipboard = LocalClipboardManager.current
+    val panel = state.assistHost
+    val allowed = state.host.allow && panel?.invitation != null
     PhonePageColumn {
         LargeTitle("远程协助")
         Column(
             Modifier.fillMaxWidth().prototypeEnter(0, PrototypeEnter.Page, state.tab).clip(RoundedCornerShape(24.dp)).background(c.surface)
-                .padding(start = 22.dp, end = 22.dp, top = if (shortViewport) 16.dp else 24.dp, bottom = 20.dp),
+                .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 14.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                AssistHostHeader(panel, allowed, phone = true)
+            }
+            if (home == null || panel == null) {
+                Spacer(Modifier.height(12.dp))
+                PText(
+                    when {
+                        !signed -> "登录后，同账号设备可直接连接本机。"
+                        state.identities().all { it.kind == SourceKind.Tailscale } -> "同账号设备可从设备列表通过 Tailscale 连接本机。"
+                        else -> "本机尚未登记，请查看服务器状态。"
+                    },
+                    PhoneType.small.copy(lineHeight = 22.275.sp), c.onSurface2, Modifier.guide(GuideTargetIds.ASSIST_TS_ONLY),
+                )
+            } else {
+                AssistHostBody(panel, allowed, true, Modifier.padding(top = 10.dp).guide(GuideTargetIds.ASSIST_HOST), state::toast)
+            }
+        }
+        Column(
+            Modifier.fillMaxWidth().padding(top = 16.dp).prototypeEnter(1, PrototypeEnter.Page, state.tab).clip(RoundedCornerShape(24.dp)).background(c.surface)
+                .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 14.dp),
         ) {
             PText("远控伙伴设备", PhoneType.dialogTitle.copy(fontSize = 19.sp), modifier = Modifier.semantics { heading() })
             Spacer(Modifier.height(if (shortViewport) 6.dp else 10.dp))
-            PText("输入同账号设备 ID 并选择连接来源", PhoneType.bodyTight, c.onSurface2)
-            Spacer(Modifier.height(if (shortViewport) 10.dp else 20.dp))
-            PText("伙伴的设备 ID", PhoneType.label, c.onSurface2)
-            Spacer(Modifier.height(if (shortViewport) 6.dp else 8.dp))
-            PhoneTextField(
-                value = state.partnerId,
-                onValueChange = { state.partnerId = it },
-                placeholder = "请输入设备 ID",
-                modifier = Modifier.guide(GuideTargetIds.ASSIST_FIELD),
-                background = c.surface2,
-            )
+            PText("伙伴的设备 ID", PhoneType.bodyTight.copy(lineHeight = 23.1.sp), c.onSurface2)
+            Spacer(Modifier.height(8.dp))
+            PhoneTextField(state.partnerId, { value -> state.partnerId = value.filter { it in '0'..'9' }.take(9) },
+                "请输入设备 ID", Modifier.guide(GuideTargetIds.ASSIST_FIELD), numeric = true, background = c.surface2)
             Spacer(Modifier.height(if (shortViewport) 10.dp else 18.dp))
             if (sideBySide) {
                 Row(
@@ -76,57 +87,8 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
                 }
             } else {
                 AssistStartButton(state, signed, Modifier.fillMaxWidth())
-                AssistHistoryLinks(state, Modifier.fillMaxWidth().padding(top = if (shortViewport) 6.dp else 12.dp))
+                AssistHistoryLinks(state, Modifier.fillMaxWidth().padding(top = if (shortViewport) 6.dp else 16.dp))
             }
-        }
-
-        Column(
-            Modifier.fillMaxWidth().padding(top = 16.dp).prototypeEnter(1, PrototypeEnter.Page, state.tab).clip(RoundedCornerShape(24.dp)).background(c.surface)
-                .padding(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 20.dp),
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                PText("本机连接状态", PhoneType.dialogTitle.copy(fontSize = 19.sp), modifier = Modifier.weight(1f).semantics { heading() })
-
-            }
-            if (home == null) {
-                Spacer(Modifier.height(12.dp))
-                PText(
-                    when {
-                        !signed -> "登录后，同账号设备可直接连接本机。"
-                        state.identities().all { it.kind == SourceKind.Tailscale } -> "同账号设备可从设备列表通过 Tailscale 连接本机。"
-                        else -> "本机尚未登记，请查看服务器状态。"
-                    },
-                    PhoneType.small, c.onSurface2, Modifier.guide(GuideTargetIds.ASSIST_TS_ONLY),
-                )
-            } else {
-                Column(
-                    Modifier.fillMaxWidth().padding(top = 16.dp).guide(GuideTargetIds.ASSIST_HOST)
-                        .graphicsLayer { alpha = if (state.host.allow) 1f else 0.4f }
-                        .clip(RoundedCornerShape(16.dp)).background(c.surface2),
-                ) {
-                    HostRow(
-                        label = "本机设备 ID",
-                        value = state.host.id,
-                    ) {
-                        PhoneIconButton("copy", size = 34.dp, iconSize = 20.dp, label = "复制设备 ID") {
-                            state.snapshot.phoneHostCopy()?.let { id ->
-                                clipboard.setText(AnnotatedString(id))
-                                state.toast("设备 ID 已复制")
-                            }
-                        }
-                    }
-                }
-                PText(
-                    if (state.host.allow) "设备 ID 由 $home 分配，同账号可直接连接。" else "正在准备本机连接。",
-                    PhoneType.caption,
-                    c.onSurface2,
-                    Modifier.padding(top = 12.dp),
-                )
-            }
-        }
-        ErrorText(state.snapshot.account.notice?.message ?: host?.notice?.message ?: state.actionError)
-        if (state.tsLoggedIn) PhoneCard(Modifier.padding(top = 16.dp).prototypeEnter(2)) {
-            PText(state.snapshot.localTailnetStatus(), PhoneType.caption, c.onSurface2)
         }
     }
 }
@@ -137,16 +99,12 @@ private fun AssistStartButton(state: PhoneUiState, signed: Boolean, modifier: Mo
         PhoneButton("登录后开始远控", modifier) { state.push(PhoneModal.LoginPick()) }
         return
     }
-    PhoneButton("开始远控", modifier, enabled = state.partnerId.isNotBlank()) {
-        val id = state.partnerId.trim()
-        val savedProfileId = state.assistProfileId
-        // 旧记录的来源失效后，必须重新选择，避免同一 ID 被默认归到另一个账号。
-        val needsSourceChoice = if (savedProfileId != null) {
-            state.snapshot.orderedIdentities().none { it.id == savedProfileId && it.source != IdentitySource.Tailscale }
-        } else {
-            state.snapshot.library.devices.any { it.id == id && it.profileId == null }
-        }
-        if (needsSourceChoice) state.push(PhoneModal.Assist(id)) else state.startAssistLookup(id)
+    if (state.snapshot.assistanceProfiles().isEmpty()) {
+        PText("请先登录伙伴所在的服务器", PhoneType.caption, OreachTheme.colors.onSurface2)
+        return
+    }
+    PhoneButton("开始远控", modifier, enabled = state.partnerId.length == 9 && state.snapshot.connection.canStart) {
+        state.startAssistLookup(state.partnerId)
     }
 }
 
@@ -158,24 +116,8 @@ private fun AssistHistoryLinks(state: PhoneUiState, modifier: Modifier) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         DialogLink("最近连接") { state.push(PhoneModal.Recent()) }
-        Box(Modifier.padding(horizontal = 11.dp).width(1.dp).height(16.dp)
+        Box(Modifier.padding(horizontal = 16.dp).width(1.dp).height(16.dp)
             .background(OreachTheme.colors.onSurface3.copy(alpha = 0.5f)))
         DialogLink("收藏设备") { state.push(PhoneModal.Favorites()) }
-    }
-}
-
-@Composable
-private fun HostRow(label: String, value: String, actions: @Composable () -> Unit) {
-    val readableValue = value.chunked(8).joinToString("\u200B")
-    Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            PText(label, PhoneType.caption, OreachTheme.colors.onSurface2)
-            Spacer(Modifier.height(3.dp))
-            PText(readableValue, PhoneType.pageName.copy(fontSize = 18.sp, lineHeight = 22.sp, letterSpacing = 0.5.sp))
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) { actions() }
     }
 }

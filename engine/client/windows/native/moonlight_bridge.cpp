@@ -52,6 +52,7 @@ MoonlightBridge::MoonlightBridge(Events events,Counters& counters,StreamObservat
 MoonlightBridge::~MoonlightBridge() { stop();current=nullptr; }
 MoonlightBridge* MoonlightBridge::active() { return current.load(); }
 int MoonlightBridge::submit(const oreach_media_video_frame_v1& f,uint32_t codec) {
+    if (auto sink = frameSink()) sink->incoming();
     auto frame=std::make_shared<PendingFrame>(f,codec);
     std::unique_lock lock(mutex_);
     wake_.wait(lock,[&]{return stopped_ || !pending_;});
@@ -149,8 +150,10 @@ void MoonlightBridge::presented(AVFrame* frame) {
     auto tag=reinterpret_cast<FrameTag*>(frame->opaque_ref->data);
     if(!tag->accepted.load(std::memory_order_acquire) || tag->presented.exchange(true,std::memory_order_acq_rel))return;
     const auto& record=tag->record;
+    const auto shown = clock_us();
+    if (auto sink = frameSink()) sink->presented(frame, record.index, record.pts, shown);
     ++counters_.presented;
-    {std::lock_guard lock(mutex_);last_pts_=record.pts;last_presented_=clock_us();
+    {std::lock_guard lock(mutex_);last_pts_=record.pts;last_presented_=shown;
         observation_.presented(tag->observation,last_presented_);}
     events_.emit(OREACH_MEDIA_EVENT_FRAME_PRESENTED,record.index,record.pts);
     if(counters_.presented==1 || counters_.presented%30==0)stats();
@@ -178,6 +181,11 @@ void MoonlightBridge::stats() {
 }
 int observed_open_codec(AVCodecContext* context,const AVCodec* codec,AVDictionary** options) {
     if(context)context->flags|=AV_CODEC_FLAG_COPY_OPAQUE;
+    // 显示线程与补偿线程各可持有一对参考帧，为硬解码表面池预留对应的槽位。
+    if (context && context->hw_device_ctx) {
+        auto* bridge = MoonlightBridge::active();
+        if (bridge && bridge->usesFrameHistory()) context->extra_hw_frames += 4;
+    }
     return avcodec_open2(context,codec,options);
 }
 int observed_send_packet(AVCodecContext* context,const AVPacket* packet) {

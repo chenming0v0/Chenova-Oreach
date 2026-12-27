@@ -1,9 +1,38 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.desktop
 
+import com.sun.jna.platform.win32.Kernel32
+import com.sun.jna.platform.win32.WinBase
+import com.sun.jna.platform.win32.WinError
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+
+/** 安装器按进程发送退出请求，隐藏到托盘后仍走完整的会话收尾流程。 */
+internal suspend fun awaitInstallerExit(lifecycle: DesktopWindowLifecycle) {
+    val kernel = Kernel32.INSTANCE
+    val name = "Local\\Chenova.Oreach.Exit.${ProcessHandle.current().pid()}"
+    val event = kernel.CreateEvent(null, false, false, name) ?: return
+    try {
+        val requested = withContext(Dispatchers.IO) {
+            while (currentCoroutineContext().isActive) {
+                when (kernel.WaitForSingleObject(event, 1000)) {
+                    WinBase.WAIT_OBJECT_0 -> return@withContext true
+                    WinError.WAIT_TIMEOUT -> continue
+                    else -> break
+                }
+            }
+            false
+        }
+        if (requested) lifecycle.exit()
+    } finally {
+        kernel.CloseHandle(event)
+    }
+}
 
 internal suspend fun drainDesktopSession(cleanup: suspend () -> Unit) {
     withTimeoutOrNull(10_000) {

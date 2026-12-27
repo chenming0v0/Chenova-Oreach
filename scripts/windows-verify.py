@@ -17,7 +17,7 @@ from candidate import record as record_candidate
 from common import release_status
 
 VERSION = "0.2.0-control2.1"
-PRODUCT = "ChenovaOreachControl2"
+PRODUCT = "ChenovaOreachControl"
 PREFIX = f"Chenova-Oreach-v{VERSION}-windows-x64"
 
 

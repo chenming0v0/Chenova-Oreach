@@ -1,0 +1,144 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: 01 · 自动化测试
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [dev, main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: oreach-ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  # 主分支保护使用作业标识 branch-policy。
+  branch-policy:
+    outputs:
+      ui: ${{ steps.paths.outputs.ui }}
+      engine: ${{ steps.paths.outputs.engine }}
+      transport: ${{ steps.paths.outputs.transport }}
+      tunnel: ${{ steps.paths.outputs.tunnel }}
+      display: ${{ steps.paths.outputs.display }}
+      feedback: ${{ steps.paths.outputs.feedback }}
+      dll: ${{ steps.paths.outputs.dll }}
+      desktop: ${{ steps.paths.outputs.desktop }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: 核对来源分支
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref_name }}
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+          SOURCE_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [[ "$EVENT" == pull_request ]]; then
+            if [[ "$BASE" == main ]]; then
+              test "$HEAD" = dev && test "$SOURCE_REPO" = "$REPO"
+            fi
+          else
+            [[ "$REF" == dev || "$REF" == main ]]
+          fi
+      - uses: actions/checkout@v4
+        if: github.event_name != 'workflow_dispatch'
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: 选择受影响的专项测试
+        id: paths
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          select_suite() {
+            local suite="$1"
+            shift
+            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+              case "$suite" in
+                ui|engine) echo "$suite=true" >> "$GITHUB_OUTPUT" ;;
+                *) echo "$suite=false" >> "$GITHUB_OUTPUT" ;;
+              esac
+            elif git cat-file -e "$BEFORE^{commit}" 2>/dev/null && git diff --quiet --no-renames "$BEFORE" "$GITHUB_SHA" -- "$@"; then
+              echo "$suite=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "$suite=true" >> "$GITHUB_OUTPUT"
+            fi
+          }
+          select_suite ui app desktopApp androidApp gradle gradlew '*.gradle.kts' gradle.properties
+          select_suite engine engine .github/workflows/engine-control.yml
+          select_suite display virtual-display
+          if [[ "$GITHUB_EVENT_NAME" != push ]]; then
+            select_suite feedback app/src desktopApp/src/{main,test}/kotlin/io/github/chenming0v0/oreach/desktop/media/shared \
+              desktopApp/src/main/kotlin/io/github/chenming0v0/oreach/desktop/DesktopDiagnostics.kt .github/workflows/tailnet-listen-feedback.yml
+            select_suite dll engine/client/windows/src/native.rs engine/media-client/src/ffi.rs \
+              desktopApp/src/main/kotlin/io/github/chenming0v0/oreach/desktop/DesktopDiagnostics.kt \
+              scripts/windows-{smoke.ps1,verify.py} tests/release_media/windows_dll_loading.py .github/workflows/windows-dll-loading.yml
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then exit 0; fi
+          select_suite transport engine/{media-transport,media-api,core,tunnel,native/tsnet,Cargo.toml,Cargo.lock} tests/media/{transport,protocol} .github/workflows/media-transport-control.yml
+          select_suite tunnel engine/{tunnel,native/tsnet,Cargo.toml,Cargo.lock} .github/workflows/tunnel-control.yml
+          select_suite desktop .github/workflows/desktop-input-kotlin-control.yml tests/media/windows-client/kotlin \
+            desktopApp/src/main/kotlin/io/github/chenming0v0/oreach/desktop/media/client \
+            desktopApp/src/test/kotlin/io/github/chenming0v0/oreach/desktop/media/client/DesktopInput{Queue,Mapper}Test.kt \
+            app/src/commonMain/kotlin/io/github/chenming0v0/oreach/{domain,EnginePort.kt} gradle/wrapper gradlew
+  shared-ui:
+    name: 共享界面和状态
+    needs: branch-policy
+    if: needs.branch-policy.outputs.ui == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref_name != 'main' && github.ref_name != 'dev' }}
+      - name: 准备 Android SDK
+        run: sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0'
+      - name: 编译共享界面并运行状态测试
+        run: bash ./gradlew --no-daemon --stacktrace :app:desktopTest
+  engine:
+    needs: branch-policy
+    if: needs.branch-policy.outputs.engine == 'true'
+    name: 跨平台引擎
+    uses: ./.github/workflows/engine-control.yml
+  media-transport:
+    needs: branch-policy
+    if: needs.branch-policy.outputs.transport == 'true'
+    name: 六通道传输
+    uses: ./.github/workflows/media-transport-control.yml
+  tunnel:
+    needs: branch-policy
+    if: needs.branch-policy.outputs.tunnel == 'true'
+    name: 内嵌组网隧道
+    uses: ./.github/workflows/tunnel-control.yml
+  desktop:
+    name: 桌面输入
+    needs: branch-policy
+    if: needs.branch-policy.outputs.desktop == 'true'
+    uses: ./.github/workflows/desktop-input-kotlin-control.yml
+  display:
+    name: 虚拟显示器
+    needs: branch-policy
+    if: needs.branch-policy.outputs.display == 'true'
+    uses: ./.github/workflows/virtual-display-control.yml
+  feedback:
+    name: 监听反馈
+    needs: branch-policy
+    if: needs.branch-policy.outputs.feedback == 'true'
+    uses: ./.github/workflows/tailnet-listen-feedback.yml
+  dll:
+    name: 动态库加载
+    needs: branch-policy
+    if: needs.branch-policy.outputs.dll == 'true'
+    uses: ./.github/workflows/windows-dll-loading.yml

@@ -39,12 +39,13 @@ void emit(Owner& owner, uint32_t kind, int status, uint64_t frame, uint64_t pts,
 }
 }
 using namespace oreach::android;
-extern "C" __attribute__((visibility("default"))) int32_t oreach_media_android_sinks_capabilities_v1(oreach_media_buffer_v1* output, oreach_media_error_v1* error) {
+extern "C" __attribute__((visibility("default"))) int32_t oreach_android_sinks_capabilities_for_size_v1(uint32_t width, uint32_t height, oreach_media_buffer_v1* output, oreach_media_error_v1* error) {
     return guarded(error, OREACH_MEDIA_STAGE_REQUEST, [&] {
-        if (!valid(output) || (output->capacity && !output->data)) return result(error, OREACH_MEDIA_INVALID_INPUT, OREACH_MEDIA_STAGE_REQUEST);
+        if (!valid(output) || (output->capacity && !output->data) || !width || width > 8192 || !height || height > 8192)
+            return result(error, OREACH_MEDIA_INVALID_INPUT, OREACH_MEDIA_STAGE_REQUEST);
         output->written = 0;
         Env env(java_vm); if (!env.env || !methods.selector) return result(error, OREACH_MEDIA_INVALID_STATE, OREACH_MEDIA_STAGE_REQUEST, "先由应用 ClassLoader 调用 NativeBridge.initialize()");
-        auto value = static_cast<jstring>(env->CallStaticObjectMethod(methods.selector, methods.capabilities));
+        auto value = static_cast<jstring>(env->CallStaticObjectMethod(methods.selector, methods.capabilities, jint(width), jint(height)));
         std::string failure = exception(env.env);
         if (!failure.empty()) return result(error, OREACH_MEDIA_NATIVE_FAILURE, OREACH_MEDIA_STAGE_REQUEST, failure);
         std::string json = java_string(env.env, value); if (value) env->DeleteLocalRef(value);
@@ -53,6 +54,9 @@ extern "C" __attribute__((visibility("default"))) int32_t oreach_media_android_s
         if (!json.empty()) std::memcpy(output->data, json.data(), json.size());
         return result(error, 0, OREACH_MEDIA_STAGE_REQUEST);
     });
+}
+extern "C" __attribute__((visibility("default"))) int32_t oreach_media_android_sinks_capabilities_v1(oreach_media_buffer_v1* output, oreach_media_error_v1* error) {
+    return oreach_android_sinks_capabilities_for_size_v1(1280, 720, output, error);
 }
 extern "C" __attribute__((visibility("default"))) int32_t oreach_media_android_sinks_create_v1(
     const oreach_media_platform_binding_v1* binding, const oreach_media_context_v1* context,
@@ -98,6 +102,26 @@ extern "C" __attribute__((visibility("default"))) int32_t oreach_media_android_s
         env->CallVoidMethod(o->bridge, methods.options, value, static_cast<jboolean>(muted)); env->DeleteLocalRef(value);
         std::string failure = exception(env.env); if (!failure.empty()) return result(error, OREACH_MEDIA_NATIVE_FAILURE, OREACH_MEDIA_STAGE_REQUEST, failure);
         o->muted = muted != 0; return result(error, 0, OREACH_MEDIA_STAGE_REQUEST);
+    });
+}
+extern "C" __attribute__((visibility("default"))) int32_t oreach_android_sinks_video_capabilities_v1(
+    uint64_t handle, uint32_t width, uint32_t height, uint32_t fps, uint32_t* capabilities, oreach_media_error_v1* error) {
+    if (capabilities) *capabilities = 0;
+    return guarded(error, OREACH_MEDIA_STAGE_DECODE, [&] {
+        if (!capabilities || !width || width > 8192 || !height || height > 8192 || !fps || fps > 240)
+            return result(error, OREACH_MEDIA_INVALID_INPUT, OREACH_MEDIA_STAGE_DECODE);
+        auto o = lookup(handle); if (!o) return result(error, OREACH_MEDIA_STALE_HANDLE, OREACH_MEDIA_STAGE_DECODE);
+        std::lock_guard<std::mutex> guard(o->video_mutex);
+        if (!o->video_clean) return result(error, OREACH_MEDIA_BUSY, OREACH_MEDIA_STAGE_DECODE);
+        if (o->video_cancelled) return result(error, OREACH_MEDIA_CANCELLED, OREACH_MEDIA_STAGE_DECODE);
+        Env env(o->vm); if (!env.env) return result(error, OREACH_MEDIA_NATIVE_FAILURE, OREACH_MEDIA_STAGE_DECODE);
+        int flags = env->CallIntMethod(o->bridge, methods.video_capabilities, jint(width), jint(height), jint(fps));
+        int rc = call_result(*o, env, flags < 0 ? flags : 0, false, error);
+        if (rc != OREACH_MEDIA_OK) return rc;
+        // Moonlight Java 的 AVC RFI 位为 2，冻结原生 ABI 的 H.264 位为 1，不能直接透传。
+        constexpr int moonlight_rfi_avc = 2;
+        *capabilities = (flags & moonlight_rfi_avc) ? OREACH_MEDIA_VIDEO_CAP_REFERENCE_INVALIDATION_H264 : 0;
+        return result(error, OREACH_MEDIA_OK, OREACH_MEDIA_STAGE_DECODE);
     });
 }
 extern "C" __attribute__((visibility("default"))) int32_t oreach_media_android_sinks_destroy_v1(uint64_t handle, oreach_media_error_v1* error) {

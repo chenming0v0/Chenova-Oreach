@@ -1,0 +1,520 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: 专项 · 原生媒体与双机联调
+on:
+  workflow_dispatch:
+    inputs:
+      clients_expanded_lock:
+        description: 已审核的客户端UCRT64锁路径；首次留空生成待审核快照
+        type: string
+        default: ''
+      sunshine_expanded_lock:
+        description: 已审核的Sunshine UCRT64锁路径
+        type: string
+        default: ''
+      interactive:
+        description: 在桌面运行器上执行双进程串流与原生交互
+        type: boolean
+        default: true
+permissions:
+  contents: read
+env:
+  PYTHONUTF8: '1'
+  PYTHONIOENCODING: utf-8
+  PYTHONDONTWRITEBYTECODE: '1'
+concurrency:
+  group: media-native-control-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  sources-and-sunshine:
+    name: 原生依赖
+    uses: ./.github/workflows/media-source-control.yml
+    with:
+      expanded_lock: ${{ inputs.sunshine_expanded_lock || '' }}
+  windows-wasapi-tone:
+    name: 桌面回环录音
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 准备桌面音频输出设备
+        shell: pwsh
+        run: |
+          $root = Join-Path (Join-Path $env:RUNNER_TEMP 'wasapi-tone-evidence') 'audio-preparation'
+          New-Item -ItemType Directory -Force $root | Out-Null
+          pwsh -NoLogo -NoProfile -NonInteractive -File scripts/media/hosted_desktop/prepare_audio.ps1 -EvidenceRoot $root
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: 安装指定版本的 Rust
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: 验证系统回环录音的立体声测试音
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo +1.100.1 test --manifest-path engine/Cargo.toml --locked --target x86_64-pc-windows-msvc -p oreach-host-windows cloud_wasapi_loopback_records_stereo_test_tone -- --ignored --nocapture
+  windows-native:
+    name: 桌面原生客户端
+    runs-on: windows-2022
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
+        with:
+          msystem: UCRT64
+          update: true
+          path-type: inherit
+          install: >-
+            git patch make perl zstd
+            mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+      - name: 构建原生客户端与完整源码包
+        shell: msys2 {0}
+        env:
+          EXPANDED_LOCK: ${{ inputs.clients_expanded_lock }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ -n "$EXPANDED_LOCK" ]]; then args+=(--expanded-lock "$EXPANDED_LOCK"); fi
+          export OREACH_MSYS2_BASH="$(cygpath -am /usr/bin/bash.exe)"
+          python -B scripts/media/windows_clients.py "${args[@]}"
+      - name: 上传原生客户端
+        uses: actions/upload-artifact@v4
+        with:
+          name: media-native-clients-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/media-release-clients-complete.zip
+          compression-level: 0
+          if-no-files-found: error
+      - name: 安装桌面端 Rust 工具链
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: 验证原生库加载与缓存重启
+        shell: pwsh
+        run: |
+          python -B tests/media/protocol/run_restart_cloud.py --bundle build/media-release-clients --fixtures build/media-clients/native-build/bin --output build/media-hosted-evidence/restart
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo +1.100.1 test --manifest-path engine/Cargo.toml --locked --target x86_64-pc-windows-msvc -p oreach-windows-media --lib
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: 构建桌面被控端工具
+        shell: pwsh
+        run: |
+          cargo +1.100.1 test --manifest-path engine/Cargo.toml --locked --target x86_64-pc-windows-msvc -p oreach-host-windows --lib
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo +1.100.1 test --manifest-path engine/Cargo.toml --locked --target x86_64-pc-windows-msvc -p oreach-host-windows --test host_lifecycle
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo +1.100.1 build --manifest-path engine/Cargo.toml --locked --target x86_64-pc-windows-msvc -p oreach-host-windows --example windows-host-harness
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake -S tests/media/windows-host -B build/host-os-window -G "Visual Studio 17 2022" -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build/host-os-window --config Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force build/media-host-tools | Out-Null
+          Copy-Item engine/target/x86_64-pc-windows-msvc/debug/examples/windows-host-harness.exe build/media-host-tools/
+          Copy-Item build/host-os-window/Release/oreach-host-os-window.exe build/media-host-tools/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: media-host-tools-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/media-host-tools/
+          if-no-files-found: error
+  android-dependencies:
+    name: 安卓原生依赖 · ${{ matrix.abi }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, x86_64]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: 安装云端测试工具
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ffmpeg
+      - name: 安装指定版本的安卓原生开发工具
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"'
+      - name: 构建安卓双端原生库与接口程序
+        env:
+          ABI: ${{ matrix.abi }}
+        run: |
+          set -euo pipefail
+          python3 -B scripts/media/android_dependencies.py --abi "$ABI" --ndk "$ANDROID_HOME/ndk/28.2.13676358" --work "build/media-ndk-$ABI" --output "build/media-release-$ABI"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: media-ndk-${{ matrix.abi }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/media-release-${{ matrix.abi }}-complete.zip
+          compression-level: 0
+          if-no-files-found: error
+  android-client:
+    name: 安卓应用与测试包
+    needs: android-dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS: -C link-arg=-Wl,-z,max-page-size=16384
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref_name != 'main' && github.ref_name != 'dev' }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: media-ndk-x86_64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/incoming/android
+      - name: 准备本次构建的原生库与样本
+        run: python3 -B scripts/media/android_stage.py --archive build/incoming/android/media-release-x86_64-complete.zip --output build/media-runtime --abi x86_64
+      - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00
+        with:
+          go-version: '1.27.4'
+          cache-dependency-path: engine/native/tsnet/go.sum
+      - name: 安装安卓应用构建工具
+        run: |
+          sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          rustup toolchain install 1.100.1 --profile minimal --target x86_64-linux-android
+          cargo +1.100.1 install cargo-ndk --version 4.1.2 --locked
+      - name: 编译引擎并生成安卓绑定
+        run: bash scripts/media/android_app.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: media-android-client-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            androidApp/build/outputs/apk/debug/androidApp-debug.apk
+            androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk
+  android-host-pair:
+    name: 安卓双机远控
+    needs: [android-client]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 检出指定版本的后端
+        uses: actions/checkout@v4
+        with:
+          repository: chenming0v0/Chenova-Onexus
+          ref: 012538b12decc6b16ce09b2f1e9fbf7b61c7edfe
+          path: onexus-source
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: media-android-client-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/incoming/android-client
+      - name: 编译双机测试所需的后端
+        shell: bash
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/onexus-target
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.100.1 --profile minimal
+          cargo +1.100.1 build --locked --release --manifest-path "$GITHUB_WORKSPACE/onexus-source/Cargo.toml" --package onexus-server --bin onexus-server
+          test -x "$CARGO_TARGET_DIR/release/onexus-server"
+      - name: 启动临时后端并注册一次性测试账号
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B tests/media/app/android/onexus_ephemeral.py start --source-root "$GITHUB_WORKSPACE/onexus-source" --binary "$RUNNER_TEMP/onexus-target/release/onexus-server" --private-root "$RUNNER_TEMP/android-host-pair-onexus" --evidence-root "$RUNNER_TEMP/android-host-pair-evidence"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: 安装安卓模拟器镜像并启用硬件加速
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager 'platform-tools' 'emulator' 'system-images;android-34;google_apis;x86_64'
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -e /dev/kvm
+      - name: 验证两台安卓模拟器之间的远控
+        shell: bash
+        env:
+          OREACH_MEDIA_ADVERTISE_IP: 10.0.2.2
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          root="$RUNNER_TEMP/android-host-pair-evidence"
+          mkdir -p "$root"
+          app_apk=build/incoming/android-client/debug/androidApp-debug.apk
+          test_apk=build/incoming/android-client/androidTest/debug/androidApp-debug-androidTest.apk
+          host_avd=oreach-host-api34
+          client_avd=oreach-client-api34
+          host_serial=emulator-5554
+          client_serial=emulator-5556
+          host_pid=
+          client_pid=
+          suite_complete=false
+          cleanup() {
+            rc=$?
+            trap - EXIT
+            set +e
+            python3 -B scripts/media/android_host_pair_cleanup.py stop --root "$root"
+            cleanup_rc=$?
+            : > "$root/emulator-waits.tsv"
+            for role in host client; do
+              if [[ "$role" == host ]]; then pid="$host_pid"; else pid="$client_pid"; fi
+              if [[ -n "$pid" ]]; then
+                if grep -Fxq "$pid" "$root/emulator-stopped-pids.txt"; then
+                  wait "$pid"
+                  wait_rc=$?
+                  printf '%s\t%s\twaited\t%s\n' "$role" "$pid" "$wait_rc" >> "$root/emulator-waits.tsv"
+                else
+                  printf '%s\t%s\tnot-stopped\t-1\n' "$role" "$pid" >> "$root/emulator-waits.tsv"
+                  cleanup_rc=1
+                fi
+              fi
+            done
+            python3 -B scripts/media/android_host_pair_cleanup.py finalize --root "$root" \
+              --business-exit "$rc" --cleanup-exit "$cleanup_rc" --suite-complete "$suite_complete"
+            final_rc=$?
+            # 业务失败码优先保留；清理失败不能把原成功变为假成功。
+            if (( rc != 0 )); then exit "$rc"; fi
+            if (( cleanup_rc != 0 && final_rc == 0 )); then final_rc=1; fi
+            exit "$final_rc"
+          }
+          trap cleanup EXIT
+          # 创建工具与模拟器共用明确目录，避免各自默认配置位置不一致。
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/oreach-host-pair-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'no\n' | avdmanager create avd --force --name "$host_avd" --package 'system-images;android-34;google_apis;x86_64' --device pixel_2 > "$root/avd-host-create.txt" 2>&1
+          printf 'no\n' | avdmanager create avd --force --name "$client_avd" --package 'system-images;android-34;google_apis;x86_64' --device pixel_2 > "$root/avd-client-create.txt" 2>&1
+          test -s "$ANDROID_AVD_HOME/$host_avd.ini"
+          test -s "$ANDROID_AVD_HOME/$client_avd.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds > "$root/avd-list.txt"
+          grep -Fxq "$host_avd" "$root/avd-list.txt"
+          grep -Fxq "$client_avd" "$root/avd-list.txt"
+          adb start-server
+          python3 -B scripts/media/android_host_pair_cleanup.py launch --root "$root" --role host -- \
+            "$ANDROID_HOME/emulator/emulator" -avd "$host_avd" -port 5554 -no-window -gpu swiftshader_indirect -no-boot-anim -no-snapshot -wipe-data > "$root/emulator-host.log" 2>&1 &
+          host_pid=$!
+          printf '%s\n' "$host_pid" > "$root/emulator-host.pid"
+          python3 -B scripts/media/android_device_readiness.py --serial "$host_serial" --phase boot \
+            --label initial-host --timeout 360 --output "$root/readiness/boot-host"
+          python3 -B scripts/media/android_host_pair_cleanup.py launch --root "$root" --role client -- \
+            "$ANDROID_HOME/emulator/emulator" -avd "$client_avd" -port 5556 -no-window -gpu swiftshader_indirect -no-boot-anim -no-snapshot -wipe-data > "$root/emulator-client.log" 2>&1 &
+          client_pid=$!
+          printf '%s\n' "$client_pid" > "$root/emulator-client.pid"
+          python3 -B scripts/media/android_device_readiness.py --serial "$client_serial" --phase boot \
+            --label initial-client --timeout 360 --output "$root/readiness/boot-client"
+          for serial in "$host_serial" "$client_serial"; do
+            adb -s "$serial" shell settings put global animator_duration_scale 0
+            adb -s "$serial" shell settings put global transition_animation_scale 0
+            adb -s "$serial" shell settings put global window_animation_scale 0
+            api=$(adb -s "$serial" shell getprop ro.build.version.sdk | tr -d '\r')
+            abi=$(adb -s "$serial" shell getprop ro.product.cpu.abi | tr -d '\r')
+            [[ "$api" == 34 && "$abi" == x86_64 ]]
+          done
+          failed=0
+          run_case() {
+            local case_name="$1"
+            local audio="$2"
+            shift 2
+            local case_root="$root/$case_name/audio-$audio"
+            mkdir -p "$case_root"
+            local -a audio_args=()
+            if [[ "$audio" == true ]]; then audio_args+=(--audio); fi
+            if ! python3 -B tests/media/app/android/cloud_pair.py \
+                --host "$host_serial" --client "$client_serial" \
+                --app-apk "$app_apk" --test-apk "$test_apk" \
+                --case "$case_name" --output "$case_root" "$@" "${audio_args[@]}" \
+                > "$case_root/runner.log" 2>&1; then
+              echo "Android 双机用例失败 $case_name (audio=$audio)" >&2
+              failed=1
+            fi
+          }
+          run_case realThirtySecondCaptureAndInputThenRestart true --enable-host-accessibility
+          run_case consentStopAndRotation false
+          run_case frameworkProjectionStopRevokesAndReleasesOwner false
+          run_case deniedConsentNeverBecomesReady false
+          run_case cancelPermissionWaitRejectsOldSession false
+          run_case consumedApi34ConsentCannotCreateAnotherDisplay false
+          run_case formalPhoneAppCaptureInputAndRestart false --enable-host-accessibility
+          run_case realSessionVolumeControl true --enable-host-accessibility
+          run_case realSessionVolumeViewOnly true --view-only
+          run_case realSessionVolumeNoAudio false --enable-host-accessibility
+          run_case realSystemPipControl true --enable-host-accessibility
+          run_case realSystemPipWatch true --view-only --enable-host-accessibility
+          suite_complete=true
+          exit "$failed"
+      - name: 关闭临时后端并清理账号数据
+        if: always()
+        shell: bash
+        run: |
+          python3 -B tests/media/app/android/onexus_ephemeral.py cleanup --private-root "$RUNNER_TEMP/android-host-pair-onexus" --evidence-root "$RUNNER_TEMP/android-host-pair-evidence"
+  windows-s1-runtime:
+    name: 桌面串流运行时
+    if: inputs.interactive
+    needs: [windows-native, sources-and-sunshine]
+    runs-on: windows-2022
+    timeout-minutes: 150
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/engine/target
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+      CARGO_TERM_COLOR: never
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          architecture: x64
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref_name != 'main' && github.ref_name != 'dev' }}
+      - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00
+        with:
+          go-version: '1.27.4'
+          cache-dependency-path: engine/native/tsnet/go.sum
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: 准备桌面串流构建工具
+        run: |
+          sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B engine/native/tsnet/ci/windows_toolchain.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $visualStudio = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$visualStudio) { throw '缺少 MSVC 工具链' }
+          $toolset = Get-ChildItem (Join-Path $visualStudio 'VC/Tools/MSVC') -Directory | Sort-Object Name -Descending | Select-Object -First 1
+          (Join-Path $toolset.FullName 'bin/Hostx64/x64') | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - uses: actions/download-artifact@v4
+        with:
+          name: media-native-clients-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/s1-incoming/media-native-clients
+      - uses: actions/download-artifact@v4
+        with:
+          name: media-windows-sunshine-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/s1-incoming/media-windows-sunshine
+      - uses: actions/download-artifact@v4
+        with:
+          name: media-host-tools-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/s1-host-tools
+      - name: 构建引擎、绑定和桌面串流运行时
+        run: |
+          python -B scripts/media/windows_s1_build.py --incoming build/s1-incoming --producer-run "$env:GITHUB_RUN_ID" --producer-attempt "$env:GITHUB_RUN_ATTEMPT" --os-window build/s1-host-tools/oreach-host-os-window.exe --output build/windows-s1-runtime --evidence build/s1-build-evidence
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: media-windows-s1-runtime-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/windows-s1-runtime/
+          include-hidden-files: true
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+  windows-s1:
+    name: 桌面双进程串流
+    needs: windows-s1-runtime
+    if: inputs.interactive
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          architecture: x64
+      - uses: actions/download-artifact@v4
+        with:
+          name: media-windows-s1-runtime-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/windows-s1-runtime
+      - name: 准备桌面环境与音频设备
+        run: |
+          python -B scripts/media/hosted_desktop/prepare.py --output build/windows-s1-preparation --tools-root (Join-Path $env:RUNNER_TEMP 'oreach-s1-tools')
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: 验证双进程串流和输入回执
+        run: |
+          python -B tests/media/windows-host/hosted_pair.py run --bundle build/windows-s1-runtime --preparation build/windows-s1-preparation --os-window build/windows-s1-runtime/tools/oreach-host-os-window.exe --private (Join-Path $env:RUNNER_TEMP 'oreach-s1-private') --output build/windows-s1-evidence
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+  interactive:
+    name: 桌面双端交互
+    needs: [windows-native, sources-and-sunshine]
+    if: inputs.interactive
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: media-native-clients-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/incoming/clients
+      - uses: actions/download-artifact@v4
+        with:
+          name: media-windows-sunshine-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/incoming/sunshine
+      - uses: actions/download-artifact@v4
+        with:
+          name: media-host-tools-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/host-tools
+      - name: 准备同一提交的双端运行包
+        shell: pwsh
+        run: python -B scripts/media/prepare_interactive.py --incoming build/incoming --output build/interactive-input
+      - name: 准备桌面、音频和文字识别工具
+        shell: pwsh
+        run: |
+          python -B scripts/media/hosted_desktop/prepare.py --output build/media-interactive-preparation --tools-root (Join-Path $env:RUNNER_TEMP 'oreach-hosted-tools')
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: 验证配对、音视频、文字识别与输入
+        shell: pwsh
+        run: |
+          python -B scripts/media/cloud_interactive.py --clients build/interactive-input/clients --sunshine build/interactive-input/install --harness build/host-tools/windows-host-harness.exe --os-window build/host-tools/oreach-host-os-window.exe --tooling-manifest build/media-interactive-preparation/tooling-manifest.json --preparation build/media-interactive-preparation --output build/media-interactive-evidence
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: 验证缓存配对与原生客户端重启
+        shell: pwsh
+        run: |
+          python -B tests/media/protocol/cached_restart_cloud.py run --inputs build/interactive-input --preparation build/media-interactive-preparation --output build/media-cached-restart-evidence --private (Join-Path $env:RUNNER_TEMP 'cached-restart-private')
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }

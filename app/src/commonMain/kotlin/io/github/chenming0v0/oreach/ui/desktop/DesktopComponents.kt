@@ -101,7 +101,7 @@ data class DesktopPalette(
 @Composable
 fun desktopPalette(): DesktopPalette {
     val c = OreachTheme.colors
-    return if (c.isDark) DesktopPalette(Color(0xFF141416), Color(0xFF0B0B0C), Color(0x14FFFFFF))
+    return if (c.isDark) DesktopPalette(Color(0xFF141416), Color(0xFF0B0B0C), Color(0x0FFFFFFF))
     else DesktopPalette(Color(0xFFECEFF3), Color(0xFFF7F9FB), Color(0x0D000000))
 }
 
@@ -115,13 +115,15 @@ fun DTxt(
     maxLines: Int = Int.MAX_VALUE,
     overflow: TextOverflow = TextOverflow.Clip,
     align: TextAlign = TextAlign.Start,
-    family: FontFamily = FontFamily.SansSerif,
+    family: FontFamily = OreachTheme.type.fontFamily,
     lineHeight: TextUnit = size * 1.45f,
+    letterSpacing: TextUnit = TextUnit.Unspecified,
 ) {
     BasicText(
         text = text,
         modifier = modifier,
-        style = TextStyle(color = color, fontSize = size, fontWeight = weight, fontFamily = family, textAlign = align, lineHeight = lineHeight),
+        style = TextStyle(color = color, fontSize = size, fontWeight = weight, fontFamily = family, textAlign = align,
+            lineHeight = lineHeight, letterSpacing = letterSpacing),
         maxLines = maxLines,
         overflow = overflow,
         softWrap = maxLines != 1,
@@ -261,20 +263,27 @@ fun DSecondaryButton(
 fun DSmallButton(
     text: String,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    leadingIcon: String? = null,
     onClick: () -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
     val c = OreachTheme.colors
     Box(
-        modifier.prototypePress(source, true, OreachMotion.pressScale)
+        modifier.desktopButtonSemantics(rememberUpdatedState(enabled), rememberUpdatedState(onClick))
+            .prototypePress(source, enabled, OreachMotion.buttonScale)
             .height(36.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(c.surface2)
-            .clickable(source, null, onClick = onClick)
+            .clickable(source, null, enabled = enabled, onClick = onClick)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
-        DTxt(text, size = 14.sp, weight = FontWeight.Medium)
+        val tint = if (enabled) c.onSurface else c.onSurface3
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            leadingIcon?.let { DIcon(it, 16.dp, tint, 1.8f) }
+            DTxt(text, color = tint, size = 14.sp, weight = FontWeight.Medium, maxLines = 1)
+        }
     }
 }
 
@@ -295,7 +304,7 @@ fun DIconButton(
     val bg by animateColorAsState(if (pressed) c.surfacePressed else if (hovered) palette.hover else Color.Transparent, tween(200), label = "icon-background")
     Box(
         Modifier.size(size).prototypePress(source, enabled = onClick != null, scale = OreachMotion.iconScale)
-            .clip(RoundedCornerShape(10.dp)).background(bg).hoverable(source, onClick != null)
+            .clip(RoundedCornerShape(size / 2)).background(bg).hoverable(source, onClick != null)
             .then(if (onClick != null) Modifier.clickable(source, null, role = Role.Button, onClick = onClick) else Modifier)
             .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier),
         contentAlignment = Alignment.Center,
@@ -308,7 +317,7 @@ fun DTag(text: String, color: Color) {
         Modifier
             .height(20.dp)
             .clip(RoundedCornerShape(6.dp))
-            .background(color.copy(alpha = 0.16f))
+            .background(color.copy(alpha = 0.15f))
             .padding(horizontal = 7.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -422,7 +431,7 @@ fun DTextField(
         textStyle = TextStyle(
             color = c.onSurface,
             fontSize = if (mono) 13.5.sp else 16.sp,
-            fontFamily = if (mono) FontFamily.Monospace else FontFamily.SansSerif,
+            fontFamily = if (mono) OreachTheme.type.monospace else OreachTheme.type.fontFamily,
             lineHeight = if (mono) 20.sp else 22.sp,
         ),
         singleLine = singleLine,
@@ -433,7 +442,7 @@ fun DTextField(
         decorationBox = { inner ->
             Box(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart) {
                 if (value.isEmpty()) {
-                    DTxt(placeholder, color = c.onSurface3, size = if (mono) 13.5.sp else 16.sp, family = if (mono) FontFamily.Monospace else FontFamily.SansSerif)
+                    DTxt(placeholder, color = c.onSurface3, size = if (mono) 13.5.sp else 16.sp, family = if (mono) OreachTheme.type.monospace else OreachTheme.type.fontFamily)
                 }
                 Box(if (singleLine) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().padding(top = 13.dp)) { inner() }
             }
@@ -443,7 +452,7 @@ fun DTextField(
 
 @Composable
 fun DField(label: String, content: @Composable () -> Unit) {
-    Column(Modifier.padding(horizontal = 24.dp, vertical = 7.dp)) {
+    Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 14.dp)) {
         DTxt(label, color = OreachTheme.colors.onSurface2, size = 14.sp, modifier = Modifier.padding(bottom = 8.dp))
         content()
     }
@@ -506,7 +515,7 @@ fun DFingerprint(fp: String, modifier: Modifier = Modifier) {
         groups.chunked(4).forEach { row ->
             Row(Modifier.fillMaxWidth().heightIn(min = 26.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 row.forEach { g ->
-                    DTxt(g, modifier = Modifier.padding(horizontal = 7.dp), size = 14.5.sp, family = FontFamily.Monospace, color = OreachTheme.colors.onSurface)
+                    DTxt(g, modifier = Modifier.padding(horizontal = 7.dp), size = 14.5.sp, family = OreachTheme.type.monospace, color = OreachTheme.colors.onSurface)
                 }
             }
         }
@@ -546,13 +555,12 @@ fun DArt(modifier: Modifier = Modifier, portrait: Boolean = false, shot: Boolean
 
 @Composable
 fun DToast(message: String) {
-    val c = OreachTheme.colors
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
         Box(
             Modifier
-                .padding(bottom = 36.dp)
+                .padding(start = 24.dp, end = 24.dp, bottom = 36.dp)
                 .clip(RoundedCornerShape(20.dp))
-                .background(if (c.isDark) Color(0xF0262626) else Color(0xF03A3A3A))
+                .background(Color(0xF0242424))
                 .padding(horizontal = 18.dp, vertical = 11.dp),
         ) {
             DTxt(message, color = Color.White, size = 14.sp, align = TextAlign.Center)
@@ -586,7 +594,7 @@ fun DPageTitle(title: String, modifier: Modifier = Modifier, desktopStyle: Boole
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         DTxt(title, modifier = Modifier.semantics { heading() }, size = if (desktopStyle) 28.sp else 30.sp,
-            weight = FontWeight.Bold, lineHeight = if (desktopStyle) 38.sp else 43.5.sp)
+            weight = FontWeight.Bold, lineHeight = if (desktopStyle) 38.sp else 43.5.sp, letterSpacing = 0.5.sp)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), content = right)
     }
 }

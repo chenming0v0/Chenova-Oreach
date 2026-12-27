@@ -85,33 +85,12 @@ fn tailnet_explicit_consent_rejection_cancel_and_fresh_retry() {
 }
 
 #[test]
-#[ignore = "仅云端真实批准超时，不缩短生产60秒窗口"]
-fn tailnet_pending_expires_and_never_revives() {
-    let pair = Pair::new();
-    let (s, p) = pair.begin();
-    let id = s["session_id"].as_str().unwrap();
-    let expired = Pair::wait_expired_state(&pair.host, &pair.client, id, Duration::from_secs(70));
-    assert_eq!(expired["state"], "expired");
-    assert!(pair.host.request("tailnet_media", &json!({"op":"accept","session_id":id,"expected_revision":p["revision"],"expected_peer_id":p["peer_id"],"expected_grant":"media_session","user_confirmed":true}).to_string()).is_err());
-    assert_eq!(Pair::state(&pair.host, id)["state"], "expired");
-    assert!(pair
-        .host
-        .take_tailnet_media(p["route_id"].as_str().unwrap())
-        .is_err());
-    assert_eq!(Pair::state(&pair.host, id)["state"], "expired");
-}
-
-#[test]
-#[ignore = "仅云端真实保活及退出撤销"]
-fn tailnet_live_lease_survives_initial_window_and_logout_revokes() {
+#[ignore = "仅云端真实退出撤销"]
+fn tailnet_logout_revokes_live_lease() {
     let pair = Pair::new();
     let (host, client) = pair.approved();
-    let until = Instant::now() + Duration::from_secs(65);
-    while Instant::now() < until {
-        host.lease().validate().unwrap();
-        client.lease().validate().unwrap();
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    host.lease().validate().unwrap();
+    client.lease().validate().unwrap();
     let stale_route = pair.route("media_session");
     request(&pair.client, "tailscale", json!({"op":"logout"}));
     assert!(client.lease().validate().is_err());

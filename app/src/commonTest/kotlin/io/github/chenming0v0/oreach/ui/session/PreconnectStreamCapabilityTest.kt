@@ -37,7 +37,7 @@ class PreconnectStreamCapabilityTest {
             for (target in listOf(PRECONNECT_DEVICE.copy(id = "other"), PRECONNECT_DEVICE.copy(profileId = "profile-b"))) {
                 val editor = binding.editor(target, failed = true)
                 assertNull(editor.capability)
-                assertTrue(editor.hint.contains("偏好"))
+                assertEquals(StreamPreference(), editor.preference)
                 assertTrue(editor.fpsChoices().all { it.enabled })
             }
             val oldEditor = binding.editor(failed = true)

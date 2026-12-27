@@ -47,11 +47,6 @@
       "type": "integer",
       "const": 1
     },
-    "SecretPin": {
-      "type": "string",
-      "pattern": "^[0-9]{4}$",
-      "writeOnly": true
-    },
     "MediaRole": {
       "type": "string",
       "enum": [
@@ -1067,6 +1062,42 @@
           "additionalProperties": false,
           "required": [
             "kind",
+            "x",
+            "y",
+            "reference_width",
+            "reference_height"
+          ],
+          "properties": {
+            "kind": {
+              "const": "mouse_virtual"
+            },
+            "x": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "y": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "reference_width": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32767
+            },
+            "reference_height": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32767
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
             "button",
             "action"
           ],
@@ -1309,43 +1340,13 @@
         }
       }
     },
-    "PairingPin": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "schema_version",
-        "media_id",
-        "generation",
-        "attempt_id",
-        "pin"
-      ],
-      "properties": {
-        "schema_version": {
-          "$ref": "#/$defs/SchemaVersion"
-        },
-        "media_id": {
-          "$ref": "#/$defs/MediaSessionId"
-        },
-        "generation": {
-          "$ref": "#/$defs/Generation"
-        },
-        "attempt_id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "pin": {
-          "$ref": "#/$defs/SecretPin"
-        }
-      }
-    },
     "PairPrepare": {
       "type": "object",
       "additionalProperties": false,
       "required": [
         "client_unique_id",
         "client_name",
-        "pin"
+        "client_certificate"
       ],
       "properties": {
         "client_unique_id": {
@@ -1358,8 +1359,10 @@
           "minLength": 1,
           "maxLength": 128
         },
-        "pin": {
-          "$ref": "#/$defs/SecretPin"
+        "client_certificate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384
         }
       }
     },
@@ -1385,11 +1388,17 @@
           "type": "object",
           "additionalProperties": false,
           "required": [
-            "kind"
+            "kind",
+            "server_certificate"
           ],
           "properties": {
             "kind": {
               "const": "armed"
+            },
+            "server_certificate": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 16384
             }
           }
         },
@@ -1545,6 +1554,78 @@
         }
       }
     },
+    "ClientReceptionStatistics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stream_instance",
+        "width",
+        "height",
+        "video_bytes",
+        "sample_monotonic_us",
+        "round_trip_ms",
+        "packet_loss_percent"
+      ],
+      "properties": {
+        "stream_instance": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "video_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "sample_monotonic_us": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "round_trip_ms": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "packet_loss_percent": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "local_cursor": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
     "MediaStatistics": {
       "type": "object",
       "additionalProperties": false,
@@ -1669,6 +1750,16 @@
               "type": "null"
             }
           ]
+        },
+        "reception": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ClientReceptionStatistics"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       }
     },
@@ -1722,6 +1813,16 @@
           "anyOf": [
             {
               "$ref": "#/$defs/Application"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "display": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DisplayInfo"
             },
             {
               "type": "null"
@@ -2297,8 +2398,7 @@
         "schema_version",
         "attempt",
         "client_unique_id",
-        "client_name",
-        "pin"
+        "server_certificate"
       ],
       "properties": {
         "schema_version": {
@@ -2310,11 +2410,10 @@
         "client_unique_id": {
           "type": "string"
         },
-        "client_name": {
-          "type": "string"
-        },
-        "pin": {
-          "$ref": "#/$defs/SecretPin"
+        "server_certificate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384
         }
       }
     },
@@ -2473,7 +2572,6 @@
             "InputBatchRequest",
             "InputAccepted",
             "AttemptKey",
-            "PairingPin",
             "PairPrepare",
             "PairingPayload",
             "PairingMessage",
@@ -2481,6 +2579,7 @@
             "OperationKind",
             "OperationState",
             "OperationSnapshot",
+            "ClientReceptionStatistics",
             "MediaStatistics",
             "MediaSnapshot",
             "MediaEventKind",
@@ -3103,22 +3202,6 @@
           "if": {
             "properties": {
               "type": {
-                "const": "PairingPin"
-              }
-            }
-          },
-          "then": {
-            "properties": {
-              "value": {
-                "$ref": "#/$defs/PairingPin"
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "type": {
                 "const": "PairPrepare"
               }
             }
@@ -3223,6 +3306,22 @@
             "properties": {
               "value": {
                 "$ref": "#/$defs/OperationSnapshot"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "ClientReceptionStatistics"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/ClientReceptionStatistics"
               }
             }
           }

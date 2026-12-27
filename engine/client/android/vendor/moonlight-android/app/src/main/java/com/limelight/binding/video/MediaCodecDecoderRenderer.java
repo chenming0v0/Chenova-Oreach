@@ -1011,6 +1011,11 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         });
     }
 
+    // Oreach：让纹理输出保留精确票据；默认行为与上游一致。
+    protected void renderOutputBuffer(int index, long presentationTimeUs, long renderTimeNs) {
+        videoDecoder.releaseOutputBuffer(index, renderTimeNs);
+    }
+
     private void startRendererThread()
     {
         rendererThread = new Thread() {
@@ -1043,12 +1048,12 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                                         prefs.framePacing == PreferenceConfiguration.FRAME_PACING_CAP_FPS) {
                                     // In max smoothness or cap FPS mode, we want to never drop frames
                                     // Use a PTS that will cause this frame to never be dropped
-                                    videoDecoder.releaseOutputBuffer(lastIndex, 0);
+                                    renderOutputBuffer(lastIndex, presentationTimeUs, 0);
                                 }
                                 else {
                                     // Use a PTS that will cause this frame to be dropped if another comes in within
                                     // the same V-sync period
-                                    videoDecoder.releaseOutputBuffer(lastIndex, System.nanoTime());
+                                    renderOutputBuffer(lastIndex, presentationTimeUs, System.nanoTime());
                                 }
 
                                 activeWindowVideoStats.totalFramesRendered++;

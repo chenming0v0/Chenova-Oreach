@@ -34,7 +34,7 @@ def source_manifest(root, source_sha, app_apk, test_apk):
                  'app/src/commonMain/kotlin/io/github/chenming0v0/oreach/ui/phone/business/PhoneRouteModals.kt',
                  'androidApp/src/main/kotlin/io/github/chenming0v0/oreach/android/media/AndroidCaptureControls.kt',
                  'tests/media/app/android/cloud_pair.py', 'tests/media/app/android/formal_evidence.py',
-                 '.github/workflows/media-control2.yml'):
+                 '.github/workflows/media-control.yml'):
         files.add(root / name)
     digest = lambda path: hashlib.sha256(Path(path).read_bytes()).hexdigest()
     return {'source_sha': source_sha, 'app_apk_sha256': digest(app_apk), 'test_apk_sha256': digest(test_apk),

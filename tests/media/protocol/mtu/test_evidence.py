@@ -7,7 +7,6 @@ import tempfile
 import unittest
 from capture_rules import bind_source, check_rows, endpoint, load_mapping, payload_bound
 from native_evidence import MODES, verify_native
-from source_patch import digest
 from test_source_evidence import SourceTests
 
 IDENTITY = {'source_sha': 'a' * 40, 'run_id': '438', 'run_attempt': '1'}
@@ -88,35 +87,35 @@ class CaptureTests(unittest.TestCase):
 
     def test_endpoint_log_and_source_identity_are_required(self):
         source = {'passed': True, 'kind': 'verified-production-packet-source',
-                  'reference_sha256': 'r', **IDENTITY}
-        bind_source(source, IDENTITY, 'r')
+                  'reference_bytes': 120, **IDENTITY}
+        bind_source(source, IDENTITY, 120)
         for key, value in [('passed', False), ('source_sha', 'b' * 40), ('run_id', '439'),
-                           ('run_attempt', '2'), ('reference_sha256', 'old')]:
+                           ('run_attempt', '2'), ('reference_bytes', 121)]:
             with self.assertRaises(ValueError):
-                bind_source({**source, key: value}, IDENTITY, 'r')
+                bind_source({**source, key: value}, IDENTITY, 120)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             f = flow('audio', 'host_to_client')
             trace = json.dumps({'kind': 'observed-media-endpoint', **IDENTITY, 'flow': f}).encode()
             (root / 'endpoints.jsonl').write_bytes(trace)
             mapping = {'schema': 1, 'kind': 'observed-media-endpoint-map', **IDENTITY,
-                       'pcap_sha256': 'pcap', 'endpoint_log': {'path': 'endpoints.jsonl', 'sha256': digest(trace)},
+                       'pcap_bytes': 506, 'endpoint_log': {'path': 'endpoints.jsonl', 'size': len(trace)},
                        'flows': [{'line': 1, 'flow': f}]}
             p = root / 'map.json'
             p.write_text(json.dumps(mapping))
-            self.assertEqual(len(load_mapping(p, IDENTITY, 'pcap')), 1)
+            self.assertEqual(len(load_mapping(p, IDENTITY, 506)), 1)
             bad = copy.deepcopy(mapping)
             bad['flows'][0]['flow']['direction'] = 'client_to_host'
             p.write_text(json.dumps(bad))
             with self.assertRaises(ValueError):
-                load_mapping(p, IDENTITY, 'pcap')
+                load_mapping(p, IDENTITY, 506)
             p.write_text(json.dumps(mapping))
             (root / 'endpoints.jsonl').write_bytes(trace + b' ')
             with self.assertRaises(ValueError):
-                load_mapping(p, IDENTITY, 'pcap')
+                load_mapping(p, IDENTITY, 506)
             (root / 'endpoints.jsonl').unlink()
             with self.assertRaises(FileNotFoundError):
-                load_mapping(p, IDENTITY, 'pcap')
+                load_mapping(p, IDENTITY, 506)
 
 
 class NativeEvidenceTests(unittest.TestCase):

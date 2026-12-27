@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -54,7 +55,7 @@ import io.github.chenming0v0.oreach.ui.theme.*
 @Composable
 internal fun DeviceInfoContent(model: DesktopModel, m: DeviceInfoModal) {
     val c = OreachTheme.colors
-    val d = model.device(m.deviceId) ?: return
+    val d = model.device(m.deviceId) ?: model.local.takeIf { it.id == m.deviceId } ?: return
     DialogTitle(d.name)
     DialogDesc("${when (d.os) { "win" -> "Windows"; "android" -> "Android"; else -> "系统未知" }} · ${if (d.online) "在线" else (d.seen ?: "离线")}")
     val address = model.snapshot.tailnetAddress(d.did, d.profileId)
@@ -110,14 +111,13 @@ internal fun ColumnScope.ToolsContent(model: DesktopModel, m: ToolsModal) {
     )
     DDialogBody {
         tools.forEachIndexed { index, (key, icon, label) ->
-            if (index > 0) DDivider(Modifier.padding(start = 18.dp))
             val enabled = if (key == "wake") !d.online else d.online
             val disabledSemantics = if (enabled) Modifier else Modifier.semantics {
                 role = Role.Button
                 contentDescription = label
                 disabled()
             }
-            DHoverBox(Modifier.fillMaxWidth().height(66.dp).then(disabledSemantics), shape = RoundedCornerShape(8.dp), enabled = enabled, onClick = if (enabled) {
+            DHoverBox(Modifier.fillMaxWidth().height(66.dp).then(disabledSemantics), shape = RoundedCornerShape(0.dp), enabled = enabled, onClick = if (enabled) {
                 {
                     if (key == "view") {
                         model.dismiss(m)
@@ -125,12 +125,13 @@ internal fun ColumnScope.ToolsContent(model: DesktopModel, m: ToolsModal) {
                     } else model.submit(m, UiAction.Unsupported(label))
                 }
             } else null) {
-                Row(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { DIcon(icon, 22.dp, if (enabled) c.onSurface else c.onSurface3, 1.7f) }
-                    Spacer(Modifier.width(12.dp))
-                    DTxt(label, modifier = Modifier.weight(1f), color = if (enabled) c.onSurface else c.onSurface3, size = 16.sp)
+                Row(Modifier.fillMaxSize().alpha(if (enabled) 1f else 0.45f).padding(start = 24.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { DIcon(icon, 22.dp, c.onSurface, 1.7f) }
+                    Spacer(Modifier.width(14.dp))
+                    DTxt(label, modifier = Modifier.weight(1f), color = c.onSurface, size = 16.sp, weight = FontWeight.Medium)
                     DIcon("chev-r", 18.dp, c.onSurface3, 1.8f)
                 }
+                if (index > 0) DDivider(Modifier.align(Alignment.TopStart).padding(start = 18.dp))
             }
         }
     }

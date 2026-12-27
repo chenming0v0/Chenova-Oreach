@@ -10,7 +10,7 @@ from client_stream_exports import ROOT, check_library, require_hosted
 from restart_test_log import test_summary
 
 sys.path.insert(0, str(ROOT / 'tests/media/transport'))
-from cloud_evidence import checksums, sha
+from cloud_evidence import checksums, file_size
 sys.path.insert(0, str(ROOT / 'scripts/media'))
 from prepare_interactive import verify
 
@@ -45,7 +45,7 @@ def run(args):
         verify(bundle)
         runtime = bundle / 'native'
         fixtures = args.fixtures.resolve()
-        result['sources'] = {name: sha(ROOT / name) for name in (
+        result['sources'] = {name: file_size(ROOT / name) for name in (
             'engine/Cargo.lock', 'engine/media-client/Cargo.toml',
             'engine/media-client/src/session.rs', 'engine/media-client/src/stream_restart.rs',
             'engine/media-client/src/ffi.rs', 'tests/media/protocol/CMakeLists.txt',
@@ -56,7 +56,7 @@ def run(args):
                      'OREACH_WINDOWS_MEDIA_LIBRARY': runtime / 'oreach_windows_media.dll',
                      'OREACH_RESTART_MOCK_LIBRARY': fixtures / 'oreach_restart_mock.dll',
                      'OREACH_RESTART_LEGACY_LIBRARY': fixtures / 'oreach_restart_legacy.dll'}
-        result['libraries'] = {name: {'path': str(path), 'sha256': sha(path)} for name, path in libraries.items()}
+        result['libraries'] = {name: {'path': str(path), 'size': file_size(path)} for name, path in libraries.items()}
         # Python 的安全 DLL 搜索目录和 Rust 子进程的 PATH 使用同一套固定依赖。
         with os.add_dll_directory(str(runtime)):
             result['exports'] = {name: check_library(libraries[name], legacy='LEGACY' in name)

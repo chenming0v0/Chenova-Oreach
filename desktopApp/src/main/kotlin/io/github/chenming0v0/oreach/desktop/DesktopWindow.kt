@@ -5,6 +5,7 @@ import androidx.compose.foundation.window.WindowDraggableArea
 import androidx.compose.ui.window.WindowPlacement
 import io.github.chenming0v0.oreach.ui.integration.*
 import io.github.chenming0v0.oreach.domain.LocalDevice
+import io.github.chenming0v0.oreach.domain.StreamConfigurationOwner
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
@@ -29,11 +30,16 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
+import androidx.compose.ui.window.isTraySupported
 import androidx.compose.ui.window.rememberWindowState
 import io.github.chenming0v0.oreach.ui.theme.oreachBrandLogoPainter
 import io.github.chenming0v0.oreach.ui.desktop.DesktopRoot
 import io.github.chenming0v0.oreach.ui.desktop.DesktopSystemSettingsPort
+import io.github.chenming0v0.oreach.ui.desktop.LocalDesktopVirtualDisplayStatus
 import io.github.chenming0v0.oreach.desktop.settings.createWindowsSystemSettings
+import com.sun.jna.Native
+import com.sun.jna.platform.win32.User32
+import com.sun.jna.platform.win32.WinDef.HWND
 import java.awt.Rectangle
 import java.awt.Robot
 import java.nio.file.Files
@@ -53,7 +59,7 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
     var closeRequested = false
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Swing)
     val platform = WindowsMediaPlatformPort(NativeSharedMediaBackend(engine), WindowsSharedSurfaceFactory(engine.nativeLibrary),
-        applicationScope, configurationError = engine.mediaConfigurationError)
+        applicationScope, configurationError = engine.mediaConfigurationError, streamConfiguration = StreamConfigurationOwner(secrets))
     val systemSettings = createWindowsSystemSettings(args, secrets)
     val settingsHook = systemSettings?.let { owner -> Thread({
         try { owner.close() } catch (error: Throwable) {
@@ -67,16 +73,25 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
             val firstDraw = remember { CompletableDeferred<Unit>() }
             val media = remember { MediaSessionController(NativeMediaBackend(engine), engine.nativeLibrary, scope) }
             var showMedia by remember { mutableStateOf(false) }
-
-            var closing by remember { mutableStateOf(false) }
-            LaunchedEffect(platform) { platform.load() }
+            var driverStatus by remember { mutableStateOf("正在检查超级屏组件…") }
+            val trayAvailable = remember { args.mode == LaunchMode.NORMAL && isTraySupported }
+            LaunchedEffect(engine) {
+                driverStatus = try {
+                    if (engine.prepareSuperScreen()) "已就绪，账号设备连接可使用超级屏"
+                    else "当前安装未提供可用的超级屏组件"
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    "启动时未能准备超级屏：${DesktopDiagnostics.message(error)}"
+                }
+                platform.load()
+            }
             if (showMedia) MediaWindow(media, engine.mediaConfigurationError) {
                 scope.launch { platform.useManual(false); showMedia = false }
             }
             val windowState = rememberWindowState(width = 1200.dp, height = 760.dp)
-            val closeWindow: () -> Unit = {
-                if (!closing) {
-                    closing = true
+            val lifecycle = remember {
+                DesktopWindowLifecycle(trayAvailable) {
                     closeRequested = true
                     armDesktopExitDeadline()
                     scope.launch {
@@ -92,24 +107,44 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
                     }
                 }
             }
-            val currentClose = androidx.compose.runtime.rememberUpdatedState(closeWindow)
-            val windowActions = remember(windowState) { UiWindowActions { action ->
+            val typography = remember { desktopPrototypeTypography() }
+            val icon = oreachBrandLogoPainter()
+            if (trayAvailable) {
+                DesktopTray(icon, lifecycle)
+                LaunchedEffect(lifecycle) { awaitInstallerExit(lifecycle) }
+            }
+            val windowActions = remember(windowState, lifecycle) { UiWindowActions { action ->
                 when (action) {
                     UiWindowAction.Minimize -> { windowState.isMinimized = true; UiResult.Completed("窗口已最小化") }
                     UiWindowAction.ToggleMaximize -> {
                         windowState.placement = if (windowState.placement == WindowPlacement.Maximized) WindowPlacement.Floating else WindowPlacement.Maximized
                         UiResult.Completed("窗口状态已更新")
                     }
-                    UiWindowAction.Close -> { currentClose.value(); UiResult.Accepted("正在关闭连接与窗口") }
+                    UiWindowAction.Close -> {
+                        lifecycle.closeWindow()
+                        if (trayAvailable) UiResult.Completed("已收进系统托盘") else UiResult.Accepted("正在退出应用")
+                    }
                 }
             } }
+            // 保留 Window 的组合与运行时，隐藏时仍持续监听远控请求。
             Window(
-                onCloseRequest = closeWindow,
+                onCloseRequest = lifecycle::closeWindow,
+                visible = lifecycle.visible,
                 undecorated = true,
                 title = "辰夕易达 · $DISPLAY_VERSION",
-                icon = oreachBrandLogoPainter(),
+                icon = icon,
                 state = windowState,
             ) {
+                LaunchedEffect(lifecycle.activationRequest) {
+                    if (lifecycle.activationRequest > 0 && lifecycle.visible && !lifecycle.exiting) {
+                        windowState.isMinimized = false
+                        window.isMinimized = false
+                        window.isVisible = true
+                        window.toFront()
+                        User32.INSTANCE.SetForegroundWindow(HWND(Native.getWindowPointer(window)))
+                        window.requestFocus()
+                    }
+                }
                 Box(Modifier.fillMaxSize().drawWithContent {
                     drawContent()
                     firstDraw.complete(Unit)
@@ -117,13 +152,16 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
                     val remotePlatform = rememberWindowsRemotePlatform(platform, windowState)
                     androidx.compose.runtime.CompositionLocalProvider(
                         LocalUiRemotePlatform provides remotePlatform,
+                        io.github.chenming0v0.oreach.ui.theme.LocalOreachType provides typography,
                         io.github.chenming0v0.oreach.ui.desktop.LocalDesktopQrEncoder provides ::encodeWindowsLoginQr,
+                        LocalDesktopVirtualDisplayStatus provides driverStatus,
                     ) {
                         DesktopRoot(engine, secrets, officialServer = engine.officialServer,
                             localDevice = LocalDevice((System.getenv("COMPUTERNAME") ?: "Windows").take(64), "windows"),
                             mediaPlatform = platform, mediaContent = { state, modifier -> WindowsMediaContent(platform, state, modifier) },
                             windowActions = windowActions, titleDragArea = { content -> WindowDraggableArea { content() } },
-                            systemSettingsPort = systemSettings ?: DesktopSystemSettingsPort.Unavailable)
+                            systemSettingsPort = systemSettings ?: DesktopSystemSettingsPort.Unavailable,
+                            openSettingsRequest = lifecycle.settingsRequest)
                     }
 
                 }
@@ -159,7 +197,7 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
                         } catch (error: Throwable) {
                             failure.set(error)
                         } finally {
-                            closeWindow()
+                            lifecycle.exit()
                         }
                     }
                 }

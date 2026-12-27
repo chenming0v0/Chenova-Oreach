@@ -8,7 +8,7 @@ import kotlin.test.*
 
 class RemotePipPresentationTest {
     private val options = RemoteSurfaceOptions(true, TouchMode.POINTER, false, true, true,
-        independentPointerEnabled = true, pointerCaptureRequested = true)
+        independentPointerEnabled = true, pointerCaptureRequested = true, keyboardBottomInsetPx = 320)
 
     @Test fun pipAndEntrySuspendAllInputWithoutChangingWatchOrFullscreenPreference() {
         for (watch in listOf(false, true)) {
@@ -26,6 +26,7 @@ class RemotePipPresentationTest {
                 assertFalse(suspended.pointerCaptureRequested)
                 assertFalse(suspended.rightButtonMode)
                 assertFalse(suspended.pinchZoom)
+                assertEquals(0, suspended.keyboardBottomInsetPx)
                 assertEquals(options.touchMode, suspended.touchMode)
                 assertSame(options, options.forPresentation(UiRemotePresentation().withPresentation(original)))
             }

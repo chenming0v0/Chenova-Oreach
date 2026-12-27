@@ -13,6 +13,8 @@ use std::{
 
 pub(crate) struct Record {
     pub request: StreamChangeRequestV2,
+    pub display_id: Option<String>,
+    pub changed_display: Option<DisplayInfo>,
     pub status: StreamStatusV2,
     pub key: StreamKey,
     pub epoch: u64,
@@ -40,6 +42,7 @@ pub(crate) struct StreamState {
     pub ticket: Option<ObservationTicket>,
     pub records: Vec<Record>,
     pub active: Option<usize>,
+    pub bitrate: Option<super::bitrate::LiveBitrate>,
     pub replay: VecDeque<Envelope>,
     pub input_paused: bool,
     pub retiring: bool,
@@ -74,6 +77,7 @@ impl StreamState {
             ticket: None,
             records: vec![],
             active: None,
+            bitrate: None,
             replay: VecDeque::new(),
             input_paused: false,
             retiring: false,

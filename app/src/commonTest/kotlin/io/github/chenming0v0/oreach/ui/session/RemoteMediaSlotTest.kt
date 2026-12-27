@@ -23,18 +23,23 @@ class RemoteMediaSlotTest {
         override fun remove(index: Int, count: Int) = Unit
         override fun onClear() = Unit
     }
-    @Test fun slotPassesOptionsAndKeepsOwnerWhenInputIsDisabled() = runTest {
+    @Test fun slotPassesDisplayAndInputChangesWithoutRemounting() = runTest {
         val clock = BroadcastFrameClock()
         val recomposer = Recomposer(coroutineContext + clock)
         val runner = launch(clock) { recomposer.runRecomposeAndApplyChanges() }
         val composition = Composition(EmptyApplier(), recomposer)
-        val options = mutableStateOf(RemoteSurfaceOptions(true, TouchMode.POINTER, false, false, false))
+        val remote = RemoteSessionState(
+            RemoteSessionInfo("PC", path = RemotePath("LAN", "direct", RemoteSource.SERVER)),
+            RemoteSessionActions(stop = {}),
+            RemoteRuntimeState(active = true, watchOnly = false),
+        )
+        val blocked = mutableStateOf(false)
         var mounted = 0
         var disposed = 0
         var latest: RemoteSurfaceOptions? = null
         try {
             composition.setContent {
-                RemoteMediaSlot(options.value, Modifier) { modifier, received ->
+                RemoteMediaSlot(remoteSurfaceOptions(remote, focused = true, blocked = blocked.value), Modifier) { modifier, received ->
                     assertEquals(Modifier, modifier)
                     latest = received
                     DisposableEffect(Unit) { mounted++; onDispose { disposed++ } }
@@ -42,12 +47,22 @@ class RemoteMediaSlotTest {
             }
             runCurrent()
             assertEquals(1, mounted); assertTrue(requireNotNull(latest).nativePointerEnabled)
-            options.value = options.value.copy(nativePointerEnabled = false)
-            // 用正常快照通知和帧驱动重组，不并用内部手动 applyChanges。
+            assertFalse(requireNotNull(latest).avoidDisplayCutout)
+            remote.notchAdaptive = true
+            // 用正常快照通知和帧驱动重组，验证开关与画面参数使用同一份会话状态。
             Snapshot.sendApplyNotifications()
             runCurrent()
             clock.sendFrame(16_000_000L)
             runCurrent()
+            assertTrue(requireNotNull(latest).avoidDisplayCutout)
+            assertEquals(1, mounted); assertEquals(0, disposed)
+            remote.notchAdaptive = false
+            blocked.value = true
+            Snapshot.sendApplyNotifications()
+            runCurrent()
+            clock.sendFrame(32_000_000L)
+            runCurrent()
+            assertFalse(requireNotNull(latest).avoidDisplayCutout)
             assertFalse(requireNotNull(latest).nativePointerEnabled)
             assertEquals(1, mounted); assertEquals(0, disposed)
         } finally {

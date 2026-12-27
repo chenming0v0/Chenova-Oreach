@@ -24,6 +24,8 @@ pub struct Input {
     pub(crate) path: String,
     pub(crate) body: Option<Value>,
     pub(crate) token: Option<String>,
+    #[serde(default)]
+    pub(crate) persistent_session: bool,
     pub(crate) idempotency_key: Option<String>,
 }
 
@@ -109,6 +111,11 @@ async fn execute(
         "DELETE" => Method::DELETE,
         _ => return Err(Error::invalid("不支持此 HTTP 方法")),
     };
+    let assistance = (input.path == "/v0/sessions" || input.path.ends_with("/assist_code"))
+        && input
+            .body
+            .as_ref()
+            .is_some_and(|v| v.get("target_device_code").is_some());
     let body = input
         .body
         .map(|mut value| {
@@ -141,6 +148,9 @@ async fn execute(
     let mut request = client
         .request(method, url)
         .header("Accept", "application/json");
+    if input.persistent_session {
+        request = request.header("Prefer", "persistent-session");
+    }
     if let Some(token) = input.token {
         let token = Zeroizing::new(token);
         if token.len() > 8192 || token.is_empty() {
@@ -214,6 +224,15 @@ async fn execute(
             if status.as_u16() == 429 || status.as_u16() == 503 {
                 retry.store(delay, Ordering::Release);
             }
+        }
+        if assistance
+            && status.as_u16() == 401
+            && document["error"]["code"] == "INVALID_CREDENTIALS"
+        {
+            return Err(Error::new(
+                "assistance_credentials",
+                "设备 ID 或验证码不正确",
+            ));
         }
         return Err(http_error(status.as_u16(), &document));
     }

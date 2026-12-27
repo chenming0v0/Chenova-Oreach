@@ -8,6 +8,25 @@ use serde_json::{json, Value};
 use std::sync::atomic::AtomicBool;
 
 #[derive(Deserialize)]
+struct AssistIdentity {
+    account_id: String,
+    device_id: String,
+    instance_id: String,
+}
+
+impl AssistIdentity {
+    fn check(&self, profile: &control_plane::Profile) -> Result<()> {
+        if profile.instance != self.instance_id
+            || profile.account["account_id"] != self.account_id
+            || profile.device["device_id"] != self.device_id
+        {
+            return Err(Error::new("source_mismatch", "协助来源已变化，请重新连接"));
+        }
+        profile.check()
+    }
+}
+
+#[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 enum Input {
     Register {
@@ -34,6 +53,20 @@ enum Input {
     StopListening {
         profile_id: String,
     },
+    VerifyAssistCode {
+        profile_id: String,
+        expected_identity: Option<AssistIdentity>,
+        target_assist_id: String,
+        target_device_code: String,
+    },
+    IssueAssistCode {
+        profile_id: String,
+        #[serde(default)]
+        disable: bool,
+        custom_code: Option<String>,
+        #[serde(default)]
+        custom_only: bool,
+    },
     Sessions {
         profile_id: String,
     },
@@ -50,6 +83,15 @@ enum Input {
         idempotency_key: String,
         bind_addr: Option<String>,
         advertise_addr: Option<String>,
+    },
+    Assist {
+        profile_id: String,
+        expected_identity: Option<AssistIdentity>,
+        #[serde(alias = "target_username")]
+        target_assist_id: String,
+        target_device_code: String,
+        route_profile_id: Option<String>,
+        idempotency_key: Option<String>,
     },
     JoinSameAccount {
         profile_id: String,
@@ -72,6 +114,7 @@ enum Input {
     },
     Logout {
         profile_id: String,
+        refresh_token: Option<String>,
     },
     Revoke {
         profile_id: String,
@@ -120,6 +163,61 @@ impl Engine {
                 .get(&profile_id)?
                 .listen_window(listen_window_seconds),
             Input::StopListening { profile_id } => self.control.get(&profile_id)?.stop_listening(),
+            Input::VerifyAssistCode {
+                profile_id,
+                expected_identity,
+                target_assist_id,
+                target_device_code,
+            } => {
+                let p = self.control.get(&profile_id)?;
+                if let Some(expected) = expected_identity {
+                    expected.check(&p)?;
+                }
+                p.api(
+                    "POST",
+                    &format!("/v0/devices/{}/assist_code", self.identity.device_id()),
+                    Some(json!({"target_assist_id":target_assist_id,"target_device_code":target_device_code})),
+                    None,
+                )
+            }
+            Input::IssueAssistCode {
+                profile_id,
+                disable,
+                custom_code,
+                custom_only,
+            } => {
+                let p = self.control.get(&profile_id)?;
+                if disable {
+                    p.assist_invitation.lock().map_err(|_| Error::io())?.take();
+                    return p.api(
+                        "POST",
+                        &format!("/v0/devices/{}/assist_code", self.identity.device_id()),
+                        Some(json!({"disable":true})),
+                        None,
+                    );
+                }
+                if !p.same_account_host || !self.media_manager()?.can_negotiate_host() {
+                    return Err(Error::new("unsupported", "本机被控尚未就绪"));
+                }
+                let mut local = p.assist_invitation.lock().map_err(|_| Error::io())?;
+                let body = match custom_code {
+                    Some(code) => json!({"custom_code":code,"custom_only":custom_only}),
+                    None => json!({}),
+                };
+                let value = p.api(
+                    "POST",
+                    &format!("/v0/devices/{}/assist_code", self.identity.device_id()),
+                    Some(body),
+                    None,
+                )?;
+                let challenge = control_plane::text(&value, "challenge_id")?;
+                control_plane::hex_bytes::<16>(challenge)?;
+                *local = Some((
+                    challenge.to_owned(),
+                    control_plane::number(&value, "expires_at")?,
+                ));
+                Ok(value)
+            }
             Input::Sessions { profile_id } => {
                 let p = self.control.get(&profile_id)?;
                 Ok(json!({"items":p.public()["sessions"]}))
@@ -161,6 +259,9 @@ impl Engine {
                     grant: expected_grant,
                     route_id: control_plane::random_id()?,
                     session_id: Some(session_id),
+                    is_host: true,
+                    owner: None,
+                    tailcat: None,
                     bind_addr: bind_addr.unwrap_or_else(crate::default_bind),
                     advertise_addr,
                 };
@@ -174,6 +275,26 @@ impl Engine {
                 }
                 Ok(value)
             }
+            Input::Assist {
+                profile_id,
+                expected_identity,
+                target_assist_id,
+                target_device_code,
+                route_profile_id,
+                idempotency_key,
+            } => {
+                let profile = self.control.get(&profile_id)?;
+                if let Some(expected) = expected_identity {
+                    expected.check(&profile)?;
+                }
+                self.start_assistance(
+                    profile,
+                    &target_assist_id,
+                    &target_device_code,
+                    route_profile_id.as_deref(),
+                    idempotency_key,
+                )
+            }
             Input::JoinSameAccount {
                 profile_id,
                 session_id,
@@ -182,7 +303,7 @@ impl Engine {
                 bind_addr,
                 advertise_addr,
             } => {
-                if !self.media_ready(true) {
+                if !self.media_manager()?.can_negotiate_host() {
                     return Err(Error::new("unsupported", "本机媒体共享尚未就绪"));
                 }
                 let profile = self.control.get(&profile_id)?;
@@ -199,6 +320,15 @@ impl Engine {
                     grant: control_plane::SessionGrant::MediaSession,
                     route_id: control_plane::random_id()?,
                     session_id: Some(session_id.clone()),
+                    is_host: true,
+                    owner: None,
+                    tailcat: if value["route_kind"] == "tailcat" {
+                        Some(control_plane::tailcat::Endpoint::Host(
+                            self.tunnel.assist_engine()?,
+                        ))
+                    } else {
+                        None
+                    },
                     bind_addr: bind_addr.unwrap_or_else(crate::default_bind),
                     advertise_addr,
                 };
@@ -229,7 +359,10 @@ impl Engine {
                 .control
                 .get(&profile_id)?
                 .close_session(&session_id, &reason),
-            Input::Logout { profile_id } => self.control.logout(&profile_id),
+            Input::Logout {
+                profile_id,
+                refresh_token,
+            } => self.control.logout(&profile_id, refresh_token),
             Input::Revoke {
                 profile_id,
                 device_id,
@@ -250,7 +383,7 @@ impl Engine {
                 p.source.request(
                     "DELETE",
                     &format!("/v0/devices/{device_id}"),
-                    Some(&p.account_token),
+                    Some(&p.account_token()),
                     None,
                     None,
                     &AtomicBool::new(false),
@@ -261,6 +394,14 @@ impl Engine {
         }
     }
     pub(crate) fn start_control(&self, selection: Selection, wait: bool) -> Result<Value> {
+        self.start_control_at(selection, wait, None)
+    }
+    pub(super) fn start_control_at(
+        &self,
+        selection: Selection,
+        wait: bool,
+        expected_epoch: Option<u64>,
+    ) -> Result<Value> {
         let media = if selection.grant == control_plane::SessionGrant::MediaSession {
             Some(self.media_manager()?)
         } else {
@@ -268,6 +409,13 @@ impl Engine {
         };
         let (result, cancel, transport_cancel) = {
             let mut worker = self.active()?;
+            if expected_epoch.is_some_and(|epoch| {
+                self.connection_epoch
+                    .load(std::sync::atomic::Ordering::Acquire)
+                    != epoch
+            }) {
+                return Err(Error::new("cancelled", "协助请求已取消"));
+            }
             if selection.session_id.is_some()
                 && *selection
                     .profile

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -23,6 +24,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 
 import androidx.compose.runtime.*
@@ -45,7 +48,7 @@ internal fun SettingsModal(state: PhoneUiState) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 PText("外观", PhoneType.body, modifier = Modifier.weight(1f))
-                Row(Modifier.width(150.dp).background(c.surface3, RoundedCornerShape(12.dp)).padding(3.dp)) {
+                Row(Modifier.width(150.dp).background(if (c.isDark) c.surface3 else c.surface2, RoundedCornerShape(12.dp)).padding(3.dp)) {
                     listOf(ThemeMode.Light, ThemeMode.Dark).forEach { mode ->
                         val text = mode.label
                         val selected = state.dark == (mode == ThemeMode.Dark)
@@ -58,23 +61,34 @@ internal fun SettingsModal(state: PhoneUiState) {
                             onClick = { state.perform(UiAction.SetTheme(mode)) },
                         ) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                PText(text, PhoneType.caption, if (selected) Color.White else c.onSurface2)
+                                PText(text, PhoneType.caption.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal), if (selected) Color.White else c.onSurface2)
                             }
                         }
                     }
                 }
             }
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { state.push(PhoneModal.DisplayPick()) }.padding(horizontal = 24.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { state.push(PhoneModal.DisplayPick()) }.padding(start = 24.dp, end = 20.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 PText("「我的」页显示", PhoneType.body, modifier = Modifier.weight(1f))
-                PText(label, PhoneType.label, c.onSurface2)
+                PText(label, PhoneType.label, c.onSurface2, Modifier.widthIn(max = 140.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 ChevronRight()
             }
             SettingsInfo("线路测速", "按需测量，显示实际结果")
             SettingsInfo("开机自启", "当前不可用")
             SettingsInfo("版本", "$APP_VERSION · AGPL-3.0")
+            val protection = state.snapshot.hostProtection
+            Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = 24.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.weight(1f)) {
+                    PText("被控时保护应用配置", PhoneType.body)
+                    PText(protection.error ?: "被远控时显示保护界面，阻止修改应用设置", PhoneType.small, c.onSurface2)
+                }
+                PhoneSwitch(protection.enabled, onToggle = { state.perform(UiAction.SetHostProtection(!protection.enabled)) },
+                    enabled = protection.loaded && !protection.saving, label = "被控时保护应用配置")
+            }
+            HostControlSettings(state)
             DiagnosticSettings()
             ErrorText(state.snapshot.preferenceError ?: state.actionError)
         }
@@ -103,6 +117,9 @@ internal fun LicensesModal(state: PhoneUiState) {
         "MoFo-Remote / 辰夕易达" to "AGPL-3.0",
         "Moonlight" to "GPLv3",
         "Sunshine" to "GPLv3",
+        "Shizuku API" to "MIT",
+        "Dhizuku API" to "MIT",
+        "libsu" to "Apache-2.0",
         "miuix" to "Apache-2.0",
         "Tailscale" to "BSD-3-Clause",
     )
@@ -116,7 +133,7 @@ internal fun LicensesModal(state: PhoneUiState) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     PText(name, PhoneType.body, modifier = Modifier.weight(1f))
-                    PText(license, PhoneType.small, c.onSurface2)
+                    PText(license, PhoneType.label, c.onSurface2)
                 }
             }
         }

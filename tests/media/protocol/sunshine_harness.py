@@ -76,12 +76,6 @@ class Sunshine:
     def fingerprint(self):
         der = ssl.PEM_cert_to_DER_cert(self.cert.read_text())
         return hashlib.sha256(der).hexdigest()
-    def pin(self, value):
-        if not self.prompt.wait(10):
-            raise TimeoutError('真实host没有产生PIN提示')
-        self.process.stdin.write((value+'\n').encode())
-        self.process.stdin.flush()
-        self.prompt.clear()
     def stop(self):
         if self.process and self.process.poll() is None:
             self.process.terminate()
@@ -130,11 +124,10 @@ def expected(code, call):
         return {'code': e.code, 'stage': e.stage, 'upstream': e.upstream}
     raise AssertionError(f'期望失败{code}，实际成功')
 
-def pair(client, host, client_pin='3141', host_pin='3141', attempt='attempt'):
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        pending = pool.submit(client.pair, client_pin, attempt)
-        host.pin(host_pin)
-        return pending.result(timeout=35)
+def pair(client, host, attempt='connect'):
+    certificate = client.certificate()
+    (host.directory / 'oreach-session-client.pem').write_text(certificate, encoding='ascii', newline='\n')
+    client.authenticate(host.cert.read_text(encoding='ascii'), attempt)
 
 def run(a):
     output = a.output.resolve()
@@ -148,21 +141,22 @@ def run(a):
         config = configuration(a.base, host.fingerprint())
         client = Client(a.library, store)
         client.configure(config)
-        evidence['checks']['wrong_pin'] = expected(-16, lambda: pair(client, host, host_pin='2718', attempt='wrong-pin'))
+        client_certificate = client.certificate()
+        evidence['checks']['wrong_host_certificate'] = expected(-19, lambda: client.authenticate(client_certificate))
         assert 'gamestream/v1/test-peer/server_certificate_der' not in store
         client.close()
         host.stop()
         host.start()
         client = Client(a.library, store)
         client.configure(config)
-        pair(client, host, attempt='correct-pin')
+        pair(client, host, attempt='first-connection')
         assert hashlib.sha256(store['gamestream/v1/test-peer/server_certificate_der']).hexdigest() == config['offer']['server_certificate_sha256']
         evidence['checks']['verified_certificate_persisted'] = True
         client.close()
         # 新建原生对象、同一安全存储恢复；此时不需要PIN提示。
         client = Client(a.library, store, output/'received.h264')
         client.configure(config)
-        client.pair('0000', 'restore')
+        pair(client, host, attempt='restore')
         client.launch()
         client.call('start', client.handle)
         if not client.frame_ready.wait(10):
@@ -194,7 +188,7 @@ def run(a):
         host.start()
         client = Client(a.library, store)
         client.configure(config)
-        client.pair('0000', 'cancel-start')
+        pair(client, host, attempt='cancel-start')
         client.launch()
         host.stop()
         stall = StalledRtsp(a.base+21)
@@ -212,7 +206,7 @@ def run(a):
         host.start()
         client = Client(a.library, store)
         client.configure(config)
-        client.pair('0000', 'reconnect')
+        pair(client, host, attempt='reconnect')
         client.launch()
         client.call('start', client.handle)
         assert client.frame_ready.wait(10)
@@ -227,11 +221,11 @@ def run(a):
         assert changed['offer']['server_certificate_sha256'] != config['offer']['server_certificate_sha256']
         client = Client(a.library, store)
         client.configure(config)
-        evidence['checks']['tls_changed_certificate'] = expected(-19, lambda: client.pair('0000', 'changed-tls-cert'))
+        evidence['checks']['tls_changed_certificate'] = expected(-19, lambda: pair(client, host, attempt='changed-tls-cert'))
         client.close()
         client = Client(a.library, store)
         client.configure(changed)
-        evidence['checks']['changed_certificate'] = expected(-19, lambda: client.pair('0000', 'changed-cert'))
+        evidence['checks']['changed_certificate'] = expected(-19, lambda: pair(client, host, attempt='changed-cert'))
         client.close()
     finally:
         if client and client.handle:

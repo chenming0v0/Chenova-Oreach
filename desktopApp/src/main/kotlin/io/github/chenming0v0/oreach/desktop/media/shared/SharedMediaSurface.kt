@@ -19,6 +19,7 @@ internal interface SharedMediaSurface {
     fun bind(target: MediaTarget, active: () -> Boolean)
     fun bind(target: MediaTarget, inputBarrier: MediaInputBarrier?, active: () -> Boolean) { bind(target, active) }
     fun geometry(width: Int, height: Int) { }
+    fun presentation(width: Int, height: Int, localCursor: Boolean) { }
     suspend fun input(enabled: Boolean, options: RemoteSurfaceOptions? = null)
     fun fullscreen(enabled: Boolean)
     fun show()
@@ -67,6 +68,8 @@ private class WindowsSharedSurface(
     private val full = DesktopMediaFullscreen(window)
     private var enabled = false
     private var remoteSize: Pair<Int, Int>? = null
+    private var frameSize: Pair<Int, Int>? = null
+    private var localCursor = false
     private var target: MediaTarget? = null
     private var inputBarrier: MediaInputBarrier? = null
     private var active: () -> Boolean = { false }
@@ -87,6 +90,12 @@ private class WindowsSharedSurface(
         check(EventQueue.isDispatchThread())
         require(width in 1..32767 && height in 1..32767)
         remoteSize = width to height
+        lifecycle.input?.setDisplaySize(width, height)
+    }
+    override fun presentation(width: Int, height: Int, localCursor: Boolean) {
+        frameSize = width to height
+        this.localCursor = localCursor
+        lifecycle.input?.setPresentation(width, height, localCursor)
     }
     override suspend fun input(enabled: Boolean, options: RemoteSurfaceOptions?) {
         check(EventQueue.isDispatchThread())
@@ -101,8 +110,9 @@ private class WindowsSharedSurface(
             val mapper = DesktopInputMapper(canvas, target.mediaId, target.generation, size.first, size.second,
                 send, onFailure, { this.enabled && active() }, inputBarrier)
             lifecycle.activateInput(mapper)
-            applyInputOptions(mapper)
             this.enabled = true
+            applyInputOptions(mapper)
+            frameSize?.let { mapper.setPresentation(it.first, it.second, localCursor) }
         } else {
             this.enabled = false
             lifecycle.deactivateInput()

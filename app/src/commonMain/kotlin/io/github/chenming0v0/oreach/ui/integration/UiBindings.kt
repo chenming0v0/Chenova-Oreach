@@ -20,7 +20,9 @@ import io.github.chenming0v0.oreach.ui.guide.GuideRegistry
 @Composable
 fun rememberUiRuntime(engine: EnginePort, secrets: SecretStore, officialServer: ServerProfile? = null,
     localDevice: LocalDevice? = null, mediaPlatform: MediaPlatformPort? = null,
-    window: UiWindowActions = UiWindowActions.Unavailable): UiRuntime {
+    window: UiWindowActions = UiWindowActions.Unavailable, retainedRuntime: UiRuntime? = null): UiRuntime {
+    // 应用持有的运行时由平台管理生命周期，界面只附着现有实例。
+    if (retainedRuntime != null) return retainedRuntime
     val scope = rememberCoroutineScope()
     val runtime = remember(engine, secrets, officialServer, localDevice, mediaPlatform, window) {
         UiRuntime(engine, secrets, scope, officialServer, localDevice, mediaPlatform, window)

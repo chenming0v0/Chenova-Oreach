@@ -496,6 +496,16 @@ impl Cancellation for Resource {
     }
 }
 impl RouteResource for Resource {
+    fn set_video_bitrate(&self, kbps: u32) {
+        if self.0.descriptor.kind == RouteKind::Tailnet {
+            if let Some(epoch) = self.0.active_epoch() {
+                let cap = crate::video_queue::video_capacity(kbps, self.0.mtu.video_packet_size);
+                let i = index(MediaChannel::Video);
+                epoch.incoming[i].set_capacity(cap);
+                epoch.outgoing[i].set_capacity(cap);
+            }
+        }
+    }
     fn validate(&self, descriptor: &RouteDescriptor) -> MediaResult<()> {
         if descriptor != &self.0.descriptor {
             return Err(error(MediaErrorCode::StaleHandle, "路由描述符不匹配"));

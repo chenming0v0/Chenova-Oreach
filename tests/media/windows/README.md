@@ -16,7 +16,7 @@ python tests/media/windows/run_cloud.py `
 
 ## WASAPI loopback hosted 真实录音
 
-仅在 GitHub hosted Windows x64 runner 执行；测试从 `eMultimedia` render endpoint 的真实 WASAPI loopback 读取固定 48kHz 双声道、440Hz PCM 刺激。刺激使用 50 芯片伪随机包络（每芯片 40ms），回录按实际 WASAPI mix format 解码 IEEE float32/64 或 PCM 8/16/24/32，再对真实采样分别做带包络的正余弦最小二乘匹配；测试遍历启动偏移、粗搜 437–443Hz，并以 0.05Hz 步长细搜峰值。左右声道都须通过：频率误差≤2Hz、峰值振幅≥0.01、编码波形相关≥0.92、SNR≥8dB，且至少捕获完整2秒刺激。静音、异频、无编码包络的440Hz背景及单声道/缺失声道都拒绝。逐声道频率、振幅、RMS、SNR、相关和样本摘要输出到 Actions 日志，也可写入 `$env:OREACH_WASAPI_EVIDENCE` 指定的 JSON 文件。`media-control2.yml` 的独立 `windows-wasapi-tone` GitHub-hosted Windows job 会自动执行这个 ignored 测试；最终 `windows-media-gate` 依赖该 job。job 以 `BUILD-INFO.json` 记录 run/attempt、源码 SHA、测试源码及 Cargo.lock 哈希，并校验回录 JSON、两声道门槛和采样时长。成功与失败都会上传 `media-wasapi-tone-<run_id>-<run_attempt>` artifact，其中包括初始与最终 collection-state、测试日志、可用的原始回录 JSON、BUILD-INFO 和验证结果。
+仅在 GitHub hosted Windows x64 runner 执行；测试从 `eMultimedia` render endpoint 的真实 WASAPI loopback 读取固定 48kHz 双声道、440Hz PCM 刺激。刺激使用 50 芯片伪随机包络（每芯片 40ms），回录按实际 WASAPI mix format 解码 IEEE float32/64 或 PCM 8/16/24/32，再对真实采样分别做带包络的正余弦最小二乘匹配；测试遍历启动偏移、粗搜 437–443Hz，并以 0.05Hz 步长细搜峰值。左右声道都须通过：频率误差≤2Hz、峰值振幅≥0.01、编码波形相关≥0.92、SNR≥8dB，且至少捕获完整2秒刺激。静音、异频、无编码包络的440Hz背景及单声道/缺失声道都拒绝。逐声道频率、振幅、RMS、SNR、相关和样本摘要输出到 Actions 日志，也可写入 `$env:OREACH_WASAPI_EVIDENCE` 指定的 JSON 文件。`media-control.yml` 的独立 `windows-wasapi-tone` GitHub-hosted Windows job 会自动执行这个 ignored 测试；最终 `windows-media-gate` 依赖该 job。job 以 `BUILD-INFO.json` 记录 run/attempt、源码 SHA、测试源码及 Cargo.lock 哈希，并校验回录 JSON、两声道门槛和采样时长。成功与失败都会上传 `media-wasapi-tone-<run_id>-<run_attempt>` artifact，其中包括初始与最终 collection-state、测试日志、可用的原始回录 JSON、BUILD-INFO 和验证结果。
 
 ```powershell
 $env:OREACH_WASAPI_EVIDENCE = "$env:RUNNER_TEMP/wasapi-loopback-recording.json"

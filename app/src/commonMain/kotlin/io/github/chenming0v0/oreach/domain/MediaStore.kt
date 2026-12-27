@@ -95,7 +95,7 @@ class MediaStore(private val engine: EnginePort, private val scope: CoroutineSco
         if (!account.loaded || auth.source == MediaAuthorizationSource.Tailscale) return
         val profile = account.controls[auth.profileId]
         val session = profile?.sessions?.firstOrNull { it.id == auth.sessionId }
-        if (account.identities.none { it.id == auth.profileId && it.validAt(account.now) } || profile?.usableAt(account.now) != true ||
+        if (account.identities.none { it.id == auth.profileId && it.rememberedAt(account.now) } || profile?.usableAt(account.now) != true ||
             (session != null && (!session.activeAt(account.now) || session.grant != SessionPurpose.RemoteControl.wire))) stop()
     }
 
@@ -104,7 +104,7 @@ class MediaStore(private val engine: EnginePort, private val scope: CoroutineSco
         if (!mutable.value.retainsResources || stopping?.isActive == true) return
         retirementRetryTicks = 0
         mutable.value = mutable.value.copy(stopping = true, stopBusy = true, phase = MediaPhase.Stopping,
-            platform = mutable.value.platform.copy(pairingPin = null, inputEnabled = false))
+            platform = mutable.value.platform.copy(inputEnabled = false))
         stopping = scope.launch {
             try { retire() } catch (timeout: TimeoutCancellationException) { fail(InputFailure("timeout")) } catch (cancelled: CancellationException) { throw cancelled } catch (error: Exception) { fail(error) } finally { mutable.value = mutable.value.copy(stopBusy = false) }
         }

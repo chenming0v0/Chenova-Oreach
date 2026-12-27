@@ -174,6 +174,65 @@ class PhoneBusinessContractTest {
         assertFalse(state.snapshot.phoneCanConnect(target, picker.pick))
     }
 
+    @Test fun openPickerQueriesAReplacementWhenItsTailnetRouteExpires() = runTest {
+        val peer = SavedDevice("tailnet-peer", "Tailnet伙伴", TAILSCALE_IDENTITY)
+        val candidate = route.copy(id = "tailnet-ticket", source = RouteSource.Tailscale, profileId = null, targetDeviceId = peer.id)
+        val base = ready()
+        val initial = base.copy(library = DeviceLibraryState(listOf(peer)), connection = base.connection.copy(
+            selectedDevice = peer, routeTarget = peer.id, routes = RouteSelection(listOf(candidate))))
+        val actions = Actions(initial)
+        val state = PhoneUiState(this, actions)
+        val picker = PhoneModal.ConnectRoute(peer.trustKey, DeviceMode.Control, candidate.id)
+        state.modals.add(picker)
+        state.applySnapshot(initial)
+        runCurrent()
+        assertTrue(actions.calls.isEmpty())
+
+        val expired = initial.copy(nowMillis = requireNotNull(candidate.expiresAt))
+        actions.state.value = expired
+        state.applySnapshot(expired)
+        runCurrent()
+        state.applySnapshot(expired.copy(nowMillis = expired.nowMillis + 1))
+        runCurrent()
+        assertEquals(listOf<UiAction>(UiAction.Discover(peer)), actions.calls)
+        assertFalse(state.snapshot.phoneCanConnect(peer, candidate.id))
+
+        val fresh = candidate.copy(id = "fresh-tailnet-ticket", expiresAt = expired.nowMillis + 30_000)
+        state.applySnapshot(expired.copy(connection = expired.connection.copy(routes = RouteSelection(listOf(fresh)))))
+        assertSame(picker, state.top())
+        assertEquals(fresh.id, picker.pick)
+        assertTrue(state.snapshot.phoneCanConnect(peer, fresh.id))
+        assertEquals(listOf<UiAction>(UiAction.Discover(peer)), actions.calls)
+    }
+
+    @Test fun expiryAtConnectReturnsToPickerAndRequiresConfirmationOfTheNewRoute() = runTest {
+        val initial = ready()
+        val expired = initial.copy(nowMillis = requireNotNull(route.expiresAt))
+        val fresh = route.copy(id = "fresh-ticket", expiresAt = expired.nowMillis + 30_000)
+        val actions = Actions(initial).apply {
+            reply = { action ->
+                if (action == UiAction.Discover(target)) {
+                    state.value = expired.copy(connection = expired.connection.copy(routes = RouteSelection(listOf(fresh))))
+                    UiResult.Accepted()
+                } else {
+                    state.value = expired
+                    UiResult.Unavailable("线路已过期", "route_expired")
+                }
+            }
+        }
+        val state = PhoneUiState(this, actions)
+        val picker = PhoneModal.ConnectRoute(target.trustKey, DeviceMode.View, route.id)
+        state.modals.add(picker)
+        state.applySnapshot(initial)
+        state.startConnect(target.name, target.trustKey, mode = picker.mode, line = state.line(route.id))
+        runCurrent()
+
+        assertSame(picker, state.top())
+        assertEquals(fresh.id, picker.pick)
+        assertTrue(state.snapshot.phoneCanConnect(target, fresh.id))
+        assertEquals(listOf(UiAction.Connect(target, route.id, UiSessionMode.View, true), UiAction.Discover(target)), actions.calls)
+    }
+
     @Test fun viewConnectPassesTheOpaqueRouteAndSavedDeviceWithoutRewriting() = runTest {
         val actions = Actions(ready())
         val state = PhoneUiState(this, actions); state.applySnapshot(actions.state.value)
@@ -184,6 +243,53 @@ class PhoneBusinessContractTest {
         assertEquals(UiSessionMode.View, connect.mode); assertTrue(connect.userConfirmed)
         assertFalse(assertIs<PhoneModal.Connect>(state.top()).done)
         state.pop(); runCurrent(); assertSame(UiAction.Stop, actions.calls.last())
+    }
+
+    @Test fun assistErrorsUseOnlyTheBottomToastAndKeepVerificationEditable() = runTest {
+        val actions = Actions(ready())
+        val state = PhoneUiState(this, actions)
+        state.selectTab(PhoneTab.Assist)
+        actions.reply = { UiResult.Unavailable("本机被控尚未就绪") }
+        state.perform(UiAction.IssueAssistCode("profile-a"))
+        runCurrent()
+        assertEquals(ToastMessage(1, "本机被控尚未就绪"), state.toastMessage)
+        assertNull(state.actionError)
+        state.dismissToast(1)
+        state.applySnapshot(actions.state.value)
+        assertNull(state.toastMessage)
+
+        val form = PhoneModal.Assist("123456789").apply { code = "TEMP123456" }
+        state.push(form)
+        actions.reply = { UiResult.Unavailable("验证码不正确") }
+        state.submit(form, UiAction.Assist("profile-a", form.partnerId, form.code, verifyOnly = true))
+        runCurrent()
+        assertEquals(ToastMessage(2, "验证码不正确"), state.toastMessage)
+        assertNull(state.actionError)
+        assertNull(form.error)
+        assertFalse(form.pending)
+        assertEquals("TEMP123456", form.code)
+    }
+
+    @Test fun assistReportsAsyncFailuresOnceAndAllowsTheSameFailureOnRetry() = runTest {
+        val initial = ready()
+        val state = PhoneUiState(this, Actions(initial))
+        state.selectTab(PhoneTab.Assist)
+        state.perform(UiAction.Assist("profile-a", "123456789", "TEMP123456"))
+        runCurrent()
+        assertNull(state.toastMessage)
+        val error = Notice("timeout", "连接超时")
+        val failed = initial.copy(connection = initial.connection.copy(notice = error))
+        state.applySnapshot(failed)
+        assertEquals(ToastMessage(1, error.message), state.toastMessage)
+        state.dismissToast(1)
+        state.applySnapshot(failed.copy(nowMillis = initial.nowMillis + 1000))
+        state.applySnapshot(initial.copy(media = initial.media.copy(notice = error)))
+        assertNull(state.toastMessage)
+        state.applySnapshot(initial)
+        state.applySnapshot(failed)
+        assertEquals(ToastMessage(2, error.message), state.toastMessage)
+        state.applySnapshot(failed.copy(media = initial.media.copy(notice = Notice("capture_revoked", "共享已停止"))))
+        assertEquals(ToastMessage(3, "共享已停止"), state.toastMessage)
     }
 
     @Test fun assistDiscoversExplicitSourceAndNeverSendsTheUiKeyAsDeviceId() = runTest {

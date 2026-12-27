@@ -137,7 +137,7 @@ def main():
                 raise RuntimeError('新进程复用了旧探测轮次')
             report['cases'].append({'name': 'second_prepare_identity', 'status': 'passed', 'probe': second_probe})
             harness.command('bind_local')
-            harness.command('arm', attempt_id='cancel-before-prompt', request={'client_unique_id': 'test-client', 'client_name': 'cloud', 'pin': '7149'})
+            harness.command('arm', attempt_id='cancel-before-prompt', request={'client_unique_id': 'test-client', 'client_name': 'cloud', 'client_certificate': (state / 'media/host-windows/host-cert.pem').read_text(encoding='ascii')})
             pids = [p.pid for p in psutil.Process(harness.process.pid).children(recursive=True)]
             harness.command('cancel_pairing', attempt_id='cancel-before-prompt')
             harness.command('wait_ready')

@@ -28,7 +28,7 @@ internal fun MediaConnectionForm(controller: MediaSessionController, configured:
         MediaField("对方的设备身份公钥", peer, "media-peer-key", editable) { peer = it; confirmed = false }
         if (role == PlatformMediaRole.CLIENT) {
             MediaField("对方提供的媒体邀请", invitation, "media-invitation", editable, secret = true) { invitation = it; confirmed = false }
-            Text("画面：1280 × 720 · 30 帧 · H.264")
+            Text("画面：跟随被控端 · 30 帧 · H.264")
         } else {
             MediaField("伙伴可访问的本机 IP", advertise, "media-advertise", editable) { advertise = it; confirmed = false }
             caps?.get("displays")?.jsonArray?.forEach { item ->
@@ -37,7 +37,7 @@ internal fun MediaConnectionForm(controller: MediaSessionController, configured:
                 MediaButton((if (displayId == id) "✓ " else "") + (display.text("name") ?: id), "media-display-$id", editable) { displayId = id; confirmed = false }
             }
             MediaButton(if (allowInput) "✓ 允许伙伴操作键鼠" else "允许伙伴操作键鼠", "media-allow-input", editable) { allowInput = !allowInput; confirmed = false }
-            Text("共享当前普通桌面；管理员权限窗口需要本机操作。")
+            Text("允许键鼠控制后，对方也能操作任务管理器等管理员窗口。锁屏或进入 UAC 安全桌面会结束共享。")
         }
         MediaButton(if (audio) "声音：开启" else "声音：静音", "media-audio", editable) { audio = !audio; confirmed = false }
         MediaButton(if (confirmed) "✓ 已核对并批准本次连接" else "我已核对身份，批准本次连接", "media-confirm", editable && peer.isNotBlank()) { confirmed = !confirmed }
@@ -48,9 +48,6 @@ internal fun MediaConnectionForm(controller: MediaSessionController, configured:
                 put("audio", if (audio) "stereo" else "muted")
                 if (role == PlatformMediaRole.HOST) {
                     put("display_id", displayId); put("capture_id", JsonNull); put("allow_input", allowInput)
-                } else {
-                    put("width", 1280); put("height", 720); put("fps", 30); put("bitrate_kbps", 8000)
-                    put("codec", "h264"); put("bit_depth", 8); put("hdr", false); put("packet_size", 1024)
                 }
             }.toString()
             controller.begin(role, peer, confirmed, invitation, advertise, options)

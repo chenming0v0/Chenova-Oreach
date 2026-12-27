@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,6 +28,8 @@ import io.github.chenming0v0.oreach.ui.theme.*
 import io.github.chenming0v0.oreach.ui.integration.*
 import io.github.chenming0v0.oreach.domain.ThemeMode
 import io.github.chenming0v0.oreach.domain.APP_VERSION
+
+val LocalDesktopVirtualDisplayStatus = staticCompositionLocalOf<String?> { null }
 
 @Composable
 fun SettingsPage(model: DesktopModel) {
@@ -46,7 +49,7 @@ fun SettingsPage(model: DesktopModel) {
                     }
                 }
             }
-            indicator.Track(model.settingsTab, c.primary, 3.dp, Modifier.align(Alignment.BottomStart))
+            indicator.Track(model.settingsTab, c.primary, 3.dp, Modifier.align(Alignment.BottomStart), maxWidth = 22.dp)
         }
         Spacer(Modifier.height(16.dp))
         Column(Modifier.fillMaxWidth().prototypeEnter(sequenceKey = model.settingsTab), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -56,6 +59,9 @@ fun SettingsPage(model: DesktopModel) {
                         "登录 Windows 后自动启动")
                     SystemSettingRow(model.systemSettings, DesktopSystemSetting.PreventSleep, "bolt", "防止电脑休眠",
                         "休眠后无法被远控，建议开启")
+                    LocalDesktopVirtualDisplayStatus.current?.let { status ->
+                        SettingRow("image", "超级屏", status)
+                    }
                     SettingRow("refresh", "自动更新", "空闲时自动更新，不打扰正在进行的远控", unavailable = true)
                     SettingRow("image", "外观", null, trailing = { ThemeSegment(model) })
                     val shown = model.shownIdentity()
@@ -80,6 +86,12 @@ fun SettingsPage(model: DesktopModel) {
                     )
                 }
                 "safe" -> {
+                    val protection = model.snapshot.hostProtection
+                    SettingRow("shield", "被控时保护应用配置",
+                        protection.error ?: "被远控时显示保护界面；关闭后允许远程操作本应用", trailing = {
+                            PrototypeSwitch(protection.enabled, { model.perform(UiAction.SetHostProtection(it)) },
+                                enabled = protection.loaded && !protection.saving)
+                        })
                     SettingRow("lock", "远控结束后被控端自动锁屏", null, unavailable = true)
                     SettingRow("volume", "被控端静音运行", "被控端设为静音，控制端仍能听到声音", unavailable = true)
                     SettingRow("eye-off", "防窥模式", "远控时关闭被控端显示屏", unavailable = true)
@@ -109,7 +121,7 @@ private fun SystemSettingRow(settings: DesktopSystemSettingsState, key: DesktopS
     val value = state.value
     val c = OreachTheme.colors
     SettingRow(icon, title, value.error ?: value.unavailableReason ?: description, trailing = {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             when {
                 state.busy -> DTxt("处理中…", color = c.onSurface2, size = 13.5.sp)
                 value.unavailableReason != null -> DTxt("不可用", color = c.onSurface2, size = 13.5.sp)

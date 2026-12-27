@@ -1,12 +1,12 @@
 # 云端媒体构建与验收
 
-所有编译、应用运行和媒体测试只在真正 GitHub Actions 云端执行，禁止使用 hei1491 作为 runner。构建工作目录必须新建，产物与实际运行证据分别记录状态。
+所有编译和媒体联调都在 GitHub Actions 托管运行器上执行。
 
 ## 入口
 
-- `media-source-control2.yml`：来源/许可/归档回归、固定来源与平台补丁、受控 Sunshine 构建、SAL 排除和 PE 依赖审计；独立 `protocol-mtu` job 测量固定 Opus/ENet 实际包长。可以独立 dispatch，也供媒体 workflow 调用。
-- `media-control2.yml`：Windows UCRT64 客户端、C/Python ABI、renderer、MSVC Rust native_loading、Kotlin；双 ABI Android host/client/protocol 编译；x86_64 AVD ABI 与正式 App 客户端 instrumentation；可选云端交互验收。
-- 最终门禁要求所有构建和真实交互 job 成功。缺少已登记的云端交互资源时失败；静音 renderer 和局部 ABI 不能计作系统音频或完整媒体闭环通过。
+- `media-control.yml` 可手动运行，构建 Windows 原生客户端、Windows 主机工具与 Android 双 ABI 原生库，使用临时 Onexus 和两台模拟器进行 Android 连接测试。
+- `media-source-control.yml` 由上述工作流调用，生成源码与许可证包、Windows Sunshine 原生包，并测量 Opus 和 ENet 的实际包长。
+- 正式客户端与安装器由 `build.yml` 构建。
 
 ```bash
 # 仅在 GitHub UCRT64 shell；固定当前 MSYS2 的解释器，避免命中 WSL bash。
@@ -31,7 +31,6 @@ Windows 客户端从锁定源码编译 OpenSSL/curl/Expat、SDL2/Opus、FFmpeg/x
 
 两个 Windows job 各自产生 `windows-expanded-lock.json`。首次为 `bootstrap-review-required`，实际下载、签名、源码实体和许可检查全部成功后才输出；审核后传入 `clients_expanded_lock` / `sunshine_expanded_lock`。所有 binary/source 包继续调用真实 `pacman-key --verify`，重放包也先验签再安装。`signature-logs` 保存命令、原始输出、退出码和包/签名 SHA256，坏签名导致失败。`observed-packages.json` 仅为诊断。
 
-验签从同一MSYS2的`pacman-conf`取得官方公钥环与信任库，复制到单进程顺序使用的临时目录，设置`lock-never`以满足pacman 6.1.0-31的VERIFY检查。禁用自动取钥/更新信任库，保留官方PGP信任链；系统密钥环不变。`pacman-key`成功后，独立GnuPG机器状态还须包含`VALIDSIG`与`TRUST_FULLY`或`TRUST_ULTIMATE`。两个Windows job都先执行真实官方包接受、篡改包拒绝、未受信任自签拒绝三项云端回归；产物保留每项原始日志和`result.json`。
 
 Windows 许可采集由 `windows_licenses.py` 直接读取已验签 binary/source 归档，并再次核对归档 SHA256 与 `.PKGINFO` 的包名、版本、pkgbase、许可声明。按真实包成员采集 `share/licenses` 以及 `share/doc`、`share/icu` 等目录的明确许可文件；完整保留 `spdx:` 表达式，不把表达式当文件路径。缺少安装许可时，优先复用同源码、同版本、同声明的拆分包，否则只取对应源码归档内顶层许可、Debian copyright 及经 PKGBUILD 核对的实际组件许可。Tcl 扩展按二进制实际安装内容选取，普通文档、测试和未使用组件不进入许可目录。
 
@@ -39,9 +38,7 @@ ca-certificates 的 MPL/版权声明取自其对应版本源码中的 `debian/co
 
 每条 `license_files` 保存输出路径/hash、`role`、来源归档类型/文件名/hash及嵌套成员路径；文件名使用稳定序号以适配 Windows 路径长度。重放必须逐项匹配这些记录，旧采集方式生成的 expanded lock 需重新云端采集审核。`tests/media/build/test_windows_licenses.py --work <新建临时目录>` 是独立纯文件 fixture 入口，也由现有 `test_foundation.py` 云端回归调用。真实包文件审计不能替代新 SHA 的云端验签和 Windows 构建。
 
-`protocol-mtu`从共享锁的四份原始归档准备输入，避免平台补丁改变任务73的源码hash。原有`tests/media/protocol/mtu/run_cloud.py`执行实际Opus编码/AES与双端ENet，必须测得1320及900/1400/576；`media-protocol-mtu-RUN-ATTEMPT`保留来源账本、构建身份、configure/build/test日志与测量结果。该job失败会使复用的来源工作流和最终媒体门禁失败。
-
-完整原生包提供 `BUILD-INFO.json`、`SHA256SUMS`、SPDX、许可、对应源码、构建参数与日志。原生包状态是 `built`，实际运行结果在同次 run 的 evidence artifact。下载后核对源码 SHA、锁 hash、run_id/run_attempt、完整实体集合和文件 hash，拒绝混用旧包。
+`protocol-mtu` 使用固定依赖测量 Opus 与 ENet 包长。原生包随附依赖、许可证和对应源码。测试失败直接反映在对应作业中。
 
 ## Android 构建与运行链
 
@@ -53,14 +50,8 @@ ca-certificates 的 MPL/版权声明取自其对应版本源码中的 `debian/co
 
 包内保留 prefix、对应源码/补丁/许可、host link map、CMakeCache、compile_commands、构建命令及全部 DSO 的 DT_NEEDED/16KiB 审计。host/client 共享同一 libc++；协议 DSO 隐藏其静态 C++ 实现，不跨边界交换 C++ 对象。JDK21 在云端执行 AVC 封装测试。
 
-`android-abi` 下载同次 x86_64 包，由 `android_stage.py` 校验后在 API34 AVD 执行真实 host/protocol ABI。`android-client` 额外使用 Rust1.100.1/cargo-ndk4.1.2 构建 engine、生成 UniFFI Kotlin，并用现有 tsnet Go1.27.1 固定模块图编译正式隧道库；SDK37/Build Tools37.0.0/CMake3.22.1 构建正式 debug 和 androidTest APK。APK 审计要求 engine、registry、tsnet、三类媒体库、唯一 libc++ 及测试 JNI/资源实际存在，并检查每个 ELF 和 zipalign。
+`android-client` 从同次构建获取 x86_64 原生包，使用 Rust 1.100.1、cargo-ndk 4.1.2 和 Go 1.27.4 生成引擎、绑定与隧道库。Gradle 构建 debug 和 androidTest APK。`android-host-pair` 使用这两个 APK 在两台 API 34 模拟器上验证采集、授权、输入、音量和画中画。
 
-App 的 Gradle/Java/Kotlin 源集由任务67提供；本目录只消费约定的 `androidApp/build/generated/{jniLibs,uniffi/kotlin,androidMediaTestJni,androidMediaTestAssets}`。客户端 instrumentation 执行任务55的生产 Surface/MediaCodec/AudioTrack 与输入映射用例，保存 PixelCopy、日志和计数；完整 MediaProjection/配对/系统声音/网络输入闭环仍按 host README 和主集成矩阵验收。
+## Windows 交互测试
 
-## 云端交互资源
-
-真正云端 Windows 主机标签为 `[self-hosted, Windows, X64, oreach-cloud-media]`。需要登录用户的可捕获桌面（至少2560×1440）和真实默认音频输出/loopback。仓库变量 `OREACH_MEDIA_CLOUD_READY=true` 表示已配置资源，`OREACH_MEDIA_TESSERACT` 指向 Tesseract，再 dispatch `interactive=true`。
-
-Windows hosted job 先把实际 SessionId、UserInteractive、屏幕、音频设备与服务状态写入 `build/media-hosted-session/windows-session.json`。资源存在只是会话诊断，最终仍需真实 Sunshine 配对、画面、OS 输入和音频结果。
-
-交互入口连接任务52 host lifecycle/协议OS窗口及任务54 renderer/OCR输入回传。系统播放随机频率测试音，检查实际 Opus 解码样本能量/频谱和 SDL 消费；静音不能通过。公开证据只收白名单结果、截图、实际音频样本和脱敏日志。
+`interactive` 开启时，Windows 托管运行器复用本次原生包，运行双 JVM 串流、原生配对、音视频、输入与缓存重连。关闭时跳过 S1 运行包和两项交互作业。

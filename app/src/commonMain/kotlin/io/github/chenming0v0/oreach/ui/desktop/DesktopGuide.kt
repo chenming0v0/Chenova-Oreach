@@ -74,7 +74,8 @@ class DesktopGuideScenes(private val model: DesktopModel) {
             GuideScene.CONTROL_CENTER -> {
                 val menu = center ?: return
                 openedCenter = menu
-                menu.section = null
+                menu.nested = null
+                menu.section = io.github.chenming0v0.oreach.ui.session.ControlSection.MORE
                 menu.expanded = true
             }
         }

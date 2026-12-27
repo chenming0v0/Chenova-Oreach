@@ -58,7 +58,7 @@ fun PhoneMinePage(state: PhoneUiState, onGuide: (() -> Unit)? = null, onScan: ((
                             PhoneTag(shown.label, sourceColor(shown.kind, c))
                         } else {
                             Spacer(Modifier.height(6.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                 PText("点击登录", PhoneType.label, c.onSurface2)
                                 PhoneIcon("chev-r", 14.dp, c.onSurface2, 2f)
                             }
@@ -66,7 +66,7 @@ fun PhoneMinePage(state: PhoneUiState, onGuide: (() -> Unit)? = null, onScan: ((
                     }
                 }
             }
-            Box(Modifier.align(Alignment.TopEnd).padding(top = 4.dp).guide(GuideTargetIds.ME_SCAN)) {
+            Box(Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 4.dp).guide(GuideTargetIds.ME_SCAN)) {
                 PhoneIconButton("scan", size = 34.dp, iconSize = 26.dp, tint = c.onSurface2, label = "扫一扫") {
                     onScan?.invoke() ?: state.openScan()
                 }
@@ -74,14 +74,17 @@ fun PhoneMinePage(state: PhoneUiState, onGuide: (() -> Unit)? = null, onScan: ((
         }
 
         PhoneCard(Modifier.prototypeEnter(1)) {
-            val items = listOf(
+            val items = buildList {
+                if (LocalUiHostControl.current != null) add(Triple("shield", "特权管理", "privileges"))
+                addAll(listOf(
                 Triple("file", "已接收文件", "stub"),
                 Triple("mail", "消息中心", "stub"),
                 Triple("help", "帮助与反馈", "stub"),
                 Triple("hand", "新手引导", "guide"),
                 Triple("code", "开源与许可", "licenses"),
                 Triple("gear", "设置", "settings"),
-            )
+                ))
+            }
             items.forEachIndexed { index, item ->
                 PhoneRow(
                     title = item.second,
@@ -94,6 +97,7 @@ fun PhoneMinePage(state: PhoneUiState, onGuide: (() -> Unit)? = null, onScan: ((
                             "guide" -> onGuide?.invoke() ?: state.toast("当前页面未提供引导入口")
                             "licenses" -> state.push(PhoneModal.Licenses())
                             "settings" -> state.push(PhoneModal.Settings())
+                            "privileges" -> state.push(PhoneModal.Privileges())
                             else -> state.toast("「${item.second}」在原型里没有展开")
                         }
                     },

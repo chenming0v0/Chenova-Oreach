@@ -37,7 +37,7 @@ def git(root, *args):
 def provenance(backend, binaries, build_messages):
     require(git(backend, "rev-parse", "HEAD") == ONEXUS_SHA, "onexus_pin_mismatch")
     require(not git(backend, "diff", "HEAD", "--"), "onexus_source_modified")
-    require(not git(ROOT, "diff", "HEAD", "--", "engine", "tests/transport", ".github/workflows/engine-control2.yml",
+    require(not git(ROOT, "diff", "HEAD", "--", "engine", "tests/transport", ".github/workflows/engine-control.yml",
                     "tests/media/manager/support.rs"), "oreach_source_modified")
     manifest = tomllib.loads((ROOT / "engine/Cargo.toml").read_text(encoding="utf-8"))
     require(manifest["workspace"]["dependencies"]["ornova"]["rev"] == ORNOVA_SHA, "ornova_manifest_pin")
@@ -57,7 +57,7 @@ def provenance(backend, binaries, build_messages):
              *ROOT.glob("tests/transport/ticketed_punch*.py"), ROOT / "tests/transport/test_ticketed_punch.py",
              ROOT / "tests/transport/TICKETED_PUNCH.md", ROOT / "engine/core/tests/support/control_media.rs",
              ROOT / "tests/media/manager/support.rs", ROOT / "engine/Cargo.lock", ROOT / "engine/Cargo.toml",
-             ROOT / "engine/core/Cargo.toml", ROOT / ".github/workflows/engine-control2.yml"]
+             ROOT / "engine/core/Cargo.toml", ROOT / ".github/workflows/engine-control.yml"]
     return executable, {"oreach_head": git(ROOT, "rev-parse", "HEAD"), "ornova_sha": ORNOVA_SHA,
                         "backend": metadata(backend, binaries), "client_binary_sha256": digest(executable.read_bytes()),
                         "cargo_build_messages_sha256": digest(build_messages.read_bytes()),

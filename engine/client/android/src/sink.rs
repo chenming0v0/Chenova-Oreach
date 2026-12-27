@@ -40,8 +40,11 @@ unsafe impl Send for AndroidSinks {}
 unsafe impl Sync for AndroidSinks {}
 impl NativeSinkFactory for AndroidSinkFactory {
     fn capabilities(&self) -> RoleCapabilities {
+        self.capabilities_for_size(1280, 720)
+    }
+    fn capabilities_for_size(&self, width: u32, height: u32) -> RoleCapabilities {
         self.library
-            .capabilities()
+            .capabilities_for_size(width, height)
             .unwrap_or_else(|reason| RoleCapabilities {
                 compiled: true,
                 available: false,
@@ -114,7 +117,7 @@ impl NativeSinkFactory for AndroidSinkFactory {
                 e,
             )
         })?;
-        let owner = AndroidSinks {
+        let mut owner = AndroidSinks {
             library: self.library.clone(),
             state: Arc::new(Mutex::new(State {
                 handle,
@@ -125,16 +128,25 @@ impl NativeSinkFactory for AndroidSinkFactory {
         };
         observations.bind(handle, owner.state.clone());
         drop(observations);
-        if let Err(e) = checked(|e| unsafe {
+        let configured = checked(|e| unsafe {
             (self.library.options)(
                 handle,
                 u32::from(options.audio == AudioMode::Muted),
                 &bytes(self.options.forced_codec.as_bytes()),
                 e,
             )
-        }) {
-            owner.close()?;
-            return Err(e);
+        })
+        .and_then(|()| {
+            self.library
+                .video_capabilities(handle, options.width, options.height, options.fps)
+        });
+        match configured {
+            // factory 返回后协议立即复制此表，必须在此之前完成选项与能力配置。
+            Ok(capabilities) => owner.video.capabilities = capabilities,
+            Err(e) => {
+                owner.close()?;
+                return Err(e);
+            }
         }
         Ok(Box::new(owner))
     }

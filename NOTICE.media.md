@@ -10,6 +10,8 @@ Android Moonlight 的 `org.jcodec:jcodec:0.2.5` 对应 JCodec 官方 commit `05b
 
 JCodec 主体采用 BSD-2-Clause，`Preconditions.java` 保留 Guava Authors 的 Apache-2.0 声明，测试用 `HexDump.java` 保留 Apache Software Foundation 声明，`StringUtils.java` 保留 Apache Commons 来源说明；JAAD 文件保留 Public Domain 与 JCodec 修改部分的 FreeBSD 声明。包级许可记录为 `BSD-2-Clause AND Apache-2.0`。上述 BSD 正文及 Apache 文件声明位于 `licenses/media/upstream/jcodec/`，Apache-2.0 完整正文位于 `licenses/media/upstream/vulkan-headers-c46850864f/LICENSES/Apache-2.0.txt`，并随源码资产的 `licenses/vulkan-headers-c46850864f/LICENSES/Apache-2.0.txt` 交付；来源锁的 `license_text_refs` 绑定该正文的组件、路径和摘要。
 
+Windows 播放端补帧使用 Davinder Singh 在 FFmpeg 中实现的三步运动搜索及其 Direct3D 11 移植，许可为 LGPL-2.1-or-later。对应源码中的 `engine/client/windows/native/gap/ffmpeg-motion/` 包含版权声明和许可正文。
+
 libvirtualhid 固定仓库混合 MIT 与 LizardByte SAL。该分发仅消费 MIT 库及 SendInput 路径，排除 Windows/macOS broker、驱动、受限共享头和标记 SAL 的测试源；固定补丁禁止自动连接驱动 broker，并使用明确返回不可用的上游许可管理实现。不会分发 SAL 驱动、broker 或 MSI。HIDMaestro 描述符的 MIT 署名单独保留。排除清单与变更补丁均写入来源锁。
 
 Windows Sunshine 的运行库、Web UI npm 组件及 build-deps FFmpeg 产物具有独立来源和许可。云端生成 expanded lock、许可证实体与 SPDX SBOM；首次环境快照标为待审核，不把解析出的版本当作已完成的许可证审查结论。

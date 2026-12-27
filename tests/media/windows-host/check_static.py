@@ -21,7 +21,7 @@ def main():
     assert (backend / manifest['dependencies']['oreach-media-api']['path'] / 'Cargo.toml').is_file()
     checks.append('Cargo 局部 test/example/path 依赖存在')
     worker = (backend / 'src/worker.rs').read_text(encoding='utf-8')
-    for name in ('capabilities', 'prepare', 'arm_pairing', 'submit_pairing_pin', 'cancel_pairing', 'interrupt', 'stop'):
+    for name in ('capabilities', 'prepare', 'arm_pairing', 'cancel_pairing', 'interrupt', 'stop'):
         assert re.search(r'fn\s+' + name + r'\s*\(', worker), name
     checks.append('冻结 HostBackend 方法齐全')
     paths = [backend, root / 'tests/media/windows-host', root / 'desktopApp/src/main/kotlin/io/github/chenming0v0/oreach/desktop/media/host']

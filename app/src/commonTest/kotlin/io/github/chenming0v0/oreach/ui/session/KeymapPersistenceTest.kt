@@ -28,7 +28,7 @@ class KeymapPersistenceTest {
         val initial = state.profile()
         state.beginEdit()
         state.clearKeys(); state.name = "新名"; state.alpha = 30; state.scale = 50
-        state.sensitivity = 20; state.pinchZoom = true; state.vibrate = false
+        state.sensitivity = 20; state.vibrate = false
         state.set3d { it.copy(area = "right", noTap = true) }
         state.cancelEdit()
         assertEquals(initial, state.profile())

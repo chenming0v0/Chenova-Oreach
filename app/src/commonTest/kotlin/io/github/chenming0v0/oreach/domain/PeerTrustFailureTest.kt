@@ -20,62 +20,21 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PeerTrustFailureTest {
-    @Test fun repairNeedsConfirmationAndFreshAuthenticationBeforeExplicitReplacement() = runTest {
+    @Test fun identityChangeKeepsOldTrustAcrossRetries() = runTest {
         val engine = PeerTestEngine()
         val secrets = UiTestSecrets()
         val store = trustConnection(engine, secrets)
         val device = SavedDevice("peer", "设备", "p")
         store.reload(); runCurrent(); store.selectDevice(device)
-        store.connect(PEER_INVITE); runCurrent(); store.rememberPeer(); runCurrent()
-        val old = secrets.values.toMap()
-        store.disconnect(); runCurrent()
-        engine.connectFailure = "identity_changed"
-        store.connect(PEER_INVITE); runCurrent()
-        assertEquals(device, store.state.value.pairingConflict?.device)
-        store.confirmRepair(); runCurrent()
-        assertFalse(store.state.value.repairAuthorized)
-        store.requestRepair(); store.cancelRepair(); store.confirmRepair(); runCurrent()
-        assertFalse(store.state.value.repairAuthorized)
-        store.requestRepair(); store.confirmRepair(); runCurrent()
-        assertTrue(store.state.value.repairAuthorized)
-        assertEquals(old, secrets.values)
-        engine.connectFailure = null
-        engine.connectReply = peerReply("new-peer", PEER_KEY_B)
-        store.connect(PEER_INVITE); runCurrent()
-        assertNull(engine.payload("connect").text("expected_peer_public_key"))
-        assertEquals(PEER_KEY_B, store.state.value.authenticatedPeer?.publicKey)
-        assertEquals(old, secrets.values)
-        store.rememberPeer(); runCurrent()
-        assertEquals(listOf(PEER_KEY_B), secrets.values.values.toList())
-        store.disconnect(); runCurrent(); store.connect(PEER_INVITE); runCurrent()
-        assertEquals(PEER_KEY_B, engine.payload("connect").text("expected_peer_public_key"))
-        assertEquals(LinkPhase.Connected, store.state.value.phase)
-    }
-
-    @Test fun failedOrCancelledRepairKeepsOldTrustAndOrdinaryRetryStillPins() = runTest {
-        val engine = PeerTestEngine()
-        val secrets = UiTestSecrets()
-        val store = trustConnection(engine, secrets)
-        store.reload(); runCurrent(); store.selectDevice(SavedDevice("peer", "设备"))
-        store.connect(PEER_INVITE); runCurrent(); store.rememberPeer(); runCurrent()
-        val old = secrets.values.toMap()
-        store.disconnect(); runCurrent()
-        engine.connectFailure = "identity_changed"
-        store.connect(PEER_INVITE); runCurrent()
-        store.requestRepair(); store.confirmRepair(); runCurrent()
-        engine.connectFailure = "timeout"
-        store.connect(PEER_INVITE); runCurrent()
-        assertNull(engine.payload("connect").text("expected_peer_public_key"))
-        store.rememberPeer(); runCurrent()
-        assertEquals(old, secrets.values)
-        store.disconnect(); runCurrent()
-        store.connect(PEER_INVITE); runCurrent()
-        assertEquals(PEER_KEY_A, engine.payload("connect").text("expected_peer_public_key"))
-        store.requestRepair(); store.confirmRepair(); runCurrent()
-        store.disconnect(); runCurrent()
-        store.connect(PEER_INVITE); runCurrent()
-        assertEquals(PEER_KEY_A, engine.payload("connect").text("expected_peer_public_key"))
-        assertEquals(old, secrets.values)
+        store.connect(PEER_INVITE); runCurrent(); store.disconnect(); runCurrent()
+        engine.connectReply = peerReply(key = PEER_KEY_B)
+        repeat(2) {
+            store.connect(PEER_INVITE); runCurrent()
+            assertEquals("identity_changed", store.state.value.notice?.code)
+            assertEquals(PEER_KEY_A, engine.payload("connect").text("expected_peer_public_key"))
+            assertEquals(PEER_KEY_A, secrets.read("peer-trust-v1:${device.trustKey}"))
+            store.disconnect(); runCurrent()
+        }
     }
 
     @Test fun lateCancelledHandshakeCannotPublishOrPersistTrust() = runTest {
@@ -88,21 +47,9 @@ class PeerTrustFailureTest {
         store.connect(PEER_INVITE); runCurrent()
         store.disconnect(); runCurrent()
         release.complete(Unit); runCurrent()
-        store.rememberPeer(); runCurrent()
         assertEquals(LinkPhase.Idle, store.state.value.phase)
         assertNull(store.state.value.authenticatedPeer)
         assertEquals("disconnect", engine.calls.last().first)
-        assertTrue(secrets.values.isEmpty())
-    }
-
-    @Test fun cancellingQueuedRememberDoesNotWrite() = runTest {
-        val engine = PeerTestEngine()
-        val secrets = UiTestSecrets()
-        val store = trustConnection(engine, secrets)
-        store.reload(); runCurrent(); store.connect(PEER_INVITE); runCurrent()
-        store.rememberPeer()
-        store.disconnect(); runCurrent()
-        assertEquals(LinkPhase.Idle, store.state.value.phase)
         assertTrue(secrets.values.isEmpty())
     }
 
@@ -126,7 +73,6 @@ class PeerTrustFailureTest {
             assertEquals("invalid_response", store.state.value.notice?.code)
             assertEquals("disconnect", engine.calls.last().first)
             assertNull(store.state.value.authenticatedPeer)
-            store.rememberPeer(); runCurrent()
             assertTrue(secrets.values.isEmpty())
         }
     }
@@ -136,12 +82,12 @@ class PeerTrustFailureTest {
         val secrets = UiTestSecrets()
         val store = trustConnection(engine, secrets)
         store.reload(); runCurrent(); store.connect(PEER_INVITE); runCurrent()
-        store.rememberPeer(); runCurrent(); store.reload(); runCurrent()
+        store.reload(); runCurrent()
         assertTrue(store.state.value.authenticatedPeer!!.remembered)
         engine.status = peerReply(key = PEER_KEY_B)
         store.reload(); runCurrent()
         assertEquals("identity_changed", store.state.value.notice?.code)
-        assertEquals(PEER_KEY_A, store.state.value.pairingConflict?.publicKey)
+        assertEquals(PEER_KEY_A, store.state.value.identityConflict?.publicKey)
         assertEquals(listOf(PEER_KEY_A), secrets.values.values.toList())
     }
 
@@ -161,7 +107,6 @@ class PeerTrustFailureTest {
         assertEquals(LinkPhase.Connected, restored.state.value.phase)
         assertEquals(device, restored.state.value.authenticatedPeer?.device)
         assertFalse(engine.calls.any { it.first == "disconnect" })
-        restored.rememberPeer(); runCurrent()
         assertEquals(PEER_KEY_A, secrets.read("peer-trust-v1:${device.trustKey}"))
         assertNull(secrets.read("peer-trust-v1:${device.copy(profileId = null).trustKey}"))
         restored.disconnect(); runCurrent()
@@ -190,7 +135,6 @@ class PeerTrustFailureTest {
         assertEquals("invalid_response", store.state.value.notice?.code)
         assertNull(store.state.value.authenticatedPeer)
         assertEquals("disconnect", engine.calls.last().first)
-        store.rememberPeer(); runCurrent()
         assertTrue(secrets.values.isEmpty())
     }
 
@@ -203,7 +147,7 @@ class PeerTrustFailureTest {
         store.reload(); runCurrent(); store.selectDevice(first)
         store.listen(""); runCurrent(); store.selectDevice(next)
         engine.status = peerReply()
-        store.reload(); runCurrent(); store.rememberPeer(); runCurrent()
+        store.reload(); runCurrent()
         assertEquals(first, store.state.value.authenticatedPeer?.device)
         assertEquals(next, store.state.value.selectedDevice)
         store.disconnect(); runCurrent(); store.connect(PEER_INVITE); runCurrent()

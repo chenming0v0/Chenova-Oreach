@@ -45,11 +45,12 @@ pub(crate) fn read(
                 }
             }
             ControlMessage::Features(features) => {
-                if !auth.receive_features(features) {
+                if !auth.receive_features(features) || auth.send_ready_displays().is_err() {
                     auth.guard.cancel();
                     break;
                 }
             }
+            ControlMessage::Displays(frame) => auth.receive_displays(frame),
             ControlMessage::Stream(message) => {
                 // 语义陈旧不撤销当前授权；唯一读者只投递，不执行平台或长等待。
                 if message.session_id != auth.lease.descriptor().id

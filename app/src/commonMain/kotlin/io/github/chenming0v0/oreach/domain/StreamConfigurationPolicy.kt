@@ -8,7 +8,15 @@ import kotlinx.serialization.json.put
 object StreamConfigurationPolicy {
     const val autoQuality = "自动"
     val framesPerSecond = listOf(30, 60, 90, 120, 144)
-    val modes = framesPerSecond.map { StreamMode(1280, 720, it) }
+    fun modesFor(size: StreamResolution) = framesPerSecond.map { StreamMode(size.width, size.height, it) }
+    val modes = modesFor(StreamResolution.compatibility)
+
+    fun resolve(preference: StreamPreference, display: StreamResolution?, capability: StreamConfigurationCapability): StreamPreference {
+        val native = preference.atResolution(display?.takeIf { it.valid } ?: StreamResolution.compatibility)
+        if (capability.supports(native.mode)) return native
+        val compatibility = preference.atResolution(StreamResolution.compatibility)
+        return if (capability.supports(compatibility.mode)) compatibility else native
+    }
     val qualityPresets = linkedMapOf("高清" to 8000, "超清" to 14000, "原画" to 30000)
     val qualityNames = listOf(autoQuality) + qualityPresets.keys
     const val minBitrateKbps = 2000
@@ -20,26 +28,34 @@ object StreamConfigurationPolicy {
      * 上游 Moonlight 的 `getDefaultBitrate`：宽 × 高 × fps × 0.1，单位 bps。
      * 自动档随帧率变化，120 帧 720p 为 11059 kbps，而不是固定 8000。
      */
-    fun defaultBitrateKbps(mode: StreamMode): Int = mode.width * mode.height * mode.fps / 10_000
+    fun defaultBitrateKbps(mode: StreamMode): Int = (mode.width.toLong() * mode.height * mode.fps / 10_000)
+        .coerceIn(minBitrateKbps.toLong(), maxBitrateKbps.toLong()).toInt()
 
     fun bitrateKbps(name: String, mode: StreamMode): Int? =
         if (name == autoQuality) defaultBitrateKbps(mode) else qualityPresets[name]
 
     fun validate(value: StreamPreference): String? = when {
         value.revision < 0 -> "配置版本无效"
-        value.mode !in modes -> "当前仅支持 720p 的候选帧率"
+        !StreamResolution(value.width, value.height).valid -> "串流尺寸超出支持范围"
+        value.fps !in framesPerSecond -> "当前不支持该帧率"
         value.bitrateKbps !in minBitrateKbps..maxBitrateKbps -> bitrateRangeMessage
         value.qualityPreset != null && bitrateKbps(value.qualityPreset, value.mode) != value.bitrateKbps -> "画质预设与网络码率不一致"
         else -> null
     }
 
-    fun validateForStart(value: StreamPreference, capability: StreamConfigurationCapability): String? =
+    /** 尚无 offer 时允许保存本机偏好，实际启动仍必须通过双方能力校验。 */
+    fun validatePreference(value: StreamPreference, capability: StreamConfigurationCapability): String? =
         validate(value) ?: when {
             !capability.canConfigureNextStart -> capability.reason
             value.bitrateKbps !in capability.minBitrateKbps..capability.maxBitrateKbps -> "网络码率超出当前平台范围"
-            !capability.supports(value.mode) -> "双方尚未确认 ${value.width}×${value.height}@${value.fps} 可用"
+            capability.modes.isNotEmpty() && !capability.supports(value.mode) -> unsupportedMode(value)
             else -> null
         }
+
+    fun validateForStart(value: StreamPreference, capability: StreamConfigurationCapability): String? =
+        validatePreference(value, capability) ?: if (capability.modes.isEmpty()) unsupportedMode(value) else null
+
+    private fun unsupportedMode(value: StreamPreference) = "双方尚未确认 ${value.width}×${value.height}@${value.fps} 可用"
 
     /** v1 的 codec、位深、音频和包长保持原合同；这里只序列化已选请求。 */
     fun options(value: StreamPreference, audioEnabled: Boolean): String {

@@ -134,13 +134,13 @@ class PackagingTests(unittest.TestCase):
         run = dict(id=123,run_attempt=2,head_sha='a'*40,status='completed',
                    repository={'full_name':self.expected['repository']},
                    head_repository={'full_name':self.expected['repository']},head_branch='dev',
-                   path='.github/workflows/media-control2.yml',event='workflow_dispatch')
+                   path='.github/workflows/media-control.yml',event='workflow_dispatch')
         with patch('producer.identity', return_value=self.expected):
-            validate_run(run,123,2,'media-control2.yml')
+            validate_run(run,123,2,'media-control.yml')
             for key,value in [('head_sha','c'*40),('run_attempt',1),('head_branch','poor-main'),
                               ('path','.github/workflows/other.yml')]:
                 bad=copy.deepcopy(run);bad[key]=value
-                with self.assertRaises(ValueError):validate_run(bad,123,2,'media-control2.yml')
+                with self.assertRaises(ValueError):validate_run(bad,123,2,'media-control.yml')
 
     def test_windows_bootstrap_is_not_publishable(self):
         dump(self.root/'BUILD-INFO.json',{'dependency_lock_mode':'bootstrap-review-required'})
@@ -161,7 +161,7 @@ class PackagingTests(unittest.TestCase):
         run = dict(id=123,run_attempt=2,head_sha='c'*40,status='completed',
                    repository={'full_name':self.expected['repository']},
                    head_repository={'full_name':self.expected['repository']},head_branch='dev',
-                   path='.github/workflows/media-control2.yml',event='push')
+                   path='.github/workflows/media-control.yml',event='push')
         ahead=dict(status='ahead', files=[
             {'filename': 'scripts/release_media/preview.py'},
             {'filename': 'engine/media-transport/src/tcp_proxy.rs'},
@@ -169,9 +169,9 @@ class PackagingTests(unittest.TestCase):
             {'filename': 'engine/tunnel/src/types.rs'},
         ])
         with patch('producer.identity', side_effect=lambda *a: dict(self.expected)):
-            with self.assertRaises(ValueError):validate_run(run,123,2,'media-control2.yml')
+            with self.assertRaises(ValueError):validate_run(run,123,2,'media-control.yml')
             with patch('producer.api', return_value=ahead):
-                self.assertEqual(validate_run(run,123,2,'media-control2.yml',ancestor=True)['source_sha'],'c'*40)
+                self.assertEqual(validate_run(run,123,2,'media-control.yml',ancestor=True)['source_sha'],'c'*40)
             for bad in (
                 dict(ahead, status='diverged'),
                 dict(ahead, files=[{'filename': 'engine/ffi/src/lib.rs'}]),
@@ -185,7 +185,7 @@ class PackagingTests(unittest.TestCase):
                 }]),
             ):
                 with patch('producer.api', return_value=bad):
-                    with self.assertRaises(ValueError):validate_run(run,123,2,'media-control2.yml',ancestor=True)
+                    with self.assertRaises(ValueError):validate_run(run,123,2,'media-control.yml',ancestor=True)
 
     def sources(self):
         repository=self.root/'repo'; folder=self.root/'sources'

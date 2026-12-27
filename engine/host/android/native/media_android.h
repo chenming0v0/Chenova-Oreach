@@ -43,10 +43,8 @@ class Env {
 };
 struct PairAttempt {
   Json key;
-  std::string unique_id, name, pin, upstream_id;
-  bool cancelled = false, submitted = false;
-  int error = 0;
-  ~PairAttempt();
+  std::string certificate;
+  bool verified = false;
 };
 struct StreamConfiguration {
   int width=0, height=0, fps=0, encoder_bitrate_kbps=0;
@@ -73,7 +71,7 @@ struct Host {
   std::filesystem::path state_dir;
   JavaVM *vm = nullptr;
   jobject bridge = nullptr; // registry pin 持有的借用 GlobalRef。
-  std::jthread http_thread, rtsp_thread, pair_watcher;
+  std::jthread http_thread, rtsp_thread;
   std::shared_ptr<PairAttempt> attempt;
   std::set<std::string> used_attempts;
   std::unique_ptr<logging::deinit_t> log;
@@ -98,7 +96,8 @@ Json unavailable_capabilities();
 void configure(Host &);
 std::string certificate_fingerprint(const std::filesystem::path &);
 void arm_pairing(Host &, const Json &);
-void submit_pin(Host &, const Json &);
 void cancel_pairing(Host &, const Json *);
-void input_event(int kind, double x = 0, double y = 0, int action = 0, std::string_view text = std::string_view{});
+void input_event(int kind, double x = 0, double y = 0, int action = 0, std::string_view text = {},
+  uint32_t pointer_id = 0, int key_code = 0, int modifiers = 0, int flags = 0, double pressure = 1);
+bool supported_mode(const Host &host, int width, int height, int fps);
 }

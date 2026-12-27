@@ -1,0 +1,123 @@
+# SPDX-License-Identifier: GPL-3.0-only
+--- /dev/null
++++ b/src/oreach_cursor.h
+@@ -0,0 +1,12 @@
++// SPDX-License-Identifier: GPL-3.0-only
++#pragma once
++#include <atomic>
++#include <cstdint>
++
++namespace oreach::cursor {
++  // 与客户端 cursor_mode.h 一致。每个受控主机进程只服务一个连接。
++  constexpr std::uint32_t feature = 0x20000000u;
++  constexpr std::uint32_t local_magic = 0x434f5201u;
++  constexpr std::uint32_t host_magic = 0x434f5202u;
++  inline std::atomic_bool local {false};
++}
+--- a/src/rtsp.cpp
++++ b/src/rtsp.cpp
+@@ -28,2 +28,3 @@
+ #include "input.h"
++#include "oreach_cursor.h"
+ #include "logging.h"
+@@ -896,3 +897,3 @@
+     // Tell the client about our supported features
+-    ss << "a=x-ss-general.featureFlags:" << (uint32_t) platf::get_capabilities() << std::endl;
++    ss << "a=x-ss-general.featureFlags:" << (platf::get_capabilities() | oreach::cursor::feature) << std::endl;
+
+--- a/src/input.cpp
++++ b/src/input.cpp
+@@ -34,2 +34,3 @@
+ #include "input.h"
++#include "oreach_cursor.h"
+ #include "logging.h"
+@@ -1832,2 +1833,5 @@
+     switch (util::endian::little(header.magic)) {
++      case oreach::cursor::local_magic:
++      case oreach::cursor::host_magic:
++        return validate_fixed_input_packet<NV_INPUT_HEADER>(packet, declared_size);
+       case MOUSE_MOVE_REL_MAGIC_GEN5:
+@@ -2234,2 +2238,8 @@
+     switch (util::endian::little(payload->magic)) {
++      case oreach::cursor::local_magic:
++      case oreach::cursor::host_magic:
++        if (config::input.mouse) {
++          oreach::cursor::local.store(util::endian::little(payload->magic) == oreach::cursor::local_magic);
++        }
++        break;
+       case MOUSE_MOVE_REL_MAGIC_GEN5:
+@@ -2399,2 +2409,3 @@
+   void reset_input_state(const std::shared_ptr<input_t> &input) {
++    oreach::cursor::local.store(false);
+     reset_mouse_buttons();
+--- a/src/platform/windows/display_base.cpp
++++ b/src/platform/windows/display_base.cpp
+@@ -50,2 +50,3 @@
+ #include "src/logging.h"
++#include "src/oreach_cursor.h"
+ #include "src/platform/common.h"
+@@ -294,3 +295,3 @@
+
+-          status = snapshot(pull_free_image_cb, img_out, 0ms, *cursor);
++          status = snapshot(pull_free_image_cb, img_out, 0ms, *cursor && !oreach::cursor::local.load());
+
+@@ -307,3 +308,3 @@
+       if (status == capture_e::timeout || (status == capture_e::ok && !frame_pacing_group_start)) {
+-        status = snapshot(pull_free_image_cb, img_out, 200ms, *cursor);
++        status = snapshot(pull_free_image_cb, img_out, 200ms, *cursor && !oreach::cursor::local.load());
+
+--- a/src/platform/windows/display.h
++++ b/src/platform/windows/display.h
+@@ -638,2 +638,3 @@
+     bool has_frame {};  ///< Whether a frame is currently held by the duplication object.
++    bool last_cursor_visible = true;  // 最近输出的帧是否允许合成系统光标。
+     std::chrono::steady_clock::time_point last_protected_content_warning_time {};  ///< Last protected content warning time.
+--- a/src/platform/windows/display_ram.cpp
++++ b/src/platform/windows/display_ram.cpp
+@@ -245,3 +245,3 @@
+     HRESULT status;
+-    DXGI_OUTDUPL_FRAME_INFO frame_info;
++    DXGI_OUTDUPL_FRAME_INFO frame_info {};
+
+@@ -251,3 +251,7 @@
+
+-    if (capture_status != capture_e::ok) {
++    // 静止桌面可能没有新帧，切换光标时用缓存的干净桌面重新合成一帧。
++    const bool cursor_changed = cursor_visible != dup.last_cursor_visible && capture_format != DXGI_FORMAT_UNKNOWN;
++    if (capture_status == capture_e::timeout && cursor_changed) {
++      frame_info = {};
++    } else if (capture_status != capture_e::ok) {
+       return capture_status;
+@@ -259,5 +263,6 @@
+
+-    if (!update_flag) {
++    if (!update_flag && !cursor_changed) {
+       return capture_e::timeout;
+     }
++    dup.last_cursor_visible = cursor_visible;
+
+--- a/src/platform/windows/display_vram.cpp
++++ b/src/platform/windows/display_vram.cpp
+@@ -1367,3 +1367,3 @@
+     HRESULT status;
+-    DXGI_OUTDUPL_FRAME_INFO frame_info;
++    DXGI_OUTDUPL_FRAME_INFO frame_info {};
+
+@@ -1373,3 +1373,7 @@
+
+-    if (capture_status != capture_e::ok) {
++    // 静止桌面可能没有新帧，切换光标时用缓存的干净桌面重新合成一帧。
++    const bool cursor_changed = cursor_visible != dup.last_cursor_visible && capture_format != DXGI_FORMAT_UNKNOWN;
++    if (capture_status == capture_e::timeout && cursor_changed) {
++      frame_info = {};
++    } else if (capture_status != capture_e::ok) {
+       return capture_status;
+@@ -1381,6 +1385,7 @@
+
+-    if (!update_flag) {
++    if (!update_flag && !cursor_changed) {
+       return capture_e::timeout;
+     }
++    dup.last_cursor_visible = cursor_visible;
+
+     std::optional<std::chrono::steady_clock::time_point> frame_timestamp;

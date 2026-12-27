@@ -28,7 +28,7 @@ internal fun defaultServerName(origin: String): String {
 
 /** 原型按官方、自建、Tailnet展示；同一来源内部保持服务端顺序。 */
 private fun UiSnapshot.displayDevices(): List<UiDevice> = projectDevices().sortedBy {
-    when (it.sourceKey) { "official" -> 0; "ts" -> 2; else -> 1 }
+    if (it.local) -1 else when (it.sourceKey) { "official" -> 0; "ts" -> 2; else -> 1 }
 }
 
 fun UiSnapshot.phoneDevices(): List<PhoneDevice> = displayDevices().map {
@@ -44,6 +44,7 @@ fun UiSnapshot.desktopDevices(): List<DesktopDevice> = displayDevices().map {
 private fun ConnectionRoute.optionDescription(expired: Boolean): String {
     val transport = when {
         source != RouteSource.Tailscale -> when (path) {
+            "tailcat" -> "临时 Tailscale"
             "direct-quic", "direct" -> "点对点直连"
             "relay-quic", "relay" -> "服务器中转"
             else -> "连接路径待确认"
@@ -52,7 +53,8 @@ private fun ConnectionRoute.optionDescription(expired: Boolean): String {
         path.equals("direct", ignoreCase = true) -> "点对点直连 · WireGuard 加密"
         else -> "WireGuard 加密 · 连接路径待确认"
     }
-    return if (expired || reason.isBlank()) transport else "$transport · $reason"
+    val detail = sourceUnavailableReason ?: reason
+    return if (expired || detail.isBlank()) transport else "$transport · $detail"
 }
 
 fun UiSnapshot.phoneLines(): List<PhoneLine> = projectLines().map {
@@ -65,7 +67,7 @@ fun UiSnapshot.desktopLines(): List<DesktopLine> = projectLines().map {
     DesktopLine(it.route.id, it.route.name, it.route.optionDescription(it.expired), it.milliseconds, it.source, it.sourceKey, it.usable,
         serverId = it.route.profileId, latencyLabel = it.latencyLabel, targetDeviceId = it.route.targetDeviceId)
 }
-private fun UiSnapshot.displayIdentities(): List<LoginIdentity> = orderedIdentities().sortedWith(
+private fun UiSnapshot.displayIdentities(): List<LoginIdentity> = account.identities.filter { it.rememberedAt(nowMillis / 1000) }.sortedWith(
     compareBy<LoginIdentity> { it.source.ordinal }.thenBy { identity ->
         account.profiles.indexOfFirst { it.id == identity.id }.takeIf { it >= 0 } ?: Int.MAX_VALUE
     },
@@ -90,15 +92,48 @@ fun UiSnapshot.desktopIdentities(): List<DesktopIdentity> = displayIdentities().
     }
 }
 fun UiSnapshot.savedDevice(key: String): SavedDevice? = projectDevices().firstOrNull { it.key == key }?.device
-    ?: library.devices.firstOrNull { it.trustKey == key }
+    ?: library.devices.firstOrNull { it.trustKey == key && matchesPartnerOwner(it) }
 
 internal fun UiSnapshot.tailnetAddress(deviceId: String, profileId: String?): String? =
     if (isLocalDevice(SavedDevice(deviceId, deviceId, profileId))) tailscale.addresses.firstOrNull()
     else if (profileId == TAILSCALE_IDENTITY) tailscale.peers.firstOrNull { it.id == deviceId }
         ?.let { it.targetIp ?: it.addresses.firstOrNull() } else null
 
-internal fun UiSnapshot.recentDevices(): List<SavedDevice> = library.devices.filter { it.lastConnectedAt != null }
-    .sortedByDescending { it.lastConnectedAt }.distinctBy { it.id }.take(8)
+internal fun UiSnapshot.isOwnedDevice(device: SavedDevice): Boolean {
+    if (isLocalDevice(device) || device.profileId == TAILSCALE_IDENTITY) return true
+    // 裸编号跨来源拦截，已明确绑定的伙伴按服务实例区分同号设备。
+    val target = account.controls[device.profileId]?.instanceId
+    if (localAssistIds.any { (owner, id) -> id == device.id && (target == null || target == owner.instance) }) return true
+    return account.devices.any {
+        val origin = account.controls[it.profileId]?.instanceId
+        it.id == device.id || (it.assistId == device.id && (target == null || origin == null || target == origin))
+    }
+}
+
+internal fun UiSnapshot.partnerFavorites() = library.devices.filter { it.favorite && matchesPartnerOwner(it) && !isOwnedDevice(it) }
+    .map { if (it.name == it.id) it.copy(name = "伙伴设备") else it }
+
+internal class FavoriteCodes {
+    private val codes = mutableMapOf<String, String>()
+
+    fun retain(snapshot: UiSnapshot) {
+        val visible = snapshot.partnerFavorites().map { it.trustKey }.toSet()
+        codes.keys.retainAll(visible)
+    }
+
+    fun read(device: SavedDevice) = codes[device.trustKey].orEmpty()
+
+    fun save(device: SavedDevice, code: String) {
+        if (code.isEmpty()) codes.remove(device.trustKey) else codes[device.trustKey] = code
+    }
+
+    fun clear() = codes.clear()
+}
+
+internal fun UiSnapshot.recentDevices(): List<SavedDevice> = library.devices.filter {
+    it.lastConnectedAt != null && matchesPartnerOwner(it) && !isOwnedDevice(it)
+}
+    .sortedByDescending { it.lastConnectedAt }.distinctBy { it.trustKey }.take(8)
 
 internal fun UiSnapshot.recentTime(at: Long): String {
     val minutes = ((nowMillis - at) / 60_000).coerceAtLeast(0)
@@ -124,3 +159,7 @@ fun UiSnapshot.connectionStage(): Int = when {
     else -> 0
 }
 fun UiSnapshot.connectionFailure(): Boolean = connection.notice != null || media.notice != null || connection.phase == LinkPhase.Failed
+
+// 信任校验继续使用公钥身份，协助历史只显示可再次输入的公开编号。
+internal fun SavedDevice.partnerRecord(): SavedDevice =
+    if (assistId == null) this else copy(id = assistId, name = "伙伴设备", assistId = null)

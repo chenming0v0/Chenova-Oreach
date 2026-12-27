@@ -27,12 +27,22 @@ internal class LocalDeviceRepository(private val secrets: SecretStore) {
     }.toString())
 }
 
+internal fun validCustomCode(code: String) = code.matches(Regex("[A-Za-z0-9]{8,16}")) &&
+    code.any { it.isDigit() } && code.any { it.isLetter() }
+
+internal fun validAssistCode(code: String) = validCustomCode(code) || code.matches(Regex("[A-Z0-9]{10}"))
+
+class AssistCode(val code: String, val expiresAt: Long, val assistId: String? = null,
+    val custom: String? = null, val customOnly: Boolean = false) {
+    fun invitation(): String = "使用 网易UU远程 即可对我发起远程协助\n设备ID：$assistId\n设备验证码：$code"
+}
+
 data class SessionPeer(val deviceId: String, val publicKey: String)
 
 data class ControlSession(
     val profileId: String, val id: String, val revision: Long, val state: String,
     val initiator: SessionPeer, val target: SessionPeer, val grant: String,
-    val wireVersion: String, val expiresAt: Long, val closeReason: String? = null,
+    val wireVersion: String, val expiresAt: Long, val closeReason: String? = null, val assisted: Boolean = false,
 ) {
     fun activeAt(nowSeconds: Long) = state in listOf("pending", "accepted") && expiresAt > nowSeconds
     val stateLabel: String get() = when (state) {
@@ -46,6 +56,7 @@ data class ControlProfile(
     val accountId: String, val deviceId: String, val registered: Boolean, val expiresAt: Long,
     val listeningUntil: Long, val pollingUntil: Long, val leaseExpiresAt: Long,
     val sessions: List<ControlSession>, val notice: Notice? = null,
+    val verificationCode: String? = null,
 ) {
     fun usableAt(nowSeconds: Long) = registered && expiresAt > nowSeconds && notice?.code !in listOf("unauthorized", "permission_denied", "identity_changed", "source_mismatch", "official_not_configured")
     fun listeningAt(nowSeconds: Long) = usableAt(nowSeconds) && listeningUntil > nowSeconds && leaseExpiresAt > nowSeconds
@@ -68,7 +79,8 @@ internal fun readControlSession(profileId: String, value: JsonObject): ControlSe
     if (state !in listOf("pending", "accepted", "rejected", "closed", "expired")) throw InputFailure("invalid_response")
     return ControlSession(profileId, value.requiredText("session_id"), value.integer("revision")?.takeIf { it > 0 }
         ?: throw InputFailure("invalid_response"), state, peer("initiator"), peer("target"), value.requiredText("requested_grant"),
-        value.requiredText("wire_version"), value.integer("expires_at") ?: throw InputFailure("invalid_response"), value.text("close_reason"))
+        value.requiredText("wire_version"), value.integer("expires_at") ?: throw InputFailure("invalid_response"), value.text("close_reason"),
+        value.text("assist_challenge_id") != null)
 }
 
 internal fun readSessions(profileId: String, items: JsonArray): List<ControlSession> = items.map {
@@ -92,7 +104,7 @@ internal fun readControlProfile(profile: ServerProfile, value: JsonObject): Cont
         deviceId, value.flag("registered"), value.integer("expires_at") ?: throw InputFailure("invalid_response"),
         value.integer("listening_until") ?: throw InputFailure("invalid_response"), value.integer("polling_until") ?: throw InputFailure("invalid_response"),
         (value["lease"] as? JsonObject)?.integer("lease_expires_at") ?: 0, sessions,
-        (value["error"] as? JsonObject)?.text("code")?.let(::noticeForCode))
+        (value["error"] as? JsonObject)?.text("code")?.let(::noticeForCode), device.text("verification_code")?.takeIf { it.matches(Regex("[A-Z0-9]{10}")) })
 }
 
 /** 幂等键只用于请求去重，不作为令牌、路线 ID 或身份凭据。 */

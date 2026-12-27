@@ -44,10 +44,13 @@ internal class UiOfficialQrLogin(private val runtime: UiRuntime) {
     }
 }
 
-internal fun officialQrError(error: Throwable): String = when ((error as? InputFailure)?.code) {
-    "qr_unavailable", "not_found" -> "官方服务器暂未提供此扫码请求，请重新生成二维码或使用密码登录。"
-    "challenge_expired" -> "扫码请求已过期或已使用，请在电脑上重新生成。"
-    "state_conflict" -> "扫码请求已变更，请在电脑上重新生成。"
-    "unauthorized", "unauthenticated", "forbidden" -> "请先登录有效的官方账号，再扫描电脑登录码。"
-    else -> noticeFor(error).message
+internal fun officialQrError(error: Throwable): String {
+    val notice = noticeFor(error)
+    return when ((error as? InputFailure)?.code ?: notice.code) {
+        "qr_unavailable", "not_found" -> "官方服务器暂未提供此扫码请求，请重新生成二维码或使用密码登录。"
+        "challenge_expired" -> "扫码请求已过期或已使用，请在电脑上重新生成。"
+        "state_conflict" -> "扫码请求已变更，请在电脑上重新生成。"
+        "unauthorized", "unauthenticated", "forbidden" -> "请先登录有效的官方账号，再扫描电脑登录码。"
+        else -> notice.message
+    }
 }

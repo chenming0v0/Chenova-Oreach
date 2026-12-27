@@ -23,12 +23,15 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.ui.session.Glyph
 import io.github.chenming0v0.oreach.ui.session.SinkBox
 import io.github.chenming0v0.oreach.ui.theme.LocalPrototypeMotion
+import io.github.chenming0v0.oreach.ui.theme.OreachMotion
+import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 
 /** 识别结果由宿主传入；仅在用户确认后继续，不用计时器生成成功。 */
 @Composable
@@ -50,7 +53,7 @@ fun ScanScreen(
     val tools = LocalScanTools.current
     val reduced = LocalPrototypeMotion.current.reduced
     val entrance = remember(reduced) { Animatable(if (reduced) 1f else 0f) }
-    LaunchedEffect(entrance) { if (!reduced) entrance.animateTo(1f, tween(300)) }
+    LaunchedEffect(entrance) { if (!reduced) entrance.animateTo(1f, tween(300, easing = OreachMotion.out)) }
     Box(Modifier.fillMaxSize().graphicsLayer { alpha = entrance.value }.drawBehind {
         val center = Offset(size.width * .5f, size.height * .4f)
         val radius = size.height * .7f
@@ -65,7 +68,7 @@ fun ScanScreen(
     }) {
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
-                BasicText("扫一扫", style = TextStyle(fontSize = 17.sp, color = Color.White))
+                BasicText("扫一扫", style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White))
                 SinkBox(onClick = onClose, modifier = Modifier.align(Alignment.CenterStart).padding(start = 8.dp).size(40.dp)
                     .semantics { contentDescription = "返回" },
                     shape = CircleShape, color = Color.Transparent) {
@@ -74,13 +77,11 @@ fun ScanScreen(
             }
             Spacer(Modifier.height(84.dp))
             ScanViewfinder(result != null, cameraContent)
-            if (result == null) {
-                BasicText("将登录码放入框内", Modifier.padding(top = 28.dp),
-                    style = TextStyle(fontSize = 13.5.sp, color = Color.White.copy(alpha = .72f)))
-            }
+            BasicText("服务器登录码、电脑上的登录码都能扫", Modifier.padding(top = 28.dp),
+                style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 13.5.sp, color = Color.White.copy(alpha = .72f)))
             notice?.takeUnless { result is ScanResult.Desktop }?.let {
                 BasicText(it, Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
-                    style = TextStyle(fontSize = 13.sp, color = Color.White.copy(alpha = .8f), textAlign = TextAlign.Center))
+                    style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 13.sp, color = Color.White.copy(alpha = .8f), textAlign = TextAlign.Center))
             }
             Spacer(Modifier.weight(1f))
             if (result == null) Row(horizontalArrangement = Arrangement.spacedBy(76.dp)) {
@@ -112,6 +113,6 @@ private fun ScanTool(icon: String, label: String, state: String? = null, onClick
             shape = CircleShape, color = Color.White.copy(alpha = if (state == "已开启") .22f else .13f)) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Glyph(icon, 22.dp, Color.White, 1.7f) }
         }
-        BasicText(label, Modifier.padding(top = 8.dp), style = TextStyle(fontSize = 12.5.sp, color = Color.White.copy(alpha = .8f)))
+        BasicText(label, Modifier.padding(top = 8.dp), style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.5.sp, color = Color.White.copy(alpha = .8f)))
     }
 }

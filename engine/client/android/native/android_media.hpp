@@ -26,7 +26,7 @@ struct Env {
 };
 struct Methods {
     jclass bridge = nullptr, selector = nullptr;
-    jmethodID ctor, options, capabilities, video_setup, video_start, video_submit, video_stop, video_detach, video_cleanup;
+    jmethodID ctor, options, capabilities, video_capabilities, video_setup, video_start, video_submit, video_stop, video_detach, video_cleanup;
     jmethodID audio_setup, audio_start, audio_submit, audio_stop, audio_cleanup, last_error, stream_observation;
 };
 extern JavaVM* java_vm;
@@ -75,6 +75,10 @@ template<class F> int guarded(oreach_media_error_v1* e, uint32_t stage, F&& f) n
 // 平台私有选项，不修改公共 v1 ABI；必须在 setup 前调用。
 extern "C" __attribute__((visibility("default"))) int32_t oreach_media_android_sinks_options_v1(
     uint64_t handle, uint32_t muted, const oreach_media_bytes_v1* codec, oreach_media_error_v1* error);
+
+// 可选私有能力导出：options 之后、协议 configure 之前调用，返回原生 VIDEO_CAP 位。
+extern "C" __attribute__((visibility("default"))) int32_t oreach_android_sinks_video_capabilities_v1(
+    uint64_t handle, uint32_t width, uint32_t height, uint32_t fps, uint32_t* capabilities, oreach_media_error_v1* error);
 
 // 可选私有观察导出，沿用冻结的 v1 buffer/error，不修改公共 sink 头。
 extern "C" __attribute__((visibility("default"))) int32_t oreach_android_sinks_observation_v2(

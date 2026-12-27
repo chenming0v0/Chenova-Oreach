@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """真实控制面场景的日志计数门槛与去敏失败位置。"""
-import hashlib
 import re
 
 
@@ -43,5 +42,5 @@ def inspect_test_log(path, target, name, exit_code):
     else:
         check = "passed"
     return {"engine_exit_code": exit_code, "check": check,
-            "log_sha256": hashlib.sha256(data).hexdigest(),
+            "log_size_bytes": len(data),
             "panic_count": len(panics), "panic_locations": locations}

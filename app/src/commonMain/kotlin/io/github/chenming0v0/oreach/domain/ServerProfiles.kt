@@ -83,7 +83,8 @@ internal class ProfileRepository(private val secrets: SecretStore) {
 
     fun selected(): String? = secrets.read("selected-profile")
     fun select(id: String) = secrets.write("selected-profile", id)
-    fun token(profile: ServerProfile): String? = secrets.read(profile.tokenKey)
+    fun session(profile: ServerProfile) = readSession(secrets, profile)
+    fun token(profile: ServerProfile): String? = session(profile)?.access
     fun saveToken(profile: ServerProfile, token: String) = secrets.write(profile.tokenKey, token)
     fun password(profile: ServerProfile): String? = secrets.read(profile.passwordKey)
     fun savePassword(profile: ServerProfile, password: String) = secrets.write(profile.passwordKey, password)

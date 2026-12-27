@@ -6,7 +6,7 @@
 
 ## 云端入口
 
-workflow：`.github/workflows/engine-control2.yml`，独立 job `ticketed-punch`，`ubuntu-24.04`。仅主任务统一推送或 dispatch；本任务不触发运行。现有 Linux/Windows/Android job 不变。新增 job 严格失败，不设置 `continue-on-error`。
+workflow：`.github/workflows/engine-control.yml`，独立 job `ticketed-punch`，`ubuntu-24.04`。仅主任务统一推送或 dispatch；本任务不触发运行。现有 Linux/Windows/Android job 不变。新增 job 严格失败，不设置 `continue-on-error`。
 
 固定依赖：Rust `1.100.1`、Node `24.22.3`、npm `11.19.1`；Onexus 与 Oreach 各自 `--locked` 构建，CF 使用原 `package-lock.json` 的 `npm ci`；Oreach 的 Ornova 必须是 `73d5bd3d1b03d756addfb58aeb238d81abfdf8dd`。测试用现有 Onexus `tests/cf_punch_runtime.py` 管理真实进程、初始化 Rust 服务并核对依赖版本，CF/D1 使用同一固定 checkout 的源码与 migrations。
 

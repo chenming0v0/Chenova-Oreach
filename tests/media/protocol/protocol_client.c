@@ -104,14 +104,14 @@ int main(int argc,char** argv) {
         return 0;
     }
     // config/pair/launch由受控测试驱动生成，PIN文件只保留在私有CI临时目录。
-    if(argc!=6){fprintf(stderr,"usage: protocol_client --abi | config.json pair.json launch.json received.h264 unique-id\n");return 2;}
+    if(argc!=6){fprintf(stderr,"usage: protocol_client --abi | config.json authorization.json launch.json received.h264 unique-id\n");return 2;}
     oreach_media_bytes_v1 k=bytes("gamestream/v1/local/client_unique_id",strlen("gamestream/v1/local/client_unique_id")),v=bytes(argv[5],strlen(argv[5]));
     if(write_secret(&h,&k,&v,&error))return 3;
     char* requests[3]={0};size_t lengths[3]={0};
     for(int i=0;i<3;i++){requests[i]=file(argv[i+1],&lengths[i]);if(!requests[i]){status=OREACH_MEDIA_IO;goto cleanup;}}
     h.video=fopen(argv[4],"wb");if(!h.video){status=OREACH_MEDIA_IO;goto cleanup;}
     v=bytes(requests[0],lengths[0]);status=oreach_media_client_configure_v1(handle,&v,&video,&audio,&error);if(status)goto cleanup;
-    v=bytes(requests[1],lengths[1]);status=oreach_media_client_pair_v1(handle,&v,&error);if(status)goto cleanup;
+    v=bytes(requests[1],lengths[1]);status=oreach_media_client_authenticate_v1(handle,&v,&error);if(status)goto cleanup;
     oreach_media_buffer_v1 apps=INIT(oreach_media_buffer_v1);
     status=oreach_media_client_list_apps_v1(handle,&apps,&error);
     if(status!=OREACH_MEDIA_BUFFER_TOO_SMALL)goto cleanup;

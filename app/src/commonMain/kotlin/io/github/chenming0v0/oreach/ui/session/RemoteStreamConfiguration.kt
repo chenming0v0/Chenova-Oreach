@@ -8,7 +8,7 @@ internal data class RemoteStreamChoice<T>(val value: T, val enabled: Boolean, va
 internal fun remoteNextFpsChoices(state: StreamConfigurationState, available: Boolean) =
     StreamConfigurationPolicy.framesPerSecond.map { fps ->
         val reason = if (!available) "当前平台不可用" else
-            StreamConfigurationPolicy.validateForStart(state.nextPreference.withFps(fps), state.capability)
+            StreamConfigurationPolicy.validatePreference(state.nextPreference.withFps(fps), state.capability)
         RemoteStreamChoice(fps, reason == null, reason)
     }
 
@@ -16,13 +16,13 @@ internal fun remoteNextQualityChoices(state: StreamConfigurationState, available
     StreamConfigurationPolicy.qualityNames.mapNotNull { name ->
         val mode = state.nextPreference.mode
         val bitrate = StreamConfigurationPolicy.bitrateKbps(name, mode) ?: return@mapNotNull null
-        val reason = if (!available) "当前平台不可用" else StreamConfigurationPolicy.validateForStart(
+        val reason = if (!available) "当前平台不可用" else StreamConfigurationPolicy.validatePreference(
             state.nextPreference.copy(bitrateKbps = bitrate, qualityPreset = name), state.capability)
         RemoteStreamChoice(name, reason == null, reason)
     }
 
 internal val RemoteSessionInfo.nextStreamLabel: String?
-    get() = streamConfiguration?.nextPreference?.let { "下次 ${it.fps} 帧 · ${it.bitrateKbps / 1000} Mbps" }
+    get() = streamConfiguration?.nextPreference?.let { "目标 ${it.fps} 帧 · ${it.bitrateKbps / 1000} Mbps" }
 
 internal fun RemoteSessionState.saveNextFps(fps: Int) {
     info.streamConfiguration?.nextPreference?.let { saveNextStream(it.withFps(fps)) }

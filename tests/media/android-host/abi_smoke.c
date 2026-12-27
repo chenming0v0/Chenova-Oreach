@@ -11,9 +11,9 @@ int main(int argc, char **argv) {
     assert(argc == 2);
     void *library = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
     if (!library) { fprintf(stderr,"%s\n",dlerror()); return 1; }
-    LOAD(create); LOAD(capabilities); LOAD(prepare); LOAD(snapshot); LOAD(arm_pairing);
-    LOAD(submit_pairing_pin); LOAD(cancel_pairing); LOAD(interrupt); LOAD(stop); LOAD(destroy);
-    (void)prepare; (void)arm_pairing; (void)submit_pairing_pin; (void)cancel_pairing;
+    LOAD(create); LOAD(capabilities); LOAD(prepare); LOAD(snapshot); LOAD(authorize_certificate);
+    LOAD(cancel_pairing); LOAD(interrupt); LOAD(stop); LOAD(destroy);
+    (void)prepare; (void)authorize_certificate; (void)cancel_pairing;
     char detail[512]; oreach_media_error_v1 error = { .abi_version=1, .struct_size=sizeof(error),
         .detail={1,sizeof(oreach_media_buffer_v1),(uint8_t*)detail,sizeof(detail),0} };
     oreach_media_buffer_v1 small = {1,sizeof(small),NULL,0,0};

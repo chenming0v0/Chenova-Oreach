@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -41,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.chenming0v0.oreach.ui.integration.*
+import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.domain.*
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
 import io.github.chenming0v0.oreach.ui.theme.*
@@ -54,10 +57,12 @@ fun PhoneDevicePage(state: PhoneUiState, device: PhoneDevice) {
         Row(
             Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            Box(Modifier.offset(x = (-8).dp)) {
-                PhoneIconButton("chev-l", size = 40.dp, iconSize = 26.dp, tint = c.onSurface, label = "返回") { state.closeDetail() }
+            Box(Modifier.width(32.dp).height(40.dp)) {
+                Box(Modifier.requiredWidth(40.dp).offset(x = (-4).dp)) {
+                    PhoneIconButton("chev-l", size = 40.dp, iconSize = 26.dp, tint = c.onSurface, label = "返回") { state.closeDetail() }
+                }
             }
             Box(
                 Modifier.height(30.dp).clip(RoundedCornerShape(15.dp))
@@ -68,9 +73,16 @@ fun PhoneDevicePage(state: PhoneUiState, device: PhoneDevice) {
                 PText(if (device.online) "在线" else "离线", PhoneType.label, if (device.online) c.good else c.onSurface2)
             }
             PText(
-                device.name, PhoneType.pageName, modifier = Modifier.weight(1f).semantics { heading() },
+                device.name, PhoneType.pageName.copy(fontSize = 18.sp), modifier = Modifier.weight(1f).semantics { heading() },
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
+            if (!device.local) {
+                PText("画质设置", PhoneType.label.copy(fontSize = 13.sp), modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp)).background(c.surface2)
+                    .clickable(role = Role.Button) {
+                        state.resolveDevice(device.id)?.let { state.push(PhoneModal.StreamSettings(it)) }
+                    }.padding(8.dp), maxLines = 1)
+            }
             Box(Modifier.guide(GuideTargetIds.DEVICE_MORE)) { PhoneIconButton("more", size = 34.dp, iconSize = 22.dp, label = "更多") { state.push(PhoneModal.DeviceInfo(device.id)) } }
         }
 
@@ -120,7 +132,7 @@ private fun WindowsDetail(state: PhoneUiState, device: PhoneDevice) {
     )
     Pressable(
         Modifier.fillMaxWidth().height(240.dp),
-        onClick = { state.toast("「添加应用」在原型里没有展开") },
+        onClick = { state.toast("当前设备暂不支持添加应用") },
     ) {
         Column(
             Modifier.fillMaxSize().prototypeQuickLaunchOutline(c.onSurface3),
@@ -141,14 +153,14 @@ private fun AndroidDetail(state: PhoneUiState, device: PhoneDevice) {
     val c = OreachTheme.colors
     Column(Modifier.fillMaxWidth().prototypeEnter(0, PrototypeEnter.Push, device.id).clip(RoundedCornerShape(22.dp)).background(c.surface)) {
         DeviceScreen(device, Modifier.fillMaxWidth().height(470.dp)) { state.connectFromDetail(device, DeviceMode.Control) }
-        Pressable(Modifier.fillMaxWidth(), scale = 0.98f, onClick = { state.push(PhoneModal.DeviceInfo(device.id)) }) {
+        Pressable(Modifier.fillMaxWidth(), scale = 1f, onClick = { state.push(PhoneModal.DeviceInfo(device.id)) }) { pressed ->
             Column(
-                Modifier.fillMaxWidth().padding(vertical = 14.dp),
+                Modifier.fillMaxWidth().background(if (pressed) c.surfacePressed else Color.Transparent).padding(vertical = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 PhoneIcon("info", 24.dp, c.onSurface, 1.6f)
-                PText("设备详情", PhoneType.labelMedium)
+                PText("设备详情", PhoneType.label)
             }
         }
     }
@@ -158,7 +170,7 @@ private fun PhoneUiState.connectFromDetail(device: PhoneDevice, mode: DeviceMode
     when {
         device.local -> toast("这是本机，请在另一台设备上发起远程协助")
         !device.online -> toast("设备离线，暂时连不上")
-        else -> push(PhoneModal.ConnectRoute(device.id, mode, defaultPick(device.id)))
+        else -> resolveDevice(device.id)?.let { perform(UiAction.ConnectDevice(it, if (mode == DeviceMode.View) UiSessionMode.View else UiSessionMode.Control)) }
     }
 }
 
@@ -201,9 +213,10 @@ private fun DetailAction(
     onClick: () -> Unit,
 ) {
     val c = OreachTheme.colors
-    Pressable(modifier, enabled = enabled, scale = 0.96f, onClick = onClick) {
+    Pressable(modifier, enabled = enabled, scale = 0.93f, onClick = onClick) { pressed ->
         Column(
             Modifier.fillMaxWidth()
+                .background(if (pressed) c.surfacePressed else Color.Transparent)
                 .drawBehind {
                     if (drawDivider) {
                         drawLine(

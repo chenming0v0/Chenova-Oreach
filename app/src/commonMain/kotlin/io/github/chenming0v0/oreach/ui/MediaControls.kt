@@ -64,16 +64,6 @@ internal fun MediaSessionPanel(state: MediaUiState, store: MediaStore, content: 
             if (auth.role == MediaRole.Client && content != null) Box(Modifier.fillMaxWidth().height(240.dp)) {
                 content(state, Modifier.fillMaxWidth().height(240.dp))
             }
-            if (state.phase == MediaPhase.Pairing) {
-                Hint(if (state.paired) "配对验证已完成" else "正在进行配对验证，PIN 提交成功后仍需等待验证完成。")
-                val pin = state.platform.pairingPin
-                if (!state.stopping && state.platform.pairingSessionId == auth.sessionId && !state.platform.pairingAttemptId.isNullOrBlank() &&
-                    pin != null && Regex("[0-9]{4}").matches(pin)) {
-                    var reveal by remember(auth.sessionId, state.platform.pairingAttemptId) { mutableStateOf(false) }
-                    Action(if (reveal) "隐藏本次配对 PIN" else "查看本次配对 PIN") { reveal = !reveal }
-                    if (reveal) SelectableValue("本次配对 PIN", pin)
-                }
-            }
             if (state.phase == MediaPhase.Streaming) Text("已呈现 ${state.framesPresented} 帧 · 音频已播放 ${state.audioFramesPlayed} 帧")
             if (auth.role == MediaRole.Client) {
                 Action(if (state.platform.volume > 0) "静音" else "恢复音量", enabled = state.canControl && state.platform.volumeAvailable) {

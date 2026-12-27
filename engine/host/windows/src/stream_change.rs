@@ -13,6 +13,7 @@ use std::{
 };
 
 pub(super) enum Action {
+    Bitrate(Arc<SessionLease>, StreamKey, u32, Reply<Option<u32>>),
     Prepare(
         Arc<SessionLease>,
         StreamPrepare,
@@ -33,6 +34,7 @@ pub(crate) struct ExpectedDisconnect {
     permit: StreamPermit,
     from: StreamRevision,
     options: StreamOptions,
+    display_id: Option<String>,
     deadline: Instant,
     disconnected: bool,
     joined: bool,
@@ -251,6 +253,7 @@ impl StreamState {
             if e.permit.key == request.key
                 && e.from == request.from_revision
                 && e.options == request.options
+                && e.display_id == request.display_id
                 && Instant::now() < e.deadline
             {
                 return Ok(e.permit.clone());
@@ -282,6 +285,7 @@ impl StreamState {
             permit: permit.clone(),
             from: request.from_revision,
             options: request.options,
+            display_id: request.display_id,
             deadline: Instant::now() + Duration::from_millis(STREAM_PREPARE_PERMIT_MS),
             disconnected: false,
             joined: false,
@@ -339,6 +343,44 @@ impl HostStreamControl for WindowsHost {
         let control = self.shared.control.lock().unwrap();
         control.stream_ready && !control.stop && !control.restart
     }
+    fn supports_live_bitrate(&self) -> bool {
+        let control = self.shared.control.lock().unwrap();
+        control.live_bitrate && control.stream_ready && !control.stop && !control.restart
+    }
+    fn set_live_bitrate(
+        &self,
+        lease: Arc<SessionLease>,
+        key: StreamKey,
+        budget: u32,
+    ) -> MediaFuture<'_, Option<u32>> {
+        self.dispatch(|reply| Command::Stream(Action::Bitrate(lease, key, budget, reply)))
+    }
+    fn displays(&self, lease: &SessionLease) -> Option<StreamDisplayCatalog> {
+        let active_display = self.current_display()?;
+        let controller = self.shared.super_screen.lock().unwrap().clone();
+        let super_screen_active = active_display.virtual_display
+            && controller
+                .as_ref()
+                .is_some_and(|controller| controller.active(lease, &active_display.display_id));
+        let displays = crate::display::enumerate_displays()
+            .ok()?
+            .into_iter()
+            .map(|display| display.info)
+            .filter(|display| {
+                !super_screen_active || display.display_id != active_display.display_id
+            })
+            .collect();
+        let super_screen_available = super_screen_active
+            || controller
+                .as_ref()
+                .is_some_and(|controller| controller.available(lease));
+        Some(StreamDisplayCatalog {
+            displays,
+            active_display,
+            super_screen_available,
+            super_screen_active,
+        })
+    }
     fn prepare(
         &self,
         lease: Arc<SessionLease>,
@@ -380,6 +422,9 @@ impl HostStreamControl for WindowsHost {
 impl Worker {
     pub(super) fn stream_command(&mut self, action: Action) {
         match action {
+            Action::Bitrate(lease, key, budget, reply) => {
+                let _ = reply.send(self.set_encoder_bitrate(&lease, &key, budget));
+            }
             Action::Prepare(lease, request, operation, reply) => {
                 let _ = reply.send(self.prepare_stream(lease, request, operation));
             }
@@ -393,6 +438,42 @@ impl Worker {
                 let _ = reply.send(self.finish_stream(permit));
             }
         }
+    }
+    fn set_encoder_bitrate(
+        &self,
+        lease: &SessionLease,
+        key: &StreamKey,
+        budget: u32,
+    ) -> MediaResult<Option<u32>> {
+        self.authorize(lease)?;
+        key.context.validate_for(lease)?;
+        self.stream_health(None)?;
+        let session = self.session.as_ref().ok_or_else(cancelled)?;
+        let q = json!({"schema":"oreach.host-stream.local","version":2,"kind":"set_bitrate",
+            "session_id":key.context.session_id,"generation":key.context.generation,"wire_media_id":key.context.wire_media_id,
+            "stream_revision":key.revision,"request_id":key.request_id,"budget_kbps":budget});
+        let response = session
+            .process
+            .stream_command(&q, Duration::from_secs(4), || self.stream_health(None))?;
+        if response["status"] == "unsupported" && response["error"].is_null() {
+            return Ok(None);
+        }
+        let target = response["encoder_kbps"]
+            .as_u64()
+            .and_then(|v| u32::try_from(v).ok())
+            .filter(|v| *v > 0);
+        if response["status"] != "applied" || !response["error"].is_null() {
+            return Err(invalid("主机编码器未确认码率调整"));
+        }
+        let target = target.ok_or_else(|| invalid("编码器未返回目标码率"))?;
+        session
+            .process
+            .observation
+            .lock()
+            .unwrap()
+            .modes
+            .live_encoder_bitrate(target);
+        Ok(Some(target))
     }
     pub(super) fn initialize_stream(&self) -> MediaResult<()> {
         let session = self.session.as_ref().ok_or_else(cancelled)?;
@@ -420,7 +501,10 @@ impl Worker {
         {
             return Err(invalid("Sunshine集成3握手未完成"));
         }
-        self.shared.control.lock().unwrap().stream_ready = true;
+        let mut control = self.shared.control.lock().unwrap();
+        control.stream_ready = true;
+        control.live_bitrate = result["live_bitrate"] == true;
+        control.display_switch = result["display_switch"] == true;
         Ok(())
     }
     fn stream_health(&self, operation: Option<&OperationContext>) -> MediaResult<()> {
@@ -487,6 +571,16 @@ impl Worker {
             ));
         }
         request.options.validate()?;
+        if let Some(display_id) = request.display_id.as_deref() {
+            if !self.shared.control.lock().unwrap().display_switch {
+                return Err(fail(
+                    MediaErrorCode::Unsupported,
+                    MediaStage::HostPrepare,
+                    "当前采集组件不支持会话内切屏",
+                ));
+            }
+            self.validate_display_change(display_id)?;
+        }
         let seen = self.session.as_ref().unwrap().process.observation.clone();
         let permit = {
             let mut seen = seen.lock().unwrap();
@@ -535,13 +629,40 @@ impl Worker {
         loop {
             self.stream_health(Some(&operation))?;
             if seen.lock().unwrap().stream.expected(&permit)?.joined {
-                return Ok(HostQuiescent::after_join(permit));
+                break;
             }
             if Instant::now() >= deadline {
                 return Err(invalid("缺少旧主机流join观察"));
             }
             self.shared.wake.wait(Duration::from_millis(25));
         }
+        let selected = seen
+            .lock()
+            .unwrap()
+            .stream
+            .expected(&permit)?
+            .display_id
+            .clone();
+        let Some(selected) = selected else {
+            return Ok(HostQuiescent::after_join(permit));
+        };
+        let display = self.activate_display(&selected, &operation)?;
+        let session = self.session.as_ref().ok_or_else(cancelled)?;
+        let mut message = seen
+            .lock()
+            .unwrap()
+            .stream
+            .message(&permit, "select_display")?;
+        message["display_id"] = json!(display.display_id);
+        let result = session
+            .process
+            .stream_command(&message, Duration::from_secs(5), || {
+                self.stream_health(Some(&operation))
+            })?;
+        if result["status"] != "display_selected" || !result["error"].is_null() {
+            return Err(invalid("采集组件未切换到指定显示器"));
+        }
+        Ok(HostQuiescent::after_display_change(permit, display))
     }
     fn abort_stream(&mut self, permit: StreamPermit) -> MediaResult<bool> {
         let result = self.exchange(&permit, "abort", None, 5)?;

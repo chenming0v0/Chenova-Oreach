@@ -65,7 +65,7 @@ def validate_run(run, run_id, attempt, workflow, ancestor=False):
 
 def fetch(run_id, attempt, kind, output):
     require_cloud()
-    workflow = 'media-control2.yml'
+    workflow = 'media-control.yml'
     run = api(f'actions/runs/{run_id}/attempts/{attempt}')
     expected = validate_run(run, run_id, attempt, workflow, ancestor=preview())
     jobs = records(f'actions/runs/{run_id}/attempts/{attempt}/jobs', 'jobs')

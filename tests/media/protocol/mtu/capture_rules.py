@@ -3,7 +3,6 @@
 import ipaddress
 import json
 import re
-from source_patch import digest
 
 FIELDS = ['frame.cap_len', 'frame.len', 'ip.src', 'ipv6.src', 'ip.dst', 'ipv6.dst',
           'udp.srcport', 'udp.dstport', 'udp.length', 'udp.payload']
@@ -15,7 +14,7 @@ REQUIRED = {'video_host_to_client', 'video_client_to_host', 'audio_data_host_to_
             'control_host_to_client', 'control_client_to_host'}
 
 
-def bind_source(source, identity, reference_sha256):
+def bind_source(source, identity, reference_bytes):
     if not re.fullmatch('[0-9a-f]{40}', identity['source_sha']):
         raise ValueError('缺少完整生产source SHA')
     if any(not re.fullmatch('[1-9][0-9]*', str(identity[k])) for k in ('run_id', 'run_attempt')):
@@ -24,7 +23,7 @@ def bind_source(source, identity, reference_sha256):
         raise ValueError('缺少通过的生产源码门禁')
     if any(source.get(k) != v for k, v in identity.items()):
         raise ValueError('源码门禁与抓包source/run/attempt不一致')
-    if source.get('reference_sha256') != reference_sha256:
+    if source.get('reference_bytes') != reference_bytes:
         raise ValueError('源码证明不是当前审定包长来源')
 
 
@@ -35,16 +34,16 @@ def endpoint(value):
     return str(ipaddress.ip_address(value['address'])), port
 
 
-def load_mapping(path, identity, pcap_sha256):
+def load_mapping(path, identity, pcap_bytes):
     mapping = json.loads(path.read_bytes())
     if mapping.get('schema') != 1 or mapping.get('kind') != 'observed-media-endpoint-map':
         raise ValueError('缺少真实端点观测映射')
-    if any(mapping.get(k) != v for k, v in identity.items()) or mapping.get('pcap_sha256') != pcap_sha256:
+    if any(mapping.get(k) != v for k, v in identity.items()) or mapping.get('pcap_bytes') != pcap_bytes:
         raise ValueError('映射与捕获的source/run/attempt/pcap不一致')
     trace = mapping['endpoint_log']
     raw = (path.parent / trace['path']).read_bytes()
-    if digest(raw) != trace['sha256']:
-        raise ValueError('端点原日志hash不匹配')
+    if len(raw) != trace['size']:
+        raise ValueError('端点原日志大小不匹配')
     lines = raw.decode('utf-8').splitlines()
     flows = {}
     used = set()

@@ -16,14 +16,15 @@ void error(const vd::Error& e) {
 int wmain(int argc, wchar_t** argv) {
     try {
         vd::normal_desktop();
-        vd::require(argc >= 2, "usage_list_modes_lease_recover");
+        vd::require(argc >= 2, "usage_list_modes_lease_super_recover");
         std::wstring command = argv[1];
         if (command == L"list" && argc == 2) { emit("{\"schema_version\":1,\"displays\":" + vd::list_json() + '}'); return 0; }
         if (command == L"modes" && argc == 3) { emit(vd::modes_json(argv[2])); return 0; }
         if (command == L"recover" && argc == 3) { vd::Session::recover(argv[2]); emit("{\"state\":\"restored\"}"); return 0; }
-        vd::require(command == L"lease" && argc == 6, "usage_lease_state_width_height_hz");
+        const bool super_screen = command == L"super";
+        vd::require((command == L"lease" || super_screen) && argc == 6, "usage_lease_or_super_state_width_height_hz");
         UINT w = number(argv[3]), h = number(argv[4]), hz = number(argv[5]);
-        vd::Session session(argv[2]); session.start(w, h, hz); emit(session.status());
+        vd::Session session(argv[2]); session.start(w, h, hz, super_screen); emit(session.status());
         std::string line;
         while (std::getline(std::cin, line)) {
             try {

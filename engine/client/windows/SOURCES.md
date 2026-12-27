@@ -31,4 +31,4 @@ FFmpeg `avcodec_receive_frame` 成功时发 FRAME_DECODED；元数据经 `AVFram
 
 ## 验证
 
-本机仅运行 `check_static.py`、`check_moonlight.py` 和临时 Python 文件夹具，不运行编译器、媒体程序、应用或驱动。真正编译、DLL imports、播放、读回、窗口变化、二次连接和退出由主代理在 GitHub `media-control2` 中执行。云端要求见 `tests/media/windows-client/README.md`。
+本机仅运行 `check_static.py`、`check_moonlight.py` 和临时 Python 文件夹具，不运行编译器、媒体程序、应用或驱动。真正编译、DLL imports、播放、读回、窗口变化、二次连接和退出由主代理在 GitHub `media-control` 中执行。云端要求见 `tests/media/windows-client/README.md`。

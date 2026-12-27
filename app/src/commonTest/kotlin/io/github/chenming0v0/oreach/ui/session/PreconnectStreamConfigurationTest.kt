@@ -16,7 +16,7 @@ class PreconnectStreamConfigurationTest {
             val editor = PreconnectTestBinding(this, desktop, actions).editor()
             assertFalse(actions.state.value.media.canPresent)
             assertNull(editor.capability)
-            assertTrue(editor.hint.contains("偏好"))
+            assertEquals(StreamPreference(), editor.preference)
             assertEquals(listOf(30, 60, 90, 120, 144), editor.fpsChoices().filter { it.enabled }.map { it.value })
             editor.saveFps(120); runCurrent()
             editor.saveQuality("超清"); runCurrent()
@@ -151,9 +151,31 @@ class PreconnectStreamConfigurationTest {
         val before = actions.owner.streamConfiguration.value
         editor.saveFps(120); runCurrent()
         val after = actions.owner.streamConfiguration.value
-        assertEquals(before.copy(nextPreference = before.nextPreference.copy(revision = 1, fps = 120)), after)
+        val saved = before.nextPreference.copy(revision = 1, fps = 120)
+        assertEquals(before.copy(nextPreference = saved, devicePreferences = mapOf(PRECONNECT_DEVICE.trustKey to saved)), after)
         assertEquals(30, after.submittedPreference?.fps)
         assertNull(after.confirmed)
         assertIs<UiAction.SaveNextStreamConfiguration>(actions.calls.single())
     }
+    @Test fun devicePreferencesSurviveRestartAndRemainIsolated() = runTest {
+        val secrets = io.github.chenming0v0.oreach.domain.UiTestSecrets()
+        val owner = io.github.chenming0v0.oreach.domain.StreamConfigurationOwner(secrets)
+        owner.restorePreferences()
+        val a = io.github.chenming0v0.oreach.domain.SavedDevice(MEDIA_AUTH.peerDeviceId, "A", MEDIA_AUTH.profileId).trustKey
+        val bDevice = MEDIA_AUTH.copy(peerDeviceId = "peer-b", sessionId = "peer-b")
+        val b = io.github.chenming0v0.oreach.domain.SavedDevice(bDevice.peerDeviceId, "B", bDevice.profileId).trustKey
+        val preferenceA = io.github.chenming0v0.oreach.domain.StreamPreference(fps = 60, bitrateKbps = 14000, qualityPreset = "超清")
+        val preferenceB = io.github.chenming0v0.oreach.domain.StreamPreference(fps = 120, bitrateKbps = 24000, qualityPreset = null)
+        assertIs<io.github.chenming0v0.oreach.domain.StreamChangeResult.SavedForNextStart>(owner.saveDevicePreference(a, preferenceA))
+        assertIs<io.github.chenming0v0.oreach.domain.StreamChangeResult.SavedForNextStart>(owner.saveDevicePreference(b, preferenceB))
+        val restored = io.github.chenming0v0.oreach.domain.StreamConfigurationOwner(secrets)
+        restored.restorePreferences()
+        assertEquals(preferenceA.copy(revision = 1), restored.streamConfiguration.value.preferenceFor(a))
+        assertEquals(preferenceB.copy(revision = 1), restored.streamConfiguration.value.preferenceFor(b))
+        assertEquals(io.github.chenming0v0.oreach.domain.StreamPreference(), restored.streamConfiguration.value.preferenceFor("profile-b:peer-a"))
+        assertEquals(preferenceA.copy(revision = 1), restored.begin(io.github.chenming0v0.oreach.domain.MEDIA_AUTH.copy(sessionId = "peer-a")).preference)
+        restored.closed(requireNotNull(restored.streamConfiguration.value.attempt))
+        assertEquals(preferenceB.copy(revision = 1), restored.begin(bDevice).preference)
+    }
+
 }

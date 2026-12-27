@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""把本次构建的安装包另存为带preview标记的试用包；不是候选，promote拒收。"""
+"""将旧版预览构建另存为带 preview 标记的试用包。"""
 import argparse
 import os
 from pathlib import Path

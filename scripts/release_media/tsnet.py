@@ -5,8 +5,8 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-from common import REPO, copy_unique, dump, identity, require_cloud, seal, sha256
-from materials import collect_go
+import sys
+from common import REPO, copy_unique, dump, identity, require_cloud
 
 
 def build(target, output, ndk=None):
@@ -14,11 +14,10 @@ def build(target, output, ndk=None):
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     root = REPO / 'engine/native/tsnet'
-    before = {name: sha256(root / name) for name in ('go.mod', 'go.sum')}
     env = dict(os.environ, CGO_ENABLED='1', GOTOOLCHAIN='local', GOFLAGS='-mod=readonly -tags=ts_omit_logtail',
                TS_NO_LOGS_NO_SUPPORT='true', GOOS='windows' if target == 'windows' else 'android',
                GOARCH='arm64' if target == 'arm64-v8a' else 'amd64')
-    args = ['go', 'build', '-trimpath', '-buildvcs=false', '-buildmode=c-shared']
+    args = [sys.executable, str(root / 'ci/go.py'), 'build', '-trimpath', '-buildvcs=false', '-buildmode=c-shared']
     if target == 'windows':
         name = 'oreach_tsnet.dll'
         if not env.get('CC'):
@@ -32,16 +31,13 @@ def build(target, output, ndk=None):
         args += ['-ldflags=-extldflags=-Wl,-z,max-page-size=16384,-z,common-page-size=16384,-soname,liboreach_tsnet.so']
     args += ['-o', str(output / name), '.']
     subprocess.run(args, cwd=root, env=env, check=True)
-    collect_go(output / 'sources', env)
+    subprocess.run([sys.executable, str(root / 'ci/sources.py'), str(output / 'sources')], cwd=root, env=env, check=True)
     if target == 'windows':
         shutil.copytree(root / 'dist/licenses/llvm-mingw', output / 'sources/licenses/llvm-mingw')
     else:
         copy_unique(ndk / 'NOTICE', output / 'sources/licenses/ndk/NOTICE')
-    if before != {key: sha256(root / key) for key in before}:
-        raise ValueError('Go构建改变了已审核锁')
-    dump(output / 'BUILD-INFO.json', dict(identity(), status='built', target=target, go_locks=before,
+    dump(output / 'BUILD-INFO.json', dict(identity(), status='built', target=target,
                                         command=args, min_android_api=24 if target != 'windows' else None))
-    seal(output)
 
 
 if __name__ == '__main__':

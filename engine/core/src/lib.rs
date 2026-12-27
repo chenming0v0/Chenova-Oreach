@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+mod assistance;
 mod backend;
 pub mod control_plane;
 pub mod coordination;
@@ -239,8 +240,7 @@ impl Engine {
                 // 后端请求有自己的时限，网络等待期间不占用 P2P worker 锁。
                 drop(self.active()?);
                 let input: backend::Input = parse(payload)?;
-                self.control.cancel_backend_scope(&input)?;
-                backend::request(input)?
+                self.control.backend(input)?
             }
             "media_host" | "media_client" => {
                 return Err(Error::new("unsupported", "此版本未提供该传输或媒体能力"))

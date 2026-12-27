@@ -23,7 +23,7 @@ internal class DpapiSecretStore(private val directory: Path) : SecretStore {
 
     private fun entropy(key: String): ByteArray {
         require(key.isNotEmpty()) { "安全存储键不能为空。" }
-        return "Chenova/Oreach-Control2/v1/$key".toByteArray(Charsets.UTF_8)
+        return "Chenova/Oreach-Control/v1/$key".toByteArray(Charsets.UTF_8)
     }
 
     private fun file(key: String): Path {
@@ -56,7 +56,7 @@ internal class DpapiSecretStore(private val directory: Path) : SecretStore {
             // 不使用 LOCAL_MACHINE，密文仅能由当前 Windows 用户解密。
             Crypt32Util.cryptProtectData(
                 plaintext, entropy(key), WinCrypt.CRYPTPROTECT_UI_FORBIDDEN,
-                "Chenova Oreach Control2", null,
+                "Chenova Oreach Control", null,
             )
         } finally {
             plaintext.fill(0)

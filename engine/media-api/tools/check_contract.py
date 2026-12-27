@@ -30,7 +30,7 @@ def wrapped(ty,value): return {'schema_version':1,'type':ty,'value':value}
 for sample in samples: validator.validate(wrapped(sample['type'],sample['value']))
 by_name={s['name']:s for s in samples}
 assert len(by_name)==len(samples)
-for op in ['capabilities','host.prepare','client.start','pair','input','snapshot','events','cancel','stop']:
+for op in ['capabilities','host.prepare','client.start','input','snapshot','events','cancel','stop']:
     for direction in ['request','response']:
         assert any(s.get('operation')=='media.'+op and s.get('direction')==direction for s in samples),(op,direction)
 
@@ -46,8 +46,8 @@ reject('client-start-request',lambda v:v.update(surface_id=0))
 reject('client-start-request',lambda v:v['offer'].update(role='client'))
 reject('client-start-request',lambda v:v['offer']['app'].update(app_id=0))
 reject('client-start-request',lambda v:v['offer'].update(server_certificate_sha256='bad'))
-reject('pair-request',lambda v:v.update(pin='１２３４'))
-reject('pair-request',lambda v:v.update(pin='12345'))
+reject('pair-prepare',lambda v:v['payload']['request'].pop('client_certificate'))
+reject('pair-armed',lambda v:v['payload'].update(server_certificate=''))
 reject('input-request',lambda v:v.update(events=v['events']*4))
 reject('input-request',lambda v:v['events'][1].update(x=1.1))
 reject('input-request',lambda v:v['events'][5].update(virtual_key=256))

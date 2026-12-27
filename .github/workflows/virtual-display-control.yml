@@ -1,0 +1,30 @@
+name: 专项 · 虚拟显示器辅助程序
+on:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: virtual-display-control-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  helper:
+    name: 构建虚拟显示器辅助程序
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: 构建显示辅助程序与像素样本
+        shell: pwsh
+        run: ./virtual-display/ci/build.ps1 -Target helper -Output '${{ runner.temp }}/vdd77-helper'
+      - name: 上传辅助程序和像素样本
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: vdd77-helper-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/vdd77-helper/**
+            !${{ runner.temp }}/vdd77-helper/helper-build/**
+          if-no-files-found: error

@@ -72,6 +72,20 @@ class ClientInputMapperTest {
         } finally { event.recycle() }
     }
 
+    @Test fun unpluggingKeyboardWithCtrlHeldReleasesInput() {
+        val batches = mutableListOf<JSONObject>()
+        val mapper = ClientInputMapper { batches.add(JSONObject(it)) }
+        mapper.capabilities = ClientInputMapper.Capabilities(false, false, false, false, true, false, false)
+        mapper.session(7, 3, true); mapper.focus(true)
+        val ctrl = KeyEvent(0L, 0L, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_CTRL_LEFT, 0, KeyEvent.META_CTRL_ON, 17, 0)
+        assertTrue(mapper.key(ctrl))
+        mapper.deviceRemoved(23)
+        assertEquals(1, batches.size)
+        mapper.deviceRemoved(17)
+        mapper.deviceRemoved(17)
+        assertEquals(listOf("key", "release_all"), batches.map { it.getJSONArray("events").getJSONObject(0).getString("kind") })
+    }
+
     @Test fun letterboxMouseFallbackFocusAndIme() {
         val batches = mutableListOf<JSONObject>()
         val mapper = ClientInputMapper { batches.add(JSONObject(it)) }
@@ -114,7 +128,7 @@ class ClientInputMapperTest {
     @Test fun twoFingerScrollOnDirectTouchUsesWheelAndSuppressesTap() {
         val batches = mutableListOf<JSONObject>()
         val mapper = ClientInputMapper { batches.add(JSONObject(it)) }
-        // Windows host 当前 touch:false；直接触摸走绝对鼠标回退，两指应变成滚轮而不是第二根丢点。
+        // 旧主机只提供绝对鼠标时，双指移动仍可驱动滚轮。
         mapper.capabilities = ClientInputMapper.Capabilities(true, true, true, true, true, true, false)
         mapper.geometry(RectF(0f, 0f, 1000f, 600f), 1280, 720)
         mapper.session(9, 2, true); mapper.focus(true)
@@ -142,6 +156,38 @@ class ClientInputMapperTest {
         }
         assertTrue("滚动结束不得点击", tail.none { it.getString("kind") == "mouse_button" })
         assertTrue("剩余单指不得移动鼠标", tail.none { it.getString("kind") == "mouse_absolute" })
+    }
+
+    @Test fun localTrackpadSendsTheDisplayedHotspotBeforeTapAndDragRelease() {
+        val batches = mutableListOf<JSONObject>()
+        val mapper = ClientInputMapper { batches += JSONObject(it) }
+        mapper.capabilities = ClientInputMapper.Capabilities(true, true, true, true, false, false, false)
+        mapper.supportsLocalCursor = true
+        mapper.touchMode = ClientInputMapper.TouchMode.TRACKPAD
+        mapper.geometry(RectF(50f, 20f, 451f, 221f), 1280, 720)
+        mapper.session(9, 2, true)
+        mapper.focus(true)
+        fun send(action: Int, time: Long, x: Float) {
+            val e = fingerEvent(0, time, action, 0, listOf(0 to (x to 100f)))
+            try { assertTrue(mapper.motion(e)) } finally { e.recycle() }
+        }
+        fun last() = batches.last().getJSONArray("events")
+        send(MotionEvent.ACTION_DOWN, 1, 80f)
+        send(MotionEvent.ACTION_UP, 10, 80f)
+        assertEquals("mouse_virtual", last().getJSONObject(0).getString("kind"))
+        assertEquals(0.5, last().getJSONObject(0).getDouble("x"), 0.0001)
+        assertEquals("down", last().getJSONObject(1).getString("action"))
+        assertEquals("up", last().getJSONObject(2).getString("action"))
+        send(MotionEvent.ACTION_DOWN, 20, 80f)
+        send(MotionEvent.ACTION_MOVE, 400, 100f)
+        assertEquals("down", last().getJSONObject(1).getString("action"))
+        send(MotionEvent.ACTION_UP, 410, 120f)
+        assertEquals(0.6, last().getJSONObject(0).getDouble("x"), 0.0001)
+        assertEquals(mapper.cursor.x.toDouble(), last().getJSONObject(0).getDouble("x"), 0.0001)
+        assertEquals("up", last().getJSONObject(1).getString("action"))
+        mapper.focus(false)
+        assertFalse(mapper.cursor.visible)
+        assertEquals("release_all", last().getJSONObject(0).getString("kind"))
     }
 
     @Test fun twoFingerScrollOnTrackpadUsesWheelWithoutClick() {

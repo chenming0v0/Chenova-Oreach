@@ -3,6 +3,8 @@
 #include "media_android.h"
 #include "apps_android.h"
 #include "rtsp.h"
+#include "stream.h"
+#include "config.h"
 #include "video.h"
 #include "audio.h"
 #include <openssl/rand.h>
@@ -65,14 +67,11 @@ void context(Host &h,const Json &q) {
 void validate_options(Host &h,const Json &o) {
   keys(o,{"width","height","fps","bitrate_kbps","codec","bit_depth","hdr","audio","packet_size"});
   int fps=o.at("fps").get<int>();
-  require(o.at("width")==1280 && o.at("height")==720 && (fps==30||fps==60||fps==90||fps==120||fps==144) &&
+  require(supported_mode(h, o.at("width").get<int>(), o.at("height").get<int>(), fps) &&
     o.at("codec")=="h264" && o.at("bit_depth")==8 && o.at("hdr")==false &&
     o.at("audio")==h.request.at("options").at("audio") &&
     o.at("bitrate_kbps").get<int>()>=2000 && o.at("bitrate_kbps").get<int>()<=500000,-3,9,"Unsupported stream options");
   require(!h.stream.initial_options.is_null() && o.at("packet_size")==h.stream.initial_options.at("packet_size"),-3,9,"Packet size cannot change");
-  bool supported=false;
-  for(const auto &c:h.capabilities.at("codecs"))if(c.at("codec")=="h264" && fps<=c.at("max_fps").get<int>())supported=true;
-  require(supported,-3,9,"Stream mode unavailable");
 }
 void same_transaction(const StreamLedger &s,const Json &q) {
   require(!s.transaction.is_null(),-8,9,"No stream transaction");
@@ -121,6 +120,7 @@ bool accept_stream_v2(const video::config_t &v,const audio::config_t &a,
     if(h->stream_accepted && (h->stream.options.at("bitrate_kbps")!=budget ||
         h->stream.options.at("packet_size")!=packet_size))return false;
     h->stream.rtsp_budget=budget;
+    h->stream.audio_budget=(a.flags[audio::config_t::HIGH_QUALITY] ? 256 : 96) * a.channels;
     if(h->stream.initial_options.is_null())h->stream.initial_options={{"packet_size",packet_size}};
   }
   return accept_stream(v,a);
@@ -201,6 +201,36 @@ Json stream_command(Host &h,const Json &q) {
     context(h,q);require(q.at("stream_revision")==1,-2,9,"Invalid initial revision");
     std::lock_guard lock(h.stream_mutex);require(h.stream.initialized,-8,9,"Missing initial stream ledger");
     return response(q,h.stream,"pending");
+  }
+  if (kind == "set_bitrate") {
+    keys(q,{"schema","version","kind","session_id","generation","wire_media_id","request_id","stream_revision","budget_kbps"});
+    context(h,q);
+    require(h.authorized() && hex_id(q.at("request_id")),-5,9,"Invalid live bitrate owner");
+    std::unique_lock lock(h.stream_mutex);
+    auto &s = h.stream;
+    require(s.session && h.stream_accepted && !s.joined && !s.normal_end && s.revision == q.at("stream_revision") &&
+      (s.phase == "stable" || s.phase == "finished" || s.phase == "aborted"),-8,9,"Stream is not stable");
+    const int budget = q.at("budget_kbps").get<int>();
+    require(budget >= 2000 && budget <= 500000,-2,9,"Bitrate outside network budget");
+    // 与 RTSP 启动协商保持相同的 FEC、音频和包头预算。
+    int target = budget;
+    if (config::stream.fec_percentage <= 80) target /= 100.f / (100 - config::stream.fec_percentage);
+    target -= std::min(s.audio_budget, target / 5);
+    target -= std::min(500, target / 10);
+    const auto serial = s.serial;
+    const auto protection = stream::video_protection(*s.session);
+    lock.unlock();
+    Env env(h.vm);
+    const int accepted = protection->manual(target, [&](int kbps) {
+      env->CallVoidMethod(h.bridge, h.method(env.get(), "setBitrate", "(I)V"), static_cast<jint>(kbps * 1000));
+      env.check();
+      return kbps;
+    });
+    lock.lock();
+    require(!h.interrupted && s.serial == serial && s.session && !s.normal_end && !s.joined,-8,9,"Stream ended during bitrate change");
+    s.rtsp_budget = budget;
+    h.accepted_stream.encoder_bitrate_kbps = accepted;
+    return response(q,s,"applied",{{"encoder_kbps",accepted}});
   }
   require(kind=="arm"||kind=="drain_arm"||kind=="abort"||kind=="finish"||kind=="query",-2,9,"Unknown stream command");
   if(kind=="arm")keys(q,{"schema","version","kind","session_id","generation","wire_media_id","request_id","from_stream_revision","to_stream_revision","permit_id","old_session_serial","options"});

@@ -30,6 +30,56 @@ class RemoteSessionStateTest {
         state.switchLine(line); state.switchLine(line.copy(id = "offline", offline = true))
         assertEquals(listOf("next"), requests); assertEquals("当前线路", state.info.path.name)
     }
+    @Test fun phoneKeyboardRoutesDirectImeAndKeyPanelsExclusively() {
+        val actions = RemoteSessionActions(stop = {}, input = {}, directImeAvailable = true, submitTypedText = { _, _ -> })
+        val state = RemoteSessionState(info, actions, RemoteRuntimeState(active = true, watchOnly = false))
+        state.openPanel(RemotePanelPage.PERIPH)
+        state.openPhoneKeyboard()
+        assertFalse(state.panelOpen)
+        assertEquals(listOf(RemoteKeyboardTab.IME, RemoteKeyboardTab.SHORTCUTS, RemoteKeyboardTab.PC), state.phoneKeyboardTabs)
+        assertEquals(RemoteKeyboardTab.IME, state.keyboardTab)
+        fun options() = remoteSurfaceOptions(state, focused = true, keyboardPanelOpen = true)
+        assertTrue(options().textInput)
+        assertTrue(options().nativePointerEnabled)
+        assertFalse(options().nativeKeyboardEnabled)
+        assertFalse(remoteSurfaceOptions(state, focused = false, keyboardPanelOpen = true).nativePointerEnabled)
+        assertFalse(remoteSurfaceOptions(state, focused = true, keyboardPanelOpen = true, blocked = true).nativePointerEnabled)
+        assertFalse(remoteSurfaceOptions(state, focused = true, keyboardPanelOpen = true, pointerCaptureRequested = true).pointerCaptureRequested)
+        val request = options().imeShowRequest
+        state.openPhoneKeyboard(RemoteKeyboardTab.IME)
+        assertTrue(options().imeShowRequest > request)
+        assertFalse(remoteSurfaceOptions(state, focused = true, blocked = true).textInput)
+        assertFalse(options().forPresentation(RemoteRuntimeState(pictureInPicture = true)).textInput)
+        for (tab in listOf(RemoteKeyboardTab.SHORTCUTS, RemoteKeyboardTab.PC)) {
+            state.openPhoneKeyboard(tab)
+            assertTrue(options().nativePointerEnabled)
+            assertFalse(options().nativeKeyboardEnabled)
+            assertFalse(options().textInput)
+        }
+        state.selectTouchMode(TouchMode.TOUCH)
+        assertFalse(options().nativePointerEnabled)
+    }
+
+    @Test fun keyboardEntryFollowsHostCapabilitiesAndWatchPermission() {
+        val rawOnly = RemoteSessionActions(stop = {}, input = {}, textAvailable = false, directImeAvailable = true)
+        val state = RemoteSessionState(info, rawOnly, RemoteRuntimeState(active = true, watchOnly = false))
+        state.openPhoneKeyboard()
+        assertEquals(RemoteKeyboardTab.PC, state.keyboardTab)
+        assertTrue(remoteSurfaceOptions(state, true, pointerOwnedByKeymap = true).nativeKeyboardEnabled)
+        val names = listOf("USB Keyboard")
+        state.update(info, state.runtime.copy(watchOnly = true, physicalKeyboardNames = names), RemoteStatistics())
+        state.openPanel(RemotePanelPage.PERIPH)
+        state.openPhoneKeyboard()
+        assertNull(state.keyboardTab)
+        assertEquals(names, state.runtime.physicalKeyboardNames)
+        assertFalse(remoteSurfaceOptions(state, true).nativeKeyboardEnabled)
+        val textOnly = rawOnly.copy(keyboardAvailable = false, textAvailable = true, submitTypedText = { _, _ -> })
+        state.update(info, state.runtime.copy(watchOnly = false), RemoteStatistics(), textOnly)
+        state.openPhoneKeyboard()
+        assertEquals(RemoteKeyboardTab.IME, state.keyboardTab)
+        assertEquals(listOf(RemoteKeyboardTab.IME), state.phoneKeyboardTabs)
+    }
+
     @Test fun imeDraftClearsOnlyAfterAcceptanceWithoutOverwritingNewTyping() {
         val delivered = mutableListOf<String>()
         var confirm: ((Boolean) -> Unit)? = null
@@ -74,7 +124,10 @@ class RemoteSessionStateTest {
         assertFalse(remoteSurfaceOptions(state, false).nativePointerEnabled)
         assertFalse(remoteSurfaceOptions(state, true, blocked = true).nativePointerEnabled)
         assertFalse(remoteSurfaceOptions(state, true, pointerOwnedByKeymap = true).nativePointerEnabled)
-        val active = remoteSurfaceOptions(state, true, pinchZoom = true, pointerCaptureRequested = true)
+        state.selectTouchMode(TouchMode.TOUCH)
+        assertFalse(remoteSurfaceOptions(state, true).pinchZoom)
+        state.selectTouchMode(TouchMode.POINTER)
+        val active = remoteSurfaceOptions(state, true, pointerCaptureRequested = true)
         assertTrue(active.pinchZoom)
         assertTrue(active.pointerCaptureRequested)
         assertFalse(active.tabletMode)
@@ -82,11 +135,11 @@ class RemoteSessionStateTest {
         assertFalse(remoteSurfaceOptions(state, true, blocked = true, pointerCaptureRequested = true).pointerCaptureRequested)
         state.update(info, state.runtime.copy(watchOnly = true), RemoteStatistics())
         assertFalse(remoteSurfaceOptions(state, true).nativePointerEnabled)
-        assertTrue(remoteSurfaceOptions(state, true, pinchZoom = true).pinchZoom)
+        assertTrue(remoteSurfaceOptions(state, true).pinchZoom)
         assertFalse(remoteSurfaceOptions(state, true, pointerCaptureRequested = true).pointerCaptureRequested)
         state.update(info, state.runtime.copy(watchOnly = false, minimized = true), RemoteStatistics())
         assertFalse(remoteSurfaceOptions(state, true).nativePointerEnabled)
-        assertFalse(remoteSurfaceOptions(state, true, pinchZoom = true).pinchZoom)
+        assertFalse(remoteSurfaceOptions(state, true).pinchZoom)
         assertEquals(info, state.info)
     }
     @Test fun watchRequestClosesGateBeforeHostAcknowledges() {

@@ -11,7 +11,6 @@ use support::*;
 #[derive(Default)]
 struct Host {
     armed: AtomicBool,
-    submitted: AtomicBool,
     verified: AtomicBool,
     interrupted: AtomicBool,
     prepared: Mutex<Option<HostPrepared>>,
@@ -39,28 +38,12 @@ impl HostBackend for Host {
         _: AttemptKey,
         r: PairPrepare,
         _: OperationContext,
-    ) -> MediaFuture<'_, ()> {
+    ) -> MediaFuture<'_, String> {
         Box::pin(async move {
             lease.validate()?;
             r.validate()?;
             self.armed.store(true, Ordering::SeqCst);
-            Ok(())
-        })
-    }
-    fn submit_pairing_pin(
-        &self,
-        lease: Arc<SessionLease>,
-        _: PairingPin,
-        op: OperationContext,
-    ) -> MediaFuture<'_, ()> {
-        Box::pin(async move {
-            lease.validate()?;
-            assert!(self.armed.load(Ordering::SeqCst));
-            self.submitted.store(true, Ordering::SeqCst);
-            while !self.verified.load(Ordering::SeqCst) && !op.cancellation.is_cancelled() {
-                tokio::time::sleep(Duration::from_millis(2)).await;
-            }
-            Ok(())
+            Ok("test-host-certificate".into())
         })
     }
     fn cancel_pairing(&self, _: &AttemptKey) -> MediaResult<()> {
@@ -95,7 +78,7 @@ impl ClientBackend for PairClient {
                     request: PairPrepare {
                         client_unique_id: "0123456789abcdef".into(),
                         client_name: "cloud".into(),
-                        pin: SecretPin::new("1234".into()).unwrap(),
+                        client_certificate: "test-client-certificate".into(),
                     },
                 },
             };
@@ -109,7 +92,7 @@ impl ClientBackend for PairClient {
                     op.cancellation.clone(),
                 )
                 .await?;
-            assert!(matches!(armed.payload, PairingPayload::Armed {}));
+            assert!(matches!(armed.payload, PairingPayload::Armed { .. }));
             self.control
                 .send(
                     r.lease.clone(),
@@ -154,7 +137,7 @@ impl ClientBackend for PairClient {
     }
 }
 #[test]
-fn real_authenticated_control_arms_before_pin_wait_and_rejects_completed_replay() {
+fn authenticated_control_binds_certificate_and_rejects_completed_replay() {
     cloud();
     let (host_auth, client_auth) = approved_pair();
     let d = host_auth.descriptor().clone();
@@ -253,7 +236,7 @@ fn real_authenticated_control_arms_before_pin_wait_and_rejects_completed_replay(
     )
     .unwrap();
     wait(|| host.verified.load(Ordering::SeqCst) && client.done.load(Ordering::SeqCst));
-    assert!(host.submitted.load(Ordering::SeqCst));
+    assert!(host.armed.load(Ordering::SeqCst));
     assert!(client.late_rejected.load(Ordering::SeqCst));
     // 管理器已取走控制流，路由owner现在能取得剩余唯一读者。
     struct Live;

@@ -186,7 +186,9 @@ async fn run(
     restart: Option<RestartState>,
 ) -> MediaResult<MediaSessionId> {
     s.validate()?;
-    let caps = inner.factory.capabilities();
+    let caps = inner
+        .factory
+        .capabilities_for_size(r.options.width, r.options.height);
     if !caps.available
         || !caps.codecs.iter().any(|c| {
             c.codec == r.options.codec
@@ -285,13 +287,20 @@ async fn run(
     if restart.is_some() {
         blocking(s.clone(), |client| client.revalidate_pairing()).await?;
     } else {
-        let request = pairing::request(&s.context, identity.clone())?;
-        let pairing_result:MediaResult<()> = async {
-            tokio::select! {
-                result=tokio::time::timeout(std::time::Duration::from_secs(30),pairing::arm(inner.control.as_ref(),s.lease.clone(),&s.context,&request,s.cancel.clone()))=>result.map_err(|_|ffi::failure(MediaErrorCode::Timeout,MediaStage::Pairing,"等待pair.armed超时"))??,
-                _=s.cancel.wait()=>return Err(ffi::failure(MediaErrorCode::PairingCancelled,MediaStage::Pairing,"配对已取消")),
-            }
-            s.validate()?;let pair_request=request.clone();blocking(s.clone(),move|client|client.pair(&pair_request)).await
+        let attempt = pairing::attempt(&s.context)?;
+        let client_certificate = blocking(s.clone(), |client| client.certificate()).await?;
+        let prepare = PairPrepare {
+            client_unique_id: identity.clone(),
+            client_name: "Oreach".into(),
+            client_certificate,
+        };
+        let pairing_result: MediaResult<()> = async {
+            let server_certificate = tokio::select! {
+                result = tokio::time::timeout(std::time::Duration::from_secs(30), pairing::arm(inner.control.as_ref(), s.lease.clone(), &s.context, &attempt, prepare, s.cancel.clone())) => result.map_err(|_| ffi::failure(MediaErrorCode::Timeout, MediaStage::Pairing, "等待主机证书超时"))??,
+                _ = s.cancel.wait() => return Err(ffi::failure(MediaErrorCode::Cancelled, MediaStage::Pairing, "连接已取消")),
+            };
+            let request = NativePairRequest { schema_version: SchemaVersion, attempt: attempt.clone(), client_unique_id: identity.clone(), server_certificate };
+            blocking(s.clone(), move |client| client.authenticate(&request)).await
         }.await;
         let payload = if s.cancel.is_cancelled() {
             PairingPayload::Cancel {
@@ -307,7 +316,7 @@ async fn run(
             std::time::Duration::from_secs(5),
             inner.control.send(
                 s.lease.clone(),
-                pairing::message(&s.context, &request.attempt, payload),
+                pairing::message(&s.context, &attempt, payload),
             ),
         )
         .await
@@ -435,6 +444,9 @@ impl MoonlightClient {
                 slot.active = Some(s.clone());
                 restart
             };
+            request
+                .route
+                .set_video_bitrate(request.options.bitrate_kbps);
             let monitor = s.clone();
             let monitor_inner = inner.clone();
             tokio::spawn(async move {
@@ -489,7 +501,10 @@ impl MoonlightClient {
 
 impl ClientBackend for MoonlightClient {
     fn capabilities(&self) -> RoleCapabilities {
-        let mut c = self.inner.factory.capabilities();
+        self.capabilities_for_size(1280, 720)
+    }
+    fn capabilities_for_size(&self, width: u32, height: u32) -> RoleCapabilities {
+        let mut c = self.inner.factory.capabilities_for_size(width, height);
         c.max_sessions = 1;
         c
     }

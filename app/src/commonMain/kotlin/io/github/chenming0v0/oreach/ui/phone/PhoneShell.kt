@@ -64,6 +64,7 @@ import io.github.chenming0v0.oreach.domain.MediaPlatformPort
 import io.github.chenming0v0.oreach.domain.MediaUiState
 import io.github.chenming0v0.oreach.ui.MediaContent
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
+import io.github.chenming0v0.oreach.ui.protection.HostProtectionScreen
 import io.github.chenming0v0.oreach.ui.theme.LocalPrototypeMotion
 import io.github.chenming0v0.oreach.ui.theme.PrototypeEnter
 import io.github.chenming0v0.oreach.ui.theme.prototypeEnter
@@ -83,8 +84,9 @@ fun PhoneApp(
     mounts: UiMounts = UiMounts(),
     scanner: ScanCameraContent? = null,
     onWindowAppearance: ((Boolean, Color) -> Unit)? = null,
+    retainedRuntime: UiRuntime? = null,
 ) {
-    val runtime = rememberUiRuntime(engine, secrets, officialServer, localDevice, mediaPlatform)
+    val runtime = rememberUiRuntime(engine, secrets, officialServer, localDevice, mediaPlatform, retainedRuntime = retainedRuntime)
     val scope = rememberCoroutineScope()
     val state = remember(runtime) { PhoneUiState(scope, runtime) }
     val snapshot = runtime.state.collectAsState().value
@@ -95,12 +97,12 @@ fun PhoneApp(
     val guideTargets = remember(runtime) { GuideTargets() }
     val guideController = rememberGuideController()
     SideEffect { state.systemDark = systemDark; state.applySnapshot(snapshot) }
-    OreachTheme(dark = state.dark) {
+    OreachTheme(dark = state.dark, popupHost = !snapshot.hostProtected) {
         val fullscreen = state.session != null || state.top() is PhoneModal.Scan
         val background = if (fullscreen) Color.Black else OreachTheme.colors.bg
         SideEffect { onWindowAppearance?.invoke(fullscreen || state.dark, background) }
         CompositionLocalProvider(LocalPhoneGuideTargets provides guideTargets, LocalScanCamera provides scanner) {
-            PhoneShell(state, snapshot.media, mediaContent,
+            PhoneShell(state, snapshot.media, mediaContent, protectionSnapshot = snapshot,
                 onGuide = onGuide ?: {
                     if (mounts.phoneGuide != null) guideReplay += 1 else {
                         state.closeAll()
@@ -136,6 +138,7 @@ fun PhoneShell(
     sessionContent: (@Composable () -> Unit)? = null,
     guideContent: (@Composable () -> Unit)? = null,
     guideBack: (() -> Boolean)? = null,
+    protectionSnapshot: UiSnapshot = state.snapshot,
 ) {
     val c = OreachTheme.colors
     val pageStates = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
@@ -143,6 +146,7 @@ fun PhoneShell(
     SideEffect {
         back?.handler = {
             when {
+                protectionSnapshot.hostProtected -> true
                 state.session == null && guideBack?.invoke() == true -> true
                 state.top() != null -> { state.pop(); true }
                 state.session != null -> back?.sessionHandler?.invoke() ?: run { state.closeSession(); true }
@@ -150,6 +154,10 @@ fun PhoneShell(
                 else -> false
             }
         }
+    }
+    if (protectionSnapshot.hostProtected) {
+        HostProtectionScreen(protectionSnapshot) { state.perform(UiAction.Stop) }
+        return
     }
     Box(Modifier.fillMaxSize().background(c.bg)) {
         if (state.session != null) {
@@ -207,7 +215,11 @@ fun PhoneShell(
 
         val top = state.top()
         if (top != null) {
-            if (top is PhoneModal.Scan) PhoneScanPage(state, top) else PhoneModalHost(state)
+            when (top) {
+                is PhoneModal.Scan -> PhoneScanPage(state, top)
+                is PhoneModal.Privileges -> PhonePrivilegePage(state, top)
+                else -> PhoneModalHost(state)
+            }
         }
         guideContent?.invoke()
 
@@ -261,7 +273,7 @@ private fun PhoneNavigation(state: PhoneUiState) {
                     Spacer(Modifier.height(4.dp))
                     PText(
                         tab.label,
-                        PhoneType.nav.copy(fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium),
+                        PhoneType.nav.copy(fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal),
                         if (active) c.primary else c.onSurface2,
                         maxLines = 1,
                     )

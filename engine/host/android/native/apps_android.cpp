@@ -21,15 +21,15 @@ std::string AndroidApps::get_last_run_app_name() const {return "Android Screen";
 void AndroidApps::terminate(){active_=false;if(auto h=active_host())h->stop_request("peer_closed");}
 void AndroidApps::reset(){active_=false;}
 void refresh_apps(const std::string &){/* 应用列表是不可变的单一 Android Screen，不读取桌面命令配置。 */}
-namespace {
 bool supported_mode(const Host &host,int width,int height,int fps) {
-  if(width!=1280||height!=720||(fps!=30&&fps!=60&&fps!=90&&fps!=120&&fps!=144))return false;
+  if(width<=0||height<=0||width>8192||height>8192||(fps!=30&&fps!=60&&fps!=90&&fps!=120&&fps!=144))return false;
   for(const auto &codec:host.capabilities.at("codecs")) {
     if(codec.at("codec")=="h264"&&!codec.at("hdr").get<bool>()&&
-       width<=codec.at("max_width").get<int>()&&height<=codec.at("max_height").get<int>()&&fps<=codec.at("max_fps").get<int>())return true;
+       width==codec.at("max_width").get<int>()&&height==codec.at("max_height").get<int>()&&fps<=codec.at("max_fps").get<int>())return true;
   }
   return false;
 }
+namespace {
 bool same_mode(const StreamConfiguration &value,int width,int height,int fps) {
   return value.width==width&&value.height==height&&value.fps==fps;
 }

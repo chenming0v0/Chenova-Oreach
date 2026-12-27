@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PeerTrustTest {
-    @Test fun firstAuthenticatedConnectionDoesNotRememberWithoutConsent() = runTest {
+    @Test fun firstAuthenticatedConnectionRemembersVerifiedPeer() = runTest {
         val engine = PeerTestEngine()
         val secrets = UiTestSecrets()
         val store = trustConnection(engine, secrets)
@@ -21,19 +21,19 @@ class PeerTrustTest {
         store.connect(PEER_INVITE); runCurrent()
         assertEquals(LinkPhase.Connected, store.state.value.phase)
         assertEquals(PEER_KEY_A, store.state.value.authenticatedPeer?.publicKey)
-        assertFalse(store.state.value.authenticatedPeer!!.remembered)
+        assertTrue(store.state.value.authenticatedPeer!!.remembered)
         assertEquals(setOf("invite"), engine.payload("connect").keys)
-        assertTrue(secrets.values.isEmpty())
+        assertEquals(listOf(PEER_KEY_A), secrets.values.values.toList())
     }
 
-    @Test fun explicitRememberSurvivesStoreRecreationAndPinsActualConnectAndListen() = runTest {
+    @Test fun authenticatedKeySurvivesStoreRecreationAndPinsConnectAndListen() = runTest {
         val engine = PeerTestEngine()
         val secrets = UiTestSecrets()
         secrets.write("identity-pkcs8", "existing-private-identity")
         val device = SavedDevice("peer", "家里电脑", "server-a")
         val first = trustConnection(engine, secrets)
         first.reload(); runCurrent(); first.selectDevice(device)
-        first.connect(PEER_INVITE); runCurrent(); first.rememberPeer(); runCurrent()
+        first.connect(PEER_INVITE); runCurrent()
         assertTrue(first.state.value.authenticatedPeer!!.remembered)
         first.disconnect(); runCurrent()
         val restored = trustConnection(engine, secrets)
@@ -52,7 +52,7 @@ class PeerTrustTest {
         val secrets = UiTestSecrets()
         val store = trustConnection(engine, secrets)
         store.reload(); runCurrent(); store.selectDevice(SavedDevice("peer", "设备", "p"))
-        store.connect(PEER_INVITE); runCurrent(); store.rememberPeer(); runCurrent()
+        store.connect(PEER_INVITE); runCurrent()
         val original = secrets.values.toMap()
         store.disconnect(); runCurrent()
         engine.connectReply = peerReply("attacker-new-device", PEER_KEY_B)
@@ -61,7 +61,6 @@ class PeerTrustTest {
         assertEquals("identity_changed", store.state.value.notice?.code)
         assertEquals("disconnect", engine.calls.last().first)
         assertNull(store.state.value.authenticatedPeer)
-        store.rememberPeer(); runCurrent()
         assertEquals(original, secrets.values)
     }
 
@@ -72,12 +71,12 @@ class PeerTrustTest {
         val a = SavedDevice("peer", "同名设备", "a")
         val b = a.copy(profileId = "b")
         store.reload(); runCurrent(); store.selectDevice(a)
-        store.connect(PEER_INVITE); runCurrent(); store.rememberPeer(); runCurrent()
+        store.connect(PEER_INVITE); runCurrent()
         store.disconnect(); runCurrent(); store.selectDevice(b)
         engine.connectReply = peerReply(key = PEER_KEY_B)
         store.connect(PEER_INVITE); runCurrent()
         assertNull(engine.payload("connect").text("expected_peer_public_key"))
-        store.rememberPeer(); runCurrent(); store.disconnect(); runCurrent()
+        store.disconnect(); runCurrent()
         store.selectDevice(a.copy(profileId = null)); store.connect(PEER_INVITE); runCurrent()
         assertNull(engine.payload("connect").text("expected_peer_public_key"))
         store.disconnect(); runCurrent(); store.selectDevice(a)
@@ -88,7 +87,7 @@ class PeerTrustTest {
         engine.connectReply = peerReply(key = PEER_KEY_B)
         store.connect(PEER_INVITE); runCurrent()
         assertEquals(PEER_KEY_B, engine.payload("connect").text("expected_peer_public_key"))
-        assertEquals(2, secrets.values.size)
+        assertEquals(3, secrets.values.size)
     }
 
     @Test fun incomingAuthenticatedIdentityCanBeRememberedAndMismatchesAreRejected() = runTest {
@@ -101,15 +100,15 @@ class PeerTrustTest {
         engine.status = peerReply()
         store.reload(); runCurrent()
         assertEquals(device, store.state.value.authenticatedPeer?.device)
-        assertTrue(secrets.values.isEmpty())
-        store.rememberPeer(); runCurrent(); store.disconnect(); runCurrent()
+        assertEquals(listOf(PEER_KEY_A), secrets.values.values.toList())
+        store.disconnect(); runCurrent()
         store.listen(""); runCurrent()
         assertEquals(PEER_KEY_A, engine.payload("listen").text("expected_peer_public_key"))
         engine.status = peerReply(key = PEER_KEY_B)
         store.reload(); runCurrent()
         assertEquals(LinkPhase.Failed, store.state.value.phase)
         assertEquals("identity_changed", store.state.value.notice?.code)
-        assertEquals(device, store.state.value.pairingConflict?.device)
+        assertEquals(device, store.state.value.identityConflict?.device)
         assertEquals(listOf(PEER_KEY_A), secrets.values.values.toList())
     }
 

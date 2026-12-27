@@ -10,8 +10,8 @@ use oreach_media_api::{
 use std::{
     collections::VecDeque,
     sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
-        Condvar, Mutex,
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+        Arc, Condvar, Mutex,
     },
     time::{Duration, Instant},
 };
@@ -156,14 +156,15 @@ pub(crate) struct PacketQueue {
     packets: Mutex<VecDeque<Packet>>,
     closed: AtomicBool,
     ready: Condvar,
-    cap: usize,
+    cap: AtomicUsize,
+    video: Option<Arc<crate::video_queue::VideoDirection>>,
     age: Duration,
     index: usize,
 }
 impl PacketQueue {
     pub fn for_revision(channel: MediaChannel, revision: StreamRevision) -> Self {
         let (cap, age) = match channel {
-            MediaChannel::Video => (64, 50),
+            MediaChannel::Video => (64, crate::video_queue::VIDEO_AGE_MS),
             MediaChannel::Control => (32, 100),
             _ => (32, 50),
         };
@@ -172,15 +173,43 @@ impl PacketQueue {
             packets: Mutex::new(VecDeque::new()),
             closed: AtomicBool::new(false),
             ready: Condvar::new(),
-            cap,
+            cap: AtomicUsize::new(cap),
+            video: None,
             age: Duration::from_millis(age),
             index: index(channel),
+        }
+    }
+    pub fn with_tailnet_video(
+        mut self,
+        cap: usize,
+        video: Arc<crate::video_queue::VideoDirection>,
+    ) -> Self {
+        self.video = Some(video);
+        self.set_capacity(cap);
+        self
+    }
+    pub fn set_capacity(&self, cap: usize) {
+        self.cap.store(cap, Ordering::Relaxed);
+    }
+    pub fn forwarded(&self, counters: &Counters) {
+        counters.forwarded[self.index].fetch_add(1, Ordering::Relaxed);
+        if let Some(video) = &self.video {
+            video.forwarded.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+    pub fn delivery_dropped(&self, counters: &Counters) {
+        counters.dropped[self.index].fetch_add(1, Ordering::Relaxed);
+        if let Some(video) = &self.video {
+            video.delivery_dropped.fetch_add(1, Ordering::Relaxed);
         }
     }
     fn expired(&self, packet: &Packet, counters: &Counters) -> bool {
         let age = packet.at.elapsed();
         counters.age[self.index].fetch_max(age.as_micros() as u64, Ordering::Relaxed);
         if age >= self.age {
+            if let Some(video) = &self.video {
+                video.expired.fetch_add(1, Ordering::Relaxed);
+            }
             counters.expired[self.index].fetch_add(1, Ordering::Relaxed);
             counters.dropped[self.index].fetch_add(1, Ordering::Relaxed);
             true
@@ -198,9 +227,17 @@ impl PacketQueue {
                 self.expired(&packet, counters);
             }
         }
-        if packets.len() >= self.cap {
-            packets.pop_front();
-            counters.dropped[self.index].fetch_add(1, Ordering::Relaxed);
+        // 码率下调后，在下一次入队时一起释放超过新容量的旧包。
+        let discard = (packets.len() + 1).saturating_sub(self.cap.load(Ordering::Relaxed));
+        if discard != 0 {
+            packets.drain(..discard);
+            counters.dropped[self.index].fetch_add(discard as u64, Ordering::Relaxed);
+        }
+        if let Some(video) = &self.video {
+            video.received.fetch_add(1, Ordering::Relaxed);
+            if discard != 0 {
+                video.full.fetch_add(discard as u64, Ordering::Relaxed);
+            }
         }
         packets.push_back(Packet {
             revision: self.revision,
@@ -239,3 +276,7 @@ impl PacketQueue {
         self.ready.notify_all();
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/media/transport/tailnet_video_queue.rs"]
+mod tailnet_video_queue;

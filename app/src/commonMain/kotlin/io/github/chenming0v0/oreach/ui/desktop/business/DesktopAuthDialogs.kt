@@ -21,13 +21,13 @@ import io.github.chenming0v0.oreach.ui.theme.*
 internal fun ColumnScope.LoginPickContent(model: DesktopModel) {
     val c = OreachTheme.colors
     DialogTitle("登录")
-    DialogDesc("三种方式任选，也可以都登录。", 10.dp)
+    DialogDesc("三种方式任选，也可以都登录。")
     DDialogBody {
         Column(Modifier.prototypeEnter(0, PrototypeEnter.DialogItem)) { MethodRow("srv", c.srcOfficial, "官方账号", "永不收费，只做打洞", GuideTargetIds.LOGIN_OFFICIAL) { model.openModal(LoginOfficialModal()) } }
         Column(Modifier.prototypeEnter(1, PrototypeEnter.DialogItem)) { MethodRow("srv", c.srcServer, "自己的服务器", "自建默认带中继", GuideTargetIds.LOGIN_SERVER) { model.openModal(AddServerModal()) } }
         Column(Modifier.prototypeEnter(2, PrototypeEnter.DialogItem)) { MethodRow("srv", c.srcTs, "Tailscale", "不用装客户端，不占系统 VPN", GuideTargetIds.LOGIN_TS) { model.openModal(LoginTsModal()) } }
     }
-    BtnRow { DSecondaryButton("稍后再说", Modifier.weight(1f)) { model.closeModal() } }
+    BtnRow(top = 6.dp) { DSecondaryButton("稍后再说", Modifier.weight(1f)) { model.closeModal() } }
 }
 
 @Composable
@@ -43,7 +43,7 @@ internal fun ColumnScope.LoginOfficialContent(model: DesktopModel, m: LoginOffic
         return
     }
     DialogTitle("登录官方服务器")
-    DialogDesc("永不收费的公益后端，只做打洞，不提供中转。", 10.dp)
+    DialogDesc("永不收费的公益后端，只做打洞，不提供中转。")
     DDialogBody {
         DialogField("账号", m.account, { if (!m.busy) m.account = it }, "用户名")
         DialogField("密码", m.password, { if (!m.busy) m.password = it }, "密码", password = true)
@@ -122,6 +122,7 @@ internal fun ColumnScope.OfficialDetailContent(model: DesktopModel, m: OfficialD
     DialogDesc("公益后端 · 永不收费")
     DDialogBody {
         DialogRow("账号", model.officialAccount)
+        model.snapshot.account.officialStatus?.let { DialogRow("状态", it) }
         DialogRow("线路", model.lines().filter { it.src == "official" }.joinToString(" / ") { it.name }.ifEmpty { "选择设备后查询" })
         DialogRow("提供", "账号、信令、打洞判定，不提供中继")
         ErrText(m.error)
@@ -143,10 +144,14 @@ internal fun ColumnScope.LoginTsContent(model: DesktopModel, m: LoginTsModal) {
     val uri = LocalUriHandler.current
     var openedUrl by remember(m) { mutableStateOf<String?>(null) }
     var browserError by remember(m) { mutableStateOf<String?>(null) }
-    LaunchedEffect(ts.loggedIn, ts.notice, m.waiting, m.busy, ts.busy, m.error) {
+    LaunchedEffect(ts.ready, ts.notice, m.waiting, m.busy, ts.busy, m.error) {
         if (m.waiting && m.visible) {
-            if (ts.loggedIn && !m.busy) { model.completeLogin(m); model.showToast("已接入 Tailnet") }
-            else if (!m.busy && !ts.busy && (ts.notice != null || m.error != null)) {
+            if (ts.ready && !m.busy) {
+                model.completeLogin(m)
+                model.openModal(TsDetailModal())
+                model.showToast("已接入 Tailnet，设备名后缀由应用自动维护")
+            }
+            else if (!m.busy && !ts.busy && ((ts.notice != null && !ts.reconnecting) || m.error != null)) {
                 m.error = m.error ?: ts.notice?.message; m.waiting = false
             }
         }
@@ -168,17 +173,17 @@ internal fun ColumnScope.LoginTsContent(model: DesktopModel, m: LoginTsModal) {
     val waitingForBrowser = m.waiting && !m.keyMode
     val colors = OreachTheme.colors
     DialogTitle(if (waitingForBrowser) "等待授权" else "登录 Tailscale")
-    DialogDesc(if (waitingForBrowser) "请在浏览器完成授权，授权结果会自动更新。" else "不用装 Tailscale 客户端，也不占系统 VPN。")
+    DialogDesc(if (waitingForBrowser) "请在浏览器完成授权，授权结果会自动更新。" else "只需登录 Tailscale，应用会自动给设备名添加 -mofo 后缀。")
     DDialogBody {
         if (waitingForBrowser) {
-            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 6.dp).clip(RoundedCornerShape(18.dp))
+            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 6.dp).clip(RoundedCornerShape(18.dp))
                 .background(if (colors.isDark) colors.surface3 else colors.surface2).heightIn(min = 80.dp)
                 .padding(horizontal = 16.dp, vertical = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 PrototypeRefreshMark(colors.srcTs)
                 Column(Modifier.weight(1f)) {
-                    DTxt(ts.loginUrl ?: "正在获取授权地址…", size = 13.5.sp, maxLines = 3)
-                    DTxt("正在接入 Tailnet…", size = 12.sp, color = colors.onSurface2)
+                    DTxt(ts.loginUrl ?: "正在获取授权地址…", size = 14.sp, lineHeight = 22.4.sp, maxLines = 3)
+                    DTxt("正在接入 Tailnet…", size = 12.5.sp, color = colors.onSurface2)
                 }
             }
             ts.loginUrl?.let { url ->
@@ -208,7 +213,7 @@ internal fun ColumnScope.LoginTsContent(model: DesktopModel, m: LoginTsModal) {
         ErrText(m.error)
     }
     BtnRow {
-        DSecondaryButton("取消", Modifier.weight(1f)) { model.closeModal() }
+        DSecondaryButton(if (waitingForBrowser) "关闭" else "取消", Modifier.weight(1f)) { model.closeModal() }
         if (m.keyMode && !waitingForBrowser) DPrimaryButton(if (m.busy) "登录中…" else "登录", Modifier.weight(1f), enabled = !m.busy && !ts.busy && !m.waiting) {
             if (m.key.isBlank()) m.error = "请填写 Auth Key" else login(UiAction.LoginTailscaleKey(m.key.trim()))
         }
@@ -220,16 +225,28 @@ internal fun ColumnScope.LoginTsContent(model: DesktopModel, m: LoginTsModal) {
 
 @Composable
 internal fun ColumnScope.TsDetailContent(model: DesktopModel, m: TsDetailModal) {
+    var hostname by remember(m) { mutableStateOf(model.tsMachine) }
     DialogTitle("Tailscale")
     DialogDesc("进程内 Tailnet · 不占系统 VPN")
     DDialogBody {
         DialogRow("账号", model.tsName)
         DialogRow("状态", model.tsTailnet)
+        DialogRow("设备标识后缀", TAILSCALE_DEVICE_SUFFIX)
+        DialogDesc(TAILSCALE_NAME_HINT, 2.dp)
         if (model.tsMachine.isNotBlank()) DialogRow("本机名", model.tsMachine)
+        DialogField("修改本机名", hostname, { if (!m.busy) hostname = it }, "Tailscale 设备名")
+        DialogDesc("名称会同步到 Tailnet，并在重启后保留。应用自动保留 -mofo 后缀，总长最多 63 字节，不能含空格、斜杠或反斜杠；超长名称会截短。", 2.dp)
         DialogRow("线路", "优先点对点直连，打不通时走 DERP 中转")
         ErrText(m.error ?: model.snapshot.tailscale.notice?.message)
     }
     BtnRow {
+        DPrimaryButton("保存名称", Modifier.weight(1f), enabled = !m.busy && hostname.isNotBlank() &&
+            tailscaleHostname(hostname) != model.tsMachine) {
+            model.submit(m, UiAction.RenameTailscale(hostname.trim())) {
+                hostname = model.tsMachine
+                model.showToast("Tailscale 本机名已更新")
+            }
+        }
         DSecondaryButton("退出登录", Modifier.weight(1f), enabled = !m.busy, danger = true) {
             model.submit(m, UiAction.LogoutTailscale) {
                 if (!model.tsLoggedIn) { model.dismiss(m); model.showToast("已退出 Tailscale") }

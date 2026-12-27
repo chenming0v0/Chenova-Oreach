@@ -184,7 +184,7 @@ impl Routes {
                 let supplied = source.token.take().map(Zeroizing::new);
                 if supplied
                     .as_ref()
-                    .is_some_and(|t| t.as_str() != p.account_token.as_str())
+                    .is_some_and(|t| t.as_str() != p.account_token().as_str())
                 {
                     return Err(Error::new("unauthorized", "线路凭据不属于已登记账号"));
                 }
@@ -202,7 +202,7 @@ impl Routes {
                 let account = p.source.request(
                     "GET",
                     "/v0/account",
-                    Some(&p.account_token),
+                    Some(&p.account_token()),
                     None,
                     None,
                     &p.cancel,
@@ -325,7 +325,10 @@ impl crate::Engine {
             .connection_epoch
             .load(std::sync::atomic::Ordering::Acquire);
         if input.verification_code.is_some() {
-            return Err(Error::new("unsupported", "验证码连接尚未接入当前批准流程"));
+            return Err(Error::new(
+                "unsupported",
+                "请在远程协助页填写伙伴的设备 ID 和验证码",
+            ));
         }
         if input.requested_grant == control_plane::SessionGrant::MediaSession
             && !input.user_confirmed
@@ -350,7 +353,10 @@ impl crate::Engine {
                 } => {
                     self.tailnet_media.cancel_all();
                     if expected.is_some_and(|pin| pin != key) {
-                        return Err(Error::new("identity_changed", "线路公钥与已配对身份不一致"));
+                        return Err(Error::new(
+                            "identity_changed",
+                            "线路公钥与已记录的设备身份不一致",
+                        ));
                     }
                     let p = profile
                         .upgrade()
@@ -364,6 +370,9 @@ impl crate::Engine {
                             grant: route.grant,
                             route_id: id,
                             session_id: None,
+                            is_host: false,
+                            owner: None,
+                            tailcat: None,
                             bind_addr: input.bind_addr.unwrap_or_else(crate::default_bind),
                             advertise_addr: input.advertise_addr,
                         },
@@ -372,7 +381,10 @@ impl crate::Engine {
                 }
                 Kind::Invitation { invite, key } => {
                     if expected.is_some_and(|pin| pin != key) {
-                        return Err(Error::new("identity_changed", "线路公钥与已配对身份不一致"));
+                        return Err(Error::new(
+                            "identity_changed",
+                            "线路公钥与已记录的设备身份不一致",
+                        ));
                     }
                     let mut value = self.connect_invite(invite.to_string(), Some(key))?;
                     let _worker = self.active()?;

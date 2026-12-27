@@ -13,7 +13,7 @@ data class CurrentStreamKey(
     }
 }
 
-data class CurrentStreamSubmission(val key: CurrentStreamKey, val options: CurrentStreamOptions)
+data class CurrentStreamSubmission(val key: CurrentStreamKey, val options: CurrentStreamOptions, val displayId: String? = null)
 
 interface CurrentStreamTransport {
     suspend fun request(operation: String, payload: String): String
@@ -36,10 +36,13 @@ data class CurrentStreamAttachment(
     internal val highestAllocatedRevision: ULong = streamRevision,
     internal val lastAppliedObservation: CurrentStreamObservation? = null,
     internal val requests: Map<String, CurrentStreamSubmission> = emptyMap(),
+    val displays: SessionDisplays? = null,
+    val liveBitrate: Boolean = false,
+    val qualityPreset: String? = null,
 )
 
 data class CurrentStreamChange(val submission: CurrentStreamSubmission, val status: CurrentStreamStatus? = null,
-    val localFailure: String? = null) {
+    val localFailure: String? = null, val qualityPreset: String? = null) {
     val key: CurrentStreamKey get() = submission.key.copy(toStreamRevision = status?.toStreamRevision ?: submission.key.toStreamRevision)
     val pending: Boolean get() = localFailure == null && (status == null || status.outcome == CurrentStreamOutcome.Pending)
     val result: CurrentStreamChangeResult? get() = status?.result()

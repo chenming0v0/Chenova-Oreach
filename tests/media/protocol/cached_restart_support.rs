@@ -218,7 +218,9 @@ impl PairingControl for Control {
                 media_id: context.wire_media_id,
                 generation: context.generation,
                 attempt_id,
-                payload: PairingPayload::Armed {},
+                payload: PairingPayload::Armed {
+                    server_certificate: "test-host-certificate".into(),
+                },
             })
         })
     }

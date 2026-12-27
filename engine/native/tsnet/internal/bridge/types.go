@@ -18,6 +18,8 @@ const (
 	MaxHandles  = 4096
 )
 
+const oreachDeviceSuffix = "-mofo"
+
 type Failure struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
@@ -76,6 +78,7 @@ type Config struct {
 	ControlURL string `json:"control_url,omitempty"`
 }
 type Request struct {
+	Address      string        `json:"address,omitempty"`
 	NetworkState *NetworkState `json:"network_state,omitempty"`
 	Op           string        `json:"op"`
 	Handle       uint64        `json:"handle,omitempty"`
@@ -83,6 +86,7 @@ type Request struct {
 	TimeoutMS    int           `json:"timeout_ms,omitempty"`
 	Config       *Config       `json:"config,omitempty"`
 	AuthKey      string        `json:"auth_key,omitempty"`
+	Hostname     string        `json:"hostname,omitempty"`
 	PeerID       string        `json:"peer_id,omitempty"`
 	IP           string        `json:"ip,omitempty"`
 	Port         uint16        `json:"port,omitempty"`
@@ -105,6 +109,7 @@ type LocalNode struct {
 type Snapshot struct {
 	Self           *LocalNode `json:"self,omitempty"`
 	LoggedIn       bool       `json:"logged_in"`
+	LoginRequired  bool       `json:"login_required,omitempty"`
 	DisplayName    string     `json:"display_name"`
 	LoginURL       string     `json:"login_url"`
 	BackendState   string     `json:"backend_state"`

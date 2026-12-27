@@ -32,6 +32,10 @@ private class VolumeFeedback(val target: MediaTarget, val percent: Int)
 @Composable
 private fun FormalRemoteMount(mount: UiSessionMount, phone: Boolean) {
     val auth = mount.snapshot.media.authorization
+    if (mount.snapshot.pendingConnection != null && !mount.snapshot.liveClient) {
+        PendingRemoteMount(mount, phone)
+        return
+    }
     if (auth == null || auth.role != MediaRole.Client || mount.snapshot.preview) { UiSessionSurface(mount); return }
     key(auth.sessionId, auth.generation) { RemoteMountSession(mount, phone) }
 }
@@ -102,11 +106,33 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
             if (!blocked || event is RemoteInputEvent.Button && !event.down) bridge.input(event)
         }
     }
+    val diagnostics = LocalUiDiagnostics.current
+    val qualityEdits = remember { RemoteStreamEdits() }
+    val media = snapshot.media
+    val config = media.streamConfiguration
+    LaunchedEffect(qualityEdits.revision, qualityEdits.applying, media.phase, media.target, canPresent, config.nextPreference.revision,
+        config.startOptions, config.currentStream?.options, config.currentChange?.pending, config.currentStreamRetired) {
+        if (mount.actions.inputBarrier != null) scope.launch {
+            val current = currentMount.value
+            qualityEdits.applyWhenReady(current.snapshot.media) { target, preference ->
+                val result = current.actions.dispatch(UiAction.ChangeCurrentStreamConfiguration(target, preference))
+                if (currentMount.value.snapshot.media.target == target) showToast(when (result) {
+                    is UiResult.Completed -> result.message
+                    is UiResult.Accepted -> result.message
+                    is UiResult.Unavailable -> "偏好已保存。${result.reason}"
+                })
+            }
+        }
+    }
     val actions = RemoteSessionActions(
-        stop = { bridge.submit(UiAction.Stop) },
+        stop = {
+            diagnostics?.record("remote.stop_requested origin=controls")
+            bridge.submit(UiAction.Stop)
+        },
         input = presentationInput.takeIf { canSendInput },
         keyboardAvailable = presentation.input.keyboard,
         textAvailable = presentation.input.text,
+        directImeAvailable = presentation.directImeAvailable,
         mouseButtonsAvailable = presentation.input.mouseButtons,
         wheelAvailable = presentation.input.scroll,
         submitTypedText = if (canSendInput && presentation.input.text) ({ value, onAccepted ->
@@ -118,15 +144,24 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
         setInputEnabled = if (permitted && snapshot.media.platform.inputAvailable) ({ bridge.submit(UiAction.SetInputEnabled(it)) }) else null,
         setFullscreen = if (canPresent && snapshot.media.platform.fullscreenAvailable) ({ bridge.submit(UiAction.SetFullscreen(it)) }) else null,
         selectNextLine = { bridge.submit(UiAction.SelectRoute(it)) },
-        saveNextStream = if (canPresent && snapshot.media.streamConfiguration.capability.canConfigureNextStart) ({ value: io.github.chenming0v0.oreach.domain.StreamPreference ->
+        saveNextStream = if (!snapshot.media.stopping && snapshot.media.streamConfiguration.capability.canConfigureNextStart) ({ value, onRejected ->
             scope.launch {
                 val current = currentMount.value
                 val active = current.snapshot.media.authorization
-                if (active == null || active.sessionId != auth.sessionId || active.generation != auth.generation) return@launch
+                if (active == null || active.sessionId != auth.sessionId || active.generation != auth.generation) {
+                    onRejected()
+                    return@launch
+                }
                 showToast(when (val result = current.actions.dispatch(UiAction.SaveNextStreamConfiguration(value))) {
-                    is UiResult.Completed -> result.message
+                    is UiResult.Completed -> {
+                        qualityEdits.saved(value.revision + 1)
+                        if (current.snapshot.media.canPresent) null else "画质设置已保存"
+                    }
                     is UiResult.Accepted -> result.message
-                    is UiResult.Unavailable -> result.reason
+                    is UiResult.Unavailable -> {
+                        onRejected()
+                        result.reason
+                    }
                 })
             }
             Unit
@@ -134,20 +169,21 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
         changeCurrentStream = if (canPresent && mount.actions.inputBarrier != null &&
             snapshot.media.streamConfiguration.currentStream?.options != null &&
             !snapshot.media.streamConfiguration.currentStreamRetired) ({ value ->
+            qualityEdits.saved(value.revision)
+        }) else null,
+        changeDisplay = if (canPresent && snapshot.media.streamConfiguration.currentStream?.displays != null &&
+            !snapshot.media.streamConfiguration.currentStreamRetired) ({ id ->
             val target = snapshot.media.target
             if (target != null) scope.launch {
                 val current = currentMount.value
-                val active = current.snapshot.media.authorization
-                if (active == null || active.sessionId != auth.sessionId || active.generation != auth.generation || current.snapshot.media.target != target) return@launch
-                val result = current.actions.dispatch(UiAction.ChangeCurrentStreamConfiguration(target, value))
-                val latest = currentMount.value.snapshot.media
-                if (latest.authorization?.sessionId == auth.sessionId && latest.target == target) showToast(when (result) {
+                if (current.snapshot.media.authorization != auth || current.snapshot.media.target != target) return@launch
+                val result = current.actions.dispatch(UiAction.ChangeRemoteDisplay(target, id))
+                if (currentMount.value.snapshot.media.target == target) showToast(when (result) {
                     is UiResult.Completed -> result.message
                     is UiResult.Accepted -> result.message
                     is UiResult.Unavailable -> result.reason
                 })
             }
-            Unit
         }) else null,
         minimize = presentation.minimize, restore = presentation.restore, maximize = presentation.maximize,
         enterPip = presentation.enterPip?.takeIf { canPresent && !snapshot.media.stopBusy }?.let { enter ->
@@ -160,6 +196,7 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
                 Unit
             }
         },
+        displayOptionsAvailable = presentation.displayOptionsAvailable,
         touchModeAvailable = presentation.touchModeAvailable, tabletModeAvailable = false,
         rightButtonAvailable = presentation.rightButtonAvailable, pinchZoomAvailable = presentation.pinchZoomAvailable,
     )
@@ -167,7 +204,20 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
     val confirmed = presentation.withPresentation(snapshot.remoteRuntime(presentation, elapsed))
     val statistics = snapshot.remoteStatistics()
     val pointerAvailable = presentation.input.relativePointer && presentation.input.mouseButtons
-    val remote = remember { RemoteSessionState(info, actions, confirmed, statistics).apply { if (phone) updateDefaultTouchMode(pointerAvailable) } }
+    val remote = remember(runtime) {
+        RemoteSessionState(info, actions, confirmed, statistics, saveStatsOpacity = { percent ->
+            runtime?.scope?.launch {
+                try { runtime.saveStatsOpacity(percent) }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { showToast("统计不透明度已应用，本机保存失败") }
+            }
+        }).apply { if (phone) updateDefaultTouchMode(pointerAvailable) }
+    }
+    LaunchedEffect(remote) {
+        try { remote.restoreStatsOpacity(runtime?.loadStatsOpacity()) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { showToast("无法读取已保存的统计不透明度") }
+    }
     SideEffect {
         remote.update(info, confirmed, statistics, actions)
         if (phone) remote.updateDefaultTouchMode(pointerAvailable)
@@ -176,10 +226,15 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
         movableContentOf<Modifier, RemoteSurfaceOptions> { modifier, options ->
             val value = currentMount.value
             val adapter = currentPlatform.value
-            if (adapter != null) adapter.content(value.snapshot.media, modifier, options)
-            else value.mediaContent?.invoke(value.snapshot.media.copy(platform = value.snapshot.media.platform.copy(
-                inputEnabled = value.snapshot.media.platform.inputEnabled && options.nativePointerEnabled)), modifier)
-                ?: BasicText("当前平台尚未接入画面", modifier, style = TextStyle(color = Color.White))
+            Box(modifier) {
+                if (adapter != null) adapter.content(value.snapshot.media, Modifier.fillMaxSize(), options)
+                else value.mediaContent?.invoke(value.snapshot.media.copy(platform = value.snapshot.media.platform.copy(
+                    inputEnabled = value.snapshot.media.platform.inputEnabled && options.nativePointerEnabled)), Modifier.fillMaxSize())
+                    ?: BasicText("当前平台尚未接入画面", style = TextStyle(color = Color.White))
+                if (!value.snapshot.streaming && !value.snapshot.media.stopping && value.snapshot.media.notice == null)
+                    RemoteConnectionProgress(value.snapshot.remoteInfo().name, value.snapshot.media.phase.label,
+                        onStop = value.onStop)
+            }
         }
     }
     Box(Modifier.fillMaxSize()) {
@@ -201,8 +256,7 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
             remote, mediaContent = surface, windowMaximized = presentation.windowMaximized, onToast = { showToast(it) },
             keymap = keymap,
         )
-        if (!snapshot.streaming && !snapshot.media.stopping && snapshot.media.notice == null) BasicText(
-            snapshot.media.phase.label, Modifier.background(Color(0xCC000000)).padding(8.dp), style = TextStyle(color = Color.White))
+
         if (!presentation.pictureInPicture) {
             message?.let { OreachToast(it.text, Modifier.align(Alignment.BottomCenter), if (phone) 100.dp else 36.dp) }
             echo?.let { OreachToast(it.text, Modifier.align(Alignment.TopCenter).padding(top = 14.dp), bottom = 0.dp) }

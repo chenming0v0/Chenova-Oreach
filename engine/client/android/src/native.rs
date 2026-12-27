@@ -78,6 +78,7 @@ pub(crate) fn checked(f: impl FnOnce(*mut n::Error) -> i32) -> MediaResult<()> {
     })
 }
 type Capabilities = unsafe extern "C" fn(*mut n::Buffer, *mut n::Error) -> i32;
+type SizeCapabilities = unsafe extern "C" fn(u32, u32, *mut n::Buffer, *mut n::Error) -> i32;
 type Create = unsafe extern "C" fn(
     *const n::PlatformBinding,
     *const n::Context,
@@ -87,6 +88,7 @@ type Create = unsafe extern "C" fn(
     *mut n::AudioSink,
     *mut n::Error,
 ) -> i32;
+type VideoCapabilities = unsafe extern "C" fn(u64, u32, u32, u32, *mut u32, *mut n::Error) -> i32;
 pub(crate) type Observation = unsafe extern "C" fn(u64, *mut n::Buffer, *mut n::Error) -> i32;
 type Destroy = unsafe extern "C" fn(u64, *mut n::Error) -> i32;
 type Options = unsafe extern "C" fn(u64, u32, *const n::Bytes, *mut n::Error) -> i32;
@@ -98,6 +100,8 @@ pub struct AndroidMediaLibrary {
     pub(crate) observation: Option<Observation>,
     pub(crate) observations: std::sync::Mutex<crate::stream_observation::ObservationRegistry>,
     capabilities: Capabilities,
+    size_capabilities: Option<SizeCapabilities>,
+    video_capabilities: Option<VideoCapabilities>,
 }
 impl AndroidMediaLibrary {
     /// # Safety
@@ -131,6 +135,14 @@ impl AndroidMediaLibrary {
             destroy: symbol(&library, b"oreach_media_android_sinks_destroy_v1\0")?,
             options: symbol(&library, b"oreach_media_android_sinks_options_v1\0")?,
             capabilities: symbol(&library, b"oreach_media_android_sinks_capabilities_v1\0")?,
+            size_capabilities: library
+                .get::<SizeCapabilities>(b"oreach_android_sinks_capabilities_for_size_v1\0")
+                .ok()
+                .map(|s| *s),
+            video_capabilities: library
+                .get::<VideoCapabilities>(b"oreach_android_sinks_video_capabilities_v1\0")
+                .ok()
+                .map(|s| *s),
             observation: library
                 .get::<Observation>(b"oreach_android_sinks_observation_v2\0")
                 .ok()
@@ -141,11 +153,33 @@ impl AndroidMediaLibrary {
             _library: library,
         }))
     }
+    pub(crate) fn video_capabilities(
+        &self,
+        handle: u64,
+        width: u32,
+        height: u32,
+        fps: u32,
+    ) -> MediaResult<u32> {
+        // 旧原生库没有私有查询导出时保守返回 0，冻结的 v1 sink 布局不变。
+        let mut capabilities = 0;
+        if let Some(query) = self.video_capabilities {
+            checked(|e| unsafe { query(handle, width, height, fps, &mut capabilities, e) })?;
+        }
+        Ok(capabilities)
+    }
     pub fn capabilities(&self) -> MediaResult<RoleCapabilities> {
+        self.capabilities_for_size(1280, 720)
+    }
+    pub fn capabilities_for_size(&self, width: u32, height: u32) -> MediaResult<RoleCapabilities> {
         // 固定上限避免两次探测期间设备输出变化导致长度查询竞态。
         let mut json = vec![0; 65536];
         let mut output = buffer(&mut json);
-        checked(|e| unsafe { (self.capabilities)(&mut output, e) })?;
+        checked(|e| unsafe {
+            match self.size_capabilities {
+                Some(query) => query(width, height, &mut output, e),
+                None => (self.capabilities)(&mut output, e),
+            }
+        })?;
         if output.written > output.capacity {
             return Err(failure(
                 MediaErrorCode::NativeFailure,

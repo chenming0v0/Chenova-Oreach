@@ -86,7 +86,6 @@ def run(args):
             client.configure(current)
             if index == 0:
                 pair(client, host, attempt='initial-cached-restart')
-                evidence['pin_submissions'] += 1
             else:
                 before = copy.deepcopy(store)
                 client.revalidate()
@@ -103,7 +102,7 @@ def run(args):
                                         'first_access_unit': client.video_frames[0],
                                         'context': current['context'], 'endpoint': current['endpoint']})
         assert len(set(handles)) == 3
-        assert evidence['pin_submissions'] == 1
+        assert evidence['pin_submissions'] == 0
         evidence['checks']['one_pair_two_new_native_restarts'] = True
         prefix = 'gamestream/v1/test-peer/'
         keys = ['gamestream/v1/local/client_unique_id'] + [prefix + name for name in
@@ -131,16 +130,16 @@ def run(args):
             client.close()
         # 真实host移除配对状态但保留证书；HTTPS身份仍可信，paired必须失败。
         host.stop()
-        state = host.directory / 'state.json'
+        state = host.directory / 'oreach-session-client.pem'
         assert state.is_file(), '实际配对未持久化host状态'
-        state.rename(host.directory / 'state-paired.previous.json')
+        state.unlink()
         host.start()
         assert host.fingerprint() == config['offer']['server_certificate_sha256']
         before = copy.deepcopy(store)
         client = CachedClient(args.library.resolve(), store)
         try:
             client.configure(config)
-            evidence['checks']['host_revoked_cached_pair'] = expected(-16, client.revalidate)
+            evidence['checks']['host_revoked_cached_pair'] = expected(-26, client.revalidate)
             assert store == before and not host.prompt.is_set()
         finally:
             client.close()

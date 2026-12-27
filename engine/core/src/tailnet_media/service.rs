@@ -445,7 +445,21 @@ impl Service {
 pub(crate) fn maintain(session: Arc<Session>, manager: MediaManager) {
     let mut next_heartbeat = Instant::now();
     let mut next_identity = Instant::now();
+    let mut next_diagnostic = Instant::now();
     while session.check().is_ok() {
+        if oreach_media_api::session_log::enabled() && Instant::now() >= next_diagnostic {
+            let view = session.view();
+            oreach_media_api::session_log::record(
+                "tailnet",
+                "tailnet.health",
+                &format!(
+                    "role={} revision={} health={}",
+                    view["role"], view["revision"], view["diagnostics"]
+                ),
+                false,
+            );
+            next_diagnostic = Instant::now() + Duration::from_secs(5);
+        }
         if Instant::now() >= next_identity {
             if session.refresh_identity().is_err() {
                 break;
@@ -453,11 +467,8 @@ pub(crate) fn maintain(session: Arc<Session>, manager: MediaManager) {
             next_identity = Instant::now() + Duration::from_millis(500);
         }
         if Instant::now() >= next_heartbeat {
-            if session
-                .heartbeat()
-                .and_then(|h| session.channel.send(&h))
-                .is_err()
-            {
+            if let Err(error) = session.heartbeat().and_then(|h| session.channel.send(&h)) {
+                session.fail_at(&error, "heartbeat_send_failed");
                 break;
             }
             next_heartbeat = Instant::now() + Duration::from_secs(10);

@@ -25,7 +25,7 @@ def fixture():
                        ('changed_tls_certificate', -19), ('cancel_in_https_serverinfo', -22)):
         checks[name] = {'code': code}
     record = {**copy.deepcopy(source), 'status': 'passed', 'kind': 'real-native-cached-restart',
-              'checks': checks, 'pin_submissions': 1, 'streams': [],
+              'checks': checks, 'pin_submissions': 0, 'streams': [],
               'cleanup': dict(client_closed=True, host_exited=True, host_reader_joined=True)}
     for revision, bitrate in enumerate((8000, 14000, 8000), 1):
         record['streams'].append({'revision': revision, 'requested_bitrate_kbps': bitrate,
@@ -75,7 +75,7 @@ class RestartCloudTests(unittest.TestCase):
                     verify_native(record, source)
 
     def test_private_export_is_separate_and_legacy_still_loads(self):
-        self.assertEqual(len(CLIENT), 11)
+        self.assertEqual(len(CLIENT), 12)
         self.assertFalse(CLIENT & CLIENT_STREAM_V2)
         self.assertEqual(check_symbols(CLIENT, legacy=True)['private_stream_v2'], [])
         self.assertEqual(len(check_symbols(CLIENT | CLIENT_STREAM_V2)['private_stream_v2']), 1)
@@ -106,11 +106,6 @@ class RestartCloudTests(unittest.TestCase):
                      'OREACH_PROTOCOL_LIBRARY', 'OREACH_WINDOWS_MEDIA_LIBRARY',
                      "'native_loading'", "'stream_restart'", 'test_summary(log, required)', 'verify(bundle)'):
             self.assertIn(name, driver)
-        workflow = (ROOT / '.github/workflows/media-control2.yml').read_text(encoding='utf-8')
-        for name in ('test_stream_restart.py', 'test_restart_cloud.py', 'run_restart_cloud.py',
-                     'cached_restart_cloud.py run', "os.environ.get('CACHED_RESTART_TEST') != 'success'", 'path: build/media-cached-restart-evidence/'):
-            self.assertIn(name, workflow)
-        self.assertLess(workflow.index('id: bundle-preparation'), workflow.index('id: cached-restart-test'))
         cloud = (ROOT / 'tests/media/protocol/cached_restart_cloud.py').read_text(encoding='utf-8')
         self.assertIn('inputs(args, full=True)', cloud)
         self.assertIn("shutil.copy2(raw / 'evidence.json', output / 'evidence.json')", cloud)

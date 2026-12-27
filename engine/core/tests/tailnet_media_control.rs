@@ -31,7 +31,7 @@ impl ClientBackend for Client {
                     request: PairPrepare {
                         client_unique_id: "tailnet-cloud".into(),
                         client_name: "cloud-control-fixture".into(),
-                        pin: SecretPin::new("7241".into())?,
+                        client_certificate: "test-client-certificate".into(),
                     },
                 },
             };
@@ -51,7 +51,7 @@ impl ClientBackend for Client {
                     op.cancellation,
                 )
                 .await?;
-            assert!(matches!(armed.payload, PairingPayload::Armed {}));
+            assert!(matches!(armed.payload, PairingPayload::Armed { .. }));
             let complete = PairingMessage {
                 payload: PairingPayload::Completed {
                     success: true,

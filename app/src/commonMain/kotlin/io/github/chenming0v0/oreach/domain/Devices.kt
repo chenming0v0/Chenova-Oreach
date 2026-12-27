@@ -13,6 +13,7 @@ data class RemoteDevice(
     val online: Boolean,
     val acceptingSessions: Boolean,
     val leaseExpiresAt: Long,
+    val assistId: String? = null,
 ) {
     val key: String get() = "$profileId:$id"
     fun onlineAt(now: Long): Boolean = online && leaseExpiresAt > now
@@ -34,7 +35,7 @@ internal fun readDevices(profileId: String, json: JsonObject): List<RemoteDevice
         RemoteDevice(
             profileId, device.requiredText("device_id"), device.requiredText("display_name"),
             device.requiredText("platform"), device.flag("online"), device.flag("accepting_sessions"),
-            device.integer("lease_expires_at") ?: throw InputFailure("invalid_response"),
+            device.integer("lease_expires_at") ?: throw InputFailure("invalid_response"), device.text("assist_id"),
         )
     }
 

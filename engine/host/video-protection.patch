@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: GPL-3.0-only
+--- a/src/stream.h
++++ b/src/stream.h
+@@ -14,2 +14,4 @@
+ #include "audio.h"
++#include "video_protection.h"
++#include <memory>
+ #include "crypto.h"
+@@ -23,2 +25,3 @@
+   struct session_t;
++  const std::shared_ptr<oreach::VideoProtection> &video_protection(const session_t &session);
+
+--- a/src/stream.cpp
++++ b/src/stream.cpp
+@@ -500,2 +500,3 @@
+   struct session_t {
++    std::shared_ptr<oreach::VideoProtection> protection;
+     config_t config;  ///< Stream or encoder configuration captured for the worker.
+@@ -1192,3 +1193,13 @@
+   void controlBroadcastThread(control_server_t *server) {
++    server->map(SS_FRAME_FEC_PTYPE, [](session_t *session, const std::string_view &payload) {
++      if (payload.size() != sizeof(SS_FRAME_FEC_STATUS)) return;
++      SS_FRAME_FEC_STATUS report;
++      std::memcpy(&report, payload.data(), sizeof(report));
++      session->protection->report(BE32(report.frameIndex), report.multiFecBlockIndex,
++        BE16(report.totalDataPackets), BE16(report.totalParityPackets),
++        BE16(report.receivedDataPackets), BE16(report.receivedParityPackets));
++    });
++
+     server->map(packetTypes[IDX_PERIODIC_PING], [](session_t *session, const std::string_view &payload) {
++      session->protection->ping();
+       BOOST_LOG(verbose) << "type [IDX_PERIODIC_PING]"sv;
+@@ -1684,4 +1695,2 @@
+
+-      auto fecPercentage = config::stream.fec_percentage;
+-
+       // Insert space for packet headers
+@@ -1696,2 +1705,4 @@
+
++      const auto data_packets = (payload.size() + blocksize - 1) / blocksize;
++      auto fecPercentage = session->protection->percentage(packet->is_idr() || packet->after_ref_frame_invalidation, data_packets);
+       auto max_data_shards_per_fec_block = fec::max_data_shards(fecPercentage);
+@@ -1783,2 +1794,3 @@
+           auto shards = fec::encode(current_payload, blocksize, fecPercentage, session->config.minRequiredFecPackets, session->video.cipher ? sizeof(video_packet_enc_prefix_t) : 0);
++          session->protection->sent(static_cast<unsigned>(shards.data_shards));
+           frame_fec_latency_logger.second_point_now_and_log();
+@@ -2259,2 +2271,6 @@
+
++  const std::shared_ptr<oreach::VideoProtection> &video_protection(const session_t &session) {
++    return session.protection;
++  }
++
+   namespace session {
+@@ -2400,3 +2416,6 @@
+       session->config = config;
++      const int normal = config::video.max_bitrate > 0 ? std::min(config.monitor.bitrate, config::video.max_bitrate) : config.monitor.bitrate;
++      session->protection = std::make_shared<oreach::VideoProtection>(normal, config::stream.fec_percentage,
++        (config.mlFeatureFlags & ML_FF_FEC_STATUS) != 0);
+
+       session->control.connect_data = launch_session.control_connect_data;

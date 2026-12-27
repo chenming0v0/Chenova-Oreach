@@ -41,7 +41,7 @@ internal fun ColumnScope.AddServerContent(model: DesktopModel, m: AddServerModal
                 DIconButton(if (advanced) "chev-u" else "more", size = 28.dp, iconSize = 17.dp,
                     label = if (advanced) "收起高级选项" else "高级选项", onClick = { advanced = !advanced })
             }
-            DialogDesc("在服务器上运行部署 TUI，把它输出的两项凭证（地址和证书指纹）粘贴到这里", 10.dp)
+            DialogDesc("在服务器上运行部署 TUI，把它输出的两项凭证（地址和证书指纹）粘贴到这里")
             DDialogBody {
                 DialogField("服务器地址", m.url, { m.url = it; m.trusted = false }, "https://")
                 DialogField("证书指纹（SHA-256）", m.fp, { m.fp = it; m.trusted = false }, "64 位十六进制", mono = true)
@@ -73,9 +73,9 @@ internal fun ColumnScope.AddServerContent(model: DesktopModel, m: AddServerModal
             DialogDesc("请与 TUI 输出逐段核对，一致才信任。")
             DDialogBody {
                 Box(Modifier.padding(horizontal = 24.dp)) { DFingerprint(m.fp) }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
-                    DIcon("shield", 17.dp, colors.onSurface2, 1.8f)
+                    DIcon("shield", 18.dp, colors.onSurface2, 1.8f)
                     DTxt(model.hostOf(m.url), color = colors.onSurface2, size = 14.sp)
                 }
                 ErrText(m.error)

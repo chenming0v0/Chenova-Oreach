@@ -21,9 +21,9 @@ internal fun LoginPickModal(state: PhoneUiState) {
         DialogTitle("登录")
         DialogDesc("三种方式任选，也可以都登录。")
         DialogBody {
-            MethodRow(SourceKind.Official, "官方账号", "永不收费，只做打洞", modifier = Modifier.guide(GuideTargetIds.LOGIN_OFFICIAL).prototypeEnter(0, PrototypeEnter.DialogItem), verticalPadding = 12.dp) { state.push(PhoneModal.LoginOfficial()) }
-            MethodRow(SourceKind.Server, "自己的服务器", "自建默认带中继", modifier = Modifier.guide(GuideTargetIds.LOGIN_SERVER).prototypeEnter(1, PrototypeEnter.DialogItem), verticalPadding = 12.dp) { state.push(PhoneModal.AddServer()) }
-            MethodRow(SourceKind.Tailscale, "Tailscale", "不用装客户端，不占系统 VPN", modifier = Modifier.guide(GuideTargetIds.LOGIN_TS).prototypeEnter(2, PrototypeEnter.DialogItem), verticalPadding = 12.dp) { state.push(PhoneModal.LoginTs()) }
+            MethodRow(SourceKind.Official, "官方账号", "永不收费，只做打洞", modifier = Modifier.guide(GuideTargetIds.LOGIN_OFFICIAL).prototypeEnter(0, PrototypeEnter.DialogItem)) { state.push(PhoneModal.LoginOfficial()) }
+            MethodRow(SourceKind.Server, "自己的服务器", "自建默认带中继", modifier = Modifier.guide(GuideTargetIds.LOGIN_SERVER).prototypeEnter(1, PrototypeEnter.DialogItem)) { state.push(PhoneModal.AddServer()) }
+            MethodRow(SourceKind.Tailscale, "Tailscale", "不用装客户端，不占系统 VPN", modifier = Modifier.guide(GuideTargetIds.LOGIN_TS).prototypeEnter(2, PrototypeEnter.DialogItem)) { state.push(PhoneModal.LoginTs()) }
         }
         DialogButtons(top = 6.dp) { PhoneButton("稍后再说", Modifier.weight(1f), primary = false, onClick = state::pop) }
     }
@@ -42,7 +42,7 @@ internal fun LoginOfficialModal(state: PhoneUiState, modal: PhoneModal.LoginOffi
             ModalStatus(state, modal, "正在验证账号…")
             if (profile == null) ErrorText("当前构建未配置官方服务器")
         }
-        DialogButtons(top = 12.dp) {
+        DialogButtons {
             PhoneButton("取消", Modifier.weight(1f), primary = false, onClick = state::pop)
             PhoneButton("登录", Modifier.weight(1f), enabled = !modal.pending && profile != null) {
                 if (modal.account.isBlank() || modal.password.isBlank()) modal.error = "请填写账号和密码"
@@ -151,7 +151,8 @@ internal fun OfficialDetailModal(state: PhoneUiState) {
         DialogTitle("官方服务器")
         DialogDesc("公益后端 · 永不收费")
         DialogBody {
-            DialogRow("账号", state.officialAccount.ifEmpty { "未登录" })
+            DialogRow("账号", state.officialAccount.ifEmpty { "正在验证" })
+            state.snapshot.account.officialStatus?.let { DialogRow("状态", it) }
             DialogRow("线路", state.lines().filter { it.src == SourceKind.Official }.joinToString(" / ") { it.name }.ifEmpty { "选择设备后查询" })
             DialogRow("提供", "账号、信令、打洞判定，不提供中继")
             ModalStatus(state, modal)
@@ -187,16 +188,20 @@ internal fun LoginTsModal(state: PhoneUiState, modal: PhoneModal.LoginTs) {
                 diagnostics?.record("tailscale.browser.open.failed\n${it.stackTraceToString()}")
             }
     }
-    LaunchedEffect(modal.waiting, tunnel.loginUrl, tunnel.loggedIn, modal.pending) {
+    LaunchedEffect(modal.waiting, tunnel.loginUrl, tunnel.ready, modal.pending) {
         if (modal.waiting && !modal.closing) {
-            if (tunnel.loggedIn && !modal.pending) { state.finishLogin(modal); state.toast("已接入 Tailnet") }
+            if (tunnel.ready && !modal.pending) {
+                state.finishLogin(modal)
+                state.push(PhoneModal.TsDetail())
+                state.toast("已接入 Tailnet，设备名后缀由应用自动维护")
+            }
             else tunnel.loginUrl?.let { url -> if (openedUrl != url) { openedUrl = url; openLogin(url) } }
         }
     }
     DisposableEffect(modal) { onDispose { modal.key = "" } }
     BusinessDialog(onDismiss = state::pop) {
         DialogTitle(if (modal.waiting) "等待授权" else "登录 Tailscale")
-        DialogDesc(if (modal.waiting) "请在浏览器完成授权，授权结果会自动更新。" else "不用装 Tailscale 客户端，也不占系统 VPN。")
+        DialogDesc(if (modal.waiting) "请在浏览器完成授权，授权结果会自动更新。" else "只需登录 Tailscale，应用会自动给设备名添加 -mofo 后缀。")
         DialogBody {
             if (modal.waiting) {
                 SelectionContainer {
@@ -236,12 +241,16 @@ internal fun LoginTsModal(state: PhoneUiState, modal: PhoneModal.LoginTs) {
             }
         }
         DialogButtons {
-            PhoneButton("取消", Modifier.weight(1f), primary = false, enabled = !modal.waiting || !modal.pending, onClick = state::pop)
+            PhoneButton(if (modal.waiting) "关闭" else "取消", Modifier.weight(1f), primary = false, onClick = state::pop)
             if (!modal.waiting && modal.keyMode) PhoneButton("登录", Modifier.weight(1f), enabled = !modal.pending) {
                 if (modal.key.isBlank()) modal.error = "请填写 Auth Key"
                 else state.submit(modal, UiAction.LoginTailscaleKey(modal.key.trim())) {
                     modal.key = ""
-                    if (state.tsLoggedIn) { state.finishLogin(modal); state.toast("已接入 Tailnet") } else modal.error = "Tailnet 尚未完成登录"
+                    if (state.tsLoggedIn) {
+                        state.finishLogin(modal)
+                        state.push(PhoneModal.TsDetail())
+                        state.toast("已接入 Tailnet，设备名后缀由应用自动维护")
+                    } else modal.error = "Tailnet 尚未完成登录"
                 }
             }
         }
@@ -252,17 +261,29 @@ internal fun LoginTsModal(state: PhoneUiState, modal: PhoneModal.LoginTs) {
 internal fun TsDetailModal(state: PhoneUiState) {
     val modal = LocalPhoneModal.current.modal
     val colors = OreachTheme.colors
+    var hostname by remember(modal) { mutableStateOf(state.tsMachine) }
     BusinessDialog(onDismiss = state::pop) {
         DialogTitle("Tailscale")
         DialogDesc("进程内 Tailnet · 不占系统 VPN")
         DialogBody {
             DialogRow("账号", state.tsName)
             DialogRow("状态", state.tsTailnet)
+            DialogRow("设备标识后缀", TAILSCALE_DEVICE_SUFFIX)
+            Footnote(TAILSCALE_NAME_HINT)
             if (state.tsMachine.isNotBlank()) DialogRow("本机名", state.tsMachine)
+            FieldBlock("修改本机名") { PhoneTextField(hostname, { if (!modal.pending) hostname = it }, "Tailscale 设备名") }
+            Footnote("名称会同步到 Tailnet，并在重启后保留。应用自动保留 -mofo 后缀，总长最多 63 字节，不能含空格、斜杠或反斜杠；超长名称会截短。")
             DialogRow("线路", "优先点对点直连，打不通时走 DERP 中转")
             ModalStatus(state, modal)
         }
         DialogButtons {
+            PhoneButton("保存", Modifier.weight(1f), enabled = !modal.pending && hostname.isNotBlank() &&
+                tailscaleHostname(hostname) != state.tsMachine) {
+                state.submit(modal, UiAction.RenameTailscale(hostname.trim())) {
+                    hostname = state.tsMachine
+                    state.toast("Tailscale 本机名已更新")
+                }
+            }
             PhoneButton("退出登录", Modifier.weight(1f), primary = false, enabled = !modal.pending,
                 background = colors.poor.copy(alpha = 0.14f), textColor = colors.poor) {
                 state.submit(modal, UiAction.LogoutTailscale) {

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.ui.session
 
+import androidx.compose.ui.unit.IntOffset
+
 /** 仅放采样结果；null 表示尚无该项测量，不用配置推算。RTT 必须来自当前媒体目标。 */
 data class RemoteStatistics(
     val framesPerSecond: Float? = null,
@@ -26,6 +28,7 @@ data class RemoteRuntimeState(
     val error: String? = null,
     val pictureInPicture: Boolean = false,
     val inputSuspended: Boolean = false,
+    val physicalKeyboardNames: List<String>? = null,
 )
 
 /** 非空回调才表示能力可用；提交请求后由宿主回填结果，不能在回调里伪造成功。 */
@@ -51,18 +54,26 @@ data class RemoteSessionActions(
     val tabletModeAvailable: Boolean = surfaceOptionsAvailable,
     val rightButtonAvailable: Boolean = surfaceOptionsAvailable,
     val pinchZoomAvailable: Boolean = surfaceOptionsAvailable,
-    val saveNextStream: ((io.github.chenming0v0.oreach.domain.StreamPreference) -> Unit)? = null,
+    val saveNextStream: ((io.github.chenming0v0.oreach.domain.StreamPreference, onRejected: () -> Unit) -> Unit)? = null,
     val changeCurrentStream: ((io.github.chenming0v0.oreach.domain.StreamPreference) -> Unit)? = null,
+    val changeDisplay: ((String) -> Unit)? = null,
     val keyboardAvailable: Boolean = input != null,
     val textAvailable: Boolean = input != null,
     val mouseButtonsAvailable: Boolean = input != null,
     val wheelAvailable: Boolean = input != null,
     val submitTypedText: ((String, (Boolean) -> Unit) -> Unit)? = null,
+    val displayOptionsAvailable: Boolean = false,
+    val directImeAvailable: Boolean = false,
 )
 
 /** 原生内容必须遵守输入闸门；原生触摸和鼠标只由一个适配器发送。
  * keymap 控制3D指针时，nativePointerEnabled=false，仍保留同一个Surface。
  */
+enum class RemoteDisplayMode(val label: String) { FIT("自适应"), FILL("填满画面"), ACTUAL("实际大小 1:1") }
+
+/** 开启挖孔屏适配时，挖孔决定悬浮文字的安全起点；视频左侧实际黑边决定快捷热区宽度。 */
+data class PhoneOverlayInsets(val safeTopLeft: IntOffset = IntOffset.Zero, val leftGutterPx: Int = 0)
+
 data class RemoteSurfaceOptions(
     val nativePointerEnabled: Boolean,
     val touchMode: TouchMode,
@@ -81,14 +92,25 @@ data class RemoteSurfaceOptions(
     val textMode: Boolean = false,
     /** 桌面系统快捷键抓取：仅由 Windows 低级键盘钩子消费 Win/Alt+Tab 等组合。 */
     val systemKeys: Boolean = false,
+    val displayMode: RemoteDisplayMode = RemoteDisplayMode.FIT,
+    val avoidDisplayCutout: Boolean = false,
+    val nativeKeyboardEnabled: Boolean = nativePointerEnabled,
+    val imeShowRequest: Int = 0,
+    /** 自适应画面相对整屏中心的水平位移，取常态工具条宽度的一半，方向朝向操作区。 */
+    val fitCenterOffsetPx: Float = 0f,
+    val onOverlayInsetsChanged: ((PhoneOverlayInsets) -> Unit)? = null,
+    /** 手机键盘从画面底部遮挡的实测高度，包含输入法上方的切换栏。 */
+    val keyboardBottomInsetPx: Int = 0,
 )
 
 /** 只关闭输入和缩放，不改变媒体内容的挂载身份。 */
 internal fun RemoteSurfaceOptions.forPresentation(runtime: RemoteRuntimeState): RemoteSurfaceOptions =
     if (runtime.pictureInPicture || runtime.inputSuspended) copy(
-        nativePointerEnabled = false, independentPointerEnabled = false, pointerCaptureRequested = false,
+        nativePointerEnabled = false, nativeKeyboardEnabled = false, independentPointerEnabled = false, pointerCaptureRequested = false,
         rightButtonMode = false, pinchZoom = false, textInput = false,
         relativeMouse = false, textMode = false, systemKeys = false,
+        displayMode = RemoteDisplayMode.FIT, avoidDisplayCutout = false, fitCenterOffsetPx = 0f,
+        keyboardBottomInsetPx = 0,
     ) else this
 
 fun remoteStatisticsLines(info: RemoteSessionInfo, runtime: RemoteRuntimeState, stats: RemoteStatistics): List<String> = listOf(

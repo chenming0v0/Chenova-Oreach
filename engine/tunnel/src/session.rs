@@ -11,6 +11,16 @@ pub struct TunnelEngine {
     native: Arc<Native>,
 }
 impl TunnelEngine {
+    pub fn assist_key(&self) -> Result<(crate::AssistLink, String), Error> {
+        crate::AssistLink::key(self.native.clone())
+    }
+    pub fn assist_listen(
+        &self,
+        peer: &str,
+        port: u16,
+    ) -> Result<(crate::AssistLink, String, std::net::SocketAddr), Error> {
+        crate::AssistLink::listen(self.native.clone(), peer, port)
+    }
     pub fn network_update(&self, state: &crate::NetworkState) -> Result<(), Error> {
         let mut req = Request::new("network_update", 0, 0, 0);
         req.network_state = Some(state);
@@ -70,6 +80,16 @@ impl Node {
         self.0
             .native
             .call(&Request::new("snapshot", self.0.id, timeout_ms, 0))
+    }
+    pub fn rename(
+        &self,
+        hostname: &str,
+        timeout_ms: u32,
+        cancel: Option<&Cancellation>,
+    ) -> Result<Snapshot, Error> {
+        let mut req = Request::new("rename", self.0.id, timeout_ms, cancel_id(cancel));
+        req.hostname = Some(hostname);
+        self.0.native.call(&req)
     }
     pub fn login_interactive(
         &self,
@@ -215,6 +235,12 @@ impl Socket {
             }),
             local_address: value.local_address,
         }
+    }
+    /// 当前 UDP socket 的用户态接收缓冲与溢出计数；旧原生库返回 unsupported/invalid_request。
+    pub fn udp_statistics(&self) -> Result<crate::UdpStatistics, Error> {
+        self.handle
+            .native
+            .call(&Request::new("udp_statistics", self.handle.id, 0, 0))
     }
     pub fn read(
         &self,

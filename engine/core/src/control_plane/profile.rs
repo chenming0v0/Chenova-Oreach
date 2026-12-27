@@ -44,6 +44,7 @@ impl Source {
                 path: path.into(),
                 body,
                 token: token.map(str::to_owned),
+                persistent_session: false,
                 idempotency_key: key,
             },
             cancel,
@@ -84,7 +85,7 @@ pub(crate) struct Profile {
     pub device: Value,
     pub epoch: String,
     pub expires_at: u64,
-    pub account_token: Zeroizing<String>,
+    account_token: Mutex<Zeroizing<String>>,
     pub device_token: Zeroizing<String>,
     pub cancel: Arc<AtomicBool>,
     pub retry_after: AtomicU64,
@@ -92,6 +93,7 @@ pub(crate) struct Profile {
     pub lease_io: Mutex<()>,
     pub desired_listen: AtomicU64,
     pub same_account_host: bool,
+    pub assist_invitation: Mutex<Option<(String, u64)>>,
     pub decisions: Mutex<HashMap<String, DecisionRecord>>,
     pub state: Mutex<State>,
     pub transport: Mutex<Option<TransportCancellation>>,
@@ -103,6 +105,16 @@ pub(crate) struct Profile {
     pub registry: crate::coordination::ContextRegistry,
 }
 impl Profile {
+    pub fn account_token(&self) -> Zeroizing<String> {
+        self.account_token
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+    pub fn update_account_token(&self, token: &str) {
+        *self.account_token.lock().unwrap_or_else(|e| e.into_inner()) =
+            Zeroizing::new(token.to_owned());
+    }
     pub fn check(&self) -> Result<()> {
         if self.cancel.load(Ordering::Acquire) || now()? >= self.expires_at {
             return Err(Error::new("unauthorized", "设备凭据已失效或配置已退出"));
@@ -334,7 +346,7 @@ pub(super) fn register(
         device: registered["device"].take(),
         epoch: super::random_id()?,
         expires_at,
-        account_token: token,
+        account_token: Mutex::new(token),
         device_token,
         cancel,
         retry_after: AtomicU64::new(30),
@@ -342,6 +354,7 @@ pub(super) fn register(
         lease_io: Mutex::new(()),
         desired_listen: AtomicU64::new(0),
         same_account_host: input.same_account_host,
+        assist_invitation: Mutex::new(None),
         decisions: Mutex::new(HashMap::new()),
         decision_io: Mutex::new(()),
         state: Mutex::new(State {

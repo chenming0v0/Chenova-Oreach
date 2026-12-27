@@ -6,11 +6,11 @@
 
 原 `probe_encoders` 入口持有探测锁并要求没有活动 session，先输出 begin，使上一轮表失效。编码器选择、候选回退、AVCodec fallback options 均保留上游算法。缓存命中也重新探测产品模式，最终后端来自 `encoder_for_config`。
 
-候选固定为 H.264、1280×720、8-bit SDR、4:2:0，FPS 为 30/60/90/120/144；测试目标码率 8000kbps、单 slice、单参考帧。逐项重新创建实际显示、设备、编码 session，复用 `validate_config` 的图像转换、IDR 编码和包检查。新测试使用独立 mailbox；不会把 dummy IDR 放入生产发送队列，也不改所选编码器的能力标志。
+针对所选输出、其它活动屏的尺寸及 1280×720 兼容档分别探测 H.264、8-bit SDR、4:2:0，FPS 为 30/60/90/120/144；测试目标码率 8000kbps、单 slice、单参考帧。逐项重新创建实际显示、设备、编码 session，复用 `validate_config` 的图像转换、IDR 编码和包检查。新测试使用独立 mailbox；不会把 dummy IDR 放入生产发送队列，也不改所选编码器的能力标志。
 
-每项最多 8 次编码尝试，测试帧循环截止 2 秒，五档循环截止 15 秒；30 秒进程/轮次截止由 Rust 管理。驱动 API 内部阻塞由父进程原有停止/Job 终止收尾，不能靠循环截止打断驱动调用。探测与 RTSP session 分配互斥。
+每项最多 8 次编码尝试，测试帧循环截止 2 秒，整轮探测截止 15 秒；30 秒进程/轮次截止由 Rust 管理。驱动 API 内部阻塞由父进程原有停止/Job 终止收尾，不能靠循环截止打断驱动调用。探测与 RTSP session 分配互斥。
 
-只有 5 项结果齐全、同 round/output/adapter/encoder/backend、end.complete=true 且真实 30 档接受，才发布一张完整表。高档失败以 accepted=false 保留。v1 `CodecCapability` 只有 max_width/max_height/max_fps，不能表示有洞模式：发布 1280×720 以及从30起连续接受的产品档位上限；例如30/60通过、90失败、120/144通过时只发布60。精确矩阵留在私有 diagnostics。RTSP ANNOUNCE 再按当前表核对精确模式，拒绝不在表内的分辨率、FPS、位深、HDR、色度和分数帧率。
+只有各尺寸的 5 项结果均齐全、同 round/output/adapter/encoder/backend、end.complete=true 且至少一个尺寸接受 30fps，才发布一张完整表。高档失败以 accepted=false 保留。v1 `CodecCapability` 只有 max_width/max_height/max_fps，不能表示有洞模式：每个尺寸分别发布从 30fps 起连续接受的帧率上限；例如30/60通过、90失败、120/144通过时只发布60。精确矩阵留在私有 diagnostics。RTSP ANNOUNCE 再按当前表核对精确模式，拒绝不在表内的分辨率、FPS、位深、HDR、色度和分数帧率。
 
 新轮、缺项、重复项、身份错配、未知字段、失败、超时、截断管道、停止和进程退出不会回填旧表；完整 tuple 行可重排，旧轮次忽略。每个 SunshineProcess 有独立 Observation。停止/EOF/退出将收集器永久退役；重启创建新收集器。有界许可只消费同一旧session serial的预期断开，并清除旧配置；collector等待新launch重新probe。窗口外断开仍沿原PeerClosed回收。
 
@@ -20,7 +20,7 @@
 
 `OREACH_STREAM_PROBE_V1`：
 
-- begin：event、round、output、count=5。最终编码器尚未选定，因此不提前填写其身份。
+- begin：event、round、output、count=尺寸数 × 5。最终编码器尚未选定，因此不提前填写其身份。
 - tuple：event、round、output、adapter、encoder、backend、width、height、fps、bit_depth、hdr、accepted、stage、bitrate_bps。
 - end：event、round、output、adapter、encoder、backend、count、complete、baseline。
 
@@ -58,6 +58,8 @@ python -B tests/media/windows-host/run_exact_modes.py --harness <绝对exe路径
 `initialize`在首次offer发布前绑定session_id/generation/wire_media_id和revision1；`arm/drain_arm/abort/finish/query`严格携带完整交易身份、permit及旧serial。arm验证真实tuple、当前session、receipt、原route/lease与20秒期限。drain_arm由RTSP owner处理，在不持ledger锁时复用旧stop/join；session slot擦除后才产生joined。重复命令不会重新drain或延长期限，commit之后最多40秒；manager仍拥有整笔60秒和最终ACK边界。
 
 新launch绑定真实launch.id、已认证client_cert/unique_id、实际appid及一次性permit。ANNOUNCE保留归一前configuredBitrateKbps和归一后encoder目标，匹配请求和原音频/包长后消费permit。异步及同步编码包装显式传入实际channel_data的serial，不以“下一条configured日志”认领新流。
+
+双方公布 `live_bitrate` 时，`set_bitrate` 在当前视频帧边界调整编码目标。NVENC 优先调用 `nvEncReconfigureEncoder`。需要替换编码器的后端先准备同尺寸画面，切换时请求关键帧并延续 RTP 帧号。返回值 `encoder_kbps` 是编码目标，接收统计用于查看实际流量。
 
 `OREACH_STREAM_SESSION_V2`固定字段为event、process_instance、sequence、session_serial、stream_revision、permit_id、observation。event取allocated/disconnected/joined/configured/failed；configured的observation为公共HostStreamReceiptV2，其他事件为null。sequence为同进程单调值，permit不是凭据；事件不含证书、PIN或指针。旧配置/旧串号不能完成新观察。预期断开后、下一probe begin前的旧V1配置丢弃，真实failed仍终止。
 

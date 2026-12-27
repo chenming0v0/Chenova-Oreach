@@ -11,12 +11,14 @@ mod stream_epoch;
 mod tailnet;
 mod tcp_proxy;
 mod udp_proxy;
+mod video_queue;
 
 pub use limits::{DatagramRequirements, MtuPlan, RouteStatistics};
 pub use ports::{default_endpoint, DEFAULT_BASE_PORT};
 pub use route::GameStreamProxy;
 pub use stream_epoch::{RouteEpochEvents, RouteStreamConfig};
 pub use tailnet::TailnetBinding;
+pub use video_queue::TailnetVideoCounters;
 
 #[cfg(test)]
 #[path = "../../../tests/media/transport/unit.rs"]

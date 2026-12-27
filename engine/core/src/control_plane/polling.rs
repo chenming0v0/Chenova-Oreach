@@ -107,7 +107,7 @@ fn tick(p: &Profile) -> Result<()> {
         match p.source.request(
             "GET",
             "/v0/account",
-            Some(&p.account_token),
+            Some(&p.account_token()),
             None,
             None,
             &p.cancel,
@@ -119,7 +119,10 @@ fn tick(p: &Profile) -> Result<()> {
                 return Err(Error::new("identity_changed", "账号身份变化"));
             }
             Err(e) => {
-                if matches!(e.code.as_str(), "unauthorized" | "permission_denied") {
+                // 官方账号可能刚从休眠恢复，等待 App 续期前暂停续租，保留原设备和会话。
+                if e.code == "permission_denied"
+                    || (e.code == "unauthorized" && p.source_kind != "official")
+                {
                     p.stop();
                 }
                 return Err(e);
@@ -196,7 +199,7 @@ fn tick(p: &Profile) -> Result<()> {
     s.error = None;
     Ok(())
 }
-pub(super) fn store_session(p: &Profile, v: Value) -> Result<()> {
+pub(crate) fn store_session(p: &Profile, v: Value) -> Result<()> {
     let id = text(&v, "session_id")?.to_owned();
     super::hex_bytes::<16>(&id)?;
     let local = text(&p.device, "device_id")?;

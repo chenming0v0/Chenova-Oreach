@@ -74,7 +74,7 @@ void Journal::restore(const std::filesystem::path& path, bool verified_owner) co
     require(now == targets, "recovery_target_set_changed");
     // 设备拔除通常由系统自动恢复；若用户已更改原显示设置则保留记录，不覆盖。
     require(verified_owner || same_existing(before, query()), "recovery_external_layout_conflict");
-    apply(before);
+    if (!before.paths.empty()) apply(before);
     require(same_existing(before, query()), "restore_verification");
     if (!DeleteFileW(path.c_str())) throw Error("journal_remove", GetLastError());
 }

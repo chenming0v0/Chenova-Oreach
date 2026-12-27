@@ -33,8 +33,8 @@ fun WindowsHostUi(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         HostText("允许 ${state.peerName} 查看 ${state.displayName}")
-        HostText("共享普通交互桌面。锁屏和 UAC 安全桌面会结束共享；管理员窗口的输入受 Windows 权限限制。")
-        HostText(if (state.audioEnabled) "当前使用 720p H.264 和立体声，帧率以本次连接协商结果为准。" else "当前使用 720p H.264，帧率以本次连接协商结果为准，声音关闭。")
+        HostText("允许键鼠控制后，对方也能操作任务管理器等管理员窗口。锁屏或进入 UAC 安全桌面会结束共享。")
+        HostText(if (state.audioEnabled) "当前使用 H.264 和立体声，分辨率默认跟随被控端，帧率以本次连接协商结果为准。" else "当前使用 H.264，分辨率默认跟随被控端，帧率以本次连接协商结果为准，声音关闭。")
         Row(
             Modifier.sizeIn(minHeight = 48.dp).toggleable(
                 value = state.allowInput, enabled = state.canAccept,
@@ -47,7 +47,7 @@ fun WindowsHostUi(
             HostPermissionState.Phase.AwaitingConsent -> "等待你的授权"
             HostPermissionState.Phase.Preparing -> "正在准备屏幕共享"
             HostPermissionState.Phase.Ready -> "屏幕已就绪，等待对方连接"
-            HostPermissionState.Phase.Pairing -> "正在安全配对"
+            HostPermissionState.Phase.Pairing -> "正在验证媒体证书"
             HostPermissionState.Phase.Active -> "对方正在连接本机屏幕"
             HostPermissionState.Phase.Stopping -> "正在停止共享并释放输入"
             HostPermissionState.Phase.Closed -> "屏幕共享已结束"

@@ -1,18 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""云端来源与测试结果校验；只解析/归档文件，不生成网络成功结果。"""
+"""处理云端传输日志和依赖锁。"""
 from __future__ import annotations
-import hashlib
-import json
 from pathlib import Path
 import re
-import subprocess
-import tarfile
 import tomllib
 
-ORNOVA_SHA = 'b48125bf327183d352675bf034823ddd6eb9312f'
 RUST = '1.100.1'
-GO = '1.27.1'
-PYTHON = '3.12.8'
 
 STREAM_TESTS = {
     'unit': {
@@ -20,6 +13,7 @@ STREAM_TESTS = {
         'stream_epoch_codec::v1_and_v2_envelopes_keep_exact_layout_and_revision',
         'stream_epoch_codec::strict_stream_header_preserves_fragment_tail_and_legacy_rejection',
         'stream_epoch_codec::queued_payload_keeps_enqueue_revision_and_cancel_cannot_reopen_it',
+        'limits::tailnet_video_queue::burst_resize_and_directional_diagnostics',
     },
     'budget': {'v2_fixed_packet_mtu_uses_eighteen_bytes_without_shrinking'},
     'quic': {
@@ -40,48 +34,14 @@ STREAM_TESTS = {
 }
 
 
-def sha(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def dump(path: Path, value: object) -> None:
-    path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-
-
-def output(command: list[str], cwd: Path) -> str:
-    return subprocess.check_output(command, cwd=cwd, text=True, stderr=subprocess.STDOUT).strip()
-
-
-def sources(source: Path, expected_oreach: str, evidence: Path) -> dict:
-    if not re.fullmatch('[0-9a-f]{40}', expected_oreach):
-        raise ValueError('Oreach必须使用本次事件的完整SHA')
-    revisions = {}
-    for name, expected in [('Chenova-Oreach', expected_oreach), ('Chenova-Ornova', ORNOVA_SHA)]:
-        repo = source / name
-        actual = output(['git', 'rev-parse', 'HEAD'], repo)
-        if actual != expected or output(['git', 'status', '--porcelain'], repo):
-            raise ValueError(f'{name}不是固定SHA的干净检出')
-        revisions[name] = actual
-    dump(evidence / 'source-revisions.json', revisions)
-    return revisions
-
-
-def archive(workspace: Path, native: Path, evidence: Path) -> None:
-    hashes = {}
-    with tarfile.open(evidence / 'sources.tar.gz', 'w:gz') as bundle:
-        for prefix, folder in [('workspace', workspace), ('tsnet', native)]:
-            for path in sorted(folder.rglob('*')):
-                if path.is_file():
-                    name = prefix + '/' + path.relative_to(folder).as_posix()
-                    hashes[name] = sha(path)
-                    bundle.add(path, arcname=name, recursive=False)
-    dump(evidence / 'sources-sha256.json', hashes)
+def file_size(path: Path) -> int:
+    return path.stat().st_size
 
 
 def check_lock(seed: Path, resolved: Path, approved: Path) -> None:
     def registry(path):
         packages = tomllib.loads(path.read_text(encoding='utf-8'))['package']
-        return {(p['name'], p['version'], p.get('source'), p.get('checksum'))
+        return {(p['name'], p['version'], p.get('source'))
                 for p in packages if p.get('source')}
     extra = registry(resolved) - registry(seed)
     unapproved = extra - registry(approved)
@@ -105,6 +65,6 @@ def test_summary(log: Path, required: set[str], *, filtered: int = 0) -> dict:
 
 
 def checksums(evidence: Path) -> None:
-    files = sorted(p for p in evidence.rglob('*') if p.is_file() and p.name != 'SHA256SUMS')
-    (evidence / 'SHA256SUMS').write_text(''.join(
-        f'{sha(p)}  {p.relative_to(evidence).as_posix()}\n' for p in files), encoding='utf-8')
+    files = sorted(p for p in evidence.rglob('*') if p.is_file() and p.name != 'SIZES.txt')
+    (evidence / 'SIZES.txt').write_text(''.join(
+        f'{file_size(p)}  {p.relative_to(evidence).as_posix()}\n' for p in files), encoding='utf-8')

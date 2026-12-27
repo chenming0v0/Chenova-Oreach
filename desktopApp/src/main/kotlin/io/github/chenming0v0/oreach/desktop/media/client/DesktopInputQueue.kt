@@ -36,7 +36,7 @@ internal class DesktopInputQueue(
             // 失焦释放也属于入队代次；暂停期间由controller释放，停止另走内部释放。
             val token = if (inputBarrier != null) inputBarrier.capture(target) ?: return else null
             val last = pending.peekLast()
-            if (kind == "mouse_absolute" && last?.token == token &&
+            if ((kind == "mouse_absolute" || kind == "mouse_virtual") && last?.token == token &&
                 last?.event?.get("kind")?.jsonPrimitive?.content == kind) pending.removeLast()
             if (pending.size >= 128) {
                 pending.clear()

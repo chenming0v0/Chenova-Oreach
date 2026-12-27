@@ -13,20 +13,10 @@ pub struct AttemptKey {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct PairingPin {
-    pub schema_version: SchemaVersion,
-    pub media_id: MediaSessionId,
-    pub generation: Generation,
-    pub attempt_id: String,
-    pub pin: SecretPin,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct PairPrepare {
     pub client_unique_id: String,
     pub client_name: String,
-    pub pin: SecretPin,
+    pub client_certificate: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -35,7 +25,9 @@ pub enum PairingPayload {
     Prepare {
         request: PairPrepare,
     },
-    Armed {},
+    Armed {
+        server_certificate: String,
+    },
     Completed {
         success: bool,
         #[serde(deserialize_with = "crate::validation::required_option")]

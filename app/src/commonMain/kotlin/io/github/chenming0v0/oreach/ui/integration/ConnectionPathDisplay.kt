@@ -29,6 +29,7 @@ internal fun ConnectionState.confirmedConnectionPathHint(routeId: String?): Stri
     if (authorization.source != MediaAuthorizationSource.ControlPlane) return null
     return when (activePath) {
         "relay", "relay-quic" -> "已确认服务器中继"
+        "tailcat" -> "已通过临时 Tailscale 连接"
         "direct", "direct-quic" -> "已确认点对点直连"
         else -> null
     }

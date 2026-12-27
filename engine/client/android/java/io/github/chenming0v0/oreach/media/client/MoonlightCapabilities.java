@@ -5,6 +5,7 @@ import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;
 import android.os.Build;
 import com.limelight.binding.video.MediaCodecHelper;
+import com.limelight.nvstream.jni.MoonBridge;
 import java.util.Locale;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -23,24 +24,45 @@ public final class MoonlightCapabilities {
                     caps.areSizeAndRateSupported(width, height, fps);
         } catch (RuntimeException error) { return false; }
     }
-    static void validateForced(String name, int width, int height, int fps) {
-        if (name.isEmpty()) return;
-        for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
-            if (info.getName().equals(name) && supports(info, width, height, fps)) return;
+    /** 在协议配置前保存选择，setup 复用同一实现与尺寸对应的 RFI 判断。 */
+    static final class Selection {
+        final MediaCodecInfo decoder;
+        final int width, height, fps, capabilities;
+        final String forcedCodec;
+        Selection(MediaCodecInfo decoder, int width, int height, int fps, String forcedCodec) {
+            this.decoder = decoder; this.width = width; this.height = height; this.fps = fps;
+            this.forcedCodec = forcedCodec;
+            capabilities = MediaCodecHelper.decoderSupportsRefFrameInvalidationAvc(decoder.getName(), height)
+                    ? MoonBridge.CAPABILITY_REFERENCE_FRAME_INVALIDATION_AVC : 0;
         }
-        throw new IllegalArgumentException("指定的 H.264 decoder 不支持请求: " + name);
+        boolean matches(int width, int height, int fps, String forcedCodec) {
+            return this.width == width && this.height == height && this.fps == fps && this.forcedCodec.equals(forcedCodec);
+        }
+    }
+    static synchronized Selection select(String forcedCodec, int width, int height, int fps) {
+        DecoderEnvironment.initialize();
+        MediaCodecInfo decoder = null;
+        if (forcedCodec.isEmpty()) decoder = selected();
+        else {
+            for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
+                if (info.getName().equals(forcedCodec)) { decoder = info; break; }
+            }
+        }
+        if (!supports(decoder, width, height, fps))
+            throw new IllegalArgumentException("H.264 decoder 不支持请求的尺寸/fps: " + forcedCodec);
+        return new Selection(decoder, width, height, fps, forcedCodec);
     }
     /** 应用内部精确查询；不向冻结 v1 capability 增加字段。 */
-    public static synchronized String modeEvidence() throws Exception {
+    public static synchronized String modeEvidence(int width, int height) throws Exception {
         DecoderEnvironment.initialize();
         MediaCodecInfo info = selected();
         JSONArray modes = new JSONArray();
         boolean envelopeOpen = true;
         for (int fps : FRAME_RATES) {
-            boolean declared = supports(info, 1280, 720, fps);
+            boolean declared = supports(info, width, height, fps);
             envelopeOpen &= declared;
             boolean supported = declared && envelopeOpen;
-            modes.put(new JSONObject().put("width", 1280).put("height", 720).put("fps", fps)
+            modes.put(new JSONObject().put("width", width).put("height", height).put("fps", fps)
                     .put("implementation", info == null ? "" : info.getName()).put("supported", supported)
                     .put("device_declared", declared)
                     .put("reason", supported ? JSONObject.NULL : declared ? "v1 包络因较低候选不支持而收紧" : "上游选中的 H264 decoder 不支持该精确模式"));
@@ -53,7 +75,8 @@ public final class MoonlightCapabilities {
         return !(name.startsWith("omx.google.") || name.startsWith("c2.android.") ||
                 name.startsWith("omx.ffmpeg.") || name.startsWith("avcdecoder"));
     }
-    static synchronized String capabilities() throws Exception {
+    static String capabilities() throws Exception { return capabilities(1280, 720); }
+    static synchronized String capabilities(int width, int height) throws Exception {
         DecoderEnvironment.initialize();
         JSONArray codecs = new JSONArray();
         // 公布上游默认选中的实现，能力查询与 setup 使用同一选择算法。
@@ -62,11 +85,11 @@ public final class MoonlightCapabilities {
             int fps = 0;
             // v1 包络只发布同一实现连续支持的产品候选；遇到空洞即收紧。
             for (int candidate : FRAME_RATES) {
-                if (!supports(info, 1280, 720, candidate)) break;
+                if (!supports(info, width, height, candidate)) break;
                 fps = candidate;
             }
-            if (fps != 0) codecs.put(new JSONObject().put("codec", "h264").put("max_width", 1280)
-                    .put("max_height", 720).put("max_fps", fps).put("bit_depths", new JSONArray().put(8))
+            if (fps != 0) codecs.put(new JSONObject().put("codec", "h264").put("max_width", width)
+                    .put("max_height", height).put("max_fps", fps).put("bit_depths", new JSONArray().put(8))
                     .put("hdr", false).put("hardware", hardware(info)).put("implementation", info.getName()));
         }
         JSONObject input = new JSONObject();

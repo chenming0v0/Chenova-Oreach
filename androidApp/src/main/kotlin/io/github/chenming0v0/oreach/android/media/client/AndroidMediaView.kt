@@ -3,6 +3,7 @@ package io.github.chenming0v0.oreach.android.media.client
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.RectF
 import android.os.Build
 import android.text.InputType
@@ -13,12 +14,18 @@ import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
-import android.view.inputmethod.BaseInputConnection
+import android.view.ViewConfiguration
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import androidx.annotation.RequiresApi
+import androidx.compose.ui.graphics.toAndroidRectF
+import androidx.compose.ui.unit.IntOffset
+import io.github.chenming0v0.oreach.android.media.client.concealment.GapRenderer
+import io.github.chenming0v0.oreach.ui.session.PhoneOverlayInsets
+import io.github.chenming0v0.oreach.ui.session.RemoteDisplayMode
+import kotlin.math.roundToInt
 
 internal interface AndroidPointerCaptureDriver {
     fun supported(): Boolean
@@ -45,17 +52,44 @@ class AndroidMediaView internal constructor(
     private val captureState: (AndroidMediaView, Boolean?) -> Unit = { _, _ -> },
 ) : FrameLayout(context), SurfaceHolder.Callback {
     val surfaceView = SurfaceView(context)
+    private val cursorPainter = CursorPainter(resources.displayMetrics.density)
+    private val cursorFrame = RectF()
+    private var gapRenderer: GapRenderer? = null
+    private var mediaSurfaceReady = false
     private var remoteWidth = 1280
     private var remoteHeight = 720
+    private var inputWidth = 1280
+    private var inputHeight = 720
+    private var safeTopLeft = IntOffset.Zero
+    private var overlayInsets = PhoneOverlayInsets()
+    internal var onOverlayInsetsChanged: ((PhoneOverlayInsets) -> Unit)? = null
+        set(value) {
+            if (field === value) return
+            field = value
+            value?.invoke(overlayInsets)
+        }
+    private var inputGeometryDirty = true
     private val viewport = VideoViewportTransform()
+    private var avoidDisplayCutout = false
+    private var fitCenterOffsetPx = 0f
     private var pinchZoomEnabled = false
-    private var pinchIds: Pair<Int, Int>? = null
-    private var pinchAnchor: VideoViewportTransform.PinchAnchor? = null
-    private var ignorePointersUntilUp = false
+    private var keyboardBottomInsetPx = 0
+    private val cursorFollowMargin get() = 32f * resources.displayMetrics.density
+
+    private val viewportRebound = PointerViewportRebound(viewport,
+        restingPanY = { viewport.keyboardRestingPanY(input.cursor.y, cursorFollowMargin) },
+    ) { applyViewport(releaseInput = false) }
+    private val pointerZoom = PointerZoomGesture(viewport, ViewConfiguration.get(context).scaledTouchSlop,
+        finishViewport = viewportRebound::start) {
+        applyPointerViewport()
+    }
     private var captureRequested = false
     private var captureAttempted = false
     private var captureFocusEligible = false
     private var directTextInput = false
+    private var imeShowRequest = 0
+    private var imeConnection: RemoteImeConnection? = null
+    private var physicalKeyboardActive = false
     internal val nullPointerIcon: PointerIcon by lazy { PointerIcon.getSystemIcon(context, PointerIcon.TYPE_NULL) }
     internal val defaultPointerIcon: PointerIcon by lazy { PointerIcon.getSystemIcon(context, PointerIcon.TYPE_DEFAULT) }
 
@@ -67,23 +101,92 @@ class AndroidMediaView internal constructor(
         isFocusable = true; isFocusableInTouchMode = true
         clipChildren = true; clipToPadding = true
         addView(surfaceView); surfaceView.holder.addCallback(this)
+        input.cursor.onChange = { postInvalidateOnAnimation() }
+        input.onTrackpadCursorMoved = { if (pinchZoomEnabled) followCursor() }
     }
 
-    fun videoGeometry(width: Int, height: Int) {
-        require(width in 1..32767 && height in 1..32767)
-        if (remoteWidth == width && remoteHeight == height) return
-        remoteWidth = width; remoteHeight = height; requestLayout()
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        val saved = canvas.save()
+        canvas.clipRect(paddingLeft, paddingTop, width - paddingRight, height - paddingBottom)
+        cursorPainter.draw(canvas, cursorFrame, input.cursor)
+        canvas.restoreToCount(saved)
     }
 
-    fun setPinchZoomEnabled(enabled: Boolean) {
+    override fun onResolvePointerIcon(event: MotionEvent, pointerIndex: Int): PointerIcon? {
+        if (input.hidesSystemPointer(event.getX(pointerIndex), event.getY(pointerIndex))) return nullPointerIcon
+        return super.onResolvePointerIcon(event, pointerIndex)
+    }
+
+    fun videoGeometry(width: Int, height: Int, referenceWidth: Int = width, referenceHeight: Int = height) {
+        require(width in 1..32767 && height in 1..32767 && referenceWidth in 1..32767 && referenceHeight in 1..32767)
+        if (remoteWidth == width && remoteHeight == height && inputWidth == referenceWidth && inputHeight == referenceHeight) return
+        remoteWidth = width; remoteHeight = height
+        inputWidth = referenceWidth; inputHeight = referenceHeight
+        inputGeometryDirty = true
+        resetPointerGesture()
+        input.releaseAll(); requestLayout()
+    }
+
+    fun setDisplayOptions(mode: RemoteDisplayMode, avoidCutout: Boolean, fitCenterOffsetPx: Float = 0f) {
+        val resetView = viewport.mode != mode || avoidDisplayCutout != avoidCutout
+        if (!resetView && this.fitCenterOffsetPx == fitCenterOffsetPx) return
+        viewport.mode = mode
+        avoidDisplayCutout = avoidCutout
+        this.fitCenterOffsetPx = fitCenterOffsetPx
+        if (resetView) viewport.reset()
+        resetPointerGesture()
+        input.releaseAll()
+        requestLayout()
+    }
+
+    private fun updateSafeArea(): Boolean {
+        val insets = if (avoidDisplayCutout) androidx.core.view.ViewCompat.getRootWindowInsets(this)
+            ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.displayCutout()) else null
+        val position = IntArray(2); getLocationInWindow(position)
+        val left = maxOf(0, (insets?.left ?: 0) - position[0])
+        val top = maxOf(0, (insets?.top ?: 0) - position[1])
+        val right = maxOf(0, (insets?.right ?: 0) - (rootView.width - position[0] - width))
+        val bottom = maxOf(0, (insets?.bottom ?: 0) - (rootView.height - position[1] - height))
+        safeTopLeft = IntOffset(left, top)
+        // 关闭挖孔屏适配时，各显示模式都使用完整宽度，不再附加居中偏移所需的留白。
+        val (videoLeft, videoRight) = if (!avoidDisplayCutout || viewport.mode == RemoteDisplayMode.FIT) {
+            left to right
+        } else {
+            centeredVideoHorizontalInsets(left, right)
+        }
+        val changed = paddingLeft != videoLeft || paddingTop != top || paddingRight != videoRight || paddingBottom != bottom
+        if (changed) setPadding(videoLeft, top, videoRight, bottom)
+        return changed
+    }
+
+    fun setTouchMode(mode: ClientInputMapper.TouchMode, pinchZoom: Boolean) {
+        input.touchMode = mode
+        val enabled = mode == ClientInputMapper.TouchMode.TRACKPAD && pinchZoom
         if (pinchZoomEnabled == enabled) return
         pinchZoomEnabled = enabled
-        clearPinchGesture()
+        resetPointerGesture()
         input.releaseAll()
         if (!enabled) {
             viewport.reset()
             applyViewport(releaseInput = false)
         }
+        input.showTrackpadCursor()
+        updateKeyboardViewport()
+    }
+
+    fun setKeyboardBottomInset(heightPx: Int) {
+        keyboardBottomInsetPx = heightPx
+        updateKeyboardViewport()
+    }
+
+    private fun updateKeyboardViewport() {
+        val reserve = if (pinchZoomEnabled && keyboardBottomInsetPx > 0)
+            (keyboardBottomInsetPx - paddingBottom).coerceAtLeast(0) + 24f * resources.displayMetrics.density else 0f
+        if (!viewport.setBottomInset(reserve)) return
+        viewportRebound.cancel()
+        if (viewport.bottomInset > 0f) followCursor()
+        viewportRebound.settleBounds()
     }
 
     fun refreshPointerCaptureState() {
@@ -100,77 +203,166 @@ class AndroidMediaView internal constructor(
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        val geometryChanged = viewport.configure(width, height, remoteWidth, remoteHeight)
-        val base = viewport.baseRect()
+        val safeAreaChanged = updateSafeArea()
+        val safeWidth = width - paddingLeft - paddingRight
+        val safeHeight = height - paddingTop - paddingBottom
+        if (safeWidth <= 0 || safeHeight <= 0) {
+            publishOverlayInsets(0)
+            return
+        }
+        // 自适应以工具条外的屏幕中心为基准，再换算到避让挖孔后的局部坐标。
+        val fit = viewport.mode == RemoteDisplayMode.FIT
+        val centerX = if (fit) width / 2f + fitCenterOffsetPx - paddingLeft else safeWidth / 2f
+        val geometryChanged = viewport.configure(safeWidth, safeHeight, remoteWidth, remoteHeight,
+            centerX = centerX, fitToHeight = fit && fitCenterOffsetPx != 0f)
+        if (geometryChanged || safeAreaChanged) resetPointerGesture()
+        val base = viewport.base
         if (!base.isEmpty) {
-            surfaceView.layout(base.left.toInt(), base.top.toInt(), base.right.toInt(), base.bottom.toInt())
-            surfaceView.pivotX = width / 2f - base.left
-            surfaceView.pivotY = height / 2f - base.top
-            applyViewport(releaseInput = geometryChanged)
+            surfaceView.layout(base.left.toInt() + paddingLeft, base.top.toInt() + paddingTop,
+                base.right.toInt() + paddingLeft, base.bottom.toInt() + paddingTop)
+            surfaceView.pivotX = base.width / 2f
+            surfaceView.pivotY = base.height / 2f
+            applyViewport(releaseInput = geometryChanged || safeAreaChanged)
+            updateKeyboardViewport()
+            if (viewport.bottomInset > 0f && (geometryChanged || safeAreaChanged)) followCursor()
         }
     }
 
     private fun applyViewport(releaseInput: Boolean) {
-        val base = viewport.baseRect()
-        if (base.isEmpty) return
+        val base = viewport.base
+        if (base.isEmpty || width <= paddingLeft + paddingRight || height <= paddingTop + paddingBottom) return
         surfaceView.scaleX = viewport.zoom
         surfaceView.scaleY = viewport.zoom
         surfaceView.translationX = viewport.panX
         surfaceView.translationY = viewport.panY
-        val displayed = viewport.displayRect()
-        if (releaseInput) input.geometry(displayed, remoteWidth, remoteHeight)
-        else input.transformedGeometry(displayed)
+        val displayed = viewport.displayRect().toAndroidRectF().apply { offset(paddingLeft.toFloat(), paddingTop.toFloat()) }
+        cursorFrame.set(displayed)
+        if (input.cursor.visible) postInvalidateOnAnimation()
+        publishOverlayInsets(displayed.left.roundToInt().coerceIn(paddingLeft, width - paddingRight))
+        if (releaseInput || inputGeometryDirty) {
+            input.geometry(displayed, inputWidth, inputHeight, remoteWidth, remoteHeight)
+            inputGeometryDirty = false
+        } else input.transformedGeometry(displayed)
+    }
+
+    private fun resetPointerGesture() {
+        pointerZoom.reset()
+        viewportRebound.cancel()
+        viewportRebound.finish()
+    }
+
+    private fun applyPointerViewport() {
+        val cursor = input.cursor
+        if (!cursor.visible) { applyViewport(releaseInput = false); return }
+        val x = cursor.screenX(cursorFrame.left, cursorFrame.width())
+        val y = cursor.screenY(cursorFrame.top, cursorFrame.height())
+        viewport.containCursorAt(x - paddingLeft, y - paddingTop, cursor.bounds)
+        applyViewport(releaseInput = false)
+        input.restoreCursorPosition(x, y)
+    }
+
+    private fun followCursor() {
+        // 挖孔、工具条、键盘与底部留白都不计入可见区，鼠标在键盘上方提前触发跟随。
+        val visible = androidx.compose.ui.geometry.Rect(
+            maxOf(paddingLeft.toFloat(), 2f * fitCenterOffsetPx) - paddingLeft,
+            0f,
+            minOf((width - paddingRight).toFloat(), width + 2f * fitCenterOffsetPx) - paddingLeft,
+            height - paddingTop - paddingBottom - viewport.bottomInset,
+        )
+        if (viewport.followCursor(input.cursor.x, input.cursor.y, visible, cursorFollowMargin)) {
+            viewportRebound.cancel()
+            applyViewport(releaseInput = false)
+        }
+    }
+
+    private fun publishOverlayInsets(leftGutterPx: Int) {
+        val next = PhoneOverlayInsets(safeTopLeft, leftGutterPx)
+        if (overlayInsets == next) return
+        overlayInsets = next
+        onOverlayInsetsChanged?.invoke(next)
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
-        onMediaSurfaceCreated(holder.surface)
+        gapRenderer = GapRenderer(context, holder.surface) { renderer ->
+            if (gapRenderer === renderer && holder.surface.isValid) {
+                mediaSurfaceReady = true
+                onMediaSurfaceCreated(holder.surface)
+            }
+        }.also { it.start() }
         updateCaptureFocus(hasFocus() && hasWindowFocus())
     }
 
-    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) { gapRenderer?.resized() }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
+        if (mediaSurfaceReady) onMediaSurfaceDestroyed()
+        mediaSurfaceReady = false
+        gapRenderer?.close()
+        gapRenderer = null
         resetPointerGesture()
         input.focus(false)
         captureAttempted = false
         releaseCapturedInput()
-        onMediaSurfaceDestroyed()
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) requestFocus()
-        if (!pinchZoomEnabled) return input.motion(event) || super.onTouchEvent(event)
-        return pinchMotion(event)
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            viewportRebound.finish()
+            requestFocus()
+        }
+        if (!pinchZoomEnabled || event.isFromSource(android.view.InputDevice.SOURCE_MOUSE)) {
+            return input.motion(event) || super.onTouchEvent(event)
+        }
+        if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            pointerZoom.consumes(event, paddingLeft, paddingTop)
+            cancelInputAndCapture()
+        } else if (!pointerZoom.consumes(event, paddingLeft, paddingTop)) {
+            input.motion(event)
+        }
+        return true
     }
 
     /** 实体键盘/手柄键直接进入正式输入通道；host未声明的键（如未开放的BACK）交回系统。 */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) {
-            // 输入法直连模式下来自实体键盘的可打印字符应作为UTF-8文本，而不是被key()丢弃。
-            if (input.textMode && event.isPrintingKey && event.unicodeChar != 0 &&
-                !event.isCtrlPressed && !event.isAltPressed) {
-                if (event.action == KeyEvent.ACTION_DOWN) input.text(String(Character.toChars(event.unicodeChar)))
-                return true
-            }
-            if (input.key(event)) return true
-        }
+        if ((physicalKeyboardActive || directTextInput) && (input.textKey(event) || input.key(event))) return true
         return super.dispatchKeyEvent(event)
     }
 
-    /** 打开/关闭系统输入法直连：只在host声明text能力时生效；由正式会话的输入法页触发。 */
-    internal fun setDirectTextInput(enabled: Boolean) {
+    internal fun setPhysicalKeyboardActive(enabled: Boolean) {
+        if (physicalKeyboardActive == enabled) return
+        physicalKeyboardActive = enabled
+        if (enabled) {
+            if (!hasFocus()) requestFocus()
+        } else {
+            input.releaseAll()
+            input.showTrackpadCursor()
+        }
+    }
+
+    internal fun setDirectTextInput(enabled: Boolean, showRequest: Int = 0) {
         val value = enabled && input.capabilities.text
-        if (directTextInput == value) return
+        val changed = directTextInput != value
+        if (!changed && (!value || imeShowRequest == showRequest)) return
         directTextInput = value
-        input.textMode = value
+        imeShowRequest = showRequest
         val manager = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        if (changed) {
+            imeConnection?.retire()
+            imeConnection = null
+            input.textMode = value
+            // 切换输入法会释放按键；恢复原鼠标落点，供键盘避让继续使用。
+            input.showTrackpadCursor()
+        }
         if (value) {
             requestFocus()
+            // 同一个画面从非编辑态切入时，系统可能仍缓存着之前的空连接。
+            if (changed) manager.restartInput(this)
             post {
-                if (directTextInput && isAttachedToWindow) manager.showSoftInput(this, 0)
+                if (directTextInput && isAttachedToWindow && isFocused && hasWindowFocus()) manager.showSoftInput(this, 0)
             }
-        } else {
+        } else if (isFocused && manager.isActive(this)) {
             manager.hideSoftInputFromWindow(windowToken, 0)
+            manager.restartInput(this)
         }
     }
 
@@ -179,68 +371,6 @@ class AndroidMediaView internal constructor(
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
         pointerIcon = if (captured) nullPointerIcon else defaultPointerIcon
     }
-
-    private fun pinchMotion(event: MotionEvent): Boolean {
-        if (ignorePointersUntilUp) {
-            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
-                ignorePointersUntilUp = false
-            }
-            if (event.actionMasked == MotionEvent.ACTION_CANCEL) cancelInputAndCapture()
-            return true
-        }
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { input.motion(event); return true }
-            MotionEvent.ACTION_POINTER_DOWN -> {
-                val current = pinchIds
-                if (current != null) return true // 只接受最初的两指；其余触点不参与缩放或远端输入。
-                if (event.pointerCount >= 2) {
-                    input.releaseAll()
-                    val first = event.getPointerId(0); val second = event.getPointerId(1)
-                    val anchor = viewport.beginPinch(event.getX(0), event.getY(0), event.getX(1), event.getY(1))
-                    if (anchor == null) ignorePointersUntilUp = true
-                    else { pinchIds = first to second; pinchAnchor = anchor }
-                    return true
-                }
-            }
-            MotionEvent.ACTION_MOVE -> {
-                val ids = pinchIds ?: run { input.motion(event); return true }
-                val first = event.findPointerIndex(ids.first)
-                val second = event.findPointerIndex(ids.second)
-                val anchor = pinchAnchor
-                if (first < 0 || second < 0 || anchor == null) {
-                    input.releaseAll(); clearPinchGesture(); ignorePointersUntilUp = true
-                    return true
-                }
-                if (viewport.updatePinch(anchor, event.getX(first), event.getY(first), event.getX(second), event.getY(second))) {
-                    applyViewport(releaseInput = false)
-                }
-                return true
-            }
-            MotionEvent.ACTION_POINTER_UP -> {
-                val ids = pinchIds ?: run { input.motion(event); return true }
-                val lifted = event.getPointerId(event.actionIndex)
-                if (lifted == ids.first || lifted == ids.second) {
-                    clearPinchGesture()
-                    ignorePointersUntilUp = true
-                }
-                return true
-            }
-            MotionEvent.ACTION_UP -> {
-                if (pinchIds != null) clearPinchGesture()
-                input.motion(event)
-                return true
-            }
-            MotionEvent.ACTION_CANCEL -> {
-                clearPinchGesture(); cancelInputAndCapture()
-                return true
-            }
-        }
-        input.motion(event)
-        return true
-    }
-
-    private fun clearPinchGesture() { pinchIds = null; pinchAnchor = null }
-    private fun resetPointerGesture() { clearPinchGesture(); ignorePointersUntilUp = false }
 
     private fun cancelInputAndCapture() {
         input.releaseAll()
@@ -314,6 +444,8 @@ class AndroidMediaView internal constructor(
     }
 
     override fun onDetachedFromWindow() {
+        imeConnection?.retire()
+        imeConnection = null
         resetPointerGesture()
         input.focus(false)
         captureFocusEligible = false
@@ -352,32 +484,8 @@ class AndroidMediaView internal constructor(
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         if (!onCheckIsTextEditor()) return null
         outAttrs.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-        outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_ACTION_NONE
-        return object : BaseInputConnection(this, true) {
-            override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
-                if (text == null) return false
-                val accepted = text.isEmpty() || input.text(text)
-                if (accepted) editable?.clear()
-                return accepted
-            }
-            override fun finishComposingText(): Boolean {
-                val text = editable?.toString().orEmpty()
-                if (text.isNotEmpty() && !input.text(text)) return false
-                editable?.clear(); return true
-            }
-            override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
-                if (beforeLength !in 0..32 || afterLength !in 0..32) return false
-                if (!editable.isNullOrEmpty()) return super.deleteSurroundingText(beforeLength, afterLength)
-                repeat(beforeLength) { if (!input.imeKey(KeyEvent.KEYCODE_DEL)) return false }
-                repeat(afterLength) { if (!input.imeKey(KeyEvent.KEYCODE_FORWARD_DEL)) return false }
-                return true
-            }
-            override fun sendKeyEvent(event: KeyEvent): Boolean {
-                if (event.isPrintingKey && event.unicodeChar != 0) {
-                    return event.action != KeyEvent.ACTION_DOWN || input.text(String(Character.toChars(event.unicodeChar)))
-                }
-                return input.key(event)
-            }
-        }
+        outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_ACTION_NONE
+        imeConnection?.retire()
+        return RemoteImeConnection(this, input).also { imeConnection = it }
     }
 }

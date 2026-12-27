@@ -4,6 +4,7 @@ package io.github.chenming0v0.oreach.ui.integration
 import io.github.chenming0v0.oreach.domain.*
 
 internal fun StreamChangeResult.currentStreamUiResult(): UiResult = when (this) {
+    StreamChangeResult.AppliedInPlace -> UiResult.Completed("当前码率已应用")
     is StreamChangeResult.Unsupported -> UiResult.Unavailable(reason)
     is StreamChangeResult.Failed -> UiResult.Unavailable(reason)
     is StreamChangeResult.SavedForNextStart -> UiResult.Unavailable("当前流请求返回了下次连接的保存结果")

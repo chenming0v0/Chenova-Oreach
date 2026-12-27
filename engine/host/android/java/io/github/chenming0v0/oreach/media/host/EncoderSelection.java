@@ -46,7 +46,7 @@ public final class EncoderSelection {
         return Build.VERSION.SDK_INT >= 29 && info.isHardwareAccelerated() && !info.isSoftwareOnly();
     }
     public static String modeReason(MediaCodecInfo info, int width, int height, int fps, float sourceRefreshRate) {
-        if (width != DEFAULT_WIDTH || height != DEFAULT_HEIGHT) return "产品目录尚未开放该分辨率";
+        if (width <= 0 || height <= 0 || width > 8192 || height > 8192) return "分辨率超出支持范围";
         boolean candidate = false;
         for (int value : FRAME_RATES) candidate |= fps == value;
         if (!candidate) return "产品目录尚未开放该帧率";
@@ -55,27 +55,37 @@ public final class EncoderSelection {
         if (!supports(info, width, height, fps, DEFAULT_BITRATE_KBPS * 1000)) return "编码器未声明支持该精确模式和默认码率";
         return null;
     }
-    public static JSONArray modes(MediaCodecInfo info, float sourceRefreshRate, int configuredFps) throws Exception {
+    public static JSONArray modes(MediaCodecInfo info, int width, int height, float sourceRefreshRate, int configuredFps) throws Exception {
         JSONArray result = new JSONArray();
         for (int fps : FRAME_RATES) {
-            String reason = modeReason(info, DEFAULT_WIDTH, DEFAULT_HEIGHT, fps, sourceRefreshRate);
-            result.put(new JSONObject().put("width", DEFAULT_WIDTH).put("height", DEFAULT_HEIGHT).put("fps", fps)
+            String reason = modeReason(info, width, height, fps, sourceRefreshRate);
+            result.put(new JSONObject().put("width", width).put("height", height).put("fps", fps)
                     .put("encoder_name", info.getName()).put("hardware", hardware(info))
                     .put("level", reason == null && fps == configuredFps ? "ConfigureAccepted" : "DeviceDeclared")
                     .put("unsupported_reason", reason == null ? JSONObject.NULL : reason));
         }
         return result;
     }
-    public static JSONObject envelope(MediaCodecInfo info, float sourceRefreshRate) throws Exception {
+    private static JSONObject envelope(MediaCodecInfo info, int width, int height, float sourceRefreshRate) throws Exception {
         int maximum = 0;
         for (int fps : FRAME_RATES) {
-            if (modeReason(info, DEFAULT_WIDTH, DEFAULT_HEIGHT, fps, sourceRefreshRate) != null) break;
+            if (modeReason(info, width, height, fps, sourceRefreshRate) != null) break;
             maximum = fps;
         }
-        if (maximum == 0) throw new IllegalStateException("没有支持默认模式的 H264 Surface 编码器");
-        return new JSONObject().put("codec", "h264").put("max_width", DEFAULT_WIDTH).put("max_height", DEFAULT_HEIGHT)
+        if (maximum == 0) return null;
+        return new JSONObject().put("codec", "h264").put("max_width", width).put("max_height", height)
                 .put("max_fps", maximum).put("bit_depths", new JSONArray().put(8)).put("hdr", false)
                 .put("hardware", hardware(info)).put("implementation", info.getName());
+    }
+    public static JSONArray envelopes(MediaCodecInfo info, int width, int height, float refreshRate) throws Exception {
+        JSONArray result = new JSONArray();
+        JSONObject nativeMode = envelope(info, width, height, refreshRate);
+        if (nativeMode != null) result.put(nativeMode);
+        if (width != DEFAULT_WIDTH || height != DEFAULT_HEIGHT) {
+            JSONObject fallback = envelope(info, DEFAULT_WIDTH, DEFAULT_HEIGHT, refreshRate);
+            if (fallback != null) result.put(fallback);
+        }
+        return result;
     }
     private EncoderSelection() {}
 }

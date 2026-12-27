@@ -7,8 +7,8 @@ import kotlinx.coroutines.flow.StateFlow
 /** Accepted只表示操作已交给真实store；连接成功必须观察媒体首帧。 */
 sealed interface UiResult {
     data class Accepted(val message: String = "请求已提交") : UiResult
-    data class Completed(val message: String, val inputEcho: String? = null) : UiResult
-    data class Unavailable(val reason: String) : UiResult
+    data class Completed(val message: String, val inputEcho: String? = null, val assistCode: AssistCode? = null) : UiResult
+    data class Unavailable(val reason: String, val code: String? = null) : UiResult
 }
 
 enum class UiSessionMode { Control, View }
@@ -35,6 +35,9 @@ sealed interface UiAction {
     data object LoginTailscale : UiAction
     data class LoginTailscaleKey(val key: String) : UiAction
     data object LogoutTailscale : UiAction
+    data class RenameTailscale(val hostname: String) : UiAction
+    class IssueAssistCode(val profileId: String, val disable: Boolean = false, val custom: String? = null,
+        val customOnly: Boolean = false, val owner: AssistOwner? = null) : UiAction
     data class Discover(val device: SavedDevice, val port: String = "") : UiAction
     data class CancelDiscovery(val deviceKey: String) : UiAction
     data class SelectRoute(val routeId: String?) : UiAction
@@ -44,18 +47,22 @@ sealed interface UiAction {
     /** 传入当前展示的真实route_id；不重新选线或自动刷新后偷偷替换它。 */
     data class Connect(val device: SavedDevice, val routeId: String, val mode: UiSessionMode,
         val userConfirmed: Boolean) : UiAction
+    data class ConnectDevice(val device: SavedDevice, val mode: UiSessionMode) : UiAction
+    class Assist(val profileId: String, val assistId: String, val deviceCode: String, val routeProfileId: String? = null, val verifyOnly: Boolean = false, val owner: AssistOwner? = null) : UiAction
     data object Stop : UiAction
     /** 先停止并释放，再重新发现；调用者仍需确认新的限时线路。 */
     data class PrepareReconnect(val device: SavedDevice, val mode: UiSessionMode) : UiAction
     data class SetInputEnabled(val enabled: Boolean) : UiAction
     data class SetVolume(val percent: Int) : UiAction
     data class SetFullscreen(val enabled: Boolean) : UiAction
-    data class SaveNextStreamConfiguration(val value: StreamPreference) : UiAction
+    data class SaveNextStreamConfiguration(val value: StreamPreference, val deviceKey: String? = null) : UiAction
     data class ChangeCurrentStreamConfiguration(val target: MediaTarget, val value: StreamPreference) : UiAction
+    data class ChangeRemoteDisplay(val target: MediaTarget, val id: String) : UiAction
     /** 目标在点击时固定，排队期间不能把旧会话输入送进新会话。 */
     data class SendInput(val input: UiInput, val target: MediaTarget? = null, val token: InputPauseToken? = null) : UiAction
     data class SetTheme(val mode: ThemeMode) : UiAction
-    data class ToggleFavorite(val device: SavedDevice) : UiAction
+    data class SetHostProtection(val enabled: Boolean) : UiAction
+    data class ToggleFavorite(val device: SavedDevice, val save: Boolean = false) : UiAction
     data class Window(val action: UiWindowAction) : UiAction
     data class Unsupported(val feature: String) : UiAction
 }
@@ -75,6 +82,15 @@ interface UiActions {
     suspend fun dispatch(action: UiAction): UiResult
 }
 
+/** 点击自己的设备后立即展示；连接授权和首帧仍由真实媒体状态确认。 */
+data class UiPendingConnection(
+    val device: SavedDevice,
+    val mode: UiSessionMode,
+    val startedAt: Long,
+    val submitted: Boolean = false,
+    val failure: String? = null,
+)
+
 /** 密码不进入共享快照；使用页面拥有的UiPasswordState按需读取。 */
 data class UiSnapshot(
     val account: AccountState = AccountState(),
@@ -88,6 +104,9 @@ data class UiSnapshot(
     val nowMillis: Long = 0,
     val preferenceError: String? = null,
     val preview: Boolean = false,
+    val pendingConnection: UiPendingConnection? = null,
+    val hostProtection: HostProtectionState = HostProtectionState(),
+    val localAssistIds: Map<AssistOwner, String> = emptyMap(),
 ) {
     // 远控页面在停止时退出，资源所有权由 MediaStore 保留到真实回收完成。
     val liveClient: Boolean get() = media.authorization?.role == MediaRole.Client && media.retainsResources &&

@@ -81,6 +81,7 @@ pub(crate) fn checked(call: impl FnOnce(*mut n::Error) -> i32) -> MediaResult<i3
 pub(crate) type InputCallback =
     unsafe extern "C" fn(*mut c_void, *const n::Bytes, *mut n::Error) -> i32;
 type Capabilities = unsafe extern "C" fn(*mut n::Buffer, *mut n::Error) -> i32;
+type SizeCapabilities = unsafe extern "C" fn(u32, u32, *mut n::Buffer, *mut n::Error) -> i32;
 type Create = unsafe extern "C" fn(
     *const n::PlatformBinding,
     *const n::Context,
@@ -114,6 +115,7 @@ pub struct WindowsMediaLibrary {
     pub(crate) readback: Readback,
     set_volume: SetVolume,
     capabilities: Capabilities,
+    size_capabilities: Option<SizeCapabilities>,
 }
 impl WindowsMediaLibrary {
     /// # Safety
@@ -162,6 +164,10 @@ impl WindowsMediaLibrary {
             readback: symbol(&library, b"oreach_windows_sinks_readback_v1\0")?,
             set_volume: symbol(&library, b"oreach_windows_sinks_set_volume_v1\0")?,
             capabilities: symbol(&library, b"oreach_media_windows_sinks_capabilities_v1\0")?,
+            size_capabilities: library
+                .get::<SizeCapabilities>(b"oreach_windows_sinks_capabilities_for_size_v1\0")
+                .ok()
+                .map(|s| *s),
             _library: library,
         }))
     }
@@ -201,9 +207,17 @@ impl WindowsMediaLibrary {
         })
     }
     pub fn capabilities(&self) -> MediaResult<RoleCapabilities> {
+        self.capabilities_for_size(1280, 720)
+    }
+    pub fn capabilities_for_size(&self, width: u32, height: u32) -> MediaResult<RoleCapabilities> {
         let mut data = vec![0u8; 65536];
         let mut out = buffer(&mut data);
-        checked(|e| unsafe { (self.capabilities)(&mut out, e) })?;
+        checked(|e| unsafe {
+            match self.size_capabilities {
+                Some(query) => query(width, height, &mut out, e),
+                None => (self.capabilities)(&mut out, e),
+            }
+        })?;
         if out.written > data.len() as u64 {
             return Err(error(
                 MediaErrorCode::NativeFailure,

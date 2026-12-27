@@ -168,7 +168,7 @@ class ProductionHostDeviceHarness(private val formal: Boolean = false) : HostDev
                 io.github.chenming0v0.oreach.android.media.RegistryNative.unregister(engine.platformToken().toLong(), old.captureId, true)
             }
         }.exceptionOrNull()?.message?.contains("-7") == true
-        val staleInput = bridge != null && !bridge.input(old.mediaId, old.generation, 1, 0.5, 0.5, 0, byteArrayOf())
+        val staleInput = bridge != null && !bridge.input(old.mediaId, old.generation, 1, 0.5, 0.5, 0, 0, 0, 0, 0, 1.0, byteArrayOf())
         if (old.snapshot.isNotEmpty()) {
             val ports = JSONObject(old.snapshot).getJSONObject("route").getJSONObject("endpoint").getJSONObject("ports")
             for (name in listOf("http", "https", "rtsp")) java.net.ServerSocket().use {
@@ -208,7 +208,7 @@ class ProductionHostDeviceHarness(private val formal: Boolean = false) : HostDev
         val oldCaptureRejected = !ui.app.native.call {
             it.androidMediaIsAuthorized(id, old.mediaId.toULong(), old.generation.toULong(), it.platformToken())
         }
-        val oldInputRejected = !bridge.input(old.mediaId, old.generation, 1, 0.5, 0.5, 0, byteArrayOf())
+        val oldInputRejected = !bridge.input(old.mediaId, old.generation, 1, 0.5, 0.5, 0, 0, 0, 0, 0, 1.0, byteArrayOf())
         ui.await("Projection 前台服务退出", 5_000) {
             @Suppress("DEPRECATION")
             ui.context.getSystemService(android.app.ActivityManager::class.java)

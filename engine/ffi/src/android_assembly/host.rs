@@ -182,7 +182,7 @@ impl HostBackend for Host {
         attempt: AttemptKey,
         request: PairPrepare,
         operation: OperationContext,
-    ) -> MediaFuture<'_, ()> {
+    ) -> MediaFuture<'_, String> {
         Box::pin(async move {
             self.job()?.check_media()?;
             {
@@ -195,14 +195,6 @@ impl HostBackend for Host {
                 .arm_pairing(lease, attempt, request, operation)
                 .await
         })
-    }
-    fn submit_pairing_pin(
-        &self,
-        lease: Arc<SessionLease>,
-        request: PairingPin,
-        operation: OperationContext,
-    ) -> MediaFuture<'_, ()> {
-        self.native.submit_pairing_pin(lease, request, operation)
     }
     fn cancel_pairing(&self, attempt: &AttemptKey) -> MediaResult<()> {
         self.native.cancel_pairing(attempt)
@@ -234,6 +226,28 @@ impl Host {
     }
 }
 impl HostStreamControl for Host {
+    fn supports_live_bitrate(&self) -> bool {
+        self.native.supports_live_bitrate()
+    }
+    fn set_live_bitrate(
+        &self,
+        lease: Arc<SessionLease>,
+        key: StreamKey,
+        budget: u32,
+    ) -> MediaFuture<'_, Option<u32>> {
+        Box::pin(async move {
+            let job = self.stream_job(&key)?;
+            if !Arc::ptr_eq(&job.lease, &lease) {
+                return Err(failure(
+                    MediaErrorCode::Unauthorized,
+                    "码率请求不属于当前媒体授权",
+                ));
+            }
+            let result = self.native.set_live_bitrate(lease, key, budget).await?;
+            job.check_media()?;
+            Ok(result)
+        })
+    }
     fn supported(&self) -> bool {
         HostStreamControl::supported(&self.native)
     }

@@ -2,6 +2,7 @@
 #pragma once
 #include "common.h"
 #include "stream_observation.h"
+#include "gap/frame_sink.h"
 #include <Limelight.h>
 #include <windows.h>
 #include <atomic>
@@ -37,6 +38,12 @@ class MoonlightBridge {
     Events events_; Counters& counters_;
     StreamObservation local_observation_;
     StreamObservation& observation_;
+    std::mutex frame_sink_mutex_;
+    std::shared_ptr<gap::FrameSink> frame_sink_;
+    std::shared_ptr<gap::FrameSink> frameSink() {
+        std::lock_guard lock(frame_sink_mutex_);
+        return frame_sink_;
+    }
     std::mutex mutex_;
     std::condition_variable wake_;
     std::shared_ptr<PendingFrame> pending_;
@@ -50,6 +57,11 @@ public:
     MoonlightBridge(Events events,Counters& counters,StreamObservation* observation=nullptr);
     ~MoonlightBridge();
     static MoonlightBridge* active();
+    void setFrameSink(std::shared_ptr<gap::FrameSink> sink) {
+        std::lock_guard lock(frame_sink_mutex_);
+        frame_sink_ = std::move(sink);
+    }
+    bool usesFrameHistory() { return bool(frameSink()); }
     int submit(const oreach_media_video_frame_v1& frame,uint32_t codec);
     bool take(VIDEO_FRAME_HANDLE* handle,PDECODE_UNIT* unit,bool wait);
     // 私有配置探测只观察空队列阻塞，不提交帧或改变正式 pull 的退出条件。

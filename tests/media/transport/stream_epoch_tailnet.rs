@@ -75,6 +75,7 @@ pub(crate) fn nodes() -> (Node, Node, TailnetBinding, TailnetBinding) {
         peer_ip: ip4(&c.local_addresses),
         local_ip: ip4(&h.local_addresses),
         max_datagram_size: 1200,
+        video: Default::default(),
     };
     let cb = TailnetBinding {
         runtime: runtime.clone(),
@@ -83,6 +84,7 @@ pub(crate) fn nodes() -> (Node, Node, TailnetBinding, TailnetBinding) {
         peer_ip: ip4(&h.local_addresses),
         local_ip: ip4(&c.local_addresses),
         max_datagram_size: 1200,
+        video: Default::default(),
     };
     (host, client, hb, cb)
 }

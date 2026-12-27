@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 import io.github.chenming0v0.oreach.ui.theme.dialogShape
+import io.github.chenming0v0.oreach.ui.session.PreconnectStreamConfiguration
 
 import androidx.compose.runtime.*
 import io.github.chenming0v0.oreach.domain.*
@@ -51,7 +52,7 @@ fun DesktopModalHost(model: DesktopModel) {
     val m = model.modals.lastOrNull() ?: return
     val fixed = m is LoginOfficialModal || m is LoginPickModal || m is LoginTsModal || m is OfficialDetailModal ||
         m is TsDetailModal || m is AddServerModal || m is ServerDetailModal || m is AccountModal ||
-        m is RouteModal || m is DisplayModal || m is ConnectRouteModal || m is ToolsModal
+        m is RouteModal || m is StreamSettingsModal || m is DisplayModal || m is ConnectRouteModal || (m is AssistModal && m.stage == "route") || m is ToolsModal
     key(m) {
         PrototypeModal(visible = m.visible, onDismiss = { model.closeModal() },
             onHidden = { model.finishModal(m) }, desktop = true,
@@ -71,6 +72,16 @@ fun DesktopModalHost(model: DesktopModel) {
                     is DisplayModal -> DisplayContent(model, m)
                     is ConnectRouteModal -> ConnectRouteContent(model, m)
                     is ConnectModal -> ConnectContent(model, m)
+                    is StreamSettingsModal -> {
+                        val editor = remember(m) { model.preconnectStreamConfiguration(m.device, inspectCurrentAttempt = true) }
+                        DialogTitle("画质设置")
+                        DialogDesc("${m.device.name} · 下次连接生效", 0.dp)
+                        DDialogBody { PreconnectStreamConfiguration(editor, phone = false) }
+                        BtnRow {
+                            DSecondaryButton("恢复默认", Modifier.weight(1f), enabled = editor.canEdit, onClick = editor::restoreDefaults)
+                            DPrimaryButton("完成", Modifier.weight(1f), enabled = !editor.busy, onClick = model::closeModal)
+                        }
+                    }
                     is DeviceInfoModal -> DeviceInfoContent(model, m)
                     is RevokeDeviceModal -> RevokeDeviceContent(model, m)
                     is RenameModal -> RenameContent(model, m)
@@ -120,7 +131,7 @@ fun DialogDesc(text: String, bottom: Dp = 16.dp) {
     DTxt(
         text,
         modifier = Modifier.fillMaxWidth().padding(start = 28.dp, end = 28.dp, top = 4.dp, bottom = bottom),
-        color = OreachTheme.colors.onSurface2, size = 13.5.sp, align = TextAlign.Center,
+        color = OreachTheme.colors.onSurface2, size = 13.5.sp, align = TextAlign.Center, lineHeight = 21.6.sp,
     )
 }
 
@@ -133,7 +144,7 @@ fun DialogField(
     password: Boolean = false,
     mono: Boolean = false,
 ) {
-    Column(Modifier.padding(horizontal = 24.dp, vertical = 7.dp)) {
+    Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 14.dp)) {
         DTxt(label, color = OreachTheme.colors.onSurface2, size = 14.sp, modifier = Modifier.padding(bottom = 8.dp))
         DTextField(value, onChange, placeholder = placeholder, password = password, mono = mono)
     }
@@ -147,9 +158,9 @@ fun ErrText(text: String?) {
 }
 
 @Composable
-fun BtnRow(content: @Composable RowScope.() -> Unit) {
+fun BtnRow(top: Dp = 16.dp, content: @Composable RowScope.() -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 16.dp),
+        Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = top),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         content = content,
     )
@@ -160,9 +171,9 @@ fun DialogRow(k: String, v: String, mono: Boolean = false, description: String? 
     val c = OreachTheme.colors
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 24.dp, vertical = 8.dp),
         verticalAlignment = if (description == null) Alignment.CenterVertically else Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         DTxt(k, modifier = if (flexibleKey) Modifier.weight(1f) else Modifier.width(72.dp), color = c.onSurface2, size = 14.sp)
-        val family = if (mono) FontFamily.Monospace else FontFamily.SansSerif
+        val family = if (mono) OreachTheme.type.monospace else OreachTheme.type.fontFamily
         if (description == null) {
             DTxt(v, modifier = if (flexibleKey) Modifier else Modifier.weight(1f), size = 15.sp, overflow = TextOverflow.Ellipsis, family = family)
         } else {
@@ -203,13 +214,14 @@ internal fun MethodRow(
     DHoverBox(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 5.dp)
+            .padding(start = 24.dp, end = 24.dp, bottom = 10.dp)
             .then(if (guideId != null) Modifier.guide(guideId) else Modifier),
         shape = RoundedCornerShape(18.dp),
+        selected = true,
         selectedColor = if (c.isDark) c.surface3 else c.surface2,
         onClick = onClick,
     ) {
-        Row(Modifier.fillMaxSize().background(if (c.isDark) c.surface3 else c.surface2).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(color), contentAlignment = Alignment.Center) {
                 DIcon(icon, 18.dp, Color.White, 2f)
             }
@@ -254,7 +266,7 @@ private fun DisplayOption(title: String, sub: String, kind: String?, selected: B
     val c = OreachTheme.colors
     Row(
         modifier.fillMaxWidth().heightIn(min = 62.dp).clickable(onClick = onClick)
-            .background(if (selected) c.primary.copy(alpha = if (c.isDark) 0.18f else 0.12f) else Color.Transparent)
+            .background(if (selected) c.primaryWeak else Color.Transparent)
             .padding(horizontal = 24.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -277,7 +289,7 @@ private fun HowAddContent(model: DesktopModel) {
     val c = OreachTheme.colors
     DialogTitle("如何添加设备")
     Spacer(Modifier.height(8.dp))
-    Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, top = 10.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         listOf(
             "在另一台电脑或手机上安装辰夕易达",
             "登录同一个账号：官方账号、你自己的服务器或 Tailscale 都可以",
@@ -291,8 +303,9 @@ private fun HowAddContent(model: DesktopModel) {
             }
         }
     }
-    Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 14.dp).clip(RoundedCornerShape(14.dp)).background(c.surface3).padding(14.dp, 12.dp)) {
-        DTxt("一台设备可以同时登录多个账号，连接时挑一条快的线路就行。", color = c.onSurface2, size = 13.sp)
+    Box(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 14.dp).clip(RoundedCornerShape(14.dp))
+        .background(if (c.isDark) c.surface3 else c.surface2).padding(14.dp, 12.dp)) {
+        DTxt("一台设备可以同时登录多个账号，连接时挑一条快的线路就行。", color = c.onSurface2, size = 13.sp, lineHeight = 20.8.sp)
     }
     BtnRow { DPrimaryButton("知道了", Modifier.weight(1f)) { model.closeModal() } }
 }
@@ -310,7 +323,7 @@ private fun LicensesContent(model: DesktopModel) {
             "miuix" to "Apache-2.0",
             "Tailscale" to "BSD-3-Clause",
         ).forEach { (name, license) ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 DTxt(name, modifier = Modifier.weight(1f), size = 15.sp)
                 DTxt(license, color = OreachTheme.colors.onSurface2, size = 14.sp)
             }

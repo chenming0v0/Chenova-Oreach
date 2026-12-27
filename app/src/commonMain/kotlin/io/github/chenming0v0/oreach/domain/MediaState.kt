@@ -11,7 +11,7 @@ import kotlin.time.TimeSource
 
 enum class MediaPhase(val label: String) {
     Idle("尚未发起远控"), Authorized("媒体授权已建立"), AwaitingPermission("等待系统权限 / 画面挂载"),
-    PreparingHost("正在准备屏幕共享"), Pairing("正在验证配对"), Negotiating("正在协商媒体"),
+    PreparingHost("正在准备屏幕共享"), Pairing("正在验证媒体证书"), Negotiating("正在协商媒体"),
     WaitingForFrame("等待第一帧画面"), Streaming("已连接 · 正在播放远程画面"), HostActive("伙伴正在控制本机"),
     Stopping("正在停止并回收资源"), Closed("远控已停止"),
 }
@@ -23,11 +23,14 @@ data class MediaUiState(
     val viewOnly: Boolean = false,
     val stopBusy: Boolean = false, val wireMediaId: ULong? = null, val notice: Notice? = null, val platform: MediaPlatformState = MediaPlatformState(),
     internal val presentedFrameRate: PresentedFrameRate? = null,
+    internal val telemetry: MediaTelemetry? = null,
     val streamConfiguration: StreamConfigurationState = StreamConfigurationState(),
 ) {
     val retainsResources: Boolean get() = authorization != null
     val canPresent: Boolean get() = phase == MediaPhase.Streaming && firstFrame && !stopping && notice == null && authorization?.role == MediaRole.Client
     val canControl: Boolean get() = !viewOnly && canPresent
+    val receivedFrameSize get() = currentTelemetry()?.frameSize
+    val supportsLocalCursor get() = currentTelemetry()?.supportsLocalCursor == true
 }
 
 internal fun JsonObject.mediaNumber(key: String, nonzero: Boolean = false): ULong {
@@ -91,7 +94,8 @@ internal fun MediaUiState.snapshot(value: JsonObject, observedAt: TimeMark = Tim
         wireMediaId = context.mediaNumber("wire_media_id", true),
         firstFrame = presented, framesPresented = frames, audioFramesPlayed = stats.mediaNumber("audio_frames_played"),
         notice = notice ?: failure?.text("code")?.let(::noticeForCode))
-    return next.copy(presentedFrameRate = next.samplePresentationRate(stats, observedAt))
+    return next.copy(presentedFrameRate = next.samplePresentationRate(stats, observedAt),
+        telemetry = MediaTelemetry.sample(next, value, observedAt))
 }
 
 /** 首帧只能来自manager呈现事件或包含实际呈现计数与时钟的快照。 */

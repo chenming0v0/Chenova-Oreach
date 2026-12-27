@@ -15,6 +15,21 @@ class StreamConfigurationTest {
         assertEquals("stereo", parseObject(StreamConfigurationPolicy.options(StreamPreference(), true)).text("audio"))
     }
 
+    @Test fun saved720pFollowsEachHostAndKeepsManualBitrate() {
+        val saved = StreamPreference(fps = 60, bitrateKbps = 12345, qualityPreset = null)
+        val fallback = capability(saved.mode)
+        for (size in listOf(StreamResolution(1920, 1080), StreamResolution(2560, 1440), StreamResolution(1080, 2400))) {
+            val native = saved.atResolution(size)
+            val caps = capability(native.mode).let { it.copy(modes = it.modes + fallback.modes) }
+            assertEquals(native, StreamConfigurationPolicy.resolve(saved, size, caps))
+            assertEquals(saved, StreamConfigurationPolicy.resolve(native, size, fallback))
+        }
+        val uhd = StreamResolution(3840, 2160)
+        val auto = StreamPreference(fps = 144, qualityPreset = "自动").atResolution(uhd)
+        assertEquals(119439, auto.bitrateKbps)
+        assertNull(StreamConfigurationPolicy.validate(auto))
+    }
+
     @Test fun qualityAndBitrateHaveOneConversionWithoutSilentClamping() {
         val high = StreamPreference(bitrateKbps = 14 * 1000, qualityPreset = "超清")
         assertNull(StreamConfigurationPolicy.validate(high))
@@ -78,14 +93,17 @@ class StreamConfigurationTest {
         assertNotNull(StreamConfigurationPolicy.validateForStart(StreamPreference(), cap.copy(canConfigureNextStart = false)))
     }
 
-    @Test fun savingDuringStartOnlyChangesNextConnection() = runTest {
+    @Test fun selectionAtOfferUsesLatestSaveAndThenKeepsTheSubmittedOptions() = runTest {
         val owner = StreamConfigurationOwner()
         val started = owner.begin(MEDIA_AUTH)
         val saved = owner.saveNextStart(owner.streamConfiguration.value.nextPreference.copy(bitrateKbps = 14000, qualityPreset = "超清"))
         assertEquals(StreamChangeResult.SavedForNextStart(1), saved)
         assertEquals(8000, started.preference.bitrateKbps)
         assertEquals(8000, owner.streamConfiguration.value.submittedPreference?.bitrateKbps)
-        assertEquals(14000, owner.streamConfiguration.value.nextPreference.bitrateKbps)
+        val selected = owner.selectForStart(started.key, capability(started.preference.mode), null)
+        assertEquals(14000, selected?.bitrateKbps)
+        assertTrue(owner.submitted(started.key, MediaTarget(7u, MEDIA_AUTH.generation)))
+        assertEquals(selected, owner.streamConfiguration.value.submittedPreference)
         assertNull(owner.streamConfiguration.value.confirmed)
         assertTrue(owner.closed(started.key))
         val next = owner.begin(MEDIA_AUTH.copy(sessionId = "next-session"))

@@ -17,8 +17,8 @@ impl StreamChangeRequestV2 {
 
     /// 只判断本批支持范围；双方设备能力仍由 manager 和 host 的真实准备结果决定。
     pub fn supported_options(&self, current: &StreamOptions) -> bool {
-        self.options.width == 1280
-            && self.options.height == 720
+        (1..=8192).contains(&self.options.width)
+            && (1..=8192).contains(&self.options.height)
             && [30, 60, 90, 120, 144].contains(&self.options.fps)
             && (2000..=500000).contains(&self.options.bitrate_kbps)
             && self.options.codec == VideoCodec::H264

@@ -18,17 +18,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import io.github.chenming0v0.oreach.EnginePort
+import io.github.chenming0v0.oreach.android.media.AndroidSessionWindow
 import io.github.chenming0v0.oreach.android.permissions.SessionPermissions
-import io.github.chenming0v0.oreach.android.permissions.requiresLocalNetwork
 import io.github.chenming0v0.oreach.ui.integration.UiMounts
 import io.github.chenming0v0.oreach.ui.integration.UiPhoneRemoteMount
 import io.github.chenming0v0.oreach.ui.phone.PhoneApp
@@ -42,9 +40,11 @@ class MainActivity : ComponentActivity() {
     private lateinit var noticeRow: LinearLayout
     private val applicationState get() = application as OreachApplication
     private lateinit var pipWindow: io.github.chenming0v0.oreach.android.media.AndroidPipWindow
-    private lateinit var rootView: FrameLayout
+    internal lateinit var sessionWindow: AndroidSessionWindow
+        private set
     private var pictureInPicture = false
     private var noticeVisible = false
+    private val runtimeWindow = Any()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,21 +53,10 @@ class MainActivity : ComponentActivity() {
         pipWindow = io.github.chenming0v0.oreach.android.media.AndroidPipWindow(this)
         applicationState.mediaPort.pip.attach(pipWindow)
         permissions = SessionPermissions(this, ::showNotice)
-        val platformEngine = object : EnginePort {
-            override val tailscaleConfigured = true
-            override suspend fun request(operation: String, payload: String): String {
-                if (requiresLocalNetwork(operation, payload)) permissions.requireNetworkPermission()
-                if (operation in setOf("listen", "connect")) permissions.requestSessionNotification()
-                val trusted = applicationState.platform.payload(operation, payload)
-                return applicationState.sessions.request(operation, trusted).also {
-                    applicationState.platform.completed(operation, payload)
-                }
-            }
-            override fun shutdown() = applicationState.sessions.shutdown()
-        }
+        applicationState.runtimeOwner.attachUi(runtimeWindow)
         val root = FrameLayout(this)
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        rootView = root
+        sessionWindow = AndroidSessionWindow(window, root) { applicationState.mediaPort.state.value.fullscreen }
         val density = resources.displayMetrics.density
         noticeRow = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -98,26 +87,27 @@ class MainActivity : ComponentActivity() {
         val phoneBack = PhoneBackController()
         val phoneMounts = UiMounts(phoneSession = { mount ->
             DisposableEffect(Unit) {
-                val previousOrientation = requestedOrientation
-                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                onDispose {
-                    if (!isFinishing && !isDestroyed) requestedOrientation = previousOrientation
-                }
+                val leave = enterRemoteSession()
+                onDispose { leave() }
             }
             UiPhoneRemoteMount(mount)
         })
         val shared = ComposeView(this).apply {
             setContent {
+                val runtime = applicationState.runtimeOwner.runtimeState.collectAsState().value ?: return@setContent
                 val remotePlatform = io.github.chenming0v0.oreach.android.media.rememberAndroidRemotePlatform(applicationState.mediaPort)
                 val scanTools = io.github.chenming0v0.oreach.android.scan.rememberAndroidScanTools(this@MainActivity)
+                val hostControl = io.github.chenming0v0.oreach.android.media.host.input.rememberAndroidHostControl(this@MainActivity, permissions, ::showNotice)
                 val diagnostics = io.github.chenming0v0.oreach.android.diagnostics.rememberAndroidDiagnostics(applicationState.diagnostics)
                 androidx.compose.runtime.CompositionLocalProvider(
+                    io.github.chenming0v0.oreach.ui.integration.LocalUiHostControl provides hostControl,
                     io.github.chenming0v0.oreach.ui.integration.LocalUiDiagnostics provides diagnostics,
                     io.github.chenming0v0.oreach.ui.integration.LocalUiRemotePlatform provides remotePlatform,
                     io.github.chenming0v0.oreach.ui.scan.LocalScanTools provides scanTools,
                 ) {
                     PhoneApp(
-                        engine = platformEngine,
+                        engine = applicationState.sessionEngine,
+                        retainedRuntime = runtime,
                         secrets = applicationState.secrets,
                         officialServer = applicationState.platform.officialServer,
                         localDevice = io.github.chenming0v0.oreach.domain.LocalDevice(android.os.Build.MODEL.take(64), "android"),
@@ -154,16 +144,20 @@ class MainActivity : ComponentActivity() {
                 isEnabled = true
             }
         }
-        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
-            val bars = if (pictureInPicture) androidx.core.graphics.Insets.NONE
-                else insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-            WindowInsetsCompat.CONSUMED
-        }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 applicationState.sessions.notice.collect { message -> if (message != null) showNotice(message) }
             }
+        }
+    }
+
+    internal fun enterRemoteSession(): () -> Unit {
+        val previousOrientation = requestedOrientation
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        applicationState.mediaPort.setRemoteSessionVisible(sessionWindow, true)
+        return {
+            applicationState.mediaPort.setRemoteSessionVisible(sessionWindow, false)
+            if (!isFinishing && !isDestroyed) requestedOrientation = previousOrientation
         }
     }
 
@@ -173,23 +167,39 @@ class MainActivity : ComponentActivity() {
         noticeRow.visibility = if (pictureInPicture) View.GONE else View.VISIBLE
     }
 
+    override fun onStart() {
+        super.onStart()
+        applicationState.runtimeOwner.attachUi(runtimeWindow)
+    }
+
     override fun onResume() {
         super.onResume()
         applicationState.diagnostics.record("activity.resume")
-        applicationState.mediaPort.attachWindow(this)
+        applicationState.sessionEngine.attach(permissions)
+        applicationState.runtimeOwner.resumeUi(runtimeWindow)
+        applicationState.platform.resume()
+        io.github.chenming0v0.oreach.android.privileges.AndroidPrivilegeManager.refresh()
+        applicationState.mediaPort.attachWindow(sessionWindow)
         applicationState.mediaPort.pip.resumed(pipWindow)
     }
 
     override fun onPause() {
         applicationState.diagnostics.record("activity.pause")
+        applicationState.sessionEngine.detach(permissions)
         applicationState.mediaPort.pip.paused(pipWindow)
-        if (!applicationState.mediaPort.pip.retainsWindow(pipWindow)) applicationState.mediaPort.detachWindow(this)
+        if (!applicationState.mediaPort.pip.retainsWindow(pipWindow)) applicationState.mediaPort.detachWindow(sessionWindow)
         super.onPause()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (::pipWindow.isInitialized) applicationState.mediaPort.pip.focusChanged(pipWindow, hasFocus)
+        if (hasFocus && ::sessionWindow.isInitialized) sessionWindow.restoreImmersiveBars()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::sessionWindow.isInitialized) sessionWindow.refresh()
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
@@ -197,23 +207,25 @@ class MainActivity : ComponentActivity() {
         pictureInPicture = isInPictureInPictureMode
         applicationState.mediaPort.pip.modeChanged(pipWindow, pictureInPicture)
         noticeRow.visibility = if (!pictureInPicture && noticeVisible) View.VISIBLE else View.GONE
-        ViewCompat.requestApplyInsets(rootView)
+        sessionWindow.pictureInPictureChanged(pictureInPicture)
     }
 
     override fun onStop() {
         applicationState.diagnostics.record("activity.stop")
         // 系统 PiP 可见时只 pause；关闭小窗后的 stop 才回收本窗口捕获的会话。
         applicationState.mediaPort.pip.stopped(pipWindow)
+        if (!isChangingConfigurations) applicationState.runtimeOwner.hideUi(runtimeWindow)
         super.onStop()
     }
 
     override fun onDestroy() {
         applicationState.diagnostics.record("activity.destroy finishing=$isFinishing changingConfiguration=$isChangingConfigurations")
         applicationState.mediaPort.pip.destroyed(pipWindow)
-        applicationState.mediaPort.detachWindow(this)
+        applicationState.mediaPort.detachWindow(sessionWindow)
         captureControls.close()
-        // 共享运行时的DisposableEffect把媒体与挂起连接回收交给Application所有者。
+        applicationState.sessionEngine.detach(permissions)
         permissions.close()
+        applicationState.runtimeOwner.detachUi(runtimeWindow, isChangingConfigurations)
         super.onDestroy()
     }
 }

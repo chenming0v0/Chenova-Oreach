@@ -17,6 +17,7 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
@@ -224,6 +225,7 @@ class ConnectModal(
     internal var pathHint by mutableStateOf(pathHint)
     var failure by mutableStateOf<String?>(null)
 }
+class StreamSettingsModal(val device: SavedDevice) : DesktopModal()
 class DeviceInfoModal(val deviceId: String) : DesktopModal()
 class RevokeDeviceModal(val target: UiDeviceRevocation) : DesktopModal()
 class RenameModal(val profileId: String?, val deviceId: String, value: String) : DesktopModal() {
@@ -234,7 +236,7 @@ class AppsModal(val deviceId: String, selected: Set<String> = emptySet()) : Desk
     var selected by mutableStateOf(selected)
 }
 class HowAddModal : DesktopModal()
-class FavNewModal(id: String = "", code: String = "", name: String = "", err: String? = null) : DesktopModal() {
+class FavNewModal(id: String = "", code: String = "", name: String = "", err: String? = null, val editing: Boolean = false) : DesktopModal() {
     var id by mutableStateOf(id)
     var code by mutableStateOf(code)
     var profileId by mutableStateOf<String?>(null)
@@ -260,6 +262,7 @@ class AssistModal(
     pick: String? = null,
     err: String? = null,
 ) : DesktopModal() {
+    var owner by mutableStateOf<AssistOwner?>(null)
     var profileId by mutableStateOf<String?>(null)
     var stage by mutableStateOf(stage)
     var code by mutableStateOf(code)
@@ -299,18 +302,18 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
         get() = currentView
         set(value) { initialViewResolved = true; currentView = value }
     var officialLoggedIn: Boolean
-        get() = snapshot.orderedIdentities().any { it.source == IdentitySource.Official }
+        get() = snapshot.account.officialIdentity != null || snapshot.account.officialStored
         set(value) { if (!value) snapshot.account.profiles.firstOrNull { it.source == IdentitySource.Official }?.let { perform(UiAction.Logout(it.id)) }
             else unsupported("请使用账号登录动作") }
     var officialAccount: String
-        get() = snapshot.orderedIdentities().firstOrNull { it.source == IdentitySource.Official }?.username.orEmpty()
+        get() = snapshot.account.officialIdentity?.username.orEmpty()
         set(value) { }
     var tsLoggedIn: Boolean
         get() = snapshot.tailscale.loggedIn
         set(value) { if (!value) perform(UiAction.LogoutTailscale) else unsupported("请使用 Tailscale 授权动作") }
     val tsName get() = snapshot.tailscale.displayName
-    val tsTailnet get() = snapshot.tailscale.backendState
-    val tsMachine get() = snapshot.account.localDevice?.name.orEmpty()
+    val tsTailnet get() = if (snapshot.tailscale.reconnecting) "正在重连" else snapshot.tailscale.backendState
+    val tsMachine get() = snapshot.tailscale.selfName ?: snapshot.account.localDevice?.name.orEmpty()
     val servers: List<DesktopServer> get() = snapshot.desktopServers()
     var displayKey: String?
         get() = snapshot.account.pinnedIdentityId
@@ -324,8 +327,10 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     val collapsedSide = mutableStateMapOf<String, Boolean>()
     val collapsedGroups = mutableStateMapOf<String, Boolean>()
     var bannerVisible by mutableStateOf(true)
+    internal var assistHost by mutableStateOf<AssistHostState?>(null)
+        private set
+    internal val favoriteCodes = FavoriteCodes()
     var partnerId by mutableStateOf("")
-    var assistProfileId by mutableStateOf<String?>(null)
     private var hostShown by mutableStateOf(false)
     var host: DesktopHost
         get() = snapshot.hostProfile().let { profile -> DesktopHost(
@@ -336,7 +341,7 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     val recent: List<RecentEntry> get() = snapshot.recentDevices().map {
         RecentEntry(it.name, deviceId = it.trustKey, path = snapshot.sourceKey(it.profileId), whenText = it.lastConnectedAt?.let(snapshot::recentTime).orEmpty())
     }
-    val favorites: List<FavoriteEntry> get() = snapshot.library.devices.filter { it.favorite }.map { FavoriteEntry(it.name, it.trustKey) }
+    val favorites: List<FavoriteEntry> get() = snapshot.partnerFavorites().map { FavoriteEntry(it.name, it.trustKey) }
     var settingsTab by mutableStateOf("general")
     var prefs: DesktopPrefs
         get() = DesktopPrefs(autostart = systemSettings.autoStart.value.enabled == true,
@@ -371,7 +376,7 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     var nowMillis by mutableStateOf(Clock.System.now().toEpochMilliseconds())
     val devices: List<DesktopDevice> get() = snapshot.desktopDevices()
     val local get() = DesktopDevice("local", snapshot.account.localDevice?.name ?: "本机", "win",
-        snapshot.connection.info != null, via = emptyList(), did = snapshot.connection.info?.deviceId.orEmpty())
+        snapshot.connection.info != null, via = emptyList(), did = snapshot.connection.info?.deviceId.orEmpty(), local = true)
     val localName get() = local.name
     val officialLineDefs get() = lines().filter { it.src == "official" }.map { Triple(it.id, it.name, it.base) }
     val tsLineDefs get() = lines().filter { it.src == "ts" }.map { Triple(it.id, it.name, it.base) }
@@ -384,13 +389,17 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
             onResult(result)
             return null
         }
-        return activeScope.launch {
+        val immediate = action is UiAction.ConnectDevice || action == UiAction.Stop
+        val job = activeScope.launch(start = if (immediate) CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT) {
             val result = try { actions.dispatch(action) }
                 catch (_: TimeoutCancellationException) { UiResult.Unavailable("操作等待超时，请检查状态后重试") }
             applySnapshot(actions.state.value)
-            if (announce) showToast(result.message())
+            if (announce && (action !is UiAction.ConnectDevice || snapshot.pendingConnection == null && result is UiResult.Unavailable))
+                showToast(result.message())
             onResult(result)
         }
+        if (immediate) applySnapshot(actions.state.value)
+        return job
     }
     fun submit(m: DesktopModal, action: UiAction, completed: () -> Unit = {}) {
         if (m.busy || !m.visible) return
@@ -408,9 +417,24 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     internal val routeHistory = RouteLatencyHistory()
     fun applySnapshot(value: UiSnapshot) {
         routeHistory.record(value)
+        if (snapshot.account.controls.mapValues { it.value.assistOwner() } !=
+            value.account.controls.mapValues { it.value.assistOwner() } ||
+            snapshot.account.identities.map { it.id to it.accountId }.toSet() !=
+            value.account.identities.map { it.id to it.accountId }.toSet()) favoriteCodes.clear()
+        favoriteCodes.retain(value)
         snapshot = value
+        modals.filterIsInstance<AssistModal>().filter { it.owner != null &&
+            (value.account.controls[it.profileId]?.assistOwner() != it.owner ||
+                value.assistanceProfiles().none { identity -> identity.id == it.profileId }) }.forEach { dismiss(it) }
+        assistHost = assistHost.reconcileHost(value) { action, done -> perform(action, onResult = done) }
+        if (value.hostProtected) {
+            popover = null
+            // 收起旧配置弹窗时不触发连接弹窗的停止动作。
+            modals.toList().forEach { dismiss(it) }
+            modals.clear()
+        }
         if (!initialViewResolved && value.account.loaded && !value.account.busy) {
-            val visible = visibleDevices()
+            val visible = visibleDevices().filterNot { it.local }
             val first = visible.firstOrNull { it.online } ?: visible.firstOrNull()
             val engineInfo = value.connection.info
             val tailnetSettled = value.tailscale.initialized || value.tailscale.notice != null ||
@@ -442,7 +466,14 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
             // 授权时挂载媒体，进度弹窗留到真实首帧，避免首帧依赖挂载而死锁。
             if (old == null) sessionOpen = true
             if (value.streaming) modals.filterIsInstance<ConnectModal>().filter { it.done }.forEach { dismiss(it) }
-        } else { session = null; sessionOpen = false }
+        } else {
+            session = value.pendingConnection?.let { pending ->
+                DesktopSession(pending.device.name, pending.device.trustKey,
+                    PathInfo("正在连接", "等待实际路径", "", emptyList(), false, ""), null, false,
+                    pending.startedAt, mode = pending.mode)
+            }
+            sessionOpen = session != null
+        }
     }
     fun toggleSide(key: String) { collapsedSide[key] = !(collapsedSide[key] ?: false) }
     fun toggleGroup(key: String) { collapsedGroups[key] = !(collapsedGroups[key] ?: false) }
@@ -481,7 +512,7 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     fun hostOf(url: String): String = url.removePrefix("https://").removePrefix("http://").substringBefore("/")
     fun fpGroups(fp: String): List<String> = fp.filter { it.isDigit() || it.uppercaseChar() in 'A'..'F' }.uppercase().chunked(4)
     fun boundKeys(d: DesktopDevice): List<String> = d.via
-    fun accountName(key: String): String = snapshot.orderedIdentities().firstOrNull { snapshot.sourceKey(it.id) == key }?.username.orEmpty()
+    fun accountName(key: String): String = snapshot.account.identities.firstOrNull { it.rememberedAt(snapshot.nowMillis / 1000) && snapshot.sourceKey(it.id) == key }?.username.orEmpty()
     fun keyLabel(key: String): String = when (key) { "official" -> "官方服务器"; "ts" -> "Tailscale"; else -> "自有服务器" }
     fun keyLogin(key: String): DesktopModal = when (key) { "official" -> LoginOfficialModal(); "ts" -> LoginTsModal(); else -> ServerDetailModal(key.removePrefix("server:")) }
     fun reachable(d: DesktopDevice): List<DesktopLine> = if (snapshot.connection.selectedDevice?.trustKey != d.id) emptyList()
@@ -502,6 +533,7 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     }
     fun isMineControlled(d: DesktopDevice): Boolean = snapshot.streaming && session?.deviceId == d.id
     fun openDevice(id: String) {
+        if (device(id)?.local == true) return
         val device = savedDevice(id) ?: return
         closeAllModals(); popover = null
         val shown = visibleDevices().firstOrNull { it.id == id }
@@ -527,9 +559,10 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
         when (m) {
             is LoginOfficialModal -> m.password = ""
             is RegistrationAccountModal -> m.draft.clearSecrets()
-            is LoginTsModal -> { m.key = ""; if (stop && m.waiting) perform(UiAction.LogoutTailscale) }
+            is LoginTsModal -> m.key = ""
             is AddServerModal -> m.pwd = ""
             is ServerDetailModal -> m.password = ""
+            is FavNewModal -> m.code = ""
             is AssistModal -> { m.code = ""; m.key = "" }
 
             else -> Unit

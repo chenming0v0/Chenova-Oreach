@@ -18,6 +18,7 @@
 oreach-vdd.exe list
 oreach-vdd.exe modes \\.\DISPLAY4
 oreach-vdd.exe lease C:\PrivateAppData\virtual-display 800 600 30
+oreach-vdd.exe super C:\PrivateAppData\virtual-display 1280 720 30
 oreach-vdd.exe recover C:\PrivateAppData\virtual-display
 ```
 
@@ -46,20 +47,12 @@ python virtual-display/ci/inputs.py --output "$env:RUNNER_TEMP/vdd77"
 
 驱动重建使用原始 `Driver.cpp`、`Driver.h`、`Trace.h`、`AdapterOption.h`，固定 Microsoft NuGet SDK/WDK `10.0.26100.2454`（内部 kit `10.0.26100.0`）、UMDF2.25、IddCx1.10，不改驱动实现。`ci/driver-build/CMakeLists.txt` 替代上游工程中开发者 Downloads 路径、全机 WDK 安装和自动签名配置；显式链接微软官方 WDF/IddCx stub，并核验 `FxDriverEntryUm` 导出。任务84保留 GUID 声明和输入路径归一修复，并纠正固定 SDK x64 NuGet 的库目录；修复后的构建待云端重跑。SDK/WDK 三个原始包已逐个下载/hash审计，版本和 hash 在 `ci/toolchain.lock.json`；工具链本体不放入发行源码包。
 
-专用 workflow：`.github/workflows/virtual-display-control2.yml`。`helper` 与 `driver` 分别构建；`driver` 做 PE/INF、Authenticode、CAT `/pa` 与 INF/DLL 成员核验。固定包为 UMDF/IddCx 用户模式驱动，`/kp` 保留为非适用的内核策略诊断。签名核验不等于实际安装通过，具体依据和失败处理见 [SIGNING-POLICY.md](docs/SIGNING-POLICY.md)。
-
-`device_test=true` 直接使用真正 GitHub-hosted `windows-2022`，读取 Actions 内置环境和真实桌面，不需要自托管标签、仓库云端变量或手写证明文件。安装前记录管理员/session、系统版本、Secure Boot 原始状态、启动策略；拒绝 testsigning/nointegritychecks，实际调用 helper 枚举活动显示。要求没有既有 MttVDD 设备或暂存包。原包签名、系统安装、加载或图形能力拒绝均保留真实失败。
-
-主代理提交修复后执行：
-
-```text
-gh workflow run virtual-display-control2.yml --repo chenming0v0/Chenova-Oreach --ref dev -f device_test=true
-```
-
-设备用例：暂存官方驱动 → helper 实际绑定 → 原有屏幕不变且多一个独立 source → 两屏不同随机色块窗口 → DXGI Desktop Duplication 匹配像素并存 BMP → 支持模式切换/无效模式拒绝 → EOF移除恢复 → 再创建/强制终止/recover → 删除本次 OEM INF。所有操作保存完整输出、设备身份、拓扑 JSON、签名详情、Code Integrity/UMDF 事件和 setupapi 日志；acceptance 读取同 run/attempt/SHA 的实际证据与 BMP/hash，缺证据失败。默认不请求设备时 `acceptance` 明确失败/待验，helper 的构建状态仍可独立查看。
-
-本机允许：`python virtual-display/ci/check-static.py --scratch <任务临时目录>` 进行文本/归档静态检查；`inputs.py --static --package <原始ZIP>` 做字节级校验。禁止执行 helper、像素测试、构建或安装脚本。
+`.github/workflows/virtual-display-control.yml` 只构建并上传 helper 和桌面像素测试工具。驱动重建和实际设备安装由上面的独立云端命令完成。设备验收需要确认原有屏幕保持可用、虚拟输出独立、模式切换生效，退出或恢复后拓扑还原。签名与设备安装条件见 [SIGNING-POLICY.md](docs/SIGNING-POLICY.md)。
 
 ## 后续装配
 
-详见 `docs/INTEGRATION.md`。本组件尚未接入 engine/UI，也没有手机端流媒体与输入端到端证据。任务84的原始云端失败日志在 `父仓.local/control2-ci/vdd-audit-task84/`；主代理提交修复后再 dispatch。修复交付未执行 Git 写入。
+内置虚拟显示资源的 Windows 安装器按整机安装，自动把固定的签名驱动暂存到 Windows 驱动库。安装后的启动器在打开客户端时由 Windows 请求管理员权限。客户端启动时检查安装登记、文件签名并尝试恢复上一次留下的显示布局。连接期间的虚拟显示 helper 继承客户端权限，切屏和恢复不请求提权。
+
+就绪后，已认证的账号设备会话可从控制端「显示」页启用超级屏或切回普通显示器。缺少活动输出时，同类会话可在采集前启动超级屏。超级屏把本次虚拟输出设为唯一活动显示器，结束或切回普通显示器时恢复会话前记录的布局。实际安装、显示模式和客户端首帧由设备验收确认。
+
+准备包含签名资源的预览版时，用 `scripts/windows-stage.py --virtual-display-assets <目录>` 暂存 `oreach-vdd.exe` 和 `official-driver/`，再用 `scripts/windows-vdd-installer.py` 从应用镜像生成整机安装器。正式再分发遵循 `source-manifest.json` 中的 `production_installable`。便携版没有整机安装登记，只开放普通远控。

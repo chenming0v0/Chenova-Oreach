@@ -25,6 +25,24 @@ class PreferencesAndLibraryTest {
     @Test fun navigationHasTheRequiredOrder() {
         assertEquals(listOf("我的设备", "远程协助", "服务器", "我的"), Destination.entries.map { it.label })
     }
+    @Test fun sameProfileKeepsSeparatePartnerRecordsAcrossAccountsAndInstances() = runTest {
+        val secrets = UiTestSecrets()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val first = SavedDevice("123456789", "987654321", "home", ownerAccount = "alice", ownerInstance = "one")
+        val second = first.copy(name = "伙伴", ownerAccount = "bob")
+        val third = second.copy(ownerInstance = "two")
+        val library = DeviceLibrary(secrets, this, dispatcher)
+        library.saveFavorite(first).join()
+        library.connected(second, 2000).join()
+        library.connected(third, 3000).join()
+        val restored = DeviceLibrary(secrets, this, dispatcher)
+        restored.load().join()
+        assertEquals(setOf(first.copy(favorite = true), second.copy(lastConnectedAt = 2000),
+            third.copy(lastConnectedAt = 3000)), restored.state.value.devices.toSet())
+        restored.clearRecent { it.ownerInstance == "one" }.join()
+        assertEquals(listOf(third.copy(lastConnectedAt = 3000)), restored.state.value.devices.filterNot { it.favorite })
+    }
+
     @Test fun favoritesAndRealConnectionHistoryPersistWithoutCredentials() = runTest {
         val secrets = UiTestSecrets()
         val dispatcher = StandardTestDispatcher(testScheduler)

@@ -40,7 +40,6 @@ def identity(run_id=None, attempt=None):
 
 
 def preview():
-    # 仅由工作流的preview输入设置；预览包不是候选，promote拒收。
     return os.environ.get('OREACH_RELEASE_PREVIEW') == '1'
 
 

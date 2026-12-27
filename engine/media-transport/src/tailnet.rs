@@ -25,6 +25,8 @@ pub struct TailnetBinding {
     pub local_ip: IpAddr,
     /// 已由媒体协商确认的完整UDP载荷上限（含已协商profile的10/18字节媒体封套）。
     pub max_datagram_size: usize,
+    /// 与本端授权会话共享，涵盖初始串流和随后切换的流代次。
+    pub video: crate::TailnetVideoCounters,
 }
 impl TailnetBinding {
     pub(crate) fn validate(&self) -> MediaResult<()> {

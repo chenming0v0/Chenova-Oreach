@@ -10,9 +10,12 @@ import android.view.MotionEvent
 import android.view.Surface
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.compose.ui.unit.IntOffset
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.chenming0v0.oreach.android.MainActivity
+import io.github.chenming0v0.oreach.ui.session.PhoneOverlayInsets
+import io.github.chenming0v0.oreach.ui.session.RemoteDisplayMode
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -127,7 +130,7 @@ class AndroidMediaViewPointerCaptureTest {
     }
 
     private fun send(view: AndroidMediaView, event: MotionEvent) {
-        try { assertTrue(view.onTouchEvent(event)) } finally { event.recycle() }
+        try { assertTrue(view.dispatchTouchEvent(event)) } finally { event.recycle() }
     }
 
     private fun lastEvent(fixture: Fixture): JSONObject {
@@ -142,13 +145,13 @@ class AndroidMediaViewPointerCaptureTest {
         assertTrue("捕获请求没有到达平台", fixture.driver.requests > 0)
     }
 
-    @Test fun pinchPansAndMapsNextClickWithoutReplacingTheMediaSurface() {
+    @Test fun pointerPinchPansAndSwitchingToDirectTouchRestoresTheMediaSurface() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             val fixture = attach(scenario, CaptureDriver().apply { apiSupported = false })
             val originalSurface = fixture.surface.lastSurface
             scenario.onActivity {
                 val view = fixture.view
-                view.setPinchZoomEnabled(true)
+                view.setTouchMode(ClientInputMapper.TouchMode.TRACKPAD, pinchZoom = true)
                 val cx = view.width / 2f; val cy = view.height / 2f
                 send(view, pointerEvent(0, 1, MotionEvent.ACTION_DOWN, pointers = listOf(TouchPointer(0, cx - 80f, cy))))
                 send(view, pointerEvent(0, 2, MotionEvent.ACTION_POINTER_DOWN, 1,
@@ -168,25 +171,19 @@ class AndroidMediaViewPointerCaptureTest {
                 send(view, pointerEvent(0, 7, MotionEvent.ACTION_POINTER_UP, 1,
                     listOf(TouchPointer(0, cx - 150f, cy + 20f), TouchPointer(2, cx + 300f, cy + 300f))))
                 send(view, pointerEvent(0, 8, MotionEvent.ACTION_UP, pointers = listOf(TouchPointer(0, cx - 150f, cy + 20f))))
-                val x = cx
-                val transformedLeft = view.width / 2f + view.surfaceView.translationX +
-                    view.surfaceView.scaleX * (view.surfaceView.left - view.width / 2f)
-                val expected = ((x - transformedLeft) / (view.surfaceView.width * view.surfaceView.scaleX)).coerceIn(0f, 1f)
-                send(view, pointerEvent(10, 11, MotionEvent.ACTION_DOWN, pointers = listOf(TouchPointer(0, x, cy))))
-                assertEquals("鼠标点击使用缩放/平移的逆坐标", expected.toDouble(), lastEvent(fixture).getDouble("x"), 0.002)
-                assertEquals("mouse_absolute", lastEvent(fixture).getString("kind"))
-                send(view, pointerEvent(10, 12, MotionEvent.ACTION_CANCEL, pointers = listOf(TouchPointer(0, x, cy))))
+                assertTrue("捏合和剩余手指抬起都不能操作远端", fixture.batches.isEmpty())
+                view.setTouchMode(ClientInputMapper.TouchMode.DIRECT, pinchZoom = true)
+                assertEquals(1f, view.surfaceView.scaleX, 0f)
+                assertEquals(0f, view.surfaceView.translationX, 0f)
+                // 缩放复位后，点击实际画面中心应映射到远端中心。
+                val videoCenterX = (view.surfaceView.left + view.surfaceView.right) / 2f
+                send(view, pointerEvent(10, 11, MotionEvent.ACTION_DOWN, pointers = listOf(TouchPointer(0, videoCenterX, cy))))
+                val click = fixture.batches.last().getJSONArray("events")
+                assertEquals("mouse_absolute", click.getJSONObject(0).getString("kind"))
+                assertEquals(0.5, click.getJSONObject(0).getDouble("x"), 0.005)
+                assertEquals("down", click.getJSONObject(1).getString("action"))
+                send(view, pointerEvent(10, 12, MotionEvent.ACTION_CANCEL, pointers = listOf(TouchPointer(0, cx, cy))))
                 assertEquals("release_all", lastEvent(fixture).getString("kind"))
-                send(view, pointerEvent(20, 21, MotionEvent.ACTION_DOWN, pointers = listOf(TouchPointer(0, x, cy))))
-                val downEvents = fixture.batches.last().getJSONArray("events")
-                assertEquals("mouse_absolute", downEvents.getJSONObject(0).getString("kind"))
-                assertEquals("mouse_button", downEvents.getJSONObject(1).getString("kind"))
-                assertEquals("down", downEvents.getJSONObject(1).getString("action"))
-                val beforeFocusLoss = fixture.batches.size
-                view.onWindowFocusChanged(false)
-                assertEquals("release_all", lastEvent(fixture).getString("kind"))
-                send(view, pointerEvent(20, 22, MotionEvent.ACTION_MOVE, pointers = listOf(TouchPointer(0, x + 10, cy))))
-                assertEquals("失焦后旧手势不再发送输入", beforeFocusLoss + 1, fixture.batches.size)
                 assertEquals(1, fixture.surface.createCount)
                 assertEquals(0, fixture.surface.destroyCount)
                 assertSame(originalSurface, fixture.surface.lastSurface)
@@ -194,6 +191,142 @@ class AndroidMediaViewPointerCaptureTest {
             scenario.onActivity { it.setContentView(FrameLayout(it)) }
             assertTrue("View退出后 Surface 未清理", fixture.surface.destroyed.await(10, TimeUnit.SECONDS))
             assertEquals(1, fixture.surface.destroyCount)
+        }
+    }
+
+    @Test fun pointerZoomPreservesScreenPositionAndMovingToTheEdgePansTheSurface() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val fixture = attach(scenario, CaptureDriver().apply { apiSupported = false })
+            scenario.onActivity {
+                val view = fixture.view
+                view.input.supportsLocalCursor = true
+                view.setTouchMode(ClientInputMapper.TouchMode.TRACKPAD, pinchZoom = true)
+                val cursor = view.input.cursor
+                cursor.show(0.7f, 0.6f)
+                fun screenPosition(): Pair<Float, Float> {
+                    val child = view.surfaceView
+                    val left = child.left + child.translationX + child.pivotX * (1f - child.scaleX)
+                    val top = child.top + child.translationY + child.pivotY * (1f - child.scaleY)
+                    return cursor.screenX(left, child.width * child.scaleX) to
+                        cursor.screenY(top, child.height * child.scaleY)
+                }
+                val original = screenPosition()
+                val cx = view.width / 2f; val cy = view.height / 2f
+                send(view, pointerEvent(0, 1, MotionEvent.ACTION_DOWN, pointers = listOf(TouchPointer(7, cx - 50f, cy))))
+                send(view, pointerEvent(0, 2, MotionEvent.ACTION_POINTER_DOWN, 1,
+                    listOf(TouchPointer(7, cx - 50f, cy), TouchPointer(3, cx + 50f, cy))))
+                for (spread in listOf(100f, 150f, 100f)) {
+                    send(view, pointerEvent(0, 3, MotionEvent.ACTION_MOVE, pointers =
+                        listOf(TouchPointer(7, cx - spread, cy), TouchPointer(3, cx + spread, cy))))
+                    val position = screenPosition()
+                    assertEquals(original.first, position.first, 0.01f)
+                    assertEquals(original.second, position.second, 0.01f)
+                }
+                send(view, pointerEvent(0, 4, MotionEvent.ACTION_POINTER_UP, 1,
+                    listOf(TouchPointer(7, cx - 100f, cy), TouchPointer(3, cx + 100f, cy))))
+                send(view, pointerEvent(0, 5, MotionEvent.ACTION_UP, pointers = listOf(TouchPointer(7, cx - 100f, cy))))
+                val panBefore = view.surfaceView.translationX
+                send(view, pointerEvent(10, 11, MotionEvent.ACTION_DOWN, pointers = listOf(TouchPointer(7, cx, cy))))
+                send(view, pointerEvent(10, 12, MotionEvent.ACTION_MOVE, pointers = listOf(TouchPointer(7, view.width - 1f, cy))))
+                assertTrue(view.surfaceView.translationX < panBefore)
+                val position = screenPosition()
+                assertTrue(position.first >= view.paddingLeft)
+                assertTrue(position.first < view.width - view.paddingRight)
+                send(view, pointerEvent(10, 13, MotionEvent.ACTION_UP, pointers = listOf(TouchPointer(7, view.width - 1f, cy))))
+                assertEquals(1, fixture.surface.createCount)
+            }
+        }
+    }
+
+    @Test fun railAndDisplayModeChangesMapTapsToTheSameSurface() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val fixture = attach(scenario, CaptureDriver().apply { apiSupported = false })
+            val surface = fixture.surface.lastSurface
+            scenario.onActivity {
+                val view = fixture.view
+                var overlay: PhoneOverlayInsets? = null
+                view.onOverlayInsetsChanged = { overlay = it }
+                for (mode in RemoteDisplayMode.entries) {
+                    for (offset in listOf(-36f, 0f, -36f)) {
+                        view.setDisplayOptions(mode, avoidCutout = false, fitCenterOffsetPx = offset)
+                        view.forceLayout()
+                        view.measure(
+                            android.view.View.MeasureSpec.makeMeasureSpec(view.width, android.view.View.MeasureSpec.EXACTLY),
+                            android.view.View.MeasureSpec.makeMeasureSpec(view.height, android.view.View.MeasureSpec.EXACTLY),
+                        )
+                        view.layout(view.left, view.top, view.right, view.bottom)
+                        val child = view.surfaceView
+                        val cx = (child.left + child.right) / 2f
+                        val cy = (child.top + child.bottom) / 2f
+                        val expectedOffset = if (mode == RemoteDisplayMode.FIT) offset else 0f
+                        assertEquals(view.width / 2f + expectedOffset, cx, 0.51f)
+                        assertEquals(0, view.paddingLeft)
+                        assertEquals(0, view.paddingTop)
+                        assertEquals(0, view.paddingRight)
+                        assertEquals(0, view.paddingBottom)
+                        assertEquals(1f, child.scaleX, 0f)
+                        assertEquals(0f, child.translationX, 0f)
+                        val gutter = child.left.coerceIn(view.paddingLeft, view.width - view.paddingRight)
+                        assertEquals(PhoneOverlayInsets(IntOffset.Zero, gutter), overlay)
+                        fixture.batches.clear()
+                        send(view, pointerEvent(100, 101, MotionEvent.ACTION_DOWN,
+                            pointers = listOf(TouchPointer(0, cx, cy))))
+                        val mapped = fixture.batches.last().getJSONArray("events").getJSONObject(0)
+                        assertEquals("mouse_absolute", mapped.getString("kind"))
+                        assertEquals(0.5, mapped.getDouble("x"), 0.001)
+                        assertEquals(0.5, mapped.getDouble("y"), 0.001)
+                        send(view, pointerEvent(100, 102, MotionEvent.ACTION_UP,
+                            pointers = listOf(TouchPointer(0, cx, cy))))
+                    }
+                }
+                assertSame(surface, fixture.surface.lastSurface)
+                assertEquals(1, fixture.surface.createCount)
+                assertEquals(0, fixture.surface.destroyCount)
+            }
+        }
+    }
+
+    @Test fun screenTouchForwardsEachContactAndPointerModeScrollsWithoutZoom() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val fixture = attach(scenario, CaptureDriver().apply { apiSupported = false })
+            scenario.onActivity {
+                val view = fixture.view
+                view.input.capabilities = view.input.capabilities.copy(touch = true)
+                view.setTouchMode(ClientInputMapper.TouchMode.DIRECT, pinchZoom = true)
+                val cx = view.width / 2f
+                val cy = view.height / 2f
+                val a = TouchPointer(7, cx - 40f, cy)
+                val b = TouchPointer(3, cx + 40f, cy)
+                val spread = listOf(b.copy(x = cx + 80f), a.copy(x = cx - 80f))
+                send(view, pointerEvent(0, 1, MotionEvent.ACTION_DOWN, pointers = listOf(a)))
+                send(view, pointerEvent(0, 2, MotionEvent.ACTION_POINTER_DOWN, 1, listOf(a, b)))
+                send(view, pointerEvent(0, 3, MotionEvent.ACTION_MOVE, pointers = spread))
+                send(view, pointerEvent(0, 4, MotionEvent.ACTION_POINTER_UP, 0, spread))
+                send(view, pointerEvent(0, 5, MotionEvent.ACTION_UP, pointers = listOf(spread[1])))
+                val touches = fixture.batches.flatMap { batch ->
+                    val events = batch.getJSONArray("events")
+                    (0 until events.length()).map(events::getJSONObject)
+                }
+                assertTrue(touches.all { it.getString("kind") == "touch" })
+                assertEquals(listOf("down", "down", "move", "move", "up", "up"), touches.map { it.getString("action") })
+                assertEquals(listOf(7, 3, 3, 7, 3, 7), touches.map { it.getInt("pointer_id") })
+                assertTrue(touches[2].getDouble("x") > touches[1].getDouble("x"))
+                assertTrue(touches[3].getDouble("x") < touches[0].getDouble("x"))
+                assertEquals(1f, view.surfaceView.scaleX, 0f)
+
+                view.setTouchMode(ClientInputMapper.TouchMode.TRACKPAD, pinchZoom = true)
+                fixture.batches.clear()
+                val moved = listOf(a.copy(y = cy + 60f), b.copy(y = cy + 60f))
+                send(view, pointerEvent(10, 11, MotionEvent.ACTION_DOWN, pointers = listOf(a)))
+                send(view, pointerEvent(10, 12, MotionEvent.ACTION_POINTER_DOWN, 1, listOf(a, b)))
+                send(view, pointerEvent(10, 13, MotionEvent.ACTION_MOVE, pointers = moved))
+                send(view, pointerEvent(10, 14, MotionEvent.ACTION_POINTER_UP, 1, moved))
+                send(view, pointerEvent(10, 15, MotionEvent.ACTION_UP, pointers = listOf(moved[0])))
+                val wheel = fixture.batches.single().getJSONArray("events").getJSONObject(0)
+                assertEquals("wheel", wheel.getString("kind"))
+                assertTrue(wheel.getInt("vertical") > 0)
+                assertEquals(1f, view.surfaceView.scaleX, 0f)
+            }
         }
     }
 
@@ -242,6 +375,7 @@ class AndroidMediaViewPointerCaptureTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             val fixture = attach(scenario)
             scenario.onActivity {
+                fixture.view.setPhysicalKeyboardActive(true)
                 assertTrue("画面必须接收实体按键", fixture.view.dispatchKeyEvent(
                     KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A)))
                 assertTrue("实体按键抬起同样必须转发", fixture.view.dispatchKeyEvent(
@@ -257,6 +391,13 @@ class AndroidMediaViewPointerCaptureTest {
             assertEquals("down", events[0].getString("action"))
             assertEquals("key", events[1].getString("kind"))
             assertEquals("up", events[1].getString("action"))
+            scenario.onActivity {
+                fixture.view.setPhysicalKeyboardActive(false)
+                fixture.batches.clear()
+                fixture.view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_B))
+                fixture.view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_B))
+                assertTrue("单独启用指针时不能转发实体按键", fixture.batches.isEmpty())
+            }
         }
     }
 
@@ -267,11 +408,20 @@ class AndroidMediaViewPointerCaptureTest {
                 fixture.view.setDirectTextInput(true)
                 assertTrue("输入法直连必须成为可编辑视图", fixture.view.onCheckIsTextEditor())
                 val connection = requireNotNull(fixture.view.onCreateInputConnection(android.view.inputmethod.EditorInfo()))
-                assertTrue("正式输入法通道必须接受提交文本", connection.commitText("中", 1))
+                assertTrue(connection.setComposingText("ni", 1))
+                assertTrue(connection.setComposingText("nihao", 1))
+                assertTrue("选词前拼音应留在手机", fixture.batches.isEmpty())
+                assertTrue(connection.commitText("你好", 1))
+                assertTrue(connection.finishComposingText())
+                assertTrue(connection.setComposingText("shouji", 1))
+                fixture.view.setDirectTextInput(false)
+                fixture.view.setDirectTextInput(true)
+                assertFalse("重开输入法后旧候选词不能发到远端", connection.commitText("手机", 1))
+                assertFalse(connection.finishComposingText())
             }
-            val event = fixture.batches.last().getJSONArray("events").getJSONObject(0)
+            val event = fixture.batches.single().getJSONArray("events").getJSONObject(0)
             assertEquals("utf8_text", event.getString("kind"))
-            assertEquals("中", event.getString("text"))
+            assertEquals("你好", event.getString("text"))
             scenario.onActivity {
                 fixture.view.setDirectTextInput(false)
                 assertFalse("关闭直连后必须退出编辑态", fixture.view.onCheckIsTextEditor())

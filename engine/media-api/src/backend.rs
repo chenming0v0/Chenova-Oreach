@@ -98,22 +98,15 @@ pub trait HostBackend: Send + Sync {
         request: HostPrepare,
         operation: OperationContext,
     ) -> MediaFuture<'_, HostPrepared>;
-    /// 先建立 attempt 关联和 pending/stdout 监听；不得等待 getservercert 才返回 armed。
+    /// 绑定本次已授权连接的客户端证书，并返回主机公开证书。
     fn arm_pairing(
         &self,
         lease: Arc<SessionLease>,
         attempt: AttemptKey,
         request: PairPrepare,
         operation: OperationContext,
-    ) -> MediaFuture<'_, ()>;
-    /// 等待实际 pending/无换行提示后提交；成功仅说明提交，完成以密码验证结果为准。
-    fn submit_pairing_pin(
-        &self,
-        lease: Arc<SessionLease>,
-        request: PairingPin,
-        operation: OperationContext,
-    ) -> MediaFuture<'_, ()>;
-    /// 快速打断；Windows 后续 stop/重启须排空旧 stdin，再允许下一 attempt。
+    ) -> MediaFuture<'_, String>;
+    /// 取消当前会话的证书授权。
     fn cancel_pairing(&self, attempt: &AttemptKey) -> MediaResult<()>;
     fn interrupt(&self, context: &MediaContext);
     /// 即使 prepare 失败或尚在进行，也必须可停止；返回前完成 join/Projection/进程回收。
@@ -123,6 +116,8 @@ pub trait HostBackend: Send + Sync {
 /// 02拥有监听器和工作线程；最后一个引用 Drop 仅可发取消，不代替 close 的 join。
 pub trait RouteResource: Cancellation {
     fn validate(&self, descriptor: &RouteDescriptor) -> MediaResult<()>;
+    /// 已知视频码率时调整本地转发预算，不改变协商参数。
+    fn set_video_bitrate(&self, _kbps: u32) {}
 }
 pub struct RouteLease {
     descriptor: RouteDescriptor,
@@ -142,6 +137,9 @@ impl RouteLease {
     }
     pub fn validate(&self) -> MediaResult<()> {
         self.resource.validate(&self.descriptor)
+    }
+    pub fn set_video_bitrate(&self, kbps: u32) {
+        self.resource.set_video_bitrate(kbps);
     }
     pub fn cancel(&self) {
         self.resource.cancel();
@@ -167,6 +165,9 @@ pub struct ClientStart {
 }
 pub trait ClientBackend: Send + Sync {
     fn capabilities(&self) -> RoleCapabilities;
+    fn capabilities_for_size(&self, _width: u32, _height: u32) -> RoleCapabilities {
+        self.capabilities()
+    }
     /// 调用前已分配 media_id；返回同一 ID，不表示实际呈现。
     fn start(
         &self,

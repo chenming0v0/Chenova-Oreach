@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import io.github.chenming0v0.oreach.domain.StreamConfigurationPolicy
 import io.github.chenming0v0.oreach.domain.StreamPreference
+import kotlin.math.roundToInt
 
 enum class RemoteSource(val label: String, val short: String) {
     OFFICIAL("官方服务器", "官方"),
@@ -73,6 +74,7 @@ data class RemoteSessionInfo(
     val hardNat: Boolean = false,
     val streamConfiguration: io.github.chenming0v0.oreach.domain.StreamConfigurationState? = null,
     val nextLineId: String? = null,
+    val display: io.github.chenming0v0.oreach.domain.MediaDisplayInfo? = null,
 ) {
     val currentLatency: Int?
         get() = latencyMs
@@ -129,6 +131,7 @@ class RemoteSessionState(
     actions: RemoteSessionActions,
     runtime: RemoteRuntimeState = RemoteRuntimeState(),
     statistics: RemoteStatistics = RemoteStatistics(),
+    private val saveStatsOpacity: (Int) -> Unit = {},
 ) {
     var info by mutableStateOf(info)
         private set
@@ -150,13 +153,24 @@ class RemoteSessionState(
     val elapsedSeconds get() = runtime.elapsedSeconds
     val volume get() = (runtime.volumePercent ?: 0).toFloat()
     val soundOn get() = (runtime.volumePercent ?: 0) > 0
+    private var statsOpacity by mutableStateOf<Int?>(null)
+    private var statsOpacityDraft by mutableStateOf<Int?>(null)
+    internal val keepControlSubmenuOpen get() = nextBitrateDragging || statsOpacityDraft != null
     var panelOpen by mutableStateOf(false)
     var page by mutableStateOf(RemotePanelPage.MAIN)
     internal var panelBackwards by mutableStateOf(false)
         private set
     var lineReturnPage by mutableStateOf(RemotePanelPage.MAIN)
     var keyboardTab by mutableStateOf<RemoteKeyboardTab?>(null)
-    var lastKeyboardTab by mutableStateOf(RemoteKeyboardTab.PC)
+    var lastKeyboardTab by mutableStateOf(RemoteKeyboardTab.IME)
+    var imeShowRequest by mutableStateOf(0)
+        private set
+    val phoneKeyboardTabs get() = RemoteKeyboardTab.entries.filter { tab ->
+        when (tab) {
+            RemoteKeyboardTab.IME -> actions.textAvailable && actions.directImeAvailable
+            RemoteKeyboardTab.PC, RemoteKeyboardTab.SHORTCUTS -> actions.keyboardAvailable
+        }
+    }
     internal var imeDraft by mutableStateOf("")
         private set
     private var imeDraftRevision = 0
@@ -185,7 +199,8 @@ class RemoteSessionState(
     var qualityEditor by mutableStateOf(if (info.streamConfiguration != null && info.streamConfiguration.nextPreference.qualityPreset == null) RemoteQualityMode.CUSTOM else info.qualityMode)
     val micOn = false
     val autoPip = false
-    val notchAdaptive = false
+    var notchAdaptive by mutableStateOf(false)
+    var displayMode by mutableStateOf(RemoteDisplayMode.FIT)
     val prefs = emptyMap<RemotePref, Boolean>()
 
     /** 同一会话内回填；换会话须创建新的state，防止旧统计和按键跨目标沿用。 */
@@ -206,6 +221,25 @@ class RemoteSessionState(
         }
         if (runtime.watchOnly || runtime.error != null) watchRequested = false
         if (runtime.ended || runtime.error != null) stopRequested = false
+    }
+
+    internal fun statsOpacityPercent(compact: Boolean): Int = statsOpacityDraft ?: statsOpacity ?: if (compact) 80 else 100
+
+    internal fun restoreStatsOpacity(percent: Int?) {
+        if (statsOpacity == null) statsOpacity = percent
+    }
+
+    internal fun previewStatsOpacity(value: Float) {
+        statsOpacityDraft = value.roundToInt().coerceIn(0, 100)
+    }
+
+    internal fun finishStatsOpacity(commit: Boolean) {
+        val value = statsOpacityDraft ?: return
+        statsOpacityDraft = null
+        if (commit) {
+            statsOpacity = value
+            saveStatsOpacity(value)
+        }
     }
 
     fun openPanel(target: RemotePanelPage = RemotePanelPage.MAIN) { panelBackwards = false; panelOpen = true; page = target; keyboardTab = null }
@@ -229,6 +263,18 @@ class RemoteSessionState(
     }
     fun unavailable(label: String) { notice = "$label：当前平台不可用" }
     fun clearNotice() { notice = null }
+    fun openPhoneKeyboard(preferred: RemoteKeyboardTab = lastKeyboardTab) {
+        if (!canControl || minimized || runtime.inputSuspended || runtime.pictureInPicture) return
+        val tabs = phoneKeyboardTabs
+        val fallback = if (actions.keyboardAvailable) RemoteKeyboardTab.PC else tabs.firstOrNull()
+        val tab = preferred.takeIf { it in tabs } ?: fallback ?: return
+        closePanel()
+        modifiers = emptyList()
+        keyboardTab = tab
+        lastKeyboardTab = tab
+        if (tab == RemoteKeyboardTab.IME) imeShowRequest++
+    }
+
     internal fun editImeDraft(value: String) {
         if (imeDraft != value) {
             imeDraftRevision++
@@ -273,7 +319,7 @@ class RemoteSessionState(
         return null
     }
     fun saveNextStream(value: StreamPreference) {
-        if (nextBitrateDraft == null) nextStreamSaver(value)?.invoke(value)
+        if (nextBitrateDraft == null) nextStreamSaver(value)?.invoke(value) {}
     }
 
     internal fun editNextBitrate(bitrateKbps: Int) {
@@ -301,19 +347,20 @@ class RemoteSessionState(
             return notice
         }
         clearNotice()
-        nextBitrateEdit = edit.copy(saving = true)
-        save(edit.preference)
+        val pending = edit.copy(saving = true)
+        nextBitrateEdit = pending
+        save(edit.preference) { if (nextBitrateEdit === pending) nextBitrateEdit = null }
         return null
     }
 
-    private fun nextStreamSaver(value: StreamPreference): ((StreamPreference) -> Unit)? {
+    private fun nextStreamSaver(value: StreamPreference): ((StreamPreference, () -> Unit) -> Unit)? {
         val configuration = info.streamConfiguration
         val save = actions.saveNextStream
         if (configuration == null || save == null) {
             unavailable("流配置")
             return null
         }
-        val reason = StreamConfigurationPolicy.validateForStart(value, configuration.capability)
+        val reason = StreamConfigurationPolicy.validatePreference(value, configuration.capability)
         if (reason != null) {
             notice = reason
             return null
@@ -342,22 +389,26 @@ class RemoteSessionState(
 fun rememberRemoteSessionState(sessionKey: Any, info: RemoteSessionInfo, actions: RemoteSessionActions): RemoteSessionState =
     remember(sessionKey) { RemoteSessionState(info, actions) }
 
+internal enum class ControlDetail { ROUTE, SECURITY, BITRATE, STREAM }
+
 enum class ControlSection(val title: String, val icon: String) {
-    ROUTE("线路", "route"),
+    DISPLAY("显示屏", "monitor"),
     QUALITY("画质", "image"),
     WINDOW("窗口", "window"),
     SOUND("声音", "volume"),
-    SECURITY("安全", "shield"),
+    PERIPHERALS("外设", "plug"),
     TOOLS("工具", "cube"),
+    MORE("更多", "grid"),
 }
 
 @Stable
 class RemoteControlCenterState {
     var expanded by mutableStateOf(false)
     var section by mutableStateOf<ControlSection?>(null)
+    internal var nested by mutableStateOf<ControlDetail?>(null)
     var keyboardOpen by mutableStateOf(false)
 
-    fun close() { section = null; expanded = false }
+    fun close() { nested = null; section = null; expanded = false }
 }
 
 @Composable

@@ -87,7 +87,6 @@ class KeymapState(
     var alpha by mutableStateOf(85)
     var scale by mutableStateOf(0)
     var sensitivity by mutableStateOf(50)
-    var pinchZoom by mutableStateOf(false)
     var vibrate by mutableStateOf(true)
     var v3d by mutableStateOf(Keymap3D())
 
@@ -100,11 +99,11 @@ class KeymapState(
 
     init { applyProfile(initial) }
 
-    fun profile(): KeymapProfile = KeymapProfile(name, keys.toList(), alpha, scale, sensitivity, pinchZoom, vibrate, v3d)
+    fun profile(): KeymapProfile = KeymapProfile(name, keys.toList(), alpha, scale, sensitivity, vibrate, v3d)
 
     private fun applyProfile(value: KeymapProfile) {
         name = value.name; keys = value.keys.toList(); alpha = value.alpha; scale = value.scale
-        sensitivity = value.sensitivity; pinchZoom = value.pinchZoom; vibrate = value.vibrate; v3d = value.view3d
+        sensitivity = value.sensitivity; vibrate = value.vibrate; v3d = value.view3d
         nextId = (keys.maxOfOrNull { it.id } ?: 99) + 1
     }
 
@@ -122,7 +121,6 @@ class KeymapState(
         alpha = 85
         scale = 0
         sensitivity = 50
-        pinchZoom = false
         vibrate = true
         v3d = Keymap3D()
         snapshot = null

@@ -17,7 +17,6 @@ class WindowsMediaPlatformPortTest {
         assertFalse(f.surface.active())
         assertTrue(f.port.state.value.volumeAvailable)
         assertEquals(0, f.port.state.value.volume)
-        assertNull(f.port.state.value.pairingPin)
         f.port.release(f.auth)
         assertTrue(f.calls.indexOf("release:17") < f.calls.indexOf("unregister"))
         assertTrue(f.calls.indexOf("unregister") < f.calls.indexOf("dispose"))

@@ -28,6 +28,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextAlign
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 
 import androidx.compose.runtime.*
@@ -51,9 +53,9 @@ internal fun MethodRow(kind: SourceKind, title: String, sub: String, icon: Strin
         ) {
             SourceSquare(kind, 30.dp, icon = icon)
             Column(Modifier.weight(1f)) {
-                PText(title, PhoneType.rowTitle, maxLines = 1)
+                PText(title, PhoneType.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(3.dp))
-                PText(sub, PhoneType.small, c.onSurface2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                PText(sub, PhoneType.small.copy(fontSize = 13.sp, lineHeight = 18.sp), c.onSurface2, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             ChevronRight()
         }
@@ -87,7 +89,7 @@ internal fun SpinnerOption(
         onClick = onClick,
     ) { pressed ->
         Row(
-            Modifier.fillMaxWidth().background(if (pressed) c.dialogPressed else Color.Transparent)
+            Modifier.fillMaxWidth().heightIn(min = 62.dp).background(if (pressed) c.dialogPressed else Color.Transparent)
                 .padding(horizontal = 24.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -97,7 +99,10 @@ internal fun SpinnerOption(
             }
             Column(Modifier.weight(1f)) {
                 PText(title, PhoneType.rowTitle, if (selected) c.primary else c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (sub != null) PText(sub, PhoneType.caption, if (selected) c.primary else c.onSurface2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (sub != null) {
+                    Spacer(Modifier.height(2.dp))
+                    PText(sub, PhoneType.caption, if (selected) c.primary else c.onSurface2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
             Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
                 if (selected) PhoneIcon("check", 20.dp, c.primary, 2.2f)
@@ -110,11 +115,12 @@ internal fun SpinnerOption(
 internal fun OptGroup(title: String, right: String) {
     Row(
         Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PText(title, PhoneType.caption.copy(fontWeight = FontWeight.Medium), OreachTheme.colors.onSurface2)
-        PText(right, PhoneType.caption.copy(fontWeight = FontWeight.Medium), OreachTheme.colors.onSurface2)
+        PText(right, PhoneType.caption.copy(fontWeight = FontWeight.Medium), OreachTheme.colors.onSurface2,
+            Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
     }
 }
 
@@ -138,7 +144,7 @@ internal fun LineOption(
         onClick = onClick,
     ) { pressed ->
         Row(
-            Modifier.fillMaxWidth().background(if (pressed) c.dialogPressed else Color.Transparent)
+            Modifier.fillMaxWidth().heightIn(min = 62.dp).background(if (pressed) c.dialogPressed else Color.Transparent)
                 .padding(horizontal = 24.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -151,10 +157,10 @@ internal fun LineOption(
             ) {
                 PhoneIcon(line.src.icon, 14.dp, Color.White, 2.2f)
             }
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).then(if (enabled) Modifier else Modifier.graphicsLayerAlpha(0.45f))) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     PText(
-                        line.name, PhoneType.rowTitle, if (selected) c.primary else if (enabled) c.onSurface else c.onSurface3,
+                        line.name, PhoneType.rowTitle, if (selected) c.primary else c.onSurface,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                     )
                     if (tag != null) {
@@ -162,9 +168,11 @@ internal fun LineOption(
                         PhoneTag(tag, tagColor ?: c.primary)
                     }
                 }
+                Spacer(Modifier.height(2.dp))
                 PText(
-                    line.sub,
+                    if (line.offline) offlineLabel else line.sub,
                     PhoneType.caption, if (selected) c.primary else c.onSurface2,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
             if (line.base != null && enabled) {
@@ -192,7 +200,7 @@ internal fun ActionOption(icon: String, title: String, sub: String, link: String
     val c = OreachTheme.colors
     Pressable(Modifier.fillMaxWidth().heightIn(min = 62.dp), scale = 1f, onClick = onClick) { pressed ->
         Row(
-            Modifier.fillMaxWidth().background(if (pressed) c.dialogPressed else Color.Transparent)
+            Modifier.fillMaxWidth().heightIn(min = 62.dp).background(if (pressed) c.dialogPressed else Color.Transparent)
                 .padding(horizontal = 24.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -201,8 +209,9 @@ internal fun ActionOption(icon: String, title: String, sub: String, link: String
                 PhoneIcon(icon, 14.dp, Color.White, 2.2f)
             }
             Column(Modifier.weight(1f)) {
-                PText(title, PhoneType.rowTitle, maxLines = 1)
-                PText(sub, PhoneType.caption, c.onSurface2)
+                PText(title, PhoneType.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(2.dp))
+                PText(sub, PhoneType.caption, c.onSurface2, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             PText(link, PhoneType.label, c.primary, maxLines = 1)
         }

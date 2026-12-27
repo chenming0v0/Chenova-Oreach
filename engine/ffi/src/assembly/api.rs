@@ -358,6 +358,42 @@ impl Engine {
             ))
         }
     }
+    pub fn media_super_screen_available(&self) -> bool {
+        #[cfg(windows)]
+        {
+            self.windows_assembly()
+                .is_ok_and(|assembly| assembly.super_screen_available())
+        }
+        #[cfg(not(windows))]
+        {
+            false
+        }
+    }
+    pub fn media_super_screen_prepare(&self) -> Result<bool, EngineError> {
+        #[cfg(windows)]
+        {
+            self.windows_assembly()?.prepare_super_screen()
+        }
+        #[cfg(not(windows))]
+        {
+            Ok(false)
+        }
+    }
+    pub fn media_super_screen_start_headless(
+        &self,
+        authorization_id: u64,
+    ) -> Result<String, EngineError> {
+        #[cfg(windows)]
+        {
+            self.windows_assembly()?
+                .start_headless_super_screen(authorization_id)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = authorization_id;
+            Err(error(Code::Unsupported, "当前平台未装配 Windows 超级屏"))
+        }
+    }
     pub fn media_virtual_display_driver_uninstall(
         &self,
         user_confirmed: bool,

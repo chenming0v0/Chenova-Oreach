@@ -4,6 +4,7 @@ package io.github.chenming0v0.oreach.desktop.media.client
 import io.github.chenming0v0.oreach.domain.*
 import java.awt.Canvas
 import java.awt.event.KeyEvent
+import java.awt.event.MouseEvent
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.serialization.json.*
@@ -76,6 +77,38 @@ class DesktopInputMapperTest {
             assertTrue(failures.tryReceive().isFailure)
         } finally { mapper.closeAfterStop() }
     }
+    @Test fun localCursorUsesFrameCoordinatesAndOrdersDragWithoutVideoUpdates() = runBlocking {
+        val canvas = object : Canvas() { override fun isFocusOwner() = true }.apply { setSize(1000, 800) }
+        val events = mutableListOf<JsonObject>()
+        val mapper = DesktopInputMapper(canvas, 42uL, 7uL, 1600, 1200, { raw ->
+            events += Json.parseToJsonElement(raw).jsonObject.getValue("events").jsonArray.map { it.jsonObject }
+        }, { throw it })
+        fun mouse(id: Int, x: Int, y: Int, button: Int) = MouseEvent(canvas, id, 0L, 0, x, y, x, y, 1, false, button)
+        mapper.attach()
+        try {
+            mapper.setPresentation(1280, 720, true)
+            val listener = canvas.mouseListeners.single()
+            listener.mousePressed(mouse(MouseEvent.MOUSE_PRESSED, 100, 400, 1))
+            listener.mouseReleased(mouse(MouseEvent.MOUSE_RELEASED, 100, 400, 1))
+            listener.mousePressed(mouse(MouseEvent.MOUSE_PRESSED, 250, 400, 1))
+            canvas.mouseMotionListeners.single().mouseDragged(mouse(MouseEvent.MOUSE_DRAGGED, 500, 500, 0))
+            listener.mouseReleased(mouse(MouseEvent.MOUSE_RELEASED, 999, 0, 1))
+            mapper.stopAccepting()
+            mapper.drainAndRelease()
+            val buttons = events.indices.filter { events[it]["kind"] == JsonPrimitive("mouse_button") }
+            assertEquals(listOf("down", "up"), buttons.map { events[it].getValue("action").jsonPrimitive.content })
+            val start = events[buttons.first() - 1]
+            val end = events[buttons.last() - 1]
+            assertEquals(JsonPrimitive("mouse_virtual"), start["kind"])
+            assertEquals(250f / 999, start.getValue("x").jsonPrimitive.float, 0.0001f)
+            assertEquals(JsonPrimitive(1280), start["reference_width"])
+            assertEquals(JsonPrimitive("mouse_virtual"), end["kind"])
+            assertEquals(1f - 160f / 1279, end.getValue("x").jsonPrimitive.float, 0.0001f)
+            assertEquals(0f, end.getValue("y").jsonPrimitive.float)
+            assertEquals(JsonPrimitive("release_all"), events.last()["kind"])
+        } finally { mapper.closeAfterStop() }
+    }
+
     @Test fun systemKeyCaptureKeepsWinAndAltCombosButNotSas() {
         val state = SystemKeyCaptureState()
         assertTrue(state.capture(0x5B, down = true, alt = false, ctrl = false, shift = false))

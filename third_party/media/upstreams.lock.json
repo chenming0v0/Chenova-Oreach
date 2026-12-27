@@ -2560,16 +2560,14 @@
   ],
   "integration_files": [
     {
-      "path": "engine/host/windows/upstream/apply_patch.py",
-      "sha256": "1e63783b6d309fab17b89de7089f8062bb6bfd0d32b9502092a30a0014374a76"
+      "path": "engine/host/windows/upstream/apply_patch.py"
     },
     {
       "path": "engine/host/windows/upstream/patch-hashes.json",
       "sha256": "42ebcbe701e569cc3c83d06f908424e2ef53e0f81e919545610997c5ddd9ca45"
     },
     {
-      "path": "engine/host/windows/upstream/stage.py",
-      "sha256": "8c9f9e463edc77baa281390d6476d9abb53bc82cf9ee33cf403919c203ba7122"
+      "path": "engine/host/windows/upstream/stage.py"
     },
     {
       "path": "engine/host/windows/upstream/0001-oreach-controlled-host.patch",
@@ -2606,8 +2604,7 @@
       "source_license": "GPL-3.0-only"
     },
     {
-      "path": "engine/host/android/stage_upstream.py",
-      "sha256": "64f1078511fdbcf7d66ed54d82979833f8c33a5642ba035469db441fef919c34"
+      "path": "engine/host/android/stage_upstream.py"
     },
     {
       "path": "engine/host/android/upstream-hashes.json",
@@ -2642,6 +2639,13 @@
       "component": "sunshine",
       "license": "GPL-3.0-only",
       "source_license": "GPL-3.0-only"
+    },
+    {
+      "path": "engine/host/session-certificate.patch",
+      "target": "src/nvhttp.cpp",
+      "license": "GPL-3.0-only",
+      "component": "sunshine",
+      "source_revision": "738edb646494753fed1a4e4155389ae8e6e11fba"
     }
   ],
   "android_host": {

@@ -34,8 +34,8 @@ class StreamConfigurationHostTest {
         val candidates = EncoderSelection.candidates(1280, 720, 30, 8000000, null)
         assertTrue("云端默认回归要求真实 H264 Surface 编码器", candidates.isNotEmpty())
         for (codec in candidates) {
-            val envelope = EncoderSelection.envelope(codec, 144f)
-            val modes = EncoderSelection.modes(codec, 144f, 0)
+            val envelope = EncoderSelection.envelopes(codec, 1280, 720, 144f).getJSONObject(0)
+            val modes = EncoderSelection.modes(codec, 1280, 720, 144f, 0)
             assertEquals(codec.name, envelope.getString("implementation"))
             for (index in 0 until modes.length()) {
                 val mode = modes.getJSONObject(index)
@@ -46,7 +46,7 @@ class StreamConfigurationHostTest {
                     assertTrue(EncoderSelection.supports(codec, 1280, 720, mode.getInt("fps"), 8000000))
                 }
             }
-            assertEquals(30, EncoderSelection.envelope(codec, 30f).getInt("max_fps"))
+            assertEquals(30, EncoderSelection.envelopes(codec, 1280, 720, 30f).getJSONObject(0).getInt("max_fps"))
             assertNotNull(EncoderSelection.modeReason(codec, 1280, 720, 120, 60f))
             assertNotNull(EncoderSelection.modeReason(codec, 1920, 1080, 30, 144f))
             if (Build.VERSION.SDK_INT < 29) assertEquals(30, envelope.getInt("max_fps"))

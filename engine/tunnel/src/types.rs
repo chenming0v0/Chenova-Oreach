@@ -11,6 +11,8 @@ pub struct Config {
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Snapshot {
     pub logged_in: bool,
+    #[serde(default)]
+    pub login_required: bool,
     pub display_name: String,
     pub login_url: String,
     pub backend_state: String,
@@ -70,6 +72,12 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {}
 
 #[derive(Debug, Deserialize)]
+pub struct UdpStatistics {
+    pub receive_buffer_bytes: u64,
+    pub receive_dropped: u64,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct ReadResult {
     pub count: usize,
     pub from: String,
@@ -85,6 +93,8 @@ pub(crate) struct HandleResult {
 pub(crate) struct Request<'a> {
     pub op: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub address: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub network_state: Option<&'a crate::NetworkState>,
     pub handle: u64,
     pub timeout_ms: u32,
@@ -93,6 +103,8 @@ pub(crate) struct Request<'a> {
     pub config: Option<&'a Config>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auth_key: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hostname: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub peer_id: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -106,12 +118,14 @@ impl<'a> Request<'a> {
     pub fn new(op: &'a str, handle: u64, timeout_ms: u32, cancel_id: u64) -> Self {
         Self {
             network_state: None,
+            address: None,
             op,
             handle,
             timeout_ms,
             cancel_id,
             config: None,
             auth_key: None,
+            hostname: None,
             peer_id: None,
             ip: None,
             network: None,

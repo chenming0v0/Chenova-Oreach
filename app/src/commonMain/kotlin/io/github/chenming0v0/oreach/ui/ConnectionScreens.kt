@@ -19,7 +19,6 @@ import io.github.chenming0v0.oreach.domain.ConnectionStore
 import io.github.chenming0v0.oreach.domain.LinkPhase
 import kotlin.time.Clock
 import kotlin.time.Instant
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 
 internal class ConnectionDraft {
     var targetDeviceId by mutableStateOf("")
@@ -55,7 +54,7 @@ private fun InviteInput(state: ConnectionState, store: ConnectionStore, draft: C
         Input("伙伴的设备 ID", draft.targetDeviceId, { draft.targetDeviceId = it; store.invalidateRoutes() },
             enabled = !state.busy && state.selectedDevice == null && state.deviceChoices.isEmpty())
         state.selectedDevice?.let { device ->
-            Hint("当前设备记录：${device.name} · ${device.profileId?.let { "服务器 $it" } ?: "手动配对"}")
+            Hint("当前设备记录：${device.name} · ${device.profileId?.let { "服务器 $it" } ?: "手动邀请"}")
             Hint(if (device.profileId == io.github.chenming0v0.oreach.domain.TAILSCALE_IDENTITY) "此设备使用真实 Tailnet 身份。" else "连接与监听将核验对应服务器记录中已记住的公钥。")
             Action("改为手动输入其他设备", enabled = !state.busy) { store.selectDevice(null); draft.targetDeviceId = "" }
         }
@@ -77,7 +76,6 @@ private fun InviteInput(state: ConnectionState, store: ConnectionStore, draft: C
         Action("按所选诊断线路连接设备", enabled = state.canStart && state.routeTarget == draft.targetDeviceId.trim() &&
             state.routes.effective(draft.targetDeviceId.trim())?.grant in listOf("diagnostic_echo", "transport_socket"), primary = true) { store.connectTarget(draft.targetDeviceId) }
         if (draft.invite.isBlank()) Hint("也可粘贴伙伴提供的完整邀请，使用无需账号的诊断直连。")
-        if (state.repairAuthorized) Hint("已确认重新配对：下一次握手将验证新身份，成功后请核对公钥并明确记住。")
         var reveal by remember { mutableStateOf(false) }
         Input("连接凭据 · ornova:// 邀请", draft.invite, { draft.invite = it; store.invalidateRoutes() },
             enabled = !state.busy, multiline = reveal, password = !reveal)
@@ -107,9 +105,6 @@ internal fun SessionPanel(state: ConnectionState, store: ConnectionStore, draft:
         if (state.phase == LinkPhase.Connected) {
             state.authenticatedPeer?.let { peer ->
                 SelectableValue("已认证 Ed25519 公钥", peer.publicKey)
-                Hint(if (peer.remembered) "已记住此设备身份，后续连接将核验此公钥。" else "本次身份已通过加密握手认证。请与伙伴核对公钥，再选择是否记住。")
-                if (!peer.remembered) Action(if (peer.replacesPublicKey != null) "记住新身份并替换原配对" else "记住此设备身份",
-                    enabled = !state.busy) { store.rememberPeer() }
             }
             Hint("传输路径：${state.activeRouteName ?: "等待引擎报告"}")
             Input("探测消息（最多 495 字节）", draft.message, { draft.message = it }, enabled = !state.busy)
@@ -117,29 +112,16 @@ internal fun SessionPanel(state: ConnectionState, store: ConnectionStore, draft:
             LatencyValue(state.latency, Clock.System.now().toEpochMilliseconds())
             state.probeReply?.let { SelectableValue("已校验回包内容", it) }
         }
-        state.pairingConflict?.let { conflict ->
-            Hint("${conflict.device.name} 的身份与已记住的公钥不一致。请先向伙伴核实身份变更。")
-            SelectableValue("原配对公钥", conflict.publicKey)
-            if (!state.repairAuthorized) Action("重新配对此设备", enabled = !state.busy) { store.requestRepair() }
-        }
         if (state.phase == LinkPhase.MediaAuthorized) {
             Hint("远控授权已建立；播放状态请查看远控卡片。")
             state.authenticatedPeer?.let { peer ->
                 SelectableValue("已认证 Ed25519 公钥", peer.publicKey)
-                if (!peer.remembered) Action("核对并记住设备身份", enabled = !state.busy) { store.rememberPeer() }
             }
         }
         if (state.phase == LinkPhase.Idle) Hint("选择同账号设备，查询线路后即可连接。")
         if (state.canStop) Action(if (state.busy) "取消并关闭连接" else "断开 / 停止监听") { store.disconnect() }
         if (state.phase == LinkPhase.Stopping) Hint("正在等待原生请求结束并释放资源，请稍候。")
         Action("重新读取引擎状态", enabled = !state.busy) { store.reload() }
-    }
-    OverlayDialog(show = state.repairConfirmation, title = "确认重新配对", onDismissRequest = { store.cancelRepair() }) {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Hint("确认已向伙伴核实身份变更后，将关闭当前连接并允许下一次握手使用新身份。旧公钥会保留到新身份认证成功且你选择记住。")
-            Action("已核实，确认重新配对", primary = true) { store.confirmRepair() }
-            Action("保留原配对") { store.cancelRepair() }
-        }
     }
 }
 

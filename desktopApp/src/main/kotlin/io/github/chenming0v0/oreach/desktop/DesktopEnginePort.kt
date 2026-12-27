@@ -40,9 +40,7 @@ internal class DesktopEnginePort private constructor(
         require(operation != "export_identity") { "身份导出仅允许通过本地安全存储路径。" }
         borrow { it.request(operation, payload) }
     }
-    internal suspend fun manageVirtualDisplayDriver(install: Boolean) = mediaCall {
-        if (install) it.mediaVirtualDisplayDriverInstall(true) else it.mediaVirtualDisplayDriverUninstall(true)
-    }
+    internal suspend fun prepareSuperScreen(): Boolean = mediaCall { it.mediaSuperScreenPrepare() }
     override fun shutdown() = synchronized(shutdownGate) shutdown@{
         synchronized(monitor) { if (closed) return@shutdown; closing = true }
         // 先唤醒并join原生工作；失败保留绑定对象和HWND，下一次关闭可重试。

@@ -22,6 +22,16 @@ impl Features {
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct DisplayCatalogFrame {
+    pub schema: String,
+    pub version: StreamSchemaVersion,
+    pub session_id: String,
+    pub generation: Generation,
+    pub wire_media_id: WireMediaId,
+    pub catalog: StreamDisplayCatalog,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Envelope {
     pub schema: String,
     pub version: StreamSchemaVersion,
@@ -42,8 +52,17 @@ pub(crate) enum ResultStatus {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Body {
+    SetBitrate {
+        budget_kbps: u32,
+    },
+    BitrateReply {
+        budget_kbps: u32,
+        result: super::bitrate::BitrateResult,
+    },
     Prepare {
         options: StreamOptions,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        display_id: Option<String>,
     },
     Ready {
         permit_id: StreamRequestId,
@@ -58,6 +77,8 @@ pub(crate) enum Body {
         permit_id: StreamRequestId,
         old_host_joined: bool,
         route_revision: StreamRevision,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        display: Option<DisplayInfo>,
     },
     Receipt {
         permit_id: StreamRequestId,
@@ -126,7 +147,16 @@ impl Envelope {
             && self.from_stream_revision == other.from_stream_revision
             && self.to_stream_revision == other.to_stream_revision
     }
+    pub fn is_bitrate(&self) -> bool {
+        matches!(
+            self.body,
+            Body::SetBitrate { .. } | Body::BitrateReply { .. }
+        )
+    }
     pub fn for_role(&self, role: MediaRole) -> bool {
+        if self.is_bitrate() {
+            return matches!(self.body, Body::SetBitrate { .. }) == (role == MediaRole::Host);
+        }
         match role {
             MediaRole::Host => matches!(
                 self.body,
@@ -163,12 +193,21 @@ pub(crate) fn decode(bytes: &[u8], profile: StreamControlProfile) -> MediaResult
             let features: Features = serde_json::from_slice(bytes).map_err(|_| invalid())?;
             Ok(ControlMessage::Features(features))
         }
+        Some("oreach.media.displays") => {
+            let frame = serde_json::from_slice(bytes).map_err(|_| invalid())?;
+            Ok(ControlMessage::Displays(frame))
+        }
         Some("oreach.stream-control") => {
             let message: Envelope = serde_json::from_slice(bytes).map_err(|_| invalid())?;
-            if message.to_stream_revision <= message.from_stream_revision {
+            let valid_revision = if message.is_bitrate() {
+                message.to_stream_revision == message.from_stream_revision
+            } else {
+                message.to_stream_revision > message.from_stream_revision
+            };
+            if !valid_revision {
                 return Err(invalid());
             }
-            if let Body::Prepare { options } = &message.body {
+            if let Body::Prepare { options, .. } = &message.body {
                 options.validate()?;
             }
             Ok(ControlMessage::Stream(message))

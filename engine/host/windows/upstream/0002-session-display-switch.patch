@@ -1,0 +1,521 @@
+--- a/src/display_device.cpp
++++ b/src/display_device.cpp
+@@ -30,6 +30,7 @@
+
+ // platform-specific includes
+ #ifdef _WIN32
++  #include "oreach_stream_change.h"
+   #include <display_device/windows/settings_manager.h>
+   #include <display_device/windows/win_api_layer.h>
+   #include <display_device/windows/win_display_device.h>
+@@ -931,6 +932,8 @@
+
+   std::string map_output_name(const std::string &output_name) {
+ #ifdef _WIN32
++    auto controlled_output = oreach::stream_change::display_override();
++    if (!controlled_output.empty()) return controlled_output;
+     // Oreach 只传 EnumDisplayDevicesW 返回的活动 GDI 输出；DXGI 原生使用该名称。
+     if (output_name.starts_with(R"(\\.\DISPLAY)")) {
+       return output_name;
+--- a/src/oreach_stream_change.cpp
++++ b/src/oreach_stream_change.cpp
+@@ -39,6 +39,8 @@
+       std::optional<std::uint32_t> launch_id;
+     };
+     std::mutex mutex;
++    std::mutex display_mutex;
++    std::string selected_display;
+     HANDLE pipe = INVALID_HANDLE_VALUE;
+     std::string instance;
+     json context = nullptr;
+@@ -88,17 +90,17 @@
+     }
+     bool options_valid(const json &o) {
+       if (!fields(o, {"width", "height", "fps", "bitrate_kbps", "codec", "bit_depth", "hdr", "audio", "packet_size"})) return false;
+-      if (o.at("width") != 1280 || o.at("height") != 720 || o.at("codec") != "h264" ||
++      if (!positive(o.at("width")) || o.at("width") > 8192 || !positive(o.at("height")) || o.at("height") > 8192 || o.at("codec") != "h264" ||
+           o.at("bit_depth") != 8 || o.at("hdr") != false || !positive(o.at("fps")) ||
+           !positive(o.at("bitrate_kbps")) || !positive(o.at("packet_size"))) return false;
+       const auto budget = o.at("bitrate_kbps").get<std::uint64_t>();
+       const auto fps = o.at("fps").get<std::uint64_t>();
+       if (budget < 2000 || budget > 500000 || std::find(rates.begin(), rates.end(), fps) == rates.end()) return false;
+       if (!current || o.at("packet_size") != current->options.at("packet_size")) return false;
+       // 静音不改变GameStream双声道格式；公共manager另核不可变audio选项。
+       if (o.at("audio") != "stereo" && o.at("audio") != "muted") return false;
+       video::config_t candidate {};
+-      candidate.width = 1280; candidate.height = 720; candidate.framerate = static_cast<int>(fps);
++      candidate.width = o.at("width").get<int>(); candidate.height = o.at("height").get<int>(); candidate.framerate = static_cast<int>(fps);
+       return oreach::supports(candidate);
+     }
+     json reply(const json &r, const char *status, json error = nullptr) {
+@@ -123,13 +125,19 @@
+             !positive(r.at("generation")) || !positive(r.at("wire_media_id")) || r.at("stream_revision") != 1 ||
+             (!context.is_null() && context != r)) return rejected(r);
+         context = r;
+-        return reply(r, "pending");
++        auto response = reply(r, "pending");
++        response["display_switch"] = true;
++        return response;
+       }
+       const bool arm = kind == "arm";
+       bool shape = arm ? fields(r, {"schema", "version", "kind", "session_id", "generation", "wire_media_id", "request_id",
+         "from_stream_revision", "to_stream_revision", "permit_id", "old_session_serial", "options"}) :
+         fields(r, {"schema", "version", "kind", "session_id", "generation", "wire_media_id", "request_id",
+         "from_stream_revision", "to_stream_revision", "permit_id", "old_session_serial"});
++      if (kind == "select_display") {
++        shape = fields(r, {"schema", "version", "kind", "session_id", "generation", "wire_media_id", "request_id",
++          "from_stream_revision", "to_stream_revision", "permit_id", "old_session_serial", "display_id"});
++      }
+       if (!shape || !matches_context(r) || !hex(r.at("request_id")) || !hex(r.at("permit_id")) ||
+           !positive(r.at("from_stream_revision")) || !positive(r.at("to_stream_revision")) ||
+           !positive(r.at("old_session_serial"))) return rejected(r);
+@@ -164,6 +172,17 @@
+         transaction->armed = true;
+         return reply(r, "joined_and_armed");
+       }
++      if (kind == "select_display") {
++        if (!transaction->armed || transaction->finished || launch || transaction->launch_id ||
++            !current || !current->joined || current->serial != r.at("old_session_serial") || !r.at("display_id").is_string()) return rejected(r);
++        const auto output = r.at("display_id").get<std::string>();
++        constexpr std::string_view prefix = R"(\\.\DISPLAY)";
++        if (!output.starts_with(prefix) || output.size() <= prefix.size() || output.size() > prefix.size() + 4 ||
++            !std::all_of(output.begin() + prefix.size(), output.end(), [](char c) { return c >= '0' && c <= '9'; })) return rejected(r);
++        std::lock_guard display_lock {display_mutex};
++        selected_display = output;
++        return reply(r, "display_selected");
++      }
+       if (kind == "query") return reply(r, transaction->armed ? "joined_and_armed" : "prepared");
+       if (kind == "finish") {
+         if (!transaction->armed || !current || current->joined || current->disconnected || current->failed ||
+@@ -174,6 +193,11 @@
+       }
+       return rejected(r);
+     }
++  }
++
++  std::string display_override() {
++    std::lock_guard lock {display_mutex};
++    return selected_display;
+   }
+
+   bool managed() { return managed_flag.load(); }
+--- a/src/oreach_stream_change.h
++++ b/src/oreach_stream_change.h
+@@ -11,6 +11,7 @@
+ namespace oreach::stream_change {
+   // 控制消息只由RTSP owner消费；输入reset和join沿用原session生命周期。
+   bool open_control();
++  std::string display_override();
+   bool managed();
+   bool poll_control(const std::function<bool(std::uint64_t)> &drain);
+   void close_control();
+--- a/src/oreach_stream_modes.h
++++ b/src/oreach_stream_modes.h
+@@ -1,7 +1,10 @@
+ // SPDX-License-Identifier: AGPL-3.0-only
+ #pragma once
+ #include <array>
++#include <algorithm>
+ #include <mutex>
++#include <map>
++#include <vector>
+ #include <nlohmann/json.hpp>
+ #include "logging.h"
+ #include "oreach_encode_observation.h"
+@@ -14,7 +17,10 @@
+   struct mode_table_t {
+     std::uint64_t round = 0;
+     std::string output, adapter, encoder, backend;
+-    std::array<bool, 5> accepted {};
++    std::map<std::pair<int, int>, std::array<bool, 5>> accepted;
++    bool baseline() const {
++      return std::any_of(accepted.begin(), accepted.end(), [](const auto &entry) { return entry.second.front(); });
++    }
+     bool complete = false;
+   };
+   inline mode_table_t modes;
+@@ -26,13 +32,13 @@
+   inline void stream_event(nlohmann::json event) {
+     BOOST_LOG(info) << "OREACH_STREAM_CONFIG_V1 " << event.dump();
+   }
+-  inline std::uint64_t begin_probe(const std::string &output) {
++  inline std::uint64_t begin_probe(const std::string &output, std::size_t count) {
+     std::lock_guard lock {evidence_mutex};
+     const auto round = modes.round + 1;
+     modes = {};
+     modes.round = round;
+     modes.output = output;
+-    probe_event({{"event", "begin"}, {"round", round}, {"output", output}, {"count", rates.size()}});
++    probe_event({{"event", "begin"}, {"round", round}, {"output", output}, {"count", count}});
+     return round;
+   }
+   inline void end_probe(mode_table_t table, bool complete, int count) {
+@@ -40,21 +46,22 @@
+     if (table.round != modes.round) {
+       return;
+     }
+-    table.complete = complete && count == rates.size() && table.accepted[0];
++    table.complete = complete && count == table.accepted.size() * rates.size() && table.baseline();
+     modes = table;
+     probe_event({{"event", "end"}, {"round", table.round}, {"output", table.output},
+                  {"adapter", table.adapter}, {"encoder", table.encoder}, {"backend", table.backend},
+-                 {"count", count}, {"complete", complete}, {"baseline", table.accepted[0]}});
++                 {"count", count}, {"complete", complete}, {"baseline", table.baseline()}});
+   }
+   inline bool supports_locked(const video::config_t &config) {
+-    if (!modes.complete || config.width != 1280 || config.height != 720 ||
++    const auto size = modes.accepted.find({config.width, config.height});
++    if (!modes.complete || size == modes.accepted.end() ||
+         config.videoFormat != 0 || config.dynamicRange != 0 || config.chromaSamplingType != 0 ||
+         (config.framerateX100 != 0 && config.framerateX100 != config.framerate * 100)) {
+       return false;
+     }
+     for (std::size_t i = 0; i < rates.size(); ++i) {
+       if (config.framerate == rates[i]) {
+-        return modes.accepted[i];
++        return size->second[i];
+       }
+     }
+     return false;
+--- a/src/video.cpp
++++ b/src/video.cpp
+@@ -3716,13 +3716,45 @@
+   }
+
+   // 只验证原算法最终选定的 H.264 后端，不修改其能力标志或回退优先级。
+-  int probe_stream_modes(std::uint64_t round, const std::string &output) {
++  // 按当前输出、兼容尺寸和其它活动屏的顺序探测，使切屏也能在释放旧流前核验。
++  using stream_sizes_t = std::vector<std::pair<int, int>>;
++  stream_sizes_t stream_sizes(const std::string &output) {
++    stream_sizes_t sizes;
++    auto add = [&](int width, int height) {
++      const auto size = std::pair {width, height};
++      if (width > 0 && width <= 8192 && height > 0 && height <= 8192 &&
++          std::find(sizes.begin(), sizes.end(), size) == sizes.end()) sizes.push_back(size);
++    };
++    auto add_output = [&](const char *name) {
++      DEVMODEA mode {};
++      mode.dmSize = sizeof(mode);
++      if (EnumDisplaySettingsExA(name, ENUM_CURRENT_SETTINGS, &mode, 0)) add(mode.dmPelsWidth, mode.dmPelsHeight);
++    };
++    add_output(output.c_str());
++    add(1280, 720);
++    for (DWORD i = 0; i < 64; ++i) {
++      DISPLAY_DEVICEA device {};
++      device.cb = sizeof(device);
++      if (!EnumDisplayDevicesA(nullptr, i, &device, 0)) break;
++      if ((device.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) && !(device.StateFlags & DISPLAY_DEVICE_MIRRORING_DRIVER)) add_output(device.DeviceName);
++    }
++    // 独占超级屏期间物理输出暂时消失，保留本进程已见的尺寸供切回前实际试编。
++    static stream_sizes_t previous;
++    for (const auto &size : previous) {
++      if (sizes.size() >= 65) break;
++      add(size.first, size.second);
++    }
++    previous = sizes;
++    return sizes;
++  }
++
++  int probe_stream_modes(std::uint64_t round, const std::string &output, const stream_sizes_t &sizes) {
+     oreach::mode_table_t table;
+     table.round = round;
+     table.output = output;
+     config_t config {};
+-    config.width = 1280;
+-    config.height = 720;
++    config.width = sizes.front().first;
++    config.height = sizes.front().second;
+     config.bitrate = 8000;
+     config.slicesPerFrame = 1;
+     config.numRefFrames = 1;
+@@ -3737,44 +3769,48 @@
+     const auto deadline = std::chrono::steady_clock::now() + 15s;
+     bool identity_stable = true;
+     for (std::size_t i = 0; i < oreach::rates.size(); ++i) {
+-      config.framerate = oreach::rates[i];
+-      std::shared_ptr<platf::display_t> disp;
+-      oreach::encode_observation_t actual;
+-      const char *stage = "deadline";
+-      bool accepted = false;
+-      if (std::chrono::steady_clock::now() < deadline) {
+-        stage = "display";
+-        reset_display(disp, encoder->platform_formats->dev_type, output, config);
+-        if (disp && (disp->output_name != output ||
+-            (!table.adapter.empty() && disp->oreach_adapter != table.adapter))) {
+-          identity_stable = false;
+-        }
+-        if (disp && disp->output_name == output && !disp->oreach_adapter.empty()) {
+-          if (table.adapter.empty()) table.adapter = disp->oreach_adapter;
+-          stage = "identity";
+-          if (disp->oreach_adapter == table.adapter) {
+-            accepted = validate_config(disp, *encoder, config, &actual, &stage) >= 0;
+-            if (accepted && (actual.width != config.width || actual.height != config.height ||
+-                actual.fps_den <= 0 || actual.fps_num != config.framerate * actual.fps_den || actual.bitrate_bps <= 0)) {
+-              accepted = false;
+-              stage = "configuration";
++      for (const auto &size : sizes) {
++        config.framerate = oreach::rates[i];
++        config.width = size.first;
++        config.height = size.second;
++        std::shared_ptr<platf::display_t> disp;
++        oreach::encode_observation_t actual;
++        const char *stage = "deadline";
++        bool accepted = false;
++        if (std::chrono::steady_clock::now() < deadline) {
++          stage = "display";
++          reset_display(disp, encoder->platform_formats->dev_type, output, config);
++          if (disp && (disp->output_name != output ||
++              (!table.adapter.empty() && disp->oreach_adapter != table.adapter))) {
++            identity_stable = false;
++          }
++          if (disp && disp->output_name == output && !disp->oreach_adapter.empty()) {
++            if (table.adapter.empty()) table.adapter = disp->oreach_adapter;
++            stage = "identity";
++            if (disp->oreach_adapter == table.adapter) {
++              accepted = validate_config(disp, *encoder, config, &actual, &stage) >= 0;
++              if (accepted && (actual.width != config.width || actual.height != config.height ||
++                  actual.fps_den <= 0 || actual.fps_num != config.framerate * actual.fps_den || actual.bitrate_bps <= 0)) {
++                accepted = false;
++                stage = "configuration";
++              }
+             }
+           }
+         }
+-      }
+-      if (std::chrono::steady_clock::now() >= deadline) {
+-        accepted = false;
+-        stage = "deadline";
+-      }
+-      table.accepted[i] = accepted;
+-      oreach::probe_event({{"event", "tuple"}, {"round", round}, {"output", output},
+-          {"adapter", disp ? disp->oreach_adapter : ""}, {"encoder", table.encoder}, {"backend", table.backend},
+-          {"width", config.width}, {"height", config.height}, {"fps", config.framerate},
+-          {"bit_depth", 8}, {"hdr", false}, {"accepted", accepted}, {"stage", stage},
+-          {"bitrate_bps", actual.bitrate_bps}});
+-    }
+-    oreach::end_probe(table, identity_stable, oreach::rates.size());
+-    return identity_stable && table.accepted[0] ? 0 : -1;
++        if (std::chrono::steady_clock::now() >= deadline) {
++          accepted = false;
++          stage = "deadline";
++        }
++        table.accepted[size][i] = accepted;
++        oreach::probe_event({{"event", "tuple"}, {"round", round}, {"output", output},
++            {"adapter", disp ? disp->oreach_adapter : ""}, {"encoder", table.encoder}, {"backend", table.backend},
++            {"width", config.width}, {"height", config.height}, {"fps", config.framerate},
++            {"bit_depth", 8}, {"hdr", false}, {"accepted", accepted}, {"stage", stage},
++            {"bitrate_bps", actual.bitrate_bps}});
++      }
++    }
++    oreach::end_probe(table, identity_stable, sizes.size() * oreach::rates.size());
++    return identity_stable && table.baseline() ? 0 : -1;
+   }
+
+   bool oreach_stream_mode_supported(const config_t &config) {
+@@ -3786,7 +3822,8 @@
+     std::unique_lock probe_lock {oreach::probe_mutex, std::try_to_lock};
+     if (!probe_lock.owns_lock() || rtsp_stream::session_count() != 0) return -1;
+     const auto output = display_device::map_output_name(config::video.output_name);
+-    const auto round = oreach::begin_probe(output);
++    const auto sizes = stream_sizes(output);
++    const auto round = oreach::begin_probe(output, sizes.size() * oreach::rates.size());
+     auto probe_failure = util::fail_guard([&]() {
+       oreach::mode_table_t failed;
+       failed.round = round;
+@@ -3803,7 +3840,7 @@
+
+     // Legacy settings are read at startup. Cache their results alongside the modern probe.
+     if (is_encoder_probe_cacheable(chosen_encoder) && !platf::needs_encoder_reenumeration()) {
+-      const auto result = probe_stream_modes(round, output);
++      const auto result = probe_stream_modes(round, output, sizes);
+       probe_failure.disable();
+       return result;
+     }
+@@ -4061,7 +4098,7 @@
+       modes.h263p = 1;
+     }
+
+-    const auto result = probe_stream_modes(round, output);
++    const auto result = probe_stream_modes(round, output, sizes);
+     probe_failure.disable();
+     return result;
+   }
+--- a/src/oreach_stream_change.h
++++ b/src/oreach_stream_change.h
+@@ -15,0 +16,2 @@
++  bool bitrate_pending();
++  void apply_bitrate(std::uint64_t serial, const std::function<int(int)> &apply);
+--- a/src/oreach_stream_change.cpp
++++ b/src/oreach_stream_change.cpp
+@@ -11,0 +12,2 @@
++#include <condition_variable>
++#include "config.h"
+@@ -41,0 +44,8 @@
++    struct bitrate_request_t {
++      std::uint64_t serial;
++      int budget, target, accepted = 0;
++      bool done = false;
++    };
++    std::shared_ptr<bitrate_request_t> bitrate_request;
++    std::condition_variable bitrate_changed;
++    std::atomic<bool> bitrate_waiting {false};
+@@ -129,0 +140 @@
++        response["live_bitrate"] = true;
+@@ -130,0 +142,23 @@
++      }
++      if (kind == "set_bitrate") {
++        if (!fields(r, {"schema", "version", "kind", "session_id", "generation", "wire_media_id", "request_id", "stream_revision", "budget_kbps"}) ||
++            !matches_context(r) || !hex(r.at("request_id")) || !positive(r.at("budget_kbps")) ||
++            r.at("budget_kbps") < 2000 || r.at("budget_kbps") > 500000 || !current || fatal || current->joined ||
++            current->failed || current->disconnected || current->revision != r.at("stream_revision") ||
++            (transaction && !transaction->finished && !transaction->aborted)) return rejected(r);
++        const int budget = r.at("budget_kbps").get<int>();
++        int target = budget;
++        if (config::stream.fec_percentage <= 80) target /= 100.f / (100 - config::stream.fec_percentage);
++        target -= std::min(current->options.at("audio_budget").get<int>(), target / 5);
++        target -= std::min(500, target / 10);
++        if (config::video.max_bitrate > 0) target = std::min(target, config::video.max_bitrate);
++        auto request = std::make_shared<bitrate_request_t>(bitrate_request_t {current->serial, budget, target});
++        bitrate_request = request;
++        bitrate_waiting.store(true);
++        const bool done = bitrate_changed.wait_for(lock, std::chrono::seconds(2), [&] { return request->done; });
++        bitrate_waiting.store(false);
++        bitrate_request.reset();
++        if (!done) return rejected(r);
++        auto result = reply(r, request->accepted > 0 ? "applied" : "unsupported");
++        result["encoder_kbps"] = request->accepted;
++        return result;
+@@ -195,0 +230,18 @@
++  }
++
++  bool bitrate_pending() { return bitrate_waiting.load(std::memory_order_relaxed); }
++
++  void apply_bitrate(std::uint64_t serial, const std::function<int(int)> &apply) {
++    std::unique_lock lock {mutex};
++    auto request = bitrate_request;
++    if (!request || serial != request->serial || !bitrate_waiting.exchange(false)) return;
++    lock.unlock();
++    const int accepted = apply(request->target);
++    lock.lock();
++    if (current && current->serial == serial && !current->disconnected && !current->joined && accepted > 0) {
++      current->options["bitrate_kbps"] = request->budget;
++      current->options["encoder_bitrate_kbps"] = accepted;
++      request->accepted = accepted;
++    }
++    request->done = true;
++    bitrate_changed.notify_one();
+@@ -282,0 +335 @@
++      {"audio_budget", (config.audio.flags[audio::config_t::HIGH_QUALITY] ? 256 : 96) * config.audio.channels},
+--- a/src/nvenc/nvenc_encoder.h
++++ b/src/nvenc/nvenc_encoder.h
+@@ -56,0 +57 @@
++    virtual bool set_live_bitrate(int kbps) = 0;
+--- a/src/nvenc/nvenc_base.h
++++ b/src/nvenc/nvenc_base.h
+@@ -74,0 +75 @@
++    bool set_live_bitrate(int kbps) override;
+@@ -93,0 +95,4 @@
++
++  private:
++    NV_ENC_INITIALIZE_PARAMS live_init {};
++    NV_ENC_CONFIG live_config {};
+--- a/src/nvenc/nvenc_base.cpp
++++ b/src/nvenc/nvenc_base.cpp
+@@ -678,0 +679,3 @@
++    live_init = init_params;
++    live_init.encodeConfig = nullptr;
++    live_config = enc_config;
+@@ -684,0 +688,21 @@
++    return true;
++  }
++
++  bool nvenc_base::set_live_bitrate(int kbps) {
++    if (!encoder || !live_config.rcParams.averageBitRate || !nvenc->nvEncReconfigureEncoder ||
++        !get_encoder_cap(live_init.encodeGUID, NV_ENC_CAPS_SUPPORT_DYN_BITRATE_CHANGE)) return false;
++    auto config = live_config;
++    const auto bps = static_cast<std::uint32_t>(kbps) * 1000;
++    auto scale = [&](std::uint32_t value) {
++      return static_cast<std::uint32_t>(static_cast<std::uint64_t>(value) * bps / live_config.rcParams.averageBitRate);
++    };
++    config.rcParams.averageBitRate = bps;
++    config.rcParams.maxBitRate = scale(config.rcParams.maxBitRate);
++    config.rcParams.vbvBufferSize = scale(config.rcParams.vbvBufferSize);
++    config.rcParams.vbvInitialDelay = scale(config.rcParams.vbvInitialDelay);
++    NV_ENC_RECONFIGURE_PARAMS change {.version = NV_ENC_RECONFIGURE_PARAMS_VER};
++    change.reInitEncodeParams = live_init;
++    change.reInitEncodeParams.encodeConfig = &config;
++    if (nvenc_failed(nvenc->nvEncReconfigureEncoder(encoder, &change))) return false;
++    live_config = config;
++    oreach_observed.bitrate_bps = bps;
+--- a/src/video.h
++++ b/src/video.h
+@@ -632 +632,2 @@
+-    std::vector<replace_t> *replacements = nullptr;  ///< Optional encoded-byte substitutions applied before packetization.
++    // 已入队的关键帧自己持有参数集，编码器换档后仍可安全发送。
++    std::vector<std::pair<std::string, std::string>> replacements;
+--- a/src/stream.cpp
++++ b/src/stream.cpp
+@@ -1654,4 +1654,2 @@
+-      if (packet->is_idr() && packet->replacements) {
+-        for (auto &replacement : *packet->replacements) {
+-          auto frame_old = replacement.old;
+-          auto frame_new = replacement._new;
++      if (packet->is_idr()) {
++        for (const auto &[frame_old, frame_new] : packet->replacements) {
+--- a/src/video.cpp
++++ b/src/video.cpp
+@@ -626,0 +627,2 @@
++
++    bool set_live_bitrate(int kbps) { return device->nvenc->set_live_bitrate(kbps); }
+@@ -2143 +2145,3 @@
+-      packet->replacements = &session.replacements;
++      if (packet->is_idr()) {
++        for (const auto &rule : session.replacements) packet->replacements.emplace_back(rule.old, rule._new);
++      }
+@@ -2715 +2719 @@
+-      const config_t &config, int width, int height, std::unique_ptr<platf::encode_device_t> device, stream::session_t *channel_data) {
++      config_t config, int width, int height, std::unique_ptr<platf::encode_device_t> device, stream::session_t *channel_data) {
+@@ -2717,0 +2722 @@
++    config.bitrate = stream::video_protection(*channel_data)->current_kbps();
+@@ -2733,0 +2739,33 @@
++  }
++
++  std::unique_ptr<platf::encode_device_t> make_encode_device(platf::display_t &, const encoder_t &, const config_t &);
++
++  void tune_stream_bitrate(std::unique_ptr<encode_session_t> &session, config_t &config, platf::display_t &display,
++      const encoder_t &encoder, platf::img_t *image, stream::session_t *channel) {
++    auto &protection = *stream::video_protection(*channel);
++    auto set_encoder = [&](int kbps) -> int {
++      if (auto nv = dynamic_cast<nvenc_encode_session_t *>(session.get()); nv && nv->set_live_bitrate(kbps)) {
++        config.bitrate = kbps;
++        return kbps;
++      }
++      // 新编码器准备好同一张画面后才替换旧编码器，RTP 帧号继续递增。
++      if (!image) return 0;
++      auto next = config;
++      next.bitrate = kbps;
++      auto device = make_encode_device(display, encoder, next);
++      if (!device) return 0;
++      auto candidate = make_encode_session(&display, encoder, next, image->width, image->height, std::move(device));
++      if (!candidate || candidate->convert(*image)) return 0;
++      const auto actual = observe_encode_session(*candidate);
++      if (actual.bitrate_bps <= 0) return 0;
++      candidate->request_idr_frame();
++      session.swap(candidate);
++      config = next;
++      return static_cast<int>((actual.bitrate_bps + 999) / 1000);
++    };
++    if (oreach::stream_change::bitrate_pending()) {
++      oreach::stream_change::apply_bitrate(stream::session::oreach_serial(*channel), [&](int normal) {
++        return protection.manual(normal, set_encoder);
++      });
++    }
++    if (protection.tune(set_encoder)) session->request_idr_frame();
+@@ -2802,0 +2841 @@
++    std::shared_ptr<platf::img_t> latest_image;
+@@ -2825,0 +2865 @@
++          latest_image = img;
+@@ -2849,0 +2890 @@
++      tune_stream_bitrate(session, config, *disp, encoder, latest_image.get(), channel_data);
+@@ -3135,0 +3177 @@
++          tune_stream_bitrate(pos->session, ctx->config, *disp, encoder, captured_image ? captured_image.get() : img.get(), ctx->channel_data);

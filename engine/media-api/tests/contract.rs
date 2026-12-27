@@ -23,7 +23,6 @@ fn examples_match_rust_dtos() {
             "HostPrepareRequest" => roundtrip::<HostPrepareRequest>(value),
             "ClientStartRequest" => roundtrip::<ClientStartRequest>(value),
             "OperationAccepted" => roundtrip::<OperationAccepted>(value),
-            "PairingPin" => roundtrip::<PairingPin>(value),
             "InputBatchRequest" => {
                 let decoded: InputBatchRequest = serde_json::from_value(value.clone()).unwrap();
                 decoded.validate().unwrap();
@@ -57,7 +56,7 @@ fn examples_match_rust_dtos() {
 }
 
 #[test]
-fn reject_bad_version_zero_id_missing_nullable_and_pin() {
+fn reject_bad_version_zero_id_and_missing_nullable() {
     assert!(serde_json::from_value::<VersionRequest>(json!({"schema_version":2})).is_err());
     assert!(serde_json::from_value::<MediaTarget>(
         json!({"schema_version":1,"media_id":0,"generation":1})
@@ -67,10 +66,6 @@ fn reject_bad_version_zero_id_missing_nullable_and_pin() {
     assert!(
         serde_json::from_value::<VersionRequest>(json!({"schema_version":1,"pointer":1})).is_err()
     );
-    for pin in ["123", "12345", "１２３４", "a234"] {
-        assert!(SecretPin::new(pin.into()).is_err());
-    }
-    assert!(!format!("{:?}", SecretPin::new("1234".into()).unwrap()).contains("1234"));
 }
 
 #[test]
@@ -187,7 +182,9 @@ fn lease_revocation_and_attempt_generation_are_enforced() {
         media_id: context.wire_media_id,
         generation: context.generation,
         attempt_id: "a1".into(),
-        payload: PairingPayload::Armed {},
+        payload: PairingPayload::Armed {
+            server_certificate: "test-certificate".into(),
+        },
     };
     message.validate_for(&lease, &context, "a1").unwrap();
     assert!(message.validate_for(&lease, &context, "a2").is_err());

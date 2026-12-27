@@ -171,6 +171,8 @@ fn unsupported_options_do_not_change_the_original_start_contract() {
     changed.options.width = 1920;
     changed.options.height = 1080;
     changed.options.validate().unwrap();
+    assert!(changed.supported_options(&request.options));
+    changed.options.width = 0;
     assert!(!changed.supported_options(&request.options));
     assert_eq!(
         StreamControlProfile::default(),

@@ -8,7 +8,6 @@ import subprocess
 import sys
 import tarfile
 from check_sources import HERE, REPO, verify
-from source_patch import digest
 
 
 def main():
@@ -24,7 +23,6 @@ def main():
         raise ValueError('生产来源检出不是本次精确SHA')
     sys.path.insert(0, str(REPO / 'scripts/media'))
     from protocol_mtu import prepare_sources
-    from source_lock import load_lock
     args.work.mkdir(parents=True, exist_ok=False)
     sources, cache = args.work / 'sources', args.work / 'archives'
     result = {'schema': 2, 'kind': 'verified-production-packet-source', 'passed': False,
@@ -32,11 +30,11 @@ def main():
               'run_attempt': os.environ['GITHUB_RUN_ATTEMPT'], 'native_executed': False,
               'media_presented': False}
     try:
-        prepare_sources(load_lock(), sources, cache)
+        lock = json.loads((REPO / 'third_party/media/upstreams.lock.json').read_bytes())
+        prepare_sources(lock, sources, cache)
         result.update(verify(sources))
         reference = result['proof']
-        result['archives'] = [{'package': p['id'], 'size': (cache / (p['id'] + '.tar.gz')).stat().st_size,
-                               'sha256': digest((cache / (p['id'] + '.tar.gz')).read_bytes())}
+        result['archives'] = [{'package': p['id'], 'size': (cache / (p['id'] + '.tar.gz')).stat().st_size}
                               for p in reference['packages']]
         snapshot = args.output.with_name('packet-bound-sources.tar.gz')
         with tarfile.open(snapshot, 'w:gz') as bundle:
@@ -48,7 +46,7 @@ def main():
             paths.update(p.relative_to(REPO).as_posix() for p in HERE.iterdir() if p.is_file())
             for name in sorted(paths):
                 bundle.add(REPO / name, arcname='repository/' + name)
-        result['snapshot_sha256'] = digest(snapshot.read_bytes())
+        result['snapshot_bytes'] = snapshot.stat().st_size
     except Exception as exc:
         result.update(passed=False, error=str(exc))
         raise

@@ -59,6 +59,21 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
         if (ready is UiResult.Unavailable) ready else tunnelOperation { tunnels.loginAuthKey(action.key) }
     }
     UiAction.LogoutTailscale -> tunnelOperation { tunnels.logout() }
+    is UiAction.RenameTailscale -> tunnelOperation { tunnels.renameSelf(action.hostname) }
+    is UiAction.IssueAssistCode -> connectionGate.withLock {
+        val profile = accounts.state.value.controls[action.profileId]
+        if (action.owner != null && profile?.assistOwner() != action.owner)
+            return@withLock UiResult.Unavailable("本设备登录身份已变化")
+        if (action.disable) {
+            connections.disableAssistance(action.profileId)
+            UiResult.Completed("已关闭协助")
+        } else if (profile?.listeningAt(clock() / 1000) != true || !media.available(MediaRole.Host)) UiResult.Unavailable("本机被控尚未就绪")
+        else {
+            val invitation = connections.issueAssistCode(action.profileId, action.custom, action.customOnly)
+            invitation.assistId?.let { localAssistIds[profile.assistOwner()] = it }
+            UiResult.Completed("验证码已生成", assistCode = invitation)
+        }
+    }
     is UiAction.Discover -> discover(action.device, action.port)
     is UiAction.CancelDiscovery -> connectionGate.withLock {
         val state = connections.state.value
@@ -95,29 +110,36 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
         }
         else -> UiResult.Unavailable("此设备当前没有可测量的加密会话；可刷新候选线路查看后端测量")
     }
-    is UiAction.Connect -> connectionGate.withLock {
-        val current = connections.state.value
-        val route = current.routes.routes.firstOrNull { it.id == action.routeId }
-        when {
-            state.value.isLocalDevice(action.device) -> UiResult.Unavailable("这是本机，请在另一台设备上发起远程协助")
-            !action.userConfirmed -> UiResult.Unavailable("连接需要用户明确确认")
-            !current.canStart || media.state.value.retainsResources -> UiResult.Unavailable("当前连接尚未停止或线路仍在查询")
-            !media.available(MediaRole.Client) -> UiResult.Unavailable(media.state.value.platform.clientReason)
-            current.selectedDevice?.trustKey != action.device.trustKey || current.routeTarget != action.device.id -> UiResult.Unavailable("目标已变化，请重新查询并确认线路")
-            route == null || route.expiresAt == null || !route.usableAt(clock()) || route.targetDeviceId != action.device.id -> UiResult.Unavailable("所选线路已失效，请重新确认")
-            route.source != RouteSource.Tailscale && route.profileId != action.device.profileId -> UiResult.Unavailable("线路与目标账号来源不一致")
-            route.source == RouteSource.Tailscale && action.device.profileId != TAILSCALE_IDENTITY -> UiResult.Unavailable("请选择 Tailscale 来源的目标")
-            route.grant != SessionPurpose.RemoteControl.wire || route.source == RouteSource.Direct -> UiResult.Unavailable("所选线路未授权远程控制，请重新查询")
-            else -> {
-                media.prepareNextStart()
-                sessionMode = action.mode
-                connections.selectRoute(route.id)
-                connections.connectTarget(action.device.id, SessionPurpose.RemoteControl, true, route.id)
-                connections.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Accepted("正在建立设备连接")
-            }
+    is UiAction.ConnectDevice -> openDeviceConnection(action)
+    is UiAction.Connect -> connectionGate.withLock { connectSelected(action) }
+    is UiAction.Assist -> connectionGate.withLock {
+        val profile = accounts.state.value.controls[action.profileId]
+        if (profile == null || !profile.usableAt(clock() / 1000) ||
+            action.owner != profile.assistOwner() || accounts.state.value.identities.none {
+                it.id == action.profileId && it.accountId == profile.accountId && it.validAt(clock() / 1000)
+            }) return@withLock UiResult.Unavailable("请先登录伙伴所在的服务器")
+        if (!connections.state.value.canStart || media.state.value.retainsResources) return@withLock UiResult.Unavailable("请先结束当前连接")
+        if (!media.available(MediaRole.Client)) return@withLock UiResult.Unavailable(media.state.value.platform.clientReason)
+        if (!action.assistId.matches(Regex("[0-9]{9}")) || !validAssistCode(action.deviceCode))
+            return@withLock UiResult.Unavailable("请填写九位设备 ID 和设备验证码")
+        if (state.value.isOwnedDevice(SavedDevice(action.assistId, "", action.profileId)))
+            return@withLock UiResult.Unavailable("名下设备请在我的设备中连接")
+        if (action.verifyOnly) {
+            connections.verifyAssistCode(profile, action.assistId, action.deviceCode)
+            return@withLock UiResult.Completed("验证通过")
         }
+        sessionMode = UiSessionMode.Control
+        media.prepareNextStart()
+        connections.assist(profile, action.assistId, action.deviceCode, action.routeProfileId)
+        UiResult.Accepted("正在连接伙伴设备")
     }
-    UiAction.Stop -> { connections.disconnect(); UiResult.Accepted("正在停止连接并释放媒体资源") }
+    UiAction.Stop -> {
+        pendingConnection = null
+        deviceConnectionJob?.cancel()
+        deviceConnectionJob = null
+        connections.disconnect()
+        UiResult.Accepted("正在停止连接并释放媒体资源")
+    }
     is UiAction.PrepareReconnect -> {
         connections.disconnect()
         val released = withTimeoutOrNull(30_000) {
@@ -137,21 +159,52 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
         UiResult.Unavailable("当前平台不支持此音量操作") else { media.setVolume(action.percent); UiResult.Accepted() }
     is UiAction.SetFullscreen -> if (!media.state.value.canPresent || !media.state.value.platform.fullscreenAvailable)
         UiResult.Unavailable("当前平台不支持全屏切换") else { media.setFullscreen(action.enabled); UiResult.Accepted() }
-    is UiAction.SaveNextStreamConfiguration -> when (val result = media.streamConfigurations.saveNextStart(action.value)) {
+    is UiAction.SaveNextStreamConfiguration -> when (val result = media.streamConfigurations.saveNextStart(action.value, action.deviceKey)) {
         is StreamChangeResult.SavedForNextStart -> UiResult.Completed("已保存，供下次连接使用")
         is StreamChangeResult.Unsupported -> UiResult.Unavailable(result.reason)
         is StreamChangeResult.Failed -> UiResult.Unavailable(result.reason)
-        is StreamChangeResult.Current -> UiResult.Unavailable("保存下次配置返回了无效的当前流结果")
+        StreamChangeResult.AppliedInPlace, is StreamChangeResult.Current -> UiResult.Unavailable("保存下次配置返回了无效的当前流结果")
     }
     is UiAction.ChangeCurrentStreamConfiguration -> {
+        val state = media.state.value
+        when {
+            state.target != action.target || state.stopping -> UiResult.Unavailable("当前媒体目标已失效")
+            state.canPresent -> media.streamConfigurations.applyPreference(action.target, action.value).currentStreamUiResult()
+            state.phase == MediaPhase.WaitingForFrame -> media.streamConfigurations.changeWaitingBitrate(action.target, action.value).currentStreamUiResult()
+            else -> UiResult.Unavailable("当前画面仍在准备中")
+        }
+    }
+    is UiAction.ChangeRemoteDisplay -> {
         if (media.state.value.target != action.target || !media.state.value.canPresent)
             UiResult.Unavailable("当前媒体目标已失效")
-        else media.streamConfigurations.changeCurrent(action.target, action.value).currentStreamUiResult()
+        else when (val result = media.streamConfigurations.changeDisplay(action.target, action.id)) {
+            is StreamChangeResult.Current -> when (result.result) {
+                is CurrentStreamChangeResult.Applied -> UiResult.Completed("显示器已切换")
+                else -> result.currentStreamUiResult()
+            }
+            else -> result.currentStreamUiResult()
+        }
     }
     is UiAction.SendInput -> inputs.send(action)
     is UiAction.SetTheme -> saveTheme(action.mode)
-    is UiAction.ToggleFavorite -> { library.toggleFavorite(action.device).join(); library.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Completed("收藏已更新") }
-    UiAction.ClearRecent -> { library.clearRecent().join(); library.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Completed("最近连接记录已清除") }
+    is UiAction.SetHostProtection -> protection.setEnabled(action.enabled)
+    is UiAction.ToggleFavorite -> if (!state.value.matchesPartnerOwner(action.device)) {
+        UiResult.Unavailable(ASSIST_LOGIN_MESSAGE)
+    } else if (state.value.isOwnedDevice(action.device)) {
+        UiResult.Unavailable("名下设备请在我的设备中连接")
+    } else {
+        val control = accounts.state.value.controls[action.device.profileId]
+        val device = if (control != null && action.device.id.matches(Regex("[0-9]{9}"))) {
+            action.device.copy(ownerAccount = control.accountId, ownerInstance = control.instanceId)
+        } else action.device
+        if (action.save) library.saveFavorite(device).join() else library.toggleFavorite(device).join()
+        library.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Completed("收藏已更新")
+    }
+    UiAction.ClearRecent -> {
+        val snapshot = state.value
+        library.clearRecent { snapshot.matchesPartnerOwner(it) && !snapshot.isOwnedDevice(it) }.join()
+        library.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Completed("最近连接记录已清除")
+    }
     is UiAction.RemoveRecent -> { library.removeRecent(action.device).join(); library.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Completed("已从最近连接移除") }
     is UiAction.Window -> window.perform(action.action)
     is UiAction.Unsupported -> UiResult.Unavailable("${action.feature}当前尚未接入")

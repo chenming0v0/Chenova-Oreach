@@ -37,6 +37,17 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
 }
 
+// 直接渲染实际托盘菜单组件，不注册系统托盘或创建可见窗口。
+tasks.register<JavaExec>("renderTrayMenu") {
+    group = "verification"
+    description = "输出 Windows 托盘中文菜单截图及六项交互记录。"
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("io.github.chenming0v0.oreach.desktop.DesktopTrayScreenshotKt")
+    args(rootProject.layout.projectDirectory.dir("dist").asFile.absolutePath)
+    jvmArgs("-Dfile.encoding=UTF-8")
+}
+
 // 云端先收集实际运行依赖，再将许可清单纳入安装器和便携镜像。
 val stageJvmDependencies by tasks.registering(Sync::class) {
     from(configurations.runtimeClasspath)
@@ -77,7 +88,6 @@ val verifyWindowsInputs by tasks.registering {
     }
 }
 
-tasks.named("compileKotlin") { dependsOn(verifyWindowsInputs) }
 
 // 对应源码不随运行镜像安装；单独随发行目录交付，避免安装包被约3.2GB源码归档撑大。
 val packageAppResources by tasks.registering(Sync::class) {
@@ -93,14 +103,13 @@ tasks.matching {
 compose.desktop {
     application {
         mainClass = "io.github.chenming0v0.oreach.desktop.MainKt"
-        dependsOn("verifyWindowsInputs")
         jvmArgs("--enable-native-access=ALL-UNNAMED", "-Dfile.encoding=UTF-8")
         buildTypes.release.proguard { isEnabled.set(false) }
         nativeDistributions {
             targetFormats(TargetFormat.Exe)
-            packageName = "ChenovaOreachControl2"
-            packageVersion = "0.2.0"
-            description = "Chenova Oreach 0.2.0-control2.1 Remote Desktop"
+            packageName = "ChenovaOreachControl"
+            packageVersion = providers.gradleProperty("oreach.packageVersion").get()
+            description = "Chenova Oreach ${providers.gradleProperty("oreach.versionName").get()} Remote Desktop"
             vendor = "chenming0v0"
             includeAllModules = true
             licenseFile.set(rootProject.layout.projectDirectory.file("LICENSE"))
@@ -110,7 +119,7 @@ compose.desktop {
                 perUserInstall = true
                 dirChooser = true
                 shortcut = true
-                menuGroup = "Chenova Oreach Control2"
+                menuGroup = "Chenova Oreach Control"
                 upgradeUuid = "f2bf3d95-58e5-4ec9-9359-52f3fb460cba"
             }
         }

@@ -13,8 +13,9 @@ data class ConnectionRoute(
     val profileId: String? = null, val targetDeviceId: String? = null, val latency: LatencySample? = null,
     val expiresAt: Long? = null, val grant: String? = null,
     val unavailableCode: String? = null,
+    val sourceUnavailableReason: String? = null,
 ) {
-    fun usableAt(now: Long) = available && (expiresAt == null || expiresAt > now)
+    fun usableAt(now: Long) = available && sourceUnavailableReason == null && (expiresAt == null || expiresAt > now)
 }
 
 data class RouteSelection(val routes: List<ConnectionRoute> = emptyList(), val selectedId: String? = null) {
@@ -37,7 +38,8 @@ fun availableRoutes(account: AccountState, info: EngineInfo?, deviceLatency: Lat
     account.profiles.forEach { p ->
         add(ConnectionRoute("server:${p.id}", p.name,
             if (p.source == IdentitySource.Official) RouteSource.Official else RouteSource.SelfHosted, p.url, false,
-            if (account.identities.none { it.id == p.id && it.validAt(account.now) }) "未登录，前往服务器页登录"
+            if (p.source == IdentitySource.Official && account.officialStatus != null) account.officialStatus.orEmpty()
+            else if (account.identities.none { it.id == p.id && it.validAt(account.now) }) "未登录，前往服务器页登录"
             else if (account.controls[p.id]?.usableAt(account.now) != true) "本机尚未注册，请查看服务器提示"
             else "已注册；输入目标后向引擎查询线路", p.id))
     }

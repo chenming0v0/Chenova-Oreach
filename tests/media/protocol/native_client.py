@@ -122,7 +122,7 @@ class Client:
         self.video = VideoSink(setup=wrap(VSETUP, lambda *_: 0), start=wrap(SIMPLE, lambda *_: 0), submit=wrap(VSUBMIT, video), stop=wrap(STOP, lambda *_: None), cleanup=wrap(SIMPLE, lambda *_: 0))
         self.audio = AudioSink(setup=wrap(ASETUP, lambda *_: 0), start=wrap(SIMPLE, lambda *_: 0), submit=wrap(ASUBMIT, audio), stop=wrap(STOP, lambda *_: None), cleanup=wrap(SIMPLE, lambda *_: 0))
         ep = C.POINTER(Error)
-        signatures = {'create': [C.POINTER(Events), C.POINTER(Secrets), C.POINTER(U64), ep], 'configure': [U64, C.POINTER(Bytes), C.POINTER(VideoSink), C.POINTER(AudioSink), ep], 'pair': [U64, C.POINTER(Bytes), ep], 'launch': [U64, C.POINTER(Bytes), ep], 'list_apps': [U64, C.POINTER(Buffer), ep], 'input': [U64, C.POINTER(Bytes), C.POINTER(U32), ep]}
+        signatures = {'create': [C.POINTER(Events), C.POINTER(Secrets), C.POINTER(U64), ep], 'configure': [U64, C.POINTER(Bytes), C.POINTER(VideoSink), C.POINTER(AudioSink), ep], 'certificate': [U64, C.POINTER(Buffer), ep], 'authenticate': [U64, C.POINTER(Bytes), ep], 'launch': [U64, C.POINTER(Bytes), ep], 'list_apps': [U64, C.POINTER(Buffer), ep], 'input': [U64, C.POINTER(Bytes), C.POINTER(U32), ep]}
         for name in ['start', 'interrupt', 'request_idr', 'stop', 'destroy']:
             signatures[name] = [U64, ep]
         self.functions = {}
@@ -143,8 +143,14 @@ class Client:
     def configure(self, value):
         raw, b = data(json.dumps(value).encode())
         self.call('configure', self.handle, C.byref(b), C.byref(self.video), C.byref(self.audio))
-    def pair(self, pin, attempt='attempt-1'):
-        self.json_call('pair', {'schema_version': 1, 'attempt': {'media_id': 9, 'generation': 2, 'attempt_id': attempt}, 'client_unique_id': 'a183fae159bd0123', 'client_name': 'Oreach protocol harness', 'pin': pin})
+    def certificate(self):
+        raw = C.create_string_buffer(16384)
+        out = Buffer(data=C.cast(raw, PTR), capacity=len(raw))
+        self.call('certificate', self.handle, C.byref(out))
+        return raw.raw[:out.written].decode('ascii')
+    def authenticate(self, certificate, attempt='connect', generation=2):
+        self.json_call('authenticate', {'schema_version': 1, 'attempt': {'media_id': 9, 'generation': generation, 'attempt_id': attempt},
+                       'client_unique_id': 'a183fae159bd0123', 'server_certificate': certificate})
     def json_call(self, name, value):
         raw, b = data(json.dumps(value).encode())
         return self.call(name, self.handle, C.byref(b))

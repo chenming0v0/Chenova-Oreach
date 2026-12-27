@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.ui.phone
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -62,7 +64,7 @@ fun PhoneDevicesPage(state: PhoneUiState, enterFromDetail: Boolean = false) {
         if (all.isEmpty()) {
             EmptyDeviceHero(state, deviceReturnEntry(1, enterFromDetail))
         } else {
-            val list = all.filter { state.matchFilter(it) }
+            val list = all.filter { state.matchFilter(it) }.sortedByDescending { it.local }
             if (list.isEmpty()) {
                 PText(
                     "“$filterLabel”下暂时没有设备",
@@ -75,8 +77,8 @@ fun PhoneDevicesPage(state: PhoneUiState, enterFromDetail: Boolean = false) {
                 val online = list.filter { it.online }
                 val offline = list.filterNot { it.online }
                 val onlineExpanded = state.collapsed["online"] != true
-                val firstOnline = online.firstOrNull()?.takeIf { onlineExpanded }
-                val firstOffline = offline.firstOrNull()?.takeUnless { state.collapsed["offline"] == true }
+                val firstOnline = online.firstOrNull { !it.local }?.takeIf { onlineExpanded }
+                val firstOffline = offline.firstOrNull { !it.local }?.takeUnless { state.collapsed["offline"] == true }
                 val guideId = (firstOnline ?: firstOffline)?.id
                 val offlineIndex = when {
                     online.isEmpty() -> 1
@@ -188,12 +190,21 @@ private fun DeviceCard(state: PhoneUiState, device: PhoneDevice, index: Int, gui
     Pressable(
         (if (guided) Modifier.guide(GuideTargetIds.HOME_DEVICE_CARD) else Modifier)
             .then(entrance).fillMaxWidth().height(96.dp).clip(RoundedCornerShape(20.dp)).background(c.surface),
-        scale = 0.965f,
+        scale = 0.93f,
+        enabled = !device.local,
         onClick = { state.openDevice(device.id) },
-    ) {
+    ) { pressed ->
+        val thumbnailScale by animateFloatAsState(
+            if (pressed && !device.shot && !LocalPrototypeMotion.current.reduced) 1.06f else 1f,
+            tween(800, easing = OreachMotion.out), label = "device-thumbnail-press",
+        )
         Row(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().weight(0.42f).background(Color(0xFF0A1230))) {
-                Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (device.online) 1f else 0.5f }) {
+            Box(Modifier.fillMaxSize().weight(0.42f).clip(RoundedCornerShape(0.dp)).background(Color(0xFF0A1230))) {
+                Box(Modifier.fillMaxSize().graphicsLayer {
+                    alpha = if (device.online) 1f else 0.5f
+                    scaleX = thumbnailScale
+                    scaleY = thumbnailScale
+                }) {
                     DeviceThumb(device, Modifier.fillMaxSize())
                 }
                 if (device.online) {
@@ -223,6 +234,7 @@ private fun DeviceCard(state: PhoneUiState, device: PhoneDevice, index: Int, gui
                                 AndroidMark(14.dp, Color.White, badgeColor)
                             }
                         }
+                        if (device.local) PhoneTag("本机", c.primary)
                         val tags = device.via.filter { state.srcOk(it) }
                             .map { key -> if (key.startsWith("server:")) SourceKind.Server else if (key == "ts") SourceKind.Tailscale else SourceKind.Official }
                             .distinct()
@@ -234,7 +246,7 @@ private fun DeviceCard(state: PhoneUiState, device: PhoneDevice, index: Int, gui
                         }
                     }
                 }
-                Box(Modifier.padding(start = 6.dp, end = 8.dp), contentAlignment = Alignment.Center) {
+                if (!device.local) Box(Modifier.padding(start = 6.dp, end = 8.dp), contentAlignment = Alignment.Center) {
                     ChevronRight(20.dp, c.onSurface3)
                 }
             }
@@ -254,7 +266,7 @@ private fun DeviceOnlineBadge(device: PhoneDevice, controlled: Boolean) {
                     addRoundRect(RoundRect(Rect(inset, inset, inset + badgeSize.width, inset + badgeSize.height), CornerRadius(11.dp.toPx())))
                 }
                 onDrawWithContent { clipPath(mask) { this@onDrawWithContent.drawContent() } }
-            }) { DeviceThumb(device, Modifier.fillMaxSize().blur(8.dp)) }
+            }) { DeviceThumb(device, Modifier.fillMaxSize().blur(6.dp)) }
         }
         Row(Modifier.align(Alignment.TopStart).padding(8.dp).onSizeChanged { badgeSize = it }.height(21.dp)
             .clip(RoundedCornerShape(11.dp)).background(Color.Black.copy(alpha = 0.5f)).padding(start = 6.dp, end = 8.dp),

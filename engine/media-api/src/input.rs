@@ -45,6 +45,12 @@ pub enum InputEvent {
         reference_width: u16,
         reference_height: u16,
     },
+    MouseVirtual {
+        x: f32,
+        y: f32,
+        reference_width: u16,
+        reference_height: u16,
+    },
     MouseButton {
         button: MouseButton,
         action: ButtonAction,

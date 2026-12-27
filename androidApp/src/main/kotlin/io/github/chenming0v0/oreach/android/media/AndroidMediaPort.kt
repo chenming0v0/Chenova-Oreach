@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.android.media
 
-import android.view.Window
-import androidx.activity.ComponentActivity
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import io.github.chenming0v0.oreach.android.NativeEnginePort
 import io.github.chenming0v0.oreach.domain.*
+import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,7 +25,7 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
     private var interrupted: MediaAuthorization? = null
     @Volatile private var configured = false
     private val releaseGate = kotlinx.coroutines.sync.Mutex()
-    @Volatile private var window: java.lang.ref.WeakReference<Window>? = null
+    private var window: WeakReference<AndroidSessionWindow>? = null
     private val mutable = MutableStateFlow(MediaPlatformState(clientReason = "正在加载Android媒体组件", hostReason = "正在加载Android媒体组件"))
     override val state = mutable.asStateFlow()
     override val streamConfigurationPort: StreamConfigurationPort = coordinator.currentStreamConfiguration.controller
@@ -45,6 +42,7 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
         coordinator.scope.launch(Dispatchers.Main.immediate) { verifiedPip.collect { pip.refresh() } }
         coordinator.scope.launch {
             try {
+                coordinator.streamConfiguration.owner.restorePreferences()
                 bindings.configure(); configured = true
                 mutable.update { it.copy(clientAvailable = true, hostAvailable = true, clientReason = "", hostReason = "") }
             } catch (failure: Exception) { mutable.update { it.copy(clientReason = failure.message.orEmpty(), hostReason = failure.message.orEmpty()) } }
@@ -58,7 +56,7 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
                     val session = pipSession()
                     verifiedPip.value = session?.takeIf(::pipAuthorized)
                     mutable.update { it.copy(permissionHint = value.failure ?: value.detail.takeIf { value.active },
-                        inputAvailable = !value.host && (input.absoluteMouse || input.relativeMouse || input.text || input.touch),
+                        inputAvailable = !value.host && (input.absoluteMouse || input.relativeMouse || input.rawKeyboard || input.text || input.touch),
                         inputEnabled = coordinator.inputEnabled && value.phase == "streaming" && pipInput?.second != true,
                         volumeAvailable = volume != null, volume = volume ?: 100) }
                 }
@@ -88,7 +86,9 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
         }
         return held.starting.await()
     }
-    override suspend fun interrupt(authorization: MediaAuthorization) {
+    override suspend fun interrupt(authorization: MediaAuthorization) = interrupt(authorization, "platform_interrupt")
+
+    private fun interrupt(authorization: MediaAuthorization, reason: String) {
         synchronized(monitor) {
             if (owner != null && owner?.auth != authorization) return
             interrupted = authorization
@@ -96,7 +96,7 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
                 it.cancelled.set(true)
                 verifiedPip.value = null
                 mutable.update { state -> state.copy(volumeAvailable = false, volume = 100) }
-                coordinator.stop()
+                coordinator.stop(reason)
             }
         }
     }
@@ -111,7 +111,6 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
     private suspend fun releaseOwner(held: Owner) {
         withTimeout(20_000) { held.starting.join() }
         coordinator.stopAndAwait()
-        withContext(Dispatchers.Main.immediate) { window?.get()?.let { applyFullscreen(it, false) } }
         synchronized(monitor) { if (owner === held) {
             held.attempt?.let { coordinator.streamConfiguration.owner.closed(it.key) }
             owner = null; revision++
@@ -119,6 +118,7 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
             mutable.update { it.copy(clientAvailable = configured, hostAvailable = configured, clientReason = "", hostReason = "",
                 inputEnabled = false, fullscreen = false, volumeAvailable = false, volume = 100) }
         } }
+        withContext(Dispatchers.Main.immediate) { window?.get()?.refresh() }
     }
     override fun onUiDetached(authorization: MediaAuthorization?) {
         val captured = synchronized(monitor) { (authorization ?: owner?.auth) to revision }
@@ -134,32 +134,32 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
                         if (revision != captured.second || (current != null && owner?.auth?.let { it != current } == true)) return@withLock
                         owner
                     }
-                    if (current != null) interrupt(current)
+                    if (current != null) interrupt(current, "ui_detached")
                     native.request("disconnect", "{}")
                     if (held != null) releaseOwner(held)
                 }
             }.onFailure { failure -> mutable.update { it.copy(permissionHint = "回收未完成，请重试停止：${failure.message}") } }
         }
     }
-    fun attachWindow(activity: ComponentActivity) {
-        val attached = activity.window
-        window = java.lang.ref.WeakReference(attached)
+    internal fun attachWindow(target: AndroidSessionWindow) {
+        window = WeakReference(target)
+        target.resume()
         mutable.update { it.copy(fullscreenAvailable = true) }
-        applyFullscreen(attached, mutable.value.fullscreen)
     }
-    fun detachWindow(activity: ComponentActivity) {
-        val attached = window?.get()
-        if (attached !== activity.window) return
-        window = null
-        applyFullscreen(activity.window, false)
-        mutable.update { it.copy(fullscreenAvailable = false, fullscreen = false) }
+
+    internal fun setRemoteSessionVisible(target: AndroidSessionWindow, visible: Boolean) {
+        if (!visible && window?.get() === target) mutable.update { it.copy(fullscreen = false) }
+        target.setSessionVisible(visible)
     }
-    private fun applyFullscreen(target: Window, enabled: Boolean) {
-        val controller = WindowInsetsControllerCompat(target, target.decorView)
-        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if (enabled) controller.hide(WindowInsetsCompat.Type.systemBars())
-        else controller.show(WindowInsetsCompat.Type.systemBars())
+
+    internal fun detachWindow(target: AndroidSessionWindow) {
+        target.pause()
+        if (window?.get() === target) {
+            // 暂停只影响当前窗口的可用性，用户的全屏选择随会话结束时清除。
+            mutable.update { it.copy(fullscreenAvailable = false) }
+        }
     }
+
     private fun checkTarget(target: MediaTarget) {
         val current = coordinator.state.value
         check(current.mediaId.toULong() == target.mediaId && current.generation.toULong() == target.generation && current.phase == "streaming") { "stale_generation: 媒体目标已变化" }
@@ -227,7 +227,7 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
             value.cancelled.set(true); interrupted = session.authorization; verifiedPip.value = null
             mutable.update { it.copy(inputEnabled = false) }
             // 持有 owner 身份锁时同步退休；不能等 releaseGate，也不能误停后来接管的会话。
-            coordinator.stop()
+            coordinator.stop("pip_closed")
             value
         }
         coordinator.scope.launch {
@@ -254,8 +254,8 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
     }
     override suspend fun setFullscreen(target: MediaTarget, enabled: Boolean) = withContext(Dispatchers.Main.immediate) {
         checkTarget(target)
-        val attached = window?.get() ?: error("unsupported: Activity窗口当前不可用")
-        applyFullscreen(attached, enabled)
+        val attached = window?.get()?.takeIf { it.resumed } ?: error("unsupported: Activity窗口当前不可用")
         mutable.update { it.copy(fullscreen = enabled) }
+        attached.refresh()
     }
 }

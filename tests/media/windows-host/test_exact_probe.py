@@ -166,9 +166,9 @@ class ExactProbeTests(unittest.TestCase):
         src = ROOT / 'engine/host/windows/src'
         worker = (src / 'worker.rs').read_text(encoding='utf-8')
         self.assertIn('let encoder = seen.ready_encoder().ok()??', worker)
-        self.assertIn('ready.offer.codecs = vec![codec(&encoder)]', worker)
+        self.assertIn('ready.offer.codecs = codecs(&encoder)', worker)
         self.assertIn('"stream_modes":seen.as_ref().map(|v| v.modes.diagnostics())', worker)
-        self.assertIn('value["integration"] != 2', (src / 'config.rs').read_text())
+        self.assertIn('value["integration"] != 3', (src / 'config.rs').read_text())
         process = (src / 'process.rs').read_text(encoding='utf-8')
         for reason in ('stdout_closed', 'process_exited', 'stopping'):
             self.assertIn(f'retire("{reason}")', process)

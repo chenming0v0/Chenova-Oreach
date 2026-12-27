@@ -100,7 +100,13 @@ TEST_EXPORT int32_t OREACH_MEDIA_CALL oreach_media_client_configure_v1(uint64_t 
     auto client=lookup(id); client->config=parse(request);
     return enter(client,"configure",error);
 }
-TEST_EXPORT int32_t OREACH_MEDIA_CALL oreach_media_client_pair_v1(uint64_t id,const oreach_media_bytes_v1*,oreach_media_error_v1* error) {
+TEST_EXPORT int32_t OREACH_MEDIA_CALL oreach_media_client_certificate_v1(uint64_t,oreach_media_buffer_v1 *out,oreach_media_error_v1*) {
+    const char cert[]="test-client-certificate";
+    out->written=sizeof(cert)-1;
+    if(out->capacity<out->written) return OREACH_MEDIA_BUFFER_TOO_SMALL;
+    std::memcpy(out->data,cert,out->written);return 0;
+}
+TEST_EXPORT int32_t OREACH_MEDIA_CALL oreach_media_client_authenticate_v1(uint64_t id,const oreach_media_bytes_v1*,oreach_media_error_v1* error) {
     auto client=lookup(id); if(int code=enter(client,"pair",error)) return code;
     std::string prefix=client->config["secret_namespace"], identity=client->config["client_unique_id"];
     for(auto item:std::map<std::string,std::string>{{"client_unique_id",identity},{"client_certificate_pem","mock-certificate"},{"client_private_key_pem","mock-key"},{"server_certificate_der",client->config["offer"]["server_certificate_sha256"]}})

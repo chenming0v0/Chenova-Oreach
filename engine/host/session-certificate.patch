@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: GPL-3.0-only
+--- a/src/nvhttp.cpp
++++ b/src/nvhttp.cpp
+@@ -1698,24 +1698,17 @@
+         BOOST_LOG(debug) << subject_name.data() << " -- "sv << (verified ? "verified"sv : "denied"sv);
+       });
+
+-      std::lock_guard lock {client_auth_mutex()};
+-      auto err_str = verify_client_certificate(x509.get());
+-      if (err_str) {
+-        BOOST_LOG(warning) << "SSL Verification error :: "sv << err_str;
+-
+-        return verified;
+-      }
+-
+-      // Check if this client is enabled
+-      auto pem = crypto::pem(x509);
+-      auto [enabled, client_name] = get_client_status(pem);
+-      if (!enabled) {
+-        BOOST_LOG(info) << "Client is disabled -- denied"sv;
+-        return verified;
+-      }
+-
++      // 仅接受本次媒体会话通过认证控制通道绑定的客户端证书。
++      const auto pem = crypto::pem(x509);
++#ifdef OREACH_ANDROID_HOST
++      if (!oreach::android_host::authorized_certificate(pem)) return 0;
++#else
++      auto path = fs::path(config::nvhttp.cert).parent_path() / "oreach-session-client.pem";
++      const auto expected = file_handler::read_file(path.string().c_str());
++      if (expected.empty() || expected != pem) return 0;
++#endif
+       last_verified_client_cert = pem;
+-      last_verified_client_name = client_name;
++      last_verified_client_name = "Oreach";
+       verified = 1;
+
+       return verified;
+@@ -1738,9 +1731,6 @@
+
+     https_server.default_resource["GET"] = not_found<SunshineHTTPS>;
+     https_server.resource["^/serverinfo$"]["GET"] = serverinfo<SunshineHTTPS>;
+-    https_server.resource["^/pair$"]["GET"] = [](auto resp, auto req) {
+-      pair<SunshineHTTPS>(resp, req);
+-    };
+     https_server.resource["^/applist$"]["GET"] = applist;
+     https_server.resource["^/appasset$"]["GET"] = appasset;
+     https_server.resource["^/launch$"]["GET"] = [&host_audio](auto resp, auto req) {
+@@ -1757,9 +1747,6 @@
+
+     http_server.default_resource["GET"] = not_found<SimpleWeb::HTTP>;
+     http_server.resource["^/serverinfo$"]["GET"] = serverinfo<SimpleWeb::HTTP>;
+-    http_server.resource["^/pair$"]["GET"] = [](auto resp, auto req) {
+-      pair<SimpleWeb::HTTP>(resp, req);
+-    };
+
+     http_server.config.reuse_address = true;
+     http_server.config.address = net::get_bind_address(address_family);

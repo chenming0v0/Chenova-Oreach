@@ -6,7 +6,21 @@ use super::{
 use oreach_media_api::*;
 use serde::{de::DeserializeOwned, Serialize};
 use std::sync::atomic::Ordering;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DisplayChange {
+    stream: StreamChangeRequestV2,
+    display_id: String,
+}
 impl MediaManager {
+    /// Android 在会话建立后才申请本次录屏授权。这里只判断能否发码和接入会话，
+    /// media.host.prepare 仍须通过实际可用性和采集凭据检查。
+    pub(crate) fn can_negotiate_host(&self) -> bool {
+        let host = self.inner.adapters.lock().unwrap().host.clone();
+        host.is_some_and(|host| host_can_negotiate(&host.capabilities()))
+    }
+
     pub fn request(&self, operation: &str, payload: &str) -> MediaResult<String> {
         if payload.len() > MAX_CONTROL_BYTES {
             return Err(failure(
@@ -33,10 +47,41 @@ impl MediaManager {
             ));
         }
         match operation {
+            "media.bitrate.capability" => {
+                let request: StreamStatusRequestV2 = parse(payload)?;
+                request.validate()?;
+                json(
+                    self.stream_target(&request.session_id, &request.target)?
+                        .supports_live_bitrate(),
+                )
+            }
+            "media.bitrate.set" => {
+                let request: StreamChangeRequestV2 = parse(payload)?;
+                request.validate()?;
+                json(self.set_bitrate(request)?)
+            }
+            "media.bitrate.status" => {
+                let request: StreamStatusRequestV2 = parse(payload)?;
+                request.validate()?;
+                json(self.bitrate_status(request)?)
+            }
             "media.stream.change" => {
                 let request: StreamChangeRequestV2 = parse(payload)?;
                 request.validate()?;
-                json(self.request_stream_change(request)?)
+                json(self.request_stream_change(request, None)?)
+            }
+            "media.display.change" => {
+                let request: DisplayChange = parse(payload)?;
+                request.stream.validate()?;
+                json(self.request_stream_change(request.stream, Some(request.display_id))?)
+            }
+            "media.display.list" => {
+                let request: StreamStatusRequestV2 = parse(payload)?;
+                request.validate()?;
+                json(
+                    self.stream_target(&request.session_id, &request.target)?
+                        .peer_displays(),
+                )
             }
             "media.stream.status" => {
                 let request: StreamStatusRequestV2 = parse(payload)?;
@@ -76,7 +121,11 @@ impl MediaManager {
                     ));
                 }
                 let a = self.inner.adapters.lock().unwrap().clone();
-                let caps = a.client.as_ref().ok_or_else(unsupported)?.capabilities();
+                let caps = a
+                    .client
+                    .as_ref()
+                    .ok_or_else(unsupported)?
+                    .capabilities_for_size(r.options.width, r.options.height);
                 available(&caps)?;
                 if a.route.is_none() || !a.route_kinds.contains(&auth.kind) {
                     return Err(unsupported());
@@ -97,43 +146,6 @@ impl MediaManager {
                 }
                 let hold = self.inner.platform.surface(r.surface_id)?;
                 json(self.begin(auth, StartSpec::Client(Box::new(r)), Some(hold))?)
-            }
-            "media.pair" => {
-                let r: PairingPin = parse(payload)?;
-                r.validate()?;
-                let run = self.target(r.media_id, r.generation)?;
-                run.auth.lease.validate()?;
-                let state = run.state.lock().unwrap();
-                if run.role != MediaRole::Host || state.snapshot.phase == MediaPhase::Stopping {
-                    return Err(failure(
-                        MediaErrorCode::InvalidState,
-                        MediaStage::Pairing,
-                        "host当前不可提交PIN",
-                    ));
-                }
-                let attempt = state.attempt.as_ref().ok_or_else(|| {
-                    failure(
-                        MediaErrorCode::InvalidState,
-                        MediaStage::Pairing,
-                        "没有当前配对attempt",
-                    )
-                })?;
-                if attempt.id != r.attempt_id
-                    || attempt.finished
-                    || attempt.pin.as_ref() != Some(&r.pin)
-                {
-                    return Err(failure(
-                        MediaErrorCode::StaleGeneration,
-                        MediaStage::Pairing,
-                        "PIN不属于当前已批准的配对attempt",
-                    ));
-                }
-                json(OperationAccepted {
-                    schema_version: SchemaVersion,
-                    operation_id: attempt.operation,
-                    media_id: r.media_id,
-                    generation: r.generation,
-                })
             }
             "media.input" => {
                 let r: InputBatchRequest = parse(payload)?;
@@ -266,10 +278,83 @@ fn unsupported() -> MediaError {
         "媒体适配器或请求未装配",
     )
 }
+fn host_can_negotiate(caps: &RoleCapabilities) -> bool {
+    if !caps.compiled {
+        return false;
+    }
+    if caps.available {
+        return true;
+    }
+    if !caps.reason.as_ref().is_some_and(|reason| {
+        reason.code == MediaErrorCode::PermissionRequired && reason.stage == MediaStage::Permission
+    }) {
+        return false;
+    }
+    let mut waiting_for_projection = false;
+    for permission in &caps.permissions {
+        match permission.state {
+            PermissionState::Granted | PermissionState::NotRequired => (),
+            PermissionState::Required if permission.name == "media_projection" => {
+                waiting_for_projection = true;
+            }
+            _ => return false,
+        }
+    }
+    waiting_for_projection
+}
+
 fn available(caps: &RoleCapabilities) -> MediaResult<()> {
     if caps.compiled && caps.available {
         Ok(())
     } else {
         Err(caps.reason.clone().unwrap_or_else(unsupported))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::media::manager::dependencies::unavailable;
+
+    #[test]
+    fn host_negotiation_does_not_grant_capture() {
+        let mut caps = unavailable();
+        caps.compiled = true;
+        caps.reason = Some(failure(
+            MediaErrorCode::PermissionRequired,
+            MediaStage::Permission,
+            "等待本次录屏授权",
+        ));
+        caps.permissions.push(PermissionCapability {
+            name: "media_projection".into(),
+            state: PermissionState::Required,
+        });
+        assert!(host_can_negotiate(&caps));
+        assert_eq!(
+            available(&caps).unwrap_err().code,
+            MediaErrorCode::PermissionRequired
+        );
+
+        caps.compiled = false;
+        assert!(!host_can_negotiate(&caps));
+        caps.compiled = true;
+        caps.permissions[0].state = PermissionState::Denied;
+        assert!(!host_can_negotiate(&caps));
+        caps.permissions[0].state = PermissionState::Required;
+        caps.permissions.push(PermissionCapability {
+            name: "accessibility".into(),
+            state: PermissionState::Required,
+        });
+        assert!(!host_can_negotiate(&caps));
+        caps.permissions[1].state = PermissionState::NotRequired;
+        assert!(host_can_negotiate(&caps));
+        caps.reason = Some(unsupported());
+        assert!(!host_can_negotiate(&caps));
+
+        caps.available = true;
+        caps.reason = None;
+        caps.permissions.clear();
+        assert!(host_can_negotiate(&caps));
+        assert!(available(&caps).is_ok());
     }
 }

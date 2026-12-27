@@ -13,7 +13,7 @@ workspace = engine.parent
 checks = []
 for folder in (native, engine / "tunnel"):
     for path in folder.rglob("*"):
-        if not path.is_file() or any(part in path.parts for part in ("dist", "target", "__pycache__")):
+        if not path.is_file() or any(part in path.parts for part in ("dist", "build", "target", "__pycache__")):
             continue
         data = path.read_bytes()
         assert b"\r\n" not in data, f"CRLF: {path}"
@@ -43,11 +43,13 @@ assert "n.server.Dial(" not in io
 assert "net.Dial(" not in io and "net.Listen(" not in io
 assert "n.server.ListenPacket" in io
 checks.append("official netstack-only socket paths")
-workflow = workspace / ".github/workflows/tunnel-control2.yml"
+workflow = workspace / ".github/workflows/tunnel-control.yml"
 if workflow.exists():
     text = workflow.read_text()
     assert "contents: read" in text and "contents: write" not in text
-    assert 'test "$HEAD" = dev' in text and 'test "$HEAD_REPO" = "$REPO"' in text
+    entry = (workflow.parent / "ci.yml").read_text(encoding="utf-8")
+    assert 'test "$HEAD" = dev' in entry and 'test "$SOURCE_REPO" = "$REPO"' in entry
+    assert 'tunnel:\n    needs: branch-policy' in entry and 'uses: ./.github/workflows/tunnel-control.yml' in entry
     assert "-tags=ts_omit_logtail" in text
     assert "--features native-tests" in text
     for action in re.findall(r"uses: (\S+)", text):

@@ -12,8 +12,6 @@ use std::{
 use tokio::sync::Notify;
 pub(crate) struct Attempt {
     pub id: String,
-    pub operation: OperationId,
-    pub pin: Option<SecretPin>,
     pub armed: bool,
     pub finished: bool,
     pub receiving: bool,
@@ -65,11 +63,8 @@ impl PairingControl for Control {
                         "此会话已经使用配对attempt",
                     ));
                 }
-                let operation = s.snapshot.operation.operation_id;
                 s.attempt = Some(Attempt {
                     id: message.attempt_id.clone(),
-                    operation,
-                    pin: None,
                     armed: false,
                     finished: false,
                     receiving: false,
@@ -117,7 +112,9 @@ impl PairingControl for Control {
                 media_id: context.wire_media_id,
                 generation: context.generation,
                 attempt_id: attempt_id.clone(),
-                payload: PairingPayload::Armed {},
+                payload: PairingPayload::Cancel {
+                    reason: StopReason::Cancelled,
+                },
             };
             let run = self.current(&lease, &probe)?;
             if run.context != context {
@@ -178,12 +175,12 @@ pub(crate) async fn incoming(run: Arc<Running>, message: PairingMessage) -> Medi
             || a.armed
             || !matches!(
                 message.payload,
-                PairingPayload::Armed {} | PairingPayload::Cancel { .. }
+                PairingPayload::Armed { .. } | PairingPayload::Cancel { .. }
             )
         {
             return Err(stale());
         }
-        a.armed = matches!(message.payload, PairingPayload::Armed {});
+        a.armed = matches!(message.payload, PairingPayload::Armed { .. });
         if a.mailbox.len() >= 2 {
             return Err(failure(
                 MediaErrorCode::QueueFull,
@@ -205,8 +202,6 @@ pub(crate) async fn incoming(run: Arc<Running>, message: PairingMessage) -> Medi
                 }
                 s.attempt = Some(Attempt {
                     id: message.attempt_id.clone(),
-                    operation: op.operation_id,
-                    pin: Some(request.pin.clone()),
                     armed: false,
                     finished: false,
                     receiving: false,
@@ -226,13 +221,9 @@ pub(crate) async fn incoming(run: Arc<Running>, message: PairingMessage) -> Medi
                 events: run.clone(),
             };
             run.phase(MediaPhase::Pairing);
-            host.arm_pairing(
-                run.auth.lease.clone(),
-                key.clone(),
-                request.clone(),
-                operation.clone(),
-            )
-            .await?;
+            let server_certificate = host
+                .arm_pairing(run.auth.lease.clone(), key.clone(), request, operation)
+                .await?;
             run.auth.lease.validate()?;
             if run.signal.is_cancelled() {
                 return Err(stale());
@@ -247,7 +238,7 @@ pub(crate) async fn incoming(run: Arc<Running>, message: PairingMessage) -> Medi
                     .armed = true;
             }
             let armed = PairingMessage {
-                payload: PairingPayload::Armed {},
+                payload: PairingPayload::Armed { server_certificate },
                 ..message
             };
             let wire = run.auth.wire.clone();
@@ -257,21 +248,8 @@ pub(crate) async fn incoming(run: Arc<Running>, message: PairingMessage) -> Medi
             run.publish(MediaEventKind::PairingArmed {
                 attempt_id: key.attempt_id.clone(),
             });
-            let result = host
-                .submit_pairing_pin(
-                    run.auth.lease.clone(),
-                    PairingPin {
-                        schema_version: SchemaVersion,
-                        media_id: key.media_id,
-                        generation: key.generation,
-                        attempt_id: key.attempt_id,
-                        pin: request.pin,
-                    },
-                    operation,
-                )
-                .await;
-            run.complete(op.operation_id, result.clone());
-            result
+            run.complete(op.operation_id, Ok(()));
+            Ok(())
         }
         PairingPayload::Completed { success, error } => {
             {
@@ -281,7 +259,6 @@ pub(crate) async fn incoming(run: Arc<Running>, message: PairingMessage) -> Medi
                     return Err(stale());
                 }
                 a.finished = true;
-                a.pin = None;
             }
             let hooks = run.adapters.host_hooks.as_ref().ok_or_else(stale)?;
             (hooks.pairing_completed)(run.auth.lease.clone(), message.clone()).await?;
@@ -303,7 +280,6 @@ pub(crate) async fn incoming(run: Arc<Running>, message: PairingMessage) -> Medi
                     return Err(stale());
                 }
                 a.finished = true;
-                a.pin = None;
                 AttemptKey {
                     media_id: run.context.media_id,
                     generation: run.context.generation,

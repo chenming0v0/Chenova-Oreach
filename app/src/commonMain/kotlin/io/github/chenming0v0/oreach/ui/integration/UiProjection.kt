@@ -23,21 +23,21 @@ fun UiSnapshot.projectDevices(): List<UiDevice> = buildList {
     account.devices.forEach { device ->
         val saved = SavedDevice(device.id, device.name, device.profileId)
         val local = isLocalDevice(saved)
-        add(UiDevice(saved.trustKey, saved, device.platform, device.onlineAt(nowMillis / 1000) || (local && tailscale.loggedIn), device.acceptingSessions,
+        add(UiDevice(saved.trustKey, saved, device.platform, (account.routeAllowed(device.profileId, nowMillis / 1000) && device.onlineAt(nowMillis / 1000)) || (local && tailscale.ready), device.acceptingSessions,
             sourceKey(device.profileId), local, if (local) (listOf(sourceKey(device.profileId)) + localSourceKeys()).distinct() else listOf(sourceKey(device.profileId))))
     }
     if (tailscale.loggedIn && none { it.local }) {
         val id = tailscale.selfId ?: connection.info?.deviceId
         if (id != null) {
-            val saved = SavedDevice(id, account.localDevice?.name ?: tailscale.selfName ?: "本机", TAILSCALE_IDENTITY)
-            add(UiDevice(saved.trustKey, saved, account.localDevice?.platform ?: "unknown", true,
+            val saved = SavedDevice(id, tailscale.selfName ?: account.localDevice?.name ?: "本机", TAILSCALE_IDENTITY)
+            add(UiDevice(saved.trustKey, saved, account.localDevice?.platform ?: "unknown", tailscale.ready,
                 tailnetHost.listening && media.platform.hostAvailable, "ts", local = true, sourceKeys = localSourceKeys()))
         }
     }
     if (tailscale.loggedIn) tailscale.peers.filter { it.id != tailscale.selfId }.forEach { peer ->
         val saved = SavedDevice(peer.id, peer.name, TAILSCALE_IDENTITY)
         // TS快照未提供操作系统和共享许可，不根据名字猜测。
-        add(UiDevice(saved.trustKey, saved, "unknown", peer.online, null, "ts"))
+        add(UiDevice(saved.trustKey, saved, "unknown", tailscale.ready && peer.online, null, "ts"))
     }
 }
 
@@ -46,6 +46,7 @@ fun UiSnapshot.projectLines(): List<UiLine> = connection.routes.routes.map { rou
     val unavailableLabel = when {
         route.targetDeviceId == null -> null
         expired -> "已过期"
+        route.sourceUnavailableReason != null -> route.sourceUnavailableReason
         route.available -> null
         route.unavailableCode == "timeout" -> "超时"
         route.unavailableCode == "device_offline" -> "离线"
@@ -84,6 +85,7 @@ internal fun UiSnapshot.routeSummaryFor(routeId: String, source: String): String
             "peer_relay" -> "Tailnet 节点中转 · WireGuard 加密"
             else -> "WireGuard 加密 · 路径待确认"
         }
+        path == "tailcat" -> "临时 Tailscale · 端到端加密"
         path == "relay-quic" || path == "relay" -> "中继 · 端到端加密"
         path == "direct-quic" || path == "direct" -> "打洞直连 · 端到端加密"
         else -> "连接路径待确认"
@@ -125,3 +127,27 @@ fun UiSnapshot.hostProfile(): ControlProfile? = account.controls.values.filter {
     .sortedWith(compareBy<ControlProfile> { it.source.ordinal }.thenByDescending { profile ->
         account.identities.firstOrNull { it.id == profile.profileId }?.lastLoginAt ?: 0
     }).firstOrNull()
+
+fun UiSnapshot.assistanceProfiles() = orderedIdentities().filter { identity ->
+    val control = account.controls[identity.id]
+    identity.source != IdentitySource.Tailscale && control?.accountId == identity.accountId &&
+        control.source == identity.source && control.usableAt(nowMillis / 1000)
+}
+
+internal data class AssistRouteOption(val id: String?, val label: String) {
+    val key get() = id ?: "direct"
+    val description get() = when (id) {
+        null -> "伙伴所在服务器"
+        "tailscale" -> "临时组网"
+        else -> "自建中转"
+    }
+}
+
+internal fun UiSnapshot.assistRoutes(main: String): List<AssistRouteOption> = buildList {
+    for (identity in orderedIdentities().filter { it.source == IdentitySource.SelfHosted && it.id != main }) {
+        if (account.controls[identity.id]?.usableAt(nowMillis / 1000) == true) add(AssistRouteOption(identity.id, identity.sourceName))
+    }
+    add(AssistRouteOption(null, "主服务直连"))
+    if (account.controls[main]?.source == IdentitySource.SelfHosted) add(AssistRouteOption(main, "当前自建服务器"))
+    add(AssistRouteOption("tailscale", "临时 Tailscale"))
+}

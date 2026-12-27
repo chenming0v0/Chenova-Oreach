@@ -20,7 +20,7 @@ function Invoke-Launcher([string]$Root, [string]$Mode, [string]$Name, [string]$E
     $data = Join-Path $testRoot ('data-' + [guid]::NewGuid())
     if (Test-Path -LiteralPath $output) { throw "诊断输出已存在：$output" }
     $start = [Diagnostics.ProcessStartInfo]::new()
-    $start.FileName = Join-Path $Root 'ChenovaOreachControl2.exe'
+    $start.FileName = Join-Path $Root 'ChenovaOreachControl.exe'
     $start.WorkingDirectory = $testRoot
     $start.UseShellExecute = $false
     $start.Environment['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot"
@@ -83,7 +83,7 @@ $portable = Join-Path $Dist 'Chenova-Oreach-v0.2.0-control2.1-windows-x64-portab
 # 中文安装路径需在中文系统上单独验收。
 $relocated = Join-Path $testRoot 'Oreach Relocated Ågård (portable)'
 Expand-Archive -LiteralPath $portable -DestinationPath $relocated
-$portableRoot = Join-Path $relocated 'ChenovaOreachControl2'
+$portableRoot = Join-Path $relocated 'ChenovaOreachControl'
 python -B scripts/release_media/windows_load.py --resources (Join-Path $portableRoot 'app/resources') --output (Join-Path $checks 'portable-media-load.json')
 if ($LASTEXITCODE) { throw '最终安装目录原生媒体加载失败' }
 python -B scripts/windows-verify.py image $portableRoot
@@ -136,7 +136,7 @@ function Invoke-Installer([string]$Arguments) {
 $installCode = Invoke-Installer "/qn /norestart INSTALLDIR=`"$installRoot`" /L*v `"$installLog`""
 $uninstallCode = $null
 try {
-    if (!(Test-Path -LiteralPath (Join-Path $installRoot 'ChenovaOreachControl2.exe'))) {
+    if (!(Test-Path -LiteralPath (Join-Path $installRoot 'ChenovaOreachControl.exe'))) {
         throw "EXE 没有安装到指定位置：$installRoot"
     }
     python -B scripts/release_media/windows_load.py --resources (Join-Path $installRoot 'app/resources') --output (Join-Path $checks 'installed-media-load.json')
@@ -147,7 +147,7 @@ try {
 } finally {
     $uninstallCode = Invoke-Installer "uninstall /qn /norestart /L*v `"$uninstallLog`""
 }
-if (Test-Path -LiteralPath (Join-Path $installRoot 'ChenovaOreachControl2.exe')) { throw '卸载后启动器仍存在' }
+if (Test-Path -LiteralPath (Join-Path $installRoot 'ChenovaOreachControl.exe')) { throw '卸载后启动器仍存在' }
 @{
     installed = $true
     uninstalled = $true

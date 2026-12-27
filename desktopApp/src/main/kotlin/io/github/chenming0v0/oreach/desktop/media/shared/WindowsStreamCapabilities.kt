@@ -9,6 +9,7 @@ import kotlinx.serialization.json.*
 internal object WindowsStreamCapabilities {
     private const val sampleProbeImplementation = "moonlight-ffmpeg-h264-auto-sample-v1"
     private const val configProbeImplementation = "moonlight-ffmpeg-h264-auto-config-v2"
+    private const val displayProbeImplementation = "moonlight-ffmpeg-h264-display-config-v1"
     private val configuredFrameRates = setOf(30, 60, 90, 120, 144)
     private val defaultMode = StreamMode(1280, 720, 30)
 
@@ -17,15 +18,25 @@ internal object WindowsStreamCapabilities {
         key: StreamAttemptKey, observedAtMillis: Long = System.currentTimeMillis(),
     ): StreamConfigurationCapability {
         check(key.sessionId == authorization.sessionId && key.authorizationGeneration == authorization.generation)
-        val host = checkedHostOffer(offer, authorization)
+        return fromOffer(checkedHostOffer(offer, authorization), local,
+            "${key.sessionId}/${key.authorizationGeneration}/${key.attemptRevision}", observedAtMillis)
+    }
+
+    fun fromOffer(host: JsonObject, local: JsonObject, owner: String, observedAtMillis: Long): StreamConfigurationCapability {
         check(local["schema_version"] == JsonPrimitive(1)) { "本机媒体能力版本无效。" }
         val client = local.getValue("client").jsonObject
         val hostCodecs = host.getValue("codecs").jsonArray.map { it.jsonObject }
         val clientCodecs = client.getValue("codecs").jsonArray.map { it.jsonObject }
-        val ambiguousConfig = clientCodecs.any { it.text("implementation") == configProbeImplementation } && clientCodecs.size != 1
-        val owner = "${key.sessionId}/${key.authorizationGeneration}/${key.attemptRevision}"
-        val evidence = StreamConfigurationPolicy.modes.flatMap { mode ->
-            val hostCodec = matchingCodec(hostCodecs, mode)
+        val legacyCodecs = clientCodecs.filter { it.text("implementation") != displayProbeImplementation }
+        val ambiguousConfig = legacyCodecs.any { it.text("implementation") == configProbeImplementation } && legacyCodecs.size != 1
+        val display = host["display"] as? JsonObject
+        val size = display?.let { StreamResolution(it.getValue("width").jsonPrimitive.int, it.getValue("height").jsonPrimitive.int) }
+        val sizes = listOfNotNull(size?.takeIf { it.valid }, StreamResolution.compatibility) +
+            hostCodecs.map { StreamResolution(it.getValue("max_width").jsonPrimitive.int, it.getValue("max_height").jsonPrimitive.int) }.filter { it.valid }
+        val evidence = sizes.distinct().flatMap(StreamConfigurationPolicy::modesFor).flatMap { mode ->
+            val hostCodec = matchingCodec(if (size == null) hostCodecs else hostCodecs.filter {
+                it.getValue("max_width").jsonPrimitive.int == mode.width && it.getValue("max_height").jsonPrimitive.int == mode.height
+            }, mode)
             val clientCodec = clientCodecs.firstOrNull { clientModeReason(it, mode) == null }
                 ?: clientCodecs.firstOrNull { it.text("implementation") == configProbeImplementation }
                 ?: clientCodecs.firstOrNull { it.text("implementation") == sampleProbeImplementation }
@@ -41,7 +52,7 @@ internal object WindowsStreamCapabilities {
                     if (hostCodec == null) "可信 host offer 没有同一条 H.264/8-bit 能力覆盖该模式" else null),
                 // 只有有效新来源覆盖的模式完成正式 Pacer 配置；host 与吞吐证据不因此升级。
                 StreamModeEvidence(mode, clientCodec?.text("implementation").orEmpty(), MediaRole.Client,
-                    if (clientReason == null && clientCodec?.text("implementation") == configProbeImplementation)
+                    if (clientReason == null && clientCodec?.text("implementation") in setOf(configProbeImplementation, displayProbeImplementation))
                         StreamModeEvidenceLevel.ConfigureAccepted else StreamModeEvidenceLevel.LegacyOfferEnvelope,
                     "windows-client:$owner", observedAtMillis, clientReason),
             )
@@ -74,6 +85,13 @@ internal object WindowsStreamCapabilities {
 
     private fun clientModeReason(codec: JsonObject?, mode: StreamMode): String? {
         if (codec == null) return "本机没有同一条 H.264/8-bit 能力覆盖该模式"
+        if (codec.text("implementation") == displayProbeImplementation) {
+            val maximum = (codec["max_fps"] as? JsonPrimitive)?.intOrNull
+            val exact = codec["codec"] == JsonPrimitive("h264") && codec["hdr"] == JsonPrimitive(false) &&
+                codec["bit_depths"] == JsonArray(listOf(JsonPrimitive(8))) && codec["max_width"] == JsonPrimitive(mode.width) &&
+                codec["max_height"] == JsonPrimitive(mode.height) && maximum in configuredFrameRates
+            return if (exact && mode.fps <= requireNotNull(maximum)) null else "本机解码器未接受该尺寸和帧率"
+        }
         if (codec.text("implementation") == configProbeImplementation) {
             val maximum = (codec["max_fps"] as? JsonPrimitive)?.intOrNull
             val validEnvelope = codec["codec"] == JsonPrimitive("h264") &&

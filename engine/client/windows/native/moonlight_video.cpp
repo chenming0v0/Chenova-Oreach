@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "moonlight_video.h"
 #include "moonlight_observer.h"
+#include "gap/playback.h"
 #include "streaming/video/ffmpeg.h"
 #include <climits>
 namespace oreach::windows {
@@ -41,7 +42,10 @@ void Video::run(std::promise<void> ready) noexcept {
             auto decoder=std::make_unique<FFmpegVideoDecoder>(false);
             require(decoder->initialize(&params),-12,10,"Moonlight decoder/renderer initialization failed");return decoder;
         };
-        auto decoder=create();
+        // 先销毁补偿线程，释放其持有的硬件帧，然后再销毁解码器的设备锁。
+        std::unique_ptr<FFmpegVideoDecoder> decoder;
+        gap::Playback playback(*bridge_, hwnd_, int(format_.fps));
+        decoder=create();
         input_.focus((SDL_GetWindowFlags(surface.window())&SDL_WINDOW_INPUT_FOCUS)!=0);
         ready.set_value();ready_sent=true;
         int last_width=0,last_height=0,last_display=SDL_GetWindowDisplayIndex(surface.window());
@@ -64,11 +68,15 @@ void Video::run(std::promise<void> ready) noexcept {
             if(reset && !stopping_) {
                 // 仅响应上游恢复/窗口变化请求；先 join，再释放待完成输入和重建。
                 bridge_->suspendObservation();
+                playback.detach();
                 decoder.reset();bridge_->resetDecoder();observerWindow(hwnd_);
+                playback.attach();
                 decoder=create();bridge_->requestIdr();
             }
+            playback.refresh(surface);
             SDL_Delay(2);
         }
+        playback.detach();
         bridge_->stop();decoder.reset();bridge_->resetDecoder();bridge_->stats();
         input_.release();observerWindow(nullptr);
     } catch(const std::exception& e) {

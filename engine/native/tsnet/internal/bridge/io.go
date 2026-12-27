@@ -22,6 +22,8 @@ type resource struct {
 	tcpPeer   string
 	done      chan struct{}
 	once      sync.Once
+	// 小缓冲读取需要先接住整个 UDP 包才能判断截断，临时空间由 readGate 独占。
+	udpScratch []byte
 	// 仅在 writeGate 内访问；FIN成功后拒绝后续写入并允许重复半关闭。
 	writeClosed bool
 }
@@ -122,6 +124,12 @@ func (r *Runtime) dial(ctx context.Context, n *node, req Request) (HandleResult,
 	s := newResource(n)
 	s.conn = conn
 	s.udp = req.Network == "udp"
+	if s.udp {
+		if err = configureUDP(conn); err != nil {
+			s.Close()
+			return HandleResult{}, err
+		}
+	}
 	if !s.udp {
 		s.tcpPeer = netip.AddrPortFrom(ip, req.Port).String()
 	}
@@ -165,6 +173,12 @@ func (r *Runtime) listen(ctx context.Context, n *node, req Request) (HandleResul
 	s.udp = req.Network == "udp"
 	if s.udp {
 		s.packet, err = n.server.ListenPacket("udp", addr)
+		if err == nil {
+			err = configureUDP(s.packet)
+			if err != nil {
+				s.Close()
+			}
+		}
 	} else {
 		s.listener, err = n.server.Listen("tcp", addr)
 	}
@@ -298,8 +312,12 @@ func (r *Runtime) Read(id uint64, buf []byte, ms int, cancelID uint64) (count in
 	restore := deadline(ctx, set)
 	defer restore()
 	target := buf
-	if s.udp {
-		target = make([]byte, MaxIO)
+	buffered := s.udp && len(buf) < MaxIO
+	if buffered {
+		if s.udpScratch == nil {
+			s.udpScratch = make([]byte, MaxIO)
+		}
+		target = s.udpScratch
 	}
 	var addr net.Addr
 	if s.packet != nil {
@@ -315,10 +333,10 @@ func (r *Runtime) Read(id uint64, buf []byte, ms int, cancelID uint64) (count in
 	if ctx.Err() != nil && count == 0 {
 		err = ctx.Err()
 	}
-	if s.udp && count > len(buf) {
-		return 0, "", fail("buffer_too_small")
-	}
-	if s.udp {
+	if buffered {
+		if count > len(buf) {
+			return 0, "", fail("buffer_too_small")
+		}
 		copy(buf, target[:count])
 	}
 	if addr != nil {

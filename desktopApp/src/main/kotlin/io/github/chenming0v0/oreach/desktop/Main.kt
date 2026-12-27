@@ -16,6 +16,7 @@ fun main(arguments: Array<String>) {
     try {
         val options = DesktopArguments.parse(arguments)
         args = options
+        if (!shouldStartWindowsDesktopHere(options)) return
         if (options.mode == LaunchMode.UI_SMOKE_TEST) {
             System.setProperty("skiko.renderApi", "SOFTWARE")
             if (GraphicsEnvironment.isHeadless()) {

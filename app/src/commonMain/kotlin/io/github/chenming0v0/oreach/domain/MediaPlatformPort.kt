@@ -28,8 +28,7 @@ data class MediaTarget(val mediaId: ULong, val generation: ULong)
 data class MediaPlatformState(
     val clientAvailable: Boolean = false, val hostAvailable: Boolean = false,
     val clientReason: String = "当前平台尚未接入远程画面", val hostReason: String = "当前平台尚未接入屏幕共享",
-    val permissionHint: String? = null, val pairingPin: String? = null,
-    val pairingSessionId: String? = null, val pairingAttemptId: String? = null,
+    val permissionHint: String? = null,
     val volumeAvailable: Boolean = false, val inputAvailable: Boolean = false, val fullscreenAvailable: Boolean = false,
     val volume: Int = 100, val inputEnabled: Boolean = false, val fullscreen: Boolean = false,
 ) {

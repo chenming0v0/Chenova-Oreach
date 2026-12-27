@@ -8,6 +8,13 @@ import kotlinx.serialization.json.*
 object CurrentStreamRequests {
     const val changeOperation = "media.stream.change"
     const val statusOperation = "media.stream.status"
+    const val displayListOperation = "media.display.list"
+    const val displayChangeOperation = "media.display.change"
+
+    fun displayChange(submission: CurrentStreamSubmission): String = buildJsonObject {
+        put("stream", CurrentStreamJson.objectValue(change(submission)))
+        put("display_id", requireNotNull(submission.displayId))
+    }.toString()
 
     fun change(submission: CurrentStreamSubmission): String = buildJsonObject {
         val key = submission.key

@@ -136,11 +136,6 @@ class PairTests(unittest.TestCase):
         self.assertIn('instrumentation_contract.py classes', standalone)
         for name in ('AndroidPipOwnerTest', 'AndroidPipAvailabilityTest'):
             self.assertIn('io.github.chenming0v0.oreach.android.media.' + name, source_contract()['classes'])
-        workflow = (root / '.github/workflows/media-control2.yml').read_text(encoding='utf-8')
-        self.assertIn('cancel-in-progress: false', workflow)
-        self.assertIn('run_case realSystemPipControl true --enable-host-accessibility', workflow)
-        self.assertIn('run_case realSystemPipWatch true --view-only --enable-host-accessibility', workflow)
-        self.assertIn('validate_pip_run(case_root, status', workflow)
 
 
 if __name__ == '__main__':

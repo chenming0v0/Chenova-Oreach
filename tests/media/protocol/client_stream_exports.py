@@ -22,7 +22,7 @@ def require_hosted():
 
 
 def check_symbols(exports, *, legacy=False):
-    if len(CLIENT) != 11 or CLIENT & CLIENT_STREAM_V2:
+    if len(CLIENT) != 12 or CLIENT & CLIENT_STREAM_V2:
         raise ValueError('冻结 v1 与私有 v2 集合必须独立')
     if missing := CLIENT - set(exports):
         raise ValueError('缺少冻结 v1 导出：' + ', '.join(sorted(missing)))

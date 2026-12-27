@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "bridge.h"
+#include "oreach_input_features.h"
 namespace om {
 static void failed(Client& c,int rc,int stage,const char* detail) noexcept {
     if(!rc) return;
@@ -11,6 +12,7 @@ static int video_setup(int format,int width,int height,int fps,void* context,int
     auto& c=*(Client*)context; c.video_setup=true;
     auto f=OM_INIT(oreach_media_video_format_v1);
     f.codec=(format&VIDEO_FORMAT_MASK_H264)?1:(format&VIDEO_FORMAT_MASK_H265)?2:3;
+    c.video_width=width; c.video_height=height;
     f.width=width; f.height=height; f.fps=fps; f.bit_depth=(format&VIDEO_FORMAT_MASK_10BIT)?10:8;
     f.hdr=c.config["options"]["hdr"].get<bool>(); f.colorspace=c.stream.colorSpace;
     int rc=c.video.setup(c.video.userdata,&f,nullptr); if(rc) failed(c,rc,10,"视频sink初始化失败"); return rc;
@@ -40,7 +42,28 @@ static void statistics(Client& c,uint64_t age) {
         {"last_presented_pts_us",nullptr},{"last_presented_monotonic_us",nullptr},{"audio_packets_received",c.audio_packets.load()},
         {"audio_frames_decoded",0},{"audio_frames_played",0},{"audio_frames_captured",0},{"video_packets_dropped",0},
         {"oversize_datagrams",0},{"video_queue_age_us",age},{"decoder_name",nullptr},{"encoder_name",nullptr},{"audio_source",nullptr}};
+    uint32_t rtt=0, variance=0;
+    const bool has_rtt=LiGetEstimatedRttInfo(&rtt,&variance);
+    const auto loss=c.video_packets.loss_percent();
+    s["reception"]={{"stream_instance",c.id},{"width",c.video_width},{"height",c.video_height},
+        {"video_bytes",c.video_bytes.load()},{"sample_monotonic_us",now_us()},
+        {"round_trip_ms",has_rtt?Json(rtt):Json(nullptr)},{"packet_loss_percent",loss?Json(*loss):Json(nullptr)}};
+    // Android 触摸模拟主机声明本地光标；旧无障碍主机保留兼容判断。
+    s["reception"]["local_cursor"] = c.input_caps.at("absolute_mouse").get<bool>() &&
+        ((LiGetHostFeatureFlags() & (OREACH_LOCAL_CURSOR_FEATURE | OREACH_TOUCH_CURSOR_FEATURE)) || c.input_caps.at("requires_accessibility").get<bool>());
     emit(c,OREACH_MEDIA_EVENT_STATISTICS,&s);
+}
+void poll_video(Client& c) {
+    const uint64_t now=now_us();
+    if (!c.last_statistics_us || now-c.last_statistics_us>=1'000'000) {
+        c.last_statistics_us=now;
+        statistics(c,c.video_queue_age_us.load());
+    }
+    if (c.video_recovery.request(now,c.first_video_packet_us.load(),c.last_video_packet_us.load(),c.last_video_frame_us.load())) {
+        // 由现有输入工作线程请求，首帧和播放后的停帧共用，最多每两秒一次。
+        LiRequestIdrFrame();
+        fprintf(stderr,"oreach-moonlight video_recovery reason=incomplete_frames frames=%llu\n",static_cast<unsigned long long>(c.frames.load()));
+    }
 }
 static int video_submit(PDECODE_UNIT du) noexcept {
     auto c=active.load(); if(!c || c->cancelled) return DR_NEED_IDR;
@@ -63,8 +86,10 @@ static int video_submit(PDECODE_UNIT du) noexcept {
         f.enqueue_monotonic_us=local_now-(upstream_now>=du->enqueueTimeUs?std::min(local_now,upstream_now-du->enqueueTimeUs):0);
         f.flags=(du->frameType==FRAME_TYPE_IDR?OREACH_MEDIA_FRAME_KEY:0)|(du->hdrActive?OREACH_MEDIA_FRAME_HDR:0); f.colorspace=du->colorspace;
         ++c->frames;
+        c->video_bytes.fetch_add(au.size());
+        c->last_video_frame_us=local_now;
+        c->video_queue_age_us=du->enqueueTimeUs>=du->receiveTimeUs?du->enqueueTimeUs-du->receiveTimeUs:0;
         int rc=c->video.submit(c->video.userdata,&f,nullptr);
-        if(c->frames==1 || c->frames%30==0) statistics(*c,du->enqueueTimeUs>=du->receiveTimeUs?du->enqueueTimeUs-du->receiveTimeUs:0);
         if(rc==OREACH_MEDIA_NEED_IDR) return DR_NEED_IDR;
         if(rc) { failed(*c,rc,10,"视频sink提交失败"); return DR_NEED_IDR; }
         return DR_OK;
@@ -113,4 +138,16 @@ void cleanup_sinks(Client& c) {
     if(c.video_setup && !c.video_clean) { c.video.stop(c.video.userdata); int rc=c.video.cleanup(c.video.userdata,nullptr); require(rc==0,rc<0?rc:-25,14,"视频sink未完成回收"); c.video_clean=true; }
     if(c.audio_setup && !c.audio_clean) { c.audio.stop(c.audio.userdata); int rc=c.audio.cleanup(c.audio.userdata,nullptr); require(rc==0,rc<0?rc:-25,14,"音频sink未完成回收"); c.audio_clean=true; }
 }
+}
+
+// common-c 解密成功后的收包线程调用；句柄由 stop/join 生命周期保护。
+extern "C" void oreach_moonlight_video_packet(unsigned short sequence) {
+    auto c=om::active.load();
+    if(c && !c->cancelled) {
+        const auto now=om::now_us();
+        uint64_t unset=0;
+        c->first_video_packet_us.compare_exchange_strong(unset,now);
+        c->last_video_packet_us=now;
+        c->video_packets.receive(sequence);
+    }
 }

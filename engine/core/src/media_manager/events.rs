@@ -74,6 +74,15 @@ impl Running {
         journal.queue.push_back(item);
     }
     pub fn phase(&self, phase: MediaPhase) {
+        session_log::record(
+            "engine",
+            "media.phase",
+            &format!(
+                "media_id={} generation={} role={:?} phase={:?}",
+                self.context.media_id.0, self.context.generation.0, self.role, phase
+            ),
+            phase == MediaPhase::Closed,
+        );
         {
             let mut state = self.state.lock().unwrap();
             if matches!(
@@ -118,6 +127,10 @@ impl Running {
         self.publish(MediaEventKind::OperationCompleted { operation: op });
     }
     pub fn error(&self, mut error: MediaError) {
+        session_log::record("engine", "media.error", &format!(
+            "media_id={} generation={} role={:?} code={:?} stage={:?} upstream_code={:?} retryable={}",
+            self.context.media_id.0, self.context.generation.0, self.role,
+            error.code, error.stage, error.upstream_code, error.retryable), true);
         error.detail = error.detail.chars().take(512).collect();
         self.state.lock().unwrap().snapshot.error = Some(error.clone());
         self.publish(MediaEventKind::Error { error });
@@ -228,6 +241,13 @@ impl Running {
                 statistics.audio_frames_played = statistics
                     .audio_frames_played
                     .max(s.snapshot.statistics.audio_frames_played);
+                // 原生协议统计和平台解码统计各自上报，平台空值不能清掉接收采样。
+                if statistics.reception.is_none() {
+                    statistics.reception = s.snapshot.statistics.reception.clone();
+                }
+                statistics.decoder_name = statistics
+                    .decoder_name
+                    .or_else(|| s.snapshot.statistics.decoder_name.clone());
                 s.snapshot.statistics = statistics.clone();
                 drop(s);
                 self.publish(MediaEventKind::Statistics { statistics });
@@ -262,6 +282,7 @@ pub(crate) fn empty_statistics() -> MediaStatistics {
         audio_frames_decoded: 0,
         audio_frames_played: 0,
         audio_frames_captured: 0,
+        reception: None,
         video_packets_dropped: 0,
         oversize_datagrams: 0,
         video_queue_age_us: 0,

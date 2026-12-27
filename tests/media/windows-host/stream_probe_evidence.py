@@ -16,15 +16,16 @@ def require(condition, message):
 
 
 def mode(value):
-    require((value['width'], value['height'], value['bit_depth'], value['hdr']) == (1280, 720, 8, False), 'tuple mismatch')
+    require(all(type(value[k]) is int and 1 <= value[k] <= 8192 for k in ('width', 'height')) and
+            value['bit_depth'] == 8 and value['hdr'] is False, 'tuple mismatch')
     require(type(value['fps']) is int and value['fps'] in RATES, 'unknown FPS')
-    return value['fps']
+    return value['width'], value['height'], value['fps']
 
 
-def envelope(tuples):
+def envelope(tuples, size=(1280, 720)):
     maximum = 0
     for fps in RATES:
-        if not tuples[fps]['accepted']:
+        if not tuples.get((*size, fps), {}).get('accepted'):
             break
         maximum = fps
     return maximum
@@ -52,7 +53,7 @@ class ProbeReplay:
     def feed(self, line, stdout=True):
         if self.retired or not stdout:
             return
-        if line == 'OREACH_HOST_INTEGRATION_V2':
+        if line in ('OREACH_HOST_INTEGRATION_V2', 'OREACH_HOST_INTEGRATION_V3'):
             self.integration = True
             return
         if not self.integration:
@@ -79,10 +80,10 @@ class ProbeReplay:
         current, event = v['round'], v['event']
         if event == 'begin':
             require(set(v) == {'event', 'round', 'output', 'count'}, 'begin fields')
-            require(current > self.round and v['count'] == 5 and re.fullmatch(r'\\\\\.\\DISPLAY[0-9]{1,10}', v['output']), 'invalid begin')
+            require(current > self.round and 5 <= v['count'] <= 325 and v['count'] % 5 == 0 and re.fullmatch(r'\\\\\.\\DISPLAY[0-9]{1,10}', v['output']), 'invalid begin')
             self.round = current
             self.table = self.stream = self.stream_pending = self.failure = None
-            self.pending = {'round': current, 'output': v['output'], 'tuples': {}, 'identity': None}
+            self.pending = {'round': current, 'output': v['output'], 'tuples': {}, 'identity': None, 'count': v['count']}
             return
         require(self.pending is not None and self.pending['round'] == current, 'missing begin')
         p = self.pending
@@ -102,8 +103,9 @@ class ProbeReplay:
             p['tuples'][fps] = v
         elif event == 'end':
             require(set(v) == {'event', 'round', 'count', 'complete', 'baseline'} | IDENTITY, 'end fields')
-            require(v['complete'] is True and v['baseline'] is True and v['count'] == 5, 'failed end')
-            require(set(p['tuples']) == set(RATES) and p['tuples'][30]['accepted'], 'incomplete/baseline')
+            require(v['complete'] is True and v['baseline'] is True and v['count'] == p['count'] == len(p['tuples']), 'failed end')
+            sizes = {(w, h) for w, h, _ in p['tuples']}
+            require(len(p['tuples']) == len(sizes) * len(RATES) and any(envelope(p['tuples'], size) for size in sizes), 'incomplete/baseline')
             require(v['output'] == p['output'] and tuple(v[k] for k in ('adapter', 'encoder', 'backend')) == p['identity'], 'final identity')
             self.table, self.pending = p, None
         else:
@@ -123,7 +125,7 @@ class ProbeReplay:
             fps = mode(v)
             require(self.stream_pending == revision and self.table and self.table['tuples'][fps]['accepted'], 'stale/unprobed stream')
             require(v['output'] == self.table['output'] and tuple(v[k] for k in ('adapter', 'encoder', 'backend')) == self.table['identity'], 'stream backend')
-            require(v['stage'] == 'session_created' and v['fps_den'] > 0 and v['fps_num'] == fps * v['fps_den'] and v['bitrate_bps'] > 0, 'actual config')
+            require(v['stage'] == 'session_created' and v['fps_den'] > 0 and v['fps_num'] == v['fps'] * v['fps_den'] and v['bitrate_bps'] > 0, 'actual config')
             self.stream, self.stream_pending = v, None
         else:
             raise ValueError('stream failure')
@@ -137,23 +139,23 @@ def check_snapshot(snapshot):
     require(not evidence['pending'] and not evidence['failure'], 'probe unavailable')
     table = evidence['table']
     require(table is not None and table['round'] == evidence['round'] and table['round'] > 0, 'round mismatch')
-    require(table['level'] == 'configure_and_idr' and len(table['tuples']) == 5, 'probe level/count')
+    require(table['level'] == 'configure_and_idr' and table['tuples'], 'probe level/count')
     tuples = {}
     for item in table['tuples']:
-        fps = mode(item)
-        require(fps not in tuples and type(item['accepted']) is bool, 'duplicate/malformed result')
+        key = mode(item)
+        require(key not in tuples and type(item['accepted']) is bool, 'duplicate/malformed result')
         require(not item['accepted'] or (item['stage'] == 'idr' and item['bitrate_bps'] > 0), 'no IDR proof')
-        tuples[fps] = item
-    require(set(tuples) == set(RATES) and tuples[30]['accepted'], 'baseline/incomplete')
-    maximum = envelope(tuples)
-    require(table['max_fps'] == maximum, 'hole bridged')
+        tuples[key] = item
+    sizes = {(w, h) for w, h, _ in tuples}
+    require(len(tuples) == len(sizes) * len(RATES), 'incomplete modes')
+    maxima = {size: envelope(tuples, size) for size in sizes if envelope(tuples, size)}
+    require(maxima and table['max_fps'] == max(maxima.values()), 'hole bridged')
     caps = snapshot['prepared']['offer']['codecs']
-    require(len(caps) == 1, 'unexpected v1 codecs')
-    cap = caps[0]
-    require((cap['codec'], cap['max_width'], cap['max_height'], cap['max_fps'], cap['bit_depths'], cap['hdr']) ==
-            ('h264', 1280, 720, maximum, [8], False), 'v1 envelope mismatch')
-    require(cap['implementation'] == table['implementation'], 'backend mismatch')
-    require(cap['hardware'] == (table['implementation'] in HARDWARE), 'hardware unknown/false mapping')
+    require({(c['max_width'], c['max_height']): c['max_fps'] for c in caps} == maxima, 'v1 envelope mismatch')
+    for cap in caps:
+        require(cap['codec'] == 'h264' and cap['bit_depths'] == [8] and cap['hdr'] is False, 'codec mismatch')
+        require(cap['implementation'] == table['implementation'], 'backend mismatch')
+        require(cap['hardware'] == (table['implementation'] in HARDWARE), 'hardware unknown/false mapping')
     return table
 
 
@@ -161,7 +163,7 @@ def check_stream(snapshot, fps, budget_kbps, minimum_round):
     table = check_snapshot(snapshot)
     stream = snapshot['diagnostics']['stream_modes']['stream']
     require(stream is not None and table['round'] > minimum_round and stream['round'] == table['round'], 'launch did not re-probe')
-    require(mode(stream) == fps and stream['stage'] == 'session_created' and stream['revision'] > 0, 'missing actual session')
+    require(mode(stream) == (1280, 720, fps) and stream['stage'] == 'session_created' and stream['revision'] > 0, 'missing actual session')
     require(stream['output'] == table['output'] and stream['adapter'] == table['adapter'] and
             f"{stream['encoder']} [{stream['backend']}]" == table['implementation'], 'stream identity mismatch')
     require(stream['fps_num'] == fps * stream['fps_den'] and stream['fps_den'] > 0, 'actual FPS mismatch')

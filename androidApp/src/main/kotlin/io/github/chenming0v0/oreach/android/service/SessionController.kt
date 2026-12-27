@@ -8,6 +8,7 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import io.github.chenming0v0.oreach.EnginePort
 import io.github.chenming0v0.oreach.android.NativeEnginePort
+import io.github.chenming0v0.oreach.android.diagnostics.AndroidDiagnostics
 import io.github.chenming0v0.oreach.android.permissions.SessionPermissions
 import io.github.chenming0v0.oreach.android.permissions.requiresLocalNetwork
 import java.util.concurrent.atomic.AtomicLong
@@ -21,10 +22,12 @@ import org.json.JSONObject
 class SessionController(
     private val context: Context,
     private val native: NativeEnginePort,
+    private val diagnostics: AndroidDiagnostics? = null,
     private val stopMedia: suspend () -> Unit = {},
 ) : EnginePort {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val serviceLock = Mutex()
+    private val stopLock = Mutex()
     private val epoch = AtomicLong()
     private val notices = MutableStateFlow<String?>(null)
     val notice = notices.asStateFlow()
@@ -32,6 +35,8 @@ class SessionController(
     @Volatile private var ready: CompletableDeferred<Unit>? = null
     private var nextToken = 0L
     private var mediaHolds = 0
+    private var backgroundListening = false
+    private var stopping = false
     private var opening = 0
 
     init {
@@ -43,9 +48,10 @@ class SessionController(
                 try {
                     val status = JSONObject(native.request("status", "{}"))
                     serviceLock.withLock {
-                        if (token == serviceToken && revision == epoch.get() && opening == 0 && mediaHolds == 0 &&
+                        if (token == serviceToken && revision == epoch.get() && !stopping && opening == 0 && mediaHolds == 0 &&
                             status.optString("status") !in setOf("listening", "connecting", "connected")) finishLocked()
                     }
+                } catch (cancelled: CancellationException) { throw cancelled
                 } catch (_: Exception) { notices.value = "控制通道状态读取失败，请重试或停止会话。" }
             }
         }
@@ -64,7 +70,7 @@ class SessionController(
         if (requiresLocalNetwork(operation, payload)) checkNetworkPermission()
         if (opens) serviceLock.withLock {
             check(ticket == epoch.get()) { "cancelled: 连接已取消" }
-            check(opening == 0) { "busy: 上一次连接仍在结束，请稍后重试" }
+            check(opening == 0 && !stopping) { "busy: 上一次连接仍在结束，请稍后重试" }
             opening++
             try { ensureForeground() } catch (failure: Exception) { opening--; finishLocked(); throw failure }
         }
@@ -90,7 +96,24 @@ class SessionController(
         } finally { if (opens) serviceLock.withLock { opening-- } }
     }
 
+    suspend fun setBackgroundListening(enabled: Boolean) = serviceLock.withLock {
+        if (enabled) check(!stopping) { "busy: 上一次连接仍在结束，请稍后开启后台接收" }
+        backgroundListening = enabled
+        if (enabled) {
+            try { checkNetworkPermission(); ensureForeground() }
+            catch (failure: Exception) {
+                backgroundListening = false
+                withContext(NonCancellable) { finishLocked() }
+                throw failure
+            }
+        }
+        if (serviceToken != null) withContext(Dispatchers.Main.immediate) {
+            SessionService.updateNotification(context, backgroundListening)
+        }
+    }
+
     suspend fun holdMedia() = serviceLock.withLock {
+        check(!stopping) { "busy: 上一次连接仍在结束，请稍后重试" }
         checkNetworkPermission()
         try { ensureForeground() } catch (failure: Exception) { finishLocked(); throw failure }
         mediaHolds++
@@ -106,34 +129,51 @@ class SessionController(
             != PackageManager.PERMISSION_GRANTED) throw SecurityException("permission_denied: 未获得局域网权限")
     }
     private suspend fun ensureForeground() {
-        if (serviceToken != null) return
-        val signal = CompletableDeferred<Unit>()
-        val token = ++nextToken
-        ready = signal; serviceToken = token
-        withContext(Dispatchers.Main.immediate) {
+        val signal = withContext(Dispatchers.Main.immediate) {
+            if (serviceToken != null) return@withContext requireNotNull(ready)
+            val next = CompletableDeferred<Unit>()
+            val token = ++nextToken
+            ready = next; serviceToken = token
             ContextCompat.startForegroundService(context, Intent(context, SessionService::class.java)
                 .putExtra(SessionService.EXTRA_TOKEN, token))
+            next
         }
         check(withTimeoutOrNull(5000) { signal.await(); true } == true) { "unavailable: 前台服务启动超时" }
     }
+    fun ownsService(token: Long) = token >= 0 && serviceToken == token
     fun foregroundReady(token: Long) { if (serviceToken == token) ready?.complete(Unit) }
     fun foregroundFailed(token: Long) {
         if (serviceToken == token) ready?.completeExceptionally(IllegalStateException("unavailable: 前台服务启动失败"))
     }
-    fun serviceDestroyed(token: Long) { if (serviceToken == token) { foregroundFailed(token); stop() } }
-    fun stop() {
-        val ticket = epoch.incrementAndGet()
-        scope.launch {
-            try {
-                // 两种停止独立发出；媒体 join 不应延迟控制通道的取消。
-                coroutineScope {
-                    val disconnect = async { native.request("disconnect", "{}"); drainOpening(ticket) }
-                    stopMedia()
-                    disconnect.await()
-                }
-                serviceLock.withLock { if (ticket == epoch.get()) finishLocked() }
-            } catch (_: Exception) { notices.value = "会话资源尚未回收，请再次点击停止。" }
+    fun serviceDestroyed(token: Long) {
+        if (serviceToken == token) {
+            diagnostics?.record("remote.service.destroyed", durable = true)
+            foregroundFailed(token)
+            serviceToken = null; ready = null
         }
+    }
+    fun stop() {
+        scope.launch { runCatching { stopAndAwait() } }
+    }
+
+    suspend fun stopAndAwait(releaseMediaOwner: suspend () -> Unit = stopMedia) = stopLock.withLock {
+        val ticket = epoch.incrementAndGet()
+        serviceLock.withLock { backgroundListening = false; stopping = true }
+        try {
+            // 控制取消与媒体回收并发；等已提交的自动接入退出后再最终关闭 Tailscale 监听。
+            val results = supervisorScope {
+                listOf(
+                    async { runCatching { native.request("disconnect", "{}"); drainOpening(ticket) } },
+                    async { runCatching { releaseMediaOwner() } },
+                ).awaitAll()
+            }
+            val tailnet = runCatching { native.request("tailnet_media", """{"op":"stop"}""") }
+            (results + tailnet).firstOrNull { it.isFailure }?.getOrThrow()
+            serviceLock.withLock { finishLocked() }
+        } catch (failure: Exception) {
+            notices.value = "会话资源尚未回收，请再次点击停止。"
+            throw failure
+        } finally { withContext(NonCancellable) { serviceLock.withLock { stopping = false } } }
     }
     private suspend fun drainOpening(ticket: Long) {
         withTimeout(15_000) {
@@ -144,8 +184,11 @@ class SessionController(
         }
     }
     private suspend fun finishLocked() {
-        serviceToken = null; ready = null
-        withContext(Dispatchers.Main.immediate) { context.stopService(Intent(context, SessionService::class.java)) }
+        if (backgroundListening) return
+        withContext(Dispatchers.Main.immediate) {
+            serviceToken = null; ready = null
+            context.stopService(Intent(context, SessionService::class.java))
+        }
     }
     override fun shutdown() = stop()
 }

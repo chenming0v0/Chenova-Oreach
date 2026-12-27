@@ -447,7 +447,8 @@ OREACH_MEDIA_ASSERT(offsetof(oreach_media_platform_binding_v1, java_global_ref) 
 /* 函数实现归对应协议、平台或 ffi 任务；本头不提供占位实现。 */
 OREACH_MEDIA_API int32_t OREACH_MEDIA_CALL oreach_media_client_create_v1(const oreach_media_events_v1 * events, const oreach_media_secret_store_v1 * secrets, uint64_t * out_handle, oreach_media_error_v1 * error);
 OREACH_MEDIA_API int32_t OREACH_MEDIA_CALL oreach_media_client_configure_v1(uint64_t handle, const oreach_media_bytes_v1 * request_json, const oreach_media_video_sink_v1 * video, const oreach_media_audio_sink_v1 * audio, oreach_media_error_v1 * error);
-OREACH_MEDIA_API int32_t OREACH_MEDIA_CALL oreach_media_client_pair_v1(uint64_t handle, const oreach_media_bytes_v1 * request_json, oreach_media_error_v1 * error);
+OREACH_MEDIA_API int32_t OREACH_MEDIA_CALL oreach_media_client_certificate_v1(uint64_t handle, oreach_media_buffer_v1 * output, oreach_media_error_v1 * error);
+OREACH_MEDIA_API int32_t OREACH_MEDIA_CALL oreach_media_client_authenticate_v1(uint64_t handle, const oreach_media_bytes_v1 * request_json, oreach_media_error_v1 * error);
 OREACH_MEDIA_API int32_t OREACH_MEDIA_CALL oreach_media_client_launch_v1(uint64_t handle, const oreach_media_bytes_v1 * request_json, oreach_media_error_v1 * error);
 OREACH_MEDIA_API int32_t OREACH_MEDIA_CALL oreach_media_client_list_apps_v1(uint64_t handle, oreach_media_buffer_v1 * output_json, oreach_media_error_v1 * error);
 OREACH_MEDIA_API int32_t OREACH_MEDIA_CALL oreach_media_client_start_v1(uint64_t handle, oreach_media_error_v1 * error);
@@ -466,8 +467,7 @@ OREACH_MEDIA_API int32_t OREACH_MEDIA_CALL oreach_media_android_host_capabilitie
 OREACH_MEDIA_API int32_t OREACH_MEDIA_CALL oreach_media_android_host_create_v1(const oreach_media_events_v1 * events, uint64_t * out_handle, oreach_media_error_v1 * error);
 OREACH_MEDIA_API int32_t OREACH_MEDIA_CALL oreach_media_android_host_prepare_v1(uint64_t handle, const oreach_media_bytes_v1 * request_json, const oreach_media_platform_binding_v1 * capture, oreach_media_error_v1 * error);
 OREACH_MEDIA_API int32_t OREACH_MEDIA_CALL oreach_media_android_host_snapshot_v1(uint64_t handle, oreach_media_buffer_v1 * output_json, oreach_media_error_v1 * error);
-OREACH_MEDIA_API int32_t OREACH_MEDIA_CALL oreach_media_android_host_arm_pairing_v1(uint64_t handle, const oreach_media_bytes_v1 * request_json, oreach_media_error_v1 * error);
-OREACH_MEDIA_API int32_t OREACH_MEDIA_CALL oreach_media_android_host_submit_pairing_pin_v1(uint64_t handle, const oreach_media_bytes_v1 * request_json, oreach_media_error_v1 * error);
+OREACH_MEDIA_API int32_t OREACH_MEDIA_CALL oreach_media_android_host_authorize_certificate_v1(uint64_t handle, const oreach_media_bytes_v1 * request_json, oreach_media_error_v1 * error);
 OREACH_MEDIA_API int32_t OREACH_MEDIA_CALL oreach_media_android_host_cancel_pairing_v1(uint64_t handle, const oreach_media_bytes_v1 * request_json, oreach_media_error_v1 * error);
 OREACH_MEDIA_API int32_t OREACH_MEDIA_CALL oreach_media_android_host_interrupt_v1(uint64_t handle, oreach_media_error_v1 * error);
 OREACH_MEDIA_API int32_t OREACH_MEDIA_CALL oreach_media_android_host_stop_v1(uint64_t handle, oreach_media_error_v1 * error);

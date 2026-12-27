@@ -156,6 +156,17 @@ class UiContractTest {
         } finally { runtime.dispose() }
     }
 
+    @Test fun statsOpacityRestoresZeroAcrossRuntimes() = runTest {
+        val secrets = MemorySecrets()
+        val first = UiRuntime(ControlFixture(), secrets, this)
+        try {
+            assertNull(first.loadStatsOpacity())
+            first.saveStatsOpacity(0)
+        } finally { first.dispose() }
+        val reopened = UiRuntime(ControlFixture(), secrets, this)
+        try { assertEquals(0, reopened.loadStatsOpacity()) } finally { reopened.dispose() }
+    }
+
     private class MemorySecrets : SecretStore {
         val values = mutableMapOf<String, String>()
         override fun read(key: String) = values[key]

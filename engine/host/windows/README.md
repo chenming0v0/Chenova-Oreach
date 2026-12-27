@@ -1,6 +1,6 @@
 # 随包 Windows Sunshine host
 
-`WindowsHost` 实现冻结 `oreach_media_api::HostBackend`，构造注入本机 `HostPaths` 与 `Arc<dyn GameStreamRoute>`。H.264 固定1280×720、8-bit SDR，默认30fps；30/60/90/120/144逐档以实际配置与IDR探测生成保守能力，固定 Sunshine 自动选择可用硬件编码器并保留软件回退；静音或经 WASAPI loopback 初始化确认的 Stereo。音视频、加密和输入协议均由固定 Sunshine 实现。
+`WindowsHost` 实现冻结 `oreach_media_api::HostBackend`，构造注入本机 `HostPaths` 与 `Arc<dyn GameStreamRoute>`。H.264 8-bit SDR 默认跟随所选显示器的像素尺寸，默认 30fps。30/60/90/120/144逐档以实际配置与IDR探测生成保守能力，固定 Sunshine 自动选择可用硬件编码器并保留软件回退；静音或经 WASAPI loopback 初始化确认的 Stereo。音视频、加密和输入协议均由固定 Sunshine 实现。
 
 ## 管理器装配
 
@@ -13,7 +13,7 @@ let host: Arc<dyn HostBackend> = concrete.clone();
 let prepared = host.prepare(request, operation).await?;
 // routes.open 消费真实认证 SessionLease、host role、prepared.offer 与 endpoint。
 concrete.bind_route(&prepared.context, route.clone())?;
-// 发布 offer；arm_pairing 成功后马上回 pair.armed，再后台 await submit_pairing_pin。
+// 发布 offer 后用 arm_pairing 绑定该会话的客户端证书，并将返回的主机证书交给客户端。
 // 经认证控制邮箱收到 client 上游验证结果后调用：
 concrete.pairing_completed(lease, completed_message).await?;
 ```
@@ -22,7 +22,7 @@ concrete.pairing_completed(lease, completed_message).await?;
 
 路由 close future 在本模块专用线程 `futures_executor::block_on`。路由 owner 应返回已在所属运行时安排的 join/完成 future，不能依赖调用线程存在 Tokio reactor。BackendEvents 只能投递，不可同步回调 host.stop。
 
-首次 app_id 为 null；名称 Desktop 来自实际 apps 配置。公共 client 读取配对后的真实 applist 并发布 ApplicationSelected，host 不猜 ID。只以 `CLIENT CONNECTED` 且本 PID 三路 UDP 绑定确认后发 HostActive，不发 FramePresented。
+首次 app_id 为 null；名称 Desktop 来自实际 apps 配置。公共 client 读取双向 TLS 连接上的 applist 并发布 ApplicationSelected，host 不猜 ID。只以 `CLIENT CONNECTED` 且本 PID 三路 UDP 绑定确认后发 HostActive，不发 FramePresented。
 
 Windows `display_id` 直接使用 `enumerate_displays()` 返回的 GDI 输出名；09的 IDD 创建后同样重新枚举并传入实际独立输出名。本模块不创建或修改 `virtual_display.rs`。
 
@@ -42,20 +42,20 @@ Windows `display_id` 直接使用 `enumerate_displays()` 返回的 GDI 输出名
 
 CMake 不负责全局 CI、安装器或发行清单。Windows 10 1903+ manifest 使用 UTF-8 ACP，配合 CreateProcessW/绝对路径支持中文空格路径。`HostPaths::new` 接收安装根与应用数据根。配置/state/key/cert/Web凭据和辅助持久状态在 `APP_DATA/media/host-windows/`，ACL 仅当前用户与 SYSTEM，目录锁排斥另一个实例。私钥按 ACL 策略保存，供上游直接加载；管理口令在上游内部随机生成，仅保存上游 salted hash。持久身份不随每次 prepare 清空。
 
-`sunshine.conf`、`apps.json`、`sunshine-private.log` 在完整停止后清理；证书、私钥、配对 state 和管理凭据保留。应用日志仅输出允许的诊断标签和退出/Win32错误码，不转存请求、PIN、rikey或私钥。
+`sunshine.conf`、`apps.json`、`sunshine-private.log` 在完整停止后清理；本机证书、私钥和管理凭据保留，本次授权的客户端证书随会话清除。应用日志仅输出允许的诊断标签和退出/Win32错误码，不转存请求、PIN、rikey或私钥。
 
 ## Ready 与能力限制
 
 prepare 校验活动显示、普通输入桌面、资源/构建标记与实际编码探测；内核 IP Helper 核对 HTTP/HTTPS/RTSP/WebUI 监听所属 PID，加真实 serverinfo 和证书指纹后返回。Sunshine 三路 UDP 在 launch 时才出现，HostActive 时再核对。启动前端口 preflight 仅用于尽早报告，最终 bind/Ready 仍是权威结果；端口被占用时最多等待 2 秒（期间可取消），仍被占用才返回 port_in_use。
 
-没有活动显示返回 capture_unavailable；最终 `Found H.264 encoder` 记录固定上游的实际选择，据此关联 implementation 与硬件属性；完整精确模式轮次成功后才发布能力，候选日志不构成 Ready。未知实现保留名称，以 false 发布冻结硬件字段并在诊断中标记未知。已运行时检测显示拔除、锁屏/安全桌面、lease 撤销或进程异常，关闭路由并停 host。普通进程不支持对更高完整性管理员窗口注入；UI 明示该范围，OS证据验证普通窗口实际事件。
+没有活动显示返回 capture_unavailable；最终 `Found H.264 encoder` 记录固定上游的实际选择，据此关联 implementation 与硬件属性；完整精确模式轮次成功后才发布能力，候选日志不构成 Ready。未知实现保留名称，以 false 发布冻结硬件字段并在诊断中标记未知。已运行时检测显示拔除、锁屏/安全桌面、lease 撤销或进程异常，关闭路由并停 host。Windows 桌面发行版在正常启动时取得管理员权限。每次连接或重连启动的 Sunshine 都继承同一权限，获准的键鼠输入可以操作交互桌面上的任务管理器等管理员窗口。
 
 ## 启动配置与自动解码边界
 
-正式 Windows 客户端在首次等待前冻结共享偏好，以本次可信 offer 和本机 decoder 能力核验后提交真实 ClientStart。默认为 1280×720@30/8000kbps，超清为 14000kbps；2000–500000kbps 是客户端网络预算策略。Sunshine 根据 FEC、音频和开销计算编码目标，客户端不会把请求预算回填为已确认的编码目标。保存偏好仅对下次连接生效。
+正式 Windows 客户端在首次等待前冻结共享偏好，以本次可信 offer 和本机 decoder 能力核验后提交真实 ClientStart。默认跟随被控屏，使用 30fps 和 8000kbps，超清为 14000kbps；2000–500000kbps 是客户端网络预算策略。Sunshine 根据 FEC、音频和开销计算编码目标，客户端不会把请求预算回填为已确认的编码目标。保存偏好仅对下次连接生效。
 
 客户端正式装配使用 Moonlight VDS_AUTO，尝试硬件并保留软件回退；默认音量为 0，native_input=false。AUTO 请求、GPU 名称和能力 hardware 字段均不等于实际选中硬解，须由同 session 的 AVHWDeviceContext/adapter 和帧证明。OperationAccepted 与首帧分别表示已提交和开始呈现，不能充当远端编码参数回执。
 
-PrivateConfig 的 1280×720 上限保持。受控 integration2 在最终编码器上逐档创建编码会话并验证IDR；v1上限只覆盖从30起连续通过的候选，实际流另记录编码器采用参数。详细合同见 upstream/STREAM-MODES.md。固定 Sunshine 原1080p60自检和客户端 INT_MAX 均不提供高帧率性能证据；Windows 客户端高模式仍需自身精确decoder证据。当前会话修改返回 Unsupported，同批准动态切换依赖 S1 的认证控制交易和 manager 生命周期支持。
+Sunshine 逐个探测活动显示器的原始尺寸和 1280×720 兼容档。每个尺寸只公布从 30fps 起连续通过编码及 IDR 验证的帧率。控制端按所选显示器和本机解码能力协商，回执与统计保留实际尺寸。
 
 云端命令、配置测试必需类、生命周期 runner、真实 OS 窗口和媒体闭环接入方法见 `tests/media/windows-host/README.md`。

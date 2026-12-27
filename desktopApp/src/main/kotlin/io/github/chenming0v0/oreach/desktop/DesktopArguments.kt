@@ -6,10 +6,13 @@ import java.nio.file.Path
 
 internal enum class LaunchMode { NORMAL, SELF_TEST, UI_SMOKE_TEST }
 
+internal const val ELEVATION_RELAUNCH = "--elevation-relaunch"
+
 internal data class DesktopArguments(
     val mode: LaunchMode,
     val output: Path?,
     val dataDirectory: Path?,
+    val elevationRelaunch: Boolean = false,
 ) {
     val screenshot: Path? get() = output?.resolveSibling("${output.fileName.toString().substringBeforeLast('.')}.png")
 
@@ -18,6 +21,7 @@ internal data class DesktopArguments(
             var mode = LaunchMode.NORMAL
             var output: Path? = null
             var dataDirectory: Path? = null
+            var elevationRelaunch = false
             var index = 0
             fun path(): Path {
                 require(index < args.size) { "参数缺少路径。" }
@@ -31,13 +35,14 @@ internal data class DesktopArguments(
                     }
                     "--output" -> output = path()
                     "--data-dir" -> dataDirectory = path()
+                    ELEVATION_RELAUNCH -> elevationRelaunch = true
                     else -> error("未知启动参数：$argument")
                 }
             }
             require(output == null || mode != LaunchMode.NORMAL) { "--output 需要诊断模式。" }
             require(mode != LaunchMode.UI_SMOKE_TEST || output != null) { "UI 验收需要 --output 指定 JSON 报告。" }
             output?.let { check(!Files.exists(it)) { "诊断报告已存在，请使用新路径。" } }
-            val result = DesktopArguments(mode, output, dataDirectory)
+            val result = DesktopArguments(mode, output, dataDirectory, elevationRelaunch)
             if (mode == LaunchMode.UI_SMOKE_TEST) {
                 check(!Files.exists(result.screenshot!!)) { "截图已存在，请使用新路径。" }
             }

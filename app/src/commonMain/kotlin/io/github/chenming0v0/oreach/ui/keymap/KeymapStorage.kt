@@ -8,7 +8,6 @@ data class KeymapProfile(
     val alpha: Int = 85,
     val scale: Int = 0,
     val sensitivity: Int = 50,
-    val pinchZoom: Boolean = false,
     val vibrate: Boolean = true,
     val view3d: Keymap3D = Keymap3D(),
 )

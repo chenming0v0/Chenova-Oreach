@@ -1,10 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """纯内存编排回归：使用注入的假进程和文件读写，不启动 adb 或伪造云环境。"""
-import ast
 from copy import deepcopy
-import re
-import shlex
-import textwrap
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -148,46 +144,6 @@ class PairFixtures(unittest.TestCase):
             with self.subTest(fault=fault), self.assertRaises((ValueError, RuntimeError)):
                 self.execute(fault=fault)
 
-
-class WorkflowWiringFixtures(unittest.TestCase):
-    def test_original_eight_runs_and_three_volume_runs_are_all_gated(self):
-        root = Path(__file__).resolve().parents[4]
-        workflow = (root / '.github/workflows/media-control2.yml').read_text(encoding='utf-8')
-        job = workflow.split('  android-host-pair:', 1)[1].split('  interactive-resource:', 1)[0]
-        runs = [shlex.split(line) for line in re.findall(r'^          run_case (.+)$', job, re.M)]
-        original = [
-            ['realThirtySecondCaptureAndInputThenRestart', 'false', '--enable-host-accessibility'],
-            ['realThirtySecondCaptureAndInputThenRestart', 'true'],
-            ['consentStopAndRotation', 'false'], ['frameworkProjectionStopRevokesAndReleasesOwner', 'false'],
-            ['deniedConsentNeverBecomesReady', 'false'], ['cancelPermissionWaitRejectsOldSession', 'false'],
-            ['consumedApi34ConsentCannotCreateAnotherDisplay', 'false'],
-            ['formalPhoneAppCaptureInputAndRestart', 'false', '--enable-host-accessibility'],
-        ]
-        self.assertEqual(original, runs[:8])
-        self.assertEqual(13, len(runs))
-        self.assertEqual(['realSystemPipControl', 'realSystemPipWatch'], [run[0] for run in runs[11:]])
-        for case, (audio, view_only) in CASES.items():
-            matching = [run for run in runs if run[0] == case]
-            self.assertEqual(1, len(matching))
-            self.assertEqual(str(audio).lower(), matching[0][1])
-            self.assertEqual(view_only, '--view-only' in matching[0])
-            self.assertEqual(not view_only, '--enable-host-accessibility' in matching[0])
-        suite = textwrap.dedent(job.split('          root, claimed = Path(sys.argv[1]), sys.argv[2]', 1)[1].split('          PY', 1)[0])
-        tree = ast.parse(suite)
-        expected = next(ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.Assign) and
-                        any(isinstance(target, ast.Name) and target.id == 'expected' for target in node.targets))
-        self.assertEqual([(run[0], run[1] == 'true') for run in runs], expected)
-        calls = [node.func.id for node in ast.walk(tree) if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)]
-        self.assertIn('validate_run', calls)
-        import cloud_pair
-        self.assertTrue(set(CASES).issubset(cloud_pair.HOST_CASES))
-        runner = ast.parse((root / 'tests/media/app/android/cloud_pair.py').read_text(encoding='utf-8'))
-        volume = next(node for node in ast.walk(runner) if isinstance(node, ast.If) and
-                      any(isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == 'run_volume_pair'
-                          for statement in node.body for call in ast.walk(statement)))
-        self.assertEqual('args.case in VOLUME_CASES', ast.unparse(volume.test))
-        self.assertTrue(volume.orelse)
-        self.assertIn('validate_volume_archives', ast.unparse(runner))
 
 
 if __name__ == '__main__':

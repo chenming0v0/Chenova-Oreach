@@ -9,6 +9,14 @@ impl State {
             return;
         }
         self.phase = phase;
+        self.ended_at = Some(std::time::Instant::now());
+        self.final_video = Some(self.video.diagnostics());
+        self.end_reason.get_or_insert(match phase {
+            Phase::Rejected => "authorization_denied",
+            Phase::Cancelled => "cancelled",
+            Phase::Expired => "authorization_expired",
+            _ => "transport_closed",
+        });
         self.revision += 1;
         self.error = Some(
             error
@@ -19,6 +27,18 @@ impl State {
                     _ => "transport_closed",
                 })
                 .into(),
+        );
+        oreach_media_api::session_log::record(
+            "tailnet",
+            "tailnet.terminated",
+            &format!(
+                "state={} revision={} code={} health={}",
+                serde_json::to_string(&self.phase).unwrap_or_default(),
+                self.revision,
+                self.error.as_deref().unwrap_or("none"),
+                self.diagnostics(std::time::Instant::now())
+            ),
+            true,
         );
     }
 
@@ -55,6 +75,12 @@ mod tests {
             acknowledged: 0,
             acknowledged_at: now,
             identity_checked: now,
+            last_heartbeat: now,
+            identity_timeouts: 0,
+            video: Default::default(),
+            final_video: None,
+            ended_at: None,
+            end_reason: None,
             lease: None,
             taken: false,
             error: None,

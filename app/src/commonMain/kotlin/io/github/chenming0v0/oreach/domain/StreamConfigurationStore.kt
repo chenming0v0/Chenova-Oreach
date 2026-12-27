@@ -13,8 +13,13 @@ class StreamConfigurationStore(private val port: StreamConfigurationPort?) {
 
     val inputBarrier: MediaInputBarrier? get() = port?.inputBarrier
 
-    suspend fun saveNextStart(value: StreamPreference): StreamChangeResult = call { it.saveNextStart(value) }
+    suspend fun saveNextStart(value: StreamPreference, deviceKey: String? = null): StreamChangeResult = call {
+        if (deviceKey == null) it.saveNextStart(value) else it.saveDevicePreference(deviceKey, value)
+    }
     suspend fun changeCurrent(target: MediaTarget, value: StreamPreference): StreamChangeResult = call { it.changeCurrent(target, value) }
+    suspend fun applyPreference(target: MediaTarget, value: StreamPreference): StreamChangeResult = call { it.applyPreference(target, value) }
+    suspend fun changeWaitingBitrate(target: MediaTarget, value: StreamPreference): StreamChangeResult = call { it.changeWaitingBitrate(target, value) }
+    suspend fun changeDisplay(target: MediaTarget, id: String): StreamChangeResult = call { it.changeDisplay(target, id) }
 
     private suspend fun call(action: suspend (StreamConfigurationPort) -> StreamChangeResult): StreamChangeResult {
         val platform = port ?: return StreamChangeResult.Unsupported("当前平台尚未接入流配置")

@@ -78,6 +78,20 @@ class RemoteNextBitrateSaveTest {
     }
 
     @Test
+    fun storageFailureUnlocksBitrateWithoutWaitingForANewRevision() {
+        val fixture = Session(StreamPreference())
+        val state = fixture.state
+        state.editNextBitrate(80_000)
+        state.finishNextBitrate(commit = true)
+        assertTrue(state.nextBitrateSaving)
+        requireNotNull(fixture.rejectSave).invoke()
+        assertNull(state.nextBitrateDraft)
+        state.editNextBitrate(60_000)
+        state.finishNextBitrate(commit = true)
+        assertEquals(listOf(80_000, 60_000), fixture.saved.map { it.bitrateKbps })
+    }
+
+    @Test
     fun cancellationAndARevisionChangeDuringDragDoNotSubmit() {
         val initial = StreamPreference(qualityPreset = null)
         val fixture = Session(initial)
@@ -113,9 +127,13 @@ class RemoteNextBitrateSaveTest {
         ))
         val saved = mutableListOf<StreamPreference>()
         val applied = mutableListOf<StreamPreference>()
+        var rejectSave: (() -> Unit)? = null
         val state = RemoteSessionState(
             RemoteSessionInfo("主机", path = RemotePath("直连", "直连", RemoteSource.SERVER), streamConfiguration = config),
-            RemoteSessionActions(stop = {}, saveNextStream = { saved.add(it) }, changeCurrentStream = { applied.add(it) }),
+            RemoteSessionActions(stop = {}, saveNextStream = { value, rejected ->
+                saved.add(value)
+                rejectSave = rejected
+            }, changeCurrentStream = { applied.add(it) }),
             RemoteRuntimeState(active = true, watchOnly = false),
         )
 

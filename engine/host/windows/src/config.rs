@@ -74,7 +74,8 @@ impl HostPaths {
             )
         })?;
         if value["revision"] != SUNSHINE_REVISION
-            || (value["integration"] != 2 && value["integration"] != 3)
+            || value["integration"] != 3
+            || value["session_certificate"] != true
         {
             return Err(fail(
                 MediaErrorCode::Unsupported,
@@ -133,6 +134,7 @@ impl PrivateConfig {
             .open(paths.private_state.join("owner.lock"))
             .map_err(|e| io(MediaStage::HostPrepare, "此应用的 host 状态目录已占用", e))?;
         let root = &paths.private_state;
+        clear_client(root)?;
         let file = root.join("sunshine.conf");
         let certificate = root.join("host-cert.pem");
         let state = root.join("sunshine-state.json");
@@ -150,14 +152,14 @@ impl PrivateConfig {
             "lan_encryption_mode = 2\nwan_encryption_mode = 2\n",
             "file_state = {}\ncert = {}\npkey = {}\ncredentials_file = {}\nfile_apps = {}\nlog_path = {}\n",
             "capture = ddx\noutput_name = {}\nhevc_mode = 1\nav1_mode = 1\n",
-            "sw_preset = ultrafast\nsw_tune = zerolatency\nmax_stream_resolution = 1280x720\n",
+            "sw_preset = ultrafast\nsw_tune = zerolatency\n",
             "dd_configuration_option = disabled\nstream_audio = {}\ninstall_steam_audio_drivers = disabled\n",
-            "mouse = {}\nkeyboard = {}\ncontroller = disabled\nnative_pen_touch = disabled\n",
+            "mouse = {input_mode}\nkeyboard = {input_mode}\ncontroller = disabled\nnative_pen_touch = {input_mode}\n",
             "nvenc_opengl_vulkan_on_dxgi = disabled\nnvenc_latency_over_power = disabled\n"
         ), endpoint.base_port, config_path(&state)?, config_path(&certificate)?, config_path(&root.join("host-key.pem"))?,
         config_path(&credentials)?, config_path(&apps)?, config_path(&root.join("sunshine-private.log"))?, display.output,
         if audio == AudioMode::Muted { "disabled" } else { "enabled" },
-        if input { "enabled" } else { "disabled" }, if input { "enabled" } else { "disabled" });
+        input_mode = if input { "enabled" } else { "disabled" });
         write_private(&file, config.as_bytes())?;
         Ok(Self {
             file,
@@ -196,8 +198,18 @@ impl PrivateConfig {
             })?;
         Ok(format!("{:x}", Sha256::digest(der)))
     }
+    pub fn authorize_client(&self, pem: &str) -> MediaResult<()> {
+        write_private(
+            &self.private.join("oreach-session-client.pem"),
+            pem.as_bytes(),
+        )
+    }
+    pub fn clear_client(&self) -> MediaResult<()> {
+        clear_client(&self.private)
+    }
     pub fn clear_temporary(&self) -> MediaResult<()> {
         for name in [
+            "oreach-session-client.pem",
             "sunshine.conf",
             "apps.json",
             "sunshine-private.log",
@@ -212,6 +224,13 @@ impl PrivateConfig {
             }
         }
         Ok(())
+    }
+}
+fn clear_client(root: &Path) -> MediaResult<()> {
+    match fs::remove_file(root.join("oreach-session-client.pem")) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(io(MediaStage::Authorization, "清理前次会话证书失败", e)),
     }
 }
 fn write_private(path: &Path, bytes: &[u8]) -> MediaResult<()> {

@@ -9,6 +9,29 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
+// 双端界面和安装包共用根项目从 oreach.versionName 读取的版本。
+val generateAppVersion = tasks.register("generateAppVersion") {
+    val versionName = project.version.toString()
+    val engineManifest = layout.projectDirectory.file("../engine/Cargo.toml")
+    val outputDir = layout.buildDirectory.dir("generated/oreachVersion/commonMain/kotlin")
+    inputs.property("versionName", versionName)
+    inputs.file(engineManifest)
+    outputs.dir(outputDir)
+    doLast {
+        // Rust 引擎独立发布，诊断时与工作区声明的引擎版本比较。
+        val enginePackage = engineManifest.asFile.readText().substringAfter("[workspace.package]").substringBefore('[')
+        val engineVersion = enginePackage.lineSequence().first { it.trimStart().startsWith("version =") }
+            .substringAfter('=').trim().removeSurrounding("\"")
+        val source = outputDir.get().file("io/github/chenming0v0/oreach/domain/AppVersion.kt").asFile
+        source.parentFile.mkdirs()
+        source.writeText(
+            "package io.github.chenming0v0.oreach.domain\n\n" +
+                "const val APP_VERSION = \"$versionName\"\n" +
+                "const val ENGINE_VERSION = \"$engineVersion\"\n"
+        )
+    }
+}
+
 kotlin {
     jvmToolchain(21)
     android {
@@ -23,6 +46,7 @@ kotlin {
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
     }
     sourceSets {
+        commonMain { kotlin.srcDir(generateAppVersion) }
         commonMain.dependencies {
             api(compose.runtime)
             implementation(compose.foundation)

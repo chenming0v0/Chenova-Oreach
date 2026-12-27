@@ -9,6 +9,8 @@ import org.json.JSONObject;
 public final class NativeBridge implements DecoderEvents {
     static { System.loadLibrary("oreach_android_media"); }
     private final long owner;
+    private final Surface surface;
+    private volatile VideoFrameFeed.Stream frameFeed;
     private final MoonlightDecoder video;
     private final AudioOutput audio;
     /** Surface批准生命周期由平台持有，旧sink回收后才允许再次认领音频。 */
@@ -35,6 +37,7 @@ public final class NativeBridge implements DecoderEvents {
     private long lastStatisticsNs;
     private final Object statisticsLock = new Object();
     public NativeBridge(long owner, Surface surface) {
+        this.surface = surface;
         this.owner = owner; video = new MoonlightDecoder(surface, this); audio = new AudioOutput(this);
         synchronized (streamAudio) { audioBinding = streamAudio.get(surface); }
         if (audioBinding != null) audioBinding.reattach();
@@ -42,10 +45,16 @@ public final class NativeBridge implements DecoderEvents {
     }
     public static void initialize() { /* 类初始化完成后 JNI 缓存已登记。 */ }
     public static String capabilities() throws Exception { return MoonlightCapabilities.capabilities(); }
+    public static String capabilities(int width, int height) throws Exception { return MoonlightCapabilities.capabilities(width, height); }
     public static native void detachSurface(Surface surface);
     private static native void nativeEvent(long owner, int kind, int status, long frame, long pts, long timeUs, long value, String payload);
     public void options(String codec, boolean isMuted) { forcedCodec = codec; muted = isMuted; }
-    public int videoSetup(int w, int h, int fps, int color) { return videoResult(video.setup(w, h, fps, color, forcedCodec)); }
+    public int videoCapabilities(int w, int h, int fps) { return video.capabilities(w, h, fps, forcedCodec); }
+    public int videoSetup(int w, int h, int fps, int color) {
+        int result = videoResult(video.setup(w, h, fps, color, forcedCodec));
+        if (result == 0) frameFeed = VideoFrameFeed.begin(surface, w, h, fps);
+        return result;
+    }
     public int videoStart() { return videoResult(video.start()); }
     public int videoSubmit(ByteBuffer data, long frame, long pts) {
         synchronized (statisticsLock) { received++; }
@@ -54,9 +63,13 @@ public final class NativeBridge implements DecoderEvents {
         statistics();
         return videoResult(rc);
     }
-    public void videoStop() { video.stop(); }
-    public void videoDetach() { video.detachSurface(); }
-    public int videoCleanup() { return video.cleanup(); }
+    private void stopFrameFeed() {
+        VideoFrameFeed.Stream stream = frameFeed;
+        if (stream != null) stream.stop();
+    }
+    public void videoStop() { video.stop(); stopFrameFeed(); }
+    public void videoDetach() { video.detachSurface(); stopFrameFeed(); }
+    public int videoCleanup() { stopFrameFeed(); return video.cleanup(); }
     public int audioSetup(int rate, int channels, int mask, int samples) { return audioResult(audio.setup(rate, channels, mask, samples)); }
     public int audioStart() {
         int result = audio.start();

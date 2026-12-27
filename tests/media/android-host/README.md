@@ -13,7 +13,7 @@ PYTHONDONTWRITEBYTECODE=1 python tests/media/android-host/check_static.py \
 
 ## 2. 云端构建与符号验证
 
-任务68已在 `media-control2.yml` 的 `android-dependencies` 双ABI矩阵接入 `scripts/media/android_dependencies.py`：按公共锁下载，构建静态PIC Boost1.92、OpenSSL/curl、Opus、ENet、nlohmann_json，并使用NDK真实configure生成FFmpeg公共头。NDK28.2.13676358/API24、JDK21。host的CMake启用官方libc++实验运行库、10入口导出和16KiB对齐，保存完整链接日志/map及来源包。实际编译与运行结果以新云端run为准。
+任务68已在 `media-control.yml` 的 `android-dependencies` 双ABI矩阵接入 `scripts/media/android_dependencies.py`：按公共锁下载，构建静态PIC Boost1.92、OpenSSL/curl、Opus、ENet、nlohmann_json，并使用NDK真实configure生成FFmpeg公共头。NDK28.2.13676358/API24、JDK21。host的CMake启用官方libc++实验运行库、10入口导出和16KiB对齐，保存完整链接日志/map及来源包。实际编译与运行结果以新云端run为准。
 
 如在已准备依赖的云端单独重跑下面的host入口，`HOST_DEPS/<abi>/include/opus/opus_multistream.h`、`lib/libenet.a`、`lib/libopus.a` 必须存在。`MEDIA_SOURCES` 指向已验证快照的 `sources`，`HOST_SUNSHINE_SOURCE` 指向同快照的 `prepared/sunshine-android-base`，不能传入已打Windows补丁的Sunshine树。
 
@@ -41,7 +41,7 @@ OREACH_ANDROID_HOST_LIB_DIR="$HOST_OUTPUT/arm64-v8a" \
 
 ## 3. A阶段真实库启动与配对
 
-媒体workflow的 `android-abi` job 已接入 `scripts/media/android_runtime.py`，用于在GitHub hosted API34 x86_64 AVD上加载同次完整包并运行host/protocol ABI。包内ABI程序名为 `host-abi-smoke`；单独 `cloud_build.sh` 的程序名为 `abi-smoke`。两者都不计作MediaProjection或配对成功。
+`scripts/media/android_runtime.py` 可用于独立的云端 ABI 测试。当前双机联调直接使用同次生成的两个 APK。
 
 在云端已启动的AVD（serial示例由runner提供）单独执行局部ABI测试：
 
@@ -86,20 +86,7 @@ harness必须遵循：
 
 字段约定：`schema_version=1`、`capture_source=android_media_projection`、`client_decode_source=moonlight_common_c`、`duration_ms`、`nonce`；`artifacts[]`每项含`path/sha256/kind`。kind包括system-consent-video/client-render-video/host-ui-events/native-log/device-metadata/client-screenshot。`presented_samples[]`含source=client_rendered_pixels、nonce、frame_index、monotonic_ms、screenshot；`input_results[]`含kind(button/text)、source=host_application_observation、transport=gamestream、nonce、before/expected/observed、artifact。`cases`包含脚本列出的8个必跑case，每项status与artifacts。`stop`含closed/old_capture_id_rejected/old_generation_input_rejected布尔。完整闭环证据索引适用于实际输入映射可用的平台；API34+只有在观察到系统resize且捕获/显示尺寸吻合时才纳入输入闭环，明确仅观看的场景仍使用独立证据记录。
 
-当前没有产生完整验收证据JSON、APK、SO或运行成功记录。`media-control2.yml` 的 `android-host-pair` 在 GitHub-hosted Ubuntu 24.04 上使用同次 `android-client` job 的正式 debug app/androidTest APK，启动两台 API34 x86_64 Google APIs AVD，并调用 `tests/media/app/android/cloud_pair.py` 执行真实双端用例。host 端通过 Android 系统无障碍设置页面启用 `RemoteAccessibilityService`；MediaProjection 授权与停止、RECORD_AUDIO 撤销/请求、旋转、MediaCodec 和 AudioTrack 均由真实系统路径完成。
-
-运行前须在 `Chenova-Oreach` 仓库配置以下 Actions 项。密码、PIN和用户名使用 repository secrets；控制面 HTTPS 地址使用 repository variable。缺配置、AVD启动失败、系统用例失败或必需证据缺失都会以非零状态阻断 `windows-media-gate`，并上传可收集的失败诊断。
-
-| 名称 | 类型 | 用途 |
-|---|---|---|
-| `OREACH_MEDIA_TEST_PASSWORD` | Secret | 临时双端控制面账号密码 |
-| `CONTROL_PIN` | Secret | 控制面证书 SHA-256 pin |
-| `CONTROL_USER` | Secret | 临时双端控制面用户名 |
-| `OREACH_MEDIA_CONTROL_URL` | Variable | GitHub-hosted runner 与两个AVD都可访问、证书有效的外部 HTTPS 控制面 URL |
-
-hosted workflow 先以录音权限拒绝状态验证30秒真实画面和GameStream输入，再允许系统播放捕获并通过真实 AudioTrack 播放头门槛；然后分别执行旋转像素点击、框架 Projection stop/owner 回收、录屏拒绝、权限等待取消和API34重复token拒绝。每个场景保存双端 instrumentation、完整 logcat、设备信息、screenrecord、应用私有 evidence/fixture tar、run/SHA/API/ABI/build fingerprint/APK SHA、退出码和 SHA-256。失败场景仍执行清理并收集能取得的证据。
-
-GitHub-hosted runner 同时运行两台 AVD 的资源和配额稳定性尚无实测。workflow 要求 KVM，AVD启动最长等待六分钟，整体job限时150分钟；启动或资源失败会保留失败状态并阻断 gate。当前工作流不会启动Onexus控制面服务，必须提供已经运行且可从runner和两个AVD访问的外部HTTPS地址。x86_64 AVD 结果不覆盖 arm64 真机行为或正式发布环境。
+`media-control.yml` 的 `android-host-pair` 使用固定版本的临时 Onexus 和一次性账号。两台 API 34 x86_64 模拟器依次启动，运行 12 轮采集、授权、撤销、旋转、正式界面、音量与画中画用例。任何一轮失败都会令该作业失败，退出时回收模拟器和私有服务。详见 [双设备说明](../app/android/README.md)。
 
 
 ## 352：首次协商增量验收接线
@@ -130,11 +117,9 @@ ProductionHostDeviceHarness在准备与真实返回帧完成后新增`stream-con
 真实120/144吞吐按350第10节的真机双轮/固定12秒窗口执行，记录源新帧、编码PTS、传输、解码、呈现与显示合成trace；ConfigureAccepted和首IDR不等于持续吞吐。S1远端动态切换/确认消息及高刷新真机资源由父集成后续提供。
 
 
-## 374：已接入工作流的配置验收
+## 独立的串流配置测试
 
-`android-client`在构建前保存同SHA源码方法清单，构建后绑定APK与每个JNI库的SHA256；`cloud_instrumentation.sh`从`instrumentation_contract.py`取得类名单，并逐方法检查开始/结束状态、实际总数、runner正常结束与0 skip。当前13类59项，含原10类46项、AndroidStreamConfigurationTest 7项、StreamConfigurationHostTest 2项及DisplayInputGeometryTest 4项。数量从选中的类体动态提取，忽略同文件未选中的系统测试类；原有类新增方法会自动纳入，重复类/方法明确失败。
-
-`android-host-pair`保留原13轮，在其后调用`tests/media/app/android/stream_suite.py run`执行：
+`tests/media/app/android/stream_suite.py` 提供以下独立设备场景，默认双机作业不执行这些轮次。
 
 | 场景 | 音频 | host准确方法 | client准确方法 | 批准与预算 |
 | --- | --- | --- | --- | --- |
@@ -154,8 +139,5 @@ ProductionHostDeviceHarness在准备与真实返回帧完成后新增`stream-con
 - 正式Phone继续复用原双轮证据检查：实际根/批准/route、30秒返回像素、真实按钮与文本、面板同Surface、输入释放/恢复、完整停止和新批准；muted采集/播放为0，stereo两端实际音频至少48000帧。
 - 系统停止须在input_paused后观察真实Projection.stop与框架onStop，旧CaptureId/输入/重配被拒绝，客户端0呈现并关闭。该场景不要求AVD支持高mode。
 
-构建或前置失败时保留source/run/attempt、producer manifest、APK及JNI哈希；设备路径失败仍走原finally收集logcat、录屏、应用JSON/JSONL、层级XML、原始instrumentation及生成的逐方法JUnit XML。新增源码与APK快照保存在host-pair归档的`stream-configuration/`，各场景runner退出码与复核结果位于其`suite-status.json`。该入口失败使原host-pair步骤失败；Windows、scan和最终汇总块未改。
-
-`test_stream_configuration.py`是CI实际调用的文件/内存反例，不计Android执行。它覆盖方法清单扩展/重复、失败/skip/错方法/缺结果、trace缺失与旧身份、停止后附着、错误归一码率、Surface/首IDR/音频、两轮预算和缺客户端等拒绝条件。实际设备是否通过以同候选SHA的新run原始产物为准。
 
 非默认mode的detach/codec/attach各阶段系统停止，以及120/144持续吞吐，单列`pending_hardware`。设备不支持的模式由实际mode_evidence注明原因，不dispatch成skip，也不计作已通过高帧率测试；真实高刷新硬件验收仍按350的固定窗口执行。

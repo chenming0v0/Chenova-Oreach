@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import io.github.chenming0v0.oreach.domain.*
 import io.github.chenming0v0.oreach.ui.integration.*
@@ -187,7 +188,10 @@ sealed class PhoneModal {
     }
     class ConnectRoute(val deviceId: String, val mode: DeviceMode, initialPick: String?) : PhoneModal() {
         var pick by mutableStateOf(initialPick)
+        internal var refreshedExpiredRouteId: String? = null
+        internal var queryAfterRelease = false
     }
+    class StreamSettings(val device: SavedDevice) : PhoneModal()
     class DeviceInfo(val deviceId: String) : PhoneModal()
     class RenameDevice(val profileId: String?, val deviceId: String, name: String) : PhoneModal() {
         var name by mutableStateOf(name)
@@ -212,6 +216,7 @@ sealed class PhoneModal {
     }
 
     class Assist(val partnerId: String) : PhoneModal() {
+        var owner by mutableStateOf<AssistOwner?>(null)
         var stage by mutableStateOf("source")
         var profileId by mutableStateOf<String?>(null)
         var code by mutableStateOf("")
@@ -225,6 +230,7 @@ sealed class PhoneModal {
         var profileId by mutableStateOf<String?>(null)
     }
     class Settings : PhoneModal()
+    class Privileges : PhoneModal()
     class Licenses : PhoneModal()
     class HowAdd : PhoneModal()
     class Scan : PhoneModal() {
@@ -252,17 +258,17 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
         set(value) { unavailable("开机自启") }
     // 兼容旧页面字段；认证状态只从store读取，旧赋值不能伪造登录。
     var officialLoggedIn: Boolean
-        get() = snapshot.orderedIdentities().any { it.source == IdentitySource.Official }
+        get() = snapshot.account.officialIdentity != null || snapshot.account.officialStored
         set(value) { if (!value) logoutOfficial() else unavailable("请使用账号登录动作") }
     var officialAccount: String
-        get() = snapshot.orderedIdentities().firstOrNull { it.source == IdentitySource.Official }?.username.orEmpty()
+        get() = snapshot.account.officialIdentity?.username.orEmpty()
         set(value) { }
     var tsLoggedIn: Boolean
         get() = snapshot.tailscale.loggedIn
         set(value) { if (!value) logoutTailscale() else unavailable("请使用 Tailscale 授权动作") }
     val tsName get() = snapshot.tailscale.displayName
-    val tsTailnet get() = snapshot.tailscale.backendState
-    val tsMachine get() = snapshot.account.localDevice?.name.orEmpty()
+    val tsTailnet get() = if (snapshot.tailscale.reconnecting) "正在重连" else snapshot.tailscale.backendState
+    val tsMachine get() = snapshot.tailscale.selfName ?: snapshot.account.localDevice?.name.orEmpty()
     /** 服务器列表只读投影；配置变更统一交给 SaveProfile。 */
     val servers: List<PhoneServer> get() = snapshot.phoneServers()
     var display: String
@@ -276,12 +282,15 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
         set(value) { perform(UiAction.SelectRoute(value)) }
     var filter by mutableStateOf("all")
     val collapsed = mutableStateMapOf<String, Boolean>()
+    internal var assistHost by mutableStateOf<AssistHostState?>(null)
+        private set
+    internal val favoriteCodes = FavoriteCodes()
     var partnerId by mutableStateOf("")
     val host = HostState({ snapshot.hostProfile() }, { snapshot.nowMillis })
-    val recent get() = snapshot.library.devices.filter { it.lastConnectedAt != null }.map {
+    val recent get() = snapshot.recentDevices().map {
         RecentEntry(it.name, deviceId = it.trustKey, path = snapshot.sourceKey(it.profileId), whenText = "最近连接")
     }
-    val favorites: List<FavoriteEntry> get() = snapshot.library.devices.filter { it.favorite }.map { FavoriteEntry(it.name, it.trustKey) }
+    val favorites: List<FavoriteEntry> get() = snapshot.partnerFavorites().map { FavoriteEntry(it.name, it.trustKey) }
     val modals: SnapshotStateList<PhoneModal> = mutableStateListOf()
     var toastMessage by mutableStateOf<ToastMessage?>(null)
         private set
@@ -292,7 +301,6 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
     private fun invalidatePasswords() { passwordHiders.toList().forEach { it() }; passwordEpoch++ }
     var passwordEpoch by mutableStateOf(0)
         private set
-    var assistProfileId by mutableStateOf<String?>(null)
     var assistTarget by mutableStateOf<SavedDevice?>(null)
         private set
     var actionError by mutableStateOf<String?>(null)
@@ -309,12 +317,17 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
     fun perform(action: UiAction, onResult: (UiResult) -> Unit = {}) {
         if (action.clearsPhonePassword()) invalidatePasswords()
         actionError = null
-        scope.launch {
+        val immediate = action is UiAction.ConnectDevice || action == UiAction.Stop
+        scope.launch(start = if (immediate) CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT) {
             val result = actions?.dispatch(action) ?: UiResult.Unavailable("当前页面未连接运行时")
             actions?.state?.value?.let(::applySnapshot)
-            if (result is UiResult.Unavailable) { actionError = result.reason; toast(result.reason) }
+            if (result is UiResult.Unavailable) {
+                if (action !is UiAction.IssueAssistCode && action !is UiAction.Assist) actionError = result.reason
+                if (action !is UiAction.ConnectDevice || snapshot.pendingConnection == null) toast(result.reason)
+            }
             onResult(result)
         }
+        if (immediate) actions?.state?.value?.let(::applySnapshot)
     }
     fun submit(modal: PhoneModal, action: UiAction, completed: () -> Unit = {}) {
         if (modal.pending || modal.closing) return
@@ -324,7 +337,7 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
             modal.pending = false
             if (modal !in modals || modal.closing) return@perform
             when (result) {
-                is UiResult.Unavailable -> modal.error = result.reason
+                is UiResult.Unavailable -> if (action !is UiAction.Assist) modal.error = result.reason
                 is UiResult.Completed -> completed()
                 is UiResult.Accepted -> Unit
             }
@@ -332,7 +345,23 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
     }
     fun applySnapshot(value: UiSnapshot) {
         routeHistory.record(value)
+        if (snapshot.account.controls.mapValues { it.value.assistOwner() } !=
+            value.account.controls.mapValues { it.value.assistOwner() } ||
+            snapshot.account.identities.map { it.id to it.accountId }.toSet() !=
+            value.account.identities.map { it.id to it.accountId }.toSet()) favoriteCodes.clear()
+        favoriteCodes.retain(value)
+        // 选线后弹窗已关闭，连接和媒体启动的异步失败只在首次出现时提示。
+        if (tab == PhoneTab.Assist && value.pendingConnection == null && top() !is PhoneModal.Connect) {
+            val failure = value.media.notice?.takeIf { it != snapshot.media.notice && it != snapshot.connection.notice }
+                ?: value.connection.notice?.takeIf { it != snapshot.connection.notice && it != snapshot.media.notice }
+            if (failure != null) toast(failure.message)
+        }
         snapshot = value
+        modals.filterIsInstance<PhoneModal.Assist>().filter { it.owner != null &&
+            (value.account.controls[it.profileId]?.assistOwner() != it.owner ||
+                value.assistanceProfiles().none { identity -> identity.id == it.profileId }) }.forEach(::finishDismiss)
+        assistHost = assistHost.reconcileHost(value) { action, done -> perform(action, onResult = done) }
+        if (value.hostProtected) modals.toList().forEach(::finishDismiss)
         val openedDetail = detailId
         if (openedDetail != null && value.account.loaded && !value.account.busy && devices.none { it.id == openedDetail }) {
             closeDetail()
@@ -340,7 +369,8 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
         modals.filterIsInstance<PhoneModal.ConnectRoute>().forEach { picker ->
             if (picker.pick == null && !value.connection.routesBusy) picker.pick = defaultPick(picker.deviceId)
         }
-        val connect = modals.lastOrNull() as? PhoneModal.Connect
+        (top() as? PhoneModal.ConnectRoute)?.let(::refreshExpiredConnectRoutes)
+        val connect = top() as? PhoneModal.Connect
         connect?.let {
             val stage = value.connectionStage()
             it.stage = if (value.connectionFailure()) maxOf(it.stage, stage) else stage
@@ -364,10 +394,14 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
                 value.connection.activePath?.contains("relay", true) == true,
                 if (value.mode == UiSessionMode.View) DeviceMode.View else DeviceMode.Control, auth.sessionId)
             if (connect != null && !connect.closing && !connect.cancelling && value.streaming) closeAll()
-        } else session = null
+        } else session = value.pendingConnection?.let { pending ->
+            PhoneSession(pending.device.name, pending.device.trustKey, "正在连接", null, false,
+                if (pending.mode == UiSessionMode.View) DeviceMode.View else DeviceMode.Control)
+        }
     }
     fun selectTab(next: PhoneTab) { invalidatePasswords(); tab = next; detailId = null }
     fun openDevice(id: String) {
+        if (devices.any { it.id == id && it.local }) return
         if (devices.none { it.id == id }) return
         detailId = id
         resolveDevice(id)?.let { if (!snapshot.isLocalDevice(it) && !snapshot.media.retainsResources) perform(UiAction.Discover(it)) }
@@ -380,14 +414,15 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
             modal.pick = null
             resolveDevice(modal.deviceId)?.let { device ->
                 val sameDiscovery = snapshot.connection.routesBusy && snapshot.connection.selectedDevice?.trustKey == device.trustKey
-                if (!snapshot.media.retainsResources && !sameDiscovery) submit(modal, UiAction.Discover(device))
+                modal.queryAfterRelease = snapshot.media.retainsResources
+                if (!modal.queryAfterRelease && !sameDiscovery) queryConnectRoutes(modal, device)
             }
         }
     }
     fun pop() {
         val modal = top() ?: return
         if (modal.closing) return
-        if (modal is PhoneModal.Scan) { finishDismiss(modal); return }
+        if (modal is PhoneModal.Scan || modal is PhoneModal.Privileges) { finishDismiss(modal); return }
         if (modal is PhoneModal.ConnectRoute) perform(UiAction.CancelDiscovery(modal.deviceId))
         if (modal is PhoneModal.Connect) {
             if (modal.pending) return
@@ -404,15 +439,6 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
             }
             return
         }
-        if (modal is PhoneModal.LoginTs && modal.waiting && !tsLoggedIn) {
-            if (modal.pending) return
-            submit(modal, UiAction.LogoutTailscale) {
-                if (!tsLoggedIn) { clearPhoneSecrets(modal); modal.closing = true }
-                else modal.error = "Tailnet 授权尚未取消，请重试退出"
-            }
-            return
-        }
-
         clearPhoneSecrets(modal)
         invalidatePasswords()
         modal.closing = true
@@ -463,8 +489,8 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
     fun srcOk(key: String): Boolean = when { key == "official" -> officialLoggedIn; key == "ts" -> tsLoggedIn
         else -> servers.any { "server:${it.id}" == key && it.loggedIn } }
     fun visibleDevices(): List<PhoneDevice> = devices
-    fun matchFilter(device: PhoneDevice): Boolean = filter == "all" || device.via.any { it == filter || filter == "server" && it.startsWith("server:") }
-    fun accountName(key: String): String = snapshot.orderedIdentities().firstOrNull { snapshot.sourceKey(it.id) == key }?.username.orEmpty()
+    fun matchFilter(device: PhoneDevice): Boolean = filter == "all" || !device.local && device.via.any { it == filter || filter == "server" && it.startsWith("server:") }
+    fun accountName(key: String): String = snapshot.account.identities.firstOrNull { it.rememberedAt(snapshot.nowMillis / 1000) && snapshot.sourceKey(it.id) == key }?.username.orEmpty()
     fun hostOf(url: String): String = url.removePrefix("https://").removePrefix("http://").substringBefore("/")
     fun latOf(line: PhoneLine?): Int? = line?.base
     fun level(ms: Int?): String = when { ms == null -> "off"; ms <= 60 -> "good"; ms <= 120 -> "fair"; else -> "poor" }
@@ -488,20 +514,53 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
     fun removeServer(id: String) { perform(UiAction.RemoveProfile(id)) }
     fun routeForLine(line: PhoneLine): ConnectPath = ConnectPath(line.name, line.src.label, line.src,
         listOf("查询线路", "建立加密连接", "准备远程画面", "画面已连接"), false, "")
+    internal fun queryConnectRoutes(modal: PhoneModal.ConnectRoute, device: SavedDevice) {
+        if (top() !== modal || modal.closing || modal.pending) return
+        modal.pick = null
+        submit(modal, UiAction.Discover(device))
+    }
+
+    private fun refreshExpiredConnectRoutes(modal: PhoneModal.ConnectRoute) {
+        if (actions == null || modal.closing || modal.pending || snapshot.media.retainsResources || !snapshot.connection.canStart) return
+        val device = resolveDevice(modal.deviceId) ?: return
+        if (modal.queryAfterRelease) {
+            modal.queryAfterRelease = false
+            queryConnectRoutes(modal, device)
+            return
+        }
+        val candidates = snapshot.phoneRoutesFor(device).filter { it.available && it.expiresAt != null }
+        if (candidates.any { it.usableAt(snapshot.nowMillis) }) return
+        val expired = candidates.firstOrNull() ?: return
+        if (modal.refreshedExpiredRouteId == expired.id) return
+        modal.refreshedExpiredRouteId = expired.id
+        queryConnectRoutes(modal, device)
+    }
+
     fun startConnect(targetName: String, deviceId: String?, partnerId: String? = null, mode: DeviceMode,
         line: PhoneLine? = null, path: ConnectPath? = null, natHard: Boolean = false) {
         if (mode !in listOf(DeviceMode.Control, DeviceMode.View)) { unavailable(mode.label); return }
         val device = deviceId?.let(::resolveDevice)
         if (device == null || line == null || !snapshot.phoneCanConnect(device, line.id)) { unavailable("请查询并确认目标的真实线路"); return }
+        val picker = (top() as? PhoneModal.ConnectRoute)?.takeIf { it.deviceId == device.trustKey }
         val modal = PhoneModal.Connect(
             targetName, deviceId, partnerId, mode, routeForLine(line), line.id, false,
             pathHint = snapshot.connection.selectedConnectionPathHint(line.id),
         )
         push(modal)
         perform(UiAction.Connect(device, line.id, if (mode == DeviceMode.View) UiSessionMode.View else UiSessionMode.Control, true)) {
-            if (it is UiResult.Unavailable) { modal.fail = true; modal.error = it.reason }
-            // 动作排队期间的重组可能投影旧失败；以本次 Connect 返回后的实际状态为准。
-            else modal.fail = snapshot.connectionFailure()
+            if (it is UiResult.Unavailable) {
+                if (it.code == "route_expired" && picker != null && top() === modal && !modal.cancelling && !modal.closing) {
+                    finishDismiss(modal)
+                    picker.refreshedExpiredRouteId = line.id
+                    queryConnectRoutes(picker, device)
+                } else {
+                    modal.fail = true
+                    modal.error = it.reason
+                }
+            } else {
+                // 动作排队期间的重组可能投影旧失败；以本次 Connect 返回后的实际状态为准。
+                modal.fail = snapshot.connectionFailure()
+            }
         }
     }
     fun enterSession(modal: PhoneModal.Connect) { if (snapshot.liveClient) applySnapshot(snapshot) }
@@ -535,16 +594,32 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
         lines().filter { it.ok && it.id in ids }
     }.orEmpty()
     fun boundKeys(device: PhoneDevice): List<String> = device.via
-    fun startAssistLookup(id: String): PhoneModal.Assist = PhoneModal.Assist(id.trim()).also {
-        val available = snapshot.orderedIdentities().filter { identity -> identity.source != IdentitySource.Tailscale }
-        it.profileId = available.firstOrNull { identity -> identity.id == assistProfileId }?.id ?: available.firstOrNull()?.id
-        push(it)
+    fun startAssistLookup(id: String, source: String? = null): PhoneModal.Assist {
+        val form = PhoneModal.Assist(id.trim())
+        if (!form.partnerId.matches(Regex("[0-9]{9}"))) {
+            form.profileId = snapshot.orderedIdentities().singleOrNull { it.source != IdentitySource.Tailscale }?.id
+            toast("请输入九位设备 ID")
+            return form
+        }
+        val resolved = snapshot.resolveAssistSource(form.partnerId, source)
+        resolved.error?.let { toast(it); return form }
+        partnerId = form.partnerId
+        bindAssist(form, resolved.owner)
+        push(form)
+        return form
     }
+
+    internal fun bindAssist(form: PhoneModal.Assist, source: AssistOwner?) {
+        form.owner = source
+        form.profileId = source?.profile
+        form.code = snapshot.partnerFavorites().firstOrNull { it.id == form.partnerId && it.profileId == source?.profile }
+            ?.let(favoriteCodes::read).orEmpty()
+    }
+
     fun discoverAssist(modal: PhoneModal.Assist) {
         val target = snapshot.phoneAssistTarget(modal.partnerId, modal.profileId)
         if (target == null) { modal.error = "请选择已登录的来源账号并填写设备 ID"; return }
         assistTarget = target
-        assistProfileId = target.profileId
         val picker = PhoneModal.ConnectRoute(target.trustKey, DeviceMode.Control, null)
         push(picker)
     }

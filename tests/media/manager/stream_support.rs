@@ -333,16 +333,8 @@ impl HostBackend for Host {
         key: AttemptKey,
         request: PairPrepare,
         op: OperationContext,
-    ) -> MediaFuture<'_, ()> {
+    ) -> MediaFuture<'_, String> {
         ReadyHost.arm_pairing(lease, key, request, op)
-    }
-    fn submit_pairing_pin(
-        &self,
-        lease: Arc<SessionLease>,
-        pin: PairingPin,
-        op: OperationContext,
-    ) -> MediaFuture<'_, ()> {
-        ReadyHost.submit_pairing_pin(lease, pin, op)
     }
     fn cancel_pairing(&self, _: &AttemptKey) -> MediaResult<()> {
         Ok(())

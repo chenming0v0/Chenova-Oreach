@@ -17,6 +17,7 @@ final class MoonlightRenderer extends MediaCodecDecoderRenderer {
     private final Surface surface;
     private final Handler callbacks;
     private final int colorspace;
+    private final int streamWidth, streamHeight;
     private final Object recoveryMonitor;
     private final Object stampsLock = new Object();
     private final StreamOutputObservation output = new StreamOutputObservation(this);
@@ -48,6 +49,7 @@ final class MoonlightRenderer extends MediaCodecDecoderRenderer {
         this.events = events;
         this.callbacks = callbacks;
         this.colorspace = colorspace;
+        this.streamWidth = prefs.width; this.streamHeight = prefs.height;
         recoveryMonitor = MoonlightAccess.recoveryMonitor(this);
         events.observing(output);
     }
@@ -77,7 +79,40 @@ final class MoonlightRenderer extends MediaCodecDecoderRenderer {
                 earlyRenders.clear();
                 observedCodec = codec;
                 observedRecoveries = recoveries;
+                if (VideoFrameFeed.textureTarget(surface)) {
+                    codec.setOnFrameRenderedListener(null, null);
+                    VideoFrameFeed.decoderChanged(surface, detached -> callbacks.post(() -> {
+                        try { useDirectOutput(); } finally { detached.run(); }
+                    }));
+                } else codec.setOnFrameRenderedListener(this::onRendered, callbacks);
+            }
+        }
+    }
+
+    @Override protected void renderOutputBuffer(int index, long timestampUs, long renderTimeNs) {
+        synchronized (recoveryMonitor) {
+            MediaCodec codec = MoonlightAccess.codec(this);
+            int recoveries = MoonlightAccess.recoveries(this);
+            long textureNs = System.nanoTime();
+            boolean routed = VideoFrameFeed.queue(surface, textureNs, timestampUs,
+                    ns -> callbacks.post(() -> {
+                        if (current(codec, recoveries)) onRendered(codec, timestampUs, ns);
+                    }));
+            super.renderOutputBuffer(index, timestampUs, routed ? textureNs : renderTimeNs);
+        }
+    }
+    private void useDirectOutput() {
+        synchronized (recoveryMonitor) {
+            if (!accepting || !surface.isValid()) return;
+            try {
+                // 退让可能与解码器恢复重叠，应切换此刻的解码器和后续恢复使用的目标。
+                setRenderTarget(DecoderPlatform.holder(surface, streamWidth, streamHeight));
+                MediaCodec codec = MoonlightAccess.codec(this);
+                if (codec == null) return;
+                codec.setOutputSurface(surface);
                 codec.setOnFrameRenderedListener(this::onRendered, callbacks);
+            } catch (RuntimeException error) {
+                events.failed(-12, "decode", "恢复解码器直出失败：" + error);
             }
         }
     }
@@ -109,6 +144,7 @@ final class MoonlightRenderer extends MediaCodecDecoderRenderer {
                     long timestamp = MoonlightAccess.timestamp(this);
                     if (timestamp != before && current(submittedCodec, submittedRecoveries)) {
                         Stamp stamp = new Stamp(frame, pts);
+                        VideoFrameFeed.stamp(surface, timestamp, frame, pts);
                         rendered = earlyRenders.remove(timestamp);
                         if (rendered != null) completed = stamp;
                         else {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package io.github.chenming0v0.oreach.android.media.host
 
-import android.graphics.PointF
+internal data class CapturedInputPoint(val x: Float, val y: Float)
 
 /** 视频格式与系统确认的来源区域分别保存；revision 不代替授权 generation。 */
 internal data class CaptureGeometry(
@@ -10,6 +10,7 @@ internal data class CaptureGeometry(
     val displayWidth: Int, val displayHeight: Int,
     val rotation: Int, val revision: Long,
     val defaultDisplayRequested: Boolean = true,
+    val aspectFit: Boolean = false,
 )
 
 internal object DisplayInputGeometry {
@@ -17,10 +18,10 @@ internal object DisplayInputGeometry {
         if (videoWidth <= 1 || videoHeight <= 1 || captureWidth <= 0 || captureHeight <= 0 || displayWidth <= 0 || displayHeight <= 0) return false
         if (captureWidth != displayWidth || captureHeight != displayHeight) return false
         if (sdk >= 34 && !defaultDisplayRequested) return false
-        return sdk >= 32 || captureWidth.toLong() * videoHeight == captureHeight.toLong() * videoWidth
+        return aspectFit || sdk >= 32 || captureWidth.toLong() * videoHeight == captureHeight.toLong() * videoWidth
     }
 
-    fun mapVideoPoint(nx: Double, ny: Double, value: CaptureGeometry): PointF? = with(value) {
+    fun mapVideoPoint(nx: Double, ny: Double, value: CaptureGeometry): CapturedInputPoint? = with(value) {
         if (!nx.isFinite() || !ny.isFinite() || nx !in 0.0..1.0 || ny !in 0.0..1.0 ||
             videoWidth <= 1 || videoHeight <= 1 || captureWidth <= 0 || captureHeight <= 0 ||
             captureWidth != displayWidth || captureHeight != displayHeight) return null
@@ -30,7 +31,7 @@ internal object DisplayInputGeometry {
         val sourceX = (nx * (videoWidth - 1) - offsetX) / scale
         val sourceY = (ny * (videoHeight - 1) - offsetY) / scale
         if (sourceX < 0.0 || sourceY < 0.0 || sourceX >= captureWidth || sourceY >= captureHeight) return null
-        return PointF(sourceX.coerceAtMost((displayWidth - 1).toDouble()).toFloat(),
+        return CapturedInputPoint(sourceX.coerceAtMost((displayWidth - 1).toDouble()).toFloat(),
             sourceY.coerceAtMost((displayHeight - 1).toDouble()).toFloat())
     }
 }

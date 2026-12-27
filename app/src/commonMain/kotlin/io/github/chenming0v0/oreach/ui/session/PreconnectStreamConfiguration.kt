@@ -21,47 +21,25 @@ import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 import kotlin.math.roundToInt
 
 @Composable
-internal fun PreconnectStreamConfiguration(
-    state: PreconnectStreamConfigurationState, failed: Boolean = false, enabled: Boolean = true,
-) {
+internal fun PreconnectStreamConfiguration(state: PreconnectStreamConfigurationState, phone: Boolean) {
     val c = OreachTheme.colors
     val type = OreachTheme.type
     val preference = state.preference
-    var expanded by remember(state) { mutableStateOf(false) }
-    var custom by remember(state) { mutableStateOf(preference.qualityPreset == null) }
-    val editable = enabled && state.canEdit
-    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.surface3)
-            .clickable(role = Role.Button) { expanded = !expanded }.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.weight(1f)) {
-                BasicText("画质设置 · 下次连接", style = type.body.copy(color = c.onSurface))
-                BasicText("当前偏好：720p · ${preference.fps} 帧 · ${preference.bitrateKbps / 1000} Mbps",
-                    style = type.caption.copy(color = c.onSurface2))
-            }
-            BasicText(if (expanded) "收起" else "展开", style = type.label.copy(color = c.primary))
-        }
-        BasicText(state.hint, style = type.caption.copy(color = c.onSurface2))
-        if (expanded) {
-            PreconnectChoices(state.fpsChoices(), preference.fps, editable, { "${it} 帧" }, state::saveFps)
-            PreconnectChoices(listOf(PreconnectStreamChoice(false, null), PreconnectStreamChoice(true, null)),
-                custom, !state.busy, { if (it) "自定义码率" else "预设画质" }, { custom = it })
-            if (custom) key(preference.revision) { PreconnectBitrate(state, editable) }
-            else {
-                PreconnectChoices(state.qualityChoices(), preference.qualityPreset, editable,
-                    { "$it\n${(StreamConfigurationPolicy.bitrateKbps(it, preference.mode) ?: 0) / 1000} Mbps" }, state::saveQuality)
-            }
-            if (state.capability != null) BasicText("灰色选项不满足本次双方能力或网络预算。", style = type.caption.copy(color = c.onSurface2))
-        }
-        if (failed || expanded) {
-            PreconnectButton("恢复默认：720p · 30 帧 · 8 Mbps", editable, onClick = state::restoreDefaults)
-            BasicText("恢复后请重新选线并连接。", style = type.caption.copy(color = c.onSurface2))
-        }
-        if (state.busy) BasicText("正在保存下次连接偏好…", style = type.caption.copy(color = c.onSurface2))
-        state.message?.let { BasicText(it, style = type.caption.copy(color = c.onSurface2)) }
+    val customBitrate = preference.qualityPreset == null
+    var custom by remember(state, customBitrate) { mutableStateOf(customBitrate) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = if (phone) 12.dp else 22.dp)
+        .padding(top = 18.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        BasicText("目标帧率", style = type.label.copy(color = c.onSurface))
+        PreconnectChoices(state.fpsChoices(), preference.fps, state.canEdit, { "${it} 帧" }, state::saveFps)
+        PreconnectChoices(listOf(PreconnectStreamChoice(false, null), PreconnectStreamChoice(true, null)),
+            custom, !state.busy, { if (it) "自定义码率" else "预设画质" }, { custom = it })
+        if (custom) key(preference.revision) { PreconnectBitrate(state, state.canEdit) }
+        else PreconnectChoices(state.qualityChoices(), preference.qualityPreset, state.canEdit,
+            { "$it\n${(StreamConfigurationPolicy.bitrateKbps(it, preference.mode) ?: 0) / 1000} Mbps" }, state::saveQuality)
+        if (state.busy) BasicText("正在保存…", style = type.caption.copy(color = c.onSurface2))
         state.error?.let {
             BasicText(it, style = type.caption.copy(color = c.poor))
-            PreconnectButton("重读当前设置", enabled && !state.busy, onClick = state::reload)
+            PreconnectButton("重读当前设置", !state.busy, onClick = state::reload)
         }
     }
 }
@@ -72,12 +50,16 @@ private fun PreconnectBitrate(state: PreconnectStreamConfigurationState, enabled
     var draft by remember { mutableStateOf(preference.bitrateKbps / 1000f) }
     val c = OreachTheme.colors
     val reason = state.reason(preference.copy(bitrateKbps = draft.roundToInt() * 1000, qualityPreset = null))
-    BasicText("自定义偏好：${draft.roundToInt()} Mbps", style = OreachTheme.type.label.copy(color = c.onSurface))
+    BasicText("码率：${draft.roundToInt()} Mbps", style = OreachTheme.type.label.copy(color = c.onSurface))
     val range = StreamConfigurationPolicy.bitrateRangeMbps
     OreachSlider(draft, { draft = it }, valueRange = range.first.toFloat()..range.last.toFloat(), enabled = enabled,
-        activeColor = c.primary, trackColor = c.surface3, label = "码率", valueLabel = "${draft.roundToInt()} Mbps")
+        activeColor = c.primary, trackColor = c.surface3, label = "码率", valueLabel = "${draft.roundToInt()} Mbps",
+        onValueChangeFinished = { committed ->
+            val mbps = draft.roundToInt()
+            draft = preference.bitrateKbps / 1000f
+            if (committed) state.saveBitrate(mbps)
+        })
     reason?.let { BasicText(it, style = OreachTheme.type.caption.copy(color = c.poor)) }
-    PreconnectButton("保存码率", enabled && reason == null) { state.saveBitrate(draft.roundToInt()) }
 }
 
 @Composable

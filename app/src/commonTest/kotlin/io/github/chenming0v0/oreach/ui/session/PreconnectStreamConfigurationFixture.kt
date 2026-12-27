@@ -32,13 +32,13 @@ internal class PreconnectTestActions : UiActions {
         check(action is UiAction.SaveNextStreamConfiguration) { "配置编辑不能触发连接、批准或停止" }
         beforeSave()
         answer?.let { return it }
-        val result = store.saveNextStart(action.value)
+        val result = store.saveNextStart(action.value, action.deviceKey)
         publish()
         return when (result) {
             is StreamChangeResult.SavedForNextStart -> UiResult.Completed("已保存，供下次连接使用")
             is StreamChangeResult.Failed -> UiResult.Unavailable(result.reason)
             is StreamChangeResult.Unsupported -> UiResult.Unavailable(result.reason)
-            is StreamChangeResult.Current -> error("保存下次配置不能执行当前流切换")
+            StreamChangeResult.AppliedInPlace, is StreamChangeResult.Current -> error("保存下次配置不能执行当前流切换")
         }
     }
     fun publish() { state.value = state.value.copy(media = state.value.media.copy(streamConfiguration = owner.streamConfiguration.value)) }

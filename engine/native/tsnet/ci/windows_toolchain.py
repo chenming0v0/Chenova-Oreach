@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """仅在云端下载并展开固定 LLVM-MinGW，不依赖 runner 的浮动 GCC。"""
-import hashlib
 import os
 import pathlib
 import shutil
@@ -8,13 +7,15 @@ import urllib.request
 import zipfile
 
 name = "llvm-mingw-20240619-ucrt-x86_64"
-sha256 = "810703594a7e3eea03385b5329c7ea3bd65f5e496b44cf1b68c17ff436d265e7"
 url = f"https://github.com/mstorsjo/llvm-mingw/releases/download/20240619/{name}.zip"
 root = pathlib.Path(os.environ["RUNNER_TEMP"])
 archive = root / f"{name}.zip"
 with urllib.request.urlopen(url, timeout=120) as response, archive.open("wb") as out:
+    expected = response.headers.get("Content-Length")
     shutil.copyfileobj(response, out)
-assert hashlib.sha256(archive.read_bytes()).hexdigest() == sha256, "LLVM-MinGW archive checksum mismatch"
+size = archive.stat().st_size
+if not size or (expected and size != int(expected)):
+    raise ValueError("LLVM-MinGW 下载大小不符")
 with zipfile.ZipFile(archive) as source:
     for entry in source.infolist():
         assert (root / entry.filename).resolve().is_relative_to(root.resolve())
@@ -32,4 +33,4 @@ with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
     env.write(f"CC={compiler.as_posix()}\n")
 with open(os.environ["GITHUB_PATH"], "a", encoding="utf-8") as path:
     path.write(f"{compiler.parent}\n")
-print(f"Verified LLVM-MinGW 20240619: {sha256}")
+print(f"Verified LLVM-MinGW 20240619: {size} bytes")

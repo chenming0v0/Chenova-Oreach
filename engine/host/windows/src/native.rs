@@ -19,6 +19,22 @@ use windows_sys::Win32::{
 pub(crate) fn wide(value: impl AsRef<OsStr>) -> Vec<u16> {
     value.as_ref().encode_wide().chain(Some(0)).collect()
 }
+/// 与随包 libvirtualhid 使用相同的系统入口判断原生触摸支持。
+pub(crate) fn supports_native_touch() -> bool {
+    use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
+    unsafe {
+        let user32 = GetModuleHandleA(c"user32.dll".as_ptr().cast());
+        !user32.is_null()
+            && [
+                c"CreateSyntheticPointerDevice",
+                c"InjectSyntheticPointerInput",
+                c"DestroySyntheticPointerDevice",
+            ]
+            .iter()
+            .all(|name| GetProcAddress(user32, name.as_ptr().cast()).is_some())
+    }
+}
+
 fn sunshine_working_directory(path: &Path) -> Vec<u16> {
     let units = wide(path);
     // D3DCompileFromFile 无法在扩展路径下查找着色器的相对 include。

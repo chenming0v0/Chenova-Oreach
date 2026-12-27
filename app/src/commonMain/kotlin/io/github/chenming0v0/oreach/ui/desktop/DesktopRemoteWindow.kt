@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -70,23 +71,39 @@ fun RemoteWindow(
     val levelColor = when (level) { "good" -> c.good; "fair" -> c.fair; "poor" -> c.poor; else -> c.off }
     val options = remoteSurfaceOptions(state, LocalWindowInfo.current.isWindowFocused,
         blocked = ui.expanded || ui.keyboardOpen || keymap?.edit == true)
-    Box(modifier.fillMaxSize().background(Color.Black)) {
+    Box(modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent { event ->
+        if (!event.isCtrlPressed || !event.isAltPressed || scenes?.blocksRemoteInput == true ||
+            state.minimized || keymap?.edit == true) return@onPreviewKeyEvent false
+        val next = state.nextScreen()
+        when {
+            event.key == Key.F && state.actions.setFullscreen != null -> {
+                if (event.type == KeyEventType.KeyUp) { ui.close(); state.toggleFullscreen() }
+                true
+            }
+            event.key == Key.DirectionRight && next != null -> {
+                if (event.type == KeyEventType.KeyUp) { ui.close(); state.actions.changeDisplay?.invoke(next) }
+                true
+            }
+            else -> false
+        }
+    }) {
         Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().height(42.dp).prototypeEnter(kind = PrototypeEnter.Window).background(palette.sideBg).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().height(42.dp).prototypeEnter(kind = PrototypeEnter.Window).background(palette.sideBg).padding(start = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.align(Alignment.Bottom).height(34.dp).clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)).background(palette.mainBg).padding(start = 12.dp, end = 6.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DIcon("shield", 15.dp, c.onSurface, 1.8f)
                     DTxt(state.info.name, size = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     DIconButton("close", onClick = stop, size = 24.dp, iconSize = 13.dp, tint = c.onSurface2, label = "退出远控")
                 }
-                Spacer(Modifier.width(2.dp))
+                Spacer(Modifier.width(8.dp))
                 DIconButton("plus", onClick = { onToast("新建标签暂未开放") }, size = 24.dp, iconSize = 16.dp, tint = c.onSurface2)
-                Row(Modifier.padding(start = 6.dp).guide(GuideTargetIds.SESSION_NET), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.padding(start = 14.dp).guide(GuideTargetIds.SESSION_NET), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     DBars(level, levelColor)
                     DTxt(formatRemoteDuration(state.elapsedSeconds), color = c.onSurface2, size = 13.sp)
                 }
                 Spacer(Modifier.weight(1f))
                 DIconButton("mic", onClick = { onToast("语音当前不可用") }, size = 34.dp, iconSize = 18.dp)
+                Spacer(Modifier.width(6.dp))
                 Row(Modifier.height(30.dp).guide(GuideTargetIds.SESSION_CC).clip(RoundedCornerShape(9.dp)).background(c.surface)
                     .onGloballyPositioned { anchor = it.boundsInRoot() }
                     .clickable { if (ui.expanded) ui.close() else ui.expanded = true }.padding(horizontal = 10.dp),
@@ -94,6 +111,7 @@ fun RemoteWindow(
                     DIcon("sliders", 17.dp, c.onSurface, 1.7f)
                     DTxt("控制中心", size = 13.sp)
                 }
+                Spacer(Modifier.width(6.dp))
                 Row {
                     Box(Modifier.size(44.dp, 42.dp).semantics { contentDescription = "最小化远控窗口" }
                         .clickable(enabled = state.actions.minimize != null, role = Role.Button, onClick = minimize), contentAlignment = Alignment.Center) {
