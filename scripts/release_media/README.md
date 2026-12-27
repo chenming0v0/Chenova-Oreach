@@ -1,6 +1,6 @@
 # 客户端云端构建
 
-在 [02 · 构建客户端与安装器](https://github.com/chenming0v0/Chenova-Oreach/actions/workflows/android-diagnostics.yml) 选择分支和目标。构建由 GitHub 托管的 Linux 与 Windows 运行器完成，版本取自 `gradle.properties` 的 `oreach.versionName`。日常测试和打包独立运行。
+在 [02 · 构建客户端与安装器](https://github.com/chenming0v0/Chenova-Oreach/actions/workflows/build.yml) 选择分支和目标。构建由 GitHub 托管的 Linux 与 Windows 运行器完成，版本取自 `gradle.properties` 的 `oreach.versionName`。日常测试和打包独立运行。
 
 | 目标 | 可下载内容 |
 | --- | --- |
@@ -14,8 +14,8 @@
 推送 `v*` 标签会构建发行包。推送 `dev` 上的安装器界面改动会生成安装器对比图。可在手动运行时填写 Windows 升级说明，留空时使用更新日志。
 
 ```sh
-gh workflow run android-diagnostics.yml -R chenming0v0/Chenova-Oreach --ref dev -f target=全部
-gh run list -R chenming0v0/Chenova-Oreach -w android-diagnostics.yml -b dev -L 5
+gh workflow run build.yml -R chenming0v0/Chenova-Oreach --ref dev -f target=全部
+gh run list -R chenming0v0/Chenova-Oreach -w build.yml -b dev -L 5
 ```
 
 在运行页底部的 Artifacts 选择对应平台，或将下面的 `RUN_ID` 替换为运行编号。

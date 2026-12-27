@@ -47,7 +47,7 @@ workflow = workspace / ".github/workflows/tunnel-control.yml"
 if workflow.exists():
     text = workflow.read_text()
     assert "contents: read" in text and "contents: write" not in text
-    entry = (workflow.parent / "shared-ui-control.yml").read_text(encoding="utf-8")
+    entry = (workflow.parent / "ci.yml").read_text(encoding="utf-8")
     assert 'test "$HEAD" = dev' in entry and 'test "$SOURCE_REPO" = "$REPO"' in entry
     assert 'tunnel:\n    needs: branch-policy' in entry and 'uses: ./.github/workflows/tunnel-control.yml' in entry
     assert "-tags=ts_omit_logtail" in text

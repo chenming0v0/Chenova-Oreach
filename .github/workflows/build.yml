@@ -5,7 +5,7 @@ on:
   push:
     tags: ['v*']
     branches: [dev]
-    paths: ['installer/windows/**', 'scripts/release_media/windows_installer.py', '.github/workflows/installer-ui-parity-temp.yml']
+    paths: ['.github/workflows/build.yml', 'installer/windows/**', 'scripts/release_media/windows_installer.py', '.github/workflows/installer-ui-parity-temp.yml']
   workflow_dispatch:
     inputs:
       target:
