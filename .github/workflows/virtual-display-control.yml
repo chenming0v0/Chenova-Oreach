@@ -1,11 +1,6 @@
 name: 专项 · 虚拟显示器与驱动
 on:
-  push:
-    branches: [dev, main]
-    paths: ['virtual-display/**']
-  pull_request:
-    branches: [main]
-    paths: ['virtual-display/**']
+  workflow_call:
   workflow_dispatch:
     inputs:
       device_test:

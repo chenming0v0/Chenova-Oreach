@@ -1,17 +1,15 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 name: 02 · 构建客户端与安装器
-run-name: 客户端打包 · ${{ inputs.target || (github.ref_type == 'branch' && '安装器截图' || '发行包') }} · ${{ github.ref_name }}
+run-name: 客户端打包 · ${{ inputs.target || '发行包' }} · ${{ github.ref_name }}
 on:
   push:
     tags: ['v*']
-    branches: [dev]
-    paths: ['.github/workflows/build.yml', 'installer/windows/**', 'scripts/release_media/windows_installer.py', '.github/workflows/installer-ui-parity-temp.yml']
   workflow_dispatch:
     inputs:
       target:
         description: 选择产物（全部包含本地 Docker 截图所需的 x86_64 调试包）
         type: choice
-        options: [发行包, 全部, Android, Windows, 截图包, 安装器截图]
+        options: [发行包, 全部, Android, Windows, 截图包]
         default: 发行包
       release_notes:
         description: Windows 安装器升级说明（留空读取更新日志）
@@ -21,12 +19,6 @@ permissions:
   contents: read
   actions: read
 jobs:
-  installer-preview:
-    name: 安装器截图
-    if: (github.event_name == 'push' && github.ref_type == 'branch') || inputs.target == '安装器截图' || inputs.target == '全部'
-    uses: ./.github/workflows/installer-ui-parity-temp.yml
-    with:
-      release_notes: ${{ inputs.release_notes || '' }}
   windows:
     name: Windows 便携包和安装器
     if: github.ref_type == 'tag' && github.event_name == 'push' || contains(fromJSON('["发行包","Windows","全部"]'), inputs.target)
@@ -50,6 +42,24 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: 定位原生媒体输入的最近变更
+        id: media-revision
+        shell: bash
+        run: |
+          revision=$(git log -1 --format=%H -- engine/client/android engine/host/android 'engine/host/*.patch' 'engine/host/*.h' engine/media-client third_party/media scripts/media scripts/release_media/beta_{native,package}.py)
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+      - name: 恢复原生媒体库
+        id: media-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/beta-platform/liboreach_android_media.so
+            build/beta-platform/liboreach_media_client.so
+            build/beta-platform/liboreach_android_host.so
+            build/beta-platform/libc++_shared.so
+          key: oreach-native-v1-ndk28.2.13676358-${{ matrix.abi }}-${{ steps.media-revision.outputs.revision }}
       - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00
         with:
           go-version: '1.27.4'
@@ -70,13 +80,23 @@ jobs:
           rustup toolchain install 1.100.1 --profile minimal --target "$RUST_TARGET"
           echo "VERSION=$(sed -n 's/^oreach.versionName=//p' gradle.properties)" >> "$GITHUB_ENV"
           echo "NDK_BIN=$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_ENV"
-      - name: 构建同版本采集端、协议客户端和隧道
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+          key: android-${{ matrix.abi }}
+      - name: 构建采集端和协议客户端
+        if: steps.media-cache.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 scripts/release_media/beta_package.py sources
           tar --zstd -xf build/beta-inputs/media-sources.tar.zst -C build/beta-inputs media-sources/upstream media-sources/prepared
           python3 scripts/release_media/beta_native.py android
+      - name: 编译隧道并装配 Android 媒体库
+        env:
+          MEDIA_CACHE_HIT: ${{ steps.media-cache.outputs.cache-hit }}
+          MEDIA_REVISION: ${{ steps.media-revision.outputs.revision }}
+        run: |
           cd engine/native/tsnet
           export CC="$NDK_BIN/${RUST_TARGET}24-clang"
           export CGO_ENABLED=1 GOOS=android GOARCH=${{ matrix.abi == 'x86_64' && 'amd64' || 'arm64' }}

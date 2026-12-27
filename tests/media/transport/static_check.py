@@ -22,7 +22,7 @@ for folder in [here, repo / 'engine/media-transport']:
             tomllib.loads(text)
 workflow = (repo / '.github/workflows/media-transport-control.yml').read_text(encoding='utf-8')
 entry = (repo / '.github/workflows/ci.yml').read_text(encoding='utf-8')
-assert 'branches: [dev, main]' in entry and 'branches: [main]' in entry
+assert 'push:\n    branches: [dev, main]' in entry and 'pull_request:\n    branches: [dev, main]' in entry
 assert 'uses: ./.github/workflows/media-transport-control.yml' in entry and 'workflow_call:' in workflow
 assert 'test "$HEAD" = dev' in entry and 'test "$SOURCE_REPO" = "$REPO"' in entry
 assert 'media-transport:\n    needs: branch-policy' in entry and 'contents: read' in workflow

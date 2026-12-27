@@ -31,7 +31,15 @@ def sources():
 
 def record():
     return {'version': VERSION, 'source': os.environ['GITHUB_SHA'], 'workflow_run': os.environ['GITHUB_RUN_ID'],
-            'source_release': SOURCE_TAG, 'source_asset': SOURCE_NAME}
+            'source_release': SOURCE_TAG, 'source_asset': SOURCE_NAME,
+            'media_revision': os.environ.get('MEDIA_REVISION'),
+            'media_cache_hit': os.environ.get('MEDIA_CACHE_HIT') == 'true'}
+
+
+def record_media(build, media):
+    field = 'reused' if build['media_cache_hit'] else 'rebuilt'
+    build.setdefault(field, []).extend(media)
+
 
 def dump(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
@@ -42,11 +50,12 @@ def android():
     destination.mkdir(parents=True, exist_ok=True)
     assets = BUILD / 'release-media/android-assets-package'
     assets.mkdir(parents=True, exist_ok=True)
-    rebuilt = ['liboreach_android_media.so', 'liboreach_media_client.so', 'liboreach_android_host.so', 'liboreach_tsnet.so']
-    for name in [*rebuilt, 'libc++_shared.so']:
+    media = ['liboreach_android_media.so', 'liboreach_media_client.so', 'liboreach_android_host.so']
+    for name in [*media, 'liboreach_tsnet.so', 'libc++_shared.so']:
         shutil.copy2(NATIVE / name, destination / name)
-    build = {**record(), 'abi': abi, 'rebuilt': [*rebuilt, 'liboreach_engine.so', 'liboreach_app_registry.so'],
+    build = {**record(), 'abi': abi, 'rebuilt': ['liboreach_tsnet.so', 'liboreach_engine.so', 'liboreach_app_registry.so'],
              'ndk': '28.2.13676358', 'go': '1.27.4'}
+    record_media(build, media)
     dump(assets / 'diagnostic-build.json', build)
     dump(assets / 'release-media.json', build)
 
@@ -89,8 +98,9 @@ def windows(archive):
     dump(sunshine / 'oreach-host-build.json', {'revision':'738edb646494753fed1a4e4155389ae8e6e11fba',
          'integration':3, 'session_certificate':True, 'display_switch':True, 'display_native_modes':True, 'live_bitrate':True, 'local_cursor':True, 'adaptive_video_protection':True, 'sunshine_bytes':(sunshine/'sunshine.exe').stat().st_size})
     build = {**record(), 'baseline_release':'v0.2.0-control2.1-beta.3.14', 'go':'1.27.4',
-             'rebuilt':['shared UI','desktop application','oreach_engine.dll','oreach_media_client.dll','oreach_windows_media.dll','oreach_tsnet.dll','sunshine.exe'],
+             'rebuilt':['shared UI','desktop application','oreach_engine.dll','oreach_tsnet.dll'],
              'reused':['launcher','JVM','Sunshine web assets']}
+    record_media(build, ['oreach_media_client.dll', 'oreach_windows_media.dll', 'sunshine.exe'])
     dump(image / 'diagnostic-build.json', build)
     dump(resources / 'release-media.json', build)
     shutil.copy2(ROOT / 'scripts/export-windows-diagnostics.ps1', image / 'export-diagnostics.ps1')
@@ -135,10 +145,7 @@ if __name__ == '__main__':
         android()
     elif sys.argv[1] == 'windows':
         windows(Path(sys.argv[2]))
-    elif sys.argv[1] == 'installer':
-        from windows_installer import build
-        build(BUILD / 'beta-image' / PRODUCT, ROOT / 'dist', VERSION)
     elif sys.argv[1] == 'repackage':
         repackage(Path(sys.argv[2]))
     else:
-        raise SystemExit('请选择 sources、android、windows、installer 或 repackage')
+        raise SystemExit('请选择 sources、android、windows 或 repackage')

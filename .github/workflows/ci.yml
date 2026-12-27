@@ -4,22 +4,33 @@ on:
   push:
     branches: [dev, main]
   pull_request:
-    branches: [main]
+    branches: [dev, main]
   workflow_dispatch:
     inputs:
       extended:
-        description: 同时运行桌面输入和串流专项（协议与管理器限 dev）
+        description: 在共享界面与引擎之外运行全部专项（协议、管理器与 OCR 限 dev）
         type: boolean
         default: false
 permissions:
   contents: read
+  actions: read
 concurrency:
-  group: oreach-ci-${{ github.ref }}
+  group: oreach-ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   branch-policy:
     name: 分支与变更范围
     outputs:
+      ui: ${{ steps.paths.outputs.ui }}
+      engine: ${{ steps.paths.outputs.engine }}
+      transport: ${{ steps.paths.outputs.transport }}
+      tailnet: ${{ steps.paths.outputs.tailnet }}
+      tunnel: ${{ steps.paths.outputs.tunnel }}
+      archive: ${{ steps.paths.outputs.archive }}
+      ocr: ${{ steps.paths.outputs.ocr }}
+      display: ${{ steps.paths.outputs.display }}
+      feedback: ${{ steps.paths.outputs.feedback }}
+      dll: ${{ steps.paths.outputs.dll }}
       desktop: ${{ steps.paths.outputs.desktop }}
       contract: ${{ steps.paths.outputs.contract }}
       manager: ${{ steps.paths.outputs.manager }}
@@ -30,39 +41,60 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref_name }}
+          BASE: ${{ github.base_ref }}
           HEAD: ${{ github.head_ref }}
           SOURCE_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           REPO: ${{ github.repository }}
         run: |
           if [[ "$EVENT" == pull_request ]]; then
-            test "$HEAD" = dev && test "$SOURCE_REPO" = "$REPO"
+            if [[ "$BASE" == main ]]; then
+              test "$HEAD" = dev && test "$SOURCE_REPO" = "$REPO"
+            fi
           else
             [[ "$REF" == dev || "$REF" == main ]]
           fi
       - uses: actions/checkout@v4
-        if: github.event_name == 'push'
+        if: github.event_name != 'workflow_dispatch'
         with:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
       - name: 选择受影响的专项测试
         id: paths
-        if: github.event_name != 'pull_request'
         env:
-          BEFORE: ${{ github.event.before }}
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
           EXTENDED: ${{ inputs.extended }}
         run: |
           select_suite() {
             local suite="$1"
             shift
             if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-              echo "$suite=$EXTENDED" >> "$GITHUB_OUTPUT"
+              case "$suite" in
+                ui|engine) echo "$suite=true" >> "$GITHUB_OUTPUT" ;;
+                *) echo "$suite=$EXTENDED" >> "$GITHUB_OUTPUT" ;;
+              esac
             elif git cat-file -e "$BEFORE^{commit}" 2>/dev/null && git diff --quiet --no-renames "$BEFORE" "$GITHUB_SHA" -- "$@"; then
               echo "$suite=false" >> "$GITHUB_OUTPUT"
             else
               echo "$suite=true" >> "$GITHUB_OUTPUT"
             fi
           }
+          select_suite ui app desktopApp androidApp gradle gradlew '*.gradle.kts' gradle.properties scripts/ui
+          select_suite engine engine .github/workflows/engine-control.yml
+          select_suite display virtual-display
+          if [[ "$GITHUB_EVENT_NAME" != push ]]; then
+            select_suite feedback app/src desktopApp/src/{main,test}/kotlin/io/github/chenming0v0/oreach/desktop/media/shared \
+              desktopApp/src/main/kotlin/io/github/chenming0v0/oreach/desktop/DesktopDiagnostics.kt .github/workflows/tailnet-listen-feedback.yml
+            select_suite dll engine/client/windows/src/native.rs engine/media-client/src/ffi.rs \
+              desktopApp/src/main/kotlin/io/github/chenming0v0/oreach/desktop/DesktopDiagnostics.kt \
+              scripts/windows-{smoke.ps1,verify.py} tests/release_media/{windows_dll_loading,test_windows_finalize}.py .github/workflows/windows-dll-loading.yml
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then exit 0; fi
+          select_suite archive tests/release_media scripts/release_media/{acceptance,producer,promote}.py
+          select_suite ocr tests/media/windows-client/{ocr_fixture_probe,ocr_fixture_source,test_ocr_fixture_probe}.py
+          select_suite transport engine/{media-transport,media-api,core,tunnel,native/tsnet,Cargo.toml,Cargo.lock} tests/media/{transport,protocol} .github/workflows/media-transport-control.yml
+          select_suite tailnet engine/{media-transport,media-api,core,tunnel,native/tsnet,Cargo.toml,Cargo.lock} tests/media/transport .github/workflows/stream-tailnet-control.yml
+          select_suite tunnel engine/{tunnel,native/tsnet,Cargo.toml,Cargo.lock} .github/workflows/tunnel-control.yml
           select_suite desktop .github/workflows/desktop-input-kotlin-control.yml tests/media/windows-client/kotlin \
             desktopApp/src/main/kotlin/io/github/chenming0v0/oreach/desktop/media/client \
             desktopApp/src/test/kotlin/io/github/chenming0v0/oreach/desktop/media/client/DesktopInput{Queue,Mapper}Test.kt \
@@ -70,10 +102,11 @@ jobs:
           select_suite contract .github/workflows/stream-contract-control.yml engine/media-api
           select_suite manager .github/workflows/stream-manager-control.yml engine/{core,media-api,Cargo.toml,Cargo.lock} \
             tests/media/manager 'tests/media/windows-host/*stream_change*.py'
-          select_suite platform .github/workflows/stream-platform-control.yml engine tests/media scripts/media/stream_platform_cloud.py
+          select_suite platform .github/workflows/stream-platform-control.yml engine tests/media/{android-host,android-client,windows-host,manager} scripts/media/stream_platform_cloud.py
   shared-ui:
     name: 共享界面和状态
     needs: branch-policy
+    if: needs.branch-policy.outputs.ui == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -108,18 +141,22 @@ jobs:
           if-no-files-found: warn
   engine:
     needs: branch-policy
+    if: needs.branch-policy.outputs.engine == 'true'
     name: 跨平台引擎
     uses: ./.github/workflows/engine-control.yml
   media-transport:
     needs: branch-policy
+    if: needs.branch-policy.outputs.transport == 'true'
     name: 六通道传输
     uses: ./.github/workflows/media-transport-control.yml
   stream-tailnet:
     needs: branch-policy
+    if: needs.branch-policy.outputs.tailnet == 'true'
     name: Tailscale 串流
     uses: ./.github/workflows/stream-tailnet-control.yml
   tunnel:
     needs: branch-policy
+    if: needs.branch-policy.outputs.tunnel == 'true'
     name: 内嵌 Tailscale 隧道
     uses: ./.github/workflows/tunnel-control.yml
   desktop:
@@ -142,3 +179,28 @@ jobs:
     needs: branch-policy
     if: needs.branch-policy.outputs.platform == 'true'
     uses: ./.github/workflows/stream-platform-control.yml
+  archive:
+    name: 发行归档
+    needs: branch-policy
+    if: needs.branch-policy.outputs.archive == 'true'
+    uses: ./.github/workflows/release-media-control.yml
+  ocr:
+    name: OCR 样本
+    needs: branch-policy
+    if: github.ref == 'refs/heads/dev' && needs.branch-policy.outputs.ocr == 'true'
+    uses: ./.github/workflows/ocr-fixture-control.yml
+  display:
+    name: 虚拟显示器
+    needs: branch-policy
+    if: needs.branch-policy.outputs.display == 'true'
+    uses: ./.github/workflows/virtual-display-control.yml
+  feedback:
+    name: 监听反馈
+    needs: branch-policy
+    if: needs.branch-policy.outputs.feedback == 'true'
+    uses: ./.github/workflows/tailnet-listen-feedback.yml
+  dll:
+    name: 动态库加载
+    needs: branch-policy
+    if: needs.branch-policy.outputs.dll == 'true'
+    uses: ./.github/workflows/windows-dll-loading.yml

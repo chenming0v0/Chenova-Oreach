@@ -1,10 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 name: 专项 · 发行归档回归
 on:
+  workflow_call:
   workflow_dispatch:
-  push:
-    branches: [dev, main]
-    paths: ['tests/release_media/**', 'scripts/release_media/acceptance.py', 'scripts/release_media/producer.py', 'scripts/release_media/promote.py']
 permissions:
   contents: read
 jobs:
