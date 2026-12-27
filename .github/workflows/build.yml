@@ -17,7 +17,6 @@ on:
         default: ''
 permissions:
   contents: read
-  actions: read
 jobs:
   build:
     name: 安卓 · ${{ matrix.abi == 'x86_64' && 'Docker 截图包' || 'ARM64 签名包' }}
@@ -161,9 +160,7 @@ jobs:
 
   windows:
     if: github.ref_type == 'tag' && github.event_name == 'push' || contains(fromJSON('["发行包","Windows","全部"]'), inputs.target)
-    name: 编译桌面端与便携包
-    outputs:
-      version: ${{ steps.version.outputs.value }}
+    name: 桌面端、便携包与安装器
     runs-on: windows-2022
     timeout-minutes: 15
     env:
@@ -230,14 +227,12 @@ jobs:
           path: build/baseline
           key: portable-runtime-v0.2.0-control2.1-beta.3.14
       - name: 准备 Rust 工具链和便携运行时
-        id: version
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-msvc
           echo "VERSION=$(sed -n 's/^oreach.versionName=//p' gradle.properties)" >> "$GITHUB_ENV"
-          echo "value=$(sed -n 's/^oreach.versionName=//p' gradle.properties)" >> "$GITHUB_OUTPUT"
           if [[ "${{ steps.baseline.outputs.cache-hit }}" != true ]]; then
             gh release download v0.2.0-control2.1-beta.3.14 -R chenming0v0/MoFo-Remote -p '*-windows-x64-portable.zip' -D build/baseline
           fi
@@ -293,40 +288,22 @@ jobs:
           gradle --no-daemon --dependency-verification=off :desktopApp:jar :app:desktopJar -x :desktopApp:verifyWindowsInputs
           python scripts/release_media/beta_package.py windows build/baseline/*.zip
           git archive --format=zip --output=dist/Chenova-Oreach-v${VERSION}-source.zip HEAD
-      - uses: actions/upload-artifact@v4
+      - name: 上传便携包与源码
+        uses: actions/upload-artifact@v4
         if: always()
         with:
           name: oreach-windows-${{ env.VERSION }}-x64
           path: dist/*
           if-no-files-found: error
           compression-level: 0
-
-  installer:
-    name: 安装项目 · 桌面安装器
-    needs: windows
-    runs-on: windows-2022
-    timeout-minutes: 15
-    env:
-      VERSION: ${{ needs.windows.outputs.version }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: CHANGELOG.md
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: oreach-windows-${{ env.VERSION }}-x64
-          path: packages
-      - name: 解压本次构建的便携包
-        shell: bash
-        run: python -m zipfile -e "packages/Chenova-Oreach-v${VERSION}-windows-x64-portable.zip" build/beta-image
-      - name: 调用独立安装项目
+      - name: 从本轮便携目录生成安装器
         uses: chenming0v0/Chenova-Installer@18d340037c219c87314b818fbe61bac2d1d41198
         with:
+          image: build/beta-image/ChenovaOreachControl
           version: ${{ env.VERSION }}
           release_notes: ${{ inputs.release_notes }}
-      - uses: actions/upload-artifact@v4
+      - name: 上传安装器
+        uses: actions/upload-artifact@v4
         with:
           name: oreach-installer-${{ env.VERSION }}-x64
           path: dist/*.exe

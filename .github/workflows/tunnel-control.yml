@@ -21,7 +21,7 @@ jobs:
   linux-tests:
     name: Linux 双节点与接口
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 4
     defaults:
       run:
         working-directory: engine/native/tsnet
@@ -40,7 +40,7 @@ jobs:
       - name: 验证双节点连接与并发访问
         run: |
           mkdir -p dist
-          python ci/go.py test -count=1 -timeout=5m ./internal/bridge
+          python ci/go.py test -count=1 -timeout=3m ./internal/bridge
       - name: 构建并验证外部调用接口
         run: |
           CGO_ENABLED=1 python ci/go.py build -trimpath -buildvcs=false -buildmode=c-shared -o dist/liboreach_tsnet.so .
@@ -50,79 +50,3 @@ jobs:
           rustup toolchain install 1.100.1 --profile minimal
           python3 ci/prepare_rust.py "$RUNNER_TEMP/tunnel-rust"
           OREACH_TSNET_TEST_LIBRARY="$PWD/dist/liboreach_tsnet.so" cargo +1.100.1 test --features native-tests --manifest-path "$RUNNER_TEMP/tunnel-rust/Cargo.toml"
-  windows-x64:
-    name: 桌面隧道
-    runs-on: windows-2022
-    timeout-minutes: 5
-    defaults:
-      run:
-        shell: bash
-        working-directory: engine/native/tsnet
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00
-        with:
-          go-version: '1.27.4'
-          cache-dependency-path: engine/native/tsnet/go.sum
-      - name: 安装桌面交叉编译工具
-        run: python ci/windows_toolchain.py
-      - name: 构建共享动态库
-        run: |
-          go mod download tailscale.com
-          mkdir -p dist
-          CGO_ENABLED=1 GOOS=windows GOARCH=amd64 python ci/go.py build -trimpath -buildvcs=false -buildmode=c-shared -o dist/oreach_tsnet.dll .
-          python ci/smoke_abi.py dist/oreach_tsnet.dll
-      - name: 验证桌面程序加载动态库
-        run: |
-          rustup toolchain install 1.100.1 --profile minimal
-          python ci/prepare_rust.py "$RUNNER_TEMP/tunnel-rust"
-          OREACH_TSNET_TEST_LIBRARY="$(cygpath -w "$PWD/dist/oreach_tsnet.dll")" cargo +1.100.1 test --features native-tests --manifest-path "$RUNNER_TEMP/tunnel-rust/Cargo.toml" --target x86_64-pc-windows-msvc
-          cp "$RUNNER_TEMP/tunnel-rust/Cargo.lock" dist/Rust-Cargo.lock
-      - name: 打包源码和许可证
-        if: always()
-        run: python ci/package.py dist ../../tunnel
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: tunnel-windows-x64-${{ github.sha }}
-          path: engine/native/tsnet/dist/
-          if-no-files-found: error
-  android-arm64:
-    name: 安卓隧道
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    defaults:
-      run:
-        working-directory: engine/native/tsnet
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00
-        with:
-          go-version: '1.27.4'
-          cache-dependency-path: engine/native/tsnet/go.sum
-      - name: 安装指定版本的安卓原生开发工具
-        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"'
-      - name: 编译支持大内存页的安卓原生库
-        run: |
-          export CC="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang"
-          go mod download tailscale.com
-          mkdir -p dist/arm64-v8a
-          CGO_ENABLED=1 GOOS=android GOARCH=arm64 python ci/go.py build -trimpath -buildvcs=false -buildmode=c-shared -ldflags='-extldflags=-Wl,-z,max-page-size=16384,-z,common-page-size=16384,-soname,liboreach_tsnet.so' -o dist/arm64-v8a/liboreach_tsnet.so .
-          python3 ci/check_elf.py dist/arm64-v8a/liboreach_tsnet.so
-      - name: 交叉检查安卓适配层
-        run: |
-          rustup toolchain install 1.100.1 --profile minimal --target aarch64-linux-android
-          python3 ci/prepare_rust.py "$RUNNER_TEMP/tunnel-rust"
-          cargo +1.100.1 check --manifest-path "$RUNNER_TEMP/tunnel-rust/Cargo.toml" --target aarch64-linux-android
-          cp "$RUNNER_TEMP/tunnel-rust/Cargo.lock" dist/Rust-Cargo.lock
-      - name: 打包源码和许可证
-        if: always()
-        run: python3 ci/package.py dist ../../tunnel
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: tunnel-android-arm64-${{ github.sha }}
-          path: engine/native/tsnet/dist/
-          if-no-files-found: error

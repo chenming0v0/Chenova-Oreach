@@ -2,9 +2,10 @@
 name: 01 · 自动化测试
 on:
   push:
-    branches: [dev, main]
+    branches: [dev]
+    paths-ignore: ['**/*.md', 'docs/**']
   pull_request:
-    branches: [dev, main]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,6 +15,7 @@ concurrency:
 jobs:
   # 主分支保护使用作业标识 branch-policy。
   branch-policy:
+    timeout-minutes: 1
     outputs:
       ui: ${{ steps.paths.outputs.ui }}
       engine: ${{ steps.paths.outputs.engine }}
@@ -23,32 +25,24 @@ jobs:
       desktop: ${{ steps.paths.outputs.desktop }}
     runs-on: ubuntu-24.04
     steps:
-      - name: 核对来源分支
+      - name: 核对主分支合并来源
+        if: github.event_name == 'pull_request'
         env:
-          EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref_name }}
-          BASE: ${{ github.base_ref }}
           HEAD: ${{ github.head_ref }}
           SOURCE_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           REPO: ${{ github.repository }}
-        run: |
-          if [[ "$EVENT" == pull_request ]]; then
-            if [[ "$BASE" == main ]]; then
-              test "$HEAD" = dev && test "$SOURCE_REPO" = "$REPO"
-            fi
-          else
-            [[ "$REF" == dev || "$REF" == main ]]
-          fi
+        run: test "$HEAD" = dev && test "$SOURCE_REPO" = "$REPO"
       - uses: actions/checkout@v4
-        if: github.event_name != 'workflow_dispatch'
+        if: github.event_name == 'push'
         with:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
       - name: 选择受影响的专项测试
         id: paths
+        if: github.event_name != 'pull_request'
         env:
-          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BEFORE: ${{ github.event.before }}
         run: |
           select_suite() {
             local suite="$1"
@@ -65,9 +59,8 @@ jobs:
             fi
           }
           select_suite ui app desktopApp androidApp gradle gradlew '*.gradle.kts' gradle.properties
-          select_suite engine engine .github/workflows/engine-control.yml
+          select_suite engine engine .github/workflows/engine-control.yml ':!engine/native/tsnet/**' ':!engine/**/*.md'
           select_suite display virtual-display
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then exit 0; fi
           select_suite transport engine/{media-transport,media-api,core,Cargo.toml,Cargo.lock} tests/media/{transport,protocol} .github/workflows/media-transport-control.yml
           select_suite tunnel engine/{tunnel,native/tsnet,Cargo.toml,Cargo.lock} .github/workflows/tunnel-control.yml
           select_suite desktop .github/workflows/desktop-input-kotlin-control.yml tests/media/windows-client/kotlin \
@@ -79,7 +72,7 @@ jobs:
     needs: branch-policy
     if: needs.branch-policy.outputs.ui == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 4
     steps:
       - uses: actions/checkout@v4
         with:

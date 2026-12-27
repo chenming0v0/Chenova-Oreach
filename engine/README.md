@@ -32,7 +32,7 @@ url 仅接受 `https://host[:port]` origin，path 限 `/v0` 及子路径，可�
 
 ## 云端和交接
 
-Linux、Windows 和 Android 使用仓库中的 `engine/Cargo.lock` 和 Rust 1.100.1 编译，使用 UniFFI 0.33.0 生成绑定。Linux 运行核心测试、真实 Onexus 控制面与中继联调。Linux 和 Windows 通过 Python 绑定加载实际动态库，验证双进程连接。
+Linux、Windows 和 Android 使用仓库中的 `engine/Cargo.lock` 和 Rust 1.100.1 编译，使用 UniFFI 0.33.0 生成绑定。日常运行 Linux 核心测试与双进程连接，手动执行客户端自动化测试时还会验证 Windows 动态库和 Android 原生库。
 
 绑定命令在engine目录执行：
 
@@ -42,4 +42,4 @@ cargo +1.100.1 run --locked --release -p oreach-bindgen -- generate <library> --
 
 Android使用 `ffi/uniffi-android.toml`。0.33.0的 `--config` 必须使用 `[defaults.bindings.kotlin]` 等全局格式，旧平铺格式会被忽略。两个配置固定包名和库名，Android 开启 `android=true` 和 `java_8_compatible=true`，避免在 API24–27 调用 API28 才提供的 `Reference.reachabilityFence`。
 
-工作流在 Linux、Windows 和 Android 上编译动态库、生成 Kotlin/Python 绑定并运行加载回归。正式发行文件由客户端构建工作流统一装配，Android 仍检查 16 KiB 对齐。
+正式发行文件由客户端构建工作流统一装配。手动引擎测试在 Android 上检查 16 KiB 对齐。
