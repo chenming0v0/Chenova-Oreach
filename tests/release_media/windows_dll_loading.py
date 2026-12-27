@@ -19,7 +19,8 @@ TAG = 'v0.2.0-control2.1-beta.3.7'
 ASSET = f'Chenova-Oreach-{TAG}-windows-x64-portable.zip'
 URL = f'https://github.com/chenming0v0/MoFo-Remote/releases/download/{TAG}/{ASSET}'
 EXPECTED_BYTES = 266_008_985
-RESOURCE_PREFIX = 'ChenovaOreachControl/app/resources/'
+# 固定的 Beta 3.7 便携包使用改名前的目录，当前启动器仍使用新名称。
+RESOURCE_PREFIX = 'ChenovaOreachControl2/app/resources/'
 
 
 def prepare(work):
