@@ -32,7 +32,10 @@ jobs:
       - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00
         with:
           go-version: '1.27.4'
-          cache-dependency-path: engine/native/tsnet/go.sum
+          # 与 Android 交叉编译区分缓存，并跟随隧道构建脚本更新。
+          cache-dependency-path: |
+            engine/native/tsnet/go.sum
+            engine/native/tsnet/ci/go.py
       - name: 检查格式和固定依赖
         run: |
           test -z "$(gofmt -l main.go internal/bridge/*.go)"

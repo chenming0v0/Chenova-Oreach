@@ -32,7 +32,7 @@ url 仅接受 `https://host[:port]` origin，path 限 `/v0` 及子路径，可�
 
 ## 云端和交接
 
-Linux、Windows 和 Android 使用仓库中的 `engine/Cargo.lock` 和 Rust 1.100.1 编译，使用 UniFFI 0.33.0 生成绑定。日常运行 Linux 核心测试与双进程连接，手动执行客户端自动化测试时还会验证 Windows 动态库和 Android 原生库。
+Linux、Windows 和 Android 使用仓库中的 `engine/Cargo.lock` 和 Rust 1.100.1 编译，使用 UniFFI 0.33.0 生成绑定。日常运行 Linux 核心测试与双进程连接，手动执行客户端自动化测试时还会验证串流切换与超时、Windows 动态库和 Android 原生库。
 
 绑定命令在engine目录执行：
 

@@ -62,11 +62,14 @@ jobs:
             --test coordination
             --test media_manager_lifecycle
             --test media_manager_pairing
-            --test media_stream_change
             --test media_stream_wire
             --test probe_timeout
             --test routes
           )
+          # 串流切换需要等待多轮真实超时，仅在手动测试时运行。
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            core_test_targets+=(--test media_stream_change)
+          fi
           cargo +1.100.1 test --locked -p oreach-core --lib "${core_test_targets[@]}" -- --skip routes_expire_and_never_fall_back_to_supplied_invitation
           cargo +1.100.1 test --locked -p oreach-media-client -p oreach-windows-media --lib
       - name: 双进程加载引擎动态库
