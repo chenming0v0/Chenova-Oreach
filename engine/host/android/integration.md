@@ -206,7 +206,7 @@ Kotlin新增公开私有JNI方法：`armStreamChange(String,Long):Boolean`为`(L
 
 ## Shizuku 输入后端
 
-被控手机在“我的 → 设置 → 控制这台手机”中准备 Shizuku 13+ 或无障碍；控制其他设备不需要本机输入权限。Shizuku API/provider 固定为 13.1.5。用户在特权管理页选择普通无障碍、Root、Shizuku 或 Dhizuku，并持久保存。Root/Shizuku 使用特权输入，Dhizuku 需策略允许且无障碍已连接；选定来源未就绪时仅观看，不自动切换特权。特权输入失联或注入失败沿现有媒体错误路径停止会话。
+被控手机在“我的 → 特权管理”或“我的 → 设置 → 特权管理”中选择 Root、Shizuku 或普通无障碍。选择会保存在本机。控制其他设备不需要本机输入权限。Shizuku API/provider 固定为 13.1.5。Root/Shizuku 使用特权输入，普通无障碍依赖系统无障碍服务。选定来源未就绪时仅观看。特权输入失联或注入失败沿现有媒体错误路径停止会话。
 
 `HostInputRouter` 固定会话后端，`ShizukuInputBackend` 执行原有授权与 DisplayInputGeometry 映射，再串行调用 `IHostInputService`。输入 AIDL 仅暴露 owner、探测、配置、输入、释放、固定的本应用无障碍恢复权限授权及销毁；UserService 使用应用 Context 确定调用 UID，绑定 owner 死亡，清除 Binder 调用身份后以 shell/root 注入。会话、generation 和几何 revision 在应用与服务两侧校验，旋转/暂停/退出均先释放旧输入。
 
@@ -221,6 +221,6 @@ Provider 使用跨用户权限保护，UserService 使用稳定 tag/version、da
 
 `ProjectionService` 同时接收系统录屏票据和已选 Root/Shizuku 的特权票据。前者保持一次性 MediaProjection 生命周期；后者使用 specialUse 前台类型、`PrivilegedCapture` / `CaptureUserService` 跨进程 Surface 镜像，二者共享现有 HostCaptureBridge、编码器和账号认证链路。特权采集停止先关闭镜像和音频，再销毁同进程输入服务；旧请求不能重启已关闭的采集源。
 
-`PrivilegedCaptureController` 跟随 Application 的 MediaCoordinator 观察已认证连接。普通无障碍/Dhizuku 的录屏对话框仍由可见 Activity 的 AndroidCaptureControls 发起。Application 的唯一运行时由 SessionRuntimeOwner 管理；后台开关开启后由 SessionService 保留，不重复创建账号轮询器。
+`PrivilegedCaptureController` 跟随 Application 的 MediaCoordinator 观察已认证连接。普通无障碍的录屏对话框仍由可见 Activity 的 AndroidCaptureControls 发起。Application 的唯一运行时由 SessionRuntimeOwner 管理；后台开关开启后由 SessionService 保留，不重复创建账号轮询器。
 
 默认显示已由特权镜像确认时立即发布完整采集几何，SurfaceControl 使用居中等比投影。音频实际启动探测在 native prepare 之前完成，并与会话启动使用同一互斥锁，避免声明 stereo 后才降级。更完整的权限、限制与使用入口见 [privileges.md](privileges.md)。

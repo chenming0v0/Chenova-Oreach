@@ -118,7 +118,6 @@ internal fun LicensesModal(state: PhoneUiState) {
         "Moonlight" to "GPLv3",
         "Sunshine" to "GPLv3",
         "Shizuku API" to "MIT",
-        "Dhizuku API" to "MIT",
         "libsu" to "Apache-2.0",
         "miuix" to "Apache-2.0",
         "Tailscale" to "BSD-3-Clause",

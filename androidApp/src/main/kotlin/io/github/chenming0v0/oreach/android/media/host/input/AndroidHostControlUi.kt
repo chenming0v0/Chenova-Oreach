@@ -33,15 +33,10 @@ internal fun rememberAndroidHostControl(activity: ComponentActivity, permissions
         object : UiHostControl {
             private var backgroundRequest: Job? = null
             override val state = combine(AndroidPrivilegeManager.state, owner.state) { privilege, background ->
-                val detail = when (privilege.selected) {
-                    "root" -> "Root 需仍有 su 授权；首次授权或授权失效时需要在本机处理。"
-                    "shizuku" -> if (ShizukuConnection.ready) "Shizuku 当前已连接；设备重启后需重新启动 Shizuku。"
-                        else "Shizuku 当前未就绪，暂不能远程操作；请先在本机启动并授权 Shizuku。"
-                    "dhizuku" -> "Dhizuku 需要系统无障碍服务可用；无障碍恢复由下方独立开关控制。"
-                    else -> "普通无障碍需要服务保持可用；屏幕共享仍需本机同意系统录屏。"
-                }
-                privilege.copy(backgroundEnabled = background.enabled, backgroundRunning = background.running,
-                    backgroundBusy = background.busy, backgroundDetail = "${background.detail}。$detail")
+                privilege.copy(
+                    backgroundEnabled = background.enabled, backgroundRunning = background.running,
+                    backgroundBusy = background.busy, backgroundDetail = background.detail,
+                )
             }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), AndroidPrivilegeManager.state.value.copy(
                 backgroundEnabled = owner.state.value.enabled, backgroundRunning = owner.state.value.running,
                 backgroundBusy = owner.state.value.busy, backgroundDetail = owner.state.value.detail))
@@ -67,16 +62,9 @@ internal fun rememberAndroidHostControl(activity: ComponentActivity, permissions
                         "permission", "denied" -> ShizukuConnection.requestPermission()
                         else -> ShizukuConnection.retry()
                     }
-                    "root" -> RootConnection.request()
-                    "dhizuku" -> with(DhizukuConnection.state.value) {
-                        when {
-                            canAllowAccessibility -> DhizukuConnection.allowAccessibility()
-                            phase == "missing" -> web("https://github.com/iamr0s/Dhizuku/releases")
-                            phase in listOf("stopped", "inactive") -> launch("com.rosan.dhizuku", "https://github.com/iamr0s/Dhizuku")
-                            phase == "ready" -> open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                            else -> DhizukuConnection.request()
-                        }
-                    }
+                    "root" -> if (RootConnection.ready) {
+                        notice("Root 已授权，请在设备的 Root 管理器中调整本应用授权")
+                    } else RootConnection.request()
                 }
             }
             override fun grantRecoveryPermission() { if (editable()) AndroidPrivilegeManager.grantRecoveryPermission(notice) }

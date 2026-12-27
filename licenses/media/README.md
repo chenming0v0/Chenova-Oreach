@@ -6,4 +6,4 @@ Windows 云端实际安装的 MSYS2 依赖、npm Web UI 包及 FFmpeg prepared a
 
 Shizuku API/provider 13.1.5（MIT）的版本、版权与完整许可见 `engine/host/android/NOTICE.md` 和 `engine/host/android/LICENSE.shizuku-api`。
 
-libsu 6.0.0（Apache-2.0）和 Dhizuku-API 2.8.0（MIT）的来源见同一 NOTICE，许可正文随 APK assets/licenses 分发。
+libsu 6.0.0（Apache-2.0）的来源见同一 NOTICE，许可正文随 APK assets/licenses 分发。

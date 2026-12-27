@@ -15,6 +15,6 @@ Shizuku API/provider 13.1.5 来源 https://github.com/RikkaApps/Shizuku-API ，M
 
 新增 `androidApp/.../media/host/input/` 为本项目独立实现，使用官方 UserService 生命周期、Android 输入 API 和现有 GameStream 事件合同；未复制 connect-screen 或其他 Sunshine Android 应用源码。研究出处见超仓 `ANDROID_SHIZUKU_INTEGRATION_PLAN.md`。
 
-libsu service/core 6.0.0 来源 https://github.com/topjohnwu/libsu ，Apache-2.0，Copyright John "topjohnwu" Wu；完整许可见 `LICENSE.libsu`。Dhizuku-API 2.8.0 来源 https://github.com/iamr0s/Dhizuku-API ，MIT；完整许可见 `LICENSE.dhizuku-api`。三项依赖许可同时放入 APK 的 `assets/licenses/`。
+libsu service/core 6.0.0 来源 https://github.com/topjohnwu/libsu ，Apache-2.0，Copyright John "topjohnwu" Wu；完整许可见 `LICENSE.libsu`。Shizuku API 与 libsu 的许可随 APK 的 `assets/licenses/` 分发。
 
 无障碍自动恢复借鉴启用列表监听与服务重绑的公开机制，独立实现于 `androidApp/.../privileges/AccessibilityKeeperService.kt`，只维护本应用组件。参考项目 https://github.com/WuDi-ZhanShen/AccessibilityManager 与 https://github.com/luqijun9/AccessibilityManager 未提供明确根许可证，本次未复制其代码或打包其应用。
