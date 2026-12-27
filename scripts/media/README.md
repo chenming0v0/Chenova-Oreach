@@ -4,7 +4,7 @@
 
 ## 入口
 
-- `media-control.yml` 可手动运行，构建 Windows 原生客户端、Windows 主机工具与 Android 双 ABI 原生库，使用临时 Onexus 和两台模拟器进行 Android 连接测试。
+- `media-control.yml` 可手动运行，按需构建 Windows 原生客户端、Windows 主机工具与 Android 双 ABI 原生库，并执行媒体联调。
 - `media-source-control.yml` 由上述工作流调用，生成源码与许可证包、Windows Sunshine 原生包，并测量 Opus 和 ENet 的实际包长。
 - 正式客户端与安装器由 `build.yml` 构建。
 

@@ -26,7 +26,7 @@ python -B scripts/media/protocol_mtu.py \
   --work "$RUNNER_TEMP/protocol-mtu-438" --cache "$RUNNER_TEMP/protocol-mtu-archives"
 ```
 
-`media-source-control.yml` 的 `protocol-mtu` 作业运行真实 Opus 和 ENet 测量。`media-transport-control.yml` 运行 Rust QUIC 与 Tailnet 传输测试。
+`media-source-control.yml` 的 `protocol-mtu` 作业运行真实 Opus 和 ENet 测量。`media-transport-control.yml` 运行 Rust QUIC 传输测试。
 
 ## 抓包映射与封套层
 

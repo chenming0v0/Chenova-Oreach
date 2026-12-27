@@ -35,7 +35,7 @@ virtual-display/       # 手机作副屏：虚拟显示器驱动（Windows 侧�
 
 ## 云端测试与打包
 
-- [01 · 自动化测试](.github/workflows/ci.yml) 按路径选择共享界面、引擎、传输、隧道和平台测试。手动运行执行共享界面和引擎测试。
+- [01 · 自动化测试](.github/workflows/ci.yml) 在 `dev` 推送时按变更路径选择共享界面、Linux 引擎、QUIC、隧道、桌面输入和虚拟显示器测试。手动运行可验证共享界面与三平台引擎。合入 `main` 只核对来源分支。
 - [02 · 构建客户端与安装器](.github/workflows/build.yml) 可按平台取包。推送 `v*` 标签时同时构建 ARM64 签名 APK、Windows x64 便携包和安装器。
 
 [构建选项与下载命令](scripts/release_media/README.md) · [安装项目](https://github.com/chenming0v0/Chenova-Installer) · [本机 Docker 截图](https://github.com/chenming0v0/MoFo-Remote/tree/dev/scripts/android_screenshots)

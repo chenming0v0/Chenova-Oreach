@@ -10,7 +10,7 @@
 | 截图包 | 供本机 Docker 模拟器采集界面的 x86_64 调试 APK |
 | 全部 | 发行包和截图包 |
 
-推送 `v*` 标签会构建发行包。客户端先上传便携包和源码，独立的安装器作业下载同一轮便携包，调用固定版本的[安装项目](https://github.com/chenming0v0/Chenova-Installer) 并单独上传 EXE。可在手动运行时填写 Windows 升级说明，留空时使用更新日志。
+推送 `v*` 标签会构建发行包。Windows 作业先上传便携包和源码，再将同一份应用目录交给固定版本的[安装项目](https://github.com/chenming0v0/Chenova-Installer) 并单独上传 EXE。两步共用 15 分钟。可在手动运行时填写 Windows 升级说明，留空时使用更新日志。
 
 ```sh
 gh workflow run build.yml -R chenming0v0/Chenova-Oreach --ref dev -f target=全部

@@ -1,10 +1,9 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-# 六通道传输测试
+# QUIC 传输测试
 
-`ci.yml` 在相关路径变更时调用 `media-transport-control.yml`。Ubuntu 24.04 矩阵检出当前 Oreach 和工作流固定的 Ornova，使用 `run_cloud.py` 分别运行 QUIC 和 Tailnet。
+`ci.yml` 在相关路径变更时调用 `media-transport-control.yml`。Ubuntu 24.04 检出当前 Oreach 和工作流固定的 Ornova，使用 `run_cloud.py` 运行 QUIC 传输回归。组网隧道的双节点测试由 `tunnel-control.yml` 独立执行。
 
 - QUIC 运行传输单元测试、固定包预算、双向 TCP 和 UDP、FIN、回压取消、路由隔离、流切换、非对称路径与 PMTU 回归。
-- Tailnet 构建一次 tsnet 动态库，使用真实双节点验证六通道收发、FIN、端口释放、冲突回滚和流切换。第一阶段退出后，`tailnet_media_cloud.py` 复用同一动态库并启动独立控制服务，执行 12 项媒体场景（批准 4、控制 1、故障与节点移除 5、传输 2）及九阶段串流撤销测试。
 - Rust 命令使用锁定依赖。测试日志保留在运行器临时目录，用于核对实际执行的方法和退出状态。独立的 Go 双节点和 ABI 测试由 `tunnel-control.yml` 执行。
 
 ## 1%丢包/乱序fixture

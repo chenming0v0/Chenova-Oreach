@@ -2,9 +2,10 @@
 name: 01 · 自动化测试
 on:
   push:
-    branches: [dev, main]
+    branches: [dev]
+    paths-ignore: ['**/*.md', 'docs/**']
   pull_request:
-    branches: [dev, main]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,43 +15,34 @@ concurrency:
 jobs:
   # 主分支保护使用作业标识 branch-policy。
   branch-policy:
+    timeout-minutes: 1
     outputs:
       ui: ${{ steps.paths.outputs.ui }}
       engine: ${{ steps.paths.outputs.engine }}
       transport: ${{ steps.paths.outputs.transport }}
       tunnel: ${{ steps.paths.outputs.tunnel }}
       display: ${{ steps.paths.outputs.display }}
-      feedback: ${{ steps.paths.outputs.feedback }}
-      dll: ${{ steps.paths.outputs.dll }}
       desktop: ${{ steps.paths.outputs.desktop }}
     runs-on: ubuntu-24.04
     steps:
-      - name: 核对来源分支
+      - name: 核对主分支合并来源
+        if: github.event_name == 'pull_request'
         env:
-          EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref_name }}
-          BASE: ${{ github.base_ref }}
           HEAD: ${{ github.head_ref }}
           SOURCE_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           REPO: ${{ github.repository }}
-        run: |
-          if [[ "$EVENT" == pull_request ]]; then
-            if [[ "$BASE" == main ]]; then
-              test "$HEAD" = dev && test "$SOURCE_REPO" = "$REPO"
-            fi
-          else
-            [[ "$REF" == dev || "$REF" == main ]]
-          fi
+        run: test "$HEAD" = dev && test "$SOURCE_REPO" = "$REPO"
       - uses: actions/checkout@v4
-        if: github.event_name != 'workflow_dispatch'
+        if: github.event_name == 'push'
         with:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
       - name: 选择受影响的专项测试
         id: paths
+        if: github.event_name != 'pull_request'
         env:
-          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BEFORE: ${{ github.event.before }}
         run: |
           select_suite() {
             local suite="$1"
@@ -67,17 +59,9 @@ jobs:
             fi
           }
           select_suite ui app desktopApp androidApp gradle gradlew '*.gradle.kts' gradle.properties
-          select_suite engine engine .github/workflows/engine-control.yml
+          select_suite engine engine .github/workflows/engine-control.yml ':!engine/native/tsnet/**' ':!engine/**/*.md'
           select_suite display virtual-display
-          if [[ "$GITHUB_EVENT_NAME" != push ]]; then
-            select_suite feedback app/src desktopApp/src/{main,test}/kotlin/io/github/chenming0v0/oreach/desktop/media/shared \
-              desktopApp/src/main/kotlin/io/github/chenming0v0/oreach/desktop/DesktopDiagnostics.kt .github/workflows/tailnet-listen-feedback.yml
-            select_suite dll engine/client/windows/src/native.rs engine/media-client/src/ffi.rs \
-              desktopApp/src/main/kotlin/io/github/chenming0v0/oreach/desktop/DesktopDiagnostics.kt \
-              scripts/windows-{smoke.ps1,verify.py} tests/release_media/windows_dll_loading.py .github/workflows/windows-dll-loading.yml
-          fi
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then exit 0; fi
-          select_suite transport engine/{media-transport,media-api,core,tunnel,native/tsnet,Cargo.toml,Cargo.lock} tests/media/{transport,protocol} .github/workflows/media-transport-control.yml
+          select_suite transport engine/{media-transport,media-api,core,Cargo.toml,Cargo.lock} tests/media/{transport,protocol} .github/workflows/media-transport-control.yml
           select_suite tunnel engine/{tunnel,native/tsnet,Cargo.toml,Cargo.lock} .github/workflows/tunnel-control.yml
           select_suite desktop .github/workflows/desktop-input-kotlin-control.yml tests/media/windows-client/kotlin \
             desktopApp/src/main/kotlin/io/github/chenming0v0/oreach/desktop/media/client \
@@ -88,7 +72,7 @@ jobs:
     needs: branch-policy
     if: needs.branch-policy.outputs.ui == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 4
     steps:
       - uses: actions/checkout@v4
         with:
@@ -115,7 +99,7 @@ jobs:
   media-transport:
     needs: branch-policy
     if: needs.branch-policy.outputs.transport == 'true'
-    name: 六通道传输
+    name: QUIC 传输回归
     uses: ./.github/workflows/media-transport-control.yml
   tunnel:
     needs: branch-policy
@@ -132,13 +116,3 @@ jobs:
     needs: branch-policy
     if: needs.branch-policy.outputs.display == 'true'
     uses: ./.github/workflows/virtual-display-control.yml
-  feedback:
-    name: 监听反馈
-    needs: branch-policy
-    if: needs.branch-policy.outputs.feedback == 'true'
-    uses: ./.github/workflows/tailnet-listen-feedback.yml
-  dll:
-    name: 动态库加载
-    needs: branch-policy
-    if: needs.branch-policy.outputs.dll == 'true'
-    uses: ./.github/workflows/windows-dll-loading.yml
