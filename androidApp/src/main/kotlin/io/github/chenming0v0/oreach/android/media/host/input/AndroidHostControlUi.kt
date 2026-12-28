@@ -40,7 +40,13 @@ internal fun rememberAndroidHostControl(activity: ComponentActivity, permissions
             }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), AndroidPrivilegeManager.state.value.copy(
                 backgroundEnabled = owner.state.value.enabled, backgroundRunning = owner.state.value.running,
                 backgroundBusy = owner.state.value.busy, backgroundDetail = owner.state.value.detail))
-            override fun select(id: String) { if (editable()) AndroidPrivilegeManager.select(id) }
+            override fun select(id: String) {
+                if (!editable()) return
+                AndroidPrivilegeManager.select(id)
+                val selected = PrivilegeChoice.fromId(id)
+                val ready = AndroidPrivilegeManager.state.value.items.firstOrNull { it.id == selected.id }?.ready == true
+                notice(if (ready) "已应用 ${selected.title}" else "已应用 ${selected.title}，完成授权后生效")
+            }
             override fun refresh() = AndroidPrivilegeManager.refresh()
             private fun editable(): Boolean {
                 if (!(activity.application as OreachApplication).media.state.value.active) return true
