@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -33,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.domain.APP_VERSION
 import io.github.chenming0v0.oreach.domain.ThemeMode
 import io.github.chenming0v0.oreach.ui.integration.LocalUiDiagnostics
@@ -58,7 +60,7 @@ internal fun PhoneSettingsPage(state: PhoneUiState, modal: PhoneModal.Settings) 
 
     Column(Modifier.fillMaxSize().background(c.bg).safeDrawingPadding()) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, bottom = 28.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(
@@ -66,7 +68,7 @@ internal fun PhoneSettingsPage(state: PhoneUiState, modal: PhoneModal.Settings) 
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 PhoneIconButton("chev-l", size = 40.dp, iconSize = 26.dp, label = "返回", onClick = state::pop)
-                PText("设置", PhoneType.dialogTitle.copy(fontSize = 20.dp.value.sp), modifier = Modifier
+                PText("设置", PhoneType.dialogTitle.copy(fontSize = 20.sp), modifier = Modifier
                     .padding(start = 2.dp).semantics { heading() })
             }
 
