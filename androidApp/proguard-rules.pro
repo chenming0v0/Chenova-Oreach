@@ -19,11 +19,8 @@
 -keep class io.github.chenming0v0.oreach.android.media.host.input.IHostInputService$* { *; }
 -keep interface io.github.chenming0v0.oreach.android.media.host.input.IHostInputService { *; }
 -keep class rikka.shizuku.ShizukuProvider { *; }
-# 外部特权管理器按完整类名创建服务。
+# libsu 按完整类名创建 Root 输入服务。
 -keep class io.github.chenming0v0.oreach.android.privileges.RootInputService { *; }
--keep class io.github.chenming0v0.oreach.android.privileges.DevicePolicyUserService { *; }
--keep class io.github.chenming0v0.oreach.android.privileges.IDevicePolicyService$* { *; }
--keep interface io.github.chenming0v0.oreach.android.privileges.IDevicePolicyService { *; }
 # 跨进程截屏 Binder 协议与应用一起保留。
 -keep class io.github.chenming0v0.oreach.android.media.host.capture.IPrivilegedCaptureService$* { *; }
 -keep interface io.github.chenming0v0.oreach.android.media.host.capture.IPrivilegedCaptureService { *; }

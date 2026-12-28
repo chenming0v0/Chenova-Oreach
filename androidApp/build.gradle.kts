@@ -30,7 +30,7 @@ android {
         minSdk = 24
         targetSdk = 37
         buildConfigField("String", "OFFICIAL_ORIGIN", "\"$officialOrigin\"")
-        versionCode = 24
+        versionCode = 25
         versionName = providers.gradleProperty("oreach.versionName").get()
         val diagnosticBuild = providers.gradleProperty("oreachDiagnosticBuild").orElse("development").get()
         require(Regex("[A-Za-z0-9._-]+").matches(diagnosticBuild))
@@ -100,7 +100,6 @@ dependencies {
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
     implementation("com.github.topjohnwu.libsu:service:6.0.0")
-    implementation("io.github.iamr0s:Dhizuku-API:2.8.0")
     implementation("org.jetbrains.compose.ui:ui:${libs.versions.compose.get()}")
     implementation("org.jcodec:jcodec:0.2.5")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")

@@ -11,69 +11,88 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.io.File
 
-/** 持久化用户选择，按实际能力接线；设备所有者授权不冒充输入注入权限。 */
+/** 持久化用户选择，每次连接只使用选定且已就绪的输入方式。 */
 internal object AndroidPrivilegeManager {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val busy = MutableStateFlow(false)
     private val choice = MutableStateFlow(PrivilegeChoice.ACCESSIBILITY)
     private lateinit var context: Context
-    private var rootDetected = false
-    private val providers = combine(ShizukuConnection.state, RootConnection.state, DhizukuConnection.state,
-        AccessibilityRecovery.state) { sh, root, dh, recovery -> Providers(sh, root, dh, recovery) }
-    val state: StateFlow<UiHostControlState> = combine(providers, choice, busy) { p, selected, preparing ->
-        val accessible = p.sh.accessibilityReady
-        val actual = selected.input(RootConnection.ready, ShizukuConnection.ready,
-            DhizukuConnection.accessibilityReady, accessible)
+    private val rootDetected = listOf("/system/bin/su", "/system/xbin/su", "/sbin/su", "/su/bin/su", "/debug_ramdisk/su")
+        .any { File(it).exists() }
+    val state: StateFlow<UiHostControlState> = combine(
+        ShizukuConnection.state, RootConnection.state, AccessibilityRecovery.state, choice, busy,
+    ) { sh, root, recovery, selected, preparing ->
+        val rootReady = RootConnection.ready
+        val shizukuReady = ShizukuConnection.ready
+        val actual = selected.input(rootReady, shizukuReady, sh.accessibilityReady)
         val items = listOf(
-            UiPrivilegeItem("accessibility", "普通无障碍", "hand",
-                if (accessible) "已连接 · 手势与系统导航" else "等待开启系统无障碍服务",
-                "使用系统无障碍执行点击、滑动、返回、主页与普通文本操作。", "无障碍设置", true, accessible),
-            UiPrivilegeItem("root", "Root", "bolt", p.root.detail,
-                "直接以 Root 注入触摸和键盘，可授权无障碍自动恢复。", "授权 Root", rootDetected || p.root.phase != "disabled", RootConnection.ready),
-            UiPrivilegeItem("shizuku", "Shizuku", "code", p.sh.detail + when (p.sh.uid) { 0 -> "（root）"; 2000 -> "（ADB）"; else -> "" },
-                "直接注入多指、鼠标和键盘，无需开启无障碍。",
-                when (p.sh.phase) { "missing" -> "安装 Shizuku"; "stopped" -> "启动 Shizuku"; "permission", "denied" -> "授予权限"; "ready" -> "打开 Shizuku"; else -> "重新连接" },
-                p.sh.phase != "missing", ShizukuConnection.ready),
-            UiPrivilegeItem("dhizuku", "Dhizuku", "shield", p.dh.detail,
-                "借助设备所有者管理策略，远程操作由系统无障碍执行。",
-                when { p.dh.canAllowAccessibility -> "允许本应用无障碍"; p.dh.phase == "missing" -> "安装 Dhizuku";
-                    p.dh.phase in listOf("stopped", "inactive") -> "启动 Dhizuku"; p.dh.phase == "ready" -> "无障碍设置"; else -> "授予权限" },
-                p.dh.phase != "missing", DhizukuConnection.accessibilityReady && accessible),
+            UiPrivilegeItem(
+                PrivilegeChoice.ROOT.id, PrivilegeChoice.ROOT.title, "key", root.detail,
+                "使用 Root 直接控制输入与特权截屏，并可用于授予无障碍自动恢复权限。", "申请 Root 授权",
+                detected = rootDetected || root.phase != "disabled", ready = rootReady,
+                failed = root.phase == "denied" || root.phase == "unavailable",
+            ),
+            UiPrivilegeItem(
+                PrivilegeChoice.SHIZUKU.id, PrivilegeChoice.SHIZUKU.title, "bolt", sh.detail,
+                "使用 Shizuku 直接控制输入与特权截屏，并可用于授予无障碍自动恢复权限。",
+                when (sh.phase) {
+                    "missing" -> "安装 Shizuku"
+                    "stopped" -> "启动 Shizuku"
+                    "unavailable", "granted" -> "重新连接 Shizuku"
+                    else -> "请求 Shizuku 授权"
+                },
+                detected = sh.phase != "missing", ready = shizukuReady,
+                failed = sh.phase == "denied" || sh.phase == "unavailable",
+            ),
+            UiPrivilegeItem(
+                PrivilegeChoice.ACCESSIBILITY.id, PrivilegeChoice.ACCESSIBILITY.title, "me",
+                if (sh.accessibilityReady) "无障碍服务已连接" else "等待开启系统无障碍服务",
+                "仅使用系统无障碍控制输入，连接时仍需系统录屏授权。", "打开无障碍设置",
+                ready = sh.accessibilityReady,
+            ),
         )
-        UiHostControlState(selected = selected.id, summary = if (actual == HostInputKind.VIEW_ONLY)
-            "${selected.title}尚未就绪，当前可仅观看。完成下方授权后，新连接即可使用。"
-            else "已选择${selected.title} · 新连接使用${actual.label}输入",
-            items = items, recoveryEnabled = p.recovery.enabled, recoveryPermission = p.recovery.permission,
-            recoveryDetail = p.recovery.detail,
-            busy = preparing || p.sh.permissionPending || p.root.busy || p.dh.busy)
+        UiHostControlState(
+            selected = selected.id,
+            summary = if (actual == HostInputKind.VIEW_ONLY) "${selected.title}尚未就绪，当前可仅观看。"
+                else "已选择${selected.title} · 新连接使用${actual.label}输入",
+            items = items, recoveryEnabled = recovery.enabled, recoveryPermission = recovery.permission,
+            recoveryDetail = recovery.detail,
+            busy = preparing || sh.permissionPending || root.busy || (selected == PrivilegeChoice.SHIZUKU && sh.phase == "binding"),
+        )
     }.stateIn(scope, SharingStarted.Eagerly, UiHostControlState())
 
     fun initialize(value: Context) {
         if (::context.isInitialized) return
         context = value.applicationContext
-        choice.value = PrivilegeChoice.fromId(context.getSharedPreferences("privileges", 0).getString("selected", null))
-        rootDetected = listOf("/system/bin/su", "/system/xbin/su", "/sbin/su", "/su/bin/su", "/debug_ramdisk/su").any { File(it).exists() }
+        val preferences = context.getSharedPreferences("privileges", Context.MODE_PRIVATE)
+        val saved = preferences.getString("selected", null)
+        val selected = PrivilegeChoice.fromId(saved)
+        if (saved != null && saved != selected.id) {
+            preferences.edit().putString("selected", selected.id).apply()
+        }
+        choice.value = selected
         AccessibilityRecovery.initialize(context)
         ShizukuConnection.initialize(context)
         RootConnection.initialize(context)
-        DhizukuConnection.initialize(context)
     }
+
     fun select(id: String) {
         val selected = PrivilegeChoice.fromId(id)
         context.getSharedPreferences("privileges", 0).edit().putString("selected", selected.id).apply()
         choice.value = selected
     }
     fun refresh() {
-        ShizukuConnection.refresh(); RootConnection.refresh(); DhizukuConnection.refresh(); AccessibilityRecovery.resume()
+        ShizukuConnection.refresh()
+        RootConnection.refresh()
+        AccessibilityRecovery.resume()
     }
     val usesPrivilegedCapture get() = choice.value in listOf(PrivilegeChoice.ROOT, PrivilegeChoice.SHIZUKU)
     fun inputKind() = choice.value.input(RootConnection.ready, ShizukuConnection.ready,
-        DhizukuConnection.accessibilityReady,
         RemoteAccessibilityService.current != null)
     fun acquireInput() = when (choice.value) {
         PrivilegeChoice.ROOT -> RootConnection.acquire()
         PrivilegeChoice.SHIZUKU -> ShizukuConnection.acquire()
-        else -> null
+        PrivilegeChoice.ACCESSIBILITY -> null
     }
     suspend fun prepareInput() {
         // 授权窗口完成后才显示系统录屏对话框，不因准备会话自动申请新权限。
@@ -81,8 +100,7 @@ internal object AndroidPrivilegeManager {
         when (choice.value) {
             PrivilegeChoice.ROOT -> RootConnection.prepare()
             PrivilegeChoice.SHIZUKU -> ShizukuConnection.prepare()
-            PrivilegeChoice.DHIZUKU -> { DhizukuConnection.refresh(); withTimeoutOrNull(16_000) { DhizukuConnection.state.first { !it.busy } } }
-            else -> Unit
+            PrivilegeChoice.ACCESSIBILITY -> Unit
         }
     }
     fun grantRecoveryPermission(notice: (String) -> Unit) {
@@ -102,8 +120,4 @@ internal object AndroidPrivilegeManager {
             finally { busy.value = false }
         }
     }
-    private data class Providers(
-        val sh: io.github.chenming0v0.oreach.android.media.host.input.HostControlPermissionState,
-        val root: RootPermissionState, val dh: DeviceOwnerState, val recovery: RecoveryState,
-    )
 }

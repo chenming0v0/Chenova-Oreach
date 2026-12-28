@@ -19,7 +19,6 @@
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <queries>
         <package android:name="moe.shizuku.privileged.api" />
-        <package android:name="com.rosan.dhizuku" />
     </queries>
     <application
         android:name=".OreachApplication"

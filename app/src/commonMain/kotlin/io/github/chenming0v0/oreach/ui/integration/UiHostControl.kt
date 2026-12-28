@@ -16,7 +16,8 @@ interface UiHostControl {
 }
 
 data class UiPrivilegeItem(val id: String, val title: String, val icon: String, val status: String,
-    val detail: String, val action: String, val detected: Boolean = true, val ready: Boolean = false)
+    val detail: String, val action: String, val detected: Boolean = true, val ready: Boolean = false,
+    val failed: Boolean = false)
 data class UiHostControlState(
     val selected: String = "accessibility", val summary: String = "正在读取本机特权状态",
     val items: List<UiPrivilegeItem> = emptyList(), val recoveryEnabled: Boolean = false,
