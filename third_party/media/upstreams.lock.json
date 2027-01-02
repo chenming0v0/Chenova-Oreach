@@ -662,7 +662,42 @@
         "client_autodetect": false,
         "client_decoders": [
           "h264",
-          "pcm_s16le"
+          "hevc",
+          "av1",
+          "pcm_s16le",
+          "wrapped_avframe"
+        ],
+        "client_parsers": [
+          "h264",
+          "hevc",
+          "av1"
+        ],
+        "client_hwaccels": [
+          "h264_d3d11va",
+          "h264_d3d11va2",
+          "h264_dxva2",
+          "hevc_d3d11va",
+          "hevc_d3d11va2",
+          "hevc_dxva2",
+          "av1_d3d11va",
+          "av1_d3d11va2",
+          "av1_dxva2"
+        ],
+        "client_demuxers": [
+          "h264",
+          "hevc",
+          "obu",
+          "wav"
+        ],
+        "client_muxers": [
+          "h264",
+          "wav",
+          "null"
+        ],
+        "client_encoders": [
+          "libx264",
+          "pcm_s16le",
+          "wrapped_avframe"
         ],
         "client_fixture_tools": [
           "ffmpeg",

@@ -148,12 +148,16 @@ class Dependencies:
                   '--arch=x86_64', '--disable-autodetect', '--disable-everything', '--disable-doc', '--disable-debug',
                   '--disable-x86asm', '--enable-shared', '--disable-static', '--enable-gpl', '--enable-libx264',
                   '--enable-ffmpeg', '--enable-ffprobe', '--enable-avcodec', '--enable-avformat', '--enable-avfilter',
-                  '--enable-avdevice', '--enable-swscale', '--enable-swresample', '--enable-decoder=h264,pcm_s16le,wrapped_avframe',
-                  '--enable-parser=h264', '--enable-demuxer=h264,wav', '--enable-muxer=h264,wav',
+                  '--enable-avdevice', '--enable-swscale', '--enable-swresample', '--enable-decoder=h264,hevc,av1,pcm_s16le,wrapped_avframe',
+                  '--enable-parser=h264,hevc,av1', '--enable-demuxer=h264,hevc,obu,wav', '--enable-muxer=h264,wav,null',
                   '--enable-protocol=file,pipe', '--enable-indev=lavfi',
-                  '--enable-filter=testsrc2,format,scale,sine,aresample,null,anull,trim,atrim,aformat', '--enable-encoder=libx264,pcm_s16le',
+                  '--enable-filter=testsrc2,format,scale,sine,aresample,null,anull,trim,atrim,aformat',
+                  # null + wrapped_avframe 将真实硬解帧送到无窗口录证输出，不新增视频压缩编码器。
+                  '--enable-encoder=libx264,pcm_s16le,wrapped_avframe',
                   # 月光使用 AV_PIX_FMT_D3D11 的纹理池，FFmpeg 将其注册为 h264_d3d11va2。
-                  '--enable-d3d11va', '--enable-dxva2', '--enable-hwaccel=h264_d3d11va,h264_d3d11va2,h264_dxva2'],
+                  '--enable-d3d11va', '--enable-dxva2',
+                  '--enable-hwaccel=h264_d3d11va,h264_d3d11va2,h264_dxva2,'
+                  'hevc_d3d11va,hevc_d3d11va2,hevc_dxva2,av1_d3d11va,av1_d3d11va2,av1_dxva2'],
                  'ffmpeg-configure', ffmpeg)
         self.run(['make', '-j2'], 'ffmpeg-build', ffmpeg)
         self.run(['make', 'install'], 'ffmpeg-install', ffmpeg)
