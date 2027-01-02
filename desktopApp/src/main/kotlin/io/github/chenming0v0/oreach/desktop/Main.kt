@@ -11,6 +11,7 @@ import kotlinx.serialization.json.put
 fun main(arguments: Array<String>) {
     var args: DesktopArguments? = null
     var engine: DesktopEnginePort? = null
+    var singleInstance: DesktopSingleInstance? = null
     var shutdownHook: Thread? = null
     var exitCode = 0
     try {
@@ -31,6 +32,9 @@ fun main(arguments: Array<String>) {
             }
         }
         val paths = DesktopPaths.resolve(options.dataDirectory)
+        if (options.mode == LaunchMode.NORMAL) {
+            singleInstance = DesktopSingleInstance.tryAcquire(paths.data) ?: return
+        }
         val secrets = DpapiSecretStore(paths.secrets)
         val activeEngine = runBlocking { DesktopEnginePort.open(secrets, paths) }
         engine = activeEngine
@@ -41,7 +45,7 @@ fun main(arguments: Array<String>) {
             LaunchMode.SELF_TEST -> runBlocking {
                 DesktopDiagnostics.write(options.output, DesktopDiagnostics.selfTest(activeEngine, secrets, paths))
             }
-            LaunchMode.NORMAL, LaunchMode.UI_SMOKE_TEST -> showDesktopWindow(activeEngine, secrets, options)
+            LaunchMode.NORMAL, LaunchMode.UI_SMOKE_TEST -> showDesktopWindow(activeEngine, secrets, options, singleInstance)
         }
     } catch (error: Throwable) {
         exitCode = 1
@@ -63,6 +67,7 @@ fun main(arguments: Array<String>) {
             System.err.println("引擎关闭失败：${DesktopDiagnostics.message(error)}")
         }
         shutdownHook?.let { Runtime.getRuntime().removeShutdownHook(it) }
+        singleInstance?.close()
     }
     exitProcess(exitCode)
 }

@@ -64,13 +64,30 @@ fun PhoneDevicePage(state: PhoneUiState, device: PhoneDevice) {
                     PhoneIconButton("chev-l", size = 40.dp, iconSize = 26.dp, tint = c.onSurface, label = "返回") { state.closeDetail() }
                 }
             }
+            val notReady = !device.local && device.online && !device.canRequestControl
             Box(
                 Modifier.height(30.dp).clip(RoundedCornerShape(15.dp))
-                    .background(if (device.online) c.good.copy(alpha = 0.16f) else c.surface3)
+                    .background(
+                        when {
+                            !device.online -> c.surface3
+                            notReady -> c.fair.copy(alpha = 0.16f)
+                            else -> c.good.copy(alpha = 0.16f)
+                        }
+                    )
                     .padding(horizontal = 14.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                PText(if (device.online) "在线" else "离线", PhoneType.label, if (device.online) c.good else c.onSurface2)
+                val status = when {
+                    !device.online -> "离线"
+                    notReady -> "远控未就绪"
+                    else -> "在线"
+                }
+                val statusColor = when {
+                    !device.online -> c.onSurface2
+                    notReady -> c.fair
+                    else -> c.good
+                }
+                PText(status, PhoneType.label, statusColor)
             }
             PText(
                 device.name, PhoneType.pageName.copy(fontSize = 18.sp), modifier = Modifier.weight(1f).semantics { heading() },
@@ -80,19 +97,49 @@ fun PhoneDevicePage(state: PhoneUiState, device: PhoneDevice) {
                 PText("画质设置", PhoneType.label.copy(fontSize = 13.sp), modifier = Modifier
                     .clip(RoundedCornerShape(10.dp)).background(c.surface2)
                     .clickable(role = Role.Button) {
-                        state.resolveDevice(device.id)?.let { state.push(PhoneModal.StreamSettings(it)) }
+                        if (state.currentDetail()?.sameIdentity(device) == true) {
+                            state.resolveDevice(device.id)?.let { state.push(PhoneModal.StreamSettings(it)) }
+                        }
                     }.padding(8.dp), maxLines = 1)
             }
-            Box(Modifier.guide(GuideTargetIds.DEVICE_MORE)) { PhoneIconButton("more", size = 34.dp, iconSize = 22.dp, label = "更多") { state.push(PhoneModal.DeviceInfo(device.id)) } }
+            Box(Modifier.guide(GuideTargetIds.DEVICE_MORE)) { PhoneIconButton("more", size = 34.dp, iconSize = 22.dp, label = "更多") { state.showDeviceInfo(device) } }
         }
 
         if (device.local) {
             PhoneLocalDeviceConnections(state, device)
             return@Column
         }
-        if (device.assistanceUnknown) PText(TAILNET_PEER_READINESS, PhoneType.caption, c.onSurface2,
-            Modifier.padding(bottom = 12.dp))
-        if (device.os == DeviceOs.Windows) WindowsDetail(state, device) else AndroidDetail(state, device)
+        val hint = when {
+            device.profileId == TAILSCALE_IDENTITY && !state.snapshot.tailscale.ready -> state.snapshot.localTailnetStatus()
+            device.profileId != TAILSCALE_IDENTITY && !state.snapshot.account.routeAllowed(device.profileId, state.snapshot.nowMillis / 1000) ->
+                "本机账号暂不可用，请检查登录状态。"
+            !device.online -> "设备离线，请检查对端网络。"
+            !device.canRequestControl && device.profileId == TAILSCALE_IDENTITY -> "未确认 TS 节点身份或同一账号，请检查两端登录状态后刷新。"
+            !device.canRequestControl && state.snapshot.assistanceProfiles().none { it.id == device.profileId } ->
+                "本机账号登记尚未就绪，请刷新设备列表。"
+            !device.canRequestControl -> "设备尚未接收远控连接，请在对端打开辰夕易达后刷新。"
+            else -> null
+        }
+        PhoneDeviceTags(state.snapshot, device, Modifier.padding(bottom = 8.dp))
+        if (device.via.size > 1) {
+            val source = state.snapshot.phoneSourceLabel(device.profileId)
+            PText("当前连接来源 · $source", PhoneType.caption, c.onSurface2, Modifier.padding(bottom = 8.dp))
+        }
+        if (hint != null) PText(hint, PhoneType.caption, c.onSurface2, Modifier.padding(bottom = 12.dp))
+        when (device.os) {
+            DeviceOs.Windows -> WindowsDetail(state, device)
+            DeviceOs.Android -> AndroidDetail(state, device)
+            DeviceOs.Unknown -> Column(Modifier.fillMaxWidth().prototypeEnter(0, PrototypeEnter.Push, device.id).clip(RoundedCornerShape(22.dp)).background(c.surface)) {
+                DeviceScreen(device, Modifier.fillMaxWidth().aspectRatio(16f / 10f)) { state.connectFromDetail(device, DeviceMode.Control) }
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    PhoneButton(if (device.canRequestControl) "连接" else "暂不可连接",
+                        Modifier.fillMaxWidth().then(if (device.canRequestControl) Modifier.guide(GuideTargetIds.DEVICE_CONNECT) else Modifier),
+                        enabled = device.canRequestControl) {
+                        state.connectFromDetail(device, DeviceMode.Control)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -111,7 +158,7 @@ private fun WindowsDetail(state: PhoneUiState, device: PhoneDevice) {
                 DetailAction(
                     icon = action.second,
                     label = action.third,
-                    enabled = device.online,
+                    enabled = device.canRequestControl,
                     drawDivider = index > 0,
                     modifier = Modifier.weight(1f),
                 ) {
@@ -120,7 +167,7 @@ private fun WindowsDetail(state: PhoneUiState, device: PhoneDevice) {
                 }
             }
             DetailAction("grid", "更多", enabled = true, drawDivider = true, modifier = Modifier.weight(1f)) {
-                state.push(PhoneModal.DeviceInfo(device.id))
+                state.showDeviceInfo(device)
             }
         }
     }
@@ -153,7 +200,7 @@ private fun AndroidDetail(state: PhoneUiState, device: PhoneDevice) {
     val c = OreachTheme.colors
     Column(Modifier.fillMaxWidth().prototypeEnter(0, PrototypeEnter.Push, device.id).clip(RoundedCornerShape(22.dp)).background(c.surface)) {
         DeviceScreen(device, Modifier.fillMaxWidth().height(470.dp)) { state.connectFromDetail(device, DeviceMode.Control) }
-        Pressable(Modifier.fillMaxWidth(), scale = 1f, onClick = { state.push(PhoneModal.DeviceInfo(device.id)) }) { pressed ->
+        Pressable(Modifier.fillMaxWidth(), scale = 1f, onClick = { state.showDeviceInfo(device) }) { pressed ->
             Column(
                 Modifier.fillMaxWidth().background(if (pressed) c.surfacePressed else Color.Transparent).padding(vertical = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -166,10 +213,17 @@ private fun AndroidDetail(state: PhoneUiState, device: PhoneDevice) {
     }
 }
 
+private fun PhoneUiState.showDeviceInfo(device: PhoneDevice) {
+    if (currentDetail()?.sameIdentity(device) == true) push(PhoneModal.DeviceInfo(device.id))
+}
+
 private fun PhoneUiState.connectFromDetail(device: PhoneDevice, mode: DeviceMode) {
+    val current = currentDetail()?.takeIf { it.sameIdentity(device) }
     when {
-        device.local -> toast("这是本机，请在另一台设备上发起远程协助")
-        !device.online -> toast("设备离线，暂时连不上")
+        device.local || current?.local == true -> toast("这是本机，请在另一台设备上发起远程协助")
+        current == null -> toast("设备列表已变化，请重新选择")
+        !current.online -> toast("设备离线，暂时连不上")
+        !device.canRequestControl || !current.canRequestControl -> toast("设备远控尚未就绪")
         else -> resolveDevice(device.id)?.let { perform(UiAction.ConnectDevice(it, if (mode == DeviceMode.View) UiSessionMode.View else UiSessionMode.Control)) }
     }
 }
@@ -184,20 +238,21 @@ private fun DeviceScreen(
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val powerScale by animateFloatAsState(if (pressed && !LocalPrototypeMotion.current.reduced) 0.90f else 1f, label = "device-power")
-    val actionLabel = if (device.online) "连接" else "设备离线"
+    val enabled = device.canRequestControl
+    val actionLabel = when { !device.online -> "设备离线"; enabled -> "连接"; else -> "远控未就绪" }
     Box(modifier.clip(RoundedCornerShape(0.dp)).semantics { contentDescription = actionLabel }
-        .clickable(source, null, role = Role.Button, onClick = onConnect)) {
-        DeviceThumb(device, Modifier.fillMaxSize(), positionY = PrototypeCrop.phoneDetail, dim = !device.online)
+        .clickable(source, null, enabled = enabled, role = Role.Button, onClick = onConnect)) {
+        DeviceThumb(device, Modifier.fillMaxSize(), positionY = PrototypeCrop.phoneDetail, dim = !enabled)
         Box(Modifier.align(Alignment.Center).size(100.dp)
-            .then(if (device.online) Modifier.guide(GuideTargetIds.DEVICE_CONNECT) else Modifier)
+            .then(if (enabled) Modifier.guide(GuideTargetIds.DEVICE_CONNECT) else Modifier)
             .graphicsLayer { scaleX = powerScale; scaleY = powerScale }, contentAlignment = Alignment.Center) {
             Box(Modifier.size(100.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f)))
             Box(
                 Modifier.size(84.dp).shadow(14.dp, CircleShape, ambientColor = Color.Black, spotColor = Color.Black)
-                    .clip(CircleShape).background(Color.White.copy(alpha = if (device.online) 0.9f else 0.55f)),
+                    .clip(CircleShape).background(Color.White.copy(alpha = if (enabled) 0.9f else 0.55f)),
                 contentAlignment = Alignment.Center,
             ) {
-                PhoneIcon("power", 34.dp, if (device.online) c.primary else c.off, 2.2f)
+                PhoneIcon("power", 34.dp, if (enabled) c.primary else c.off, 2.2f)
             }
         }
     }

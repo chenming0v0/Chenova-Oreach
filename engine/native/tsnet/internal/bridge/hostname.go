@@ -44,6 +44,11 @@ func isOreachHostname(hostname string) bool {
 	return strings.HasSuffix(strings.ToLower(strings.TrimSuffix(hostname, ".")), oreachDeviceSuffix)
 }
 
+func isLegacyWindowsHostname(hostname string) bool {
+	normalized := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(hostname), "."))
+	return normalized == "oreach-windows" || normalized == "oreach-windows-mofo"
+}
+
 func readHostnameOverride(dir string) (string, bool, error) {
 	data, err := os.ReadFile(filepath.Join(dir, hostnameOverrideFile))
 	if os.IsNotExist(err) {

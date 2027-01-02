@@ -4,6 +4,7 @@ package io.github.chenming0v0.oreach.ui.guide
 
 import io.github.chenming0v0.oreach.SecretStore
 import io.github.chenming0v0.oreach.domain.AccountState
+import io.github.chenming0v0.oreach.domain.ControlProfile
 import io.github.chenming0v0.oreach.domain.IdentitySource
 import io.github.chenming0v0.oreach.domain.LoginIdentity
 import io.github.chenming0v0.oreach.domain.RemoteDevice
@@ -57,6 +58,8 @@ class GuideLifecycleTest {
         val target = SavedDevice("device", "电脑", "profile")
         val account = AccountState(
             identities = listOf(LoginIdentity("profile", IdentitySource.SelfHosted, "自有服务器", "账号", "owner", 1)),
+            controls = mapOf("profile" to ControlProfile("profile", IdentitySource.SelfHosted, "https://server.example",
+                "instance", "owner", "local", true, Long.MAX_VALUE, 0, 0, Long.MAX_VALUE, emptyList())),
             servers = mapOf("profile" to ServerSnapshot(devices = listOf(RemoteDevice(
                 "profile", target.id, target.name, "windows", online = true, acceptingSessions = true, leaseExpiresAt = Long.MAX_VALUE,
             )))),

@@ -83,8 +83,23 @@ internal class ShizukuInputBackend(
             tail.event = mapped
             return true
         }
-        try { worker.execute(EventTask(revision, mapped)); true }
-        catch (_: java.util.concurrent.RejectedExecutionException) { fail("${kind.label} 输入队列已满，当前控制已停止"); false }
+        try {
+            worker.execute(EventTask(revision, mapped))
+            true
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            tasks.removeIf { it is EventTask && it.event.move }
+            if (mapped.move && tasks.remainingCapacity() == 0) {
+                true
+            } else {
+                try {
+                    worker.execute(EventTask(revision, mapped))
+                    true
+                } catch (_: java.util.concurrent.RejectedExecutionException) {
+                    if (mapped.move) true
+                    else { fail("${kind.label} 输入队列已满，当前控制已停止"); false }
+                }
+            }
+        }
     }
 
     private inner class EventTask(val version: Long, @Volatile var event: HostInputEvent) : Runnable {
@@ -93,7 +108,7 @@ internal class ShizukuInputBackend(
                 if (closed || !enabled || failed.get() || version != revision || !authorized()) return
                 event
             }
-            invoke(version) {
+            invoke(version, fatal = true) {
                 if (value.kind == 5) endpoint.service.submitText(media, generation, version, value.text)
                 else endpoint.service.submit(media, generation, version, value.kind, value.x, value.y, value.action,
                     value.pointerId, value.keyCode, value.modifiers, value.flags, value.pressure)
@@ -101,10 +116,10 @@ internal class ShizukuInputBackend(
         }
     }
 
-    private fun invoke(version: Long, action: () -> String) {
+    private fun invoke(version: Long, fatal: Boolean = true, action: () -> String) {
         if (synchronized(gate) { closed || failed.get() || version != revision || !authorized() }) return
         val error = try { action() } catch (error: Exception) { "${kind.label} 输入服务调用失败：${error.message}" }
-        if (error.isNotEmpty() && synchronized(gate) { !closed && version == revision }) fail(error)
+        if (error.isNotEmpty() && fatal && synchronized(gate) { !closed && version == revision }) fail(error)
     }
 
     private fun fail(detail: String) {

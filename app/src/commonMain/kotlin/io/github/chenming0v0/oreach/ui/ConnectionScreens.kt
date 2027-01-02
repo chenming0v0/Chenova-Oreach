@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import io.github.chenming0v0.oreach.domain.ConnectionState
 import io.github.chenming0v0.oreach.domain.ConnectionStore
 import io.github.chenming0v0.oreach.domain.LinkPhase
+import io.github.chenming0v0.oreach.ui.integration.tailscaleDisplayName
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -97,7 +98,8 @@ internal fun SessionPanel(state: ConnectionState, store: ConnectionStore, draft:
         state.peerDeviceId?.let { SelectableValue("已认证对端", it) }
         state.controlSessionId?.let { SelectableValue("控制面会话", it) }
         state.tailnetSession?.let { session ->
-            Hint("真实 Tailnet · ${session.identity?.peerName ?: state.activeRouteName ?: session.peerId} · ${session.label}")
+            val name = (session.identity?.peerName ?: state.activeRouteName)?.let(::tailscaleDisplayName) ?: session.peerId
+            Hint("真实 Tailnet · $name · ${session.label}")
             SelectableValue("Tailnet stable peer ID", session.peerId)
         }
         if (state.phase == LinkPhase.TransportReady) Hint("Tailscale 传输通路已就绪；尚无媒体画面、声音与输入会话。")
@@ -106,7 +108,8 @@ internal fun SessionPanel(state: ConnectionState, store: ConnectionStore, draft:
             state.authenticatedPeer?.let { peer ->
                 SelectableValue("已认证 Ed25519 公钥", peer.publicKey)
             }
-            Hint("传输路径：${state.activeRouteName ?: "等待引擎报告"}")
+            val routeName = state.activeRouteName?.let { if (state.activeSource == "tailscale" || state.tailnetSession != null) tailscaleDisplayName(it) else it }
+            Hint("传输路径：${routeName ?: "等待引擎报告"}")
             Input("探测消息（最多 495 字节）", draft.message, { draft.message = it }, enabled = !state.busy)
             Action("发送加密往返探测", enabled = !state.busy && draft.message.isNotBlank(), primary = true) { store.probe(draft.message) }
             LatencyValue(state.latency, Clock.System.now().toEpochMilliseconds())

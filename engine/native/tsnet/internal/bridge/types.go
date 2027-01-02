@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"strings"
+	"syscall"
 	"time"
 
 	"gvisor.dev/gvisor/pkg/tcpip"
@@ -38,7 +40,8 @@ var messages = map[string]string{
 	"packet_too_large": "数据报超过上限", "start_failed": "tsnet 启动失败", "auth_failed": "登录或注销失败",
 	"resource_limit": "句柄数量达到上限",
 	"unsupported":    "此资源不支持写方向半关闭", "write_closed": "TCP写方向已关闭",
-	"address_in_use": "监听地址与端口已被占用",
+	"address_in_use":     "监听地址与端口已被占用",
+	"connection_refused": "无法连接对端 TS 远控服务",
 }
 
 func publicError(err error) *Failure {
@@ -62,11 +65,20 @@ func publicError(err error) *Failure {
 	if errors.As(err, &ne) && ne.Timeout() {
 		return fail("timeout")
 	}
+	if errors.Is(err, syscall.ECONNREFUSED) {
+		return fail("connection_refused")
+	}
 	// gonet 将 TCP 的底层错误包装为 net.OpError，内部仅保留错误文本。
 	var op *net.OpError
-	if errors.As(err, &op) && op.Net == "tcp" && op.Op == "write" &&
-		op.Err.Error() == (&tcpip.ErrClosedForSend{}).String() {
-		return fail("write_closed")
+	if errors.As(err, &op) && op.Net == "tcp" && op.Err != nil {
+		msg := op.Err.Error()
+		if op.Op == "write" && msg == (&tcpip.ErrClosedForSend{}).String() {
+			return fail("write_closed")
+		}
+		if op.Op == "dial" && (strings.Contains(strings.ToLower(msg), "connection refused") ||
+			strings.Contains(msg, (&tcpip.ErrConnectionRefused{}).String())) {
+			return fail("connection_refused")
+		}
 	}
 	// 上游错误可能携带认证 URL 或用户路径，禁止原样跨 ABI 输出。
 	return fail("io")
@@ -104,6 +116,7 @@ type HandleResult struct {
 type LocalNode struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	OS   string `json:"os,omitempty"`
 }
 
 type Snapshot struct {
@@ -119,6 +132,7 @@ type Snapshot struct {
 type Peer struct {
 	ID          string   `json:"id"`
 	Name        string   `json:"name"`
+	OS          string   `json:"os,omitempty"`
 	Addresses   []string `json:"addresses"`
 	Online      bool     `json:"online"`
 	SameAccount bool     `json:"same_account"`

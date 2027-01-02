@@ -12,7 +12,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
-import io.github.chenming0v0.oreach.domain.MediaRole
 import io.github.chenming0v0.oreach.domain.MediaTarget
 import io.github.chenming0v0.oreach.ui.guide.GuideScreen
 import io.github.chenming0v0.oreach.ui.keymap.*
@@ -31,12 +30,14 @@ private class VolumeFeedback(val target: MediaTarget, val percent: Int)
 
 @Composable
 private fun FormalRemoteMount(mount: UiSessionMount, phone: Boolean) {
-    val auth = mount.snapshot.media.authorization
-    if (mount.snapshot.pendingConnection != null && !mount.snapshot.liveClient) {
+    val snapshot = mount.snapshot
+    if (snapshot.mediaClientIsLocal) return
+    val auth = snapshot.media.authorization
+    if (!snapshot.liveClient && snapshot.remotePendingConnection != null) {
         PendingRemoteMount(mount, phone)
         return
     }
-    if (auth == null || auth.role != MediaRole.Client || mount.snapshot.preview) { UiSessionSurface(mount); return }
+    if (auth == null || !snapshot.liveClient || snapshot.preview) { UiSessionSurface(mount); return }
     key(auth.sessionId, auth.generation) { RemoteMountSession(mount, phone) }
 }
 
@@ -91,9 +92,12 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
         }
         pendingVolume = null
     }
-    val clock = remember { TimeSource.Monotonic.markNow() }
     var elapsed by remember { mutableStateOf(0L) }
-    LaunchedEffect(Unit) { while (isActive) { elapsed = clock.elapsedNow().inWholeSeconds; delay(1_000) } }
+    LaunchedEffect(Unit) {
+        snapshotFlow { currentMount.value.snapshot.streaming }.first { it }
+        val clock = TimeSource.Monotonic.markNow()
+        while (isActive) { delay(1_000); elapsed = clock.elapsedNow().inWholeSeconds }
+    }
     val snapshot = mount.snapshot
     val keymapStorage = remember(runtime) { runtime?.let { SecretKeymapStorage(it.secrets) } }
     val profileId = if (phone) "phone" else "desktop"
@@ -231,8 +235,8 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
                 else value.mediaContent?.invoke(value.snapshot.media.copy(platform = value.snapshot.media.platform.copy(
                     inputEnabled = value.snapshot.media.platform.inputEnabled && options.nativePointerEnabled)), Modifier.fillMaxSize())
                     ?: BasicText("当前平台尚未接入画面", style = TextStyle(color = Color.White))
-                if (!value.snapshot.streaming && !value.snapshot.media.stopping && value.snapshot.media.notice == null)
-                    RemoteConnectionProgress(value.snapshot.remoteInfo().name, value.snapshot.media.phase.label,
+                if (phone && !value.snapshot.streaming && !value.snapshot.media.stopping && value.snapshot.media.notice == null)
+                    RemoteConnectionProgress(value.snapshot.remoteInfo().name, value.snapshot.remoteConnectionStatus(),
                         onStop = value.onStop)
             }
         }
@@ -254,7 +258,7 @@ private fun RemoteMountSession(mount: UiSessionMount, phone: Boolean) {
                 })
         } else io.github.chenming0v0.oreach.ui.desktop.RemoteWindow(
             remote, mediaContent = surface, windowMaximized = presentation.windowMaximized, onToast = { showToast(it) },
-            keymap = keymap,
+            keymap = keymap, connectionStatus = if (snapshot.streaming) null else snapshot.remoteConnectionStatus(),
         )
 
         if (!presentation.pictureInPicture) {

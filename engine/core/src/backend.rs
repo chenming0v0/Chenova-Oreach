@@ -111,11 +111,10 @@ async fn execute(
         "DELETE" => Method::DELETE,
         _ => return Err(Error::invalid("不支持此 HTTP 方法")),
     };
-    let assistance = (input.path == "/v0/sessions" || input.path.ends_with("/assist_code"))
-        && input
-            .body
-            .as_ref()
-            .is_some_and(|v| v.get("target_device_code").is_some());
+    let has_device_code = input
+        .body
+        .as_ref()
+        .is_some_and(|v| v.get("target_device_code").is_some());
     let body = input
         .body
         .map(|mut value| {
@@ -225,16 +224,12 @@ async fn execute(
                 retry.store(delay, Ordering::Release);
             }
         }
-        if assistance
-            && status.as_u16() == 401
-            && document["error"]["code"] == "INVALID_CREDENTIALS"
-        {
-            return Err(Error::new(
-                "assistance_credentials",
-                "设备 ID 或验证码不正确",
-            ));
-        }
-        return Err(http_error(status.as_u16(), &document));
+        return Err(http_error(
+            status.as_u16(),
+            &document,
+            &input.path,
+            has_device_code,
+        ));
     }
     if status.as_u16() == 204 && bytes.is_empty() {
         return Ok(json!({}));
@@ -242,9 +237,19 @@ async fn execute(
     serde_json::from_slice(&bytes).map_err(|_| Error::new("io", "后端成功响应不是有效 JSON"))
 }
 
-fn http_error(status: u16, body: &Value) -> Error {
+fn http_error(status: u16, body: &Value, path: &str, has_device_code: bool) -> Error {
+    let assist_code = path.starts_with("/v0/devices/") && path.ends_with("/assist_code");
     let code = match (status, body["error"]["code"].as_str().unwrap_or("")) {
-        (401, _) => "unauthorized",
+        // 签发、撤销和验码均使用设备接口；路由缺失或设备不匹配时还没有会话。
+        (404, _) if assist_code => "assistance_unavailable",
+        (401, "INVALID_CREDENTIALS")
+            if has_device_code && (assist_code || path == "/v0/sessions") =>
+        {
+            "assistance_credentials"
+        }
+        // 仅服务端结构化凭据拒绝才视为 unauthorized，避免代理/认证门户/网关 401 误清空登录态。
+        (401, "UNAUTHENTICATED" | "INVALID_CREDENTIALS") => "unauthorized",
+        (401, _) => "unavailable",
         (403, _) => "permission_denied",
         (429, _) => "rate_limited",
         (404, _) => "not_found",
@@ -268,9 +273,42 @@ fn http_error(status: u16, body: &Value) -> Error {
 mod tests {
     use super::*;
     #[test]
+    fn device_assistance_errors_are_distinct_from_session_and_auth_failures() {
+        let path = "/v0/devices/local/assist_code";
+        let missing = json!({"error":{"code":"NOT_FOUND"}});
+        let invalid = json!({"error":{"code":"INVALID_CREDENTIALS"}});
+        let expired = json!({"error":{"code":"UNAUTHENTICATED"}});
+        for verify in [false, true] {
+            assert_eq!(
+                http_error(404, &missing, path, verify).code,
+                "assistance_unavailable"
+            );
+            assert_eq!(http_error(401, &expired, path, verify).code, "unauthorized");
+        }
+        assert_eq!(
+            http_error(404, &Value::Null, path, false).code,
+            "assistance_unavailable"
+        );
+        assert_eq!(
+            http_error(404, &missing, "/v0/sessions/session", false).code,
+            "not_found"
+        );
+        assert_eq!(http_error(401, &invalid, path, false).code, "unauthorized");
+        for verify_path in [path, "/v0/sessions"] {
+            assert_eq!(
+                http_error(401, &invalid, verify_path, true).code,
+                "assistance_credentials"
+            );
+        }
+    }
+
+    #[test]
     fn structured_failures_keep_classification_without_remote_secrets() {
         for (status, remote, expected) in [
             (401, "INVALID_CREDENTIALS", "unauthorized"),
+            (401, "UNAUTHENTICATED", "unauthorized"),
+            (401, "", "unavailable"),
+            (401, "PROXY_AUTH_REQUIRED", "unavailable"),
             (403, "FORBIDDEN", "permission_denied"),
             (429, "QUOTA_EXCEEDED", "rate_limited"),
             (410, "CURSOR_EXPIRED", "cursor_expired"),
@@ -281,6 +319,8 @@ mod tests {
             let error = http_error(
                 status,
                 &json!({"error":{"code":remote,"message":"a1_secret-d1_secret"}}),
+                "/v0/account",
+                false,
             );
             assert_eq!(error.code, expected);
             assert!(!error.message.contains("secret"));

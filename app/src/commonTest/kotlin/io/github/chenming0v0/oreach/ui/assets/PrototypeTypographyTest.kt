@@ -19,7 +19,7 @@ class PrototypeTypographyTest {
         assertEquals(FontFamily.Serif, miuix.title1.fontFamily)
     }
 
-    @Test fun platformsWithoutOverridesKeepTheirNativeFallbacks() {
+    @Test fun explicitPlainTypeKeepsSystemFallbacks() {
         val type = OreachType()
         assertEquals(FontFamily.SansSerif, type.fontFamily)
         assertEquals(FontFamily.Monospace, type.monospace)

@@ -38,6 +38,7 @@ data class UiSessionMount(
     val onStop: () -> Unit,
     val guideRegistry: GuideRegistry? = null,
     val guideUnobstructed: Boolean = true,
+    val onRetry: (() -> Unit)? = null,
 )
 data class UiGuideMount(val snapshot: UiSnapshot, val screen: String, val replay: Int, val navigate: (String) -> Unit)
 
@@ -51,6 +52,7 @@ class UiMounts(
 
 @Composable
 fun UiSessionSurface(mount: UiSessionMount) {
+    if (mount.snapshot.mediaClientIsLocal) return
     Column(Modifier.fillMaxSize().background(Color.Black).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val style = TextStyle(color = Color.White, fontSize = 14.sp)
         BasicText(mount.snapshot.media.phase.label, style = style)

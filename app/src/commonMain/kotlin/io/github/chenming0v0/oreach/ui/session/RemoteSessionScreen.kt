@@ -4,6 +4,7 @@ package io.github.chenming0v0.oreach.ui.session
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -36,7 +37,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
@@ -171,6 +174,24 @@ fun PhoneRemoteScreen(
                     RemoteFab(
                         onClick = { state.openPanel(RemotePanelPage.MAIN) },
                         modifier = Modifier.align(Alignment.TopEnd).padding(top = 22.dp, end = 14.dp),
+                    )
+                }
+                railVisible && state.info.targetPlatform == "android" -> {
+                    AndroidNavRail(
+                        panelOpen = state.panelOpen,
+                        keyboardOpen = keyboardOpen,
+                        onOps = {
+                            input.releaseAll()
+                            if (state.panelOpen) state.closePanel() else state.openPanel(RemotePanelPage.MAIN)
+                        },
+                        onKeyboard = openKeyboard,
+                        onBack = { input.chord("Esc") },
+                        onHome = { input.chord("Win") },
+                        onTasks = { input.chord("Win+Tab") },
+                        modifier = Modifier.align(Alignment.CenterEnd),
+                        opsModifier = operationTarget,
+                        keyboardEnabled = input.enabled && keyboardTabs.isNotEmpty(),
+                        shortcutsEnabled = input.enabled && state.actions.keyboardAvailable,
                     )
                 }
                 railVisible -> {
@@ -348,14 +369,17 @@ private fun PhoneStage(
 ) {
     var insets by remember(state) { mutableStateOf(PhoneOverlayInsets()) }
     val onInsets = remember(state) { { value: PhoneOverlayInsets -> insets = value } }
+    val ready = state.runtime.active && !state.stopRequested && !state.runtime.stopping &&
+        !state.runtime.ended && state.runtime.error == null
     Box(modifier) {
         RemoteDesk(
             state = state, keymap = keymap, input = input, guideStep = guideStep, modalOpen = modalOpen,
             mediaContent = mediaContent, railWidth = railWidth, onOverlayInsetsChanged = onInsets,
             keyboardBottomInsetPx = keyboardBottomInsetPx,
+            ready = ready,
             modifier = Modifier.fillMaxSize(),
         )
-        if (!state.fullscreen && !state.runtime.pictureInPicture) {
+        if (ready && !state.fullscreen && !state.runtime.pictureInPicture && state.statistics != RemoteStatistics()) {
             RemotePerformanceStats(
                 state = state,
                 modifier = Modifier.align(AbsoluteAlignment.TopLeft)
@@ -386,6 +410,7 @@ private fun RemoteDesk(
     railWidth: Dp,
     onOverlayInsetsChanged: (PhoneOverlayInsets) -> Unit,
     keyboardBottomInsetPx: Int,
+    ready: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val captureForKeymap = state.touchMode == TouchMode.POINTER && input.enabled && keymap.on && !keymap.edit && keymap.v3d.on
@@ -427,10 +452,10 @@ private fun RemoteDesk(
                 }
                 if (state.actions.wheelAvailable) WheelCluster(input)
             }
-            if (state.watchOnly) Badge("仅观看 · 不会操作对方", Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 32.dp))
-            if (state.rightButtonMode) Badge("右键模式 · 松手恢复",
+            if (ready && state.watchOnly) Badge("仅观看 · 不会操作对方", Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 32.dp))
+            if (ready && state.rightButtonMode) Badge("右键模式 · 松手恢复",
                 Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 32.dp), Color(0xFF245BB3))
-            if (state.actions.input == null && !state.watchOnly) Badge("虚拟输入当前不可用", Modifier.align(Alignment.TopCenter).padding(top = 14.dp))
+            if (ready && state.actions.input == null && !state.watchOnly) Badge("虚拟输入当前不可用", Modifier.align(Alignment.TopCenter).padding(top = 14.dp))
         }
     }
 }
@@ -501,6 +526,68 @@ private fun Badge(text: String, modifier: Modifier = Modifier, background: Color
 }
 
 /** 左侧三块热区：第一块按住时单击变右键，另外两块预留。 */
+@Composable
+private fun AndroidNavRail(
+    panelOpen: Boolean,
+    keyboardOpen: Boolean,
+    onOps: () -> Unit,
+    onKeyboard: () -> Unit,
+    onBack: () -> Unit,
+    onHome: () -> Unit,
+    onTasks: () -> Unit,
+    modifier: Modifier = Modifier,
+    opsModifier: Modifier = Modifier,
+    keyboardEnabled: Boolean = true,
+    shortcutsEnabled: Boolean = true,
+) {
+    Column(
+        modifier = modifier
+            .width(PhoneRailWidth)
+            .fillMaxHeight()
+            .background(RemotePalette.rail)
+            .drawBehind { drawRect(Color.White.copy(alpha = 0.06f), size = Size(1.dp.toPx(), size.height)) }
+            .padding(vertical = 10.dp),
+        verticalArrangement = Arrangement.SpaceEvenly,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        AndroidRailItem("sliders", "操作", panelOpen, onOps, opsModifier)
+        AndroidRailItem("keyboard", "键盘", keyboardOpen, onKeyboard, enabled = keyboardEnabled)
+        AndroidRailItem("chev-l", "返回", false, onBack, enabled = shortcutsEnabled)
+        AndroidRailItem("desk", "主页", false, onHome, enabled = shortcutsEnabled)
+        AndroidRailItem("grid", "多任务", false, onTasks, enabled = shortcutsEnabled)
+    }
+}
+
+@Composable
+private fun AndroidRailItem(
+    icon: String,
+    label: String,
+    on: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val tint = if (!enabled) Color.White.copy(alpha = .34f) else if (on) RemotePalette.blue else RemotePalette.white86
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                enabled = enabled,
+                onClick = onClick,
+            )
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Glyph(icon, 22.dp, tint, 1.7f)
+        BasicText(
+            label,
+            style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 10.5.sp, color = tint),
+        )
+    }
+}
 @Composable
 private fun ZoneStrip(
     onSecondaryRightMode: (Boolean) -> Unit,

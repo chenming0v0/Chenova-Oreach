@@ -117,3 +117,75 @@ fn relay_logout_closes_retained_media_and_releases_credentials() {
     drop((ct, ht));
     pair.shutdown();
 }
+
+#[test]
+fn routes_emit_direct_before_relay_when_relay_enabled() {
+    let pair = Pair::new("relay87order");
+    let routes = call(
+        &pair.client,
+        "routes",
+        json!({
+            "target_device_id": pair.target,
+            "requested_grant": "media_session",
+            "sources": [source()]
+        }),
+    )
+    .unwrap();
+    let list = routes["routes"].as_array().unwrap();
+    let direct_idx = list
+        .iter()
+        .position(|r| r["path"] == "direct-quic" && r["available"] == true)
+        .expect("应返回可用 direct-quic 线路");
+    let relay_idx = list
+        .iter()
+        .position(|r| r["path"] == "relay-quic" && r["available"] == true)
+        .expect("开启 relay 时应返回可用 relay-quic 线路");
+    assert!(
+        direct_idx < relay_idx,
+        "direct-quic 应排在 relay-quic 之前作为默认线路"
+    );
+    pair.shutdown();
+}
+
+#[test]
+fn join_same_account_host_auto_switches_to_relay_for_relay_only_peer() {
+    let pair = Pair::new("relay87auto_host");
+    let routes = call(
+        &pair.client,
+        "routes",
+        json!({
+            "target_device_id": pair.target,
+            "requested_grant": "media_session",
+            "sources": [source()]
+        }),
+    )
+    .unwrap();
+    let route = routes["routes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["path"] == "relay-quic" && r["available"] == true)
+        .expect("真实Onexus需支持任务87合同");
+    let client = pair.client.clone();
+    let request = json!({
+        "route_id": route["route_id"],
+        "target_device_id": pair.target,
+        "requested_grant": "media_session",
+        "user_confirmed": true
+    });
+    let pending_client = thread::spawn(move || call(&client, "connect", request));
+    let pending = pair.pending();
+    // 故意不设置 approval["relay"] = true，模拟 JoinSameAccount 默认 relay: false。
+    let approval = pair.approval(&pending, Some("media_session"), 87);
+    cp(&pair.host, approval);
+    let client = pending_client.join().unwrap().unwrap();
+    wait_for(Duration::from_secs(10), || {
+        call(&pair.host, "status", json!({})).unwrap()["status"] == "media_authorized"
+    });
+    let host = call(&pair.host, "status", json!({})).unwrap();
+    for dto in [&host, &client] {
+        assert_eq!(dto["path"], "relay-quic");
+        assert_eq!(dto["relay"], true);
+    }
+    pair.shutdown();
+}

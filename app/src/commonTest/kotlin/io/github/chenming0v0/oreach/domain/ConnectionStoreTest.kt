@@ -34,6 +34,32 @@ class ConnectionStoreTest {
         override fun shutdown() = Unit
     }
 
+    @Test fun issuingAndDisablingAssistanceBindTheSameHostIdentity() = runTest {
+        val engine = TestEngine()
+        val requests = mutableListOf<kotlinx.serialization.json.JsonObject>()
+        engine.answer = { op, payload ->
+            assertEquals("control_plane", op)
+            val request = parseObject(payload)
+            requests += request
+            if (request.flag("disable")) """{"disabled":true}"""
+            else """{"verification_code":"TEMP123456","expires_at":1500,"assist_id":"123456789"}"""
+        }
+        val profile = ControlProfile("home", IdentitySource.SelfHosted, "https://home.example", "instance", "account", "local",
+            true, 2000, 2000, 2000, 2000, emptyList())
+        val store = ConnectionStore(engine, this, nowMillis = { 1_000_000L })
+        assertEquals("123456789", store.issueAssistCode(profile).assistId)
+        store.disableAssistance(profile)
+        assertEquals(listOf(false, true), requests.map { it.flag("disable") })
+        requests.forEach {
+            assertEquals("issue_assist_code", it.text("op"))
+            assertEquals("home", it.text("profile_id"))
+            val expected = it["expected_identity"] as kotlinx.serialization.json.JsonObject
+            assertEquals("instance", expected.text("instance_id"))
+            assertEquals("account", expected.text("account_id"))
+            assertEquals("local", expected.text("device_id"))
+        }
+    }
+
     @Test fun assistanceBindsBothEngineRequestsToTheSameIdentity() = runTest {
         val engine = TestEngine()
         val requests = mutableListOf<kotlinx.serialization.json.JsonObject>()

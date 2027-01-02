@@ -6,12 +6,23 @@ import java.net.URI
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /** 在原生 socket 调用前判断局域网访问；域名解析始终放在后台。 */
 internal suspend fun requiresLocalNetwork(operation: String, payload: String): Boolean {
     if (operation in setOf("listen", "connect", "probe")) return true
+    if (operation == "control_plane" || operation == "tailnet_media") {
+        // 只在用户主动连接时前置媒体权限，自动接入仍由 holdMedia 核验，不主动弹窗。
+        val request = try { Json.parseToJsonElement(payload).jsonObject }
+            catch (_: IllegalArgumentException) { return false }
+        return when ((request["op"] as? JsonPrimitive)?.content) {
+            "accept" -> request["user_confirmed"] == JsonPrimitive(true)
+            "assist" -> operation == "control_plane"
+            else -> false
+        }
+    }
     if (operation != "backend") return false
     val host = try {
         val url = Json.parseToJsonElement(payload).jsonObject["url"]?.jsonPrimitive?.content

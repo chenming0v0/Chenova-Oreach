@@ -189,7 +189,7 @@ fun PhoneShell(
                             pageStates.SaveableStateProvider(key) {
                                 when {
                                     key.startsWith("device:") -> {
-                                        val device = state.devices.firstOrNull { it.id == key.removePrefix("device:") }
+                                        val device = state.currentDetail()?.takeIf { it.id == key.removePrefix("device:") }
                                         if (device != null) PhoneDevicePage(state, device)
                                         else if (key == viewKey && state.detailId != null) {
                                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

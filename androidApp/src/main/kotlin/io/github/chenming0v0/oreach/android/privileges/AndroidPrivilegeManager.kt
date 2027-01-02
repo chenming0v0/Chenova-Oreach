@@ -53,7 +53,7 @@ internal object AndroidPrivilegeManager {
         )
         UiHostControlState(
             selected = selected.id,
-            summary = if (actual == HostInputKind.VIEW_ONLY) "${selected.title}尚未就绪，当前可仅观看。"
+            summary = if (actual == HostInputKind.VIEW_ONLY) "当前仅可观看；如需远控操作，请启用${selected.title}。"
                 else "已选择${selected.title} · 新连接使用${actual.label}输入",
             items = items, recoveryEnabled = recovery.enabled, recoveryPermission = recovery.permission,
             recoveryDetail = recovery.detail,

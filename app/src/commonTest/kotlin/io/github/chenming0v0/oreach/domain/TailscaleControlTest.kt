@@ -14,7 +14,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 internal fun tunnelSnapshot(loggedIn: Boolean = true, name: String = "actual-user", url: String = "") =
-    """{"logged_in":$loggedIn,"display_name":"$name","login_url":"$url","backend_state":"${if (loggedIn) "Running" else "NeedsLogin"}","local_addresses":["100.64.0.1"],"self":{"id":"node-local","name":"ts-user-mofo"},"peers":[{"id":"node-peer","name":"实际电脑-mofo","addresses":["100.64.0.2"],"online":true,"path":"derp","rtt_ms":25.5,"measured_at":1000000,"measurement_state":"ok","derp_region":"test-region","target_ip":"100.64.0.2"},{"id":"unrelated-peer","name":"私人设备","addresses":["100.64.0.3"],"online":true,"path":"unknown","measurement_state":"unmeasured"}]}"""
+    """{"logged_in":$loggedIn,"display_name":"$name","login_url":"$url","backend_state":"${if (loggedIn) "Running" else "NeedsLogin"}","local_addresses":["100.64.0.1"],"self":{"id":"node-local","name":"ts-user-mofo"},"peers":[{"id":"node-peer","name":"实际电脑-mofo","addresses":["100.64.0.2"],"online":true,"same_account":true,"path":"derp","rtt_ms":25.5,"measured_at":1000000,"measurement_state":"ok","derp_region":"test-region","target_ip":"100.64.0.2"},{"id":"unrelated-peer","name":"私人设备","addresses":["100.64.0.3"],"online":true,"path":"unknown","measurement_state":"unmeasured"}]}"""
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TailscaleControlTest {
@@ -57,6 +57,15 @@ class TailscaleControlTest {
         val state = readTailscale(parseObject(tunnelSnapshot()), TailscaleState(), 1_000_000)
         assertEquals("ts-user-mofo", state.selfName)
         assertEquals(listOf("node-peer"), state.peers.map { it.id })
+        assertEquals(true, state.peers.single().sameAccount)
+    }
+
+    @Test fun tailscaleMembershipRequiresAnExplicitBoolean() {
+        fun parseWith(field: String) = readTailscale(parseObject(tunnelSnapshot().replace("\"same_account\":true,", field)),
+            TailscaleState(), 1_000_000).peers.single().sameAccount
+        assertNull(parseWith(""))
+        assertNull(parseWith("\"same_account\":\"true\","))
+        assertEquals(false, parseWith("\"same_account\":false,"))
     }
 
     @Test fun renameSelfSendsTheTailscaleHostname() = runTest {
@@ -162,5 +171,16 @@ class TailscaleControlTest {
         accounts.updateTailscale(null); runCurrent()
         assertNull(accounts.state.value.pinnedIdentityId); assertNull(accounts.state.value.displayIdentity)
         assertFalse(secrets.values.containsKey("display-identity"))
+    }
+
+    @Test fun refreshSelectsRefreshOrSnapshotOp() = runTest {
+        val engine = Engine(); engine.response = tunnelSnapshot()
+        val store = TailscaleStore(engine, this, { 1_000_000 })
+        store.refresh(); runCurrent()
+        assertEquals("refresh", engine.calls.last().second.text("op"))
+        store.refresh(forceProbe = false); runCurrent()
+        assertEquals("snapshot", engine.calls.last().second.text("op"))
+        store.refresh(forceProbe = true); runCurrent()
+        assertEquals("refresh", engine.calls.last().second.text("op"))
     }
 }

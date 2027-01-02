@@ -25,11 +25,15 @@ pub struct Snapshot {
 pub struct LocalNode {
     pub id: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub os: String,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Peer {
     pub id: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub os: String,
     pub addresses: Vec<String>,
     pub online: bool,
     #[serde(default)]
@@ -140,5 +144,45 @@ impl std::fmt::Debug for Snapshot {
             .field("logged_in", &self.logged_in)
             .field("backend_state", &self.backend_state)
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn peer_os_round_trips_and_defaults_when_absent() {
+        let with_os = serde_json::json!({
+            "id": "peer-1",
+            "name": "oreach-windows-mofo",
+            "os": "windows",
+            "addresses": ["100.64.0.2"],
+            "online": true,
+            "same_account": true,
+            "path": "direct",
+            "rtt_ms": 12.5,
+            "measured_at": 1700000000,
+            "measurement_state": "fresh"
+        });
+        let peer: Peer = serde_json::from_value(with_os).unwrap();
+        assert_eq!(peer.os, "windows");
+        let encoded = serde_json::to_value(&peer).unwrap();
+        assert_eq!(encoded["os"], "windows");
+
+        let without_os = serde_json::json!({
+            "id": "peer-2",
+            "name": "oreach-legacy-mofo",
+            "addresses": ["100.64.0.3"],
+            "online": false,
+            "path": "unknown",
+            "rtt_ms": null,
+            "measured_at": null,
+            "measurement_state": "unmeasured"
+        });
+        let legacy: Peer = serde_json::from_value(without_os).unwrap();
+        assert_eq!(legacy.os, "");
+        let encoded_legacy = serde_json::to_value(&legacy).unwrap();
+        assert!(encoded_legacy.get("os").is_none());
     }
 }

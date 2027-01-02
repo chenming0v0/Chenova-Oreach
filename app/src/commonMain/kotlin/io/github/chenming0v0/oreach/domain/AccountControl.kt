@@ -9,13 +9,16 @@ import kotlinx.serialization.json.put
 internal class AccountControl(engine: EnginePort, private val sameAccountHost: Boolean) {
     val client = ControlPlaneClient(engine)
 
-    suspend fun ensure(profile: ServerProfile, token: String, identity: LoginIdentity, device: LocalDevice?, previous: ControlProfile?): ControlProfile {
-        val registered = try { client.status(profile)
+    suspend fun ensure(profile: ServerProfile, token: String, identity: LoginIdentity, device: LocalDevice?): ControlProfile {
+        val current = try {
+            client.status(profile).takeIf { it.registered && it.accountId == identity.accountId }
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
         } catch (error: Exception) {
-            if (previous != null || noticeFor(error).code != "unauthorized") throw error
-            client.register(profile, token, device ?: throw InputFailure("device_configuration"), sameAccountHost)
+            if (noticeFor(error).code != "unauthorized") throw error
+            null
         }
+        // 登记本身返回 401 时交给账号层重新核验，避免用同一个失效令牌重复登记。
+        val registered = current ?: client.register(profile, token, device ?: throw InputFailure("device_configuration"), sameAccountHost)
         if (!registered.registered || registered.accountId != identity.accountId) throw InputFailure("identity_changed")
         return registered
     }
@@ -25,11 +28,16 @@ internal class AccountControl(engine: EnginePort, private val sameAccountHost: B
         return ServerSnapshot(devices = readDevices(profileId, page), devicesSupported = true, nextCursor = page.text("next_cursor"))
     }
 
-    suspend fun sessions(profile: ServerProfile): ControlProfile {
+    suspend fun sessions(profile: ServerProfile, expected: ControlProfile): ControlProfile {
         val status = client.status(profile)
+        if (!status.sameRegistration(expected)) throw InputFailure("identity_changed")
         val page = client.request("sessions", profile.id)
         val sessions = readSessions(profile.id, page["items"] as? JsonArray ?: throw InputFailure("invalid_response"))
         if (sessions.any { it.initiator.deviceId != status.deviceId && it.target.deviceId != status.deviceId }) throw InputFailure("invalid_response")
         return status.copy(sessions = sessions)
     }
 }
+
+internal fun ControlProfile.sameRegistration(other: ControlProfile): Boolean =
+    profileId == other.profileId && source == other.source && origin == other.origin &&
+        accountId == other.accountId && instanceId == other.instanceId && deviceId == other.deviceId

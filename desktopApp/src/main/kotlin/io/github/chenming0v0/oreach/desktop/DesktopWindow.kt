@@ -32,7 +32,9 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.isTraySupported
 import androidx.compose.ui.window.rememberWindowState
+import io.github.chenming0v0.oreach.ui.theme.LocalOreachType
 import io.github.chenming0v0.oreach.ui.theme.oreachBrandLogoPainter
+import io.github.chenming0v0.oreach.ui.theme.rememberOreachType
 import io.github.chenming0v0.oreach.ui.desktop.DesktopRoot
 import io.github.chenming0v0.oreach.ui.desktop.DesktopSystemSettingsPort
 import io.github.chenming0v0.oreach.ui.desktop.LocalDesktopVirtualDisplayStatus
@@ -54,7 +56,12 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretStore, args: DesktopArguments) {
+internal fun showDesktopWindow(
+    engine: DesktopEnginePort,
+    secrets: DpapiSecretStore,
+    args: DesktopArguments,
+    singleInstance: DesktopSingleInstance? = null,
+) {
     val failure = AtomicReference<Throwable?>()
     var closeRequested = false
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Swing)
@@ -76,6 +83,7 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
             var driverStatus by remember { mutableStateOf("正在检查超级屏组件…") }
             val trayAvailable = remember { args.mode == LaunchMode.NORMAL && isTraySupported }
             LaunchedEffect(engine) {
+                launch { platform.load() }
                 driverStatus = try {
                     if (engine.prepareSuperScreen()) "已就绪，账号设备连接可使用超级屏"
                     else "当前安装未提供可用的超级屏组件"
@@ -84,7 +92,6 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
                 } catch (error: Exception) {
                     "启动时未能准备超级屏：${DesktopDiagnostics.message(error)}"
                 }
-                platform.load()
             }
             if (showMedia) MediaWindow(media, engine.mediaConfigurationError) {
                 scope.launch { platform.useManual(false); showMedia = false }
@@ -107,11 +114,15 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
                     }
                 }
             }
-            val typography = remember { desktopPrototypeTypography() }
             val icon = oreachBrandLogoPainter()
             if (trayAvailable) {
                 DesktopTray(icon, lifecycle)
                 LaunchedEffect(lifecycle) { awaitInstallerExit(lifecycle) }
+            }
+            if (singleInstance != null) {
+                LaunchedEffect(lifecycle, singleInstance) {
+                    singleInstance.awaitActivation(lifecycle::restoreWindow)
+                }
             }
             val windowActions = remember(windowState, lifecycle) { UiWindowActions { action ->
                 when (action) {
@@ -143,6 +154,7 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
                         window.toFront()
                         User32.INSTANCE.SetForegroundWindow(HWND(Native.getWindowPointer(window)))
                         window.requestFocus()
+                        engine.resumeConnectivity()
                     }
                 }
                 Box(Modifier.fillMaxSize().drawWithContent {
@@ -150,9 +162,11 @@ internal fun showDesktopWindow(engine: DesktopEnginePort, secrets: DpapiSecretSt
                     firstDraw.complete(Unit)
                 }) {
                     val remotePlatform = rememberWindowsRemotePlatform(platform, windowState)
+                    val monospace = remember { desktopMonospace() }
+                    val typography = rememberOreachType(monospace = monospace)
                     androidx.compose.runtime.CompositionLocalProvider(
                         LocalUiRemotePlatform provides remotePlatform,
-                        io.github.chenming0v0.oreach.ui.theme.LocalOreachType provides typography,
+                        LocalOreachType provides typography,
                         io.github.chenming0v0.oreach.ui.desktop.LocalDesktopQrEncoder provides ::encodeWindowsLoginQr,
                         LocalDesktopVirtualDisplayStatus provides driverStatus,
                     ) {

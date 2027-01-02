@@ -22,7 +22,7 @@ class SessionEngine(private val app: OreachApplication) : EnginePort {
     fun detach(value: SessionPermissions) { if (permissions.get() === value) permissions.clear() }
 
     override suspend fun request(operation: String, payload: String): String {
-        if (requiresLocalNetwork(operation, payload) && Build.VERSION.SDK_INT >= 37 &&
+        if (Build.VERSION.SDK_INT >= 37 && requiresLocalNetwork(operation, payload) &&
             ContextCompat.checkSelfPermission(app, SessionPermissions.LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED) {
             withContext(Dispatchers.Main.immediate) {
                 val window = permissions.get() ?: throw SecurityException("permission_denied: 请打开应用并授予局域网权限")

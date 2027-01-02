@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-@file:OptIn(androidx.compose.ui.test.ExperimentalTestApi::class, androidx.compose.ui.text.ExperimentalTextApi::class)
+@file:OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
 package io.github.chenming0v0.oreach.ui.assets
 
 import androidx.compose.foundation.background
@@ -11,8 +11,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.platform.Font
 import io.github.chenming0v0.oreach.domain.*
 import io.github.chenming0v0.oreach.ui.desktop.*
 import io.github.chenming0v0.oreach.ui.integration.*
@@ -26,9 +24,7 @@ import org.jetbrains.skia.Image
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
-import java.awt.GraphicsEnvironment
 import java.io.File
-import java.util.Locale
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -62,15 +58,9 @@ class PrototypeAlignmentRenderTest(private val dark: Boolean) {
 
     @Composable
     private fun Frame(content: @Composable () -> Unit) {
-        val type = remember {
-            val installed = GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames(Locale.ENGLISH).toSet()
-            val name = listOf("MiSans", "MiSans VF", "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei").firstOrNull { it in installed }
-            OreachType(fontFamily = name?.let { FontFamily(it) } ?: FontFamily(Font("fonts/NotoSansSC-UI.ttf")))
+        CompositionLocalProvider(LocalPrototypeMotion provides PrototypeMotionSettings(reduced = true, decorations = false)) {
+            OreachTheme(dark = dark) { Box(Modifier.fillMaxSize()) { content() } }
         }
-        CompositionLocalProvider(
-            LocalPrototypeMotion provides PrototypeMotionSettings(reduced = true, decorations = false),
-            LocalOreachType provides type,
-        ) { OreachTheme(dark = dark) { Box(Modifier.fillMaxSize()) { content() } } }
     }
 
     private fun ComposeUiTest.capture(name: String, width: Int, height: Int) {
@@ -198,7 +188,7 @@ class PrototypeAlignmentRenderTest(private val dark: Boolean) {
         val model = DesktopModel().apply { applySnapshot(snapshot()) }
         setContent { Frame { DesktopApp(model, guideContent = {}) } }
         onNodeWithContentDescription("无线副屏").performClick()
-        onNodeWithText("可连接设备").assertExists()
+        onNodeWithText("移动设备").assertExists()
         onNodeWithContentDescription("刷新设备").assertExists()
         onNodeWithText("其他设备").assertExists().performClick()
         assertEquals(1, onAllNodesWithText("安卓手机").fetchSemanticsNodes().size)

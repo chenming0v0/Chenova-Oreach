@@ -4,6 +4,7 @@ package io.github.chenming0v0.oreach.ui.integration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,23 +28,41 @@ private enum class HostMenu { Mode, Refresh, Policy, Custom, Both }
 
 @Composable
 internal fun RowScope.AssistHostHeader(host: AssistHostState?, allowed: Boolean, phone: Boolean) {
-    val c = OreachTheme.colors
-    DTxt("本设备", Modifier.weight(1f).alpha(if (allowed || host == null) 1f else 0.52f).semantics { heading() },
+    val titleAlpha = if (host == null || allowed || host.checked) 1f else 0.52f
+    DTxt("本设备", Modifier.weight(1f).alpha(titleAlpha).semantics { heading() },
         size = if (phone) 19.sp else 17.sp, weight = FontWeight.SemiBold)
-    if (host != null) {
-        DTxt("允许他人远程协助", size = 13.sp, color = c.onSurface2)
-        Spacer(Modifier.width(8.dp))
-        Box {
-            var reenter by remember(host) { mutableStateOf(false) }
-            PrototypeSwitch(allowed, { enable ->
-                if (enable && host.mode != AssistMode.Temporary) reenter = true
-                else host.request(disable = !enable)
-            }, Modifier.semantics { contentDescription = "允许他人远程协助" }, enabled = !host.busy)
-            if (reenter) HostPopup({ reenter = false }) {
-                CustomEditor("") { code ->
-                    reenter = false
-                    host.request(false, code, host.mode == AssistMode.Custom)
-                }
+    if (host != null) HostToggle(host, retry = false)
+}
+
+@Composable
+private fun HostToggle(host: AssistHostState, retry: Boolean) = key(host) {
+    val checked = host.checked
+    var reenter by remember(checked) { mutableStateOf(false) }
+    fun toggle(enable: Boolean) {
+        if (!host.busy && enable != host.checked && !reenter) {
+            if (enable && host.mode != AssistMode.Temporary) reenter = true
+            else host.request(disable = !enable)
+        }
+    }
+    val enabled = !host.busy && !reenter
+    Box {
+        if (retry) {
+            DSmallButton(if (checked) "重试关闭" else "重新开启", enabled = enabled,
+                leadingIcon = "refresh") { toggle(!checked) }
+        } else {
+            val label = "允许他人远程协助"
+            Row(Modifier.semantics { contentDescription = label }
+                .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = ::toggle),
+                verticalAlignment = Alignment.CenterVertically) {
+                DTxt(label, Modifier.weight(1f, fill = false), size = 13.sp, color = OreachTheme.colors.onSurface2)
+                Spacer(Modifier.width(8.dp))
+                PrototypeSwitch(checked, ::toggle, Modifier.clearAndSetSemantics {}, enabled = enabled)
+            }
+        }
+        if (reenter) HostPopup({ reenter = false }) {
+            CustomEditor("") { code ->
+                reenter = false
+                if (!host.checked && !host.busy) host.request(false, code, host.mode == AssistMode.Custom)
             }
         }
     }
@@ -53,20 +72,38 @@ internal fun RowScope.AssistHostHeader(host: AssistHostState?, allowed: Boolean,
 internal fun AssistHostBody(host: AssistHostState, allowed: Boolean, phone: Boolean, modifier: Modifier,
     notify: (String) -> Unit) = key(host) {
     val c = OreachTheme.colors
+    val error = host.error
+    if (!host.busy && error != null) {
+        Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            DTxt(error, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = c.poor)
+            HostToggle(host, retry = true)
+        }
+    } else {
+        HostCredentials(host, allowed, phone, modifier, notify)
+    }
+}
+
+@Composable
+private fun HostCredentials(host: AssistHostState, allowed: Boolean, phone: Boolean, modifier: Modifier,
+    notify: (String) -> Unit) {
+    val c = OreachTheme.colors
     val invite = host.invitation
-    val enabled = allowed && !host.busy && invite != null
+    // 开关先响应操作，查看、复制与分享仍等待服务器签发并确认本机可接收。
+    val enabled = allowed && host.checked && !host.busy && invite?.assistId != null
     var shown by remember(invite, enabled) { mutableStateOf(false) }
     var menu by remember(invite, enabled) { mutableStateOf<HostMenu?>(null) }
     val clipboard = LocalClipboardManager.current
     fun copy(value: String?) {
-        if (!enabled || value == null || host.invitation !== invite) return
-        runCatching { clipboard.setText(AnnotatedString(value)) }
-            .onSuccess { notify("已复制") }.onFailure { notify("剪贴板写入失败") }
+        if (enabled && !host.busy && host.checked && value != null && host.invitation === invite) {
+            runCatching { clipboard.setText(AnnotatedString(value)) }
+                .onSuccess { notify("已复制") }.onFailure { notify("剪贴板写入失败") }
+        }
     }
     val id: @Composable () -> Unit = {
         Column {
             DTxt("本设备 ID", color = c.onSurface2, size = 12.5.sp, lineHeight = 20.sp)
-            DTxt(host.publicId?.chunked(3)?.joinToString(" ") ?: "待生成",
+            val placeholder = if (host.busy && host.checked) "生成中…" else "开启后生成"
+            DTxt(host.publicId?.chunked(3)?.joinToString(" ") ?: placeholder,
                 Modifier.clickable(enabled = enabled, role = Role.Button) { copy(host.publicId) }
                     .semantics { contentDescription = "复制设备 ID" }, size = 25.sp, lineHeight = 38.sp,
                 weight = FontWeight.Bold, letterSpacing = 1.sp, maxLines = 1)
@@ -135,10 +172,21 @@ internal fun AssistHostBody(host: AssistHostState, allowed: Boolean, phone: Bool
         }
     }
     val share: @Composable () -> Unit = {
-        DSmallButton("复制并分享", if (phone) Modifier.fillMaxWidth() else Modifier,
-            enabled = enabled && invite?.assistId != null, leadingIcon = "share") { copy(invite?.invitation()) }
+        if (host.busy) {
+            val status = when {
+                !host.checked -> "正在关闭远程协助…"
+                host.publicId == null -> "正在生成设备 ID 和验证码…"
+                else -> "正在生成设备验证码…"
+            }
+            Box(Modifier.heightIn(min = 36.dp), contentAlignment = Alignment.CenterStart) {
+                DTxt(status, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = c.primary)
+            }
+        } else {
+            DSmallButton("复制并分享", if (phone) Modifier.fillMaxWidth() else Modifier,
+                enabled = enabled, leadingIcon = "share") { copy(invite?.invitation()) }
+        }
     }
-    BoxWithConstraints(modifier.fillMaxWidth().alpha(if (allowed) 1f else 0.52f)) {
+    BoxWithConstraints(modifier.fillMaxWidth().alpha(if (enabled || host.busy) 1f else 0.52f)) {
         if (!phone && maxWidth >= 650.dp) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f).padding(bottom = 20.dp)) { id() }

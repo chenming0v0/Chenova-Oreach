@@ -87,11 +87,14 @@ internal fun rememberAndroidHostControl(activity: ComponentActivity, permissions
                 backgroundRequest = activity.lifecycleScope.launch {
                     try {
                         if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@launch
-                        permissions.requestSessionNotification()
+                        if (!permissions.requestSessionNotification(forBackground = true)) return@launch
                         activity.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
-                        permissions.requireNetworkPermission()
+                        if (!permissions.requestNetworkPermission()) return@launch
                         activity.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
-                        if (!owner.enable()) notice(owner.state.value.detail)
+                        if (!owner.enable()) {
+                            val blocked = owner.prerequisiteFailure()
+                            if (blocked != null) permissions.permissionNotice(blocked) else notice(owner.state.value.detail)
+                        }
                     } catch (cancelled: CancellationException) { throw cancelled
                     } catch (error: Exception) { notice(error.message ?: "后台接收开启失败，请重试") }
                 }

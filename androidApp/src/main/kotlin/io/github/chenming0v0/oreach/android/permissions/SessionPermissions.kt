@@ -14,7 +14,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-class SessionPermissions(private val activity: ComponentActivity, private val notice: (String) -> Unit) {
+class SessionPermissions(private val activity: ComponentActivity, internal val permissionNotice: (String) -> Unit) {
     private val mutex = Mutex()
     private var pending: CompletableDeferred<Boolean>? = null
     private var notificationAsked = false
@@ -22,27 +22,37 @@ class SessionPermissions(private val activity: ComponentActivity, private val no
         pending?.complete(granted)
     }
 
-    suspend fun requireNetworkPermission() = withContext(Dispatchers.Main.immediate) {
+    suspend fun requireNetworkPermission() {
+        if (!requestNetworkPermission()) throw SecurityException("unavailable: $NETWORK_DENIED")
+    }
+
+    internal suspend fun requestNetworkPermission(): Boolean = withContext(Dispatchers.Main.immediate) {
         mutex.withLock {
             check(activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                 "unavailable: 请回到应用页面后发起连接"
             }
-            if (Build.VERSION.SDK_INT >= 37 && !request(LOCAL_NETWORK)) {
-                val message = "未获得局域网权限，已停止连接。请在系统权限设置中允许附近设备访问后重试。"
-                notice(message)
-                throw SecurityException("unavailable: $message")
-            }
+            val granted = Build.VERSION.SDK_INT < 37 || request(LOCAL_NETWORK)
+            if (!granted) permissionNotice(NETWORK_DENIED)
+            granted
         }
     }
 
-    suspend fun requestSessionNotification() = withContext(Dispatchers.Main.immediate) {
+    suspend fun requestSessionNotification(forBackground: Boolean = false): Boolean = withContext(Dispatchers.Main.immediate) {
         mutex.withLock {
-            if (Build.VERSION.SDK_INT >= 33 && !notificationAsked) {
-                notificationAsked = true
-                if (!request(Manifest.permission.POST_NOTIFICATIONS)) {
-                    notice("通知权限未授予；控制通道仍可连接，请使用页面的断开按钮停止会话。")
+            val firstRequest = !notificationAsked
+            val granted = when {
+                Build.VERSION.SDK_INT < 33 -> true
+                firstRequest -> {
+                    notificationAsked = true
+                    request(Manifest.permission.POST_NOTIFICATIONS)
                 }
+                else -> ContextCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
             }
+            if (!granted && (firstRequest || forBackground)) {
+                permissionNotice(if (forBackground) "请允许通知后开启后台接收，常驻通知提供停止入口。"
+                    else "通知权限未授予；控制通道仍可连接，请使用页面的断开按钮停止会话。")
+            }
+            granted
         }
     }
 
@@ -50,7 +60,7 @@ class SessionPermissions(private val activity: ComponentActivity, private val no
         mutex.withLock {
             check(Build.VERSION.SDK_INT >= 29) { "系统播放音频捕获需要 Android 10 及以上，请取消声音选项后重试。" }
             val granted = request(Manifest.permission.RECORD_AUDIO)
-            if (!granted) notice("录音权限未授予；本次共享继续静音，画面仍可观看。")
+            if (!granted) permissionNotice("录音权限未授予；本次共享继续静音，画面仍可观看。")
             granted
         }
     }
@@ -67,5 +77,8 @@ class SessionPermissions(private val activity: ComponentActivity, private val no
 
     fun close() { pending?.cancel(); pending = null }
 
-    companion object { const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK" }
+    companion object {
+        const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+        private const val NETWORK_DENIED = "未获得局域网权限，已停止连接。请在系统权限设置中允许附近设备访问后重试。"
+    }
 }

@@ -24,6 +24,7 @@ pub(crate) struct Tunnel {
 pub(crate) struct Runtime {
     pub(crate) engine: TunnelEngine,
     pub node: Node,
+    pub bindings: crate::tailnet_media::bindings::Bindings,
     pub epoch: String,
     pub generation: std::sync::atomic::AtomicU64,
     operation: Mutex<()>,
@@ -42,6 +43,9 @@ enum Input {
         network_state: Option<NetworkState>,
     },
     Snapshot {
+        timeout_ms: Option<u32>,
+    },
+    Refresh {
         timeout_ms: Option<u32>,
     },
     LoginInteractive {
@@ -121,7 +125,7 @@ impl Tunnel {
         r.check()?;
         Ok(r)
     }
-    pub fn request(&self, payload: &str) -> Result<Value> {
+    pub fn request(&self, payload: &str, owner: &crate::Engine) -> Result<Value> {
         let input: Input = crate::parse(payload)?;
         if self.closed.load(Ordering::Acquire) {
             return Err(Error::unavailable());
@@ -164,10 +168,13 @@ impl Tunnel {
             if let Some(state) = network_state {
                 engine.network_update(&state.into()).map_err(error)?;
             }
+            let bindings_path =
+                std::path::Path::new(&config.state_dir).join("oreach_tailnet_bindings.json");
             let node = engine.create(&config).map_err(error)?;
             let runtime = Arc::new(Runtime {
                 engine,
                 node,
+                bindings: crate::tailnet_media::bindings::Bindings::new(owner, Some(bindings_path)),
                 epoch: crate::control_plane::random_id()?,
                 generation: std::sync::atomic::AtomicU64::new(0),
                 operation: Mutex::new(()),
@@ -176,7 +183,7 @@ impl Tunnel {
                 sockets: Mutex::new(Vec::new()),
             });
             *self.state.lock().map_err(|_| Error::io())? = Some(runtime.clone());
-            let value = match runtime.run(|r, c| r.node.start(10000, Some(c))) {
+            let value = match runtime.run_snapshot(owner, |r, c| r.node.start(10000, Some(c))) {
                 Ok(v) => v,
                 Err(e) => {
                     runtime.stop();
@@ -210,18 +217,23 @@ impl Tunnel {
             Input::Initialize { .. } => unreachable!(),
             Input::Snapshot { timeout_ms } => {
                 let t = timeout(timeout_ms)?;
-                r.run(|r, _| r.node.snapshot(t.min(1000)))
+                r.run_snapshot(owner, |r, _| r.node.snapshot(t.min(1000)))
+            }
+            Input::Refresh { timeout_ms } => {
+                let t = timeout(timeout_ms)?;
+                r.bindings.reset_backoff();
+                r.run_snapshot(owner, |r, _| r.node.snapshot(t.min(1000)))
             }
             Input::LoginInteractive { timeout_ms } => {
                 let t = timeout(timeout_ms)?;
-                r.run(|r, c| r.node.login_interactive(t, Some(c)))
+                r.run_snapshot(owner, |r, c| r.node.login_interactive(t, Some(c)))
             }
             Input::Rename {
                 hostname,
                 timeout_ms,
             } => {
                 let t = timeout(timeout_ms)?;
-                r.run(|r, c| r.node.rename(&hostname, t, Some(c)))
+                r.run_snapshot(owner, |r, c| r.node.rename(&hostname, t, Some(c)))
             }
             Input::LoginAuthKey {
                 auth_key,
@@ -229,10 +241,11 @@ impl Tunnel {
             } => {
                 let key = Zeroizing::new(auth_key);
                 let t = timeout(timeout_ms)?;
-                r.run(|r, c| r.node.login_auth_key(&key, t, Some(c)))
+                r.run_snapshot(owner, |r, c| r.node.login_auth_key(&key, t, Some(c)))
             }
             Input::Logout { timeout_ms } => {
                 r.generation.fetch_add(1, Ordering::AcqRel);
+                r.bindings.clear();
                 r.cancel();
                 r.close_sockets();
                 let end = std::time::Instant::now() + std::time::Duration::from_millis(900);
@@ -261,7 +274,8 @@ impl Tunnel {
                 timeout_ms,
             } => {
                 let t = timeout(timeout_ms)?;
-                r.run(|r, c| r.node.ping(&peer_id, ip.as_deref(), t, Some(c)))
+                let result = r.run(|r, c| r.node.ping(&peer_id, ip.as_deref(), t, Some(c)))?;
+                serde_json::to_value(result).map_err(|_| Error::io())
             }
             Input::Cancel => {
                 r.cancel();
@@ -325,10 +339,34 @@ impl Runtime {
         self.close_sockets();
         let _ = self.node.stop(800);
     }
-    fn run<T: serde::Serialize>(
+    fn run_snapshot(
+        self: &Arc<Self>,
+        owner: &crate::Engine,
+        call: impl FnOnce(
+            &Self,
+            &Cancellation,
+        ) -> std::result::Result<oreach_tunnel::Snapshot, oreach_tunnel::Error>,
+    ) -> Result<Value> {
+        let generation = self.generation.load(Ordering::Acquire);
+        let snapshot = self.run(call)?;
+        let mut value = serde_json::to_value(&snapshot).map_err(|_| Error::io())?;
+        self.bindings.project(
+            self,
+            generation,
+            &owner.tailnet_media,
+            &snapshot,
+            &mut value,
+        );
+        self.check()?;
+        if self.generation.load(Ordering::Acquire) != generation {
+            return Err(Error::new("cancelled", "隧道身份已退出"));
+        }
+        Ok(value)
+    }
+    fn run<T>(
         &self,
         call: impl FnOnce(&Self, &Cancellation) -> std::result::Result<T, oreach_tunnel::Error>,
-    ) -> Result<Value> {
+    ) -> Result<T> {
         let _op = self
             .operation
             .try_lock()
@@ -343,7 +381,7 @@ impl Runtime {
             return Err(Error::new("cancelled", "隧道身份已退出"));
         }
         self.check()?;
-        serde_json::to_value(result?).map_err(|_| Error::io())
+        result
     }
     pub fn snapshot(&self) -> Result<oreach_tunnel::Snapshot> {
         self.check()?;

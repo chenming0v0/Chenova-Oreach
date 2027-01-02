@@ -86,7 +86,7 @@ class ProjectionService : Service() {
             callback.onAuthorized(created)
         } catch (error: Exception) {
             callback.onFailure("capture_unavailable", "无法启动屏幕共享：${error.cause?.message ?: error.message}")
-            if (bridge == null) acquired?.stop() else bridge?.revoke("failed")
+            if (bridge == null) { acquired?.stop(); consumed = false } else bridge?.revoke("failed")
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
@@ -103,6 +103,8 @@ class ProjectionService : Service() {
     }
     override fun onDestroy() {
         bridge?.revoke("capture_revoked")
+        bridge = null
+        consumed = false
         super.onDestroy()
     }
     companion object {

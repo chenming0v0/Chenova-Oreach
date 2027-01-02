@@ -12,6 +12,37 @@ use std::{
 };
 use zeroize::Zeroizing;
 
+#[cfg(test)]
+#[path = "routes_tests.rs"]
+mod tests;
+
+fn remote_device(target: &str, local: &str) -> Result<()> {
+    if target == local {
+        return Err(Error::new("self_target", "不能远控本机"));
+    }
+    Ok(())
+}
+
+fn route_peer<'a>(
+    snapshot: &'a oreach_tunnel::Snapshot,
+    peer_id: &str,
+    grant: control_plane::SessionGrant,
+    port: u16,
+) -> Result<&'a oreach_tunnel::Peer> {
+    let peer = crate::tailnet_reference::remote_peer(snapshot, peer_id)?;
+    // 应用默认监听仅接受同账号。自定义监听仍由对端逐次批准，诊断不授予媒体权限。
+    if grant == control_plane::SessionGrant::MediaSession
+        && port == crate::tailnet_media::DEFAULT_PORT
+        && !peer.same_account
+    {
+        return Err(Error::new(
+            "permission_denied",
+            "此线路仅支持同一 Tailscale 账号的设备",
+        ));
+    }
+    Ok(peer)
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Input {
@@ -170,6 +201,7 @@ impl Routes {
         input: Input,
         control: &control_plane::ControlPlane,
         tunnel: &crate::tunnel::Tunnel,
+        identity: &ornova::Identity,
     ) -> Result<Value> {
         if input.target_device_id.is_empty()
             || input.target_device_id.len() > 128
@@ -179,12 +211,14 @@ impl Routes {
         }
         let mut routes = Vec::new();
         for mut source in input.sources {
+            let profile = control.get(&source.profile_id);
             let result = (|| {
-                let p = control.get(&source.profile_id)?;
+                let p = profile.as_ref().map_err(Clone::clone)?;
+                let token = p.account_token();
                 let supplied = source.token.take().map(Zeroizing::new);
                 if supplied
                     .as_ref()
-                    .is_some_and(|t| t.as_str() != p.account_token().as_str())
+                    .is_some_and(|t| t.as_str() != token.as_str())
                 {
                     return Err(Error::new("unauthorized", "线路凭据不属于已登记账号"));
                 }
@@ -198,16 +232,23 @@ impl Routes {
                     return Err(Error::new("route_unavailable", "来源与已登记配置不匹配"));
                 }
                 control_plane::hex_bytes::<32>(&input.target_device_id)?;
+                remote_device(
+                    &input.target_device_id,
+                    control_plane::text(&p.device, "device_id")?,
+                )?;
                 let start = Instant::now();
                 let account = p.source.request(
                     "GET",
                     "/v0/account",
-                    Some(&p.account_token()),
+                    Some(&token),
                     None,
                     None,
                     &p.cancel,
                     None,
                 )?;
+                // 仅记录一次到服务器的 HTTPS 请求，排除后续设备查询和锁等待。
+                let server_ms = start.elapsed().as_secs_f64() * 1000.0;
+                let measured_at = control_plane::millis();
                 if account["account_id"] != p.account["account_id"] {
                     p.stop();
                     return Err(Error::new("unauthorized", "线路账号身份变化"));
@@ -237,18 +278,39 @@ impl Routes {
                 let expires = (control_plane::millis() + 30000)
                     .min(p.expires_at * 1000)
                     .min(control_plane::number(&device, "lease_expires_at")? * 1000);
+                let direct = self.insert(
+                    &input.target_device_id,
+                    expires,
+                    Kind::Control { profile: Arc::downgrade(p), epoch: p.epoch.clone(), key, relay: false },
+                    input.requested_grant,
+                    json!({
+                        "profile_id":source.profile_id, "source":p.source_kind, "name":p.source.url,
+                        "path":"direct-quic", "relay":false, "grant":input.requested_grant,
+                        "latency":{"target":"server", "target_id":p.source.url, "measurement_state":"success",
+                            "rtt_ms":server_ms, "measured_at":measured_at}
+                    }),
+                )?;
                 if input.requested_grant == control_plane::SessionGrant::MediaSession
-                    && p.source_kind == "self_hosted"
+                    && matches!(p.source_kind.as_str(), "self_hosted" | "official")
                     && p.capabilities["features"]["relay"] == true
                 {
                     let relay = self.insert(&input.target_device_id, expires,
-                        Kind::Control { profile: Arc::downgrade(&p), epoch: p.epoch.clone(), key, relay: true }, input.requested_grant,
+                        Kind::Control { profile: Arc::downgrade(p), epoch: p.epoch.clone(), key, relay: true }, input.requested_grant,
                         json!({"profile_id":source.profile_id,"source":p.source_kind,"name":p.source.url,"server_instance_id":p.instance,"path":"relay-quic","relay":true,"grant":input.requested_grant,"latency":{"target":"device","measurement_state":"unmeasured","rtt_ms":null}}))?;
-                    routes.push(relay);
+                    routes.push(direct);
+                    Ok(relay)
+                } else {
+                    Ok(direct)
                 }
-                self.insert(&input.target_device_id,expires,Kind::Control{profile:Arc::downgrade(&p),epoch:p.epoch.clone(),key,relay:false},input.requested_grant,json!({"profile_id":source.profile_id,"source":p.source_kind,"name":p.source.url,"path":"direct-quic","relay":false,"grant":input.requested_grant,"latency":{"target":"server","target_id":p.source.url,"measurement_state":"success","rtt_ms":start.elapsed().as_secs_f64()*1000.0,"measured_at":control_plane::millis()}}))
             })();
-            routes.push(match result {Ok(v)=>v,Err(e)=>json!({"profile_id":source.profile_id,"source":"self_hosted","path":"direct-quic","available":false,"reason_code":e.code})});
+            routes.push(match result {
+                Ok(v) => v,
+                Err(e) => json!({
+                    "profile_id":source.profile_id,
+                    "source":profile.as_ref().map_or("self_hosted", |p| p.source_kind.as_str()),
+                    "path":"direct-quic", "available":false, "reason_code":e.code
+                }),
+            });
         }
         if let Some(invite) = input.invite {
             if input.requested_grant != control_plane::SessionGrant::DiagnosticEcho {
@@ -256,6 +318,9 @@ impl Routes {
             }
             let parsed =
                 ornova::Invitation::from_uri(&invite).map_err(oreach_mini_backend::failure)?;
+            if parsed.public_key() == identity.public_key() {
+                return Err(Error::new("self_target", "不能远控本机"));
+            }
             let key = crate::parse_peer(input.expected_peer_public_key.as_deref())?
                 .unwrap_or(parsed.public_key());
             if parsed.grant() != input.requested_grant.transport() {
@@ -277,14 +342,6 @@ impl Routes {
                 if r.generation.load(std::sync::atomic::Ordering::Acquire) != generation {
                     return Err(Error::new("route_unavailable", "隧道身份已退出"));
                 }
-                if !snapshot.logged_in {
-                    return Err(Error::new("unauthorized", "Tailscale尚未登录"));
-                }
-                let peer = snapshot
-                    .peers
-                    .iter()
-                    .find(|p| p.id == input.target_device_id && p.online)
-                    .ok_or_else(|| Error::new("route_unavailable", "目标不是在线Tailnet peer"))?;
                 let media = input.requested_grant == control_plane::SessionGrant::MediaSession;
                 let port = input
                     .tailscale_port
@@ -295,6 +352,13 @@ impl Routes {
                     })
                     .filter(|p| *p > 0)
                     .ok_or_else(|| Error::invalid("TS线路需要目标传输端口"))?;
+                let peer = route_peer(
+                    &snapshot,
+                    &input.target_device_id,
+                    input.requested_grant,
+                    port,
+                )?;
+                r.bindings.require_remote(&snapshot, peer, generation)?;
                 let network =
                     input
                         .tailscale_network
@@ -351,7 +415,7 @@ impl crate::Engine {
                     relay,
                     ..
                 } => {
-                    self.tailnet_media.cancel_all();
+                    remote_device(&target, &self.identity.device_id())?;
                     if expected.is_some_and(|pin| pin != key) {
                         return Err(Error::new(
                             "identity_changed",
@@ -361,6 +425,7 @@ impl crate::Engine {
                     let p = profile
                         .upgrade()
                         .ok_or_else(|| Error::new("route_unavailable", "线路账号已退出"))?;
+                    self.tailnet_media.cancel_all();
                     self.start_control(
                         crate::control_plane::transport::Selection {
                             profile: p,
@@ -414,20 +479,46 @@ impl crate::Engine {
                         .upgrade()
                         .ok_or_else(|| Error::new("route_unavailable", "隧道已退出"))?;
                     if route.grant == control_plane::SessionGrant::MediaSession {
-                        let manager = self.media_manager()?;
-                        self.routes.consume_media_route(&id)?;
+                        // 缓存线路期间节点可能已退出或切换账号，替换现有会话前再次核对。
+                        let state = runtime.snapshot()?;
+                        let target = route_peer(&state, &peer, route.grant, port)?;
+                        runtime
+                            .bindings
+                            .require_remote(&state, target, generation)?;
+                        if runtime
+                            .generation
+                            .load(std::sync::atomic::Ordering::Acquire)
+                            != generation
                         {
+                            return Err(Error::new("route_unavailable", "隧道身份已更新"));
+                        }
+                        if route.expires_at <= control_plane::millis() {
+                            return Err(Error::new("route_expired", "线路选择已到期，请刷新"));
+                        }
+                        let manager = self.media_manager()?;
+                        let epoch = {
                             let mut worker = self.active()?;
+                            if self
+                                .connection_epoch
+                                .load(std::sync::atomic::Ordering::Acquire)
+                                != request_epoch
+                            {
+                                return Err(Error::new("cancelled", "Tailnet媒体连接已取消"));
+                            }
                             Self::stop(&mut worker)?;
                             self.clear_tunnel_socket();
-                        }
+                            self.connection_epoch
+                                .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
+                                + 1
+                        };
+                        self.routes.consume_media_route(&id)?;
                         let value = self
                             .tailnet_media
                             .connect(runtime, generation, peer, port, id, manager)?;
                         if self
                             .connection_epoch
                             .load(std::sync::atomic::Ordering::Acquire)
-                            != request_epoch
+                            != epoch
                         {
                             if let Some(id) = value["session_id"].as_str() {
                                 self.tailnet_media.get(id)?.cancel();
@@ -446,9 +537,7 @@ impl crate::Engine {
                             + 1
                     };
                     let state = runtime.snapshot()?;
-                    if !state.logged_in || !state.peers.iter().any(|p| p.id == peer && p.online) {
-                        return Err(Error::new("route_unavailable", "Tailnet身份或目标已失效"));
-                    }
+                    route_peer(&state, &peer, route.grant, port)?;
                     let socket = runtime.dial(&peer, &network, port, generation)?;
                     let _worker = self.active()?;
                     if self

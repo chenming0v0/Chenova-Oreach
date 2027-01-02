@@ -100,7 +100,7 @@ def windows():
     program, = (WORK / 'host').rglob('sunshine.exe')
     shutil.copy2(program, host_out)
     collect_runtime(host_out, WORK)
-    # 与发行系统使用相同的 UCRT64 库，随协议 DLL 带上实际导入的运行依赖。
+    # Windows oreach_media_client.dll 链接 MSYS2 UCRT64 OpenSSL 版 CURL::libcurl（mingw-w64-ucrt-x86_64-curl，gamestream_http.c 依赖 SSL_CTX_set_cert_verify_callback），并随协议 DLL 带上实际导入的运行依赖。
     wrapper = WORK / 'client-project'
     wrapper.mkdir()
     (wrapper / 'CMakeLists.txt').write_text('cmake_minimum_required(VERSION 3.25)\nproject(oreach_release_client LANGUAGES C CXX)\nset(CMAKE_FIND_PACKAGE_TARGETS_GLOBAL TRUE)\nadd_subdirectory("' + (ROOT / 'engine/media-client').as_posix() + '" protocol)\ntarget_link_libraries(oreach_gamestream PRIVATE CURL::libcurl)\nset_target_properties(oreach_media_client PROPERTIES PREFIX "")\n', encoding='utf-8')

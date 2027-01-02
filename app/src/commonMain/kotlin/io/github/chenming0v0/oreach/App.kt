@@ -83,8 +83,10 @@ fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerPr
     val onServers = { destination = Destination.Servers }
     val onAssist: (String) -> Unit = { id ->
         connectionDraft.targetDeviceId = id
-        connections.selectDeviceId(id, account.devices.map { SavedDevice(it.id, it.name, it.profileId) } +
-            tunnel.peers.map { SavedDevice(it.id, it.name, TAILSCALE_IDENTITY) })
+        connections.selectDeviceId(id, account.devices.map { SavedDevice(it.id, it.name, it.profileId) }
+            .filterNot(current::isLocalDevice) +
+            tunnel.peers.map { SavedDevice(it.id, tailscaleDisplayName(it.name), TAILSCALE_IDENTITY) }
+                .filterNot(current::isLocalDevice))
         destination = Destination.Assistance
     }
     val onSavedAssist: (SavedDevice) -> Unit = { device ->
@@ -135,13 +137,15 @@ fun OreachApp(engine: EnginePort, secrets: SecretStore, officialServer: ServerPr
                             Destination.Assistance -> {
                                 RouteCard(connection, connections, now, onServers)
                                 ConnectScreen(connection, connections, connectionDraft, wide, mediaState, now)
-                                SavedDevices(saved, onSavedAssist)
+                                SavedDevices(saved.copy(devices = saved.devices.filterNot(current::isLocalDevice)), onSavedAssist)
                                 HostScreen(connection, connections, connectionDraft)
                             }
                             Destination.Servers -> {
                                 AccountScreen(account, accounts, profileDraft, connection.info?.capabilities?.get("backend_api") == true)
                                 RouteCard(connection, connections, now, onServers)
-                                TailscalePanel(tunnel, tunnels, now, onSavedAssist)
+                                TailscalePanel(tunnel.copy(peers = tunnel.peers.filterNot { peer ->
+                                    current.isLocalDevice(SavedDevice(peer.id, peer.name, TAILSCALE_IDENTITY))
+                                }), tunnels, now, onSavedAssist)
                             }
                             Destination.Mine -> MineScreen(account, accounts, connection.info, theme, onTheme = { mode ->
                                 scope.launch { runtime.dispatch(UiAction.SetTheme(mode)) }

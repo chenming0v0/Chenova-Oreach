@@ -28,7 +28,9 @@ import io.github.chenming0v0.oreach.domain.DeviceLibrary
 import io.github.chenming0v0.oreach.domain.DeviceLibraryState
 import io.github.chenming0v0.oreach.domain.RemoteDevice
 import io.github.chenming0v0.oreach.domain.TailscaleState
+import io.github.chenming0v0.oreach.domain.TAILSCALE_IDENTITY
 import io.github.chenming0v0.oreach.domain.SavedDevice
+import io.github.chenming0v0.oreach.ui.integration.tailscaleDisplayName
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
@@ -53,8 +55,12 @@ internal fun DevicesScreen(account: AccountState, accounts: AccountStore, connec
         Column(Modifier.weight(1f)) { Action("添加 / 管理账号", onClick = onServers) }
     }
     listOf(true, false).forEach { online ->
-        val devices = account.devices.filter { it.onlineAt(now / 1000) == online }
-        val peers = tailscale.peers.filter { it.online == online }
+        val devices = account.devices.filter {
+            it.onlineAt(now / 1000) == online && !account.isLocalTarget(SavedDevice(it.id, it.name, it.profileId), connection.info, tailscale)
+        }
+        val peers = tailscale.peers.filter {
+            it.online == online && !account.isLocalTarget(SavedDevice(it.id, it.name, TAILSCALE_IDENTITY), connection.info, tailscale)
+        }
         Text("${if (online) "在线设备" else "离线设备"}  ${devices.size + peers.size}")
         if (devices.isEmpty() && peers.isEmpty()) Hint(if (online) "暂无在线设备" else "暂无离线设备")
         devices.forEach { device ->
@@ -74,7 +80,7 @@ internal fun DevicesScreen(account: AccountState, accounts: AccountStore, connec
         }
         peers.forEach { peer ->
             FeatureCard(onClick = { onAssist(peer.id) }) {
-                Text(peer.name)
+                Text(tailscaleDisplayName(peer.name))
                 Hint("Tailscale · ${if (online) "在线" else "离线"} · ${peer.path}")
                 SelectableValue("Tailnet stable peer ID", peer.id)
                 Action("申请此设备远程控制", enabled = online) { onAssist(peer.id) }

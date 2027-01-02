@@ -38,7 +38,8 @@ import io.github.chenming0v0.oreach.ui.theme.prototypeEnter
 import io.github.chenming0v0.oreach.ui.integration.*
 
 internal fun UiSnapshot.desktopCanConnect(device: io.github.chenming0v0.oreach.domain.SavedDevice, routeId: String?): Boolean =
-    !media.retainsResources && connection.canConnectRoute(device, routeId, nowMillis)
+    !isLocalDevice(device) && !media.retainsResources && connection.selectedDevice?.sameRecord(device) == true &&
+        connection.canConnectRoute(device, routeId, nowMillis)
 
 private fun modeLabel(mode: String): String = when (mode) {
     "files" -> "文件传输"
@@ -57,48 +58,55 @@ private fun modeLast(mode: String): String = when (mode) {
 @Composable
 fun ColumnScope.ConnectRouteContent(model: DesktopModel, m: ConnectRouteModal) {
     val c = OreachTheme.colors
-    val d = model.device(m.deviceId) ?: m.target?.let(model::desktopTarget)
+    val d = model.visibleDevices().singleOrNull { it.id == m.deviceId }
     val state = model.snapshot.connection
-    val target = m.target ?: model.savedDevice(m.deviceId)
-    LaunchedEffect(m) { if (!m.guidePreview && !m.requested) model.discover(m) }
+    val target = model.savedDevice(m.deviceId)
     DialogTitle("${modeLabel(m.mode)} · 选择线路")
-    if (d == null) {
-        DialogDesc("设备已移除，请重新选择")
+    if (d == null || target == null || !d.matchesTarget(target) || d.local || model.snapshot.isLocalDevice(target) ||
+        (m.target != null && !m.target.sameRecord(target))) {
+        DialogDesc("目标已变化或为本机，请重新选择其他设备。")
         BtnRow { DSecondaryButton("关闭", Modifier.weight(1f)) { model.closeModal() } }
         return
     }
-    val matching = state.selectedDevice?.trustKey == d.id && state.routeTarget == d.did
+    LaunchedEffect(m) { if (!m.guidePreview && !m.requested) model.discover(m) }
+    val matching = state.selectedDevice?.sameRecord(target) == true && state.routeTarget == d.did
     val lines = if (matching) model.lines().filter { it.src != "direct" && it.targetDeviceId == d.did &&
         (if (it.src == "ts") d.profileId == io.github.chenming0v0.oreach.domain.TAILSCALE_IDENTITY else it.serverId == d.profileId) } else emptyList()
     val busy = m.busy || state.routesBusy
     val availableIds = lines.filter { it.ok }.map { it.id }
     val fastestId = model.snapshot.fastestCandidate(availableIds)
     LaunchedEffect(m, busy, availableIds) {
-        if (!busy && m.pick !in availableIds) m.pick = model.defaultPick(d) ?: availableIds.firstOrNull()
+        if (!busy && !m.selectionInitialized && m.pick == null) {
+            m.pick = model.defaultPick(d) ?: availableIds.firstOrNull()
+            m.selectionInitialized = m.pick != null
+        }
     }
     val selected = lines.firstOrNull { it.id == m.pick && it.ok }
     val routesExpired = lines.any { it.latencyLabel == "已过期" }
-    DialogDesc("${d.name} · 绑定了 ${d.via.size} 个账号 · 只显示已登录的线路", 4.dp)
-    if (d.assistanceUnknown) DialogDesc(TAILNET_PEER_READINESS, 4.dp)
+    DialogDesc("${d.name} · 只显示当前来源的可用线路", 4.dp)
     DDialogBody {
         if (busy) Row(Modifier.fillMaxWidth().guide(GuideTargetIds.PICK_LOADING).padding(24.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             DSpinner(22.dp, c.primary); DTxt("正在查询可用线路…", size = 14.sp)
         }
-        lines.groupBy { it.srcKey }.entries.forEachIndexed { groupIndex, (source, group) ->
-            val groupModifier = if (groupIndex == 0 && !busy && availableIds.isNotEmpty()) Modifier.guide(GuideTargetIds.PICK_GROUP) else Modifier
-            Column(Modifier.fillMaxWidth().then(groupModifier)) {
-                val sourceLabel = if (source == "ts") "Tailscale" else model.keyLabel(source)
+        if (lines.isNotEmpty()) {
+            val guide = if (!busy && availableIds.isNotEmpty()) Modifier.guide(GuideTargetIds.PICK_GROUP) else Modifier
+            Column(Modifier.fillMaxWidth().then(guide)) {
+                val source = model.snapshot.sourceKey(target.profileId)
                 Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween) {
-                    DTxt(sourceLabel, color = c.onSurface2, size = 12.5.sp)
-                    DTxt(model.accountName(source), color = c.onSurface2, size = 12.5.sp, maxLines = 1)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f, fill = false)) { DeviceSourceTag(model, source) }
+                    DTxt(model.accountName(source), modifier = Modifier.weight(1f), color = c.onSurface2,
+                        size = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                group.forEachIndexed { index, line ->
+                lines.forEachIndexed { index, line ->
                     key(line.id) {
                         val checked = line.ok && line.id == m.pick
                         DeviceLineRow(model, line, checked, fastest = line.id == fastestId, entryIndex = index,
-                            guideId = if (checked && !busy) GuideTargetIds.PICK_SELECTED else null) { m.pick = line.id }
+                            guideId = if (checked && !busy) GuideTargetIds.PICK_SELECTED else null) {
+                            m.pick = line.id
+                            m.selectionInitialized = true
+                        }
                     }
                 }
             }
@@ -119,8 +127,9 @@ fun ColumnScope.ConnectRouteContent(model: DesktopModel, m: ConnectRouteModal) {
         }
         ErrText(m.error ?: state.routeNotice?.message ?: state.notice?.message)
     }
-    DesktopRouteButtons(selected != null && !busy && target != null && model.snapshot.desktopCanConnect(target, m.pick), model::closeModal) {
-        if (target != null && model.snapshot.desktopCanConnect(target, m.pick)) {
+    DesktopRouteButtons(selected != null && !busy && d.canRequestControl && model.snapshot.desktopCanConnect(target, m.pick), model::closeModal) {
+        if (m.visible && model.modals.lastOrNull() === m && model.controlTarget(d)?.sameRecord(target) == true &&
+            model.snapshot.desktopCanConnect(target, m.pick)) {
             selected?.let { model.startConnect(ConnectTarget(d.name, d.id), it, m.mode) }
         }
     }

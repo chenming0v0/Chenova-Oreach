@@ -16,11 +16,8 @@ internal fun parseDesktopCredential(raw: String): DesktopServerCredential {
     return DesktopServerCredential(parsed.url, parsed.fingerprint, certificate)
 }
 
-internal fun sessionTargetMatches(snapshot: UiSnapshot, key: String?): Boolean {
-    val auth = snapshot.media.authorization ?: return false
-    val profile = if (auth.source == MediaAuthorizationSource.Tailscale) TAILSCALE_IDENTITY else auth.profileId
-    return key == SavedDevice(auth.peerDeviceId, "", profile).trustKey
-}
+internal fun sessionTargetMatches(snapshot: UiSnapshot, key: String?): Boolean =
+    key != null && snapshot.media.authorization?.targetDevice()?.trustKey == key
 
 /** 先贴近按钮下方；不足时翻到上方，最后限制在可见视口内。 */
 internal fun desktopMenuPosition(anchor: Rect, menu: IntSize, viewport: IntSize, gap: Int, margin: Int, alignLeft: Boolean): IntOffset {

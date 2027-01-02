@@ -84,10 +84,11 @@ internal fun readInfo(json: JsonObject): EngineInfo {
 }
 
 internal fun ConnectionState.withStatus(json: JsonObject): ConnectionState {
-    val next = when (json.requiredText("status")) {
+    val rawStatus = json.requiredText("status")
+    val next = when (rawStatus) {
         "idle", "closed", "disconnected" -> LinkPhase.Idle
         "listening" -> LinkPhase.Listening
-        "connecting", "handshaking", "awaiting_approval" -> LinkPhase.Connecting
+        "connecting", "handshaking", "awaiting_approval", "awaiting_peer", "relay_fallback" -> LinkPhase.Connecting
         "connected" -> LinkPhase.Connected
         "media_authorized" -> LinkPhase.MediaAuthorized
         "transport_ready" -> LinkPhase.TransportReady
@@ -109,7 +110,7 @@ internal fun ConnectionState.withStatus(json: JsonObject): ConnectionState {
         activeRouteId = json.text("route_id"), activeProfileId = json.text("profile_id"),
         activeSource = json.text("source"), activePath = json.text("path"),
         controlSessionId = json.text("control_session_id") ?: if (connected) json.text("session_id") else null,
-        activity = if (json.text("status") == "awaiting_approval") "正在与设备建立加密连接" else null,
+        activity = connectingActivity(rawStatus),
         peerDeviceId = peer,
         sessionId = session,
         authenticatedPeer = if (verified != null && sameSession && verified.publicKey == authenticatedPeer?.publicKey)
@@ -125,4 +126,11 @@ internal fun ConnectionState.withStatus(json: JsonObject): ConnectionState {
             ?: json.text("error")?.takeIf { it.isNotBlank() }?.let { noticeFor(Exception(it)) }
             ?: if (next == LinkPhase.Failed) noticeForCode("unavailable") else notice,
     )
+}
+
+internal fun connectingActivity(status: String?): String? = when (status) {
+    "awaiting_approval" -> "正在与设备建立加密连接"
+    "awaiting_peer" -> "等待对端设备响应"
+    "relay_fallback" -> "直连超时，正在切换中转连接"
+    else -> null
 }

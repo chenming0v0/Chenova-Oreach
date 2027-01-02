@@ -1,0 +1,15 @@
+Oreach Sans SC Regular (noto_sans_sc_ui.ttf)
+
+Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'
+
+This font is a modified version of Noto Sans SC, distributed under the SIL Open
+Font License, Version 1.1. See OFL.txt in this directory for the full license.
+
+The source was NotoSansSC-VF.ttf, Version 2.04 (241114210130, non-release).
+The Oreach build uses a static instance at weight 400 generated with fontTools
+4.61.1. The original character coverage is retained. The horizontal header
+ascender, descender and line gap are 1160, -288 and 0 respectively, matching
+the Noto Sans SC subset used for the Oreach interface previews.
+
+The derivative family is named Oreach Sans SC. Its PostScript name is
+OreachSansSC-Regular.

@@ -1,6 +1,48 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::{tunnel::Runtime, Error, Result};
-use std::sync::{atomic::Ordering, Arc};
+use oreach_tunnel::{Peer, Snapshot};
+use std::{
+    net::IpAddr,
+    sync::{atomic::Ordering, Arc},
+};
+
+/// 只在当前 netmap 内解析唯一的远端节点。名称和同账号标记均不能绑定 Ornova 身份。
+pub(crate) fn remote_peer<'a>(snapshot: &'a Snapshot, peer_id: &str) -> Result<&'a Peer> {
+    if !snapshot.logged_in {
+        return Err(Error::new("unauthorized", "Tailscale 尚未登录"));
+    }
+    let local = snapshot
+        .self_node
+        .as_ref()
+        .filter(|node| !node.id.is_empty() && !snapshot.local_addresses.is_empty())
+        .ok_or_else(|| Error::new("route_unavailable", "本机 Tailnet 身份尚未就绪"))?;
+    if peer_id == local.id {
+        return Err(Error::new("self_target", "不能远控本机"));
+    }
+    let mut matches = snapshot.peers.iter().filter(|peer| peer.id == peer_id);
+    let peer = matches
+        .next()
+        .filter(|peer| !peer.id.is_empty() && peer.online && !peer.addresses.is_empty())
+        .ok_or_else(|| Error::new("route_unavailable", "目标不是在线 Tailnet 节点"))?;
+    if matches.next().is_some() {
+        return Err(Error::new("identity_changed", "Tailnet 节点身份不唯一"));
+    }
+    let parse = |address: &str| {
+        address
+            .parse::<IpAddr>()
+            .map(|ip| ip.to_canonical())
+            .map_err(|_| Error::new("route_unavailable", "Tailnet 节点地址无效"))
+    };
+    for address in &peer.addresses {
+        let ip = parse(address)?;
+        for local in &snapshot.local_addresses {
+            if parse(local)? == ip {
+                return Err(Error::new("self_target", "不能远控本机"));
+            }
+        }
+    }
+    Ok(peer)
+}
 
 /// 可信Tailnet身份引用；只提供真实runtime/Node/peer，不包含媒体授权或SessionLease。
 #[derive(Clone)]
@@ -22,13 +64,8 @@ impl TailnetPeerRef {
             return Err(Error::new("route_unavailable", "Tailnet身份代次已变化"));
         }
         let snapshot = self.runtime.snapshot()?;
-        let peer = snapshot
-            .peers
-            .into_iter()
-            .find(|p| p.id == self.peer_id && p.online)
-            .ok_or_else(|| Error::new("route_unavailable", "Tailnet对端已离线"))?;
-        if !snapshot.logged_in || self.runtime.generation.load(Ordering::Acquire) != self.generation
-        {
+        let peer = remote_peer(&snapshot, &self.peer_id)?.clone();
+        if self.runtime.generation.load(Ordering::Acquire) != self.generation {
             return Err(Error::new("route_unavailable", "Tailnet身份已退出"));
         }
         self.runtime.check()?;

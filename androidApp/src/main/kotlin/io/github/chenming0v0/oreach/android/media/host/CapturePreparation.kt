@@ -39,7 +39,7 @@ internal object CapturePreparation {
                 .put(JSONObject().put("name", "root").put("state", if (inputKind == HostInputKind.ROOT) "granted" else "not_required"))
                 .put(JSONObject().put("name", "shizuku").put("state", if (inputKind == HostInputKind.SHIZUKU) "granted" else "not_required"))
                 .put(JSONObject().put("name", "accessibility").put("state", if (inputKind == HostInputKind.ACCESSIBILITY) "granted" else "not_required")))
-            put("codecs", EncoderSelection.envelopes(codec, metrics.widthPixels, metrics.heightPixels, sourceRefreshRate))
+            put("codecs", EncoderSelection.envelopes(codec, size.width, size.height, sourceRefreshRate))
             put("input", inputKind.capabilities(input))
             put("audio", JSONObject().put("playback", false).put("system_capture", audio).put("modes", JSONArray().put("muted").apply { if (audio) put("stereo") })
                 .put("sample_rates", JSONArray().apply { if (audio) put(48000) }))

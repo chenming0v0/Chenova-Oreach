@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -43,7 +42,8 @@ fun AssistPage(model: DesktopModel) {
     val signed = model.identities().isNotEmpty()
     val tailscaleOnly = signed && model.tsLoggedIn && !model.officialLoggedIn && model.servers.none { it.loggedIn }
     val profiles = model.snapshot.assistanceProfiles()
-    val ready = profiles.isNotEmpty() && model.partnerId.length == 9 && model.snapshot.connection.canStart
+    val ownDevice = model.partnerId.length == 9 && model.snapshot.resolveAssistSource(model.partnerId).error == OWN_DEVICE_MESSAGE
+    val ready = profiles.isNotEmpty() && model.partnerId.length == 9 && !ownDevice && model.snapshot.connection.canStart
     val panel = model.assistHost
     val allowed = model.host.allow && panel?.invitation != null
     val home = model.hostHome()
@@ -90,7 +90,7 @@ fun AssistPage(model: DesktopModel) {
                         DPrimaryButton("登录后连接", Modifier.width(120.dp)) { model.openModal(LoginPickModal()) }
                     }
                 }
-                model.snapshot.connection.notice?.message?.let {
+                (if (ownDevice) OWN_DEVICE_MESSAGE else model.snapshot.connection.notice?.message)?.let {
                     DTxt(it, Modifier.padding(top = 7.dp), color = c.onSurface2, size = 12.5.sp, lineHeight = 18.75.sp)
                 }
                 Column(Modifier.fillMaxWidth().guide(GuideTargetIds.ASSIST_RECENT)) {
@@ -127,18 +127,17 @@ private fun RecentChip(model: DesktopModel, id: String) {
     val c = OreachTheme.colors
     val fav = model.favorites.any { it.id == id }
     val device = model.savedDevice(id) ?: return
-    Row(Modifier.height(34.dp).clip(RoundedCornerShape(10.dp)).background(c.surface2).padding(horizontal = 6.dp),
+    Row(Modifier.widthIn(max = 240.dp).clip(RoundedCornerShape(10.dp)).background(c.surface2).padding(horizontal = 6.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
         DHoverBox(Modifier.height(28.dp).width(23.dp).semantics { contentDescription = if (fav) "取消收藏" else "收藏" },
-            shape = RoundedCornerShape(6.dp), onClick = { model.toggleFavorite(id) }) {
+            shape = RoundedCornerShape(6.dp), onClick = { model.perform(UiAction.ToggleFavorite(device)) }) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 DIcon("star", 15.dp, if (fav) Color(0xFFF5A524) else c.onSurface3, 1.8f)
             }
         }
-        DHoverBox(Modifier.height(28.dp).weight(1f, fill = false), shape = RoundedCornerShape(6.dp), onClick = {
-            openAssist(model, device.id, device.profileId)
-        }) {
-            Box(Modifier.fillMaxHeight().padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+        DHoverBox(Modifier.weight(1f, fill = false), shape = RoundedCornerShape(6.dp), onClick = { model.openPartner(device, favorite = false) }) {
+            Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                DeviceSourceTag(model, model.snapshot.sourceKey(device.profileId))
                 DTxt(if (device.name == "伙伴设备") device.id else device.name.ifBlank { device.id }, size = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }

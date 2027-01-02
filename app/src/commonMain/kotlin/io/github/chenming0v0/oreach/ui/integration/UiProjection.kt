@@ -6,7 +6,9 @@ import kotlin.math.roundToInt
 
 data class UiDevice(val key: String, val device: SavedDevice, val platform: String,
     val online: Boolean, val accepting: Boolean?, val sourceKey: String,
-    val local: Boolean = false, val sourceKeys: List<String> = listOf(sourceKey))
+    val local: Boolean = false, val sourceKeys: List<String> = listOf(sourceKey),
+    val displayName: String = device.name, val memberKeys: Set<String> = setOf(key),
+    val searchAliases: List<String> = emptyList())
 
 data class UiLine(val route: ConnectionRoute, val sourceKey: String, val source: String,
     val milliseconds: Int?, val latencyLabel: String, val usable: Boolean, val expired: Boolean,
@@ -19,29 +21,98 @@ fun UiSnapshot.sourceKey(profileId: String?): String = when {
     else -> "direct"
 }
 
-fun UiSnapshot.projectDevices(): List<UiDevice> = buildList {
-    account.devices.forEach { device ->
-        val saved = SavedDevice(device.id, device.name, device.profileId)
-        val local = isLocalDevice(saved)
-        add(UiDevice(saved.trustKey, saved, device.platform, (account.routeAllowed(device.profileId, nowMillis / 1000) && device.onlineAt(nowMillis / 1000)) || (local && tailscale.ready), device.acceptingSessions,
-            sourceKey(device.profileId), local, if (local) (listOf(sourceKey(device.profileId)) + localSourceKeys()).distinct() else listOf(sourceKey(device.profileId))))
-    }
-    if (tailscale.loggedIn && none { it.local }) {
-        val id = tailscale.selfId ?: connection.info?.deviceId
-        if (id != null) {
-            val saved = SavedDevice(id, tailscale.selfName ?: account.localDevice?.name ?: "本机", TAILSCALE_IDENTITY)
-            add(UiDevice(saved.trustKey, saved, account.localDevice?.platform ?: "unknown", tailscale.ready,
-                tailnetHost.listening && media.platform.hostAvailable, "ts", local = true, sourceKeys = localSourceKeys()))
+internal fun normalizeTailscalePlatform(rawOs: String, hostname: String): String =
+    when (rawOs.trim().lowercase()) {
+        "windows" -> "windows"
+        "android" -> "android"
+        "darwin", "macos" -> "macos"
+        "linux" -> "linux"
+        "ios" -> "ios"
+        else -> {
+            val cleanHost = hostname.trim().removeSuffix(".").lowercase()
+            if (cleanHost == "oreach-windows" || cleanHost.startsWith("oreach-windows-")) "windows" else "unknown"
         }
     }
-    if (tailscale.loggedIn) tailscale.peers.filter { it.id != tailscale.selfId }.forEach { peer ->
-        val saved = SavedDevice(peer.id, peer.name, TAILSCALE_IDENTITY)
-        // TS快照未提供操作系统和共享许可，不根据名字猜测。
-        add(UiDevice(saved.trustKey, saved, "unknown", tailscale.ready && peer.online, null, "ts"))
+
+private val tailscaleMagicDnsSuffix = ".ts.net"
+private val tailscaleMofoSuffix = Regex("""(?i)-mofo(?:-\d+)?$""")
+
+internal fun tailscaleDisplayName(name: String): String {
+    val trimmed = name.trim().removeSuffix(".")
+    val withoutSuffix = if (trimmed.endsWith(tailscaleMagicDnsSuffix, ignoreCase = true)) {
+        val tailnet = trimmed.dropLast(tailscaleMagicDnsSuffix.length)
+        tailnet.substringBeforeLast('.', tailnet)
+    } else trimmed
+    var clean = withoutSuffix
+    while (tailscaleMofoSuffix.containsMatchIn(clean)) {
+        clean = clean.replace(tailscaleMofoSuffix, "")
+    }
+    while (clean.startsWith("oreach-", ignoreCase = true)) {
+        clean = clean.drop("oreach-".length)
+    }
+    return clean.trim().trimEnd('-').ifBlank { "未命名设备" }
+}
+
+/** 每个来源保留独立的真实身份、所有者和状态。界面列表使用 deviceRows()。 */
+fun UiSnapshot.projectDevices(): List<UiDevice> = buildList {
+    val now = nowMillis / 1000
+    account.devices.forEach { device ->
+        val identity = account.identities.firstOrNull { it.id == device.profileId && it.rememberedAt(now) } ?: return@forEach
+        val control = matchingControl(identity)
+        val saved = SavedDevice(device.id, device.name, device.profileId,
+            ownerAccount = identity.accountId, ownerInstance = control?.instanceId)
+        val local = isLocalDevice(saved)
+        // 首次列表可能早于首个心跳。只有本来源、本账号、本机的有效租约能补充在线状态。
+        val localLease = local && control != null && control.deviceId == device.id &&
+            control.usableAt(now) && control.leaseExpiresAt > now
+        val online = (account.routeAllowed(device.profileId, now) && (device.onlineAt(now) || localLease)) ||
+            (local && tailscale.ready)
+        val accepting = !local && online && device.acceptingSessions && control?.usableAt(now) == true
+        val source = sourceKey(device.profileId)
+        add(UiDevice(saved.trustKey, saved, device.platform, online, accepting, source, local,
+            if (local) (listOf(source) + localSourceKeys()).distinct() else listOf(source)))
+    }
+    if (tailscale.loggedIn && none { it.local }) {
+        val id = tailscale.selfId
+        if (id != null) {
+            val localName = tailscale.selfName?.let(::tailscaleDisplayName)?.takeIf { it.isNotBlank() }
+                ?: account.localDevice?.name ?: "本机"
+            val saved = SavedDevice(id, localName, TAILSCALE_IDENTITY)
+            add(UiDevice(saved.trustKey, saved,
+                account.localDevice?.platform ?: normalizeTailscalePlatform("", tailscale.selfName.orEmpty()),
+                tailscale.ready, false, "ts", local = true, sourceKeys = localSourceKeys(),
+                searchAliases = listOfNotNull(tailscale.selfName)))
+        }
+    }
+    if (tailscale.loggedIn) {
+        val activeSessionPeers = setOfNotNull(
+            connection.peerDeviceId,
+            connection.selectedDevice?.id,
+            connection.tailnetSession?.peerId,
+            media.authorization?.peerDeviceId,
+            pendingConnection?.device?.id,
+        )
+        tailscale.peers.groupBy { it.id }.values.forEach { matches ->
+            // 与引擎一致，排除身份不唯一或回指本机的节点。TS 节点 ID 与账号设备 ID 属于不同命名空间。
+            val peer = matches.singleOrNull() ?: return@forEach
+            val saved = SavedDevice(peer.id, tailscaleDisplayName(peer.name), TAILSCALE_IDENTITY)
+            if (isLocalDevice(saved)) return@forEach
+            // 隐藏未绑定且离线的 TS 幽灵节点；在线未绑定节点和已绑定离线节点继续保留。
+            if (!peer.online && tailscale.verifiedDeviceId(peer) == null && peer.id !in activeSessionPeers) return@forEach
+            val accepting = peer.sameAccount == true && tailscale.hasNodeIdentity(peer)
+            add(UiDevice(saved.trustKey, saved, normalizeTailscalePlatform(peer.os, peer.name),
+                tailscale.ready && peer.online, accepting, "ts",
+                searchAliases = listOf(peer.name)))
+        }
     }
 }
 
-fun UiSnapshot.projectLines(): List<UiLine> = connection.routes.routes.map { route ->
+fun UiSnapshot.projectLines(): List<UiLine> = connection.routes.routes.map { candidate ->
+    // 本机身份可能晚于查线结果返回，旧线路不可再标作可选。
+    val target = candidate.targetDeviceId
+    val profileId = if (candidate.source == RouteSource.Tailscale) TAILSCALE_IDENTITY else candidate.profileId
+    val route = if (candidate.grant == SessionPurpose.RemoteControl.wire && target != null &&
+        isLocalDevice(SavedDevice(target, target, profileId))) candidate.copy(sourceUnavailableReason = "本机不可远控") else candidate
     val expired = route.targetDeviceId != null && route.expiresAt?.let { it <= nowMillis } == true
     val unavailableLabel = when {
         route.targetDeviceId == null -> null
@@ -122,16 +193,16 @@ internal fun UiSnapshot.serverProbeReadings(): List<Pair<String, String>> = acco
 fun UiSnapshot.orderedIdentities(): List<LoginIdentity> = account.identities.filter { it.validAt(nowMillis / 1000) }
     .sortedWith(compareBy<LoginIdentity> { it.source.ordinal }.thenByDescending { it.lastLoginAt })
 
-fun UiSnapshot.hostProfile(): ControlProfile? = account.controls.values.filter { it.usableAt(nowMillis / 1000) &&
-    account.identities.any { identity -> identity.id == it.profileId && identity.validAt(nowMillis / 1000) } }
-    .sortedWith(compareBy<ControlProfile> { it.source.ordinal }.thenByDescending { profile ->
-        account.identities.firstOrNull { it.id == profile.profileId }?.lastLoginAt ?: 0
-    }).firstOrNull()
+private fun UiSnapshot.matchingControl(identity: LoginIdentity): ControlProfile? =
+    account.controls[identity.id]?.takeIf { control ->
+        identity.source != IdentitySource.Tailscale && identity.id !in account.pausedProfileIds &&
+            control.profileId == identity.id && control.source == identity.source && control.accountId == identity.accountId
+    }
+
+fun UiSnapshot.hostProfile(): ControlProfile? = assistanceProfiles().firstOrNull()?.let { account.controls[it.id] }
 
 fun UiSnapshot.assistanceProfiles() = orderedIdentities().filter { identity ->
-    val control = account.controls[identity.id]
-    identity.source != IdentitySource.Tailscale && control?.accountId == identity.accountId &&
-        control.source == identity.source && control.usableAt(nowMillis / 1000)
+    matchingControl(identity)?.usableAt(nowMillis / 1000) == true
 }
 
 internal data class AssistRouteOption(val id: String?, val label: String) {

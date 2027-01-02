@@ -5,6 +5,33 @@ use crate::{
 };
 use serde_json::{json, Value};
 
+// 与应用展示凭据的条件保持一致，避免用户看到签发失败时本机仍授权接入。
+pub(super) fn checked_invitation(value: &Value, now: u64) -> Result<(String, u64)> {
+    let id = value["assist_id"]
+        .as_str()
+        .ok_or_else(|| Error::new("assistance_unavailable", "服务器未提供协助 ID"))?;
+    let code = control_plane::text(value, "verification_code")?;
+    let challenge = control_plane::text(value, "challenge_id")?;
+    if id.len() != 9
+        || !id.bytes().all(|b| b.is_ascii_digit())
+        || code.len() != 10
+        || !code
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+        || control_plane::hex_bytes::<16>(challenge).is_err()
+    {
+        return Err(Error::new("invalid_response", "协助凭据格式无效"));
+    }
+    let expires_at = control_plane::number(value, "expires_at")?;
+    if expires_at <= now {
+        return Err(Error::new("device_offline", "本机协助监听窗口已结束"));
+    }
+    if expires_at > now.saturating_add(120) {
+        return Err(Error::new("invalid_response", "协助授权期限超过 120 秒"));
+    }
+    Ok((challenge.to_owned(), expires_at))
+}
+
 impl Engine {
     pub(super) fn start_assistance(
         &self,
@@ -90,9 +117,10 @@ impl Engine {
                 "public_key",
             )?)?;
             let target = control_plane::text(peer, "device_id")?;
-            if target == self.identity.device_id()
-                || ornova::identity::hex(&ornova::identity::device_id(&key)) != target
-            {
+            if target == self.identity.device_id() || key == self.identity.public_key() {
+                return Err(Error::new("self_target", "不能远控本机"));
+            }
+            if ornova::identity::hex(&ornova::identity::device_id(&key)) != target {
                 return Err(Error::new("identity_changed", "协助目标与设备公钥不符"));
             }
             if session["assist_challenge_id"].as_str().is_none() {
@@ -129,5 +157,47 @@ impl Engine {
             let _ = profile.close_session(id, "connect_failed");
         }
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_complete_live_invitations_grant_host_access() {
+        let challenge = "1234567890abcdef1234567890abcdef";
+        let invite = json!({
+            "assist_id":"123456789", "verification_code":"A123456789",
+            "challenge_id":challenge, "expires_at":120
+        });
+        assert_eq!(
+            checked_invitation(&invite, 119).unwrap(),
+            (challenge.to_owned(), 120)
+        );
+        assert_eq!(
+            checked_invitation(&invite, 120).unwrap_err().code,
+            "device_offline"
+        );
+        for (field, bad) in [
+            ("assist_id", json!("abcdefghi")),
+            ("verification_code", json!("bad")),
+            ("challenge_id", json!("")),
+            ("expires_at", Value::Null),
+            ("expires_at", json!(221)),
+        ] {
+            let mut value = invite.clone();
+            value[field] = bad;
+            assert_eq!(
+                checked_invitation(&value, 100).unwrap_err().code,
+                "invalid_response"
+            );
+        }
+        let legacy =
+            json!({"challenge_id":challenge, "verification_code":"A123456789", "expires_at":120});
+        assert_eq!(
+            checked_invitation(&legacy, 100).unwrap_err().code,
+            "assistance_unavailable"
+        );
     }
 }

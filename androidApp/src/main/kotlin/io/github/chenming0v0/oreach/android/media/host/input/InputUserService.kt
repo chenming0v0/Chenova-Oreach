@@ -14,6 +14,7 @@ class InputUserService(private val context: Context) : IHostInputService.Stub() 
     private data class Session(val media: Long, val generation: Long, val revision: Long,
                                val width: Int, val height: Int, val enabled: Boolean, val released: Boolean = false)
     private class Work(val epoch: Long, val stop: Boolean = false, val fatal: Boolean = false,
+                       val coalesceable: Boolean = false,
                        val action: (SystemInputInjector) -> String) {
         val done = CountDownLatch(1)
         var result = ""
@@ -89,7 +90,8 @@ class InputUserService(private val context: Context) : IHostInputService.Stub() 
 
     override fun submit(media: Long, generation: Long, revision: Long, kind: Int, x: Double, y: Double,
                         action: Int, pointerId: Long, keyCode: Int, modifiers: Int, flags: Int, pressure: Double): String = entry {
-        enqueueInput(media, generation, revision) { it.submit(kind, x, y, action, pointerId, keyCode, modifiers, flags, pressure) }
+        val isMove = kind == 1 || (kind == 6 && action == 3)
+        enqueueInput(media, generation, revision, coalesceable = isMove) { it.submit(kind, x, y, action, pointerId, keyCode, modifiers, flags, pressure) }
     }
 
     override fun submitText(media: Long, generation: Long, revision: Long, text: ByteArray?): String = entry {
@@ -98,8 +100,9 @@ class InputUserService(private val context: Context) : IHostInputService.Stub() 
         enqueueInput(media, generation, revision) { it.submitText(payload) }
     }
 
-    private fun enqueueInput(media: Long, generation: Long, revision: Long, action: (SystemInputInjector) -> String): String =
-        enqueue(fatal = true, validate = {
+    private fun enqueueInput(media: Long, generation: Long, revision: Long, coalesceable: Boolean = false,
+                             action: (SystemInputInjector) -> String): String =
+        enqueue(fatal = false, coalesceable = coalesceable, validate = {
             val current = session
             when {
                 current == null || current.media != media || current.generation != generation -> "输入媒体或 generation 已失效"
@@ -146,18 +149,26 @@ class InputUserService(private val context: Context) : IHostInputService.Stub() 
         else -> null
     }
 
-    private fun enqueue(fatal: Boolean = false, validate: () -> String? = { null },
+    private fun enqueue(fatal: Boolean = false, coalesceable: Boolean = false,
+                        validate: () -> String? = { null },
                         action: (SystemInputInjector) -> String): String {
         val work: Work
         synchronized(gate) {
             ownerError()?.let { return it }
             validate()?.let { return it }
-            work = Work(epoch, fatal = fatal, action = action)
+            work = Work(epoch, fatal = fatal, coalesceable = coalesceable, action = action)
             if (!queue.offer(work)) {
-                session = session?.copy(enabled = false)
-                barrier("输入队列已满，本次输入已停止")
-                queue.add(Work(epoch) { it.releaseAll() })
-                return "输入队列已满，本次输入已停止并安排释放"
+                val iter = queue.iterator()
+                while (iter.hasNext()) {
+                    val item = iter.next()
+                    if (item.coalesceable) {
+                        iter.remove()
+                        item.finish("")
+                    }
+                }
+                if (!queue.offer(work)) {
+                    return if (coalesceable) "" else "输入队列已满，已丢弃当前事件"
+                }
             }
         }
         return await(work)

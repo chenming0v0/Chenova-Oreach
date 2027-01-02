@@ -22,6 +22,12 @@ class MirrorViewportTest {
         assertEquals(MirrorViewport.Bounds(0, 0, 1280, 720), MirrorViewport.fit(1920, 1080, 1280, 720))
         val rotated = CaptureGeometry(1280, 720, 1920, 1080, 1920, 1080, 1, 2, aspectFit = true)
         assertTrue(DisplayInputGeometry.isMappable(26, rotated))
-        assertFalse(DisplayInputGeometry.isMappable(37, rotated.copy(captureWidth = 1080, captureHeight = 1920)))
+        val mismatched = rotated.copy(captureWidth = 1080, captureHeight = 1920)
+        assertTrue(DisplayInputGeometry.isMappable(37, mismatched))
+        val scaledCenter = requireNotNull(DisplayInputGeometry.mapVideoPoint(0.5, 0.5, mismatched))
+        assertEquals(960f, scaledCenter.x, 3f)
+        assertEquals(540f, scaledCenter.y, 3f)
+        assertFalse(DisplayInputGeometry.isMappable(37, rotated.copy(captureWidth = 0)))
+        assertFalse(DisplayInputGeometry.isMappable(37, rotated.copy(displayHeight = 0)))
     }
 }

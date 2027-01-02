@@ -119,18 +119,15 @@ async fn drive(
                     "媒体启动任务异常",
                 ))
             });
-            let result = if run.signal.is_cancelled() {
-                Err(failure(
-                    MediaErrorCode::Cancelled,
-                    MediaStage::Request,
-                    "媒体启动已取消",
-                ))
-            } else {
-                result
+            let (result, emit_error) = {
+                let existing = run.state.lock().unwrap().snapshot.error.clone();
+                resolve_start_result(result, run.signal.is_cancelled(), existing.as_ref())
             };
             run.complete(start_id, result.clone());
             if let Err(e) = result {
-                run.error(e);
+                if emit_error {
+                    run.error(e);
+                }
                 let _ = run.request_stop(StopReason::Failed);
             }
         }
@@ -534,6 +531,33 @@ async fn stop(run: &Arc<Running>, reason: StopReason) -> MediaResult<()> {
             )
         })?
 }
+fn resolve_start_result(
+    result: MediaResult<()>,
+    cancelled: bool,
+    existing_error: Option<&MediaError>,
+) -> (MediaResult<()>, bool) {
+    if !cancelled {
+        let emit = result.is_err();
+        return (result, emit);
+    }
+    if let Some(existing) = existing_error {
+        if !matches!(
+            existing.code,
+            MediaErrorCode::Cancelled | MediaErrorCode::PairingCancelled
+        ) {
+            return (Err(existing.clone()), false);
+        }
+    }
+    (
+        Err(failure(
+            MediaErrorCode::Cancelled,
+            MediaStage::Request,
+            "媒体启动已取消",
+        )),
+        true,
+    )
+}
+
 fn missing() -> MediaError {
     failure(
         MediaErrorCode::Unsupported,

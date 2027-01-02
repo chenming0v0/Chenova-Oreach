@@ -18,6 +18,7 @@ import kotlinx.coroutines.swing.Swing
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
+import javax.swing.JPanel
 
 /** 所有者和状态在Application dispatcher上串行；等待、取消与回收使用独立协程。 */
 internal class WindowsMediaPlatformPort(
@@ -35,6 +36,8 @@ internal class WindowsMediaPlatformPort(
     override val streamConfigurationPort: StreamConfigurationPort get() = currentStream.port
     private val remoteMutable = MutableStateFlow<RemoteDisplay?>(null)
     internal val remoteDisplay = remoteMutable.asStateFlow()
+    private val surfacePanelMutable = MutableStateFlow<JPanel?>(null)
+    internal val surfacePanel = surfacePanelMutable.asStateFlow()
     internal data class RemoteDisplay(val authorization: MediaAuthorization, val size: UiRemoteSize?, val input: UiRemoteInputCapabilities)
     private var capabilities: JsonObject? = null
     private var headlessHostAvailable = false
@@ -154,10 +157,11 @@ internal class WindowsMediaPlatformPort(
                     verifyInputAccepted(payload, backend.request("media.input", payload))
                 } }, stopNative = { withContext(dispatcher) { stopNative(current) } },
                 onClose = { onUiDetached(auth) }, onFailure = { failAndRetire(current, it) })
+            surfacePanelMutable.value = current.surface?.component
         }
         val surfaceId = current.surface?.let { surface ->
             coroutineScope {
-                val ready = async { surface.ready() }
+                val ready = async { withTimeout(15_000) { surface.ready() } }
                 try { select { ready.onAwait { it }; current.interrupted.onAwait { error("cancelled: 已取消画面挂载。") } } }
                 finally { ready.cancel() }
             }
@@ -227,7 +231,7 @@ internal class WindowsMediaPlatformPort(
                 volumeAvailable = current.audioEnabled, volume = 0,
                 permissionHint = if (auth.role == MediaRole.Host) {
                     "正在共享默认显示器；${if (hostAudio) "提供立体声。" else "声音关闭。"}"
-                } else if (current.audioEnabled) "画面在独立窗口显示；声音默认静音，可使用音量控制。" else "画面在独立窗口显示；此设备当前没有可用的立体声播放。")
+                } else if (current.audioEnabled) "声音默认静音，可使用音量控制。" else "此设备当前没有可用的立体声播放。")
             if (current.stopping) backend.cancel(id)
             accepted
         }
@@ -261,6 +265,7 @@ internal class WindowsMediaPlatformPort(
             withTimeout(20_000) { current.starting.join() }
             controls.withLock {
                 if (current.surface != null) current.surface!!.close() else stopNative(current)
+                surfacePanelMutable.value = null
                 current.stream?.closed()
                 if (owner === current) owner = null
                 remoteMutable.value = null

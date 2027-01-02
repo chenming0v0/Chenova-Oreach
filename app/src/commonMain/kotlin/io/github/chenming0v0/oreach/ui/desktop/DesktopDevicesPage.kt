@@ -25,6 +25,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,63 +44,52 @@ import io.github.chenming0v0.oreach.ui.integration.*
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun DeviceTags(model: DesktopModel, device: DesktopDevice, showCount: Boolean = false, modifier: Modifier = Modifier) {
+fun DeviceTags(model: DesktopModel, device: DesktopDevice, showCount: Boolean = false,
+    modifier: Modifier = Modifier, showSession: Boolean = false) {
     val c = OreachTheme.colors
-    val keys = device.via.filter { model.srcOk(it) }.distinct()
-    val tags: @Composable () -> Unit = {
+    FlowRow(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (showCount) DTxt("设备来源", color = c.onSurface2, size = 13.sp, maxLines = 1)
         if (device.local) DTag("本机", c.primary)
-        keys.forEach { key ->
-            val (label, color) = when (key) {
-                "official" -> "官方" to c.srcOfficial
-                "ts" -> "TS" to c.srcTs
-                else -> (model.servers.firstOrNull { "server:" + it.id == key }?.name ?: "自有") to c.srcServer
-            }
-            if (showCount) DeviceHeaderTag(label, color) else DTag(label, color)
-        }
-    }
-    if (showCount) {
-        FlowRow(
-            modifier,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            DTxt("绑定了 ${device.via.size} 个账号", color = c.onSurface2, size = 13.sp, maxLines = 1)
-            tags()
-        }
-    } else {
-        Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            tags()
-        }
+        if (showSession) DTag(if (model.snapshot.mode == UiSessionMode.View) "观看中" else "远控中", c.primary)
+        model.boundKeys(device).forEach { key -> DeviceSourceTag(model, key) }
     }
 }
 
 @Composable
-private fun DeviceHeaderTag(label: String, color: Color) {
-    Box(
-        Modifier.heightIn(min = 20.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(color.copy(alpha = 0.15f))
-            .padding(horizontal = 7.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        DTxt(label, color = color, size = 11.5.sp, weight = FontWeight.Medium)
+internal fun DeviceSourceTag(model: DesktopModel, key: String) {
+    val c = OreachTheme.colors
+    val color = when (key) {
+        "official" -> c.srcOfficial
+        "ts" -> c.srcTs
+        else -> c.srcServer
     }
+    DTag(model.sourceLabel(key), color)
 }
 
 @Composable
 fun AllDevicesPage(model: DesktopModel) {
     val c = OreachTheme.colors
-    val devs = model.visibleDevices()
+    var query by rememberSaveable { mutableStateOf("") }
+    val devs = model.searchDevices(query)
     val scroll = androidx.compose.foundation.rememberScrollState()
     LoadDevicePages(model.snapshot, model.actions, scroll, model.view == DesktopView.All)
     DPageColumn(scroll) {
-        DPageTitle("全部设备", desktopStyle = true)
+        DPageTitle("全部设备", desktopStyle = true) {
+            if (devs.isNotEmpty() || query.isNotEmpty()) {
+                DTextField(query, { query = it }, Modifier.width(240.dp).height(38.dp), placeholder = "搜索设备名称、ID 或来源")
+            }
+        }
         if (devs.isEmpty()) {
-            EmptyHero(model)
+            if (query.isBlank()) EmptyHero(model)
+            else DTxt("没有匹配的设备", color = c.onSurface2, size = 14.sp)
             return@DPageColumn
         }
-        if (model.bannerVisible) {
+        if (model.bannerVisible && query.isBlank()) {
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -120,15 +113,17 @@ fun AllDevicesPage(model: DesktopModel) {
                 DIconButton("close", onClick = { model.bannerVisible = false }, iconSize = 18.dp, tint = c.onSurface2, label = "关闭")
             }
         }
-        val local = devs.firstOrNull { it.local } ?: model.local
-        val pcs = devs.filter { !it.local && it.os == "win" }
-        val phones = devs.filter { !it.local && it.os == "android" }
-        val other = devs.filter { !it.local && it.os !in listOf("win", "android") }
+        val pcs = devs.filter { it.os == "win" }
+        val phones = devs.filter { it.os == "android" }
+        val other = devs.filter { it.os !in listOf("win", "android") }
         val firstRowId = listOf("all-pc" to pcs, "all-phone" to phones, "all-other" to other)
             .firstNotNullOfOrNull { (group, devices) -> devices.firstOrNull()?.id?.takeUnless { model.isGroupCollapsed(group) } }
-        DeviceGroup(model, "all-pc", "电脑 ${pcs.size + 1}") {
-            DeviceRow(model, local, 0)
-            pcs.forEachIndexed { index, device -> DeviceRow(model, device, index + 1, if (device.id == firstRowId) GuideTargetIds.ALL_DEVICE_ROW else null) }
+        if (pcs.isNotEmpty()) {
+            DeviceGroup(model, "all-pc", "电脑 ${pcs.size}") {
+                pcs.forEachIndexed { index, device ->
+                    DeviceRow(model, device, index, if (device.id == firstRowId) GuideTargetIds.ALL_DEVICE_ROW else null)
+                }
+            }
         }
         if (phones.isNotEmpty()) {
             DeviceGroup(model, "all-phone", "手机与平板 ${phones.size}") {
@@ -165,10 +160,12 @@ private fun DeviceGroup(model: DesktopModel, key: String, label: String, content
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DeviceRow(model: DesktopModel, d: DesktopDevice, index: Int, guideId: String? = null) {
     val c = OreachTheme.colors
     val controlled = model.controllers(d).isNotEmpty()
+    val active = model.isMineControlled(d)
     DSurfaceRow(
         Modifier
             .fillMaxWidth()
@@ -177,21 +174,25 @@ private fun DeviceRow(model: DesktopModel, d: DesktopDevice, index: Int, guideId
             .then(if (guideId != null) Modifier.guide(guideId) else Modifier),
         enabled = !d.local,
         liftOnHover = !d.local,
-        onClick = if (d.local) null else ({ model.openDevice(d.id) }),
+        onClick = if (d.local) null else ({ model.openDevice(d.id, d) }),
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             OsSquare(d.os, d.online, 34.dp)
             Spacer(Modifier.width(12.dp))
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                DTxt(d.name, modifier = Modifier.weight(1f, fill = false), size = 15.5.sp, weight = FontWeight.Medium,
+            FlowRow(Modifier.weight(1f), itemVerticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                DTxt(d.name, size = 15.5.sp, weight = FontWeight.Medium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, color = c.onSurface)
                 DeviceTags(model, d)
             }
             Spacer(Modifier.width(12.dp))
             DTxt(
-                if (controlled) "被控中" else if (d.online) "在线" else (d.seen ?: "离线"),
-                color = if (controlled) c.primary else if (d.online) c.good else c.onSurface2,
+                when {
+                    controlled -> "被控中"
+                    active -> if (model.snapshot.mode == UiSessionMode.View) "观看中" else "远控中"
+                    else -> d.statusLabel
+                },
+                color = if (controlled || active) c.primary else if (d.online && (d.local || d.accepting == true)) c.good else c.onSurface2,
                 size = 13.sp, maxLines = 1,
             )
             Spacer(Modifier.width(12.dp))
@@ -209,7 +210,12 @@ fun OsSquare(os: String, online: Boolean, size: androidx.compose.ui.unit.Dp) {
         Modifier
             .size(size)
             .clip(RoundedCornerShape(if (size > 24.dp) 9.dp else 5.dp))
-            .background(if (os == "win" && online) Color(0xFF3482FF) else c.off),
+            .background(when {
+                !online -> c.off
+                os == "win" -> Color(0xFF3482FF)
+                os == "android" -> c.good
+                else -> c.off
+            }),
         contentAlignment = Alignment.Center,
     ) {
         DIcon(when (os) { "win" -> "win"; "android" -> "android"; else -> "devices" }, if (size > 24.dp) 16.dp else 12.dp, Color.White, 2f)
@@ -218,7 +224,7 @@ fun OsSquare(os: String, online: Boolean, size: androidx.compose.ui.unit.Dp) {
 
 @Composable
 private fun EmptyHero(model: DesktopModel) {
-    val signedIn = model.identities().isNotEmpty()
+    val signedIn = model.identities().isNotEmpty() || model.tsLoggedIn
     BoxWithConstraints(
         Modifier
             .fillMaxWidth()
@@ -242,17 +248,17 @@ private fun EmptyHero(model: DesktopModel) {
                 }
                 Column(Modifier.padding(start = 19.dp, end = 19.dp, top = 21.dp, bottom = 17.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    DTxt("还没有可控设备", color = Color.White, size = 20.sp, weight = FontWeight.SemiBold, lineHeight = 27.sp)
+                    DTxt(if (signedIn) "暂无其他设备" else "还没有可控设备", color = Color.White, size = 20.sp, weight = FontWeight.SemiBold, lineHeight = 27.sp)
                     DTxt(
-                        "登录后，你名下的设备会出现在这里。",
-                        modifier = Modifier.padding(top = 8.dp, bottom = 14.dp),
+                        if (signedIn) "在另一台设备上登录同一账号，就能在这里看到它。" else "登录后，你名下的设备会出现在这里。",
+                        modifier = Modifier.padding(top = 8.dp, bottom = if (signedIn) 0.dp else 14.dp),
                         color = Color(0xCCFFFFFF), size = 13.5.sp, lineHeight = 22.275.sp, align = androidx.compose.ui.text.style.TextAlign.Center,
                     )
-                    Box(
+                    if (!signedIn) Box(
                         Modifier
                             .fillMaxWidth()
                             .height(46.dp)
-                            .then(if (!signedIn) Modifier.guide(GuideTargetIds.WELCOME_LOGIN) else Modifier)
+                            .guide(GuideTargetIds.WELCOME_LOGIN)
                             .clip(RoundedCornerShape(16.dp))
                             .background(Color.White)
                             .clickable { model.openModal(LoginPickModal()) },
@@ -295,6 +301,7 @@ fun FavoritesPage(model: DesktopModel) {
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 model.favorites.forEachIndexed { index, fav ->
+                    val partner = model.savedDevice(fav.id) ?: return@forEachIndexed
                     DSurfaceRow(Modifier.fillMaxWidth().heightIn(min = 60.dp).prototypeEnter(index, PrototypeEnter.ListItem, fav.id)) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(
@@ -302,23 +309,22 @@ fun FavoritesPage(model: DesktopModel) {
                                 contentAlignment = Alignment.Center,
                             ) { DIcon("star", 17.dp, Color.White, 2f) }
                             Spacer(Modifier.width(12.dp))
-                            DTxt(fav.name, modifier = Modifier.weight(1f), size = 15.5.sp, weight = FontWeight.Medium,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Column(Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                DTxt(fav.name, size = 15.5.sp, weight = FontWeight.Medium,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                DeviceSourceTag(model, model.snapshot.sourceKey(partner.profileId))
+                            }
                             Box(
                                 Modifier
                                     .height(36.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(c.primary)
-                                    .clickable {
-                                        model.savedDevice(fav.id)?.let { partner ->
-                                            openAssist(model, partner.id, partner.profileId)
-                                        }
-                                    }
+                                    .clickable { model.openPartner(partner, favorite = true) }
                                     .padding(horizontal = 16.dp),
                                 contentAlignment = Alignment.Center,
                             ) { DTxt("连接", color = c.onPrimary, size = 14.sp, weight = FontWeight.Medium) }
                             Spacer(Modifier.width(12.dp))
-                            model.savedDevice(fav.id)?.let { FavoriteActions(model, it.copy(name = fav.name)) }
+                            FavoriteActions(model, partner.copy(name = fav.name))
                         }
                     }
                 }

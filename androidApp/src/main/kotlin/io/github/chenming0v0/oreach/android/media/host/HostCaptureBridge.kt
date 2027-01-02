@@ -153,8 +153,12 @@ class HostCaptureBridge internal constructor(
         if (allowInput) initialGeometryReady.await(2, TimeUnit.SECONDS)
         if (systemAudio && projection != null) {
             val capture = PlaybackCapture()
-            if (!capture.start(service, projection)) throw IllegalStateException("系统播放音频捕获不可用")
-            audio = capture
+            if (capture.start(service, projection)) {
+                audio = capture
+            } else {
+                trace.record("playback_capture_unavailable_muted")
+                audio = null
+            }
         }
         onMain {
             check(isAuthorized())
@@ -314,6 +318,7 @@ class HostCaptureBridge internal constructor(
         val current = displayManager.getDisplay(displayId)
         if (current == null) { revoke("capture_revoked"); return }
         val size = DisplayMetrics().also { current.getRealMetrics(it) }
+        if (size.widthPixels <= 0 || size.heightPixels <= 0) return
         val changed = size.widthPixels != displayWidth || size.heightPixels != displayHeight ||
             size.densityDpi != densityDpi || current.rotation != rotation || current.mode.refreshRate != sourceRefreshRate
         if (!changed) return

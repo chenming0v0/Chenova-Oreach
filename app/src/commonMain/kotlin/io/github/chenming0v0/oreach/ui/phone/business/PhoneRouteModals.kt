@@ -95,7 +95,7 @@ internal fun PhoneRouteButtons(enabled: Boolean, cancel: () -> Unit, connect: ()
 
 @Composable
 internal fun ConnectRouteModal(state: PhoneUiState, modal: PhoneModal.ConnectRoute) {
-    val target = state.resolveDevice(modal.deviceId)
+    val target = state.resolveDevice(modal.deviceId)?.takeIf { modal.target?.sameRecord(it) != false }
     val snapshot = state.snapshot
     val candidates = target?.let { snapshot.phoneRoutesFor(it) }.orEmpty()
     val lines = state.lines().filter { line -> candidates.any { it.id == line.id } }
@@ -111,20 +111,16 @@ internal fun ConnectRouteModal(state: PhoneUiState, modal: PhoneModal.ConnectRou
     }
     BusinessDialog(wide = true, onDismiss = state::pop) {
         DialogTitle("${modal.mode.label} · 选择线路")
-        val bindingCount = state.devices.firstOrNull { it.id == modal.deviceId }?.via?.size ?: 1
-        DialogDesc(target?.let { "${it.name} · 已绑定 $bindingCount 个账号 · 只显示已登录的线路" } ?: "设备已不可用", bottomPadding = 4.dp)
+        DialogDesc(target?.let { "${it.name} · 当前来源 ${snapshot.phoneSourceLabel(it.profileId)}" } ?: "设备已不可用", bottomPadding = 4.dp)
         DialogBody {
             if (busy) Box(Modifier.fillMaxWidth().guide(GuideTargetIds.PICK_LOADING)) { WaitingBox("正在查询可用线路…") }
-            lines.groupBy { it.srcKey }.entries.forEachIndexed { groupIndex, (source, group) ->
-                Column(if (groupIndex == 0 && !busy && availableIds.isNotEmpty()) Modifier.guide(GuideTargetIds.PICK_GROUP) else Modifier) {
-                    OptGroup(group.first().src.label.ifEmpty { "直连" }, state.accountName(source))
-                    group.forEachIndexed { index, line ->
-                        key(line.id) {
-                            val selected = line.ok && modal.pick == line.id
-                            LineOption(state, line, selected, tag = "最快".takeIf { line.id == fastest }, tagColor = OreachTheme.colors.good,
-                                modifier = (if (selected && !busy) Modifier.guide(GuideTargetIds.PICK_SELECTED) else Modifier)
-                                    .prototypeEnter(index, PrototypeEnter.DialogItem)) { modal.pick = line.id }
-                        }
+            Column(if (!busy && availableIds.isNotEmpty()) Modifier.guide(GuideTargetIds.PICK_GROUP) else Modifier) {
+                lines.forEachIndexed { index, line ->
+                    key(line.id) {
+                        val selected = line.ok && modal.pick == line.id
+                        LineOption(state, line, selected, tag = "最快".takeIf { line.id == fastest }, tagColor = OreachTheme.colors.good,
+                            modifier = (if (selected && !busy) Modifier.guide(GuideTargetIds.PICK_SELECTED) else Modifier)
+                                .prototypeEnter(index, PrototypeEnter.DialogItem)) { modal.pick = line.id }
                     }
                 }
             }
@@ -154,26 +150,29 @@ internal fun ConnectRouteModal(state: PhoneUiState, modal: PhoneModal.ConnectRou
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DeviceInfoModal(state: PhoneUiState, modal: PhoneModal.DeviceInfo) {
-    val device = state.devices.firstOrNull { it.id == modal.deviceId }
-    val saved = state.resolveDevice(modal.deviceId)
-    val colors = OreachTheme.colors
+    val c = OreachTheme.colors
+    val device = state.devices.singleOrNull { it.id == modal.deviceId && !it.local }
+    val saved = device?.let { state.resolveDevice(it.id) }
+    val canRevoke = saved != null && state.snapshot.deviceRevocationTarget(saved.trustKey) != null
     val platform = when (device?.platform) { "windows" -> "Windows"; "android" -> "Android"; else -> "系统未提供" }
     BusinessDialog(onDismiss = state::pop) {
         DialogTitle(device?.name ?: saved?.name ?: "设备不可用")
         DialogDesc(if (device == null) platform else "$platform · ${if (device.online) "在线" else device.seen ?: "离线"}")
         DialogBody {
-            if (saved != null) {
+            if (device != null && saved != null) {
                 val address = state.snapshot.tailnetAddress(saved.id, saved.profileId)
-                DialogRow(if (address == null) "设备 ID" else "Tailnet IP", address ?: saved.id)
-                val keys = device?.let(state::boundKeys) ?: listOf(state.snapshot.sourceKey(saved.profileId))
-                DialogSection("绑定账号 ${keys.size}")
+                if (saved.profileId != TAILSCALE_IDENTITY || address == null) DialogRow("设备 ID", saved.id)
+                if (address != null) DialogRow("Tailnet IP", address)
+                val keys = state.boundKeys(device)
+                DialogSection("设备来源 ${keys.size}")
                 keys.forEach { key ->
-                    val kind = when (key) { "official" -> SourceKind.Official; "ts" -> SourceKind.Tailscale; else -> SourceKind.Server }
-                    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        PhoneTag(if (kind == SourceKind.Server) state.snapshot.phoneSourceLabel(saved.profileId) else kind.short, sourceColor(kind, colors))
+                    FlowRow(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 24.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically) {
+                        PhoneDeviceSourceTag(state.snapshot, key)
                         PText(state.accountName(key).ifBlank { "未登录" }, PhoneType.body)
                     }
                 }
@@ -182,10 +181,24 @@ internal fun DeviceInfoModal(state: PhoneUiState, modal: PhoneModal.DeviceInfo) 
         }
         DialogButtons {
             if (saved != null) PhoneButton("重命名", Modifier.weight(1f), primary = false) {
+                if (state.top() !== modal || state.resolveDevice(modal.deviceId)?.sameRecord(saved) != true) return@PhoneButton
                 if (saved.profileId != null && saved.profileId != TAILSCALE_IDENTITY) state.push(PhoneModal.RenameDevice(saved.profileId, saved.id, saved.name))
                 else state.toast("请在设备或 Tailnet 管理端更改名称")
             }
             PhoneButton("完成", Modifier.weight(1f), onClick = state::pop)
+        }
+        if (saved != null && canRevoke) {
+            DialogButtons(top = 12.dp) {
+                PhoneButton(
+                    "删除设备",
+                    Modifier.weight(1f),
+                    background = c.poor.copy(alpha = 0.14f),
+                    textColor = c.poor,
+                ) {
+                    if (state.top() !== modal || state.resolveDevice(modal.deviceId)?.sameRecord(saved) != true) return@PhoneButton
+                    state.requestDeviceRevocation(saved.trustKey)
+                }
+            }
         }
     }
 }
@@ -217,7 +230,7 @@ internal fun RenameDeviceModal(state: PhoneUiState, modal: PhoneModal.RenameDevi
 internal fun ConnectModal(state: PhoneUiState, modal: PhoneModal.Connect) {
     val snapshot = state.snapshot
     val colors = OreachTheme.colors
-    val error = snapshot.phoneConnectError(modal.error)
+    val error = snapshot.phoneConnectError(modal.error, modal.accountDevice)
     BusinessDialog(onDismiss = state::pop) {
         DialogTitle(if (modal.cancelling) "正在停止连接" else if (snapshot.streaming) "已连接" else if (modal.fail) "连接失败" else "正在连接")
         DialogDesc("${modal.targetName} · 经 ${modal.path.name}（${modal.path.label}）")
@@ -244,18 +257,20 @@ internal fun ConnectModal(state: PhoneUiState, modal: PhoneModal.Connect) {
         }
         DialogButtons {
             PhoneButton(if (snapshot.streaming) "断开" else if (modal.fail) "关闭" else "取消", Modifier.weight(1f), primary = false, onClick = state::pop)
-            if (modal.fail) {
+            if (modal.fail && modal.target?.let { state.resolveDevice(it.trustKey)?.sameRecord(it) } == true) {
                 val notice = snapshot.media.notice ?: snapshot.connection.notice
                 val retryLabel = when (notice?.takeIf { it.message == error }?.code) {
                     "route_expired", "authorization_expired", "session_expired" -> "重新查询线路"
                     else -> "切换线路"
                 }
-                PhoneButton(retryLabel, Modifier.weight(1f), enabled = !modal.pending) { state.failSwitch(modal.deviceId, modal.mode) }
+                PhoneButton(retryLabel, Modifier.weight(1f), enabled = !modal.pending) {
+                    if (state.top() === modal) state.failSwitch(modal.deviceId, modal.mode)
+                }
             }
         }
     }
 }
 
 /** 正常回收产生的连接取消提示不能覆盖媒体启动的实际失败。 */
-internal fun UiSnapshot.phoneConnectError(actionError: String? = null): String? =
-    actionError ?: media.notice?.message ?: connection.notice?.message
+internal fun UiSnapshot.phoneConnectError(actionError: String? = null, accountDevice: Boolean = false): String? =
+    actionError ?: media.notice?.message ?: if (accountDevice) deviceConnectionFailure() else connection.notice?.message

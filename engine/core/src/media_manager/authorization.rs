@@ -219,6 +219,17 @@ pub struct ManualMediaInvitation {
     expected_peer: [u8; 32],
 }
 impl ManualMediaInvitation {
+    fn require_remote(identity: &Identity, expected_peer: [u8; 32]) -> MediaResult<()> {
+        if identity.public_key() == expected_peer {
+            return Err(failure(
+                MediaErrorCode::Unauthorized,
+                MediaStage::Authorization,
+                "不能远控本机",
+            ));
+        }
+        Ok(())
+    }
+
     pub fn create(
         identity: Identity,
         bind: SocketAddr,
@@ -233,6 +244,7 @@ impl ManualMediaInvitation {
                 "尚未明确批准媒体邀请",
             ));
         }
+        Self::require_remote(&identity, expected_peer)?;
         Ok(Self {
             listener: DirectListener::bind_with_grant_profile(
                 identity,
@@ -271,6 +283,7 @@ impl ManualMediaInvitation {
                 "尚未明确批准媒体连接",
             ));
         }
+        Self::require_remote(&identity, expected_peer)?;
         let direct = DirectSession::connect_with_grant_profile_cancellable(
             identity,
             invite,

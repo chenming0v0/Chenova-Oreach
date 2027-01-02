@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Tailnet媒体批准；身份来自原生netmap及实际连接源，JSON不能构造授权。
+pub(crate) mod bindings;
 mod bootstrap;
 pub(crate) mod control;
 mod handshake;
@@ -72,6 +73,8 @@ enum Input {
         port: Option<u16>,
         #[serde(default)]
         same_account_only: bool,
+        #[serde(default)]
+        identity_only: bool,
     },
     Sessions,
     Get {
@@ -106,12 +109,21 @@ impl crate::Engine {
             Input::Listen {
                 port,
                 same_account_only,
-            } => self.tailnet_media.listen(
-                self.tunnel.runtime()?,
-                port.unwrap_or(DEFAULT_PORT),
-                self.media_manager()?,
-                same_account_only,
-            ),
+                identity_only,
+            } => {
+                let manager = if identity_only {
+                    None
+                } else {
+                    Some(self.media_manager()?)
+                };
+                self.tailnet_media.listen(
+                    self.tunnel.runtime()?,
+                    port.unwrap_or(DEFAULT_PORT),
+                    manager,
+                    same_account_only,
+                    identity_only,
+                )
+            }
             Input::Sessions => Ok(self.tailnet_media.list()),
             Input::Get { session_id } => Ok(self.tailnet_media.get(&session_id)?.view()),
             Input::Accept {

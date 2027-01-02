@@ -40,7 +40,12 @@ fun DesktopRoot(engine: EnginePort, secrets: SecretStore, officialServer: Server
     OreachTheme(dark = model.dark, popupHost = !snapshot.hostProtected) {
         CompositionLocalProvider(LocalOfficialQrLogin provides runtime.officialQrLogin) {
             DesktopApp(model, titleDragArea, protectionSnapshot = snapshot,
-                sessionContent = { mounts.desktopSession(UiSessionMount(snapshot, runtime, mediaContent, { model.endSession() })) },
+                sessionContent = {
+                    CompositionLocalProvider(LocalRemoteTitleDragArea provides titleDragArea) {
+                        mounts.desktopSession(UiSessionMount(snapshot, runtime, mediaContent, { model.endSession() },
+                            onRetry = model.pendingRetry(snapshot.remotePendingConnection)))
+                    }
+                },
                 guideContent = if (mounts.desktopGuide != null) { { mounts.desktopGuide.invoke(UiGuideMount(snapshot, model.guideScreen.name, model.guideReplay) { screen ->
                     model.view = when (screen) { "Servers" -> DesktopView.Servers; "Assist" -> DesktopView.Assist
                         "Settings" -> DesktopView.Settings; else -> DesktopView.All }

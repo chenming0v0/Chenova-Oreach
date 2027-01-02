@@ -23,7 +23,14 @@ internal class TailnetHostStore(private val engine: EnginePort) {
             state = TailnetHostState()
             return
         }
-        if (!hostAvailable) return
+        if (!hostAvailable) {
+            try {
+                request("""{"op":"listen","same_account_only":true,"identity_only":true}""")
+                state = TailnetHostState()
+            } catch (cancelled: CancellationException) { throw cancelled
+            } catch (error: Exception) { state = TailnetHostState(notice = noticeFor(error)) }
+            return
+        }
         try {
             if (!state.listening) {
                 val listening = request("""{"op":"listen","same_account_only":true}""")

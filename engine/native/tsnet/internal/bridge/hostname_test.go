@@ -34,3 +34,20 @@ func TestOreachHostname(t *testing.T) {
 		}
 	}
 }
+
+func TestIsLegacyWindowsHostname(t *testing.T) {
+	for hostname, want := range map[string]bool{
+		"oreach-windows":         true,
+		"oreach-windows-mofo":    true,
+		"OREACH-WINDOWS-MOFO":    true,
+		" oreach-windows-mofo. ": true,
+		"oreach-HEI1491-mofo":    false,
+		"oreach-windows-2-mofo":  false,
+		"my-pc-mofo":             false,
+		"":                       false,
+	} {
+		if got := isLegacyWindowsHostname(hostname); got != want {
+			t.Errorf("isLegacyWindowsHostname(%q) = %v, want %v", hostname, got, want)
+		}
+	}
+}

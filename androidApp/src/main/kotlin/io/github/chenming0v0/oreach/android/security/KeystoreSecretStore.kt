@@ -12,6 +12,7 @@ import io.github.chenming0v0.oreach.SecretStore
 import java.io.File
 import java.security.KeyStore
 import java.security.MessageDigest
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -25,6 +26,11 @@ class KeystoreSecretStore(context: Context) : SecretStore {
     override fun read(key: String): String? {
         val file = fileFor(key)
         if (!file.baseFile.exists() && !File(file.baseFile.path + ".bak").exists()) return null
+        if (guarded { keyMissing() }) {
+            // Android Keystore 密钥已丢失，旧密文无法解密；清理孤立密文以便重新生成身份和登录。
+            guarded { wipeOrphans() }
+            return null
+        }
         return guarded {
             val packed = file.readFully()
             check(packed.size >= 29 && packed[0] == 1.toByte())
@@ -33,7 +39,12 @@ class KeystoreSecretStore(context: Context) : SecretStore {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, secret, GCMParameterSpec(128, packed.copyOfRange(1, 13)))
             cipher.updateAAD(key.toByteArray(Charsets.UTF_8))
-            cipher.doFinal(packed.copyOfRange(13, packed.size)).toString(Charsets.UTF_8)
+            try {
+                cipher.doFinal(packed.copyOfRange(13, packed.size)).toString(Charsets.UTF_8)
+            } catch (_: AEADBadTagException) {
+                deleteAtomicFileAndVerify(file)
+                null
+            }
         }
     }
 
@@ -41,8 +52,8 @@ class KeystoreSecretStore(context: Context) : SecretStore {
     override fun write(key: String, value: String) = guarded {
         check(directory.isDirectory || directory.mkdirs())
         val secret = (keyStore.getKey(KEY_ALIAS, null) as? SecretKey) ?: run {
-            // 存在旧密文时不能静默更换密钥，否则会丢失设备身份。
-            check(directory.listFiles().isNullOrEmpty())
+            // 密钥缺失时旧密文已不可解密，清理残留文件后重建密钥以恢复存储能力。
+            wipeOrphans()
             KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
                 init(KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                     .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -67,6 +78,21 @@ class KeystoreSecretStore(context: Context) : SecretStore {
 
     @Synchronized
     override fun delete(key: String) = guarded { deleteAtomicFileAndVerify(fileFor(key)) }
+
+    @Synchronized
+    fun reset() = guarded {
+        if (keyStore.containsAlias(KEY_ALIAS)) keyStore.deleteEntry(KEY_ALIAS)
+        wipeOrphans()
+    }
+
+    private fun keyMissing(): Boolean = !keyStore.containsAlias(KEY_ALIAS)
+
+    private fun wipeOrphans() {
+        val files = directory.listFiles() ?: return
+        files.forEach { file ->
+            check(!file.exists() || file.delete()) { "安全存储残留文件删除失败" }
+        }
+    }
 
     private fun fileFor(key: String): AtomicFile {
         require(key.isNotBlank()) { "安全存储键不能为空" }

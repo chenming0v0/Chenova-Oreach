@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.chenming0v0.oreach.domain.*
+import io.github.chenming0v0.oreach.ui.integration.tailscaleDisplayName
 import top.yukonga.miuix.kmp.basic.Text
 
 /** 平台在稳定位置挂载真实Canvas/Surface；窗口与权限对象始终由平台port持有。 */
@@ -56,7 +57,7 @@ internal fun MediaSessionPanel(state: MediaUiState, store: MediaStore, content: 
     Section("远控 · ${state.phase.label}") {
         state.authorization?.let { auth ->
             Hint(if (auth.role == MediaRole.Host) "被控端 · 共享本机屏幕" else "控制端 · 查看伙伴设备")
-            if (auth.source == MediaAuthorizationSource.Tailscale) Hint("真实 Tailnet · ${auth.tailnet?.peerName.orEmpty()}")
+            if (auth.source == MediaAuthorizationSource.Tailscale) Hint("真实 Tailnet · ${auth.tailnet?.peerName?.let(::tailscaleDisplayName).orEmpty()}")
             SelectableValue(if (auth.source == MediaAuthorizationSource.Tailscale) "Tailnet stable peer ID" else "已认证伙伴", auth.peerDeviceId)
             Hint("授权会话：${auth.sessionId}")
             if (state.phase in listOf(MediaPhase.Authorized, MediaPhase.AwaitingPermission)) Hint("授权已建立，正在准备媒体。")

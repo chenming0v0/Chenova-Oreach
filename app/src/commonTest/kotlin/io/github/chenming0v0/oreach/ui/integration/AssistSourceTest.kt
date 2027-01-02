@@ -65,6 +65,31 @@ class AssistSourceTest {
         assertTrue(issued.recentDevices().isEmpty())
     }
 
+    @Test fun bothLibrariesExcludeLocalAliasesAndKeepSameNumberPartnersScopedToEachService() = runTest {
+        val own = saved.copy(id = home.deviceId)
+        val ownNode = saved.copy(id = requireNotNull(base.tailscale.selfId), profileId = TAILSCALE_IDENTITY)
+        val localNumber = saved.copy(id = "456789012")
+        val partner = saved.copy(name = "同名伙伴", ownerAccount = home.accountId, ownerInstance = home.instanceId)
+        val official = base.account.controls.getValue("official")
+        val other = partner.copy(profileId = official.profileId, ownerAccount = official.accountId,
+            ownerInstance = official.instanceId, lastConnectedAt = 999_500L)
+        val value = base.copy(localAssistIds = mapOf(home.assistOwner() to localNumber.id),
+            library = DeviceLibraryState(listOf(own, ownNode, localNumber, partner, other)))
+        val desktop = DesktopModel().apply { applySnapshot(value) }
+        val phone = PhoneUiState(this).apply { applySnapshot(value) }
+        val favorites = setOf(partner.trustKey, other.trustKey)
+        val recent = listOf(other.trustKey, partner.trustKey)
+        assertEquals(favorites, desktop.favorites.map { it.id }.toSet())
+        assertEquals(favorites, phone.favorites.map { it.id }.toSet())
+        assertEquals(recent, desktop.recent.map { it.deviceId })
+        assertEquals(recent, phone.recent.map { it.deviceId })
+        for (record in listOf(own, ownNode, localNumber)) {
+            phone.openPartnerRecord(record, favorites = true)
+            phone.openPartnerRecord(record, favorites = false)
+        }
+        assertNull(phone.top())
+    }
+
     @Test fun staleRecordsNeverReuseTheSameProfileAfterReplacement() {
         val record = saved.copy(ownerInstance = home.instanceId, ownerAccount = home.accountId)
         val snapshot = base.copy(library = DeviceLibraryState(listOf(record)))

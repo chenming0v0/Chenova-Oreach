@@ -21,7 +21,7 @@ data class ServerProfile(
     val pinned: Boolean get() = fingerprint.isNotEmpty()
 }
 
-internal fun normalizeOrigin(input: String): String {
+fun normalizeOrigin(input: String): String {
     val match = Regex("""^https://(\[[0-9a-fA-F:]+]|[A-Za-z0-9.-]+)(?::([0-9]{1,5}))?/?$""",
         RegexOption.IGNORE_CASE).matchEntire(input.trim()) ?: throw InputFailure("invalid_input")
     val host = match.groupValues[1].lowercase()

@@ -38,12 +38,15 @@ class MainActivity : ComponentActivity() {
     private lateinit var permissions: SessionPermissions
     private lateinit var noticeView: TextView
     private lateinit var noticeRow: LinearLayout
+    private lateinit var noticeSettings: Button
     private val applicationState get() = application as OreachApplication
     private lateinit var pipWindow: io.github.chenming0v0.oreach.android.media.AndroidPipWindow
     internal lateinit var sessionWindow: AndroidSessionWindow
         private set
     private var pictureInPicture = false
-    private var noticeVisible = false
+    private data class LocalNotice(val message: String, val permission: Boolean)
+    private var localNotice: LocalNotice? = null
+    private var visibleServiceNotice: String? = null
     private val runtimeWindow = Any()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -52,7 +55,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         pipWindow = io.github.chenming0v0.oreach.android.media.AndroidPipWindow(this)
         applicationState.mediaPort.pip.attach(pipWindow)
-        permissions = SessionPermissions(this, ::showNotice)
+        permissions = SessionPermissions(this) { message ->
+            localNotice = LocalNotice(message, permission = true)
+            renderNotice()
+        }
         applicationState.runtimeOwner.attachUi(runtimeWindow)
         val root = FrameLayout(this)
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -72,15 +78,18 @@ class MainActivity : ComponentActivity() {
         }
         noticeRow.addView(noticeView)
         val noticeActions = LinearLayout(this).apply { gravity = Gravity.END }
-        noticeActions.addView(Button(this).apply {
+        noticeSettings = Button(this).apply {
             setText(R.string.app_settings)
+            visibility = View.GONE
             setOnClickListener {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                dismissNotice()
             }
-        })
+        }
+        noticeActions.addView(noticeSettings)
         noticeActions.addView(Button(this).apply {
             text = "关闭"
-            setOnClickListener { noticeVisible = false; noticeRow.visibility = View.GONE }
+            setOnClickListener { dismissNotice() }
         })
         noticeRow.addView(noticeActions)
         captureControls = io.github.chenming0v0.oreach.android.media.AndroidCaptureControls(this, applicationState.media, ::showNotice)
@@ -146,7 +155,7 @@ class MainActivity : ComponentActivity() {
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                applicationState.sessions.notice.collect { message -> if (message != null) showNotice(message) }
+                applicationState.sessions.notice.collect { renderNotice() }
             }
         }
     }
@@ -162,9 +171,23 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showNotice(message: String) {
+        localNotice = LocalNotice(message, permission = false)
+        renderNotice()
+    }
+
+    private fun dismissNotice() {
+        visibleServiceNotice?.let { applicationState.sessions.consumeNotice(it) }
+        localNotice = null
+        renderNotice()
+    }
+
+    private fun renderNotice() {
+        // 页面提示优先。关闭时只消费已展示的服务错误，保留同时到达的新错误。
+        visibleServiceNotice = if (localNotice == null) applicationState.sessions.notice.value else null
+        val message = localNotice?.message ?: visibleServiceNotice
         noticeView.text = message
-        noticeVisible = true
-        noticeRow.visibility = if (pictureInPicture) View.GONE else View.VISIBLE
+        noticeSettings.visibility = if (localNotice?.permission == true) View.VISIBLE else View.GONE
+        noticeRow.visibility = if (!pictureInPicture && message != null) View.VISIBLE else View.GONE
     }
 
     override fun onStart() {
@@ -206,7 +229,7 @@ class MainActivity : ComponentActivity() {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         pictureInPicture = isInPictureInPictureMode
         applicationState.mediaPort.pip.modeChanged(pipWindow, pictureInPicture)
-        noticeRow.visibility = if (!pictureInPicture && noticeVisible) View.VISIBLE else View.GONE
+        renderNotice()
         sessionWindow.pictureInPictureChanged(pictureInPicture)
     }
 

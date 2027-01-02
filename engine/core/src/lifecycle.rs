@@ -44,7 +44,7 @@ pub fn listener(mut mini: MiniBackend, snapshot: Snapshot) -> Result<Worker> {
         .map_err(|_| Error::io())?;
     Ok(Worker {
         cancel,
-        transport_cancel,
+        transport_cancel: transport_cancel.into(),
         commands,
         join,
     })
@@ -100,7 +100,7 @@ pub fn connector(
     Ok((
         Worker {
             cancel,
-            transport_cancel,
+            transport_cancel: transport_cancel.into(),
             commands,
             join,
         },

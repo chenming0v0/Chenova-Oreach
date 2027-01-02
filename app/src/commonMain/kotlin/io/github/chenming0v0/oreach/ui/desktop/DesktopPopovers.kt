@@ -148,7 +148,7 @@ private fun ScreenMenu(model: DesktopModel) {
     PopHead("无线副屏", LocalDesktopVirtualDisplayStatus.current ?: "等待 Windows 上报超级屏状态")
     PopEmpty("在手机上连接这台电脑，打开「显示」并选择「超级屏」。")
     Row(Modifier.fillMaxWidth().padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        DTxt("可连接设备", Modifier.weight(1f), size = 13.sp, color = OreachTheme.colors.onSurface2)
+        DTxt("移动设备", Modifier.weight(1f), size = 13.sp, color = OreachTheme.colors.onSurface2)
         DIconButton("refresh", iconSize = 16.dp, label = "刷新设备",
             onClick = if (model.snapshot.account.busy) null else ({ model.perform(UiAction.RefreshAccounts) }))
     }
@@ -170,7 +170,7 @@ private fun ScreenDeviceRow(model: DesktopModel, d: DesktopDevice, online: Boole
     val c = OreachTheme.colors
     val media = model.snapshot.media
     val connected = media.authorization?.let {
-        it.role == MediaRole.Host && it.peerDeviceId == d.did && it.profileId == d.profileId
+        it.role == MediaRole.Host && it.targetDevice().trustKey in d.memberKeys
     } == true
     val status = when {
         connected && media.streamConfiguration.currentStream?.displays?.superScreenActive == true -> "超级屏使用中"
@@ -179,14 +179,17 @@ private fun ScreenDeviceRow(model: DesktopModel, d: DesktopDevice, online: Boole
         else -> "离线"
     }
     DHoverBox(
-        Modifier.fillMaxWidth().height(38.dp),
+        Modifier.fillMaxWidth().heightIn(min = 38.dp),
         shape = RoundedCornerShape(9.dp),
         enabled = false,
         onClick = null,
     ) {
-        Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             DIcon("android", 18.dp, if (online) c.onSurface else c.onSurface3, 1.8f)
-            DTxt(d.name, modifier = Modifier.weight(1f), color = if (online) c.onSurface else c.onSurface3, size = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                DTxt(d.name, color = if (online) c.onSurface else c.onSurface3, size = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                DeviceTags(model, d)
+            }
             DTxt(status, color = if (connected) c.good else c.onSurface2, size = 12.5.sp)
         }
     }
@@ -293,11 +296,15 @@ private fun MainMenu(model: DesktopModel) {
 
 @Composable
 private fun DeviceMenu(model: DesktopModel, deviceId: String?) {
-    val d = model.device(deviceId) ?: return
-    PopoverItem("refresh", "刷新") {
+    val d = model.visibleDevices().singleOrNull { it.id == deviceId && !it.local } ?: return
+    val refreshing = if (d.tailnetNode) model.snapshot.tailscale.busy else model.snapshot.account.busy
+    PopoverItem("refresh", "刷新", enabled = !refreshing) {
         model.popover = null
-        model.perform(UiAction.RefreshAccounts) { result ->
-            if (result !is UiResult.Unavailable) model.savedDevice(d.id)?.let { model.perform(UiAction.Discover(it)) }
+        val refresh = if (d.tailnetNode) UiAction.InitializeTailscale else UiAction.RefreshAccounts
+        model.perform(refresh) { result ->
+            if (result is UiResult.Unavailable || model.view != DesktopView.Device(d.id) || model.snapshot.media.retainsResources) return@perform
+            val current = model.visibleDevices().singleOrNull { it.sameIdentity(d) } ?: return@perform
+            model.controlTarget(current)?.let { model.perform(UiAction.Discover(it)) }
         }
     }
     PopoverItem("info", "设备详情") { model.openModal(DeviceInfoModal(d.id)) }

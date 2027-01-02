@@ -200,11 +200,19 @@ class MediaCoordinator(
     }
 
     private suspend fun poll(ticket: Long, attempt: StreamStartAttempt?) {
+        var pollStartedNanos = System.nanoTime()
         try {
             while (ticket == epoch.get()) {
                 val id = authorization ?: return
                 val view = bindings.status(id)
                 mutable.update { it.copy(invitation = view.invitation.orEmpty()) }
+                if (state.value.mediaId == 0L) {
+                    if (state.value.host && state.value.phase == "awaiting_permission") {
+                        pollStartedNanos = System.nanoTime()
+                    } else if ((System.nanoTime() - pollStartedNanos) > 75_000_000_000L) {
+                        error("timeout: 建立媒体连接超时，请重试")
+                    }
+                }
                 when (view.phase) {
                     MediaAuthorizationPhase.FAILED -> error(view.failure ?: "媒体认证失败")
                     MediaAuthorizationPhase.CANCELLED -> error("cancelled: 媒体认证已取消")
@@ -435,32 +443,43 @@ class MediaCoordinator(
             val before = state.value
             if (lease == null && capture == null) { mutable.update { it.copy(phase = "closed") }; return@cleanup }
             mutable.update { it.copy(phase = "stopping") }
-            capture?.interrupt()
-            if (before.captureId != 0L) objects.remove(before.captureId)
-            if (before.mediaId != 0L) {
-                productionInput.serialized { native.request("media.stop", target(before.mediaId, before.generation)) }
-                withTimeout(20_000) {
-                    while (JSONObject(native.request("media.snapshot", target(before.mediaId, before.generation))).getString("phase") != "closed") delay(50)
+            try {
+                capture?.interrupt()
+                if (before.captureId != 0L) runCatching { objects.remove(before.captureId) }
+                if (before.mediaId != 0L) {
+                    runCatching {
+                        productionInput.serialized { native.request("media.stop", target(before.mediaId, before.generation)) }
+                        withTimeout(20_000) {
+                            while (JSONObject(native.request("media.snapshot", target(before.mediaId, before.generation))).getString("phase") != "closed") delay(50)
+                        }
+                    }.onFailure { diagnostics.record("remote.media.cleanup_error session=$serial stage=media_stop code=${it.diagnosticFailure()}", durable = true) }
                 }
-            }
-            authorization?.let { bindings.release(it) }
-            capture?.stopAndJoin()
-            if (before.captureId != 0L) check(objects.remove(before.captureId)) { "busy: 采集引用仍在回收" }
-            synchronized(surfaceMonitor) {
-                // 覆盖 stop 与 registerSurfaceFor 并发时，停止信号之后才完成的登记。
-                playbackVolume.clear()
-                audioSurface?.let(NativeBridge::unbindStreamAudio); audioSurface = null
-                if (surface != 0L) {
-                    check(objects.remove(surface)) { "busy: 画面引用仍在回收" }
-                    surface = 0
+                authorization?.let { authId ->
+                    runCatching { bindings.release(authId) }
+                        .onFailure { diagnostics.record("remote.media.cleanup_error session=$serial stage=bindings_release code=${it.diagnosticFailure()}", durable = true) }
                 }
+                capture?.let { bridge ->
+                    runCatching { bridge.stopAndJoin() }
+                        .onFailure { diagnostics.record("remote.media.cleanup_error session=$serial stage=capture_join code=${it.diagnosticFailure()}", durable = true) }
+                }
+                if (before.captureId != 0L) runCatching { objects.remove(before.captureId) }
+                synchronized(surfaceMonitor) {
+                    // 覆盖 stop 与 registerSurfaceFor 并发时，停止信号之后才完成的登记。
+                    playbackVolume.clear()
+                    audioSurface?.let(NativeBridge::unbindStreamAudio); audioSurface = null
+                    if (surface != 0L) {
+                        runCatching { objects.remove(surface) }
+                        surface = 0
+                    }
+                }
+            } finally {
+                authorization = null; capture = null; streamAttempt = null
+                if (foreground) { sessions().releaseMedia(); foreground = false }
+                runCatching { lease?.close() }; lease = null
+                diagnostics.record("remote.media.closed session=$serial frames=${before.presented}", durable = true)
+                mutable.update { it.copy(phase = "closed", authorization = null, mediaId = 0, generation = 0, captureId = 0, invitation = "",
+                    detail = "已停止；重试请重新确认身份并授权") }
             }
-            authorization = null; capture = null; streamAttempt = null
-            if (foreground) { sessions().releaseMedia(); foreground = false }
-            lease?.close(); lease = null
-            diagnostics.record("remote.media.closed session=$serial frames=${before.presented}", durable = true)
-            mutable.update { it.copy(phase = "closed", authorization = null, mediaId = 0, generation = 0, captureId = 0, invitation = "",
-                detail = "已停止；重试请重新确认身份并授权") }
         } }
     }
     internal fun authorizationForVerification(): ULong? = authorization

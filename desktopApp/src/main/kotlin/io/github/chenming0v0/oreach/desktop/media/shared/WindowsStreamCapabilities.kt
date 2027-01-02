@@ -34,9 +34,9 @@ internal object WindowsStreamCapabilities {
         val sizes = listOfNotNull(size?.takeIf { it.valid }, StreamResolution.compatibility) +
             hostCodecs.map { StreamResolution(it.getValue("max_width").jsonPrimitive.int, it.getValue("max_height").jsonPrimitive.int) }.filter { it.valid }
         val evidence = sizes.distinct().flatMap(StreamConfigurationPolicy::modesFor).flatMap { mode ->
-            val hostCodec = matchingCodec(if (size == null) hostCodecs else hostCodecs.filter {
+            val hostCodec = (if (size == null) null else matchingCodec(hostCodecs.filter {
                 it.getValue("max_width").jsonPrimitive.int == mode.width && it.getValue("max_height").jsonPrimitive.int == mode.height
-            }, mode)
+            }, mode)) ?: matchingCodec(hostCodecs, mode)
             val clientCodec = clientCodecs.firstOrNull { clientModeReason(it, mode) == null }
                 ?: clientCodecs.firstOrNull { it.text("implementation") == configProbeImplementation }
                 ?: clientCodecs.firstOrNull { it.text("implementation") == sampleProbeImplementation }

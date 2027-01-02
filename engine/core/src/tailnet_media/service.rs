@@ -16,6 +16,19 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+struct ResetStopping<'a>(&'a AtomicBool);
+impl Drop for ResetStopping<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
 pub(crate) struct Entry {
     pub channel: Arc<Channel>,
     pub session: Mutex<Option<Arc<Session>>>,
@@ -23,28 +36,85 @@ pub(crate) struct Entry {
 }
 impl Entry {
     pub fn view(&self) -> Value {
-        self.session
-            .lock()
-            .unwrap()
+        lock(&self.session)
             .as_ref()
-            .map_or_else(|| self.initial.lock().unwrap().clone(), |s| s.view())
+            .map_or_else(|| lock(&self.initial).clone(), |s| s.view())
+    }
+    pub(super) fn attach(&self, session: Arc<Session>) -> Result<()> {
+        // 和 finish 按相同顺序加锁，迟到的 Pending 不得覆盖拨号取消终态。
+        let mut slot = lock(&self.session);
+        if slot.is_some() || self.channel.stopped() || lock(&self.initial)["state"] != "connecting"
+        {
+            return Err(Error::new("cancelled", "Tailnet媒体申请已结束"));
+        }
+        *slot = Some(session);
+        Ok(())
     }
     pub fn cancel(&self) {
-        if let Some(session) = self.session.lock().unwrap().as_ref() {
-            session.terminate(Phase::Cancelled);
+        self.finish(None);
+    }
+    pub(super) fn finish(&self, error: Option<&Error>) {
+        let slot = lock(&self.session);
+        if let Some(session) = slot.as_ref() {
+            match error {
+                Some(error) => session.fail(error),
+                None => session.terminate(Phase::Cancelled),
+            }
+        } else {
+            finish_connecting(&mut lock(&self.initial), error);
         }
+        drop(slot);
         self.channel.cancel();
-        let mut initial = self.initial.lock().unwrap();
-        initial["state"] = json!("cancelled");
-        initial["status"] = json!("media_terminated");
     }
 }
+
+fn finish_connecting(initial: &mut Value, error: Option<&Error>) {
+    if initial["state"] != "connecting" {
+        return;
+    }
+    initial["status"] = json!("media_terminated");
+    if let Some(error) = error {
+        initial["state"] = json!("closed");
+        initial["error"] = json!(error.code);
+    } else {
+        initial["state"] = json!("cancelled");
+    }
+}
+fn select_tailnet_ip(local_addresses: &[String]) -> Option<&str> {
+    local_addresses
+        .iter()
+        .find(|ip| ip.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_ipv4()))
+        .or(local_addresses.first())
+        .map(String::as_str)
+}
+
+fn listener_matches_ip(local_address: &str, current_ip: Option<&str>) -> bool {
+    let Some(current_ip) = current_ip.and_then(|ip| ip.parse::<std::net::IpAddr>().ok()) else {
+        return false;
+    };
+    local_address
+        .parse::<std::net::SocketAddr>()
+        .ok()
+        .is_some_and(|addr| addr.ip() == current_ip)
+}
+
+fn listener_status(identity_only: bool, address: Option<String>) -> Value {
+    let identity_listening = address.is_some();
+    json!({
+        "source": "tailscale",
+        "listening": !identity_only && identity_listening,
+        "identity_listening": identity_listening,
+        "address": address,
+    })
+}
+
 struct ListenerOwner {
     listener: oreach_tunnel::Listener,
     stream_listener: Option<oreach_tunnel::Listener>,
     runtime: Arc<Runtime>,
     generation: u64,
     same_account_only: bool,
+    identity_only: bool,
     stopped: Arc<AtomicBool>,
 }
 #[derive(Default)]
@@ -62,7 +132,7 @@ impl Service {
         if self.closed.load(Ordering::Acquire) || self.stopping.load(Ordering::Acquire) {
             return Err(Error::unavailable());
         }
-        let mut channels = self.channels.lock().unwrap();
+        let mut channels = lock(&self.channels);
         if self.stopping.load(Ordering::Acquire) {
             return Err(Error::new("busy", "Tailnet媒体正在停止"));
         }
@@ -75,7 +145,7 @@ impl Service {
         Ok(channel)
     }
     pub(crate) fn insert(&self, id: &str, entry: Arc<Entry>) -> Result<()> {
-        let mut entries = self.entries.lock().unwrap();
+        let mut entries = lock(&self.entries);
         if self.closed.load(Ordering::Acquire) || self.stopping.load(Ordering::Acquire) {
             return Err(Error::unavailable());
         }
@@ -96,15 +166,13 @@ impl Service {
         Ok(())
     }
     pub(crate) fn get(&self, id: &str) -> Result<Arc<Entry>> {
-        self.entries
-            .lock()
-            .unwrap()
+        lock(&self.entries)
             .get(id)
             .cloned()
             .ok_or_else(|| Error::new("not_found", "Tailnet媒体申请不存在"))
     }
     pub(crate) fn spawn(&self, job: impl FnOnce() + Send + 'static) -> Result<()> {
-        let mut jobs = self.jobs.lock().unwrap();
+        let mut jobs = lock(&self.jobs);
         let mut i = 0;
         while i < jobs.len() {
             if jobs[i].is_finished() {
@@ -128,9 +196,13 @@ impl Service {
         self: &Arc<Self>,
         runtime: Arc<Runtime>,
         port: u16,
-        manager: MediaManager,
+        manager: Option<MediaManager>,
         same_account_only: bool,
+        identity_only: bool,
     ) -> Result<Value> {
+        if !identity_only && manager.is_none() {
+            return Err(Error::unavailable());
+        }
         let _gate = self
             .gate
             .try_lock()
@@ -139,16 +211,24 @@ impl Service {
             return Err(Error::new("busy", "Tailnet媒体正在停止"));
         }
         let generation = runtime.generation.load(Ordering::Acquire);
-        let mut slot = self.listener.lock().unwrap();
+        let state = runtime.snapshot()?;
+        if !state.logged_in {
+            return Err(Error::new("unauthorized", "Tailscale尚未登录"));
+        }
+        let ip = select_tailnet_ip(&state.local_addresses).ok_or_else(Error::unavailable)?;
+        let mut slot = lock(&self.listener);
         if let Some(owner) = slot.as_ref() {
             if !owner.stopped.load(Ordering::Acquire)
                 && Arc::ptr_eq(&owner.runtime, &runtime)
                 && owner.generation == generation
                 && owner.same_account_only == same_account_only
+                && owner.identity_only == identity_only
+                && listener_matches_ip(&owner.listener.local_address, Some(ip))
             {
-                return Ok(
-                    json!({"source":"tailscale","listening":true,"address":owner.listener.local_address}),
-                );
+                return Ok(listener_status(
+                    owner.identity_only,
+                    Some(owner.listener.local_address.clone()),
+                ));
             }
             owner.stopped.store(true, Ordering::Release);
             let _ = owner.listener.close();
@@ -156,21 +236,11 @@ impl Service {
                 let _ = value.close();
             }
         }
-        let state = runtime.snapshot()?;
-        if !state.logged_in {
-            return Err(Error::new("unauthorized", "Tailscale尚未登录"));
-        }
-        let ip = state
-            .local_addresses
-            .iter()
-            .find(|ip| ip.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_ipv4()))
-            .or(state.local_addresses.first())
-            .ok_or_else(Error::unavailable)?;
         let listener = runtime
             .node
             .listen_tcp(Some(ip), port, 250)
             .map_err(super::wire::error)?;
-        let stream_listener = if port == DEFAULT_PORT {
+        let stream_listener = if port == DEFAULT_PORT && !identity_only {
             match runtime
                 .node
                 .listen_tcp(Some(ip), super::bootstrap::STREAM_PORT, 250)
@@ -265,7 +335,7 @@ impl Service {
                                     continue;
                                 }
                             };
-                            if channel.install(socket).is_err() {
+                            if channel.install(socket).is_err() || stop.load(Ordering::Acquire) {
                                 channel.cancel();
                                 continue;
                             }
@@ -294,6 +364,7 @@ impl Service {
                         Err(_) => break,
                     }
                 }
+                stop.store(true, Ordering::Release);
                 let _ = accept.close();
             }) {
                 stopped.store(true, Ordering::Release);
@@ -310,10 +381,11 @@ impl Service {
             runtime,
             generation,
             same_account_only,
+            identity_only,
             stopped,
         });
         Ok(
-            json!({"source":"tailscale","listening":true,"address":address,"protocol":"oreach-tailnet-media/1"}),
+            json!({"source":"tailscale","listening":!identity_only,"identity_listening":true,"address":address,"protocol":"oreach-tailnet-media/1"}),
         )
     }
     #[allow(clippy::too_many_arguments)]
@@ -330,7 +402,7 @@ impl Service {
             .gate
             .try_lock()
             .map_err(|_| Error::new("busy", "媒体申请正在创建"))?;
-        let entries: Vec<_> = self.entries.lock().unwrap().values().cloned().collect();
+        let entries: Vec<_> = lock(&self.entries).values().cloned().collect();
         if entries.iter().any(|e| !e.channel.stopped()) {
             return Err(Error::new("busy", "请先结束当前Tailnet媒体申请"));
         }
@@ -358,9 +430,9 @@ impl Service {
         Ok(result)
     }
     pub(crate) fn take(&self, route_id: &str) -> Result<super::TailnetMediaOwner> {
-        let entries: Vec<_> = self.entries.lock().unwrap().values().cloned().collect();
+        let entries: Vec<_> = lock(&self.entries).values().cloned().collect();
         for entry in entries {
-            let session = entry.session.lock().unwrap().clone();
+            let session = lock(&entry.session).clone();
             if let Some(session) = session.filter(|s| s.route_id == route_id) {
                 return session.take();
             }
@@ -368,29 +440,48 @@ impl Service {
         Err(Error::new("permission_denied", "此线路没有Tailnet媒体批准"))
     }
     pub(crate) fn list(&self) -> Value {
-        let entries: Vec<_> = self.entries.lock().unwrap().values().cloned().collect();
-        let owner = self.listener.lock().unwrap();
-        let address = owner
-            .as_ref()
-            .filter(|owner| {
-                !self.closed.load(Ordering::Acquire)
-                    && !self.stopping.load(Ordering::Acquire)
-                    && !owner.stopped.load(Ordering::Acquire)
-                    && owner.runtime.generation.load(Ordering::Acquire) == owner.generation
-            })
-            .map(|owner| owner.listener.local_address.clone());
-        json!({"source":"tailscale", "listening":address.is_some(), "address":address,
-            "sessions":entries.iter().map(|e| e.view()).collect::<Vec<_>>()})
+        let entries: Vec<_> = lock(&self.entries).values().cloned().collect();
+        let candidate = {
+            let owner = lock(&self.listener);
+            owner
+                .as_ref()
+                .filter(|owner| {
+                    !self.closed.load(Ordering::Acquire)
+                        && !self.stopping.load(Ordering::Acquire)
+                        && !owner.stopped.load(Ordering::Acquire)
+                        && owner.runtime.generation.load(Ordering::Acquire) == owner.generation
+                })
+                .map(|owner| {
+                    (
+                        owner.listener.local_address.clone(),
+                        owner.runtime.clone(),
+                        owner.identity_only,
+                    )
+                })
+        };
+        let (identity_only, address) = match candidate {
+            Some((local_address, runtime, identity_only)) => {
+                let active = runtime.snapshot().ok().is_some_and(|state| {
+                    state.logged_in
+                        && listener_matches_ip(
+                            &local_address,
+                            select_tailnet_ip(&state.local_addresses),
+                        )
+                });
+                (identity_only, active.then_some(local_address))
+            }
+            None => (false, None),
+        };
+        let mut view = listener_status(identity_only, address);
+        view["sessions"] = json!(entries.iter().map(|e| e.view()).collect::<Vec<_>>());
+        view
     }
     pub(crate) fn cancel_all(&self) {
-        let entries: Vec<_> = self.entries.lock().unwrap().values().cloned().collect();
+        let entries: Vec<_> = lock(&self.entries).values().cloned().collect();
         for entry in entries {
             entry.cancel();
         }
-        let channels: Vec<_> = self
-            .channels
-            .lock()
-            .unwrap()
+        let channels: Vec<_> = lock(&self.channels)
             .iter()
             .filter_map(Weak::upgrade)
             .collect();
@@ -400,6 +491,7 @@ impl Service {
     }
     pub(crate) fn stop(&self, close: bool) -> Result<()> {
         self.stopping.store(true, Ordering::Release);
+        let _reset = ResetStopping(&self.stopping);
         self.cancel_all();
         if close {
             self.closed.store(true, Ordering::Release);
@@ -408,7 +500,7 @@ impl Service {
             .gate
             .try_lock()
             .map_err(|_| Error::new("busy", "Tailnet媒体操作尚未退出，保留所有者"))?;
-        if let Some(owner) = self.listener.lock().unwrap().as_ref() {
+        if let Some(owner) = lock(&self.listener).as_ref() {
             owner.stopped.store(true, Ordering::Release);
             let _ = owner.listener.close();
             if let Some(value) = &owner.stream_listener {
@@ -419,7 +511,7 @@ impl Service {
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
             {
-                let mut jobs = self.jobs.lock().unwrap();
+                let mut jobs = lock(&self.jobs);
                 let mut i = 0;
                 while i < jobs.len() {
                     if jobs[i].is_finished() {
@@ -430,8 +522,7 @@ impl Service {
                 }
                 if jobs.is_empty() {
                     drop(jobs);
-                    self.listener.lock().unwrap().take();
-                    self.stopping.store(false, Ordering::Release);
+                    lock(&self.listener).take();
                     return Ok(());
                 }
             }
@@ -491,4 +582,71 @@ pub(crate) fn install(
         return Err(e);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn first_connecting_terminal_survives_cleanup_and_late_dial_failure() {
+        let mut view = json!({"state":"connecting","status":"media_pending"});
+        let mut cancelled = view.clone();
+        let error = Error::new("tailnet_service_unreachable", "连接未建立");
+        finish_connecting(&mut view, Some(&error));
+        finish_connecting(&mut view, None);
+        assert_eq!(view["state"], "closed");
+        assert_eq!(view["status"], "media_terminated");
+        assert_eq!(view["error"], error.code);
+        finish_connecting(&mut cancelled, None);
+        finish_connecting(&mut cancelled, Some(&error));
+        assert_eq!(cancelled["state"], "cancelled");
+        assert_eq!(cancelled["status"], "media_terminated");
+        assert!(cancelled.get("error").is_none());
+    }
+
+    #[test]
+    fn listener_ip_matching_detects_stale_ip_changes() {
+        let addrs_v4 = vec!["fd7a:115c:a1e0::1".to_string(), "100.64.0.1".to_string()];
+        assert_eq!(select_tailnet_ip(&addrs_v4), Some("100.64.0.1"));
+        assert!(listener_matches_ip(
+            "100.64.0.1:46980",
+            select_tailnet_ip(&addrs_v4)
+        ));
+        assert!(!listener_matches_ip(
+            "100.64.0.2:46980",
+            select_tailnet_ip(&addrs_v4)
+        ));
+
+        let addrs_v6 = vec!["fd7a:115c:a1e0::2".to_string()];
+        assert_eq!(select_tailnet_ip(&addrs_v6), Some("fd7a:115c:a1e0::2"));
+        assert!(listener_matches_ip(
+            "[fd7a:115c:a1e0::2]:46980",
+            select_tailnet_ip(&addrs_v6)
+        ));
+        assert!(!listener_matches_ip(
+            "[fd7a:115c:a1e0::1]:46980",
+            select_tailnet_ip(&addrs_v6)
+        ));
+
+        assert!(!listener_matches_ip("100.64.0.1:46980", None));
+        assert!(!listener_matches_ip("invalid", Some("100.64.0.1")));
+    }
+
+    #[test]
+    fn identity_only_listener_status_does_not_report_media_listening() {
+        let identity = listener_status(true, Some("100.64.0.1:46980".into()));
+        assert_eq!(identity["listening"], false);
+        assert_eq!(identity["identity_listening"], true);
+        assert_eq!(identity["address"], "100.64.0.1:46980");
+
+        let full = listener_status(false, Some("100.64.0.1:46980".into()));
+        assert_eq!(full["listening"], true);
+        assert_eq!(full["identity_listening"], true);
+
+        let stopped = listener_status(true, None);
+        assert_eq!(stopped["listening"], false);
+        assert_eq!(stopped["identity_listening"], false);
+        assert!(stopped["address"].is_null());
+    }
 }

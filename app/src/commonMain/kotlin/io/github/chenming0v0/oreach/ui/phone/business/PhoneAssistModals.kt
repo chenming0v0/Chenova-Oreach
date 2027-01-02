@@ -90,8 +90,8 @@ internal fun FavoritesModal(state: PhoneUiState) = DeviceLibraryModal(state, fav
 private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
     val modal = LocalPhoneModal.current.modal
     val entries = if (favorites) state.snapshot.partnerFavorites() else state.snapshot.recentDevices()
-    val favoritesById = if (favorites) entries.groupBy(SavedDevice::id) else emptyMap()
-    val catalog = state.snapshot.projectDevices().associateBy { it.key }
+    // 九位伙伴编号只在对应服务器内唯一，同号时保留各自的来源和操作目标。
+    val entriesById = entries.groupBy(SavedDevice::id)
     val identities = state.snapshot.orderedIdentities().filter { it.source != IdentitySource.Tailscale }
     val favoritesModal = modal as? PhoneModal.Favorites
     var editingFavorite by remember(modal) { mutableStateOf(false) }
@@ -99,11 +99,17 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
     var selectedFavorite by remember(modal) { mutableStateOf<SavedDevice?>(null) }
     var note by remember(modal) { mutableStateOf("") }
     var code by remember(modal) { mutableStateOf("") }
-    val editing = selectedFavorite
+    val editing = selectedFavorite?.takeIf { selected -> entries.any { it.sameRecord(selected) } }
+    if (selectedFavorite != null && editing == null) {
+        LaunchedEffect(modal) { selectedFavorite = null; note = ""; code = "" }
+    }
     val input = state.partnerId.trim()
     val currentProfileId = favoritesModal?.profileId ?: state.snapshot.resolveAssistSource(input).owner?.profile
-    val favoriteSources = if (favoritesModal != null && input.matches(Regex("[0-9]{9}")) && !state.snapshot.isOwnedDevice(SavedDevice(input, ""))) {
-        identities.filter { identity -> entries.none { it.profileId == identity.id && it.id == input } }
+    val favoriteSources = if (favoritesModal != null && input.matches(Regex("[0-9]{9}"))) {
+        identities.filter { identity ->
+            !state.snapshot.isOwnedDevice(SavedDevice(input, "", identity.id)) &&
+                entries.none { it.profileId == identity.id && it.id == input }
+        }
     } else emptyList()
     val singleSource = favoriteSources.singleOrNull()?.takeIf {
         identities.size == 1 && (currentProfileId == null || it.id == currentProfileId)
@@ -171,34 +177,24 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
                 modifier = Modifier.fillMaxWidth(), center = true)
             entries.forEachIndexed { index, device ->
                 key(device.trustKey) {
-                    val owned = catalog[device.trustKey]
                     val subtitle = if (favorites) null else device.id
-                    val source = if (favorites) state.favoriteSourceLabel(device, favoritesById[device.id].orEmpty())
-                    else device.recentPath ?: state.snapshot.phoneSourceLabel(device.profileId)
+                    val source = state.partnerSourceLabel(device, entriesById[device.id].orEmpty())
                     val colors = OreachTheme.colors
                     val iconBg = if (favorites) Color(0xFFF5A524) else colors.surface3
                     val iconTint = if (favorites) Color.White else colors.onSurface
-                    PhoneRow(device.name, sub = subtitle, subSuffix = source,
+                    PhoneRow(device.name, sub = subtitle, subSuffix = device.recentPath,
+                        sourceTag = { PhoneDeviceSourceTag(state.snapshot, state.snapshot.sourceKey(device.profileId), source) },
                         iconContent = {
                             Box(Modifier.size(30.dp).background(iconBg, RoundedCornerShape(9.dp)),
                                 contentAlignment = Alignment.Center) {
-                                PhoneIcon(if (favorites) "star" else if (owned != null) "devices" else "assist", if (favorites) 17.dp else 18.dp, iconTint, if (favorites) 2f else 1.8f)
+                                PhoneIcon(if (favorites) "star" else "assist", if (favorites) 17.dp else 18.dp, iconTint, if (favorites) 2f else 1.8f)
                             }
                         },
                         modifier = Modifier.prototypeEnter(index, PrototypeEnter.DialogItem),
                         divider = index > 0,
                         onClick = {
                             state.finishDismiss(modal)
-                            when {
-                                owned != null -> {
-                                    state.selectTab(PhoneTab.Devices)
-                                    state.openDevice(owned.key)
-                                }
-                                device.profileId == TAILSCALE_IDENTITY -> state.toast("Tailnet 设备请在我的设备中连接")
-                                else -> {
-                                    state.startAssistLookup(device.id, device.profileId)
-                                }
-                            }
+                            state.openPartnerRecord(device, favorites)
                         }) {
                         if (favorites) {
                             FavoriteMenu(device.trustKey, edit = {
@@ -224,7 +220,7 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
                 PhoneButton("保存修改", Modifier.weight(1f), enabled = !modal.pending) {
                     val saved = editing.copy(name = note.trim().ifEmpty { "伙伴设备" })
                     state.submit(modal, UiAction.ToggleFavorite(saved, save = true)) {
-                        state.favoriteCodes.save(saved, code)
+                        if (state.snapshot.partnerFavorites().any { it.sameRecord(saved) }) state.favoriteCodes.save(saved, code)
                         code = ""
                         selectedFavorite = null
                     }
@@ -252,11 +248,11 @@ private fun DeviceLibraryModal(state: PhoneUiState, favorites: Boolean) {
     }
 }
 
-private fun PhoneUiState.favoriteSourceLabel(device: SavedDevice, sameId: List<SavedDevice>): String? {
+private fun PhoneUiState.partnerSourceLabel(device: SavedDevice, sameId: List<SavedDevice>): String? {
     if (sameId.size < 2) return null
     val label = snapshot.phoneSourceLabel(device.profileId)
     val sameName = sameId.any { it.profileId != device.profileId && snapshot.phoneSourceLabel(it.profileId) == label }
-    if (device.profileId == TAILSCALE_IDENTITY || !sameName) return label
+    if (device.profileId == TAILSCALE_IDENTITY || !sameName) return null
     return snapshot.account.profiles.firstOrNull { it.id == device.profileId }?.let { hostOf(it.url) }
         ?: device.profileId?.let { "来源账号不可用（$it）" }
         ?: "未记录来源"

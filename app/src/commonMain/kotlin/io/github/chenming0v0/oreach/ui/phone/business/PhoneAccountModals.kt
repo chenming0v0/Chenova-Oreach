@@ -133,10 +133,17 @@ internal fun DisplayPickModal(state: PhoneUiState) {
 @Composable
 internal fun FilterPickModal(state: PhoneUiState) {
     val c = OreachTheme.colors
+    var query by remember(state) { mutableStateOf(state.deviceQuery) }
+    fun applyFilter(key: String) {
+        state.filter = key
+        state.deviceQuery = query.trim()
+        state.closeAll()
+    }
     BusinessDialog(onDismiss = { state.pop() }) {
         DialogTitle("筛选设备")
         Spacer(Modifier.height(10.dp))
         DialogBody {
+            PhoneTextField(query, { query = it }, "搜索设备名称、ID 或来源", Modifier.padding(horizontal = 20.dp), maxLength = 128)
             state.filters.forEach { (key, label, icon) ->
                 val color = when (key) {
                     "all" -> c.primary
@@ -145,13 +152,13 @@ internal fun FilterPickModal(state: PhoneUiState) {
                     else -> c.srcTs
                 }
                 SpinnerOption(state.filter == key, color, if (key == "all") icon else "srv", label) {
-                    state.filter = key
-                    state.closeAll()
+                    applyFilter(key)
                 }
             }
         }
         DialogButtons {
             PhoneButton("取消", Modifier.weight(1f), primary = false) { state.pop() }
+            PhoneButton("应用", Modifier.weight(1f)) { applyFilter(state.filter) }
         }
     }
 }

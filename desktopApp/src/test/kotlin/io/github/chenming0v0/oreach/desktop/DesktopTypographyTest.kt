@@ -8,21 +8,18 @@ import kotlin.test.assertEquals
 
 class DesktopTypographyTest {
     // SystemFont 使用实例身份比较；描述中包含 family identity、各字重与样式，按值比较这些描述。
-    @Test fun prototypeFontPriorityDoesNotDependOnEnumerationOrder() {
-        val type = desktopPrototypeTypography(listOf("Microsoft YaHei UI", "MiSans", "Consolas", "Cascadia Mono"))
-        assertEquals(FontFamily("MiSans").toString(), type.fontFamily.toString())
-        assertEquals(FontFamily("Cascadia Mono").toString(), type.monospace.toString())
+    @Test fun monospacePriorityDoesNotDependOnEnumerationOrder() {
+        val installed = listOf("Consolas", "Cascadia Mono", "JetBrains Mono")
+        assertEquals(FontFamily("JetBrains Mono").toString(), desktopMonospace(installed).toString())
+        assertEquals(FontFamily("Cascadia Mono").toString(), desktopMonospace(installed.take(2)).toString())
     }
 
-    @Test fun windowsUsesInstalledChineseAndMonospaceFamilies() {
-        val type = desktopPrototypeTypography(listOf("Microsoft YaHei", "Microsoft YaHei UI", "Consolas"))
-        assertEquals(FontFamily("Microsoft YaHei UI").toString(), type.fontFamily.toString())
-        assertEquals(FontFamily("Consolas").toString(), type.monospace.toString())
+    @Test fun windowsUsesConsolasWhenOtherMonospaceFamiliesAreAbsent() {
+        assertEquals(FontFamily("Consolas").toString(), desktopMonospace(listOf("Consolas")).toString())
     }
 
-    @Test fun unknownFamiliesDoNotSelectANonexistentFont() {
-        val type = desktopPrototypeTypography(listOf("Unrelated Font"))
-        assertEquals(FontFamily.SansSerif, type.fontFamily)
-        assertEquals(FontFamily.Monospace, type.monospace)
+    @Test fun installedBodyFontsDoNotOverrideMonospaceFallback() {
+        assertEquals(FontFamily.Monospace, desktopMonospace(listOf("MiSans", "Microsoft YaHei UI")))
+        assertEquals(FontFamily.Monospace, desktopMonospace(emptyList()))
     }
 }

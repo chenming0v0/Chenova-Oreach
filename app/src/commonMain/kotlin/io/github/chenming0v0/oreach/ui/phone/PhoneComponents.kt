@@ -188,10 +188,10 @@ fun levelColor(level: String, colors: OreachColors): Color = when (level) {
 @Composable
 fun PhoneTag(text: String, color: Color, modifier: Modifier = Modifier) {
     Box(
-        modifier.height(20.dp).clip(RoundedCornerShape(6.dp)).background(color.copy(alpha = 0.15f)).padding(horizontal = 7.dp),
+        modifier.heightIn(min = 20.dp).clip(RoundedCornerShape(6.dp)).background(color.copy(alpha = 0.15f)).padding(horizontal = 7.dp),
         contentAlignment = Alignment.Center,
     ) {
-        PText(text, PhoneType.micro.copy(fontWeight = FontWeight.Medium), color, maxLines = 1)
+        PText(text, PhoneType.micro.copy(fontWeight = FontWeight.Medium), color, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -369,6 +369,7 @@ fun PhoneRow(
     contentEnd: Dp = 16.dp,
     verticalPadding: Dp = 14.dp,
     subSuffix: String? = null,
+    sourceTag: (@Composable () -> Unit)? = null,
     end: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val c = OreachTheme.colors
@@ -394,6 +395,10 @@ fun PhoneRow(
             }
             Column(Modifier.weight(1f)) {
                 PText(title, PhoneType.rowTitle, if (enabled) c.onSurface else c.onSurface3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (sourceTag != null) {
+                    Spacer(Modifier.height(3.dp))
+                    sourceTag()
+                }
                 if (sub != null) {
                     Spacer(Modifier.height(3.dp))
                     val subStyle = PhoneType.small.copy(fontSize = 13.sp, lineHeight = 18.sp)
@@ -786,10 +791,8 @@ fun PortraitThumb(modifier: Modifier = Modifier, positionY: Float = PrototypeCro
 @Composable
 fun DeviceThumb(device: PhoneDevice, modifier: Modifier = Modifier, positionY: Float = PrototypeCrop.thumbnail, dim: Boolean = false) {
     Box(modifier.clip(RoundedCornerShape(0.dp))) {
-        when {
-            device.shot -> DesktopThumb(Modifier.fillMaxSize())
-            else -> PrototypeArtwork(device.os != DeviceOs.Windows, Modifier.fillMaxSize(), positionY, dim)
-        }
+        if (device.shot) DesktopThumb(Modifier.fillMaxSize())
+        else PrototypeArtwork(device.os == DeviceOs.Android, Modifier.fillMaxSize(), positionY, dim)
         if (dim && device.shot) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.30f)))
     }
 }

@@ -8,6 +8,7 @@ import android.net.Network
 import android.os.Build
 import io.github.chenming0v0.oreach.domain.IdentitySource
 import io.github.chenming0v0.oreach.domain.ServerProfile
+import io.github.chenming0v0.oreach.domain.normalizeOrigin
 import io.github.chenming0v0.oreach.ffi.Engine
 import java.io.File
 import java.net.NetworkInterface
@@ -20,7 +21,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 
 class AndroidPlatformConfiguration(private val context: Context) {
     val officialServer: ServerProfile? = BuildConfig.OFFICIAL_ORIGIN.takeIf { it.isNotBlank() }?.let {
-        ServerProfile("official", "官方服务", it, source = IdentitySource.Official)
+        val origin = runCatching { normalizeOrigin(it) }.getOrDefault(it.trim().trimEnd('/'))
+        ServerProfile("official", "官方服务", origin, source = IdentitySource.Official)
     }
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -31,8 +33,9 @@ class AndroidPlatformConfiguration(private val context: Context) {
     fun configure(engine: Engine) {
         officialServer?.let { engine.configurePlatformOfficial(it.url) }
         val state = File(context.noBackupFilesDir, "tailscale")
+        val machine = Build.MODEL.orEmpty().trim().replace(Regex("[^A-Za-z0-9-]+"), "-").trim('-').ifEmpty { "android" }
         engine.configurePlatformTailscale(AndroidNativePaths.tailscale(context),
-            state.absolutePath, "oreach-${Build.MODEL}".replace(Regex("[^A-Za-z0-9-]"), "-").take(63), null)
+            state.absolutePath, "oreach-$machine".take(58).trimEnd('-'), null)
         engine.request("tailscale", JSONObject().put("op", "network_update").put("network_state", networkState()).toString())
     }
     /** initialize 的网络快照来自系统；不接受页面提供的库、目录或网络接口信息。 */
@@ -51,8 +54,12 @@ class AndroidPlatformConfiguration(private val context: Context) {
             override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) = update()
             private fun update() {
                 scope.launch {
-                    runCatching { native.request("tailscale", JSONObject().put("op", "network_update")
-                        .put("network_state", networkState()).toString()) }
+                    runCatching {
+                        native.callIfOpen {
+                            it.request("tailscale", JSONObject().put("op", "network_update")
+                                .put("network_state", networkState()).toString())
+                        }
+                    }
                 }
             }
         })

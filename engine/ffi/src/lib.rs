@@ -112,7 +112,7 @@ impl Engine {
         self.platform.begin_close();
         self.media.shutdown()?;
         self.platform.finish_close()?;
-        self.inner.shutdown();
+        self.inner.try_shutdown()?;
         Ok(())
     }
     pub fn shutdown(&self) {

@@ -4,7 +4,9 @@ package io.github.chenming0v0.oreach.desktop
 import com.sun.jna.platform.win32.Advapi32Util
 import io.github.chenming0v0.oreach.domain.IdentitySource
 import io.github.chenming0v0.oreach.domain.ServerProfile
+import io.github.chenming0v0.oreach.domain.normalizeOrigin
 import io.github.chenming0v0.oreach.ffi.Engine
+import java.net.InetAddress
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.AclEntry
@@ -40,7 +42,7 @@ internal object DesktopPlatformConfiguration {
             require(value.getValue("schema_version").jsonPrimitive.int == 1)
             require(value.keys.all { it in setOf("schema_version", "official_origin", "tailscale") })
             value["official_origin"]?.takeUnless { it is JsonNull }?.jsonPrimitive?.content?.let {
-                val origin = it.trim().trimEnd('/')
+                val origin = runCatching { normalizeOrigin(it) }.getOrDefault(it.trim().trimEnd('/'))
                 native.configurePlatformOfficial(origin)
                 official = ServerProfile("official", "官方服务", origin, source = IdentitySource.Official)
             }
@@ -49,12 +51,22 @@ internal object DesktopPlatformConfiguration {
                 val dll = library.parent.resolve("oreach_tsnet.dll").toRealPath()
                 require(dll.startsWith(root))
                 val state = privateDirectory(paths.data.resolve("tailscale"))
-                native.configurePlatformTailscale(dll.toString(), state.toString(), "oreach-windows",
+                native.configurePlatformTailscale(dll.toString(), state.toString(), defaultTailscaleHostname(),
                     tailscale["control_url"]?.takeUnless { it is JsonNull }?.jsonPrimitive?.content)
                 tailscaleConfigured = true
             }
         }.onFailure { notices += "服务初始化失败：${DesktopDiagnostics.message(it)}" }
         return DesktopPlatformSetup(notices, official, tailscaleConfigured)
+    }
+    internal fun defaultTailscaleHostname(
+        computerName: String? = System.getenv("COMPUTERNAME"),
+        fallbackHost: () -> String? = { runCatching { InetAddress.getLocalHost().hostName }.getOrNull() },
+    ): String {
+        val raw = computerName?.trim()?.takeIf { it.isNotEmpty() }
+            ?: fallbackHost()?.substringBefore('.')?.trim()?.takeIf { it.isNotEmpty() }
+            ?: "windows"
+        val machine = raw.replace(Regex("[^A-Za-z0-9-]+"), "-").trim('-').ifEmpty { "windows" }
+        return "oreach-$machine".take(58).trimEnd('-')
     }
     private fun privateDirectory(path: Path): Path {
         Files.createDirectories(path)

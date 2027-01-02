@@ -30,22 +30,54 @@ fn context_matches(message: Message, context: &Context, ready: bool) -> Result<(
         Err(Error::new("stale_generation", "媒体确认会话不符"))
     }
 }
+fn stream_v2_fallback(code: &str) -> bool {
+    matches!(code, "io" | "timeout" | "closed" | "connection_refused")
+}
+
+fn dial_error(error: oreach_tunnel::Error) -> Error {
+    match error.code.as_str() {
+        "timeout" => Error::new(
+            "tailnet_service_timeout",
+            "连接对端 TS 远控服务超时，请确认双方 Tailscale 网络正常且 Tailnet 访问规则允许连接",
+        ),
+        "connection_refused" => Error::new(
+            "tailnet_service_unreachable",
+            "无法连接对端 TS 远控服务，请确认对端已打开辰夕易达并登录",
+        ),
+        "io" | "closed" => Error::new(
+            "tailnet_service_unreachable",
+            "无法连接对端 TS 远控服务，请确认对端已打开辰夕易达并登录，且 Tailnet 访问规则允许连接",
+        ),
+        _ => super::wire::error(error),
+    }
+}
+
 pub(crate) fn host(
     service: Arc<Service>,
     runtime: Arc<Runtime>,
     generation: u64,
     channel: Arc<Channel>,
-    manager: MediaManager,
+    manager: Option<MediaManager>,
     profile: StreamControlProfile,
     same_account_only: bool,
 ) {
     let mut installed: Option<Arc<Session>> = None;
-    let result = (|| -> Result<(Arc<Session>, Reader)> {
+    let result = (|| -> Result<Option<(Arc<Session>, Reader, MediaManager)>> {
         let mut reader = Reader::new(channel.clone());
         if profile == StreamControlProfile::StreamV2 {
             super::bootstrap::host(&channel, &mut reader, runtime.clone(), generation)?;
         }
         let message: Message = reader.receive(Duration::from_secs(5))?;
+        if let Message::IdentifyDeviceV1 { challenge } = message {
+            if !same_account_only || profile != StreamControlProfile::Legacy {
+                return Err(Error::new("permission_denied", "仅限同账号默认监听"));
+            }
+            super::bindings::respond(&runtime, generation, &channel, &mut reader, &challenge)?;
+            return Ok(None);
+        }
+        let Some(manager) = manager else {
+            return Err(Error::new("unsupported", "当前设备暂未开启远控监听"));
+        };
         let Message::Request {
             schema_version: _,
             session_id,
@@ -125,10 +157,11 @@ pub(crate) fn host(
         session.refresh_identity()?;
         session.activate()?;
         channel.send(&Message::Ready { context })?;
-        Ok((session, reader))
+        Ok(Some((session, reader, manager)))
     })();
     match result {
-        Ok((session, reader)) => {
+        Ok(None) => channel.cancel(),
+        Ok(Some((session, reader, manager))) => {
             if let Err(e) = service::install(&session, reader, &manager) {
                 session.fail(&e);
                 manager.revoke_session(&session.context.session_id);
@@ -169,13 +202,15 @@ pub(crate) fn client(
             return Err(Error::new("identity_changed", "选线登录代次已失效"));
         }
         let state = runtime.snapshot()?;
-        let target = state
-            .peers
-            .iter()
-            .find(|p| p.id == peer && p.online)
-            .ok_or_else(|| Error::new("route_unavailable", "Tailnet对端已失效"))?;
-        if !state.logged_in {
-            return Err(Error::new("unauthorized", "Tailscale未登录"));
+        let target = crate::tailnet_reference::remote_peer(&state, &peer)?;
+        runtime
+            .bindings
+            .require_remote(&state, target, generation)?;
+        if port == DEFAULT_PORT && !target.same_account {
+            return Err(Error::new(
+                "permission_denied",
+                "此线路仅支持同一 Tailscale 账号的设备",
+            ));
         }
         let ip = target
             .addresses
@@ -185,17 +220,18 @@ pub(crate) fn client(
             .ok_or_else(Error::unavailable)?;
         // 只有默认媒体端口探测独立 v2 listener；连接失败之前没有发送应用字节。
         let v2 = if port == DEFAULT_PORT {
-            runtime
-                .node
-                .dial(
-                    "tcp",
-                    &peer,
-                    Some(ip),
-                    super::bootstrap::STREAM_PORT,
-                    2000,
-                    Some(entry.channel.token()),
-                )
-                .ok()
+            match runtime.node.dial(
+                "tcp",
+                &peer,
+                Some(ip),
+                super::bootstrap::STREAM_PORT,
+                2000,
+                Some(entry.channel.token()),
+            ) {
+                Ok(socket) => Some(socket),
+                Err(e) if !entry.channel.stopped() && stream_v2_fallback(&e.code) => None,
+                Err(e) => return Err(super::wire::error(e)),
+            }
         } else {
             None
         };
@@ -213,13 +249,7 @@ pub(crate) fn client(
                         5000,
                         Some(entry.channel.token()),
                     )
-                    .map_err(|error| match error.code.as_str() {
-                        "io" | "timeout" | "closed" => Error::new(
-                            "tailnet_service_unreachable",
-                            "无法连接对端远程协助服务，请确认对端已开启监听且Tailnet允许此连接",
-                        ),
-                        _ => super::wire::error(error),
-                    })?,
+                    .map_err(dial_error)?,
                 StreamControlProfile::Legacy,
             )
         };
@@ -263,6 +293,9 @@ pub(crate) fn client(
         if identity.peer_id != peer {
             return Err(Error::new("identity_changed", "连接源不是选定peer"));
         }
+        if port == DEFAULT_PORT {
+            identity.require_same_account()?;
+        }
         let session = Session::new(
             context.clone(),
             identity,
@@ -271,7 +304,7 @@ pub(crate) fn client(
             route_id,
             profile,
         );
-        *entry.session.lock().unwrap() = Some(session.clone());
+        entry.attach(session.clone())?;
         let mut refresh = Instant::now();
         loop {
             session.check()?;
@@ -303,20 +336,52 @@ pub(crate) fn client(
             if let Err(e) = service::install(&session, reader, &manager) {
                 session.fail(&e);
                 manager.revoke_session(&session.context.session_id);
-                entry.initial.lock().unwrap()["error"] = json!(e.code);
             } else {
                 service::maintain(session, manager);
             }
         }
-        Err(e) => {
-            if let Some(session) = entry.session.lock().unwrap().as_ref() {
-                session.fail(&e);
-            }
-            entry.channel.cancel();
-            let mut initial = entry.initial.lock().unwrap();
-            initial["state"] = json!("closed");
-            initial["status"] = json!("media_terminated");
-            initial["error"] = json!(e.code);
+        Err(e) => entry.finish(Some(&e)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tunnel_error(code: &str) -> oreach_tunnel::Error {
+        oreach_tunnel::Error {
+            code: code.into(),
+            message: "dial failed".into(),
+            transferred: 0,
         }
+    }
+
+    #[test]
+    fn stream_v2_probe_falls_back_on_connection_refused_and_transient_errors() {
+        for code in ["io", "timeout", "closed", "connection_refused"] {
+            assert!(stream_v2_fallback(code), "expected fallback for {code}");
+        }
+        for code in ["unauthorized", "cancelled", "permission_denied"] {
+            assert!(!stream_v2_fallback(code), "unexpected fallback for {code}");
+        }
+    }
+
+    #[test]
+    fn default_port_dial_error_distinguishes_timeout_from_unreachable() {
+        let timeout = dial_error(tunnel_error("timeout"));
+        assert_eq!(timeout.code, "tailnet_service_timeout");
+
+        let refused = dial_error(tunnel_error("connection_refused"));
+        assert_eq!(refused.code, "tailnet_service_unreachable");
+        assert!(refused.message.contains("已打开辰夕易达并登录"));
+
+        let closed = dial_error(tunnel_error("closed"));
+        assert_eq!(closed.code, "tailnet_service_unreachable");
+
+        let io = dial_error(tunnel_error("io"));
+        assert_eq!(io.code, "tailnet_service_unreachable");
+
+        let other = dial_error(tunnel_error("unauthorized"));
+        assert_eq!(other.code, "unauthorized");
     }
 }
