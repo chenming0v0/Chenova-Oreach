@@ -50,6 +50,7 @@ class VideoProtection {
     std::atomic<std::int64_t> fec_send_rate_bps_{0};
     std::atomic<std::int64_t> desired_video_target_bps_{0};
     std::atomic<unsigned> loss_basis_points_{0};
+    std::atomic<unsigned> recent_gap_packets_{0};
     mutable std::atomic<bool> protection_limited_{false};
 
     struct SentPacket {
@@ -177,6 +178,8 @@ public:
         fec_send_rate_bps_.store(enabled_ ? decision.fec_send_rate_bps : 0, std::memory_order_relaxed);
         desired_video_target_bps_.store(decision.video_target_bps, std::memory_order_relaxed);
         loss_basis_points_.store(std::min(10000u, sample.loss_basis_points), std::memory_order_relaxed);
+        recent_gap_packets_.store(std::min(254u, std::max(sample.longest_gap_packets,
+            sample.timed_out_frames ? 1u : 0u)), std::memory_order_relaxed);
         return decision;
     }
 
@@ -298,8 +301,9 @@ public:
         }
         // Shared planner owns exact percentage-dependent block layout and the
         // cached probability target/sufficiency calculation.
+        const auto recovery_floor = recent_gap_packets_.load(std::memory_order_relaxed);
         const auto plan = VideoFecBlocks::frame_plan(payload_bytes, blocksize, loss, key, base,
-                                                      minimum_parity_packets);
+                                                      minimum_parity_packets, recovery_floor);
         if (!plan.valid()) {
             protection_limited_.store(true, std::memory_order_relaxed);
             return static_cast<int>(base);
@@ -355,6 +359,7 @@ public:
             modern_feedback_ = false;
             fec_send_rate_bps_.store(0, std::memory_order_relaxed);
             desired_video_target_bps_.store(static_cast<std::int64_t>(requested) * 1000, std::memory_order_relaxed);
+            recent_gap_packets_.store(0, std::memory_order_relaxed);
             loss_basis_points_.store(0, std::memory_order_relaxed);
         }
         return accepted;
@@ -381,6 +386,7 @@ public:
                 desired_video_target_bps_.store(expired.video_target_bps, std::memory_order_relaxed);
                 if (now - last_path_update_ >= std::chrono::seconds(2)) {
                     modern_feedback_ = false;
+                    recent_gap_packets_.store(0, std::memory_order_relaxed);
                     active_.store(Level::normal);
                     desired_.store(Level::normal);
                 }

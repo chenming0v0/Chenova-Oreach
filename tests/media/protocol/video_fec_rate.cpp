@@ -19,7 +19,9 @@ static Controller::Sample sample(Clock::time_point observed_at,
                                  bool has_video = true,
                                  bool valid_feedback = true,
                                  std::int64_t base_fec_bps = 2'000'000,
-                                 std::int64_t video_sent_bps = 10'000'000) {
+                                 std::int64_t video_sent_bps = 10'000'000,
+                                 unsigned longest_gap_packets = 0,
+                                 unsigned timed_out_frames = 0) {
     Controller::Sample out;
     out.observed_at = observed_at;
     out.sent_bps = sent_bps;
@@ -30,12 +32,91 @@ static Controller::Sample sample(Clock::time_point observed_at,
     out.queue_delay_ms = queue_delay_ms;
     out.loss_basis_points = loss_basis_points;
     out.unrecovered_basis_points = unrecovered_basis_points;
+    out.longest_gap_packets = longest_gap_packets;
+    out.timed_out_frames = timed_out_frames;
     out.has_video = has_video;
     out.valid_feedback = valid_feedback;
     return out;
 }
 
+// These are controller regressions, not an RS decoder or a network model.
+// Every rate below is a same-window measurement supplied to the real policy.
+static void recovery_demand_reaches_useful_protection() {
+    const Clock::time_point start{};
+    Controller controller(10'000'000, start);
+    auto decision = controller.update(sample(start, 12'000'000, 10'740'000,
+        1050, 1000), start);
+    for (int i = 1; i <= 10; ++i) {
+        const auto now = start + i * 100ms;
+        const auto sent = 12'000'000 + decision.fec_send_rate_bps;
+        decision = controller.update(sample(now, sent, sent * 895 / 1000,
+            1050, 1000), now);
+        assert(!decision.congested);
+        assert(decision.video_target_bps == 10'000'000);
+    }
+    // K=20 at 10.5% random loss needs R=9 for the ordinary 0.001
+    // block-failure target: 45% total parity, 25% above the 20% base.
+    // One-percent steps previously left recovery underprotected for seconds.
+    assert(decision.fec_send_rate_bps >= 2'500'000);
+    const auto protected_rate = decision.fec_send_rate_bps;
+
+    // Recovery success is not permission to throw away useful parity on the
+    // next report. Hold it while the stable observation period accumulates.
+    for (int i = 1; i <= 20; ++i) {
+        const auto now = start + 1s + i * 100ms;
+        const auto sent = 12'000'000 + decision.fec_send_rate_bps;
+        decision = controller.update(sample(now, sent, sent * 895 / 1000,
+            1050, 0), now);
+        assert(!decision.congested);
+        assert(decision.video_target_bps == 10'000'000);
+        assert(decision.fec_send_rate_bps >= protected_rate);
+    }
+}
+
+static void queue_congestion_does_not_require_recovery_failure() {
+    const Clock::time_point start{};
+    Controller controller(10'000'000, start);
+    auto decision = controller.update(sample(start, 12'000'000, 10'740'000), start);
+    for (int i = 1; i <= 5; ++i) {
+        const auto now = start + i * 100ms;
+        const auto sent = 12'000'000 + decision.fec_send_rate_bps;
+        decision = controller.update(sample(now, sent, sent * 895 / 1000), now);
+    }
+    const auto probed_fec = decision.fec_send_rate_bps;
+    assert(probed_fec > 0);
+    for (int i = 0; i <= 15; ++i) {
+        const auto now = start + 600ms + i * 100ms;
+        // FEC can still recover every frame while a saturated path queues.
+        // A constant high queue/RTT must remain congestion after delta=0.
+        decision = controller.update(sample(now, 15'000'000, 8'000'000,
+            1050, 0, 110, 70), now);
+        assert(decision.congested && !decision.probing);
+        assert(decision.fec_send_rate_bps <= probed_fec);
+    }
+    assert(decision.video_target_bps < 10'000'000);
+    assert(decision.fec_send_rate_bps == 0);
+}
+
+static void frame_timeout_is_recovery_demand() {
+    const Clock::time_point start{};
+    Controller controller(10'000'000, start);
+    auto decision = controller.update(sample(start, 12'000'000, 10'740'000,
+        1050, 0, 36, 0, true, true, 2'000'000, 10'000'000, 8, 1), start);
+    for (int i = 1; i <= 3; ++i) {
+        const auto now = start + i * 100ms;
+        const auto sent = 12'000'000 + decision.fec_send_rate_bps;
+        decision = controller.update(sample(now, sent, sent * 895 / 1000,
+            1050, 0, 36, 0, true, true, 2'000'000, 10'000'000, 8, 1), now);
+        assert(!decision.congested);
+        assert(decision.video_target_bps == 10'000'000);
+    }
+    assert(decision.fec_send_rate_bps > 0);
+}
+
 int main() {
+    recovery_demand_reaches_useful_protection();
+    queue_congestion_does_not_require_recovery_failure();
+    frame_timeout_is_recovery_demand();
     const Clock::time_point start{};
     Controller controller(10'000'000, start);
 

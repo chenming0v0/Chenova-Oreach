@@ -69,7 +69,7 @@
 +      session->protection->record_encoded(payload.size());
 
        // Insert space for packet headers
-@@ -1695,5 +1716,69 @@
+@@ -1695,5 +1716,70 @@
        constexpr auto MAX_FEC_BLOCKS = 4;
 
 +      const auto data_packets = (payload.size() + blocksize - 1) / blocksize;
@@ -116,8 +116,9 @@
 +        std::max<std::size_t>(1, data_packets * payload_blocksize));
 +      const auto paced_rate_bps = base_rate_bps + extra_rate;
 +      const auto deadline = packet->frame_timestamp ? *packet->frame_timestamp + 50ms : send_now + 50ms;
++      const auto estimated_send_start = std::max(ratecontrol_next_frame_start, credit_now);
 +      const auto remaining_ns = std::clamp<std::int64_t>(
-+        std::chrono::duration_cast<std::chrono::nanoseconds>(deadline - credit_now).count(), 0, 50000000);
++        std::chrono::duration_cast<std::chrono::nanoseconds>(deadline - estimated_send_start).count(), 0, 50000000);
 +      const auto deadline_packets = static_cast<std::size_t>(
 +        (paced_rate_bps * remaining_ns / 8000000000LL) / wire_packet_bytes);
 +      const auto baseline_packets = data_packets + base_parity;
@@ -139,7 +140,7 @@
 +      }
 
        // Compute the number of FEC blocks needed for this frame using the block size and max shards
-@@ -1737,6 +1822,9 @@
+@@ -1737,6 +1823,9 @@
 
        try {
 -        // Use around 80% of 1Gbps          1Gbps            percent    ms     packet      byte
@@ -151,7 +152,7 @@
 +        const auto ratecontrol_packets_in_1ms = std::max<std::size_t>(1, 1000000 / packet_interval.count());
 
          // Send less than 64K in a single batch.
-@@ -1748,5 +1836,11 @@
+@@ -1748,5 +1837,11 @@
          // unusually small packet size.
          // Generic Segmentation Offload on Linux can't do more than 64.
 -        send_batch_size = std::min<size_t>(64, send_batch_size);
@@ -164,7 +165,7 @@
 +#endif
 
          // Don't ignore the last ratecontrol group of the previous frame
-@@ -1783,4 +1877,15 @@
+@@ -1783,4 +1878,15 @@
            auto shards = fec::encode(current_payload, blocksize, fecPercentage, session->config.minRequiredFecPackets, session->video.cipher ? sizeof(video_packet_enc_prefix_t) : 0);
            frame_fec_latency_logger.second_point_now_and_log();
 +          session->protection->record_generated(static_cast<unsigned>(shards.data_shards),
@@ -180,7 +181,7 @@
 +          };
 
            auto peer_address = session->video.peer.address();
-@@ -1852,7 +1957,5 @@
+@@ -1852,7 +1958,5 @@
                // to account for the last send_batch() of the previous frame.
                if (ratecontrol_group_packets_sent >= ratecontrol_packets_in_1ms || ratecontrol_frame_packets_sent == 0) {
 -                auto due = ratecontrol_frame_start +
@@ -189,7 +190,7 @@
 +                auto due = ratecontrol_frame_start + packet_interval * ratecontrol_frame_packets_sent;
 
                  auto now = std::chrono::steady_clock::now();
-@@ -1870,5 +1973,6 @@
+@@ -1870,5 +1974,6 @@
                frame_send_batch_latency_logger.first_point_now();
                // Use a batched send if it's supported on this platform
 -              if (!platf::send_batch(batch_info)) {
@@ -197,7 +198,7 @@
 +              if (!batch_accepted) {
                  // Batched send is not available, so send each packet individually
                  BOOST_LOG(verbose) << "Falling back to unbatched send"sv;
-@@ -1885,6 +1989,8 @@
+@@ -1885,6 +1990,8 @@
                    };
 
 -                  platf::send(send_info);
@@ -207,7 +208,7 @@
 +                for (std::size_t y = 0; y < current_batch_size; ++y) record_submission(next_shard_to_send + y, true);
                }
                frame_send_batch_latency_logger.second_point_now_and_log();
-@@ -1897,7 +2003,5 @@
+@@ -1897,7 +2004,5 @@
 
            // remember this in case the next frame comes immediately
 -          ratecontrol_next_frame_start = ratecontrol_frame_start +
@@ -216,7 +217,7 @@
 +          ratecontrol_next_frame_start = ratecontrol_frame_start + packet_interval * ratecontrol_frame_packets_sent;
 
            frame_network_latency_logger.second_point_now_and_log();
-@@ -2258,4 +2362,8 @@
+@@ -2258,4 +2363,8 @@
    }
 
 +  const std::shared_ptr<oreach::VideoProtection> &video_protection(const session_t &session) {
@@ -225,7 +226,7 @@
 +
    namespace session {
      std::atomic_uint running_sessions;  ///< Running sessions.
-@@ -2399,4 +2507,7 @@
+@@ -2399,4 +2508,7 @@
 
        session->config = config;
 +      const int normal = config::video.max_bitrate > 0 ? std::min(config.monitor.bitrate, config::video.max_bitrate) : config.monitor.bitrate;
@@ -235,16 +236,14 @@
        session->control.connect_data = launch_session.control_connect_data;
 --- a/src/rtsp.cpp
 +++ b/src/rtsp.cpp
-@@ -13,4 +13,6 @@
- // standard includes
-+#include <algorithm>
+@@ -14,2 +14,4 @@
  #include <array>
- #include <cctype>
++#include <algorithm>
 +#include <limits>
- #include <format>
+ #include <cctype>
 @@ -1224,20 +1226,8 @@
        BOOST_LOG(debug) << "Client configured bitrate is "sv << configuredBitrateKbps << " Kbps"sv;
-
+-
 -      // If the FEC percentage isn't too high, adjust the configured bitrate to ensure video
 -      // traffic doesn't exceed the user's selected bitrate when the FEC shards are included.
 -      if (config::stream.fec_percentage <= 80) {
@@ -262,6 +261,7 @@
 -
 -      BOOST_LOG(debug) << "Final adjusted video encoding bitrate is "sv << configuredBitrateKbps << " Kbps"sv;
 -      config.monitor.bitrate = (int) configuredBitrateKbps;
++
 +      // Oreach's configured value is a pure video encoding target. FEC,
 +      // audio, and packet overhead are additional transport traffic; do not
 +      // pre-deduct them here and again in the shared sender/controller.

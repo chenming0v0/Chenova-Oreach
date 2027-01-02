@@ -23,6 +23,8 @@ public:
         std::int64_t queue_delay_ms = 0;
         unsigned loss_basis_points = 0;        // 10.5% is 1050
         unsigned unrecovered_basis_points = 0;
+        unsigned longest_gap_packets = 0;
+        unsigned timed_out_frames = 0;
         bool has_video = false;
         bool valid_feedback = false;
     };
@@ -42,6 +44,7 @@ private:
     std::int64_t stable_fec_bps_ = 0;
     std::int64_t previous_sent_bps_ = 0;
     std::int64_t previous_received_bps_ = 0;
+    std::int64_t previous_video_sent_bps_ = 0;
     std::int64_t min_rtt_ms_ = 0;
     Clock::time_point last_observed_{};
     bool have_observation_ = false;
@@ -51,8 +54,11 @@ private:
     Clock::time_point healthy_since_{};
     Clock::time_point last_video_step_{};
     Clock::time_point last_fec_step_{};
+    Clock::time_point failure_free_since_{};
+    bool failure_free_tracking_ = false;
     unsigned congestion_windows_ = 0;
     unsigned healthy_windows_ = 0;
+    unsigned queue_high_windows_ = 0;
 
     static constexpr auto max_feedback_age = std::chrono::milliseconds(500);
     static constexpr auto probe_step_period = std::chrono::milliseconds(100);
@@ -73,8 +79,8 @@ public:
         requested_video_bps_ = clamp_rate(video_target_bps);
         video_bps_ = requested_video_bps_;
         fec_bps_ = stable_fec_bps_ = 0;
-        congestion_windows_ = healthy_windows_ = 0;
-        congestion_since_ = healthy_since_ = Clock::time_point{};
+        congestion_windows_ = healthy_windows_ = queue_high_windows_ = 0;
+        failure_free_tracking_ = false;
         have_observation_ = have_loss_sample_ = false;
         min_rtt_ms_ = 0;
         last_video_step_ = last_fec_step_ = now;
@@ -90,8 +96,8 @@ public:
         // allowance so a later keyframe cannot spend a static-period burst.
         if (!sample.has_video) {
             fec_bps_ = stable_fec_bps_ = 0;
-                congestion_windows_ = healthy_windows_ = 0;
-            congestion_since_ = healthy_since_ = Clock::time_point{};
+            congestion_windows_ = healthy_windows_ = queue_high_windows_ = 0;
+            failure_free_tracking_ = false;
             have_loss_sample_ = false;
             have_observation_ = false;
             min_rtt_ms_ = 0;
@@ -102,8 +108,8 @@ public:
         if (!fresh) {
             // A stale/disconnected receiver is not evidence of spare capacity.
             fec_bps_ = stable_fec_bps_ = 0;
-                congestion_windows_ = healthy_windows_ = 0;
-            congestion_since_ = healthy_since_ = Clock::time_point{};
+            congestion_windows_ = healthy_windows_ = queue_high_windows_ = 0;
+            failure_free_tracking_ = false;
             have_loss_sample_ = false;
             have_observation_ = false;
             min_rtt_ms_ = 0;
@@ -125,27 +131,33 @@ public:
         const bool rtt_rising = min_rtt_ms_ > 0 &&
             sample.rtt_ms > min_rtt_ms_ + std::max<std::int64_t>(20, min_rtt_ms_ / 2);
         const bool queue_high = sample.queue_delay_ms >= 50;
+        queue_high_windows_ = queue_high ? queue_high_windows_ + 1 : 0;
+        const bool persistent_queue = queue_high_windows_ >= 2;
         const bool loss_rising = have_loss_sample_ && sample.loss_basis_points > previous_loss_basis_points_ &&
             sample.loss_basis_points - previous_loss_basis_points_ >= 300;
         previous_loss_basis_points_ = sample.loss_basis_points;
         have_loss_sample_ = true;
         const auto sent = clamp_rate(sample.sent_bps);
         const auto received = clamp_rate(sample.received_bps);
-        const auto probe_step = std::max<std::int64_t>(25'000, video_bps_ / 100);
         const auto video_sent = clamp_rate(sample.video_sent_bps);
         const auto base_fec = clamp_rate(sample.base_fec_bps);
+        const auto probe_step = std::max<std::int64_t>(250'000, video_sent / 20);
         const auto max_total_fec_bps = std::max<std::int64_t>(0, video_sent * 240 / 100 - base_fec);
         const auto received_delta = received - std::min(received, previous_received_bps_);
         const auto sent_delta = sent - previous_sent_bps_;
-        const bool delivery_followed = has_previous_observation && sent_delta > 0 &&
-            received_delta >= sent_delta / 2;
-        const bool delivery_stalled = has_previous_observation && sent_delta > 0 && !delivery_followed;
+        const auto video_delta = video_sent - previous_video_sent_bps_;
+        const auto parity_delta = sent_delta - video_delta;
+        const auto received_parity_delta = std::max<std::int64_t>(0,
+            received_delta - std::max<std::int64_t>(0, video_delta));
+        const bool delivery_followed = has_previous_observation && parity_delta > 0 &&
+            received_parity_delta >= parity_delta / 2;
+        const bool delivery_stalled = has_previous_observation && parity_delta > 0 && !delivery_followed;
         const bool receive_fell = has_previous_observation && previous_received_bps_ > received &&
             previous_received_bps_ - received > std::max<std::int64_t>(50'000, previous_received_bps_ / 20);
         const bool probe_stalled = delivery_stalled || receive_fell;
         const bool congestion_signal = queue_high || rtt_rising || loss_rising;
-        const bool congested = (probe_stalled && congestion_signal) ||
-            ((queue_high || rtt_rising) && sample.unrecovered_basis_points);
+        const bool congested = (probe_stalled && congestion_signal) || persistent_queue ||
+            (rtt_rising && sample.unrecovered_basis_points);
         if (probe_stalled) {
             fec_bps_ = stable_fec_bps_;
         } else if (delivery_followed && !congestion_signal) {
@@ -158,15 +170,25 @@ public:
         fec_bps_ = std::min(fec_bps_, max_extra_fec_bps);
         previous_sent_bps_ = sent;
         previous_received_bps_ = received;
+        previous_video_sent_bps_ = video_sent;
         out.congested = congested;
 
         if (congested) {
             healthy_windows_ = 0;
             healthy_since_ = Clock::time_point{};
+            failure_free_since_ = Clock::time_point{};
+            failure_free_tracking_ = false;
             if (congestion_windows_++ == 0) {
                 congestion_since_ = now;
-                // Stop an additive probe on the first combined congestion signal.
+                // Stop and progressively withdraw optional parity while the
+                // path remains congested; do not preserve a stale high plateau.
                 fec_bps_ = stable_fec_bps_;
+            }
+            if (now - last_fec_step_ >= probe_step_period) {
+                stable_fec_bps_ = std::max<std::int64_t>(0, stable_fec_bps_ -
+                    std::max<std::int64_t>(100'000, stable_fec_bps_ / 5));
+                fec_bps_ = std::min(fec_bps_, stable_fec_bps_);
+                last_fec_step_ = now;
             }
             if (congestion_windows_ >= 3 && now - congestion_since_ >= std::chrono::seconds(1) &&
                 now - last_video_step_ >= video_step_period && video_bps_ > 100'000) {
@@ -182,11 +204,22 @@ public:
                 now - healthy_since_ >= probe_step_period && now - last_fec_step_ >= probe_step_period) {
                 fec_bps_ = std::min(max_extra_fec_bps, fec_bps_ + probe_step);
                 last_fec_step_ = now;
-            } else if (!sample.unrecovered_basis_points && healthy_windows_ >= 5 &&
-                       now - healthy_since_ >= std::chrono::seconds(3) &&
-                       now - last_fec_step_ >= probe_step_period) {
-                fec_bps_ = std::max<std::int64_t>(0, fec_bps_ - std::max<std::int64_t>(10'000, fec_bps_ / 20));
-                stable_fec_bps_ = fec_bps_;
+            }
+            if (sample.unrecovered_basis_points) {
+                failure_free_since_ = Clock::time_point{};
+                failure_free_tracking_ = false;
+            } else if (!failure_free_tracking_) {
+                failure_free_since_ = now;
+                failure_free_tracking_ = true;
+            }
+            if (!sample.unrecovered_basis_points && healthy_windows_ >= 5 &&
+                failure_free_tracking_ &&
+                now - failure_free_since_ >= std::chrono::seconds(3) &&
+                now - last_fec_step_ >= std::chrono::milliseconds(500)) {
+                // Hold useful protection for several clean seconds, then trim gently.
+                fec_bps_ = std::max<std::int64_t>(0, fec_bps_ -
+                    std::max<std::int64_t>(10'000, fec_bps_ / 20));
+                stable_fec_bps_ = std::min(stable_fec_bps_, fec_bps_);
                 last_fec_step_ = now;
             }
             // Restore the encoding goal slowly; FEC remains an independent add-on.

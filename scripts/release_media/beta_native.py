@@ -66,14 +66,25 @@ def stage_android_host(source, output):
 
 
 def apply_windows_host(source):
-    helper = ROOT / 'engine/host/windows/upstream/apply_patch.py'
-    subprocess.run([sys.executable, '-B', str(helper), '--source', str(source)], check=True)
+    host = ROOT / 'engine/host'
+    subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1', '-i',
+                    str(host / 'session-certificate.patch')], cwd=source, check=True)
+    for header in ('video_protection.h', 'video_fec_blocks.h', 'video_fec_rate.h'):
+        shutil.copy2(host / header, source / 'src' / header)
+    shutil.copy2(ROOT / 'engine/video_fec_feedback.h', source / 'src/video_fec_feedback.h')
+    patches = (host / 'video-protection.patch',
+               ROOT / 'engine/host/windows/upstream/0002-session-display-switch.patch',
+               ROOT / 'engine/host/windows/upstream/0003-local-cursor.patch',
+               host / 'video-feedback.patch')
+    for patch in patches:
+        subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1', '-i', str(patch)],
+                       cwd=source, check=True)
 
 
 def windows():
     lock = json.loads((ROOT / 'third_party/media/upstreams.lock.json').read_text(encoding='utf-8'))
     sunshine = UPSTREAM / 'sunshine'
-    # 固定依赖归档使用旧预算上限，先同步本版 0001 补丁中的改动，再应用会话补丁。
+    # The beta source asset already contains the 0001 ledger integration; add only this release's remaining host patches.
     ledger = sunshine / 'src/oreach_stream_change.cpp'
     old = 'budget > 20000 || std::find(rates.begin(), rates.end(), fps)'
     text = ledger.read_text(encoding='utf-8')

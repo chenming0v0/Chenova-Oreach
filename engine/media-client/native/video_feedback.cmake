@@ -57,7 +57,7 @@ set(_rtsp_insert [=[        uint32_t OreachVideoFecFeedback = 0;
 
 ]=])
 string(REPLACE "${_rtsp_parse_anchor}" "${_rtsp_insert}${_rtsp_parse_anchor}" _feedback_rtsp "${_feedback_rtsp}")
-set(_rtsp_global_anchor [=[#include "Limelight-internal.h"]])
+set(_rtsp_global_anchor [=[#include "Limelight-internal.h"]=])
 string(FIND "${_feedback_rtsp}" "${_rtsp_global_anchor}" _rtsp_global_pos)
 if(_rtsp_global_pos EQUAL -1)
   message(FATAL_ERROR "Moonlight RtspConnection.c internal-header anchor not found")

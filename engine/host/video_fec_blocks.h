@@ -99,11 +99,14 @@ public:
 
     // Select a whole-frame percentage against the actual percentage-dependent
     // block layout and min-parity rule. Rates/extra-send budgets remain the
-    // caller's responsibility. If the target is unreachable, return the
-    // highest legal percentage with target_met=false.
+    // caller's responsibility. minimum_recovery_parity is an additional
+    // measured-burst safety floor for every block; it does not alter p or the
+    // wire layout's negotiated minimum. If either target is unreachable,
+    // return the highest legal percentage with target_met=false.
     static FramePlan frame_plan(std::size_t payload_bytes, std::size_t blocksize,
                                 unsigned loss_basis_points, bool key_frame,
-                                unsigned base_percent, unsigned minimum_parity_packets = 0) {
+                                unsigned base_percent, unsigned minimum_parity_packets = 0,
+                                unsigned minimum_recovery_parity = 0) {
         FramePlan best;
         if (payload_bytes == 0 || blocksize == 0) return best;
         const unsigned limit = key_frame ? 240u : 200u;
@@ -122,7 +125,7 @@ public:
                 const unsigned parity = percentage == 0 ? 0u : std::min(max_parity, std::max(
                     minimum_parity_packets, (k * percentage + 99u) / 100u));
                 const auto required = required_info(k, std::min(loss_basis_points, 10000u), key_frame);
-                if (parity < required.parity || !required.possible) met = false;
+                if (parity < required.parity || parity < minimum_recovery_parity || !required.possible) met = false;
             }
             best = {blocks, percentage, met};
             if (met) return best;

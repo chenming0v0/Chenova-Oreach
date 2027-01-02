@@ -11,6 +11,7 @@ if(NOT WIN32 OR NOT EXISTS "${OREACH_SUNSHINE_SOURCE}/CMakeLists.txt")
 endif()
 ExternalProject_Add(oreach_sunshine
   SOURCE_DIR "${OREACH_SUNSHINE_SOURCE}"
+  BINARY_DIR "${CMAKE_BINARY_DIR}/sunshine"
   DOWNLOAD_COMMAND ""
   UPDATE_COMMAND ""
   PATCH_COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/upstream/apply_patch.py" --source <SOURCE_DIR>

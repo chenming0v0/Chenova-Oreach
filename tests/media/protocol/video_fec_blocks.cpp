@@ -138,6 +138,20 @@ int main() {
     assert(tiny.blocks.count == 1 && tiny.blocks.data_packets[0] == 1);
     assert(std::max(2u, (tiny.percentage + 99) / 100) == 2);
 
+    // A recovery floor is independent of loss probability and negotiated
+    // minimum parity. Zero loss may still need useful parity for burst repair.
+    const auto recovery_floor = Blocks::frame_plan(20 * packet_bytes, packet_bytes, 0, false, 0, 0, 4);
+    assert(recovery_floor.valid() && recovery_floor.target_met && recovery_floor.percentage == 16);
+    assert(recovery_floor.blocks.count == 1 && recovery_floor.blocks.data_packets[0] == 20);
+    assert((20 * recovery_floor.percentage + 99) / 100 == 4);
+    const auto floor_over_limit = Blocks::frame_plan(20 * packet_bytes, packet_bytes, 0, false, 0, 0, 41);
+    assert(floor_over_limit.valid() && !floor_over_limit.target_met && floor_over_limit.percentage == 200);
+    assert((20 * floor_over_limit.percentage + 99) / 100 == 40);
+    const auto zero_floor = Blocks::frame_plan(20 * packet_bytes, packet_bytes, 0, false, 0, 0, 0);
+    const auto default_floor = Blocks::frame_plan(20 * packet_bytes, packet_bytes, 0, false, 0);
+    assert(zero_floor.valid() && zero_floor.target_met && zero_floor.percentage == 0);
+    assert(default_floor.valid() && default_floor.target_met && default_floor.percentage == zero_floor.percentage);
+
     // Disabled feedback/base protection stays at the legacy zero percentage.
     const oreach::VideoProtection disabled(6000, 0, false);
     assert(disabled.percentage(false, 20) == 0);
