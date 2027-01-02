@@ -3,13 +3,15 @@ use libloading::Library;
 use oreach_media_api::{native as n, *};
 use std::mem::size_of;
 use std::{
+    collections::VecDeque,
     ffi::c_void,
-    panic::{catch_unwind, AssertUnwindSafe},
+    panic::{AssertUnwindSafe, catch_unwind},
     path::Path,
     sync::{
+        Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
-        Arc,
     },
+    time::Instant,
 };
 use zeroize::Zeroizing;
 
@@ -160,7 +162,7 @@ impl NativeLibrary {
         #[cfg(windows)]
         let library = {
             use libloading::os::windows::{
-                Library, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32,
+                LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32, Library,
             };
             Library::load_with_flags(
                 path,
@@ -379,6 +381,102 @@ impl NativeClient {
     }
 }
 
+#[derive(Clone, Copy)]
+struct PresentedInterval {
+    started_us: u64,
+    ended_us: u64,
+    frame_gaps: u64,
+    received_at: Instant,
+}
+
+/// Bounded rolling measurement built only from native true-frame presentation callbacks.
+#[derive(Default)]
+pub(crate) struct PresentationWindow {
+    samples: VecDeque<PresentedInterval>,
+    last_frame_index: Option<u64>,
+    last_presented_us: Option<u64>,
+}
+impl PresentationWindow {
+    const WINDOW_US: u64 = 2_000_000;
+    const MAX_INTERVALS: usize = 240;
+
+    fn record(&mut self, frame_index: u64, presented_us: u64) {
+        if presented_us == 0 {
+            return;
+        }
+        if let (Some(last_index), Some(last_us)) = (self.last_frame_index, self.last_presented_us) {
+            // Ignore duplicate/reordered event identities instead of turning repeats into source frames.
+            if frame_index <= last_index || presented_us <= last_us {
+                return;
+            }
+            let received_at = Instant::now();
+            self.samples.push_back(PresentedInterval {
+                started_us: last_us,
+                ended_us: presented_us,
+                frame_gaps: frame_index.saturating_sub(last_index).saturating_sub(1),
+                received_at,
+            });
+            self.prune(received_at);
+        }
+        self.last_frame_index = Some(frame_index);
+        self.last_presented_us = Some(presented_us);
+    }
+
+    fn prune(&mut self, now: Instant) {
+        while self.samples.front().is_some_and(|sample| {
+            now.saturating_duration_since(sample.received_at)
+                .as_micros()
+                > Self::WINDOW_US as u128
+        }) {
+            self.samples.pop_front();
+        }
+        while self.samples.len() > Self::MAX_INTERVALS {
+            self.samples.pop_front();
+        }
+    }
+
+    fn snapshot(&mut self) -> Option<PresentationTimingStatistics> {
+        let now = Instant::now();
+        self.prune(now);
+        if self.samples.is_empty() {
+            return None;
+        }
+        let mut intervals: Vec<u64> = self
+            .samples
+            .iter()
+            .map(|sample| sample.ended_us.saturating_sub(sample.started_us))
+            .collect();
+        intervals.sort_unstable();
+        let percentile = |percent: usize| {
+            let rank = (percent * intervals.len() + 99) / 100;
+            intervals[rank.max(1).min(intervals.len()) - 1]
+        };
+        let latest = self.samples.back()?;
+        let now_us = latest.ended_us.saturating_add(
+            now.saturating_duration_since(latest.received_at)
+                .as_micros()
+                .min(u64::MAX as u128) as u64,
+        );
+        Some(PresentationTimingStatistics {
+            window_start_us: now_us.saturating_sub(Self::WINDOW_US),
+            window_end_us: now_us,
+            interval_count: intervals.len() as u64,
+            p50_interval_us: percentile(50),
+            p95_interval_us: percentile(95),
+            p99_interval_us: percentile(99),
+            max_interval_us: *intervals.last()?,
+            stall_over_100ms: self
+                .samples
+                .iter()
+                .filter(|sample| sample.ended_us.saturating_sub(sample.started_us) > 100_000)
+                .count() as u64,
+            source_frame_index_gaps: self.samples.iter().fold(0u64, |total, sample| {
+                total.saturating_add(sample.frame_gaps)
+            }),
+        })
+    }
+}
+
 pub(crate) struct Callbacks {
     pub context: MediaContext,
     pub events: Arc<dyn BackendEvents>,
@@ -386,6 +484,7 @@ pub(crate) struct Callbacks {
     pub library: Arc<NativeLibrary>,
     pub handle: AtomicU64,
     pub terminal: AtomicBool,
+    pub presentation_timing: Mutex<PresentationWindow>,
 }
 impl Callbacks {
     pub fn event_table(&self) -> n::Events {
@@ -440,6 +539,11 @@ unsafe extern "C" fn on_event(user: *mut c_void, event: *const n::Event) {
         if matches!(e.kind, n::EVENT_ERROR | n::EVENT_STOP_REQUESTED) {
             c.terminal.store(true, Ordering::Release);
         }
+        if e.kind == n::EVENT_FRAME_PRESENTED {
+            if let Ok(mut timing) = c.presentation_timing.lock() {
+                timing.record(e.frame_index, e.monotonic_us);
+            }
+        }
         let result = match e.kind {
             n::EVENT_CONNECTION_STARTED => Some(BackendEvent::ConnectionStarted),
             n::EVENT_IDR_REQUESTED => {
@@ -462,8 +566,22 @@ unsafe extern "C" fn on_event(user: *mut c_void, event: *const n::Event) {
                 cumulative_frames: e.value,
                 monotonic_us: e.monotonic_us,
             }),
-            n::EVENT_STATISTICS => serde_json::from_slice(payload)
+            n::EVENT_STATISTICS => serde_json::from_slice::<serde_json::Value>(payload)
                 .ok()
+                .and_then(|mut value| {
+                    if let Ok(mut timing) = c.presentation_timing.lock() {
+                        if let Some(snapshot) = timing.snapshot() {
+                            if let Ok(encoded) = serde_json::to_value(snapshot) {
+                                value
+                                    .as_object_mut()?
+                                    .insert("presentation_timing".into(), encoded);
+                            }
+                        } else if let Some(object) = value.as_object_mut() {
+                            object.remove("presentation_timing");
+                        }
+                    }
+                    serde_json::from_value(value).ok()
+                })
                 .map(BackendEvent::Statistics),
             n::EVENT_ERROR => serde_json::from_slice::<RequestFailure>(payload)
                 .ok()

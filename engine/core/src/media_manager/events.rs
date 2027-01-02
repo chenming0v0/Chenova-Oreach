@@ -319,6 +319,7 @@ pub(crate) fn empty_statistics() -> MediaStatistics {
         audio_frames_played: 0,
         audio_frames_captured: 0,
         reception: None,
+        presentation_timing: None,
         video_packets_dropped: 0,
         oversize_datagrams: 0,
         video_queue_age_us: 0,

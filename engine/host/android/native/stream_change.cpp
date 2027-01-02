@@ -212,16 +212,15 @@ Json stream_command(Host &h,const Json &q) {
       (s.phase == "stable" || s.phase == "finished" || s.phase == "aborted"),-8,9,"Stream is not stable");
     const int budget = q.at("budget_kbps").get<int>();
     require(budget >= 2000 && budget <= 500000,-2,9,"Bitrate outside network budget");
-    // 与 RTSP 启动协商保持相同的 FEC、音频和包头预算。
-    int target = budget;
-    if (config::stream.fec_percentage <= 80) target /= 100.f / (100 - config::stream.fec_percentage);
-    target -= std::min(s.audio_budget, target / 5);
-    target -= std::min(500, target / 10);
+    // 用户设置是纯视频编码目标；FEC、音频与封装流量另行计量，不在此重复预扣。
+    const int target = budget;
     const auto serial = s.serial;
     const auto protection = stream::video_protection(*s.session);
     lock.unlock();
     Env env(h.vm);
-    const int accepted = protection->manual(target, [&](int kbps) {
+    // `accepted` is the requested MediaCodec target whose setParameters call
+    // succeeded; actual output bitrate is reported only by fresh format evidence.
+    const int accepted = protection->manual(target, [&env, &h](int kbps) {
       env->CallVoidMethod(h.bridge, h.method(env.get(), "setBitrate", "(I)V"), static_cast<jint>(kbps * 1000));
       env.check();
       return kbps;

@@ -43,7 +43,8 @@ jobs:
         run: |
           revision=$(git log -1 --format=%H -- \
             engine/client/android engine/host/android engine/native/include engine/media-client \
-            engine/host/{session-certificate.patch,video-protection.patch,video_protection.h} \
+            engine/host/{session-certificate.patch,video-protection.patch,video-feedback.patch,video_protection.h,video_fec_blocks.h,video_fec_rate.h} \
+            engine/video_fec_feedback.h engine/media-client/native/video_receive_statistics.h \
             third_party/media scripts/release_media/beta_{native,package}.py \
             scripts/media/{android,android_host_dependencies.py,cmake_sources.py,native_dependencies.py} \
             scripts/media/{windows_sunshine.py,windows_dependencies.py,msys_tools.py,source_lock.py} \
@@ -179,7 +180,8 @@ jobs:
         run: |
           revision=$(git log -1 --format=%H -- \
             engine/client/windows engine/host/windows engine/native/include engine/media-client \
-            engine/host/{session-certificate.patch,video-protection.patch,video_protection.h} \
+            engine/host/{session-certificate.patch,video-protection.patch,video-feedback.patch,video_protection.h,video_fec_blocks.h,video_fec_rate.h} \
+            engine/video_fec_feedback.h engine/media-client/native/video_receive_statistics.h \
             third_party/media scripts/release_media/beta_{native,package}.py \
             scripts/media/{android,android_host_dependencies.py,cmake_sources.py,native_dependencies.py} \
             scripts/media/{windows_sunshine.py,windows_dependencies.py,msys_tools.py,source_lock.py} \

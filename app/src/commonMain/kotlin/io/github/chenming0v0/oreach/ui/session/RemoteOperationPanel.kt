@@ -495,7 +495,7 @@ private fun LegacyStreamControls(state: RemoteSessionState) {
         PanelCard {
             Column(Modifier.padding(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    BasicText("码率", modifier = Modifier.weight(1f), style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 14.sp, color = Color.White))
+                    BasicText("视频目标码率", modifier = Modifier.weight(1f), style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 14.sp, color = Color.White))
                     BasicText(
                         state.info.bitrateMbps?.let { "$it Mbps（配置）" } ?: "配置未提供",
                         style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.55f)),
@@ -507,7 +507,7 @@ private fun LegacyStreamControls(state: RemoteSessionState) {
                     modifier = Modifier.fillMaxWidth(),
                     valueRange = 0f..100f,
                     enabled = state.actions.setBitrate != null,
-                    label = "码率",
+                    label = "视频目标码率",
                     valueLabel = state.info.bitrateMbps?.let { "$it Mbps" },
                     adjustWithKey = { direction -> remoteBitratePosition((state.info.bitrateMbps ?: 2).toFloat() + direction) },
                 )
@@ -515,7 +515,7 @@ private fun LegacyStreamControls(state: RemoteSessionState) {
         }
     }
     BasicText(
-        "配置不代表实时吞吐；实际码率见画面统计。",
+        "这是视频编码目标；FEC 与传输开销另计。配置不代表实时吞吐，完整帧接收码率见画面统计。",
         modifier = Modifier.padding(start = 6.dp, top = 10.dp),
         style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.sp, color = Color.White.copy(alpha = 0.55f)),
     )

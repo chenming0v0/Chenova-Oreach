@@ -17,7 +17,7 @@ internal suspend fun requestLiveBitrate(
             reply["budget_kbps"]?.jsonPrimitive?.content?.toUIntOrNull() == change.options.bitrateKbps) { "码率回执与当前请求不匹配" }
         when (reply["status"]?.jsonPrimitive?.content) {
             "applied" -> {
-                check((reply["encoder_kbps"]?.jsonPrimitive?.intOrNull ?: 0) > 0) { "编码器未确认目标码率" }
+                check((reply["encoder_kbps"]?.jsonPrimitive?.intOrNull ?: 0) > 0) { "编码器未确认视频目标码率" }
                 return StreamChangeResult.AppliedInPlace
             }
             "unsupported" -> return null

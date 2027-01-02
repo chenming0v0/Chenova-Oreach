@@ -1,0 +1,132 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Applied after platform patches and video-protection.patch.
+--- a/src/rtsp.h
++++ b/src/rtsp.h
+@@ -85,3 +85,4 @@
+     uint32_t id;  ///< RTSP launch-session identifier assigned before stream startup.
++    uint32_t oreach_feedback_generation = 0;  // Renewed for each DESCRIBE, echoed by ANNOUNCE.
+-
++
+     crypto::aes_t gcm_key;  ///< AES-GCM key negotiated for encrypted RTSP messages.
+--- a/src/stream.h
++++ b/src/stream.h
+@@ -37,2 +37,4 @@
+     int mlFeatureFlags;  ///< Moonlight feature flags negotiated for this session.
++    bool oreach_fec_feedback = false;
++    uint32_t oreach_feedback_generation = 0;
+     int controlProtocolType;  ///< GameStream control protocol variant selected by the client.
+--- a/src/rtsp.cpp
++++ b/src/rtsp.cpp
+@@ -15,2 +15,3 @@
+ #include <array>
++#include <atomic>
+ #include <algorithm>
+@@ -914,3 +915,10 @@
+     std::stringstream ss;
+-
++    // Explicit two-way Oreach negotiation; legacy Moonlight ignores these attributes.
++    static std::atomic<uint32_t> feedback_generation {0};
++    auto generation = ++feedback_generation;
++    if (!generation) generation = ++feedback_generation;
++    session.oreach_feedback_generation = generation;
++    ss << "a=x-oreach-video.fecFeedback:1" << std::endl;
++    ss << "a=x-oreach-video.fecGeneration:" << generation << std::endl;
++
+     // Tell the client about our supported features
+@@ -1116,2 +1124,4 @@
+     args.try_emplace("x-ml-general.featureFlags"sv, "0"sv);
++    args.try_emplace("x-oreach-video.fecFeedback"sv, "0"sv);
++    args.try_emplace("x-oreach-video.fecGeneration"sv, "0"sv);
+     args.try_emplace("x-nv-vqos[0].qosTrafficType"sv, "5"sv);
+@@ -1140,2 +1150,9 @@
+       config.mlFeatureFlags = (int) util::from_view(args.at("x-ml-general.featureFlags"sv));
++      const auto feedback_version = util::from_view(args.at("x-oreach-video.fecFeedback"sv));
++      const auto feedback_generation = util::from_view(args.at("x-oreach-video.fecGeneration"sv));
++      config.oreach_fec_feedback = feedback_version == 1 &&
++        session.oreach_feedback_generation != 0 &&
++        feedback_generation == session.oreach_feedback_generation;
++      config.oreach_feedback_generation = config.oreach_fec_feedback ?
++        session.oreach_feedback_generation : 0;
+       config.audioQosType = (int) util::from_view(args.at("x-nv-aqos.qosTrafficType"sv));
+--- a/src/stream.cpp
++++ b/src/stream.cpp
+@@ -33,2 +33,3 @@
+ #include "stream.h"
++#include "video_fec_feedback.h"
+ #include "sync.h"
+@@ -502,2 +503,5 @@
+     std::shared_ptr<oreach::VideoProtection> protection;
++    bool oreach_feedback_seen = false;
++    uint32_t oreach_feedback_sequence = 0;
++    std::chrono::steady_clock::time_point oreach_feedback_received_at {};
+     // Sender-only pacing state belongs to the stream, not the broadcast thread.
+@@ -1199,2 +1203,49 @@
+   void controlBroadcastThread(control_server_t *server) {
++    // 0x5500..0x5504 are occupied by upstream Sunshine extensions.
++    constexpr uint16_t oreach_feedback_ptype = 0x5505;
++    server->map(oreach_feedback_ptype, [](session_t *session, const std::string_view &payload) {
++      if (!session->config.oreach_fec_feedback || !session->protection) return;
++      oreach_video_fec_feedback_v1 report {};
++      if (!oreach_video_fec_feedback_decode(reinterpret_cast<const uint8_t *>(payload.data()), payload.size(), &report) ||
++          !oreach_video_fec_feedback_matches_generation(&report, session->config.oreach_feedback_generation) ||
++          (session->oreach_feedback_seen && !oreach_video_fec_feedback_sequence_is_newer(
++            report.report_sequence, session->oreach_feedback_sequence))) return;
++      const auto now = std::chrono::steady_clock::now();
++      // Match the receiver's RTP coverage to socket-accepted datagrams, not
++      // to the encoder target or generated FEC. Allow bounded feedback transit.
++      const auto sent = session->protection->sent_window(report.first_sequence,
++        report.last_sequence, report.window_us);
++      oreach::VideoFecRate::Sample sample {};
++      sample.observed_at = now;
++      // The receiver window uses its own monotonic clock and may start after
++      // a leading gap's sent sequence. Normalize both ends to the broader span
++      // without comparing clock epochs; cap that span as well as the report.
++      const auto rate_window_us = std::max<uint64_t>(report.window_us, sent.send_span_us);
++      if (rate_window_us == 0) return;
++      sample.sent_bps = static_cast<int64_t>(sent.accepted_bytes * 8000000ull / rate_window_us);
++      sample.video_sent_bps = static_cast<int64_t>(sent.accepted_data_bytes * 8000000ull / rate_window_us);
++      sample.base_fec_bps = static_cast<int64_t>(sent.accepted_base_parity_bytes * 8000000ull / rate_window_us);
++      sample.received_bps = static_cast<int64_t>(static_cast<uint64_t>(report.received_bytes) * 8000000ull / rate_window_us);
++      sample.rtt_ms = report.has_round_trip ? report.round_trip_ms : 0;
++      sample.loss_basis_points = report.expected_packets ?
++        static_cast<unsigned>(static_cast<uint64_t>(report.missing_packets) * 10000 / report.expected_packets) : 0;
++      const auto blocks = static_cast<uint64_t>(report.completed_blocks) + report.failed_blocks;
++      sample.unrecovered_basis_points = blocks ?
++        static_cast<unsigned>(static_cast<uint64_t>(report.failed_blocks) * 10000 / blocks) : 0;
++      sample.longest_gap_packets = report.longest_gap;
++      sample.timed_out_frames = report.timed_out_frames;
++      sample.has_video = report.expected_packets != 0;
++      const auto covered_packets = static_cast<uint16_t>(report.last_sequence - report.first_sequence) + 1u;
++      sample.valid_feedback = report.has_sequence_range && sent.complete &&
++        report.expected_packets == covered_packets &&
++        sent.last_sent_at <= now && now - sent.last_sent_at <= std::chrono::seconds(1) &&
++        rate_window_us <= 500000u &&
++        report.window_us >= 50000 && report.window_us <= 500000;
++      if (!sample.valid_feedback) return;
++      session->oreach_feedback_seen = true;
++      session->oreach_feedback_sequence = report.report_sequence;
++      session->oreach_feedback_received_at = now;
++      session->protection->update_path(sample, now);
++    });
++
+     server->map(SS_FRAME_FEC_PTYPE, [](session_t *session, const std::string_view &payload) {
+@@ -1210,2 +1256,12 @@
+       session->protection->ping();
++      // Pings continue while video is static; missing feedback is not zero loss.
++      const auto now = std::chrono::steady_clock::now();
++      if (session->config.oreach_fec_feedback && session->oreach_feedback_seen &&
++          now - session->oreach_feedback_received_at > std::chrono::milliseconds(500)) {
++        oreach::VideoFecRate::Sample stale {};
++        stale.observed_at = session->oreach_feedback_received_at;
++        stale.has_video = true;
++        stale.valid_feedback = false;
++        session->protection->update_path(stale, now);
++      }
+       BOOST_LOG(verbose) << "type [IDX_PERIODIC_PING]"sv;
+@@ -2516,4 +2572,4 @@
+       session->protection = std::make_shared<oreach::VideoProtection>(normal, config::stream.fec_percentage,
+-        (config.mlFeatureFlags & ML_FF_FEC_STATUS) != 0);
++        (config.mlFeatureFlags & ML_FF_FEC_STATUS) != 0 || config.oreach_fec_feedback);
+-
++
+       session->control.connect_data = launch_session.control_connect_data;

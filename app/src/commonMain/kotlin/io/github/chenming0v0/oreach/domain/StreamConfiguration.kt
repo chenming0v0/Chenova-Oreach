@@ -42,7 +42,7 @@ data class StreamConfigurationCapability(
     val modes: List<StreamModeEvidence> = emptyList(),
     val minBitrateKbps: Int = StreamConfigurationPolicy.minBitrateKbps,
     val maxBitrateKbps: Int = StreamConfigurationPolicy.maxBitrateKbps,
-    val bitrateSource: String = "产品网络预算策略",
+    val bitrateSource: String = "产品视频编码目标策略",
     val canConfigureNextStart: Boolean = false, val canChangeCurrent: Boolean = false,
     val reason: String = "当前平台尚未接入流配置",
 ) {

@@ -151,6 +151,8 @@ internal fun UiSnapshot.remoteStatistics(): RemoteStatistics {
     return RemoteStatistics(framesPerSecond = media.presentedFramesPerSecond(),
         bitrateMbps = playing?.bitrateMbps, roundTripMs = playing?.roundTripMs,
         packetLossPercent = playing?.packetLossPercent, resolution = playing?.resolution,
+        videoReceiveDiagnostics = playing?.videoReceiveDiagnostics,
+        presentationTimingDiagnostics = playing?.presentationTimingDiagnostics,
         transport = playing?.transport?.let { transport ->
             if (transport == "Tailscale") "$transport · ${remoteTailnetPath()?.label ?: "路径待确认"}" else transport
         })

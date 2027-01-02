@@ -90,8 +90,10 @@ enum('events', 'MediaPhase', 'Idle AwaitingPermission PreparingHost Pairing Nego
 enum('events', 'OperationKind', 'HostPrepare ClientStart Pair Stop Cancel')
 enum('events', 'OperationState', 'Pending Succeeded Failed Cancelled')
 model('events', 'OperationSnapshot', {'operation_id':'OperationId','media_id':'MediaSessionId','generation':'Generation','kind':'OperationKind','state':'OperationState','error':'Option<MediaError>'})
-model('events', 'ClientReceptionStatistics', {'stream_instance':'u64','width':'u32','height':'u32','video_bytes':'u64','sample_monotonic_us':'u64','round_trip_ms':'Option<u32>','packet_loss_percent':'Option<f32>','local_cursor':'Option<bool>'})
-model('events', 'MediaStatistics', {'frames_received':'u64','frames_decoded':'u64','frames_presented':'u64','last_presented_pts_us':'Option<u64>','last_presented_monotonic_us':'Option<u64>','audio_packets_received':'u64','audio_frames_decoded':'u64','audio_frames_played':'u64','audio_frames_captured':'u64','video_packets_dropped':'u64','oversize_datagrams':'u64','video_queue_age_us':'u64','decoder_name':'Option<String>','encoder_name':'Option<String>','audio_source':'Option<String>','reception':'Option<ClientReceptionStatistics>'})
+model('events', 'VideoReceiveStatistics', {'window_start_us':'u64','window_end_us':'u64','expected_packets':'u64','received_packets':'u64','missing_packets':'u64','received_bytes':'u64','recovered_bytes':'u64','out_of_order_packets':'u64','late_packets':'u64','recovered_blocks':'u64','completed_blocks':'u64','failed_blocks':'u64','timed_out_frames':'u64','current_gap':'u32','longest_gap':'u32'})
+model('events', 'ClientReceptionStatistics', {'stream_instance':'u64','width':'u32','height':'u32','video_bytes':'u64','sample_monotonic_us':'u64','round_trip_ms':'Option<u32>','packet_loss_percent':'Option<f32>','local_cursor':'Option<bool>','video_receive':'Option<VideoReceiveStatistics>'})
+model('events', 'PresentationTimingStatistics', {'window_start_us':'u64','window_end_us':'u64','interval_count':'u64','p50_interval_us':'u64','p95_interval_us':'u64','p99_interval_us':'u64','max_interval_us':'u64','stall_over_100ms':'u64','source_frame_index_gaps':'u64'})
+model('events', 'MediaStatistics', {'frames_received':'u64','frames_decoded':'u64','frames_presented':'u64','last_presented_pts_us':'Option<u64>','last_presented_monotonic_us':'Option<u64>','audio_packets_received':'u64','audio_frames_decoded':'u64','audio_frames_played':'u64','audio_frames_captured':'u64','video_packets_dropped':'u64','oversize_datagrams':'u64','video_queue_age_us':'u64','decoder_name':'Option<String>','encoder_name':'Option<String>','audio_source':'Option<String>','reception':'Option<ClientReceptionStatistics>','presentation_timing':'Option<PresentationTimingStatistics>'})
 model('events', 'MediaSnapshot', {'schema_version':'SchemaVersion','context':'MediaContext','role':'MediaRole','phase':'MediaPhase','last_seq':'u64','operation':'OperationSnapshot','route':'Option<RouteDescriptor>','selected_app':'Option<Application>','display':'Option<DisplayInfo>','statistics':'MediaStatistics','error':'Option<MediaError>'})
 tagged('events', 'MediaEventKind', {
  'PhaseChanged':{'phase':'MediaPhase'},'PermissionRequired':{'permissions':'Vec<PermissionCapability>'},
@@ -140,7 +142,7 @@ def object_schema(fields):
 PREAMBLE = '// SPDX-License-Identifier: AGPL-3.0-only\n// 由 tools/generate_models.py 生成；修改字段表后重新生成。\nuse crate::*;\nuse serde::{Deserialize, Serialize};\n\n'
 DERIVE = '#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]\n'
 
-OPTIONAL_FIELDS = {('MediaStatistics', 'reception'), ('MediaSnapshot', 'display'), ('ClientReceptionStatistics', 'local_cursor')}
+OPTIONAL_FIELDS = {('MediaStatistics', 'reception'), ('MediaStatistics', 'presentation_timing'), ('MediaSnapshot', 'display'), ('ClientReceptionStatistics', 'local_cursor'), ('ClientReceptionStatistics', 'video_receive')}
 
 def generate():
     defs = {name:{'type':'integer','minimum':1,'maximum':18446744073709551615} for name in IDS}
