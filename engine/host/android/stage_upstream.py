@@ -2,14 +2,13 @@
 """只复制源码并精确应用固定补丁；不调用 Git、构建器或媒体程序。"""
 import argparse
 import subprocess
-import json
 from pathlib import Path
 import re
 import shutil
 
 
 def stage(source: Path, output: Path, patches: Path) -> None:
-    manifest = json.loads(Path(__file__).with_name('upstream-hashes.json').read_text())
+    revision = '738edb646494753fed1a4e4155389ae8e6e11fba'
     if source.resolve() == output.resolve() or source.resolve() in output.resolve().parents:
         raise ValueError('output must be outside the upstream checkout')
     output.mkdir(parents=True, exist_ok=True)
@@ -52,10 +51,14 @@ def stage(source: Path, output: Path, patches: Path) -> None:
             result.extend(original[consumed:])
             target.write_text(''.join(result), encoding='utf-8', newline='\n')
     host = Path(__file__).resolve().parents[1]
-    for patch in ('session-certificate.patch', 'video-protection.patch'):
+    subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1', '-i', str(host / 'session-certificate.patch')], cwd=output, check=True)
+    engine = host.parent
+    for header in ('video_protection.h', 'video_fec_blocks.h', 'video_fec_rate.h'):
+        shutil.copy2(host / header, output / 'src' / header)
+    shutil.copy2(engine / 'video_fec_feedback.h', output / 'src/video_fec_feedback.h')
+    for patch in ('video-protection.patch', 'video-feedback.patch'):
         subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1', '-i', str(host / patch)], cwd=output, check=True)
-    shutil.copy2(host / 'video_protection.h', output / 'src/video_protection.h')
-    (output / '.oreach-android-patched').write_text(manifest['revision'] + '\n')
+    (output / '.oreach-android-patched').write_text(revision + '\n')
 
 
 if __name__ == '__main__':

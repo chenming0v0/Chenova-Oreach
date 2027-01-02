@@ -35,7 +35,7 @@ Windows `display_id` 直接使用 `enumerate_displays()` 返回的 GDI 输出名
 随包路径：
 
 - `resources/media/sunshine/sunshine.exe`
-- 同目录 `oreach-host-build.json`，固定 revision、integration=2 和 exe hash
+- 同目录 `oreach-host-build.json`，固定 revision 与 integration 版本
 - `assets/`：实际构建 WebUI、shaders、Desktop封面及上游公共/Windows资源
 - 实际 PE 审计所需 DLL。特别补齐上游通过 LoadLibrary 使用的 `zlib1.dll`；不能只扫描静态 import table。本地 stage 复制构建根 DLL，构建 owner 仍需补齐并审计依赖。
 - `LICENSE.Sunshine`，发行总许可清单需同时包含 GPLv3、libvirtualhid MIT/HIDMaestro MIT 及实际媒体依赖许可；完整源码资产包含本补丁和所有锁定源。

@@ -2607,10 +2607,6 @@
       "path": "engine/host/android/stage_upstream.py"
     },
     {
-      "path": "engine/host/android/upstream-hashes.json",
-      "sha256": "3caf9cff77e1d2934f12a6ba41656a69d6157df39674054fcc9f308e029b0fe1"
-    },
-    {
       "path": "engine/host/android/native/source-manifest.cmake",
       "sha256": "ca894311281bbd6f6535c630a06544ff98504bdb165400155909002d23a875ed"
     },

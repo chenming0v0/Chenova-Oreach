@@ -379,7 +379,7 @@ private fun PhoneStage(
             ready = ready,
             modifier = Modifier.fillMaxSize(),
         )
-        if (ready && !state.fullscreen && !state.runtime.pictureInPicture && state.statistics != RemoteStatistics()) {
+        if (ready && !state.fullscreen && !state.runtime.pictureInPicture && state.statistics.hasSummary) {
             RemotePerformanceStats(
                 state = state,
                 modifier = Modifier.align(AbsoluteAlignment.TopLeft)
