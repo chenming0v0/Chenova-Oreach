@@ -12,13 +12,16 @@ impl Drop for SecretResponse {
         super::super::wipe_json(&mut self.0);
     }
 }
+pub(super) fn source_supports_turn(source_kind: &str, capabilities: &Value) -> bool {
+    matches!(source_kind, "self_hosted" | "official") && capabilities["features"]["relay"] == true
+}
 pub(super) fn fetch(
     p: &Profile,
     session: &Value,
     clock: ServerClock,
     cancel: &AtomicBool,
 ) -> Result<TurnConfig> {
-    if p.source_kind != "self_hosted" || p.capabilities["features"]["relay"] != true {
+    if !source_supports_turn(&p.source_kind, &p.capabilities) {
         return Err(Error::new(
             "relay_unavailable",
             "此已登录实例没有标准TURN能力",

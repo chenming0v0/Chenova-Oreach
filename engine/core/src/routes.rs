@@ -278,16 +278,7 @@ impl Routes {
                 let expires = (control_plane::millis() + 30000)
                     .min(p.expires_at * 1000)
                     .min(control_plane::number(&device, "lease_expires_at")? * 1000);
-                if input.requested_grant == control_plane::SessionGrant::MediaSession
-                    && p.source_kind == "self_hosted"
-                    && p.capabilities["features"]["relay"] == true
-                {
-                    let relay = self.insert(&input.target_device_id, expires,
-                        Kind::Control { profile: Arc::downgrade(p), epoch: p.epoch.clone(), key, relay: true }, input.requested_grant,
-                        json!({"profile_id":source.profile_id,"source":p.source_kind,"name":p.source.url,"server_instance_id":p.instance,"path":"relay-quic","relay":true,"grant":input.requested_grant,"latency":{"target":"device","measurement_state":"unmeasured","rtt_ms":null}}))?;
-                    routes.push(relay);
-                }
-                self.insert(
+                let direct = self.insert(
                     &input.target_device_id,
                     expires,
                     Kind::Control { profile: Arc::downgrade(p), epoch: p.epoch.clone(), key, relay: false },
@@ -298,7 +289,19 @@ impl Routes {
                         "latency":{"target":"server", "target_id":p.source.url, "measurement_state":"success",
                             "rtt_ms":server_ms, "measured_at":measured_at}
                     }),
-                )
+                )?;
+                if input.requested_grant == control_plane::SessionGrant::MediaSession
+                    && matches!(p.source_kind.as_str(), "self_hosted" | "official")
+                    && p.capabilities["features"]["relay"] == true
+                {
+                    let relay = self.insert(&input.target_device_id, expires,
+                        Kind::Control { profile: Arc::downgrade(p), epoch: p.epoch.clone(), key, relay: true }, input.requested_grant,
+                        json!({"profile_id":source.profile_id,"source":p.source_kind,"name":p.source.url,"server_instance_id":p.instance,"path":"relay-quic","relay":true,"grant":input.requested_grant,"latency":{"target":"device","measurement_state":"unmeasured","rtt_ms":null}}))?;
+                    routes.push(direct);
+                    Ok(relay)
+                } else {
+                    Ok(direct)
+                }
             })();
             routes.push(match result {
                 Ok(v) => v,

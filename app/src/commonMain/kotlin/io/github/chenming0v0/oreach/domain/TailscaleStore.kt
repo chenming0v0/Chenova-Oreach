@@ -19,7 +19,7 @@ class TailscaleStore(private val engine: EnginePort, private val scope: Coroutin
     val state = mutable.asStateFlow()
 
     fun initialize() = snapshotOperation("initialize")
-    fun refresh() = snapshotOperation("snapshot")
+    fun refresh(forceProbe: Boolean = true) = snapshotOperation(if (forceProbe) "refresh" else "snapshot")
     fun loginInteractive() = snapshotOperation("login_interactive")
     fun loginAuthKey(key: String) = snapshotOperation("login_auth_key") {
         if (key.isBlank()) throw InputFailure("invalid_input")
@@ -82,10 +82,11 @@ class TailscaleStore(private val engine: EnginePort, private val scope: Coroutin
                     "network_not_initialized" -> Notice(base.code, "平台尚未提供 Android 真实网卡快照。")
                     else -> base
                 }
-                val lostRuntime = op == "snapshot" && base.code == "unsupported"
+                val snapshotRead = op == "snapshot" || op == "refresh"
+                val lostRuntime = snapshotRead && base.code == "unsupported"
                 mutable.value = mutable.value.copy(notice = notice,
                     initialized = mutable.value.initialized && !lostRuntime,
-                    reconnecting = mutable.value.reconnecting || op == "snapshot" || op == "initialize" || op == "logout")
+                    reconnecting = mutable.value.reconnecting || snapshotRead || op == "initialize" || op == "logout")
             } finally { mutable.value = mutable.value.copy(busy = false) }
         }
     }

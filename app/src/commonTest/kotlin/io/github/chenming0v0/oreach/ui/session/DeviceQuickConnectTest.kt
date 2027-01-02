@@ -38,7 +38,7 @@ class DeviceQuickConnectTest {
                 "disconnect" -> stopped.await()
                 "tailscale" -> {
                     if (fields.text("op") == "logout") signedIn = false
-                    if (fields.text("op") == "snapshot") snapshotFailure?.let { throw InputFailure(it) }
+                    if (fields.text("op") in setOf("snapshot", "refresh")) snapshotFailure?.let { throw InputFailure(it) }
                     val binding = ornovaDeviceId?.let { ",\"ornova_device_id\":\"$it\"" }.orEmpty()
                     return tunnelSnapshot(signedIn)
                         .replace("\"online\":true", "\"online\":$online")

@@ -187,7 +187,7 @@ fn poll_mailbox(p: &Profile, recover: bool, cursor: Option<&str>) -> Result<()> 
     {
         let mut s = p.state.lock().map_err(|_| Error::io())?;
         s.poll_at =
-            Instant::now() + Duration::from_millis(number(&page, "poll_after_ms")?.max(4000));
+            Instant::now() + Duration::from_millis(number(&page, "poll_after_ms")?.max(2000));
         s.polling_until = number(&page, "polling_until")?;
     }
     // 先保留新邮箱水位，再恢复快照；恢复失败保留标记，下轮继续恢复。

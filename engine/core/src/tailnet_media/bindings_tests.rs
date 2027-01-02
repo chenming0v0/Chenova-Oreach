@@ -114,6 +114,68 @@ fn registration_uses_the_same_backoff_as_periodic_snapshots() {
 }
 
 #[test]
+fn retry_backoff_progresses_smoothly_and_reset_clears_only_unresolved_delay() {
+    let mut cache = Cache::default();
+    let scope = scope();
+    let state = snapshot();
+    let now = Instant::now();
+    let mut value = serde_json::to_value(&state).unwrap();
+
+    // Attempt 1 -> 5s
+    assert_eq!(cache.project(&scope, &state, &mut value, now), ["server"]);
+    assert!(cache
+        .project(&scope, &state, &mut value, now + Duration::from_secs(4))
+        .is_empty());
+    // Attempt 2 -> 15s
+    assert_eq!(
+        cache.project(&scope, &state, &mut value, now + Duration::from_secs(5)),
+        ["server"]
+    );
+    assert!(cache
+        .project(&scope, &state, &mut value, now + Duration::from_secs(19))
+        .is_empty());
+    // Attempt 3 -> 30s
+    assert_eq!(
+        cache.project(&scope, &state, &mut value, now + Duration::from_secs(20)),
+        ["server"]
+    );
+    assert!(cache
+        .project(&scope, &state, &mut value, now + Duration::from_secs(49))
+        .is_empty());
+    // Attempt 4 -> 60s
+    assert_eq!(
+        cache.project(&scope, &state, &mut value, now + Duration::from_secs(50)),
+        ["server"]
+    );
+    assert!(cache
+        .project(&scope, &state, &mut value, now + Duration::from_secs(109))
+        .is_empty());
+
+    // Explicit reset makes unresolved peer eligible immediately.
+    let reset_at = now + Duration::from_secs(55);
+    cache.reset_backoff(reset_at);
+    assert_eq!(
+        cache.project(&scope, &state, &mut value, reset_at),
+        ["server"]
+    );
+
+    // Verified entries keep their device id and do not get wiped by reset_backoff.
+    let device = "ab".repeat(32);
+    cache
+        .entries
+        .get_mut("server")
+        .unwrap()
+        .confirmed(device.clone(), reset_at);
+    let later = reset_at + Duration::from_secs(1);
+    cache.reset_backoff(later);
+    let mut projected = serde_json::to_value(&state).unwrap();
+    assert!(cache
+        .project(&scope, &state, &mut projected, later)
+        .is_empty());
+    assert_eq!(projected["peers"][0]["ornova_device_id"], device);
+}
+
+#[test]
 fn stale_or_ambiguous_identity_discards_display_evidence() {
     let now = Instant::now();
     for case in 0..8 {

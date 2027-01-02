@@ -23,26 +23,27 @@ import (
 )
 
 type node struct {
-	id           uint64
-	epoch        uint64
-	loggingOut   bool
-	reconfigure  bool
-	runtime      *Runtime
-	server       *tsnet.Server
-	client       *local.Client
-	ctx          context.Context
-	cancel       context.CancelFunc
-	ready        chan struct{}
-	stopped      chan struct{}
-	startOnce    sync.Once
-	stopOnce     sync.Once
-	closed       atomic.Bool
-	startErr     error
-	stopErr      error
-	dir          string
-	authGate     chan struct{}
-	measureMu    sync.Mutex
-	measurements map[string]Measurement
+	id                  uint64
+	epoch               uint64
+	loggingOut          bool
+	reconfigure         bool
+	runtime             *Runtime
+	server              *tsnet.Server
+	client              *local.Client
+	ctx                 context.Context
+	cancel              context.CancelFunc
+	ready               chan struct{}
+	stopped             chan struct{}
+	startOnce           sync.Once
+	stopOnce            sync.Once
+	closed              atomic.Bool
+	startErr            error
+	stopErr             error
+	dir                 string
+	hasHostnameOverride bool
+	authGate            chan struct{}
+	measureMu           sync.Mutex
+	measurements        map[string]Measurement
 }
 
 func (r *Runtime) create(cfg Config) (HandleResult, error) {
@@ -89,9 +90,11 @@ func (r *Runtime) create(cfg Config) (HandleResult, error) {
 		return HandleResult{}, fail("io")
 	}
 	dir = dirKey(dir)
+	hasHostnameOverride := false
 	if hostname, ok, err := readHostnameOverride(dir); err != nil {
 		return HandleResult{}, err
 	} else if ok {
+		hasHostnameOverride = true
 		cfg.Hostname = oreachHostname(hostname)
 		if !validHostname(cfg.Hostname) {
 			return HandleResult{}, fail("invalid_request")
@@ -116,7 +119,8 @@ func (r *Runtime) create(cfg Config) (HandleResult, error) {
 	r.mu.Unlock()
 	ctx, cancel := context.WithCancel(context.Background())
 	n := &node{runtime: r, ctx: ctx, cancel: cancel, ready: make(chan struct{}), stopped: make(chan struct{}), dir: dir,
-		authGate: make(chan struct{}, 1), measurements: make(map[string]Measurement),
+		hasHostnameOverride: hasHostnameOverride,
+		authGate:            make(chan struct{}, 1), measurements: make(map[string]Measurement),
 		server: &tsnet.Server{Dir: dir, Hostname: cfg.Hostname, ControlURL: cfg.ControlURL,
 			Logf: logger.Discard, UserLogf: logger.Discard}}
 	id, err := r.add(0, n)
@@ -149,6 +153,11 @@ func (n *node) start(ctx context.Context) error {
 			if err == nil {
 				n.client, err = n.server.LocalClient()
 			}
+			if err == nil {
+				mctx, mcancel := context.WithTimeout(n.ctx, 5*time.Second)
+				n.migrateLegacyHostname(mctx)
+				mcancel()
+			}
 			if err != nil {
 				n.startErr = fail("start_failed")
 			}
@@ -163,6 +172,33 @@ func (n *node) start(ctx context.Context) error {
 			return fail("closed")
 		}
 		return n.startErr
+	}
+}
+func (n *node) migrateLegacyHostname(parent context.Context) {
+	if n.hasHostnameOverride || isLegacyWindowsHostname(n.server.Hostname) {
+		return
+	}
+	ctx, cancel := n.context(parent)
+	defer cancel()
+	select {
+	case n.authGate <- struct{}{}:
+		defer func() { <-n.authGate }()
+	case <-ctx.Done():
+		return
+	}
+	if n.client == nil || n.closed.Load() {
+		return
+	}
+	prefs, err := n.client.GetPrefs(ctx)
+	if err != nil || prefs == nil || !isLegacyWindowsHostname(prefs.Hostname) {
+		return
+	}
+	// 自动迁移仅更新 prefs 与控制面主机名，不写入 oreach-hostname，避免固化旧机器名。
+	if updated, err := n.client.EditPrefs(ctx, &ipn.MaskedPrefs{
+		Prefs:       ipn.Prefs{Hostname: n.server.Hostname},
+		HostnameSet: true,
+	}); err == nil && updated != nil && updated.Hostname != "" {
+		n.server.Hostname = updated.Hostname
 	}
 }
 func (n *node) stop() {

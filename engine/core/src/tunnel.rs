@@ -45,6 +45,9 @@ enum Input {
     Snapshot {
         timeout_ms: Option<u32>,
     },
+    Refresh {
+        timeout_ms: Option<u32>,
+    },
     LoginInteractive {
         timeout_ms: Option<u32>,
     },
@@ -212,6 +215,11 @@ impl Tunnel {
             Input::Initialize { .. } => unreachable!(),
             Input::Snapshot { timeout_ms } => {
                 let t = timeout(timeout_ms)?;
+                r.run_snapshot(owner, |r, _| r.node.snapshot(t.min(1000)))
+            }
+            Input::Refresh { timeout_ms } => {
+                let t = timeout(timeout_ms)?;
+                r.bindings.reset_backoff();
                 r.run_snapshot(owner, |r, _| r.node.snapshot(t.min(1000)))
             }
             Input::LoginInteractive { timeout_ms } => {

@@ -153,8 +153,10 @@ internal fun ConnectRouteModal(state: PhoneUiState, modal: PhoneModal.ConnectRou
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DeviceInfoModal(state: PhoneUiState, modal: PhoneModal.DeviceInfo) {
+    val c = OreachTheme.colors
     val device = state.devices.singleOrNull { it.id == modal.deviceId && !it.local }
     val saved = device?.let { state.resolveDevice(it.id) }
+    val canRevoke = saved != null && state.snapshot.deviceRevocationTarget(saved.trustKey) != null
     val platform = when (device?.platform) { "windows" -> "Windows"; "android" -> "Android"; else -> "系统未提供" }
     BusinessDialog(onDismiss = state::pop) {
         DialogTitle(device?.name ?: saved?.name ?: "设备不可用")
@@ -184,6 +186,19 @@ internal fun DeviceInfoModal(state: PhoneUiState, modal: PhoneModal.DeviceInfo) 
                 else state.toast("请在设备或 Tailnet 管理端更改名称")
             }
             PhoneButton("完成", Modifier.weight(1f), onClick = state::pop)
+        }
+        if (saved != null && canRevoke) {
+            DialogButtons(top = 12.dp) {
+                PhoneButton(
+                    "删除设备",
+                    Modifier.weight(1f),
+                    background = c.poor.copy(alpha = 0.14f),
+                    textColor = c.poor,
+                ) {
+                    if (state.top() !== modal || state.resolveDevice(modal.deviceId)?.sameRecord(saved) != true) return@PhoneButton
+                    state.requestDeviceRevocation(saved.trustKey)
+                }
+            }
         }
     }
 }

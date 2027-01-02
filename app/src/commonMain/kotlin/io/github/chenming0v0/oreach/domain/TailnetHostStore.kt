@@ -19,11 +19,10 @@ internal class TailnetHostStore(private val engine: EnginePort) {
         private set
 
     suspend fun synchronize(loggedIn: Boolean, hostAvailable: Boolean) {
-        if (!loggedIn) {
+        if (!loggedIn || !hostAvailable) {
             state = TailnetHostState()
             return
         }
-        if (!hostAvailable) return
         try {
             if (!state.listening) {
                 val listening = request("""{"op":"listen","same_account_only":true}""")

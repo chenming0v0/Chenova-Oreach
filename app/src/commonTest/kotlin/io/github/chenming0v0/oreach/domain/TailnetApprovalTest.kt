@@ -26,7 +26,16 @@ class TailnetApprovalTest {
     @Test fun unreachableTailnetServiceHasActionableMessage() {
         val notice = noticeFor(InputFailure("tailnet_service_unreachable"))
         assertEquals("tailnet_service_unreachable", notice.code)
-        assertContains(notice.message, "允许 Tailscale 远程协助")
+        assertFalse(notice.message.contains("允许 Tailscale 远程协助"))
+        assertContains(notice.message, "已打开辰夕易达")
+        assertContains(notice.message, "访问规则")
+    }
+
+    @Test fun timedOutTailnetServiceHasActionableMessage() {
+        val notice = noticeFor(InputFailure("tailnet_service_timeout"))
+        assertEquals("tailnet_service_timeout", notice.code)
+        assertFalse(notice.message.contains("允许 Tailscale 远程协助"))
+        assertContains(notice.message, "已打开辰夕易达")
         assertContains(notice.message, "访问规则")
     }
 

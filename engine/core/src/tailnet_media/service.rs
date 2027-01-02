@@ -80,6 +80,24 @@ fn finish_connecting(initial: &mut Value, error: Option<&Error>) {
         initial["state"] = json!("cancelled");
     }
 }
+fn select_tailnet_ip(local_addresses: &[String]) -> Option<&str> {
+    local_addresses
+        .iter()
+        .find(|ip| ip.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_ipv4()))
+        .or(local_addresses.first())
+        .map(String::as_str)
+}
+
+fn listener_matches_ip(local_address: &str, current_ip: Option<&str>) -> bool {
+    let Some(current_ip) = current_ip.and_then(|ip| ip.parse::<std::net::IpAddr>().ok()) else {
+        return false;
+    };
+    local_address
+        .parse::<std::net::SocketAddr>()
+        .ok()
+        .is_some_and(|addr| addr.ip() == current_ip)
+}
+
 struct ListenerOwner {
     listener: oreach_tunnel::Listener,
     stream_listener: Option<oreach_tunnel::Listener>,
@@ -178,12 +196,18 @@ impl Service {
             return Err(Error::new("busy", "Tailnet媒体正在停止"));
         }
         let generation = runtime.generation.load(Ordering::Acquire);
+        let state = runtime.snapshot()?;
+        if !state.logged_in {
+            return Err(Error::new("unauthorized", "Tailscale尚未登录"));
+        }
+        let ip = select_tailnet_ip(&state.local_addresses).ok_or_else(Error::unavailable)?;
         let mut slot = lock(&self.listener);
         if let Some(owner) = slot.as_ref() {
             if !owner.stopped.load(Ordering::Acquire)
                 && Arc::ptr_eq(&owner.runtime, &runtime)
                 && owner.generation == generation
                 && owner.same_account_only == same_account_only
+                && listener_matches_ip(&owner.listener.local_address, Some(ip))
             {
                 return Ok(
                     json!({"source":"tailscale","listening":true,"address":owner.listener.local_address}),
@@ -195,16 +219,6 @@ impl Service {
                 let _ = value.close();
             }
         }
-        let state = runtime.snapshot()?;
-        if !state.logged_in {
-            return Err(Error::new("unauthorized", "Tailscale尚未登录"));
-        }
-        let ip = state
-            .local_addresses
-            .iter()
-            .find(|ip| ip.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_ipv4()))
-            .or(state.local_addresses.first())
-            .ok_or_else(Error::unavailable)?;
         let listener = runtime
             .node
             .listen_tcp(Some(ip), port, 250)
@@ -409,16 +423,24 @@ impl Service {
     }
     pub(crate) fn list(&self) -> Value {
         let entries: Vec<_> = lock(&self.entries).values().cloned().collect();
-        let owner = lock(&self.listener);
-        let address = owner
-            .as_ref()
-            .filter(|owner| {
-                !self.closed.load(Ordering::Acquire)
-                    && !self.stopping.load(Ordering::Acquire)
-                    && !owner.stopped.load(Ordering::Acquire)
-                    && owner.runtime.generation.load(Ordering::Acquire) == owner.generation
-            })
-            .map(|owner| owner.listener.local_address.clone());
+        let candidate = {
+            let owner = lock(&self.listener);
+            owner
+                .as_ref()
+                .filter(|owner| {
+                    !self.closed.load(Ordering::Acquire)
+                        && !self.stopping.load(Ordering::Acquire)
+                        && !owner.stopped.load(Ordering::Acquire)
+                        && owner.runtime.generation.load(Ordering::Acquire) == owner.generation
+                })
+                .map(|owner| (owner.listener.local_address.clone(), owner.runtime.clone()))
+        };
+        let address = candidate.and_then(|(local_address, runtime)| {
+            let state = runtime.snapshot().ok()?;
+            (state.logged_in
+                && listener_matches_ip(&local_address, select_tailnet_ip(&state.local_addresses)))
+            .then_some(local_address)
+        });
         json!({"source":"tailscale", "listening":address.is_some(), "address":address,
             "sessions":entries.iter().map(|e| e.view()).collect::<Vec<_>>()})
     }
@@ -549,5 +571,33 @@ mod tests {
         assert_eq!(cancelled["state"], "cancelled");
         assert_eq!(cancelled["status"], "media_terminated");
         assert!(cancelled.get("error").is_none());
+    }
+
+    #[test]
+    fn listener_ip_matching_detects_stale_ip_changes() {
+        let addrs_v4 = vec!["fd7a:115c:a1e0::1".to_string(), "100.64.0.1".to_string()];
+        assert_eq!(select_tailnet_ip(&addrs_v4), Some("100.64.0.1"));
+        assert!(listener_matches_ip(
+            "100.64.0.1:46980",
+            select_tailnet_ip(&addrs_v4)
+        ));
+        assert!(!listener_matches_ip(
+            "100.64.0.2:46980",
+            select_tailnet_ip(&addrs_v4)
+        ));
+
+        let addrs_v6 = vec!["fd7a:115c:a1e0::2".to_string()];
+        assert_eq!(select_tailnet_ip(&addrs_v6), Some("fd7a:115c:a1e0::2"));
+        assert!(listener_matches_ip(
+            "[fd7a:115c:a1e0::2]:46980",
+            select_tailnet_ip(&addrs_v6)
+        ));
+        assert!(!listener_matches_ip(
+            "[fd7a:115c:a1e0::1]:46980",
+            select_tailnet_ip(&addrs_v6)
+        ));
+
+        assert!(!listener_matches_ip("100.64.0.1:46980", None));
+        assert!(!listener_matches_ip("invalid", Some("100.64.0.1")));
     }
 }

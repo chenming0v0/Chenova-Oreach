@@ -13,6 +13,7 @@ import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import io.github.chenming0v0.oreach.domain.*
 import io.github.chenming0v0.oreach.ui.desktop.RemoteWindow
 import io.github.chenming0v0.oreach.ui.integration.*
+import io.github.chenming0v0.oreach.ui.keymap.KeymapState
 import io.github.chenming0v0.oreach.ui.phone.PhoneAssistPage
 import io.github.chenming0v0.oreach.ui.phone.PhoneUiState
 import io.github.chenming0v0.oreach.ui.theme.*
@@ -106,5 +107,42 @@ class RemoteConnectionRenderTest {
         onNodeWithText("重新开启").assertIsDisplayed()
         onNodeWithText("复制并分享").assertDoesNotExist()
         capture("phone-assist-failed", 368, 776)
+    }
+
+    @Test fun phoneConnectingHidesWatchOnlyAndStats() = renderPhoneState("phone-connecting", failed = false)
+    @Test fun phoneTimeoutHidesWatchOnlyAndStats() = renderPhoneState("phone-timeout", failed = true)
+
+    private fun renderPhoneState(name: String, failed: Boolean) = runDesktopComposeUiTest(width = 840, height = 390) {
+        val device = SavedDevice("win", "HEI1491", "official")
+        val error = noticeForCode("timeout").takeIf { failed }
+        val snapshot = UiSnapshot(pendingConnection = UiPendingConnection(device, UiSessionMode.Control, 1L,
+            submitted = true, failure = error?.message, failureCode = error?.code),
+            connection = ConnectionState(phase = LinkPhase.Connecting, activity = "正在与设备建立加密连接"))
+        val status = snapshot.pendingConnectionStatus()
+        val info = RemoteSessionInfo(device.name, device.id, RemotePath("官方服务器", "等待实际路径", RemoteSource.OFFICIAL),
+            targetPlatform = "windows")
+        val state = RemoteSessionState(info, RemoteSessionActions(stop = {}), RemoteRuntimeState())
+        setContent { Frame {
+            PhoneRemoteScreen(state, remember { KeymapState(sessionOnly = true) },
+                mediaContent = { modifier, _ -> RemoteConnectionProgress(info.name, status, modifier, failed, {}) })
+        } }
+        onNodeWithText(status).assertIsDisplayed()
+        onNodeWithText(if (failed) "返回设备" else "取消连接").assertIsDisplayed()
+        for (text in listOf("仅观看 · 不会操作对方", "待采集", "虚拟输入当前不可用")) {
+            onNodeWithText(text, substring = true).assertDoesNotExist()
+        }
+        capture(name, 840, 390)
+    }
+
+    @Test fun phoneActiveViewOnlyShowsWatchOnlyBadge() = runDesktopComposeUiTest(width = 840, height = 390) {
+        val info = RemoteSessionInfo("HEI1491", "win", RemotePath("官方服务器", "直连", RemoteSource.OFFICIAL),
+            targetPlatform = "windows")
+        val state = RemoteSessionState(info, RemoteSessionActions(stop = {}),
+            RemoteRuntimeState(active = true, watchOnly = true))
+        setContent { Frame {
+            PhoneRemoteScreen(state, remember { KeymapState(sessionOnly = true) },
+                mediaContent = { modifier, _ -> Box(modifier) })
+        } }
+        onNodeWithText("仅观看 · 不会操作对方").assertIsDisplayed()
     }
 }

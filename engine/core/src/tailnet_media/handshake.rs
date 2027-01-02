@@ -30,6 +30,28 @@ fn context_matches(message: Message, context: &Context, ready: bool) -> Result<(
         Err(Error::new("stale_generation", "媒体确认会话不符"))
     }
 }
+fn stream_v2_fallback(code: &str) -> bool {
+    matches!(code, "io" | "timeout" | "closed" | "connection_refused")
+}
+
+fn dial_error(error: oreach_tunnel::Error) -> Error {
+    match error.code.as_str() {
+        "timeout" => Error::new(
+            "tailnet_service_timeout",
+            "连接对端 TS 远控服务超时，请确认双方 Tailscale 网络正常且 Tailnet 访问规则允许连接",
+        ),
+        "connection_refused" => Error::new(
+            "tailnet_service_unreachable",
+            "无法连接对端 TS 远控服务，请确认对端已打开辰夕易达并登录",
+        ),
+        "io" | "closed" => Error::new(
+            "tailnet_service_unreachable",
+            "无法连接对端 TS 远控服务，请确认对端已打开辰夕易达并登录，且 Tailnet 访问规则允许连接",
+        ),
+        _ => super::wire::error(error),
+    }
+}
+
 pub(crate) fn host(
     service: Arc<Service>,
     runtime: Arc<Runtime>,
@@ -204,12 +226,7 @@ pub(crate) fn client(
                 Some(entry.channel.token()),
             ) {
                 Ok(socket) => Some(socket),
-                Err(e)
-                    if !entry.channel.stopped()
-                        && matches!(e.code.as_str(), "io" | "timeout" | "closed") =>
-                {
-                    None
-                }
+                Err(e) if !entry.channel.stopped() && stream_v2_fallback(&e.code) => None,
                 Err(e) => return Err(super::wire::error(e)),
             }
         } else {
@@ -229,13 +246,7 @@ pub(crate) fn client(
                         5000,
                         Some(entry.channel.token()),
                     )
-                    .map_err(|error| match error.code.as_str() {
-                        "io" | "timeout" | "closed" => Error::new(
-                            "tailnet_service_unreachable",
-                            "无法连接对端远程协助服务，请确认对端已开启监听且Tailnet允许此连接",
-                        ),
-                        _ => super::wire::error(error),
-                    })?,
+                    .map_err(dial_error)?,
                 StreamControlProfile::Legacy,
             )
         };
@@ -327,5 +338,47 @@ pub(crate) fn client(
             }
         }
         Err(e) => entry.finish(Some(&e)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tunnel_error(code: &str) -> oreach_tunnel::Error {
+        oreach_tunnel::Error {
+            code: code.into(),
+            message: "dial failed".into(),
+            transferred: 0,
+        }
+    }
+
+    #[test]
+    fn stream_v2_probe_falls_back_on_connection_refused_and_transient_errors() {
+        for code in ["io", "timeout", "closed", "connection_refused"] {
+            assert!(stream_v2_fallback(code), "expected fallback for {code}");
+        }
+        for code in ["unauthorized", "cancelled", "permission_denied"] {
+            assert!(!stream_v2_fallback(code), "unexpected fallback for {code}");
+        }
+    }
+
+    #[test]
+    fn default_port_dial_error_distinguishes_timeout_from_unreachable() {
+        let timeout = dial_error(tunnel_error("timeout"));
+        assert_eq!(timeout.code, "tailnet_service_timeout");
+
+        let refused = dial_error(tunnel_error("connection_refused"));
+        assert_eq!(refused.code, "tailnet_service_unreachable");
+        assert!(refused.message.contains("已打开辰夕易达并登录"));
+
+        let closed = dial_error(tunnel_error("closed"));
+        assert_eq!(closed.code, "tailnet_service_unreachable");
+
+        let io = dial_error(tunnel_error("io"));
+        assert_eq!(io.code, "tailnet_service_unreachable");
+
+        let other = dial_error(tunnel_error("unauthorized"));
+        assert_eq!(other.code, "unauthorized");
     }
 }

@@ -25,7 +25,7 @@ data class Notice(val code: String, val message: String, val remoteCode: String?
 // 不把可能包含密码、邀请或身份材料的原生异常原文直接呈现在界面或日志中。
 internal fun noticeFor(error: Throwable): Notice = noticeForCode(
     (error as? InputFailure)?.code ?: listOf(
-        "tailnet_service_unreachable", "busy", "authorization_expired", "duplicate_request", "transport_closed", "not_found", "challenge_expired", "stale_generation", "surface_lost", "capture_revoked", "decoder_unavailable", "queue_full", "port_in_use",
+        "tailnet_service_unreachable", "tailnet_service_timeout", "busy", "authorization_expired", "duplicate_request", "transport_closed", "not_found", "challenge_expired", "stale_generation", "surface_lost", "capture_revoked", "decoder_unavailable", "queue_full", "port_in_use",
         "route_expired", "route_unavailable", "source_mismatch", "official_not_configured", "device_configuration", "self_target",
         "assistance_credentials", "assistance_unavailable",
         "state_conflict", "session_expired", "device_offline", "authorization_denied", "network_not_initialized", "invalid_state", "cancelled",
@@ -38,7 +38,8 @@ internal fun noticeFor(error: Throwable): Notice = noticeForCode(
 )
 
 internal fun noticeForCode(code: String): Notice = Notice(code, when (code) {
-    "tailnet_service_unreachable" -> "无法连接对方的 TS 远控服务。请在对方设备开启“允许 Tailscale 远程协助”，并确认 Tailnet 访问规则允许连接。"
+    "tailnet_service_unreachable" -> "无法连接对方的 TS 远控服务。请确认对方设备已打开辰夕易达并登录，且 Tailnet 访问规则允许连接。"
+    "tailnet_service_timeout" -> "连接对方的 TS 远控服务超时。请确认对方设备已打开辰夕易达、双方 Tailscale 网络正常，且 Tailnet 访问规则允许连接。"
     "busy" -> "媒体资源仍在回收，请重试停止后再连接。"
     "stale_generation" -> "媒体授权已失效，请停止后重新申请。"
     "surface_lost", "capture_revoked" -> "画面或屏幕共享权限已撤销，请重新授权。"

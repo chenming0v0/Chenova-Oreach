@@ -399,3 +399,41 @@ func TestLateDialAndDuplicateDirectory(t *testing.T) {
 	}
 	invoke[Snapshot](t, r, Request{Op: "stop", Handle: id, TimeoutMS: 1000})
 }
+
+func TestLegacyWindowsHostnameAutoMigration(t *testing.T) {
+	c := control(t, true, "")
+	r := NewRuntime()
+	dir := filepath.Join(t.TempDir(), "win")
+
+	legacy := makeNode(t, r, dir, "oreach-windows", c.HTTPTestServer.URL)
+	s0 := login(t, r, c, legacy)
+	if s0.Self == nil || s0.Self.Name != "oreach-windows-mofo" {
+		t.Fatalf("legacy self name = %+v, want oreach-windows-mofo", s0.Self)
+	}
+	invoke[Snapshot](t, r, Request{Op: "stop", Handle: legacy, TimeoutMS: 10000})
+	r.Close(legacy)
+
+	// 无 oreach-hostname 覆盖文件时，启动自动将 oreach-windows-mofo 迁移为新默认主机名，且不写入覆盖文件。
+	upgraded := makeNode(t, r, dir, "oreach-HEI1491", c.HTTPTestServer.URL)
+	s1 := poll(t, r, upgraded, func(s Snapshot) bool { return s.LoggedIn && s.Self != nil && s.Self.Name == "oreach-HEI1491-mofo" })
+	if s1.Self == nil || s1.Self.Name != "oreach-HEI1491-mofo" {
+		t.Fatalf("migrated self name = %+v, want oreach-HEI1491-mofo", s1.Self)
+	}
+	if _, exists, err := readHostnameOverride(dir); err != nil || exists {
+		t.Fatalf("auto migration must not write override file: exists=%v err=%v", exists, err)
+	}
+	invoke[Snapshot](t, r, Request{Op: "stop", Handle: upgraded, TimeoutMS: 10000})
+	r.Close(upgraded)
+
+	// 用户显式写入 oreach-hostname 时，自动迁移必须尊重覆盖文件，不得改名。
+	if err := writeHostnameOverride(dir, "oreach-windows-mofo"); err != nil {
+		t.Fatal(err)
+	}
+	manual := makeNode(t, r, dir, "oreach-HEI1491", c.HTTPTestServer.URL)
+	s2 := poll(t, r, manual, func(s Snapshot) bool { return s.LoggedIn })
+	if s2.Self == nil || s2.Self.Name != "oreach-windows-mofo" {
+		t.Fatalf("manual override self name = %+v, want oreach-windows-mofo", s2.Self)
+	}
+	invoke[Snapshot](t, r, Request{Op: "stop", Handle: manual, TimeoutMS: 10000})
+	r.Close(manual)
+}

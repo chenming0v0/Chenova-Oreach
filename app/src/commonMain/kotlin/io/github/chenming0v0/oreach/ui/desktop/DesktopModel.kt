@@ -712,7 +712,7 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
             connection.identityConflict != null || connection.selectedDevice?.sameRecord(pending.device) != true) return false
         when (pending.failureCode) {
             "timeout", "io", "unavailable", "transport_closed", "network_not_initialized", "device_offline",
-            "tailnet_service_unreachable", "route_expired", "route_unavailable", "session_expired", "authorization_expired" -> Unit
+            "tailnet_service_unreachable", "tailnet_service_timeout", "route_expired", "route_unavailable", "session_expired", "authorization_expired" -> Unit
             else -> return false
         }
         val device = pending.device

@@ -200,7 +200,7 @@ class SessionRecoveryTest {
             response = tunnelSnapshot(false); wake.emit(Unit); runCurrent()
             assertNull(runtime.state.value.tailscale.identity)
             assertTrue(runtime.state.value.tailscale.peers.isEmpty())
-            assertTrue(calls.all { it in setOf("initialize", "snapshot") })
+            assertTrue(calls.all { it in setOf("initialize", "snapshot", "refresh") })
         } finally { runtime.dispose() }
     }
 

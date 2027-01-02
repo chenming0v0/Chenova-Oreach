@@ -348,14 +348,17 @@ private fun PhoneStage(
 ) {
     var insets by remember(state) { mutableStateOf(PhoneOverlayInsets()) }
     val onInsets = remember(state) { { value: PhoneOverlayInsets -> insets = value } }
+    val ready = state.runtime.active && !state.stopRequested && !state.runtime.stopping &&
+        !state.runtime.ended && state.runtime.error == null
     Box(modifier) {
         RemoteDesk(
             state = state, keymap = keymap, input = input, guideStep = guideStep, modalOpen = modalOpen,
             mediaContent = mediaContent, railWidth = railWidth, onOverlayInsetsChanged = onInsets,
             keyboardBottomInsetPx = keyboardBottomInsetPx,
+            ready = ready,
             modifier = Modifier.fillMaxSize(),
         )
-        if (!state.fullscreen && !state.runtime.pictureInPicture) {
+        if (ready && !state.fullscreen && !state.runtime.pictureInPicture && state.statistics != RemoteStatistics()) {
             RemotePerformanceStats(
                 state = state,
                 modifier = Modifier.align(AbsoluteAlignment.TopLeft)
@@ -386,6 +389,7 @@ private fun RemoteDesk(
     railWidth: Dp,
     onOverlayInsetsChanged: (PhoneOverlayInsets) -> Unit,
     keyboardBottomInsetPx: Int,
+    ready: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val captureForKeymap = state.touchMode == TouchMode.POINTER && input.enabled && keymap.on && !keymap.edit && keymap.v3d.on
@@ -427,10 +431,10 @@ private fun RemoteDesk(
                 }
                 if (state.actions.wheelAvailable) WheelCluster(input)
             }
-            if (state.watchOnly) Badge("仅观看 · 不会操作对方", Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 32.dp))
-            if (state.rightButtonMode) Badge("右键模式 · 松手恢复",
+            if (ready && state.watchOnly) Badge("仅观看 · 不会操作对方", Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 32.dp))
+            if (ready && state.rightButtonMode) Badge("右键模式 · 松手恢复",
                 Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 32.dp), Color(0xFF245BB3))
-            if (state.actions.input == null && !state.watchOnly) Badge("虚拟输入当前不可用", Modifier.align(Alignment.TopCenter).padding(top = 14.dp))
+            if (ready && state.actions.input == null && !state.watchOnly) Badge("虚拟输入当前不可用", Modifier.align(Alignment.TopCenter).padding(top = 14.dp))
         }
     }
 }

@@ -46,9 +46,8 @@ impl ControlPlane {
         let method = input.method.clone();
         let path = input.path.clone();
         let request_token = input.token.clone().map(zeroize::Zeroizing::new);
-        let is_qr_poll = method == "POST"
-            && path.starts_with("/v0/auth/qr_login/")
-            && path.ends_with("/poll");
+        let is_qr_poll =
+            method == "POST" && path.starts_with("/v0/auth/qr_login/") && path.ends_with("/poll");
         let sync_token = (method == "POST"
             && (path == "/v0/auth/refresh" || path == "/v0/auth/login" || is_qr_poll))
             || (method == "GET" && path == "/v0/account");

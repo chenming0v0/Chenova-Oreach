@@ -172,4 +172,15 @@ class TailscaleControlTest {
         assertNull(accounts.state.value.pinnedIdentityId); assertNull(accounts.state.value.displayIdentity)
         assertFalse(secrets.values.containsKey("display-identity"))
     }
+
+    @Test fun refreshSelectsRefreshOrSnapshotOp() = runTest {
+        val engine = Engine(); engine.response = tunnelSnapshot()
+        val store = TailscaleStore(engine, this, { 1_000_000 })
+        store.refresh(); runCurrent()
+        assertEquals("refresh", engine.calls.last().second.text("op"))
+        store.refresh(forceProbe = false); runCurrent()
+        assertEquals("snapshot", engine.calls.last().second.text("op"))
+        store.refresh(forceProbe = true); runCurrent()
+        assertEquals("refresh", engine.calls.last().second.text("op"))
+    }
 }

@@ -33,6 +33,9 @@ struct Attempt {
     worker: session::TransportCancel,
     // 只有已核实双方身份和本地授权的 sponsored 直连可以转入中继。
     sponsored_until: Option<u64>,
+    // 同账号非 sponsored 直连失败后，最多自动重试一次全新的中继会话。
+    direct_retry_relay_eligible: bool,
+    relay_fallback: bool,
 }
 impl Attempt {
     fn switch(&mut self, p: &Profile, cancel: &Arc<AtomicBool>, next: CancelHandle) -> Result<()> {
@@ -70,6 +73,8 @@ pub(crate) fn start(
         native,
         worker: transport_cancel.clone(),
         sponsored_until: None,
+        direct_retry_relay_eligible: false,
+        relay_fallback: false,
     };
     let (commands, receiver) = mpsc::sync_channel(8);
     let (reply, result) = mpsc::sync_channel(1);
@@ -270,6 +275,23 @@ fn request_punch_grant(
     }
 }
 
+fn peer_is_relay_only(session: &Value, my_device_id: &str) -> bool {
+    let Some(sets) = session["candidate_sets"].as_array() else {
+        return false;
+    };
+    let Some(peer_set) = sets.iter().find(|set| {
+        set["device_id"]
+            .as_str()
+            .is_some_and(|id| id != my_device_id)
+    }) else {
+        return false;
+    };
+    let Some(candidates) = peer_set["candidates"].as_array() else {
+        return false;
+    };
+    !candidates.is_empty() && candidates.iter().all(|c| c["kind"] == "relay")
+}
+
 fn establish(
     tailcat_link: &mut Option<oreach_tunnel::AssistLink>,
     identity: &Identity,
@@ -283,8 +305,7 @@ fn establish(
     Option<super::relay::Lifetime>,
 )> {
     establish_path(tailcat_link, identity, s, cancel, attempt, snapshot).or_else(|error| {
-        if attempt.sponsored_until.is_none()
-            || cancel.load(Ordering::Acquire)
+        if cancel.load(Ordering::Acquire)
             || !matches!(
                 error.code.as_str(),
                 "timeout" | "punch_timeout" | "handshake_timeout" | "unavailable" | "io"
@@ -292,27 +313,51 @@ fn establish(
         {
             return Err(error);
         }
-        let Some(id) = &s.session_id else {
-            return Err(error);
-        };
-        let path = format!("/v0/sessions/{id}");
-        let current = s.profile.api_cancel("GET", &path, None, None, cancel)?;
-        if current["session_id"] != *id
-            || current["route_kind"] != "sponsored"
-            || current["state"] != "accepted"
-        {
-            return Err(error);
+        if attempt.sponsored_until.is_some() {
+            let Some(id) = &s.session_id else {
+                return Err(error);
+            };
+            let path = format!("/v0/sessions/{id}");
+            let current = s.profile.api_cancel("GET", &path, None, None, cancel)?;
+            if current["session_id"] != *id
+                || current["route_kind"] != "sponsored"
+                || current["state"] != "accepted"
+            {
+                return Err(error);
+            }
+            s.profile.api_cancel(
+                "POST",
+                &format!("{path}/fallback"),
+                Some(json!({})),
+                None,
+                cancel,
+            )?;
+            // Ornova 会在直连失败时取消原生句柄。新的 TURN 尝试仍受同一 worker 和账号撤销控制。
+            attempt.switch(&s.profile, cancel, CancelHandle::new())?;
+            return establish_path(tailcat_link, identity, s, cancel, attempt, snapshot);
         }
-        s.profile.api_cancel(
-            "POST",
-            &format!("{path}/fallback"),
-            Some(json!({})),
-            None,
-            cancel,
-        )?;
-        // Ornova 会在直连失败时取消原生句柄。新的 TURN 尝试仍受同一 worker 和账号撤销控制。
-        attempt.switch(&s.profile, cancel, CancelHandle::new())?;
-        establish_path(tailcat_link, identity, s, cancel, attempt, snapshot)
+        if attempt.direct_retry_relay_eligible && !attempt.relay_fallback {
+            if let Some(old_id) = s
+                .profile
+                .active_session
+                .lock()
+                .ok()
+                .and_then(|mut slot| slot.take())
+            {
+                let close_p = s.profile.clone();
+                let _ = std::thread::Builder::new()
+                    .name("oreach-control-close-direct".into())
+                    .spawn(move || {
+                        let _ = super::renewal::revoke_remote(&close_p, &old_id);
+                    });
+            }
+            attempt.relay_fallback = true;
+            attempt.direct_retry_relay_eligible = false;
+            attempt.switch(&s.profile, cancel, CancelHandle::new())?;
+            s.profile.established.store(false, Ordering::Release);
+            return establish_path(tailcat_link, identity, s, cancel, attempt, snapshot);
+        }
+        Err(error)
     })
 }
 fn establish_path(
@@ -435,15 +480,34 @@ fn establish_path(
         )?;
     }
     let sponsored = value["route_kind"] == "sponsored";
-    let use_relay = s.relay || value["route_relay"] == true;
+    let my_device_id = text(&p.device, "device_id")?.to_owned();
+    let auto_relay_host = !sponsored
+        && !s.relay
+        && !attempt.relay_fallback
+        && value["route_relay"] != true
+        && target
+        && s.grant == SessionGrant::MediaSession
+        && capabilities["features"]["relay"] == true
+        && peer_is_relay_only(&value, &my_device_id);
+    let mut use_relay =
+        s.relay || attempt.relay_fallback || value["route_relay"] == true || auto_relay_host;
     if let Some(until) = attempt.sponsored_until {
         if !sponsored || !use_relay || accepted_expiry != until {
             return Err(Error::new("permission_denied", "中继与本次授权不符"));
         }
     } else if sponsored && !use_relay && s.grant == SessionGrant::MediaSession {
         attempt.sponsored_until = Some(accepted_expiry);
+    } else if !sponsored
+        && !use_relay
+        && !target
+        && s.grant == SessionGrant::MediaSession
+        && s.session_id.is_none()
+        && value["route_kind"] != "tailcat"
+        && capabilities["features"]["relay"] == true
+    {
+        attempt.direct_retry_relay_eligible = true;
     }
-    let generation = if sponsored && use_relay { 2 } else { 1 };
+    let mut generation = if sponsored && use_relay { 2 } else { 1 };
     let mut relay = if use_relay {
         Some(super::relay::prepare(
             p.clone(),
@@ -565,6 +629,48 @@ fn establish_path(
         }
         if sponsored && !use_relay && value["route_relay"] == true {
             return Err(Error::timeout());
+        }
+        if !sponsored
+            && !use_relay
+            && target
+            && s.grant == SessionGrant::MediaSession
+            && value["route_kind"] != "tailcat"
+            && capabilities["features"]["relay"] == true
+            && peer_is_relay_only(&value, &my_device_id)
+        {
+            let prepared = super::relay::prepare(
+                p.clone(),
+                identity,
+                &value,
+                clock,
+                cancel,
+                transport_cancel.clone(),
+            )?;
+            let relay_candidate = super::relay::candidate(&prepared, &value, clock)?;
+            generation += 1;
+            let body = json!({
+                "candidate_generation": generation,
+                "candidates": [relay_candidate],
+                "transport_identity": identity.transport_identity().map_err(oreach_mini_backend::failure)?
+            });
+            let receipt = p.mutation(
+                "PUT",
+                &format!("/v0/sessions/{id}/candidates"),
+                body,
+                None,
+                cancel,
+            )?;
+            if receipt["session_id"] != id || receipt["candidate_generation"] != generation {
+                return Err(Error::new("invalid_response", "候选发布回执不匹配"));
+            }
+            socket = None;
+            relay = Some(prepared);
+            use_relay = true;
+            if Instant::now() >= candidate_deadline {
+                return Err(Error::timeout());
+            }
+            pause(cancel, p, Duration::from_millis(300))?;
+            continue;
         }
         if let Some(material) =
             material::materials_for_path(&value, s.grant, clock.upper(), use_relay)?
@@ -744,5 +850,45 @@ mod tests {
         ] {
             assert_eq!(poll_handshake::<()>(Err(failure)).unwrap_err().code, code);
         }
+    }
+
+    #[test]
+    fn peer_is_relay_only_detects_only_pure_relay_peer_candidates() {
+        let my_id = "me";
+        let relay_only = json!({
+            "candidate_sets": [
+                {"device_id": "me", "candidates": [{"kind": "host"}]},
+                {"device_id": "peer", "candidates": [{"kind": "relay"}]}
+            ]
+        });
+        assert!(peer_is_relay_only(&relay_only, my_id));
+
+        let mixed = json!({
+            "candidate_sets": [
+                {"device_id": "peer", "candidates": [{"kind": "host"}, {"kind": "relay"}]}
+            ]
+        });
+        assert!(!peer_is_relay_only(&mixed, my_id));
+
+        let direct_only = json!({
+            "candidate_sets": [
+                {"device_id": "peer", "candidates": [{"kind": "srflx"}]}
+            ]
+        });
+        assert!(!peer_is_relay_only(&direct_only, my_id));
+
+        let empty = json!({
+            "candidate_sets": [
+                {"device_id": "peer", "candidates": []}
+            ]
+        });
+        assert!(!peer_is_relay_only(&empty, my_id));
+
+        let self_only = json!({
+            "candidate_sets": [
+                {"device_id": "me", "candidates": [{"kind": "relay"}]}
+            ]
+        });
+        assert!(!peer_is_relay_only(&self_only, my_id));
     }
 }

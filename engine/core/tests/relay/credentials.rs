@@ -63,3 +63,15 @@ fn old_1400_policy_cannot_silently_reduce_media() {
     value["urls"] = json!(["turn:user:password@11.87.0.1:3478?transport=udp"]);
     assert!(credentials::configuration_server(&value).is_err());
 }
+#[test]
+fn turn_gate_allows_official_and_self_hosted_with_relay_capability() {
+    let enabled = json!({"features":{"relay":true}});
+    let disabled = json!({"features":{"relay":false}});
+    let missing = json!({});
+    assert!(credentials::source_supports_turn("self_hosted", &enabled));
+    assert!(credentials::source_supports_turn("official", &enabled));
+    assert!(!credentials::source_supports_turn("official", &disabled));
+    assert!(!credentials::source_supports_turn("official", &missing));
+    assert!(!credentials::source_supports_turn("self_hosted", &disabled));
+    assert!(!credentials::source_supports_turn("tailscale", &enabled));
+}

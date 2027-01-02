@@ -13,7 +13,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 pub const POLL: Duration = Duration::from_millis(200);
-pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(12);
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 pub const WORKER_STOP_TIMEOUT: Duration = Duration::from_secs(10);
 pub type Reply = mpsc::SyncSender<Result<Value>>;

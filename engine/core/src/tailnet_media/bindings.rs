@@ -24,9 +24,20 @@ use std::{
     time::{Duration, Instant},
 };
 
-const READ_TIMEOUT: Duration = Duration::from_secs(2);
+const READ_TIMEOUT: Duration = Duration::from_secs(3);
+const DIAL_TIMEOUT_MS: u32 = 4000;
 const LIFETIME: Duration = Duration::from_secs(300);
 const OFFLINE_GRACE: Duration = Duration::from_secs(30);
+
+fn retry_delay(attempts: u32) -> Duration {
+    let secs = match attempts {
+        0 | 1 => 5,
+        2 => 15,
+        3 => 30,
+        _ => 60,
+    };
+    Duration::from_secs(secs)
+}
 
 pub(crate) struct Bindings {
     device: ornova::Identity,
@@ -136,11 +147,19 @@ impl Cache {
             }
             if peer.online && now >= entry.retry && requests.len() < 2 {
                 entry.attempts = entry.attempts.saturating_add(1);
-                entry.retry = now + Duration::from_secs(if entry.attempts == 1 { 5 } else { 60 });
+                entry.retry = now + retry_delay(entry.attempts);
                 requests.push(peer.id.clone());
             }
         }
         requests
+    }
+
+    fn reset_backoff(&mut self, now: Instant) {
+        for entry in self.entries.values_mut() {
+            if entry.device.is_none() {
+                entry.retry = now;
+            }
+        }
     }
 }
 
@@ -173,6 +192,10 @@ impl Bindings {
 
     pub(crate) fn clear(&self) {
         *lock(&self.cache) = Cache::default();
+    }
+
+    pub(crate) fn reset_backoff(&self) {
+        lock(&self.cache).reset_backoff(Instant::now());
     }
 
     fn scope(&self, state: &Snapshot, generation: u64) -> Option<Scope> {
@@ -394,7 +417,7 @@ fn query(runtime: &Arc<Runtime>, service: &Service, scope: &Scope, peer: &str) -
             peer,
             Some(address),
             DEFAULT_PORT,
-            1500,
+            DIAL_TIMEOUT_MS,
             Some(channel.token()),
         )
         .map_err(wire::error)?;

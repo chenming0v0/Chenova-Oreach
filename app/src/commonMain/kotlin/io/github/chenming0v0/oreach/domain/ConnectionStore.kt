@@ -464,7 +464,25 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
                 put("op", "join_same_account"); put("profile_id", session.profileId); put("session_id", session.id)
                 put("expected_revision", session.revision); put("expected_peer_public_key", session.initiator.publicKey)
             } else approvalPayload(session, decisionKey())
-            val reply = call("control_plane", payload)
+            val reply = try { call("control_plane", payload) } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                // 同账号自动接入在直连超时后若引擎已回到 idle，立即复位以便及时接管对端的继任中继会话。
+                if (automatic && error is InputFailure && error.code in AUTO_JOIN_TRANSIENT_ERRORS) {
+                    val status = try { call("status") } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) { null }
+                    if (status?.text("status") == "idle") {
+                        attempt = null
+                        return@runOperation mutable.value.copy(
+                            phase = LinkPhase.Idle, busy = false, activity = null, notice = null,
+                            mediaAuthorization = null, controlSessionId = null,
+                            activeProfileId = null, activeRouteName = null,
+                        )
+                    }
+                }
+                throw error
+            }
             val accepted = try { readControlSession(profile.profileId, reply) } catch (error: Exception) { call("disconnect"); throw error }
             if (accepted.id != session.id || accepted.state != "accepted" || accepted.initiator != session.initiator ||
                 accepted.target != session.target || accepted.grant != session.grant || accepted.wireVersion != session.wireVersion ||
@@ -710,3 +728,5 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
     private suspend fun call(operation: String, payload: JsonObject = buildJsonObject {}) =
         parseObject(engine.request(operation, payload.toString()))
 }
+
+private val AUTO_JOIN_TRANSIENT_ERRORS = setOf("timeout", "punch_timeout", "handshake_timeout", "unavailable", "io")
