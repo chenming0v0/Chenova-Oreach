@@ -361,7 +361,7 @@
 +    std::atomic<bool> bitrate_waiting {false};
 @@ -129,0 +140 @@
 +        response["live_bitrate"] = true;
-@@ -130,0 +142,23 @@
+@@ -130,0 +142,22 @@
 +      }
 +      if (kind == "set_bitrate") {
 +        if (!fields(r, {"schema", "version", "kind", "session_id", "generation", "wire_media_id", "request_id", "stream_revision", "budget_kbps"}) ||
@@ -370,10 +370,9 @@
 +            current->failed || current->disconnected || current->revision != r.at("stream_revision") ||
 +            (transaction && !transaction->finished && !transaction->aborted)) return rejected(r);
 +        const int budget = r.at("budget_kbps").get<int>();
++        // The requested bitrate is the pure video encoder target. FEC, audio and
++        // transport overhead are accounted separately by the sender/path controller.
 +        int target = budget;
-+        if (config::stream.fec_percentage <= 80) target /= 100.f / (100 - config::stream.fec_percentage);
-+        target -= std::min(current->options.at("audio_budget").get<int>(), target / 5);
-+        target -= std::min(500, target / 10);
 +        if (config::video.max_bitrate > 0) target = std::min(target, config::video.max_bitrate);
 +        auto request = std::make_shared<bitrate_request_t>(bitrate_request_t {current->serial, budget, target});
 +        bitrate_request = request;
@@ -404,8 +403,6 @@
 +    }
 +    request->done = true;
 +    bitrate_changed.notify_one();
-@@ -282,0 +335 @@
-+      {"audio_budget", (config.audio.flags[audio::config_t::HIGH_QUALITY] ? 256 : 96) * config.audio.channels},
 --- a/src/nvenc/nvenc_encoder.h
 +++ b/src/nvenc/nvenc_encoder.h
 @@ -56,0 +57 @@
@@ -477,7 +474,7 @@
 +      config_t config, int width, int height, std::unique_ptr<platf::encode_device_t> device, stream::session_t *channel_data) {
 @@ -2717,0 +2722 @@
 +    config.bitrate = stream::video_protection(*channel_data)->current_kbps();
-@@ -2733,0 +2739,33 @@
+@@ -2733,0 +2739,41 @@
 +  }
 +
 +  std::unique_ptr<platf::encode_device_t> make_encode_device(platf::display_t &, const encoder_t &, const config_t &);
@@ -485,6 +482,7 @@
 +  void tune_stream_bitrate(std::unique_ptr<encode_session_t> &session, config_t &config, platf::display_t &display,
 +      const encoder_t &encoder, platf::img_t *image, stream::session_t *channel) {
 +    auto &protection = *stream::video_protection(*channel);
++    bool replacement_idr_requested = false;
 +    auto set_encoder = [&](int kbps) -> int {
 +      if (auto nv = dynamic_cast<nvenc_encode_session_t *>(session.get()); nv && nv->set_live_bitrate(kbps)) {
 +        config.bitrate = kbps;
@@ -501,6 +499,7 @@
 +      const auto actual = observe_encode_session(*candidate);
 +      if (actual.bitrate_bps <= 0) return 0;
 +      candidate->request_idr_frame();
++      replacement_idr_requested = true;
 +      session.swap(candidate);
 +      config = next;
 +      return static_cast<int>((actual.bitrate_bps + 999) / 1000);
@@ -510,7 +509,13 @@
 +        return protection.manual(normal, set_encoder);
 +      });
 +    }
-+    if (protection.tune(set_encoder)) session->request_idr_frame();
++    bool target_changed = false;
++    const auto apply_target = [&](int kbps) {
++      const int accepted = set_encoder(kbps);
++      target_changed = accepted > 0;
++      return accepted;
++    };
++    if (protection.tune(apply_target) && target_changed && !replacement_idr_requested) session->request_idr_frame();
 @@ -2802,0 +2841 @@
 +    std::shared_ptr<platf::img_t> latest_image;
 @@ -2825,0 +2865 @@

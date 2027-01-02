@@ -42,8 +42,9 @@ def android():
     configure(ROOT / 'scripts/media/android', WORK / 'protocol', [*deps.cmake_args,
         f'-DOREACH_MEDIA_SOURCES={SOURCES}/prepared/protocol', f'-DOPENSSL_ROOT_DIR={prefix}'], deps.env)
     compile_target(WORK / 'protocol', 'oreach_media_client', deps.env)
-    android_source = SOURCES / 'prepared/sunshine-android'
-    apply_certificates(android_source)
+    android_base = SOURCES / 'prepared/sunshine-android-base'
+    android_source = WORK / 'prepared/sunshine-android'
+    stage_android_host(android_base, android_source)
     options = [*deps.cmake_args, '-DANDROID_STL=c++_shared',
         f'-DOREACH_SUNSHINE_SOURCE_DIR={android_source}', f'-DOREACH_PREPARED_ANDROID_SUNSHINE={android_source}',
         f'-DOREACH_SUNSHINE_COMMON_C_DIR={UPSTREAM}/sunshine-common-c', f'-DOREACH_NANORS_DIR={UPSTREAM}/nanors-a9b1636f9c',
@@ -56,12 +57,18 @@ def android():
     shutil.copy2(WORK / 'protocol/liboreach_media_client.so', OUTPUT)
     shutil.copy2(WORK / 'host/liboreach_android_host.so', OUTPUT)
 
-def apply_certificates(source):
-    patch = ROOT / 'engine/host/session-certificate.patch'
-    subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1', '-i', str(patch)], cwd=source, check=True)
-    host = ROOT / 'engine/host'
-    subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1', '-i', str(host / 'video-protection.patch')], cwd=source, check=True)
-    shutil.copy2(host / 'video_protection.h', source / 'src/video_protection.h')
+def stage_android_host(source, output):
+    if output.exists():
+        raise ValueError('Android Sunshine stage output must be new')
+    subprocess.run([sys.executable, '-B', ROOT / 'engine/host/android/stage_upstream.py',
+                    '--source', str(source), '--output', str(output),
+                    '--patches', str(ROOT / 'third_party/media/patches/sunshine-android')], check=True)
+
+
+def apply_windows_host(source):
+    helper = ROOT / 'engine/host/windows/upstream/apply_patch.py'
+    subprocess.run([sys.executable, '-B', str(helper), '--source', str(source)], check=True)
+
 
 def windows():
     lock = json.loads((ROOT / 'third_party/media/upstreams.lock.json').read_text(encoding='utf-8'))
@@ -71,10 +78,7 @@ def windows():
     old = 'budget > 20000 || std::find(rates.begin(), rates.end(), fps)'
     text = ledger.read_text(encoding='utf-8')
     ledger.write_text(text.replace(old, old.replace('20000', '500000')), encoding='utf-8', newline='\n')
-    apply_certificates(sunshine)
-    for name in ('0002-session-display-switch.patch', '0003-local-cursor.patch'):
-        patch = ROOT / 'engine/host/windows/upstream' / name
-        subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1', '-i', str(patch)], cwd=sunshine, check=True)
+    apply_windows_host(sunshine)
     prepare_cpm(lock, UPSTREAM, WORK)
     ffmpeg = WORK / 'ffmpeg-dependencies'
     ffmpeg.mkdir()

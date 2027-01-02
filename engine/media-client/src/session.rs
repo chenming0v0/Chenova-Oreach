@@ -6,8 +6,8 @@ use crate::{
 };
 use oreach_media_api::*;
 use std::sync::{
-    atomic::{AtomicBool, AtomicU64, Ordering},
     Arc, Mutex,
+    atomic::{AtomicBool, AtomicU64, Ordering},
 };
 use tokio::sync::Notify;
 
@@ -407,6 +407,7 @@ impl MoonlightClient {
                     library: inner.library.clone(),
                     handle: AtomicU64::new(0),
                     terminal: AtomicBool::new(false),
+                    presentation_timing: std::sync::Mutex::new(ffi::PresentationWindow::default()),
                 }),
                 native: Mutex::new(None),
                 sinks: Mutex::new(None),

@@ -44,13 +44,20 @@ void capture(safe::mail_t mailbox,config_t config,stream::session_t *channel){
     auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
     env->CallVoidMethod(h->bridge,sync);env.check();
     while(!shutdown->peek()&&!h->interrupted){
-      if (protection.tune([&](int kbps) {
+      bool encoder_changed = false;
+      const bool target_changed = protection.tune([&](int kbps) {
           env->CallVoidMethod(h->bridge, set_bitrate, static_cast<jint>(kbps * 1000));
-          if (!env->ExceptionCheck()) return kbps;
+          if (!env->ExceptionCheck()) {
+            encoder_changed = true;
+            return kbps;
+          }
           // 驱动不接受自动档时继续发送原配置的画面。
           env->ExceptionClear();
           return 0;
-      })) idr->raise(true);
+      });
+      // Legacy protection-level changes may affect FEC only; they do not
+      // justify an IDR. Request one only after the encoder target was applied.
+      if (target_changed && encoder_changed) idr->raise(true);
       if(idr->peek()){idr->pop();need_idr=true;deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);env->CallVoidMethod(h->bridge,sync);env.check();}
       require(h->authorized(),-22,10,"Capture authorization revoked");
       int length=env->CallIntMethod(h->bridge,read,buffer,meta);env.check();

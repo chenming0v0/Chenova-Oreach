@@ -138,7 +138,7 @@ OM_EXPORT int32_t OREACH_MEDIA_CALL oreach_media_client_launch_v1(uint64_t id,co
 OM_EXPORT int32_t OREACH_MEDIA_CALL oreach_media_client_start_v1(uint64_t id,oreach_media_error_v1* error) {
     return om::boundary(error,[&]{
         auto c=om::lookup(id); std::lock_guard<std::mutex> lock(c->control); om::state(*c,c->launched&&!c->connected&&!c->upstream_active);
-        om::OperationDeadline deadline(*c); c->starting=true;
+        om::OperationDeadline deadline(*c); c->starting=true; c->last_video_feedback_us=0;
         struct Starting { om::Client& c; ~Starting(){c.starting=false;c.queue_wake.notify_all();if(c.watchdog.joinable())c.watchdog.join();} } starting{*c};
         c->watchdog=std::thread([c]{ std::unique_lock<std::mutex> lock(c->queue_mutex); while(c->starting) { c->queue_wake.wait_for(lock,std::chrono::milliseconds(25)); if(oreach_moonlight_cancelled()) LiInterruptConnection(); } });
         CONNECTION_LISTENER_CALLBACKS cl{}; DECODER_RENDERER_CALLBACKS dr{}; AUDIO_RENDERER_CALLBACKS ar{}; om::init_callbacks(*c,cl,dr,ar);

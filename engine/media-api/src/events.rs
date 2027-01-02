@@ -51,6 +51,26 @@ pub struct OperationSnapshot {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct VideoReceiveStatistics {
+    pub window_start_us: u64,
+    pub window_end_us: u64,
+    pub expected_packets: u64,
+    pub received_packets: u64,
+    pub missing_packets: u64,
+    pub received_bytes: u64,
+    pub recovered_bytes: u64,
+    pub out_of_order_packets: u64,
+    pub late_packets: u64,
+    pub recovered_blocks: u64,
+    pub completed_blocks: u64,
+    pub failed_blocks: u64,
+    pub timed_out_frames: u64,
+    pub current_gap: u32,
+    pub longest_gap: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ClientReceptionStatistics {
     pub stream_instance: u64,
     pub width: u32,
@@ -63,6 +83,22 @@ pub struct ClientReceptionStatistics {
     pub packet_loss_percent: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_cursor: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video_receive: Option<VideoReceiveStatistics>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PresentationTimingStatistics {
+    pub window_start_us: u64,
+    pub window_end_us: u64,
+    pub interval_count: u64,
+    pub p50_interval_us: u64,
+    pub p95_interval_us: u64,
+    pub p99_interval_us: u64,
+    pub max_interval_us: u64,
+    pub stall_over_100ms: u64,
+    pub source_frame_index_gaps: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -90,6 +126,8 @@ pub struct MediaStatistics {
     pub audio_source: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reception: Option<ClientReceptionStatistics>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub presentation_timing: Option<PresentationTimingStatistics>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

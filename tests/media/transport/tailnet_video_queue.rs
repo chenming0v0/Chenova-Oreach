@@ -14,12 +14,12 @@ fn burst_resize_and_directional_diagnostics() {
         .with_tailnet_video(startup_capacity(1024), video.outgoing.clone());
     assert_eq!(queue.age, Duration::from_millis(50));
     assert_eq!(startup_capacity(1024), 3052);
-    assert_eq!(video_capacity(398_988, 1024), 2436);
+    assert_eq!(video_capacity(100_000, 1024), 2076);
     assert_eq!(video_capacity(500_000, 256), 4096);
     assert_eq!(video_capacity(8_000, 1024), 64);
     // 手工推进单包的年龄，让队列满与过期两个断言独立于测试机器调度。
     queue.age = Duration::from_secs(3600);
-    queue.set_capacity(video_capacity(398_988, 1024));
+    queue.set_capacity(video_capacity(100_000, 1024));
     for i in 0..512u16 {
         let mut fragment = vec![0; 1024];
         fragment[..2].copy_from_slice(&i.to_be_bytes());

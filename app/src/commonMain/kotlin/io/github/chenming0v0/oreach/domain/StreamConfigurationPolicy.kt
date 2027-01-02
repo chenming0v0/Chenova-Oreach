@@ -4,7 +4,7 @@ package io.github.chenming0v0.oreach.domain
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** 有限候选目录与网络预算策略，实际可用性仍由本次双方能力决定。 */
+/** 有限候选目录与视频编码目标策略，实际可用性仍由本次双方能力决定。 */
 object StreamConfigurationPolicy {
     const val autoQuality = "自动"
     val framesPerSecond = listOf(30, 60, 90, 120, 144)
@@ -22,7 +22,7 @@ object StreamConfigurationPolicy {
     const val minBitrateKbps = 2000
     const val maxBitrateKbps = 500000
     val bitrateRangeMbps = minBitrateKbps / 1000..maxBitrateKbps / 1000
-    val bitrateRangeMessage = "网络码率须为 ${bitrateRangeMbps.first}–${bitrateRangeMbps.last} Mbps"
+    val bitrateRangeMessage = "视频目标码率须为 ${bitrateRangeMbps.first}–${bitrateRangeMbps.last} Mbps"
 
     /**
      * 上游 Moonlight 的 `getDefaultBitrate`：宽 × 高 × fps × 0.1，单位 bps。
@@ -39,7 +39,7 @@ object StreamConfigurationPolicy {
         !StreamResolution(value.width, value.height).valid -> "串流尺寸超出支持范围"
         value.fps !in framesPerSecond -> "当前不支持该帧率"
         value.bitrateKbps !in minBitrateKbps..maxBitrateKbps -> bitrateRangeMessage
-        value.qualityPreset != null && bitrateKbps(value.qualityPreset, value.mode) != value.bitrateKbps -> "画质预设与网络码率不一致"
+        value.qualityPreset != null && bitrateKbps(value.qualityPreset, value.mode) != value.bitrateKbps -> "画质预设与视频目标码率不一致"
         else -> null
     }
 
@@ -47,7 +47,7 @@ object StreamConfigurationPolicy {
     fun validatePreference(value: StreamPreference, capability: StreamConfigurationCapability): String? =
         validate(value) ?: when {
             !capability.canConfigureNextStart -> capability.reason
-            value.bitrateKbps !in capability.minBitrateKbps..capability.maxBitrateKbps -> "网络码率超出当前平台范围"
+            value.bitrateKbps !in capability.minBitrateKbps..capability.maxBitrateKbps -> "视频目标码率超出当前平台范围"
             capability.modes.isNotEmpty() && !capability.supports(value.mode) -> unsupportedMode(value)
             else -> null
         }

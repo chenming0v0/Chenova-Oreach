@@ -65,7 +65,7 @@ internal fun PhoneNextStreamControls(state: RemoteSessionState) {
     } else NextStreamBitrate(state)
     val estimate = state.nextBitrateDraft ?: config.nextPreference
     val megabytes = (estimate.bitrateKbps * 60 / 8000f).roundToInt()
-    BasicText("按所选码率估算约 $megabytes MB/分钟",
+    BasicText("按视频目标估算约 $megabytes MB/分钟（不含 FEC 与传输开销）",
         Modifier.padding(top = 8.dp), style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 11.5.sp, color = RemotePalette.white55))
     CurrentStreamControls(state)
 }
@@ -93,10 +93,10 @@ internal fun NextStreamBitrate(
         else -> ""
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        BasicText("目标码率$status  $valueLabel", style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.sp, color = muted))
+        BasicText("视频目标码率$status  $valueLabel", style = TextStyle(fontFamily = OreachTheme.type.fontFamily, fontSize = 12.sp, color = muted))
         RemoteSessionSlider(
             value = position(bitrate), valueRange = 0f..1f, enabled = available && !state.nextBitrateSaving,
-            inControlCenter = inControlCenter, label = "目标码率", valueLabel = "$valueLabel$status",
+            inControlCenter = inControlCenter, label = "视频目标码率", valueLabel = "$valueLabel$status",
             adjustWithKey = { direction -> position(bitrate + direction) },
             onValueChange = { progress -> state.editNextBitrate((minimum * ratio.pow(progress)).roundToInt() * 1000) },
             onValueChangeFinished = { finished -> state.finishNextBitrate(finished)?.let(onRejected) },

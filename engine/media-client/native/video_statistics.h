@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <mutex>
 #include <optional>
+#include "video_receive_statistics.h"
 
 namespace om {
 // 每个客户端句柄独立计数；保留 1024 包重排窗口，避免乱序和重复包误报。

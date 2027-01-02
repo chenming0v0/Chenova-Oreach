@@ -1554,6 +1554,104 @@
         }
       }
     },
+    "VideoReceiveStatistics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "window_start_us",
+        "window_end_us",
+        "expected_packets",
+        "received_packets",
+        "missing_packets",
+        "received_bytes",
+        "recovered_bytes",
+        "out_of_order_packets",
+        "late_packets",
+        "recovered_blocks",
+        "completed_blocks",
+        "failed_blocks",
+        "timed_out_frames",
+        "current_gap",
+        "longest_gap"
+      ],
+      "properties": {
+        "window_start_us": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "window_end_us": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "expected_packets": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "received_packets": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "missing_packets": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "received_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "recovered_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "out_of_order_packets": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "late_packets": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "recovered_blocks": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "completed_blocks": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "failed_blocks": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "timed_out_frames": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "current_gap": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "longest_gap": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      }
+    },
     "ClientReceptionStatistics": {
       "type": "object",
       "additionalProperties": false,
@@ -1623,6 +1721,78 @@
               "type": "null"
             }
           ]
+        },
+        "video_receive": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VideoReceiveStatistics"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "PresentationTimingStatistics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "window_start_us",
+        "window_end_us",
+        "interval_count",
+        "p50_interval_us",
+        "p95_interval_us",
+        "p99_interval_us",
+        "max_interval_us",
+        "stall_over_100ms",
+        "source_frame_index_gaps"
+      ],
+      "properties": {
+        "window_start_us": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "window_end_us": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "interval_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "p50_interval_us": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "p95_interval_us": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "p99_interval_us": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "max_interval_us": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "stall_over_100ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "source_frame_index_gaps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
         }
       }
     },
@@ -1755,6 +1925,16 @@
           "anyOf": [
             {
               "$ref": "#/$defs/ClientReceptionStatistics"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "presentation_timing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PresentationTimingStatistics"
             },
             {
               "type": "null"
@@ -2579,7 +2759,9 @@
             "OperationKind",
             "OperationState",
             "OperationSnapshot",
+            "VideoReceiveStatistics",
             "ClientReceptionStatistics",
+            "PresentationTimingStatistics",
             "MediaStatistics",
             "MediaSnapshot",
             "MediaEventKind",
@@ -3314,6 +3496,22 @@
           "if": {
             "properties": {
               "type": {
+                "const": "VideoReceiveStatistics"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/VideoReceiveStatistics"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
                 "const": "ClientReceptionStatistics"
               }
             }
@@ -3322,6 +3520,22 @@
             "properties": {
               "value": {
                 "$ref": "#/$defs/ClientReceptionStatistics"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "PresentationTimingStatistics"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/PresentationTimingStatistics"
               }
             }
           }

@@ -191,7 +191,7 @@ fun RemoteWindow(
                     )
                     KeymapEditOverlay(state = keymap, onToast = onToast, modifier = Modifier.fillMaxSize())
                 }
-                if (ready && state.statistics != RemoteStatistics()) {
+                if (ready && state.statistics.hasSummary) {
                     RemotePerformanceStats(state, Modifier.align(Alignment.BottomEnd).guide(GuideTargetIds.SESSION_STATS).padding(end = 14.dp, bottom = 54.dp))
                 }
             }

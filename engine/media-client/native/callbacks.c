@@ -48,6 +48,16 @@ static void statistics(Client& c,uint64_t age) {
     s["reception"]={{"stream_instance",c.id},{"width",c.video_width},{"height",c.video_height},
         {"video_bytes",c.video_bytes.load()},{"sample_monotonic_us",now_us()},
         {"round_trip_ms",has_rtt?Json(rtt):Json(nullptr)},{"packet_loss_percent",loss?Json(*loss):Json(nullptr)}};
+    const auto receive=c.video_receive.snapshot(now_us());
+    s["reception"]["video_receive"]={
+        {"window_start_us",receive.window_start_us},{"window_end_us",receive.window_end_us},
+        {"expected_packets",receive.expected_packets},{"received_packets",receive.received_packets},
+        {"missing_packets",receive.missing_packets},{"received_bytes",receive.received_bytes},
+        {"recovered_bytes",receive.recovered_bytes},{"out_of_order_packets",receive.out_of_order_packets},
+        {"late_packets",receive.late_packets},{"recovered_blocks",receive.recovered_blocks},
+        {"completed_blocks",receive.completed_blocks},{"failed_blocks",receive.failed_blocks},
+        {"timed_out_frames",receive.timed_out_frames},{"current_gap",receive.current_gap},
+        {"longest_gap",receive.longest_gap}};
     // Android 触摸模拟主机声明本地光标；旧无障碍主机保留兼容判断。
     s["reception"]["local_cursor"] = c.input_caps.at("absolute_mouse").get<bool>() &&
         ((LiGetHostFeatureFlags() & (OREACH_LOCAL_CURSOR_FEATURE | OREACH_TOUCH_CURSOR_FEATURE)) || c.input_caps.at("requires_accessibility").get<bool>());
@@ -55,6 +65,7 @@ static void statistics(Client& c,uint64_t age) {
 }
 void poll_video(Client& c) {
     const uint64_t now=now_us();
+    poll_video_feedback(c,now);
     if (!c.last_statistics_us || now-c.last_statistics_us>=1'000'000) {
         c.last_statistics_us=now;
         statistics(c,c.video_queue_age_us.load());
@@ -126,6 +137,13 @@ static void connection_terminated(int code) noexcept {
 }
 static void quiet_log(const char*,...) {}
 void init_callbacks(Client& c,CONNECTION_LISTENER_CALLBACKS& cl,DECODER_RENDERER_CALLBACKS& dr,AUDIO_RENDERER_CALLBACKS& ar) {
+    // LiStartConnection has not spawned receive/decode threads yet. New attempts must not
+    // inherit a short window, recovery cooldown, or a frame-number epoch from a failed start.
+    c.video_receive.reset();
+    c.video_recovery=VideoRecovery{};
+    c.first_video_packet_us=0; c.last_video_packet_us=0; c.last_video_frame_us=0;
+    c.video_queue_age_us=0; c.last_statistics_us=0;
+    c.last_frame=0; c.frame_epoch=0;
     LiInitializeConnectionCallbacks(&cl); LiInitializeVideoCallbacks(&dr); LiInitializeAudioCallbacks(&ar);
     cl.stageStarting=stage_start; cl.stageComplete=stage_complete; cl.stageFailed=stage_failed;
     cl.connectionStarted=connection_started; cl.connectionTerminated=connection_terminated; cl.logMessage=quiet_log;
@@ -141,7 +159,7 @@ void cleanup_sinks(Client& c) {
 }
 
 // common-c 解密成功后的收包线程调用；句柄由 stop/join 生命周期保护。
-extern "C" void oreach_moonlight_video_packet(unsigned short sequence) {
+extern "C" void oreach_moonlight_video_packet(unsigned short sequence, unsigned int payload_bytes) {
     auto c=om::active.load();
     if(c && !c->cancelled) {
         const auto now=om::now_us();
@@ -149,5 +167,21 @@ extern "C" void oreach_moonlight_video_packet(unsigned short sequence) {
         c->first_video_packet_us.compare_exchange_strong(unset,now);
         c->last_video_packet_us=now;
         c->video_packets.receive(sequence);
+        c->video_receive.receive(sequence,payload_bytes,now);
     }
+}
+
+// These callbacks run on the same common-c receive thread as the packet hook.
+// "completed" is a block assembled before the upstream queue advances, not a displayed frame.
+extern "C" void oreach_moonlight_video_block(int completed, int recovered, unsigned int failed) {
+    auto c=om::active.load(); if(!c || c->cancelled) return;
+    const auto now=om::now_us();
+    if(completed) c->video_receive.record_completed(now);
+    // Reconstructed bytes include padding; do not label them as actual received wire bytes.
+    if(recovered) c->video_receive.record_recovered(0,now);
+    if(failed) c->video_receive.record_timeout(now,failed);
+}
+extern "C" void oreach_moonlight_video_frame_timeout(unsigned int count) {
+    auto c=om::active.load(); if(!c || c->cancelled || !count) return;
+    c->video_receive.record_frame_timeout(om::now_us(),count);
 }

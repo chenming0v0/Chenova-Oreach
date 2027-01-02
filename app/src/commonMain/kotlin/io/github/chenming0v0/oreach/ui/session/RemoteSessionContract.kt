@@ -2,6 +2,8 @@
 package io.github.chenming0v0.oreach.ui.session
 
 import androidx.compose.ui.unit.IntOffset
+import io.github.chenming0v0.oreach.domain.PresentationTimingDiagnostics
+import io.github.chenming0v0.oreach.domain.VideoReceiveDiagnostics
 
 /** 仅放采样结果；null 表示尚无该项测量，不用配置推算。RTT 必须来自当前媒体目标。 */
 data class RemoteStatistics(
@@ -12,7 +14,12 @@ data class RemoteStatistics(
     val resolution: String? = null,
     val transport: String? = null,
     val network: String? = null,
-)
+    val videoReceiveDiagnostics: VideoReceiveDiagnostics? = null,
+    val presentationTimingDiagnostics: PresentationTimingDiagnostics? = null,
+) {
+    val hasSummary get() = framesPerSecond != null || bitrateMbps != null || roundTripMs != null ||
+        packetLossPercent != null || resolution != null || transport != null || network != null
+}
 
 /** 宿主从真实会话和窗口状态回填；输入能力与观看授权由宿主共同裁决。 */
 data class RemoteRuntimeState(
@@ -123,6 +130,29 @@ fun remoteStatisticsLines(info: RemoteSessionInfo, runtime: RemoteRuntimeState, 
     stats.packetLossPercent?.let { "${remoteDecimal(it)}% loss" } ?: "丢包：待采集",
     stats.resolution ?: "分辨率：待采集",
 ) + listOfNotNull(stats.network)
+
+/** 仅供展开的会话详情面板使用；简洁浮窗继续只渲染 remoteStatisticsLines。 */
+fun remoteDiagnosticLines(stats: RemoteStatistics): List<String> = buildList {
+    stats.videoReceiveDiagnostics?.let { receive ->
+        val durationUs = receive.windowUs
+        if (durationUs > 0uL) {
+            val receivedMbps = receive.receivedBytes.toDouble() * 8.0 / durationUs.toDouble()
+            add("接收端短窗（${durationUs / 1000uL} ms）")
+            add("视频包接收（含FEC）：${remoteDecimal(receivedMbps.toFloat())} Mbps")
+            add("包：收 ${receive.receivedPackets} / 期望 ${receive.expectedPackets} / 缺失 ${receive.missingPackets}")
+            add("缺失仅含已知序号区间；未覆盖的尾端丢包、整帧全丢不作推断")
+            add("纠错块：恢复 ${receive.recoveredBlocks} / 完成 ${receive.completedBlocks} / 失败 ${receive.failedBlocks}；超时帧 ${receive.timedOutFrames}")
+            add("乱序 ${receive.outOfOrderPackets} / 迟到 ${receive.latePackets}；窗内最长连续缺口 ${receive.longestGap}")
+        }
+    }
+    stats.presentationTimingDiagnostics?.let { timing ->
+        if (timing.windowUs > 0uL && timing.intervalCount > 0uL) {
+            add("真实帧呈现间隔（${timing.windowUs / 1000uL} ms，${timing.intervalCount} 个间隔）")
+            add("P50/P95/P99/最大：${timing.p50IntervalUs / 1000uL}/${timing.p95IntervalUs / 1000uL}/${timing.p99IntervalUs / 1000uL}/${timing.maxIntervalUs / 1000uL} ms")
+            add("真实帧停顿 >100 ms：${timing.stallOver100Ms}；源帧序号缺口：${timing.sourceFrameIndexGaps}")
+        }
+    }
+}
 
 internal fun remoteDecimal(value: Float): String {
     val tenths = kotlin.math.round(value * 10).toInt()

@@ -23,7 +23,7 @@ def source_manifest(root, environment, app_apk, test_apk):
     root = Path(root)
     paths = [*root.glob('engine/host/android/src/*.rs'), *root.glob('engine/client/android/src/*.rs'),
              *root.glob('third_party/media/patches/sunshine-android/*'),
-             root / 'engine/host/android/upstream-hashes.json', root / 'engine/host/android/stage_upstream.py']
+             root / 'engine/host/android/stage_upstream.py']
     for area in ('engine/ffi/src/android_assembly', 'engine/core/src/media_manager', 'engine/media-api/src',
                  'engine/media-client/src', 'engine/media-transport/src', 'engine/client/android/native',
                  'app/src/commonMain/kotlin/io/github/chenming0v0/oreach/domain'):

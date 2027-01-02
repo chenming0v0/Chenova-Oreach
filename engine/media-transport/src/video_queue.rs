@@ -6,17 +6,27 @@ use std::sync::{
 };
 
 pub(crate) const VIDEO_AGE_MS: u64 = 50;
-const MAX_KBPS: u32 = 500_000;
+const MAX_TOTAL_KBPS: u32 = 500_000;
+// Adaptive protection is capped at 240% parity/data (keyframes), so queue
+// capacity allows at most 3.4x the pure-video target.
+const MAX_PARITY_PERCENT: u64 = 240;
 
-/// 按一个排队时限内的视频量计算包数。首轮尚无编码回执时使用产品最高档，队列按需分配。
+/// Capacity for one 50ms window of video plus the agreed maximum FEC.
+/// The encoder bitrate is not a total-network cap; FEC is additional traffic.
 pub(crate) fn video_capacity(kbps: u32, packet_size: u32) -> usize {
-    let packets =
-        (u64::from(kbps.min(MAX_KBPS)) * VIDEO_AGE_MS).div_ceil(8 * u64::from(packet_size));
+    let total_kbps = (u64::from(kbps) * (100 + MAX_PARITY_PERCENT))
+        .div_ceil(100)
+        .min(u64::from(MAX_TOTAL_KBPS));
+    let packets = (total_kbps * VIDEO_AGE_MS).div_ceil(8 * u64::from(packet_size));
     packets.clamp(64, 4096) as usize
 }
 
 pub(crate) fn startup_capacity(packet_size: u32) -> usize {
-    video_capacity(MAX_KBPS, packet_size)
+    // No encoder/FEC feedback exists at startup. Keep the existing bounded
+    // product ceiling rather than interpreting the user's video target as total rate.
+    let packets = (u64::from(MAX_TOTAL_KBPS) * VIDEO_AGE_MS)
+        .div_ceil(8 * u64::from(packet_size));
+    packets.clamp(64, 4096) as usize
 }
 
 #[derive(Default)]

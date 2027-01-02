@@ -173,6 +173,10 @@ fun RemoteControlCenter(
                                     BasicText(line, Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                         style = OreachTheme.type.caption.copy(color = OreachTheme.colors.onSurface))
                                 }
+                                remoteDiagnosticLines(state.statistics).forEach { line ->
+                                    BasicText(line, Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        style = OreachTheme.type.caption.copy(color = OreachTheme.colors.onSurface2))
+                                }
                                 CurrentStreamControls(state, OreachTheme.colors.onSurface, OreachTheme.colors.onSurface2)
                             }
                         }

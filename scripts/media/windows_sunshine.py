@@ -108,11 +108,6 @@ def build(lock_path, work, output, profile, expanded_lock=None):
                      'controlled_host_patch_sha256': sha256(HOST / '0001-oreach-controlled-host.patch'),
                      'controlled_host_files_sha256': sha256(HOST / 'patch-hashes.json')})
         dump(logs / 'BUILD-INFO.json', info)
-        execute([sys.executable, '-B', HOST / 'apply_patch.py', '--source', source, '--check'],
-                logs / 'controlled-host-patch.log')
-        execute(['patch', '--batch', '--forward', '--fuzz=0', '-p1', '-d', str(source.resolve()),
-                 '-i', str((HOST / '0002-session-display-switch.patch').resolve())],
-                logs / 'session-display-switch.log')
         npm_records = collect_npm(source, deps / 'npm', working_sources, lock_path)
         prepared = work / 'ffmpeg-prepared'
         ff = lock['windows']['ffmpeg']
