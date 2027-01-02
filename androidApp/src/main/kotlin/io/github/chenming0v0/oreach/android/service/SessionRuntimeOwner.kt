@@ -115,6 +115,11 @@ class SessionRuntimeOwner(private val app: OreachApplication) {
         return state.value.running
     }
 
+    fun deferBootRestore() {
+        if (!enabled || state.value.running) return
+        mutable.value = state.value.copy(enabled = true, busy = false, detail = "系统限制开机自动启动，请点通知或打开应用恢复后台接收")
+    }
+
     /** Receiver 直接进入该方法，首次挂起前启动 FGS，保留开机/升级广播的启动资格。 */
     fun restore(): Job? {
         if (!enabled || state.value.running || startup?.isActive == true) return startup
@@ -136,6 +141,7 @@ class SessionRuntimeOwner(private val app: OreachApplication) {
                 if (ticket != revision || !enabled) return@launch
                 current.setAutomaticHostingEnabled(true)
                 mutable.value = BackgroundListeningState(true, true, false, "后台监听已开启；重启或更新后会尝试恢复")
+                BootRecoveryNotice.cancel(app)
             } catch (cancelled: CancellationException) { throw cancelled
             } catch (error: Exception) {
                 if (ticket == revision) {

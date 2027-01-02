@@ -3,18 +3,17 @@ package io.github.chenming0v0.oreach.ui.integration
 
 import io.github.chenming0v0.oreach.domain.*
 
-/** 仅使用本机引擎和已注册身份判断，不以设备名称合并远端节点。 */
-fun UiSnapshot.isLocalDevice(device: SavedDevice): Boolean = when (device.profileId) {
-    TAILSCALE_IDENTITY -> device.id == tailscale.selfId ||
-        (tailscale.loggedIn && tailscale.selfId == null && device.id == connection.info?.deviceId)
-    else -> device.id == connection.info?.deviceId ||
-        account.controls[device.profileId]?.deviceId == device.id
+/** 设备页和控制入口共用同一身份判断，名称、系统和离线状态不能证明是本机。 */
+fun UiSnapshot.isLocalDevice(device: SavedDevice): Boolean {
+    if (account.isLocalTarget(device, connection.info, tailscale)) return true
+    // 刚签发的本机协助编号可能尚未出现在设备列表中。不同服务实例的同号伙伴互不影响。
+    if (device.profileId == TAILSCALE_IDENTITY || device.id.length != 9) return false
+    val target = device.ownerInstance ?: account.controls[device.profileId]?.instanceId
+    return localAssistIds.any { (owner, id) -> id == device.id && (target == null || target == owner.instance) }
 }
 
 fun UiSnapshot.localSourceKeys(): List<String> = buildList {
-    account.controls.values.filter { control -> control.usableAt(nowMillis / 1000) &&
-        account.identities.any { it.id == control.profileId && it.validAt(nowMillis / 1000) }
-    }.sortedBy { it.source.ordinal }.forEach { add(sourceKey(it.profileId)) }
+    assistanceProfiles().forEach { add(sourceKey(it.id)) }
     if (tailscale.loggedIn) add("ts")
 }.distinct()
 
@@ -27,4 +26,4 @@ fun UiSnapshot.localTailnetStatus(): String = when {
     else -> "TS 已联网 · 正在准备远控"
 }
 
-const val TAILNET_PEER_READINESS = "TS 组网在线。同账号设备打开应用后可直接连接。"
+const val TAILNET_PEER_READINESS = "TS 组网在线，远控状态待确认。请在对端打开辰夕易达后尝试连接。"

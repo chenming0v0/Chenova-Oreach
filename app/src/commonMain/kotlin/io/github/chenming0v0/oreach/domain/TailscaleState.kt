@@ -3,6 +3,7 @@ package io.github.chenming0v0.oreach.domain
 
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 const val TAILSCALE_IDENTITY = "builtin:tailscale"
 const val TAILSCALE_DEVICE_SUFFIX = "-mofo"
@@ -22,8 +23,12 @@ fun tailscaleHostname(value: String): String {
     return base.trimEnd('-').ifEmpty { "oreach" } + TAILSCALE_DEVICE_SUFFIX
 }
 
+private val ornovaDeviceIdPattern = Regex("[0-9a-f]{64}")
+internal fun String.isOrnovaDeviceId() = ornovaDeviceIdPattern.matches(this)
+
 data class TailscalePeer(val id: String, val name: String, val addresses: List<String>, val online: Boolean,
-    val path: String, val latency: LatencySample?, val targetIp: String?)
+    val path: String, val latency: LatencySample?, val targetIp: String?, val sameAccount: Boolean? = null,
+    val ornovaDeviceId: String? = null)
 
 data class TailscaleState(
     val initialized: Boolean = false, val loggedIn: Boolean = false, val displayName: String = "",
@@ -33,6 +38,19 @@ data class TailscaleState(
     val reconnecting: Boolean = false,
 ) {
     val ready: Boolean get() = loggedIn && !reconnecting
+
+    internal fun hasNodeIdentity(peer: TailscalePeer): Boolean = !selfId.isNullOrBlank() && peer.id.isNotBlank() &&
+        addresses.any { it.isNotBlank() } && peer.addresses.any { it.isNotBlank() }
+
+    // 映射仅来自本机引擎验证过的快照。重连时可保留展示，连接能力始终另查当前节点和线路。
+    internal fun verifiedDeviceId(peer: TailscalePeer): String? = peer.ornovaDeviceId?.takeIf {
+        loggedIn && peer.sameAccount == true && hasNodeIdentity(peer) && it.isOrnovaDeviceId()
+    }
+
+    // 同一快照内的本机地址只用于防止自控，不参与跨来源合并。
+    internal fun isSelfPeer(peer: TailscalePeer): Boolean = peer.id == selfId ||
+        peer.addresses.any { it.isNotBlank() && it in addresses }
+
     val identityKnown: Boolean get() = loggedIn || (initialized && !reconnecting)
     val identity: LoginIdentity? get() = if (loggedIn && displayName.isNotBlank())
         LoginIdentity(TAILSCALE_IDENTITY, IdentitySource.Tailscale, "内置 Tailscale", displayName, "", loginAt) else null
@@ -63,7 +81,14 @@ internal fun readTailscale(value: JsonObject, previous: TailscaleState, now: Lon
         if (!hostname.removeSuffix(".").endsWith(TAILSCALE_DEVICE_SUFFIX, ignoreCase = true)) return@mapNotNull null
         val id = peer.requiredText("id")
         TailscalePeer(id, hostname, peer.stringList("addresses"), peer.flag("online"),
-            peer.requiredText("path"), readMeasurement(peer, LatencyTarget.Device, id), peer.text("target_ip"))
+            peer.requiredText("path"), readMeasurement(peer, LatencyTarget.Device, id), peer.text("target_ip"),
+            sameAccount = when (peer["same_account"]) {
+                JsonPrimitive(true) -> true
+                JsonPrimitive(false) -> false
+                else -> null
+            },
+            ornovaDeviceId = (peer["ornova_device_id"] as? JsonPrimitive)?.takeIf { it.isString }
+                ?.content?.takeIf { it.isOrnovaDeviceId() })
     }
     val url = value.text("login_url")?.takeIf { it.isNotBlank() }
     if (url != null && !url.startsWith("https://")) throw InputFailure("invalid_response")
@@ -72,7 +97,7 @@ internal fun readTailscale(value: JsonObject, previous: TailscaleState, now: Lon
     }
     return TailscaleState(initialized = true, loggedIn = loggedIn, displayName = name,
         loginUrl = if (loggedIn) null else url, backendState = backend, addresses = value.stringList("local_addresses"),
-        selfId = if (loggedIn) (value["self"] as? JsonObject)?.text("id") else null,
+        selfId = if (loggedIn) (value["self"] as? JsonObject)?.text("id")?.takeIf { it.isNotBlank() } else null,
         selfName = if (loggedIn) (value["self"] as? JsonObject)?.text("name") else null,
         peers = if (loggedIn) peers else emptyList(),
         loginAt = if (loggedIn && previous.loggedIn && previous.displayName == name) previous.loginAt else now)

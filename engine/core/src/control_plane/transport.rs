@@ -28,6 +28,30 @@ pub(crate) struct Selection {
     pub bind_addr: String,
     pub advertise_addr: Option<String>,
 }
+struct Attempt {
+    native: CancelHandle,
+    worker: session::TransportCancel,
+    // 只有已核实双方身份和本地授权的 sponsored 直连可以转入中继。
+    sponsored_until: Option<u64>,
+}
+impl Attempt {
+    fn switch(&mut self, p: &Profile, cancel: &Arc<AtomicBool>, next: CancelHandle) -> Result<()> {
+        let mut active = p.transport.lock().map_err(|_| Error::io())?;
+        if cancel.load(Ordering::Acquire)
+            || !active
+                .as_ref()
+                .is_some_and(|(flag, _)| Arc::ptr_eq(flag, cancel))
+        {
+            next.cancel();
+            return Err(Error::new("cancelled", "连接已取消"));
+        }
+        self.worker.replace(next.clone())?;
+        *active = Some((cancel.clone(), next.clone()));
+        self.native = next;
+        Ok(())
+    }
+}
+
 type StartResult = (session::Worker, mpsc::Receiver<Result<Value>>);
 pub(crate) type ReferenceSlot = Arc<Mutex<Option<AuthenticatedSessionRef>>>;
 pub(crate) fn start(
@@ -40,8 +64,13 @@ pub(crate) fn start(
 ) -> Result<StartResult> {
     let cancel = Arc::new(AtomicBool::new(false));
     let signal = cancel.clone();
-    let transport_cancel = CancelHandle::new();
-    let transport_signal = transport_cancel.clone();
+    let native = CancelHandle::new();
+    let transport_cancel = session::TransportCancel::from(native.clone());
+    let mut attempt = Attempt {
+        native,
+        worker: transport_cancel.clone(),
+        sponsored_until: None,
+    };
     let (commands, receiver) = mpsc::sync_channel(8);
     let (reply, result) = mpsc::sync_channel(1);
     let p = selection.profile.clone();
@@ -52,8 +81,7 @@ pub(crate) fn start(
         &snapshot,
         json!({"status":"connecting","route_id":selection.route_id,"profile_id":p.source.profile_id}),
     );
-    *p.transport.lock().map_err(|_| Error::io())? =
-        Some((cancel.clone(), transport_cancel.clone()));
+    *p.transport.lock().map_err(|_| Error::io())? = Some((cancel.clone(), attempt.native.clone()));
     let join = std::thread::Builder::new()
         .name("oreach-coordination".into())
         .spawn(move || {
@@ -63,7 +91,7 @@ pub(crate) fn start(
                 &identity,
                 &selection,
                 &signal,
-                &transport_signal,
+                &mut attempt,
                 &snapshot,
             );
             match outcome {
@@ -103,7 +131,7 @@ pub(crate) fn start(
             }
             p.established.store(false, Ordering::Release);
             signal.store(true, Ordering::Release);
-            transport_signal.cancel();
+            attempt.worker.cancel();
             {
                 let mut reference = reference.lock().unwrap_or_else(|e| e.into_inner());
                 if reference
@@ -247,25 +275,15 @@ fn establish(
     identity: &Identity,
     s: &Selection,
     cancel: &Arc<AtomicBool>,
-    transport_cancel: &CancelHandle,
+    attempt: &mut Attempt,
     snapshot: &session::Snapshot,
 ) -> Result<(
     DirectSession,
     SessionAuthorization,
     Option<super::relay::Lifetime>,
 )> {
-    let mut host_admitted = false;
-    establish_path(
-        tailcat_link,
-        identity,
-        s,
-        cancel,
-        transport_cancel,
-        snapshot,
-        &mut host_admitted,
-    )
-    .or_else(|error| {
-        if (s.is_host && !host_admitted)
+    establish_path(tailcat_link, identity, s, cancel, attempt, snapshot).or_else(|error| {
+        if attempt.sponsored_until.is_none()
             || cancel.load(Ordering::Acquire)
             || !matches!(
                 error.code.as_str(),
@@ -279,7 +297,10 @@ fn establish(
         };
         let path = format!("/v0/sessions/{id}");
         let current = s.profile.api_cancel("GET", &path, None, None, cancel)?;
-        if current["route_kind"] != "sponsored" || current["state"] != "accepted" {
+        if current["session_id"] != *id
+            || current["route_kind"] != "sponsored"
+            || current["state"] != "accepted"
+        {
             return Err(error);
         }
         s.profile.api_cancel(
@@ -289,15 +310,9 @@ fn establish(
             None,
             cancel,
         )?;
-        establish_path(
-            tailcat_link,
-            identity,
-            s,
-            cancel,
-            transport_cancel,
-            snapshot,
-            &mut host_admitted,
-        )
+        // Ornova 会在直连失败时取消原生句柄。新的 TURN 尝试仍受同一 worker 和账号撤销控制。
+        attempt.switch(&s.profile, cancel, CancelHandle::new())?;
+        establish_path(tailcat_link, identity, s, cancel, attempt, snapshot)
     })
 }
 fn establish_path(
@@ -305,9 +320,8 @@ fn establish_path(
     identity: &Identity,
     s: &Selection,
     cancel: &Arc<AtomicBool>,
-    transport_cancel: &CancelHandle,
+    attempt: &mut Attempt,
     snapshot: &session::Snapshot,
-    host_admitted: &mut bool,
 ) -> Result<(
     DirectSession,
     SessionAuthorization,
@@ -315,6 +329,10 @@ fn establish_path(
 )> {
     let p = &s.profile;
     let target = s.is_host;
+    let transport_cancel = &attempt.native;
+    if s.grant == SessionGrant::MediaSession && s.expected_key == identity.public_key() {
+        return Err(Error::new("self_target", "不能远控本机"));
+    }
     if s.relay && s.grant != SessionGrant::MediaSession {
         return Err(Error::new("permission_denied", "诊断不可选择媒体中继"));
     }
@@ -349,18 +367,21 @@ fn establish_path(
         p.create(&s.target_device_id, s.grant, super::random_id()?, cancel)?
     };
     let id = text(&value, "session_id")?.to_owned();
+    if s.session_id
+        .as_ref()
+        .is_some_and(|expected| expected != &id)
+        || (target && s.session_id.is_none())
+    {
+        return Err(Error::new("permission_denied", "批准会话ID与返回值不一致"));
+    }
     *p.active_session.lock().map_err(|_| Error::io())? = Some(id.clone());
-    if target && !*host_admitted {
-        if s.session_id.as_deref() != Some(id.as_str()) {
-            return Err(Error::new("permission_denied", "批准会话ID与返回值不一致"));
-        }
+    if target && attempt.sponsored_until.is_none() {
         p.approved
             .lock()
             .map_err(|_| Error::io())?
             .get_mut(&id)
             .ok_or_else(|| Error::new("permission_denied", "没有本机明确批准的会话"))?
             .consume(&value, s.expected_key, s.grant)?;
-        *host_admitted = true;
     }
     session::publish(
         snapshot,
@@ -398,6 +419,12 @@ fn establish_path(
         }
         pause(cancel, p, Duration::from_millis(300))?;
         value = p.api_cancel("GET", &format!("/v0/sessions/{id}"), None, None, cancel)?;
+        if value["session_id"] != id || material::coordination_expiry(&value)? != accepted_expiry {
+            return Err(Error::new(
+                "permission_denied",
+                "线路会话或协调截止发生变化",
+            ));
+        }
         material::validate(
             &value,
             identity,
@@ -409,6 +436,13 @@ fn establish_path(
     }
     let sponsored = value["route_kind"] == "sponsored";
     let use_relay = s.relay || value["route_relay"] == true;
+    if let Some(until) = attempt.sponsored_until {
+        if !sponsored || !use_relay || accepted_expiry != until {
+            return Err(Error::new("permission_denied", "中继与本次授权不符"));
+        }
+    } else if sponsored && !use_relay && s.grant == SessionGrant::MediaSession {
+        attempt.sponsored_until = Some(accepted_expiry);
+    }
     let generation = if sponsored && use_relay { 2 } else { 1 };
     let mut relay = if use_relay {
         Some(super::relay::prepare(
@@ -557,10 +591,9 @@ fn establish_path(
     }
     let authorization = SessionAuthorization::new(&value, !target, s.grant, clock)?;
     super::wipe_json(&mut value);
-    let budget = clock
-        .deadline(material.approved.expires_at)?
-        .saturating_duration_since(Instant::now())
-        .min(Duration::from_secs(8));
+    let admission_deadline = clock.deadline(material.approved.expires_at)?;
+    let handshake_deadline = admission_deadline.min(Instant::now() + session::CONNECT_TIMEOUT);
+    let budget = handshake_deadline.saturating_duration_since(Instant::now());
     if budget.is_zero() {
         return Err(Error::new("session_expired", "候选或准入已过期"));
     }
@@ -625,24 +658,21 @@ fn establish_path(
             profile,
         )?;
         let native_cancel = listener.cancel_handle();
-        *p.transport.lock().map_err(|_| Error::io())? =
-            Some((cancel.clone(), native_cancel.clone()));
-        let end = Instant::now() + budget;
+        attempt.switch(p, cancel, native_cancel.clone())?;
         loop {
-            if cancel.load(Ordering::Acquire) || transport_cancel.is_cancelled() {
+            if cancel.load(Ordering::Acquire) {
                 native_cancel.cancel();
                 return Err(Error::new("cancelled", "连接已取消"));
             }
             p.check()?;
-            if Instant::now() >= end {
+            let remaining = handshake_deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
                 return Err(Error::timeout());
             }
-            match listener.accept(Duration::from_millis(100)) {
-                Ok(session) => break session,
-                Err(e) if matches!(e.code(), "timeout" | "handshake_timeout" | "punch_timeout") => {
-                    continue;
-                }
-                Err(_) => return Err(Error::new("authorization_denied", "协调握手失败")),
+            if let Some(session) =
+                poll_handshake(listener.accept(remaining.min(Duration::from_millis(100))))?
+            {
+                break session;
             }
         }
     } else {
@@ -657,6 +687,9 @@ fn establish_path(
             profile,
         )?
     };
+    if Instant::now() >= admission_deadline {
+        return Err(Error::new("session_expired", "候选或准入已过期"));
+    }
     if session.grant() != s.grant.transport() || session.grant() != material.approved.grant {
         return Err(Error::new(
             "authorization_denied",
@@ -672,6 +705,15 @@ fn establish_path(
     Ok((session, authorization, lifetime))
 }
 
+// 只有短轮询超时可以继续。原生握手超时已经是终态，再次 accept 会掩盖具体错误。
+fn poll_handshake<T>(result: ornova::Result<T>) -> Result<Option<T>> {
+    match result {
+        Ok(session) => Ok(Some(session)),
+        Err(ornova::Error::Timeout) => Ok(None),
+        Err(e) => Err(oreach_mini_backend::failure(e).into()),
+    }
+}
+
 // 诊断调用链保留在控制面transport模块，媒体分支不调用此入口。
 pub(super) fn serve_diagnostic(
     transport: DirectSession,
@@ -680,4 +722,27 @@ pub(super) fn serve_diagnostic(
     snapshot: session::Snapshot,
 ) {
     session::serve(transport, receiver, signal, snapshot);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ornova::Error as NativeError;
+
+    #[test]
+    fn only_short_accept_timeouts_continue_polling() {
+        assert_eq!(poll_handshake(Ok(1)).unwrap(), Some(1));
+        assert!(poll_handshake::<()>(Err(NativeError::Timeout))
+            .unwrap()
+            .is_none());
+        for (failure, code) in [
+            (NativeError::HandshakeTimeout, "timeout"),
+            (NativeError::PunchTimeout, "timeout"),
+            (NativeError::Cancelled, "cancelled"),
+            (NativeError::AuthorizationDenied, "authorization_denied"),
+            (NativeError::Authentication, "identity_changed"),
+        ] {
+            assert_eq!(poll_handshake::<()>(Err(failure)).unwrap_err().code, code);
+        }
+    }
 }

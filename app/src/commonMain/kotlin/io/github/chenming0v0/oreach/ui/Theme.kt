@@ -3,9 +3,13 @@ package io.github.chenming0v0.oreach.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import io.github.chenming0v0.oreach.ui.theme.LocalOreachType
+import io.github.chenming0v0.oreach.ui.theme.OreachTheme as SharedOreachTheme
+import io.github.chenming0v0.oreach.ui.theme.toMiuixTextStyles
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme
@@ -59,5 +63,9 @@ internal fun OreachTheme(dark: Boolean, content: @Composable () -> Unit) {
         onBackground = tokens.text, onSurface = tokens.text, surfaceContainer = tokens.card,
         onSurfaceContainer = tokens.text, surfaceVariant = tokens.card, onSurfaceVariantSummary = tokens.muted,
     )
-    CompositionLocalProvider(LocalTokens provides tokens) { MiuixTheme(colors = colors, content = content) }
+    val type = SharedOreachTheme.type
+    val styles = remember(type) { type.toMiuixTextStyles() }
+    CompositionLocalProvider(LocalTokens provides tokens, LocalOreachType provides type) {
+        MiuixTheme(colors = colors, textStyles = styles, content = content)
+    }
 }

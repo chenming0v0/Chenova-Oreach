@@ -19,7 +19,7 @@ pub use tailnet_reference::{TailnetPeerRef, TailnetPeerSnapshot};
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 pub use error::{Error, Result};
-use oreach_mini_backend::{copy_identity, expires_at, unix_seconds, MiniBackend};
+use oreach_mini_backend::{copy_identity, unix_seconds, MiniBackend};
 use ornova::Identity;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
@@ -39,7 +39,7 @@ pub struct Engine {
     worker: Mutex<Option<session::Worker>>,
     snapshot: session::Snapshot,
     closed: AtomicBool,
-    control: control_plane::ControlPlane,
+    control: Arc<control_plane::ControlPlane>,
     routes: routes::Routes,
     tunnel: tunnel::Tunnel,
     tailnet_media: Arc<tailnet_media::service::Service>,
@@ -140,7 +140,7 @@ impl Engine {
         if let Some(active) = worker.as_ref() {
             active.cancel.store(true, Ordering::Release);
             active.transport_cancel.cancel();
-            let deadline = std::time::Instant::now() + Duration::from_millis(900);
+            let deadline = std::time::Instant::now() + session::WORKER_STOP_TIMEOUT;
             while !active.join.is_finished() {
                 if std::time::Instant::now() >= deadline {
                     // 保留尚未结束的所有者，下次切换必须先等它退出，避免迟到写入新会话。
@@ -201,9 +201,12 @@ impl Engine {
             }
             "listen" => self.listen(parse(payload)?)?,
             "connect" => self.connect_selected(parse(payload)?)?,
-            "routes" => self
-                .routes
-                .discover(parse(payload)?, &self.control, &self.tunnel)?,
+            "routes" => self.routes.discover(
+                parse(payload)?,
+                &self.control,
+                &self.tunnel,
+                &self.identity,
+            )?,
             "control_plane" => self.devices(payload)?,
             "tailnet_media" => self.tailnet_media_request(payload)?,
             "tailscale" => {
@@ -218,7 +221,7 @@ impl Engine {
                         session::publish(&self.snapshot, json!({"status":"idle"}));
                     }
                 }
-                self.tunnel.request(payload)?
+                self.tunnel.request(payload, self)?
             }
             "probe" => self.probe(parse(payload)?)?,
             "disconnect" => {
@@ -324,10 +327,14 @@ impl Engine {
         invite: String,
         expected_peer: Option<[u8; 32]>,
     ) -> Result<Value> {
-        self.tailnet_media.cancel_all();
-        if expires_at(&invite)? <= unix_seconds()? {
+        let parsed = ornova::Invitation::from_uri(&invite).map_err(oreach_mini_backend::failure)?;
+        if parsed.expires_at() <= unix_seconds()? {
             return Err(Error::new("invitation_expired", "邀请已过期"));
         }
+        if parsed.public_key() == self.identity.public_key() {
+            return Err(Error::new("self_target", "不能远控本机"));
+        }
+        self.tailnet_media.cancel_all();
         let result = {
             let mut worker = self.active()?;
             self.connection_epoch.fetch_add(1, Ordering::AcqRel);
@@ -449,22 +456,24 @@ impl Engine {
         }
     }
 
-    pub fn shutdown(&self) {
+    pub fn try_shutdown(&self) -> Result<()> {
         self.tailnet_media.cancel_all();
-        if self.tailnet_media.stop(true).is_err() {
-            return;
-        }
-        if self.stop_media().is_err() {
-            return;
-        }
+        let tailnet = self.tailnet_media.stop(true);
+        let media = self.stop_media();
         self.closed.store(true, Ordering::Release);
         self.connection_epoch.fetch_add(1, Ordering::AcqRel);
         self.control.shutdown();
         self.tunnel.shutdown();
         self.clear_tunnel_socket();
         let mut worker = self.worker.lock().unwrap_or_else(|e| e.into_inner());
-        let _ = Self::stop(&mut worker);
+        let stopped = Self::stop(&mut worker);
+        drop(worker);
         session::publish(&self.snapshot, json!({"status":"closed"}));
+        tailnet.and(media).and(stopped)
+    }
+
+    pub fn shutdown(&self) {
+        let _ = self.try_shutdown();
     }
 }
 

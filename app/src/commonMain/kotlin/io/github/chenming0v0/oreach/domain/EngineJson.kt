@@ -26,7 +26,8 @@ data class Notice(val code: String, val message: String, val remoteCode: String?
 internal fun noticeFor(error: Throwable): Notice = noticeForCode(
     (error as? InputFailure)?.code ?: listOf(
         "tailnet_service_unreachable", "busy", "authorization_expired", "duplicate_request", "transport_closed", "not_found", "challenge_expired", "stale_generation", "surface_lost", "capture_revoked", "decoder_unavailable", "queue_full", "port_in_use",
-        "route_expired", "route_unavailable", "source_mismatch", "official_not_configured", "device_configuration", "assistance_credentials",
+        "route_expired", "route_unavailable", "source_mismatch", "official_not_configured", "device_configuration", "self_target",
+        "assistance_credentials", "assistance_unavailable",
         "state_conflict", "session_expired", "device_offline", "authorization_denied", "network_not_initialized", "invalid_state", "cancelled",
         "identity_changed", "invitation_expired", "invalid_input", "invalid_response",
         "registration_closed", "registration_unavailable", "username_taken", "invite_invalid",
@@ -47,6 +48,8 @@ internal fun noticeForCode(code: String): Notice = Notice(code, when (code) {
     "identity_changed" -> "对端身份与邀请不一致，请向对端重新核对邀请。"
     "invitation_expired" -> "邀请已过期，请让对端重新创建。"
     "assistance_credentials" -> "设备 ID 或验证码不正确，请核对后重试。"
+    "assistance_unavailable" -> "本机的远程协助服务不可用。请刷新设备状态，若仍失败，请确认服务器支持远程协助。"
+    "self_target" -> "这是本机，请在另一台设备上发起连接。"
     "invalid_input" -> "输入格式不正确，请检查地址、邀请或账号信息。"
     "registration_username" -> "用户名须为 3–32 位小写英文字母、数字或下划线，例如 chenlin。"
     "registration_password_length" -> "密码须为 10–128 位。"

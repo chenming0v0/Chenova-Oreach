@@ -233,4 +233,144 @@ class SessionRecoveryTest {
         desktop.openModal(dialog); desktop.closeModal(); assertFalse(dialog.visible)
         runCurrent(); assertTrue(calls.isEmpty())
     }
+
+    @Test fun officialProactivelyRefreshesTwelveHourTokenThreeHoursBeforeExpiryAndNormalizesOrigin() = runTest {
+        val storage = UiTestSecrets()
+        val control = ControlFixture().apply { registered[official.id] = parseObject(controlProfileJson(official)) }
+        var now = 10_000L
+        val calls = mutableListOf<String>()
+        val engine = object : EnginePort by control {
+            override suspend fun request(operation: String, payload: String): String {
+                if (operation != "backend") return control.request(operation, payload)
+                val request = parseObject(payload)
+                val path = request.requiredText("path"); calls += path
+                return when (path) {
+                    "/v0/auth/login" -> session(CONTROL_TOKEN, now + 43_200, true)
+                    "/v0/auth/refresh" -> session("a1_" + "P".repeat(43), now + 43_200, false)
+                    "/v0/account" -> user
+                    else -> error(path)
+                }
+            }
+        }
+        val store = AccountStore(engine, storage, this, StandardTestDispatcher(testScheduler), { now * 1000 }, official)
+        store.load(); advanceUntilIdle()
+        store.login("alice", "password"); advanceUntilIdle()
+        calls.clear()
+        // 12 小时短效令牌还剩 4 小时时不提前换票，仅核验当前访问令牌。
+        now += 8 * 3600L
+        store.refreshAccounts(); advanceUntilIdle()
+        assertEquals(listOf("/v0/account"), calls)
+        calls.clear()
+        // 进入到期前 3 小时窗口后自动用 30 天 RT 换取新的 12 小时短效令牌。
+        now += 3601L
+        store.refreshAccounts(); advanceUntilIdle()
+        assertEquals(listOf("/v0/auth/refresh"), calls)
+        assertEquals("a1_" + "P".repeat(43), readSession(storage, official)?.access)
+
+        // 大小写或默认端口/尾斜杠差异不会导致保存的官方会话读取失效。
+        val mixedOriginProfile = official.copy(url = "https://OFFICIAL.EXAMPLE:443/")
+        assertEquals("a1_" + "P".repeat(43), readSession(storage, mixedOriginProfile)?.access)
+    }
+
+    @Test fun stoppedOfficialDeviceRegistrationAndControlUnauthorizedRecoverAutomatically() = runTest {
+        val storage = UiTestSecrets()
+        val control = ControlFixture()
+        var now = 1_000L
+        var registers = 0
+        var refreshes = 0
+        var controlError: String? = null
+        val engine = object : EnginePort by control {
+            override suspend fun request(operation: String, payload: String): String {
+                val request = parseObject(payload)
+                if (operation == "control_plane") {
+                    when (request.text("op")) {
+                        "register" -> {
+                            registers++
+                            val source = request["source"] as JsonObject
+                            val profile = ServerProfile(source.requiredText("profile_id"), "官方", source.requiredText("url"), source = IdentitySource.Official)
+                            return controlProfileJson(profile).also { control.registered[profile.id] = parseObject(it) }
+                        }
+                        "status" -> {
+                            val existing = control.registered[official.id] ?: throw InputFailure("unauthorized")
+                            if (controlError != null) {
+                                return existing.toString().dropLast(1) + ""","error":{"code":"$controlError","message":"stale"}}"""
+                            }
+                            return existing.toString()
+                        }
+                    }
+                    return control.request(operation, payload)
+                }
+                if (operation != "backend") return control.request(operation, payload)
+                return when (val path = request.requiredText("path")) {
+                    "/v0/auth/login" -> session(CONTROL_TOKEN, now + 86_400, true)
+                    "/v0/auth/refresh" -> {
+                        refreshes++
+                        controlError = null
+                        session("a1_" + "Q".repeat(43), now + 86_400, false)
+                    }
+                    "/v0/account" -> {
+                        if (controlError != null) throw InputFailure("unauthorized")
+                        user
+                    }
+                    else -> error(path)
+                }
+            }
+        }
+        val store = AccountStore(engine, storage, this, StandardTestDispatcher(testScheduler), { now * 1000 },
+            official, localDevice = LocalDevice("测试电脑", "windows"))
+        store.load(); advanceUntilIdle()
+        store.login("alice", "password"); advanceUntilIdle()
+        assertEquals(1, registers)
+        assertTrue(store.state.value.controls.containsKey(official.id))
+
+        // 1. 引擎心跳上报账号 401（例如休眠醒来）时，4 秒控制面刷新应立即续期并自愈。
+        controlError = "unauthorized"
+        store.refreshControls(); advanceUntilIdle()
+        assertEquals(1, refreshes)
+        assertTrue(store.state.value.officialStored)
+        assertNull(store.state.value.controls[official.id]?.notice)
+        assertTrue(store.state.value.routeAllowed(official.id, now))
+
+        // 2. 引擎侧设备配置已停止（例如设备令牌失效/被覆盖）时，应自动重新登记而不是永久卡死。
+        control.registered.remove(official.id)
+        store.refreshControls(); advanceUntilIdle()
+        assertEquals(2, registers)
+        assertTrue(store.state.value.controls[official.id]?.registered == true)
+        assertNull(store.state.value.servers[official.id]?.notice)
+    }
+
+    @Test fun runtimeClockJumpImmediatelyRefreshesOfficialSession() = runTest {
+        val storage = UiTestSecrets()
+        var now = 1_000L
+        var refreshes = 0
+        val control = ControlFixture().apply { registered[official.id] = parseObject(controlProfileJson(official)) }
+        val engine = object : EnginePort by control {
+            override suspend fun request(operation: String, payload: String): String {
+                if (operation == "status") return """{"status":"idle"}"""
+                if (operation != "backend") return control.request(operation, payload)
+                val request = parseObject(payload)
+                return when (val path = request.requiredText("path")) {
+                    "/v0/auth/refresh" -> {
+                        refreshes++
+                        session("a1_" + "W".repeat(43), now + 43_200, false)
+                    }
+                    "/v0/account" -> user
+                    else -> error(path)
+                }
+            }
+        }
+        val saved = AccountSession(CONTROL_TOKEN, refresh, now + 43_200, now * 1000, CONTROL_ACCOUNT, "alice", now + 32_400)
+        storage.write(official.tokenKey, saved.encode(official))
+        val runtime = UiRuntime(engine, storage, this, official, LocalDevice("测试电脑", "windows"),
+            clock = { now * 1000 }, storageDispatcher = StandardTestDispatcher(testScheduler))
+        try {
+            runtime.start(); runCurrent()
+            assertEquals(0, refreshes)
+            // 模拟电脑休眠 15 小时后唤醒（12 小时短效令牌已过期，30 天 RT 仍有效）：5 秒周期应立刻换新。
+            now += 15 * 3600L
+            advanceTimeBy(5_001); runCurrent()
+            assertEquals(1, refreshes)
+            assertTrue(runtime.state.value.account.routeAllowed(official.id, now))
+        } finally { runtime.dispose() }
+    }
 }

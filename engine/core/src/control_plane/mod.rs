@@ -43,30 +43,65 @@ pub(crate) struct ControlPlane {
 impl ControlPlane {
     pub fn backend(&self, input: crate::backend::Input) -> Result<Value> {
         self.cancel_backend_scope(&input)?;
-        let profile = if input.method == "POST" && input.path == "/v0/auth/refresh" {
+        let method = input.method.clone();
+        let path = input.path.clone();
+        let request_token = input.token.clone().map(zeroize::Zeroizing::new);
+        let is_qr_poll = method == "POST"
+            && path.starts_with("/v0/auth/qr_login/")
+            && path.ends_with("/poll");
+        let sync_token = (method == "POST"
+            && (path == "/v0/auth/refresh" || path == "/v0/auth/login" || is_qr_poll))
+            || (method == "GET" && path == "/v0/account");
+        let profiles = if sync_token {
             let origin = crate::backend::target(&input.url, &input.path)?
                 .origin()
                 .ascii_serialization();
-            self.all().into_iter().find(|p| {
-                p.source_kind == "official"
-                    && p.source.url == origin
-                    && p.source.fingerprint == input.fingerprint
-                    && p.source.certificate_pem == input.certificate_pem
-            })
+            self.all()
+                .into_iter()
+                .filter(|p| {
+                    p.source.url == origin
+                        && p.source.fingerprint == input.fingerprint
+                        && p.source.certificate_pem == input.certificate_pem
+                })
+                .collect()
         } else {
-            None
+            Vec::new()
         };
         let result = crate::backend::request(input)?;
-        if let Some(p) = profile {
-            // 只接受同一可信服务返回、且属于当前登记账号的新访问令牌。
-            if result["account"]["account_id"] == p.account["account_id"]
-                && result["token_type"] == "Bearer"
-            {
-                if let Some(token) = result["access_token"]
-                    .as_str()
-                    .filter(|s| s.starts_with("a1_") && s.len() == 46)
-                {
-                    p.update_account_token(token);
+        if !profiles.is_empty() {
+            let synced: Option<(&str, &str)> = if method == "GET" && path == "/v0/account" {
+                result["account_id"].as_str().zip(
+                    request_token
+                        .as_deref()
+                        .map(String::as_str)
+                        .filter(|s| s.starts_with("a1_") && s.len() == 46),
+                )
+            } else {
+                let session = if is_qr_poll {
+                    if result["state"] == "complete" {
+                        &result["login"]
+                    } else {
+                        &Value::Null
+                    }
+                } else {
+                    &result
+                };
+                if session["token_type"] == "Bearer" {
+                    session["account"]["account_id"].as_str().zip(
+                        session["access_token"]
+                            .as_str()
+                            .filter(|s| s.starts_with("a1_") && s.len() == 46),
+                    )
+                } else {
+                    None
+                }
+            };
+            if let Some((account_id, token)) = synced {
+                // 只接受同一可信服务返回、且属于当前登记账号的新访问令牌（官方与自建均同步）。
+                for p in profiles {
+                    if p.account["account_id"] == account_id {
+                        p.update_account_token(token);
+                    }
                 }
             }
         }
@@ -233,7 +268,7 @@ impl ControlPlane {
             .map_err(|_| Error::io())?
             .insert(p.source.url.clone(), done.clone());
         drop(busy);
-        let refresh = refresh.filter(|_| p.source_kind == "official");
+        let refresh = refresh.filter(|token| token.starts_with("r1_") && token.len() == 46);
         let wait_for_revocation = refresh.is_some();
         let finished = done.clone();
         let revoke = move || {

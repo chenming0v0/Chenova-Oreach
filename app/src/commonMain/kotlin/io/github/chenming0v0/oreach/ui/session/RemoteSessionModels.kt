@@ -75,6 +75,7 @@ data class RemoteSessionInfo(
     val streamConfiguration: io.github.chenming0v0.oreach.domain.StreamConfigurationState? = null,
     val nextLineId: String? = null,
     val display: io.github.chenming0v0.oreach.domain.MediaDisplayInfo? = null,
+    val targetPlatform: String = "unknown",
 ) {
     val currentLatency: Int?
         get() = latencyMs

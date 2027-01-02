@@ -2,7 +2,9 @@
 package io.github.chenming0v0.oreach.ui.integration
 
 import io.github.chenming0v0.oreach.domain.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -60,20 +62,7 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
     }
     UiAction.LogoutTailscale -> tunnelOperation { tunnels.logout() }
     is UiAction.RenameTailscale -> tunnelOperation { tunnels.renameSelf(action.hostname) }
-    is UiAction.IssueAssistCode -> connectionGate.withLock {
-        val profile = accounts.state.value.controls[action.profileId]
-        if (action.owner != null && profile?.assistOwner() != action.owner)
-            return@withLock UiResult.Unavailable("本设备登录身份已变化")
-        if (action.disable) {
-            connections.disableAssistance(action.profileId)
-            UiResult.Completed("已关闭协助")
-        } else if (profile?.listeningAt(clock() / 1000) != true || !media.available(MediaRole.Host)) UiResult.Unavailable("本机被控尚未就绪")
-        else {
-            val invitation = connections.issueAssistCode(action.profileId, action.custom, action.customOnly)
-            invitation.assistId?.let { localAssistIds[profile.assistOwner()] = it }
-            UiResult.Completed("验证码已生成", assistCode = invitation)
-        }
-    }
+    is UiAction.IssueAssistCode -> connectionGate.withLock { changeAssistance(action) }
     is UiAction.Discover -> discover(action.device, action.port)
     is UiAction.CancelDiscovery -> connectionGate.withLock {
         val state = connections.state.value
@@ -103,8 +92,9 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
         }
     }
     is UiAction.MeasureDevice -> when {
+        currentDeviceSnapshot().isLocalDevice(action.device) -> UiResult.Unavailable(noticeForCode("self_target").message, "self_target")
         action.device.profileId == TAILSCALE_IDENTITY -> tunnelOperation { tunnels.ping(action.device.id) }
-        connections.state.value.phase == LinkPhase.Connected && connections.state.value.authenticatedPeer?.device?.trustKey == action.device.trustKey -> {
+        connections.state.value.phase == LinkPhase.Connected && connections.state.value.authenticatedPeer?.device?.sameRecord(action.device) == true -> {
             connections.probe("oreach-rtt")
             UiResult.Accepted("正在测量到设备的加密 RTT")
         }
@@ -113,17 +103,16 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
     is UiAction.ConnectDevice -> openDeviceConnection(action)
     is UiAction.Connect -> connectionGate.withLock { connectSelected(action) }
     is UiAction.Assist -> connectionGate.withLock {
-        val profile = accounts.state.value.controls[action.profileId]
-        if (profile == null || !profile.usableAt(clock() / 1000) ||
-            action.owner != profile.assistOwner() || accounts.state.value.identities.none {
-                it.id == action.profileId && it.accountId == profile.accountId && it.validAt(clock() / 1000)
-            }) return@withLock UiResult.Unavailable("请先登录伙伴所在的服务器")
+        val snapshot = currentDeviceSnapshot()
+        val profile = snapshot.account.controls[action.profileId]
+        if (profile == null || action.owner != profile.assistOwner() || snapshot.assistanceProfiles().none { it.id == action.profileId })
+            return@withLock UiResult.Unavailable(ASSIST_LOGIN_MESSAGE)
         if (!connections.state.value.canStart || media.state.value.retainsResources) return@withLock UiResult.Unavailable("请先结束当前连接")
         if (!media.available(MediaRole.Client)) return@withLock UiResult.Unavailable(media.state.value.platform.clientReason)
         if (!action.assistId.matches(Regex("[0-9]{9}")) || !validAssistCode(action.deviceCode))
             return@withLock UiResult.Unavailable("请填写九位设备 ID 和设备验证码")
-        if (state.value.isOwnedDevice(SavedDevice(action.assistId, "", action.profileId)))
-            return@withLock UiResult.Unavailable("名下设备请在我的设备中连接")
+        if (snapshot.isOwnedDevice(SavedDevice(action.assistId, "", action.profileId)))
+            return@withLock UiResult.Unavailable(OWN_DEVICE_MESSAGE)
         if (action.verifyOnly) {
             connections.verifyAssistCode(profile, action.assistId, action.deviceCode)
             return@withLock UiResult.Completed("验证通过")
@@ -140,16 +129,9 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
         connections.disconnect()
         UiResult.Accepted("正在停止连接并释放媒体资源")
     }
-    is UiAction.PrepareReconnect -> {
-        connections.disconnect()
-        val released = withTimeoutOrNull(30_000) {
-            connections.state.first { !it.busy && it.phase != LinkPhase.Stopping }
-            media.state.first { !it.retainsResources || (!it.stopBusy && it.notice != null) }
-        }
-        if (released == null || connections.state.value.phase != LinkPhase.Idle || media.state.value.retainsResources) UiResult.Unavailable("旧会话尚未释放，请重试停止")
-        else { sessionMode = action.mode; discover(action.device, "") }
-    }
+    is UiAction.PrepareReconnect -> prepareReconnect(action)
     is UiAction.SetInputEnabled -> when {
+        action.enabled && currentDeviceSnapshot().mediaClientIsLocal -> UiResult.Unavailable(noticeForCode("self_target").message, "self_target")
         action.enabled && sessionMode == UiSessionMode.View -> UiResult.Unavailable("观看模式不允许发送输入")
         sessionMode == UiSessionMode.View -> UiResult.Completed("观看模式已关闭输入")
         !media.state.value.canControl || !media.state.value.platform.inputAvailable -> UiResult.Unavailable("当前会话输入不可用")
@@ -188,26 +170,99 @@ internal suspend fun UiRuntime.execute(action: UiAction): UiResult = when (actio
     is UiAction.SendInput -> inputs.send(action)
     is UiAction.SetTheme -> saveTheme(action.mode)
     is UiAction.SetHostProtection -> protection.setEnabled(action.enabled)
-    is UiAction.ToggleFavorite -> if (!state.value.matchesPartnerOwner(action.device)) {
-        UiResult.Unavailable(ASSIST_LOGIN_MESSAGE)
-    } else if (state.value.isOwnedDevice(action.device)) {
-        UiResult.Unavailable("名下设备请在我的设备中连接")
-    } else {
-        val control = accounts.state.value.controls[action.device.profileId]
-        val device = if (control != null && action.device.id.matches(Regex("[0-9]{9}"))) {
-            action.device.copy(ownerAccount = control.accountId, ownerInstance = control.instanceId)
-        } else action.device
-        if (action.save) library.saveFavorite(device).join() else library.toggleFavorite(device).join()
-        library.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Completed("收藏已更新")
-    }
+    is UiAction.ToggleFavorite -> updateFavorite(action)
     UiAction.ClearRecent -> {
-        val snapshot = state.value
+        val snapshot = currentDeviceSnapshot()
         library.clearRecent { snapshot.matchesPartnerOwner(it) && !snapshot.isOwnedDevice(it) }.join()
         library.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Completed("最近连接记录已清除")
     }
-    is UiAction.RemoveRecent -> { library.removeRecent(action.device).join(); library.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Completed("已从最近连接移除") }
+    is UiAction.RemoveRecent -> {
+        val record = currentDeviceSnapshot().recentDevices().singleOrNull {
+            it.sameRecord(action.device) && it.lastConnectedAt == action.device.lastConnectedAt
+        }
+        if (record == null) UiResult.Unavailable("最近连接记录已变化，请重新选择", "source_mismatch")
+        else {
+            library.removeRecent(record).join()
+            library.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Completed("已从最近连接移除")
+        }
+    }
     is UiAction.Window -> window.perform(action.action)
     is UiAction.Unsupported -> UiResult.Unavailable("${action.feature}当前尚未接入")
+}
+
+private suspend fun UiRuntime.updateFavorite(action: UiAction.ToggleFavorite): UiResult {
+    val snapshot = currentDeviceSnapshot()
+    if (!snapshot.matchesPartnerOwner(action.device)) return UiResult.Unavailable(ASSIST_LOGIN_MESSAGE)
+    if (snapshot.isOwnedDevice(action.device) || snapshot.isOwnedDevice(action.device.partnerRecord()))
+        return UiResult.Unavailable(OWN_DEVICE_MESSAGE)
+    if (action.device.favorite && snapshot.partnerFavorites().none { it.sameRecord(action.device) })
+        return UiResult.Unavailable("收藏记录已变化，请重新选择", "source_mismatch")
+    val control = snapshot.account.controls[action.device.profileId]
+    val device = if ((!action.device.favorite || action.save) && action.device.id.matches(Regex("[0-9]{9}"))) {
+        if (control == null || snapshot.assistanceProfiles().none { it.id == action.device.profileId })
+            return UiResult.Unavailable(ASSIST_LOGIN_MESSAGE)
+        action.device.copy(ownerAccount = control.accountId, ownerInstance = control.instanceId)
+    } else action.device
+    if (action.save) library.saveFavorite(device).join() else library.toggleFavorite(device).join()
+    return library.state.value.notice?.let { UiResult.Unavailable(it.message) } ?: UiResult.Completed("收藏已更新")
+}
+
+private suspend fun UiRuntime.changeAssistance(action: UiAction.IssueAssistCode): UiResult {
+    if (protection.active) return UiResult.Unavailable(HOST_PROTECTION_MESSAGE, "host_protected")
+    val profile = accounts.state.value.assistHostFor(action, clock() / 1000)
+        ?: return noticeForCode("identity_changed").assistHostFailure()
+    try {
+        // 关闭不依赖监听窗口或屏幕共享能力，避免租约到期后无法撤销。
+        if (action.disable) {
+            connections.disableAssistance(profile)
+            return UiResult.Completed("已关闭协助")
+        }
+        if (!profile.listeningAt(clock() / 1000)) return noticeForCode("device_offline").assistHostFailure()
+        if (!media.available(MediaRole.Host))
+            return UiResult.Unavailable(media.platformState.hostReason.ifBlank { "本机屏幕共享尚未就绪。" }, "unsupported")
+        val invitation = connections.issueAssistCode(profile, action.custom, action.customOnly)
+        // 账号刷新可与网络请求并行，返回时仅向同一登记身份发布凭证。
+        val current = accounts.state.value.assistHostFor(action, clock() / 1000)
+        if (current == null || current.expiresAt != profile.expiresAt || !current.usableAt(clock() / 1000))
+            return noticeForCode("identity_changed").assistHostFailure()
+        invitation.assistId?.let { localAssistIds[profile.assistOwner()] = it }
+        return UiResult.Completed("验证码已生成", assistCode = invitation)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        val notice = noticeFor(error)
+        // 仅凭据被明确拒绝时刷新原登记。签发和关闭都不重放，也不为 404 重新登记设备。
+        if (notice.code == "unauthorized") scope.launch {
+            accountOperation {
+                val current = accounts.state.value.assistHostFor(action, clock() / 1000)
+                if (current?.expiresAt == profile.expiresAt) accounts.refreshControls(profile.profileId)
+            }
+        }
+        return notice.assistHostFailure()
+    }
+}
+
+internal fun AccountState.assistHostFor(action: UiAction.IssueAssistCode, now: Long): ControlProfile? =
+    controls[action.profileId]?.takeIf { profile ->
+        action.profileId == profile.profileId && action.owner == profile.assistOwner() &&
+            (action.registrationExpiresAt == null || action.registrationExpiresAt == profile.expiresAt) &&
+            profile.source != IdentitySource.Tailscale && profile.profileId !in pausedProfileIds &&
+            identities.any { it.id == profile.profileId && it.source == profile.source &&
+                it.accountId == profile.accountId && it.validAt(now) }
+    }
+
+internal fun Notice.assistHostFailure(): UiResult.Unavailable {
+    // 协助接口的 404 可能仍被归类为通用 not_found，此时并无远控会话。
+    val failure = if (code == "not_found") noticeForCode("assistance_unavailable") else this
+    val reason = when (failure.code) {
+        "identity_changed", "source_mismatch" -> "本机登录身份已变化，请刷新设备状态。"
+        "unauthorized" -> "本机登记已失效，请刷新设备状态，必要时重新登录。"
+        "device_offline", "state_conflict" -> "本机暂时无法接收协助，请刷新设备状态后重试。"
+        "invalid_input" -> "协助请求无效，请检查验证码格式和客户端版本。"
+        "timeout" -> "协助请求超时，请检查本机与服务器的网络连接。"
+        else -> failure.message
+    }
+    return UiResult.Unavailable(reason, failure.code)
 }
 
 private suspend fun UiRuntime.revokeDevice(action: UiAction.RevokeDevice): UiResult = accountGate.withLock {
@@ -222,11 +277,34 @@ private suspend fun UiRuntime.revokeDevice(action: UiAction.RevokeDevice): UiRes
     target.result(after)
 }
 
-private suspend fun UiRuntime.discover(device: SavedDevice, port: String): UiResult = connectionGate.withLock {
-    if (state.value.isLocalDevice(device)) return@withLock UiResult.Unavailable("这是本机，请在另一台设备上发起远程协助")
+/** 旧弹窗不能断开另一个目标，也不能在等待释放期间覆盖新会话的控制模式。 */
+private suspend fun UiRuntime.prepareReconnect(action: UiAction.PrepareReconnect): UiResult {
+    targetProblem(action.device)?.let { return it }
+    val link = connections.state.value
+    val auth = media.state.value.authorization
+    if (deviceConnectionJob?.isActive == true || pendingConnection?.device?.sameRecord(action.device) == false ||
+        (auth != null && (auth.role != MediaRole.Client || auth.targetDevice().trustKey != action.device.trustKey)) ||
+        (link.phase != LinkPhase.Idle && link.selectedDevice?.sameRecord(action.device) != true))
+        return UiResult.Unavailable("目标已变化，请重新选择设备", "state_conflict")
+    pendingConnection = null
+    connections.disconnect()
+    val generation = connections.generation
+    val released = withTimeoutOrNull(30_000) {
+        connections.state.first { !it.busy && it.phase != LinkPhase.Stopping }
+        media.state.first { !it.retainsResources || (!it.stopBusy && it.notice != null) }
+    }
+    if (released == null || connections.state.value.phase != LinkPhase.Idle || media.state.value.retainsResources)
+        return UiResult.Unavailable("旧会话尚未释放，请重试停止")
+    return discover(action.device, "", generation).also { if (it is UiResult.Accepted) sessionMode = action.mode }
+}
+
+private suspend fun UiRuntime.discover(device: SavedDevice, port: String, generation: Int? = null): UiResult = connectionGate.withLock {
+    if (generation != null && (generation != connections.generation || pendingConnection != null))
+        return@withLock UiResult.Unavailable("目标已变化，请重新选择设备", "state_conflict")
+    targetProblem(device)?.let { return@withLock it }
+    connections.updateRoutes(accounts.state.value, tunnels.state.value)
     val current = connections.state.value
     if (current.busy || current.routesBusy || media.state.value.retainsResources) return@withLock UiResult.Unavailable("请先完成或停止当前连接")
-    connections.updateRoutes(accounts.state.value, tunnels.state.value)
     connections.selectDevice(device)
     connections.discoverRoutes(device.id, port = port, purpose = SessionPurpose.RemoteControl)
     UiResult.Accepted("正在查询目标的真实候选线路")

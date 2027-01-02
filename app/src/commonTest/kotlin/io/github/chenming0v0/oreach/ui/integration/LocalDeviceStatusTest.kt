@@ -2,6 +2,7 @@
 package io.github.chenming0v0.oreach.ui.integration
 
 import io.github.chenming0v0.oreach.domain.*
+import io.github.chenming0v0.oreach.ui.phone.DeviceOs
 import kotlin.test.*
 
 class LocalDeviceStatusTest {
@@ -17,7 +18,7 @@ class LocalDeviceStatusTest {
                     RemoteDevice(profile.id, "local-engine", "HEI1491", "windows", true, false, 2000))))),
             connection = ConnectionState(info = EngineInfo("v", "p", "local-engine", "key", emptyMap())),
             tailscale = TailscaleState(loggedIn = true, selfId = "self-node", selfName = "ts-hei1491-mofo", addresses = listOf("100.64.0.1"),
-                peers = listOf(TailscalePeer("other-node", "HEI1491", listOf("100.64.0.2"), true, "unknown", null, null))))
+                peers = listOf(TailscalePeer("other-node", "HEI1491", listOf("100.64.0.2"), true, "unknown", null, null, sameAccount = true))))
     }
 
     @Test fun localOfficialDeviceShowsBothSourcesWithoutMergingSameNamedPeer() {
@@ -34,6 +35,81 @@ class LocalDeviceStatusTest {
         assertNull(snapshot.projectDevices().single { !it.local }.accepting)
         assertEquals("100.64.0.1", snapshot.tailnetAddress(local.did, local.profileId))
         assertEquals(local.via, snapshot.phoneDevices().single { it.local }.via)
+    }
+
+    @Test fun onlyMatchingLiveControlCanCorrectStaleLocalLease() {
+        val initial = snapshot().copy(tailscale = TailscaleState())
+        val control = initial.account.controls.getValue(profile.id)
+        val cached = initial.account.devices.single().copy(online = false, leaseExpiresAt = 0)
+        fun withControl(value: ControlProfile) = initial.copy(account = initial.account.copy(
+            controls = mapOf(profile.id to value), servers = mapOf(profile.id to ServerSnapshot(listOf(cached)))))
+        val local = withControl(control).projectDevices().single()
+        assertTrue(local.local && local.online)
+        assertEquals(false, local.accepting)
+        assertEquals(control.accountId, local.device.ownerAccount)
+        assertEquals(control.instanceId, local.device.ownerInstance)
+        assertFalse(withControl(control.copy(leaseExpiresAt = 1000)).projectDevices().single().online)
+        for (stale in listOf(control.copy(accountId = "old-account"), control.copy(source = IdentitySource.SelfHosted))) {
+            val snapshot = withControl(stale)
+            assertNull(snapshot.hostProfile())
+            assertFalse(snapshot.projectDevices().single().online)
+            assertNull(snapshot.projectDevices().single().device.ownerInstance)
+        }
+    }
+
+    @Test fun anotherRegisteredSourceIdentifiesThisEngineBeforeInfoLoads() {
+        val initial = snapshot()
+        val other = initial.account.controls.getValue(profile.id).copy(profileId = "home", source = IdentitySource.SelfHosted)
+        val snapshot = initial.copy(connection = ConnectionState(), tailscale = TailscaleState(),
+            account = initial.account.copy(controls = mapOf("home" to other)))
+        assertTrue(snapshot.projectDevices().single().local)
+        assertFalse(snapshot.isLocalDevice(SavedDevice(other.deviceId, "HEI1491", TAILSCALE_IDENTITY)))
+    }
+
+    @Test fun unscopedTargetsCheckBothIdentityDomainsWithoutConfusingScopedIds() {
+        val value = snapshot()
+        val engine = requireNotNull(value.connection.info).deviceId
+        val node = requireNotNull(value.tailscale.selfId)
+        assertTrue(value.isLocalDevice(SavedDevice(engine, "旧名称")))
+        assertTrue(value.isLocalDevice(SavedDevice(node, "旧名称")))
+        assertFalse(value.isLocalDevice(SavedDevice(engine, "同号节点", TAILSCALE_IDENTITY)))
+        assertFalse(value.isLocalDevice(SavedDevice(node, "同号设备", profile.id)))
+    }
+
+    @Test fun localAddressAndAmbiguousNodeIdsNeverOfferTailnetControl() {
+        val initial = snapshot()
+        val peer = initial.tailscale.peers.single()
+        val alias = peer.copy(id = "alias", addresses = initial.tailscale.addresses)
+        val snapshot = initial.copy(tailscale = initial.tailscale.copy(peers = listOf(alias, peer, peer.copy(name = "duplicate"))))
+        assertTrue(snapshot.isLocalDevice(SavedDevice(alias.id, alias.name, TAILSCALE_IDENTITY)))
+        assertTrue(snapshot.projectDevices().single().local)
+    }
+
+    @Test fun tailnetNetworkPresenceDoesNotImplyControlOrPlatform() {
+        val initial = snapshot()
+        for (membership in listOf(true, false, null)) {
+            val peer = initial.tailscale.peers.single().copy(sameAccount = membership)
+            val snapshot = initial.copy(tailscale = initial.tailscale.copy(peers = listOf(peer)))
+            val phone = snapshot.phoneDevices().single { !it.local }
+            val desktop = snapshot.desktopDevices().single { !it.local }
+            assertTrue(phone.online && desktop.online)
+            assertEquals(DeviceOs.Unknown, phone.os)
+            assertEquals("unknown", desktop.os)
+            assertEquals(membership == true, phone.canRequestControl)
+            assertEquals(membership == true, desktop.assistanceUnknown)
+            assertEquals(if (membership == true) null else false, desktop.accepting)
+        }
+    }
+
+    @Test fun incompleteTailnetIdentityCannotRequestControl() {
+        val initial = snapshot()
+        val node = initial.tailscale
+        for (incomplete in listOf(node.copy(selfId = null), node.copy(addresses = emptyList()),
+            node.copy(peers = listOf(node.peers.single().copy(addresses = emptyList()))))) {
+            val snapshot = initial.copy(tailscale = incomplete)
+            assertFalse(snapshot.phoneDevices().single { !it.local }.canRequestControl)
+            assertEquals(false, snapshot.desktopDevices().single { !it.local }.accepting)
+        }
     }
 
     @Test fun tailnetOnlyLoginAddsSelfAndLogoutRemovesItsBadge() {
@@ -61,6 +137,9 @@ class LocalDeviceStatusTest {
         val raw = """{"logged_in":true,"display_name":"alice","backend_state":"Running","local_addresses":["100.64.0.1"],"peers":[]}"""
         val previous = readTailscale(parseObject(raw), TailscaleState(), 1000)
         assertNull(previous.selfId)
+        val oldSnapshot = snapshot().copy(tailscale = previous, account = AccountState())
+        assertTrue(oldSnapshot.projectDevices().isEmpty())
+        assertFalse(oldSnapshot.isLocalDevice(SavedDevice("local-engine", "HEI1491", TAILSCALE_IDENTITY)))
         val current = readTailscale(parseObject(raw.dropLast(1) + """, "self":{"id":"self-node","name":"ts-hei1491-mofo"}}"""), previous, 2000)
         assertEquals("self-node", current.selfId)
         assertEquals("ts-hei1491-mofo", current.selfName)

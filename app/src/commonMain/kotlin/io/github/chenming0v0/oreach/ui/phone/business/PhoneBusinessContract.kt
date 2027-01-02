@@ -9,19 +9,24 @@ internal fun DeviceMode.uiMode() = if (this == DeviceMode.View) UiSessionMode.Vi
 
 /** 使用真实选中目标及来源；同一设备 ID 在两个 profile 中不能共用候选。 */
 internal fun UiSnapshot.phoneRoutesFor(device: SavedDevice): List<ConnectionRoute> {
-    if (connection.routesBusy || connection.selectedDevice?.trustKey != device.trustKey || connection.routeTarget != device.id) return emptyList()
+    if (isLocalDevice(device) || connection.routesBusy || connection.selectedDevice?.sameRecord(device) != true ||
+        connection.routeTarget != device.id) return emptyList()
     return connection.routes.routes.filter { route -> route.targetDeviceId == device.id && route.source != RouteSource.Direct &&
         (route.grant == SessionPurpose.RemoteControl.wire || !route.available) &&
         if (route.source == RouteSource.Tailscale) device.profileId == TAILSCALE_IDENTITY else route.profileId == device.profileId }
 }
 
 internal fun UiSnapshot.phoneCanConnect(device: SavedDevice, routeId: String?): Boolean =
-    !media.retainsResources && connection.canConnectRoute(device, routeId, nowMillis)
+    !isLocalDevice(device) && connection.selectedDevice?.sameRecord(device) == true &&
+        !media.retainsResources && connection.canConnectRoute(device, routeId, nowMillis)
 
 internal fun UiSnapshot.phoneAssistTarget(id: String, profileId: String?): SavedDevice? {
     val identity = orderedIdentities().firstOrNull { it.id == profileId && it.source != IdentitySource.Tailscale } ?: return null
     val target = id.trim().takeIf { it.isNotEmpty() } ?: return null
-    return savedDevice(SavedDevice(target, target, identity.id).trustKey) ?: SavedDevice(target, target, identity.id)
+    val control = account.controls[identity.id]?.takeIf { it.accountId == identity.accountId }
+    val candidate = SavedDevice(target, target, identity.id, ownerAccount = control?.accountId, ownerInstance = control?.instanceId)
+    if (isOwnedDevice(candidate)) return null
+    return savedDevice(candidate.trustKey) ?: candidate
 }
 
 internal fun UiAction.clearsPhonePassword(): Boolean = when (this) {

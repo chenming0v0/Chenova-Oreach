@@ -5,7 +5,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
@@ -22,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -138,9 +138,9 @@ fun DesktopApp(model: DesktopModel, titleDragArea: @Composable (@Composable () -
                             Box(Modifier.fillMaxSize().prototypeEnter(sequenceKey = view)) {
                             when (view) {
                                 is DesktopView.Device -> {
-                                    val device = model.device(view.id)
-                                    if (device == null || !model.visibleDevices().contains(device)) {
-                                        LaunchedEffect(view.id) { model.view = DesktopView.All }
+                                    val device = model.visibleDevices().singleOrNull { it.id == view.id && !it.local }
+                                    if (device == null) {
+                                        LaunchedEffect(view.id) { if (model.view == view) model.view = DesktopView.All }
                                     } else DevicePage(model, device)
                                 }
                                 DesktopView.All -> AllDevicesPage(model)
@@ -155,7 +155,8 @@ fun DesktopApp(model: DesktopModel, titleDragArea: @Composable (@Composable () -
                 }
                 }
             }
-            if (model.sessionOpen && model.session != null) {
+            if (model.sessionOpen && model.session != null &&
+                (protectionSnapshot.liveClient || protectionSnapshot.remotePendingConnection != null)) {
                 sessionContent?.invoke()
             }
             DesktopPopoverHost(model)
@@ -305,8 +306,9 @@ private fun DesktopSidebar(model: DesktopModel, width: Dp) {
             scrollBounds = Rect(it.positionInRoot(), Size(it.size.width.toFloat(), it.size.height.toFloat()))
         }.verticalScroll(rememberScrollState())) {
             SideSection(model, "devices", "devices", "我的设备", guideId = GuideTargetIds.SHELL_DEVICES) {
-                val devs = model.visibleDevices().filterNot { it.local }
-                devs.forEach { d -> SideDevice(model, d, anchor(DesktopView.Device(d.id))) }
+                model.visibleDevices().filterNot { it.local }.forEach { d ->
+                    SideDevice(model, d, anchor(DesktopView.Device(d.id)))
+                }
                 SideItem(
                     model, DesktopView.All, "grid", "全部设备", selected = model.view == DesktopView.All,
                     modifier = anchor(DesktopView.All),
@@ -427,46 +429,21 @@ private fun SideDevice(model: DesktopModel, d: DesktopDevice, modifier: Modifier
     val interaction = remember { MutableInteractionSource() }
     val scale = sideIconScale(interaction)
     DHoverBox(
-        modifier.fillMaxWidth().height(40.dp),
+        modifier.fillMaxWidth().heightIn(min = 40.dp),
         shape = RoundedCornerShape(10.dp),
         selected = selected,
         interactionSource = interaction,
-        onClick = {
-            model.openDevice(d.id)
-        },
+        onClick = { model.openDevice(d.id, d) },
     ) {
-        Row(Modifier.fillMaxSize().padding(start = 6.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (d.online) RouteStatusDot(active = true, size = 6.dp, tint = c.good) else Spacer(Modifier.width(6.dp))
+        Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 10.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (d.online) RouteStatusDot(active = true, size = 6.dp, tint = if (d.accepting == true) c.good else c.onSurface3)
+            else Spacer(Modifier.width(6.dp))
             Spacer(Modifier.width(8.dp))
-            Box(
-                Modifier
-                    .size(20.dp)
-                    .graphicsLayer { scaleX = scale; scaleY = scale }
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(if (d.os == "win" && d.online) Color(0xFF3482FF) else c.off),
-                contentAlignment = Alignment.Center,
-            ) {
-                DIcon(when (d.os) { "win" -> "win"; "android" -> "android"; else -> "devices" }, 12.dp, Color.White, 1.8f)
-            }
+            Box(Modifier.graphicsLayer { scaleX = scale; scaleY = scale }) { OsSquare(d.os, d.online, 20.dp) }
             Spacer(Modifier.width(8.dp))
-            DTxt(
-                d.name,
-                modifier = Modifier.weight(1f),
-                size = 14.5.sp,
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                color = c.onSurface,
-            )
-            if (model.controllers(d).isNotEmpty()) {
-                Row(
-                    Modifier.height(18.dp).clip(RoundedCornerShape(6.dp))
-                        .border(1.dp, c.primary.copy(alpha = 0.55f), RoundedCornerShape(6.dp)).padding(horizontal = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    DIcon("cast", 11.dp, c.primary, 2f)
-                    DTxt("${model.controllers(d).size}", color = c.primary, size = 11.sp, weight = FontWeight.SemiBold)
-                }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                DTxt(d.name, size = 14.5.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                DeviceTags(model, d, showSession = model.isMineControlled(d))
             }
         }
     }

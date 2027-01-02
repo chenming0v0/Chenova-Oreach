@@ -16,14 +16,14 @@ pub(super) fn spawn(p: Arc<Profile>) -> Result<()> {
                     if error.code == "cancelled" || p.cancel.load(Ordering::Acquire) {
                         break;
                     }
-                    let delay = if error.code == "rate_limited" {
-                        p.retry_after.load(Ordering::Acquire) + now().unwrap_or(0) % 3
-                    } else {
-                        10
-                    };
+                    let delay = retry_seconds(&p, &error);
                     let mut s = p.state.lock().unwrap_or_else(|e| e.into_inner());
-                    s.error = Some(error);
-                    s.poll_at = Instant::now() + Duration::from_secs(delay + 1);
+                    if error.code == "rate_limited" {
+                        s.poll_at = s
+                            .poll_at
+                            .max(Instant::now() + Duration::from_secs(delay + 1));
+                    }
+                    s.heartbeat_error = Some(error);
                     s.heartbeat_at = Instant::now() + Duration::from_secs(delay.max(30));
                 }
                 for _ in 0..10 {
@@ -38,6 +38,14 @@ pub(super) fn spawn(p: Arc<Profile>) -> Result<()> {
         .map_err(|_| Error::io())?;
     Ok(())
 }
+fn retry_seconds(p: &Profile, error: &Error) -> u64 {
+    if error.code == "rate_limited" {
+        p.retry_after.load(Ordering::Acquire) + now().unwrap_or(0) % 3
+    } else {
+        10
+    }
+}
+
 pub(super) fn renew(p: &Profile) -> Result<Value> {
     let _lease = p
         .lease_io
@@ -68,6 +76,8 @@ pub(super) fn renew(p: &Profile) -> Result<Value> {
         Some(body),
         None,
     )?;
+    number(&lease, "lease_expires_at")?;
+    let heartbeat = number(&lease, "heartbeat_after_seconds")?.max(30);
     let until = lease["listening_until"].as_u64().unwrap_or(0);
     let mut s = p.state.lock().map_err(|_| Error::io())?;
     s.listening_until = if p.same_account_host {
@@ -76,7 +86,6 @@ pub(super) fn renew(p: &Profile) -> Result<Value> {
         until.min(p.desired_listen.load(Ordering::Acquire))
     };
     s.polling_until = s.polling_until.max(until);
-    let heartbeat = number(&lease, "heartbeat_after_seconds")?.max(30);
     let delay = if p.same_account_host {
         // 兼容旧服务的 120 秒有效期，按 30 秒节奏续租。
         heartbeat
@@ -85,44 +94,42 @@ pub(super) fn renew(p: &Profile) -> Result<Value> {
     };
     s.heartbeat_at = Instant::now() + Duration::from_secs(delay);
     s.lease = lease.clone();
-    s.error = None;
+    s.heartbeat_error = None;
     Ok(lease)
 }
 
 fn tick(p: &Profile) -> Result<()> {
     let time = now()?;
-    let (heartbeat, poll, recover, cursor) = {
+    let heartbeat = {
         let mut s = p.state.lock().map_err(|_| Error::io())?;
         if s.listening_until <= time {
             s.listening_until = 0;
         }
-        (
-            Instant::now() >= s.heartbeat_at,
-            Instant::now() >= s.poll_at && s.polling_until > time,
-            s.recover_cursor,
-            s.cursor.clone(),
-        )
+        Instant::now() >= s.heartbeat_at
     };
     if heartbeat {
+        let token = p.account_token();
         match p.source.request(
             "GET",
             "/v0/account",
-            Some(&p.account_token()),
+            Some(&token),
             None,
             None,
             &p.cancel,
-            None,
+            Some(&p.retry_after),
         ) {
             Ok(account) if account["account_id"] == p.account["account_id"] => {}
             Ok(_) => {
                 p.stop();
                 return Err(Error::new("identity_changed", "账号身份变化"));
             }
+            // 慢请求期间 App 已续期，下轮使用新令牌重新验证。
+            Err(e) if e.code == "unauthorized" && p.account_token().as_str() != token.as_str() => {
+                return Ok(());
+            }
             Err(e) => {
-                // 官方账号可能刚从休眠恢复，等待 App 续期前暂停续租，保留原设备和会话。
-                if e.code == "permission_denied"
-                    || (e.code == "unauthorized" && p.source_kind != "official")
-                {
+                // 账号访问令牌可能刚过期或设备刚从休眠恢复；等待 App 续期前暂停续租，保留原设备和会话。
+                if e.code == "permission_denied" {
                     p.stop();
                 }
                 return Err(e);
@@ -130,13 +137,41 @@ fn tick(p: &Profile) -> Result<()> {
         }
         renew(p)?;
     }
-    if !poll {
-        return Ok(());
+    // 续租可能刚打开窗口，慢请求也可能耗尽旧窗口。按最新状态决定是否轮询。
+    let (recover, cursor) = {
+        let mut s = p.state.lock().map_err(|_| Error::io())?;
+        if s.polling_until <= now()? {
+            s.mailbox_error = None;
+            return Ok(());
+        }
+        if Instant::now() < s.poll_at
+            || s.heartbeat_error
+                .as_ref()
+                .is_some_and(|e| e.code == "unauthorized")
+        {
+            return Ok(());
+        }
+        (s.recover_cursor, s.cursor.clone())
+    };
+    if let Err(error) = poll_mailbox(p, recover, cursor.as_deref()) {
+        if error.code == "cancelled" || p.cancel.load(Ordering::Acquire) {
+            return Err(error);
+        }
+        // 邮箱失败不能不断推迟设备续租，也不能覆盖等待 App 恢复的账号错误。
+        let retry_at = Instant::now() + Duration::from_secs(retry_seconds(p, &error) + 1);
+        let mut s = p.state.lock().map_err(|_| Error::io())?;
+        s.mailbox_failed(error, retry_at);
     }
-    let path = page_path("/v0/mailbox", cursor.as_deref());
+    Ok(())
+}
+
+fn poll_mailbox(p: &Profile, recover: bool, cursor: Option<&str>) -> Result<()> {
+    let path = page_path("/v0/mailbox", cursor);
     let page = match p.api("GET", &path, None, None) {
         Err(e) if e.code == "poll_window_closed" => {
-            p.state.lock().map_err(|_| Error::io())?.polling_until = 0;
+            let mut s = p.state.lock().map_err(|_| Error::io())?;
+            s.polling_until = 0;
+            s.mailbox_error = None;
             return Ok(());
         }
         Err(e) if e.code == "cursor_expired" => {
@@ -196,7 +231,7 @@ fn tick(p: &Profile) -> Result<()> {
     }
     let mut s = p.state.lock().map_err(|_| Error::io())?;
     s.cursor = Some(next);
-    s.error = None;
+    s.mailbox_error = None;
     Ok(())
 }
 pub(crate) fn store_session(p: &Profile, v: Value) -> Result<()> {

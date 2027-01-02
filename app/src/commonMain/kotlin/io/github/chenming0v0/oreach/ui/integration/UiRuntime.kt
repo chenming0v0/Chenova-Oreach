@@ -22,13 +22,15 @@ class UiRuntime(
     private val mediaPlatform: MediaPlatformPort? = null,
     internal val window: UiWindowActions = UiWindowActions.Unavailable,
     internal val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val storageDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : UiActions {
     private val owner = SupervisorJob()
     internal val scope = CoroutineScope(parentScope.coroutineContext + owner)
     val media = MediaStore(engine, scope, mediaPlatform)
     internal val protection = UiHostProtection(secrets) { media.state.value.authorization?.role == MediaRole.Host }
-    val connections = ConnectionStore(engine, scope, secrets, nowMillis = clock, media = media)
-    val accounts = AccountStore(engine, secrets, scope, nowMillis = clock, officialServer = officialServer,
+    val connections: ConnectionStore = ConnectionStore(engine, scope, secrets, storageDispatcher, nowMillis = clock, media = media,
+        isLocalTarget = { device -> currentDeviceSnapshot().isLocalDevice(device) })
+    val accounts = AccountStore(engine, secrets, scope, storageDispatcher, nowMillis = clock, officialServer = officialServer,
         localDevice = localDevice, sameAccountHost = mediaPlatform != null)
     val tunnels = TailscaleStore(engine, scope, clock)
     private var tailnetHost = TailnetHostStore(engine)
@@ -52,28 +54,32 @@ class UiRuntime(
     private val mutable = MutableStateFlow(UiSnapshot(nowMillis = clock()))
     override val state = mutable.asStateFlow()
     override val inputBarrier: MediaInputBarrier? get() = media.streamConfigurations.inputBarrier
-    internal val inputs = UiInputSender(engine, { state.value }, media::stop, { inputBarrier })
+    // 排队的按键可能晚于本机身份更新，实际发送时也应核验最新目标。
+    internal val inputs = UiInputSender(engine, { currentDeviceSnapshot() }, media::stop, { inputBarrier })
 
     internal fun publish() {
         val actual = media.state.value
         val visible = if (sessionMode == UiSessionMode.View) actual.copy(viewOnly = true, platform = actual.platform.copy(inputEnabled = false)) else actual
-        if (actual.authorization?.role == MediaRole.Client && !actual.stopping) pendingConnection = null
-        else pendingConnection?.takeIf { it.submitted && it.failure == null }?.let { pending ->
-            val link = connections.state.value
-            val failure = actual.notice?.message ?: link.notice?.message
-                ?: "连接已结束，请重新连接".takeIf { link.phase == LinkPhase.Failed || link.phase == LinkPhase.Idle }
-            if (failure != null) pendingConnection = pending.copy(failure = failure)
-        }
-        localAssistIds.keys.retainAll(accounts.state.value.controls.values.map { it.assistOwner() }.toSet())
-        mutable.value = UiSnapshot(accounts.state.value, connections.state.value, tunnels.state.value,
+        val account = accounts.state.value
+        val link = connections.state.value
+        localAssistIds.keys.retainAll(account.controls.values.map { it.assistOwner() }.toSet())
+        pendingConnection = pendingConnection?.updatedForMedia(actual, link)
+        val snapshot = UiSnapshot(account, link, tunnels.state.value,
             tailnetHost.state, visible, library.state.value, theme, sessionMode, clock(), preferenceError,
-            pendingConnection = pendingConnection, hostProtection = protection.state.value, localAssistIds = localAssistIds.toMap())
+            pendingConnection = pendingConnection?.takeUnless { actual.authorization?.role == MediaRole.Client && !actual.stopping },
+            hostProtection = protection.state.value, localAssistIds = localAssistIds.toMap())
+        // 等待引擎时才收到本机身份，撤销本次请求，旧查询的结果不能再恢复串流页。
+        if (pendingConnection?.let { snapshot.isLocalDevice(it.device) } == true) {
+            pendingConnection = null
+            deviceConnectionJob?.cancel()
+            mutable.value = snapshot.copy(pendingConnection = null)
+        } else mutable.value = snapshot
     }
 
     private fun recordPartner(device: SavedDevice, route: String?) {
         val record = device.partnerRecord()
-        val snapshot = state.value
-        if (!snapshot.isOwnedDevice(device) && !snapshot.isOwnedDevice(record)) {
+        val snapshot = currentDeviceSnapshot()
+        if (snapshot.matchesPartnerOwner(record) && !snapshot.isOwnedDevice(device) && !snapshot.isOwnedDevice(record)) {
             library.connected(record, clock(), route)
         }
     }
@@ -117,10 +123,20 @@ class UiRuntime(
             } }
             launch { tunnels.state.collect { tunnel ->
                 if (accounts.state.value.loaded && tunnel.identityKnown) accounts.updateTailscale(tunnel.identity)
-
                 connections.updateRoutes(accounts.state.value, tunnel)
                 publish()
             } }
+            launch {
+                // 登记与 TS 快照可能先后就绪。后台开始核实节点后只额外读一次快照。
+                val first = state.first { it.tailscale.awaitingDeviceIds() && it.hostProfile() != null }.tailscale
+                delay(800)
+                tunnelOperation {
+                    val current = tunnels.state.value
+                    if (current.loginAt == first.loginAt && current.selfId == first.selfId &&
+                        current.awaitingDeviceIds() && currentDeviceSnapshot().hostProfile() != null)
+                        tunnels.refresh()
+                }
+            }
             launch {
                 var recorded: String? = null
                 connections.state.collect { value ->
@@ -141,20 +157,44 @@ class UiRuntime(
                 var recorded: String? = null
                 media.state.collect { value ->
                     val auth = value.authorization
-                    if (value.phase == MediaPhase.Streaming && value.firstFrame && auth != null && recorded != auth.sessionId) {
-                        recorded = auth.sessionId
-                        val device = connections.state.value.authenticatedPeer?.device ?: auth.tailnet?.let {
-                            SavedDevice(auth.peerDeviceId, it.peerName, TAILSCALE_IDENTITY)
-                        }
+                    if (value.phase == MediaPhase.Streaming && value.firstFrame && auth?.role == MediaRole.Client && recorded != auth.sessionId) {
                         val link = connections.state.value
-                        device?.let { recordPartner(it, link.takeIf { it.activeRouteId == auth.routeId }?.recentRouteName()) }
+                        link.authenticatedDeviceFor(auth)?.let { device ->
+                            recorded = auth.sessionId
+                            recordPartner(device, link.takeIf { it.activeRouteId == auth.routeId }?.recentRouteName())
+                        }
                     }
                     publish()
                 }
             }
             launch { while (isActive) { delay(60_000); if (connections.state.value.info?.capabilities?.get("backend_api") == true) accountOperation { accounts.refreshAccounts() } } }
-            launch { while (isActive) { delay(5_000); accountOperation { accounts.expireIdentities() }; publish() } }
-            launch { while (isActive) { delay(4_000); accountOperation { accounts.refreshControls() } } }
+            launch {
+                var lastTickMillis = clock()
+                var lastRecoveryMillis = lastTickMillis
+                while (isActive) {
+                    delay(5_000)
+                    val currentMillis = clock()
+                    val clockJumped = currentMillis - lastTickMillis > 30_000 || lastTickMillis - currentMillis > 30_000
+                    lastTickMillis = currentMillis
+                    accountOperation { accounts.expireIdentities() }
+                    val account = accounts.state.value
+                    val backendReady = connections.state.value.info?.capabilities?.get("backend_api") == true
+                    if (backendReady && account.loaded && account.storedProfileIds.isNotEmpty() &&
+                        (clockJumped || (currentMillis - lastRecoveryMillis >= 15_000 && account.needsBackgroundRecovery(currentMillis / 1000)))
+                    ) {
+                        lastRecoveryMillis = currentMillis
+                        accountOperation { accounts.refreshAccounts() }
+                    }
+                    publish()
+                }
+            }
+            launch {
+                while (isActive) {
+                    delay(4_000)
+                    accountOperation { accounts.refreshControls() }
+                    accounts.refreshDeviceStatusIfDue()
+                }
+            }
             launch {
                 while (isActive) {
                     try { synchronizeSameAccountHosting() }
@@ -163,6 +203,10 @@ class UiRuntime(
                 }
             }
         }
+    }
+
+    private fun TailscaleState.awaitingDeviceIds(): Boolean = ready && !busy && peers.any { peer ->
+        peer.online && peer.sameAccount == true && hasNodeIdentity(peer) && !isSelfPeer(peer) && verifiedDeviceId(peer) == null
     }
 
     private suspend fun recoverTailscale() {

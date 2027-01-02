@@ -26,20 +26,26 @@ internal fun defaultServerName(origin: String): String {
     return name.take(80)
 }
 
-/** 原型按官方、自建、Tailnet展示；同一来源内部保持服务端顺序。 */
-private fun UiSnapshot.displayDevices(): List<UiDevice> = projectDevices().sortedBy {
-    if (it.local) -1 else when (it.sourceKey) { "official" -> 0; "ts" -> 2; else -> 1 }
+/** 排序和别名只影响列表。连接、管理和收藏始终按原始来源与设备 ID 解析。 */
+private fun UiSnapshot.displayDevices(): List<UiDevice> = deviceRows().sortedBy {
+    if (it.local) -1 else when (it.sourceKeys.firstOrNull()) { "official" -> 0; "ts" -> 2; else -> 1 }
 }
 
 fun UiSnapshot.phoneDevices(): List<PhoneDevice> = displayDevices().map {
-    PhoneDevice(it.key, it.device.name, if (it.platform == "android") DeviceOs.Android else DeviceOs.Windows,
+    PhoneDevice(it.key, it.displayName, when (it.platform) {
+        "android" -> DeviceOs.Android
+        "windows" -> DeviceOs.Windows
+        else -> DeviceOs.Unknown
+    },
         it.online, via = it.sourceKeys, did = it.device.id,
-        profileId = it.device.profileId, platform = it.platform, local = it.local, assistanceUnknown = it.accepting == null)
+        profileId = it.device.profileId, platform = it.platform, local = it.local, assistanceUnknown = it.accepting == null,
+        accepting = it.accepting, memberKeys = it.memberKeys, ownerAccount = it.device.ownerAccount, ownerInstance = it.device.ownerInstance)
 }
 fun UiSnapshot.desktopDevices(): List<DesktopDevice> = displayDevices().map {
-    DesktopDevice(it.key, it.device.name, when (it.platform) { "windows" -> "win"; "android" -> "android"; else -> "unknown" },
+    DesktopDevice(it.key, it.displayName, when (it.platform) { "windows" -> "win"; "android" -> "android"; else -> "unknown" },
         it.online, via = it.sourceKeys, did = it.device.id, profileId = it.device.profileId,
-        local = it.local, assistanceUnknown = it.accepting == null)
+        local = it.local, assistanceUnknown = it.accepting == null, accepting = it.accepting,
+        memberKeys = it.memberKeys, ownerAccount = it.device.ownerAccount, ownerInstance = it.device.ownerInstance)
 }
 private fun ConnectionRoute.optionDescription(expired: Boolean): String {
     val transport = when {
@@ -94,16 +100,20 @@ fun UiSnapshot.desktopIdentities(): List<DesktopIdentity> = displayIdentities().
 fun UiSnapshot.savedDevice(key: String): SavedDevice? = projectDevices().firstOrNull { it.key == key }?.device
     ?: library.devices.firstOrNull { it.trustKey == key && matchesPartnerOwner(it) }
 
-internal fun UiSnapshot.tailnetAddress(deviceId: String, profileId: String?): String? =
-    if (isLocalDevice(SavedDevice(deviceId, deviceId, profileId))) tailscale.addresses.firstOrNull()
-    else if (profileId == TAILSCALE_IDENTITY) tailscale.peers.firstOrNull { it.id == deviceId }
-        ?.let { it.targetIp ?: it.addresses.firstOrNull() } else null
+internal fun UiSnapshot.tailnetAddress(deviceId: String, profileId: String?): String? {
+    val device = SavedDevice(deviceId, deviceId, profileId)
+    if (isLocalDevice(device)) return tailscale.addresses.firstOrNull()
+    val row = deviceRows().singleOrNull { device.trustKey in it.memberKeys && !it.local } ?: return null
+    val peer = tailscale.peers.singleOrNull {
+        SavedDevice(it.id, it.name, TAILSCALE_IDENTITY).trustKey in row.memberKeys
+    } ?: return null
+    return peer.targetIp?.takeIf { it in peer.addresses } ?: peer.addresses.firstOrNull()
+}
 
 internal fun UiSnapshot.isOwnedDevice(device: SavedDevice): Boolean {
     if (isLocalDevice(device) || device.profileId == TAILSCALE_IDENTITY) return true
     // 裸编号跨来源拦截，已明确绑定的伙伴按服务实例区分同号设备。
-    val target = account.controls[device.profileId]?.instanceId
-    if (localAssistIds.any { (owner, id) -> id == device.id && (target == null || target == owner.instance) }) return true
+    val target = device.ownerInstance ?: account.controls[device.profileId]?.instanceId
     return account.devices.any {
         val origin = account.controls[it.profileId]?.instanceId
         it.id == device.id || (it.assistId == device.id && (target == null || origin == null || target == origin))

@@ -55,20 +55,26 @@ import io.github.chenming0v0.oreach.ui.theme.*
 @Composable
 internal fun DeviceInfoContent(model: DesktopModel, m: DeviceInfoModal) {
     val c = OreachTheme.colors
-    val d = model.device(m.deviceId) ?: model.local.takeIf { it.id == m.deviceId } ?: return
+    val d = model.visibleDevices().singleOrNull { m.deviceId in it.memberKeys } ?: model.local.takeIf { it.id == m.deviceId }
+    if (d == null) {
+        DialogTitle("设备已变化")
+        DialogDesc("请返回设备列表重新选择。")
+        BtnRow { DSecondaryButton("关闭", Modifier.weight(1f)) { model.closeModal() } }
+        return
+    }
     DialogTitle(d.name)
-    DialogDesc("${when (d.os) { "win" -> "Windows"; "android" -> "Android"; else -> "系统未知" }} · ${if (d.online) "在线" else (d.seen ?: "离线")}")
+    DialogDesc("${when (d.os) { "win" -> "Windows"; "android" -> "Android"; else -> "系统未知" }} · ${d.statusLabel}")
+    d.connectionHint(model.snapshot)?.let { DialogDesc(it, 4.dp) }
     val address = model.snapshot.tailnetAddress(d.did, d.profileId)
-    DialogRow(if (address == null) "设备 ID" else "Tailnet IP", address ?: d.did)
-    DTxt("绑定账号 ${d.via.size}", modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 6.dp), color = c.onSurface2, size = 12.5.sp, weight = FontWeight.Medium)
+    if (!d.tailnetNode || address == null) DialogRow("设备 ID", d.did.ifBlank { "准备中" })
+    if (address != null) DialogRow("Tailnet IP", address)
+    if (d.via.isNotEmpty()) DTxt("设备来源", modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 6.dp),
+        color = c.onSurface2, size = 12.5.sp, weight = FontWeight.Medium)
     model.boundKeys(d).forEach { key ->
         Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            when {
-                key == "official" -> DTag("官方", c.srcOfficial)
-                key == "ts" -> DTag("TS", c.srcTs)
-                else -> DTag(model.servers.firstOrNull { "server:" + it.id == key }?.name ?: "自有", c.srcServer)
-            }
-            DTxt(if (model.srcOk(key)) model.accountName(key) else "未登录", color = if (model.srcOk(key)) c.onSurface else c.onSurface2, size = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Box(Modifier.weight(1f, fill = false)) { DeviceSourceTag(model, key) }
+            DTxt(if (model.srcOk(key)) model.accountName(key) else "未登录", modifier = Modifier.weight(1f),
+                color = if (model.srcOk(key)) c.onSurface else c.onSurface2, size = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
     BtnRow {
@@ -101,9 +107,14 @@ internal fun RenameContent(model: DesktopModel, m: RenameModal) {
 @Composable
 internal fun ColumnScope.ToolsContent(model: DesktopModel, m: ToolsModal) {
     val c = OreachTheme.colors
-    val d = model.device(m.deviceId) ?: return
+    val d = model.visibleDevices().singleOrNull { it.id == m.deviceId }
     DialogTitle("更多工具")
-    DialogDesc(d.name)
+    if (d != null) DialogDesc(d.name)
+    if (d == null || d.os != "win" || d.local) {
+        DialogDesc("此设备不支持桌面工具。", 4.dp)
+        BtnRow { DSecondaryButton("关闭", Modifier.weight(1f)) { model.closeModal() } }
+        return
+    }
     val tools = listOf(
         Triple("files", "folder", "文件传输"), Triple("term", "terminal", "终端"), Triple("restart", "restart", "重启"),
         Triple("port", "port", "端口映射"), Triple("view", "play", "观看模式"), Triple("wake", "power", "远程开机"),
@@ -111,7 +122,7 @@ internal fun ColumnScope.ToolsContent(model: DesktopModel, m: ToolsModal) {
     )
     DDialogBody {
         tools.forEachIndexed { index, (key, icon, label) ->
-            val enabled = if (key == "wake") !d.online else d.online
+            val enabled = if (key == "wake") !d.online else d.canRequestControl
             val disabledSemantics = if (enabled) Modifier else Modifier.semantics {
                 role = Role.Button
                 contentDescription = label

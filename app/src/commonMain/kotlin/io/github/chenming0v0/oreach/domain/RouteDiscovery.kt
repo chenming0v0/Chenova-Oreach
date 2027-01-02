@@ -7,22 +7,74 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-internal class RouteDiscovery(private val engine: EnginePort) {
-    suspend fun discover(target: String, account: AccountState, tailscale: TailscaleState, port: Int?, network: String, invite: String, purpose: SessionPurpose = SessionPurpose.Diagnostic): List<ConnectionRoute> {
+internal fun SavedDevice.requireRouteOwner(account: AccountState) {
+    if (assistId != null) throw InputFailure("source_mismatch")
+    if (ownerAccount == null && ownerInstance == null) return
+    val owner = account.controls[profileId] ?: throw InputFailure("source_mismatch")
+    if (owner.profileId != profileId || owner.accountId != ownerAccount || owner.instanceId != ownerInstance)
+        throw InputFailure("source_mismatch")
+}
+
+/** 限时线路仅属于查询时的登记或 TS 登录。状态刷新不应使旧线路转归另一个账号。 */
+internal class ControlRouteOrigin(account: AccountState, node: TailscaleState, target: String, port: Int?) {
+    private val registrations = account.controls
+    private val selfId = node.selfId
+    private val loginAt = node.loginAt
+    private val peerDeviceId = node.peers.singleOrNull { it.id == target }?.let(node::verifiedDeviceId)
+    private val sameAccountOnly = (port ?: TAILNET_MEDIA_PORT) == TAILNET_MEDIA_PORT
+
+    fun requireCurrent(device: SavedDevice, account: AccountState, tailscale: TailscaleState, now: Long) {
+        val source = device.profileId ?: throw InputFailure("source_mismatch")
+        device.requireRouteOwner(account)
+        if (source == TAILSCALE_IDENTITY) {
+            if (!tailscale.ready || selfId != tailscale.selfId || loginAt != tailscale.loginAt) throw InputFailure("source_mismatch")
+            val peer = tailscale.peers.singleOrNull { it.id == device.id } ?: throw InputFailure("route_unavailable")
+            if (!peer.online) throw InputFailure("device_offline")
+            if (!tailscale.hasNodeIdentity(peer)) throw InputFailure("route_unavailable")
+            if (sameAccountOnly && peer.sameAccount != true) throw InputFailure("permission_denied")
+            if (peerDeviceId != null && tailscale.verifiedDeviceId(peer) != peerDeviceId) throw InputFailure("identity_changed")
+            return
+        }
+        val current = account.controls[source] ?: throw InputFailure("source_mismatch")
+        if (registrations[source]?.sameRegistration(current) != true || !current.usableAt(now) || !account.routeAllowed(source, now))
+            throw InputFailure("source_mismatch")
+        if (device.ownerAccount != null) account.servers[source]?.let { server ->
+            val remote = server.devices.singleOrNull { it.profileId == source && it.id == device.id }
+            if (remote == null || !remote.onlineAt(now) || !remote.acceptingSessions) throw InputFailure("device_offline")
+        }
+    }
+}
+
+internal class RouteDiscovery(private val engine: EnginePort, private val isLocalTarget: (SavedDevice) -> Boolean = { false }) {
+    suspend fun discover(target: String, account: AccountState, tailscale: TailscaleState, port: Int?, network: String, invite: String,
+        purpose: SessionPurpose = SessionPurpose.Diagnostic, selected: SavedDevice? = null, info: EngineInfo? = null): List<ConnectionRoute> {
         if (target.isBlank() || target.length > 128 || (port != null && port !in 1..65535) || network !in listOf("tcp", "udp"))
             throw InputFailure("invalid_input")
-        val profiles = account.profiles.filter { p -> account.controls[p.id]?.usableAt(account.now) == true &&
-            account.routeAllowed(p.id, account.now) }
+        // 设备页已固定账号来源，避免把目标发给无关服务器并串行等待其 HTTPS 请求。
+        val remote = purpose == SessionPurpose.RemoteControl
+        val source = selected?.takeIf { remote }?.profileId
+        if (remote) {
+            val device = selected ?: SavedDevice(target, target)
+            if (device.id != target) throw InputFailure("source_mismatch")
+            if (account.isLocalTarget(device, info, tailscale) || isLocalTarget(device)) throw InputFailure("self_target")
+            device.requireRouteOwner(account)
+        }
+        val includeTailnet = tailscale.ready && (source == null || source == TAILSCALE_IDENTITY)
+        val profiles = account.profiles.filter { p ->
+            (source == null || source == p.id) && account.controls[p.id]?.usableAt(account.now) == true &&
+                account.routeAllowed(p.id, account.now)
+        }
+        if (source != null && source != TAILSCALE_IDENTITY && profiles.size != 1) throw InputFailure("source_mismatch")
         val response = parseObject(engine.request("routes", buildJsonObject {
             put("target_device_id", target); put("sources", JsonArray(profiles.map { it.controlSource() }))
-            put("include_tailscale", tailscale.ready)
-            if (purpose == SessionPurpose.RemoteControl) put("requested_grant", purpose.wire)
-            if (tailscale.ready && purpose == SessionPurpose.RemoteControl) {
+            put("include_tailscale", includeTailnet)
+            if (remote) put("requested_grant", purpose.wire)
+            if (includeTailnet && remote) {
                 put("tailscale_port", port ?: TAILNET_MEDIA_PORT); put("tailscale_network", "tcp")
-            } else if (tailscale.ready && port != null) { put("tailscale_port", port); put("tailscale_network", network) }
+            } else if (includeTailnet && port != null) { put("tailscale_port", port); put("tailscale_network", network) }
             if (invite.isNotBlank()) put("invite", invite.trim())
         }.toString()))
-        return readRoutes(response, target, profiles, tailscale.ready, purpose)
+        return readRoutes(response, target, profiles, includeTailnet, purpose)
     }
 }
 

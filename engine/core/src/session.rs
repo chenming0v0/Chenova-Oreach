@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 pub const POLL: Duration = Duration::from_millis(200);
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
+pub const WORKER_STOP_TIMEOUT: Duration = Duration::from_secs(10);
 pub type Reply = mpsc::SyncSender<Result<Value>>;
 pub type Snapshot = Arc<Mutex<Value>>;
 
@@ -36,9 +37,38 @@ pub enum Command {
     Probe { message: String, reply: Reply },
 }
 
+/// 原生运行时结束时会取消自己的句柄。切换线路可以替换该句柄，外层主动停止则不可逆。
+#[derive(Clone)]
+pub struct TransportCancel(Arc<Mutex<Option<CancelHandle>>>);
+
+impl From<CancelHandle> for TransportCancel {
+    fn from(handle: CancelHandle) -> Self {
+        Self(Arc::new(Mutex::new(Some(handle))))
+    }
+}
+
+impl TransportCancel {
+    pub fn cancel(&self) {
+        if let Some(handle) = self.0.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            handle.cancel();
+        }
+    }
+
+    pub fn replace(&self, next: CancelHandle) -> Result<()> {
+        let mut slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(current) = slot.as_mut() else {
+            next.cancel();
+            return Err(Error::new("cancelled", "连接已取消"));
+        };
+        current.cancel();
+        *current = next;
+        Ok(())
+    }
+}
+
 pub struct Worker {
     pub cancel: Arc<AtomicBool>,
-    pub transport_cancel: CancelHandle,
+    pub transport_cancel: TransportCancel,
     pub commands: mpsc::SyncSender<Command>,
     pub join: JoinHandle<()>,
 }
@@ -47,7 +77,7 @@ impl Worker {
     pub fn stop(self) -> Result<()> {
         self.cancel.store(true, Ordering::Release);
         self.transport_cancel.cancel();
-        let deadline = Instant::now() + Duration::from_millis(900);
+        let deadline = Instant::now() + WORKER_STOP_TIMEOUT;
         while !self.join.is_finished() {
             if Instant::now() >= deadline {
                 return Err(Error::timeout());
@@ -170,5 +200,26 @@ pub fn serve(
             &snapshot,
             &failure_reason.unwrap_or_else(Error::unavailable),
         );
+    }
+}
+
+#[cfg(test)]
+mod transport_cancel_tests {
+    use super::*;
+
+    #[test]
+    fn native_failure_allows_replacement_but_worker_stop_is_final() {
+        let direct = CancelHandle::new();
+        let worker = TransportCancel::from(direct.clone());
+        let signal = worker.clone();
+        direct.cancel();
+        let relay = CancelHandle::new();
+        signal.replace(relay.clone()).unwrap();
+        assert!(!relay.is_cancelled());
+        worker.cancel();
+        assert!(relay.is_cancelled());
+        let late = CancelHandle::new();
+        assert_eq!(signal.replace(late.clone()).unwrap_err().code, "cancelled");
+        assert!(late.is_cancelled());
     }
 }

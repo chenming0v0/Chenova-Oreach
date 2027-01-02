@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Tailnet媒体批准；身份来自原生netmap及实际连接源，JSON不能构造授权。
+pub(crate) mod bindings;
 mod bootstrap;
 pub(crate) mod control;
 mod handshake;

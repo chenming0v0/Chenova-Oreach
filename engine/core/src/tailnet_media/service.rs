@@ -16,6 +16,19 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+struct ResetStopping<'a>(&'a AtomicBool);
+impl Drop for ResetStopping<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
 pub(crate) struct Entry {
     pub channel: Arc<Channel>,
     pub session: Mutex<Option<Arc<Session>>>,
@@ -23,20 +36,48 @@ pub(crate) struct Entry {
 }
 impl Entry {
     pub fn view(&self) -> Value {
-        self.session
-            .lock()
-            .unwrap()
+        lock(&self.session)
             .as_ref()
-            .map_or_else(|| self.initial.lock().unwrap().clone(), |s| s.view())
+            .map_or_else(|| lock(&self.initial).clone(), |s| s.view())
+    }
+    pub(super) fn attach(&self, session: Arc<Session>) -> Result<()> {
+        // 和 finish 按相同顺序加锁，迟到的 Pending 不得覆盖拨号取消终态。
+        let mut slot = lock(&self.session);
+        if slot.is_some() || self.channel.stopped() || lock(&self.initial)["state"] != "connecting"
+        {
+            return Err(Error::new("cancelled", "Tailnet媒体申请已结束"));
+        }
+        *slot = Some(session);
+        Ok(())
     }
     pub fn cancel(&self) {
-        if let Some(session) = self.session.lock().unwrap().as_ref() {
-            session.terminate(Phase::Cancelled);
+        self.finish(None);
+    }
+    pub(super) fn finish(&self, error: Option<&Error>) {
+        let slot = lock(&self.session);
+        if let Some(session) = slot.as_ref() {
+            match error {
+                Some(error) => session.fail(error),
+                None => session.terminate(Phase::Cancelled),
+            }
+        } else {
+            finish_connecting(&mut lock(&self.initial), error);
         }
+        drop(slot);
         self.channel.cancel();
-        let mut initial = self.initial.lock().unwrap();
+    }
+}
+
+fn finish_connecting(initial: &mut Value, error: Option<&Error>) {
+    if initial["state"] != "connecting" {
+        return;
+    }
+    initial["status"] = json!("media_terminated");
+    if let Some(error) = error {
+        initial["state"] = json!("closed");
+        initial["error"] = json!(error.code);
+    } else {
         initial["state"] = json!("cancelled");
-        initial["status"] = json!("media_terminated");
     }
 }
 struct ListenerOwner {
@@ -62,7 +103,7 @@ impl Service {
         if self.closed.load(Ordering::Acquire) || self.stopping.load(Ordering::Acquire) {
             return Err(Error::unavailable());
         }
-        let mut channels = self.channels.lock().unwrap();
+        let mut channels = lock(&self.channels);
         if self.stopping.load(Ordering::Acquire) {
             return Err(Error::new("busy", "Tailnet媒体正在停止"));
         }
@@ -75,7 +116,7 @@ impl Service {
         Ok(channel)
     }
     pub(crate) fn insert(&self, id: &str, entry: Arc<Entry>) -> Result<()> {
-        let mut entries = self.entries.lock().unwrap();
+        let mut entries = lock(&self.entries);
         if self.closed.load(Ordering::Acquire) || self.stopping.load(Ordering::Acquire) {
             return Err(Error::unavailable());
         }
@@ -96,15 +137,13 @@ impl Service {
         Ok(())
     }
     pub(crate) fn get(&self, id: &str) -> Result<Arc<Entry>> {
-        self.entries
-            .lock()
-            .unwrap()
+        lock(&self.entries)
             .get(id)
             .cloned()
             .ok_or_else(|| Error::new("not_found", "Tailnet媒体申请不存在"))
     }
     pub(crate) fn spawn(&self, job: impl FnOnce() + Send + 'static) -> Result<()> {
-        let mut jobs = self.jobs.lock().unwrap();
+        let mut jobs = lock(&self.jobs);
         let mut i = 0;
         while i < jobs.len() {
             if jobs[i].is_finished() {
@@ -139,7 +178,7 @@ impl Service {
             return Err(Error::new("busy", "Tailnet媒体正在停止"));
         }
         let generation = runtime.generation.load(Ordering::Acquire);
-        let mut slot = self.listener.lock().unwrap();
+        let mut slot = lock(&self.listener);
         if let Some(owner) = slot.as_ref() {
             if !owner.stopped.load(Ordering::Acquire)
                 && Arc::ptr_eq(&owner.runtime, &runtime)
@@ -265,7 +304,7 @@ impl Service {
                                     continue;
                                 }
                             };
-                            if channel.install(socket).is_err() {
+                            if channel.install(socket).is_err() || stop.load(Ordering::Acquire) {
                                 channel.cancel();
                                 continue;
                             }
@@ -294,6 +333,7 @@ impl Service {
                         Err(_) => break,
                     }
                 }
+                stop.store(true, Ordering::Release);
                 let _ = accept.close();
             }) {
                 stopped.store(true, Ordering::Release);
@@ -330,7 +370,7 @@ impl Service {
             .gate
             .try_lock()
             .map_err(|_| Error::new("busy", "媒体申请正在创建"))?;
-        let entries: Vec<_> = self.entries.lock().unwrap().values().cloned().collect();
+        let entries: Vec<_> = lock(&self.entries).values().cloned().collect();
         if entries.iter().any(|e| !e.channel.stopped()) {
             return Err(Error::new("busy", "请先结束当前Tailnet媒体申请"));
         }
@@ -358,9 +398,9 @@ impl Service {
         Ok(result)
     }
     pub(crate) fn take(&self, route_id: &str) -> Result<super::TailnetMediaOwner> {
-        let entries: Vec<_> = self.entries.lock().unwrap().values().cloned().collect();
+        let entries: Vec<_> = lock(&self.entries).values().cloned().collect();
         for entry in entries {
-            let session = entry.session.lock().unwrap().clone();
+            let session = lock(&entry.session).clone();
             if let Some(session) = session.filter(|s| s.route_id == route_id) {
                 return session.take();
             }
@@ -368,8 +408,8 @@ impl Service {
         Err(Error::new("permission_denied", "此线路没有Tailnet媒体批准"))
     }
     pub(crate) fn list(&self) -> Value {
-        let entries: Vec<_> = self.entries.lock().unwrap().values().cloned().collect();
-        let owner = self.listener.lock().unwrap();
+        let entries: Vec<_> = lock(&self.entries).values().cloned().collect();
+        let owner = lock(&self.listener);
         let address = owner
             .as_ref()
             .filter(|owner| {
@@ -383,14 +423,11 @@ impl Service {
             "sessions":entries.iter().map(|e| e.view()).collect::<Vec<_>>()})
     }
     pub(crate) fn cancel_all(&self) {
-        let entries: Vec<_> = self.entries.lock().unwrap().values().cloned().collect();
+        let entries: Vec<_> = lock(&self.entries).values().cloned().collect();
         for entry in entries {
             entry.cancel();
         }
-        let channels: Vec<_> = self
-            .channels
-            .lock()
-            .unwrap()
+        let channels: Vec<_> = lock(&self.channels)
             .iter()
             .filter_map(Weak::upgrade)
             .collect();
@@ -400,6 +437,7 @@ impl Service {
     }
     pub(crate) fn stop(&self, close: bool) -> Result<()> {
         self.stopping.store(true, Ordering::Release);
+        let _reset = ResetStopping(&self.stopping);
         self.cancel_all();
         if close {
             self.closed.store(true, Ordering::Release);
@@ -408,7 +446,7 @@ impl Service {
             .gate
             .try_lock()
             .map_err(|_| Error::new("busy", "Tailnet媒体操作尚未退出，保留所有者"))?;
-        if let Some(owner) = self.listener.lock().unwrap().as_ref() {
+        if let Some(owner) = lock(&self.listener).as_ref() {
             owner.stopped.store(true, Ordering::Release);
             let _ = owner.listener.close();
             if let Some(value) = &owner.stream_listener {
@@ -419,7 +457,7 @@ impl Service {
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
             {
-                let mut jobs = self.jobs.lock().unwrap();
+                let mut jobs = lock(&self.jobs);
                 let mut i = 0;
                 while i < jobs.len() {
                     if jobs[i].is_finished() {
@@ -430,8 +468,7 @@ impl Service {
                 }
                 if jobs.is_empty() {
                     drop(jobs);
-                    self.listener.lock().unwrap().take();
-                    self.stopping.store(false, Ordering::Release);
+                    lock(&self.listener).take();
                     return Ok(());
                 }
             }
@@ -491,4 +528,26 @@ pub(crate) fn install(
         return Err(e);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn first_connecting_terminal_survives_cleanup_and_late_dial_failure() {
+        let mut view = json!({"state":"connecting","status":"media_pending"});
+        let mut cancelled = view.clone();
+        let error = Error::new("tailnet_service_unreachable", "连接未建立");
+        finish_connecting(&mut view, Some(&error));
+        finish_connecting(&mut view, None);
+        assert_eq!(view["state"], "closed");
+        assert_eq!(view["status"], "media_terminated");
+        assert_eq!(view["error"], error.code);
+        finish_connecting(&mut cancelled, None);
+        finish_connecting(&mut cancelled, Some(&error));
+        assert_eq!(cancelled["state"], "cancelled");
+        assert_eq!(cancelled["status"], "media_terminated");
+        assert!(cancelled.get("error").is_none());
+    }
 }

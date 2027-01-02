@@ -61,6 +61,7 @@ enum Input {
     },
     IssueAssistCode {
         profile_id: String,
+        expected_identity: Option<AssistIdentity>,
         #[serde(default)]
         disable: bool,
         custom_code: Option<String>,
@@ -133,18 +134,22 @@ impl Engine {
                 display_name,
                 platform,
                 same_account_host,
-            } => self.control.register(
-                &self.identity,
-                control_plane::profile::Registration {
-                    source,
-                    token,
-                    username,
-                    password,
-                    display_name,
-                    platform,
-                    same_account_host,
-                },
-            ),
+            } => {
+                let registered = self.control.register(
+                    &self.identity,
+                    control_plane::profile::Registration {
+                        source,
+                        token,
+                        username,
+                        password,
+                        display_name,
+                        platform,
+                        same_account_host,
+                    },
+                )?;
+                self.refresh_tailnet_bindings();
+                Ok(registered)
+            }
             Input::Status { profile_id } => Ok(self.control.get(&profile_id)?.public()),
             Input::List { profile_id, cursor } => {
                 let p = self.control.get(&profile_id)?;
@@ -182,40 +187,35 @@ impl Engine {
             }
             Input::IssueAssistCode {
                 profile_id,
+                expected_identity,
                 disable,
                 custom_code,
                 custom_only,
             } => {
                 let p = self.control.get(&profile_id)?;
+                if let Some(expected) = expected_identity {
+                    expected.check(&p)?;
+                }
+                let path = format!("/v0/devices/{}/assist_code", self.identity.device_id());
+                // 关闭和换码先撤销旧的本机授权。请求失败或响应不完整时不再接受旧码。
+                let mut local = p.assist_invitation.lock().map_err(|_| Error::io())?;
+                local.take();
                 if disable {
-                    p.assist_invitation.lock().map_err(|_| Error::io())?.take();
-                    return p.api(
-                        "POST",
-                        &format!("/v0/devices/{}/assist_code", self.identity.device_id()),
-                        Some(json!({"disable":true})),
-                        None,
-                    );
+                    return p.api("POST", &path, Some(json!({"disable":true})), None);
                 }
                 if !p.same_account_host || !self.media_manager()?.can_negotiate_host() {
                     return Err(Error::new("unsupported", "本机被控尚未就绪"));
                 }
-                let mut local = p.assist_invitation.lock().map_err(|_| Error::io())?;
                 let body = match custom_code {
                     Some(code) => json!({"custom_code":code,"custom_only":custom_only}),
+                    None if custom_only => return Err(Error::invalid("缺少自定义验证码")),
                     None => json!({}),
                 };
-                let value = p.api(
-                    "POST",
-                    &format!("/v0/devices/{}/assist_code", self.identity.device_id()),
-                    Some(body),
-                    None,
-                )?;
-                let challenge = control_plane::text(&value, "challenge_id")?;
-                control_plane::hex_bytes::<16>(challenge)?;
-                *local = Some((
-                    challenge.to_owned(),
-                    control_plane::number(&value, "expires_at")?,
-                ));
+                let value = p.api("POST", &path, Some(body), None)?;
+                *local = Some(crate::assistance::checked_invitation(
+                    &value,
+                    control_plane::now()?,
+                )?);
                 Ok(value)
             }
             Input::Sessions { profile_id } => {
@@ -403,6 +403,11 @@ impl Engine {
         expected_epoch: Option<u64>,
     ) -> Result<Value> {
         let media = if selection.grant == control_plane::SessionGrant::MediaSession {
+            if selection.expected_key == self.identity.public_key()
+                || selection.target_device_id == self.identity.device_id()
+            {
+                return Err(Error::new("self_target", "不能远控本机"));
+            }
             Some(self.media_manager()?)
         } else {
             None

@@ -38,6 +38,9 @@ class AccountStore(
     private val officialQr = OfficialQrRemote(backend, officialServer)
     private val mutable = MutableStateFlow(AccountState())
     private var restorationPending = true
+    private var deviceRefresh: Job? = null
+    private data class DeviceReadKey(val profile: String, val account: String, val instance: String, val device: String, val expiry: Long)
+    private val nextDeviceRead = mutableMapOf<DeviceReadKey, Long>()
     private var tailscaleVerified = false
     val state = mutable.asStateFlow()
 
@@ -47,12 +50,19 @@ class AccountStore(
         val official = officialServer?.copy(source = IdentitySource.Official)
         val profiles = if (official == null) saved else saved.filterNot { it.id == official.id || it.url == official.url } + official
         val selected = stored { repository.selected() }.let { id -> profiles.firstOrNull { it.id == id } } ?: profiles.firstOrNull()
-        val sessions = stored { profiles.associateWith { repository.session(it) } }
+        val sessions = stored {
+            profiles.associateWith { profile ->
+                runCatching { repository.session(profile) }.getOrNull()
+            }
+        }
         val cachedIdentities = sessions.mapNotNull { (profile, session) ->
             session?.identity(profile, IdentityStatus.Unverified)
         }
         val cachedIdentity = cachedIdentities.firstOrNull { it.source == IdentitySource.Official }
-        val cachedDevices = if (official != null && cachedIdentity != null) stored { readDeviceCache(secrets, official, cachedIdentity) } else null
+        val cachedDevices = if (official != null && cachedIdentity != null) stored {
+            // 缓存只供离线展示，损坏时仍要继续恢复账号和重新拉取列表。
+            runCatching { readDeviceCache(secrets, official, cachedIdentity) }.getOrNull()
+        } else null
         val tokens = sessions.filterValues { it != null }.keys.map { it.id }.toSet()
         mutable.value = AccountState(
             pausedProfileIds = profiles.filter { stored { repository.registrationPaused(it) } }.map { it.id }.toSet(),
@@ -201,10 +211,10 @@ class AccountStore(
     )
 
     internal suspend fun previewOfficialQrLogin(requestId: String): OfficialQrPreview =
-        officialQr.preview(requestId, officialAccountToken())
+        withOfficialAccountToken { token -> officialQr.preview(requestId, token) }
 
     internal suspend fun approveOfficialQrLogin(preview: OfficialQrPreview) =
-        officialQr.approve(preview, officialAccountToken())
+        withOfficialAccountToken { token -> officialQr.approve(preview, token) }
 
     internal suspend fun pollOfficialQrLogin(challenge: OfficialQrChallenge): Boolean {
         val response = officialQr.poll(challenge) ?: return false
@@ -215,22 +225,26 @@ class AccountStore(
 
     internal suspend fun cancelOfficialQrLogin(challenge: OfficialQrChallenge) = officialQr.cancel(challenge)
 
-    private suspend fun officialAccountToken(): String {
+    private suspend fun <T> withOfficialAccountToken(action: suspend (String) -> T): T {
         val profile = officialQr.profile()
         if (mutable.value.identities.none { it.id == profile.id && it.validAt(nowMillis() / 1000) }) verify(profile)
-        return stored { repository.token(profile) } ?: throw InputFailure("unauthorized")
+        val token = stored { repository.token(profile) } ?: throw InputFailure("unauthorized")
+        return try {
+            action(token)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            if (!error.credentialRejected()) throw error
+            verify(profile)
+            val refreshed = stored { repository.token(profile) } ?: throw InputFailure("unauthorized")
+            action(refreshed)
+        }
     }
 
     private suspend fun acceptLogin(profile: ServerProfile, response: JsonObject, password: String?) {
         val loginTime = nowMillis()
         val session = AccountSession.issued(response, loginTime / 1000, loginTime)
         val identity = requireNotNull(session.identity(profile))
-        if (profile.source == IdentitySource.Official) {
-            val previous = mutable.value.identities.firstOrNull { it.id == profile.id }
-            if (previous != null && previous.accountId != identity.accountId) {
-                mutable.value = mutable.value.copy(servers = mutable.value.servers - profile.id, controls = mutable.value.controls - profile.id)
-            }
-        }
         stored {
             if (profile.source == IdentitySource.Official || session.refresh != null) {
                 secrets.write(profile.tokenKey, session.encode(profile))
@@ -349,8 +363,20 @@ class AccountStore(
         val token = stored { repository.token(profile) } ?: throw InputFailure("unauthorized")
         val server = mutable.value.servers[profileId] ?: throw InputFailure("invalid_state")
         if (server.devices.none { it.profileId == profileId && it.id == deviceId }) throw InputFailure("not_found")
-        val response = backend.request(profile, "PATCH", "/v0/devices/${queryValue(deviceId)}",
-            body = buildJsonObject { put("display_name", name) }, token = token)
+        val response = try {
+            backend.request(profile, "PATCH", "/v0/devices/${queryValue(deviceId)}",
+                body = buildJsonObject { put("display_name", name) }, token = token)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            val canRetry = profile.source == IdentitySource.Official ||
+                mutable.value.identities.any { it.id == profileId && it.renewable }
+            if (!canRetry || !error.credentialRejected()) throw error
+            verify(profile)
+            val refreshed = stored { repository.token(profile) } ?: throw InputFailure("unauthorized")
+            backend.request(profile, "PATCH", "/v0/devices/${queryValue(deviceId)}",
+                body = buildJsonObject { put("display_name", name) }, token = refreshed)
+        }
         val updated = readDevices(profileId, buildJsonObject { put("items", JsonArray(listOf(response))) }).single()
         if (updated.id != deviceId || updated.name != name) throw InputFailure("invalid_response")
         val devices = server.devices.map { if (it.profileId == profileId && it.id == deviceId) updated else it }
@@ -474,22 +500,28 @@ class AccountStore(
 
     private suspend fun verify(profile: ServerProfile) {
         var persistent = profile.source == IdentitySource.Official
+        var hadSavedSession = false
         try {
             val saved = stored { repository.session(profile) } ?: throw InputFailure("unauthorized")
+            hadSavedSession = true
             persistent = persistent || saved.refresh != null
             val session = backend.verifySession(profile, saved, nowMillis() / 1000)
             if (persistent && (saved.accountId == null || session.access != saved.access || session.refresh != saved.refresh ||
-                    session.expiry != saved.expiry || session.username != saved.username))
+                    session.expiry != saved.expiry || session.refreshAfter != saved.refreshAfter || session.username != saved.username))
                 stored { secrets.write(profile.tokenKey, session.encode(profile)) }
             accept(requireNotNull(session.identity(profile)))
-            val server = mutable.value.servers[profile.id]
-            if (server?.notice != null) setServerNotice(profile, null)
+            // 账号验证成功不代表旧的设备登记也已恢复，控制面错误等下一份有效快照清除。
+            if (mutable.value.servers[profile.id]?.notice?.code == "account_offline") setServerNotice(profile, null)
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (error: Exception) {
             if (error.credentialRejected()) {
                 if (persistent) {
-                    try { retire(profile) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
-                    stored { repository.clearToken(profile); secrets.delete(profile.deviceCacheKey) }
+                    if (hadSavedSession) {
+                        try { retire(profile) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
+                        stored { repository.clearToken(profile); secrets.delete(profile.deviceCacheKey) }
+                    } else {
+                        stored { secrets.delete(profile.deviceCacheKey) }
+                    }
                 }
                 invalidate(profile.id, IdentityStatus.Expired, clearStored = persistent)
                 setServerNotice(profile, noticeForCode("unauthorized"))
@@ -513,17 +545,27 @@ class AccountStore(
     private suspend fun refreshServer(profile: ServerProfile) {
         if (profile.id in mutable.value.pausedProfileIds) return
         try {
-            val token = stored { repository.token(profile) } ?: throw InputFailure("unauthorized")
-            val identity = mutable.value.identities.firstOrNull { it.id == profile.id && it.validAt(nowMillis() / 1000) }
+            var token = stored { repository.token(profile) } ?: throw InputFailure("unauthorized")
+            var identity = mutable.value.identities.firstOrNull { it.id == profile.id && it.validAt(nowMillis() / 1000) }
                 ?: throw InputFailure("unauthorized")
-            val previousControl = mutable.value.controls[profile.id]?.takeUnless {
-                it.expiresAt <= nowMillis() / 1000
+            val registered = try {
+                control.ensure(profile, token, identity, mutable.value.localDevice ?: localDevice)
+            } catch (cancelled: CancellationException) { throw cancelled
+            } catch (error: Exception) {
+                if (!error.credentialRejected() || (!identity.renewable && profile.source != IdentitySource.Official)) throw error
+                // 若访问令牌恰在验证与设备登记之间过期，先续期再重登一次设备。
+                verify(profile)
+                token = stored { repository.token(profile) } ?: throw InputFailure("unauthorized")
+                identity = mutable.value.identities.firstOrNull { it.id == profile.id && it.validAt(nowMillis() / 1000) }
+                    ?: throw InputFailure("unauthorized")
+                control.ensure(profile, token, identity, mutable.value.localDevice ?: localDevice)
             }
-            val registered = control.ensure(profile, token, identity, mutable.value.localDevice ?: localDevice, previousControl)
+            val previousControl = mutable.value.controls[profile.id]
+            if (previousControl != null && !registered.sameRegistration(previousControl)) throw InputFailure("identity_changed")
             mutable.value = mutable.value.copy(controls = mutable.value.controls + (profile.id to registered))
             val previous = mutable.value.servers[profile.id]
             val devices = refreshLoadedDevices(profile.id, previous)
-            val snapshot = control.sessions(profile)
+            val snapshot = control.sessions(profile, registered)
             updateDevices(profile, devices.copy(loadedAt = nowMillis(), notice = snapshot.notice))
             mutable.value = mutable.value.copy(controls = mutable.value.controls + (profile.id to snapshot))
         } catch (cancelled: CancellationException) { throw cancelled
@@ -532,6 +574,10 @@ class AccountStore(
             if (profile.source != IdentitySource.Official && error.credentialRejected() &&
                 mutable.value.identities.none { it.id == profile.id && it.renewable }) {
                 invalidate(profile.id, IdentityStatus.Expired)
+            } else if (notice.code in setOf("identity_changed", "source_mismatch", "unauthorized", "permission_denied")) {
+                val previous = mutable.value.controls[profile.id]
+                if (previous != null) mutable.value = mutable.value.copy(controls = mutable.value.controls +
+                    (profile.id to previous.copy(notice = notice, sessions = emptyList())))
             }
             setServerNotice(profile, notice)
         }
@@ -545,15 +591,58 @@ class AccountStore(
         mutable.value = mutable.value.copy(servers = mutable.value.servers + (profile.id to snapshot))
     }
 
-    private suspend fun refreshLoadedDevices(profileId: String, previous: ServerSnapshot?): ServerSnapshot {
+    /** 借用现有控制面时钟。每 20 秒最多一轮列表读取，慢请求不占用账号锁或阻塞会话轮询。 */
+    internal fun refreshDeviceStatusIfDue() {
+        if (deviceRefresh?.isActive == true || mutable.value.busy) return
+        val now = nowMillis()
+        nextDeviceRead.entries.removeAll { (key, until) -> key.profile !in mutable.value.controls || until - now !in 1L..60_000L }
+        val due = mutable.value.servers.filterValues { server ->
+            server.notice == null && server.loadedAt != null && now - server.loadedAt >= 20_000L
+        }
+        if (due.isEmpty()) return
+        deviceRefresh = scope.launch {
+            for ((id, before) in due) {
+                val owner = mutable.value.controls[id] ?: continue
+                val key = DeviceReadKey(id, owner.accountId, owner.instanceId, owner.deviceId, owner.expiresAt)
+                if (key in nextDeviceRead) continue
+                // 登录、撤销、改名、翻页或完整刷新都会替换原快照，旧响应不能覆盖新状态。
+                fun current(state: AccountState): Boolean {
+                    val registration = state.controls[id] ?: return false
+                    val at = nowMillis() / 1000
+                    return !state.busy && state.servers[id] === before && registration.sameRegistration(owner) &&
+                        registration.expiresAt == owner.expiresAt && registration.notice == null &&
+                        registration.usableAt(at) && state.routeAllowed(id, at)
+                }
+                if (!current(mutable.value)) continue
+                // 即使账号操作使本次响应作废，也不能在下个 4 秒周期立即重发。
+                nextDeviceRead[key] = nowMillis() + 20_000L
+                val refreshed = try {
+                    refreshLoadedDevices(id, before) { current(mutable.value) }.copy(loadedAt = nowMillis())
+                } catch (cancelled: CancellationException) { throw cancelled
+                } catch (error: Exception) {
+                    // 限流、离线等失败保留旧租约，等待正常账号刷新，避免每次控制面轮询重试。
+                    val notice = noticeFor(error)
+                    if (notice.code == "rate_limited") nextDeviceRead[key] = nowMillis() + 60_000L
+                    before.copy(notice = notice)
+                }
+                val latest = mutable.value
+                if (current(latest)) mutable.compareAndSet(latest, latest.copy(servers = latest.servers + (id to refreshed)))
+            }
+        }
+    }
+
+    private suspend fun refreshLoadedDevices(profileId: String, previous: ServerSnapshot?, stillCurrent: () -> Boolean = { true }): ServerSnapshot {
         var refreshed = control.devices(profileId)
         if (previous == null) return refreshed
         val cursors = mutableSetOf<String>()
         while (refreshed.devices.size < previous.devices.size) {
             val cursor = refreshed.nextCursor?.takeIf(cursors::add) ?: break
+            if (!stillCurrent()) break
             val page = control.devices(profileId, cursor)
             val devices = (refreshed.devices + page.devices).distinctBy { it.id }
+            val grew = devices.size > refreshed.devices.size
             refreshed = refreshed.copy(devices = devices, nextCursor = page.nextCursor)
+            if (!grew) break
         }
         return refreshed.copy(latency = previous.latency)
     }
@@ -565,27 +654,46 @@ class AccountStore(
     }
 
     /** 只读取引擎内存快照；网络邮箱轮询和租约续期由 core 管理。 */
-    fun refreshControls() = act(clearFeedback = false) {
-        for (profile in mutable.value.profiles.filter { it.id in mutable.value.controls }) {
+    fun refreshControls(profileId: String? = null) = act(clearFeedback = false) {
+        for (profile in mutable.value.profiles) {
+            if (profileId != null && profileId != profile.id) continue
+            val previous = mutable.value.controls[profile.id] ?: continue
+            val identity = mutable.value.identities.singleOrNull { it.id == profile.id && it.accountId == previous.accountId && it.source == previous.source } ?: continue
+            // 离线账号由已有的后台恢复任务限速重试，避免每次读取控制面都发网络请求。
+            if (identity.status == IdentityStatus.Offline || profile.id in mutable.value.pausedProfileIds) continue
+            val renewable = profile.source == IdentitySource.Official || identity.renewable
             try {
-                val snapshot = control.sessions(profile)
-                val previous = mutable.value.controls.getValue(profile.id)
-                if (snapshot.accountId != previous.accountId || snapshot.deviceId != previous.deviceId || snapshot.instanceId != previous.instanceId)
-                    throw InputFailure("identity_changed")
-                mutable.value = mutable.value.copy(controls = mutable.value.controls + (profile.id to snapshot))
+                val snapshot = control.sessions(profile, previous)
+                if (renewable && (!snapshot.registered || snapshot.notice?.code == "unauthorized")) {
+                    recoverControl(profile)
+                } else {
+                    mutable.value = mutable.value.copy(controls = mutable.value.controls + (profile.id to snapshot))
+                }
             } catch (cancelled: CancellationException) { throw cancelled
             } catch (error: Exception) {
-                val notice = noticeFor(error)
-                mutable.value = mutable.value.copy(controls = mutable.value.controls[profile.id]?.let {
-                    mutable.value.controls + (profile.id to it.copy(notice = notice))
-                } ?: mutable.value.controls)
-                setServerNotice(profile, notice)
-                if (profile.source != IdentitySource.Official && error.credentialRejected() &&
-                    mutable.value.identities.none { it.id == profile.id && it.renewable }) {
-                    invalidate(profile.id, IdentityStatus.Expired)
+                if (renewable && error.credentialRejected()) {
+                    recoverControl(profile)
+                } else {
+                    val notice = noticeFor(error)
+                    mutable.value = mutable.value.copy(controls = mutable.value.controls[profile.id]?.let {
+                        mutable.value.controls + (profile.id to it.copy(notice = notice))
+                    } ?: mutable.value.controls)
+                    setServerNotice(profile, notice)
+                    if (profile.source != IdentitySource.Official && error.credentialRejected() &&
+                        mutable.value.identities.none { it.id == profile.id && it.renewable }) {
+                        invalidate(profile.id, IdentityStatus.Expired)
+                    }
                 }
             }
         }
+    }
+
+    private suspend fun recoverControl(profile: ServerProfile) {
+        try {
+            verify(profile)
+            refreshServer(profile)
+        } catch (cancelled: CancellationException) { throw cancelled
+        } catch (_: Exception) { /* verify 已按离线/失效分类并更新对应状态。 */ }
     }
 
     fun revokeDevice(profileId: String, deviceId: String) = act {
@@ -599,7 +707,8 @@ class AccountStore(
             }
             mutable.value = mutable.value.copy(pausedProfileIds = mutable.value.pausedProfileIds + profileId, controls = mutable.value.controls - profileId, servers = mutable.value.servers - profileId)
         } else {
-            updateDevices(profile, control.devices(profileId))
+            val devices = control.devices(profileId)
+            updateDevices(profile, devices.copy(loadedAt = nowMillis(), latency = mutable.value.servers[profileId]?.latency))
         }
         mutable.value = mutable.value.copy(message = if (result.text("remote_revocation") == "pending")
             "本机注册与授权已关闭，服务器撤销处理中。" else "服务器已确认撤销此设备。")
@@ -627,8 +736,12 @@ class AccountStore(
     }
 
     private fun accept(identity: LoginIdentity) {
-        mutable.value = mutable.value.copy(identities = mutable.value.identities.filterNot { it.id == identity.id } + identity,
-            storedProfileIds = mutable.value.storedProfileIds + identity.id, now = nowMillis() / 1000)
+        val current = mutable.value
+        val switched = current.identities.any { it.id == identity.id && (it.accountId != identity.accountId || it.source != identity.source) }
+        mutable.value = current.copy(identities = current.identities.filterNot { it.id == identity.id } + identity,
+            servers = if (switched) current.servers - identity.id else current.servers,
+            controls = if (switched) current.controls - identity.id else current.controls,
+            storedProfileIds = current.storedProfileIds + identity.id, now = nowMillis() / 1000)
     }
 
     private suspend fun invalidate(id: String, status: IdentityStatus, clearStored: Boolean = false) {

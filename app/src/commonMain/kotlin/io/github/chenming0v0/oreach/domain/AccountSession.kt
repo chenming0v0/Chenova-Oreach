@@ -9,8 +9,15 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /** 整个可续期会话一次写入平台加密存储，进程退出后访问令牌和刷新凭据仍属于同次登录。 */
-internal class AccountSession(val access: String, val refresh: String?, val expiry: Long?, val loginTime: Long,
-    val accountId: String? = null, val username: String? = null) {
+internal class AccountSession(
+    val access: String,
+    val refresh: String?,
+    val expiry: Long?,
+    val loginTime: Long,
+    val accountId: String? = null,
+    val username: String? = null,
+    val refreshAfter: Long? = null,
+) {
     fun identity(profile: ServerProfile, status: IdentityStatus = IdentityStatus.Valid): LoginIdentity? {
         if (accountId == null || username == null) return null
         return LoginIdentity(profile.id, profile.source, profile.name, username, accountId, loginTime, expiry, status,
@@ -18,8 +25,10 @@ internal class AccountSession(val access: String, val refresh: String?, val expi
     }
 
     fun encode(profile: ServerProfile) = buildJsonObject {
-        put("origin", profile.url); put("fingerprint", profile.fingerprint); put("access_token", access)
+        put("origin", runCatching { normalizeOrigin(profile.url) }.getOrDefault(profile.url))
+        put("fingerprint", profile.fingerprint); put("access_token", access)
         refresh?.let { put("refresh_token", it) }; expiry?.let { put("expires_at", it) }
+        refreshAfter?.let { put("refresh_after", it) }
         put("login_time", loginTime); put("account_id", accountId); put("username", username)
     }.toString()
 
@@ -30,8 +39,11 @@ internal class AccountSession(val access: String, val refresh: String?, val expi
             if (previous?.accountId != null && previous.accountId != id) throw InputFailure("identity_changed")
             val expiry = response.integer("expires_at") ?: throw InputFailure("invalid_response")
             if (response.requiredText("token_type") != "Bearer" || expiry <= now) throw InputFailure("invalid_response")
+            val ttl = (expiry - now).coerceAtLeast(0L)
+            // 12 小时短效访问令牌提前 3 小时自动用 30 天长效 RT 换新；短生命周期测试令牌按 1/4（至少 120 秒）提前续期。
+            val lead = (ttl / 4L).coerceIn(120L, 14_400L)
             return AccountSession(response.requiredText("access_token"), response.text("refresh_token") ?: previous?.refresh,
-                expiry, loginTime, id, account.requiredText("username"))
+                expiry, loginTime, id, account.requiredText("username"), expiry - lead)
         }
     }
 }
@@ -41,22 +53,29 @@ internal fun readSession(secrets: SecretStore, profile: ServerProfile): AccountS
     if (!raw.startsWith("{")) return AccountSession(raw, null,
         secrets.read("expiry-${profile.id}")?.toLongOrNull(), secrets.read("login-time-${profile.id}")?.toLongOrNull() ?: 0)
     val saved = parseObject(raw)
-    if (saved.text("origin") != profile.url || saved.text("fingerprint") != profile.fingerprint) return null
+    val savedOrigin = saved.text("origin")?.let { runCatching { normalizeOrigin(it) }.getOrDefault(it) }
+    val profileOrigin = runCatching { normalizeOrigin(profile.url) }.getOrDefault(profile.url)
+    if (savedOrigin != profileOrigin || saved.text("fingerprint") != profile.fingerprint) return null
     return AccountSession(saved.requiredText("access_token"), saved.text("refresh_token"), saved.integer("expires_at"),
-        saved.integer("login_time") ?: 0, saved.requiredText("account_id"), saved.requiredText("username"))
+        saved.integer("login_time") ?: 0, saved.requiredText("account_id"), saved.requiredText("username"),
+        saved.integer("refresh_after"))
 }
 
 internal fun Throwable.credentialRejected() = noticeFor(this).code in setOf("unauthorized", "unauthenticated", "invalid_credentials")
 
 internal suspend fun BackendClient.verifySession(profile: ServerProfile, saved: AccountSession, now: Long): AccountSession {
     val refresh = saved.refresh
-    if (refresh == null || saved.expiry == null || saved.expiry > now + 120) {
+    val proactiveDeadline = saved.refreshAfter ?: saved.expiry?.let { exp ->
+        val lead = if (saved.loginTime > 0 && exp - saved.loginTime / 1000 >= 7_200L) 1_800L else 120L
+        exp - lead
+    }
+    if (refresh == null || proactiveDeadline == null || proactiveDeadline > now) {
         try {
             if (profile.source != IdentitySource.Official && saved.expiry != null && saved.expiry <= now) throw InputFailure("unauthorized")
             val account = request(profile, "GET", "/v0/account", token = saved.access)
             val id = account.requiredText("account_id")
             if (saved.accountId != null && saved.accountId != id) throw InputFailure("identity_changed")
-            return AccountSession(saved.access, refresh, saved.expiry, saved.loginTime, id, account.requiredText("username"))
+            return AccountSession(saved.access, refresh, saved.expiry, saved.loginTime, id, account.requiredText("username"), saved.refreshAfter)
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (error: Exception) { if (refresh == null || !error.credentialRejected()) throw error }
     }

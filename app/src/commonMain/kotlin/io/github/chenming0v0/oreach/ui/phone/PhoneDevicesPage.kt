@@ -9,11 +9,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,11 +56,10 @@ fun PhoneDevicesPage(state: PhoneUiState, enterFromDetail: Boolean = false) {
     val all = state.visibleDevices()
     val filterLabel = state.filters.firstOrNull { it.first == state.filter }?.second ?: "全部设备"
     val scroll = androidx.compose.foundation.rememberScrollState()
-    LoadDevicePages(state.snapshot, state.actions, scroll, state.tab == PhoneTab.Devices && state.detailId == null) { source ->
-        when (state.filter) { "all" -> true; "server" -> source.startsWith("server:"); else -> source == state.filter }
-    }
+    // 其他账号的后续页也可能补全当前卡片的标签、名称和可用来源。
+    LoadDevicePages(state.snapshot, state.actions, scroll, state.tab == PhoneTab.Devices && state.detailId == null)
     PhonePageColumn(scroll) {
-        LargeTitle("可控设备", deviceReturnEntry(0, enterFromDetail)) {
+        LargeTitle("我的设备", deviceReturnEntry(0, enterFromDetail)) {
             if (all.isNotEmpty()) {
                 Box(Modifier.guide(GuideTargetIds.HOME_FILTER)) { PillButton(filterLabel, "devices", onClick = { state.push(PhoneModal.FilterPick()) }) }
             }
@@ -64,10 +67,17 @@ fun PhoneDevicesPage(state: PhoneUiState, enterFromDetail: Boolean = false) {
         if (all.isEmpty()) {
             EmptyDeviceHero(state, deviceReturnEntry(1, enterFromDetail))
         } else {
-            val list = all.filter { state.matchFilter(it) }.sortedByDescending { it.local }
+            if (state.deviceQuery.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    PText("搜索：${state.deviceQuery}", PhoneType.caption, c.onSurface2, Modifier.weight(1f),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    DialogLink("清除") { state.deviceQuery = "" }
+                }
+            }
+            val list = state.searchDevices(state.deviceQuery, all).filter(state::matchFilter).sortedByDescending { it.local }
             if (list.isEmpty()) {
                 PText(
-                    "“$filterLabel”下暂时没有设备",
+                    if (state.deviceQuery.isEmpty()) "“$filterLabel”下暂时没有设备" else "“$filterLabel”下没有匹配的设备",
                     PhoneType.caption,
                     c.onSurface2,
                     deviceReturnEntry(1, enterFromDetail).fillMaxWidth().padding(top = 40.dp),
@@ -176,7 +186,7 @@ private fun DeviceSection(
     if (collapsed) return
     Column(deviceReturnEntry(index + 1, enterFromDetail), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         items.forEachIndexed { cardIndex, device ->
-            key(device.id) { DeviceCard(state, device, cardIndex, device.id == guideId, enterFromDetail) }
+            key(device.memberKeys) { DeviceCard(state, device, cardIndex, device.id == guideId, enterFromDetail) }
         }
     }
 }
@@ -184,22 +194,23 @@ private fun DeviceSection(
 @Composable
 private fun DeviceCard(state: PhoneUiState, device: PhoneDevice, index: Int, guided: Boolean, enterFromDetail: Boolean) {
     val c = OreachTheme.colors
-    val controlled = state.session?.deviceId == device.id
+    val controlled = device.showsSession(state.session)
     val fromDetail = remember { enterFromDetail }
-    val entrance = if (fromDetail) Modifier else Modifier.prototypeEnter(index, PrototypeEnter.ListItem, device.id)
+    val entrance = if (fromDetail) Modifier else Modifier.prototypeEnter(index, PrototypeEnter.ListItem, device.memberKeys)
     Pressable(
         (if (guided) Modifier.guide(GuideTargetIds.HOME_DEVICE_CARD) else Modifier)
-            .then(entrance).fillMaxWidth().height(96.dp).clip(RoundedCornerShape(20.dp)).background(c.surface),
+            .then(entrance).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.surface),
         scale = 0.93f,
         enabled = !device.local,
-        onClick = { state.openDevice(device.id) },
+        onClick = { state.openDevice(device.id, expected = device) },
     ) { pressed ->
         val thumbnailScale by animateFloatAsState(
             if (pressed && !device.shot && !LocalPrototypeMotion.current.reduced) 1.06f else 1f,
             tween(800, easing = OreachMotion.out), label = "device-thumbnail-press",
         )
-        Row(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().weight(0.42f).clip(RoundedCornerShape(0.dp)).background(Color(0xFF0A1230))) {
+        // 由右侧名称和可换行的标签撑开卡片，缩略图跟随最终高度。
+        Box(Modifier.matchParentSize()) {
+            Box(Modifier.fillMaxWidth(0.42f).fillMaxHeight().clip(RoundedCornerShape(0.dp)).background(Color(0xFF0A1230))) {
                 Box(Modifier.fillMaxSize().graphicsLayer {
                     alpha = if (device.online) 1f else 0.5f
                     scaleX = thumbnailScale
@@ -211,47 +222,52 @@ private fun DeviceCard(state: PhoneUiState, device: PhoneDevice, index: Int, gui
                     DeviceOnlineBadge(device, controlled)
                 }
             }
-            Row(
-                Modifier.fillMaxSize().weight(0.58f).padding(start = 18.dp, end = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    PText(
-                        device.name, PhoneType.cardTitle, if (device.online) c.onSurface else c.onSurface2,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                    Row(if (guided) Modifier.guide(GuideTargetIds.HOME_DEVICE_META) else Modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val badgeColor = if (device.platform == "windows" && device.online) c.primary else c.off
-                        Box(
-                            Modifier.size(22.dp).clip(RoundedCornerShape(6.dp)).background(badgeColor),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (device.platform == "unknown") {
-                                PhoneIcon("devices", 14.dp, Color.White)
-                            } else if (device.platform == "windows") {
-                                PhoneIcon("win", 14.dp, Color.White, 1.8f)
-                            } else {
-                                AndroidMark(14.dp, Color.White, badgeColor)
-                            }
-                        }
-                        if (device.local) PhoneTag("本机", c.primary)
-                        val tags = device.via.filter { state.srcOk(it) }
-                            .map { key -> if (key.startsWith("server:")) SourceKind.Server else if (key == "ts") SourceKind.Tailscale else SourceKind.Official }
-                            .distinct()
-                        tags.forEach { kind ->
-                            PhoneTag(
-                                kind.short,
-                                sourceColor(kind, c),
-                            )
-                        }
-                    }
-                }
-                if (!device.local) Box(Modifier.padding(start = 6.dp, end = 8.dp), contentAlignment = Alignment.Center) {
-                    ChevronRight(20.dp, c.onSurface3)
-                }
+        }
+        Row(
+            Modifier.align(Alignment.CenterEnd).fillMaxWidth(0.58f).heightIn(min = 96.dp)
+                .padding(start = 18.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                PText(
+                    device.name, PhoneType.cardTitle, if (device.online) c.onSurface else c.onSurface2,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                PhoneDeviceTags(state.snapshot, device,
+                    if (guided) Modifier.guide(GuideTargetIds.HOME_DEVICE_META) else Modifier, showPlatform = true)
+            }
+            if (!device.local) Box(Modifier.padding(start = 6.dp, end = 8.dp), contentAlignment = Alignment.Center) {
+                ChevronRight(20.dp, c.onSurface3)
             }
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun PhoneDeviceTags(snapshot: UiSnapshot, device: PhoneDevice, modifier: Modifier = Modifier, showPlatform: Boolean = false) {
+    val c = OreachTheme.colors
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+        if (showPlatform) {
+            val badgeColor = if (device.os == DeviceOs.Windows && device.online) c.primary else c.off
+            Box(Modifier.size(22.dp).clip(RoundedCornerShape(6.dp)).background(badgeColor),
+                contentAlignment = Alignment.Center) {
+                when (device.os) {
+                    DeviceOs.Unknown -> PhoneIcon("devices", 14.dp, Color.White)
+                    DeviceOs.Windows -> PhoneIcon("win", 14.dp, Color.White, 1.8f)
+                    DeviceOs.Android -> AndroidMark(14.dp, Color.White, badgeColor)
+                }
+            }
+        }
+        if (device.local) PhoneTag("本机", c.primary)
+        device.via.distinct().forEach { PhoneDeviceSourceTag(snapshot, it) }
+    }
+}
+
+@Composable
+internal fun PhoneDeviceSourceTag(snapshot: UiSnapshot, key: String, label: String? = null) {
+    PhoneTag(label ?: snapshot.phoneTagLabel(key), sourceColor(phoneSourceKind(key), OreachTheme.colors))
 }
 
 @Composable
@@ -272,7 +288,13 @@ private fun DeviceOnlineBadge(device: PhoneDevice, controlled: Boolean) {
             .clip(RoundedCornerShape(11.dp)).background(Color.Black.copy(alpha = 0.5f)).padding(start = 6.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             Box(Modifier.size(7.dp).clip(RoundedCornerShape(4.dp)).background(if (controlled) c.primary else Color(0xFF3EE07F)))
-            PText(if (controlled) "连接中" else "在线", PhoneType.micro, Color.White, maxLines = 1)
+            val label = when {
+                controlled -> "连接中"
+                !device.local && device.profileId == TAILSCALE_IDENTITY -> "组网在线"
+                !device.local && !device.canRequestControl -> "远控未就绪"
+                else -> "在线"
+            }
+            PText(label, PhoneType.micro, Color.White, maxLines = 1)
         }
     }
 }

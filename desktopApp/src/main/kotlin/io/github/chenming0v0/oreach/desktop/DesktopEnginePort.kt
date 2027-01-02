@@ -5,6 +5,9 @@ import io.github.chenming0v0.oreach.EnginePort
 import io.github.chenming0v0.oreach.ffi.Engine
 import java.nio.file.Path
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -16,9 +19,13 @@ internal class DesktopEnginePort private constructor(
 ) : EnginePort {
     private val monitor = Object()
     private val shutdownGate = Any()
+    private val recovery = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    override val connectivityRestored = recovery.asSharedFlow()
     private var closing = false
     private var closed = false
     private var calls = 0
+
+    fun resumeConnectivity() { recovery.tryEmit(Unit) }
     override var tailscaleConfigured: Boolean = false
         private set
     var platformNotices: List<String> = emptyList()

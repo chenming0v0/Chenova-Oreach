@@ -12,6 +12,7 @@ use std::{
 pub(crate) struct Identity {
     pub runtime: Arc<Runtime>,
     pub generation: u64,
+    pub local_id: String,
     pub peer_id: String,
     pub peer_name: String,
     pub peer_ip: IpAddr,
@@ -44,6 +45,12 @@ impl Identity {
         let identity = Self {
             runtime,
             generation,
+            local_id: snapshot
+                .self_node
+                .as_ref()
+                .ok_or_else(Error::unavailable)?
+                .id
+                .clone(),
             peer_id: peer.id.clone(),
             peer_name: peer.name.clone(),
             peer_ip: source.ip(),
@@ -60,28 +67,29 @@ impl Identity {
         }
         Ok(())
     }
-    fn check_snapshot(&self, s: &oreach_tunnel::Snapshot) -> Result<()> {
+    pub(super) fn check_snapshot(&self, s: &oreach_tunnel::Snapshot) -> Result<()> {
         self.check_generation()?;
-        let peer = s.peers.iter().find(|p| {
-            p.id == self.peer_id
-                && p.online
-                && p.addresses
-                    .iter()
-                    .any(|a| a.parse::<IpAddr>().ok() == Some(self.peer_ip))
-        });
-        if !s.logged_in
+        let peer = crate::tailnet_reference::remote_peer(s, &self.peer_id)
+            .map_err(|_| Error::new("identity_changed", "已批准Tailnet节点或peer已失效"))?;
+        self.runtime
+            .bindings
+            .require_remote(s, peer, self.generation)?;
+        if !s.self_node.as_ref().is_some_and(|n| n.id == self.local_id)
             || !s
                 .local_addresses
                 .iter()
                 .any(|a| a.parse::<IpAddr>().ok() == Some(self.local_ip))
-            || peer.is_none()
+            || !peer
+                .addresses
+                .iter()
+                .any(|a| a.parse::<IpAddr>().ok() == Some(self.peer_ip))
         {
             return Err(Error::new(
                 "identity_changed",
                 "已批准Tailnet节点或peer已失效",
             ));
         }
-        if self.same_account_only.load(Ordering::Acquire) && !peer.is_some_and(|p| p.same_account) {
+        if self.same_account_only.load(Ordering::Acquire) && !peer.same_account {
             return Err(Error::new(
                 "permission_denied",
                 "此线路仅支持同一 Tailscale 账号的设备",

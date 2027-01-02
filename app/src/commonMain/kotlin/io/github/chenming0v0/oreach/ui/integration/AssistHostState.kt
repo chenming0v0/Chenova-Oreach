@@ -15,6 +15,7 @@ internal fun ControlProfile.assistOwner() = AssistOwner(profileId, accountId, de
 /** 邀请与展示编号分开管理。切换身份时丢弃整个状态，包括尚未返回的请求。 */
 internal class AssistHostState(
     val owner: AssistOwner,
+    val registrationExpiresAt: Long? = null,
     private val send: (UiAction.IssueAssistCode, (UiResult) -> Unit) -> Unit,
 ) {
     var publicId by mutableStateOf<String?>(null)
@@ -22,51 +23,80 @@ internal class AssistHostState(
     var mode by mutableStateOf(AssistMode.Temporary)
         private set
     var automatic by mutableStateOf(true)
+    var checked by mutableStateOf(false)
+        private set
     var busy by mutableStateOf(false)
+        private set
+    var error by mutableStateOf<String?>(null)
         private set
     var invitation by mutableStateOf<AssistCode?>(null)
         private set
     private var session: String? = null
     private var retired = false
+    private var nowSeconds = 0L
 
     fun retire() {
         retired = true
+        checked = false
+        busy = false
+        error = null
         invitation = null
         publicId = null
     }
 
     fun request(disable: Boolean, custom: String? = null, customOnly: Boolean = false) {
-        if (retired || busy) return
+        if (retired || busy || (!disable && checked && invitation == null)) return
+        val wasChecked = checked
         busy = true
-        if (disable) invitation = null
-        send(UiAction.IssueAssistCode(owner.profile, disable, custom, customOnly, owner)) { result ->
+        checked = !disable
+        error = null
+        // 关闭会先撤销本机邀请，换码也可能已在服务器生效。失败时只回滚开关，不恢复旧码。
+        invitation = null
+        session = null
+        send(UiAction.IssueAssistCode(owner.profile, disable, custom, customOnly, owner, registrationExpiresAt)) { result ->
+            if (retired) return@send
             busy = false
-            if (!retired && !disable && result is UiResult.Completed) {
-                val issued = result.assistCode ?: return@send
-                publicId = issued.assistId
-                mode = when {
-                    issued.customOnly -> AssistMode.Custom
-                    issued.custom != null -> AssistMode.Both
-                    else -> AssistMode.Temporary
+            if (disable && result is UiResult.Completed) return@send
+            val issued = (result as? UiResult.Completed)?.assistCode
+            if (disable || issued?.assistId == null || issued.expiresAt <= nowSeconds) {
+                checked = wasChecked
+                val reason = (result as? UiResult.Unavailable)?.reason ?: "未收到有效的协助凭证。"
+                error = when {
+                    disable -> "关闭未确认，请重试关闭。$reason"
+                    wasChecked -> "换码未确认，请先关闭协助。$reason"
+                    else -> reason
                 }
-                invitation = issued
+                return@send
             }
+            publicId = issued.assistId
+            mode = when {
+                issued.customOnly -> AssistMode.Custom
+                issued.custom != null -> AssistMode.Both
+                else -> AssistMode.Temporary
+            }
+            invitation = issued
         }
     }
 
     fun update(snapshot: UiSnapshot, profile: ControlProfile) {
+        if (retired) return
+        nowSeconds = snapshot.nowMillis / 1000
         if (publicId == null) publicId = snapshot.account.servers[owner.profile]?.devices
-            ?.firstOrNull { it.id == owner.device }?.assistId
+            ?.firstOrNull { it.profileId == owner.profile && it.id == owner.device }?.assistId
+        val previous = invitation ?: return
         val current = snapshot.media.authorization
         if (current?.role == MediaRole.Host && current.profileId == owner.profile && profile.sessions.any {
                 it.id == current.sessionId && it.assisted && it.target.deviceId == owner.device
             }) session = current.sessionId
-        val previous = invitation ?: return
         if (session != null && !snapshot.media.retainsResources && !snapshot.hostProtected) {
             session = null
             invitation = null
+            checked = false
             if (automatic) request(false, previous.custom, previous.customOnly)
-        } else if (session == null && previous.expiresAt <= snapshot.nowMillis / 1000) invitation = null
+        } else if (session == null && previous.expiresAt <= nowSeconds) {
+            invitation = null
+            checked = false
+        }
     }
 }
 
@@ -74,9 +104,11 @@ internal fun AssistHostState?.reconcileHost(snapshot: UiSnapshot,
     send: (UiAction.IssueAssistCode, (UiResult) -> Unit) -> Unit): AssistHostState? {
     val profile = snapshot.hostProfile()
     val next = profile?.assistOwner()
-    if (this?.owner != next) this?.retire()
+    // 设备凭据有效期在登记时固定，续租只变更 leaseExpiresAt。重新登记会丢弃引擎中的旧邀请。
+    val retained = this?.takeIf { it.owner == next && it.registrationExpiresAt == profile?.expiresAt }
+    if (retained == null) this?.retire()
     if (profile == null || next == null) return null
-    val state = this?.takeIf { it.owner == next } ?: AssistHostState(next, send)
+    val state = retained ?: AssistHostState(next, profile.expiresAt, send)
     state.update(snapshot, profile)
     return state
 }

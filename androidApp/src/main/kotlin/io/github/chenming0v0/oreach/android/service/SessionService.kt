@@ -31,26 +31,45 @@ class SessionService : Service() {
         val requested = intent?.getLongExtra(EXTRA_TOKEN, -1L) ?: -1L
         val restarting = intent == null && app.runtimeOwner.enabled
         if (!restarting && !controller.ownsService(requested)) {
-            if (token < 0) stopSelf(startId)
+            if (token < 0) {
+                if (requested >= 0) enterForeground()
+                leave(startId)
+            }
             return START_NOT_STICKY
         }
         if (restarting && app.runtimeOwner.prerequisiteFailure() != null) {
+            enterForeground()
             app.runtimeOwner.serviceLost()
-            stopSelf()
+            leave()
             return START_NOT_STICKY
         }
         if (requested >= 0) token = requested
-        try {
-            ServiceCompat.startForeground(this, NOTIFICATION, notification(this, app.runtimeOwner.enabled),
-                if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0)
-            if (restarting) app.runtimeOwner.restore() else controller.foregroundReady(token)
-        } catch (_: RuntimeException) {
+        if (!enterForeground()) {
             controller.foregroundFailed(token)
             app.runtimeOwner.serviceLost()
-            stopSelf()
+            leave()
             return START_NOT_STICKY
         }
+        if (restarting) {
+            token = controller.adoptService()
+            app.runtimeOwner.restore()
+        } else {
+            controller.foregroundReady(token)
+        }
         return if (app.runtimeOwner.enabled) START_STICKY else START_NOT_STICKY
+    }
+
+    private fun enterForeground(): Boolean = try {
+        ServiceCompat.startForeground(this, NOTIFICATION, notification(this, app.runtimeOwner.enabled),
+            if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0)
+        true
+    } catch (_: RuntimeException) {
+        false
+    }
+
+    private fun leave(startId: Int? = null) {
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        if (startId != null) stopSelf(startId) else stopSelf()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

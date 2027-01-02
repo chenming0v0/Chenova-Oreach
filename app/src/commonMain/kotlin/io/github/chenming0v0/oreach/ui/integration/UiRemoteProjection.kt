@@ -5,27 +5,106 @@ import io.github.chenming0v0.oreach.domain.*
 import io.github.chenming0v0.oreach.ui.session.*
 import kotlin.math.roundToInt
 
+private fun UiSnapshot.remoteSource(profileId: String?, tailnet: Boolean) = when {
+    tailnet -> RemoteSource.TAILSCALE
+    account.profiles.any { it.id == profileId && it.source == IdentitySource.Official } -> RemoteSource.OFFICIAL
+    else -> RemoteSource.SERVER
+}
+
+/** 连接和媒体分别发布。媒体首帧只能归属本次认证的对端，不能复用上次会话的名称或协助编号。 */
+internal fun ConnectionState.authenticatedDeviceFor(auth: MediaAuthorization): SavedDevice? = authenticatedPeer?.takeIf {
+    auth.source == MediaAuthorizationSource.ControlPlane && it.sessionId == auth.sessionId &&
+        it.deviceId == auth.peerDeviceId && it.device.id == auth.peerDeviceId && it.device.profileId == auth.profileId
+}?.device
+
+/** 来源切换只影响卡片名称和平台。授权、线路和重试仍绑定实际连接的设备键。 */
+private fun UiSnapshot.remoteDisplay(device: SavedDevice): UiDevice? {
+    if (device.assistId != null || !matchesPartnerOwner(device)) return null
+    val key = device.trustKey
+    return deviceRows().singleOrNull { !it.local && key in it.memberKeys }
+}
+
+internal fun UiSnapshot.pendingRemoteInfo(): RemoteSessionInfo {
+    val device = requireNotNull(remotePendingConnection).device
+    val source = remoteSource(device.profileId, device.profileId == TAILSCALE_IDENTITY)
+    val target = remoteDisplay(device)
+    return RemoteSessionInfo(target?.displayName ?: device.name, device.id, RemotePath(source.label, "等待实际路径", source),
+        targetPlatform = target?.platform ?: "unknown")
+}
+
+private const val FRAME_TIMEOUT = "等待远程画面超时，请检查对端的屏幕共享状态和双方网络后重试。"
+
+/** 设备连接可由快捷入口或手选线路发起，两者都不要求邀请。 */
+private fun deviceFailure(code: String?, message: String, tailnet: Boolean = false): String = when (code) {
+    "timeout" -> if (tailnet) "连接超时，请确认双方 Tailscale 在线，且对端已打开辰夕易达。"
+        else "连接超时，请确认对端已打开辰夕易达，并检查双方网络和防火墙后重试。"
+    "identity_changed" -> "目标设备身份已变化，已停止连接。请返回设备列表核对目标。"
+    else -> message
+}
+
+internal fun UiResult.Unavailable.deviceConnectionFailure(): String = deviceFailure(code, reason)
+
+internal fun UiSnapshot.deviceConnectionFailure(): String? =
+    if (media.notice != null) remoteConnectionStatus()
+    else connection.notice?.let { deviceFailure(it.code, it.message, connection.selectedDevice?.profileId == TAILSCALE_IDENTITY) }
+
+internal fun UiSnapshot.pendingConnectionStatus(): String {
+    val pending = remotePendingConnection ?: return remoteConnectionStatus()
+    val tailnet = pending.device.profileId == TAILSCALE_IDENTITY
+    if (pending.failure != null) return when {
+        pending.failureCode == "timeout" && pending.awaitingFrame -> FRAME_TIMEOUT
+        pending.failureCode == "timeout" && !pending.submitted -> "准备连接或查询设备线路超时，请检查网络后重试。"
+        else -> deviceFailure(pending.failureCode, pending.failure, tailnet)
+    }
+    return when {
+        connection.phase == LinkPhase.Stopping -> "正在结束上一次连接"
+        connection.phase == LinkPhase.Unknown -> "正在准备连接"
+        pending.submitted -> connection.activity ?: connection.phase.label
+        tailnet && (!tailscale.ready || tailscale.busy) -> "正在准备 Tailscale 连接"
+        connection.routesBusy -> "正在查询设备线路"
+        else -> "正在连接设备"
+    }
+}
+
+internal fun UiSnapshot.remoteConnectionStatus(): String = when {
+    media.notice?.code == "timeout" -> if (!media.firstFrame) FRAME_TIMEOUT else "远程会话超时，请检查双方网络后重试。"
+    media.notice != null -> media.notice.message
+    media.stopping || media.stopBusy -> MediaPhase.Stopping.label
+    media.phase == MediaPhase.Streaming && !media.firstFrame -> MediaPhase.WaitingForFrame.label
+    else -> media.phase.label
+}
+
 internal fun UiSnapshot.remoteInfo(): RemoteSessionInfo {
     val auth = requireNotNull(media.authorization)
-    val current = connection.routes.routes.firstOrNull { it.id == auth.routeId }
-    val source = when {
-        auth.source == MediaAuthorizationSource.Tailscale -> RemoteSource.TAILSCALE
-        account.profiles.any { it.id == auth.profileId && it.source == IdentitySource.Official } -> RemoteSource.OFFICIAL
-        else -> RemoteSource.SERVER
+    val source = remoteSource(auth.profileId, auth.source == MediaAuthorizationSource.Tailscale)
+    val routes = connection.routes.routes.filter { route ->
+        route.targetDeviceId == auth.peerDeviceId && route.grant == SessionPurpose.RemoteControl.wire &&
+            when (route.source) {
+                RouteSource.Tailscale -> source == RemoteSource.TAILSCALE && route.profileId == null
+                RouteSource.Official, RouteSource.SelfHosted -> source != RemoteSource.TAILSCALE && route.profileId == auth.profileId
+                RouteSource.Direct -> false
+            }
     }
-    val peer = connection.authenticatedPeer?.device?.takeIf { it.id == auth.peerDeviceId && it.profileId == auth.profileId }
+    val current = routes.singleOrNull { it.id == auth.routeId }
+    val active = connection.takeIf {
+        it.activeRouteId == auth.routeId && (it.sessionId == null || it.sessionId == auth.sessionId) &&
+            (it.peerDeviceId == null || it.peerDeviceId == auth.peerDeviceId) &&
+            (it.activeProfileId == null || it.activeProfileId == auth.profileId)
+    }
+    val peer = connection.authenticatedDeviceFor(auth)
+    val target = remoteDisplay(peer ?: auth.targetDevice())
     val tailnetPath = remoteTailnetPath()
-    val transportLabel = if (source == RemoteSource.TAILSCALE) tailnetPath?.label else when (connection.activePath.takeIf { connection.activeRouteId == auth.routeId }) {
+    val transportLabel = if (source == RemoteSource.TAILSCALE) tailnetPath?.label else when (active?.activePath) {
         "tailcat" -> "临时 Tailscale"
         "direct", "direct-quic" -> "打洞直连"
         "relay", "relay-quic" -> "中转"
         else -> null
     }
-    return RemoteSessionInfo(peer?.name ?: auth.tailnet?.peerName ?: auth.peerDeviceId, auth.peerDeviceId,
-        RemotePath(current?.name ?: connection.activeRouteName ?: source.label,
+    return RemoteSessionInfo(target?.displayName ?: peer?.name ?: auth.tailnet?.peerName ?: auth.peerDeviceId, auth.peerDeviceId,
+        RemotePath(current?.name ?: active?.activeRouteName ?: source.label,
             if (source == RemoteSource.TAILSCALE) tailnetPath?.label ?: "等待实际路径"
-            else connection.activePath ?: current?.path ?: "等待实际路径", source, confirmedTransportLabel = transportLabel),
-        lines = connection.routes.routes.filter { it.targetDeviceId == auth.peerDeviceId && it.grant == SessionPurpose.RemoteControl.wire }.map { route ->
+            else active?.activePath ?: current?.path ?: "等待实际路径", source, confirmedTransportLabel = transportLabel),
+        lines = routes.map { route ->
             val samples = listOfNotNull(route.latency, account.servers[route.profileId]?.latency,
                 connection.latency?.takeIf { it.routeId == route.id && it.sessionId == auth.sessionId },
                 tailscale.peers.firstOrNull { route.source == RouteSource.Tailscale && it.id == auth.peerDeviceId }?.latency)
@@ -45,26 +124,28 @@ internal fun UiSnapshot.remoteInfo(): RemoteSessionInfo {
                 latencyTarget = if (sample?.target == LatencyTarget.Device) RemoteLatencyTarget.DEVICE else RemoteLatencyTarget.SERVER,
                 measurementState = status)
         }, lineId = auth.routeId, relay = if (source == RemoteSource.TAILSCALE) tailnetPath?.relayed == true
-            else connection.activeRouteId == auth.routeId && connection.activePath in listOf("relay", "relay-quic"),
-        streamConfiguration = media.streamConfiguration, nextLineId = connection.routes.selectedId,
-        display = media.currentTelemetry()?.display)
+            else active?.activePath in listOf("relay", "relay-quic"),
+        streamConfiguration = media.streamConfiguration,
+        nextLineId = connection.routes.selectedId?.takeIf { id -> routes.any { it.id == id } },
+        display = media.currentTelemetry()?.display, targetPlatform = target?.platform ?: "unknown")
 }
 internal fun UiSnapshot.remoteRuntime(presentation: UiRemotePresentation, elapsedSeconds: Long): RemoteRuntimeState = RemoteRuntimeState(
     active = streaming, watchOnly = !inputAllowed,
     volumePercent = media.platform.volume.takeIf { media.platform.volumeAvailable },
     fullscreen = media.platform.fullscreen, minimized = presentation.minimized,
     stopping = media.stopping || media.stopBusy, ended = !media.retainsResources,
-    elapsedSeconds = elapsedSeconds, pointerCaptured = presentation.pointerCaptured.takeIf { presentation.size != null && presentation.input.relativePointer },
-    error = media.notice?.message,
+    elapsedSeconds = if (streaming) elapsedSeconds else 0L,
+    pointerCaptured = presentation.pointerCaptured.takeIf { presentation.size != null && presentation.input.relativePointer },
+    error = media.notice?.let { remoteConnectionStatus() },
 )
 /** 显示器尺寸用于标注是否跟随被控端，统计保留实际接收尺寸；码率及 RTT 均来自当前媒体流。 */
 internal fun UiSnapshot.remoteStatistics(): RemoteStatistics {
-    val telemetry = media.currentTelemetry()
-    val playing = telemetry?.takeIf { media.canPresent && !media.stopBusy }
+    if (!streaming || media.stopBusy) return RemoteStatistics()
+    val playing = media.currentTelemetry()
     return RemoteStatistics(framesPerSecond = media.presentedFramesPerSecond(),
         bitrateMbps = playing?.bitrateMbps, roundTripMs = playing?.roundTripMs,
         packetLossPercent = playing?.packetLossPercent, resolution = playing?.resolution,
-        transport = telemetry?.transport?.let { transport ->
+        transport = playing?.transport?.let { transport ->
             if (transport == "Tailscale") "$transport · ${remoteTailnetPath()?.label ?: "路径待确认"}" else transport
         })
 }

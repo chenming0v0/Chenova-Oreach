@@ -321,7 +321,7 @@ fun DTag(text: String, color: Color) {
             .padding(horizontal = 7.dp),
         contentAlignment = Alignment.Center,
     ) {
-        DTxt(text, color = color, size = 11.5.sp, weight = FontWeight.Medium, maxLines = 1)
+        DTxt(text, color = color, size = 11.5.sp, weight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

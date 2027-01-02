@@ -15,6 +15,23 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.*
 
 class DeviceRevocationModelsTest {
+    private data class Row(val local: Boolean, val via: List<String>, val members: Set<String>)
+
+    // 两份本机登记共享一张卡。两台服务器的同名短编号远端仍须分别保留。
+    private fun assertRegistrationsIntact(snapshot: UiSnapshot, rows: List<Row>) {
+        fun key(id: String, source: String) = SavedDevice(id, "", source).trustKey
+        val expected = setOf(
+            Row(true, listOf("server:a", "server:b"), setOf(key("local", "a"), key("local", "b"))),
+            Row(false, listOf("server:a"), setOf(revocationKey)),
+            Row(false, listOf("server:b"), setOf(key("same", "b"))),
+        )
+        val registrations = snapshot.projectDevices()
+        assertEquals(4, registrations.size)
+        assertEquals(expected.flatMap { it.members }.toSet(), registrations.map { it.key }.toSet())
+        assertEquals(3, rows.size)
+        assertEquals(expected, rows.toSet())
+    }
+
     @Test fun phoneCancelDoesNotDispatchAndFailureCanRetryWithoutHidingDevices() = runTest {
         val actions = RevocationActions()
         val state = PhoneUiState(this, actions).apply { applySnapshot(actions.state.value) }
@@ -30,7 +47,7 @@ class DeviceRevocationModelsTest {
         assertEquals(1, actions.calls.size)
         assertTrue(assertIs<UiAction.RevokeDevice>(actions.calls.single()).userConfirmed)
         assertNotNull(modal.error); assertFalse(modal.closing); assertFalse(modal.pending)
-        assertEquals(4, state.devices.size)
+        assertRegistrationsIntact(state.snapshot, state.devices.map { Row(it.local, it.via, it.memberKeys) })
         actions.reply = { action ->
             val request = assertIs<UiAction.RevokeDevice>(action)
             actions.state.value = actions.state.value.afterRevocation(request.target)
@@ -59,7 +76,8 @@ class DeviceRevocationModelsTest {
         assertEquals(1, actions.calls.size)
         assertTrue(assertIs<UiAction.RevokeDevice>(actions.calls.single()).userConfirmed)
         assertNotNull(modal.error); assertTrue(modal.visible); assertFalse(modal.busy)
-        assertEquals(4, model.devices.size); assertTrue(model.hiddenDevices.isEmpty())
+        assertRegistrationsIntact(model.snapshot, model.devices.map { Row(it.local, it.via, it.memberKeys) })
+        assertTrue(model.hiddenDevices.isEmpty())
         actions.reply = { action ->
             actions.state.value = actions.state.value.afterRevocation(assertIs<UiAction.RevokeDevice>(action).target)
             UiResult.Completed("服务器已确认撤销此设备。")
@@ -130,6 +148,7 @@ class DeviceRevocationModelsTest {
         val d = assertIs<RevokeDeviceModal>(desktop.modals.last())
         phone.confirmDeviceRevocation(p); desktop.confirmDeviceRevocation(d); runCurrent()
         assertFalse(p.closing); assertTrue(d.visible)
-        assertEquals(4, phone.devices.size); assertEquals(4, desktop.devices.size)
+        assertRegistrationsIntact(phone.snapshot, phone.devices.map { Row(it.local, it.via, it.memberKeys) })
+        assertRegistrationsIntact(desktop.snapshot, desktop.devices.map { Row(it.local, it.via, it.memberKeys) })
     }
 }

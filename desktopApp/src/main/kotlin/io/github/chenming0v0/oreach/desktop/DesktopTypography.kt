@@ -3,20 +3,13 @@
 package io.github.chenming0v0.oreach.desktop
 
 import androidx.compose.ui.text.font.FontFamily
-import io.github.chenming0v0.oreach.ui.theme.OreachType
 import java.awt.GraphicsEnvironment
 import java.util.Locale
 
-/** 与原型 tokens.css / components.css 相同的优先级，仅选已安装的系统字体。 */
-internal fun desktopPrototypeTypography(
+/** 正文使用共享主题内置字体，只有等宽内容按 Windows 字体可用性选择。 */
+internal fun desktopMonospace(
     installedFamilies: List<String> = GraphicsEnvironment.getLocalGraphicsEnvironment()
         .getAvailableFontFamilyNames(Locale.ENGLISH).toList(),
-): OreachType {
-    fun family(preferred: List<String>, fallback: FontFamily): FontFamily = preferred
-        .firstNotNullOfOrNull { name -> installedFamilies.firstOrNull { it.equals(name, ignoreCase = true) } }
-        ?.let { FontFamily(it) } ?: fallback
-    return OreachType(
-        fontFamily = family(listOf("MiSans", "MiSans VF", "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei"), FontFamily.SansSerif),
-        monospace = family(listOf("JetBrains Mono", "Cascadia Mono", "Consolas"), FontFamily.Monospace),
-    )
-}
+): FontFamily = listOf("JetBrains Mono", "Cascadia Mono", "Consolas")
+    .firstNotNullOfOrNull { name -> installedFamilies.firstOrNull { it.equals(name, ignoreCase = true) } }
+    ?.let { FontFamily(it) } ?: FontFamily.Monospace

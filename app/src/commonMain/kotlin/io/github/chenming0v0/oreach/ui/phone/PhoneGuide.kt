@@ -30,9 +30,9 @@ internal class PhoneGuideScenes(private val state: PhoneUiState) {
         if (state.top()?.closing == false) return
         val modal = when (scene) {
             GuideScene.LOGIN -> PhoneModal.LoginPick()
-            GuideScene.PICK_ROUTE -> state.detailId?.let { id ->
-                state.devices.firstOrNull { it.id == id && it.online && state.session?.deviceId != id }?.let {
-                    PhoneModal.ConnectRoute(id, DeviceMode.Control, state.defaultPick(id))
+            GuideScene.PICK_ROUTE -> state.currentDetail()?.takeIf { it.canRequestControl && !it.showsSession(state.session) }?.let { row ->
+                state.resolveDevice(row.id)?.let { target ->
+                    PhoneModal.ConnectRoute(row.id, DeviceMode.Control, state.defaultPick(row.id)).also { it.target = target }
                 }
             }
             GuideScene.ROUTE -> PhoneModal.RoutePick()

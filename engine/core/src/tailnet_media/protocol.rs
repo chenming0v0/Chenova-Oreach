@@ -23,6 +23,10 @@ pub(crate) struct Context {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Message {
+    // 独立的只读身份查询，不进入媒体申请、批准或租约状态机。
+    IdentifyDeviceV1 {
+        challenge: String,
+    },
     Request {
         schema_version: SchemaVersion,
         session_id: String,

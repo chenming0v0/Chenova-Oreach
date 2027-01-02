@@ -13,6 +13,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.chenming0v0.oreach.resources.Res
+import io.github.chenming0v0.oreach.resources.noto_sans_sc_ui
+import org.jetbrains.compose.resources.Font
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 辰夕易达界面令牌，取值逐项对齐原型 css/tokens.css。 */
@@ -131,7 +134,7 @@ object OreachSpace {
     val xl: Dp = 32.dp
 }
 
-/** 平台入口可按原型字体栈提供系统字体；不安装或打包第三方字体。 */
+/** 共享排版保留独立的等宽字族，也允许调用方显式覆盖。 */
 class OreachType(
     val fontFamily: FontFamily = FontFamily.SansSerif,
     val monospace: FontFamily = FontFamily.Monospace,
@@ -145,14 +148,22 @@ class OreachType(
     val mono = TextStyle(fontFamily = monospace, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 18.sp)
 }
 
+/** 界面使用基于 Noto Sans SC 的内置 Oreach Sans SC，未收录的字符由平台回退字体补齐。 */
+@Composable
+fun rememberOreachType(monospace: FontFamily = FontFamily.Monospace): OreachType {
+    val regular = Font(Res.font.noto_sans_sc_ui)
+    return remember(regular, monospace) { OreachType(FontFamily(regular), monospace) }
+}
+
 val LocalOreachColors = staticCompositionLocalOf { OreachDarkColors }
-val LocalOreachType = staticCompositionLocalOf { OreachType() }
+private val unprovidedType = OreachType()
+val LocalOreachType = staticCompositionLocalOf { unprovidedType }
 
 object OreachTheme {
     val colors: OreachColors
         @Composable get() = LocalOreachColors.current
     val type: OreachType
-        @Composable get() = LocalOreachType.current
+        @Composable get() = LocalOreachType.current.takeUnless { it === unprovidedType } ?: rememberOreachType()
 }
 
 @Composable
@@ -164,7 +175,7 @@ fun OreachTheme(dark: Boolean = true, content: @Composable () -> Unit) {
 @Composable
 fun OreachTheme(dark: Boolean = true, popupHost: Boolean, content: @Composable () -> Unit) {
     val colors = if (dark) OreachDarkColors else OreachLightColors
-    val type = LocalOreachType.current
+    val type = OreachTheme.type
     val miuixColors = remember(colors) { colors.toMiuixColors() }
     val miuixTextStyles = remember(type) { type.toMiuixTextStyles() }
     CompositionLocalProvider(LocalOreachColors provides colors, LocalOreachType provides type) {

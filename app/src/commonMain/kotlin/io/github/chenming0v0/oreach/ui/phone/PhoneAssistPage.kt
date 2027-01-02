@@ -15,6 +15,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,10 +42,13 @@ fun PhoneAssistPage(state: PhoneUiState) {
 @Composable
 private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, sideBySide: Boolean) {
     val c = OreachTheme.colors
-    val signed = state.identities().isNotEmpty()
-    val home = state.hostHome()
-    val panel = state.assistHost
-    val allowed = state.host.allow && panel?.invitation != null
+    val identities = state.identities()
+    val signed = identities.isNotEmpty()
+    val panel = state.assistHost?.takeIf { state.hostHome() != null }
+    val listening = state.host.allow
+    val account = state.snapshot.account
+    val serverIds = account.storedProfileIds + identities.filter { it.kind != SourceKind.Tailscale }.map { it.key }
+    val registrationPaused = serverIds.isNotEmpty() && serverIds.all { it in account.pausedProfileIds }
     PhonePageColumn {
         LargeTitle("远程协助")
         Column(
@@ -49,20 +56,32 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
                 .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 14.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                AssistHostHeader(panel, allowed, phone = true)
+                AssistHostHeader(panel, listening, phone = true)
             }
-            if (home == null || panel == null) {
+            if (panel == null) {
                 Spacer(Modifier.height(12.dp))
                 PText(
                     when {
-                        !signed -> "登录后，同账号设备可直接连接本机。"
-                        state.identities().all { it.kind == SourceKind.Tailscale } -> "同账号设备可从设备列表通过 Tailscale 连接本机。"
-                        else -> "本机尚未登记，请查看服务器状态。"
+                        registrationPaused -> "本机登记已撤销。如需恢复协助，请重新登录对应的服务器。"
+                        serverIds.isNotEmpty() -> "本机尚未完成登记，请刷新状态或检查服务器登录。"
+                        !signed -> "登录官方或自建服务器后，可开启远程协助。"
+                        else -> "仅登录 Tailscale 时，可在「我的设备」查看同账号设备。生成协助 ID 还需登录官方或自建服务器。"
                     },
-                    PhoneType.small.copy(lineHeight = 22.275.sp), c.onSurface2, Modifier.guide(GuideTargetIds.ASSIST_TS_ONLY),
+                    PhoneType.small.copy(lineHeight = 22.275.sp), c.onSurface2,
+                    Modifier.guide(if (serverIds.isEmpty()) GuideTargetIds.ASSIST_TS_ONLY else GuideTargetIds.ASSIST_HOST),
                 )
+                if (registrationPaused || serverIds.isEmpty()) {
+                    DialogLink("前往服务器", compact = true) { state.selectTab(PhoneTab.Servers) }
+                }
             } else {
-                AssistHostBody(panel, allowed, true, Modifier.padding(top = 10.dp).guide(GuideTargetIds.ASSIST_HOST), state::toast)
+                if (!listening && !panel.busy && panel.error == null) {
+                    PText("本机暂时无法接收协助，请刷新状态。", PhoneType.small, c.onSurface2, Modifier.padding(top = 10.dp))
+                }
+                AssistHostBody(panel, listening, true, Modifier.padding(top = 10.dp).guide(GuideTargetIds.ASSIST_HOST), state::toast)
+            }
+            if (serverIds.isNotEmpty() && !registrationPaused && panel?.busy != true &&
+                (panel == null || !listening || panel.error != null)) {
+                HostRecoveryActions(state)
             }
         }
         Column(
@@ -90,6 +109,25 @@ private fun PhoneAssistContent(state: PhoneUiState, shortViewport: Boolean, side
                 AssistHistoryLinks(state, Modifier.fillMaxWidth().padding(top = if (shortViewport) 6.dp else 16.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun HostRecoveryActions(state: PhoneUiState) {
+    var refreshing by remember(state) { mutableStateOf(false) }
+    Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (refreshing || state.snapshot.account.busy) {
+            PText("正在刷新…", PhoneType.small, OreachTheme.colors.onSurface2)
+        } else {
+            PhoneMiniButton("刷新状态") {
+                if (!refreshing && !state.snapshot.account.busy && state.assistHost?.busy != true) {
+                    refreshing = true
+                    state.perform(UiAction.RefreshAccounts) { refreshing = false }
+                }
+            }
+        }
+        DialogLink("查看服务器", compact = true) { state.selectTab(PhoneTab.Servers) }
     }
 }
 

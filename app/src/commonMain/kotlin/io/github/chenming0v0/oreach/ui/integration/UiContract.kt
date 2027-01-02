@@ -37,7 +37,7 @@ sealed interface UiAction {
     data object LogoutTailscale : UiAction
     data class RenameTailscale(val hostname: String) : UiAction
     class IssueAssistCode(val profileId: String, val disable: Boolean = false, val custom: String? = null,
-        val customOnly: Boolean = false, val owner: AssistOwner? = null) : UiAction
+        val customOnly: Boolean = false, val owner: AssistOwner? = null, val registrationExpiresAt: Long? = null) : UiAction
     data class Discover(val device: SavedDevice, val port: String = "") : UiAction
     data class CancelDiscovery(val deviceKey: String) : UiAction
     data class SelectRoute(val routeId: String?) : UiAction
@@ -89,7 +89,38 @@ data class UiPendingConnection(
     val startedAt: Long,
     val submitted: Boolean = false,
     val failure: String? = null,
+    val failureCode: String? = null,
+    val awaitingFrame: Boolean = false,
 )
+
+internal fun MediaAuthorization.targetDevice(): SavedDevice = SavedDevice(
+    id = peerDeviceId,
+    name = tailnet?.peerName ?: peerDeviceId,
+    profileId = if (source == MediaAuthorizationSource.Tailscale) TAILSCALE_IDENTITY else profileId,
+)
+
+/** 授权后由正式媒体页接管，保留本次设备请求直到首帧，便于启动失败时展示原因。 */
+internal fun UiPendingConnection.updatedForMedia(media: MediaUiState, link: ConnectionState): UiPendingConnection? {
+    // 重试准备时旧会话可能仍在停止，不能把旧错误记到新请求上。
+    if (!submitted) return this
+    if (link.notice?.code == "self_target" || media.notice?.code == "self_target") return null
+    val auth = media.authorization
+    if (auth != null) {
+        if (auth.role != MediaRole.Client || auth.targetDevice().trustKey != device.trustKey || media.firstFrame) return null
+    }
+    if (failure != null) return this
+    val waiting = awaitingFrame || auth != null
+    val problem = media.notice ?: link.notice
+    if (problem != null) return copy(failure = problem.message, failureCode = problem.code, awaitingFrame = waiting)
+    if (auth != null && !media.stopping && media.phase !in listOf(MediaPhase.Stopping, MediaPhase.Closed)) {
+        return if (awaitingFrame) this else copy(awaitingFrame = true)
+    }
+    if (waiting || link.phase == LinkPhase.Failed || link.phase == LinkPhase.Idle) {
+        return copy(failure = if (waiting) "尚未收到画面，连接已结束，请重新连接" else "连接已结束，请重新连接",
+            failureCode = "transport_closed".takeIf { waiting || link.phase == LinkPhase.Idle }, awaitingFrame = waiting)
+    }
+    return this
+}
 
 /** 密码不进入共享快照；使用页面拥有的UiPasswordState按需读取。 */
 data class UiSnapshot(
@@ -108,11 +139,21 @@ data class UiSnapshot(
     val hostProtection: HostProtectionState = HostProtectionState(),
     val localAssistIds: Map<AssistOwner, String> = emptyMap(),
 ) {
+    /** 已授权的本机目标不能挂载成远控会话，即使本机身份在授权后才刷新出来。 */
+    internal val mediaClientIsLocal: Boolean get() {
+        val auth = media.authorization?.takeIf { it.role == MediaRole.Client } ?: return false
+        val node = auth.tailnet?.takeIf { auth.source == MediaAuthorizationSource.Tailscale }
+        return isLocalDevice(auth.targetDevice()) || (node != null && node.localIp == node.peerIp)
+    }
+    val remotePendingConnection: UiPendingConnection? get() = pendingConnection?.takeUnless {
+        it.failureCode == "self_target" || isLocalDevice(it.device)
+    }
+
     // 远控页面在停止时退出，资源所有权由 MediaStore 保留到真实回收完成。
     val liveClient: Boolean get() = media.authorization?.role == MediaRole.Client && media.retainsResources &&
-        !media.stopping && media.phase !in listOf(MediaPhase.Stopping, MediaPhase.Closed)
+        !media.stopping && media.phase !in listOf(MediaPhase.Stopping, MediaPhase.Closed) && !mediaClientIsLocal
     val streaming: Boolean get() = liveClient && media.phase == MediaPhase.Streaming && media.firstFrame && media.notice == null
-    val inputAllowed: Boolean get() = mode == UiSessionMode.Control && media.canControl && media.platform.inputEnabled
+    val inputAllowed: Boolean get() = liveClient && mode == UiSessionMode.Control && media.canControl && media.platform.inputEnabled
 
 }
 

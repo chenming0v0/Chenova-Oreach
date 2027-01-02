@@ -26,6 +26,59 @@ class MediaAuthorizationTest {
         assertEquals(MediaRole.Client, port.starts.single().role)
     }
 
+    @Test fun localIdentityResolvedAfterDiscoveryBlocksTheSelectedRemoteRoute() = runTest {
+        val engine = MediaTestEngine()
+        val port = MediaTestPort()
+        var local = false
+        val links = ConnectionStore(engine, this, nowMillis = { 1_000_000 }, media = MediaStore(engine, this, port),
+            isLocalTarget = { local && it.id == CONTROL_PEER })
+        val account = controlAccount()
+        val registration = account.controls.values.single()
+        val selected = SavedDevice(CONTROL_PEER, "旧名称", registration.profileId,
+            ownerAccount = registration.accountId, ownerInstance = registration.instanceId)
+        links.reload(); runCurrent()
+        links.updateRoutes(account)
+        links.selectDevice(selected)
+        links.discoverRoutes(selected.id, purpose = SessionPurpose.RemoteControl); runCurrent()
+        val route = links.state.value.routes.routes.single()
+        assertTrue(route.available)
+        local = true
+        links.connectTarget(selected.id, SessionPurpose.RemoteControl, userConfirmed = true, expectedRouteId = route.id)
+        runCurrent()
+        assertEquals("self_target", links.state.value.notice?.code)
+        assertFalse(engine.calls.any { it.first == "connect" })
+        assertTrue(port.starts.isEmpty())
+    }
+
+    @Test fun replacingTheServerInstanceInvalidatesCachedRoutesAndEndsExistingSessions() = runTest {
+        val account = controlAccount()
+        val owner = account.controls.values.single()
+        val replacement = account.copy(controls = mapOf(owner.profileId to owner.copy(instanceId = "other-instance")))
+        for (alreadyConnected in listOf(false, true)) {
+            val engine = MediaTestEngine()
+            val media = MediaStore(engine, this, MediaTestPort())
+            val links = ConnectionStore(engine, this, nowMillis = { 1_000_000 }, media = media)
+            links.reload(); runCurrent()
+            links.updateRoutes(account)
+            links.discoverRoutes(CONTROL_PEER, purpose = SessionPurpose.RemoteControl); runCurrent()
+            assertTrue(links.state.value.routes.routes.single().available)
+            if (alreadyConnected) {
+                links.connectTarget(CONTROL_PEER, SessionPurpose.RemoteControl, userConfirmed = true); runCurrent()
+                assertEquals(LinkPhase.MediaAuthorized, links.state.value.phase)
+            }
+            links.updateRoutes(replacement); runCurrent()
+            if (alreadyConnected) {
+                assertTrue(engine.calls.any { it.first == "disconnect" })
+                assertEquals(LinkPhase.Idle, links.state.value.phase)
+            } else {
+                links.connectTarget(CONTROL_PEER, SessionPurpose.RemoteControl, userConfirmed = true); runCurrent()
+                assertEquals("source_mismatch", links.state.value.notice?.code)
+                assertFalse(engine.calls.any { it.first == "connect" })
+            }
+            assertFalse(media.state.value.retainsResources)
+        }
+    }
+
     @Test fun mediaApprovalBindsActualPeerRevisionAndExpectedGrant() = runTest {
         val engine = MediaTestEngine(); val media = MediaStore(engine, this, MediaTestPort())
         val links = ConnectionStore(engine, this, nowMillis = { 1_000_000 }, media = media)

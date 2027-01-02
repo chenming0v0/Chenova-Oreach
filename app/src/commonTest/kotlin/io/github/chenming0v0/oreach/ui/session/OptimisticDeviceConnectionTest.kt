@@ -9,6 +9,7 @@ import io.github.chenming0v0.oreach.ui.integration.*
 import io.github.chenming0v0.oreach.ui.phone.DeviceMode
 import io.github.chenming0v0.oreach.ui.phone.PhoneUiState
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.*
@@ -22,11 +23,13 @@ class OptimisticDeviceConnectionTest {
         val delegate = PreconnectRetryEngine()
         var infoReady = CompletableDeferred(Unit)
         var routesReady = CompletableDeferred(Unit)
+        var disconnectReady = CompletableDeferred(Unit)
         var routeFailure: String? = null
         var routeCalls = 0
         override suspend fun request(operation: String, payload: String): String {
             when (operation) {
                 "info" -> infoReady.await()
+                "disconnect" -> disconnectReady.await()
                 "routes" -> {
                     routeCalls++
                     routesReady.await()
@@ -124,12 +127,81 @@ class OptimisticDeviceConnectionTest {
                 h.tap(); runCurrent()
                 h.assertOpen()
                 assertEquals(noticeForCode("authorization_denied").message, h.runtime.state.value.pendingConnection?.failure)
+                assertNull(h.desktop?.pendingRetry(h.runtime.state.value.pendingConnection))
                 h.runtime.publish(); h.apply(h.runtime.state.value)
                 h.assertOpen()
                 h.stop(); h.assertClosed(); runCurrent()
                 assertTrue(h.engine.delegate.calls.none { it.first == "connect" })
             } finally { h.close() }
         }
+    }
+
+    @Test fun desktopRetryWaitsForDisconnectThenRediscoversOnceInTheOriginalMode() = runTest {
+        val h = Fixture(this, true)
+        try {
+            h.ready()
+            h.engine.delegate.connectFailure = "timeout"
+            h.tap(); runCurrent()
+            val model = requireNotNull(h.desktop)
+            val retry = assertNotNull(model.pendingRetry(h.runtime.state.value.pendingConnection))
+            h.engine.disconnectReady = CompletableDeferred()
+            h.engine.delegate.connectFailure = null
+            h.engine.delegate.routeId = "new-route"
+            retry(); retry(); runCurrent()
+            h.assertOpen()
+            assertEquals(LinkPhase.Stopping, h.runtime.state.value.connection.phase)
+            assertEquals(1, h.engine.routeCalls)
+            h.engine.disconnectReady.complete(Unit); runCurrent()
+            h.assertOpen()
+            assertEquals(2, h.engine.routeCalls)
+            assertTrue(h.runtime.state.value.pendingConnection!!.submitted)
+            assertNull(model.pendingRetry(h.runtime.state.value.pendingConnection))
+            retry(); runCurrent()
+            assertEquals("new-route", h.runtime.state.value.connection.activeRouteId)
+            assertEquals(2, h.engine.delegate.calls.count { it.first == "connect" })
+            assertEquals(1, h.engine.delegate.calls.count { it.first == "disconnect" })
+        } finally { h.close() }
+    }
+
+    @Test fun staleDesktopRetryCannotStopOrDialAfterServerIdentityChanges() = runTest {
+        val base = multiAccountAssistSnapshot()
+        val tablet = base.projectDevices().single { it.platform == "android" && !it.local }.device
+        val pending = UiPendingConnection(tablet, UiSessionMode.Control, base.nowMillis,
+            submitted = true, failure = "连接超时", failureCode = "timeout")
+        val failed = base.copy(pendingConnection = pending,
+            connection = base.connection.copy(phase = LinkPhase.Failed, selectedDevice = tablet))
+        val actions = object : UiActions {
+            override val state = MutableStateFlow(failed)
+            override suspend fun dispatch(action: UiAction): UiResult = fail("过期的重试按钮不能发起操作")
+        }
+        val model = DesktopModel(backgroundScope, actions)
+        val retry = assertNotNull(model.pendingRetry(pending))
+        val home = base.account.controls.getValue("home")
+        actions.state.value = failed.copy(account = base.account.copy(
+            controls = base.account.controls + (home.profileId to home.copy(instanceId = "replacement"))))
+        assertNull(model.pendingRetry(pending))
+        retry()
+        actions.state.value = failed.copy(pendingConnection = pending.copy())
+        retry()
+        runCurrent()
+    }
+
+    @Test fun cancellingDesktopRetryDuringCleanupCannotRedialOrReopen() = runTest {
+        val h = Fixture(this, true)
+        try {
+            h.ready()
+            h.engine.delegate.connectFailure = "timeout"
+            h.tap(); runCurrent()
+            val retry = assertNotNull(h.desktop!!.pendingRetry(h.runtime.state.value.pendingConnection))
+            h.engine.disconnectReady = CompletableDeferred()
+            retry(); runCurrent()
+            h.stop(); h.assertClosed()
+            h.engine.disconnectReady.complete(Unit); runCurrent()
+            retry(); runCurrent()
+            h.assertClosed()
+            assertEquals(1, h.engine.routeCalls)
+            assertEquals(1, h.engine.delegate.calls.count { it.first == "connect" })
+        } finally { h.close() }
     }
 
     @Test fun timeoutReportsFailureWithoutReturningToTheOuterList() = runTest {

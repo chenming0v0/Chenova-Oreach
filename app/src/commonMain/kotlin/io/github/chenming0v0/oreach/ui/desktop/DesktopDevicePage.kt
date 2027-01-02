@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,11 +50,50 @@ import io.github.chenming0v0.oreach.ui.guide.GuideTargetIds
 import io.github.chenming0v0.oreach.ui.theme.*
 import io.github.chenming0v0.oreach.ui.integration.*
 
+internal val DesktopDevice.tailnetNode: Boolean get() = profileId == TAILSCALE_IDENTITY
+
+// TS 同账号节点只能尝试握手。账号设备则必须明确处于接收连接的状态。
+internal val DesktopDevice.canRequestControl: Boolean get() = !local && online &&
+    (accepting == true || (tailnetNode && assistanceUnknown && accepting == null))
+
+internal val DesktopDevice.controlLabel: String get() = when {
+    tailnetNode && accepting == null -> "尝试连接"
+    os == "android" -> "控制手机"
+    os == "win" -> "进入桌面"
+    else -> "连接设备"
+}
+
+internal val DesktopDevice.statusLabel: String get() = when {
+    local -> if (online) "在线" else "准备中"
+    !online -> seen ?: "离线"
+    tailnetNode -> "组网在线"
+    !canRequestControl -> "远控未就绪"
+    else -> "在线"
+}
+
+internal fun DesktopDevice.connectionHint(snapshot: UiSnapshot): String? = when {
+    local -> "这是本机，请在另一台设备上发起远控。"
+    tailnetNode && !snapshot.tailscale.ready -> snapshot.localTailnetStatus()
+    !tailnetNode && !snapshot.account.routeAllowed(profileId, snapshot.nowMillis / 1000) ->
+        "本机账号暂不可用，请在「线路与登录」中检查登录状态。"
+    !online -> "设备离线。请检查设备网络，打开辰夕易达后刷新。"
+    tailnetNode && !canRequestControl -> when (snapshot.tailscale.peers.singleOrNull { it.id == did }?.sameAccount) {
+        false -> "节点与本机使用不同的 Tailscale 账号，请检查两端登录的账号。"
+        null -> "未确认同一 Tailscale 账号，请刷新节点信息或更新辰夕易达。"
+        true -> "TS 节点信息不完整，请检查两端的组网状态后刷新。"
+    }
+    !canRequestControl && snapshot.assistanceProfiles().none { it.id == profileId } ->
+        "本机的账号登记尚未就绪，请刷新或在「线路与登录」中检查账号。"
+    !canRequestControl -> "设备在线，但尚未接收远控连接。请在对端打开辰夕易达后刷新。"
+    tailnetNode && accepting == null -> TAILNET_PEER_READINESS
+    os == "android" -> "如手机弹出系统提示，请在手机上允许共享屏幕。"
+    else -> null
+}
+
 @Composable
 fun DevicePage(model: DesktopModel, d: DesktopDevice) {
     val c = OreachTheme.colors
-    val on = d.online
-    val phone = d.os == "android"
+    val ready = d.online && (d.local || d.accepting == true)
     val mine = model.isMineControlled(d)
     DPageColumn {
         Row(
@@ -65,13 +105,13 @@ fun DevicePage(model: DesktopModel, d: DesktopDevice) {
                 Modifier
                     .height(28.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(if (on) c.good.copy(alpha = 0.16f) else c.surface3)
+                    .background(if (ready) c.good.copy(alpha = 0.16f) else c.surface3)
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (on) Box(Modifier.size(7.dp).clip(CircleShape).background(c.good))
-                DTxt(if (on) "在线" else "离线", color = if (on) c.good else c.onSurface2, size = 13.sp)
+                if (ready) Box(Modifier.size(7.dp).clip(CircleShape).background(c.good))
+                DTxt(d.statusLabel, color = if (ready) c.good else c.onSurface2, size = 13.sp)
             }
             DTxt(d.name, modifier = Modifier.weight(1f).semantics { heading() }, size = 28.sp, weight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val moreGuide = if (d.profileId != null && d.profileId != TAILSCALE_IDENTITY) GuideTargetIds.DEVICE_MORE_RENAME else GuideTargetIds.DEVICE_MORE
@@ -89,25 +129,31 @@ fun DevicePage(model: DesktopModel, d: DesktopDevice) {
             LocalDeviceConnections(model)
             return@DPageColumn
         }
-        if (d.assistanceUnknown) DTxt(TAILNET_PEER_READINESS, color = c.onSurface2, size = 13.sp,
-            modifier = Modifier.padding(bottom = 12.dp))
+        if (!mine) d.connectionHint(model.snapshot)?.let { hint ->
+            DTxt(hint, color = c.onSurface2, size = 13.sp, modifier = Modifier.padding(bottom = 12.dp))
+        }
         if (mine) ControlledBar(model, d)
         Column(Modifier.fillMaxWidth().prototypeEnter(1, PrototypeEnter.Page, d.id).clip(RoundedCornerShape(18.dp)).background(c.surface)) {
             ScreenCard(model, d, mine)
+            if (d.os != "win") {
+                if (!mine && d.canRequestControl) {
+                    ToolButton("play", "观看模式", Modifier.fillMaxWidth().guide(GuideTargetIds.DEVICE_TOOLS),
+                        enabled = true, compact = false, stacked = false) { model.connectFromDetail(d, "view") }
+                }
+                return@Column
+            }
             BoxWithConstraints(Modifier.fillMaxWidth().guide(GuideTargetIds.DEVICE_TOOLS).padding(horizontal = 6.dp, vertical = 4.dp)) {
                 val compact = maxWidth < 460.dp
                 val stacked = maxWidth < 350.dp
                 Row(Modifier.fillMaxWidth()) {
-                    val tools = if (phone) {
-                        listOf(Triple("files", "folder", "文件传输"), Triple("view", "play", "观看模式"))
-                    } else if (mine) {
+                    val tools = if (mine) {
                         listOf(Triple("files", "folder", "文件传输"), Triple("term", "terminal", "终端"), Triple("restart", "restart", "重启"), Triple("port", "port", "端口映射"))
                     } else {
                         listOf(Triple("files", "folder", "文件传输"), Triple("view", "play", "观看模式"), Triple("term", "terminal", "终端"), Triple("port", "port", "端口映射"))
                     }
                     tools.forEachIndexed { index, (key, icon, label) ->
                         if (index > 0) Box(Modifier.align(Alignment.CenterVertically).size(1.dp, 18.dp).background(c.divider))
-                        ToolButton(icon, label, Modifier.weight(1f), on, compact, stacked) {
+                        ToolButton(icon, label, Modifier.weight(1f), d.canRequestControl, compact, stacked) {
                             if (key == "view") model.connectFromDetail(d, key) else model.unsupported(label)
                         }
                     }
@@ -119,7 +165,7 @@ fun DevicePage(model: DesktopModel, d: DesktopDevice) {
                 }
             }
         }
-        if (!phone) QuickLaunch(model, d)
+        if (d.os == "win") QuickLaunch(model, d)
     }
 }
 
@@ -128,26 +174,27 @@ private fun ScreenCard(model: DesktopModel, d: DesktopDevice, mine: Boolean) {
     val c = OreachTheme.colors
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
-    val on = d.online
-    val connectable = on && !mine
+    val connectable = d.canRequestControl && !mine
+    val visible = hovered || !connectable || d.os != "win"
     val duration = if (LocalPrototypeMotion.current.reduced) 0 else 200
     val zoom by animateFloatAsState(if (hovered && connectable && duration > 0) 1.045f else 1f, tween(duration), label = "device-preview")
-    val shade by animateFloatAsState(if (hovered || !connectable) 1f else 0f, tween(duration), label = "device-controls")
+    val shade by animateFloatAsState(if (visible) 1f else 0f, tween(duration), label = "device-controls")
     Box(
         Modifier
             .fillMaxWidth()
             .aspectRatio(16f / 9f)
             .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
             .then(if (connectable) Modifier.guide(GuideTargetIds.DEVICE_CONNECT) else Modifier)
-            .then(if (connectable) Modifier.semantics { contentDescription = "进入桌面" } else Modifier)
-            .hoverable(source)
-            .clickable { if (mine) model.restoreSession() else model.connectFromDetail(d, "control") },
+            .then(if (connectable) Modifier.semantics { contentDescription = d.controlLabel } else Modifier)
+            .hoverable(source, enabled = connectable)
+            .then(if (mine || connectable) Modifier.clickable {
+                if (mine) model.restoreSession() else model.connectFromDetail(d, "control")
+            } else Modifier),
     ) {
         DArt(Modifier.fillMaxWidth().aspectRatio(16f / 9f).graphicsLayer { scaleX = zoom; scaleY = zoom },
-            portrait = d.os == "android", shot = d.shot, dim = !on)
-        val show = hovered || mine || !on
-        if (show || shade > 0f) {
-            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).graphicsLayer { alpha = shade }.background(if (mine) Color(0x99060A18) else if (!on) Color(0x59000000) else Color(0x47000000)), contentAlignment = Alignment.Center) {
+            portrait = d.os == "android", shot = d.shot, dim = !mine && !connectable)
+        if (visible || shade > 0f) {
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).graphicsLayer { alpha = shade }.background(if (mine) Color(0x99060A18) else if (!connectable) Color(0x59000000) else Color(0x47000000)), contentAlignment = Alignment.Center) {
                 when {
                     mine -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         DIcon("cast", 40.dp, Color.White, 1.5f)
@@ -157,9 +204,14 @@ private fun ScreenCard(model: DesktopModel, d: DesktopDevice, mine: Boolean) {
                             contentAlignment = Alignment.Center,
                         ) { DTxt("显示远控窗口", color = Color.White, size = 14.sp, weight = FontWeight.Medium) }
                     }
-                    !on -> DTxt("设备离线", color = Color.White, size = 15.sp)
-                    else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        DTxt("进入桌面", color = Color.White, size = 17.sp, weight = FontWeight.Medium)
+                    !connectable -> DTxt(if (d.online) "暂时无法远控" else "设备离线", color = Color.White, size = 15.sp, align = TextAlign.Center)
+                    else -> Row(
+                        if (d.os == "win") Modifier else Modifier.clip(RoundedCornerShape(16.dp))
+                            .background(Color(0x99060A18)).padding(horizontal = 18.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (d.os == "android") DIcon("android", 20.dp, Color.White, 1.8f)
+                        DTxt(d.controlLabel, color = Color.White, size = 17.sp, weight = FontWeight.Medium)
                         DIcon("chev-r", 18.dp, Color.White, 2f)
                     }
                 }
@@ -169,10 +221,13 @@ private fun ScreenCard(model: DesktopModel, d: DesktopDevice, mine: Boolean) {
 }
 
 internal fun DesktopModel.connectFromDetail(device: DesktopDevice, mode: String) {
+    val current = visibleDevices().singleOrNull { it.id == device.id }
+    val target = controlTarget(device)
     when {
-        device.local -> showToast("这是本机，请在另一台设备上发起远程协助")
-        !device.online -> showToast("设备离线，暂时连不上")
-        else -> savedDevice(device.id)?.let { perform(UiAction.ConnectDevice(it, if (mode == "view") UiSessionMode.View else UiSessionMode.Control)) }
+        !device.canRequestControl -> showToast(device.connectionHint(snapshot) ?: "暂时无法远控")
+        current != null && !current.canRequestControl -> showToast(current.connectionHint(snapshot) ?: "暂时无法远控")
+        target == null -> showToast("设备已变化，请刷新后重新选择")
+        else -> perform(UiAction.ConnectDevice(target, if (mode == "view") UiSessionMode.View else UiSessionMode.Control))
     }
 }
 
@@ -205,7 +260,7 @@ private fun ToolButton(icon: String, label: String, modifier: Modifier, enabled:
 @Composable
 private fun ControlledBar(model: DesktopModel, d: DesktopDevice) {
     val c = OreachTheme.colors
-    val controllers = listOfNotNull(model.session?.takeIf { it.deviceId == d.id && model.snapshot.streaming })
+    val controllers = listOfNotNull(model.session?.takeIf { model.isMineControlled(d) })
     Column(
         Modifier
             .fillMaxWidth()
@@ -317,7 +372,11 @@ private fun QuickLaunch(model: DesktopModel, d: DesktopDevice) {
                     Modifier
                         .width(88.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .clickable { model.openModal(ConnectRouteModal(d.id, "control", model.defaultPick(d))) }
+                        .clickable(enabled = d.canRequestControl && !model.isMineControlled(d)) {
+                            model.controlTarget(d)?.let { target ->
+                                model.openModal(ConnectRouteModal(d.id, "control", model.defaultPick(d), target))
+                            }
+                        }
                         .padding(vertical = 10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {

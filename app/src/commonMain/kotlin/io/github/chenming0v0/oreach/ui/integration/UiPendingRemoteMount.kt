@@ -18,7 +18,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.chenming0v0.oreach.domain.*
 import io.github.chenming0v0.oreach.ui.desktop.RemoteWindow
 import io.github.chenming0v0.oreach.ui.keymap.KeymapState
 import io.github.chenming0v0.oreach.ui.phone.Spinner
@@ -28,35 +27,24 @@ import io.github.chenming0v0.oreach.ui.session.*
 @Composable
 internal fun PendingRemoteMount(mount: UiSessionMount, phone: Boolean) {
     val snapshot = mount.snapshot
-    val pending = requireNotNull(snapshot.pendingConnection)
-    val source = when {
-        pending.device.profileId == TAILSCALE_IDENTITY -> RemoteSource.TAILSCALE
-        snapshot.account.profiles.any { it.id == pending.device.profileId && it.source == IdentitySource.Official } -> RemoteSource.OFFICIAL
-        else -> RemoteSource.SERVER
-    }
-    val info = RemoteSessionInfo(pending.device.name, pending.device.id,
-        RemotePath(source.label, "等待实际路径", source))
-    val actions = RemoteSessionActions(stop = mount.onStop)
-    val remote = remember(pending.device.trustKey, pending.startedAt) { RemoteSessionState(info, actions) }
-    SideEffect { remote.update(info, RemoteRuntimeState(), RemoteStatistics(), actions) }
-    val content: @Composable (Modifier, RemoteSurfaceOptions) -> Unit = { modifier, _ ->
-        RemoteConnectionProgress(pending.device.name, snapshot.pendingConnectionStatus(),
-            modifier, pending.failure != null, mount.onStop)
-    }
-    if (phone) PhoneRemoteScreen(remote, remember(remote) { KeymapState(sessionOnly = true) }, content,
-        guideSeen = true, guideReady = false)
-    else RemoteWindow(remote, content)
-}
-
-internal fun UiSnapshot.pendingConnectionStatus(): String {
-    val pending = pendingConnection ?: return media.phase.label
-    return pending.failure ?: when {
-        connection.phase == LinkPhase.Stopping -> "正在结束上一次连接"
-        connection.phase == LinkPhase.Unknown -> "正在准备连接"
-        pending.submitted -> connection.activity ?: "正在建立设备连接"
-        pending.device.profileId == TAILSCALE_IDENTITY && (!tailscale.ready || tailscale.busy) -> "正在准备 Tailscale 连接"
-        connection.routesBusy -> "正在查询设备线路"
-        else -> "正在连接设备"
+    val pending = snapshot.remotePendingConnection ?: return
+    val info = snapshot.pendingRemoteInfo()
+    val status = snapshot.pendingConnectionStatus()
+    val failed = pending.failure != null
+    // 这里只取桌面窗口能力，不挂载未授权的媒体或输入。
+    val window = if (phone) null else LocalUiRemotePlatform.current?.presentation?.invoke(snapshot.media)
+    val actions = RemoteSessionActions(stop = mount.onStop, minimize = window?.minimize,
+        restore = window?.restore, maximize = window?.maximize)
+    val runtime = RemoteRuntimeState(error = status.takeIf { !phone && failed })
+    val remote = remember(pending.device.trustKey, pending.startedAt) { RemoteSessionState(info, actions, runtime) }
+    SideEffect { remote.update(info, runtime, RemoteStatistics(), actions) }
+    if (phone) {
+        PhoneRemoteScreen(remote, remember(remote) { KeymapState(sessionOnly = true) },
+            mediaContent = { modifier, _ -> RemoteConnectionProgress(info.name, status, modifier, failed, mount.onStop) },
+            guideSeen = true, guideReady = false)
+    } else {
+        RemoteWindow(remote, mediaContent = { _, _ -> }, windowMaximized = window?.windowMaximized == true,
+            connectionStatus = status, onRetry = mount.onRetry.takeIf { failed })
     }
 }
 

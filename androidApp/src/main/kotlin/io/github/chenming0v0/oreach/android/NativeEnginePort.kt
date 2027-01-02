@@ -50,6 +50,16 @@ class NativeEnginePort(
         finally { synchronized(monitor) { calls-- } }
     }
 
+    /** 平台事件专用：引擎不存在或正在关闭时直接跳过，不会把已回收的引擎重新拉起。 */
+    fun <T> callIfOpen(block: (Engine) -> T): T? {
+        val current = synchronized(monitor) {
+            if (closing) return null
+            engine?.also { calls++ } ?: return null
+        }
+        return try { block(current) }
+        finally { synchronized(monitor) { calls-- } }
+    }
+
     override suspend fun request(operation: String, payload: String): String = withContext(Dispatchers.IO) {
         val logger = diagnostics?.takeIf { it.state.value.enabled }
         val step = if (logger != null && operation == "tailscale") runCatching {
@@ -103,13 +113,24 @@ class NativeEnginePort(
                 engine?.also { closing = true }
             } ?: return@withLock
             // 不等待请求锁：disconnect 先打断仍在等待审批或握手的请求。
-            current.request("disconnect", "{}")
-            withTimeout(15_000) {
-                while (synchronized(monitor) { calls != 0 }) { current.request("disconnect", "{}"); delay(20) }
+            try {
+                runCatching { current.request("disconnect", "{}") }
+                withTimeout(15_000) {
+                    while (synchronized(monitor) { calls != 0 }) {
+                        runCatching { current.request("disconnect", "{}") }
+                        delay(20)
+                    }
+                }
+                current.shutdownMedia()
+            } catch (failure: Throwable) {
+                synchronized(monitor) { closing = false }
+                throw failure
             }
-            current.shutdownMedia()
-            current.close()
-            synchronized(monitor) { engine = null; closing = false }
+            try {
+                current.close()
+            } finally {
+                synchronized(monitor) { engine = null; closing = false }
+            }
         }
     }
 
