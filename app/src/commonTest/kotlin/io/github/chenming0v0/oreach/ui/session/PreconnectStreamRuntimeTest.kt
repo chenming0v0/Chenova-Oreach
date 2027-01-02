@@ -105,7 +105,8 @@ class PreconnectStreamRuntimeTest {
                 assertEquals(MediaPhase.WaitingForFrame, h.snapshot.media.phase)
                 assertFalse(h.failed(), "新会话等待首帧时不能仍显示旧失败")
                 assertEquals(StreamConfigurationPhase.Submitted, h.config.phase)
-                assertEquals(StreamPreference(revision = 2), h.config.submittedPreference)
+                assertEquals(StreamPreference(revision = 2, codec = "h264"), h.config.submittedPreference)
+                assertEquals(reset, h.config.nextPreference)
                 assertEquals(StreamAttemptKey(secondId, second.generation, 2, h.snapshot.media.target), h.config.attempt)
                 assertNull(h.config.confirmed); assertFalse(h.snapshot.media.firstFrame)
                 assertEquals(0uL, h.snapshot.media.framesPresented); assertEquals(0uL, h.snapshot.media.audioFramesPlayed)
@@ -136,7 +137,8 @@ class PreconnectStreamRuntimeTest {
                 if (mediaFailure) {
                     assertEquals("timeout", h.snapshot.media.notice?.code)
                     assertEquals(h.snapshot.media.notice?.message, h.snapshot.phoneConnectError())
-                    assertEquals(StreamPreference(revision = 2), h.config.submittedPreference)
+                    assertEquals(StreamPreference(revision = 2, codec = "h264"), h.config.submittedPreference)
+                    assertEquals(StreamPreference(revision = 2), h.config.nextPreference)
                     assertEquals(2, h.releases.size)
                 } else {
                     assertNull(h.snapshot.media.notice)
