@@ -162,7 +162,7 @@ jobs:
     if: github.ref_type == 'tag' && github.event_name == 'push' || contains(fromJSON('["发行包","Windows","全部"]'), inputs.target)
     name: 桌面端、便携包与安装器
     runs-on: windows-2022
-    timeout-minutes: 15
+    timeout-minutes: 45
     env:
       PYTHONUTF8: '1'
       OREACH_DIAGNOSTIC_BUILD: ${{ github.sha }}
